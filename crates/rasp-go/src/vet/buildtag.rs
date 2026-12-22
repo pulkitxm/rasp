@@ -197,7 +197,7 @@ pub(super) fn check(report: &mut Report<'_, '_>) {
         plus_build: None,
     };
     for group in &file.comments {
-        if group.end().plus(1) >= file.package {
+        if group.end().after(1) >= file.package {
             checker.plus_build_ok = false;
         }
         if group.pos() >= file.package {

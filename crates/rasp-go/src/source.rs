@@ -1,29 +1,79 @@
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Pos(pub u32);
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
+
+const LINE_SHIFT: u32 = 32;
+const UNKNOWN_LINE: u32 = 0;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pos(u64);
+
+impl PartialEq for Pos {
+    fn eq(&self, other: &Self) -> bool {
+        self.rank() == other.rank()
+    }
+}
+
+impl Eq for Pos {}
+
+impl PartialOrd for Pos {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Hash for Pos {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.rank().hash(state);
+    }
+}
+
+impl Ord for Pos {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.rank().cmp(&other.rank())
+    }
+}
 
 impl Pos {
     pub const NONE: Self = Self(0);
+    pub const LAST: Self = Self(u32::MAX as u64);
+
+    const fn rank(self) -> u32 {
+        self.0 as u32
+    }
+
+    const fn known_line(self) -> u32 {
+        (self.0 >> LINE_SHIFT) as u32
+    }
 
     pub const fn is_valid(self) -> bool {
-        self.0 != 0
+        self.rank() != 0
+    }
+
+    pub const fn on_line(offset: usize, line: u32) -> Self {
+        Self((line as u64) << LINE_SHIFT | (offset as u64 + 1))
     }
 
     pub const fn from_offset(offset: usize) -> Self {
-        Self(offset as u32 + 1)
+        Self::on_line(offset, UNKNOWN_LINE)
     }
 
     pub const fn offset(self) -> usize {
-        self.0.saturating_sub(1) as usize
+        self.rank().saturating_sub(1) as usize
     }
 
     #[must_use]
     pub const fn plus(self, bytes: usize) -> Self {
-        Self(self.0 + bytes as u32)
+        Self(self.0 + bytes as u64)
     }
 
     #[must_use]
-    pub const fn minus(self, bytes: usize) -> Self {
-        Self(self.0.saturating_sub(bytes as u32))
+    pub const fn after(self, bytes: usize) -> Self {
+        Self((self.rank() + bytes as u32) as u64)
+    }
+
+    #[must_use]
+    pub const fn before(self, bytes: usize) -> Self {
+        Self(self.rank().saturating_sub(bytes as u32) as u64)
     }
 }
 
@@ -45,6 +95,7 @@ pub struct Lines {
     starts: Vec<u32>,
     size: u32,
     formfeeds: bool,
+    merged: bool,
 }
 
 const AFTER_LAST_LINE: u32 = u32::MAX;
@@ -57,6 +108,7 @@ impl Lines {
             starts,
             size: src.len() as u32,
             formfeeds: memchr::memchr(b'\x0C', src.as_bytes()).is_some(),
+            merged: false,
         }
     }
 
@@ -71,6 +123,13 @@ impl Lines {
     pub fn index(&self, pos: Pos) -> usize {
         let offset = pos.offset() as u32;
         self.starts.partition_point(|start| *start <= offset) - 1
+    }
+
+    pub fn known_index(&self, pos: Pos) -> Option<usize> {
+        if self.merged {
+            return None;
+        }
+        (pos.known_line() as usize).checked_sub(1)
     }
 
     pub fn index_near(&self, pos: Pos, hint: usize) -> usize {
@@ -127,7 +186,7 @@ impl Lines {
     }
 
     pub const fn contains(&self, pos: Pos) -> bool {
-        pos.is_valid() && pos.0 <= self.size + 1
+        pos.is_valid() && pos.rank() <= self.size + 1
     }
 }
 
@@ -155,7 +214,7 @@ impl<'l> MergedLines<'l> {
     }
 
     pub(crate) fn start(&self, line: usize) -> Pos {
-        Pos(self.lines.starts[line] + 1)
+        Pos::from_offset(self.lines.starts[line] as usize)
     }
 
     pub(crate) fn next(&self, line: usize) -> usize {
@@ -176,6 +235,7 @@ impl<'l> MergedLines<'l> {
         if self.first.is_empty() {
             return;
         }
+        self.lines.merged = true;
         let mut kept = 0;
         for line in 0..self.first.len() {
             if self.first[line] as usize == line {

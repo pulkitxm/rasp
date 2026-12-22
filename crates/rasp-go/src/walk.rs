@@ -100,7 +100,7 @@ pub fn walk_stmt<'a, 's: 'a, V: Visitor<'a, 's>>(visitor: &mut V, stmt: &'a Stmt
     }
     match stmt {
         Stmt::Decl(s) => walk_gen_decl(visitor, s),
-        Stmt::Empty { .. } => {}
+        Stmt::Empty(_) => {}
         Stmt::Labeled(s) => {
             walk_expr(visitor, &s.label);
             walk_stmt(visitor, &s.stmt);

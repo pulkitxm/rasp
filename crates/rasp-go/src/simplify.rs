@@ -213,7 +213,7 @@ fn stmts<'e, 's: 'e>(list: impl IntoIterator<Item = &'e mut Stmt<'s>>) {
 fn stmt(stmt_node: &mut Stmt<'_>) {
     match stmt_node {
         Stmt::Decl(s) => gen_decl(s),
-        Stmt::Empty { .. } | Stmt::Branch(_) => {}
+        Stmt::Empty(_) | Stmt::Branch(_) => {}
         Stmt::Labeled(s) => stmt(&mut s.stmt),
         Stmt::Expr(s) => expr(s),
         Stmt::Send(s) => exprs([&mut s.chan, &mut s.value]),

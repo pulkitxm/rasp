@@ -11,7 +11,7 @@ pub struct Comment<'s> {
 
 impl Comment<'_> {
     pub fn end(&self) -> Pos {
-        self.slash.plus(self.text.len())
+        self.slash.after(self.text.len())
     }
 
     pub fn is_line(&self) -> bool {
@@ -353,7 +353,7 @@ pub struct ChanType<'s> {
 
 #[derive(Debug)]
 pub enum Expr<'s> {
-    Ident(Ident<'s>),
+    Ident(&'s Ident<'s>),
     BasicLit(&'s mut BasicLit<'s>),
     Ellipsis(&'s mut Ellipsis<'s>),
     FuncLit(&'s mut FuncLit<'s>),
@@ -438,7 +438,7 @@ impl<'s> Expr<'s> {
         }
     }
 
-    pub const fn as_ident(&self) -> Option<&Ident<'s>> {
+    pub const fn as_ident(&self) -> Option<&'s Ident<'s>> {
         match self {
             Self::Ident(ident) => Some(ident),
             _ => None,
@@ -448,7 +448,7 @@ impl<'s> Expr<'s> {
     pub const fn take(&mut self) -> Self {
         mem::replace(
             self,
-            Self::Ident(Ident {
+            Self::Ident(&Ident {
                 pos: Pos::NONE,
                 name: "",
             }),
@@ -597,7 +597,7 @@ pub struct RangeStmt<'s> {
 #[derive(Debug)]
 pub enum Stmt<'s> {
     Decl(&'s mut GenDecl<'s>),
-    Empty { semicolon: Pos },
+    Empty(&'s Pos),
     Labeled(&'s mut LabeledStmt<'s>),
     Expr(&'s mut Expr<'s>),
     Send(&'s mut SendStmt<'s>),
@@ -622,7 +622,7 @@ impl Stmt<'_> {
     pub fn pos(&self) -> Pos {
         match self {
             Self::Decl(s) => s.pos,
-            Self::Empty { semicolon } => *semicolon,
+            Self::Empty(semicolon) => **semicolon,
             Self::Labeled(s) => s.label.pos(),
             Self::Expr(s) => s.pos(),
             Self::Send(s) => s.chan.pos(),

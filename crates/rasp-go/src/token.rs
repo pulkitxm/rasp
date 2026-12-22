@@ -172,6 +172,10 @@ impl Token {
         }
     }
 
+    pub const fn padded_str(self) -> &'static [u8; LONGEST_TOKEN] {
+        &PADDED[self as usize]
+    }
+
     pub fn lookup(name: &str) -> Self {
         match name {
             "break" => Self::Break,
@@ -231,3 +235,105 @@ impl Token {
 pub const LOWEST_PRECEDENCE: u8 = 0;
 pub const UNARY_PRECEDENCE: u8 = 6;
 pub const HIGHEST_PRECEDENCE: u8 = 7;
+
+pub const LONGEST_TOKEN: usize = 16;
+
+const ALL: [Token; 82] = [
+    Token::Illegal,
+    Token::Eof,
+    Token::Comment,
+    Token::Ident,
+    Token::Int,
+    Token::Float,
+    Token::Imag,
+    Token::Char,
+    Token::String,
+    Token::Add,
+    Token::AddAssign,
+    Token::Sub,
+    Token::SubAssign,
+    Token::Mul,
+    Token::MulAssign,
+    Token::Quo,
+    Token::QuoAssign,
+    Token::Rem,
+    Token::RemAssign,
+    Token::And,
+    Token::AndAssign,
+    Token::Or,
+    Token::OrAssign,
+    Token::Xor,
+    Token::XorAssign,
+    Token::Shl,
+    Token::ShlAssign,
+    Token::Shr,
+    Token::ShrAssign,
+    Token::AndNot,
+    Token::AndNotAssign,
+    Token::LAnd,
+    Token::LOr,
+    Token::Arrow,
+    Token::Inc,
+    Token::Dec,
+    Token::Eql,
+    Token::Lss,
+    Token::Gtr,
+    Token::Assign,
+    Token::Not,
+    Token::Neq,
+    Token::Leq,
+    Token::Geq,
+    Token::Define,
+    Token::Ellipsis,
+    Token::LParen,
+    Token::LBrack,
+    Token::LBrace,
+    Token::Comma,
+    Token::Period,
+    Token::RParen,
+    Token::RBrack,
+    Token::RBrace,
+    Token::Semicolon,
+    Token::Colon,
+    Token::Tilde,
+    Token::Break,
+    Token::Case,
+    Token::Chan,
+    Token::Const,
+    Token::Continue,
+    Token::Default,
+    Token::Defer,
+    Token::Else,
+    Token::Fallthrough,
+    Token::For,
+    Token::Func,
+    Token::Go,
+    Token::Goto,
+    Token::If,
+    Token::Import,
+    Token::Interface,
+    Token::Map,
+    Token::Package,
+    Token::Range,
+    Token::Return,
+    Token::Select,
+    Token::Struct,
+    Token::Switch,
+    Token::Type,
+    Token::Var,
+];
+
+const PADDED: [[u8; LONGEST_TOKEN]; ALL.len()] = {
+    let mut table = [[b' '; LONGEST_TOKEN]; ALL.len()];
+    let mut index = 0;
+    while index < ALL.len() {
+        let text = ALL[index].as_str().as_bytes();
+        let mut byte = 0;
+        while byte < text.len() {
+            table[ALL[index] as usize][byte] = text[byte];
+            byte += 1;
+        }
+        index += 1;
+    }
+    table
+};

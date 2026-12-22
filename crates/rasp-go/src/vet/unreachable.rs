@@ -139,7 +139,7 @@ impl<'s> Flow<'_, '_, '_, 's> {
         {
             self.reachable = true;
         }
-        if !self.reachable && !matches!(stmt, Stmt::Empty { .. }) {
+        if !self.reachable && !matches!(stmt, Stmt::Empty(_)) {
             self.report
                 .add("unreachable", stmt.pos(), "unreachable code");
             self.reachable = true;

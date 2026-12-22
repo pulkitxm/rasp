@@ -59,7 +59,7 @@ impl<'a, 's> Visitor<'a, 's> for Shape {
 
     fn stmt(&mut self, stmt: &'a Stmt<'s>) -> bool {
         match stmt {
-            Stmt::Empty { .. } => return false,
+            Stmt::Empty(_) => return false,
             Stmt::Expr(_) => {}
             Stmt::Switch(_) | Stmt::TypeSwitch(_) => Token::Switch.hash(&mut self.0),
             _ => mem::discriminant(stmt).hash(&mut self.0),
@@ -151,7 +151,7 @@ pub(crate) fn body_start(file: &File<'_>) -> Pos {
     file.decls
         .iter()
         .find(|decl| !matches!(decl, Decl::Gen(decl) if decl.tok == Token::Import))
-        .map_or(Pos(u32::MAX), Decl::pos)
+        .map_or(Pos::LAST, Decl::pos)
 }
 
 struct Tokens<'s> {

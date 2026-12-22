@@ -5,7 +5,7 @@ use std::mem;
 
 use bumpalo::Bump;
 
-use crate::ast::{CommentGroup, CommentId, Decl, Expr, File, GenDecl, ImportSpec, Spec};
+use crate::ast::{CommentGroup, CommentId, Decl, Expr, File, GenDecl, Ident, ImportSpec, Spec};
 use crate::comment_text::comment_text;
 use crate::literal::unquote;
 use crate::pdqsort;
@@ -50,17 +50,26 @@ impl<'s> Entry<'s> {
             .then_with(|| self.comment(comments).cmp(other.comment(comments)))
     }
 
-    fn move_to(&mut self, start: Pos, end: Pos, comments: &mut [CommentGroup<'s>]) {
+    fn move_to(
+        &mut self,
+        arena: &'s Bump,
+        start: Pos,
+        end: Pos,
+        comments: &mut [CommentGroup<'s>],
+    ) {
         if let Some(Expr::Ident(name)) = &mut self.spec.name {
-            name.pos = start;
+            *name = arena.alloc(Ident {
+                pos: start,
+                name: name.name,
+            });
         }
         let path = &mut self.spec.path;
-        path.end = start.plus((path.end.0 - path.pos.0) as usize);
+        path.end = start.after(path.end.offset() - path.pos.offset());
         path.pos = start;
         self.spec.end_pos = end;
         for attached in &self.attached {
             for comment in comments[attached.id.0 as usize].list.iter_mut() {
-                comment.slash = if attached.left { start.minus(1) } else { end };
+                comment.slash = if attached.left { start.before(1) } else { end };
             }
         }
     }
@@ -161,12 +170,12 @@ fn sort_block<'s>(
         if let Some(last) = run.last() {
             let last_line = lines.line(last.end());
             if lines.line(spec.pos()) > lines.next(last_line) {
-                sort_run(&mut run, &mut sorted, rparen, comments, lines);
+                sort_run(arena, &mut run, &mut sorted, rparen, comments, lines);
             }
         }
         run.push(spec);
     }
-    sort_run(&mut run, &mut sorted, rparen, comments, lines);
+    sort_run(arena, &mut run, &mut sorted, rparen, comments, lines);
     if let Some(last) = sorted.last() {
         let last_line = lines.line(last.pos());
         let kept = lines.next(last_line);
@@ -203,6 +212,7 @@ fn attach_comments(
 }
 
 fn sort_run<'s>(
+    arena: &'s Bump,
     run: &mut Vec<&'s mut ImportSpec<'s>>,
     sorted: &mut Vec<&'s mut ImportSpec<'s>>,
     rparen: Pos,
@@ -240,7 +250,7 @@ fn sort_run<'s>(
                 lines.merge_next(line);
             }
         } else if let Some((start, end)) = spans.next() {
-            entry.move_to(start, end, comments.groups);
+            entry.move_to(arena, start, end, comments.groups);
             sorted.push(entry.spec);
         }
     }

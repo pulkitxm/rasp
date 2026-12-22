@@ -63,7 +63,7 @@ impl<'a, 's> Printer<'a, 's> {
             if self.abandoned() {
                 return;
             }
-            if matches!(stmt, Stmt::Empty { .. }) {
+            if matches!(stmt, Stmt::Empty(_)) {
                 continue;
             }
             if !self.layout.is_empty() {
@@ -178,10 +178,10 @@ impl<'a, 's> Printer<'a, 's> {
         self.expr(&s.label);
         self.token_at(s.colon, Token::Colon);
         self.space(Space::Indent);
-        if let Stmt::Empty { semicolon, .. } = &s.stmt {
+        if let Stmt::Empty(semicolon) = &s.stmt {
             if !next_is_brace {
                 self.space(Space::Newline);
-                self.token_at(*semicolon, Token::Semicolon);
+                self.token_at(**semicolon, Token::Semicolon);
                 return;
             }
         } else {
@@ -272,7 +272,7 @@ impl<'a, 's> Printer<'a, 's> {
         self.set_pos(stmt.pos());
         match stmt {
             Stmt::Decl(s) => self.gen_decl(s),
-            Stmt::Empty { .. } => {}
+            Stmt::Empty(_) => {}
             Stmt::Labeled(s) => self.labeled(s, next_is_brace),
             Stmt::Expr(s) => self.expr0(s, 1),
             Stmt::Send(s) => {

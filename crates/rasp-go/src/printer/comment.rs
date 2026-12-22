@@ -372,7 +372,7 @@ impl<'a, 's> Printer<'a, 's> {
         token != Token::Ident
             && self.last_tok != Token::Import
             && self.position_for(group.pos()).column == 1
-            && self.position_for(group.end().plus(1)) == next
+            && self.position_for(group.end().after(1)) == next
     }
 
     pub(super) fn intersperse_comments(&mut self, next: Position, token: Token) -> (bool, bool) {

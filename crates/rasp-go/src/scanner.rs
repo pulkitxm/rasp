@@ -197,11 +197,11 @@ impl<'s> Scanner<'s> {
     }
 
     pub(crate) const fn pos(&self) -> Pos {
-        Pos::from_offset(self.start)
+        Pos::on_line(self.start, self.line)
     }
 
     pub(crate) const fn end(&self) -> Pos {
-        Pos::from_offset(self.offset)
+        Pos::on_line(self.offset, self.current_line())
     }
 
     pub(crate) const fn line(&self) -> u32 {

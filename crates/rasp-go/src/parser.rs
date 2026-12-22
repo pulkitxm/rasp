@@ -62,12 +62,12 @@ enum Simple<'s> {
 }
 
 struct Param<'s> {
-    name: Option<Ident<'s>>,
+    name: Option<&'s Ident<'s>>,
     typ: Option<Expr<'s>>,
 }
 
 enum Split<'s> {
-    Name(Ident<'s>, Option<Expr<'s>>),
+    Name(&'s Ident<'s>, Option<Expr<'s>>),
     Whole(Expr<'s>),
 }
 
@@ -437,8 +437,13 @@ impl<'s> Parser<'s> {
         Ok(ident)
     }
 
+    fn shared_name(&mut self) -> Parse<&'s Ident<'s>> {
+        let name = self.name()?;
+        Ok(self.arena.alloc(name))
+    }
+
     fn ident(&mut self) -> Parse<Expr<'s>> {
-        self.name().map(Expr::Ident)
+        self.shared_name().map(Expr::Ident)
     }
 
     fn ident_list(&mut self) -> Parse<&'s mut [Expr<'s>]> {
@@ -483,7 +488,7 @@ impl<'s> Parser<'s> {
         }
     }
 
-    fn qualified_ident(&mut self, ident: Option<Ident<'s>>) -> Parse<Expr<'s>> {
+    fn qualified_ident(&mut self, ident: Option<&'s Ident<'s>>) -> Parse<Expr<'s>> {
         let typ = self.type_name(ident)?;
         if self.tok == Token::LBrack {
             return self.type_instance(typ);
@@ -491,10 +496,10 @@ impl<'s> Parser<'s> {
         Ok(typ)
     }
 
-    fn type_name(&mut self, ident: Option<Ident<'s>>) -> Parse<Expr<'s>> {
+    fn type_name(&mut self, ident: Option<&'s Ident<'s>>) -> Parse<Expr<'s>> {
         let ident = match ident {
             Some(ident) => ident,
-            None => self.name()?,
+            None => self.shared_name()?,
         };
         if self.tok != Token::Period {
             return Ok(Expr::Ident(ident));
@@ -534,7 +539,10 @@ impl<'s> Parser<'s> {
         })))
     }
 
-    fn array_field_or_instance(&mut self, name: Ident<'s>) -> Parse<(Option<Ident<'s>>, Expr<'s>)> {
+    fn array_field_or_instance(
+        &mut self,
+        name: &'s Ident<'s>,
+    ) -> Parse<(Option<&'s Ident<'s>>, Expr<'s>)> {
         let lbrack = self.expect(Token::LBrack)?;
         let mut trailing_comma = Pos::NONE;
         let start = self.exprs.len();
@@ -597,7 +605,7 @@ impl<'s> Parser<'s> {
         let mut names: &'s mut [Expr<'s>] = &mut [];
         let typ = match self.tok {
             Token::Ident => {
-                let name = self.name()?;
+                let name = self.shared_name()?;
                 match self.tok {
                     Token::Period => self.qualified_ident(Some(name))?,
                     Token::String | Token::Semicolon | Token::RBrace => Expr::Ident(name),
@@ -679,7 +687,7 @@ impl<'s> Parser<'s> {
         Ok(Expr::Ellipsis(self.arena.alloc(Ellipsis { pos, elt })))
     }
 
-    fn param_decl(&mut self, name: Option<Ident<'s>>, type_sets: bool) -> Parse<Param<'s>> {
+    fn param_decl(&mut self, name: Option<&'s Ident<'s>>, type_sets: bool) -> Parse<Param<'s>> {
         let only_type = |typ| {
             Ok(Param {
                 name: None,
@@ -693,7 +701,7 @@ impl<'s> Parser<'s> {
         if param.name.is_some() || self.tok == Token::Ident {
             let name = match param.name {
                 Some(name) => name,
-                None => self.name()?,
+                None => self.shared_name()?,
             };
             param.name = Some(name);
             match self.tok {
@@ -748,7 +756,7 @@ impl<'s> Parser<'s> {
         Ok(param)
     }
 
-    fn param_union(&mut self, name: Ident<'s>, type_sets: bool) -> Parse<Param<'s>> {
+    fn param_union(&mut self, name: &'s Ident<'s>, type_sets: bool) -> Parse<Param<'s>> {
         let mut typ = self.qualified_ident(Some(name))?;
         if type_sets && self.tok == Token::Or {
             typ = self.embedded_elem(Some(typ))?;
@@ -761,7 +769,7 @@ impl<'s> Parser<'s> {
 
     fn parameter_list(
         &mut self,
-        first: Option<(Ident<'s>, Option<Expr<'s>>)>,
+        first: Option<(&'s Ident<'s>, Option<Expr<'s>>)>,
         closing: Token,
         dots_ok: bool,
     ) -> Parse<&'s mut [Field<'s>]> {
@@ -2027,11 +2035,9 @@ impl<'s> Parser<'s> {
             Token::Semicolon => {
                 let semicolon = self.pos;
                 self.next()?;
-                Stmt::Empty { semicolon }
+                Stmt::Empty(self.arena.alloc(semicolon))
             }
-            Token::RBrace => Stmt::Empty {
-                semicolon: self.pos,
-            },
+            Token::RBrace => Stmt::Empty(self.arena.alloc(self.pos)),
             _ => return self.fail_expected(self.pos, "statement"),
         };
         self.depth -= 1;
@@ -2043,10 +2049,10 @@ impl<'s> Parser<'s> {
         if self.tok == Token::Ident {
             name = Some(self.ident()?);
         } else if self.tok == Token::Period {
-            name = Some(Expr::Ident(Ident {
+            name = Some(Expr::Ident(self.arena.alloc(Ident {
                 pos: self.pos,
                 name: ".",
-            }));
+            })));
             self.next()?;
         }
         if self.tok != Token::String {

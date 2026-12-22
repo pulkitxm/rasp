@@ -220,6 +220,9 @@ impl<'a, 's> Printer<'a, 's> {
     }
 
     fn line_index(&self, pos: Pos) -> usize {
+        if let Some(index) = self.lines.known_index(pos) {
+            return index;
+        }
         let index = self.lines.index_near(pos, self.line_hint.get());
         self.line_hint.set(index);
         index
@@ -324,14 +327,15 @@ impl<'a, 's> Printer<'a, 's> {
     }
 
     fn end_text(&mut self, size: usize) {
-        self.moved(size as i32);
-        self.last = self.pos;
-    }
-
-    fn write_code(&mut self, pos: Position, text: &str) {
-        self.start_text(pos);
-        self.layout.text(text.as_bytes());
-        self.end_text(text.len());
+        let size = size as i32;
+        let pos = Position {
+            offset: self.pos.offset + size,
+            line: self.pos.line,
+            column: self.pos.column + size,
+        };
+        self.out.column += size;
+        self.pos = pos;
+        self.last = pos;
     }
 
     fn write_literal(&mut self, pos: Position, text: &str) {
@@ -422,7 +426,8 @@ impl<'a, 's> Printer<'a, 's> {
         self.track_open();
         self.last_tok = Token::Ident;
         self.emit(true);
-        self.write_code(self.pos, ident.name);
+        self.layout.text(ident.name.as_bytes());
+        self.end_text(ident.name.len());
     }
 
     fn literal(&mut self, kind: Token, text: &str) {
@@ -453,7 +458,8 @@ impl<'a, 's> Printer<'a, 's> {
         );
         self.last_tok = token;
         self.emit(implied_semi);
-        self.write_code(self.pos, text);
+        self.layout.short_text(token.padded_str(), text.len());
+        self.end_text(text.len());
     }
 
     fn token_blank(&mut self, token: Token) {
@@ -489,9 +495,7 @@ impl<'a, 's> Printer<'a, 's> {
         {
             *line = self.out.line;
         }
-        if next.is_valid() {
-            self.pos = next;
-        }
+        self.start_text(next);
         self.implied_semi = implied_semi;
     }
 

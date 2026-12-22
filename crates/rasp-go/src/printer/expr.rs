@@ -215,6 +215,9 @@ impl<'a, 's> Printer<'a, 's> {
             line = self.line_for(x.pos());
             let previous_size = size;
             size = self.element_size(x, before > 0 && after > 0);
+            if self.abandoned() {
+                return;
+            }
             let new_section = run.breaks_alignment(previous_size, size);
             let needs_linebreak = 0 < previous_line && previous_line < line;
             if index > 0 {
@@ -269,6 +272,7 @@ impl<'a, 's> Printer<'a, 's> {
         }
         let size = self.expr_size(x, LONGEST_LINE);
         if size > LONGEST_LINE {
+            self.broke_line = true;
             return 0;
         }
         match x {
@@ -464,16 +468,17 @@ impl<'a, 's> Printer<'a, 's> {
         }
     }
 
-    fn binary_expr(&mut self, x: &'a BinaryExpr<'s>, lowest: u8, cutoff: u8, depth: i32) {
+    fn binary_expr(&mut self, x: &'a BinaryExpr<'s>, lowest: u8, depth: i32) {
         let precedence = x.op.precedence();
         if precedence < lowest {
+            self.set_pos(x.start);
             self.token(Token::LParen);
             let depth = reduce_depth(depth);
-            self.binary_expr(x, LOWEST_PRECEDENCE, self::cutoff(x, depth), depth);
+            self.binary_expr(x, LOWEST_PRECEDENCE, depth);
             self.token(Token::RParen);
             return;
         }
-        let mut print_blank = precedence < cutoff;
+        let mut print_blank = precedence < cutoff(x, depth);
         self.expr1(&x.x, precedence, depth + depth_increase(&x.x, precedence));
         if print_blank {
             self.blank();
@@ -571,13 +576,11 @@ impl<'a, 's> Printer<'a, 's> {
             _ => false,
         };
         if paren {
+            self.set_pos(x.start);
             self.token(Token::LParen);
         }
         let indented = match &x.fun {
-            Expr::Selector(selector) => {
-                self.set_pos(x.fun.pos());
-                self.selector(selector, depth, true)
-            }
+            Expr::Selector(selector) => self.selector(selector, depth, true),
             fun => {
                 self.expr1(fun, HIGHEST_PRECEDENCE, depth);
                 false
@@ -667,13 +670,16 @@ impl<'a, 's> Printer<'a, 's> {
         if self.abandoned() {
             return;
         }
-        self.set_pos(expr.pos());
         match expr {
-            Expr::Ident(x) => self.word(x),
+            Expr::Ident(x) => {
+                self.set_pos(x.pos);
+                self.word(x);
+            }
             Expr::BasicLit(x) => self.basic_lit(x),
-            Expr::Binary(x) => self.binary_expr(x, lowest, cutoff(x, depth), depth),
+            Expr::Binary(x) => self.binary_expr(x, lowest, depth),
             Expr::KeyValue(x) => self.key_value(x),
             Expr::Star(x) => {
+                self.set_pos(x.star);
                 let paren = UNARY_PRECEDENCE < lowest;
                 if paren {
                     self.token(Token::LParen);
@@ -685,6 +691,7 @@ impl<'a, 's> Printer<'a, 's> {
                 }
             }
             Expr::Unary(x) => {
+                self.set_pos(x.op_pos);
                 if UNARY_PRECEDENCE < lowest {
                     self.token(Token::LParen);
                     self.expr(expr);
@@ -699,6 +706,7 @@ impl<'a, 's> Printer<'a, 's> {
                 if matches!(x.x, Expr::Paren(_)) {
                     self.expr0(&x.x, depth);
                 } else {
+                    self.set_pos(x.lparen);
                     self.token(Token::LParen);
                     self.expr0(&x.x, reduce_depth(depth));
                     self.token_at(x.rparen, Token::RParen);
@@ -719,12 +727,14 @@ impl<'a, 's> Printer<'a, 's> {
             Expr::Call(x) => self.call(x, depth),
             Expr::CompositeLit(x) => self.composite_lit(x, depth),
             Expr::Ellipsis(x) => {
+                self.set_pos(x.pos);
                 self.token(Token::Ellipsis);
                 if let Some(elt) = &x.elt {
                     self.expr(elt);
                 }
             }
             Expr::Array(x) => {
+                self.set_pos(x.lbrack);
                 self.token(Token::LBrack);
                 if let Some(len) = &x.len {
                     self.expr(len);
@@ -733,25 +743,32 @@ impl<'a, 's> Printer<'a, 's> {
                 self.expr(&x.elt);
             }
             Expr::Struct(x) => {
+                self.set_pos(x.pos);
                 self.token(Token::Struct);
                 self.field_list(&x.fields, true);
             }
             Expr::Func(x) => {
+                self.set_pos(x.pos());
                 self.token(Token::Func);
                 self.signature(x);
             }
             Expr::Interface(x) => {
+                self.set_pos(x.pos);
                 self.token(Token::Interface);
                 self.field_list(&x.methods, false);
             }
             Expr::Map(x) => {
+                self.set_pos(x.pos);
                 self.token(Token::Map);
                 self.token(Token::LBrack);
                 self.expr(&x.key);
                 self.token(Token::RBrack);
                 self.expr(&x.value);
             }
-            Expr::Chan(x) => self.chan_type(x),
+            Expr::Chan(x) => {
+                self.set_pos(x.begin);
+                self.chan_type(x);
+            }
         }
     }
 

@@ -1,5 +1,7 @@
 use std::mem;
 
+use crate::token::LONGEST_TOKEN;
+
 use super::ESCAPE;
 
 const TAB_WIDTH: usize = 8;
@@ -269,6 +271,16 @@ impl Layout {
         }
         self.out.extend_from_slice(text);
         self.text_end = self.out.len();
+    }
+
+    pub(super) fn short_text(&mut self, padded: &[u8; LONGEST_TOKEN], length: usize) {
+        if self.mode == Mode::Measured {
+            self.size += mem::take(&mut self.blanks) + length;
+            return;
+        }
+        self.text_end = self.out.len() + length;
+        self.out.extend_from_slice(padded);
+        self.out.truncate(self.text_end);
     }
 
     pub(super) fn escaped(&mut self, text: &[u8]) {
