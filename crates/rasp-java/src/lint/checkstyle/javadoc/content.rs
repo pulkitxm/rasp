@@ -248,9 +248,32 @@ pub fn descriptions(file: &File<'_>, doc: &Doc<'_>, tags: &[&str], found: &mut V
     }
 }
 
-pub fn continuations(file: &File<'_>, doc: &Doc<'_>, offset: usize, found: &mut Vec<Finding>) {
+#[derive(Clone, Copy)]
+pub struct Continuations {
+    pub offset: usize,
+    pub skips_first: bool,
+}
+
+impl Continuations {
+    fn indent(self, line: &str) -> usize {
+        let blanks = |line: &str| line.chars().take_while(|c| is_space(*c)).count();
+        let mut rest = line.chars();
+        if self.skips_first && rest.next().is_some() {
+            1 + blanks(rest.as_str())
+        } else {
+            blanks(line)
+        }
+    }
+}
+
+pub fn continuations(
+    file: &File<'_>,
+    doc: &Doc<'_>,
+    options: Continuations,
+    found: &mut Vec<Finding>,
+) {
     for (index, _) in doc.blocks() {
-        continuation(file, doc, index, offset, found);
+        continuation(file, doc, index, options, found);
     }
 }
 
@@ -343,9 +366,10 @@ fn continuation(
     file: &File<'_>,
     doc: &Doc<'_>,
     block: usize,
-    offset: usize,
+    options: Continuations,
     found: &mut Vec<Finding>,
 ) {
+    let offset = options.offset;
     let mut index = block + 1;
     let last = doc.nodes[block].last;
     let mut filled = HashSet::new();
@@ -385,13 +409,17 @@ fn continuation(
                 .get(asterisk.end as usize..doc.end as usize)
                 .unwrap_or_default();
             let line = end.split(['\n', '\r']).next().unwrap_or_default();
-            let indent = line.chars().take_while(|c| is_space(*c)).count();
             let kind = |at: usize| doc.nodes.get(at).map(|node| node.kind);
-            if indent <= offset
-                && (indent > 0 || kind(index + 1) == Some(Kind::Text))
+            let next = kind(index + 1);
+            let is_first = options.skips_first
+                && matches!(next, Some(Kind::Element(_) | Kind::Inline | Kind::Comment))
+                && !filled.contains(&node.parent)
+                && (node.parent == block || next == Some(Kind::Inline));
+            if options.indent(line) <= offset
+                && (line.starts_with(is_space) || next == Some(Kind::Text) || is_first)
                 && !is_blank(line)
                 && kind(index + 2) != Some(Kind::Block)
-                && !leads_to_code_block(doc, index + 1, filled.contains(&node.parent))
+                && (is_first || !leads_to_code_block(doc, index + 1, filled.contains(&node.parent)))
             {
                 let message =
                     format!("Indent the continuation of a block tag by at least {offset} spaces");
