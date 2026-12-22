@@ -339,7 +339,10 @@ fn uv_sources_say_where_a_package_is_and_not_that_it_is_needed() {
     let graph = graph(root);
     assert_eq!(names(&package(&graph, "all")["dependencies"]), ["api"]);
     assert_eq!(names(&package(&graph, "api")["dependencies"]), ["core"]);
-    assert!(names(&package(&graph, "core")["dependencies"]).is_empty());
+    assert_eq!(
+        package(&graph, "core")["dependencies"],
+        serde_json::json!([])
+    );
 }
 
 #[test]
