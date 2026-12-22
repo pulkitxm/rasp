@@ -377,6 +377,14 @@ fn collect(
     found
 }
 
+fn notes(notes: &[String]) {
+    use std::io::Write as _;
+    let mut err = std::io::stderr().lock();
+    for note in notes {
+        drop(writeln!(err, "warning: {note}"));
+    }
+}
+
 fn reason(output: &Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     if !stderr.is_empty() {
@@ -770,10 +778,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&kotlin::KTLINT],
     },
     Ecosystem {
-        name: "terraform",
-        tools: &[&terraform::TFLINT],
-    },
-    Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_FORMAT, &cfamily::CLANG_TIDY],
     },
@@ -830,7 +834,10 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
-    ("terraform", "a Terraform formatter, compiled into rasp"),
+    (
+        "terraform",
+        "a Terraform formatter and linter, compiled into rasp",
+    ),
     (
         "protobuf",
         "a Protocol Buffers formatter, compiled into rasp",
