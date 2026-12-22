@@ -30,7 +30,7 @@ fn crc32(data: &[u8]) -> u32 {
 
 fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<String>> {
     let raw = fs::read_to_string(path).ok()?;
-    let src = Source::new(path, raw);
+    let src = Source::decode(path, raw.into_bytes()).ok()?;
     let parsed = parse(&src, config.target_ruby_version());
     if parsed.error.is_some() {
         return None;
@@ -65,11 +65,14 @@ fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<Stri
             if env::var_os("SHOW").is_some() {
                 fs::write(env::var_os("SHOW").expect("path"), &fixed).expect("write");
             }
-            text.push(format!(
-                "fixed {} {}\n",
-                fixed.chars().count(),
-                crc32(fixed.as_bytes())
-            ));
+            let binary: Option<Vec<u8>> = src
+                .binary()
+                .map(|_| fixed.chars().map(|c| c as u8).collect());
+            let (length, bytes) = binary.as_deref().map_or_else(
+                || (fixed.chars().count(), fixed.as_bytes()),
+                |bytes| (bytes.len(), bytes),
+            );
+            text.push(format!("fixed {length} {}\n", crc32(bytes)));
         }
         out.push(text.concat());
     }
