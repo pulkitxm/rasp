@@ -194,17 +194,14 @@ fn write_relative_selector<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
-    let flat_len: usize = complex
-        .children
-        .iter()
-        .map(|child| match child {
-            ComplexSelectorChild::CompoundSelector(compound) => {
-                compound.children.iter().map(|simple| selector_parts(simple, source)).sum()
-            }
+    let mut flat_len = usize::from(leading.is_some());
+    for child in complex.children {
+        flat_len += match child {
+            ComplexSelectorChild::CompoundSelector(compound) => compound.children.len(),
             ComplexSelectorChild::Combinator(_) => 1,
-        })
-        .sum();
-    let should_indent = flat_len + usize::from(leading.is_some()) > 2;
+        };
+    }
+    let should_indent = flat_len > 2 || flat_len + extra_selector_parts(complex, source) > 2;
 
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         if let Some(combinator) = leading {
@@ -229,21 +226,30 @@ fn write_relative_selector<'a>(
     }
 }
 
-fn selector_parts(simple: &SimpleSelector<'_>, source: SourceText<'_>) -> usize {
+fn extra_selector_parts(complex: &ComplexSelector<'_>, source: SourceText<'_>) -> usize {
+    let compounds = complex.children.iter().filter_map(|child| match child {
+        ComplexSelectorChild::CompoundSelector(compound) => Some(compound),
+        ComplexSelectorChild::Combinator(_) => None,
+    });
+    compounds.flat_map(|compound| compound.children).map(|simple| extra_parts(simple, source)).sum()
+}
+
+fn extra_parts(simple: &SimpleSelector<'_>, source: SourceText<'_>) -> usize {
     let (name, has_marker) = match simple {
         SimpleSelector::Class(class) => (Some(&class.name), true),
         SimpleSelector::Id(id) => (Some(&id.name), true),
         SimpleSelector::Nesting(nesting) => (nesting.suffix.as_ref(), true),
         SimpleSelector::Type(TypeSelector::TagName(tag)) => (Some(&tag.name.name), false),
-        _ => (None, true),
+        _ => return 0,
     };
-    let Some(name) = name else { return 1 };
-    let raw = source.text_for(&to_span(name.span()));
-    let escaped = raw.matches("\\.").count() + raw.matches("\\#").count();
-    let InterpolableIdent::LessInterpolated(name) = name else { return 1 + escaped };
+    let Some(name) = name else { return 0 };
+    let raw = source.text_for(&to_span(name.span())).as_bytes();
+    let escaped = raw.windows(2).filter(|pair| matches!(*pair, b"\\." | b"\\#")).count();
+    let InterpolableIdent::LessInterpolated(name) = name else { return escaped };
     let is_static = |part: &_| matches!(part, LessInterpolatedIdentElement::Static(_));
     let interpolated = name.elements.iter().filter(|part| !is_static(part)).count();
-    escaped + interpolated + usize::from(has_marker || name.elements.first().is_some_and(is_static))
+    let has_first = has_marker || name.elements.first().is_some_and(is_static);
+    (escaped + interpolated).saturating_sub(usize::from(!has_first))
 }
 
 /// Mirrors Prettier's `selector-combinator`.
