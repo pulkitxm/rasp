@@ -13,8 +13,11 @@ derived from these projects, which are licensed under the Apache License, Versio
 - cel-go v0.33.4, for `src/buf/cel`
   https://github.com/google/cel-go
   Copyright 2018-2026 Google LLC
-- protovalidate-go v1.4.1, for `src/buf/cel`
+- protovalidate-go v1.4.1, for `src/buf/cel` and `src/buf/check/validate`
   https://github.com/bufbuild/protovalidate-go
+  Copyright 2023-2026 Buf Technologies, Inc.
+- protovalidate, for the rules in `src/buf/check/validate/standard.txt`
+  https://github.com/bufbuild/protovalidate
   Copyright 2023-2026 Buf Technologies, Inc.
 
 The code was changed: it was rewritten in Rust. `proto` keeps only the behaviour of

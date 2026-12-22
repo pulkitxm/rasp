@@ -4,7 +4,11 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+mod translate;
+
 use regex::Regex;
+
+pub(super) use translate::compile;
 
 const MAX_REPEAT: u64 = 1000;
 const MAX_CHARACTER: u32 = 0x0010_ffff;

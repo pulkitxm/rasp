@@ -6,6 +6,8 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::BTreeMap;
 
+use serde_yaml_ng::Value;
+
 use super::path::{ROOT, contains, extension, normalize, parent, relative};
 use super::rules::{Selection, Version, select};
 use super::yaml::{Table, parse};
@@ -33,8 +35,10 @@ const BREAKING_KEYS: &[&str] = &[
 
 #[derive(Debug, Clone)]
 pub(super) struct Lint {
+    pub(super) version: Version,
     pub(super) rules: Result<Selection, String>,
     pub(super) ignore: Vec<String>,
+    pub(super) lenient: bool,
     pub(super) comment_ignores: bool,
     pub(super) zero_suffix: String,
     pub(super) service_suffix: String,
@@ -61,6 +65,12 @@ pub(super) struct Module {
     pub(super) name: String,
     pub(super) roots: Vec<Root>,
     pub(super) lint: Option<Lint>,
+    pub(super) uses: Vec<String>,
+}
+
+struct Ignores {
+    whole: Vec<String>,
+    only: Vec<(String, Vec<String>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +83,7 @@ pub(super) struct Config {
 }
 
 struct Section<'v> {
+    kind: &'static str,
     table: Table<'v>,
     module: &'v str,
     strict: bool,
@@ -146,29 +157,46 @@ impl Section<'_> {
         Ok(output)
     }
 
-    fn lint(&self, version: Version) -> Result<Option<Lint>, String> {
-        let table = &self.table;
+    fn ignores(&self) -> Result<Option<Ignores>, String> {
+        let (table, kind) = (&self.table, self.kind);
         let raw = table.list("ignore")?;
         for path in &raw {
             let path =
-                normalize(path).map_err(|error| format!("lint.ignore: invalid path: {error}"))?;
+                normalize(path).map_err(|error| format!("{kind}.ignore: invalid path: {error}"))?;
             if path == self.module {
                 return Ok(None);
             }
         }
-        let ignore = unique_paths(self.paths("lint.ignore", &raw)?, "ignore")?;
-        let mut ignore_only = Vec::new();
+        let whole = unique_paths(self.paths(&format!("{kind}.ignore"), &raw)?, "ignore")?;
+        let mut only = Vec::new();
         for (id, paths) in table.lists("ignore_only")? {
-            let paths = self.paths("lint.ignore_only", &paths)?;
+            let paths = self.paths(&format!("{kind}.ignore_only"), &paths)?;
             if !paths.is_empty() {
-                ignore_only.push((id, unique_paths(paths, "ignore_only path")?));
+                only.push((id, unique_paths(paths, "ignore_only path")?));
             }
         }
+        Ok(Some(Ignores { whole, only }))
+    }
+
+    fn uses(&self) -> Result<Vec<String>, String> {
+        if self.ignores()?.is_none() {
+            return Ok(Vec::new());
+        }
+        let mut uses = self.table.list("use")?;
+        uses.sort();
+        Ok(uses)
+    }
+
+    fn lint(&self, version: Version) -> Result<Option<Lint>, String> {
+        let table = &self.table;
+        let Some(Ignores { whole, only }) = self.ignores()? else {
+            return Ok(None);
+        };
         let rules = select(
             version,
             &table.list("use")?,
             &table.list("except")?,
-            &ignore_only,
+            &only,
             self.lenient,
         );
         if table.flag("disable_builtin")? {
@@ -187,8 +215,10 @@ impl Section<'_> {
             }
         };
         Ok(Some(Lint {
+            version,
             rules,
-            ignore,
+            ignore: whole,
+            lenient: self.lenient,
             comment_ignores,
             zero_suffix: or(table.text("enum_zero_value_suffix")?, "_UNSPECIFIED"),
             service_suffix: or(table.text("service_suffix")?, "Service"),
@@ -201,15 +231,21 @@ impl Section<'_> {
     }
 }
 
-fn lint_table<'v>(owner: &Table<'v>, version: Version) -> Result<Table<'v>, String> {
+fn tables<'v>(owner: &Table<'v>, version: Version) -> Result<[Table<'v>; 2], String> {
     let extra = if version == Version::V2 {
         "disallow_comment_ignores"
     } else {
         "allow_comment_ignores"
     };
     let known: Vec<&str> = LINT_KEYS.iter().copied().chain([extra]).collect();
-    owner.table("breaking")?.only(BREAKING_KEYS)?;
-    owner.table("lint")?.only(&known)
+    let breaking = owner.table("breaking")?.only(BREAKING_KEYS)?;
+    Ok([owner.table("lint")?.only(&known)?, breaking])
+}
+
+fn all_uses(lint: &Section<'_>, breaking: &Section<'_>) -> Result<Vec<String>, String> {
+    let mut uses = lint.uses()?;
+    uses.extend(breaking.uses()?);
+    Ok(uses)
 }
 
 fn check_name(name: &str) -> Result<(), String> {
@@ -272,19 +308,23 @@ fn read_early(table: Table<'_>, version: Version) -> Result<Config, String> {
             roots.join(" ")
         ));
     }
-    let section = Section {
-        table: lint_table(&table, version)?,
+    let [lint, breaking] = tables(&table, version)?;
+    let section = |kind, table| Section {
+        kind,
+        table,
         module: ROOT,
         strict: true,
         lenient: false,
     };
+    let (lint, breaking) = (section("lint", lint), section("breaking", breaking));
     Ok(Config {
         version,
         modules: vec![Module {
             dir: ROOT.to_owned(),
             name,
             roots: split_roots(&roots, &build.list("excludes")?)?,
-            lint: section.lint(version)?,
+            lint: lint.lint(version)?,
+            uses: all_uses(&lint, &breaking)?,
         }],
         deps: table.list("deps")?,
         plugins: 0,
@@ -343,6 +383,26 @@ fn module_paths(table: &Table<'_>, dir: &str) -> Result<Root, String> {
     })
 }
 
+fn module_table(item: &Value) -> Result<Table<'_>, String> {
+    Table::new("modules", item)?.only(&["path", "name", "includes", "excludes", "lint", "breaking"])
+}
+
+fn own_section<'v>(
+    kind: &'static str,
+    [own, shared]: [Table<'v>; 2],
+    module: &'v str,
+    lenient: bool,
+) -> Section<'v> {
+    let strict = !own.is_empty();
+    Section {
+        kind,
+        table: if strict { own } else { shared },
+        module,
+        strict,
+        lenient,
+    }
+}
+
 fn read_v2(table: Table<'_>) -> Result<Config, String> {
     let table = table.only(&[
         "version", "name", "modules", "deps", "lint", "breaking", "plugins", "policies",
@@ -355,42 +415,40 @@ fn read_v2(table: Table<'_>) -> Result<Config, String> {
     }
     let mut modules = Vec::new();
     let lenient = !table.items("plugins")?.is_empty();
-    let whole = Section {
-        table: lint_table(&table, Version::V2)?,
+    let [lint, breaking] = tables(&table, Version::V2)?;
+    let section = |kind, table| Section {
+        kind,
+        table,
         module: ROOT,
         strict: false,
         lenient,
     };
-    if !whole.table.is_empty() {
-        whole.lint(Version::V2)?;
+    let (whole, whole_breaking) = (section("lint", lint), section("breaking", breaking));
+    for item in items {
+        tables(&module_table(item)?, Version::V2)?;
     }
     for item in items {
-        let item = Table::new("modules", item)?
-            .only(&["path", "name", "includes", "excludes", "lint", "breaking"])?;
+        let item = module_table(item)?;
         let path = item.text("path")?;
         let dir = normalize(if path.is_empty() { ROOT } else { &path })
             .map_err(|error| format!("invalid module path: {error}"))?;
         let name = item.text("name")?;
         check_name(&name)?;
         let root = module_paths(&item, &dir)?;
-        let own = lint_table(&item, Version::V2)?;
-        let strict = !own.is_empty();
-        let section = Section {
-            table: if strict {
-                own
-            } else {
-                lint_table(&table, Version::V2)?
-            },
-            module: &dir,
-            strict,
-            lenient,
-        };
-        let lint = section.lint(Version::V2)?;
+        let [own, own_breaking] = tables(&item, Version::V2)?;
+        let [shared, shared_breaking] = tables(&table, Version::V2)?;
+        let own = own_section("lint", [own, shared], &dir, lenient);
+        let lint = own.lint(Version::V2)?;
+        let uses = all_uses(
+            &own,
+            &own_section("breaking", [own_breaking, shared_breaking], &dir, lenient),
+        )?;
         modules.push(Module {
             dir,
             name,
             roots: vec![root],
             lint,
+            uses,
         });
     }
     if modules.is_empty() {
@@ -399,7 +457,11 @@ fn read_v2(table: Table<'_>) -> Result<Config, String> {
             name,
             roots: split_roots(&[], &[])?,
             lint: whole.lint(Version::V2)?,
+            uses: all_uses(&whole, &whole_breaking)?,
         });
+    } else {
+        whole.ignores()?;
+        whole_breaking.ignores()?;
     }
     Ok(Config {
         version: Version::V2,
