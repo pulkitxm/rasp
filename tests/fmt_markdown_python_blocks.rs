@@ -207,6 +207,7 @@ fn a_fragment_that_would_become_a_tuple_stays_as_written() {
     for text in [
         "# Title\n\n```python\n(\"hello\", ['ui.example.hello']),\n```\n",
         "# Title\n\n```python\ntimeout=30,\nretries=2,  # per call\n```\n",
+        "# Title\n\n```python\n    timeout=30,\n    retries=2,\n```\n",
         "# Title\n\n```python\nname: str = 'x',\n```\n",
         "- item\n\n  ```python\n  'a',\n  'b',\n  ```\n",
         "# Title\n\n```python\n'#fff',\n```\n",

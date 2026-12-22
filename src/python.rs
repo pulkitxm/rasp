@@ -397,6 +397,7 @@ fn is_fragment(code: &str) -> bool {
     if !code.contains(',') {
         return false;
     }
+    let code = &*ruff_python_trivia::textwrap::dedent(code);
     ruff_python_parser::parse_module(code).is_ok_and(|parsed| {
         parsed.syntax().body.iter().any(|statement| {
             let value = match statement {
