@@ -2,6 +2,7 @@ use super::checker::{Checker, Parent, Task};
 use super::levels::{Levels, STEP, WRAP};
 use crate::ast::{Class, ClassKind, Data, Id, Method};
 use crate::token::{Keyword, TokenKind};
+use std::rc::Rc;
 
 impl Checker<'_, '_> {
     pub fn members(&mut self, members: &[Id], levels: &Levels) {
@@ -38,7 +39,7 @@ impl Checker<'_, '_> {
         let close = self.right_brace(id);
         if let Some(open) = self.token_in(self.start(id), self.end(id), TokenKind::LeftBrace) {
             let inner = self.braces(open, close, levels);
-            self.block_children(id, open, close, &inner);
+            self.block_children(id, open, close, &inner, false);
         }
     }
 
@@ -53,11 +54,16 @@ impl Checker<'_, '_> {
             return;
         };
         self.annotations(variable.modifiers);
-        let parent = Parent {
+        let parent = Rc::new(Parent {
             line: usize::MAX,
+            same: levels.clone(),
+            call: levels.clone(),
             levels: levels.plus(WRAP),
+            direct: levels.plus(WRAP),
             lambda: levels.plus(WRAP),
-        };
+            extra: None,
+            is_call: true,
+        });
         for id in args {
             self.nested(*id, &parent);
         }
@@ -117,11 +123,7 @@ impl Checker<'_, '_> {
             skip.extend(self.exclusions(*id));
         }
         self.wrapped(start, self.end(id), &skip, WRAP);
-        let parent = Parent {
-            line: self.line(start),
-            levels: Levels::one(self.line_column(start) + STEP),
-            lambda: Levels::one(self.line_column(start) + WRAP),
-        };
+        let parent = self.parent(start, &Levels::one(self.line_column(start) + STEP), 0);
         for id in args {
             self.nested(*id, &parent);
         }
@@ -213,18 +215,14 @@ impl Checker<'_, '_> {
             }
         }
         if let Some(value) = method.default_value {
-            let parent = Parent {
-                line: self.line(self.start(value)),
-                levels: levels.plus(WRAP),
-                lambda: Levels::one(base + WRAP),
-            };
+            let parent = self.parent(self.start(value), levels, WRAP);
             self.nested(value, &parent);
         }
         if let Some(body) = method.body {
             let open = self.start(body);
             let close = self.right_brace(body);
             let inner = self.braces(open, close, levels);
-            self.block_children(body, open, close, &inner);
+            self.block_children(body, open, close, &inner, false);
         }
     }
 
@@ -281,11 +279,7 @@ impl Checker<'_, '_> {
             .unwrap_or_default();
         self.wrapped_from(self.line_column(start), from, self.end(id), &skip, WRAP);
         if let Some(init) = variable.init {
-            let parent = Parent {
-                line: self.line(name),
-                levels: levels.plus(WRAP),
-                lambda: Levels::one(self.line_column(name) + WRAP),
-            };
+            let parent = self.parent(name, levels, WRAP);
             self.nested(init, &parent);
         }
     }

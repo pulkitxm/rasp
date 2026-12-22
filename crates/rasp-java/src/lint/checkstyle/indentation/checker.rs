@@ -1,20 +1,26 @@
-use super::levels::Levels;
+use super::levels::{Levels, WRAP};
 use crate::ast::{Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
+use std::rc::Rc;
 
 #[derive(Debug, Clone)]
 pub(super) struct Parent {
     pub line: usize,
+    pub same: Levels,
+    pub call: Levels,
     pub levels: Levels,
+    pub direct: Levels,
     pub lambda: Levels,
+    pub extra: Option<Levels>,
+    pub is_call: bool,
 }
 
 #[derive(Debug)]
 pub(super) enum Task {
     Statement(Id, Levels),
     Member(Id, Levels),
-    Nested(Id, Parent),
+    Nested(Id, Rc<Parent>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -78,6 +84,19 @@ impl<'a, 's> Checker<'a, 's> {
         let node = &self.file.ast[id];
         self.exact(node.start, &Levels::one(0));
         self.wrapped(node.start, node.end, &[], 4);
+    }
+
+    pub fn parent(&self, at: u32, levels: &Levels, step: i32) -> Rc<Parent> {
+        Rc::new(Parent {
+            line: self.line(at),
+            same: levels.clone(),
+            call: levels.clone(),
+            levels: levels.clone(),
+            direct: levels.plus(step),
+            lambda: Levels::one(self.line_column(at) + WRAP),
+            extra: None,
+            is_call: false,
+        })
     }
 
     pub fn start(&self, id: Id) -> u32 {
