@@ -631,36 +631,24 @@ impl Checker<'_, '_> {
     fn lambda(&mut self, id: Id, body: Id, parent: &Parent) {
         let start = self.start(id);
         let column = self.line_column(start);
-        let constant = self
-            .constant_around(start)
-            .filter(|_| !parent.is_call)
-            .map(|at| Levels::one(self.line_column(at) + self.by.wrap));
-        let levels = if let Some(constant) = constant {
-            constant
-        } else if self.line(start) == parent.line {
-            let own = Levels::one(column);
-            match &parent.extra {
-                Some(extra) => own.union(extra),
-                None => own,
-            }
-        } else if !self.is_first(start) && !parent.is_call {
-            let owner = self.file.parent(id).map(|owner| self.file.data(owner));
-            let is_inside = matches!(
-                owner,
-                Some(
-                    Data::Conditional { .. }
-                        | Data::Binary { .. }
-                        | Data::TypeCast { .. }
-                        | Data::Parenthesized { .. }
-                )
-            );
-            Levels::one(if is_inside {
-                column
+        let constant = self.constant_around(start);
+        let levels = if parent.is_call {
+            if self.line(start) == parent.line {
+                let own = Levels::one(column);
+                match &parent.extra {
+                    Some(extra) => own.union(extra),
+                    None => own,
+                }
             } else {
-                self.head_column(parent.line)
-            })
+                parent.lambda.clone()
+            }
+        } else if let Some(constant) = constant {
+            Levels::one(self.line_column(constant) + self.by.wrap)
         } else {
-            parent.lambda.clone()
+            let step = if self.is_first(start) { self.by.wrap } else { 0 };
+            let owner = self.owner_mark(id);
+            let head = owner.map_or(self.head_column(parent.line), |at| self.line_column(at));
+            Levels::one(head + step)
         };
         let wrapped = levels.plus(self.by.wrap);
         let mut fits = self.aligned(start, &levels);
@@ -689,6 +677,28 @@ impl Checker<'_, '_> {
                     .clone()
             });
             self.nested(body, &inner, Place::Plain);
+        }
+    }
+
+    fn owner_mark(&self, id: Id) -> Option<u32> {
+        let mut id = self.file.parent(id)?;
+        while let Data::Parenthesized { .. } = self.file.data(id) {
+            id = self.file.parent(id)?;
+        }
+        match self.file.data(id) {
+            Data::Variable(variable) => {
+                let assign = self.file.previous(self.start(variable.init?));
+                assign.map(|token| token.start)
+            }
+            Data::NewArray { .. } => self.array_open(id),
+            Data::NewClass { .. } => Some(self.new_start(id)),
+            Data::Binary { .. }
+            | Data::Conditional { .. }
+            | Data::Assignment { .. }
+            | Data::CompoundAssignment { .. }
+            | Data::TypeCast { .. }
+            | Data::Lambda { .. } => Some(mark(self.file, id)),
+            _ => None,
         }
     }
 
