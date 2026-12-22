@@ -449,6 +449,49 @@ impl Scanner<'_> {
         Ok(())
     }
 
+    fn hex_digits(&self, from: usize) -> usize {
+        self.bytes
+            .get(self.at + from..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|byte| byte.is_ascii_hexdigit())
+            .count()
+    }
+
+    fn code_point(&self, from: usize, digits: usize) -> u32 {
+        self.bytes
+            .iter()
+            .skip(self.at + from)
+            .take(digits)
+            .filter_map(|&byte| char::from(byte).to_digit(16))
+            .fold(0, |value, digit| value * 16 + digit)
+    }
+
+    fn check_escape(&self) -> Result<()> {
+        match (self.byte(0), self.byte(1)) {
+            (Some(b'x'), _) if self.hex_digits(1) < 2 => {
+                self.error("an escape sequence '\\x' must be followed by 2 hexadecimal digits")
+            }
+            (Some(b'u'), Some(b'{')) => {
+                let digits = self.hex_digits(2);
+                if !matches!(digits, 1..=6) || self.byte(2 + digits) != Some(b'}') {
+                    return self.error(
+                        "an escape sequence '\\u{' must be followed by 1 to 6 hexadecimal digits \
+                         and a '}'",
+                    );
+                }
+                if self.code_point(2, digits) > 0x10_FFFF {
+                    return self.error("the escape sequence is not a valid Unicode code point");
+                }
+                Ok(())
+            }
+            (Some(b'u'), _) if self.hex_digits(1) < 4 => {
+                self.error("an escape sequence '\\u' must be followed by 4 hexadecimal digits")
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn string_part(&mut self, quote: Quote, start: usize) -> Result<()> {
         let mut start = start;
         loop {
@@ -464,6 +507,7 @@ impl Scanner<'_> {
                     if matches!(self.byte(0), Some(b'\n' | b'\r') | None) {
                         continue;
                     }
+                    self.check_escape()?;
                     self.at += 1;
                 }
                 Some(b'$') => {
