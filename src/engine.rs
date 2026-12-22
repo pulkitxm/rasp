@@ -425,7 +425,7 @@ fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
-                && (in_source_tree(start, dir) || is_jvm_package(dir)))
+                && (in_source_tree(start, dir) || is_jvm_package(dir) || holds_source(dir)))
             && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir)))
             || (!vendored && is_vendored(dir))
     }) || is_virtualenv(dir)
@@ -442,6 +442,23 @@ pub(crate) fn is_vendored(dir: &Path) -> bool {
     dir.file_name()
         .is_some_and(|name| VENDORED.contains(&name.to_string_lossy().as_ref()))
         && !is_jvm_package(dir)
+}
+
+fn holds_source(dir: &Path) -> bool {
+    if dir.join("CACHEDIR.TAG").is_file() {
+        return false;
+    }
+    dir.join("Cargo.toml").is_file()
+        || std::fs::read_dir(dir).is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                let path = entry.path();
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    return path.join("Cargo.toml").is_file();
+                }
+                path.extension()
+                    .is_some_and(|ext| ext == "rs" || ext == "swift" || ext == "dart")
+            })
+        })
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {

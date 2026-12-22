@@ -132,3 +132,51 @@ fn a_java_or_kotlin_package_with_a_vendored_name_is_source() {
         assert!(!text.contains(rel), "{rel}:\n{text}");
     }
 }
+
+#[test]
+fn an_output_folder_with_rust_swift_or_dart_source_is_checked() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    let manifest = "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    for (rel, text) in [
+        (".git/HEAD", ""),
+        ("app/build/helper.rs", "pub fn  help() {}\n"),
+        ("app/build/data.json", UNFORMATTED_JSON),
+        ("build/tool/Cargo.toml", manifest),
+        ("build/tool/data.json", UNFORMATTED_JSON),
+        ("tests/coverage/data.json", UNFORMATTED_JSON),
+        ("tests/coverage/case.swift", ""),
+        ("lib/target/data.json", UNFORMATTED_JSON),
+        ("lib/target/target.dart", ""),
+        ("xtask/coverage/Cargo.toml", manifest),
+        ("xtask/coverage/data.json", UNFORMATTED_JSON),
+        ("site/build/data.json", UNFORMATTED_JSON),
+        ("site/coverage/data.json", UNFORMATTED_JSON),
+        ("target/debug/data.json", UNFORMATTED_JSON),
+        ("target/CACHEDIR.TAG", ""),
+        ("target/probe/Cargo.toml", manifest),
+        ("target/probe/data.json", UNFORMATTED_JSON),
+    ] {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap_or_else(|error| panic!("{error}"));
+        }
+        std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+    }
+    let text = check(root, &["."]);
+    for source in [
+        "app/build",
+        "build/tool",
+        "tests/coverage",
+        "lib/target",
+        "xtask/coverage",
+    ] {
+        assert!(
+            text.contains(&format!("{source}/data.json")),
+            "{source}: {text}"
+        );
+    }
+    for output in ["site/build", "site/coverage", "target/debug", "target/probe"] {
+        assert!(!text.contains(output), "{output}: {text}");
+    }
+}
