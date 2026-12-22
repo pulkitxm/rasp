@@ -36,7 +36,7 @@ fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<Stri
         return None;
     }
     let file = SourceFile::new(&src, Some(&parsed.tree), &parsed.tokens, &parsed.comments);
-    let comments = CommentConfig::new(&file, &AllCops, &Vec::new, config);
+    let comments = CommentConfig::new(&file, &AllCops, config);
     let options = Options {
         autocorrect: true,
         ..Options::default()

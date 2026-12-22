@@ -90,14 +90,7 @@ impl Session<'_> {
             return Err(error);
         }
         let file = SourceFile::new(&src, Some(&parsed.tree), &parsed.tokens, &parsed.comments);
-        let disabled = || {
-            cops::names()
-                .iter()
-                .copied()
-                .filter(|name| !self.config.status(name).is_true())
-                .collect()
-        };
-        let comments = CommentConfig::new(&file, &AllCops, &disabled, self.config);
+        let comments = CommentConfig::new(&file, &AllCops, self.config);
         Ok(visit(&file, &comments, self.config))
     }
 

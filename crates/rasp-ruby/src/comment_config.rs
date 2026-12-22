@@ -207,12 +207,7 @@ impl<'a> Walk<'a, '_> {
 
 impl<'a> CommentConfig<'a> {
     #[must_use]
-    pub fn new(
-        file: &SourceFile<'a>,
-        registry: &dyn Registry,
-        disabled: &dyn Fn() -> Vec<&'static str>,
-        config: &Config,
-    ) -> Self {
+    pub fn new(file: &SourceFile<'a>, registry: &dyn Registry, config: &Config) -> Self {
         let all: Vec<_> = directives(file)
             .into_iter()
             .filter(|d| d.mode.is_some() || d.cops.is_some())
@@ -222,12 +217,14 @@ impl<'a> CommentConfig<'a> {
         }
         let mut detached = Vec::new();
         let mut opt_in: Vec<String> = Vec::new();
-        let analyses = disabled()
-            .into_iter()
+        let analyses = registry
+            .names()
+            .iter()
+            .filter(|name| !config.status(name).is_true())
             .map(|name| {
                 let start = Some((START, None));
                 let ranges = Vec::new();
-                (name.to_owned(), Analysis { ranges, start })
+                ((*name).to_owned(), Analysis { ranges, start })
             })
             .collect();
         let mut walk = Walk {
