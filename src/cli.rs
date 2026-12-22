@@ -551,8 +551,10 @@ fn human_bytes(bytes: u64) -> String {
 }
 
 pub(crate) fn git_files(root: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
+    let (command, rest) = args.split_first().context("no git command")?;
     let output = std::process::Command::new("git")
-        .args(args)
+        .args([command, "-z"])
+        .args(rest)
         .current_dir(root)
         .output()
         .context("cannot run git")?;
@@ -564,9 +566,8 @@ pub(crate) fn git_files(root: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
         );
     }
     Ok(String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(|l| root.join(l))
+        .split_terminator('\0')
+        .map(|name| root.join(name))
         .collect())
 }
 
@@ -697,12 +698,19 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
     for note in &outcome.notes {
         writeln!(err, "warning: {note}")?;
     }
+    for failure in &outcome.failed {
+        writeln!(err, "rasp: {}", failure.message)?;
+    }
     drop(err);
-    let mut out = std::io::stdout().lock();
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     if args.quiet {
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     } else {
         output::render(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
+    }
+    out.flush()?;
+    if !outcome.failed.is_empty() {
+        return Ok(ExitCode::from(2));
     }
     let failed = outcome.count(Severity::Error) > 0
         || (args.deny_warnings && outcome.count(Severity::Warn) > 0);
@@ -944,16 +952,10 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
     let ruff = python::parse(python::Mode::Check, &ruff_rest, &setup.overrides);
-    let script = oxlint::parse(&script_rest).map(|mut script| {
-        if !setup.config.files.vendored {
-            let inside: Vec<PathBuf> = lint_targets(&setup)
-                .iter()
-                .filter_map(|target| target.strip_prefix(&setup.cwd).ok().map(Path::to_path_buf))
-                .collect();
-            script.ignore_dirs(&inside, engine::VENDORED);
-        }
-        script
-    });
+    if !setup.config.files.vendored {
+        oxlint::skip_vendored();
+    }
+    let script = oxlint::parse(&script_rest);
     let (ruff, mut script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let (python, scripts) = languages(std::slice::from_ref(&setup.cwd));
@@ -1334,7 +1336,7 @@ fn engine_reports(
             .collect();
         let mut script = script.as_json(&args)?;
         if pick_scripts(setup, only.as_ref(), &mut script) {
-            codes.push(oxlint::run_into(script, &mut json)?);
+            codes.push(script_report(setup, script, &mut json)?);
         }
     }
     if let Some(first) = ruff {
@@ -1370,6 +1372,20 @@ fn engine_reports(
         json: String::from_utf8(json)
             .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()),
     })
+}
+
+fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -> Result<u8> {
+    let error = match oxlint::run_into(script, out) {
+        Ok(code) => return Ok(code),
+        Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
+    };
+    writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+    let outcome = engine::Outcome {
+        failed: vec![engine::ToolFailure::new("oxlint", &error)],
+        ..engine::Outcome::default()
+    };
+    output::render(out, Format::Json, &outcome, &setup.root.to_string_lossy())?;
+    Ok(2)
 }
 
 fn merged_lint(
@@ -1487,13 +1503,14 @@ fn lint_to_file(
         ..engine::Outcome::default()
     };
     let target = setup.cwd.join(path);
-    let mut file = std::fs::File::create(&target)
-        .with_context(|| format!("cannot write {}", path.display()))?;
+    let mut report = Vec::new();
     if matches!(format, Format::Pretty) {
-        output::pretty(&mut file, &outcome, Style { color: false })?;
+        output::pretty(&mut report, &outcome, Style { color: false })?;
     } else {
-        output::render(&mut file, format, &outcome, &setup.root.to_string_lossy())?;
+        output::render(&mut report, format, &outcome, &setup.root.to_string_lossy())?;
     }
+    crate::write::replace(&target, report)
+        .with_context(|| format!("cannot write {}", path.display()))?;
     output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
     Ok(ExitCode::from(code))
 }
@@ -1574,6 +1591,7 @@ impl External {
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
+                    || error.is::<engine::Unsaved>()
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -1585,6 +1603,10 @@ impl External {
         for (linter, failure) in &skipped {
             if let Some(file) = failure.downcast_ref::<tools::FileFailure>() {
                 writeln!(err, "warning: {}", first_line(&file.to_string()))?;
+                continue;
+            }
+            if let Some(fixer) = failure.downcast_ref::<tools::FixFailure>() {
+                writeln!(err, "warning: {}", first_line(&fixer.to_string()))?;
                 continue;
             }
             writeln!(
@@ -1607,7 +1629,7 @@ impl External {
     }
 }
 
-fn first_line(text: &str) -> String {
+fn without_colors(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -1622,6 +1644,10 @@ fn first_line(text: &str) -> String {
         }
     }
     plain
+}
+
+fn first_line(text: &str) -> String {
+    without_colors(text)
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
@@ -1750,10 +1776,15 @@ fn lint_with(
     if let Some(mut script) = script
         && pick_scripts(&setup, only.as_ref(), &mut script)
     {
-        if std::env::var_os(LINT_JSON).is_some() {
+        codes.push(if std::env::var_os(LINT_JSON).is_some() {
             script.accept_no_files();
-        }
-        codes.push(oxlint::run(script)?);
+            let mut json = Vec::new();
+            let code = script_report(&setup, script, &mut json)?;
+            std::io::stdout().lock().write_all(&json)?;
+            code
+        } else {
+            oxlint::run(script)?
+        });
     }
     if let Some(first) = ruff {
         let mut setup = setup;
@@ -2208,6 +2239,16 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     Ok(combine(&codes))
 }
 
+fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
+    if level >= LogLevel::Warn {
+        let mut err = std::io::stderr().lock();
+        for note in &report.notes {
+            writeln!(err, "warning: {note}")?;
+        }
+    }
+    Ok(())
+}
+
 fn format_web(
     prepared: &Prepared,
     flags: &WebFlags,
@@ -2225,7 +2266,10 @@ fn format_web(
                 }
                 Ok(code)
             }
-            Native::Report(report) => fmt_json(&prepared.root, captured, &report, style),
+            Native::Report(report) => {
+                warn_notes(&report, flags.level())?;
+                fmt_json(&prepared.root, captured, &report, style)
+            }
         };
     }
     let others = match &native {
@@ -2245,13 +2289,9 @@ fn format_web(
         Native::Report(report) => report,
     };
     let dry = flags.dry();
+    warn_notes(&report, level)?;
     let mut out = std::io::stdout().lock();
     let mut err = std::io::stderr().lock();
-    if level >= LogLevel::Warn {
-        for note in &report.notes {
-            writeln!(err, "warning: {note}")?;
-        }
-    }
     if level >= LogLevel::Debug {
         for (path, source) in &report.sources {
             writeln!(err, "debug: {path} uses {source}")?;
@@ -2477,7 +2517,9 @@ fn format_stdin(
     };
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
-    let formatted = if resolver.ignored(&absolute) {
+    let ignored =
+        resolver.ignored(&absolute) || tools::in_scope(root, vec![absolute.clone()])?.is_empty();
+    let formatted = if ignored {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {

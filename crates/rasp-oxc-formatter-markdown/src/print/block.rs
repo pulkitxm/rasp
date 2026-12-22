@@ -10,15 +10,19 @@ use oxc_formatter_core::{
     spec::{is_suppression_marker, parse_front_matter},
     write,
 };
-use oxc_markdown_parser::ast::{
-    Block, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Liquid, MathBlock,
+use oxc_markdown_parser::{
+    Span,
+    ast::{Block, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Liquid, MathBlock},
 };
 
-use crate::{context::MarkdownFormatContext, options::ProseWrap};
+use crate::{
+    context::{Container, MarkdownFormatContext},
+    options::ProseWrap,
+};
 
 use super::{
-    MarkdownFormatter, blockquote, code, format_with, inline, join_pieces, line_shape, link, list,
-    python_block, table, with_depth, write_indented_lines, write_verbatim,
+    MarkdownFormatter, blockquote, code, column_of, format_with, inline, join_pieces, line_shape,
+    link, list, python_block, table, with_depth, write_indented_lines, write_lines, write_verbatim,
 };
 
 /// What contains the blocks being written; the gap policy depends on it.
@@ -78,9 +82,70 @@ pub fn write_blocks<'a>(
             continue;
         }
 
+        if let Some(end) = write_definition_list(blocks, index, f) {
+            index = end + 1;
+            continue;
+        }
+
         write_block(block, blocks, index, parent, f);
         index += 1;
     }
+}
+
+pub fn write_definition_list(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &mut MarkdownFormatter<'_, '_>,
+) -> Option<usize> {
+    let end = definition_end(siblings, index, f)?;
+    let column = column_of(f.context().source_text().as_str(), siblings[index].span().start);
+    write_kept_blocks(&siblings[index..=end], column, f);
+    Some(end)
+}
+
+pub fn write_kept_blocks(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFormatter<'_, '_>) {
+    let [first, ..] = blocks else { return };
+    let span = Span::new(first.span().start, blocks[blocks.len() - 1].span().end);
+    let lines = f.context().slice(span).trim_end_matches('\n').split('\n').enumerate();
+    write_lines(
+        lines.map(|(index, line)| {
+            let prefix = line.bytes().take(column).take_while(|byte| matches!(byte, b' ' | b'>'));
+            if index == 0 { line } else { &line[prefix.count()..] }
+        }),
+        exact_line_breaks(1),
+        f,
+    );
+}
+
+pub fn definition_end(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> Option<usize> {
+    let source = f.context().source_text().as_str();
+    let Block::Paragraph(paragraph) = &siblings[index] else { return None };
+    let mut start = paragraph.span.start as usize;
+    let marker = paragraph
+        .span
+        .slice(source)
+        .split_inclusive('\n')
+        .filter_map(|line| {
+            let text = line.trim_start_matches([' ', '\t', '>']);
+            let at = start + line.len() - text.len();
+            start += line.len();
+            text.strip_prefix(':')?.starts_with([' ', '\t']).then_some(at)
+        })
+        .last()?;
+    let column = source[..marker].len() - source[..marker].rfind('\n').map_or(0, |line| line + 1);
+    let inside = siblings[index + 1..]
+        .iter()
+        .take_while(|block| {
+            let text = &source[block.span().start as usize..];
+            let indent = text.len() - text.trim_start_matches(' ').len();
+            column_of(source, block.span().start) + indent > column
+        })
+        .count();
+    (inside > 0).then_some(index + inside)
 }
 
 fn write_gap(
@@ -127,10 +192,19 @@ pub fn double_gap(
         return !after_definition && !multi_line;
     }
 
-    // A nested list after a paragraph / code / HTML block keeps its blank line
+    // A nested list keeps its blank line after a block whose last line it would otherwise continue
     if matches!(node, Block::List(_))
         && matches!(parent, Parent::ListItem { .. })
-        && matches!(previous, Block::CodeBlock(_) | Block::Paragraph(_) | Block::HtmlBlock(_))
+        && matches!(
+            previous,
+            Block::CodeBlock(_)
+                | Block::Paragraph(_)
+                | Block::HtmlBlock(_)
+                | Block::Liquid(_)
+                | Block::MathBlock(_)
+                | Block::Definition(_)
+                | Block::ContainerDirective(_)
+        )
         && !adjacent
     {
         return true;
@@ -376,7 +450,7 @@ fn write_footnote_definition<'a>(
     // `[^1]:` alone is a definition without content
     let [first_child, ..] = children.as_slice() else { return };
     let parent = Parent::Container { top_level: false };
-    let outermost = f.context().enter_container(4);
+    f.context().enter_container(Container::Indent(4));
     let first = format_with(|f| write_block(first_child, children, 0, parent, f)).memoized();
     let on_label_line = matches!(children.as_slice(), [Block::Paragraph(_)])
         && f.options().prose_wrap != ProseWrap::Always
@@ -394,7 +468,7 @@ fn write_footnote_definition<'a>(
     });
     // Also on the label's line: the 4-space guard of a block-start-looking line counts from the content column
     write!(f, space_align(4, &mark_as_root(&body)));
-    f.context().leave_container(outermost);
+    f.context().leave_container();
 }
 
 /// `---`, except inside a list
@@ -423,7 +497,7 @@ fn write_html_block<'a>(
     if is_last_in_root {
         value = value.trim_end_matches(['\n', ' ', '\t']);
     }
-    if after_list && !value.trim_start().starts_with("<!--") {
+    if after_list {
         let indent = value.len() - value.trim_start_matches(' ').len();
         value = &value[indent.saturating_sub(1)..];
     }
