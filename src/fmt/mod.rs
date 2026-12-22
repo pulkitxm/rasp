@@ -983,7 +983,17 @@ fn format_batch(
             Ok(results) => match results.get(index) {
                 Some(Ok(formatted)) => {
                     caches.store(tool, pending, &text, formatted);
-                    finish(path, rel, &text, formatted, mode)
+                    if mode.write
+                        && *formatted != text
+                        && engine::read_source(path, rel).as_ref() != Some(&text)
+                    {
+                        FileOutcome::Stopped(
+                            rel.clone(),
+                            "it changed while it was being formatted".to_owned(),
+                        )
+                    } else {
+                        finish(path, rel, &text, formatted, mode)
+                    }
                 }
                 Some(Err(error)) => FileOutcome::external_error(rel, error),
                 None => FileOutcome::Failed(Failed::external(

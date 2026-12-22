@@ -230,7 +230,11 @@ pub(crate) fn format(
     }
 }
 
-pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
+pub(crate) const BATCHED: [Formatter; 3] = [
+    Formatter::Ktlint,
+    Formatter::GoogleJavaFormat,
+    Formatter::Rubocop,
+];
 
 pub(crate) fn format_all(
     formatter: Formatter,
@@ -240,6 +244,7 @@ pub(crate) fn format_all(
     match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
+        Formatter::Rubocop => Ok(ruby::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
