@@ -122,6 +122,7 @@ where
         options: &options.language,
         external_formatter,
         external_formatter_errors: Default::default(),
+        line_breaks: Default::default(),
     };
 
     let state = State {

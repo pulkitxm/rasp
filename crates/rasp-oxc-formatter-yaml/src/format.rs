@@ -1,4 +1,4 @@
-use crate::yaml_parser::{Parser, ast::Root};
+use crate::yaml_parser::{Parser, Scanner, ast::Root, leading_spaces};
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
@@ -24,7 +24,8 @@ pub fn format<'a>(
     source_text: &'a str,
     options: YamlFormatOptions,
 ) -> Result<Formatted<'a, YamlFormatContext<'a>>, OxcDiagnostic> {
-    let parsed = parse_for_format(allocator, source_text)?;
+    let parsed = parse_for_format(allocator, source_text)
+        .or_else(|error| parse_with_quotes_indented(allocator, source_text).ok_or(error))?;
 
     let context = YamlFormatContext::new(
         options,
@@ -46,6 +47,38 @@ pub fn format<'a>(
     let ir = Document::new(elements, Vec::new());
 
     Ok(Formatted::new(ir, context))
+}
+
+/// Parse `source_text` after moving the lines of every quoted scalar that has a line left of the
+/// column of that block.
+///
+/// Returns `None` when there is no such scalar, or when `source_text` has another error.
+fn parse_with_quotes_indented<'a>(
+    allocator: &'a Allocator,
+    source_text: &'a str,
+) -> Option<ParsedYaml<'a>> {
+    let (has_bom, stripped) = oxc_formatter_core::spec::split_bom(source_text);
+    let source = oxc_formatter_core::normalize_newlines_in(stripped, allocator);
+    let quotes = Scanner::outdented_quotes(allocator, source)?;
+    if quotes.is_empty() {
+        return None;
+    }
+    let mut indented = String::with_capacity(source.len());
+    let mut copied = 0;
+    for quote in quotes {
+        let (start, end) = (quote.span.start as usize, quote.span.end as usize);
+        indented.push_str(&source[copied..start]);
+        for (index, line) in source[start..end].split_inclusive('\n').enumerate() {
+            if index > 0 && !line.trim().is_empty() && leading_spaces(line) < quote.indent {
+                indented.extend(std::iter::repeat_n(' ', quote.indent));
+            }
+            indented.push_str(line);
+        }
+        copied = end;
+    }
+    indented.push_str(&source[copied..]);
+    let parsed = parse_for_format(allocator, allocator.alloc_str(&indented)).ok()?;
+    Some(ParsedYaml { has_bom, ..parsed })
 }
 
 /// [`parse_for_format`] output: the AST, plus the envelope [`format()`] prints around it.

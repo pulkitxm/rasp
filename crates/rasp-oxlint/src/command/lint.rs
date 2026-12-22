@@ -103,8 +103,11 @@ impl LintCommand {
         options
     }
 
-    pub fn handle_threads(&self) {
-        Self::init_rayon_thread_pool(self.misc_options.threads);
+    /// # Errors
+    ///
+    /// Returns why the system did not start the threads.
+    pub fn handle_threads(&self) -> Result<(), String> {
+        Self::init_rayon_thread_pool(self.misc_options.threads)
     }
 
     /// Initialize Rayon global thread pool with specified number of threads.
@@ -118,8 +121,8 @@ impl LintCommand {
     /// the same Node process. The thread count from the first call wins;
     /// subsequent calls keep that pool.
     #[expect(clippy::print_stderr)]
-    fn init_rayon_thread_pool(threads: Option<usize>) {
-        static RAYON_INIT: OnceLock<()> = OnceLock::new();
+    fn init_rayon_thread_pool(threads: Option<usize>) -> Result<(), String> {
+        static RAYON_INIT: OnceLock<Result<(), String>> = OnceLock::new();
 
         // Always initialize thread pool, even if using default thread count,
         // to ensure thread pool's thread count is locked after this point.
@@ -150,9 +153,18 @@ impl LintCommand {
             1
         };
 
-        RAYON_INIT.get_or_init(|| {
-            let _ = rayon::ThreadPoolBuilder::new().num_threads(thread_count).build_global();
-        });
+        RAYON_INIT
+            .get_or_init(|| {
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(thread_count)
+                    .stack_size(oxc_linter::STACK_SIZE)
+                    .build_global()
+                    // A pool that is already there has no source error, and is used as it is.
+                    .or_else(|error| {
+                        std::error::Error::source(&error).map_or(Ok(()), |_| Err(error.to_string()))
+                    })
+            })
+            .clone()
     }
 }
 

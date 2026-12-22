@@ -240,6 +240,10 @@ jobs:
           git checkout "$after"
           cargo build --release --locked --bin rasp --config "$ONE_UNIT"
       - run: python3 scripts/bench.py count --base "$RUNNER_TEMP/rasp-base" --head target/release/rasp --limit 3
+      - name: Hard inputs take instructions in proportion to their size
+        env:
+          RASP_LINEAR_TIME: ${{ github.workspace }}/target/release/rasp
+        run: cargo test --locked --test hard_inputs -- --ignored --skip every_case
 
   versions:
     name: Versions match

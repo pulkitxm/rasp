@@ -1062,6 +1062,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         oxlint::skip_vendored();
     }
     let script = oxlint::parse(&script_rest);
+    if let Ok(script) = &script {
+        script.start_threads()?;
+    }
     let (ruff, mut script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let (python, scripts) = languages(std::slice::from_ref(&setup.cwd));

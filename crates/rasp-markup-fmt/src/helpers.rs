@@ -1,6 +1,6 @@
 use crate::Language;
 use aho_corasick::AhoCorasick;
-use std::{borrow::Cow, cmp::Ordering, ops::ControlFlow, sync::LazyLock};
+use std::{borrow::Cow, cell::OnceCell, sync::LazyLock};
 
 pub(crate) fn is_component(name: &str) -> bool {
     name.contains('-') || name.contains(|c: char| c.is_ascii_uppercase())
@@ -461,18 +461,21 @@ pub(crate) fn should_be_space_separated(attr_name: &str, tag_name: Option<&str>)
     }
 }
 
-pub(crate) fn pos_to_line_col(source: &str, pos: usize) -> (usize, usize) {
-    let search = memchr::memchr_iter(b'\n', source.as_bytes()).try_fold(
-        (1, 0),
-        |(line, prev_offset), offset| match pos.cmp(&offset) {
-            Ordering::Less => ControlFlow::Break((line, prev_offset)),
-            Ordering::Equal => ControlFlow::Break((line, prev_offset)),
-            Ordering::Greater => ControlFlow::Continue((line + 1, offset)),
-        },
-    );
-    match search {
-        ControlFlow::Break((line, offset)) => (line, pos - offset + 1),
-        ControlFlow::Continue((line, _)) => (line, 0),
+/// The line breaks of a source, collected on the first question about a position.
+#[derive(Default)]
+pub(crate) struct LineBreaks(OnceCell<Vec<usize>>);
+
+impl LineBreaks {
+    pub(crate) fn line_col(&self, source: &str, pos: usize) -> (usize, usize) {
+        let breaks = self
+            .0
+            .get_or_init(|| memchr::memchr_iter(b'\n', source.as_bytes()).collect());
+        let before = breaks.partition_point(|offset| *offset < pos);
+        if before == breaks.len() {
+            return (before + 1, 0);
+        }
+        let start = before.checked_sub(1).map_or(0, |line| breaks[line]);
+        (before + 1, pos - start + 1)
     }
 }
 
@@ -483,9 +486,11 @@ mod tests {
         let source = "abc\ndef\nghi";
         // Positions whose line is followed by a later newline go through the
         // `Break` arm, which must report a non-zero column.
-        assert_eq!(super::pos_to_line_col(source, 0), (1, 1));
-        assert_eq!(super::pos_to_line_col(source, 2), (1, 3));
-        assert_eq!(super::pos_to_line_col(source, 4), (2, 2));
-        assert_eq!(super::pos_to_line_col(source, 6), (2, 4));
+        let breaks = super::LineBreaks::default();
+        assert_eq!(breaks.line_col(source, 0), (1, 1));
+        assert_eq!(breaks.line_col(source, 2), (1, 3));
+        assert_eq!(breaks.line_col(source, 4), (2, 2));
+        assert_eq!(breaks.line_col(source, 6), (2, 4));
+        assert_eq!(breaks.line_col(source, 8), (3, 0));
     }
 }

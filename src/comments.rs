@@ -221,10 +221,10 @@ fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
         syntax,
         rust,
         found: Lexed::default(),
-        end: 0,
         last: None,
+        braces: Vec::new(),
     };
-    lexer.code(0, false);
+    lexer.code();
     lexer.found
 }
 
@@ -234,15 +234,14 @@ struct Lexer<'a> {
     syntax: Syntax,
     rust: bool,
     found: Lexed,
-    end: usize,
     last: Option<usize>,
+    braces: Vec<usize>,
 }
 
 impl Lexer<'_> {
-    fn code(&mut self, from: usize, until_brace: bool) {
+    fn code(&mut self) {
         let (bytes, syntax, rust) = (self.bytes, self.syntax, self.rust);
-        let mut depth = 0_usize;
-        let mut i = from;
+        let mut i = 0;
         while let Some(&byte) = bytes.get(i) {
             if syntax.escapes_outside_strings && byte == b'\\' {
                 self.last = Some(i);
@@ -255,7 +254,6 @@ impl Lexer<'_> {
             }
             if syntax.javascript && byte == b'`' {
                 i = self.template(i);
-                self.last = i.checked_sub(1);
                 continue;
             }
             if syntax.javascript && byte == b'/' && starts_regex(bytes, i, self.last) {
@@ -275,14 +273,15 @@ impl Lexer<'_> {
                 i += 1;
                 continue;
             }
-            if until_brace {
+            if let Some(depth) = self.braces.last_mut() {
                 match byte {
-                    b'{' => depth += 1,
-                    b'}' if depth == 0 => {
-                        self.end = i + 1;
-                        return;
+                    b'{' => *depth += 1,
+                    b'}' if *depth == 0 => {
+                        _ = self.braces.pop();
+                        i = self.template(i);
+                        continue;
                     }
-                    b'}' => depth -= 1,
+                    b'}' => *depth -= 1,
                     _ => {}
                 }
             }
@@ -296,7 +295,10 @@ impl Lexer<'_> {
             }
             i += 1;
         }
-        self.end = bytes.len();
+        if !self.braces.is_empty() {
+            let end = bytes.len();
+            self.found.strings.push((end.saturating_sub(1), end));
+        }
     }
 
     fn string(&mut self, start: usize, end: usize) -> usize {
@@ -315,29 +317,20 @@ impl Lexer<'_> {
         None
     }
 
-    fn template(&mut self, open: usize) -> usize {
-        let bytes = self.bytes;
-        let mut segment = open;
-        let mut i = open + 1;
-        while let Some(&byte) = bytes.get(i) {
+    fn template(&mut self, segment: usize) -> usize {
+        let mut i = segment + 1;
+        while let Some(&byte) = self.bytes.get(i) {
             match byte {
                 b'\\' => i += 2,
-                b'`' => {
-                    self.found.strings.push((segment, i + 1));
-                    return i + 1;
-                }
-                b'$' if bytes.get(i + 1) == Some(&b'{') => {
-                    self.found.strings.push((segment, i + 2));
-                    self.last = Some(i + 1);
-                    self.code(i + 2, true);
-                    i = self.end;
-                    segment = i.saturating_sub(1);
+                b'`' => return self.string(segment, i + 1),
+                b'$' if self.bytes.get(i + 1) == Some(&b'{') => {
+                    self.braces.push(0);
+                    return self.string(segment, i + 2);
                 }
                 _ => i += 1,
             }
         }
-        self.found.strings.push((segment, bytes.len()));
-        bytes.len()
+        self.string(segment, self.bytes.len())
     }
 
     fn comment(&self, i: usize) -> Option<usize> {

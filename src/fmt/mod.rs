@@ -21,8 +21,6 @@ mod stable;
 mod static_config;
 #[cfg(feature = "js")]
 mod template;
-#[cfg(feature = "js")]
-mod yaml_quotes;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -280,11 +278,15 @@ static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
 pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
     match &*WORKERS {
         Ok(pool) => Ok(pool.install(work)),
-        Err(error) => bail!(
-            "cannot start formatter threads with {} MiB stacks: {error}",
-            STACK_SIZE >> 20
-        ),
+        Err(error) => Err(no_large_stacks(error)),
     }
+}
+
+pub(crate) fn no_large_stacks(error: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "cannot start threads with {} MiB stacks: {error}",
+        STACK_SIZE >> 20
+    )
 }
 
 pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {

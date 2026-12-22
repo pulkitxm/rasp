@@ -821,7 +821,7 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     let before = notebooks(&invocation)?;
     let status = code(match invocation.mode {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
-        Mode::Check => ruff::run(invocation.args)?,
+        Mode::Check => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
     });
     for Notebook {
         path,

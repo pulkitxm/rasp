@@ -26,6 +26,7 @@ where
     pub(crate) options: &'b LanguageOptions,
     pub(crate) external_formatter: F,
     pub(crate) external_formatter_errors: Vec<Error>,
+    pub(crate) line_breaks: helpers::LineBreaks,
 }
 
 impl<'b, F> Ctx<'b, F>
@@ -566,7 +567,7 @@ where
             Ok(Cow::Borrowed(..)) => Ok(Cow::from(code)),
             Err(e) => {
                 let msg = e.to_string();
-                let (start_line, start_col) = helpers::pos_to_line_col(self.source, start);
+                let (start_line, start_col) = self.line_breaks.line_col(self.source, start);
                 let msg = RE_LINE_COLUMN
                     .replace_all(&msg, |captures: &Captures| {
                         captures

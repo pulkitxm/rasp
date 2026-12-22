@@ -95,6 +95,7 @@ pub fn write_list<'a>(
     }
 
     f.context().lists().borrow_mut().pop();
+    f.context().last_list().set(Some((list.span.start, alternate_marker)));
 }
 
 fn write_list_item<'a>(
@@ -220,6 +221,13 @@ fn uses_alternate_marker(
 ) -> bool {
     let ordered = is_ordered(list);
     let same_kind = |block: &Block<'_>| matches!(block, Block::List(other) if matches!(other.marker, ListMarker::Ordered { .. }) == ordered);
+    if index > 0
+        && same_kind(&siblings[index - 1])
+        && let Some((previous, alternate)) = f.context().last_list().get()
+        && previous == siblings[index - 1].span().start
+    {
+        return !alternate;
+    }
     let mut start = index;
     while start > 0 && same_kind(&siblings[start - 1]) {
         start -= 1;

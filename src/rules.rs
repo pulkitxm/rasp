@@ -435,14 +435,47 @@ static KEPT_IN_PROSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
-    const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
-    let before = text.get(from..start).unwrap_or("");
-    let before = before.rsplit(['\n', '|']).next().unwrap_or("");
-    let after = text.get(end..).unwrap_or("");
-    let after = after.split(['\n', '|']).next().unwrap_or("");
-    let quoted = before.ends_with(QUOTES) && after.starts_with(QUOTES);
-    !quoted && before.contains(char::is_alphanumeric) && after.contains(char::is_alphanumeric)
+#[derive(Default)]
+struct Words {
+    scanned: usize,
+    word_before: Option<usize>,
+    line_start: usize,
+    word_after: usize,
+    line_end: usize,
+}
+
+impl Words {
+    fn around(&mut self, text: &str, from: usize, start: usize, end: usize) -> bool {
+        const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
+        const EDGES: [char; 2] = ['\n', '|'];
+        let before = text.get(self.scanned..start).unwrap_or("");
+        if let Some(at) = before.rfind(char::is_alphanumeric) {
+            self.word_before = Some(self.scanned + at);
+        }
+        if let Some(at) = before.rfind(EDGES) {
+            self.line_start = self.scanned + at + 1;
+        }
+        self.scanned = start;
+        let after = text.get(end..).unwrap_or("");
+        if self.word_after < end {
+            self.word_after = after
+                .find(char::is_alphanumeric)
+                .map_or(text.len(), |at| end + at);
+        }
+        if self.line_end < end {
+            self.line_end = after.find(EDGES).map_or(text.len(), |at| end + at);
+        }
+        let left = from.max(self.line_start);
+        let quoted = text
+            .get(left..start)
+            .is_some_and(|before| before.ends_with(QUOTES))
+            && text
+                .get(end..self.line_end)
+                .is_some_and(|after| after.starts_with(QUOTES));
+        !quoted
+            && self.word_before.is_some_and(|word| word >= left)
+            && self.word_after < self.line_end
+    }
 }
 
 pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
@@ -457,6 +490,7 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         .filter(|_| places.outside == Place::Prose)
         .flat_map(|re| re.find_iter(ctx.text))
         .peekable();
+    let mut words = Words::default();
     for at in found {
         let end = at + EM_DASH.len();
         while kept.next_if(|span| span.end() <= at).is_some() {}
@@ -466,11 +500,11 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                     .lexed
                     .comment_at(at)
                     .map_or(0, |comment| comment.start);
-                between_words(ctx.text, from, at, end)
+                words.around(ctx.text, from, at, end)
             }
             Place::Prose => {
                 kept.peek().is_none_or(|span| at < span.start())
-                    && between_words(ctx.text, 0, at, end)
+                    && words.around(ctx.text, 0, at, end)
             }
             Place::Code | Place::Value => false,
         };
@@ -628,19 +662,27 @@ pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     if spans.is_empty() {
         return std::borrow::Cow::Borrowed(line);
     }
-    let hidden = |at: usize| {
-        spans.iter().any(|&(start, end)| {
-            (start..end).contains(&at)
-                && line
-                    .get(start..at)
-                    .is_some_and(|shown| shown.chars().count() >= SECRET_SHOWN_CHARS)
+    let mut hidden: Vec<(usize, usize)> = spans
+        .into_iter()
+        .filter_map(|(start, end)| {
+            let secret = line.get(start..end)?;
+            let (shown, _) = secret.char_indices().nth(SECRET_SHOWN_CHARS)?;
+            Some((start + shown, end))
         })
-    };
-    std::borrow::Cow::Owned(
-        line.char_indices()
-            .map(|(at, c)| if hidden(at) { '*' } else { c })
-            .collect(),
-    )
+        .collect();
+    hidden.sort_unstable();
+    let mut masked = String::with_capacity(line.len());
+    let mut copied = 0;
+    for (start, end) in hidden {
+        let start = start.max(copied);
+        if let (Some(before), Some(secret)) = (line.get(copied..start), line.get(start..end)) {
+            masked.push_str(before);
+            masked.extend(secret.chars().map(|_| '*'));
+            copied = end;
+        }
+    }
+    masked.push_str(line.get(copied..).unwrap_or_default());
+    std::borrow::Cow::Owned(masked)
 }
 
 fn holds(text: &str, literals: &[&str]) -> bool {
@@ -1046,6 +1088,29 @@ mod tests {
             (3, 8, ", "),
             "fix span"
         );
+    }
+
+    #[test]
+    fn an_em_dash_is_fixed_between_words_of_its_own_line_or_comment() {
+        for (text, want) in [
+            ("a \u{2014} b", [true].as_slice()),
+            ("a \u{2014}\nb", &[false]),
+            ("a | \u{2014} b", &[false]),
+            ("a (\u{2014}) b", &[false]),
+            ("a \u{2014} \u{2014} b \u{2014}", &[true, true, false]),
+            ("x <!-- \u{2014} --> \u{2014} y", &[false, true]),
+            (
+                "<!-- a \u{2014} b --> \u{2014} | <!-- \u{2014} c -->",
+                &[true, false, false],
+            ),
+            ("<!-- a \u{2014} b --><!-- \u{2014} c -->", &[true, false]),
+        ] {
+            let fixed: Vec<bool> = run("a.md", text, no_em_dash)
+                .iter()
+                .map(|finding| finding.fix.is_some())
+                .collect();
+            assert_eq!(fixed, want, "{text}");
+        }
     }
 
     #[test]

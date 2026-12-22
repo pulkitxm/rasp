@@ -192,29 +192,46 @@ fn opens(rest: &str, needle: &str) -> bool {
 fn tag_lines(source: &str, tag: &str) -> Vec<usize> {
     let lower = source.to_ascii_lowercase();
     let needle = format!("<{tag}");
+    let mut unclosed = [false; 2];
     let mut lines = Vec::new();
     let mut line = 1;
     let mut index = 0;
-    while let Some(rest) = lower.get(index..).filter(|rest| !rest.is_empty()) {
-        let step = index + rest.chars().next().map_or(1, char::len_utf8);
-        let next = if rest.starts_with("<!--") {
-            rest.find("-->").map_or(lower.len(), |end| index + end + 3)
-        } else {
-            if opens(rest, &needle) {
-                lines.push(line);
+    let mut counted = 0;
+    while let Some(at) = lower
+        .as_bytes()
+        .get(index..)
+        .and_then(|rest| memchr::memchr(b'<', rest))
+    {
+        let start = index + at;
+        let rest = lower.get(start..).unwrap_or_default();
+        index = start + 1;
+        if rest.starts_with("<!--") {
+            index = rest.find("-->").map_or(lower.len(), |end| start + end + 3);
+            continue;
+        }
+        if opens(rest, &needle) {
+            line += newlines(&lower, counted..start);
+            counted = start;
+            lines.push(line);
+        }
+        for ((open, close), unclosed) in RAW_TEXT.iter().zip(&mut unclosed) {
+            if !*unclosed && opens(rest, open) {
+                match rest.find(close) {
+                    Some(end) => index = start + end + 2,
+                    None => *unclosed = true,
+                }
             }
-            ["script", "style"]
-                .into_iter()
-                .find(|name| opens(rest, &format!("<{name}")))
-                .and_then(|raw| rest.find(&format!("</{raw}")))
-                .map_or(step, |end| index + end + 2)
-        };
-        line += lower
-            .get(index..next)
-            .map_or(0, |skipped| skipped.matches('\n').count());
-        index = next;
+        }
     }
     lines
+}
+
+const RAW_TEXT: [(&str, &str); 2] = [("<script", "</script"), ("<style", "</style")];
+
+fn newlines(text: &str, range: std::ops::Range<usize>) -> usize {
+    text.as_bytes()
+        .get(range)
+        .map_or(0, |skipped| memchr::memchr_iter(b'\n', skipped).count())
 }
 
 fn elements<'a>(document: &'a Html, tag: &'a str) -> impl Iterator<Item = ElementRef<'a>> {

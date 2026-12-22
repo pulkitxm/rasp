@@ -37,6 +37,9 @@ pub struct AstNodeIterator<'parent, 'a, T> {
     /// `None` marks elements the formatter never prints;
     /// they are skipped so comments around them attach to the surviving neighbors.
     get_following_span_start: fn(&T) -> Option<u32>,
+    /// The nearest following element that is printed: how many elements are left from it on, and its start.
+    /// Kept until the iterator reaches it, so a run of dropped elements is walked once.
+    following: Option<(usize, u32)>,
 }
 
 /// Custom span getter for Statement that handles decorated exports.
@@ -69,6 +72,7 @@ macro_rules! impl_ast_node_vec {
                         0
                     },
                     get_following_span_start: $get_span,
+                    following: None,
                 }
             }
 
@@ -94,11 +98,18 @@ macro_rules! impl_ast_node_vec {
             type Item = AstNode<'parent, 'a, $type>;
             fn next(&mut self) -> Option<Self::Item> {
                 let inner = self.inner.next()?;
-                let following_span_start = self
-                    .inner
-                    .clone()
-                    .find_map(self.get_following_span_start)
-                    .unwrap_or(self.following_span_start);
+                let left = self.inner.len();
+                let following_span_start = match self.following {
+                    Some((from, start)) if from <= left => start,
+                    _ => {
+                        let mut rest = self.inner.clone();
+                        let start = rest.find_map(self.get_following_span_start);
+                        let from = if start.is_some() { rest.len() + 1 } else { 0 };
+                        let start = start.unwrap_or(self.following_span_start);
+                        self.following = Some((from, start));
+                        start
+                    }
+                };
                 Some(AstNode { inner, parent: self.parent, following_span_start })
             }
         }

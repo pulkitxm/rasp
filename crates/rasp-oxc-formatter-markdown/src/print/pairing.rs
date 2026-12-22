@@ -6,6 +6,8 @@
 //! `oxc_markdown_parser::attention::pairs`; the result must be the tree being printed.
 //! When it is not, the paragraph is printed again with its markers as written.
 
+use std::cmp::Reverse;
+
 use oxc_markdown_parser::{
     Constructs,
     attention::{Pair, Run, pairs},
@@ -40,13 +42,12 @@ pub fn consistent(flat: &str, marks: &[Mark]) -> bool {
         Mark::Group { start, end } => Some((*start, *end)),
         _ => None,
     }));
+    let innermost = innermost_groups(&groups);
     let group_of = |offset: u32| -> usize {
-        groups
-            .iter()
-            .enumerate()
-            .filter(|(_, (start, end))| *start <= offset && offset < *end)
-            .min_by_key(|(_, (start, end))| end - start)
-            .map_or(0, |(i, _)| i)
+        match innermost.partition_point(|(start, _)| *start <= offset) {
+            0 => 0,
+            next => innermost[next - 1].1,
+        }
     };
 
     // Every run outside opaque text (recorded in print order, so a cursor suffices), escapes skipped
@@ -81,25 +82,51 @@ pub fn consistent(flat: &str, marks: &[Mark]) -> bool {
         }
     }
 
-    for group in 0..groups.len() {
-        let members: Vec<&PrintedRun> = runs.iter().filter(|r| r.group == group).collect();
-        let index_of = |offset: u32| -> Option<usize> {
-            members.iter().position(|r| r.at <= offset && offset < r.at + to_u32(r.run.len))
-        };
-        let mut expected: Vec<Pair> = marks
-            .iter()
-            .filter_map(|m| match *m {
-                Mark::Delimiter { open, close, strong } if group_of(open) == group => {
-                    Some(Pair { opener: index_of(open)?, closer: index_of(close)?, strong })
-                }
-                _ => None,
-            })
-            .collect();
-        expected.sort_unstable();
-        let group_runs: Vec<Run> = members.iter().map(|r| r.run).collect();
-        if pairs(&group_runs, group != 0) != expected {
-            return false;
+    let mut members: Vec<Vec<Run>> = groups.iter().map(|_| Vec::new()).collect();
+    let mut place = Vec::with_capacity(runs.len());
+    for run in &runs {
+        place.push(members[run.group].len());
+        members[run.group].push(run.run);
+    }
+    let index_of = |offset: u32, group: usize| -> Option<usize> {
+        let index = runs.partition_point(|run| run.at <= offset).checked_sub(1)?;
+        let run = &runs[index];
+        (run.group == group && offset < run.at + to_u32(run.run.len)).then_some(place[index])
+    };
+    let mut expected: Vec<Vec<Pair>> = groups.iter().map(|_| Vec::new()).collect();
+    for mark in marks {
+        if let Mark::Delimiter { open, close, strong } = *mark {
+            let group = group_of(open);
+            if let (Some(opener), Some(closer)) = (index_of(open, group), index_of(close, group)) {
+                expected[group].push(Pair { opener, closer, strong });
+            }
         }
     }
-    true
+    members.iter().zip(&mut expected).enumerate().all(|(group, (runs, expected))| {
+        expected.sort_unstable();
+        pairs(runs, group != 0) == *expected
+    })
+}
+
+/// Where the innermost of the nested `groups` changes: every start with the group that holds from there on.
+fn innermost_groups(groups: &[(u32, u32)]) -> Vec<(u32, usize)> {
+    let mut order: Vec<usize> = (0..groups.len()).filter(|&i| groups[i].0 < groups[i].1).collect();
+    order.sort_unstable_by_key(|&i| (groups[i].0, Reverse(groups[i].1), Reverse(i)));
+    let mut changes = Vec::with_capacity(order.len() * 2);
+    let mut open: Vec<usize> = Vec::new();
+    let leave = |open: &mut Vec<usize>, changes: &mut Vec<(u32, usize)>, until: u32| {
+        while let Some(&last) = open.last()
+            && groups[last].1 <= until
+        {
+            open.pop();
+            changes.push((groups[last].1, open.last().copied().unwrap_or(0)));
+        }
+    };
+    for group in order {
+        leave(&mut open, &mut changes, groups[group].0);
+        changes.push((groups[group].0, group));
+        open.push(group);
+    }
+    leave(&mut open, &mut changes, u32::MAX);
+    changes
 }
