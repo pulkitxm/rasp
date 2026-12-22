@@ -181,6 +181,8 @@ struct Indent {
 enum ImplicitMappingState {
     Possible,
     Inside,
+    ExplicitKey,
+    Braces,
 }
 
 type ScanResult<T = ()> = Result<T, Error>;
@@ -272,7 +274,6 @@ pub struct Scanner<'a> {
     tokens_parsed: usize,
     /// Whether all characters since the last newline were whitespace.
     leading_whitespace: bool,
-    flow_mapping_started: bool,
     implicit_flow_mapping_states: Vec<ImplicitMappingState>,
     /// Whether a document has started (`---` or content) and not yet ended (`...`).
     /// A BOM is only skipped outside a document; inside one it is content.
@@ -299,7 +300,6 @@ impl<'a> Scanner<'a> {
             flow_level: 0,
             tokens_parsed: 0,
             leading_whitespace: true,
-            flow_mapping_started: false,
             implicit_flow_mapping_states: Vec::new(),
             in_document: false,
         }
@@ -739,11 +739,11 @@ impl<'a> Scanner<'a> {
         let start = self.pos;
         self.bump();
 
-        if kind == TokenKind::FlowMappingStart {
-            self.flow_mapping_started = true;
+        self.implicit_flow_mapping_states.push(if kind == TokenKind::FlowMappingStart {
+            ImplicitMappingState::Braces
         } else {
-            self.implicit_flow_mapping_states.push(ImplicitMappingState::Possible);
-        }
+            ImplicitMappingState::Possible
+        });
 
         let token_end = self.pos;
         self.skip_ws_to_eol(true)?;
@@ -758,10 +758,8 @@ impl<'a> Scanner<'a> {
 
         self.simple_key_allowed = false;
 
-        if kind == TokenKind::FlowSequenceEnd {
-            self.end_implicit_mapping(self.pos);
-            self.implicit_flow_mapping_states.pop();
-        }
+        self.end_implicit_mapping(self.pos);
+        self.implicit_flow_mapping_states.pop();
 
         let start = self.pos;
         self.bump();
@@ -849,9 +847,10 @@ impl<'a> Scanner<'a> {
                 return Err(self.error(ErrorKind::UnexpectedIndicator, self.pos));
             }
             self.roll_indent(self.col, None, TokenKind::BlockMappingStart, start);
-        } else {
-            // The scanner, upon emitting a `Key`, will prepend a `MappingStart` event.
-            self.flow_mapping_started = true;
+        } else if let Some(state) = self.implicit_flow_mapping_states.last_mut()
+            && *state == ImplicitMappingState::Possible
+        {
+            *state = ImplicitMappingState::ExplicitKey;
         }
 
         self.remove_simple_key()?;
@@ -885,8 +884,10 @@ impl<'a> Scanner<'a> {
         let sk = *self.simple_keys.last().unwrap();
         let start = self.pos;
         let start_col = self.col;
-        let is_implicit_flow_mapping =
-            !self.implicit_flow_mapping_states.is_empty() && !self.flow_mapping_started;
+        let is_implicit_flow_mapping = matches!(
+            self.implicit_flow_mapping_states.last(),
+            Some(ImplicitMappingState::Possible | ImplicitMappingState::Inside)
+        );
         if is_implicit_flow_mapping {
             *self.implicit_flow_mapping_states.last_mut().unwrap() = ImplicitMappingState::Inside;
         }
@@ -1567,12 +1568,15 @@ impl<'a> Scanner<'a> {
 
     /// If an implicit mapping had started, end it (does not pop the state).
     fn end_implicit_mapping(&mut self, at: usize) {
-        if let Some(implicit_mapping) = self.implicit_flow_mapping_states.last_mut()
-            && *implicit_mapping == ImplicitMappingState::Inside
-        {
-            self.flow_mapping_started = false;
-            *implicit_mapping = ImplicitMappingState::Possible;
-            self.tokens.push_back(Token::synthesized(TokenKind::FlowMappingEnd, at));
+        match self.implicit_flow_mapping_states.last_mut() {
+            Some(state @ ImplicitMappingState::Inside) => {
+                *state = ImplicitMappingState::Possible;
+                self.tokens.push_back(Token::synthesized(TokenKind::FlowMappingEnd, at));
+            }
+            Some(state @ ImplicitMappingState::ExplicitKey) => {
+                *state = ImplicitMappingState::Possible;
+            }
+            _ => {}
         }
     }
 

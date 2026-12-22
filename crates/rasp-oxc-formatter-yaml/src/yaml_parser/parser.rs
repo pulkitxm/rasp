@@ -442,7 +442,12 @@ impl<'a> Parser<'a> {
                     if is_synthesized_pair {
                         if let Content::FlowMapping(mapping) = node.content {
                             let mut mapping = mapping.unbox();
-                            debug_assert_eq!(mapping.children.len(), 1);
+                            if mapping.children.len() != 1 {
+                                return Err(Error::new(
+                                    ErrorKind::UnexpectedToken("entry in a flow pair"),
+                                    node.span,
+                                ));
+                            }
                             if let Some(item) = mapping.children.pop() {
                                 children.push(FlowSequenceEntry::Pair(self.alloc(item)));
                             }
