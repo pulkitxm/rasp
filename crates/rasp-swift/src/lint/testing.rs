@@ -28,5 +28,9 @@ pub fn positions_with(rule: &str, options: &str, source: &str) -> Vec<(usize, us
 }
 
 pub fn fixed(rule: &str, source: &str) -> String {
-    fix(Path::new("a.swift"), source, &configuration(rule, "{}")).expect("the source is valid")
+    fixed_with(rule, "{}", source)
+}
+
+pub fn fixed_with(rule: &str, options: &str, source: &str) -> String {
+    fix(Path::new("a.swift"), source, &configuration(rule, options)).expect("the source is valid")
 }

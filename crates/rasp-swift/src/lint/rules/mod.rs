@@ -1,20 +1,27 @@
 mod attribute_name_spacing;
+mod attributes;
 mod balanced_xctest_lifecycle;
 mod blanket_disable_command;
 mod block_based_kvo;
 mod class_delegate_protocol;
 mod closing_brace;
 mod closure_body_length;
+mod closure_end_indentation;
 mod closure_parameter_position;
+mod closure_spacing;
+mod collection_alignment;
 mod colon;
 mod comma;
+mod comma_inheritance;
 mod comment_spacing;
 mod compiler_protocol_init;
 mod computed_accessors_order;
+mod conditional_returns_on_newline;
 mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
 mod contains_over_first_not_nil;
 mod contains_over_range_nil_comparison;
+mod contrasted_opening_brace;
 mod control_statement;
 mod convenience_type;
 mod cyclomatic_complexity;
@@ -35,12 +42,14 @@ mod empty_parentheses_with_trailing_closure;
 mod empty_string;
 mod empty_xctest_method;
 mod enum_case_associated_values_count;
+mod expiring_todo;
 mod explicit_acl;
 mod explicit_enum_raw_value;
 mod explicit_top_level_acl;
 mod explicit_type_interface;
 mod extension_access_modifier;
 mod fatal_error_message;
+mod file_header;
 mod file_length;
 mod file_name;
 mod file_name_no_space;
@@ -65,6 +74,7 @@ mod implicit_optional_initialization;
 mod implicitly_unwrapped_optional;
 mod inclusive_language;
 mod incompatible_concurrency_annotation;
+mod indentation_width;
 mod invalid_swiftlint_command;
 mod invisible_character;
 mod is_disjoint;
@@ -78,14 +88,25 @@ mod legacy_hashing;
 mod legacy_nsgeometry_functions;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
+mod let_var_whitespace;
 mod line_length;
+mod literal_expression_end_indentation;
+mod local_doc_comment;
 mod lower_acl_than_parent;
 mod mark;
 mod missing_docs;
 mod modifier_order;
+mod multiline_arguments;
+mod multiline_arguments_brackets;
+mod multiline_call_arguments;
+mod multiline_function_chains;
+mod multiline_literal_brackets;
+mod multiline_parameters;
+mod multiline_parameters_brackets;
 mod multiple_closures_with_trailing_closure;
 mod nesting;
 mod nimble_operator;
+mod no_empty_block;
 mod no_extension_access_modifier;
 mod no_fallthrough_only;
 mod no_grouping_extension;
@@ -95,12 +116,15 @@ mod non_overridable_class_declaration;
 mod notification_center_detachment;
 mod ns_number_init_as_function_reference;
 mod nsobject_prefer_isequal;
+mod number_separator;
 mod one_declaration_per_file;
 mod opening_brace;
+mod operator_usage_whitespace;
 mod optional_data_string_conversion;
 mod orphaned_doc_comment;
 mod overridden_super_call;
 mod override_in_extension;
+mod period_spacing;
 mod prefer_nimble;
 mod prefer_type_checking;
 mod prefixed_toplevel_constant;
@@ -133,17 +157,22 @@ mod self_in_property_initialization;
 mod shorthand_operator;
 mod shorthand_optional_binding;
 mod single_test_class;
+mod sorted_enum_cases;
 mod sorted_first_last;
+mod sorted_imports;
 mod statement_position;
 mod static_operator;
 mod static_over_final_class;
 mod strict_fileprivate;
 mod strong_iboutlet;
 mod superfluous_disable_command;
+mod superfluous_else;
 mod switch_case_alignment;
+mod switch_case_on_newline;
 mod syntactic_sugar;
 mod test_case_accessibility;
 mod todo;
+mod trailing_closure;
 mod trailing_comma;
 mod trailing_newline;
 mod trailing_semicolon;
@@ -165,7 +194,11 @@ mod unused_optional_binding;
 mod unused_setter_value;
 mod valid_ibinspectable;
 mod vertical_parameter_alignment;
+mod vertical_parameter_alignment_on_call;
 mod vertical_whitespace;
+mod vertical_whitespace_between_cases;
+mod vertical_whitespace_closing_braces;
+mod vertical_whitespace_opening_braces;
 mod void_function_in_ternary;
 mod void_return;
 mod weak_delegate;
@@ -237,22 +270,29 @@ pub fn is_known(identifier: &str) -> bool {
 
 pub static RULES: &[Rule] = &[
     attribute_name_spacing::RULE,
+    attributes::RULE,
     balanced_xctest_lifecycle::RULE,
     blanket_disable_command::RULE,
     block_based_kvo::RULE,
     class_delegate_protocol::RULE,
     closing_brace::RULE,
     closure_body_length::RULE,
+    closure_end_indentation::RULE,
     closure_parameter_position::RULE,
+    closure_spacing::RULE,
+    collection_alignment::RULE,
     colon::RULE,
     comma::RULE,
+    comma_inheritance::RULE,
     comment_spacing::RULE,
     compiler_protocol_init::RULE,
     computed_accessors_order::RULE,
+    conditional_returns_on_newline::RULE,
     contains_over_filter_count::RULE,
     contains_over_filter_is_empty::RULE,
     contains_over_first_not_nil::RULE,
     contains_over_range_nil_comparison::RULE,
+    contrasted_opening_brace::RULE,
     control_statement::RULE,
     convenience_type::RULE,
     cyclomatic_complexity::RULE,
@@ -273,12 +313,14 @@ pub static RULES: &[Rule] = &[
     empty_string::RULE,
     empty_xctest_method::RULE,
     enum_case_associated_values_count::RULE,
+    expiring_todo::RULE,
     explicit_acl::RULE,
     explicit_enum_raw_value::RULE,
     explicit_top_level_acl::RULE,
     explicit_type_interface::RULE,
     extension_access_modifier::RULE,
     fatal_error_message::RULE,
+    file_header::RULE,
     file_length::RULE,
     file_name::RULE,
     file_name_no_space::RULE,
@@ -302,6 +344,7 @@ pub static RULES: &[Rule] = &[
     implicitly_unwrapped_optional::RULE,
     inclusive_language::RULE,
     incompatible_concurrency_annotation::RULE,
+    indentation_width::RULE,
     invalid_swiftlint_command::RULE,
     invisible_character::RULE,
     is_disjoint::RULE,
@@ -315,14 +358,25 @@ pub static RULES: &[Rule] = &[
     legacy_nsgeometry_functions::RULE,
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
+    let_var_whitespace::RULE,
     line_length::RULE,
+    literal_expression_end_indentation::RULE,
+    local_doc_comment::RULE,
     lower_acl_than_parent::RULE,
     mark::RULE,
     missing_docs::RULE,
     modifier_order::RULE,
+    multiline_arguments::RULE,
+    multiline_arguments_brackets::RULE,
+    multiline_call_arguments::RULE,
+    multiline_function_chains::RULE,
+    multiline_literal_brackets::RULE,
+    multiline_parameters::RULE,
+    multiline_parameters_brackets::RULE,
     multiple_closures_with_trailing_closure::RULE,
     nesting::RULE,
     nimble_operator::RULE,
+    no_empty_block::RULE,
     no_extension_access_modifier::RULE,
     no_fallthrough_only::RULE,
     no_grouping_extension::RULE,
@@ -332,12 +386,15 @@ pub static RULES: &[Rule] = &[
     notification_center_detachment::RULE,
     ns_number_init_as_function_reference::RULE,
     nsobject_prefer_isequal::RULE,
+    number_separator::RULE,
     one_declaration_per_file::RULE,
     opening_brace::RULE,
+    operator_usage_whitespace::RULE,
     optional_data_string_conversion::RULE,
     orphaned_doc_comment::RULE,
     overridden_super_call::RULE,
     override_in_extension::RULE,
+    period_spacing::RULE,
     prefer_nimble::RULE,
     prefer_type_checking::RULE,
     prefixed_toplevel_constant::RULE,
@@ -370,17 +427,22 @@ pub static RULES: &[Rule] = &[
     shorthand_operator::RULE,
     shorthand_optional_binding::RULE,
     single_test_class::RULE,
+    sorted_enum_cases::RULE,
     sorted_first_last::RULE,
+    sorted_imports::RULE,
     statement_position::RULE,
     static_operator::RULE,
     static_over_final_class::RULE,
     strict_fileprivate::RULE,
     strong_iboutlet::RULE,
     superfluous_disable_command::RULE,
+    superfluous_else::RULE,
     switch_case_alignment::RULE,
+    switch_case_on_newline::RULE,
     syntactic_sugar::RULE,
     test_case_accessibility::RULE,
     todo::RULE,
+    trailing_closure::RULE,
     trailing_comma::RULE,
     trailing_newline::RULE,
     trailing_semicolon::RULE,
@@ -402,7 +464,11 @@ pub static RULES: &[Rule] = &[
     unused_setter_value::RULE,
     valid_ibinspectable::RULE,
     vertical_parameter_alignment::RULE,
+    vertical_parameter_alignment_on_call::RULE,
     vertical_whitespace::RULE,
+    vertical_whitespace_between_cases::RULE,
+    vertical_whitespace_closing_braces::RULE,
+    vertical_whitespace_opening_braces::RULE,
     void_function_in_ternary::RULE,
     void_return::RULE,
     weak_delegate::RULE,

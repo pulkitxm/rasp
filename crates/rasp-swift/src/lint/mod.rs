@@ -1,6 +1,7 @@
 pub mod access;
 mod accessors;
 pub mod attributes;
+pub mod braces;
 pub mod calls;
 pub mod code_lines;
 pub mod commands;
@@ -12,6 +13,7 @@ pub mod file;
 pub mod folding;
 pub mod geometry;
 mod kinds;
+pub mod layout;
 #[cfg(test)]
 pub mod layout_testing;
 #[cfg(test)]

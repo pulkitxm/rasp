@@ -1,8 +1,9 @@
 use super::file::File;
 use crate::syntax::{
-    BinaryOperatorExprSyntax, DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax,
-    IntegerLiteralExprSyntax, MemberAccessExprSyntax, StringLiteralExprSyntax, StringSegmentSyntax,
-    Syntax, SyntaxCollection, SyntaxKind, TokenSyntax, TupleExprSyntax,
+    BinaryOperatorExprSyntax, DeclReferenceExprSyntax, ExprSyntax, ForceUnwrapExprSyntax,
+    FunctionCallExprSyntax, IntegerLiteralExprSyntax, MemberAccessExprSyntax,
+    OptionalChainingExprSyntax, StringLiteralExprSyntax, StringSegmentSyntax,
+    SubscriptCallExprSyntax, Syntax, SyntaxCollection, SyntaxKind, TokenSyntax, TupleExprSyntax,
 };
 
 pub fn as_call(expression: ExprSyntax<'_>) -> Option<FunctionCallExprSyntax<'_>> {
@@ -90,4 +91,15 @@ fn leftmost_literal(expression: Syntax<'_>) -> Option<ExprSyntax<'_>> {
         }
         _ => expression.as_(),
     }
+}
+
+pub fn called_node(node: Syntax<'_>) -> Option<Syntax<'_>> {
+    node.child(match node.kind() {
+        SyntaxKind::ForceUnwrapExpr => ForceUnwrapExprSyntax::EXPRESSION,
+        SyntaxKind::FunctionCallExpr => FunctionCallExprSyntax::CALLED_EXPRESSION,
+        SyntaxKind::MemberAccessExpr => MemberAccessExprSyntax::BASE,
+        SyntaxKind::OptionalChainingExpr => OptionalChainingExprSyntax::EXPRESSION,
+        SyntaxKind::SubscriptCallExpr => SubscriptCallExprSyntax::CALLED_EXPRESSION,
+        _ => return None,
+    })
 }
