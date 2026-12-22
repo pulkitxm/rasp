@@ -225,3 +225,8 @@ fn text_after_an_element_keeps_its_own_line() {
 fn blank_lines_in_member_chains_match_prettier() {
     matches_prettier("member-chain-blank-lines.js");
 }
+
+#[test]
+fn an_awaited_callee_of_new_stays_next_to_its_parentheses() {
+    matches_prettier("new-awaited-callee.ts");
+}

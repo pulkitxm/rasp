@@ -469,7 +469,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AwaitExpression<'a>> {
         let format_inner = format_with(|f| write!(f, ["await", space(), self.argument()]));
 
         let is_callee_or_object = self.parent().is_member_object_span(self.span)
-            || self.parent().is_call_like_callee_span(self.span);
+            || matches!(self.parent(), AstNodes::CallExpression(call) if call.is_callee_span(self.span));
 
         if !is_callee_or_object {
             write!(f, [format_inner]);
