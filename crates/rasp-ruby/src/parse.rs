@@ -649,7 +649,7 @@ impl Convert<'_> {
                 if n.method_name == "=~"
                     && n.args.len() == 1
                     && n.dot_l.is_none()
-                    && matches!(n.recv.as_deref(), Some(Ast::Regexp(re)) if re.parts.iter().all(|p| matches!(p, Ast::Str(_)))) =>
+                    && matches!(n.recv.as_deref(), Some(Ast::Regexp(re)) if self.is_static_regexp(&re.parts)) =>
             {
                 let children = vec![self.opt(n.recv.as_deref()), self.convert(&n.args[0])];
                 self.push(
@@ -1733,18 +1733,35 @@ impl Convert<'_> {
         out
     }
 
+    fn is_static_regexp(&self, parts: &[Ast]) -> bool {
+        parts.iter().all(|part| match part {
+            Ast::Str(_) => true,
+            Ast::Begin(n) => self.version < 33 && self.is_static_regexp(&n.statements),
+            _ => false,
+        })
+    }
+
+    fn push_static_string(&self, parts: &[Slot], out: &mut Vec<u8>) -> bool {
+        parts.iter().all(|part| {
+            let Slot::Node(id) = part else { return false };
+            let node = &self.nodes[*id as usize];
+            let (start, count) = node.children;
+            let children = &self.slots[start as usize..][..count as usize];
+            match (node.kind, children) {
+                (K::Str, [Slot::Str(value)]) => {
+                    out.extend_from_slice(value);
+                    true
+                }
+                (K::Begin, _) => self.push_static_string(children, out),
+                _ => false,
+            }
+        })
+    }
+
     fn check_regexp(&mut self, n: &nodes::Regexp, parts: &[Slot]) {
         let mut pattern = Vec::new();
-        for part in parts {
-            let Slot::Node(id) = part else { return };
-            let node = &self.nodes[*id as usize];
-            if node.kind != K::Str {
-                return;
-            }
-            let Slot::Str(value) = &self.slots[node.children.0 as usize] else {
-                return;
-            };
-            pattern.extend_from_slice(value);
+        if !self.push_static_string(parts, &mut pattern) {
+            return;
         }
         let options = match n.options.as_deref() {
             Some(Ast::RegOpt(options)) => options.options.as_deref().unwrap_or_default(),

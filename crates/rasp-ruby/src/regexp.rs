@@ -4,6 +4,7 @@ const UNMATCHED_RANGE: &str = "unmatched range specifier in char-class";
 const PREMATURE_CLASS: &str = "premature end of char-class";
 const NO_TARGET: &str = "target of repeat operator is not specified";
 const UNFINISHED_GROUP: &str = "end pattern with unmatched parenthesis";
+const INVALID_NAME: &str = "invalid group name";
 const SHORT_ESCAPE: &str = "too short escape sequence";
 const POSIX: [&str; 14] = [
     "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct",
@@ -218,7 +219,7 @@ impl Pattern {
                 '-' => on = false,
                 'x' => wanted = on,
                 'i' | 'm' | 'a' | 'd' | 'u' => {}
-                ')' => {
+                ')' if self.at > start + 1 => {
                     *extended = wanted;
                     return Ok(true);
                 }
@@ -237,7 +238,7 @@ impl Pattern {
 
     fn special(&mut self, opening: char) -> Check<()> {
         match opening {
-            '(' => self.skip_past(')', UNFINISHED_GROUP),
+            '(' => self.condition(),
             '<' if matches!(self.peek(), Some('=' | '!')) => {
                 self.at += 1;
                 Ok(())
@@ -245,9 +246,48 @@ impl Pattern {
             '<' | '\'' => {
                 self.captures.named += 1;
                 let closing = if opening == '<' { '>' } else { opening };
-                self.skip_past(closing, UNFINISHED_GROUP)
+                self.name(closing)
             }
             _ => Ok(()),
+        }
+    }
+
+    fn name(&mut self, closing: char) -> Check<()> {
+        let first = self.peek();
+        if first == Some(closing) {
+            return Err("group name is empty");
+        }
+        if first.is_none_or(|c| c == '-' || c.is_ascii_digit()) {
+            return Err(INVALID_NAME);
+        }
+        self.reference(closing)
+    }
+
+    fn reference(&mut self, closing: char) -> Check<()> {
+        while let Some(c) = self.peek().filter(|c| *c != ')') {
+            self.at += 1;
+            if c == closing {
+                return Ok(());
+            }
+        }
+        Err(INVALID_NAME)
+    }
+
+    fn condition(&mut self) -> Check<()> {
+        let start = self.at;
+        if self.eat("<") {
+            self.reference('>')?;
+        } else if self.eat("'") {
+            self.reference('\'')?;
+        } else {
+            while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+                self.at += 1;
+            }
+        }
+        if self.at > start && self.eat(")") {
+            Ok(())
+        } else {
+            Err("invalid conditional pattern")
         }
     }
 
@@ -372,7 +412,12 @@ impl Pattern {
 mod tests {
     use super::{Captures, captures, check};
 
-    const VALID: [&str; 52] = [
+    const VALID: [&str; 57] = [
+        r"(?-)a",
+        r"(?<a b>c)",
+        r"(?<a\>b)",
+        r"(a)(?(1)b|c)",
+        r"(?<a>b)(?(<a>)c|d)",
         r"[\w-]",
         r"[\s\-\:]",
         r"[a-c-e]",
@@ -426,7 +471,16 @@ mod tests {
         r"\o",
         r"#{",
     ];
-    const INVALID: [&str; 44] = [
+    const INVALID: [&str; 53] = [
+        r"(?)a",
+        r"(?<>a)",
+        r"(?''a)",
+        r"(?<1>a)",
+        r"(?<-a>b)",
+        r"(?<a)b>",
+        r"(a)(?()b|c)",
+        r"(a)(?(x)b|c)",
+        r"(a)(?(<1)b|c)",
         r"[\s-\:]",
         r"[\s-:]",
         r"[\s-a]",
