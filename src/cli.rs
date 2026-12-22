@@ -20,7 +20,7 @@ use crate::output::{self, Format};
 use crate::oxlint;
 use crate::pipeline;
 use crate::progress::Spinner;
-use crate::python;
+use crate::python::{self, Unreadable};
 use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
 use crate::spell;
@@ -103,9 +103,16 @@ enum Command {
             value_delimiter = ',',
             num_args = 0..,
             value_name = "AGENT",
-            help = "Wire hooks, MCP and the rasp skill into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot or all; without a list, Claude Code plus every agent whose config directory exists"
+            help = "Wire hooks, MCP and the rasp skill into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config directory exists"
         )]
         agents: Option<Vec<agents::setup::Target>>,
+        #[arg(
+            long,
+            requires = "agents",
+            conflicts_with = "ci",
+            help = "Remove what --agents added and keep everything else in those files; without a list, for every agent"
+        )]
+        undo: bool,
         #[arg(
             long,
             value_enum,
@@ -269,10 +276,11 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Fmt { args }) => format_files(args),
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
-        Some(Command::Mcp) => agents::mcp::serve(),
+        Some(Command::Mcp) => agents::mcp_server::serve(),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
             agents,
+            undo,
             ci,
             pipeline,
             reusable,
@@ -284,7 +292,7 @@ pub(crate) fn run() -> Result<ExitCode> {
                 return tools::init(&root);
             }
             let agents_code = if let Some(targets) = &agents {
-                agents::setup::run(&root, targets)?
+                agents::setup::run(&root, targets, undo)?
             } else {
                 ExitCode::SUCCESS
             };
@@ -755,6 +763,7 @@ struct Prepared {
     invocation: Option<python::Invocation>,
     ruff_args: Vec<OsString>,
     overrides: Vec<String>,
+    unreadable: Vec<Unreadable>,
 }
 
 #[derive(Debug, Clone)]
@@ -764,6 +773,7 @@ struct Setup {
     root: PathBuf,
     config: config::Config,
     overrides: Vec<String>,
+    unreadable: Vec<Unreadable>,
 }
 
 fn setup(raw: Vec<OsString>) -> Result<Setup> {
@@ -776,13 +786,29 @@ fn setup(raw: Vec<OsString>) -> Result<Setup> {
         .into_iter()
         .map(|path| canonical.path(&path).unwrap_or(path))
         .collect();
-    let overrides = python::overrides(&loaded.config, &root, &scope)?;
+    let (overrides, mut unreadable) =
+        python::overrides(&loaded.config, &root, &scope, &extras.rest)?;
+    if !unreadable.is_empty()
+        && let Some(selected) = selection(
+            &root,
+            extras.staged,
+            extras.changed.as_deref(),
+            extras.affected.as_deref(),
+        )?
+    {
+        for config in &mut unreadable {
+            config.holds_python = selected
+                .iter()
+                .any(|file| python::is_python(file) && config.covers(file));
+        }
+    }
     Ok(Setup {
         extras,
         cwd,
         root,
         config: loaded.config,
         overrides,
+        unreadable,
     })
 }
 
@@ -800,6 +826,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         root,
         config,
         overrides,
+        unreadable,
     } = setup;
     let ruff_args: Vec<OsString> = extras
         .rest
@@ -827,12 +854,33 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         extras.changed.as_deref(),
         extras.affected.as_deref(),
     )?;
+    let readable = |path: &Path| !unreadable.iter().any(|config| config.covers(path));
     let invocation = match &only {
-        None => Some(first),
+        None if paths.iter().all(|path| readable(path)) => Some(first),
+        None if !paths.iter().any(|path| readable(path)) => None,
+        None => {
+            let dropped: Vec<&PathBuf> = first
+                .files
+                .iter()
+                .zip(&paths)
+                .filter(|(_, path)| !readable(path))
+                .map(|(file, _)| file)
+                .collect();
+            let args: Vec<OsString> = ruff_args
+                .iter()
+                .filter(|arg| {
+                    !dropped
+                        .iter()
+                        .any(|file| file.as_os_str() == arg.as_os_str())
+                })
+                .cloned()
+                .collect();
+            Some(python::parse(mode, &args, &overrides).unwrap_or_else(|error| error.exit()))
+        }
         Some(selected) => {
             let picked: Vec<&PathBuf> = selected
                 .iter()
-                .filter(|file| python::is_python(file))
+                .filter(|file| python::is_python(file) && readable(file))
                 .filter(|file| paths.is_empty() || paths.iter().any(|p| file.starts_with(p)))
                 .collect();
             if picked.is_empty() {
@@ -857,6 +905,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         invocation,
         ruff_args,
         overrides,
+        unreadable,
     })
 }
 
@@ -1292,15 +1341,17 @@ fn merged_lint(
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
     let scan = scan(setup, ruff.is_some(), script.is_some())?;
+    let unreadable = unreadable_failures(setup, ruff.as_ref());
     let (code, text) = engine_reports(setup, &scan.external, ruff, script)?;
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    let Some((mut diagnostics, failed)) = pipeline::parse_lint(&text, &setup.root, &setup.cwd)
+    let Some((mut diagnostics, mut failed)) = pipeline::parse_lint(&text, &setup.root, &setup.cwd)
     else {
         out.write_all(text.as_bytes())?;
         out.flush()?;
         return Ok(ExitCode::from(code));
     };
     diagnostics.sort();
+    failed.extend(unreadable);
     let outcome = engine::Outcome {
         diagnostics,
         files_checked: scan.checked,
@@ -1374,14 +1425,16 @@ fn lint_to_file(
     let started = std::time::Instant::now();
     let (python, scripts) = languages(&lint_targets(setup));
     let scan = scan(setup, python, scripts)?;
+    let unreadable = unreadable_failures(setup, ruff.as_ref());
     let (code, text) = engine_reports(setup, &scan.external, ruff, script)?;
     let parsed = pipeline::parse_lint(&text, &setup.root, &setup.cwd)
         .or_else(|| text.trim().is_empty().then(Default::default));
-    let Some((mut diagnostics, failed)) = parsed else {
+    let Some((mut diagnostics, mut failed)) = parsed else {
         std::io::stdout().lock().write_all(text.as_bytes())?;
         return Ok(ExitCode::from(code));
     };
     diagnostics.sort();
+    failed.extend(unreadable);
     let outcome = engine::Outcome {
         diagnostics,
         files_checked: scan.checked,
@@ -1533,7 +1586,52 @@ fn pick_scripts(
     })
 }
 
+fn unreadable_failures(
+    setup: &Setup,
+    ruff: Option<&python::Invocation>,
+) -> Vec<engine::ToolFailure> {
+    if ruff.is_none() {
+        return Vec::new();
+    }
+    setup
+        .unreadable
+        .iter()
+        .filter(|config| config.holds_python)
+        .map(|config| engine::ToolFailure {
+            tool: "ruff".to_owned(),
+            problem: engine::Problem::FileFailed,
+            message: config.message(&setup.root, "linted"),
+        })
+        .collect()
+}
+
+fn say_unreadable(configs: &[Unreadable], root: &Path, undone: &str) -> Result<()> {
+    let mut err = std::io::stderr().lock();
+    for config in configs {
+        writeln!(err, "error: {}", config.message(root, undone))?;
+    }
+    Ok(())
+}
+
 fn finish_lint(
+    setup: Setup,
+    ruff: Option<python::Invocation>,
+    script: Option<oxlint::Invocation>,
+    to_file: Option<(PathBuf, Format)>,
+) -> Result<ExitCode> {
+    let mut unreadable = setup.unreadable.clone();
+    unreadable
+        .retain(|config| config.holds_python && ruff.as_ref().is_some_and(|python| !python.stdin));
+    let root = setup.root.clone();
+    let code = lint_with(setup, ruff, script, to_file)?;
+    if unreadable.is_empty() {
+        return Ok(code);
+    }
+    say_unreadable(&unreadable, &root, "linted")?;
+    Ok(ExitCode::from(2))
+}
+
+fn lint_with(
     setup: Setup,
     ruff: Option<python::Invocation>,
     script: Option<oxlint::Invocation>,
@@ -1981,6 +2079,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     };
     let range = flags.span()?;
     let mut codes = Vec::new();
+    prepared.unreadable.retain(|config| config.holds_python);
+    if !stdin && !prepared.unreadable.is_empty() {
+        if flags.level() >= LogLevel::Error {
+            say_unreadable(&prepared.unreadable, &prepared.root, "formatted")?;
+        }
+        codes.push(2);
+    }
     let mut native = true;
     let mut ruff = None;
     if let Some(invocation) = prepared.invocation.take()
@@ -2296,7 +2401,7 @@ fn format_stdin(
     let formatted = if resolver.ignored(&absolute) {
         None
     } else {
-        match fmt::format_file(resolver, &absolute, &rel, &text, range) {
+        match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
             Ok(formatted) => formatted,
             Err(error) => {
                 if level >= LogLevel::Error {
@@ -2313,11 +2418,7 @@ fn format_stdin(
     let formatted = formatted.unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
-        for note in resolver
-            .notes()
-            .into_iter()
-            .chain(tools::rust::take_notes())
-        {
+        for note in resolver.notes().into_iter().chain(tools::take_notes()) {
             writeln!(err, "warning: {note}")?;
         }
     }

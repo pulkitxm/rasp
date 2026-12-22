@@ -2,6 +2,28 @@
 
 Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders.
 
+## YAML: template values in double braces stay together
+
+Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
+
+With the source:
+
+```text
+replicas:   {{ .Values.replicas }}
+```
+
+Prettier prints:
+
+```text
+replicas: { { .Values.replicas } }
+```
+
+rasp prints:
+
+```text
+replicas: {{ .Values.replicas }}
+```
+
 ## Swift: the line after a shebang stays on its own line
 
 swift-format 6.4.4 moves a comment that follows a `#!` line onto the `#!` line, and another one on every further run. The script then no longer starts, because the comment becomes part of the interpreter's name or arguments. It also misses a `// swift-format-ignore-file` there. rasp formats the code below the shebang on its own and puts the shebang back as written, with one blank line after it where the source had any.
@@ -28,6 +50,37 @@ rasp prints:
 // Prints a greeting.
 print("hi")
 ```
+
+## Markdown: MkDocs pages keep what their renderer reads
+
+MkDocs renders pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
+
+With the source `docs/page.md`, next to a `mkdocs.yml`:
+
+```text
+!!! warning "Careful"
+    - one
+    - two
+
+- a
+    - b
+```
+
+Prettier prints the following, which renders one paragraph without a box and one flat list:
+
+```text
+!!! warning "Careful" - one - two
+
+- a
+  - b
+```
+
+rasp prints the source.
+
+- A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
+- In the pages of a MkDocs site, the files under `docs_dir` of the nearest `mkdocs.yml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them.
+
+Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
 ## Astro: text inside a component keeps its edge whitespace
 
@@ -65,6 +118,57 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## HTML: Django and Jinja tags stay as written
+
+Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.
+
+With the source:
+
+```html
+<option value="{{ choice.value }}" {% if choice.value == field.data %}selected{% endif %}>{{ choice.label|default('a  b') }}</option>
+<script>
+const data = JSON.parse('{{ data|tojson }}');
+</script>
+```
+
+Prettier prints the following, where the `if` tag is gone, the default has one space less and the script ends its string at the first quote of the JSON text:
+
+```html
+<option
+  value="{{ choice.value }}"
+  {%
+  if
+  choice.value=""
+  ="field.data"
+  %}selected{%
+  endif
+  %}
+>
+  {{ choice.label|default('a b') }}
+</option>
+<script>
+  const data = JSON.parse("{{ data|tojson }}");
+</script>
+```
+
+rasp prints:
+
+```html
+<option
+  value="{{ choice.value }}"
+  {% if choice.value == field.data %}selected{% endif %}
+>
+  {{ choice.label|default('a  b') }}
+</option>
+<script>
+  const data = JSON.parse('{{ data|tojson }}');
+</script>
+```
+
+A `style` attribute that contains a tag stays as written, and so does a page whose tags cannot be kept, such as one with an unquoted attribute value that contains a tag.
+
+An HTML code block in a Markdown file stays as written when formatting it would change a tag.
+
 ## Markdown: a code span line that would open a block stays indented
 
 Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
@@ -84,6 +188,35 @@ which renders one item, Prettier prints the following on its second run, which r
 ```
 
 rasp prints the source as it is.
+
+## Markdown: a tag line directly below a list item or a quote continues its text
+
+Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
+
+With the source:
+
+```text
+- a
+<br>
+b
+```
+
+Prettier prints the following, which moves `b` out of the list:
+
+```text
+- a
+<br>
+
+b
+```
+
+rasp prints:
+
+```text
+- a
+  <br>
+  b
+```
 
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
