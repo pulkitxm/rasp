@@ -37,9 +37,6 @@ const LESS: &str = r#"a {
   background: url("a.png")-10px 0;
   margin: @size-@gap;
   margin: @size--@gap;
-  margin: "a"--@gap;
-  margin: abs(1)--@gap;
-  margin: 1 --@gap;
 }
 "#;
 

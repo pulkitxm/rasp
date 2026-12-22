@@ -21,8 +21,8 @@ use oxc_css_parser::{
         Function, FunctionName, ImportantAnnotation, InterpolableIdent, InterpolableStr,
         LessBinaryOperation, LessEscapedStr, LessOperationOperatorKind, LessParenthesizedOperation,
         Number, SassBinaryExpression, SassBinaryOperator, SassBinaryOperatorKind,
-        SassInterpolatedIdent, SassInterpolatedIdentElement, SassUnaryOperatorKind, Str, Url,
-        UrlValue,
+        SassInterpolatedIdent, SassInterpolatedIdentElement, SassUnaryExpression,
+        SassUnaryOperatorKind, Str, Url, UrlValue,
     },
     token::Token,
 };
@@ -351,6 +351,16 @@ pub(super) fn adjust_numbers_and_strings<'a>(
                     continue;
                 }
                 let number = &raw[i..number_end];
+                let is_dot_division = matches!(options.variant, CssVariant::Less)
+                    && number.ends_with('.')
+                    && bytes.get(number_end) == Some(&b'/');
+                if is_dot_division {
+                    out.push_str(&print_css_number(number));
+                    out.push('.');
+                    changed = true;
+                    i = number_end;
+                    continue;
+                }
                 let unit = &raw[number_end..unit_end];
                 let lowered_unit = unit.cow_to_ascii_lowercase();
                 let canonical = canonical_unit(&lowered_unit);
@@ -605,8 +615,40 @@ fn is_func_like(value: &ComponentValue<'_>) -> bool {
 fn is_word_glued_number(values: &[ComponentValue<'_>], i: usize) -> bool {
     i > 0
         && is_number_ish(&values[i])
-        && (is_word_like(&values[i - 1]) || is_number_ish(&values[i - 1]))
+        && ends_in_word(&values[i - 1])
         && is_glued(values[i - 1].span(), values[i].span())
+}
+
+/// The last operand of `value` is a word or a number (`$a + 2px-1`, which a glued `.5px` continues).
+fn ends_in_word(value: &ComponentValue<'_>) -> bool {
+    let last = rightmost_operand(value);
+    is_word_like(last) || is_number_ish(last) || matches!(last, ComponentValue::HexColor(_))
+}
+
+/// A paren glued to a name that a number starts (`1-fn(2)`, `1-var(--x)`) or to a variable is its call's.
+fn is_glued_call(
+    prev: &ComponentValue<'_>,
+    curr: &ComponentValue<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    source.text_for(&to_span(curr.span())).starts_with('(')
+        && match rightmost_operand(prev) {
+            ComponentValue::Dimension(dimension) => {
+                source.text_for(&to_span(dimension.unit.span)).contains('-')
+            }
+            ComponentValue::SassVariable(_) | ComponentValue::HexColor(_) => true,
+            _ => false,
+        }
+}
+
+/// `1 / - 2` and `- 1 / 2` divide in Sass, `1 / -2` and `-1 / 2` are two numbers with a slash.
+fn is_signed_division(unary: &SassUnaryExpression<'_>, source: SourceText<'_>) -> bool {
+    let end = u32::try_from(source.as_bytes().len()).unwrap_or(u32::MAX);
+    let before = source.slice_range(0, unary.op.span.start).trim_ascii_end();
+    let after = source.slice_range(unary.expr.span().end, end).trim_ascii_start();
+    is_number_ish(&unary.expr)
+        && (before.ends_with('/') && !before.ends_with("*/")
+            || after.starts_with('/') && !after.starts_with("/*") && !after.starts_with("//"))
 }
 
 /// A number followed by a glued number: the head of a word run (`1.20` of `1.20.3`).
@@ -1909,13 +1951,19 @@ fn base_separator(
         return Separator::Word;
     }
 
+    if gap_empty && is_glued_call(prev, curr, source) {
+        return Separator::Tight;
+    }
+    let between_variables =
+        matches!((prev, curr), (ComponentValue::LessVariable(_), ComponentValue::LessVariable(_)));
     if gap_empty
         && ends_with(prev, '-', source)
-        && !matches!(curr, ComponentValue::InterpolableStr(_) | ComponentValue::LessVariable(_))
+        && !between_variables
+        && !matches!(curr, ComponentValue::InterpolableStr(_))
     {
         return Separator::Word;
     }
-    if gap_empty && starts_with_glued_sign(curr, source) {
+    if gap_empty && starts_with_glued_sign(curr, ctx, source) {
         return Separator::Tight;
     }
 
@@ -1994,9 +2042,19 @@ fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool 
             ))
 }
 
-fn starts_with_glued_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+/// `- -$a` is no `--$a`, which Sass reads as a name.
+fn has_leading_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    source.text_for(&to_span(value.span())).starts_with(['-', '+'])
+}
+
+/// Less reads a glued `--` as an operation (`(@a)--1px`), SCSS reads it alike with a space before it.
+fn starts_with_glued_sign(
+    value: &ComponentValue<'_>,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
+) -> bool {
     let text = source.text_for(&to_span(value.span()));
-    text.starts_with(['-', '+']) && !text.starts_with("--")
+    text.starts_with(['-', '+']) && (ctx.is_less || !text.starts_with("--"))
 }
 
 fn ends_with(value: &ComponentValue<'_>, end: char, source: SourceText<'_>) -> bool {
@@ -2208,7 +2266,9 @@ pub(super) fn write_component_value<'a>(
             let expr_start = unary.expr.span().start;
             let gap = f.context().source_text().slice_range(unary.op.span.end, expr_start);
             if !keyword_not
-                && is_func_like(&unary.expr)
+                && (is_func_like(&unary.expr)
+                    || is_signed_division(unary, source)
+                    || has_leading_sign(&unary.expr, source))
                 && !gap.is_empty()
                 && gap.trim_ascii().is_empty()
             {
@@ -2439,6 +2499,16 @@ fn minus_hugs_call(
         && matches!(leftmost_operand(next), ComponentValue::Function(_))
 }
 
+fn rightmost_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValue<'a> {
+    match value {
+        ComponentValue::Calc(calc) => rightmost_operand(&calc.right),
+        ComponentValue::SassBinaryExpression(binary) => rightmost_operand(&binary.right),
+        ComponentValue::LessBinaryOperation(operation) => rightmost_operand(&operation.right),
+        ComponentValue::SassKeywordArgument(argument) => rightmost_operand(&argument.value),
+        _ => value,
+    }
+}
+
 fn leftmost_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValue<'a> {
     match value {
         ComponentValue::Calc(calc) => leftmost_operand(&calc.left),
@@ -2660,7 +2730,8 @@ fn write_less_binary_operation<'a>(
                 source_before || !left_operand.is_some_and(is_less_atword)
             }
             LessOperationOperatorKind::Division => {
-                is_slash_spaced(op.left.span(), op.op.span, op.right.span())
+                !ends_with(&op.left, '.', source)
+                    && is_slash_spaced(op.left.span(), op.op.span, op.right.span())
             }
             LessOperationOperatorKind::DotDivision | LessOperationOperatorKind::Minus => false,
             LessOperationOperatorKind::Plus => left_operand.is_some_and(is_func_like),

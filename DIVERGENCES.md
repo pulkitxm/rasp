@@ -944,6 +944,18 @@ Prettier prints the following, and rasp prints the source:
 {/if}
 ```
 
+## Less: the dot of a division stays
+
+In Less 4, `./` divides everywhere and `/` divides only in parentheses. Prettier 3.10.3 takes the dot in `3./2` for the end of a number and drops it, so `.box(3./2)` passes `3/2` instead of `1.5`. rasp keeps the dot.
+
+## Less: a doubled minus stays glued
+
+Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two values. Prettier 3.10.3 adds the space after a parenthesis or a call. rasp adds none.
+
+## SCSS: a space after a minus that decides the value stays
+
+Sass divides in `1 / - 2`, and it reads `1 / -2` as two numbers with a slash between them. It reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp removes it only where the value stays the same, as in `- 2deg`.
+
 ## Shell: `lint --fix` leaves out fixes that can change the script
 
 ShellCheck 0.12.0 offers fixes for a person to review, and most of them change what a script does. rasp reports these findings, and `lint --fix` leaves the script as it is:
