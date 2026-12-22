@@ -8,6 +8,7 @@ mod implicit_getter;
 mod line_length;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
+mod optional_data_string_conversion;
 mod static_over_final_class;
 mod trailing_whitespace;
 mod xctfail_message;
@@ -73,6 +74,7 @@ pub static RULES: &[Rule] = &[
     line_length::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
+    optional_data_string_conversion::RULE,
     static_over_final_class::RULE,
     trailing_whitespace::RULE,
     xctfail_message::RULE,
