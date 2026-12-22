@@ -2909,6 +2909,7 @@ pub(super) fn write_sass_interpolated_ident<'a>(
     ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    let ctx = ValueContext { paren_break: false, ..ctx };
     for element in interp.elements {
         match element {
             SassInterpolatedIdentElement::Static(part) => {

@@ -138,7 +138,7 @@ pub(super) fn write_top_level_value<'a>(
         ),
         ComponentValue::LessList(list) => (list.elements, list.comma_spans, false),
         _ => {
-            value::write_component_value(value, ctx, f);
+            value::write_comma_group(std::slice::from_ref(value), ctx, f);
             return;
         }
     };
