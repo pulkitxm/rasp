@@ -3,7 +3,7 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 07:05 UTC.
+Last update: 2026-12-22, 07:40 UTC.
 
 ## State
 
@@ -13,10 +13,16 @@ Last update: 2026-12-22, 07:05 UTC.
 | Layout offenses, whole projects       | 11526          | 11526     | 0         |
 | A second run on the result            | 11526          | 11526     | 0         |
 | Redundant directives, see below       | 885            | 868       | 17        |
-| Lint offenses with all cops           | 0              | 0         | 0         |
+| Lint offenses of the ported cops      | 6873           | 6873      | 0         |
 
-All 100 Layout cops and the two cops for redundant directives are ported. The rest of Lint and Style
-is in work, and the other departments are not started. Nothing is wired into rasp's commands.
+All 100 Layout cops, the 98 other Lint cops that are on by default and the two cops for redundant
+directives are ported. The rest of Lint, Style and the other departments are in work. Nothing is wired
+into rasp's commands.
+
+The Lint row covers 35 projects with the cops, options and versions they really use: 9692 offenses with
+the same cop, line and column. RuboCop reports 35910 more offenses there from cops that are not
+ported yet, and they are not counted. The other 4 projects follow when RuboCop has finished on them. The
+corrections of the Lint cops are compared on the snippets below, not on whole projects yet.
 
 RuboCop changes 1227 of the 11526 files and corrects 129352 of 133597 offenses. The offenses are
 compared by cop, line, column and whether they were corrected.
@@ -25,6 +31,9 @@ Other checks:
 
 - Each Layout cop alone, with 8 sets of options, on the snippets of RuboCop's own test suite and on
   real files: 121993 results, all identical.
+- Each of the 98 Lint cops alone, in the same way: 97 are identical in 4735 results. For
+  `Lint/ScriptPermission` only the 48 results of the first set of options can be used, all identical,
+  because its correction had already changed the files for the others.
 - The resolved configuration of all 306 projects in the test data that have a `.rubocop.yml`: all
   identical, 103597 cop configurations. This covers `inherit_from`, `inherit_gem`, `inherit_mode`
   and nested directories.
@@ -93,6 +102,7 @@ too, 6 of them are templates.
 ## Known gaps
 
 - Cops of plugins such as rubocop-rails.
+- The project index of `Lint/InheritException` and `Lint/MissingSuper` (`UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml`, and a remote configuration that is not in the cache.
 - The options file `.rubocop`.
 
@@ -110,6 +120,8 @@ that the meaning of the code is the same. The size it adds to the binary is not 
 
 ## Next
 
-1. The 273 Lint and Style cops that are on by default, most used first.
-2. The cops that are off by default, then Naming, Metrics, Security, Gemspec, Bundler and Migration.
-3. Wiring it into rasp.
+1. The Style cops that are on by default, and Naming, Metrics, Security, Gemspec, Bundler and
+   Migration.
+2. The Lint and Style cops that are off by default.
+3. The corrections of all cops on whole projects.
+4. Wiring it into rasp.
