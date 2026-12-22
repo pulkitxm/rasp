@@ -265,3 +265,8 @@ fn members_of_this_can_break_after_the_object() {
 fn type_arguments_after_a_line_comment_are_not_hugged() {
     matches_prettier("type-argument-comment.ts");
 }
+
+#[test]
+fn two_type_assertions_as_last_arguments_break_all() {
+    matches_prettier("type-assertion-arguments.ts");
+}

@@ -415,6 +415,7 @@ fn should_group_last_argument_impl(
                 | (Expression::ArrayExpression(_), Expression::ArrayExpression(_))
                 | (Expression::TSAsExpression(_), Expression::TSAsExpression(_))
                 | (Expression::TSSatisfiesExpression(_), Expression::TSSatisfiesExpression(_))
+                | (Expression::TSTypeAssertion(_), Expression::TSTypeAssertion(_))
                 | (Expression::ArrowFunctionExpression(_), Expression::ArrowFunctionExpression(_))
                 | (Expression::FunctionExpression(_), Expression::FunctionExpression(_))
         )
