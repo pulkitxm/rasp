@@ -746,10 +746,10 @@ impl Reader {
     pub(super) fn assignment(&mut self) -> Res<bool> {
         let start = self.at;
         let repairs = self.repairs.lengths();
-        if !self.peek().is_some_and(is_name_start) {
+        if !self.peek().is_some_and(|c| c == '_' || c.is_alphabetic()) {
             return Ok(false);
         }
-        _ = self.eat_while(is_name);
+        _ = self.eat_while(|c| c == '_' || c.is_alphanumeric());
         let name = self.at;
         let mut subscripts = Vec::new();
         while self.peek() == Some('[') {

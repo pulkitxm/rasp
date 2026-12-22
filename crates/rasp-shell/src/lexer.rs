@@ -1056,7 +1056,7 @@ impl Parser<'_> {
             && self
                 .lit
                 .get(..self.lit.len().saturating_sub(1))
-                .is_some_and(valid_name)
+                .is_some_and(|name| self.name_ok(name))
             && (self.naked_index || self.index_assign())
             && !self.plain_here()
             && (!self.loose || self.index_ends())
