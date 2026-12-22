@@ -16,6 +16,7 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scri
 [workspace]
 members = [
   "crates/rasp-grep",
+  "crates/rasp-kotlin",
   "crates/rasp-markup-fmt",
   "crates/rasp-oxc-config",
   "crates/rasp-oxc-formatter",

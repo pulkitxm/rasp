@@ -1,0 +1,686 @@
+use std::collections::{HashMap, HashSet};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use regex::Regex;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CodeStyle {
+    #[default]
+    KtlintOfficial,
+    IntellijIdea,
+    AndroidStudio,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndOfLine {
+    Cr,
+    Crlf,
+    Lf,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndentStyle {
+    Space,
+    Tab,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndentConfig {
+    pub style: IndentStyle,
+    pub tab_width: usize,
+    pub disabled: bool,
+    pub indent: String,
+}
+
+impl IndentConfig {
+    #[must_use]
+    pub fn new(style: IndentStyle, tab_width: i64) -> Self {
+        let disabled = tab_width <= 0;
+        let tab_width = usize::try_from(tab_width).unwrap_or(0);
+        let indent = match style {
+            _ if disabled => String::new(),
+            IndentStyle::Tab => "\t".to_owned(),
+            IndentStyle::Space => " ".repeat(tab_width),
+        };
+        Self {
+            style,
+            tab_width,
+            disabled,
+            indent,
+        }
+    }
+
+    #[must_use]
+    pub const fn unexpected_indent_char(&self) -> char {
+        match self.style {
+            IndentStyle::Space => '\t',
+            IndentStyle::Tab => ' ',
+        }
+    }
+
+    #[must_use]
+    pub const fn unexpected_indent_char_description(&self) -> &'static str {
+        match self.style {
+            IndentStyle::Space => "tab",
+            IndentStyle::Tab => "space",
+        }
+    }
+
+    fn after_last_newline(text: &str) -> &str {
+        text.rfind('\n').map_or(text, |at| &text[at + 1..])
+    }
+
+    #[must_use]
+    pub fn indent_level_from(&self, text: &str) -> usize {
+        let indent = Self::after_last_newline(text);
+        let width: usize = indent
+            .bytes()
+            .map(|byte| if byte == b'\t' { self.tab_width } else { 1 })
+            .sum();
+        width.checked_div(self.tab_width).unwrap_or(0)
+    }
+
+    #[must_use]
+    pub fn to_normalized_indent(&self, text: &str) -> String {
+        match self.style {
+            IndentStyle::Space => {
+                Self::after_last_newline(text).replace('\t', &" ".repeat(self.tab_width))
+            }
+            IndentStyle::Tab => "\t".repeat(self.indent_level_from(text)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Defaults<T> {
+    pub invalid: T,
+    pub official: T,
+    pub intellij: T,
+    pub android: T,
+}
+
+impl<T: Copy> Defaults<T> {
+    pub const fn all(value: T) -> Self {
+        Self {
+            invalid: value,
+            official: value,
+            intellij: value,
+            android: value,
+        }
+    }
+
+    pub const fn pick(&self, style: CodeStyle) -> T {
+        match style {
+            CodeStyle::KtlintOfficial => self.official,
+            CodeStyle::IntellijIdea => self.intellij,
+            CodeStyle::AndroidStudio => self.android,
+        }
+    }
+}
+
+pub const MAX_LINE_LENGTH_OFF: usize = i32::MAX as usize;
+
+#[derive(Debug, Clone, Default)]
+pub struct Config {
+    pub code_style: CodeStyle,
+    pub file_path: String,
+    pub only: Option<Vec<String>>,
+    properties: HashMap<String, String>,
+    max_line_length_rule_enabled: bool,
+}
+
+fn is_unset(value: &str) -> bool {
+    value.eq_ignore_ascii_case("unset")
+}
+
+fn java_int(value: &str) -> Option<i64> {
+    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse::<i32>().ok().map(i64::from)
+}
+
+fn positive_int(value: &str) -> Option<i64> {
+    java_int(value).filter(|value| *value > 0)
+}
+
+impl Config {
+    #[must_use]
+    pub fn from_properties(properties: HashMap<String, String>) -> Self {
+        let code_style = properties
+            .get("ktlint_code_style")
+            .map(|value| value.trim().to_uppercase())
+            .and_then(|value| match value.as_str() {
+                "ANDROID_STUDIO" => Some(CodeStyle::AndroidStudio),
+                "INTELLIJ_IDEA" => Some(CodeStyle::IntellijIdea),
+                "KTLINT_OFFICIAL" => Some(CodeStyle::KtlintOfficial),
+                _ => None,
+            })
+            .unwrap_or_default();
+        Self {
+            code_style,
+            file_path: String::new(),
+            only: None,
+            properties,
+            max_line_length_rule_enabled: false,
+        }
+    }
+
+    pub const fn set_max_line_length_rule_enabled(&mut self, enabled: bool) {
+        self.max_line_length_rule_enabled = enabled;
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.properties.contains_key(name)
+    }
+
+    #[must_use]
+    pub fn property(&self, name: &str) -> Option<&str> {
+        self.properties
+            .get(name)
+            .map(String::as_str)
+            .filter(|value| !is_unset(value))
+    }
+
+    #[must_use]
+    pub fn boolean(&self, name: &str, defaults: &Defaults<bool>) -> bool {
+        match self.property(name) {
+            None => defaults.pick(self.code_style),
+            Some(value) if value.eq_ignore_ascii_case("true") => true,
+            Some(value) if value.eq_ignore_ascii_case("false") => false,
+            Some(_) => defaults.invalid,
+        }
+    }
+
+    #[must_use]
+    pub fn positive_int(&self, name: &str, defaults: &Defaults<usize>) -> usize {
+        self.property(name).map_or_else(
+            || defaults.pick(self.code_style),
+            |value| {
+                positive_int(value)
+                    .and_then(|value| usize::try_from(value).ok())
+                    .unwrap_or(defaults.invalid)
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn comma_separated(&self, name: &str) -> Option<Vec<String>> {
+        self.property(name).map(|value| {
+            let mut seen = HashSet::new();
+            value
+                .split(',')
+                .map(|part| part.trim().to_owned())
+                .filter(|part| seen.insert(part.clone()))
+                .collect()
+        })
+    }
+
+    #[must_use]
+    pub fn end_of_line(&self) -> EndOfLine {
+        match self
+            .property("end_of_line")
+            .map(str::to_lowercase)
+            .as_deref()
+        {
+            Some("cr") => EndOfLine::Cr,
+            Some("crlf") => EndOfLine::Crlf,
+            _ => EndOfLine::Lf,
+        }
+    }
+
+    #[must_use]
+    pub fn insert_final_newline(&self) -> bool {
+        self.boolean("insert_final_newline", &Defaults::all(true))
+    }
+
+    #[must_use]
+    pub fn indent_style(&self) -> IndentStyle {
+        match self
+            .property("indent_style")
+            .map(str::to_lowercase)
+            .as_deref()
+        {
+            Some("tab") => IndentStyle::Tab,
+            _ => IndentStyle::Space,
+        }
+    }
+
+    #[must_use]
+    pub fn indent_config(&self) -> IndentConfig {
+        let size = match self.properties.get("indent_size") {
+            None => 4,
+            Some(value) if is_unset(value) => -1,
+            Some(value) => positive_int(value).unwrap_or(4),
+        };
+        IndentConfig::new(self.indent_style(), size)
+    }
+
+    const fn default_max_line_length(&self) -> usize {
+        match self.code_style {
+            CodeStyle::KtlintOfficial => 140,
+            CodeStyle::IntellijIdea => MAX_LINE_LENGTH_OFF,
+            CodeStyle::AndroidStudio => 100,
+        }
+    }
+
+    #[must_use]
+    pub fn raw_max_line_length(&self) -> usize {
+        match self.property("max_line_length") {
+            None => self.default_max_line_length(),
+            Some("off" | "-1") => MAX_LINE_LENGTH_OFF,
+            Some(value) => positive_int(value)
+                .and_then(|value| usize::try_from(value).ok())
+                .unwrap_or_else(|| self.default_max_line_length()),
+        }
+    }
+
+    #[must_use]
+    pub fn max_line_length(&self) -> usize {
+        if self.max_line_length_rule_enabled {
+            self.raw_max_line_length()
+        } else {
+            MAX_LINE_LENGTH_OFF
+        }
+    }
+
+    pub fn rule_execution(&self, name: &str) -> Option<bool> {
+        self.properties
+            .get(name)
+            .map(|value| value.trim().to_uppercase())
+            .and_then(|value| match value.as_str() {
+                "ENABLED" => Some(true),
+                "DISABLED" => Some(false),
+                _ => None,
+            })
+    }
+}
+
+#[derive(Debug)]
+struct Glob {
+    regex: Option<Regex>,
+    ranges: Vec<(i32, i32)>,
+    last_segment_only: bool,
+}
+
+fn find_char(needle: char, stop: char, pattern: &[char], start: usize) -> Result<usize, usize> {
+    let mut at = start;
+    let mut escaped = false;
+    while at < pattern.len() && (pattern[at] != stop || escaped) {
+        if pattern[at] == needle && !escaped {
+            return Ok(at);
+        }
+        escaped = pattern[at] == '\\' && !escaped;
+        at += 1;
+    }
+    Err(at)
+}
+
+fn matching_braces(pattern: &[char]) -> bool {
+    let mut at = 0;
+    let mut open = 0_i64;
+    while at < pattern.len() {
+        match pattern[at] {
+            '\\' => at += 1,
+            '{' => open += 1,
+            '}' => open -= 1,
+            _ => {}
+        }
+        at += 1;
+    }
+    open == 0
+}
+
+fn numeric_range(choice: &[char]) -> Option<(i32, i32)> {
+    let text: String = choice.iter().collect();
+    let (start, end) = text.split_once("..")?;
+    Some((start.parse().ok()?, end.parse().ok()?))
+}
+
+fn escape_to_regex(character: char, out: &mut String) {
+    if character.is_ascii_punctuation() && character != '_' && character != '-' {
+        out.push('\\');
+    }
+    out.push(character);
+}
+
+struct GlobWriter<'a> {
+    pattern: &'a [char],
+    at: usize,
+    brace_level: usize,
+    matching: bool,
+    escaped: bool,
+    in_brackets: bool,
+}
+
+impl GlobWriter<'_> {
+    fn peek(&self, offset: usize) -> Option<char> {
+        self.pattern.get(self.at + offset).copied()
+    }
+
+    fn open_bracket(&mut self, out: &mut String) {
+        let seen_slash = find_char('/', ']', self.pattern, self.at).is_ok();
+        if seen_slash || self.escaped {
+            out.push_str("\\[");
+        } else if matches!(self.peek(0), Some('!' | '^')) {
+            self.at += 1;
+            out.push_str("[^");
+        } else {
+            out.push('[');
+        }
+        self.in_brackets = true;
+    }
+
+    fn open_brace(&mut self, ranges: &mut Vec<(i32, i32)>, out: &mut String) {
+        match find_char(',', '}', self.pattern, self.at) {
+            Err(end) if end < self.pattern.len() => {
+                let choice = &self.pattern[self.at..end];
+                if let Some(range) = numeric_range(choice) {
+                    out.push_str("(\\d+)");
+                    ranges.push(range);
+                } else {
+                    out.push_str("\\{");
+                    glob_to_regex(choice, ranges, out);
+                    out.push_str("\\}");
+                }
+                self.at = end + 1;
+            }
+            _ if self.matching => {
+                out.push_str("(?:");
+                self.brace_level += 1;
+            }
+            _ => out.push_str("\\{"),
+        }
+    }
+
+    fn slash(&mut self, out: &mut String) {
+        if self.peek(0) == Some('*') && self.peek(1) == Some('*') && self.peek(2) == Some('/') {
+            out.push_str("(?:/|/.*/)");
+            self.at += 3;
+        } else {
+            out.push('/');
+        }
+    }
+
+    fn step(&mut self, current: char, ranges: &mut Vec<(i32, i32)>, out: &mut String) {
+        match current {
+            '*' if self.peek(0) == Some('*') => {
+                out.push_str(".*");
+                self.at += 1;
+            }
+            '*' => out.push_str("[^/]*"),
+            '?' => out.push('.'),
+            '[' => self.open_bracket(out),
+            ']' | '-' if current == ']' || self.in_brackets => {
+                if self.escaped {
+                    out.push('\\');
+                }
+                out.push(current);
+                self.in_brackets = current != ']' || self.escaped;
+            }
+            '{' => self.open_brace(ranges, out),
+            ',' if self.brace_level > 0 && !self.escaped => out.push('|'),
+            ',' => out.push(','),
+            '/' => self.slash(out),
+            '}' if self.brace_level > 0 && !self.escaped => {
+                out.push(')');
+                self.brace_level -= 1;
+            }
+            '}' => out.push_str("\\}"),
+            '\\' => {}
+            _ => escape_to_regex(current, out),
+        }
+        if current == '\\' {
+            if self.escaped {
+                out.push_str("\\\\");
+            }
+            self.escaped = !self.escaped;
+        } else {
+            self.escaped = false;
+        }
+    }
+}
+
+fn glob_to_regex(pattern: &[char], ranges: &mut Vec<(i32, i32)>, out: &mut String) {
+    let mut writer = GlobWriter {
+        pattern,
+        at: 0,
+        brace_level: 0,
+        matching: matching_braces(pattern),
+        escaped: false,
+        in_brackets: false,
+    };
+    while let Some(current) = writer.peek(0) {
+        writer.at += 1;
+        writer.step(current, ranges, out);
+    }
+}
+
+impl Glob {
+    fn new(source: &str) -> Self {
+        let source = source.replace("\\#", "#").replace("\\;", ";");
+        let last_segment_only = !source.contains('/') && !source.contains("**");
+        let pattern: Vec<char> = source
+            .strip_prefix('/')
+            .unwrap_or(&source)
+            .chars()
+            .collect();
+        let mut ranges = Vec::new();
+        let mut regex = String::from("^(?:");
+        glob_to_regex(&pattern, &mut ranges, &mut regex);
+        regex.push_str(")$");
+        Self {
+            regex: Regex::new(&regex).ok(),
+            ranges,
+            last_segment_only,
+        }
+    }
+
+    fn matches(&self, path: &str) -> bool {
+        let subject = if self.last_segment_only {
+            path.rsplit('/').next().unwrap_or(path)
+        } else {
+            path
+        };
+        let Some(captures) = self
+            .regex
+            .as_ref()
+            .and_then(|regex| regex.captures(subject))
+        else {
+            return false;
+        };
+        self.ranges.iter().enumerate().all(|(index, (start, end))| {
+            captures.get(index + 1).is_some_and(|group| {
+                let number = group.as_str();
+                !number.starts_with('0')
+                    && number
+                        .parse::<i32>()
+                        .is_ok_and(|number| (*start..=*end).contains(&number))
+            })
+        })
+    }
+}
+
+#[derive(Debug)]
+struct Section {
+    glob: Glob,
+    properties: Vec<(String, String)>,
+}
+
+#[derive(Debug, Default)]
+struct File {
+    root: bool,
+    sections: Vec<Section>,
+}
+
+fn is_blank(character: char) -> bool {
+    character == ' ' || character == '\t'
+}
+
+fn until_comment(text: &str) -> &str {
+    let mut last = '\0';
+    for (at, character) in text.char_indices() {
+        if (character == ';' || character == '#') && is_blank(last) {
+            return &text[..at];
+        }
+        last = character;
+    }
+    text
+}
+
+fn apply_defaults(properties: &mut Vec<(String, String)>) {
+    let get = |properties: &[(String, String)], name: &str| {
+        properties
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+    };
+    let style = get(properties, "indent_style");
+    let mut size = get(properties, "indent_size");
+    let mut width = get(properties, "tab_width");
+    if style.as_deref() == Some("tab") && size.is_none() {
+        size = Some("tab".to_owned());
+        set(properties, "indent_size", "tab");
+    }
+    if let Some(size) = size.as_ref().filter(|size| *size != "tab")
+        && width.is_none()
+    {
+        width = Some(size.clone());
+        set(properties, "tab_width", size);
+    }
+    if size.as_deref() == Some("tab")
+        && let Some(width) = width
+    {
+        set(properties, "indent_size", &width);
+    }
+}
+
+fn set(properties: &mut Vec<(String, String)>, name: &str, value: &str) {
+    match properties.iter_mut().find(|(key, _)| key == name) {
+        Some((_, current)) => value.clone_into(current),
+        None => properties.push((name.to_owned(), value.to_owned())),
+    }
+}
+
+impl File {
+    fn close(&mut self, glob: Option<Glob>, mut properties: Vec<(String, String)>) {
+        match glob {
+            Some(glob) => {
+                apply_defaults(&mut properties);
+                self.sections.push(Section { glob, properties });
+            }
+            None => {
+                if let Some((_, value)) = properties.iter().find(|(name, _)| name == "root") {
+                    self.root = value.eq_ignore_ascii_case("true");
+                }
+            }
+        }
+    }
+
+    fn parse(text: &str) -> Result<Self, String> {
+        let mut file = Self::default();
+        let mut glob = None;
+        let mut properties = Vec::new();
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        for (index, line) in text.split(['\n', '\r']).enumerate() {
+            let line = line.trim_start_matches(is_blank);
+            let fail = |message: &str| Err(format!("line {}: {message}", index + 1));
+            if line.is_empty() || line.starts_with(['#', ';']) {
+                continue;
+            }
+            if line.contains(|character: char| character < ' ' && character != '\t') {
+                return fail("expected a valid string character");
+            }
+            if let Some(rest) = line.strip_prefix('[') {
+                file.close(glob.take(), std::mem::take(&mut properties));
+                let header = until_comment(rest);
+                let Some(end) = header.rfind(']') else {
+                    return fail("glob pattern not closed");
+                };
+                if !header[end + 1..].chars().all(is_blank) {
+                    return fail("glob pattern not closed");
+                }
+                glob = Some(Glob::new(&header[..end]));
+                continue;
+            }
+            let Some((name, value)) = line.split_once(['=', ':']) else {
+                return fail("equals sign missing after property name");
+            };
+            let value = until_comment(value.trim_start_matches(is_blank));
+            set(
+                &mut properties,
+                &name.trim_end_matches(is_blank).to_lowercase(),
+                value.trim_end_matches(is_blank),
+            );
+        }
+        file.close(glob, properties);
+        Ok(file)
+    }
+}
+
+type Parsed = Result<Option<Arc<File>>, String>;
+
+#[derive(Debug, Default)]
+pub struct Loader {
+    files: Mutex<HashMap<PathBuf, Parsed>>,
+}
+
+impl Loader {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn file(&self, path: &Path) -> Parsed {
+        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(file) = files.get(path) {
+            return file.clone();
+        }
+        let parsed = match std::fs::read(path) {
+            Ok(bytes) => File::parse(&String::from_utf8_lossy(&bytes))
+                .map(|file| Some(Arc::new(file)))
+                .map_err(|error| format!("{}: {error}", path.display())),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound
+                        | io::ErrorKind::NotADirectory
+                        | io::ErrorKind::IsADirectory
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(format!("{}: {error}", path.display())),
+        };
+        files.insert(path.to_path_buf(), parsed.clone());
+        parsed
+    }
+
+    pub fn load(&self, path: &Path) -> Result<Config, String> {
+        let path = std::path::absolute(path).map_err(|error| error.to_string())?;
+        let mut configs = Vec::new();
+        for dir in path.ancestors().skip(1) {
+            if let Some(file) = self.file(&dir.join(".editorconfig"))? {
+                let root = file.root;
+                configs.push((dir, file));
+                if root {
+                    break;
+                }
+            }
+        }
+        let mut properties = HashMap::new();
+        for (dir, file) in configs.iter().rev() {
+            let relative = path.strip_prefix(dir).unwrap_or(&path);
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            for section in &file.sections {
+                if section.glob.matches(&relative) {
+                    properties.extend(section.properties.iter().cloned());
+                }
+            }
+        }
+        Ok(Config::from_properties(properties))
+    }
+}

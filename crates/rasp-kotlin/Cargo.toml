@@ -1,0 +1,19 @@
+[package]
+name = "rasp-kotlin"
+version.workspace = true
+edition = "2024"
+description = "A pure Rust Kotlin formatter and linter that matches ktlint"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT AND Apache-2.0"
+rust-version = "1.98"
+keywords = ["kotlin", "ktlint", "formatter", "linter"]
+categories = ["development-tools"]
+
+[dependencies]
+regex = "1.13"
+
+[dev-dependencies]
+sha1 = "0.11"
+
+[lints.rust]
+unsafe_code = "forbid"
