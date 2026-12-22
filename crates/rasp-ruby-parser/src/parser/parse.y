@@ -7152,6 +7152,7 @@ impl Parser {
         lexer.static_env = static_env.clone();
         lexer.diagnostics = diagnostics.clone();
         lexer.version = version;
+        lexer.command_start = true;
 
         let builder = Builder::new(
             static_env.clone(),

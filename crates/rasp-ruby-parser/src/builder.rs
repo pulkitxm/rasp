@@ -1099,7 +1099,12 @@ impl Builder {
                         return Box::new(Node::Lvar(Lvar { name, expression_l }));
                     }
 
-                    if !self.static_env.is_declared(name_s) {
+                    let own_default = self.version < 21
+                        && self
+                            .current_arg_stack
+                            .top()
+                            .is_some_and(|arg| arg == name_s);
+                    if own_default || !self.static_env.is_declared(name_s) {
                         if name_s == "it" && self.version >= 34 && self.declare_it(&expression_l) {
                             return Box::new(Node::Lvar(Lvar { name, expression_l }));
                         }

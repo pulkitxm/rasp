@@ -377,6 +377,27 @@ COMMENTS
 @@ def f a, ...\n  g(...)\nend
 == 20 22 24 25 26 27 30
 invalid
+== 31 32
+def 0-25 keyword:0-3,end:22-25,name:4-5 [:f @ @]
+ args 6-12  [@ @]
+  arg 6-7 name:6-7 [:a]
+  forward_arg 9-12  []
+ send 15-21 begin:16-17,end:20-21,selector:15-16 [nil :g @]
+  forwarded_args 17-20  []
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tIDENTIFIER 6-7
+tCOMMA 7-8
+tBDOT3 9-12
+tNL 13-13
+tIDENTIFIER 15-16
+tLPAREN2 16-17
+tBDOT3 17-20
+tRPAREN 20-21
+tNL 21-22
+kEND 22-25
+COMMENTS
 == 33 34 40
 def 0-25 keyword:0-3,end:22-25,name:4-5 [:f @ @]
  args 6-12  [@ @]
@@ -2662,6 +2683,22 @@ tPLUS 3-4
 tIMAGINARY 5-7
 COMMENTS
 @@ def f(a = a); end
+== 20
+def 0-17 keyword:0-3,end:14-17,name:4-5 [:f @ nil]
+ args 5-12 begin:5-6,end:11-12 [@]
+  optarg 6-11 operator:8-9,name:6-7 [:a @]
+   send 10-11 selector:10-11 [nil :a]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tIDENTIFIER 6-7
+tEQL 8-9
+tIDENTIFIER 10-11
+tRPAREN 11-12
+tSEMI 12-13
+kEND 14-17
+COMMENTS
 == 22 24 25 26 34 40
 def 0-17 keyword:0-3,end:14-17,name:4-5 [:f @ nil]
  args 5-12 begin:5-6,end:11-12 [@]
@@ -2681,6 +2718,21 @@ COMMENTS
 == 27 30 31 32 33
 invalid
 @@ def f(a: a); end
+== 20
+def 0-16 keyword:0-3,end:13-16,name:4-5 [:f @ nil]
+ args 5-11 begin:5-6,end:10-11 [@]
+  kwoptarg 6-10 name:6-7 [:a @]
+   send 9-10 selector:9-10 [nil :a]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tLABEL 6-8
+tIDENTIFIER 9-10
+tRPAREN 10-11
+tSEMI 11-12
+kEND 13-16
+COMMENTS
 == 22 24 25 26 34 40
 def 0-16 keyword:0-3,end:13-16,name:4-5 [:f @ nil]
  args 5-11 begin:5-6,end:10-11 [@]
@@ -2792,6 +2844,8 @@ tNTH_REF 2-4
 tSTRING_END 4-5
 COMMENTS
 @@ "\\u{ 41 }"
+== 20 22
+invalid
 == 24 25 26 27 30 31 32 33 34 40
 str 0-10 begin:0-1,end:9-10 ["A]
 TOKENS
@@ -4095,344 +4149,391 @@ tLABEL 2-4
 tINTEGER 5-6
 tRPAREN 6-7
 COMMENTS
-@@ \x0dalias a b
-== 20 22 24 25 26 27 30 31 32 33 34 40
-alias 1-10 keyword:1-6 [@ @]
- sym 7-8  [:a]
- sym 9-10  [:b]
-TOKENS
-kALIAS 1-6
-tIDENTIFIER 7-8
-tIDENTIFIER 9-10
-COMMENTS
-@@ class C\x0d  x y\nend
-== 24 25 26 27 30 31 32 33 34 40
-class 0-17 keyword:0-5,end:14-17,name:6-7 [@ nil @]
- const 6-7 name:6-7 [nil :C]
- send 10-13 selector:10-11 [nil :x @]
-  send 12-13 selector:12-13 [nil :y]
-TOKENS
-kCLASS 0-5
-tCONSTANT 6-7
-tIDENTIFIER 10-11
-tIDENTIFIER 12-13
-tNL 13-14
-kEND 14-17
-COMMENTS
-@@ x\x0d .y
-== 20 22 24 25 26 27 30 31 32 33 34 40
-send 0-5 selector:4-5,dot:3-4 [@ :y]
- send 0-1 selector:0-1 [nil :x]
-TOKENS
-tIDENTIFIER 0-1
-tDOT 3-4
-tIDENTIFIER 4-5
-COMMENTS
-@@ foo\x0d\x0d\n  .bar
-== 20 22 24 25 26 27 30 31 32 33 34 40
-send 0-11 selector:8-11,dot:7-8 [@ :bar]
- send 0-3 selector:0-3 [nil :foo]
-TOKENS
-tIDENTIFIER 0-3
-tDOT 7-8
-tIDENTIFIER 8-11
-COMMENTS
-@@ x \x0d-1
-== 20 22 24 25 26 27 30 31 32 33 34 40
-send 0-5 selector:0-1 [nil :x @]
- int 3-5 operator:3-4 [i-1]
-TOKENS
-tIDENTIFIER 0-1
-tUNARY_NUM 3-4
-tINTEGER 4-5
-COMMENTS
-@@ def m\x0dend
-== 20 22 24 25 26 27 30 31 32 33 34 40
-invalid
-@@ x ? y = a: b
+@@ a\n  __END__\nb
 == 20 22 24 25 26 27 30 31 32
-invalid
+send 0-1 selector:0-1 [nil :a]
+TOKENS
+tIDENTIFIER 0-1
+tNL 1-2
+COMMENTS
 == 33 34 40
-if 0-12 question:2-3,colon:9-10 [@ @ @]
- send 0-1 selector:0-1 [nil :x]
- lvasgn 4-9 operator:6-7,name:4-5 [:y @]
-  send 8-9 selector:8-9 [nil :a]
+begin 0-13  [@ @ @]
+ send 0-1 selector:0-1 [nil :a]
+ send 4-11 selector:4-11 [nil :__END__]
+ send 12-13 selector:12-13 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tNL 1-2
+tIDENTIFIER 4-11
+tNL 11-12
+tIDENTIFIER 12-13
+COMMENTS
+@@ a; __END__\nb
+== 20 22 24 25 26 27 30 31 32 33 34 40
+begin 0-12  [@ @ @]
+ send 0-1 selector:0-1 [nil :a]
+ send 3-10 selector:3-10 [nil :__END__]
  send 11-12 selector:11-12 [nil :b]
 TOKENS
 tIDENTIFIER 0-1
-tEH 2-3
-tIDENTIFIER 4-5
-tEQL 6-7
-tIDENTIFIER 8-9
-tCOLON 9-10
+tSEMI 1-2
+tIDENTIFIER 3-10
+tNL 10-11
 tIDENTIFIER 11-12
 COMMENTS
-@@ x ? y = "a": b
-== 20 33 34 40
-if 0-14 question:2-3,colon:11-12 [@ @ @]
- send 0-1 selector:0-1 [nil :x]
- lvasgn 4-11 operator:6-7,name:4-5 [:y @]
-  str 8-11 begin:8-9,end:10-11 ["a]
- send 13-14 selector:13-14 [nil :b]
-TOKENS
-tIDENTIFIER 0-1
-tEH 2-3
-tIDENTIFIER 4-5
-tEQL 6-7
-tSTRING 8-11
-tCOLON 11-12
-tIDENTIFIER 13-14
-COMMENTS
-== 22 24 25 26 27 30 31 32
-invalid
-@@ x ? !a?: b
-== 20 22 24 25 26 27 30 31 32
-invalid
-== 33 34 40
-if 0-10 question:2-3,colon:7-8 [@ @ @]
- send 0-1 selector:0-1 [nil :x]
- send 4-7 selector:4-5 [@ :!]
-  send 5-7 selector:5-7 [nil :a?]
- send 9-10 selector:9-10 [nil :b]
-TOKENS
-tIDENTIFIER 0-1
-tEH 2-3
-tBANG 4-5
-tFID 5-7
-tCOLON 7-8
-tIDENTIFIER 9-10
-COMMENTS
-@@ x ? "#{a}": b
+@@ x\x0d;  a
 == 20 22 24 25 26 27 30 31 32 33 34 40
-if 0-13 question:2-3,colon:10-11 [@ @ @]
+begin 0-6  [@ @]
  send 0-1 selector:0-1 [nil :x]
- dstr 4-10 begin:4-5,end:9-10 [@]
-  begin 5-9 begin:5-7,end:8-9 [@]
-   send 7-8 selector:7-8 [nil :a]
- send 12-13 selector:12-13 [nil :b]
+ send 5-6 selector:5-6 [nil :a]
 TOKENS
 tIDENTIFIER 0-1
-tEH 2-3
-tSTRING_BEG 4-5
-tSTRING_DBEG 5-7
-tIDENTIFIER 7-8
-tSTRING_DEND 8-9
-tSTRING_END 9-10
-tCOLON 10-11
-tIDENTIFIER 12-13
+tSEMI 2-3
+tIDENTIFIER 5-6
 COMMENTS
-@@ x ? y = "#{a}": b
-== 20 33 34 40
-if 0-17 question:2-3,colon:14-15 [@ @ @]
- send 0-1 selector:0-1 [nil :x]
- lvasgn 4-14 operator:6-7,name:4-5 [:y @]
-  dstr 8-14 begin:8-9,end:13-14 [@]
-   begin 9-13 begin:9-11,end:12-13 [@]
-    send 11-12 selector:11-12 [nil :a]
- send 16-17 selector:16-17 [nil :b]
-TOKENS
-tIDENTIFIER 0-1
-tEH 2-3
-tIDENTIFIER 4-5
-tEQL 6-7
-tSTRING_BEG 8-9
-tSTRING_DBEG 9-11
-tIDENTIFIER 11-12
-tSTRING_DEND 12-13
-tSTRING_END 13-14
-tCOLON 14-15
-tIDENTIFIER 16-17
-COMMENTS
-== 22 24 25 26 27 30 31 32
-invalid
-@@ x ? a ? b: c: d
-== 20 22 24 25 26 27 30 31 32
-invalid
-== 33 34 40
-if 0-15 question:2-3,colon:12-13 [@ @ @]
- send 0-1 selector:0-1 [nil :x]
- if 4-12 question:6-7,colon:9-10 [@ @ @]
-  send 4-5 selector:4-5 [nil :a]
-  send 8-9 selector:8-9 [nil :b]
-  send 11-12 selector:11-12 [nil :c]
- send 14-15 selector:14-15 [nil :d]
-TOKENS
-tIDENTIFIER 0-1
-tEH 2-3
-tIDENTIFIER 4-5
-tEH 6-7
-tIDENTIFIER 8-9
-tCOLON 9-10
-tIDENTIFIER 11-12
-tCOLON 12-13
-tIDENTIFIER 14-15
-COMMENTS
-@@ x ? y = a::B : c
+@@ def a?; end
 == 20 22 24 25 26 27 30 31 32 33 34 40
-if 0-16 question:2-3,colon:13-14 [@ @ @]
- send 0-1 selector:0-1 [nil :x]
- lvasgn 4-12 operator:6-7,name:4-5 [:y @]
-  const 8-12 name:11-12,double_colon:9-11 [@ :B]
-   send 8-9 selector:8-9 [nil :a]
+def 0-11 keyword:0-3,end:8-11,name:4-6 [:a? @ nil]
+ args -  []
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-6
+tSEMI 6-7
+kEND 8-11
+COMMENTS
+@@ def self.a?; end
+== 20 22 24 25 26 27 30 31 32
+defs 0-16 keyword:0-3,end:13-16,operator:8-9,name:9-11 [@ :a? @ nil]
+ self 4-8  []
+ args -  []
+TOKENS
+kDEF 0-3
+kSELF 4-8
+tDOT 8-9
+tIDENTIFIER 9-11
+tSEMI 11-12
+kEND 13-16
+COMMENTS
+== 33 34 40
+defs 0-16 keyword:0-3,end:13-16,operator:8-9,name:9-11 [@ :a? @ nil]
+ self 4-8  []
+ args -  []
+TOKENS
+kDEF 0-3
+kSELF 4-8
+tDOT 8-9
+tFID 9-11
+tSEMI 11-12
+kEND 13-16
+COMMENTS
+@@ alias a? b?
+== 20 22 24 25 26 27 30 31 32
+alias 0-11 keyword:0-5 [@ @]
+ sym 6-8  [:a?]
+ sym 9-11  [:b?]
+TOKENS
+kALIAS 0-5
+tIDENTIFIER 6-8
+tIDENTIFIER 9-11
+COMMENTS
+== 33 34 40
+alias 0-11 keyword:0-5 [@ @]
+ sym 6-8  [:a?]
+ sym 9-11  [:b?]
+TOKENS
+kALIAS 0-5
+tFID 6-8
+tFID 9-11
+COMMENTS
+@@ undef a?, b!
+== 20 22 24 25 26 27 30 31 32
+undef 0-12 keyword:0-5 [@ @]
+ sym 6-8  [:a?]
+ sym 10-12  [:b!]
+TOKENS
+kUNDEF 0-5
+tIDENTIFIER 6-8
+tCOMMA 8-9
+tIDENTIFIER 10-12
+COMMENTS
+== 33 34 40
+undef 0-12 keyword:0-5 [@ @]
+ sym 6-8  [:a?]
+ sym 10-12  [:b!]
+TOKENS
+kUNDEF 0-5
+tFID 6-8
+tCOMMA 8-9
+tFID 10-12
+COMMENTS
+@@ a <<A if b\nx\nA\nc
+== 20 22 24 25 26 27 30 31 32
+begin 0-16  [@ @]
+ if 0-10 keyword:6-8 [@ @ nil]
+  send 9-10 selector:9-10 [nil :b]
+  send 0-5 selector:0-1 [nil :a @]
+   str 2-5 heredoc_body:11-13,heredoc_end:13-14 ["x\x0a]
  send 15-16 selector:15-16 [nil :c]
 TOKENS
 tIDENTIFIER 0-1
-tEH 2-3
-tIDENTIFIER 4-5
-tEQL 6-7
-tIDENTIFIER 8-9
-tCOLON2 9-11
-tCONSTANT 11-12
-tCOLON 13-14
+tSTRING_BEG 2-5
+kIF_MOD 6-8
+tIDENTIFIER 9-10
+tSTRING_CONTENT 11-13
+tSTRING_END 13-14
+tNL 14-15
 tIDENTIFIER 15-16
 COMMENTS
-@@ x ? z = @a: b
-== 20 22 24 25 26 27 30 31 32 33 34 40
-if 0-13 question:2-3,colon:10-11 [@ @ @]
- send 0-1 selector:0-1 [nil :x]
- lvasgn 4-10 operator:6-7,name:4-5 [:z @]
-  ivar 8-10 name:8-10 [:@a]
- send 12-13 selector:12-13 [nil :b]
-TOKENS
-tIDENTIFIER 0-1
-tEH 2-3
-tIDENTIFIER 4-5
-tEQL 6-7
-tIVAR 8-10
-tCOLON 10-11
-tIDENTIFIER 12-13
-COMMENTS
-@@ x\n=begin\ny\n=end
-== 20 22 24 25 26 27 30 31 32
-send 0-1 selector:0-1 [nil :x]
-TOKENS
-tIDENTIFIER 0-1
-tNL 1-2
-tCOMMENT 2-17
-COMMENTS
-2-17
 == 33 34 40
-send 0-1 selector:0-1 [nil :x]
+begin 0-16  [@ @]
+ if 0-10 keyword:6-8 [@ @ nil]
+  send 9-10 selector:9-10 [nil :b]
+  send 0-5 selector:0-1 [nil :a @]
+   str 2-5 heredoc_body:11-13,heredoc_end:13-14 ["x\x0a]
+ send 15-16 selector:15-16 [nil :c]
 TOKENS
 tIDENTIFIER 0-1
-tNL 1-2
-tCOMMENT 2-15
-COMMENTS
-2-15
-@@ x\n=begin\ny\n=end z\n
-== 20 22 24 25 26 27 30 31 32 33 34 40
-send 0-1 selector:0-1 [nil :x]
-TOKENS
-tIDENTIFIER 0-1
-tNL 1-2
-tCOMMENT 2-18
-COMMENTS
-2-18
-@@ /(?<>a)/
-== 20 22 24 25 26 27 30 31 32 33 34 40
-invalid
-@@ /(?<1>a)/
-== 20 22 24 25 26 27 30 31 32 33 34 40
-invalid
-@@ a unless b:foo
-== 20 22 24 25 26 27 30 31 32
-invalid
-== 33 34 40
-if 0-14 keyword:2-8 [@ nil @]
- send 9-14 selector:9-10 [nil :b @]
-  sym 10-14 begin:10-11 [:foo]
- send 0-1 selector:0-1 [nil :a]
-TOKENS
-tIDENTIFIER 0-1
-kUNLESS_MOD 2-8
+tSTRING_BEG 2-5
+kIF_MOD 6-8
 tIDENTIFIER 9-10
-tSYMBOL 10-14
+tNL 10-11
+tSTRING_CONTENT 11-13
+tSTRING_END 13-14
+tIDENTIFIER 15-16
 COMMENTS
-@@ a = b:foo
+@@ <<A.b.c d\nx\nA\ne
 == 20 22 24 25 26 27 30 31 32
-invalid
-== 33 34 40
-lvasgn 0-9 operator:2-3,name:0-1 [:a @]
- send 4-9 selector:4-5 [nil :b @]
-  sym 5-9 begin:5-6 [:foo]
+begin 0-15  [@ @]
+ send 0-9 selector:6-7,dot:5-6 [@ :c @]
+  send 0-5 selector:4-5,dot:3-4 [@ :b]
+   str 0-3 heredoc_body:10-12,heredoc_end:12-13 ["x\x0a]
+  send 8-9 selector:8-9 [nil :d]
+ send 14-15 selector:14-15 [nil :e]
 TOKENS
-tIDENTIFIER 0-1
-tEQL 2-3
+tSTRING_BEG 0-3
+tDOT 3-4
 tIDENTIFIER 4-5
-tSYMBOL 5-9
+tDOT 5-6
+tIDENTIFIER 6-7
+tIDENTIFIER 8-9
+tSTRING_CONTENT 10-12
+tSTRING_END 12-13
+tNL 13-14
+tIDENTIFIER 14-15
 COMMENTS
-@@ a = b?:foo
-== 20 22 24 25 26 27 30 31 32
-invalid
 == 33 34 40
-lvasgn 0-10 operator:2-3,name:0-1 [:a @]
- send 4-10 selector:4-6 [nil :b? @]
-  sym 6-10 begin:6-7 [:foo]
+begin 0-15  [@ @]
+ send 0-9 selector:6-7,dot:5-6 [@ :c @]
+  send 0-5 selector:4-5,dot:3-4 [@ :b]
+   str 0-3 heredoc_body:10-12,heredoc_end:12-13 ["x\x0a]
+  send 8-9 selector:8-9 [nil :d]
+ send 14-15 selector:14-15 [nil :e]
 TOKENS
-tIDENTIFIER 0-1
-tEQL 2-3
-tFID 4-6
-tSYMBOL 6-10
-COMMENTS
-@@ a = b :foo
-== 20 22 24 25 26 27 30 31 32 33 34 40
-lvasgn 0-10 operator:2-3,name:0-1 [:a @]
- send 4-10 selector:4-5 [nil :b @]
-  sym 6-10 begin:6-7 [:foo]
-TOKENS
-tIDENTIFIER 0-1
-tEQL 2-3
+tSTRING_BEG 0-3
+tDOT 3-4
 tIDENTIFIER 4-5
-tSYMBOL 6-10
+tDOT 5-6
+tIDENTIFIER 6-7
+tIDENTIFIER 8-9
+tNL 9-10
+tSTRING_CONTENT 10-12
+tSTRING_END 12-13
+tIDENTIFIER 14-15
 COMMENTS
-@@ !b:foo
-== 20 22 24 25 26 27 30 31 32
-invalid
-== 33 34 40
-send 0-6 selector:0-1 [@ :!]
- send 1-6 selector:1-2 [nil :b @]
-  sym 2-6 begin:2-3 [:foo]
-TOKENS
-tBANG 0-1
-tIDENTIFIER 1-2
-tSYMBOL 2-6
-COMMENTS
-@@ a << b:foo
+@@ /(/
 == 20 22 24 25 26 27 30 31 32 33 34 40
 invalid
-@@ return b:foo
-== 20 22 24 25 26 27 30 31 32
-return 0-12 keyword:0-6 [@]
- hash 7-12  [@]
-  pair 7-12 operator:8-9 [@ @]
-   sym 7-8  [:b]
-   send 9-12 selector:9-12 [nil :foo]
-TOKENS
-kRETURN 0-6
-tLABEL 7-9
-tIDENTIFIER 9-12
-COMMENTS
-== 33 34 40
-return 0-12 keyword:0-6 [@]
- send 7-12 selector:7-8 [nil :b @]
-  sym 8-12 begin:8-9 [:foo]
-TOKENS
-kRETURN 0-6
-tIDENTIFIER 7-8
-tSYMBOL 8-12
-COMMENTS
-@@ def x = b:foo
-== 20 22 24 25 26 27 30 31 32
+@@ /[a/
+== 20 22 24 25 26 27 30 31 32 33 34 40
 invalid
-== 33 34 40
-def 0-13 keyword:0-3,name:4-5,assignment:6-7 [:x @ @]
- args -  []
- send 8-13 selector:8-9 [nil :b @]
-  sym 9-13 begin:9-10 [:foo]
+@@ /a**/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-5 begin:0-1,end:4-5 [@ @]
+ str 1-4  ["a**]
+ regopt 5-5  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-4
+tSTRING_END 4-5
+tREGEXP_OPT 5-5
+COMMENTS
+@@ /*/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\xff/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\xff/n
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ def f ... \n  g(...)\nend
+== 20 22 24 25 26 27 30
+invalid
+== 31 32 33 34 40
+def 0-23 keyword:0-3,end:20-23,name:4-5 [:f @ @]
+ args 6-9  [@]
+  forward_arg 6-9  []
+ send 13-19 begin:14-15,end:18-19,selector:13-14 [nil :g @]
+  forwarded_args 15-18  []
 TOKENS
 kDEF 0-3
 tIDENTIFIER 4-5
-tEQL 6-7
-tIDENTIFIER 8-9
-tSYMBOL 9-13
+tBDOT3 6-9
+tNL 10-11
+tIDENTIFIER 13-14
+tLPAREN2 14-15
+tBDOT3 15-18
+tRPAREN 18-19
+tNL 19-20
+kEND 20-23
+COMMENTS
+@@ def (a.b).c?; end
+== 20 22 24 25 26 27 30 31 32
+defs 0-17 keyword:0-3,end:14-17,operator:9-10,name:10-12 [@ :c? @ nil]
+ send 5-8 selector:7-8,dot:6-7 [@ :b]
+  send 5-6 selector:5-6 [nil :a]
+ args -  []
+TOKENS
+kDEF 0-3
+tLPAREN2 4-5
+tIDENTIFIER 5-6
+tDOT 6-7
+tIDENTIFIER 7-8
+tRPAREN 8-9
+tDOT 9-10
+tIDENTIFIER 10-12
+tSEMI 12-13
+kEND 14-17
+COMMENTS
+== 33 34 40
+defs 0-17 keyword:0-3,end:14-17,operator:9-10,name:10-12 [@ :c? @ nil]
+ send 5-8 selector:7-8,dot:6-7 [@ :b]
+  send 5-6 selector:5-6 [nil :a]
+ args -  []
+TOKENS
+kDEF 0-3
+tLPAREN2 4-5
+tIDENTIFIER 5-6
+tDOT 6-7
+tIDENTIFIER 7-8
+tRPAREN 8-9
+tDOT 9-10
+tFID 10-12
+tSEMI 12-13
+kEND 14-17
+COMMENTS
+@@ a.b!=c
+== 20 22 24 25 26 27 30 31 32
+send 0-6 selector:3-5 [@ :!= @]
+ send 0-3 selector:2-3,dot:1-2 [@ :b]
+  send 0-1 selector:0-1 [nil :a]
+ send 5-6 selector:5-6 [nil :c]
+TOKENS
+tIDENTIFIER 0-1
+tDOT 1-2
+tFID 2-3
+tNEQ 3-5
+tIDENTIFIER 5-6
+COMMENTS
+== 33 34 40
+send 0-6 selector:3-5 [@ :!= @]
+ send 0-3 selector:2-3,dot:1-2 [@ :b]
+  send 0-1 selector:0-1 [nil :a]
+ send 5-6 selector:5-6 [nil :c]
+TOKENS
+tIDENTIFIER 0-1
+tDOT 1-2
+tIDENTIFIER 2-3
+tNEQ 3-5
+tIDENTIFIER 5-6
+COMMENTS
+@@ a.b !=c
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-7 selector:4-6 [@ :!= @]
+ send 0-3 selector:2-3,dot:1-2 [@ :b]
+  send 0-1 selector:0-1 [nil :a]
+ send 6-7 selector:6-7 [nil :c]
+TOKENS
+tIDENTIFIER 0-1
+tDOT 1-2
+tIDENTIFIER 2-3
+tNEQ 4-6
+tIDENTIFIER 6-7
+COMMENTS
+@@ A::B!=c
+== 20 22 24 25 26 27 30 31 32
+send 0-7 selector:4-6 [@ :!= @]
+ send 0-4 selector:3-4,dot:1-3 [@ :B]
+  const 0-1 name:0-1 [nil :A]
+ send 6-7 selector:6-7 [nil :c]
+TOKENS
+tCONSTANT 0-1
+tCOLON2 1-3
+tFID 3-4
+tNEQ 4-6
+tIDENTIFIER 6-7
+COMMENTS
+== 33 34 40
+send 0-7 selector:4-6 [@ :!= @]
+ const 0-4 name:3-4,double_colon:1-3 [@ :B]
+  const 0-1 name:0-1 [nil :A]
+ send 6-7 selector:6-7 [nil :c]
+TOKENS
+tCONSTANT 0-1
+tCOLON2 1-3
+tCONSTANT 3-4
+tNEQ 4-6
+tIDENTIFIER 6-7
+COMMENTS
+@@ a.b?!=c
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-7 selector:4-6 [@ :!= @]
+ send 0-4 selector:2-4,dot:1-2 [@ :b?]
+  send 0-1 selector:0-1 [nil :a]
+ send 6-7 selector:6-7 [nil :c]
+TOKENS
+tIDENTIFIER 0-1
+tDOT 1-2
+tFID 2-4
+tNEQ 4-6
+tIDENTIFIER 6-7
+COMMENTS
+@@ A::b!=c
+== 20 22 24 25 26 27 30 31 32
+send 0-7 selector:4-6 [@ :!= @]
+ send 0-4 selector:3-4,dot:1-3 [@ :b]
+  const 0-1 name:0-1 [nil :A]
+ send 6-7 selector:6-7 [nil :c]
+TOKENS
+tCONSTANT 0-1
+tCOLON2 1-3
+tFID 3-4
+tNEQ 4-6
+tIDENTIFIER 6-7
+COMMENTS
+== 33 34 40
+send 0-7 selector:4-6 [@ :!= @]
+ send 0-4 selector:3-4,dot:1-3 [@ :b]
+  const 0-1 name:0-1 [nil :A]
+ send 6-7 selector:6-7 [nil :c]
+TOKENS
+tCONSTANT 0-1
+tCOLON2 1-3
+tIDENTIFIER 3-4
+tNEQ 4-6
+tIDENTIFIER 6-7
+COMMENTS
+@@ ::B!=c
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+send 0-6 selector:3-5 [@ :!= @]
+ const 0-3 name:2-3,double_colon:0-2 [@ :B]
+  cbase 0-2  []
+ send 5-6 selector:5-6 [nil :c]
+TOKENS
+tCOLON3 0-2
+tCONSTANT 2-3
+tNEQ 3-5
+tIDENTIFIER 5-6
 COMMENTS

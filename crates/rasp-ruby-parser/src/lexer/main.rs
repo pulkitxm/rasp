@@ -168,6 +168,23 @@ impl Lexer {
         .then_some(newline)
     }
 
+    fn is_end_marker(&self, cmd_state: bool) -> bool {
+        if self.version >= 33 {
+            return self.buffer.was_bol() && self.buffer.is_whole_match(b"__END__", 0);
+        }
+        let begin = self.buffer.pcur - 1;
+        cmd_state
+            && self.buffer.substr_at(begin, begin + 7) == Some(b"__END__")
+            && matches!(
+                self.buffer.byte_at(begin + 7).as_option(),
+                None | Some(b'\n')
+            )
+            && self
+                .buffer
+                .substr_at(self.buffer.pbeg, begin)
+                .is_some_and(|text| text.iter().all(|c| b" \t\r\x0b\x0c".contains(c)))
+    }
+
     pub(crate) fn has_newline(&self, begin: usize, end: usize) -> bool {
         self.buffer
             .substr_at(begin, end)
@@ -1147,7 +1164,7 @@ impl Lexer {
                 }
 
                 Some(b'_') => {
-                    if self.buffer.was_bol() && self.buffer.is_whole_match(b"__END__", 0) {
+                    if self.is_end_marker(cmd_state) {
                         self.buffer.eofp = true;
                         return Self::END_OF_INPUT;
                     }

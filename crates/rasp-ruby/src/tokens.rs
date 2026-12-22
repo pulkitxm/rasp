@@ -25,6 +25,19 @@ pub(crate) fn normalize(
         let token = raw[at];
         if token.kind == "tNL" {
             let newline = newline(src, token, last);
+            if matches!(version, 31 | 32)
+                && at > 1
+                && raw[at - 2].kind == "tCOMMA"
+                && raw[at - 1].kind == "tBDOT3"
+                && raw[at - 1].end == newline.begin
+            {
+                out.push(Token {
+                    begin: newline.end,
+                    ..newline
+                });
+                at += 1;
+                continue;
+            }
             if src.char(newline.begin as usize) == Some('\n') {
                 out.push(newline);
             }
@@ -133,6 +146,19 @@ pub(crate) fn normalize(
                     };
                     lines(src, part, mode, &mut out);
                 }
+            }
+            "tIDENTIFIER" | "tCONSTANT"
+                if version < 33
+                    && at > 0
+                    && matches!(raw[at - 1].kind, "tDOT" | "tANDDOT" | "tCOLON2")
+                    && raw
+                        .get(at + 1)
+                        .is_some_and(|next| next.kind == "tNEQ" && next.begin == token.end) =>
+            {
+                out.push(Token {
+                    kind: "tFID",
+                    ..token
+                });
             }
             "tUMINUS_NUM" => out.push(Token {
                 kind: "tUNARY_NUM",

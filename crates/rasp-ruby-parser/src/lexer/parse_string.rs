@@ -373,6 +373,21 @@ impl Lexer {
         // noop
     }
 
+    fn check_codepoint_spaces(&mut self) {
+        let text = self
+            .buffer
+            .substr_at(self.buffer.pcur + 1, self.buffer.pend)
+            .unwrap_or_default();
+        let codepoints = text.split(|c| *c == b'}').next().unwrap_or_default();
+        let is_blank = |c: &u8| matches!(c, b' ' | b'\t');
+        if codepoints.first().is_some_and(is_blank)
+            || codepoints.last().is_some_and(is_blank)
+            || codepoints.windows(2).any(|pair| pair.iter().all(is_blank))
+        {
+            self.yyerror0(DiagnosticMessage::InvalidUnicodeEscape {});
+        }
+    }
+
     fn tokadd_utf8_unterminated(&mut self) {
         self.token_flush();
         self.yyerror1(
@@ -501,6 +516,9 @@ impl Lexer {
         }
 
         if self.buffer.peek(open_brace) {
+            if self.version < 24 {
+                self.check_codepoint_spaces();
+            }
             let mut second: Option<usize> = None;
             let mut c;
             let mut last = self.nextc();

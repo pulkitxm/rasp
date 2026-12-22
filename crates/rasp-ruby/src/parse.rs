@@ -871,6 +871,25 @@ impl Convert<'_> {
             }
             Ast::Const(n) => {
                 let children = vec![self.opt(n.scope.as_deref()), sym(&n.name)];
+                if self.version < 33
+                    && n.scope.is_some()
+                    && self.src.text[n.expression_l.end..].starts_with("!=")
+                {
+                    if matches!(n.scope.as_deref(), Some(Ast::Cbase(_))) {
+                        let at = self.pos(n.name_l.begin) as usize;
+                        self.error
+                            .get_or_insert_with(|| (at, "unexpected tFID".to_owned()));
+                    }
+                    return self.push(
+                        K::Send,
+                        self.s(&n.expression_l),
+                        &[
+                            (L::Dot, self.o(n.double_colon_l.as_ref())),
+                            (L::Selector, self.s(&n.name_l)),
+                        ],
+                        children,
+                    );
+                }
                 self.push(
                     K::Const,
                     self.s(&n.expression_l),
