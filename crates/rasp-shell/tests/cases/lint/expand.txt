@@ -5781,7 +5781,7 @@ x=$'a'b$'c'
 x="'a'b'c'"
 x='a'b"d"'c'
 x='a'b'c'd'e'
-echo 'a'b'c'd'e' 
+echo 'a'b'c'd'e'␠
 sed 's/a'b'c/'
 sed -e 's/'a'/b/'
 awk '{print 'a'}'
@@ -6047,7 +6047,7 @@ echo 'a'a}
 echo 'a'a]
 echo 'a'\ab'd'
 echo 'a'a\b'd'
-echo 'a'a\ 
+echo 'a'a\␠
 echo 'a'a\'b
 echo 'a'a
 b

@@ -11,6 +11,8 @@ use std::process::Command;
 
 use rasp_shell::{Severity, lint};
 
+const BLANK_BEFORE_END: &str = "\u{2420}\n";
+
 struct Case {
     name: String,
     file: String,
@@ -20,7 +22,9 @@ struct Case {
 }
 
 fn cases(path: &Path) -> Vec<Case> {
-    let text = std::fs::read_to_string(path).expect("case file");
+    let text = std::fs::read_to_string(path)
+        .expect("case file")
+        .replace(BLANK_BEFORE_END, " \n");
     text.split("=== ")
         .skip(1)
         .map(|case| {
