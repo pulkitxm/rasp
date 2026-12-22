@@ -50,8 +50,11 @@ Other checks:
   4.0: all 8832 identical. Two more snippets with a null byte, in `%W[]` and in `<<~`, differ before
   Ruby 3.3 and are left out of the test.
 - Ranges and messages of all syntax errors of a file, on the files of the test data that Ruby 2.7
-  rejects and that can be decoded: 513 of 529 lists identical, 528 have the same first error. The
-  messages for Ruby 3.3 and later are those of another parser and differ in most files.
+  rejects and that can be decoded: 516 of 529 lists identical, 528 have the same first error.
+- For Ruby 3.3 and later another parser reports the syntax errors, and only the first error of a file
+  is made like its first error. On the 174 files that Ruby 3.4 rejects: 158 have the same position
+  and message, 2 more the same position. On 838 files with one random change: 717 and 44. The later
+  errors of a file differ in most cases.
 - The check for redundant `rubocop:disable` and `rubocop:enable` comments with its extra inspection
   loop: 885 files with real, tested or random directives, with the Layout cops switched on. In 10 of
   the identical files the message suggests another cop name of the same similarity (`did you mean`).

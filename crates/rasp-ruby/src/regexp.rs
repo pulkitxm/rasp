@@ -184,9 +184,13 @@ fn check_bytes(source: &str, version: u16) -> Check<()> {
         }
         at = next;
     }
-    std::str::from_utf8(&run)
-        .map(|_| ())
-        .map_err(|_| "invalid multibyte escape".into())
+    match std::str::from_utf8(&run) {
+        Ok(_) => Ok(()),
+        Err(error) if error.error_len().is_none() && bytes.get(at) != Some(&b'\\') => {
+            Err("too short escaped multibyte character".into())
+        }
+        Err(_) => Err("invalid multibyte escape".into()),
+    }
 }
 
 impl Pattern {

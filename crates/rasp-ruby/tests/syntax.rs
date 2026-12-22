@@ -98,6 +98,246 @@ fn errors_match_rubocop() {
     }
 }
 
+const FIRST_ERRORS_SINCE_33: &[(&str, u32, u32, &str)] = &[
+    (
+        "x = [1\ny = 2 3",
+        7,
+        8,
+        "unexpected local variable or method; expected a `,` separator for the array elements",
+    ),
+    (
+        "foo do\n  bar(1 2)\nend",
+        15,
+        16,
+        "unexpected integer; expected a `)` to close the arguments",
+    ),
+    (
+        "class A::b; end",
+        9,
+        10,
+        "class or module name must be a constant literal",
+    ),
+    (
+        "class 1; end",
+        6,
+        7,
+        "class or module name must be a constant literal",
+    ),
+    (
+        "class A\n  def b\n  end",
+        0,
+        5,
+        "expected an `end` to close the `class` statement",
+    ),
+    (
+        "a.b(1,\n  c d: 1",
+        11,
+        13,
+        "unexpected label; expected a `)` to close the arguments",
+    ),
+    (
+        "x. = 1",
+        3,
+        4,
+        "unexpected '='; expecting a message to send to the receiver",
+    ),
+    (
+        "x = Foo:: .a",
+        9,
+        10,
+        "expected a constant after the `::` operator",
+    ),
+    ("x = = 1", 2, 3, "expected an expression after `=`"),
+    (
+        "class A < < B\nend",
+        8,
+        9,
+        "expected a superclass after `<`",
+    ),
+    ("a, , b", 0, 2, "unexpected write target"),
+    ("foo 1, : b", 5, 6, "unexpected ':'; expected an argument"),
+    (
+        "[1, , 2]",
+        2,
+        3,
+        "expected an expression for the array element",
+    ),
+    (
+        "def f(a b)\nend",
+        8,
+        9,
+        "unexpected local variable or method; expected a `)` to close the parameters",
+    ),
+    (
+        "def f(a =)\nend",
+        8,
+        9,
+        "expected a default value for the parameter",
+    ),
+    (
+        "[1 2]",
+        2,
+        3,
+        "unexpected integer; expected a `,` separator for the array elements",
+    ),
+    ("a[1 b]", 3, 4, "expected a matching `]`"),
+    (
+        "x = {a: 1 2}",
+        4,
+        5,
+        "expected a `}` to close the hash literal",
+    ),
+    ("1 = 2", 2, 3, "unexpected '='; target cannot be written"),
+    (
+        "@ = 1",
+        0,
+        1,
+        "'@' without identifiers is not allowed as an instance variable name",
+    ),
+    (
+        "$ = 1",
+        0,
+        1,
+        "'$' without identifiers is not allowed as a global variable name",
+    ),
+    (
+        "x = /a",
+        4,
+        5,
+        "unterminated regexp meets end of file; expected a closing delimiter",
+    ),
+    (
+        "foo(1",
+        4,
+        5,
+        "unexpected end-of-input; expected a `)` to close the arguments",
+    ),
+    ("[1,", 2, 3, "expected an expression for the array element"),
+    (
+        "x.\n",
+        2,
+        3,
+        "unexpected end-of-input; expecting a message to send to the receiver",
+    ),
+    ("x =\n", 2, 3, "expected an expression after `=`"),
+    ("x::", 2, 3, "expected a constant after the `::` operator"),
+    ("end", 0, 3, "unexpected token end"),
+    (
+        "foo do\n  if a\n  end",
+        4,
+        6,
+        "expected a block beginning with `do` to end with `end`",
+    ),
+    (
+        "foo {\n  a = {b: 1\n}",
+        4,
+        5,
+        "expected a block beginning with `{` to end with `}`",
+    ),
+    (
+        "while a\n  b",
+        0,
+        5,
+        "expected an `end` to close the `while` statement",
+    ),
+    (
+        "-> do\n  1",
+        0,
+        2,
+        "expected a lambda block beginning with `do` to end with `end`",
+    ),
+    (
+        "-> {\n  1",
+        3,
+        4,
+        "expected a lambda block beginning with `{` to end with `}`",
+    ),
+    (
+        "x = ->(a) {\n  1",
+        10,
+        11,
+        "expected a lambda block beginning with `{` to end with `}`",
+    ),
+    (
+        "x = ->(a) do\n  1",
+        4,
+        6,
+        "expected a lambda block beginning with `do` to end with `end`",
+    ),
+    (
+        "module end\nend",
+        0,
+        6,
+        "class or module name must be a constant literal",
+    ),
+    (
+        "class A < B\n  def a\n    [1,\n     2 3]\n  end\nend",
+        34,
+        35,
+        "unexpected integer; expected a `,` separator for the array elements",
+    ),
+    (
+        "x = [\n  1\ny = 2",
+        10,
+        11,
+        "unexpected local variable or method; expected a `,` separator for the array elements",
+    ),
+    (
+        "x = {\n  a: 1\n",
+        4,
+        5,
+        "expected a `}` to close the hash literal",
+    ),
+    (
+        "foo(a do\n  b 1 2\nend)",
+        15,
+        16,
+        "unexpected integer, expecting end-of-input",
+    ),
+    (
+        "def a = 1\nfoo(1 2)",
+        16,
+        17,
+        "unexpected integer; expected a `)` to close the arguments",
+    ),
+    (
+        "def self.a(b) = 1\nx.y 1 2",
+        24,
+        25,
+        "unexpected integer, expecting end-of-input",
+    ),
+    (
+        "if a\n  b\nelse c 1 'a'\nend",
+        18,
+        19,
+        "unexpected string literal, expecting end-of-input",
+    ),
+    ("x = 'a", 4, 5, "unterminated string meets end of file"),
+    (
+        "x = é, é.",
+        8,
+        9,
+        "unexpected end-of-input; expecting a message to send to the receiver",
+    ),
+];
+
+#[test]
+fn first_errors_match_rubocop_since_ruby_33() {
+    for &(text, begin, end, message) in FIRST_ERRORS_SINCE_33 {
+        for version in [33, 34, 40] {
+            let source = Source::new("a.rb", text.to_owned());
+            let errors = parse(&source, version).errors;
+            let first = errors.iter().min_by_key(|error| (error.begin, error.end));
+            let first = first.unwrap();
+            assert_eq!(
+                (first.begin, first.end, first.message.as_str()),
+                (begin, end, message),
+                "{version} {text}"
+            );
+        }
+    }
+}
+
 #[test]
 fn error_lists_match_rubocop_for_each_version() {
     let mut count = 0;

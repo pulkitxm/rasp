@@ -68,7 +68,13 @@ impl SyntaxError {
             | Message::UnterminatedQuotedString {} => {
                 let begin = unterminated_literal(tokens, span.0).unwrap_or(span.0);
                 span = (begin, begin + 1);
-                "unterminated string meets end of file".to_owned()
+                match message {
+                    Message::UnterminatedRegexp {} if version >= 33 => {
+                        "unterminated regexp meets end of file; expected a closing delimiter"
+                    }
+                    _ => "unterminated string meets end of file",
+                }
+                .to_owned()
             }
             Message::UnterminatedHeredoc { .. } => {
                 let opening = tokens.iter().rfind(|token| {
@@ -93,6 +99,18 @@ impl SyntaxError {
                  (and they embark on a romantic journey)"
                 .to_owned(),
             Message::InvalidChar { c } => format!("unexpected `{}'", char::from(*c)),
+            Message::IvarWithoutId {} if version >= 33 => {
+                span.1 = span.0 + 1;
+                "'@' without identifiers is not allowed as an instance variable name".to_owned()
+            }
+            Message::CvarWithoutId {} if version >= 33 => {
+                span.1 = span.0 + 2;
+                "'@@' without identifiers is not allowed as a class variable name".to_owned()
+            }
+            Message::GvarWithoutId {} if version >= 33 => {
+                span.1 = span.0 + 1;
+                "'$' without identifiers is not allowed as a global variable name".to_owned()
+            }
             Message::GvarWithoutId {}
             | Message::InvalidGvarName { .. }
             | Message::IvarWithoutId {}

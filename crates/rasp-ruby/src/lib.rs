@@ -13,6 +13,7 @@ pub mod node;
 mod number;
 pub mod parse;
 pub mod pattern;
+mod prism_error;
 pub mod regexp;
 pub mod rewriter;
 pub mod ruby_regex;

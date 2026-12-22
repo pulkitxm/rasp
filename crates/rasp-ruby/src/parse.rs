@@ -12,6 +12,7 @@ use crate::ast::{LocKey as L, NO_PARENT, NodeData, Slot, Tree};
 use crate::encoding;
 use crate::kind::Kind as K;
 use crate::number;
+use crate::prism_error;
 use crate::regexp;
 use crate::source::{Source, to_u32};
 use crate::strings::{Dedenter, Mode, Piece, indent_of, pieces};
@@ -127,7 +128,7 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
     let tokens = tokens::normalize(src, &raw, &comments, version);
     let last = convert.pos(src.text.len());
     let rejected = result.diagnostics.iter().filter(|d| d.is_error());
-    let errors: Vec<_> = rejected
+    let mut errors: Vec<_> = rejected
         .map(|diagnostic| {
             let span = convert.span(&diagnostic.loc);
             let text = src.text.get(diagnostic.loc.begin..diagnostic.loc.end);
@@ -143,6 +144,9 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         .chain(error)
         .map(|error| error.widened(last))
         .collect();
+    if version >= 33 {
+        prism_error::translate_first(&mut errors, &tokens, src);
+    }
     root = root.filter(|_| errors.is_empty());
     let ambiguous = result
         .diagnostics

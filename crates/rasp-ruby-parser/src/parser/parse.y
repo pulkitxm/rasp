@@ -7266,7 +7266,11 @@ impl Parser {
     /// 3. diagnostics
     /// 4. comments
     pub fn do_parse(mut self) -> ParserResult  {
-        self.parse();
+        if !self.parse() && self.version >= 33 {
+            let count = self.diagnostics.len();
+            while self.next_token().token_type != Lexer::END_OF_INPUT {}
+            self.diagnostics.truncate(count);
+        }
 
         ParserResult {
             ast: self.result,
