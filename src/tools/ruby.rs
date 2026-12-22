@@ -69,11 +69,26 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         "--stdin".to_owned(),
         path.display().to_string(),
     ];
-    let output = run(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
+    let output = run_correction(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
+
+fn run_correction(
+    args: &[String],
+    stdin: Option<&str>,
+    dir: &Path,
+    limits: crate::child::Limits,
+) -> Result<Output> {
+    let script = tempfile::Builder::new().suffix(".rb").tempfile()?;
+    std::fs::write(script.path(), KEEP_LITERALS)?;
+    let mut guarded = vec!["--require".to_owned(), script.path().display().to_string()];
+    guarded.extend_from_slice(args);
+    run(&guarded, stdin, dir, limits)
 }
 
 #[derive(Deserialize)]
@@ -111,7 +126,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     for chunk in files.chunks(256) {
         let mut args = vec!["--autocorrect".to_owned(), "--format=quiet".to_owned()];
         args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run(
+        let output = run_correction(
             &args,
             None,
             root,
