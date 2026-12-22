@@ -467,7 +467,9 @@ impl Parser<'_> {
                 _ = self.rune();
                 self.tok = Token::AssgnParen;
             }
-            '=' if self.quote == quote::ARRAY_ELEMS => {
+            '=' if self.quote == quote::ARRAY_ELEMS
+                && (!self.loose || self.tok == Token::RightBrack) =>
+            {
                 _ = self.rune();
                 self.tok = Token::Assgn;
             }

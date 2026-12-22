@@ -8,7 +8,7 @@ use super::super::super::words::{
 };
 use super::bracket::{Operand, operands};
 use super::command::leading_text;
-use super::flat::{continued, expands_to_files};
+use super::flat::{continued, expands_to_files, searched_text};
 use super::quoted::prefixes_command;
 use super::tool::{Step, steps};
 use super::{Lint, Severity, mark};
@@ -494,10 +494,7 @@ fn options<'a>(args: &'a [Word], plain_flags: &str, valued: &str) -> Option<Opti
     };
     let mut args = args.iter();
     while let Some(word) = args.next() {
-        let text = literal(word).unwrap_or_default();
-        if text.is_empty() && leading_text(word).starts_with('-') {
-            return None;
-        }
+        let text = searched_text(word);
         if text == "--" {
             found.others.extend(args);
             return Some(found);
@@ -560,7 +557,7 @@ fn expanded_names(args: &[Word]) -> Vec<&Word> {
             };
             matches!(
                 part,
-                [WordPart::Param(param)] if param.simple() && param_name(param).is_some_and(is_name)
+                [WordPart::Param(param)] if param.simple() && !is_field(param) && param_name(param).is_some_and(is_name)
             )
         })
         .collect()

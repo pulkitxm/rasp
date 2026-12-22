@@ -24,7 +24,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             continue;
         };
         let number = lit.value.chars().all(|c| c.is_ascii_digit() || c == '\\')
-            && lit.value.contains(|c: char| c.is_ascii_digit());
+            && lit.value.contains(|c: char| c.is_ascii_digit())
+            && !lit.value.contains("\\\\");
         if !number || tests(lint, id) {
             continue;
         }

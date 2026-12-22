@@ -15,7 +15,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             Node::Word(word) if matches_files(tree, id) => {
                 let braces = brace_parts(word);
                 for (at, (part_id, part)) in tree.children(id).zip(&word.parts).enumerate() {
-                    let negated = matches!(part, WordPart::Glob(_)) && runs(tree, id);
+                    let negated = matches!(part, WordPart::Glob(glob) if glob.op == Token::GlobExcl)
+                        && runs(tree, id);
                     if matches!(part, WordPart::Lit(_) | WordPart::Glob(_))
                         && !negated
                         && !braces.hold(at)
@@ -130,7 +131,7 @@ fn class(text: &str) -> Class {
             '\\' => class
                 .inside
                 .extend(chars.next().map(|(_, c)| c).filter(|c| *c != '\n')),
-            '$' | '"' | '\'' | '`' | '“' | '”' | '‘' | '’' => {
+            '{' | '}' | '$' | '"' | '\'' | '`' | '“' | '”' | '‘' | '’' => {
                 class.stop = at + c.len_utf8();
                 return class;
             }

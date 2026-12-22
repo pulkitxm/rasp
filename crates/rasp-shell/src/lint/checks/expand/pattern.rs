@@ -1,8 +1,9 @@
 use super::super::super::tree::Id;
+use super::super::super::words::{is_field, param_name};
 use super::array::brace_parts;
 use super::concat::holds_array;
-use super::flat::{expands_to_files, has_glob};
-use super::{Lint, Severity, continues, mark};
+use super::flat::{assigned_text, continued, expands_to_files, has_glob};
+use super::{Lint, Severity, continues, mark, word_span};
 use crate::ast::{Command, Loop, ParamExp, TestExpr, WordPart};
 use crate::lint::fix::Edit;
 use crate::token::Token;
@@ -43,17 +44,18 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 }
             }
             Node::Assign(assign) => {
-                if assign.name.is_some()
+                if assigned_text(tree, assign, id)
                     && let Some((value, word)) = tree.words(id).last()
                     && assign.value.is_some()
                     && expands_to_files(word)
                     && !holds_array(tree, word)
                 {
-                    mark(
-                        lint,
+                    let (start, stop) = word_span(tree, value);
+                    let start = continued(tree, start);
+                    lint.span(
                         2125,
                         Severity::Warning,
-                        value,
+                        (start, stop),
                         "An assignment does not expand file patterns or braces. Quote the value, or use an array.",
                     );
                 }
@@ -75,11 +77,15 @@ const fn is_expansion(part: &WordPart) -> bool {
 
 fn trims(param: &ParamExp) -> bool {
     param.index.is_none()
+        && !is_field(param)
         && param.exp.as_ref().is_some_and(|exp| {
-            matches!(
-                exp.op,
-                Token::Hash | Token::DblHash | Token::Perc | Token::DblPerc
-            )
+            let special = matches!(param_name(param), Some("$" | "!" | "-" | "#"));
+            let short = matches!(exp.op, Token::Hash | Token::DblHash);
+            !(special && short)
+                && matches!(
+                    exp.op,
+                    Token::Hash | Token::DblHash | Token::Perc | Token::DblPerc
+                )
         })
 }
 

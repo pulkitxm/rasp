@@ -2,6 +2,7 @@ use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, advance};
 use super::super::super::words::{is_name, literal, part_literal, unescape};
 use super::array::brace_parts;
+use super::flat::continued;
 use super::name::command_span;
 use super::tool::base;
 use super::{Lint, Severity, mark};
@@ -107,11 +108,18 @@ fn spaced(lint: &mut Lint<'_, '_>, id: Id) {
         column
     };
     let wide = spans.windows(2).any(|pair| {
-        let [(_, left), (right, _)] = pair else {
+        let [(started, left), (right, stop)] = pair else {
             return false;
         };
+        if tree.text((*started, *left)).contains('\n')
+            || tree.text((*right, continued(tree, *stop))).contains('\n')
+        {
+            return false;
+        }
         let gap = tree.text((*left, *right));
-        let blank = gap.chars().all(|c| c == ' ' || c == '\t');
+        let target = gap.trim_start_matches(['<', '>', '&']);
+        let blank = gap.chars().all(|c| c == ' ' || c == '\t')
+            || target.len() < gap.len() && !target.contains(['\n', '<', '>']);
         if gap.contains('\t') {
             let before = measure(*left);
             blank && measure(*right) >= before + 4
