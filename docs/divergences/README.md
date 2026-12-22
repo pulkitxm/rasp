@@ -13,6 +13,7 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 
 ## HTML
 
+- [Markdown inside an element stays as written](html-markdown-attribute.md)
 - [Pages with server code stay as written](html-server-code.md)
 - [Django and Jinja tags stay as written](html-template-tags.md)
 
@@ -30,6 +31,7 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 ## MDX
 
 - [A file is never formatted into something MDX reads differently](mdx.md)
+
 ## PHP
 
 - [The project's oldest PHP version decides the syntax](php-version.md)
