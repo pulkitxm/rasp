@@ -15,7 +15,7 @@ use smallvec::{SmallVec, smallvec};
 
 use crate::{
     CssVariant,
-    print::{CssFormatter, format_with, value},
+    print::{CssFormatter, format_with, selector::SelectorListStyle, selector_text, value},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -309,6 +309,7 @@ enum Kind<'a> {
     Str,
     Comment { is_line: bool },
     Plain,
+    Selector,
     Function(&'a Node<'a>),
     Paren { is_open: bool, groups: &'a [Node<'a>] },
     Group(&'a [Node<'a>]),
@@ -597,13 +598,13 @@ impl<'a> Parser<'a> {
                 }
                 self.push(Kind::Number { split: offset(split) }, piece, start, end);
             } else if is_call {
-                if to < word.len() || piece == "selector" {
+                if to < word.len() {
                     return None;
                 }
                 let glued = !std::mem::take(&mut self.has_space);
                 self.position += 1;
                 self.open(Some(Call { text: piece, start, glued }));
-                return Some(());
+                return if piece == "selector" { self.selector() } else { Some(()) };
             } else {
                 let sign = match piece.as_bytes() {
                     [b'-'] | [b'-', b'-'] => 0,
@@ -616,6 +617,28 @@ impl<'a> Parser<'a> {
             from = to;
         }
         self.position += 1;
+        Some(())
+    }
+
+    fn selector(&mut self) -> Option<()> {
+        let mut depth = 0usize;
+        let from = self.tokens.get(self.position)?.start;
+        loop {
+            match self.kind_at(self.position)? {
+                TokenKind::Comment => return None,
+                TokenKind::Open => depth += 1,
+                TokenKind::Close if depth == 0 => break,
+                TokenKind::Close => depth -= 1,
+                _ => {}
+            }
+            self.position += 1;
+        }
+        let to = self.tokens.get(self.position)?.start;
+        let selector = self.source[from as usize..to as usize].trim();
+        if !selector_text::is_selector_list(selector) {
+            return None;
+        }
+        self.push(Kind::Selector, selector, from, to);
         Some(())
     }
 
@@ -879,6 +902,9 @@ fn write_node<'a>(
             }
         }
         Kind::Str => value::write_str_raw(node.text, f),
+        Kind::Selector => {
+            selector_text::write_parsed_list(node.text, SelectorListStyle::Hard, f);
+        }
         Kind::Comment { .. } => write!(f, text(node.text.trim_end())),
         Kind::Colon => {
             let is_tight = above.is_some_and(|above| {

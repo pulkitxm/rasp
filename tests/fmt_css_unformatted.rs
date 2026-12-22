@@ -325,3 +325,15 @@ fn a_selector_after_at_root_is_one_level_in() {
 ",
     );
 }
+
+#[test]
+fn the_selector_in_a_supports_rule_breaks_only_when_it_does_not_fit() {
+    check(
+        "a.css",
+        "@supports not selector(:focus-visible-with-a-name-of-the-class-that-is-long-one) { a { b: c } }
+@supports (display:grid) and (not (display:inline-grid)) and selector(:focus-visible   >   a) { a { b: c } }
+@supports selector( :focus-visible,a[b=c] ) and (color:red) { a { b: c } }
+@supports selector(.a-class-with-a-name-that-is-long:not(.another-class-with-a-long-name)>.b) { a { b: c } }
+",
+    );
+}

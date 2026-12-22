@@ -293,6 +293,10 @@ fn parse(source: &str) -> Option<Vec<Vec<Node<'_>>>> {
     Parser { source, tokens, position: 0 }.selectors(false)
 }
 
+pub(super) fn is_selector_list(source: &str) -> bool {
+    parse(source).is_some()
+}
+
 pub(super) fn write_parsed_list<'a>(
     source: &'a str,
     style: SelectorListStyle,
