@@ -487,6 +487,11 @@ rasp mcp      {reference.mcpTools.map((tool) => tool.name).join(", ")}</code></p
     .replaces div {
       grid-template-columns: 17rem minmax(0, 1fr);
     }
+    dt {
+      display: grid;
+      grid-template-columns: 8.5rem auto;
+      justify-content: start;
+    }
   }
   @media (min-width: 1024px) {
     .hero {
