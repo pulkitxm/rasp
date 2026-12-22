@@ -154,8 +154,10 @@ fn created(source: &Source<'_, '_>, at: Ref) -> Option<String> {
         Some(first) => first,
         None => source.first(source.parent(at)?)?,
     };
-    if source.kind(ty) == Kind::Annotations {
-        return None;
+    match source.kind(ty) {
+        Kind::Annotations => return None,
+        Kind::TypeArguments => return Some("TYPE_ARGUMENTS".to_owned()),
+        _ => {}
     }
     name(source, ty).or_else(|| Some(source.text(ty).to_owned()))
 }

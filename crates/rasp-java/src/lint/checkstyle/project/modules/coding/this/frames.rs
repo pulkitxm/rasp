@@ -300,7 +300,10 @@ fn members<'s>(source: &Source<'_, 's>, owner: Ref) -> Names<'s> {
                 fields.insert(name, Field::Final);
             }
             Kind::VariableDef => {
-                fields.insert(name, Field::Open);
+                let field = fields.entry(name).or_insert(Field::Open);
+                if *field == Field::Shared {
+                    *field = Field::Open;
+                }
             }
             Kind::MethodDef => {
                 let list = source.child(member, Kind::Parameters);
