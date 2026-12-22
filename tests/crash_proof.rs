@@ -616,11 +616,12 @@ fn a_server_and_a_run_that_reads_its_input_end_when_they_crash() {
     let output = child.wait_with_output().unwrap();
     drop(stdin);
     assert_left_out(&output, "oxlint", "a.js");
+    let earlier = stdout(&project.rasp(&["loc", "--output", "json"], ""));
     let output = piped(
         &project,
         &["loc", "--input", "stdin", "."],
         "the line counter=a.js",
-        "{}",
+        &earlier,
     );
     assert_left_out(&output, "the line counter", "a.js");
     assert_eq!(stdout(&output), "");
