@@ -155,8 +155,10 @@ impl Checker<'_, '_> {
                 .get(from)
                 .is_some_and(|token| self.line(token.start) == line)
                 && kept[from];
-            kept[from..after].fill(false);
-            if !is_kept {
+            if is_kept {
+                kept[from..after.min(lines.len() - 1)].fill(false);
+            } else {
+                kept[from..after].fill(false);
                 while kept.get(head) == Some(&false) {
                     head += 1;
                 }
