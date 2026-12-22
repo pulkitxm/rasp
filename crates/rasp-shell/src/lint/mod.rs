@@ -10,6 +10,7 @@ mod words;
 use std::path::Path;
 
 use crate::parser::{self, Lang};
+use directive::Directives;
 use flow::Flow;
 use shell::{Shebang, Shell};
 use tree::{Id, Tree};
@@ -46,6 +47,7 @@ struct Raw {
 struct Lint<'t, 'a> {
     tree: &'t Tree<'a>,
     flow: &'t Flow<'a>,
+    directives: &'t Directives,
     shell: Shell,
     found: Vec<Raw>,
 }
@@ -170,6 +172,7 @@ fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
     let mut lint = Lint {
         tree: &tree,
         flow: &flow,
+        directives: &directives,
         shell: named.unwrap_or(Shell::Bash),
         found: header.found,
     };
@@ -185,12 +188,7 @@ fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
     let mut found: Vec<Finding> = lint
         .found
         .into_iter()
-        .filter(|raw| {
-            !directives.disabled.iter().any(|off| {
-                (off.from..=off.to).contains(&raw.code)
-                    && (off.start..off.stop).contains(&raw.start)
-            })
-        })
+        .filter(|raw| !directives.disables(raw.code, raw.start))
         .map(|raw| {
             let (start, stop) = (tree.position(raw.start), tree.position(raw.stop));
             place(raw, start, stop)

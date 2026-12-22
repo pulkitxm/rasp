@@ -16,6 +16,14 @@ pub(super) struct Directives {
     pub(super) enabled: Vec<String>,
 }
 
+impl Directives {
+    pub(super) fn disables(&self, code: u16, at: usize) -> bool {
+        self.disabled
+            .iter()
+            .any(|off| (off.from..=off.to).contains(&code) && (off.start..off.stop).contains(&at))
+    }
+}
+
 pub(super) fn body(comment: &str) -> Option<&str> {
     let rest = comment.trim_start().strip_prefix("shellcheck")?;
     rest.starts_with([' ', '\t']).then(|| rest.trim_start())

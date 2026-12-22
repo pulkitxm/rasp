@@ -140,6 +140,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     unused(lint, &vars);
     unassigned(lint, &vars);
     misspelled(lint, &vars);
+    super::subshells::run(lint, &vars);
 }
 
 fn unused(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
@@ -170,7 +171,10 @@ fn unassigned(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
         .map(|used| used.name.as_ref())
         .collect();
     let mut seen = HashSet::new();
-    for Use { name, span, safe } in &vars.read {
+    for Use {
+        name, span, safe, ..
+    } in &vars.read
+    {
         let name = name.as_ref();
         if assigned.contains(name)
             || vars.guarded.contains(name)
@@ -219,7 +223,10 @@ fn misspelled(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
     let mut candidates: Vec<&str> = assigned.union(&vars.guarded).copied().collect();
     candidates.sort_unstable();
     let mut seen = HashSet::new();
-    for Use { name, span, safe } in &vars.read {
+    for Use {
+        name, span, safe, ..
+    } in &vars.read
+    {
         let name = name.as_ref();
         if assigned.contains(name)
             || vars.guarded.contains(name)

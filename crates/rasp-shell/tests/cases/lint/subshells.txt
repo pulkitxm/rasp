@@ -1,0 +1,40 @@
+=== changes lost with a subshell|case.sh|2030,2031,2034
+#!/bin/bash
+(x=1; x=2); echo $x ${a[x+1]} $((x)); a | read x; echo ${x:-1}
+f() { echo $x; }; (declare x); $(y=1); z=$y; b | c && w=1; echo $w
+(: ${1:=a} ${v:=b}); echo $1 $v; { u=1; } & echo $u; (u=2; echo $u); IFS=a | echo $IFS
+---
+2030 2:2-2:3 info
+2031 2:18-2:20 info
+2031 2:23-2:29 info
+2031 2:34-2:35 info
+2030 2:48-2:49 info
+2031 2:56-2:63 info
+2030 3:34-3:35 info
+2034 3:40-3:41 warning
+2031 3:42-3:44 info
+2030 4:4-4:11 info
+2030 4:12-4:19 info
+2031 4:27-4:29 info
+2031 4:30-4:32 info
+2030 4:36-4:37 info
+2031 4:50-4:52 info
+=== the last command of a pipeline stays in ksh|case.sh|2030,2031,2034
+#!/bin/ksh
+a | read x; echo $x; y=1 | b; echo $y
+---
+2030 2:22-2:23 info
+2031 2:36-2:38 info
+=== quoted let arguments before a blank|case.sh|2030,2031,2034
+#!/bin/bash
+let "a>0" "b=1"; let "c == 1" || let "d++"
+---
+2034 2:5-2:11 warning
+2034 2:13-2:14 warning
+2034 2:22-2:31 warning
+=== subshells of bats tests|case.bats|2030,2031
+@test "a" { x=1; output=1; }
+@test "b" { run a; echo $x $output; }
+---
+2030 1:13-1:14 info
+2031 2:25-2:27 info

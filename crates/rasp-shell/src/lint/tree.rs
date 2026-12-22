@@ -285,6 +285,15 @@ impl<'a> Tree<'a> {
         (at(stmt.position), self.after_blanks(stop))
     }
 
+    pub(super) fn command(&self, id: Id) -> (usize, usize) {
+        let (start, stop) = self.span(id);
+        let Some(Node::Stmt(stmt)) = self.parent(id).map(|id| self.node(id)) else {
+            return (start, stop);
+        };
+        let first = stmt.redirs.iter().map(|redir| at(redir.pos()));
+        (first.fold(start, usize::min), last_word(stmt))
+    }
+
     pub(super) fn function(&self, id: Id) -> (usize, usize) {
         let (start, stop) = self.span(id);
         let Node::Command(Command::Func(cmd)) = self.node(id) else {
