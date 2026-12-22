@@ -260,3 +260,8 @@ fn calls_before_a_line_comment_in_a_sequence_stay_on_one_line() {
 fn members_of_this_can_break_after_the_object() {
     matches_prettier("this-member-break.ts");
 }
+
+#[test]
+fn type_arguments_after_a_line_comment_are_not_hugged() {
+    matches_prettier("type-argument-comment.ts");
+}
