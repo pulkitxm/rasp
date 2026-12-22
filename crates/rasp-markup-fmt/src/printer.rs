@@ -1563,15 +1563,25 @@ impl<'s> DocGen<'s> for SvelteAtTag<'s> {
         let mut docs = Vec::with_capacity(5);
         docs.push(Doc::text("{@"));
         docs.push(Doc::text(self.name));
+        if self.name == "debug" {
+            let names = self.expr.0;
+            if names.contains('/') {
+                docs.push(Doc::space());
+                docs.extend(reflow_owned(names.trim_ascii_start()));
+            } else if !names.trim_ascii().is_empty() {
+                docs.push(Doc::space());
+                docs.push(Doc::text(names.split(',').map(str::trim).join(", ")));
+            }
+            docs.push(Doc::char('}'));
+            return Doc::list(docs);
+        }
         docs.push(Doc::space());
         let kind = if self.name == "const" {
             ExprKind::Declarator
         } else {
             ExprKind::Expression
         };
-        if self.name != "debug"
-            && let Some(expr) = ctx.embed_expr(self.expr.0, kind)
-        {
+        if let Some(expr) = ctx.embed_expr(self.expr.0, kind) {
             docs.push(expr);
             return Doc::list(docs).append(Doc::char('}'));
         }
@@ -1660,63 +1670,57 @@ impl<'s> DocGen<'s> for SvelteAwaitBlock<'s> {
     where
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
-        let mut head = Vec::with_capacity(5);
-        head.push(Doc::text("{#await "));
-        head.push(ctx.single_line_expr(self.expr));
+        let expr = ctx.single_line_expr(self.expr);
+        let is_parsed = matches!(expr, Doc::Expr(..));
+        let children = self.children.as_slice();
+        let (pending, then, catch) = match (self.then_binding, self.catch_binding) {
+            (Some(binding), _) => (None, Some((binding, children)), None),
+            (None, Some(binding)) => (None, None, Some((binding, children))),
+            (None, None) => (Some(children), None, None),
+        };
+        let pending = pending.filter(|children| !is_blank(children));
+        let then = then
+            .or_else(|| {
+                self.then_block
+                    .as_ref()
+                    .map(|block| (block.binding, block.children.as_slice()))
+            })
+            .filter(|(_, children)| !is_blank(children) || !is_parsed);
+        let catch = catch.or_else(|| {
+            self.catch_block
+                .as_ref()
+                .map(|block| (block.binding, block.children.as_slice()))
+        });
 
-        if let Some(then) = self.then_binding {
-            head.push(Doc::space());
-            head.push(Doc::text("then"));
-            if let Some(binding) = then {
-                head.push(Doc::space());
-                head.push(ctx.single_line_pattern(binding, state));
+        let mut docs = vec![Doc::text("{#await "), expr];
+        let mut opened = pending.is_some();
+        if let Some(children) = pending {
+            docs.push(Doc::char('}'));
+            docs.push(format_control_structure_block_children(
+                children, ctx, state,
+            ));
+        }
+        for (keyword, block) in [("then", then), ("catch", catch)] {
+            let Some((binding, children)) = block else {
+                continue;
+            };
+            docs.push(Doc::text(if opened { "{:" } else { " " }));
+            docs.push(Doc::text(keyword));
+            if let Some(binding) = binding {
+                docs.push(Doc::space());
+                docs.push(ctx.single_line_pattern(binding, state));
             }
+            docs.push(Doc::char('}'));
+            docs.push(format_control_structure_block_children(
+                children, ctx, state,
+            ));
+            opened = true;
         }
-
-        if let Some(catch) = self.catch_binding {
-            head.push(Doc::space());
-            head.push(Doc::text("catch"));
-            if let Some(binding) = catch {
-                head.push(Doc::space());
-                head.push(ctx.single_line_pattern(binding, state));
-            }
+        if !opened {
+            docs.push(Doc::char('}'));
         }
-
-        head.push(Doc::char('}'));
-        let mut docs = head;
-        docs.push(format_control_structure_block_children(
-            &self.children,
-            ctx,
-            state,
-        ));
-
-        if let Some(then_block) = &self.then_block {
-            docs.push(then_block.doc(ctx, state));
-        }
-
-        if let Some(catch_block) = &self.catch_block {
-            docs.push(catch_block.doc(ctx, state));
-        }
-
         docs.push(Doc::text("{/await}"));
         Doc::list(docs)
-    }
-}
-
-impl<'s> DocGen<'s> for SvelteCatchBlock<'s> {
-    fn doc<F>(&self, ctx: &mut Ctx<'s, F>, state: &State<'s>) -> Doc<'s>
-    where
-        F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
-    {
-        let children = format_control_structure_block_children(&self.children, ctx, state);
-        if let Some(binding) = self.binding {
-            Doc::text("{:catch ")
-                .append(ctx.single_line_pattern(binding, state))
-                .append(Doc::char('}'))
-                .append(children)
-        } else {
-            Doc::text("{:catch}").append(children)
-        }
     }
 }
 
@@ -1888,27 +1892,6 @@ impl<'s> DocGen<'s> for SvelteSnippetBlock<'s> {
                 state,
             ))
             .append(Doc::text("{/snippet}"))
-    }
-}
-
-impl<'s> DocGen<'s> for SvelteThenBlock<'s> {
-    fn doc<F>(&self, ctx: &mut Ctx<'s, F>, state: &State<'s>) -> Doc<'s>
-    where
-        F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
-    {
-        let mut docs = Vec::with_capacity(5);
-        docs.push(Doc::text("{:then"));
-        if let Some(binding) = self.binding {
-            docs.push(Doc::space());
-            docs.push(ctx.single_line_pattern(binding, state));
-        }
-        docs.push(Doc::char('}'));
-        docs.push(format_control_structure_block_children(
-            &self.children,
-            ctx,
-            state,
-        ));
-        Doc::list(docs)
     }
 }
 
