@@ -58,15 +58,15 @@ Each one changes the code or is not stable. rasp-shell prints the correct form, 
 
 shellcheck is GPL-3.0, so its source, tests and message texts are not read. The checks are written from its public documentation, the shell manuals, and by running the official binary on small examples. The messages are our own.
 
-The official binary runs on each of the 14,203 files with `--norc`. It reports 202,065 findings with 313 different codes in 9,532 files. A finding counts as the same when code, line and column are the same.
+The official binary runs on each of the 14,203 files with `--norc`. It reports 211,131 findings with 318 different codes in 10,724 files. A finding counts as the same when code, line and column are the same.
 
-| Code   | Official | Same    | Missing | Extra | About                       |
+| Code   | Official |    Same | Missing | Extra | About                       |
 | ------ | -------: | ------: | ------: | ----: | --------------------------- |
-| SC2086 |  122,876 | 122,856 |      20 |    33 | Expansion without quotes    |
-| SC2148 |      541 |     541 |       0 |    25 | No shell named              |
-| SC1071 |        6 |       6 |       0 |     0 | Shell that is not supported |
+| SC2086 |  129,341 | 129,321 |      20 |    39 | Expansion without quotes    |
+| SC2148 |      554 |     554 |       0 |    25 | No shell named              |
+| SC1071 |       22 |      22 |       0 |     0 | Shell that is not supported |
 
-These counts cover 13,800 of the files. The official binary needs more than 5 GB of memory for some of the others.
+The counts leave out 133 files: 35 where the official binary needs more than 5 GB of memory or 40 seconds, mostly large `configure` scripts, and 98 it cannot read. rasp-shell cannot read 53 files yet.
 
 All files take 3.2 s with four threads.
 
