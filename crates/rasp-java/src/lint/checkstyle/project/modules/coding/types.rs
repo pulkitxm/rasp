@@ -11,6 +11,7 @@ struct Rule {
     names: BTreeSet<String>,
     legal: Vec<String>,
     ignored: Vec<String>,
+    overrides: [String; 2],
     modifiers: Kinds,
     abstracts: Option<Pattern>,
 }
@@ -44,6 +45,7 @@ pub(super) fn illegal_type(options: &mut Options<'_>) -> Check {
         names: names.into_iter().collect(),
         legal: options.words("legalAbstractClassNames", ""),
         ignored: options.words("ignoredMethodNames", "getEnvironment, getInitialContext"),
+        overrides: ["Override".to_owned(), "java.lang.Override".to_owned()],
         modifiers: options.any_kinds("memberModifiers", ""),
         abstracts: options
             .flag("validateAbstractClassNames", false)
@@ -110,7 +112,8 @@ impl Types<'_, '_, '_> {
     fn is_checked(&self, at: Ref) -> bool {
         let source = self.source;
         let is_ignored = source.kind(at) == Kind::MethodDef
-            && self.rule.ignored.iter().any(|name| name == source.name(at));
+            && (source.is_annotated(at, &self.rule.overrides)
+                || self.rule.ignored.iter().any(|name| name == source.name(at)));
         let modifiers = source.child(at, Kind::Modifiers);
         let is_member = self.rule.modifiers.is_empty()
             || modifiers.is_some_and(|all| {
@@ -194,7 +197,7 @@ impl Types<'_, '_, '_> {
             return;
         }
         let name = self.source.dotted(at);
-        if self.is_illegal(&name) {
+        if !name.contains('@') && self.is_illegal(&name) {
             let first = self.source.leftmost(at);
             found.token(first, format!("Use another type than `{name}`"));
         }
