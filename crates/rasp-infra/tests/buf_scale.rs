@@ -92,3 +92,24 @@ fn many_files_that_repeat_names_are_quick() {
     assert_eq!(report.findings.iter().filter(twice).count(), 3000);
     assert!(time < Duration::from_secs(20), "{time:?}");
 }
+
+#[test]
+fn very_long_names_do_not_fill_the_memory() {
+    let name = "a".repeat(200_000);
+    let message = repeated(
+        &format!("message {name} {{"),
+        |at| format!("reserved {at};"),
+        "}",
+    );
+    let fields = message.replace("reserved", "optional int32 x =");
+    let package = format!("syntax = \"proto3\";\npackage a{};\n", ".a".repeat(500_000));
+    for text in [fields, package] {
+        let (report, _) = run([("a.proto".to_owned(), text)]);
+        let found: Vec<&str> = report
+            .findings
+            .iter()
+            .map(|found| found.message.as_str())
+            .collect();
+        assert_eq!(found, ["the names in this file are too long"]);
+    }
+}

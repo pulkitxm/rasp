@@ -118,11 +118,7 @@ pub(super) fn has_mark(comment: &str, rule: &str) -> bool {
 }
 
 fn group_message(file: &Analysis<'_, '_>, route: &[i32]) -> Option<Route> {
-    let at = file
-        .locations
-        .members
-        .iter()
-        .position(|member| member == route)?;
+    let at = *file.locations.member_at.get(route)?;
     if !file.features.is_delimited(file.unit, at) {
         return None;
     }

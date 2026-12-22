@@ -15,6 +15,7 @@ use crate::proto::tree::{
 use crate::proto::{Keyword, Number, TokenId, TokenKind, Tokens, string_value};
 
 const MAX_DEPTH: usize = 32;
+const MAX_NAMES_SIZE: usize = 100_000_000;
 const MIN_INDEXED: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -141,6 +142,7 @@ pub(super) struct Unit<'a> {
     pub(super) extends: Vec<Extend<'a>>,
     pub(super) services: Vec<Service<'a>>,
     pub(super) methods: Vec<Method<'a>>,
+    names_size: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -331,7 +333,13 @@ impl<'a> Unit<'a> {
             extends: Vec::new(),
             services: Vec::new(),
             methods: Vec::new(),
+            names_size: 0,
         };
+        let parts = unit.package.split('.').count();
+        unit.names_size = unit.package.len().saturating_mul(parts);
+        if unit.has_long_names() {
+            unit.package.clear();
+        }
         for decl in &file.decls {
             unit.walk(decl, Parent::File, 0);
         }
@@ -394,7 +402,7 @@ impl<'a> Unit<'a> {
     }
 
     fn walk(&mut self, decl: &'a Decl, parent: Parent, depth: usize) {
-        if limit::step() {
+        if self.has_long_names() || limit::step() {
             return;
         }
         match decl {
@@ -446,9 +454,10 @@ impl<'a> Unit<'a> {
                 let Some(owner) = owner else { return };
                 let name = self.name(def);
                 let index = self.oneofs.len();
+                let full_name = self.full_name(Some(owner), &name);
                 self.oneofs.push(Oneof {
                     def,
-                    full_name: self.full_name(Some(owner), &name),
+                    full_name,
                     name,
                     parent: owner,
                     members: 0,
@@ -494,10 +503,12 @@ impl<'a> Unit<'a> {
         let name = self.name(def);
         let index = self.methods.len();
         if let Some(owner) = self.services.get_mut(service) {
+            let full_name = append(&owner.full_name, &name);
+            self.names_size += full_name.len();
             self.methods.push(Method {
                 def,
-                full_name: append(&owner.full_name, &name),
                 name,
+                full_name,
             });
             owner.methods.push(index);
         }
@@ -510,22 +521,29 @@ impl<'a> Unit<'a> {
             .map_or_default(|ident| tokens.text(ident).to_owned())
     }
 
-    fn full_name(&self, parent: Option<usize>, name: &str) -> String {
+    pub(super) fn has_long_names(&self) -> bool {
+        self.names_size > MAX_NAMES_SIZE
+    }
+
+    fn full_name(&mut self, parent: Option<usize>, name: &str) -> String {
         let scope = match parent.and_then(|parent| self.types.get(parent)) {
             Some(parent) if parent.is_enum => scope_of(&parent.full_name),
             Some(parent) => &parent.full_name,
             None => &self.package,
         };
-        append(scope, name)
+        let full_name = append(scope, name);
+        self.names_size += full_name.len();
+        full_name
     }
 
     fn add_type(&mut self, def: &'a Def, parent: Option<usize>) -> usize {
         let tokens = self.tokens();
         let name = self.name(def);
         let index = self.types.len();
+        let full_name = self.full_name(parent, &name);
         self.types.push(Type {
             def,
-            full_name: self.full_name(parent, &name),
+            full_name,
             name,
             parent,
             is_enum: def.kind == DefKind::Enum,
@@ -563,9 +581,10 @@ impl<'a> Unit<'a> {
         if let Some(oneof) = oneof.and_then(|oneof| self.oneofs.get_mut(oneof)) {
             oneof.members += 1;
         }
+        let full_name = self.full_name(owner, &name);
         self.members.push(Member {
             def: Some(def),
-            full_name: self.full_name(owner, &name),
+            full_name,
             name,
             parent: owner,
             oneof,

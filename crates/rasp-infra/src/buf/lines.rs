@@ -5,12 +5,14 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
 use std::cmp::Ordering;
+use std::sync::OnceLock;
 
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
 use crate::proto::Span;
 
+const MARK_EVERY: usize = 256;
 const TAB: usize = 4;
 const JOINER: char = '\u{200d}';
 const TEXT_STYLE: char = '\u{fe0e}';
@@ -26,6 +28,7 @@ const LAST_JAMO: char = '\u{115f}';
 pub(super) struct Lines<'a> {
     text: &'a str,
     starts: Vec<usize>,
+    marks: OnceLock<Vec<(usize, usize)>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -82,8 +85,7 @@ fn cluster_width(cluster: &str) -> usize {
     width
 }
 
-fn text_width(text: &str) -> usize {
-    let mut column = 0;
+fn width_from(mut column: usize, text: &str) -> usize {
     for (index, part) in text.split('\t').enumerate() {
         if index > 0 {
             column += TAB - column % TAB;
@@ -105,7 +107,52 @@ impl<'a> Lines<'a> {
             starts: std::iter::once(0)
                 .chain(breaks.map(|(at, _)| at + 1))
                 .collect(),
+            marks: OnceLock::new(),
         }
+    }
+
+    fn marks(&self) -> Vec<(usize, usize)> {
+        let mut marks = Vec::new();
+        let ends = self.starts.iter().skip(1).copied();
+        let ends = ends.chain([self.text.len()]);
+        for (start, end) in self.starts.iter().copied().zip(ends) {
+            if end - start <= 2 * MARK_EVERY {
+                continue;
+            }
+            let bytes = self.text.as_bytes();
+            let is_plain = |at: usize| {
+                let byte = bytes.get(at).copied().unwrap_or_default();
+                (b' '..=b'~').contains(&byte)
+            };
+            let (mut last, mut column) = (start, 0);
+            for at in start + MARK_EVERY..end {
+                if at - last >= MARK_EVERY && is_plain(at - 1) && is_plain(at) {
+                    let part = self.text.get(last..at).unwrap_or_default();
+                    column = width_from(column, part);
+                    last = at;
+                    marks.push((at, column));
+                }
+            }
+        }
+        marks
+    }
+
+    fn column(&self, offset: usize) -> (usize, usize) {
+        let (line, text) = self.line(offset);
+        if text.len() <= 2 * MARK_EVERY {
+            return (line, width_from(0, text) + 1);
+        }
+        let marks = self.marks.get_or_init(|| self.marks());
+        let found = marks
+            .partition_point(|(at, _)| *at <= offset)
+            .checked_sub(1);
+        let start = offset - text.len();
+        let (at, column) = found
+            .and_then(|found| marks.get(found).copied())
+            .filter(|(at, _)| *at > start)
+            .unwrap_or((start, 0));
+        let rest = self.text.get(at..offset).unwrap_or_default();
+        (line, width_from(column, rest) + 1)
     }
 
     fn line(&self, offset: usize) -> (usize, &'a str) {
@@ -118,22 +165,56 @@ impl<'a> Lines<'a> {
         (line, self.text.get(start..offset).unwrap_or_default())
     }
 
-    fn measured(&self, span: Span, measure: fn(&str) -> usize) -> Range {
+    pub(super) fn range(&self, span: Span) -> Range {
+        let (start_line, start_column) = self.column(span.start);
+        let (end_line, end_column) = self.column(span.end);
+        Range {
+            start_line,
+            start_column,
+            end_line,
+            end_column,
+        }
+    }
+
+    pub(super) fn byte_range(&self, span: Span) -> Range {
         let (start_line, start) = self.line(span.start);
         let (end_line, end) = self.line(span.end);
         Range {
             start_line,
-            start_column: measure(start) + 1,
+            start_column: start.len() + 1,
             end_line,
-            end_column: measure(end) + 1,
+            end_column: end.len() + 1,
         }
     }
+}
 
-    pub(super) fn range(&self, span: Span) -> Range {
-        self.measured(span, text_width)
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    pub(super) fn byte_range(&self, span: Span) -> Range {
-        self.measured(span, str::len)
+    #[test]
+    fn long_lines_are_measured_like_short_ones() {
+        let parts = [
+            "ab",
+            "\t",
+            "é",
+            "日",
+            "👩\u{200d}👩",
+            "e\u{301}",
+            "\u{7}",
+            "x y",
+        ];
+        let mut seed = 5_usize;
+        let mut line = String::new();
+        while line.len() < 5_000 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+            line.push_str(parts.get((seed >> 8) % parts.len()).unwrap_or(&""));
+        }
+        let text = format!("first\n{line}\n{line}");
+        let lines = Lines::new(&text);
+        for (at, _) in text.char_indices() {
+            let (line, before) = lines.line(at);
+            assert_eq!(lines.column(at), (line, width_from(0, before) + 1));
+        }
     }
 }
