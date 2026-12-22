@@ -2,6 +2,8 @@ use super::Parser;
 use super::tag::Tag;
 use crate::token::Keyword;
 
+const REMEMBERED_SCAN: usize = 64;
+
 impl Parser<'_, '_> {
     pub fn after_parens(&self, open: usize) -> Option<usize> {
         match self.tok(open).close {
@@ -28,10 +30,44 @@ impl Parser<'_, '_> {
     }
 
     pub fn skip_type_arguments(&self, open: usize) -> Option<usize> {
+        if self.unclosed.borrow().binary_search(&open).is_ok() {
+            return None;
+        }
+        match self.match_angles(open) {
+            Ok(after) => Some(after),
+            Err(stopped) => {
+                if stopped > open + REMEMBERED_SCAN {
+                    self.remember_unclosed(open..stopped);
+                }
+                None
+            }
+        }
+    }
+
+    fn remember_unclosed(&self, range: std::ops::Range<usize>) {
+        let mut unclosed = self.unclosed.borrow_mut();
+        unclosed.clear();
+        let mut at = range.start;
+        while at < range.end {
+            let tag = self.tag_at(at);
+            if tag == Tag::At {
+                at = self.skip_annotations(at).unwrap_or(at + 1);
+                continue;
+            }
+            if tag == Tag::LESS {
+                unclosed.push(at);
+            }
+            let kept = unclosed.len().saturating_sub(tag.closing_angles());
+            unclosed.truncate(kept);
+            at += 1;
+        }
+    }
+
+    fn match_angles(&self, open: usize) -> Result<usize, usize> {
         let mut at = open + 1;
         let mut depth = 1;
         loop {
-            at = self.skip_annotations(at)?;
+            at = self.skip_annotations(at).ok_or(at)?;
             match self.tag_at(at) {
                 Tag::Question => {
                     at += 1;
@@ -42,10 +78,10 @@ impl Parser<'_, '_> {
                 }
                 Tag::Identifier => at += 1,
                 tag if tag.is_primitive_or_void() => at += 1,
-                _ => return None,
+                _ => return Err(at),
             }
             loop {
-                at = self.skip_dimensions(at)?;
+                at = self.skip_dimensions(at).ok_or(at)?;
                 match self.tag_at(at) {
                     Tag::LESS => {
                         depth += 1;
@@ -59,12 +95,12 @@ impl Parser<'_, '_> {
                     tag => {
                         let closing = tag.closing_angles();
                         if closing == 0 || closing > depth {
-                            return None;
+                            return Err(at);
                         }
                         depth -= closing;
                         at += 1;
                         if depth == 0 {
-                            return Some(at);
+                            return Ok(at);
                         }
                     }
                 }
@@ -110,6 +146,20 @@ impl Parser<'_, '_> {
             tag if tag.is_primitive() => self.skip_dimensions(at + 1),
             _ => None,
         }
+    }
+
+    pub fn starts_lone_generic_array(&self, from: usize) -> bool {
+        let Some(name) = self.skip_type(from) else {
+            return false;
+        };
+        let Some(end) = self.skip_dimensions(name + 1) else {
+            return false;
+        };
+        name > from
+            && self.tag_at(name - 1).closing_angles() > 0
+            && self.tag_at(name) == Tag::Identifier
+            && end > name + 1
+            && self.tag_at(end) == Tag::RightParen
     }
 
     pub fn starts_variable(&self, from: usize) -> bool {

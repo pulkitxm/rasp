@@ -265,6 +265,9 @@ impl<'s> Parser<'s, '_> {
                 let param = self.inferred_parameter();
                 self.lambda(start, vec![param])
             }
+            Tag::Identifier if self.peek(1) == Tag::LeftParen && self.word("yield") => {
+                self.fail("a call of a method named 'yield' must be qualified")
+            }
             Tag::Identifier => self.ident(),
             Tag::Key(Keyword::This) => {
                 let name = self.keyword_name();
@@ -477,6 +480,13 @@ impl<'s> Parser<'s, '_> {
         if let Some(dot) = annotated {
             return self.fail_at(self.tok(dot + 1).start, "annotations are not allowed here");
         }
+        let generic = self
+            .toks
+            .get(self.at.wrapping_sub(1))
+            .is_some_and(|tok| tok.tag.closing_angles() > 0);
+        if generic && self.tag() == Tag::At {
+            return self.fail("annotations are not allowed here");
+        }
         let ty = self.dimensions(ty)?;
         self.after_expression_type(ty)
     }
@@ -551,7 +561,7 @@ impl<'s> Parser<'s, '_> {
             {
                 return self.fail("cannot create an array with '<>'");
             }
-            return self.new_array(start, ty);
+            return self.with_lambdas_refused(false, |parser| parser.new_array(start, ty));
         }
         if primitive {
             let message = format!("expected '[', found {}", self.found());
@@ -714,6 +724,9 @@ impl<'s> Parser<'s, '_> {
         let mut params = Vec::new();
         if self.eat(Tag::RightParen) {
             return self.lambda(start, params);
+        }
+        if self.starts_lone_generic_array(self.at) {
+            return self.fail("expected ')' or ',' after the parameter name");
         }
         let inferred = self.tag().is_name() && matches!(self.peek(1), Tag::Comma | Tag::RightParen);
         loop {
