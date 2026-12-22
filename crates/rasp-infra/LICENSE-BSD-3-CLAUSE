@@ -35,9 +35,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ----------------------------------------------------------------------------
 
 The file src/buf/pattern.rs gives the results and the messages of
-the package regexp/syntax of Go (https://github.com/golang/go).
+the package regexp/syntax of Go (https://github.com/golang/go). The comparison
+of messages under src/buf/cel follows cel-go, which has it from Go.
 
 Copyright 2009 The Go Authors.
+Copyright (c) 2018 The Go Authors.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
