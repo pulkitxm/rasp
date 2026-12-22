@@ -204,7 +204,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                     [
                         indent(&format_args!(
                             leading_soft_line_break_or_space.then(soft_line_break),
-                            group(&types)
+                            format_with(|f| {
+                                if f.options().expand_broken_unions {
+                                    write!(f, [types]);
+                                } else {
+                                    write!(f, [group(&types)]);
+                                }
+                            })
                         )),
                         soft_line_break()
                     ]
@@ -261,9 +267,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                     FormatLeadingComments::Comments(before_pipe_comments),
                     (leads_with_line && follows_bracket).then(soft_line_break),
                     (leads_with_line && !follows_bracket).then(soft_line_break_or_space),
-                    group(&content)
                 ]
             );
+            if f.options().expand_broken_unions {
+                write!(f, [content]);
+            } else {
+                write!(f, [group(&content)]);
+            }
         });
 
         if should_indent && !self.needs_parentheses(f) {
