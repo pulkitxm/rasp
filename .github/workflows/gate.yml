@@ -1,0 +1,29 @@
+name: Stability gate
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 2 * * 3"
+  pull_request:
+    paths:
+      - ".github/workflows/gate.yml"
+      - ".github/workflows/gate-job.yml"
+      - "eval/gate.*"
+      - "eval/sweep.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      target: x86_64-unknown-linux-musl
+
+  gate:
+    needs: build
+    uses: ./.github/workflows/gate-job.yml
