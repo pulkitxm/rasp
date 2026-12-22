@@ -3,7 +3,10 @@ use std::process::Command;
 const CASES: &[(&str, &str)] = &[
     ("{\n  # none\n}\n", "{\n  # none\n}\n"),
     ("[\n  # none\n]\n", "[\n  # none\n]\n"),
-    ("a: {\n  # one\n  # two\n  }\n", "a: {\n    # one\n    # two\n  }\n"),
+    (
+        "a: {\n  # one\n  # two\n  }\n",
+        "a: {\n    # one\n    # two\n  }\n",
+    ),
     ("a: [\n  # none\n  ]\n", "a: [\n    # none\n  ]\n"),
     ("a: {b: 1,\n  # x\n  }\n", "a: {\n    b: 1,\n    # x\n  }\n"),
 ];
