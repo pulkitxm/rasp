@@ -7,6 +7,7 @@ pub mod config;
 pub mod config_file;
 mod custom_rules;
 pub mod file;
+pub mod geometry;
 mod kinds;
 #[cfg(test)]
 pub mod layout_testing;
@@ -76,8 +77,25 @@ pub fn lint(
     Ok(found)
 }
 
+const MAXIMUM_PASSES: usize = 10;
+
 pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, SyntaxError> {
     let mut text = with_line_feeds(source).into_owned();
+    for _ in 0..MAXIMUM_PASSES {
+        let fixed = fix_once(path, &text, config)?;
+        if fixed == text {
+            break;
+        }
+        text = fixed;
+    }
+    if source.contains("\r\n") {
+        text = text.replace('\n', "\r\n");
+    }
+    Ok(text)
+}
+
+fn fix_once(path: &Path, source: &str, config: &Configuration) -> Result<String, SyntaxError> {
+    let mut text = source.to_owned();
     for rule in config.enabled_rules() {
         let options = config.options(rule);
         let edits = with_file(path, &text, |file| {
@@ -87,9 +105,6 @@ pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, 
             edits
         })?;
         text = with_edits(&text, edits);
-    }
-    if source.contains("\r\n") {
-        text = text.replace('\n', "\r\n");
     }
     Ok(text)
 }

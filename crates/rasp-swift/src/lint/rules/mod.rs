@@ -20,10 +20,14 @@ mod discouraged_assert;
 mod discouraged_direct_init;
 mod duplicate_conditions;
 mod duplicate_enum_cases;
+mod duplicate_imports;
 mod duplicated_key_in_dictionary_literal;
 mod dynamic_inline;
 mod empty_collection_literal;
 mod empty_count;
+mod empty_enum_arguments;
+mod empty_parameters;
+mod empty_parentheses_with_trailing_closure;
 mod empty_string;
 mod fatal_error_message;
 mod file_length;
@@ -40,6 +44,7 @@ mod generic_type_name;
 mod identifier_name;
 mod ids;
 mod implicit_getter;
+mod implicit_optional_initialization;
 mod implicitly_unwrapped_optional;
 mod inclusive_language;
 mod invalid_swiftlint_command;
@@ -48,7 +53,11 @@ mod is_disjoint;
 mod large_tuple;
 mod last_where;
 mod leading_whitespace;
+mod legacy_cggeometry_functions;
+mod legacy_constant;
+mod legacy_constructor;
 mod legacy_hashing;
+mod legacy_nsgeometry_functions;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
 mod line_length;
@@ -65,15 +74,18 @@ mod opening_brace;
 mod optional_data_string_conversion;
 mod orphaned_doc_comment;
 mod prefer_type_checking;
+mod private_over_fileprivate;
 mod private_swiftui_state;
 mod private_unit_test;
 mod protocol_property_accessors_order;
 mod reduce_boolean;
+mod redundant_discardable_let;
 mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
 mod redundant_sendable;
 mod redundant_set_access_control;
 mod redundant_string_enum_value;
+mod redundant_void_return;
 mod return_arrow_whitespace;
 mod self_in_property_initialization;
 mod shorthand_operator;
@@ -85,6 +97,7 @@ mod static_over_final_class;
 mod strict_fileprivate;
 mod superfluous_disable_command;
 mod switch_case_alignment;
+mod syntactic_sugar;
 mod todo;
 mod trailing_comma;
 mod trailing_newline;
@@ -93,9 +106,12 @@ mod trailing_whitespace;
 mod type_body_length;
 mod type_name;
 mod unavailable_condition;
+mod unneeded_break_in_switch;
 mod unneeded_override;
+mod unneeded_synthesized_initializer;
 mod unowned_variable_capture;
 mod untyped_error_in_catch;
+mod unused_closure_parameter;
 mod unused_control_flow_label;
 mod unused_enumerated;
 mod unused_optional_binding;
@@ -104,6 +120,7 @@ mod valid_ibinspectable;
 mod vertical_parameter_alignment;
 mod vertical_whitespace;
 mod void_function_in_ternary;
+mod void_return;
 mod xctfail_message;
 mod yoda_condition;
 
@@ -188,10 +205,14 @@ pub static RULES: &[Rule] = &[
     discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
     duplicate_enum_cases::RULE,
+    duplicate_imports::RULE,
     duplicated_key_in_dictionary_literal::RULE,
     dynamic_inline::RULE,
     empty_collection_literal::RULE,
     empty_count::RULE,
+    empty_enum_arguments::RULE,
+    empty_parameters::RULE,
+    empty_parentheses_with_trailing_closure::RULE,
     empty_string::RULE,
     fatal_error_message::RULE,
     file_length::RULE,
@@ -207,6 +228,7 @@ pub static RULES: &[Rule] = &[
     generic_type_name::RULE,
     identifier_name::RULE,
     implicit_getter::RULE,
+    implicit_optional_initialization::RULE,
     implicitly_unwrapped_optional::RULE,
     inclusive_language::RULE,
     invalid_swiftlint_command::RULE,
@@ -215,7 +237,11 @@ pub static RULES: &[Rule] = &[
     large_tuple::RULE,
     last_where::RULE,
     leading_whitespace::RULE,
+    legacy_cggeometry_functions::RULE,
+    legacy_constant::RULE,
+    legacy_constructor::RULE,
     legacy_hashing::RULE,
+    legacy_nsgeometry_functions::RULE,
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
     line_length::RULE,
@@ -232,15 +258,18 @@ pub static RULES: &[Rule] = &[
     optional_data_string_conversion::RULE,
     orphaned_doc_comment::RULE,
     prefer_type_checking::RULE,
+    private_over_fileprivate::RULE,
     private_swiftui_state::RULE,
     private_unit_test::RULE,
     protocol_property_accessors_order::RULE,
     reduce_boolean::RULE,
+    redundant_discardable_let::RULE,
     redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,
     redundant_sendable::RULE,
     redundant_set_access_control::RULE,
     redundant_string_enum_value::RULE,
+    redundant_void_return::RULE,
     return_arrow_whitespace::RULE,
     self_in_property_initialization::RULE,
     shorthand_operator::RULE,
@@ -252,6 +281,7 @@ pub static RULES: &[Rule] = &[
     strict_fileprivate::RULE,
     superfluous_disable_command::RULE,
     switch_case_alignment::RULE,
+    syntactic_sugar::RULE,
     todo::RULE,
     trailing_comma::RULE,
     trailing_newline::RULE,
@@ -260,9 +290,12 @@ pub static RULES: &[Rule] = &[
     type_body_length::RULE,
     type_name::RULE,
     unavailable_condition::RULE,
+    unneeded_break_in_switch::RULE,
     unneeded_override::RULE,
+    unneeded_synthesized_initializer::RULE,
     unowned_variable_capture::RULE,
     untyped_error_in_catch::RULE,
+    unused_closure_parameter::RULE,
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
     unused_optional_binding::RULE,
@@ -271,6 +304,7 @@ pub static RULES: &[Rule] = &[
     vertical_parameter_alignment::RULE,
     vertical_whitespace::RULE,
     void_function_in_ternary::RULE,
+    void_return::RULE,
     xctfail_message::RULE,
     yoda_condition::RULE,
 ];
