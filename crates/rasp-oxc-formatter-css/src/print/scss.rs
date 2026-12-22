@@ -846,11 +846,27 @@ pub(super) fn write_control_condition<'a>(
         return;
     }
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        value::write_list_element(condition, ValueContext::default(), f);
+        write_leading_expression(condition, f);
         value::write_comments_before_block(condition.span().end, block_start, f);
         write!(f, soft_line_break_or_space());
     });
     write!(f, group(&body));
+}
+
+pub(super) fn write_leading_expression<'a>(
+    value: &ComponentValue<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    if let ComponentValue::SassUnaryExpression(unary) = value
+        && matches!(unary.op.kind, SassUnaryOperatorKind::Not)
+        && is_paren_block(&unary.expr)
+        && f.context().comments().iter_before(unary.expr.span().start).next().is_none()
+    {
+        write!(f, "not");
+        value::write_component_value(&unary.expr, ValueContext::default(), f);
+    } else {
+        value::write_list_element(value, ValueContext::default(), f);
+    }
 }
 
 /// Operand-or-operator part of a flattened control-directive condition.
@@ -919,6 +935,13 @@ fn write_condition_chain<'a>(
         .map(|i| i > 0 && is_glued(part_span(&parts[i - 1]), part_span(&parts[i])))
         .collect();
     let source = f.context().source_text();
+    if prefix.is_none()
+        && let [CondPart::Op(not, OpClass::Logical), CondPart::Value(operand), ..] = &parts[..]
+        && is_paren_block(operand)
+        && source.slice_range(not.end, operand.span().start).trim_ascii().is_empty()
+    {
+        glued[1] = true;
+    }
     for i in 1..parts.len().saturating_sub(1) {
         match parts[i] {
             CondPart::Op(_, OpClass::Division) => {

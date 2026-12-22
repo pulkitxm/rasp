@@ -496,7 +496,7 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
             SassAtRootKind::Query(query) => value::write_verbatim(to_span(query.span()), f),
         },
         AtRulePrelude::SassExpr(value) => {
-            value::write_component_value(value, ValueContext::default(), f);
+            scss::write_leading_expression(value, f);
         }
         AtRulePrelude::SassEach(each) => scss::write_sass_each(each, f),
         AtRulePrelude::SassFor(sass_for) => scss::write_sass_for(sass_for, f),
