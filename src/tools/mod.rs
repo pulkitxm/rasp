@@ -379,6 +379,10 @@ fn collect(
     found
 }
 
+pub(crate) fn take_notes() -> impl Iterator<Item = String> {
+    rust::take_notes().into_iter().chain(swift::take_notes())
+}
+
 fn reason(output: &Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     if !stderr.is_empty() {
@@ -526,7 +530,7 @@ fn run_linter(
     let found = match linter {
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
-        Linter::Actionlint => actions::lint(root, files),
+        Linter::Actionlint => return actions::lint(root, files),
         Linter::Govet => golang::lint(root, files, options.online),
         Linter::Swiftlint => swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
@@ -706,7 +710,7 @@ pub(crate) fn lint(
             if let Some(updated) = engine::apply_fixes(&text, fixes)
                 && updated != text
             {
-                std::fs::write(&absolute, updated)?;
+                crate::write::replace(&absolute, updated)?;
                 outcome.files_fixed += 1;
                 outcome.fixes_applied += count;
             }

@@ -566,7 +566,7 @@ pub(crate) fn overwrite(path: &Path, read: &str, updated: &str) -> std::io::Resu
             "the file changed while rasp was running, so it was left alone; run rasp again",
         ));
     }
-    std::fs::write(path, updated)
+    crate::write::replace(path, updated)
 }
 
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
