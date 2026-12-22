@@ -8,7 +8,7 @@ use table::{Definition, Table};
 mod rules;
 mod table;
 
-pub(super) use rules::RULES;
+pub(super) use rules::{RULES, is_read};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Certainty {

@@ -1,9 +1,11 @@
 use super::super::printing::{length, print};
+use super::super::project::Check;
 use super::super::report::{Kind, report};
 use super::super::tree;
 use super::super::types::Ty;
 use super::super::{File, Violation};
 use crate::ast::{BinaryOp, Data, Id};
+use crate::lint::checkstyle::project::Options;
 
 const USELESS: Kind = ("UselessParentheses", 4);
 const LONGEST: usize = 50;
@@ -14,6 +16,7 @@ pub enum Necessity {
     Always,
     Never,
     Clarifying,
+    Balancing,
 }
 
 const fn necessary(is_necessary: bool) -> Necessity {
@@ -33,6 +36,21 @@ const fn definitely(is_necessary: bool) -> Necessity {
 }
 
 pub fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
+    removable(file, &[Necessity::Never], found);
+}
+
+pub fn useless_parentheses(options: &mut Options<'_>) -> Check {
+    let mut reported = vec![Necessity::Never];
+    if !options.flag("ignoreClarifying", true) {
+        reported.push(Necessity::Clarifying);
+    }
+    if !options.flag("ignoreBalancing", true) {
+        reported.push(Necessity::Balancing);
+    }
+    Box::new(move |file, found| removable(file, &reported, found))
+}
+
+fn removable(file: &File<'_>, reported: &[Necessity], found: &mut Vec<Violation>) {
     for (_, node) in file.nodes() {
         let Data::Parenthesized { expr } = node.data else {
             continue;
@@ -41,7 +59,7 @@ pub fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
             continue;
         }
         let depth = depth(file, expr);
-        if depth == 0 || needed(file, expr) != Necessity::Never {
+        if depth == 0 || !reported.contains(&needed(file, expr)) {
             continue;
         }
         let mut snippet = print(file, expr, LONGEST);
@@ -236,7 +254,7 @@ fn tied(
     if matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
         && matches!(file.data(*right), Data::Parenthesized { .. })
     {
-        return Necessity::Clarifying;
+        return Necessity::Balancing;
     }
     if *op == BinaryOp::Plus && inner_op.is_some_and(is_sum) {
         return if type_of(inner).is_numeric() && !type_of(above).is_numeric() {
