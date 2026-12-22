@@ -793,6 +793,10 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
         ("exit 3", "ended before it answered"),
         ("sleep 60 & exit 3", "ended before it answered"),
         (
+            "setsid sleep 60 > /dev/null & exit 3",
+            "ended before it answered",
+        ),
+        (
             "read -r line; echo '{\"id\":\"1\"}'; echo oops >&2; exit 0",
             "oops",
         ),

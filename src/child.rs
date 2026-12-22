@@ -329,7 +329,15 @@ pub(crate) fn converse<T: Send>(
         (waited, talking.join().ok().flatten())
     });
     release(slot);
-    let stderr = stderr.join().unwrap_or_default();
+    let ended = Instant::now();
+    while !stderr.is_finished() && ended.elapsed() < GRACE {
+        thread::sleep(pause(ended.elapsed()));
+    }
+    let stderr = if stderr.is_finished() {
+        stderr.join().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     match (talked, waited?) {
         (Some(Ok(answer)), _) => Ok(answer),
         (_, Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),

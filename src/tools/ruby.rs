@@ -119,6 +119,9 @@ fn asks_for_a_server(dir: &Path) -> bool {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    if other_encoding(text.as_bytes()).is_some() {
+        return Ok(text.to_owned());
+    }
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path.file_name().unwrap_or(path.as_os_str());
     let args = [
@@ -498,20 +501,25 @@ fn argument(root: &Path, file: &Path) -> String {
         .collect()
 }
 
-fn other_encoding(text: &[u8]) -> Option<&str> {
+pub(crate) fn other_encoding(text: &[u8]) -> Option<String> {
     if text.is_ascii() {
         return None;
     }
-    let found = text.split(|byte| *byte == b'\n').take(2).find_map(|line| {
-        let line = std::str::from_utf8(line).ok()?;
+    text.split(|byte| *byte == b'\n').take(2).find_map(|line| {
+        let line = String::from_utf8_lossy(line).to_ascii_lowercase();
         let comment = line.trim_start_matches('\u{feff}').trim_start();
-        let (_, named) = comment.strip_prefix('#')?.split_once("coding")?;
-        let named = named.trim_start().strip_prefix([':', '='])?.trim_start();
-        let end = named.find(|c: char| !(c.is_ascii_alphanumeric() || "-_.".contains(c)));
-        named.get(..end.unwrap_or(named.len()))
-    })?;
-    let known = found.to_ascii_lowercase();
-    (!known.starts_with("utf-8") && !known.starts_with("utf8")).then_some(found)
+        let named = comment.strip_prefix('#')?.split("coding").skip(1);
+        named
+            .filter_map(|named| named.trim_start().strip_prefix([':', '=']))
+            .map(|named| {
+                let end = |c: char| !(c.is_ascii_alphanumeric() || "-_.".contains(c));
+                named.trim_start().split(end).next().unwrap_or_default()
+            })
+            .find(|name| {
+                !(name.is_empty() || name.starts_with("utf-8") || name.starts_with("utf8"))
+            })
+            .map(str::to_owned)
+    })
 }
 
 fn like_before(before: &[u8], after: &[u8]) -> Vec<u8> {
@@ -673,16 +681,24 @@ mod tests {
             ),
             (
                 b"#!/usr/bin/ruby\n# -*- coding: EUC-JP -*-\n'\xe9'",
-                Some("EUC-JP"),
+                Some("euc-jp"),
             ),
             (b"\xef\xbb\xbf# coding=sjis\r\n'\xe9'", Some("sjis")),
             (b"# encoding: iso-8859-1\nputs 'e'\n", None),
             (b"# -*- coding: utf-8 -*-\n'\xc3\xa9'", None),
             (b"# Encoding: UTF-8-MAC\n'\xc3\xa9'", None),
+            (
+                b"# encoding: iso-8859-1 (M\xfcller)\n'\xe9'",
+                Some("iso-8859-1"),
+            ),
+            (
+                b"# file coding here, coding: iso-8859-1\n'\xe9'",
+                Some("iso-8859-1"),
+            ),
             (b"a\nb\n# coding: sjis\n'\xe9'", None),
             (b"'\xe9'", None),
         ] {
-            assert_eq!(other_encoding(text), wanted, "{text:?}");
+            assert_eq!(other_encoding(text).as_deref(), wanted, "{text:?}");
         }
     }
 

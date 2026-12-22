@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -209,6 +209,11 @@ fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
     for file in files {
         let dir = workspace(root, file);
         let rel = crate::engine::relative(&dir, file);
+        let rel = if rel.starts_with('-') {
+            format!("./{rel}")
+        } else {
+            rel
+        };
         groups.entry(dir).or_default().push(rel);
     }
     groups
@@ -286,7 +291,6 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
             "lint".to_owned(),
             "--reporting-format".to_owned(),
             "json".to_owned(),
-            "--fixable-only".to_owned(),
             "--only".to_owned(),
             rules.join(","),
         ]);
@@ -307,10 +311,49 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
         let Ok(offered) = serde_json::from_slice(&output.stdout) else {
             bail!("mago lint failed: {}", super::reason(&output));
         };
-        fixed.save(corrected(offered, texts));
+        let offers = corrected(offered, texts);
+        let broken = unparsed(&offers)?;
+        for (index, fix) in offers.into_iter().enumerate() {
+            if broken.contains(&index) {
+                let path = crate::engine::relative(dir, &fix.path);
+                fixed.fail(anyhow::anyhow!(
+                    "the fixes of mago would break {path}, so it was left alone"
+                ));
+            } else {
+                fixed.save([fix]);
+            }
+        }
     }
     Ok(())
 }
+
+fn unparsed(offers: &[Corrected]) -> Result<BTreeSet<usize>> {
+    if offers.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let dir = tempfile::tempdir()?;
+    for (index, fix) in offers.iter().enumerate() {
+        std::fs::write(dir.path().join(format!("{index}.php")), &fix.after)?;
+    }
+    let args = ["lint", "--semantics", "--reporting-format", "json", "."].map(str::to_owned);
+    let limits = crate::child::Limits::per_file(offers.len());
+    let output = run_tool(&MAGO, &args, None, Some(dir.path()), limits)?;
+    if output.status.success() && output.stdout.trim_ascii().is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
+        bail!("mago lint failed: {}", super::reason(&output));
+    };
+    Ok(report
+        .issues
+        .iter()
+        .filter(|issue| issue.code == PARSE)
+        .flat_map(|issue| &issue.annotations)
+        .filter_map(|found| found.span.file_id.path.file_stem()?.to_str()?.parse().ok())
+        .collect())
+}
+
+const PARSE: &str = "parse";
 
 #[derive(Deserialize)]
 struct Offered {
@@ -319,6 +362,10 @@ struct Offered {
 
 #[derive(Deserialize)]
 struct OfferedFix {
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    annotations: Vec<Annotation>,
     #[serde(default)]
     edits: Vec<(Source, Vec<Edit>)>,
 }
@@ -357,12 +404,19 @@ fn accept(chosen: &mut Vec<Edit>, text: &[u8], offered: Vec<Edit>) {
 }
 
 fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
+    let unparsed: BTreeSet<PathBuf> = offered
+        .issues
+        .iter()
+        .filter(|issue| issue.code == PARSE)
+        .flat_map(|issue| &issue.annotations)
+        .filter_map(|found| std::fs::canonicalize(&found.span.file_id.path).ok())
+        .collect();
     let mut chosen: HashMap<PathBuf, Vec<Edit>> = HashMap::new();
     for (source, edits) in offered.issues.into_iter().flat_map(|issue| issue.edits) {
         let Ok(path) = std::fs::canonicalize(&source.path) else {
             continue;
         };
-        if let Some((_, text)) = texts.get(&path)
+        if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
             && text.len() == source.size
         {
             accept(chosen.entry(path).or_default(), text, edits);

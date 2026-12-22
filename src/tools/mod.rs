@@ -244,6 +244,10 @@ impl From<Result<usize>> for Fixed {
     }
 }
 
+pub(crate) fn is_encoded(tool: Formatter, text: &str) -> bool {
+    tool == Formatter::Rubocop && ruby::other_encoding(text.as_bytes()).is_some()
+}
+
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     #[cfg(feature = "sql")]
     if sql::is_sql(name) {

@@ -225,3 +225,27 @@ fn a_file_is_fixed_whatever_its_name_and_not_when_its_encoding_would_change() {
         );
     }
 }
+
+#[test]
+fn a_file_in_another_encoding_is_not_formatted() {
+    let Some(rubocop) = rubocop() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let source = "# encoding: iso-8859-1\n\nputs   \"\u{e9}\".bytesize\n";
+    let path = dir.path().join("a.rb");
+    std::fs::write(&path, source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "."])
+        .current_dir(dir.path())
+        .env("RASP_RUBOCOP", rubocop)
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("a.rb names another encoding than UTF-8"),
+        "{said}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+}
