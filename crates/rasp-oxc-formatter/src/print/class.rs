@@ -40,6 +40,7 @@ use crate::{
             write_head_body_separator_moving_into_body,
         },
         suppressed::write_suppressed_content,
+        typecast::is_cast_target,
     },
     write,
 };
@@ -368,22 +369,28 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                 let format_super = format_with(|f| {
                     let type_arguments = super_type_arguments;
 
-                    if type_arguments.is_none() && implements.is_empty() {
-                        let format_extends = FormatNodeWithoutTrailingComments(&extends);
-                        if is_assigned {
-                            write!(
-                                f,
+                    let format_extends = format_with(|f| {
+                        if type_arguments.is_none() && implements.is_empty() {
+                            FormatNodeWithoutTrailingComments(&extends).fmt(f);
+                        } else {
+                            extends.fmt(f);
+                        }
+                    });
+                    if is_assigned && !is_cast_target(extends.span(), f) {
+                        let comments = f.context().comments().comments_before(extends.span().start);
+                        write!(
+                            f,
+                            [
+                                FormatLeadingComments::Comments(comments),
                                 group(&format_args!(
                                     if_group_breaks(&token("(")),
                                     soft_block_indent(&format_extends),
                                     if_group_breaks(&token(")"))
                                 ))
-                            );
-                        } else {
-                            format_extends.fmt(f);
-                        }
+                            ]
+                        );
                     } else {
-                        extends.fmt(f);
+                        format_extends.fmt(f);
                     }
 
                     // After the superclass and its own parens: `extends (B<T>)` would make `B<T>` the superclass
