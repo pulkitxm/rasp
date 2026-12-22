@@ -4,16 +4,20 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::cell::OnceCell;
+
+mod descriptors;
+mod expressions;
 mod lengths;
 mod names;
 mod numbers;
-mod pattern;
 mod rules;
 mod spots;
 mod subject;
 mod types;
 
 use super::{Analysis, Checker, Hit};
+use crate::buf::cel::Type;
 use crate::buf::eval::{Evaluated, Item, Message};
 use crate::buf::lines::Range;
 use crate::buf::link::{Found, Program, Symbol, SymbolKind};
@@ -21,10 +25,11 @@ use crate::buf::locate::extend;
 use crate::buf::names::{last_name, quote};
 use crate::buf::option::Place;
 use crate::buf::suppress::{has_mark, is_ignored};
-use crate::buf::unit::MemberKind;
+use crate::buf::unit::{MemberKind, Type as UnitType};
 
+use expressions::{Cel, Expressions};
 use lengths::{bytes, constant, ordered, strings};
-use names::{CEL, FIELD, MESSAGE, ONEOF, PREDEFINED};
+use names::{FIELD, MESSAGE, ONEOF, PREDEFINED};
 use numbers::{Bounds, Kind};
 use rules::{Rules, number_of};
 use spots::Spots;
@@ -40,16 +45,8 @@ const MAP_RULES: i32 = 19;
 
 struct Validator<'v, 'a> {
     program: &'v Program<'a>,
+    cel: Cel<'v, 'a>,
     report: Report,
-}
-
-struct Expressions<'e> {
-    route: &'e [i32],
-    root: i32,
-    spots: &'e Spots,
-    lower: String,
-    upper: String,
-    name: String,
 }
 
 fn extension<'m>(program: &Program<'_>, options: &'m Message, number: i32) -> Option<&'m Message> {
@@ -69,67 +66,10 @@ impl Validator<'_, '_> {
         self.report.mishaps.push(mishap);
     }
 
-    fn expressions(&mut self, items: &[Item], goal: &Expressions<'_>, plain: bool) {
-        let mut ids: Vec<(usize, String)> = Vec::new();
-        let field = if plain {
-            goal.name.clone()
-        } else {
-            format!("{}.expression", goal.name)
-        };
-        for (index, item) in items.iter().enumerate() {
-            let (id, expression) = match item {
-                Item::Text(text) => (None, Some(text.as_slice())),
-                Item::Message(message) => {
-                    let rules = Rules::new(self.program, message, CEL);
-                    (rules.text("id"), rules.text("expression"))
-                }
-                _ => continue,
-            };
-            let id = String::from_utf8_lossy(id.unwrap_or_default()).into_owned();
-            let is_plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
-            if !id.chars().all(is_plain) {
-                let text = format!(
-                    "{} has invalid characters for {}.id. IDs must contain only characters a-z, A-Z, 0-9, '.', '_', '-'.",
-                    goal.upper, goal.name
-                );
-                self.expression(goal, index, text);
-            }
-            if !id.is_empty() {
-                ids.push((index, id));
-            }
-            let expression = String::from_utf8_lossy(expression.unwrap_or_default());
-            if expression.trim().is_empty() {
-                let text = format!(
-                    "{} has an empty {field}. Expressions should always be specified.",
-                    goal.upper
-                );
-                self.expression(goal, index, text);
-            } else {
-                self.report.unchecked = true;
-            }
-        }
-        for (index, id) in &ids {
-            if ids.iter().filter(|(_, other)| other == id).count() > 1 {
-                let text = format!(
-                    "{}.id ({}) is not unique within {}.",
-                    goal.name,
-                    quote(id),
-                    goal.lower
-                );
-                self.expression(goal, *index, text);
-            }
-        }
-    }
-
-    fn expression(&mut self, goal: &Expressions<'_>, index: usize, text: String) {
-        let mut route = vec![goal.root];
-        route.extend_from_slice(goal.route);
-        route.push(i32::try_from(index).unwrap_or(i32::MAX));
-        self.push(goal.spots, &route, text);
-    }
-
-    fn message(&mut self, name: &str, fields: &[&str], rules: &Rules<'_>, spots: &Spots) {
+    fn message(&mut self, ty: &UnitType<'_>, fields: &[&str], rules: &Rules<'_>, spots: &Spots) {
+        let name = &ty.name;
         self.oneofs(name, fields, rules, spots);
+        let variables = [("this", Some(Type::object(&ty.full_name)))];
         for (number, plain) in [(3, false), (5, true)] {
             let goal = Expressions {
                 route: &[number],
@@ -141,8 +81,10 @@ impl Validator<'_, '_> {
                     "(buf.validate.message).{}",
                     names::field(MESSAGE, number).unwrap_or_default()
                 ),
+                plain,
+                variables: &variables,
             };
-            self.expressions(rules.items(number), &goal, plain);
+            self.expressions(rules.items(number), &goal);
         }
     }
 
@@ -243,6 +185,8 @@ impl Validator<'_, '_> {
 
     fn field(&mut self, subject: Subject<'_>, slot: &Slot<'_>, rules: &Rules<'_>, whole: bool) {
         self.flags(subject, slot, rules);
+        let this = self.cel.descriptors().type_of(slot.member, !whole);
+        let variables = [("this", this)];
         for (number, plain) in [(23, false), (29, true)] {
             let mut route = subject.base.to_vec();
             route.push(number);
@@ -253,8 +197,10 @@ impl Validator<'_, '_> {
                 lower: format!("field {}", subject.field()),
                 upper: format!("Field {}", subject.field()),
                 name: subject.rule(&[number]),
+                plain,
+                variables: &variables,
             };
-            self.expressions(rules.items(number), &goal, plain);
+            self.expressions(rules.items(number), &goal);
         }
         let Some(own) = rules
             .numbers()
@@ -413,11 +359,18 @@ impl<'p, 'a> Checker<'p, 'a> {
         if !self.on(RULE) {
             return;
         }
+        let mut cel = Cel {
+            engine: self.engine.take(),
+            program: self.program,
+            links: self.links,
+            file: file.at,
+            found: OnceCell::new(),
+        };
         for (place, options) in &evaluated.values {
-            let route = match place {
-                Place::Type(at) => file.locations.types.get(*at),
-                Place::Member(at) => file.locations.members.get(*at),
-                _ => None,
+            let (route, tag) = match place {
+                Place::Type(at) => (file.locations.types.get(*at), 7),
+                Place::Member(at) => (file.locations.members.get(*at), 8),
+                _ => continue,
             };
             let Some(route) = route else { continue };
             let has = |number| extension(self.program, options, number).is_some();
@@ -427,25 +380,21 @@ impl<'p, 'a> Checker<'p, 'a> {
             let spots = Spots::new(self.program, &file.unit.lines, options);
             let mut validator = Validator {
                 program: self.program,
+                cel,
                 report: Report {
                     mishaps: Vec::new(),
                     unchecked: false,
                 },
             };
-            let tag = match place {
-                Place::Type(at) => {
-                    self.validate_type(&mut validator, file, *at, options, &spots);
-                    7
-                }
-                Place::Member(at) => {
-                    self.validate_member(&mut validator, file, *at, options, &spots);
-                    8
-                }
-                _ => continue,
-            };
+            if let Place::Type(at) = place {
+                self.validate_type(&mut validator, file, *at, options, &spots);
+            } else if let Place::Member(at) = place {
+                self.validate_member(&mut validator, file, *at, options, &spots);
+            }
             let mut start = route.clone();
             start.push(tag);
             let report = validator.report;
+            cel = validator.cel;
             if report.unchecked {
                 self.unchecked.insert(file.at);
             }
@@ -453,6 +402,7 @@ impl<'p, 'a> Checker<'p, 'a> {
                 self.add_mishap(file, &start, mishap);
             }
         }
+        self.engine = cel.engine;
     }
 
     fn add_mishap(&mut self, file: &Analysis<'p, 'a>, start: &[i32], mishap: Mishap) {
@@ -496,7 +446,7 @@ impl<'p, 'a> Checker<'p, 'a> {
             .filter_map(|member| Some(file.unit.members.get(*member)?.name.as_str()))
             .collect();
         let rules = Rules::new(self.program, message, MESSAGE);
-        validator.message(&ty.name, &fields, &rules, spots);
+        validator.message(ty, &fields, &rules, spots);
     }
 
     fn validate_member(
@@ -520,6 +470,20 @@ impl<'p, 'a> Checker<'p, 'a> {
             && names::takes_predefined(self.program.full_name(*extendee))
             && let Some(message) = extension(self.program, options, PREDEFINED_OPTION)
         {
+            let rules = self.program.full_name(*extendee);
+            let extension = Symbol {
+                kind: SymbolKind::Extension,
+                unit: file.at,
+                at,
+            };
+            let variables = [
+                (
+                    "rule",
+                    validator.cel.descriptors().type_of(extension, false),
+                ),
+                ("this", names::subject_of(rules)),
+                ("rules", Some(Type::object(rules))),
+            ];
             let goal = Expressions {
                 route: &[1],
                 root: PREDEFINED_OPTION,
@@ -527,9 +491,11 @@ impl<'p, 'a> Checker<'p, 'a> {
                 lower: "extension field".to_owned(),
                 upper: "Extension field".to_owned(),
                 name: "(buf.validate.predefined).cel".to_owned(),
+                plain: false,
+                variables: &variables,
             };
             let rules = Rules::new(self.program, message, PREDEFINED);
-            validator.expressions(rules.items(1), &goal, false);
+            validator.expressions(rules.items(1), &goal);
         }
         let Some(message) = extension(self.program, options, FIELD_OPTION) else {
             return;

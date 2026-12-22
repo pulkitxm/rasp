@@ -1,28 +1,53 @@
 use std::collections::{BTreeMap, HashSet};
 
 use super::Report;
-use crate::hcl::ast::{Attribute, Expr, ExprKind, Item};
+use crate::hcl::ast::{Attribute, Block, Body, Expr, ExprKind, Item};
 use crate::tflint::module::quoted;
 
 const BUILTIN: &str = "terraform.io/builtin/terraform";
 
-fn requirements<'m, 'a>(
-    report: &Report<'_, 'm, 'a>,
-) -> BTreeMap<&'a str, (usize, &'m Attribute<'a>)> {
+type Requirements<'m, 'a> = BTreeMap<&'a str, (usize, &'m Attribute<'a>)>;
+
+fn requirements<'m, 'a>(report: &Report<'_, 'm, 'a>, always: bool) -> Requirements<'m, 'a> {
+    let required = |body: &'m Body<'a>| {
+        blocks(body, "terraform")
+            .flat_map(|block| blocks(&block.body, "required_providers"))
+            .flat_map(|block| &block.body.items)
+    };
     let mut found = BTreeMap::new();
-    for unit in report.module.all("terraform") {
-        for (file, block) in &unit.blocks {
-            if block.name.text != "required_providers" {
+    let mut repeated = HashSet::new();
+    let files = report.module.files;
+    let started = files.iter().any(|file| {
+        let own = blocks(&file.tree.body, "terraform")
+            .any(|block| blocks(&block.body, "required_providers").next().is_some());
+        own && !file.source.is_override()
+    });
+    for (index, file) in files.iter().enumerate() {
+        let changes = file.source.is_override();
+        if changes && !started && !always {
+            break;
+        }
+        for item in required(&file.tree.body) {
+            let Item::Attribute(attribute) = item else {
+                continue;
+            };
+            let name = attribute.name.text;
+            if changes && !always && repeated.contains(name) {
                 continue;
             }
-            for item in &block.body.items {
-                if let Item::Attribute(attribute) = item {
-                    _ = found.insert(attribute.name.text, (*file, attribute));
-                }
+            if found.insert(name, (index, attribute)).is_some() && !changes {
+                _ = repeated.insert(name);
             }
         }
     }
     found
+}
+
+fn blocks<'m, 'a>(body: &'m Body<'a>, name: &str) -> impl Iterator<Item = &'m Block<'a>> {
+    body.items.iter().filter_map(move |item| match item {
+        Item::Block(block) if block.name.text == name => Some(block),
+        _ => None,
+    })
 }
 
 fn field<'e, 'a>(items: &'e [(Expr<'a>, Expr<'a>)], name: &str) -> Option<&'e Expr<'a>> {
@@ -65,7 +90,7 @@ pub(super) fn required(report: &mut Report<'_, '_, '_>) {
             );
         }
     }
-    let requirements = requirements(report);
+    let requirements = requirements(report, false);
     let mut last = BTreeMap::new();
     for provider in module.providers() {
         _ = last.insert(provider.name.clone(), provider);
@@ -98,7 +123,7 @@ pub(super) fn unused(report: &mut Report<'_, '_, '_>) {
         .into_iter()
         .map(|provider| provider.name)
         .collect();
-    for (name, (file, attribute)) in requirements(report) {
+    for (name, (file, attribute)) in requirements(report, true) {
         if !used.contains(name) {
             report.add(
                 file,

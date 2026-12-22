@@ -4,6 +4,7 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+mod cel;
 mod check;
 mod comments;
 mod compile;
@@ -18,6 +19,7 @@ mod locate;
 mod names;
 mod option;
 mod path;
+mod pattern;
 mod rules;
 mod suppress;
 mod unit;

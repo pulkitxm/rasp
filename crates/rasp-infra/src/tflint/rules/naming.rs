@@ -107,6 +107,9 @@ pub(super) fn check(report: &mut Report<'_, '_, '_>) {
             "locals" => {
                 for (file, attribute) in &unit.attributes {
                     let span = attribute.name.span.to(attribute.value.span);
+                    names.retain(|(kind, _, _, name)| {
+                        *kind != "locals" || *name != attribute.name.text
+                    });
                     names.push(("locals", *file, span, attribute.name.text));
                 }
             }

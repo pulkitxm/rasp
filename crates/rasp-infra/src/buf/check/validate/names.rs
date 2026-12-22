@@ -4,6 +4,8 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use crate::buf::cel::{Kind, Type};
+
 pub(super) const FIELD: &str = "FieldRules";
 pub(super) const MESSAGE: &str = "MessageRules";
 pub(super) const REPEATED: &str = "RepeatedRules";
@@ -257,4 +259,24 @@ pub(super) fn describe(path: impl IntoIterator<Item = i32>) -> String {
 pub(super) fn takes_predefined(name: &str) -> bool {
     name.strip_prefix("buf.validate.")
         .is_some_and(|name| EXTENDED.contains(&name))
+}
+
+pub(super) fn subject_of(rules: &str) -> Option<Type> {
+    let dynamic = || Type::simple(Kind::Dyn);
+    Some(
+        match rules.strip_prefix("buf.validate.")?.strip_suffix("Rules")? {
+            "Any" => Type::simple(Kind::Any),
+            "Bool" => Type::simple(Kind::Bool),
+            "Bytes" => Type::simple(Kind::Bytes),
+            "String" => Type::simple(Kind::String),
+            "UInt32" | "UInt64" | "Fixed32" | "Fixed64" => Type::simple(Kind::Uint),
+            "Double" | "Float" => Type::simple(Kind::Double),
+            "Map" => Type::map(dynamic(), dynamic()),
+            "Repeated" => Type::list(dynamic()),
+            "Duration" => Type::simple(Kind::Duration),
+            "Timestamp" => Type::simple(Kind::Timestamp),
+            "FieldMask" => Type::object("google.protobuf.FieldMask"),
+            _ => Type::simple(Kind::Int),
+        },
+    )
 }

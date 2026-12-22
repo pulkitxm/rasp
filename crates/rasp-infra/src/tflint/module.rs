@@ -242,6 +242,11 @@ impl<'m, 'a> Module<'m, 'a> {
                 }
             }
         }
+        if findings.is_empty() {
+            for unit in self.all("variable") {
+                self.check_variable(unit, &mut findings);
+            }
+        }
         findings
     }
 
@@ -279,57 +284,54 @@ impl<'m, 'a> Module<'m, 'a> {
                 }
             }
         }
-        if block.name.text == "variable" {
-            self.check_variable(&Unit::new(file, block), findings);
-        }
     }
 
     fn check_variable(&self, unit: &Unit<'_, 'a>, findings: &mut Vec<Finding>) {
         let mut kind = Type::Any;
-        if let Some((_, attribute)) = unit.get("type") {
-            match self.kind(unit.file, &attribute.value) {
+        if let Some((file, attribute)) = unit.get("type") {
+            match self.kind(file, &attribute.value) {
                 Ok(found) => kind = found,
                 Err(problems) => {
                     for (span, message) in problems {
-                        findings.push(self.error(unit.file, span, message));
+                        findings.push(self.error(file, span, message));
                     }
                 }
             }
         }
-        if let Some((_, attribute)) = unit.get("default") {
+        if let Some((file, attribute)) = unit.get("default") {
             match constant(&attribute.value) {
                 Ok(value) if convert(&value, &kind).is_ok() => {}
                 Ok(_) => findings.push(self.error(
-                    unit.file,
+                    file,
                     attribute.value.span,
                     "the default value does not have the type of the variable",
                 )),
                 Err(problems) => {
                     for (span, message) in problems {
-                        findings.push(self.error(unit.file, span, message));
+                        findings.push(self.error(file, span, message));
                     }
                 }
             }
         }
         for name in ["sensitive", "ephemeral", "nullable"] {
-            let Some((_, attribute)) = unit.get(name) else {
+            let Some((file, attribute)) = unit.get(name) else {
                 continue;
             };
             match constant(&attribute.value) {
                 Ok(value) if value.bool().is_some() => {}
                 Ok(_) => findings.push(self.error(
-                    unit.file,
-                    self.place(unit.file, &attribute.value),
+                    file,
+                    self.place(file, &attribute.value),
                     format!("`{name}` must be `true` or `false`"),
                 )),
                 Err(problems) => {
                     for (span, message) in problems {
-                        let span = if self.is_json(unit.file) {
+                        let span = if self.is_json(file) {
                             attribute.value.span
                         } else {
                             span
                         };
-                        findings.push(self.error(unit.file, span, message));
+                        findings.push(self.error(file, span, message));
                     }
                 }
             }
