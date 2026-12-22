@@ -7,6 +7,7 @@ mod depth;
 mod directive;
 mod fix;
 mod flow;
+mod options;
 mod pages;
 mod reader;
 mod shell;

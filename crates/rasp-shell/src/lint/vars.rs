@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::flow::{bare, is_assign_op, plain};
+use super::options::read_names;
 use super::reader;
 use super::tree::{Id, Tree};
 use super::words::{
@@ -1037,20 +1038,11 @@ impl<'a> Vars<'a> {
     }
 
     fn read_command(&mut self, tree: &Tree<'a>, args: &[(Id, &'a Word)]) {
-        let array = args.iter().position(|(_, word)| {
-            plain(word).is_some_and(|flag| {
-                flag.starts_with('-')
-                    && flag.find(['a', 'd', 'i', 'n', 'N', 'p', 't', 'u']) == Some(flag.len() - 1)
-                    && flag.ends_with('a')
-            })
-        });
-        let targets: Vec<(Id, &'a Word)> = array.map_or_else(
-            || operands(args, "adinNptu").collect(),
-            |at| args.iter().skip(at + 1).take(1).copied().collect(),
-        );
-        for (id, word) in targets {
-            if let Some(name) = plain(word).filter(|name| is_name(name)) {
-                self.assign(name, tree.span(id));
+        for (target, name, _) in read_names(args.iter().map(|(_, word)| *word)) {
+            if let Some((id, _)) = args.iter().find(|(_, word)| std::ptr::eq(*word, target))
+                && is_name(name)
+            {
+                self.assign(name, tree.span(*id));
             }
         }
     }

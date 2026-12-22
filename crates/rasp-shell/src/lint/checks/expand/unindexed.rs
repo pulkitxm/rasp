@@ -1,13 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::super::flow::{arithm_name, is_assign_op, plain};
+use super::super::super::options::{READ_FLAGS, READ_VALUES, options, read_names};
 use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{
     assign_name, is_field, is_name, literal, param_name, part_literal,
 };
 use super::bracket::{Operand, operands};
-use super::flat::{continued, expands_to_files, searched_text};
+use super::flat::{continued, expands_to_files};
 use super::quoted::prefixes_command;
 use super::tool::{Step, steps};
 use super::{Lint, Severity, mark};
@@ -404,7 +405,7 @@ impl<'a> Arrays<'_, '_, 'a> {
                         "This reads into the variable that the value names. Remove the `$` to read into this one.",
                     );
                 }
-                for (name, array) in read_names(args) {
+                for (_, name, array) in read_names(args) {
                     let change = if array { Change::Array } else { Change::Plain };
                     self.later(id, name, change);
                 }
@@ -520,63 +521,8 @@ fn assigned_names(text: &str) -> Vec<&str> {
     found
 }
 
-struct Options<'a> {
-    flags: Vec<(char, Option<&'a Word>)>,
-    others: Vec<&'a Word>,
-}
-
-fn options<'a>(args: &'a [Word], plain_flags: &str, valued: &str) -> Option<Options<'a>> {
-    let mut found = Options {
-        flags: Vec::new(),
-        others: Vec::new(),
-    };
-    let mut args = args.iter();
-    while let Some(word) = args.next() {
-        let text = searched_text(word);
-        if text == "--" {
-            found.others.extend(args);
-            return Some(found);
-        }
-        let Some(flags) = text.strip_prefix('-').filter(|flags| !flags.is_empty()) else {
-            found.others.push(word);
-            continue;
-        };
-        let mut flags = flags.chars();
-        while let Some(flag) = flags.next() {
-            if valued.contains(flag) {
-                let inline = flags.next().is_some();
-                let value = if inline { None } else { Some(args.next()?) };
-                found.flags.push((flag, value));
-                break;
-            }
-            if !plain_flags.contains(flag) {
-                return None;
-            }
-            found.flags.push((flag, None));
-        }
-    }
-    Some(found)
-}
-
-fn read_names(args: &[Word]) -> Vec<(&str, bool)> {
-    if let Some(options) = options(args, "erEs", "ainNptu") {
-        let array = options.flags.iter().find(|(flag, _)| *flag == 'a');
-        match array {
-            Some((_, Some(value))) if plain(value).is_some() => {
-                return plain(value).map(|name| (name, true)).into_iter().collect();
-            }
-            Some(_) => {}
-            None => return targets(options.others),
-        }
-    }
-    let last = args
-        .iter()
-        .rposition(|word| literal(word).is_some_and(|text| text.starts_with('-')));
-    targets(args.iter().skip(last.map_or(0, |last| last + 1)))
-}
-
 fn expanded_names(args: &[Word]) -> Vec<&Word> {
-    let Some(options) = options(args, "erEs", "ainNptu") else {
+    let Some(options) = options(args, READ_FLAGS, READ_VALUES) else {
         return Vec::new();
     };
     let array = options
@@ -598,14 +544,6 @@ fn expanded_names(args: &[Word]) -> Vec<&Word> {
                 [WordPart::Param(param)] if param.simple() && !is_field(param) && param_name(param).is_some_and(is_name)
             )
         })
-        .collect()
-}
-
-fn targets<'a>(words: impl IntoIterator<Item = &'a Word>) -> Vec<(&'a str, bool)> {
-    words
-        .into_iter()
-        .filter_map(plain)
-        .map(|name| (name, false))
         .collect()
 }
 
