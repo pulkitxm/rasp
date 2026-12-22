@@ -4,7 +4,8 @@ use std::num::NonZeroUsize;
 use anyhow::{Result, anyhow};
 use markup_fmt::Language;
 use markup_fmt::config::{
-    FormatOptions, LanguageOptions, LayoutOptions, LineBreak, Quotes, WhitespaceSensitivity,
+    ClosingTagLineBreakForEmpty, FormatOptions, LanguageOptions, LayoutOptions, LineBreak, Quotes,
+    WhitespaceSensitivity,
 };
 
 use super::options::{EndOfLine, Options, WhitespaceSensitivity as Sensitivity};
@@ -36,6 +37,7 @@ pub(super) fn format_svelte(
             script_indent: indent,
             style_indent: indent,
             closing_bracket_same_line: options.bracket_same_line.unwrap_or(false),
+            closing_tag_line_break_for_empty: ClosingTagLineBreakForEmpty::Never,
             max_attrs_per_line: options
                 .single_attribute_per_line
                 .unwrap_or(false)

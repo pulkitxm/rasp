@@ -588,6 +588,16 @@ fn svelte_attribute_expressions_break_when_the_attribute_passes_the_print_width(
     }
 }
 
+#[test]
+#[cfg(feature = "markup")]
+fn svelte_empty_elements_close_right_after_broken_attributes() {
+    let text = "<div class=\"aaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbb\" id=\"cccccccccccccccccccccc\" title=\"ddd\"></div>\n<div class=\"a\"></div>\n";
+    assert_eq!(
+        format_default("a.svelte", text),
+        "<div\n  class=\"aaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbb\"\n  id=\"cccccccccccccccccccccc\"\n  title=\"ddd\"\n></div>\n<div class=\"a\"></div>\n"
+    );
+}
+
 #[cfg(feature = "js")]
 struct Shape {
     name: &'static str,
