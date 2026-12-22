@@ -140,3 +140,8 @@ fn comments_after_a_label_go_before_it() {
 fn unbraced_bodies_with_an_own_line_comment_break() {
     matches_prettier("clause-comment.js");
 }
+
+#[test]
+fn comments_behind_an_operator_stay_on_their_line() {
+    matches_prettier("logical-chain-comment.ts");
+}
