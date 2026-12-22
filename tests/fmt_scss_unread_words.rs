@@ -63,7 +63,7 @@ fn an_escaped_string_is_read_as_a_less_media_query() {
 
 fn rasp_fmt(name: &str, source: &str) -> (bool, String) {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     let file = dir.path().join(name);
     std::fs::write(&file, source).unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))

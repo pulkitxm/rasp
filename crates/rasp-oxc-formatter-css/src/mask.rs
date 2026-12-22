@@ -3,13 +3,39 @@ use std::ops::Range;
 use crate::options::CssVariant;
 
 const LONGEST_LIST: usize = 2_000;
+const MATH_FUNCTIONS: [&str; 22] = [
+    "calc",
+    "min",
+    "max",
+    "clamp",
+    "round",
+    "mod",
+    "rem",
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "pow",
+    "sqrt",
+    "hypot",
+    "log",
+    "exp",
+    "abs",
+    "sign",
+    "calc-size",
+];
 
 pub fn mask_unread_words(source: &str, variant: CssVariant) -> Option<String> {
     let words: Vec<Range<usize>> = match variant {
         CssVariant::Scss => source
-            .match_indices(['(', '%'])
-            .filter_map(|(at, found)| {
-                if found == "(" { interpolated_call(source, at) } else { listed_step(source, at) }
+            .match_indices(['(', '%', '$'])
+            .filter_map(|(at, found)| match found {
+                "(" => interpolated_call(source, at),
+                "%" => listed_step(source, at),
+                _ => signed_variable(source, at),
             })
             .collect(),
         CssVariant::Less => source
@@ -64,13 +90,46 @@ fn interpolated_call(source: &str, open: usize) -> Option<Range<usize>> {
     close.map(|close| open..close)
 }
 
+fn signed_variable(source: &str, dollar: usize) -> Option<Range<usize>> {
+    let before = source[..dollar].strip_suffix(['-', '+'])?;
+    let follows_name = !before.ends_with(|c: char| c.is_ascii_whitespace() || "(,*/".contains(c));
+    if follows_name {
+        return None;
+    }
+    let mut depth = 0_usize;
+    for (offset, byte) in before.bytes().rev().enumerate().take(LONGEST_LIST) {
+        match byte {
+            b')' => depth += 1,
+            b'(' if depth > 0 => depth -= 1,
+            b'(' => {
+                let outer = &before[..before.len() - offset - 1];
+                let name = outer
+                    .trim_end_matches(|c: char| c.is_ascii_alphanumeric() || "-_.$".contains(c));
+                let name = &outer[name.len()..];
+                if MATH_FUNCTIONS.iter().any(|math| math.eq_ignore_ascii_case(name)) {
+                    return Some(dollar - 1..dollar + 1);
+                }
+                if !name.is_empty() {
+                    return None;
+                }
+            }
+            b';' | b'{' | b'}' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
 fn is_in_interpolation(before: &str) -> bool {
     before.rfind("#{").is_some_and(|open| !before[open..].contains('}'))
 }
 
 fn listed_step(source: &str, percent: usize) -> Option<Range<usize>> {
-    if source[..percent].ends_with('`') && ends_step(source, percent) {
-        return Some(percent..percent + 1);
+    if source[..percent].ends_with('`') {
+        let after = &source[percent + 1..];
+        return after
+            .starts_with(|c: char| c.is_ascii_whitespace() || ",){;}/!".contains(c))
+            .then_some(percent..percent + 1);
     }
     let number = number_start(source, percent);
     let start = source[..number].trim_ascii_end();

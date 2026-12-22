@@ -14,6 +14,11 @@ const TEMPLATE: &str = "const a = css`
 const b = keyframes`
   from,20%{ a:b } ${p}%{ c:d } 0%,${q}% { e:f }
 `;
+const d = css`
+  width:calc(100% - ${w}%);
+  margin:calc(${a}% + ${b}%/2) ${c}% !important;
+  .a>.b{ left:max(${d}%,1px) }
+`;
 const c = css`
   @keyframes x { ${p}%{ a:b } 0%,${q}%{ c:d } }
 `;

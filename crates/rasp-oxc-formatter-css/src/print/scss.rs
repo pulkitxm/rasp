@@ -11,8 +11,8 @@ use oxc_css_parser::ast::{
 use oxc_formatter_core::{
     SourceText,
     builders::{
-        FillBuilder, dedent, empty_line, group, hard_line_break, if_group_breaks, indent,
-        soft_line_break, soft_line_break_or_space, space, text,
+        FillBuilder, dedent, empty_line, expand_parent, group, hard_line_break, if_group_breaks,
+        indent, soft_line_break, soft_line_break_or_space, space, text,
     },
     format_args, write,
 };
@@ -223,6 +223,17 @@ fn is_paren_block(value: &ComponentValue<'_>) -> bool {
     matches!(value, ComponentValue::SassMap(_) | ComponentValue::SassParenthesizedExpression(_))
 }
 
+fn is_paren_operation(value: &ComponentValue<'_>) -> bool {
+    let ComponentValue::SassParenthesizedExpression(paren) = value else {
+        return false;
+    };
+    match &*paren.expr {
+        ComponentValue::SassBinaryExpression(_) => true,
+        ComponentValue::SassList(list) => list.elements.len() > 1,
+        _ => false,
+    }
+}
+
 fn is_single_node_key(key: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
     let text = source.text_for(&to_span(key.span()));
     let has_sign = text.starts_with(['-', '+']) && !text.starts_with("--");
@@ -331,10 +342,25 @@ pub(super) fn write_sass_map<'a>(
             ..ctx
         }
     };
+    let item_ctx = move |item: &SassMapItem<'a>, f: &CssFormatter<'_, 'a>| {
+        let ctx = map_value_ctx(&item.value, entry_ctx);
+        if ctx.decl_prop == Some("$") || is_single_node_key(&item.key, f.context().source_text()) {
+            ctx
+        } else {
+            ValueContext { paren_break: false, map_break: false, ..ctx }
+        }
+    };
     let breaks = ctx.map_break && (is_keyed || ctx.paren_break);
     if ctx.map_key || !breaks {
         let source = f.context().source_text();
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            let has_operation = map
+                .items
+                .iter()
+                .any(|item| item_ctx(item, f).paren_break && is_paren_operation(&item.value));
+            if has_operation {
+                write!(f, expand_parent());
+            }
             write!(f, soft_line_break());
             for (i, item) in map.items.iter().enumerate() {
                 if i > 0 {
@@ -351,7 +377,7 @@ pub(super) fn write_sass_map<'a>(
                         write!(f, soft_line_break_or_space());
                     }
                 }
-                write_inline_map_item(item, ctx, map_value_ctx(&item.value, entry_ctx), f);
+                write_inline_map_item(item, ctx, item_ctx(item, f), f);
             }
             // Outside map-item positions (e.g. `@each ... in (k: v)`),
             // `isSCSSMapItemNode` is false → no trailing comma.
@@ -361,7 +387,8 @@ pub(super) fn write_sass_map<'a>(
             }
             let r_paren = map.span().end.saturating_sub(1);
             let last_comma = map.comma_spans.get(map.items.len() - 1).map_or(r_paren, |c| c.start);
-            let is_lone_item = map.items.len() == 1 && !is_keyed && !ctx.in_args;
+            let has_comments = f.context().comments().iter_before(r_paren).next().is_some();
+            let is_lone_item = map.items.len() == 1 && !is_keyed && !(ctx.in_args && has_comments);
             if is_lone_item && !adds_trailing_comma && last_comma < r_paren {
                 let tail = f.context().comments().take_before(r_paren);
                 let (before, after) = tail.split_at(tail.iter().take_while(|c| !c.inline).count());
@@ -418,7 +445,7 @@ pub(super) fn write_sass_map<'a>(
             }
             let key_ctx =
                 ValueContext { map_key: true, paren_break: false, map_break: false, ..ctx };
-            let val_ctx = map_value_ctx(&item.value, entry_ctx);
+            let val_ctx = item_ctx(item, f);
             // Nested maps / paren lists hug the colon (`key: (`);
             // the pair never breaks after the colon (Prettier dedents these).
             let value_is_block = is_paren_block(&item.value);
@@ -480,12 +507,32 @@ pub(super) fn write_sass_map<'a>(
             if joined.is_empty() {
                 write!(f, pair);
             } else {
+                let item_span = item.span();
+                let item_width = item_span.end - item_span.start;
+                let indent_width = u32::from(f.options().indent_width.value());
+                let line_width = u32::from(f.options().line_width.value());
+                let separator_after = move |comment: &comments::CssComment, next_width: u32| {
+                    let is_multiline =
+                        source.bytes_contain(comment.span.start, comment.span.end, b'\n');
+                    let width = comment.span.end - comment.span.start + 1 + next_width;
+                    let fits = indent_width + width + 1 <= line_width;
+                    format_with(move |f: &mut CssFormatter<'_, 'a>| match (is_multiline, fits) {
+                        (false, _) => write!(f, soft_line_break_or_space()),
+                        (true, true) => write!(f, space()),
+                        (true, false) => write!(f, hard_line_break()),
+                    })
+                };
                 let mut filler = f.fill();
-                for &comment in joined {
-                    let comment = FormatCommentBeforeContent::new(comment, BlockCommentAfter::None);
-                    filler.entry(&soft_line_break_or_space(), &comment);
+                for (i, &comment) in joined.iter().enumerate() {
+                    let text = FormatCommentBeforeContent::new(comment, BlockCommentAfter::None);
+                    if i == 0 {
+                        filler.entry(&soft_line_break(), &text);
+                    } else {
+                        let width = comment.span.end - comment.span.start;
+                        filler.entry(&separator_after(&joined[i - 1], width), &text);
+                    }
                 }
-                filler.entry(&soft_line_break_or_space(), &pair);
+                filler.entry(&separator_after(&joined[joined.len() - 1], item_width), &pair);
                 filler.finish();
             }
         }

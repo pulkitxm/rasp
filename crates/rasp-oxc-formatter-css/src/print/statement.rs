@@ -501,6 +501,8 @@ pub(super) fn write_declaration_until<'a>(
             }
             // The raw text includes any comments; drop them from the cursor.
             let _ = f.context().comments().take_before(value_end);
+        } else if is_custom_property && has_line_comment_in_interpolation(value_text) {
+            value::write_verbatim_value(Span::new(value_start, value_end), f);
         } else if decl.value_is_raw && is_custom_property {
             // Text the typed grammar could not read (`--z: */;`, `--x: 1px !foo;`, // Scss `--x: // (\n);`):
             // verbatim in every variant (DIVERGENCES.md#custom-property-raw-verbatim).
@@ -633,6 +635,15 @@ pub(super) fn write_terminator_tail_comments(content_end: u32, f: &mut CssFormat
     let end = end_with_semicolon(content_end, f);
     let bound = if end > content_end { end - 1 } else { content_end };
     value::flush_trailing_value_comments(bound, f);
+}
+
+fn has_line_comment_in_interpolation(value: &str) -> bool {
+    value.contains("//")
+        && value.split("#{").skip(1).any(|rest| {
+            rest.split_once("//").is_some_and(|(before, after)| {
+                !before.contains(['}', '"', '\'']) && after.contains('\n')
+            })
+        })
 }
 
 /// Prints a `--prop: { a: b; c: d }` rule-block value by re-flowing the raw text:

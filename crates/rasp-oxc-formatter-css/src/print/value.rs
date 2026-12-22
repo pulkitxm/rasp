@@ -147,14 +147,21 @@ fn without_escape_end(word: Span, source: SourceText<'_>) -> &str {
         return raw;
     }
     let name = raw.trim_ascii_end();
-    let is_followed_by_separator = source
-        .as_bytes()
-        .get(word.end as usize)
-        .is_none_or(|byte| b" \t\n;!,)}/+*%=<>".contains(byte));
     let is_hex_escape = name.rfind('\\').is_some_and(|at| {
         name.len() > at + 1 && name.as_bytes()[at + 1..].iter().all(u8::is_ascii_hexdigit)
     });
-    if is_followed_by_separator && is_hex_escape { name } else { raw }
+    let after = &source.as_str()[word.end as usize..];
+    if is_hex_escape && ends_escape_by_itself(after) { name } else { raw }
+}
+
+fn ends_escape_by_itself(after: &str) -> bool {
+    let next = after.trim_ascii_start();
+    let is_glued = next.len() == after.len();
+    let Some(byte) = next.bytes().next() else { return true };
+    match byte {
+        b'+' | b'%' => is_glued,
+        _ => b";:!,)]{}/*=<>".contains(&byte),
+    }
 }
 
 /// Prettier's `printUnit`.
@@ -985,9 +992,12 @@ fn is_one_word_group(
         let end = group[group.len() - 1].span().end;
         source.slice_range(group[0].span().start, end)
     };
-    (is_glued_group() && is_one_word(text(), variant))
-        || (1..group.len())
-            .all(|i| base_separator(group, i, ValueContext::default(), source) == Separator::Word)
+    let separators =
+        || (1..group.len()).map(|i| base_separator(group, i, ValueContext::default(), source));
+    (is_glued_group()
+        && is_one_word(text(), variant)
+        && separators().all(|separator| matches!(separator, Separator::Tight | Separator::Word)))
+        || separators().all(|separator| separator == Separator::Word)
 }
 
 pub(super) fn is_one_word(text: &str, variant: CssVariant) -> bool {
@@ -1013,7 +1023,8 @@ pub(super) fn is_one_word(text: &str, variant: CssVariant) -> bool {
                 }
             }
             _ if depth > 0 => {}
-            b'"' | b'\'' | b',' => return false,
+            b'"' | b'\'' | b',' | b'`' => return false,
+            b'%' if bytes.get(at + 1) == Some(&b'(') => return false,
             b'#' if bytes.get(at + 1) == Some(&b'{') => return false,
             b'@' if is_less && at > 0 => return false,
             b'/' if is_less_variable => return false,

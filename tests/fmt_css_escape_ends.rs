@@ -12,7 +12,7 @@ const HACKS: &str = r"a {
   height: 1px\9 !important;
   color: red\9 , b;
   margin: f(a\9 );
-  content: \31 a \31  \32  a;
+  content: \31 a \31 ;
   --k: \9 ;
   --l: é\9 , b;
 }

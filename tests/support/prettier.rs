@@ -22,7 +22,7 @@ fn prettier() -> PathBuf {
         .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
 }
 
-fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
+pub(crate) fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));

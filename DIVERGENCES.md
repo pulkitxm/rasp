@@ -753,6 +753,28 @@ $map: (
 );
 ```
 
+## CSS, SCSS and Less: two spaces after an escape stay
+
+The first space after a hex escape belongs to the escape, and only the second one separates two values. Prettier 3.10.3 prints one space, which joins the two values into one word. rasp keeps both.
+
+With the source:
+
+```css
+a {
+  b: a\31  b;
+}
+```
+
+Prettier prints:
+
+```text
+a {
+  b: a\31 b;
+}
+```
+
+rasp keeps the source as it is.
+
 ## SCSS: an operation in parentheses is no list
 
 When the value of a map key or of a named argument is an operation in parentheses, or has parentheses inside an operation, Prettier 3.10.3 prints the parentheses like a list: one item per line, with a comma at the end. In Sass `(a + b,)` is a list and `(a + b)` is a number. rasp keeps the operation on one line and adds no comma.

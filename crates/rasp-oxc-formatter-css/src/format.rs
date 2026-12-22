@@ -175,6 +175,9 @@ fn ends_value(source: &str, percent: usize) -> bool {
     if before.ends_with(|c: char| c.is_ascii_whitespace()) {
         return is_at_end;
     }
+    if is_at_end && (before.ends_with('}') || ends_name(before)) {
+        return true;
+    }
     let is_word_end = is_at_end || after.starts_with([' ', '\t', '\n', '/']);
     is_word_end
         && before
@@ -197,6 +200,12 @@ fn statement_start(source: &str) -> usize {
         end = open;
     }
     0
+}
+
+fn ends_name(before: &str) -> bool {
+    let is_name = |c: char| c.is_alphanumeric() || !c.is_ascii() || "-_$".contains(c);
+    let word = &before[before.trim_end_matches(is_name).len()..];
+    word.trim_start_matches('-').starts_with(|c: char| !c.is_ascii_digit())
 }
 
 const DEEPEST_INTERPOLATION: usize = 200;
