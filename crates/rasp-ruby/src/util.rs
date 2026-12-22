@@ -344,7 +344,8 @@ pub fn is_double_quotes_required(text: &str) -> bool {
     backslashes % 2 == 1
 }
 
-fn is_unprintable(c: char) -> bool {
+#[must_use]
+pub fn is_unprintable(c: char) -> bool {
     static UNPRINTABLE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Zl}\p{Zp}\p{Cn}]").unwrap());
     if c.is_ascii() {

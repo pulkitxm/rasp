@@ -2,7 +2,7 @@ use std::fmt;
 
 use indexmap::IndexMap;
 
-use crate::util::inspect;
+use crate::util::{inspect, inspect_name, is_unprintable};
 
 pub type Map = IndexMap<String, Value>;
 
@@ -233,8 +233,10 @@ const fn is_special_global(c: char) -> bool {
 
 fn inspect_sym(name: &str) -> String {
     let is_word = |word: &str| {
-        word.chars().all(|c| c == '_' || c.is_alphanumeric())
-            && word.starts_with(|c: char| c == '_' || c.is_alphabetic())
+        let is_word_char =
+            |c: char| c == '_' || c.is_ascii_alphanumeric() || !(c.is_ascii() || is_unprintable(c));
+        word.chars().all(is_word_char)
+            && word.starts_with(|c: char| is_word_char(c) && !c.is_ascii_digit())
     };
     let plain = if let Some(global) = name.strip_prefix('$') {
         is_word(global)
@@ -281,7 +283,7 @@ fn inspect_sym(name: &str) -> String {
     if plain || operator {
         format!(":{name}")
     } else {
-        format!(":{}", inspect(name))
+        format!(":{}", inspect_name(name))
     }
 }
 
