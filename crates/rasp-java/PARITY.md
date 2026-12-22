@@ -5,8 +5,8 @@ Date: 2026-12-22
 | Part                     | State                                                     |
 | ------------------------ | --------------------------------------------------------- |
 | google-java-format       | done, used by `rasp fmt`, the download of the jar is gone |
-| checkstyle default rules | in work, `rasp lint` still runs the official tool         |
-| PMD quickstart rules     | in work, `rasp lint` still runs the official tool         |
+| checkstyle default rules | done, used by `rasp lint`, no Java and no download needed |
+| PMD quickstart rules     | done, used by `rasp lint`, no Java and no download needed |
 
 The formatter is a port of google-java-format 2.0.0. The judge is the official
 `google-java-format-2.0.0-all-deps.jar` on OpenJDK 25.0.5.
@@ -89,51 +89,94 @@ outside strings, characters and comments, a byte order mark, and invisible chara
 
 `rasp fmt` uses this crate. The download of google-java-format, its jar and the `runtime` option
 are removed. `tests/java_format_parity.rs` compares rasp with the official tool in CI, with the
-default options and with each of the five switches. Java lint still uses the official checkstyle
-and PMD.
+default options and with each of the five switches.
+
+`rasp lint` uses the two rule sets of this crate when the project has no rules file of its own. A
+project with a `checkstyle.xml`, a `pmd.xml` or `[lint.java] config` still gets the official tool with
+that file, and only such a project needs Java and the download. Those files can switch on any of
+several hundred rules, load classes of the project and change every option, so a part of them in rasp
+would give wrong results without a word. `tests/java_lint_parity.rs` compares both paths in CI.
 
 ## Lint: checkstyle
 
 The rules of `google_checks.xml` are written from the public description of the rules and from the
 output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
-The comparison is the set of file, line, column and rule. Work in progress, not used by `rasp lint`.
+The comparison is the set of file, line, column and rule.
 
-All 47,715 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included:
+| Files  | Rules that occur | Findings, the same | Missing | Extra |
+| -----: | ---------------: | -----------------: | ------: | ----: |
+| 47,715 |               83 |          5,131,202 |       0 |     0 |
 
-- 81 rules report exactly the same places, 2,407,677 findings in total. The largest: FileTabCharacter
-  1,075,839, LineLength 345,661, ParenPad 185,091, MissingJavadocMethod 109,386, CustomImportOrder
-  95,918, LeftCurlyEol 72,337, SummaryJavadoc 58,091, EmptyLineSeparator 53,338. (Earlier versions of
-  this file said 82 rules, a counting mistake.)
-- The others so far:
+`@SuppressWarnings` and `CHECKSTYLE.OFF` comments are included. The largest rules: Indentation
+2,722,029, FileTabCharacter 1,075,839, LineLength 345,661, ParenPad 185,091, MissingJavadocMethod
+109,386.
 
-| Rule                |      Same | Missing | Extra |
-| ------------------- | --------: | ------: | ----: |
-| Indentation         | 2,722,013 |      16 |    63 |
-| CommentsIndentation |         0 |   1,496 |     0 |
+`tests/checkstyle` holds 30 synthetic files with the findings of the official binary, and the other
+`tests/checkstyle_*.rs` files hold small cases for each group of rules.
 
-`tests/checkstyle` holds 30 synthetic files with the findings of the official binary.
+### Known differences
 
-Known differences, none of them in the corpus. The official tool also reads `@SuppressWarnings` on
-the use of a type, such as `new @SuppressWarnings("all") A()`, and then drops every finding up to the
-end of the file. The language does not allow the annotation there, so rasp ignores it. The official
-tool stops with an exception on doc comments with `{@snippet}` or `<!---->`; rasp carries on.
+None of these is in the corpus. They come from files written to break the rules.
+
+The official tool is wrong:
+
+- It also reads `@SuppressWarnings` on the use of a type, such as `new @SuppressWarnings("all") A()`,
+  and then drops every finding up to the end of the file. The language does not allow the annotation
+  there, so rasp ignores it.
+- It stops with an exception on a doc comment with `{@snippet}` or `<!---->`. rasp carries on.
+
+rasp is not exact yet:
+
+- Indentation, on layouts that no formatter writes: an annotation array with `{` on its own line, a
+  parameter list that starts on the line after the method name, `int f()` with `[]` on the next line,
+  the `)` of a `try` on its own line, a switch inside `new int[...]`, and some links of a call chain
+  that starts with a field.
+- CommentsIndentation: the accepted columns of a comment before a wrapped `.b(this::c)`, after the last
+  group of a switch that ends with a block, and of the second comment after a wrapped last field.
+- EmptyLineSeparator after a block comment between two members on one line, GenericWhitespace at
+  `a.<A>super()`, and the line that is named for some broken doc comments.
 
 ## Lint: PMD
 
 The rules of `rulesets/java/quickstart.xml` are ported from the sources of PMD 7.30.0 (licence notice
-in `src/lint/pmd/mod.rs`, text in `LICENSE-pmd`). The comparison is the set of file, begin and end
-position and rule. Work in progress, not used by `rasp lint`.
+in `src/lint/pmd/mod.rs`, text in `LICENSE-pmd`). All 122 rules are in use. The comparison is the set of
+file, begin and end position and rule; priority and message text were compared as well.
 
-2,994 files of the corpus (the 6 others of the 3,000 make PMD itself fail with an exception):
+| Files  | Rules that occur | Findings, the same | Missing | Extra |
+| -----: | ---------------: | -----------------: | ------: | ----: |
+| 47,685 |              114 |            255,564 |       0 |     0 |
 
-- 57 of the rules that occur in these files report exactly the same places, 28,387 findings.
-- 25 rules that occur there are not in use yet, 4,593 findings. The largest: UnnecessaryImport 1,391,
-  MissingOverride 914, LooseCoupling 713, UnnecessaryFullyQualifiedName 463, GuardLogStatement 397.
-- Many rules need types, overridden methods or the uses of a variable. The part that resolves
-  names, types and calls the way PMD does is written. On 2,996 files 2,383,489 values
-  (types, symbols, signatures, uses) are those of PMD, 18 differ, 1 is missing, 11 are extra. PMD
-  resolves classes from the JDK and from its own libraries, so the crate holds a table with their names and
-  public signatures, `data/classes.bin`, 786 KB. `data/Classes.java` writes it.
+The largest rules: UnnecessaryFullyQualifiedName 40,371, ControlStatementBraces 38,519,
+TypeParameterNamingConventions 25,919, UnnecessaryModifier 19,692. The 8 rules that never occur have
+cases in `tests/pmd`, 69 files with the findings of the official tool. PMD prints 124 findings twice;
+rasp prints each of them once.
+
+### Files where PMD itself fails
+
+PMD stops with an error on 30 files of the corpus and reports nothing for them. They compile, so rasp
+checks them like any other file, and they are not in the table above. Examples:
+
+- 7 files of byte-buddy: `IllegalStateException: Disambiguation pass should resolve everything except
+  qualified ctor calls`.
+- `org/apache/kafka/streams/processor/api/Processor.java`: PMD takes the class `Record` of the same
+  package for `java.lang.Record` and says `Cannot parameterize java/lang/Record with [KIn, VIn]`.
+- 4 `module-info.java` files of JUnit: PMD does not parse `requires static transitive org.jspecify;`.
+- `org/apache/cassandra/db/ColumnFamilyStore.java`: a mismatched number of type arguments.
+
+### Types
+
+Many rules need types, overridden methods or the uses of a variable, so the crate resolves names, types
+and calls the way PMD does. PMD reads classes from the JDK and from its own libraries. The crate holds a
+table with their names and public signatures, `data/classes.bin`, 786 KB, written by `data/Classes.java`.
+
+Known limits, none of them in the corpus: type annotations are left out of type names in messages, module
+imports are not followed, and a file has a budget of 200,000 steps for type inference (the most a corpus
+file used was about 51,000). Past the budget a call counts as unresolved.
+
+### Safety
+
+125,600 checks of real files with random edits, with overflow checks on: no panic. A file that does not
+parse is named in a warning and the others are still checked.
 
 ## Size
 
@@ -142,6 +185,5 @@ starts from 108,519,696 bytes: 566,848 bytes more.
 
 ## Next
 
-1. The two open checkstyle rules.
-2. The other rules of PMD, then all 47,715 files.
-3. Use both in `rasp lint` for the default configurations and drop the download of the two tools.
+1. The remaining layouts under "rasp is not exact yet".
+2. Rules files of the projects, starting with the most used checkstyle modules.

@@ -2,11 +2,11 @@
 name = "rasp-java"
 version.workspace = true
 edition = "2024"
-description = "Java formatter for rasp that prints exactly what google-java-format prints"
+description = "Java formatter and linter for rasp that match google-java-format, Checkstyle and PMD"
 repository = "https://github.com/pulkitxm/rasp"
 license = "MIT AND Apache-2.0 AND BSD-2-Clause"
 rust-version = "1.98"
-keywords = ["java", "formatter", "google-java-format"]
+keywords = ["java", "formatter", "linter", "checkstyle", "pmd"]
 categories = ["development-tools"]
 
 [dependencies]
