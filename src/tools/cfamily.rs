@@ -150,11 +150,9 @@ fn has_config(root: &Path) -> bool {
 }
 
 pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, bool)> {
-    let mut args = vec!["--quiet".to_owned()];
+    let mut args = vec!["--quiet".to_owned(), "--allow-no-checks".to_owned()];
     if let Some(checks) = &options.checks {
         args.push(format!("--checks={checks}"));
-    } else if !has_config(root) {
-        args.push(format!("--checks={DEFAULT_CHECKS}"));
     }
     let database = compile_commands(root, options)?;
     if let Some(dir) = &database {
@@ -162,6 +160,31 @@ pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, 
         args.push(dir.to_string_lossy().into_owned());
     }
     Ok((args, database.is_some()))
+}
+
+fn default_checks(root: &Path, files: &[PathBuf], options: &CppLint) -> Vec<bool> {
+    if options.checks.is_some() {
+        return vec![false; files.len()];
+    }
+    let mut unconfigured: HashMap<PathBuf, bool> = HashMap::new();
+    files
+        .iter()
+        .map(|file| {
+            let path = root.join(file);
+            let dir = path.parent().unwrap_or(root).to_path_buf();
+            *unconfigured
+                .entry(dir)
+                .or_insert_with_key(|dir| !has_config(dir))
+        })
+        .collect()
+}
+
+fn with_default_checks(default: bool, extra: &[String]) -> Vec<String> {
+    let mut args = extra.to_vec();
+    if default {
+        args.push(format!("--checks={DEFAULT_CHECKS}"));
+    }
+    args
 }
 
 fn sysroot() -> Option<&'static str> {
@@ -191,17 +214,24 @@ pub(crate) fn lint(
             tail.extend(["-isysroot".to_owned(), sdk.to_owned()]);
         }
     }
+    let defaults = default_checks(root, files, options);
     let results = if cache {
         open_cache(root, files, options, &base)
     } else {
         ResultCache::off()
     };
     let runs = if results.enabled() {
-        lint_cached(root, files, &base, &tail, &results)?
+        lint_cached(root, files, &defaults, &base, &tail, &results)?
     } else {
-        bounded(files.iter().collect(), |file| {
+        bounded(files.iter().zip(&defaults).collect(), |(file, default)| {
             let rel = crate::engine::relative(root, file);
-            let run = tidy(root, &rel, &base, &tail, &[])?;
+            let run = tidy(
+                root,
+                &rel,
+                &base,
+                &tail,
+                &with_default_checks(*default, &[]),
+            )?;
             Ok((rel, run))
         })?
     };
@@ -223,7 +253,8 @@ pub(crate) fn lint(
 }
 
 fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]) -> ResultCache {
-    let mut key = Key::new(format!("{base:?}{:?}", sysroot()));
+    let defaults = options.checks.is_none().then_some(DEFAULT_CHECKS);
+    let mut key = Key::new(format!("{base:?}{defaults:?}{:?}", sysroot()));
     if key.tool(&CLANG_TIDY).is_none()
         || key
             .ancestors(files, &[".clang-tidy", "_clang-tidy"])
@@ -259,6 +290,7 @@ struct Cached {
 fn lint_cached(
     root: &Path,
     files: &[PathBuf],
+    defaults: &[bool],
     base: &[String],
     tail: &[String],
     results: &ResultCache,
@@ -266,7 +298,7 @@ fn lint_cached(
     let stamps = Stamps::default();
     let mut runs = Vec::new();
     let mut misses = Vec::new();
-    for file in files {
+    for (file, default) in files.iter().zip(defaults) {
         let rel = crate::engine::relative(root, file);
         match results.lookup(file, &rel, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
@@ -278,16 +310,23 @@ fn lint_cached(
                     pending.release_bytes();
                     pending
                 }),
+                *default,
             )),
         }
     }
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
-    let fresh = bounded(misses.iter().collect(), |(rel, _)| {
-        let run = tidy(root, rel, base, tail, &extra)?;
+    let fresh = bounded(misses.iter().collect(), |(rel, _, default)| {
+        let run = tidy(
+            root,
+            rel,
+            base,
+            tail,
+            &with_default_checks(*default, &extra),
+        )?;
         let watched = watched(&run.stderr, &root.join(rel));
         Ok((run, watched))
     })?;
-    for ((rel, pending), (run, watched)) in misses.into_iter().zip(fresh) {
+    for ((rel, pending, _), (run, watched)) in misses.into_iter().zip(fresh) {
         if run.failure.is_some() {
             runs.push((rel, run));
             continue;
