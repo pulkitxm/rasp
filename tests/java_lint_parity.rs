@@ -265,3 +265,31 @@ fn jvm_format_matches_the_native_build() {
         assert_eq!(got, String::from_utf8(expected.stdout).unwrap(), "{rel}");
     }
 }
+
+#[test]
+fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let all = rasp_findings(&root, &java, "checkstyle/");
+    for (rel, text) in [
+        (
+            "src/main/java/demo/Ax.java",
+            "package demo;\n\nclass Ax {\n",
+        ),
+        ("src/main/java/demo/Bad.java", "not java\nat all;\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    assert!(all.iter().any(|(path, ..)| path.ends_with("Box.java")));
+    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), all);
+    let stderr = rasp(&root, &java, &["lint", "."]).stderr;
+    let stderr = String::from_utf8_lossy(&stderr);
+    for want in [
+        "checkstyle could not lint src/main/java/demo/Ax.java: 4:0: mismatched input",
+        "checkstyle could not lint src/main/java/demo/Bad.java: 2:0: no viable alternative",
+    ] {
+        assert!(stderr.contains(want), "{want}\n{stderr}");
+    }
+}
