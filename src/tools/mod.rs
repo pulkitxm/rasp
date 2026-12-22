@@ -7,6 +7,7 @@ mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
 pub(crate) mod kotlin;
+mod kotlin_tokens;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;

@@ -1,14 +1,13 @@
 use std::collections::BTreeSet;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
-use regex::Regex;
 use serde::Deserialize;
 
 use super::Found;
+use super::kotlin_tokens::{accessor_semicolons, empty_else_branches};
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use crate::diagnostic::Severity;
@@ -180,52 +179,31 @@ fn keeps_bars(before: &str, after: &str) -> bool {
     before.matches('|').count() == after.matches('|').count()
 }
 
-static SPLIT_ACCESSOR: LazyLock<Regex> = LazyLock::new(|| {
-    #[expect(
-        clippy::expect_used,
-        reason = "the pattern is a constant exercised by the tests"
-    )]
-    Regex::new(
-        r"(?x)
-        [\t\ ]* ; [\t\ ]* \r?\n
-        (?: [\t\ ]* // [^\n]* \n )*
-        [\t\ ]*
-        (?: (?: @ [\w.:]+ (?: \( [^()\n]* \) )? | private | protected | internal | public
-              | inline | external | final | open | override | abstract ) \s+ )*
-        (?: get | set ) \b",
-    )
-    .expect("the accessor pattern compiles")
-});
-
-fn split_accessors(text: &str) -> impl Iterator<Item = (Range<usize>, String)> {
-    SPLIT_ACCESSOR.find_iter(text).map(|found| {
-        let line = text
-            .get(..found.start())
-            .and_then(|before| before.rfind('\n'))
-            .map_or(0, |at| at + 1);
-        let words = text.get(line..found.end()).unwrap_or_default();
-        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-        (found.range(), words)
-    })
-}
-
 fn without_split_semicolons(path: &Path, before: &str, after: &str) -> Result<String> {
-    let quoted: Vec<_> = split_accessors(before).map(|(_, words)| words).collect();
-    let split: Vec<_> = split_accessors(after).collect();
+    if !before.contains(';') {
+        return Ok(after.to_owned());
+    }
+    if empty_else_branches(before) != empty_else_branches(after) {
+        bail!(
+            "ktlint would remove the `;` that ends an empty `else` in {}",
+            path.display()
+        );
+    }
+    let written = accessor_semicolons(before);
+    if written.iter().all(|semicolon| semicolon.split) {
+        return Ok(after.to_owned());
+    }
+    if written.iter().any(|semicolon| semicolon.split) {
+        bail!("ktlint would break an accessor in {}", path.display());
+    }
     let mut kept = String::with_capacity(after.len());
     let mut copied = 0;
-    for (range, words) in &split {
-        let in_quotes = quoted.iter().filter(|quoted| *quoted == words).count();
-        if in_quotes > 0 {
-            if split.iter().filter(|(_, other)| other == words).count() > in_quotes {
-                bail!("ktlint would break `{words}` in {}", path.display());
-            }
-            continue;
+    for semicolon in accessor_semicolons(after) {
+        if semicolon.split {
+            let code = after.get(copied..semicolon.start).unwrap_or_default();
+            kept.push_str(code.trim_end_matches([' ', '\t']));
+            copied = semicolon.start + 1;
         }
-        let accessor = after.get(range.clone()).unwrap_or_default();
-        kept.push_str(after.get(copied..range.start).unwrap_or_default());
-        kept.push_str(accessor.trim_start_matches([' ', '\t', ';']));
-        copied = range.end;
     }
     kept.push_str(after.get(copied..).unwrap_or_default());
     Ok(kept)
