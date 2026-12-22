@@ -309,3 +309,44 @@ fn several_sites_keep_whole_urls_as_labels() {
         ["https://a.test/", "https://a.test/y", "https://b.test/x"]
     );
 }
+
+#[test]
+fn a_sitemap_cannot_send_the_fetcher_to_another_host() {
+    let (other, asked) = live(vec![("/evil.xml", sitemap(&["https://prod.test/evil/"]))]);
+    let host = other.as_str().trim_start_matches("http:").to_owned();
+    let index = format!(
+        "<sitemapindex><sitemap><loc>https://prod.test{host}evil.xml</loc></sitemap><sitemap><loc>/pages.xml</loc></sitemap></sitemapindex>"
+    );
+    let (url, _seen) = live(vec![
+        ("/sitemap.xml", index),
+        ("/pages.xml", sitemap(&["https://prod.test/a/"])),
+    ]);
+    let (_dir, root) = folder(&[]);
+    let found = look(&root, &[Target::Url(url)], &[], "sitemap = true").unwrap();
+    assert_eq!(labels(&found), ["/", "/a/"]);
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "no request to the other host"
+    );
+}
+
+#[test]
+fn several_folders_keep_their_name_in_the_label() {
+    let page = "<!doctype html><title>x</title>";
+    let (_dir, root) = folder(&[("a/index.html", page), ("b/index.html", page)]);
+    let targets = [Target::Dir(root.join("a")), Target::Dir(root.join("b"))];
+    let found = look(&root, &targets, &[], "").unwrap();
+    assert_eq!(labels(&found), ["a/", "b/"]);
+}
+
+#[test]
+fn a_folder_says_why_its_sitemaps_gave_no_pages() {
+    let index =
+        "<sitemapindex><sitemap><loc>https://prod.test/none.xml</loc></sitemap></sitemapindex>";
+    let (_dir, root) = folder(&[
+        ("index.html", "<!doctype html><title>x</title>"),
+        ("sitemap.xml", index),
+    ]);
+    let found = look(&root, &[Target::Dir(root.clone())], &[], "").unwrap();
+    assert!(found.notes[0].contains("none.xml"), "{:?}", found.notes);
+}

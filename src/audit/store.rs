@@ -72,6 +72,13 @@ pub(crate) fn file_print(folder: &Folder, address: &str) -> Option<String> {
     Some(hex(&Sha256::digest(std::fs::read(file).ok()?)))
 }
 
+pub(crate) fn changed_since(folder: &Folder, address: &str, moment: SystemTime) -> bool {
+    folder
+        .file(address)
+        .and_then(|file| std::fs::metadata(file).ok()?.modified().ok())
+        .is_some_and(|changed| changed >= moment)
+}
+
 impl Store {
     pub(crate) fn open(root: &Path, runtime: &Runtime, runs: usize) -> Self {
         let dir = crate::cache::configured_dir(root)

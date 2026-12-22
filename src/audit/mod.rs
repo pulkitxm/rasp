@@ -324,6 +324,7 @@ fn static_pass(
     root: &Path,
     web: &WebConfig,
     headers: &Headers,
+    alone: bool,
 ) -> Result<Vec<Diagnostic>> {
     let config = &web.static_audit;
     let mut all: Vec<Diagnostic> = found
@@ -360,6 +361,7 @@ fn static_pass(
                     config,
                     &|_| None,
                 )),
+                Err(error) if alone => return Err(error),
                 Err(error) => progress(&format!(
                     "rasp audit: skipped the static audit of {}: {error:#}",
                     page.url
@@ -414,6 +416,7 @@ fn jobs(
             form_factors(page).into_iter().map(move |form_factor| Job {
                 target: page.label.clone(),
                 name: page.name.clone(),
+                path: page.path.clone(),
                 group: group.clone(),
                 url: url.clone(),
                 address: address.clone(),
@@ -577,7 +580,9 @@ fn conclude(
         ReportFormat::Html => write!(out, "{}", report::html(&report))?,
         ReportFormat::Github => {
             report::github(&mut out, &report)?;
-            report::pretty(&mut out, &report, Style { color: false })?;
+            let mut shown = Vec::new();
+            report::pretty(&mut shown, &report, Style { color: false })?;
+            write!(out, "{}", report::inert(&String::from_utf8_lossy(&shown)))?;
         }
     }
     drop(out);
@@ -655,7 +660,7 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
         && web.static_audit.enabled
         && args.shard.is_none_or(|shard| shard.index == 1)
     {
-        report.static_findings = static_pass(&found, &root, &web, &headers)?;
+        report.static_findings = static_pass(&found, &root, &web, &headers, args.static_only)?;
     }
     report.left_out = std::mem::take(&mut found.left_out);
     if let Some(place) = &place {

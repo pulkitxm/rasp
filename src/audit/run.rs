@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use anyhow::Result;
 
@@ -11,7 +12,7 @@ use super::discover::Folder;
 use super::lighthouse::{self, Options, Refused, Run};
 use super::live::Headers;
 use super::problem::Audits;
-use super::store::{Record, Store, file_print};
+use super::store::{Record, Store, changed_since, file_print};
 use super::summary::Failure;
 
 const ALWAYS_READ: [&str; 2] = ["/robots.txt", "/favicon.ico"];
@@ -21,6 +22,7 @@ pub(crate) struct Job {
     pub(crate) target: String,
     pub(crate) name: Option<String>,
     pub(crate) group: String,
+    pub(crate) path: String,
     pub(crate) url: String,
     pub(crate) address: String,
     pub(crate) form_factor: FormFactor,
@@ -58,10 +60,11 @@ enum Done {
 
 pub(crate) fn progress(text: &str) {
     let mut err = std::io::stderr().lock();
-    drop(writeln!(err, "{text}"));
+    drop(writeln!(err, "{}", super::report::inert(text)));
 }
 
 fn measure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec<String>)> {
+    let started = SystemTime::now();
     let mut runs: Vec<Run> = Vec::new();
     let mut retried = Vec::new();
     let none = Headers::default();
@@ -110,6 +113,13 @@ fn measure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec<String>)> 
         .unwrap_or_default();
     let files = job.folder.as_ref().map(|folder| {
         requested.extend(ALWAYS_READ.map(|path| format!("{}{path}", folder.mount)));
+        requested.extend(url::Url::parse(&job.url).map(|url| url.path().to_owned()));
+        if requested
+            .iter()
+            .any(|address| changed_since(folder, address, started))
+        {
+            return BTreeMap::new();
+        }
         requested
             .iter()
             .map(|address| (address.clone(), file_print(folder, address)))
@@ -132,15 +142,16 @@ fn measure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec<String>)> 
 }
 
 fn perform(job: &Job, settings: &Settings<'_>) -> Result<Done> {
-    let saved = settings
+    let store = settings
         .store
-        .and_then(|store| store.load(&job.key(store), job.folder.as_ref()));
+        .filter(|_| job.folder.is_some() || settings.lighthouse.headers.is_empty());
+    let saved = store.and_then(|store| store.load(&job.key(store), job.folder.as_ref()));
     if let Some(record) = saved {
         return Ok(Done::Reused(Box::new(record)));
     }
     match measure(job, settings) {
         Ok((record, retried)) => {
-            if let Some(store) = settings.store
+            if let Some(store) = store
                 && let Err(error) = store.save(&job.key(store), record.clone())
             {
                 progress(&format!(
@@ -264,6 +275,7 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         outcome.results.push(TargetResult {
             target: job.target.clone(),
             name: job.name.clone(),
+            path: job.path.clone(),
             group: job.group.clone(),
             url: job.url.clone(),
             ..result

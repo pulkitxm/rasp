@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use super::config::{Budgets, CATEGORIES, FormFactor, METRICS, Regression, Scope};
+use super::config::{Budgets, CATEGORIES, FormFactor, METRICS, Regression, Scope, WebConfig};
 use super::lighthouse::{Measurement, median};
 use super::pages::PathGlobs;
 use super::problem::Problem;
@@ -50,6 +50,8 @@ pub(crate) struct TargetResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
     #[serde(default)]
+    pub(crate) path: String,
+    #[serde(default)]
     pub(crate) group: String,
     pub(crate) url: String,
     pub(crate) form_factor: FormFactor,
@@ -62,11 +64,6 @@ pub(crate) struct TargetResult {
 }
 
 impl TargetResult {
-    pub(crate) fn path(&self) -> String {
-        url::Url::parse(&self.target)
-            .map_or_else(|_| self.target.clone(), |url| url.path().to_owned())
-    }
-
     pub(crate) fn subject(&self) -> Subject<'_> {
         Subject {
             scope: Scope::Page,
@@ -117,7 +114,12 @@ impl Finding {
     }
 }
 
-fn aggregate(scope: Scope, target: &str, members: &[&TargetResult]) -> Vec<Aggregate> {
+fn aggregate(
+    scope: Scope,
+    target: &str,
+    members: &[&TargetResult],
+    least: usize,
+) -> Vec<Aggregate> {
     [FormFactor::Mobile, FormFactor::Desktop]
         .into_iter()
         .filter_map(|form_factor| {
@@ -126,7 +128,7 @@ fn aggregate(scope: Scope, target: &str, members: &[&TargetResult]) -> Vec<Aggre
                 .filter(|result| result.form_factor == form_factor)
                 .map(|result| result.median.clone())
                 .collect();
-            (medians.len() > 1).then(|| Aggregate {
+            (medians.len() >= least).then(|| Aggregate {
                 scope,
                 target: target.to_owned(),
                 form_factor,
@@ -137,28 +139,37 @@ fn aggregate(scope: Scope, target: &str, members: &[&TargetResult]) -> Vec<Aggre
         .collect()
 }
 
-pub(crate) fn aggregates(
-    results: &[TargetResult],
-    group_budgets: &BTreeMap<String, Budgets>,
-) -> Result<Vec<Aggregate>> {
+pub(crate) fn aggregates(results: &[TargetResult], web: &WebConfig) -> Result<Vec<Aggregate>> {
+    let levels = &web.regression.levels;
+    let least = |scope: Scope, budgeted: bool| {
+        if budgeted || (levels.contains(&scope) && !levels.contains(&Scope::Page)) {
+            1
+        } else {
+            2
+        }
+    };
     let mut groups: BTreeMap<&str, Vec<&TargetResult>> = BTreeMap::new();
     for result in results.iter().filter(|result| !result.group.is_empty()) {
         groups.entry(&result.group).or_default().push(result);
     }
-    for pattern in group_budgets.keys() {
+    for pattern in web.group_budgets.keys() {
         let globs = PathGlobs::new([pattern], "group-budgets")?;
         let members = results
             .iter()
-            .filter(|result| globs.matches(&result.path()))
+            .filter(|result| globs.matches(&result.path))
             .collect();
         drop(groups.insert(pattern, members));
     }
     let mut all: Vec<Aggregate> = groups
         .into_iter()
-        .flat_map(|(name, members)| aggregate(Scope::Group, name, &members))
+        .flat_map(|(name, members)| {
+            let least = least(Scope::Group, web.group_budgets.contains_key(name));
+            aggregate(Scope::Group, name, &members, least)
+        })
         .collect();
     let everything: Vec<&TargetResult> = results.iter().collect();
-    all.extend(aggregate(Scope::Site, ALL_PAGES, &everything));
+    let least = least(Scope::Site, web.site_budgets != Budgets::default());
+    all.extend(aggregate(Scope::Site, ALL_PAGES, &everything, least));
     Ok(all)
 }
 
@@ -583,6 +594,7 @@ mod tests {
     fn groups_globs_and_the_site_have_their_own_medians() {
         let page = |target: &str, group: &str, score: f64| TargetResult {
             target: target.to_owned(),
+            path: target.to_owned(),
             group: group.to_owned(),
             ..result(score, 1000.0, 1.0)
         };
@@ -592,13 +604,10 @@ mod tests {
             page("/blog/b", "/blog/*", 0.9),
             page("/docs/x", "/docs/x", 1.0),
         ];
-        let budgets = toml::from_str::<AuditConfig>(
-            "[web.group-budgets.\"/{docs,blog}/**\"]\nperformance = 0.95\n",
-        )
-        .unwrap()
-        .web
-        .group_budgets;
-        let levels = aggregates(&results, &budgets).unwrap();
+        let web = |text: &str| toml::from_str::<AuditConfig>(text).unwrap().web;
+        let config = web("[web.group-budgets.\"/{docs,blog}/**\"]\nperformance = 0.95\n");
+        let budgets = &config.group_budgets;
+        let levels = aggregates(&results, &config).unwrap();
         let shown: Vec<(Scope, &str, usize, f64)> = levels
             .iter()
             .map(|level: &Aggregate| {
@@ -624,5 +633,17 @@ mod tests {
         assert!(baseline.before(Scope::Group, "/blog/* [mobile]").is_some());
         assert!(baseline.before(Scope::Site, "all pages [mobile]").is_some());
         assert!(baseline.before(Scope::Page, "/blog/* [mobile]").is_none());
+        let alone = &results[..1];
+        assert_eq!(aggregates(alone, &web("")).unwrap(), [], "same as the page");
+        let config = web(
+            "[web.group-budgets.\"/\"]\nperformance = 0.9\n[web.site-budgets]\nperformance = 0.9\n",
+        );
+        let scopes = |config: &crate::audit::config::WebConfig| -> Vec<Scope> {
+            let levels = aggregates(alone, config).unwrap();
+            levels.iter().map(|level| level.scope).collect()
+        };
+        assert_eq!(scopes(&config), [Scope::Group, Scope::Site], "budgets");
+        let config = web("[web.regression]\nlevels = [\"site\"]\n");
+        assert_eq!(scopes(&config), [Scope::Site], "no page level");
     }
 }

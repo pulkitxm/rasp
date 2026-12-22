@@ -67,7 +67,7 @@ pub(crate) fn whole(
     web: &WebConfig,
     baseline: Option<&Baseline>,
 ) -> Result<()> {
-    report.medians = aggregates(&report.results, &web.group_budgets)?;
+    report.medians = aggregates(&report.results, web)?;
     for level in &report.medians {
         let budgets = match level.scope {
             Scope::Group => web.group_budgets.get(&level.target),

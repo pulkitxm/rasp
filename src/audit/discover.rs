@@ -396,7 +396,7 @@ impl Builder<'_> {
         if only_given {
             return Ok(());
         }
-        let listed = crawl.is_some();
+        let unread = crawl.as_ref().map(|crawl| crawl.notes.clone());
         if let Some((crawl, origin)) = crawl.zip(origin) {
             self.folder_entries(dir, &mount, crawl, &origin);
             if self.found.pages.iter().any(|page| page.site == site) {
@@ -406,7 +406,8 @@ impl Builder<'_> {
                 "none of the pages in the sitemap is in {}, so every HTML page of the folder is audited",
                 relative(dir, self.request.root)
             ));
-        } else if listed {
+        } else if let Some(notes) = unread {
+            self.found.notes.extend(notes);
             self.found.notes.push(
                 "the sitemap lists no pages, so every HTML page of the folder is audited"
                     .to_owned(),
@@ -669,9 +670,10 @@ impl Builder<'_> {
 }
 
 fn on(origin: &Url, url: &Url) -> Url {
-    origin
-        .join(&address(url))
-        .unwrap_or_else(|_| origin.clone())
+    let mut moved = origin.clone();
+    moved.set_path(url.path());
+    moved.set_query(url.query());
+    moved
 }
 
 pub(crate) fn discover(request: &Request<'_>) -> Result<Found> {
@@ -715,15 +717,14 @@ pub(crate) fn discover(request: &Request<'_>) -> Result<Found> {
     let mut found = builder.found;
     let several = found.sites.len() > 1;
     for page in &mut found.pages {
-        if let Some(Site {
-            place: Kindred::Live { origin },
-            ..
-        }) = found.sites.get(page.site)
-        {
+        let Some(site) = found.sites.get(page.site) else {
+            continue;
+        };
+        if let Kindred::Live { origin } = &site.place {
             page.url = format!("{}{}", live::origin(origin), page.path);
-            if several {
-                page.label.clone_from(&page.url);
-            }
+        }
+        if several {
+            page.label = format!("{}{}", site.shown.trim_end_matches('/'), page.path);
         }
     }
     let choice = Choice {

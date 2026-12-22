@@ -180,17 +180,19 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
         }
         _ => measurement.resources = resources_from_network(report),
     }
-    let origin = report
-        .get("finalDisplayedUrl")
-        .or_else(|| report.get("finalUrl"))
-        .and_then(Value::as_str)
-        .and_then(|url| url::Url::parse(url).ok())
-        .map_or_else(String::new, |url| url.origin().ascii_serialization());
+    let origin = |names: [&str; 2]| {
+        names
+            .iter()
+            .find_map(|name| url::Url::parse(report.get(name)?.as_str()?).ok())
+            .map_or_else(String::new, |url| url.origin().ascii_serialization())
+    };
+    let asked = origin(["requestedUrl", "finalDisplayedUrl"]);
+    let origin = origin(["finalDisplayedUrl", "finalUrl"]);
     let (problems, audits) = problems(report, &origin);
     Ok(Run {
         problems,
         audits,
-        requested: requested(report, &origin),
+        requested: requested(report, &asked),
         measurement,
         lighthouse_version: report
             .get("lighthouseVersion")

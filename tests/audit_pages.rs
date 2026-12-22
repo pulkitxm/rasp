@@ -22,17 +22,20 @@ echo "$path $ff $headers" >> "$FAKE_LOG"
 tries=$(grep -c "^$path $ff" "$FAKE_LOG")
 case "$path" in
   *crash-once*) [ "$tries" = 1 ] && { echo "Chrome went away $headers" >&2; exit 1; } ;;
+  *rebuilt*) [ "$tries" = 1 ] && echo '<p>new</p>' >> "$(dirname "$FAKE_LOG")/dist${path}index.html" ;;
   *crash*) echo "Chrome went away $headers" >&2; exit 1 ;;
   *hang*) sleep 30 ;;
   *gone*) echo '{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 404)"}}'; exit 1 ;;
 esac
+final="$url"
+case "$path" in *leaves*) final=https://elsewhere.test/ ;; esac
 score=0.95
 case "$path" in *slow*) score="${FAKE_SLOW:-0.6}" ;; esac
 alt=1
 case "$path" in *blog*) alt=0 ;; esac
 warning=$(printf '%s' "$headers" | tr -d '"{}')
 cat <<JSON
-{"lighthouseVersion":"13.9.0","finalDisplayedUrl":"$url","runWarnings":["seen $warning"],
+{"lighthouseVersion":"13.9.0","requestedUrl":"$url","finalDisplayedUrl":"$final","runWarnings":["seen $warning"],
 "categories":{"performance":{"score":$score,"auditRefs":[]},
 "accessibility":{"score":0.9,"auditRefs":[{"id":"image-alt","weight":10},{"id":"other","weight":10}]},
 "best-practices":{"score":1,"auditRefs":[]},"seo":{"score":1,"auditRefs":[]}},
@@ -659,4 +662,114 @@ fn urls_from_adds_pages_with_names_and_budgets() {
         "{}",
         text(&output.stderr)
     );
+}
+
+#[test]
+fn a_page_that_leaves_or_is_rebuilt_during_its_audit_is_not_unchanged() {
+    let site = Site::new(ONE, &["/leaves/", "/rebuilt/"]);
+    let (_, report) = site.report(&[]);
+    assert_eq!(report["reused"], 0, "{report}");
+    let (_, report) = site.report(&[]);
+    assert_eq!(report["reused"], 1, "the rebuilt page runs again: {report}");
+    site.page("/leaves/", "<p>changed</p>");
+    let (_, report) = site.report(&[]);
+    assert_eq!(report["reused"], 1, "only the rebuilt one: {report}");
+}
+
+#[test]
+fn budgets_of_the_site_and_a_group_hold_for_a_single_page() {
+    for table in ["site-budgets", "group-budgets.\"/slow/\""] {
+        let site = Site::new(
+            &format!("{ONE}[audit.web.{table}]\nperformance = 0.9\n"),
+            &["/slow/"],
+        );
+        let (code, report) = site.report(&[]);
+        assert_eq!(code, Some(1), "{table}: {report}");
+        assert_eq!(report["findings"].as_array().unwrap().len(), 1, "{report}");
+    }
+}
+
+#[test]
+fn two_folders_keep_their_pages_apart() {
+    let site = Site::new(ONE, &["/"]);
+    let page = std::fs::read_to_string(site.root().join("dist/index.html")).unwrap();
+    site.write("other/index.html", &page);
+    let run = |more: &[&str]| {
+        let mut args = vec!["dist", "other", "--format", "json"];
+        args.extend_from_slice(more);
+        let output = site.audit(&args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let report = run(&["--update-baseline"]);
+    assert_eq!(targets(&report), ["dist/", "other/"]);
+    assert_eq!(run(&[])["findings"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn a_sitemap_cannot_write_workflow_commands() {
+    let site = Site::new(ONE, &["/"]);
+    site.write(
+        "dist/sitemap.xml",
+        "<urlset><url><loc>https://prod.test/</loc></url><url><loc>ftp://x\n::error file=pwned.rs::injected\n::add-mask::audit</loc></url></urlset>",
+    );
+    let output = site.audit(&["--format", "github"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let shown = text(&output.stdout) + &text(&output.stderr);
+    assert!(shown.contains("injected"), "the note is there: {shown}");
+    assert!(
+        !shown
+            .lines()
+            .any(|line| line.trim_start().starts_with("::")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_static_audit_of_a_site_that_does_not_answer_fails() {
+    let site = Site::new("", &[]);
+    let output = site.run_with(
+        &["audit", "web", "--static-only", "http://127.0.0.1:9/"],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stdout));
+    assert!(text(&output.stderr).contains("cannot fetch"));
+}
+
+#[test]
+fn a_run_with_a_header_does_not_continue_one_without() {
+    let site = Site::new(
+        "[audit.web]\nruns = 1\nform-factors = [\"mobile\"]\njobs = 1\n",
+        &[],
+    );
+    let (base, _) = live(None);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["audit", "web", "--chrome", "fake-chrome", "--no-static"])
+        .args(["--page", "/a/", "--page", "/hang/", &base])
+        .current_dir(site.root())
+        .env_remove("RASP_CACHE_DIR")
+        .env("RASP_LIGHTHOUSE", site.root().join("fake"))
+        .env("FAKE_LOG", site.root().join("log"))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    for _ in 0..200 {
+        if site.log().iter().any(|line| line.starts_with("/hang/")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    child.kill().unwrap();
+    drop(child.wait());
+    let run = |more: &[&str], env: &[(&str, &str)]| {
+        let mut args = vec!["audit", "web", "--chrome", "fake-chrome", "--no-static"];
+        args.extend_from_slice(&["--page", "/a/", &base]);
+        args.extend_from_slice(more);
+        assert_eq!(site.run_with(&args, env).status.code(), Some(0));
+        site.log().len()
+    };
+    let before = site.log().len();
+    let header = ["--header-env", "x-bypass=PREVIEW_SECRET"];
+    assert_eq!(run(&header, &[("PREVIEW_SECRET", "hunter2")]), before + 1);
 }

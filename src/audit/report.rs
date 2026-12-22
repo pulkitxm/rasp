@@ -441,10 +441,28 @@ pub(crate) fn json(out: &mut dyn Write, report: &Report) -> Result<()> {
 }
 
 fn escape_cell(text: &str) -> String {
-    text.replace('\\', "\\\\")
-        .replace('|', "\\|")
-        .replace('<', "&lt;")
-        .replace(['\n', '\r'], " ")
+    let mut text = text.replace(['\n', '\r'], " ");
+    while text.contains("``") {
+        text = text.replace("``", "`");
+    }
+    if !text.matches('`').count().is_multiple_of(2) {
+        text = text.replace('`', "'");
+    }
+    text.split('`')
+        .enumerate()
+        .map(|(index, part)| {
+            if index.is_multiple_of(2) {
+                part.replace('\\', "\\\\")
+                    .replace('|', "\\|")
+                    .replace('<', "&lt;")
+                    .replace('[', "\\[")
+                    .replace(']', "\\]")
+                    .replace('@', "@&#8203;")
+            } else {
+                format!("`{}`", part.replace('|', "\\|"))
+            }
+        })
+        .collect()
 }
 
 fn code(text: &str) -> String {
@@ -518,7 +536,13 @@ fn markdown_problems(text: &mut String, report: &Report, caps: Caps) {
         let title = escape_cell(&problem.title);
         let title = match &problem.help {
             Some(help) if !help.contains(')') => {
-                format!("[{}]({help})", title.replace(['[', ']'], ""))
+                format!(
+                    "[{}]({help})",
+                    title
+                        .replace("\\[", "")
+                        .replace("\\]", "")
+                        .replace(['[', ']'], "")
+                )
             }
             _ => title,
         };
@@ -696,6 +720,19 @@ fn command_value(text: &str) -> String {
     text.replace('%', "%25")
         .replace('\r', "%0D")
         .replace('\n', "%0A")
+}
+
+pub(crate) fn inert(text: &str) -> String {
+    text.split_inclusive('\n')
+        .map(|line| {
+            let line = line.replace("##[", "# #[");
+            if line.trim_start().starts_with("::") {
+                format!("| {}", line.trim_start())
+            } else {
+                line
+            }
+        })
+        .collect()
 }
 
 fn command_property(text: &str) -> String {
@@ -917,5 +954,18 @@ pub(super) mod tests {
             "{text}"
         );
         assert_eq!(text.lines().count(), 2, "no line comes from a page: {text}");
+    }
+
+    #[test]
+    fn text_from_a_site_cannot_leave_its_cell_or_start_a_command() {
+        assert_eq!(
+            super::escape_cell("a `b|[c]` ![t](x) @me <i>\nd"),
+            "a `b\\|[c]` !\\[t\\](x) @&#8203;me &lt;i> d"
+        );
+        assert_eq!(super::escape_cell("x``y`![a](b)```z"), "x'y'!\\[a\\](b)'z");
+        assert_eq!(
+            super::inert("ok\n  ::error::x\n##[group]y\n"),
+            "ok\n| ::error::x\n# #[group]y\n"
+        );
     }
 }
