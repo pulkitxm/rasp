@@ -6,6 +6,7 @@ use std::cell::OnceCell;
 pub struct Source<'f, 's> {
     pub file: &'f File<'s>,
     pub tree: Tree,
+    pub is_first: bool,
     readers: &'f [Reader],
     comments: OnceCell<Comments<'s>>,
 }
@@ -20,6 +21,7 @@ impl<'f, 's> Source<'f, 's> {
         Self {
             file,
             tree: Tree::new(file),
+            is_first: false,
             readers,
             comments: OnceCell::new(),
         }

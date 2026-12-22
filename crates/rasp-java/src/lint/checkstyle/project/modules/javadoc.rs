@@ -2,6 +2,7 @@ mod content;
 mod docs;
 mod method;
 mod missing;
+mod package;
 mod scope;
 mod tags;
 mod types;
@@ -19,6 +20,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("JavadocMethod", method::javadoc_method),
     ("JavadocMissingLeadingAsterisk", content::asterisks),
     ("JavadocMissingWhitespaceAfterAsterisk", written::whitespace),
+    ("JavadocPackage", package::folder),
     ("JavadocParagraph", content::paragraphs),
     ("JavadocTagContinuationIndentation", content::continuation),
     ("JavadocType", types::javadoc_type),

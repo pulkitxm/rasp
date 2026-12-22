@@ -4,7 +4,8 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rasp_java::lint::checkstyle::project::{Config, Module};
+use rasp_java::lint::checkstyle::project::{Config, Module, Reported};
+use rasp_java::token::SyntaxError;
 
 type Places = BTreeSet<(String, u32, u32)>;
 
@@ -68,6 +69,19 @@ fn keep(group: &Module, only: &[String], names: &mut BTreeSet<String>) -> Module
     kept
 }
 
+fn check(
+    config: &Config,
+    path: &str,
+    text: &str,
+    is_first: bool,
+) -> Result<Vec<Reported>, SyntaxError> {
+    if is_first {
+        config.check_first(path, text)
+    } else {
+        config.check(path, text)
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [rules, base, gold, list, diff, only @ ..] = args.as_slice() else {
@@ -83,15 +97,20 @@ fn main() {
     let wanted = wanted(gold, &names);
     let files = read(list);
     let files: Vec<&str> = files.lines().collect();
+    let firsts = config.firsts(files.iter().copied());
     let next = AtomicUsize::new(0);
     let counts: Mutex<BTreeMap<String, [usize; 3]>> = Mutex::default();
     let out: Mutex<String> = Mutex::default();
     std::thread::scope(|scope| {
         let work = || {
-            while let Some(path) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let take = || {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                files.get(index).zip(firsts.get(index))
+            };
+            while let Some((path, is_first)) = take() {
                 let full = Path::new(base).join(path).to_string_lossy().into_owned();
                 let source = read(&full);
-                let found: Places = match config.check(&full, &source) {
+                let found: Places = match check(&config, &full, &source, *is_first) {
                     Ok(found) => found
                         .into_iter()
                         .map(|one| (one.rule, one.line, one.column.unwrap_or(0)))
