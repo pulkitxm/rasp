@@ -42,6 +42,7 @@ pub struct MarkdownFormatContext<'a> {
     in_js_template: bool,
     has_front_matter: bool,
     lazy_closing_fence: Cell<Option<(u32, Span)>>,
+    outer_indent: Cell<Option<usize>>,
 }
 
 /// Whether text is printed as written, newlines included.
@@ -86,6 +87,7 @@ impl<'a> MarkdownFormatContext<'a> {
             in_js_template,
             has_front_matter: false,
             lazy_closing_fence: Cell::new(None),
+            outer_indent: Cell::new(None),
         }
     }
 
@@ -160,6 +162,24 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn lazy_closing_fence(&self) -> &Cell<Option<(u32, Span)>> {
         &self.lazy_closing_fence
+    }
+
+    pub fn outer_indent(&self) -> Option<usize> {
+        self.outer_indent.get()
+    }
+
+    pub fn enter_container(&self, indent: usize) -> bool {
+        let outermost = self.outer_indent.get().is_none();
+        if outermost {
+            self.outer_indent.set(Some(indent));
+        }
+        outermost
+    }
+
+    pub fn leave_container(&self, outermost: bool) {
+        if outermost {
+            self.outer_indent.set(None);
+        }
     }
 }
 

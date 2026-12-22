@@ -18,7 +18,7 @@ use crate::{context::MarkdownFormatContext, options::ProseWrap};
 
 use super::{
     MarkdownFormatter, blockquote, code, format_with, inline, join_pieces, line_shape, link, list,
-    table, with_depth, write_indented_lines, write_verbatim,
+    python_block, table, with_depth, write_indented_lines, write_verbatim,
 };
 
 /// What contains the blocks being written; the gap policy depends on it.
@@ -89,6 +89,9 @@ fn write_gap(
     parent: Parent,
     f: &mut MarkdownFormatter<'_, '_>,
 ) {
+    if python_block::write_inner_gap(siblings, index, f) {
+        return;
+    }
     super::write_gap(double_gap(siblings, index, parent, f), f);
 }
 
@@ -146,6 +149,8 @@ pub fn double_gap(
     // Prettier prints it adjacent, where it becomes paragraph text (DIVERGENCES.md#lazy-html-block).
     let html_after_paragraph =
         matches!((previous, node), (Block::Paragraph(_), Block::HtmlBlock(h)) if h.kind != 7);
+    let list_in_python_paragraph = f.options().python_markdown
+        && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
     let liquid = matches!(previous, Block::Liquid(_)) || matches!(node, Block::Liquid(_));
     let directive_after_directive =
         matches!((previous, node), (Block::ContainerDirective(_), Block::ContainerDirective(_)));
@@ -163,6 +168,7 @@ pub fn double_gap(
         || (adjacent
             && (html_after_html
                 || html_after_paragraph
+                || list_in_python_paragraph
                 || liquid
                 || directive_after_directive
                 || remainder_after_definition())))
@@ -233,6 +239,9 @@ pub fn write_block<'a>(
         return;
     }
     match block {
+        Block::Paragraph(p) if python_block::is_python_block(p, f) => {
+            python_block::write_python_block(p, f);
+        }
         Block::Paragraph(p) => {
             let parent = inline::InlineParent {
                 paragraph: true,
@@ -366,6 +375,7 @@ fn write_footnote_definition<'a>(
     // `[^1]:` alone is a definition without content
     let [first_child, ..] = children.as_slice() else { return };
     let parent = Parent::Container { top_level: false };
+    let outermost = f.context().enter_container(4);
     let first = format_with(|f| write_block(first_child, children, 0, parent, f)).memoized();
     let on_label_line = matches!(children.as_slice(), [Block::Paragraph(_)])
         && f.options().prose_wrap != ProseWrap::Always
@@ -383,6 +393,7 @@ fn write_footnote_definition<'a>(
     });
     // Also on the label's line: the 4-space guard of a block-start-looking line counts from the content column
     write!(f, space_align(4, &mark_as_root(&body)));
+    f.context().leave_container(outermost);
 }
 
 /// `---`, except inside a list
