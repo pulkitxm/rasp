@@ -81,6 +81,7 @@ enum Mode<'a> {
     Code { braces: usize },
     Quoted { open: usize },
     Heredoc { marker: &'a str, open: usize },
+    Bare,
 }
 
 const OPERATORS: &[(&str, Kind)] = &[
@@ -135,6 +136,17 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Error> {
     Ok(lexer.tokens)
 }
 
+pub fn lex_template(source: &str, span: Span) -> Result<Vec<Token>, Error> {
+    let mut lexer = Lexer {
+        source: source.get(..span.end).unwrap_or(source),
+        offset: span.start,
+        tokens: Vec::new(),
+        modes: vec![Mode::Bare],
+    };
+    lexer.run()?;
+    Ok(lexer.tokens)
+}
+
 fn is_ident_start(character: char) -> bool {
     character == '_' || unicode_ident::is_xid_start(character)
 }
@@ -166,6 +178,7 @@ impl<'a> Lexer<'a> {
             match self.modes.last().copied() {
                 Some(Mode::Quoted { open }) => self.quoted(open)?,
                 Some(Mode::Heredoc { marker, open }) => self.heredoc(marker, open)?,
+                Some(Mode::Bare) => self.bare(),
                 Some(Mode::Code { .. }) | None => self.code()?,
             }
         }
@@ -180,7 +193,7 @@ impl<'a> Lexer<'a> {
                         format!("this heredoc has no closing `{marker}` on a line of its own"),
                     ));
                 }
-                Mode::Code { .. } => {}
+                Mode::Code { .. } | Mode::Bare => {}
             }
         }
         self.push(Kind::End, 0);
@@ -372,6 +385,22 @@ impl<'a> Lexer<'a> {
         }
         self.push(Kind::Literal, length);
         Ok(())
+    }
+
+    fn bare(&mut self) {
+        if self.sequence() {
+            return;
+        }
+        let bytes = self.rest().as_bytes();
+        let mut length = 0;
+        loop {
+            match bytes.get(length..).unwrap_or_default() {
+                [] | [b'$' | b'%', b'{', ..] => break,
+                [b'$', b'$', b'{', ..] | [b'%', b'%', b'{', ..] => length += 3,
+                _ => length += 1,
+            }
+        }
+        self.push(Kind::Literal, length);
     }
 
     fn escape(&self, at: usize) -> Result<usize, Error> {

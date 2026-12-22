@@ -1,6 +1,6 @@
 pub mod ast;
 mod format;
-mod label;
+pub(crate) mod label;
 mod layout;
 pub mod lexer;
 pub mod parser;

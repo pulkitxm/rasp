@@ -22,15 +22,23 @@ struct Parser<'a, 't> {
 }
 
 pub fn parse<'a>(source: &'a str, tokens: &[Token]) -> Result<Body<'a>> {
-    let mut parser = Parser {
-        source,
-        tokens,
-        at: 0,
-        multiline: vec![false],
-        depth: 0,
-    };
-    let body = parser.body(Kind::End)?;
-    Ok(body)
+    Parser::new(source, tokens).body(Kind::End)
+}
+
+pub fn parse_template<'a>(source: &'a str, tokens: &[Token]) -> Result<Vec<Part<'a>>> {
+    let mut parser = Parser::new(source, tokens);
+    let (parts, stop) = parser.parts()?;
+    if stop.is_some() || parser.current().kind != Kind::End {
+        return Err(parser.wanted("the end of the string"));
+    }
+    Ok(parts)
+}
+
+pub fn parse_expression<'a>(source: &'a str, tokens: &[Token]) -> Result<Expr<'a>> {
+    let mut parser = Parser::new(source, tokens);
+    let value = parser.expression()?;
+    _ = parser.expect(Kind::End, "the end of the value")?;
+    Ok(value)
 }
 
 const fn operator(kind: Kind) -> Option<(u8, Operator)> {
@@ -52,7 +60,17 @@ const fn operator(kind: Kind) -> Option<(u8, Operator)> {
     })
 }
 
-impl<'a> Parser<'a, '_> {
+impl<'a, 't> Parser<'a, 't> {
+    fn new(source: &'a str, tokens: &'t [Token]) -> Self {
+        Self {
+            source,
+            tokens,
+            at: 0,
+            multiline: vec![false],
+            depth: 0,
+        }
+    }
+
     fn skip_trivia(&mut self) {
         let newlines = self.multiline.last().copied().unwrap_or(false);
         while let Some(token) = self.tokens.get(self.at) {

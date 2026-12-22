@@ -4522,6 +4522,8 @@ dependencies = [
 name = "rasp-infra"
 version = "0.1.4"
 dependencies = [
+ "regex",
+ "serde_json",
  "unicode-ident",
  "unicode-segmentation",
 ]

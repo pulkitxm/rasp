@@ -19,7 +19,7 @@ fn is_printable(character: char) -> bool {
                 .any(|part| part == '\\'))
 }
 
-pub(super) fn decode(text: &str) -> String {
+pub(crate) fn decode(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(character) = rest.chars().next() {
