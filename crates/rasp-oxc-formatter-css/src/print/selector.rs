@@ -296,7 +296,10 @@ fn write_compound_selector<'a>(compound: &CompoundSelector<'a>, f: &mut CssForma
 }
 
 /// `, `-joined compound selectors inside a pseudo-class/-element arg.
-fn write_compound_selector_list<'a>(list: &CompoundSelectorList<'a>, f: &mut CssFormatter<'_, 'a>) {
+pub(super) fn write_compound_selector_list<'a>(
+    list: &CompoundSelectorList<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
     for (i, compound) in list.selectors.iter().enumerate() {
         if i > 0 {
             write!(f, [",", soft_line_break_or_space()]);

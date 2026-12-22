@@ -372,6 +372,10 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
     }
 }
 
+fn interpolates_a_string(selector: &str) -> bool {
+    selector.split_once("#{").is_some_and(|(_, rest)| rest.contains(['"', '\'']))
+}
+
 fn ends_at_rule_name(prelude: &str) -> bool {
     prelude.starts_with(['(', '"', '\''])
 }
@@ -490,17 +494,38 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
         | AtRulePrelude::PositionTry(ident)
         | AtRulePrelude::ScrollTimeline(ident) => value::write_verbatim(to_span(ident.span()), f),
         AtRulePrelude::Nest(list) => {
-            selector::write_selector_list(list, selector::SelectorListStyle::Line, f);
+            let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                selector::write_selector_list(list, selector::SelectorListStyle::Line, f);
+            });
+            write!(f, indent(&body));
         }
         AtRulePrelude::SassAtRoot(at_root) => match &at_root.kind {
             SassAtRootKind::Selector(list) => {
                 let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
                     selector::write_selector_list(list, selector::SelectorListStyle::Hard, f);
                 });
-                write!(f, indent(&body));
+                let holds_line_comment =
+                    f.context().comments().iter_before(list.span.end).any(|c| c.inline);
+                if holds_line_comment {
+                    write!(f, body);
+                } else {
+                    write!(f, indent(&body));
+                }
             }
             SassAtRootKind::Query(query) => value::write_verbatim(to_span(query.span()), f),
         },
+        AtRulePrelude::SassExtend(extend)
+            if f.context().comments().iter_before(extend.span.end).next().is_none()
+                && !interpolates_a_string(source.text_for(&to_span(extend.span))) =>
+        {
+            let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                selector::write_compound_selector_list(&extend.selectors, f);
+            });
+            write!(f, group(&indent(&body)));
+            if let Some(optional) = &extend.optional {
+                write!(f, [space(), text(source.text_for(&to_span(optional.span)))]);
+            }
+        }
         AtRulePrelude::SassExpr(value) => {
             scss::write_leading_expression(value, f);
         }

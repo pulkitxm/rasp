@@ -507,7 +507,8 @@ pub(super) fn splits_glued_slash(
     source: SourceText<'_>,
 ) -> bool {
     let right = first_operand(right);
-    if is_interpolated(left) || is_interpolated(right) || swallows_slash(left) {
+    let ends_in_dot = source.text_for(&to_span(left.span())).ends_with('.');
+    if ends_in_dot || is_interpolated(left) || is_interpolated(right) || swallows_slash(left) {
         return false;
     }
     if ctx.decl_prop.is_some_and(|prop| prop == "font" || prop.starts_with("--"))

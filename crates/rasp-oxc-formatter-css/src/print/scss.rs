@@ -10,8 +10,8 @@ use oxc_css_parser::ast::{
 use oxc_formatter_core::{
     SourceText,
     builders::{
-        dedent, empty_line, group, hard_line_break, if_group_breaks, indent, soft_line_break,
-        soft_line_break_or_space, space, text,
+        FillBuilder, dedent, empty_line, group, hard_line_break, if_group_breaks, indent,
+        soft_line_break, soft_line_break_or_space, space, text,
     },
     format_args, write,
 };
@@ -19,6 +19,7 @@ use oxc_span::Span;
 
 use crate::{
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
+    context::CssFormatContext,
     format::to_span,
     print::{
         CssFormatter, format_with, is_glued, statement,
@@ -1159,8 +1160,7 @@ pub(super) fn write_sass_forward<'a>(forward: &SassForward<'a>, f: &mut CssForma
             value::write_group_comma(Some(visibility.comma_spans[i].start), f);
         }
     };
-    let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        let mut filler = f.fill();
+    let fill_head = move |filler: &mut FillBuilder<'_, '_, 'a, CssFormatContext<'a>>| {
         let path = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             write_module_path(&forward.path, f);
         });
@@ -1191,22 +1191,29 @@ pub(super) fn write_sass_forward<'a>(forward: &SassForward<'a>, f: &mut CssForma
                 filler.entry(&soft_line_break_or_space(), &first);
             }
         }
+    };
+    let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        let mut filler = f.fill();
+        fill_head(&mut filler);
         filler.finish();
     });
-    if members.len() > 1 {
-        let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            let mut filler = f.fill();
+    let first_leads_comment = members.first().is_some_and(|member| {
+        f.context().comments().iter_before(member.span().start).any(|c| c.inline)
+    });
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        let mut filler = f.fill();
+        if members.len() > 1 && !first_leads_comment {
             filler.entry(&soft_line_break_or_space(), &group(&indent(&head)));
-            for i in 1..members.len() {
-                let member = format_with(move |f: &mut CssFormatter<'_, 'a>| write_member(i, f));
-                filler.entry(&soft_line_break_or_space(), &member);
-            }
-            filler.finish();
-        });
-        write!(f, group(&indent(&body)));
-    } else {
-        write!(f, group(&indent(&head)));
-    }
+        } else {
+            fill_head(&mut filler);
+        }
+        for i in 1..members.len() {
+            let member = format_with(move |f: &mut CssFormatter<'_, 'a>| write_member(i, f));
+            filler.entry(&soft_line_break_or_space(), &member);
+        }
+        filler.finish();
+    });
+    write!(f, group(&indent(&body)));
     if let Some(config) = &forward.config {
         write_sass_module_config(config, f);
     }
