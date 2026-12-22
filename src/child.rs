@@ -3,6 +3,8 @@ use std::io::{ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(unix)]
+use std::sync::{Arc, LazyLock};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -684,11 +686,52 @@ pub(crate) fn end_all() {
 #[cfg(not(unix))]
 pub(crate) const fn watch_signals() {}
 
+#[cfg(not(unix))]
+pub(crate) const fn interrupted() -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+pub(crate) const fn hold_signals() {}
+
+#[cfg(not(unix))]
+pub(crate) const fn release_signals() {}
+
+#[cfg(unix)]
+static INTERRUPTED: LazyLock<Arc<AtomicBool>> = LazyLock::new(Arc::default);
+
+#[cfg(unix)]
+pub(crate) fn interrupted() -> bool {
+    INTERRUPTED.load(Ordering::Acquire)
+}
+
+#[cfg(unix)]
+fn ending_signals() -> nix::sys::signal::SigSet {
+    use nix::sys::signal::Signal::{SIGHUP, SIGINT, SIGTERM};
+    [SIGHUP, SIGINT, SIGTERM].into_iter().collect()
+}
+
+#[cfg(unix)]
+pub(crate) fn hold_signals() {
+    drop(ending_signals().thread_block());
+}
+
+#[cfg(unix)]
+pub(crate) fn release_signals() {
+    drop(ending_signals().thread_unblock());
+}
+
 #[cfg(unix)]
 pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
     WATCHING.call_once(|| {
         use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+        for signal in [SIGINT, SIGTERM, SIGHUP] {
+            drop(signal_hook::flag::register(
+                signal,
+                Arc::clone(&INTERRUPTED),
+            ));
+        }
         let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP]) else {
             return;
         };

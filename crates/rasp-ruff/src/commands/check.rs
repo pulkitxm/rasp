@@ -207,7 +207,7 @@ fn lint_path(
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
     let Some(_working) = rasp_crash::working(crate::diagnostics::ENGINE, path) else {
-        return Ok(Diagnostics::default());
+        return Ok(Diagnostics::default().with_earlier_fixes(path));
     };
     let diagnostics = crate::diagnostics::lint_path(
         path,

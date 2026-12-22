@@ -3,7 +3,7 @@ use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, RwLockWriteGuard};
 
 use anyhow::Result;
 use rasp_crash::{Crash, Earlier};
@@ -29,6 +29,7 @@ pub(crate) fn watch() {
             Some(earlier) => rasp_crash::recall(earlier),
             None => STUCK.store(true, Ordering::Release),
         }
+        crate::child::release_signals();
     }
     std::panic::set_hook(Box::new(crashed));
 }
@@ -99,7 +100,8 @@ fn crashed(info: &PanicHookInfo<'_>) {
     if LEADING.swap(true, Ordering::AcqRel) {
         stay_here();
     }
-    let _written = rasp_write::wait_and_block();
+    crate::child::hold_signals();
+    let written = rasp_write::wait_and_block();
     crate::child::end_all();
     remove_folders();
     #[cfg(feature = "python")]
@@ -108,7 +110,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }
     let stuck = if restarts {
-        restart().map_or_else(
+        restart(written).map_or_else(
             |error| format!(", and rasp cannot start again without it: {error}"),
             |()| String::new(),
         )
@@ -166,7 +168,7 @@ fn reason(info: &PanicHookInfo<'_>) -> String {
     }
 }
 
-fn restart() -> Result<()> {
+fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
     let mut crashes = rasp_crash::crashes().to_vec();
     for crash in CRASHED
         .lock()
@@ -180,7 +182,7 @@ fn restart() -> Result<()> {
             crashes.push(crash);
         }
     }
-    let mut file = tempfile::Builder::new().prefix("rasp-crash-").tempfile()?;
+    let mut file = state_file()?;
     serde_json::to_writer(
         &mut file,
         &Earlier {
@@ -195,9 +197,28 @@ fn restart() -> Result<()> {
         .args(std::env::args_os().skip(1))
         .env(STATE, &path)
         .env(RESTARTED, process());
+    if crate::child::interrupted() {
+        drop(std::fs::remove_file(&path));
+        drop(written);
+        stay_here();
+    }
     let error = replace_with(&mut command);
     drop(std::fs::remove_file(&path));
     Err(error.into())
+}
+
+fn state_file() -> std::io::Result<tempfile::NamedTempFile> {
+    let create = |folder: &Path| {
+        tempfile::Builder::new()
+            .prefix("rasp-crash-")
+            .tempfile_in(folder)
+    };
+    create(&std::env::temp_dir()).or_else(|error| {
+        ["/tmp", "/var/tmp", "/dev/shm"]
+            .iter()
+            .find_map(|folder| create(Path::new(folder)).ok())
+            .ok_or(error)
+    })
 }
 
 fn this_program() -> std::io::Result<PathBuf> {
@@ -272,10 +293,11 @@ fn line(crash: &Crash) -> String {
 }
 
 fn stopped_line(engine: &str) -> String {
-    format!(
-        "{engine} crashed on {} files, so it was stopped and checked nothing",
-        rasp_crash::ENGINE_LIMIT
-    )
+    let crashes = rasp_crash::crashes()
+        .iter()
+        .filter(|crash| crash.engine == engine)
+        .count();
+    format!("{engine} crashed on {crashes} files, so it was stopped and did not finish the others")
 }
 
 pub(crate) fn failures() -> impl Iterator<Item = ToolFailure> {

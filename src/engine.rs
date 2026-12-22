@@ -879,7 +879,14 @@ fn cached_check(
     if skip_by_name(rel) {
         return None;
     }
-    let _working = rasp_crash::working(ENGINE, path)?;
+    let Some(_working) = rasp_crash::working(ENGINE, path) else {
+        return Some(FileResult {
+            diagnostics: Vec::new(),
+            fixes: fixed_before(path),
+            unsaved: None,
+        })
+        .filter(|before| before.fixes > 0);
+    };
     let state = state
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
