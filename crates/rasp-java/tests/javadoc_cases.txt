@@ -126,7 +126,7 @@
  *
  * <pre>
  *   int  x;
- * 
+ *␠
  *     int y;
  * </pre>
  *
@@ -135,8 +135,8 @@
  * <pre>{@code
  * Map<String, @Nullable Object> map;
  *   if (a) { b(); }
- * 
- * done(); 
+ *␠
+ * done();␠
  * }</pre>
  *
  * then <code>a   b</code>.
@@ -328,7 +328,7 @@
 ///
 /// ```java & * ü A &bogus;
 /// int  x;
-/// 
+///␠
 ///   int y;
 /// ```
 ///
@@ -478,7 +478,7 @@ b
 ///      ```
 /// 2) other list
 %%%%==
-/// 1. 
+/// 1.␠
 ///    > quote
 ///    > - deep
 ///

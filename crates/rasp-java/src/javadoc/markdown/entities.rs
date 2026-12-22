@@ -67,15 +67,17 @@ fn push_entity(output: &mut String, entity: &str) {
         });
         return;
     }
-    let known = || {
-        ENTITIES
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .find_map(|(known, value)| (known == name).then_some(value))
-    };
-    output.push_str(match name {
-        "NewLine" => "\n",
-        "mdash" => "\u{2014}",
-        _ => known().unwrap_or(entity),
-    });
+    let code_points = ENTITIES
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find_map(|(known, value)| (known == name).then_some(value));
+    match code_points {
+        Some(code_points) => output.extend(
+            code_points
+                .split(' ')
+                .filter_map(|code| u32::from_str_radix(code, 16).ok())
+                .filter_map(char::from_u32),
+        ),
+        None => output.push_str(entity),
+    }
 }

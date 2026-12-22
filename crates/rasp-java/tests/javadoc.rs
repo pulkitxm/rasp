@@ -6,8 +6,8 @@ struct Case {
     name: &'static str,
     indent: usize,
     width: usize,
-    input: &'static str,
-    expected: &'static str,
+    input: String,
+    expected: String,
 }
 
 fn cases() -> Vec<Case> {
@@ -24,8 +24,8 @@ fn cases() -> Vec<Case> {
                 name,
                 indent,
                 width,
-                input,
-                expected: expected.trim_end_matches('\n'),
+                input: input.replace('␠', " "),
+                expected: expected.trim_end_matches('\n').replace('␠', " "),
             }
         })
         .collect()
@@ -36,7 +36,7 @@ fn formats_like_the_original() {
     let cases = cases();
     assert!(cases.len() >= 38);
     for case in cases {
-        let actual = try_format_javadoc(case.input, case.indent, case.width);
+        let actual = try_format_javadoc(&case.input, case.indent, case.width);
         let actual = actual.as_deref().unwrap_or("(crash)");
         assert_eq!(actual, case.expected, "{}", case.name);
     }
