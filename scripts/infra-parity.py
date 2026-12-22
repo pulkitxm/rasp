@@ -264,9 +264,6 @@ def rasp_format(kind, folder, tools):
         unstable.append("the exit code")
     shown = (first.stdout + first.stderr).decode(errors="replace")
     known = set(paths)
-    listed = run([tools["rasp"], "fmt", "--no-cache", "--check", "."], folder / "source", 300, **env)
-    shown_before = (listed.stdout + listed.stderr).decode(errors="replace") if listed else ""
-    touched = set(re.findall(r"(?m)^(?:would reformat|failed) (.+?)  ", shown_before))
     places = {
         path: [int(line or 0), int(column or 0)]
         for path, line, column in re.findall(r"(?m)^failed (.+?)  (?:(\d+):(\d+): )?", shown)
@@ -279,6 +276,24 @@ def syntax_error(path, place, folder, tools):
     got = run([tools["buf"], "build", folder / "source" / path, "--error-format=json", "-o", os.devnull], folder, 60)
     rows = [json.loads(line) for line in got.stderr.decode(errors="replace").splitlines() if line.startswith("{")]
     return any([row.get("start_line", 1), row.get("start_column", 1)] == place for row in rows)
+
+
+def cause_of(kind, path, folder, want, got, tools):
+    if (got / path).read_bytes() == (folder / "source" / path).read_bytes():
+        run([tools["rasp"], "fmt", "--no-cache", path], got, 60, RASP_OFFLINE="1", RASP_CACHE_DIR=tools["cache"])
+        if (want / path).read_bytes() == (got / path).read_bytes():
+            return "identical when named, in a folder or with a name that rasp skips"
+    again = folder / "again" / path
+    again.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(want / path, again)
+    for _ in range(4):
+        if kind == "terraform":
+            run([tools["terraform"], "fmt", "-no-color", again], folder, 60)
+        else:
+            run([tools["buf"], "format", "-w", again], folder, 60)
+        if again.read_bytes() == (got / path).read_bytes():
+            return "the official tool needs more runs for the same result"
+    return "different"
 
 
 def compare_format(kind, folder, tools, report):
@@ -300,8 +315,10 @@ def compare_format(kind, folder, tools, report):
         elif (want / path).read_bytes() == (got / path).read_bytes():
             counts["identical"] += 1
         else:
-            counts["different"] += 1
-            differences.append(["different", path])
+            cause = cause_of(kind, path, folder, want, got, tools)
+            counts[cause] += 1
+            if cause == "different":
+                differences.append([cause, path])
     differences += [["unstable", path] for path in rasp["unstable"]]
     counts["unstable"] += len(rasp["unstable"])
     report["format"] = {
