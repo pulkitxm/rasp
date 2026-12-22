@@ -82,14 +82,14 @@ pub(crate) static GOOGLE_JAVA_FORMAT: Tool = Tool {
     env: "RASP_GOOGLE_JAVA_FORMAT",
     assets: &[
         Asset {
-            target: "linux-x86_64",
+            target: "linux-gnu-x86_64",
             url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_linux-x86-64",
             sha256: "c351f587e6dd1f11836be7296894ea2ab3bd91847dbd14101f4f04d390380fe9",
             archive: Archive::Raw,
             member: "",
         },
         Asset {
-            target: "linux-aarch64",
+            target: "linux-gnu-aarch64",
             url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_linux-arm64",
             sha256: "3193ae2e3a32634a45effc9f575005e7adf202699ab4d9d6488ff1a715588d10",
             archive: Archive::Raw,
@@ -385,8 +385,7 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
     if !output.status.success() {
         bail!(
             "{}",
-            String::from_utf8_lossy(&output.stderr)
-                .trim()
+            super::message::message(&String::from_utf8_lossy(&output.stderr))
                 .replace("<stdin>", &path.display().to_string())
         );
     }
@@ -430,16 +429,7 @@ fn format_range(
     let paths: Vec<&Path> = files.iter().map(|(path, _)| *path).collect();
     let relative = mirror.relative.get(range.clone()).unwrap_or_default();
     let targets = mirror.targets.get(range).unwrap_or_default();
-    let chunk = match format_chunk(options, &mirror.cwd(), relative, &paths) {
-        Ok(chunk) => chunk,
-        Err(error) => {
-            let Some(stopped) = error.downcast_ref::<crate::child::Stopped>() else {
-                return Err(error);
-            };
-            return Ok(files.iter().map(|_| Err(stopped.clone().into())).collect());
-        }
-    };
-    let Some(mut errors) = chunk else {
+    let Some(mut errors) = format_chunk(options, &mirror.cwd(), relative, &paths)? else {
         return Ok(files
             .iter()
             .map(|(path, text)| format_styled(path, text, options))
@@ -470,7 +460,7 @@ fn format_chunk(
         &args,
         None,
         cwd,
-        crate::child::Limits::per_file(relative.len()),
+        crate::child::Limits::per_batch(relative.len()),
     )?;
     if output.status.success() {
         return Ok(Some(HashMap::new()));
