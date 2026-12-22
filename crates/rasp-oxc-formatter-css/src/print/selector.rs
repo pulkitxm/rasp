@@ -14,7 +14,7 @@ use oxc_css_parser::ast::{
     TypeSelector, WqName,
 };
 use oxc_formatter_core::{
-    FormatElement, Placeholder, PlaceholderPiece, arena_cow_str,
+    FormatElement, Placeholder, PlaceholderPiece, SourceText, arena_cow_str,
     builders::{group, hard_line_break, indent, soft_line_break, soft_line_break_or_space, text},
     write,
 };
@@ -169,12 +169,13 @@ fn write_relative_selector<'a>(
     complex: &ComplexSelector<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    let source = f.context().source_text();
     let flat_len: usize = complex
         .children
         .iter()
         .map(|child| match child {
             ComplexSelectorChild::CompoundSelector(compound) => {
-                compound.children.iter().map(selector_parts).sum()
+                compound.children.iter().map(|simple| selector_parts(simple, source)).sum()
             }
             ComplexSelectorChild::Combinator(_) => 1,
         })
@@ -204,7 +205,7 @@ fn write_relative_selector<'a>(
     }
 }
 
-fn selector_parts(simple: &SimpleSelector<'_>) -> usize {
+fn selector_parts(simple: &SimpleSelector<'_>, source: SourceText<'_>) -> usize {
     let (name, has_marker) = match simple {
         SimpleSelector::Class(class) => (Some(&class.name), true),
         SimpleSelector::Id(id) => (Some(&id.name), true),
@@ -212,10 +213,13 @@ fn selector_parts(simple: &SimpleSelector<'_>) -> usize {
         SimpleSelector::Type(TypeSelector::TagName(tag)) => (Some(&tag.name.name), false),
         _ => (None, true),
     };
-    let Some(InterpolableIdent::LessInterpolated(name)) = name else { return 1 };
+    let Some(name) = name else { return 1 };
+    let raw = source.text_for(&to_span(name.span()));
+    let escaped = raw.matches("\\.").count() + raw.matches("\\#").count();
+    let InterpolableIdent::LessInterpolated(name) = name else { return 1 + escaped };
     let is_static = |part: &_| matches!(part, LessInterpolatedIdentElement::Static(_));
     let interpolated = name.elements.iter().filter(|part| !is_static(part)).count();
-    interpolated + usize::from(has_marker || name.elements.first().is_some_and(is_static))
+    escaped + interpolated + usize::from(has_marker || name.elements.first().is_some_and(is_static))
 }
 
 /// Mirrors Prettier's `selector-combinator`.
