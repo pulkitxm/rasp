@@ -1,8 +1,8 @@
 use indexmap::IndexSet;
 
 use crate::ast::Node;
+use crate::config::similar;
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::shared::name_similarity::find_similar_name;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 use crate::variables::{Assignment, Variable, Variables};
@@ -60,16 +60,19 @@ fn is_chained(node: Node<'_>) -> bool {
     })
 }
 
-fn similar_name<'a>(variables: &Variables<'a>, variable: &Variable<'a>) -> Option<&'a str> {
+fn similar_name<'a>(variables: &Variables<'a>, variable: &Variable<'a>) -> Option<String> {
     let nodes = variables.scopes[variable.scope].nodes();
     let calls = nodes
         .into_iter()
         .filter(|n| n.is(Kind::Send) && n.receiver().is_none() && !n.has_arguments())
         .map(Node::method_name);
-    let names: IndexSet<_> = calls
+    let names: IndexSet<&str> = calls
         .chain(variables.of_scope(variable.scope).map(|other| other.name))
         .collect();
-    find_similar_name(variable.name, names)
+    let names: Vec<&str> = names.into_iter().collect();
+    similar::corrections(variable.name, &names)
+        .into_iter()
+        .next()
 }
 
 fn is_return_value<'a>(variables: &Variables<'a>, variable: &Variable<'a>, node: Node<'a>) -> bool {

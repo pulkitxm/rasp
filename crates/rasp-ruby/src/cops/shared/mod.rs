@@ -15,7 +15,6 @@ pub mod literal_brace_layout;
 pub mod magic_comment;
 pub mod multiline_element;
 pub mod multiline_expression;
-pub mod name_similarity;
 pub mod nil_methods;
 pub mod preceding_following_alignment;
 pub mod punctuation;
