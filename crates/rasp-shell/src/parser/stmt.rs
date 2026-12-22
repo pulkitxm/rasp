@@ -366,8 +366,7 @@ impl Parser<'_> {
         }
         let name = self.new_literal(self.pos, self.val.clone());
         self.next()?;
-        let test = self.loose && name.value == "[";
-        if self.tok == Token::LeftParen && !test && (!self.is_zsh() || self.r == ')') {
+        if self.tok == Token::LeftParen && (!self.is_zsh() || self.r == ')') {
             self.next()?;
             self.follow(name.pos, "foo(", Token::RightParen)?;
             if !self.valid_func_name(&name.value) {
@@ -491,9 +490,6 @@ impl Parser<'_> {
             if self.tok == Token::LitWord && args.is_empty() && self.is_decl_keyword() {
                 check_inline_assigns(&assigns)?;
                 return self.decl_clause(stmt, assigns);
-            }
-            if self.loose_paren(&mut args)? {
-                continue;
             }
             match self.tok {
                 Token::RightParen if self.quote != quote::SUB_CMD => {

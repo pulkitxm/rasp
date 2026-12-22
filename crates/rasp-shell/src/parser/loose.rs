@@ -133,28 +133,4 @@ impl Parser<'_> {
         }
         Ok(())
     }
-
-    pub(super) fn loose_paren(&mut self, args: &mut Vec<Word>) -> Res<bool> {
-        let text = match self.tok {
-            Token::LeftParen => "(",
-            Token::RightParen => ")",
-            _ => return Ok(false),
-        };
-        let bracket = args
-            .first()
-            .and_then(Word::lit)
-            .is_some_and(|name| name == "[");
-        if !self.loose || !bracket {
-            return Ok(false);
-        }
-        args.push(Word {
-            parts: vec![WordPart::Lit(Lit {
-                pos: self.pos,
-                end: self.pos.add_len(1),
-                value: text.to_owned(),
-            })],
-        });
-        self.next()?;
-        Ok(true)
-    }
 }

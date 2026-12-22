@@ -250,6 +250,7 @@ impl Reader {
                 _ = self.space();
                 if self.peek() == Some(';') && self.look(1) != Some(';') {
                     self.note_at(1045, self.at);
+                    self.blank(self.at, self.at + 1);
                     self.at += 1;
                 } else {
                     self.at = after;

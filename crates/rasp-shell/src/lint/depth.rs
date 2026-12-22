@@ -7,6 +7,7 @@ use crate::ast::{ArithmExpr, CallExpr, Command, Stmt, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
+const OPTIONS: usize = 16;
 const TOP: usize = 2;
 
 #[derive(Clone, Copy, Default)]
@@ -102,9 +103,30 @@ impl Builder<'_, '_> {
         };
         let extra = self.extra.get(id).copied().unwrap_or_default();
         Level {
-            depth: above.depth + step + extra,
+            depth: above.depth + step + extra - if self.times_option(id) { 3 } else { 0 },
             flat,
         }
+    }
+
+    fn times_option(&self, id: Id) -> bool {
+        let tree = self.tree;
+        let dashed = |id: Id| {
+            matches!(tree.node(id), Node::Word(_)) && tree.text(tree.span(id)).starts_with('-')
+        };
+        let Some(call) = tree.parent(id).filter(|_| dashed(id)) else {
+            return false;
+        };
+        let timed = tree
+            .parent(call)
+            .and_then(|stmt| tree.parent(stmt))
+            .is_some_and(|id| matches!(tree.node(id), Node::Command(Command::Time(_))));
+        timed
+            && matches!(tree.node(call), Node::Command(Command::Call(_)))
+            && tree
+                .children(call)
+                .take(OPTIONS)
+                .take_while(|child| dashed(*child))
+                .any(|child| child == id)
     }
 
     fn is_body(&self, id: Id) -> bool {

@@ -136,7 +136,13 @@ fn ignored(lint: &mut Lint<'_, '_>, id: Id) {
 
 fn report_ignored(lint: &mut Lint<'_, '_>, id: Id) {
     let start = lint.tree.span(id).0;
-    let stop = lint.tree.statement(id).1;
+    let rest = lint.tree.src.get(start + 1..).unwrap_or_default();
+    let again = rest.trim_start_matches([' ', '\t']);
+    let stop = if again.starts_with("! ") {
+        lint.tree.src.len() - again.len() + 1
+    } else {
+        lint.tree.statement(id).1
+    };
     let fix = vec![
         Edit::head(start, 1, "", lint.mark(id)),
         Edit::tail(stop, 0, " && exit 1", lint.mark(id) + 1),
