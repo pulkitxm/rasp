@@ -9,6 +9,7 @@ pub mod end_alignment;
 pub mod endless_method;
 pub mod first_element_line_break;
 pub mod flow;
+pub mod frozen_string_literal;
 pub mod hash_alignment_styles;
 pub mod heredoc;
 pub mod line_breakable;

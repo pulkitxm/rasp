@@ -186,6 +186,15 @@ pub fn is_comment_line(line: &str) -> bool {
 }
 
 #[must_use]
+pub fn split<'t>(text: &'t str, separator: &str) -> Vec<&'t str> {
+    let mut parts: Vec<_> = text.split(separator).collect();
+    while parts.last().is_some_and(|part| part.is_empty()) {
+        parts.pop();
+    }
+    parts
+}
+
+#[must_use]
 pub fn contents_range<'a>(node: Node<'a>) -> Option<Range<'a>> {
     let (begin, end) = (node.loc_begin()?, node.loc_end()?);
     Some(begin.src.range(begin.end_pos(), end.begin_pos()))
