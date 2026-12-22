@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
+use serde_yaml_ng::Value;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
@@ -108,19 +109,36 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 const LONGEST_SCRIPT: usize = 65_000;
 
 fn has_long_script(file: &Path) -> bool {
-    std::fs::read_to_string(file)
-        .ok()
-        .filter(|text| text.len() > LONGEST_SCRIPT)
-        .and_then(|text| serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text).ok())
-        .is_some_and(|workflow| {
-            let jobs = workflow.get("jobs").and_then(|jobs| jobs.as_mapping());
-            jobs.into_iter()
-                .flat_map(|jobs| jobs.values())
-                .filter_map(|job| job.get("steps")?.as_sequence())
-                .flatten()
-                .filter_map(|step| step.get("run")?.as_str())
-                .any(|script| script.len() > LONGEST_SCRIPT)
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return false;
+    };
+    if text.len() <= LONGEST_SCRIPT {
+        return false;
+    }
+    let text = text.trim_start_matches('\u{feff}');
+    let Ok(workflow) = serde_yaml_ng::from_str::<Value>(text) else {
+        return true;
+    };
+    let shell = default_shell(&workflow);
+    let jobs = workflow.get("jobs").and_then(Value::as_mapping);
+    jobs.into_iter().flat_map(|jobs| jobs.values()).any(|job| {
+        let shell = default_shell(job).or(shell);
+        let steps = job.get("steps").and_then(Value::as_sequence);
+        steps.into_iter().flatten().any(|step| {
+            let own = step.get("shell").and_then(Value::as_str);
+            let script = step.get("run").and_then(Value::as_str);
+            script.is_some_and(|script| script.len() > LONGEST_SCRIPT)
+                && own.or(shell).is_none_or(is_checked_shell)
         })
+    })
+}
+
+fn default_shell(level: &Value) -> Option<&str> {
+    level.get("defaults")?.get("run")?.get("shell")?.as_str()
+}
+
+fn is_checked_shell(shell: &str) -> bool {
+    matches!(shell.split(' ').next(), Some("sh" | "bash"))
 }
 
 fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Found>> {

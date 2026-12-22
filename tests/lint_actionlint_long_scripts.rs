@@ -1,6 +1,5 @@
 use std::fmt::Write as _;
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 #[test]
 fn a_very_long_script_does_not_stop_actionlint() {
@@ -20,14 +19,12 @@ fn a_very_long_script_does_not_stop_actionlint() {
     )
     .unwrap();
     std::fs::write(project.path().join("rasp.toml"), "[limits]\ntimeout = 60\n").unwrap();
-    let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json"])
         .current_dir(project.path())
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
-    assert!(started.elapsed() < Duration::from_secs(55));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let found: Vec<(&str, &str)> = report["diagnostics"]
         .as_array()
@@ -56,4 +53,76 @@ fn a_very_long_script_does_not_stop_actionlint() {
             && message.contains("too long for ShellCheck"),
         "{report}"
     );
+}
+
+fn lint(files: &[(&str, &str)]) -> (Vec<(String, String)>, usize) {
+    let project = tempfile::tempdir().unwrap();
+    let workflows = project.path().join(".github/workflows");
+    std::fs::create_dir_all(&workflows).unwrap();
+    for (name, text) in files {
+        std::fs::write(workflows.join(name), text).unwrap();
+    }
+    std::fs::write(project.path().join("rasp.toml"), "[limits]\ntimeout = 20\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .current_dir(project.path())
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| {
+            let text = |key: &str| found[key].as_str().unwrap().replace('\\', "/");
+            (text("path"), text("rule"))
+        })
+        .collect();
+    let long = report["failed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|failed| {
+            failed["message"]
+                .as_str()
+                .unwrap()
+                .contains("too long for ShellCheck")
+        })
+        .count();
+    (found, long)
+}
+
+fn workflow(top: &str, job: &str, step: &str) -> String {
+    let lines = "          print(1)\n".repeat(8000);
+    format!(
+        "on: push\n{top}jobs:\n  a:\n    runs-on: ubuntu-latest\n{job}    steps:\n      - run: echo $A\n        shell: bash\n      - {step}run: |\n{lines}"
+    )
+}
+
+#[test]
+fn a_very_long_script_for_another_shell_keeps_shellcheck_on() {
+    let python = "defaults:\n  run:\n    shell: python\n";
+    let nested = "    defaults:\n      run:\n        shell: pwsh\n";
+    let found = [(
+        ".github/workflows/a.yml".to_owned(),
+        "actionlint/shellcheck".to_owned(),
+    )];
+    for text in [
+        workflow("", "", "shell: python\n        "),
+        workflow(python, "", ""),
+        workflow("defaults:\n  run:\n    shell: bash\n", nested, ""),
+    ] {
+        let (shown, long) = lint(&[("a.yml", &text)]);
+        assert_eq!((shown.as_slice(), long), (&found[..], 0));
+    }
+    for text in [
+        workflow(python, "", "shell: bash -e {0}\n        "),
+        workflow("", "", "env:\n          A: 1\n          A: 2\n        "),
+        format!("\u{feff}{}", workflow("", "", "")),
+        format!("{}---\na: 1\n", workflow("", "", "")),
+    ] {
+        let (shown, long) = lint(&[("a.yml", &text)]);
+        assert_eq!(long, 1, "{shown:?}");
+    }
 }

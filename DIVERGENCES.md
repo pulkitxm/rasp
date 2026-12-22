@@ -170,7 +170,7 @@ text: |
   {{ .Values.text | nindent 8 }}
 ```
 
-YAML reads a backslash in the first password as it is, and in the second as the start of an escape sequence. rasp formats `Chart.yaml` and the values files and leaves the templates as written.
+YAML reads a backslash in the first password as it is, and in the second as the start of an escape sequence. rasp formats `Chart.yaml` and the values files and leaves the templates as written. This holds for every file in that folder, whatever its extension, except Python files.
 
 ## Swift: the line after a shebang stays on its own line
 
@@ -316,7 +316,7 @@ A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript
 }
 ```
 
-The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written.
+The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written when it holds one expression and no semicolon at its end.
 
 ## PHP: the project's oldest PHP version decides the syntax
 
