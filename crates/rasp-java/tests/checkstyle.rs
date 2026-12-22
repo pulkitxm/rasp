@@ -3,25 +3,7 @@ use std::path::Path;
 
 use rasp_java::lint::checkstyle;
 
-const DONE: [&str; 17] = [
-    "AvoidEscapedUnicodeCharacters",
-    "BoxComments",
-    "EmptyCatchBlock",
-    "FallThrough",
-    "FileTabCharacter",
-    "GoogleRightCurly",
-    "IllegalTokenText",
-    "LeftCurlyEol",
-    "LeftCurlyNl",
-    "LineLength",
-    "MissingSwitchDefault",
-    "NeedBraces",
-    "OneStatementPerLine",
-    "TodoFormat",
-    "UpperEll",
-    "noTrailingWhitespace",
-    "whitespaceCharactersMustBeEscaped",
-];
+const OPEN: [&str; 2] = ["CommentsIndentation", "Indentation"];
 
 #[test]
 fn findings_are_those_of_the_official_tool() {
@@ -43,14 +25,14 @@ fn findings_are_those_of_the_official_tool() {
         let is_done = |line: &String| {
             line.rsplit(' ')
                 .next()
-                .is_some_and(|rule| DONE.contains(&rule))
+                .is_some_and(|rule| !OPEN.contains(&rule))
         };
         let expected: BTreeSet<String> = expected
             .lines()
             .map(str::to_owned)
             .filter(is_done)
             .collect();
-        let found: BTreeSet<String> = checkstyle::check(name, &source)
+        let found: BTreeSet<String> = checkstyle::check(&format!("cases/{name}"), &source)
             .expect("the case parses")
             .iter()
             .map(|found| {
