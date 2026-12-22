@@ -997,7 +997,16 @@ fn is_commonjs_or_amd_call(
     match ident.name.as_str() {
         "require" => {
             let first_argument = &arguments[0];
-            if f.comments().has_comment_before(first_argument.span().start) {
+            let first_end = first_argument.span().end;
+            let next_start =
+                arguments.get(1).map_or(call.span.end, |argument| argument.span().start);
+            if f.comments().has_comment_before(first_argument.span().start)
+                || f.comments().comments_in_range(first_end, next_start).iter().any(|comment| {
+                    comment.followed_by_newline()
+                        || arguments.len() == 1
+                        || comment.span.end < f.source_text().next_comma(first_end)
+                })
+            {
                 return false;
             }
             match arguments.len() {

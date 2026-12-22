@@ -226,6 +226,44 @@ export * as /* c */ f /* e */ from // f
  'b';
 ";
 
+const COMMENTS_IN_MEMBERS: &str = "f(ellipse, vec // é
+.x);
+b // b
+.x.y;
+a.b // c
+.c();
+a. // d
+b;
+a // e
+[b];
+if (this // f
+.options.radius) {}
+x(y() // g
+.b.c);
+";
+
+const COMMENTS_IN_ARGUMENTS: &str = "require('x' // a
+);
+require('x' /* b */);
+require('x', // c
+ b);
+require('x', /* d */ b);
+require(['a'], // e
+ function () {});
+new Error( // f
+ 'x');
+new Error // g
+('x');
+new Error( // h
+ );
+new Error( // i
+ 'x', // é
+ function() { a });
+new (foo( // j
+ 1))( // k
+ 2);
+";
+
 const COMMENTS_THAT_PRETTIER_MERGES: &str = "interface A { a? // one
 : B; /**
  * two
@@ -380,6 +418,16 @@ fn a_comment_at_the_end_of_a_line_behind_a_key_goes_above_the_property() {
 #[test]
 fn a_comment_behind_the_braces_of_an_import_stays_with_the_last_name() {
     assert_matches_prettier("specifiers.ts", COMMENTS_AROUND_SPECIFIERS);
+}
+
+#[test]
+fn a_property_follows_a_line_comment_on_the_next_line() {
+    assert_matches_prettier("members.js", COMMENTS_IN_MEMBERS);
+}
+
+#[test]
+fn a_comment_in_the_arguments_stays_with_its_argument() {
+    assert_matches_prettier("arguments.js", COMMENTS_IN_ARGUMENTS);
 }
 
 fn assert_formats_to(name: &str, text: &str, expected: &str) {
