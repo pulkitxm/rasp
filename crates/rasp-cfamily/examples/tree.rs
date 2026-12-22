@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [mode, from, want, threads] = args.as_slice() else {
-        eprintln!("usage: tree once|settled FROM WANT THREADS < files");
+        println!("usage: tree once|settled FROM WANT THREADS < files");
         std::process::exit(2);
     };
     let files: Vec<String> = std::io::stdin()

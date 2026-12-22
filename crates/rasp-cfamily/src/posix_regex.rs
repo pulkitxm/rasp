@@ -1,5 +1,7 @@
 /*! POSIX extended regular expressions with the rules of `llvm/lib/Support/regcomp.c` of LLVM
 23.1.8, translated to the syntax of the `regex` crate.
+That file is derived from the regular expressions of Henry Spencer and the University of
+California, see LICENSE-REGEX.
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 

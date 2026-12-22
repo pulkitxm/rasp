@@ -1,7 +1,9 @@
 import argparse
 import base64
 import hashlib
+import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -47,7 +49,15 @@ def metadata(version: str) -> str:
     )
 
 
-def build(version: str, binary: Path, tag: str, out: Path) -> Path:
+def third_party_notices() -> bytes:
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "THIRD-PARTY-NOTICES"
+        script = ROOT / "scripts/third-party-notices.py"
+        subprocess.run([sys.executable, script, out], check=True)
+        return out.read_bytes()
+
+
+def build(version: str, binary: Path, tag: str, out: Path, notices: bytes) -> Path:
     name = "rasp.exe" if binary.name.endswith(".exe") else "rasp"
     info = f"rasp_cli-{version}.dist-info"
     entries = [
@@ -59,6 +69,7 @@ def build(version: str, binary: Path, tag: str, out: Path) -> Path:
             0o644,
         ),
         (f"{info}/licenses/LICENSE", (ROOT / "LICENSE").read_bytes(), 0o644),
+        (f"{info}/licenses/THIRD-PARTY-NOTICES", notices, 0o644),
     ]
     record = "".join(
         f"{path},{digest(data)},{len(data)}\n" for path, data, _ in entries
@@ -85,12 +96,13 @@ def main() -> int:
     version = args.version.removeprefix("v")
     args.out.mkdir(parents=True, exist_ok=True)
     assets = args.only or list(PLATFORMS)
+    notices = third_party_notices()
     for asset in assets:
         binary = args.binaries / asset
         if asset not in PLATFORMS or not binary.is_file():
             print(f"build-wheels: no {asset} in {args.binaries}", file=sys.stderr)
             return 1
-        print(build(version, binary, PLATFORMS[asset], args.out))
+        print(build(version, binary, PLATFORMS[asset], args.out, notices))
     return 0
 
 

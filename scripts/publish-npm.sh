@@ -9,6 +9,8 @@ trap 'rm -rf "$work"' EXIT
 
 "$root/scripts/fetch-binaries.sh" "v${version}" "$work/bin"
 
+python3 "$root/scripts/third-party-notices.py" "$work/THIRD-PARTY-NOTICES"
+
 publish() {
   local name
   name="$(node -p "require('$1/package.json').name")"
@@ -30,6 +32,7 @@ while read -r suffix target os cpu exe; do
   dir="$work/pkg-$suffix"
   mkdir -p "$dir/bin"
   install -m 755 "$work/bin/$target/rasp$exe" "$dir/bin/rasp$exe"
+  cp "$root/LICENSE" "$work/THIRD-PARTY-NOTICES" "$dir/"
   cat >"$dir/package.json" <<JSON
 {
   "name": "@pulkitxm/rasp-$suffix",
@@ -40,7 +43,7 @@ while read -r suffix target os cpu exe; do
   "license": "MIT",
   "os": ["$os"],
   "cpu": ["$cpu"],
-  "files": ["bin"],
+  "files": ["bin", "THIRD-PARTY-NOTICES"],
   "preferUnplugged": true
 }
 JSON

@@ -55,6 +55,13 @@ esac
   exit 1
 }
 
+for notice in LICENSE THIRD-PARTY-NOTICES; do
+  [ -s "$work/bin/$notice" ] || {
+    echo "release-smoke: $archive does not contain $notice" >&2
+    exit 1
+  }
+done
+
 cp -R "$fixture/." "$work/project/"
 cd "$work/project" || exit 2
 git init -q .
