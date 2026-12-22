@@ -11,7 +11,8 @@ use std::process::Command;
 
 use rasp_shell::{Insertion, Severity, lint};
 
-const BLANK_BEFORE_END: &str = "\u{2420}\n";
+const BLANK: char = '\u{2420}';
+const DASH: char = '\u{2425}';
 
 struct Case {
     name: String,
@@ -25,7 +26,8 @@ struct Case {
 fn cases(path: &Path) -> Vec<Case> {
     let text = std::fs::read_to_string(path)
         .expect("case file")
-        .replace(BLANK_BEFORE_END, " \n");
+        .replace(BLANK, " ")
+        .replace(DASH, "\u{2014}");
     text.split("=== ")
         .skip(1)
         .map(|case| {
