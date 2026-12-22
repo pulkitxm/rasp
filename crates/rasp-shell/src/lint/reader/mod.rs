@@ -49,7 +49,9 @@ struct Text {
     offsets: Vec<usize>,
 }
 
-const UNREAD: [u16; 8] = [1001, 1012, 1037, 1087, 1090, 1091, 1102, 1105];
+const UNREAD: [u16; 11] = [
+    1001, 1012, 1037, 1063, 1087, 1090, 1091, 1102, 1105, 1107, 1125,
+];
 
 struct Reader {
     text: Text,

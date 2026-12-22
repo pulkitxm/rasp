@@ -145,7 +145,7 @@ impl Reader {
         match key.as_str() {
             "disable" => self.disabled_codes(marks),
             "enable" => {
-                let value = self.setting();
+                let value = self.setting(false);
                 self.directives
                     .enabled
                     .extend(value.split(',').map(str::to_owned));
@@ -158,13 +158,13 @@ impl Reader {
             }
             _ => {
                 self.note_at(1107, start);
-                drop(self.setting());
+                drop(self.setting(false));
                 Ok(())
             }
         }
     }
 
-    fn setting(&mut self) -> String {
+    fn setting(&mut self, returns: bool) -> String {
         if let Some(quote @ ('"' | '\'')) = self.peek() {
             let start = self.at + 1;
             let length = self
@@ -179,13 +179,13 @@ impl Reader {
             }
         }
         let start = self.at;
-        _ = self.eat_while(|c| !c.is_whitespace());
+        _ = self.eat_while(|c| !matches!(c, ' ' | '\t' | '\n') && (returns || c != '\r'));
         self.slice(start, self.at).iter().collect()
     }
 
     fn named_setting(&mut self, key: &str, marks: &mut Marks, whole_file: bool) -> Res<()> {
         let start = self.at;
-        let value = self.setting();
+        let value = self.setting(true);
         if value.is_empty() {
             return Err(self.fail());
         }
@@ -207,7 +207,7 @@ impl Reader {
 
     fn switch(&mut self, key: &str) {
         let start = self.at;
-        let value = self.setting();
+        let value = self.setting(false);
         let external = key == "external-sources";
         if !matches!(value.as_str(), "true" | "false") {
             self.note_at(if external { 1145 } else { 1146 }, start);
@@ -230,6 +230,7 @@ impl Reader {
                 break;
             }
             let Some(mark) = range(&text) else {
+                _ = self.eat_while(|c| c.is_ascii_alphanumeric() || c == ',');
                 return Err(self.fail());
             };
             marks.codes.push(mark);

@@ -1,10 +1,176 @@
 use super::command::SWALLOWED;
 use super::word::{Word, ends_word};
-use super::{Reader, Res, is_space};
+use super::{Reader, Res, is_name, is_name_start, is_space};
 
-const COMMANDS: [&str; 24] = [
-    "awk", "cat", "command", "cut", "echo", "egrep", "exec", "fgrep", "find", "grep", "head", "ls",
-    "printf", "ps", "sed", "sort", "tail", "test", "tr", "uniq", "wc", "xargs", "[", "[[",
+const COMMANDS: [&str; 168] = [
+    "admin",
+    "alias",
+    "ar",
+    "asa",
+    "at",
+    "awk",
+    "basename",
+    "batch",
+    "bc",
+    "bg",
+    "break",
+    "c99",
+    "cal",
+    "cat",
+    "cd",
+    "cflow",
+    "chgrp",
+    "chmod",
+    "chown",
+    "cksum",
+    "cmp",
+    "comm",
+    "command",
+    "compress",
+    "continue",
+    "cp",
+    "crontab",
+    "csplit",
+    "ctags",
+    "cut",
+    "cxref",
+    "date",
+    "dd",
+    "delta",
+    "df",
+    "diff",
+    "dirname",
+    "dot",
+    "du",
+    "echo",
+    "ed",
+    "egrep",
+    "env",
+    "eval",
+    "ex",
+    "exec",
+    "exit",
+    "expand",
+    "export",
+    "expr",
+    "fc",
+    "fg",
+    "fgrep",
+    "file",
+    "find",
+    "fold",
+    "fuser",
+    "gencat",
+    "get",
+    "getconf",
+    "getopts",
+    "gettext",
+    "grep",
+    "hash",
+    "head",
+    "iconv",
+    "ipcrm",
+    "ipcs",
+    "jobs",
+    "join",
+    "kill",
+    "lex",
+    "link",
+    "ln",
+    "locale",
+    "localedef",
+    "logger",
+    "logname",
+    "lp",
+    "ls",
+    "m4",
+    "mailx",
+    "make",
+    "man",
+    "mesg",
+    "mkdir",
+    "mkfifo",
+    "more",
+    "msgfmt",
+    "mv",
+    "newgrp",
+    "ngettext",
+    "nice",
+    "nl",
+    "nm",
+    "nohup",
+    "od",
+    "paste",
+    "patch",
+    "pathchk",
+    "pax",
+    "pr",
+    "printf",
+    "prs",
+    "ps",
+    "pwd",
+    "read",
+    "readlink",
+    "readonly",
+    "realpath",
+    "renice",
+    "return",
+    "rm",
+    "rmdel",
+    "rmdir",
+    "sact",
+    "sccs",
+    "sed",
+    "set",
+    "sh",
+    "shift",
+    "sleep",
+    "sort",
+    "split",
+    "strings",
+    "strip",
+    "stty",
+    "tabs",
+    "tail",
+    "talk",
+    "tee",
+    "test",
+    "time",
+    "timeout",
+    "times",
+    "touch",
+    "tput",
+    "tr",
+    "trap",
+    "tsort",
+    "tty",
+    "type",
+    "ulimit",
+    "umask",
+    "unalias",
+    "uname",
+    "uncompress",
+    "unexpand",
+    "unget",
+    "uniq",
+    "unlink",
+    "unset",
+    "uucp",
+    "uudecode",
+    "uuencode",
+    "uustat",
+    "uux",
+    "val",
+    "vi",
+    "wait",
+    "wc",
+    "what",
+    "who",
+    "write",
+    "xargs",
+    "xgettext",
+    "yacc",
+    "zcat",
 ];
 
 const fn is_dash(c: char) -> bool {
@@ -28,7 +194,7 @@ impl Reader {
         } else {
             self.command_in_test();
             self.alternatives(double)?;
-            _ = self.test_space(double)?;
+            self.space_after_operand(double)?;
         }
         if self.peek() != Some(']') {
             return Err(self.fail_at(self.at));
@@ -48,7 +214,8 @@ impl Reader {
 
     fn command_in_test(&mut self) {
         let word: String = self.rest().iter().take_while(|c| !ends_word(**c)).collect();
-        if COMMANDS.contains(&word.as_str()) && !word.starts_with('[') {
+        let spaced = self.look(word.chars().count()).is_some_and(is_space);
+        if spaced && COMMANDS.contains(&word.as_str()) {
             self.note_at(1014, self.at);
         }
         if self.peek() == Some('[') {
@@ -58,30 +225,39 @@ impl Reader {
 
     fn test_space(&mut self, double: bool) -> Res<bool> {
         let start = self.at;
-        let mut commented = false;
+        self.test_lines(double, Some(start))?;
+        Ok(self.at > start)
+    }
+
+    fn space_after_operand(&mut self, double: bool) -> Res<()> {
+        self.test_lines(double, None)
+    }
+
+    fn test_lines(&mut self, double: bool, start: Option<usize>) -> Res<()> {
+        let mut first = !double;
         loop {
             _ = self.space();
             if self.comment() {
-                commented = true;
                 continue;
             }
             if self.peek() != Some('\n') {
-                break;
+                return Ok(());
             }
-            if !double {
-                self.note_at(1080, if commented { start } else { self.at });
+            if first {
+                self.note_at(1080, start.unwrap_or(self.at));
+                first = false;
             }
             _ = self.newline()?;
         }
-        Ok(self.at > start)
     }
 
     fn alternatives(&mut self, double: bool) -> Res<()> {
         loop {
             self.negated(double)?;
-            _ = self.test_space(double)?;
+            self.space_after_operand(double)?;
             let joined = self.eat("&&") || self.eat("||") || self.joins();
             if !joined {
+                self.sum_in_test();
                 return Ok(());
             }
             _ = self.test_space(double)?;
@@ -121,6 +297,7 @@ impl Reader {
         }
         let left = self.operand_word(double)?;
         self.glued_equals(left);
+        self.glued_operator(left);
         let before = self.at;
         _ = self.space();
         if self.newline_ahead() {
@@ -130,6 +307,57 @@ impl Reader {
             return Ok(());
         }
         self.binary(double)
+    }
+
+    fn glued_operator(&mut self, left: Word) {
+        let word = self.slice(left.start, left.stop);
+        let text: String = word.iter().collect();
+        let glued = ["-eq", "-ne", "-lt", "-gt", "-le", "-ge", "=~"]
+            .iter()
+            .any(|op| text.len() > op.len() && text.ends_with(op));
+        if !glued {
+            return;
+        }
+        self.note(1108, self.literal_tail(left), left.stop);
+    }
+
+    fn literal_tail(&self, word: Word) -> usize {
+        let chars = self.slice(word.start, word.stop);
+        let plain = chars
+            .iter()
+            .rev()
+            .take_while(|c| !"$\"'`}{*!?@+".contains(**c))
+            .count();
+        let tail = word.stop - plain;
+        let expansion = plain < chars.len() && self.char_at(tail - 1) == Some('$');
+        if !expansion {
+            return tail;
+        }
+        let name = chars.iter().skip(chars.len() - plain);
+        if self.char_at(tail).is_some_and(is_name_start) {
+            tail + name.take_while(|c| is_name(**c)).count()
+        } else {
+            tail + 1
+        }
+    }
+
+    fn sum_in_test(&mut self) {
+        let sum = match self.peek() {
+            Some('-') => self.look(1).is_some_and(is_space),
+            Some('+' | '*' | '/' | '%') => true,
+            _ => false,
+        };
+        if sum {
+            self.note_at(1076, self.at);
+        }
+    }
+
+    fn whole_operand(&mut self, double: bool) -> Res<Word> {
+        let word = self.operand_word(double)?;
+        if matches!(self.peek(), Some('<' | '>')) {
+            return Err(self.fail());
+        }
+        Ok(word)
     }
 
     fn glued_equals(&mut self, left: Word) {
@@ -174,6 +402,8 @@ impl Reader {
         let read = self.operand_word(double);
         if read.is_err() {
             self.note_at(1019, operand);
+        } else if matches!(self.peek(), Some('<' | '>')) {
+            return Err(self.fail());
         }
         read.map(|_| ())
     }
@@ -184,13 +414,15 @@ impl Reader {
             self.note_at(1035, self.at);
         }
         self.alternatives(double)?;
-        _ = self.test_space(double)?;
+        self.space_after_operand(double)?;
         let escaped = self.sees("\\)");
         if !escaped && self.peek() != Some(')') {
             return Err(self.fail());
         }
         self.bracket(double, escaped);
-        if !self.test_space(double)? && !double {
+        let after = self.at;
+        self.space_after_operand(double)?;
+        if self.at == after && !double {
             self.note_at(1035, self.at);
         }
         Ok(())
@@ -209,13 +441,7 @@ impl Reader {
         let op = self.at;
         let regex = self.sees("=~");
         if !self.comparison() {
-            if self
-                .peek()
-                .is_some_and(|c| matches!(c, '+' | '-' | '*' | '/' | '%'))
-                && self.look(1).is_some_and(is_space)
-            {
-                self.note_at(1076, op);
-            }
+            self.sum_in_test();
             let ahead = matches!(self.peek(), Some('-' | '"' | '\'')) && !self.sees_join();
             return if ahead {
                 Err(self.fail_at(op + 1))
@@ -240,7 +466,7 @@ impl Reader {
             self.note_at(1027, op);
             return Err(self.fail_at(operand + 1));
         }
-        let read = self.operand_word(double);
+        let read = self.whole_operand(double);
         if read.is_err() && self.at == operand {
             self.note_at(1027, op);
         }

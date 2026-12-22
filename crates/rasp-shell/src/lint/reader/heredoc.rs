@@ -74,6 +74,9 @@ impl Reader {
         }
         let strip = self.eat("-");
         _ = self.space();
+        if self.comment() {
+            return Err(self.fail());
+        }
         let start = self.at;
         let (backquotes, notes) = (self.backquotes.len(), self.notes.len());
         if self.word()?.is_empty() {

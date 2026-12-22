@@ -1,7 +1,55 @@
 use super::word::ends_word;
-use super::{Reader, Res, is_name, is_name_start, is_space};
+use super::{Fail, Reader, Res, is_name, is_name_start, is_space};
+
+pub(super) const CLOSING_WORDS: &[&str] = &["then", "elif", "else", "fi", "do", "done", "esac"];
 
 impl Reader {
+    fn tried(&self, words: &[&str]) -> usize {
+        words
+            .iter()
+            .map(|word| {
+                let same = self.rest().iter().zip(word.chars());
+                same.take_while(|(c, w)| c.eq_ignore_ascii_case(w)).count()
+            })
+            .max()
+            .unwrap_or_default()
+    }
+
+    fn follows_test(&self) -> bool {
+        let before = self.slice(0, self.at);
+        before.iter().rev().find(|c| !is_space(**c)) == Some(&']')
+    }
+
+    pub(super) fn miscased(&mut self, words: &[&str]) {
+        let word: String = self.rest().iter().take_while(|c| !ends_word(**c)).collect();
+        if words
+            .iter()
+            .any(|w| word != *w && word.eq_ignore_ascii_case(w))
+        {
+            self.note_at(1081, self.at);
+        }
+    }
+
+    fn stuck_near(&mut self, words: &[&str]) -> Fail {
+        let start = self.at;
+        let tested = self.follows_test();
+        if tested && (self.sees_keyword("else") || self.sees_keyword("elif")) {
+            return self.fail_at(start + 1);
+        }
+        if self.closing_word().is_some() || self.sees_directive() {
+            return self.stuck();
+        }
+        if self.eat("{") {
+            _ = self.space() || self.eat_while(is_name) > 0;
+            _ = self.comment();
+            return self.fail_at(self.at);
+        }
+        match self.tried(if tested { CLOSING_WORDS } else { words }) {
+            0 => self.stuck(),
+            tried => self.fail_at(start + tried),
+        }
+    }
+
     pub(super) fn compound(&mut self) -> Res<bool> {
         let start = self.at;
         match self.peek() {
@@ -137,7 +185,7 @@ impl Reader {
             if first {
                 self.note_at(1050, at);
             }
-            return Err(self.stuck());
+            return Err(self.stuck_near(&["then", "elif", "else", "fi", "esac"]));
         }
         if first {
             self.within(at, Self::then_body)
@@ -158,7 +206,12 @@ impl Reader {
     fn body(&mut self, empty: u16) -> Res<()> {
         self.all_space()?;
         if self.closing_word().is_some() {
-            self.note_at(empty, self.at);
+            if ["else", "elif", "fi"]
+                .iter()
+                .any(|word| self.sees_keyword(word))
+            {
+                self.note_at(empty, self.at);
+            }
             return Err(self.stuck());
         }
         self.list()?;
@@ -172,18 +225,21 @@ impl Reader {
 
     fn do_group(&mut self, head: usize, width: usize) -> Res<()> {
         let start = self.at;
+        let after_command = width == 5 && self.peek().is_some_and(|c| !ends_word(c));
         if !self.keyword("do") {
             let done = self.sees_keyword("done");
             if done {
                 self.note(1057, head, head + width);
             }
             self.note_at(1058, start);
+            if !after_command {
+                self.miscased(&["do", "done"]);
+            }
             return Err(match (width, done) {
-                (5, _) => self.stuck(),
+                (5, _) => self.stuck_near(&["do", "done", "esac"]),
                 (_, true) => self.fail_at(start + 2),
-                _ => {
-                    self.fail_at(start + usize::from(matches!(self.peek(), Some('d' | '<' | '>'))))
-                }
+                _ if matches!(self.peek(), Some('<' | '>')) => self.fail(),
+                _ => self.fail_at(start + self.tried(&["do", "done"])),
             });
         }
         _ = self.space();
@@ -257,11 +313,13 @@ impl Reader {
 
     fn select_clause(&mut self, head: usize) -> Res<()> {
         _ = self.space();
-        if !self.peek().is_some_and(is_name_start) {
+        if self.comment() || !self.peek().is_some_and(is_name_start) {
             return Err(self.fail());
         }
         _ = self.eat_while(is_name);
+        let named = self.at;
         self.all_space()?;
+        self.miscased(&["in"]);
         if self.sees("in") && !self.look(2).is_some_and(is_name) {
             self.at += 2;
             if self.peek().is_some_and(|c| !ends_word(c)) {
@@ -270,14 +328,17 @@ impl Reader {
             self.loop_words()?;
         } else if self.eat(";") {
             self.all_space()?;
-        } else if self.char_at(self.at - 1) != Some('\n') {
-            return Err(self.fail_at(self.at + usize::from(self.peek() == Some('i'))));
+        } else if !self.slice(named, self.at).contains(&'\n') {
+            return Err(self.fail_at(self.at + self.tried(&["in"])));
         }
         self.do_group(head, 6)
     }
 
     fn loop_over_words(&mut self, head: usize) -> Res<()> {
         _ = self.space();
+        if self.comment() {
+            return Err(self.fail());
+        }
         if self.peek() == Some('$') {
             self.note_at(1086, self.at);
             self.at += 1;
@@ -295,9 +356,11 @@ impl Reader {
             }
             self.loop_words()?;
         } else {
-            if self.peek() == Some('i') {
+            let tried = self.tried(&["in"]);
+            if tried > 0 {
+                self.miscased(&["in"]);
                 self.note_at(1058, self.at);
-                return Err(self.fail_at(self.at + if self.sees("in") { 2 } else { 1 }));
+                return Err(self.fail_at(self.at + tried));
             }
             _ = self.eat(";");
             self.all_space()?;
@@ -335,6 +398,9 @@ impl Reader {
 
     fn case_clause(&mut self) -> Res<()> {
         _ = self.space();
+        if self.comment() {
+            return Err(self.fail());
+        }
         if self.checked_word()?.is_empty() {
             if self.peek() == Some('(') {
                 self.note_at(1036, self.at);
@@ -343,7 +409,8 @@ impl Reader {
         }
         self.all_space()?;
         if !self.sees("in") {
-            return Err(self.fail_at(self.at + usize::from(self.peek() == Some('i'))));
+            self.miscased(&["in"]);
+            return Err(self.fail_at(self.at + self.tried(&["in"])));
         }
         self.at += 2;
         if self
@@ -428,9 +495,10 @@ impl Reader {
         self.at += 8;
         _ = self.space();
         let name = self.at;
-        while self.peek().is_some_and(|c| {
-            !ends_word(c) && !matches!(c, '\'' | '"' | '$' | '`' | '\\' | '{' | '}')
-        }) {
+        while self
+            .peek()
+            .is_some_and(|c| !ends_word(c) && !"'\"$`\\{}#".contains(c))
+        {
             self.at += 1;
         }
         if self.at == name && self.peek() != Some('(') {
@@ -440,13 +508,21 @@ impl Reader {
         if self.peek() == Some('{') {
             self.note_at(1095, self.at);
         }
-        self.within(start, |reader| {
+        let after = self.at;
+        _ = self.space();
+        if self.peek() == Some('(') && !self.parameters() {
+            self.at = start;
+            return Ok(false);
+        }
+        self.at = after;
+        let body = self.within(start, |reader| {
             _ = reader.space();
             if reader.peek() == Some('(') {
                 _ = reader.parameters();
             }
             reader.function_body()
         })?;
+        self.after_compound(body)?;
         Ok(true)
     }
 

@@ -202,7 +202,15 @@ impl Reader {
             }
         }
         if self.at == start {
-            return Err(self.fail());
+            return Err(match self.peek() {
+                Some('<' | '>') => self.fail_at(start),
+                Some('{') => {
+                    self.at += 1;
+                    let inside = self.eat_while(is_literal);
+                    self.fail_at(start + 2 + inside)
+                }
+                _ => self.fail(),
+            });
         }
         self.mask(start, self.at, |c| c == '.');
         Ok(())

@@ -1,6 +1,7 @@
+use super::compound::CLOSING_WORDS;
 use super::sourced::Sourcing;
 use super::word::{Word, ends_word};
-use super::{Fail, Reader, Res, is_name, is_name_start, is_space, is_wide_space};
+use super::{Fail, Reader, Res, UNREAD, is_name, is_name_start, is_space, is_wide_space};
 
 const CLOSING: [&str; 7] = ["then", "do", "done", "fi", "esac", "elif", "else"];
 pub(super) const SWALLOWED: [&str; 5] = ["then", "do", "done", "fi", "esac"];
@@ -68,10 +69,7 @@ impl Reader {
     }
 
     pub(super) fn rest_of_line(&mut self) {
-        _ = self.eat_while(|c| c != '\n');
-        if self.at > 0 && self.char_at(self.at - 1) == Some('\r') {
-            self.at -= 1;
-        }
+        _ = self.eat_while(|c| !matches!(c, '\n' | '\r'));
     }
 
     pub(super) fn space_and_comment(&mut self) -> Res<()> {
@@ -182,6 +180,7 @@ impl Reader {
                 }
                 self.at += 1;
                 _ = self.space();
+                _ = self.comment();
                 self.at
             }
             Some(';') if self.sees(";;") => {
@@ -291,8 +290,8 @@ impl Reader {
     }
 
     pub(super) fn pipeline(&mut self) -> Res<()> {
+        let mut piped = self.peek() == Some('!');
         self.negation()?;
-        let mut piped = false;
         loop {
             self.command(piped)?;
             piped = true;
@@ -331,6 +330,9 @@ impl Reader {
 
     fn command(&mut self, piped: bool) -> Res<()> {
         let closes = piped && (self.peek() == Some('}') || self.closing_word().is_some());
+        if piped && self.peek() == Some(';') {
+            return Err(self.fail());
+        }
         if self.done() || !(closes || self.starts_statement()) {
             return Err(self.stuck());
         }
@@ -366,7 +368,7 @@ impl Reader {
         Ok(())
     }
 
-    fn after_compound(&mut self, start: usize) -> Res<()> {
+    pub(super) fn after_compound(&mut self, start: usize) -> Res<()> {
         let mut direct = true;
         loop {
             _ = self.space();
@@ -379,34 +381,59 @@ impl Reader {
         if direct && self.sees("<(") && matches!(first, Some('f' | 'w' | 'u' | 's')) {
             self.note_at(1142, self.at);
         }
-        self.unexpected(first == Some('['));
+        self.unexpected(first == Some('['))?;
         self.separated = first != Some('[');
         Ok(())
     }
 
-    fn unexpected(&mut self, bracket: bool) {
+    fn unexpected(&mut self, bracket: bool) -> Res<()> {
         let start = self.at;
         let Some(c) = self.peek() else {
-            return;
+            return Ok(());
         };
         if ends_word(c) && !(matches!(c, '<' | '>') && self.look(1) == Some('(')) {
             if c == '(' {
                 self.note_at(1036, start);
             }
-            return;
+            return Ok(());
         }
+        if self.sees_directive() {
+            if bracket {
+                self.note_at(1140, start);
+            } else {
+                self.note(1141, start, start + 1);
+            }
+            return Ok(());
+        }
+        if matches!(c, '}' | '#') || self.sees_keyword("{") || self.closing_word().is_some() {
+            if bracket {
+                self.unexpected_after_test();
+            }
+            return Ok(());
+        }
+        let notes = self.notes.len();
+        let quoted = bracket && matches!(c, '"' | '\'');
+        let read = if quoted {
+            self.attempt(Self::word)
+        } else {
+            self.word()
+        };
+        if quoted && read.is_err() {
+            return Ok(());
+        }
+        let stop = read?.stop;
+        self.forget(notes, &UNREAD);
+        if self.peek() == Some('(') {
+            self.note_at(1036, self.at);
+        }
+        self.at = start;
+        self.miscased(CLOSING_WORDS);
         if bracket {
             self.unexpected_after_test();
-        } else if self.sees_directive() {
-            self.note(1141, start, start + 1);
-        } else if !matches!(c, '{' | '}' | '#') && self.closing_word().is_none() {
-            let notes = self.notes.len();
-            let read = self.word();
-            self.notes.truncate(notes);
-            let stop = read.map_or(start + 1, |word| word.stop);
-            self.at = start;
+        } else {
             self.note(1141, start, stop);
         }
+        Ok(())
     }
 
     fn unexpected_after_test(&mut self) {
@@ -420,7 +447,10 @@ impl Reader {
             .find(|word| self.sees(word) && self.look(word.len()).is_none_or(ends_word))
         {
             self.note(1139, start, start + word.len());
-        } else if self.peek() != Some('#') || self.sees_directive() {
+        } else if self.peek() != Some('#')
+            && !self.sees_keyword("else")
+            && !self.sees_keyword("elif")
+        {
             self.note_at(1140, start);
         }
     }
@@ -562,6 +592,9 @@ impl Reader {
             }
             reader.at += length;
             _ = reader.space();
+            if reader.comment() {
+                return Err(reader.fail());
+            }
             if reader.peek() == Some('(') {
                 reader.note_at(1036, reader.at);
             }
@@ -617,7 +650,8 @@ impl Reader {
             self.at = start;
             return Ok(false);
         }
-        self.within(start, Self::function_body)?;
+        let body = self.within(start, Self::function_body)?;
+        self.after_compound(body)?;
         Ok(true)
     }
 
@@ -634,7 +668,7 @@ impl Reader {
         self.eat(")")
     }
 
-    pub(super) fn function_body(&mut self) -> Res<()> {
+    pub(super) fn function_body(&mut self) -> Res<usize> {
         self.all_space()?;
         if !matches!(self.peek(), Some('{' | '(')) {
             self.note_at(1064, self.at);
@@ -642,7 +676,7 @@ impl Reader {
         }
         let start = self.at;
         _ = self.compound()?;
-        self.after_compound(start)
+        Ok(start)
     }
 
     pub(super) fn assignment(&mut self) -> Res<bool> {
@@ -691,7 +725,7 @@ impl Reader {
         if matches!(self.peek(), Some('<' | '>')) && self.look(1) != Some('(') {
             return self.within(start, |reader| Err(reader.fail()));
         }
-        self.value()?;
+        self.within(start, Self::value)?;
         Ok(true)
     }
 
