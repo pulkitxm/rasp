@@ -23,8 +23,8 @@ pub struct Request<'r> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    Syntax(SyntaxError),
-    BrokenByCorrection(SyntaxError),
+    Syntax(Vec<SyntaxError>),
+    BrokenByCorrection(Vec<SyntaxError>),
     Config(String),
 }
 
@@ -96,18 +96,18 @@ impl Session<'_> {
         &self,
         text: &str,
         visit: impl for<'a> FnOnce(&'a SourceFile<'a>, &'a CommentConfig<'a>, &'a Config) -> T,
-    ) -> Result<T, SyntaxError> {
+    ) -> Result<T, Vec<SyntaxError>> {
         let src = Source::new(self.path, text.to_owned());
         let parsed = parse(&src, self.config.target_ruby_version());
-        if let Some(error) = parsed.error {
-            return Err(error);
+        if !parsed.is_valid() {
+            return Err(parsed.errors);
         }
         let file = SourceFile::new(&src, Some(&parsed.tree), &parsed.tokens, &parsed.comments);
         let comments = CommentConfig::new(&file, &AllCops, self.config);
         Ok(visit(&file, &comments, self.config))
     }
 
-    fn inspect(&mut self, text: &str) -> Result<Pass, SyntaxError> {
+    fn inspect(&mut self, text: &str) -> Result<Pass, Vec<SyntaxError>> {
         let (mut pass, meaning) = self.with_file(text, |file, comments, config| {
             let request = self.request;
             let defs = relevant_cops(cops::ported(), self.path, config, comments, request);

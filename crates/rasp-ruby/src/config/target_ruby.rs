@@ -192,7 +192,7 @@ fn gemspec_version(path: &str) -> Result<Option<f64>, ConfigError> {
     }
     let source = crate::source::Source::new(path, text);
     let parsed = crate::parse::parse(&source, 27);
-    if parsed.error.is_some() {
+    if !parsed.is_valid() {
         return Ok(None);
     }
     let Some(value) = parsed.tree.root().and_then(required_ruby_version) else {

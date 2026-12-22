@@ -45,7 +45,7 @@ fn interpolated_source(node: Node<'_>) -> String {
 fn is_valid_string(cx: &Cx<'_>, node: Node<'_>, text: String) -> bool {
     let source = Source::new(cx.path(), text);
     let parsed = parse(&source, cx.ruby);
-    parsed.error.is_none()
+    parsed.is_valid()
         && parsed.tree.root().is_some_and(|root| {
             root.is(Kind::Dstr)
                 && (!root.each_node().any(|inner| inner.is(Kind::Yield))

@@ -17,7 +17,7 @@ struct PercentQLiterals;
 fn is_equivalent(cx: &Cx<'_>, node: Node<'_>, corrected: &str) -> bool {
     let source = Source::new(cx.path(), corrected.to_owned());
     let parsed = parse(&source, cx.ruby);
-    parsed.error.is_none()
+    parsed.is_valid()
         && parsed
             .tree
             .root()

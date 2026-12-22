@@ -57,7 +57,7 @@ fn array_literal(cx: &Cx<'_>, node: Node<'_>) -> Option<String> {
     let text = format!("[{}]", contents_range(node)?.source());
     let source = Source::new(cx.path(), text);
     let parsed = parse(&source, cx.ruby);
-    let is_string_array = parsed.error.is_none()
+    let is_string_array = parsed.is_valid()
         && parsed.comments.is_empty()
         && parsed.tree.root().is_some_and(|root| {
             root.is(Kind::Array)

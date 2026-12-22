@@ -85,10 +85,7 @@ fn is_double_quotes_enforced(cx: &Cx<'_>) -> bool {
 fn meaning(cx: &Cx<'_>, literal: String) -> Option<u64> {
     let source = Source::new(cx.path(), literal);
     let parsed = parse(&source, cx.ruby);
-    parsed
-        .error
-        .is_none()
-        .then(|| fingerprint(parsed.tree.root()))
+    parsed.is_valid().then(|| fingerprint(parsed.tree.root()))
 }
 
 fn is_exact(cx: &Cx<'_>, elements: &[(bool, char)], literal: &str) -> bool {

@@ -89,7 +89,7 @@ const ERRORS: &[(&str, u32, u32, &str)] = &[
 fn errors_match_rubocop() {
     for &(text, begin, end, message) in ERRORS {
         let source = Source::new("a.rb", text.to_owned());
-        let error = parse(&source, 27).error.unwrap();
+        let error = parse(&source, 27).errors.swap_remove(0);
         assert_eq!(
             (error.begin, error.end, error.message.as_str()),
             (begin, end, message),

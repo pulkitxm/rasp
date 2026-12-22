@@ -21,7 +21,14 @@ pub struct Parsed<'s> {
     pub tree: Tree<'s>,
     pub tokens: Vec<Token>,
     pub comments: Vec<(u32, u32)>,
-    pub error: Option<SyntaxError>,
+    pub errors: Vec<SyntaxError>,
+}
+
+impl Parsed<'_> {
+    #[must_use]
+    pub const fn is_valid(&self) -> bool {
+        self.errors.is_empty()
+    }
 }
 
 pub const MAX_NESTING: usize = 1000;
@@ -82,15 +89,15 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         is_too_deep: false,
         is_binary: encoding::is_binary(src.raw.as_bytes()),
     };
-    let rejected = result.diagnostics.iter().find(|d| d.is_error());
-    let mut root = if rejected.is_none() {
+    let is_accepted = !result.diagnostics.iter().any(|d| d.is_error());
+    let mut root = if is_accepted {
         result.ast.as_ref().map(|ast| convert.node(ast))
     } else {
         None
     };
     let mut error = convert.error.take();
     let is_too_deep = convert.is_too_deep;
-    if version >= 33 && rejected.is_none() && error.is_none() {
+    if version >= 33 && is_accepted && error.is_none() {
         error = convert.invalid_retry();
     }
     let comments = result
@@ -119,32 +126,36 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
             }
         })
         .collect::<Vec<_>>();
-    if version < 33 && rejected.is_none() && error.is_none() {
+    if version < 33 && is_accepted && error.is_none() {
         error = misplaced_label(&raw, version);
     }
     let tokens = tokens::normalize(src, &raw, &comments, version);
     let last = convert.pos(src.text.len());
-    if let Some(diagnostic) = rejected {
-        let span = convert.span(&diagnostic.loc);
-        let text = src.text.get(diagnostic.loc.begin..diagnostic.loc.end);
-        error = Some(SyntaxError::from_diagnostic(
-            &diagnostic.message,
-            text.unwrap_or_default(),
-            span,
-            &tokens,
-            last,
-            version,
-        ));
-    }
-    let error = error.map(|error| error.widened(last));
-    root = root.filter(|_| error.is_none());
+    let rejected = result.diagnostics.iter().filter(|d| d.is_error());
+    let errors: Vec<_> = rejected
+        .map(|diagnostic| {
+            let span = convert.span(&diagnostic.loc);
+            let text = src.text.get(diagnostic.loc.begin..diagnostic.loc.end);
+            SyntaxError::from_diagnostic(
+                &diagnostic.message,
+                text.unwrap_or_default(),
+                span,
+                &tokens,
+                last,
+                version,
+            )
+        })
+        .chain(error)
+        .map(|error| error.widened(last))
+        .collect();
+    root = root.filter(|_| errors.is_empty());
     let ambiguous = result
         .diagnostics
         .iter()
         .filter(|d| is_ambiguous_prefix(&d.message))
         .map(|d| convert.span(&d.loc))
         .collect();
-    if is_too_deep || error.is_some() {
+    if is_too_deep || !errors.is_empty() {
         std::mem::forget(result.ast);
     }
     Parsed {
@@ -158,7 +169,7 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         },
         tokens,
         comments,
-        error,
+        errors,
     }
 }
 

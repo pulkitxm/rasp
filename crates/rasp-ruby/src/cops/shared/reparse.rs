@@ -47,7 +47,7 @@ fn check_corrected(
     }
     let corrected = Source::new(cx.path(), corrector.process());
     let parsed = parse(&corrected, cx.ruby);
-    parsed.error.is_none() && is_kept(parsed.tree.root())
+    parsed.is_valid() && is_kept(parsed.tree.root())
 }
 
 #[derive(Debug)]
@@ -181,7 +181,7 @@ impl<'a> Reparse<'a> {
         };
         let corrected = Source::new(cx.path(), (self.preprocess)(&corrected));
         let corrected = parse(&corrected, cx.ruby);
-        if corrected.error.is_some() {
+        if !corrected.is_valid() {
             return false;
         }
         let Some(corrected) = self.parsed_tree(&corrected) else {

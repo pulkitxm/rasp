@@ -97,7 +97,7 @@ pub fn print(path: &str, bytes: Vec<u8>, version: u16) -> String {
         return "INVALID enc\n".to_owned();
     };
     let parsed = rasp_ruby::parse::parse(&source, version);
-    if let Some(error) = &parsed.error {
+    if let Some(error) = parsed.errors.first() {
         return format!("INVALID {}-{} {}\n", error.begin, error.end, error.message);
     }
     if let Some(root) = parsed.tree.root() {

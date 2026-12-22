@@ -32,7 +32,7 @@ fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<Stri
     let raw = fs::read_to_string(path).ok()?;
     let src = Source::decode(path, raw.into_bytes()).ok()?;
     let parsed = parse(&src, config.target_ruby_version());
-    if parsed.error.is_some() {
+    if !parsed.is_valid() {
         return None;
     }
     let file = SourceFile::new(&src, Some(&parsed.tree), &parsed.tokens, &parsed.comments);
