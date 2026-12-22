@@ -1026,13 +1026,17 @@ impl Parser<'_> {
 
     fn index_assign(&self) -> bool {
         let mut at = 0;
+        let mut again = false;
         loop {
             match self.peek_at(at) {
                 Peeked::Byte(b']')
                     if self.wide && matches!(self.peek_at(at + 1), Peeked::Byte(b'[')) =>
                 {
                     at += 2;
+                    again = true;
                 }
+                Peeked::End | Peeked::Byte(b' ' | b'\t' | b'\r' | b'\n') if again => return false,
+                Peeked::Byte(b) if again && b != b']' => at += 1,
                 Peeked::Byte(b']') => break,
                 Peeked::End
                 | Peeked::Full

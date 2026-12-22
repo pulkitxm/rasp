@@ -28,6 +28,7 @@ mod streams;
 mod subshells;
 mod tests;
 mod trap;
+mod turns;
 mod unread;
 mod variables;
 mod wording;

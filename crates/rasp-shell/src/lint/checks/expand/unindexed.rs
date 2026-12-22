@@ -3,7 +3,9 @@ use std::collections::{HashMap, HashSet};
 use super::super::super::flow::{arithm_name, is_assign_op, plain};
 use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::{assign_name, is_name, literal, param_name, part_literal};
+use super::super::super::words::{
+    assign_name, is_field, is_name, literal, param_name, part_literal,
+};
 use super::bracket::{Operand, operands};
 use super::command::leading_text;
 use super::flat::expands_to_files;
@@ -117,7 +119,7 @@ impl<'a> Arrays<'_, '_, 'a> {
                 let Some(name) = param_name(param) else {
                     return;
                 };
-                if param.simple() && self.held.contains(name) {
+                if param.simple() && !is_field(param) && self.held.contains(name) {
                     self.lint.at(
                         2128,
                         Severity::Warning,

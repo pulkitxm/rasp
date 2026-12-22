@@ -1,9 +1,10 @@
 use super::super::super::shell::Shell;
 use super::super::super::tree::Id;
+use super::super::tests::arith::let_stop;
 use super::super::{Lint, Severity};
 use super::commands::{base_name, let_span};
 use super::{Arg, Simple, UNKNOWN, loops, printf};
-use crate::ast::{Command, Loop, Stmt, Word, WordPart};
+use crate::ast::{ArithmExpr, Command, Loop, Stmt, Word, WordPart};
 use crate::walk::Node;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -19,7 +20,14 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     }
                 }
                 if let Some(Command::Let(cmd)) = &stmt.cmd {
-                    arithmetic(lint, let_span(stmt, cmd, tree.src).0);
+                    let mut span = let_span(stmt, cmd, tree.src).0;
+                    if let Some(ArithmExpr::Word(word)) = cmd.exprs.last()
+                        && span.1 <= word.end().offset() as usize
+                        && let Some(stop) = let_stop(tree.src, word)
+                    {
+                        span.1 = stop;
+                    }
+                    arithmetic(lint, span);
                 }
             }
             Node::Command(Command::For(cmd)) => {
