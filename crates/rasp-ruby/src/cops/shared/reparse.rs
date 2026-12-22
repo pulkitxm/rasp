@@ -17,6 +17,18 @@ pub enum Tree<'t> {
 
 pub type Normalize = for<'t> fn(Kind, Vec<Tree<'t>>) -> Tree<'t>;
 
+pub fn is_correction_valid<'a>(
+    cx: &Cx<'a>,
+    fix: impl FnOnce(&mut Corrector<'a>) -> Option<()>,
+) -> bool {
+    let mut corrector = Corrector::new(cx.src);
+    if fix(&mut corrector).is_none() || corrector.error().is_some() {
+        return false;
+    }
+    let corrected = Source::new(cx.path(), corrector.process());
+    parse(&corrected, cx.ruby).error.is_none()
+}
+
 #[derive(Debug)]
 pub struct Reparse<'a> {
     preprocess: fn(&str) -> String,
