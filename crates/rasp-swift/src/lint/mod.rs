@@ -1,9 +1,12 @@
+pub mod attributes;
 pub mod commands;
 pub mod config;
 pub mod file;
 pub mod options;
 pub mod report;
 pub mod rules;
+#[cfg(test)]
+mod testing;
 
 use std::borrow::Cow;
 use std::path::Path;

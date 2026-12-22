@@ -1,5 +1,6 @@
 mod comma;
 mod ids;
+mod implicit_optional_initialization;
 mod line_length;
 mod trailing_whitespace;
 
@@ -54,4 +55,9 @@ impl Rule {
     }
 }
 
-pub static RULES: &[Rule] = &[comma::RULE, line_length::RULE, trailing_whitespace::RULE];
+pub static RULES: &[Rule] = &[
+    comma::RULE,
+    implicit_optional_initialization::RULE,
+    line_length::RULE,
+    trailing_whitespace::RULE,
+];
