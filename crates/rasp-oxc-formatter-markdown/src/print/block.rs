@@ -365,8 +365,11 @@ pub fn double_gap(
     let list_in_python_paragraph = f.options().python_markdown
         && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
     let liquid = ends_in_liquid(previous) || matches!(node, Block::Liquid(_));
-    let directive_after_directive =
-        matches!((previous, node), (Block::ContainerDirective(_), Block::ContainerDirective(_)));
+    let directive_in_text = matches!(
+        (previous, node),
+        (Block::ContainerDirective(_) | Block::Paragraph(_), Block::ContainerDirective(_))
+            | (Block::ContainerDirective(_), Block::Paragraph(_) | Block::HtmlBlock(_))
+    );
     // The rest of a paragraph a definition was split from,
     // whose first line would open a block at a block start (`<Badge />`):
     // kept on the definition's next line, a continuation as in the source
@@ -383,7 +386,7 @@ pub fn double_gap(
                 || html_after_paragraph
                 || list_in_python_paragraph
                 || liquid
-                || directive_after_directive
+                || directive_in_text
                 || remainder_after_definition())))
 }
 
