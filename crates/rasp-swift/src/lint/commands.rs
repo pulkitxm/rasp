@@ -32,6 +32,7 @@ pub struct Command<'a> {
     pub line: usize,
     pub range: Option<(usize, usize)>,
     pub modifier: Option<Modifier>,
+    pub follows_word: bool,
 }
 
 impl<'a> Command<'a> {
@@ -48,12 +49,18 @@ impl<'a> Command<'a> {
                     file.location(comment.start + start).character?,
                     end.character?,
                 );
-                Some(Self::parse(&text[start + PREFIX.len()..], end.line, range))
+                let follows_word = text[..start]
+                    .ends_with(|character: char| !character.is_whitespace() && character != '/');
+                Some(Self {
+                    follows_word,
+                    ..Self::parse(&text[start + PREFIX.len()..], end.line, range)
+                })
             })
             .collect()
     }
 
     fn parse(text: &'a str, line: usize, range: (usize, usize)) -> Self {
+        let text = text.trim_start();
         let (head, tail) = text.split_once(' ').unwrap_or((text, ""));
         let mut parts = head.split(':');
         let action = match parts.next() {
@@ -76,6 +83,7 @@ impl<'a> Command<'a> {
             line,
             range: Some(range),
             modifier,
+            follows_word: false,
         }
     }
 
@@ -98,6 +106,7 @@ impl<'a> Command<'a> {
             line,
             range,
             modifier: None,
+            follows_word: self.follows_word,
         };
         vec![
             command(self.action, None),

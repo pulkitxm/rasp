@@ -1,6 +1,9 @@
+mod blanket_disable_command;
 mod comma;
 mod ids;
+mod invalid_swiftlint_command;
 mod line_length;
+mod superfluous_disable_command;
 mod trailing_whitespace;
 
 use super::file::File;
@@ -54,4 +57,11 @@ impl Rule {
     }
 }
 
-pub static RULES: &[Rule] = &[comma::RULE, line_length::RULE, trailing_whitespace::RULE];
+pub static RULES: &[Rule] = &[
+    blanket_disable_command::RULE,
+    comma::RULE,
+    invalid_swiftlint_command::RULE,
+    line_length::RULE,
+    superfluous_disable_command::RULE,
+    trailing_whitespace::RULE,
+];

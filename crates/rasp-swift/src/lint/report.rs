@@ -20,7 +20,7 @@ pub struct Edit {
 pub struct Report<'r, 'a> {
     file: &'r File<'a>,
     rule: &'static str,
-    severity: Severity,
+    pub severity: Severity,
     pub violations: Vec<Violation>,
     pub edits: Vec<Edit>,
 }
