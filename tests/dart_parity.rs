@@ -355,7 +355,15 @@ fn lint_fix_takes_back_the_import_a_part_adds_to_a_library_it_was_not_given() {
     let Some(dart) = official() else {
         return;
     };
-    let library = "import 'b.dart';\n\npart 'part.dart';\n";
+    for own_fix in ["", "\nObject made() => new Object();\n"] {
+        part_and_library(
+            &dart,
+            &format!("import 'b.dart';\n\npart 'part.dart';\n{own_fix}"),
+        );
+    }
+}
+
+fn part_and_library(dart: &Path, library: &str) {
     let part = "part of 'library.dart';\n\nvoid f() {\n  var x = make();\n  print(x);\n}\n";
     let old = "Object made() => new Object();\n";
     let files = [
@@ -379,7 +387,7 @@ fn lint_fix_takes_back_the_import_a_part_adds_to_a_library_it_was_not_given() {
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
     drop(rasp(
         &root,
-        &dart,
+        dart,
         &["lint", "--fix", "lib/part.dart", "lib/old.dart"],
     ));
     assert_eq!(read("lib/library.dart"), library);
@@ -392,12 +400,12 @@ fn lint_fix_takes_back_the_import_a_part_adds_to_a_library_it_was_not_given() {
     std::fs::write(root.join("lib/old.dart"), old).unwrap();
     drop(rasp(
         &root,
-        &dart,
+        dart,
         &["lint", "--fix", "lib/library.dart", "lib/old.dart"],
     ));
     assert_eq!(read("lib/library.dart"), library);
     assert_eq!(read("lib/part.dart"), part);
-    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    drop(rasp(&root, dart, &["lint", "--fix", "."]));
     assert!(read("lib/library.dart").contains("import 'c.dart';"));
     assert!(read("lib/part.dart").contains("C x = make();"));
 }

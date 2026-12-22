@@ -191,30 +191,38 @@ fn read(file: PathBuf) -> Result<(PathBuf, Vec<u8>)> {
 
 type Saved = BTreeMap<PathBuf, Vec<u8>>;
 
+fn gained_an_import(library: &Path, before: &[u8]) -> bool {
+    let imports = |text: &[u8]| memchr::memmem::find_iter(text, "import").count();
+    std::fs::read(library).is_ok_and(|after| imports(&after) > imports(before))
+}
+
 fn unasked(
     changed: &Saved,
     proposed: &BTreeSet<PathBuf>,
     wanted: &BTreeSet<&PathBuf>,
 ) -> BTreeSet<PathBuf> {
-    let asked = |file: &PathBuf| wanted.contains(file);
-    let parts = |library: &[u8]| -> Vec<&PathBuf> {
-        proposed
-            .iter()
-            .filter(|part| asked(part) && names(library, part))
-            .collect()
-    };
-    let mut back: BTreeSet<PathBuf> = proposed
+    let parts: Vec<&PathBuf> = changed
         .iter()
-        .filter(|file| !asked(file))
-        .cloned()
+        .filter(|(file, text)| proposed.contains(*file) && is_part(text))
+        .map(|(file, _)| file)
         .collect();
-    for (library, text) in changed.iter().filter(|(file, _)| !proposed.contains(*file)) {
-        let parts = parts(text);
-        if !asked(library) {
-            back.extend(parts.into_iter().cloned());
-            _ = back.insert(library.clone());
-        } else if parts.is_empty() {
-            _ = back.insert(library.clone());
+    let mut back = BTreeSet::new();
+    for (file, before) in changed {
+        let asked = wanted.contains(file);
+        if !asked {
+            _ = back.insert(file.clone());
+        }
+        if proposed.contains(file) && !gained_an_import(file, before) {
+            continue;
+        }
+        let (kept, others): (Vec<&PathBuf>, Vec<&PathBuf>) = parts
+            .iter()
+            .filter(|part| names(before, part))
+            .partition(|part| wanted.contains(*part));
+        if !asked {
+            back.extend(kept.into_iter().cloned());
+        } else if kept.is_empty() && !others.is_empty() {
+            _ = back.insert(file.clone());
         }
     }
     back
