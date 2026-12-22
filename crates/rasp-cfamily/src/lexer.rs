@@ -1,16 +1,14 @@
 /*! The token stream of the formatter, ported from `clang/lib/Format/FormatTokenLexer.cpp`, the
-on and off comments of `clang/lib/Format/Format.cpp` and `clang/lib/Format/BreakableToken.cpp`, and
-the pattern syntax of `llvm/lib/Support/regcomp.c`, of LLVM 23.1.8.
+on and off comments of `clang/lib/Format/Format.cpp` and `clang/lib/Format/BreakableToken.cpp`, of
+LLVM 23.1.8.
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
-use std::fmt::Write as _;
-
-use regex::bytes::Regex;
 use rustc_hash::FxHashMap;
 
 use crate::encoding::column_width_with_tabs;
 use crate::kinds::{Kind, LangOpts, Pp, TT};
+use crate::posix_regex::PosixRegex;
 use crate::raw_lexer::{RawLexer, is_horizontal_whitespace, is_vertical_whitespace, is_whitespace};
 use crate::style::{FormatStyle, LanguageKind};
 use crate::token::{Arenas, FormatToken, OptTok, Tok};
@@ -46,280 +44,6 @@ fn trim_start(text: &str) -> &str {
 pub fn switches_formatting(tok: &FormatToken<'_>) -> bool {
     let content = trim_start(tok.text.get().get(2..).unwrap_or_default());
     content.starts_with("clang-format on") || content.starts_with("clang-format off")
-}
-
-const REPEAT_MAX: u32 = 255;
-
-struct PosixPattern<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-    out: String,
-}
-
-impl PosixPattern<'_> {
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.pos).copied()
-    }
-
-    fn rest(&self) -> &[u8] {
-        self.bytes.get(self.pos..).unwrap_or_default()
-    }
-
-    fn eat(&mut self, text: &[u8]) -> bool {
-        let found = self.rest().starts_with(text);
-        if found {
-            self.pos += text.len();
-        }
-        found
-    }
-
-    fn push(&mut self, byte: u8) {
-        let _ = write!(self.out, "\\x{byte:02x}");
-    }
-
-    fn alternatives(&mut self, in_group: bool) -> Option<()> {
-        loop {
-            let mut is_empty = true;
-            while self
-                .peek()
-                .is_some_and(|byte| byte != b'|' && !(in_group && byte == b')'))
-            {
-                is_empty &= !self.repeated()?;
-            }
-            if is_empty {
-                return None;
-            }
-            if !self.eat(b"|") {
-                return Some(());
-            }
-            self.out.push('|');
-        }
-    }
-
-    fn starts_repetition(&self) -> bool {
-        match self.peek() {
-            Some(b'*' | b'+' | b'?') => true,
-            Some(b'{') => self.rest().get(1).is_some_and(u8::is_ascii_digit),
-            _ => false,
-        }
-    }
-
-    fn repeated(&mut self) -> Option<bool> {
-        self.out.push_str("(?:");
-        let is_anchor = self.atom()?;
-        self.out.push(')');
-        if !self.starts_repetition() {
-            return Some(true);
-        }
-        if is_anchor {
-            return None;
-        }
-        let byte = self.peek()?;
-        self.pos += 1;
-        let mut keeps_atom = true;
-        if byte == b'{' {
-            keeps_atom = self.counted()?;
-        } else {
-            self.out.push(char::from(byte));
-        }
-        (!self.starts_repetition()).then_some(keeps_atom)
-    }
-
-    fn count(&mut self) -> Option<u32> {
-        let mut count = 0;
-        let mut digits = 0;
-        while let Some(byte @ b'0'..=b'9') = self.peek()
-            && count <= REPEAT_MAX
-        {
-            count = count * 10 + u32::from(byte - b'0');
-            digits += 1;
-            self.pos += 1;
-        }
-        (digits > 0 && count <= REPEAT_MAX).then_some(count)
-    }
-
-    fn counted(&mut self) -> Option<bool> {
-        let low = self.count()?;
-        let mut high = Some(low);
-        if self.eat(b",") {
-            high = None;
-            if self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
-                high = Some(self.count()?);
-            }
-        }
-        if !self.eat(b"}") || high.is_some_and(|high| high < low) {
-            return None;
-        }
-        let _ = match high {
-            Some(high) => write!(self.out, "{{{low},{high}}}"),
-            None => write!(self.out, "{{{low},}}"),
-        };
-        Some(high != Some(0))
-    }
-
-    fn atom(&mut self) -> Option<bool> {
-        let byte = self.peek()?;
-        self.pos += 1;
-        match byte {
-            b'(' => {
-                self.out.push('(');
-                if self.peek()? != b')' {
-                    self.alternatives(true)?;
-                }
-                if !self.eat(b")") {
-                    return None;
-                }
-                self.out.push(')');
-            }
-            b'^' => {
-                self.out.push('^');
-                return Some(true);
-            }
-            b'$' => self.out.push('$'),
-            b')' | b'|' | b'*' | b'+' | b'?' => return None,
-            b'.' => self.out.push('.'),
-            b'[' => self.bracket()?,
-            b'\\' => {
-                let escaped = self.peek()?;
-                self.pos += 1;
-                if matches!(escaped, b'1'..=b'9' | b'g') {
-                    return None;
-                }
-                self.push(escaped);
-            }
-            b'{' if self.peek().is_some_and(|next| next.is_ascii_digit()) => return None,
-            _ => self.push(byte),
-        }
-        Some(false)
-    }
-
-    fn bracket(&mut self) -> Option<()> {
-        if self.eat(b"[:<:]]") {
-            self.out.push_str("\\b{start}");
-            return Some(());
-        }
-        if self.eat(b"[:>:]]") {
-            self.out.push_str("\\b{end}");
-            return Some(());
-        }
-        let mut set = [false; 256];
-        let invert = self.eat(b"^");
-        if self.eat(b"]") {
-            set[usize::from(b']')] = true;
-        } else if self.eat(b"-") {
-            set[usize::from(b'-')] = true;
-        }
-        while self.peek().is_some_and(|byte| byte != b']') && !self.rest().starts_with(b"-]") {
-            self.bracket_term(&mut set)?;
-        }
-        if self.eat(b"-") {
-            set[usize::from(b'-')] = true;
-        }
-        if !self.eat(b"]") {
-            return None;
-        }
-        if set.iter().all(|&member| member == invert) {
-            self.out.push_str("[^\\x00-\\xff]");
-            return Some(());
-        }
-        self.out.push('[');
-        for (byte, &member) in (0..=u8::MAX).zip(&set) {
-            if member != invert {
-                self.push(byte);
-            }
-        }
-        self.out.push(']');
-        Some(())
-    }
-
-    fn bracket_term(&mut self, set: &mut [bool; 256]) -> Option<()> {
-        if self.eat(b"[:") {
-            let class = CLASSES.iter().find(|(name, _)| {
-                self.rest()
-                    .strip_prefix(name.as_bytes())
-                    .is_some_and(|rest| rest.starts_with(b":]"))
-            })?;
-            self.pos += class.0.len() + 2;
-            for (byte, member) in (0..=u8::MAX).zip(set.iter_mut()) {
-                *member |= class.1(byte);
-            }
-            return Some(());
-        }
-        if self.eat(b"[=") {
-            let byte = self.collating_element(b"=]")?;
-            set[usize::from(byte)] = true;
-            return Some(());
-        }
-        if self.peek() == Some(b'-') {
-            return None;
-        }
-        let start = self.bracket_symbol()?;
-        let mut end = start;
-        if self.peek() == Some(b'-') && self.rest().get(1).is_some_and(|&byte| byte != b']') {
-            self.pos += 1;
-            end = if self.eat(b"-") {
-                b'-'
-            } else {
-                self.bracket_symbol()?
-            };
-        }
-        let (start, end) = (start.cast_signed(), end.cast_signed());
-        if start > end {
-            return None;
-        }
-        for byte in start..=end {
-            set[usize::from(byte.cast_unsigned())] = true;
-        }
-        Some(())
-    }
-
-    fn bracket_symbol(&mut self) -> Option<u8> {
-        if self.eat(b"[.") {
-            return self.collating_element(b".]");
-        }
-        let byte = self.peek()?;
-        self.pos += 1;
-        Some(byte)
-    }
-
-    fn collating_element(&mut self, end: &[u8]) -> Option<u8> {
-        let byte = self.peek()?;
-        self.pos += 1;
-        self.eat(end).then_some(byte)
-    }
-}
-
-const CLASSES: [(&str, fn(u8) -> bool); 12] = [
-    ("alnum", |byte| byte.is_ascii_alphanumeric()),
-    ("alpha", |byte| byte.is_ascii_alphabetic()),
-    ("blank", |byte| matches!(byte, b' ' | b'\t')),
-    ("cntrl", |byte| byte != 0 && byte.is_ascii_control()),
-    ("digit", |byte| byte.is_ascii_digit()),
-    ("graph", |byte| byte.is_ascii_graphic()),
-    ("lower", |byte| byte.is_ascii_lowercase()),
-    ("print", |byte| byte.is_ascii_graphic() || byte == b' '),
-    ("punct", |byte| byte.is_ascii_punctuation()),
-    ("space", is_whitespace),
-    ("upper", |byte| byte.is_ascii_uppercase()),
-    ("xdigit", |byte| byte.is_ascii_hexdigit()),
-];
-
-#[must_use]
-pub fn posix_regex(pattern: &str, ignore_case: bool) -> Option<Regex> {
-    let mut parser = PosixPattern {
-        bytes: pattern.as_bytes(),
-        pos: 0,
-        out: String::from(if ignore_case { "(?si-u)" } else { "(?s-u)" }),
-    };
-    parser.alternatives(false)?;
-    if parser.pos != pattern.len() {
-        return None;
-    }
-    Regex::new(&parser.out).ok()
-}
-
-fn matches_regex(regex: Option<&Regex>, text: &str) -> bool {
-    regex.is_some_and(|regex| regex.is_match(text.as_bytes()))
 }
 
 fn count_leading_whitespace(text: &str) -> usize {
@@ -372,8 +96,8 @@ pub struct FormatTokenLexer<'a, 's> {
     formatting_disabled: bool,
     macros: FxHashMap<&'s str, TT>,
     names: FxHashMap<&'s str, TT>,
-    macro_block_begin: Option<Regex>,
-    macro_block_end: Option<Regex>,
+    macro_block_begin: PosixRegex,
+    macro_block_end: PosixRegex,
 }
 
 fn name_map<const N: usize>(lists: [(&[String], TT); N]) -> FxHashMap<&str, TT> {
@@ -425,18 +149,18 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
                 (&style.type_names, TT::TypeName),
                 (&style.variable_templates, TT::VariableTemplate),
             ]),
-            macro_block_begin: posix_regex(&style.macro_block_begin, false),
-            macro_block_end: posix_regex(&style.macro_block_end, false),
+            macro_block_begin: PosixRegex::new(&style.macro_block_begin, false),
+            macro_block_end: PosixRegex::new(&style.macro_block_end, false),
         }
     }
 
     pub fn lex(mut self) -> Vec<Tok<'a>> {
         let mut format_off = FormatOff::None;
-        let format_off_regex = posix_regex(&self.style.one_line_format_off_regex, false);
+        let format_off_regex = PosixRegex::new(&self.style.one_line_format_off_regex, false);
         loop {
             let tok = self.next_token();
             self.tokens.push(tok);
-            self.update_format_off(&mut format_off, format_off_regex.as_ref(), tok);
+            self.update_format_off(&mut format_off, &format_off_regex, tok);
             if self.style.is_text_proto() {
                 self.parse_python_comment(tok);
             }
@@ -458,7 +182,7 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
         self.tokens
     }
 
-    fn update_format_off(&self, state: &mut FormatOff, regex: Option<&Regex>, tok: Tok<'a>) {
+    fn update_format_off(&self, state: &mut FormatOff, regex: &PosixRegex, tok: Tok<'a>) {
         let newlines_before = tok.newlines_before.get();
         match state {
             FormatOff::NextLine => {
@@ -479,7 +203,7 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
             }
             FormatOff::None => {}
         }
-        if self.formatting_disabled || !matches_regex(regex, tok.text.get()) {
+        if self.formatting_disabled || !regex.is_match(tok.text.get()) {
             return;
         }
         if tok.is(Kind::Comment) && (newlines_before > 0 || self.tokens.len() == 1) {
@@ -935,9 +659,9 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
                 tok.kind.set(Kind::KwIf);
             }
         } else if tok.is(Kind::Identifier) {
-            if matches_regex(self.macro_block_begin.as_ref(), text) {
+            if self.macro_block_begin.is_match(text) {
                 tok.set_type(TT::MacroBlockBegin);
-            } else if matches_regex(self.macro_block_end.as_ref(), text) {
+            } else if self.macro_block_end.is_match(text) {
                 tok.set_type(TT::MacroBlockEnd);
             } else if let Some(&kind) = self.names.get(text) {
                 tok.set_finalized_type(kind);
@@ -1073,28 +797,6 @@ mod tests {
         assert_eq!(last.text.get(), "_T(\"y\")");
         assert_eq!(last.ws_end.get(), 110);
         assert_eq!(tokens[7].loc.get(), 108);
-    }
-
-    #[test]
-    fn posix_patterns() {
-        for (pattern, text, expected) in [
-            ("^(a|b)+$", "abab", true),
-            ("\\d", "1", false),
-            ("\\d", "d", true),
-            ("[]a-c]x{2,}", "]xx", true),
-            ("[^[:digit:]]", "12", false),
-            ("a{", "a{", true),
-            ("[a&&b]", "&", true),
-            ("[[:<:]]b", "a b", true),
-        ] {
-            let regex = posix_regex(pattern, false);
-            assert_eq!(matches_regex(regex.as_ref(), text), expected, "{pattern}");
-        }
-        for pattern in [
-            "", "a|", "(", "a)", "a**", "^*", "(a)\\1", "[a", "a{2,1}", "a{0}",
-        ] {
-            assert!(posix_regex(pattern, false).is_none(), "{pattern}");
-        }
     }
 
     #[test]
