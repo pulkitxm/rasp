@@ -1893,7 +1893,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSSignature<'a, '_> {
                 is_keyword_property_key(&property.key) || precedes_call_signature
             });
         let computed_joins_next_line =
-            joins_next_line && untyped.is_some_and(|property| property.computed);
+            joins_next_line && untyped.is_some_and(|property| property.key.is_computed());
 
         if self.next_signature.is_none() {
             if !as_needed {
