@@ -1,12 +1,29 @@
 use std::ops::Range;
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title"];
 const JSX_TYPES: &[&str] = &["babel", "jsx", "tsx", "typescript"];
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static JVM_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"</?[#@][A-Za-z]|<#--|\[/?#(?:assign|ftl|global|if|import|include|list|local|macro)\b|\[#--|#\{?(?:define|evaluate|foreach|if|include|macro|parse|set)\}?\s*\(",
+    )
+    .expect("valid template pattern")
+});
 
 pub(super) fn format_html<E>(
     text: &str,
     format: impl Fn(&str) -> Result<String, E>,
 ) -> Result<String, E> {
+    if JVM_TEMPLATE.is_match(text) {
+        return Ok(text.to_owned());
+    }
     if !has_html_tags(text) {
         return format(text);
     }
@@ -26,12 +43,13 @@ fn has_html_tags(text: &str) -> bool {
 }
 
 pub(super) fn breaks_html<E>(text: &str, format: impl Fn(&str) -> Result<String, E>) -> bool {
-    has_html_tags(text)
-        && format(text).is_ok_and(|plain| {
-            format_html(text, format)
-                .ok()
-                .is_none_or(|kept| kept != plain)
-        })
+    JVM_TEMPLATE.is_match(text)
+        || has_html_tags(text)
+            && format(text).is_ok_and(|plain| {
+                format_html(text, format)
+                    .ok()
+                    .is_none_or(|kept| kept != plain)
+            })
 }
 
 fn tag_end(text: &str, start: usize, braces: bool) -> Option<usize> {

@@ -118,6 +118,29 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## HTML: pages with FreeMarker or Velocity code stay as written
+
+FreeMarker and Velocity are the template languages of many Java projects, often in files that end in `.html`. Prettier 3.10.3 reads their code as text, joins the lines and removes repeated spaces, also inside strings. In Velocity, `##` starts a comment that ends with the line, so a directive that moves behind it does not run any more. Prettier rejects most pages with FreeMarker blocks. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is.
+
+With the source:
+
+```html
+<div>
+#set($a = 1) ## first
+#set($b = 2)
+<p>$b</p>
+</div>
+```
+
+Prettier prints the following, where `$b` has no value, and rasp prints the source:
+
+```html
+<div>
+  #set($a = 1) ## first #set($b = 2)
+  <p>$b</p>
+</div>
+```
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.
