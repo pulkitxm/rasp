@@ -289,3 +289,26 @@ j { k: l } /* m
 ",
     );
 }
+
+#[test]
+fn an_interpolation_in_a_selector_is_kept_as_written() {
+    check(
+        "a.scss",
+        ".#{bem(\"icon\", \"\" ,\"check\")}, .a.#{bem('icon'  ,1.0)} { a: b; }
+.#{$property-class + $infix + $property-class-modifier}-#{$pseudo}:#{$pseudo} { a: b; }
+.#{$prefix}size-#{$i}#{if($target == \"\", \"\", \"-\"   +  $target)} { a: b; }
+#{selector('a',$b)} { a: b; }
+a { &:nth-child(#{$n}n+1):last-child, &-#{$n}>b[c=#{$d}] { a: b; } }
+a { &-#{$b}>{ c { d: e; } } > #{$a} { b: c; } }
+.#{lib.$class-prefix}content:not(.#{lib.$class-prefix}content-that-is-long):hover>a.b { a: b; }
+",
+    );
+    check(
+        "a.less",
+        "a {
+  .@{prefix}-item:not(.@{prefix}-item-with-a-name-that-is-long-enough-to-need-another-line-here) { b: c; }
+  &:not(.@{prefix}-item):not(.b)>.@{prefix}-c, #@{d}+[e=@{f}] { b: c; }
+}
+",
+    );
+}

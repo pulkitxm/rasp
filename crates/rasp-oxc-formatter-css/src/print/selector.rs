@@ -21,9 +21,10 @@ use oxc_formatter_core::{
 use crate::{
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent},
     format::to_span,
+    options::CssVariant,
     print::{
-        CssFormatter, format_with, less, normalize_whitespace, split_verbatim, value,
-        write_maybe_lowercase,
+        CssFormatter, format_with, less, normalize_whitespace, selector_text, split_verbatim,
+        value, write_maybe_lowercase,
     },
 };
 
@@ -57,6 +58,25 @@ pub(super) fn write_selector_list<'a>(
     style: SelectorListStyle,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    let interpolation = match f.options().variant {
+        CssVariant::Scss => "#{",
+        CssVariant::Less => "@{",
+        CssVariant::Css => "",
+    };
+    if !interpolation.is_empty() && f.context().template_placeholder().is_none() {
+        let span = to_span(list.span());
+        let end = match list.selectors.last().and_then(|complex| complex.children.last()) {
+            Some(ComplexSelectorChild::Combinator(combinator)) => combinator.span.end,
+            _ => span.end,
+        };
+        let raw = f.context().source_text().slice_range(span.start, end.max(span.end)).trim_end();
+        if raw.contains(interpolation)
+            && f.context().comments().iter_before(end).next().is_none()
+            && selector_text::write_parsed_list(raw, style, f)
+        {
+            return;
+        }
+    }
     write_selectors(list, style, "", f);
 }
 
