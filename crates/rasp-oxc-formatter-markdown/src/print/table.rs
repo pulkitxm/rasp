@@ -24,6 +24,21 @@ struct Cell<'a> {
     width: usize,
 }
 
+fn escape_pipes<'a>(text: &'a str, allocator: &'a Allocator) -> &'a str {
+    let is_bare = |at: usize| !text[..at].ends_with('\\');
+    if !text.match_indices('|').any(|(at, _)| is_bare(at)) {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len() + 4);
+    for (at, c) in text.char_indices() {
+        if c == '|' && is_bare(at) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    allocator.alloc_str(&out)
+}
+
 pub fn write_table<'a>(table: &'a Table<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     let allocator = f.allocator();
     let columns = table.children.iter().map(|row| row.children.len()).max().unwrap_or(0);
@@ -34,6 +49,7 @@ pub fn write_table<'a>(table: &'a Table<'a>, f: &mut MarkdownFormatter<'_, 'a>) 
         for (i, cell) in row.children.iter().enumerate() {
             let text =
                 collect_phrasing(&cell.children, InlineParent::default(), f).into_str(allocator);
+            let text = escape_pipes(text, allocator);
             let width = text_width(text, f.options().indent_width) as usize;
             widths[i] = widths[i].max(width);
             cells.push(Cell { text, width });
