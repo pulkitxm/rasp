@@ -69,7 +69,9 @@ def main():
         lines = options.list.read_text().split("\n")[:-1]
         options.folder.mkdir(parents=True, exist_ok=True)
         jobs = {pool.submit(unpack, line, options.folder): line for line in lines}
-        failed = [jobs[j] for j in concurrent.futures.as_completed(jobs) if j.exception()]
+        failed = [
+            jobs[j] for j in concurrent.futures.as_completed(jobs) if j.exception()
+        ]
     for line in failed:
         print(f"could not get {line}", file=sys.stderr)
     print(f"{len(lines) - len(failed)} of {len(lines)} packages")
