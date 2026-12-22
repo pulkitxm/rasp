@@ -145,6 +145,17 @@ impl Pattern {
             .is_some_and(|whole| whole.is_match(text).unwrap_or(false))
     }
 
+    pub fn group_count(&self) -> usize {
+        let compiled = self.0.as_ref();
+        compiled.map_or(0, |compiled| compiled.any.captures_len() - 1)
+    }
+
+    pub fn groups<'t>(&self, text: &'t str) -> Option<Vec<Option<&'t str>>> {
+        let captures = self.0.as_ref()?.any.captures(text).ok()??;
+        let groups = captures.iter().map(|group| Some(group?.as_str()));
+        Some(groups.collect())
+    }
+
     pub fn group(&self, text: &str, group: usize) -> Option<(usize, usize)> {
         self.group_from(text, 0, group)
     }
@@ -155,10 +166,5 @@ impl Pattern {
         captures
             .get(group)
             .map(|found| (found.start(), found.end()))
-    }
-
-    pub fn groups(&self) -> usize {
-        let compiled = self.0.as_ref();
-        compiled.map_or(0, |compiled| compiled.any.captures_len() - 1)
     }
 }

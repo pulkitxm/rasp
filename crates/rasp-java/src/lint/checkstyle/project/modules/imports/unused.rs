@@ -114,19 +114,7 @@ fn scope(source: &Source<'_, '_>, declaration: Ref) -> (u32, u32) {
     let Some(block) = block else {
         return (0, u32::MAX);
     };
-    let mut start = source.start(block);
-    let mut first = source.first(block);
-    while let Some(at) = first {
-        start = start.min(source.start(at));
-        first = source.first(at);
-    }
-    let mut end = source.end(block);
-    let mut last = source.last(block);
-    while let Some(at) = last {
-        end = end.max(source.end(at));
-        last = source.last(at);
-    }
-    (start, end)
+    (source.leftmost(block), source.end(source.deepest(block)))
 }
 
 fn is_use(source: &Source<'_, '_>, ident: Ref) -> bool {

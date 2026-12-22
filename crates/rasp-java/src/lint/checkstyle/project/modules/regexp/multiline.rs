@@ -11,7 +11,7 @@ pub(super) fn build(options: &mut Options<'_>) -> Check {
     };
     let search = Search::new(options, flags);
     let group = options.number("reportGroup", 0);
-    if group > search.pattern.groups() {
+    if group > search.pattern.group_count() {
         options.refuse("reportGroup");
     }
     Box::new(move |source, found| {

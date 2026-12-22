@@ -96,7 +96,7 @@ pub fn unused(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-fn is_pure(file: &File<'_>, call: Id, name: &str, args: &[Id], sig: &Sig) -> bool {
+pub fn is_pure(file: &File<'_>, call: Id, name: &str, args: &[Id], sig: &Sig) -> bool {
     if sig.ret == Ty::VOID {
         return false;
     }

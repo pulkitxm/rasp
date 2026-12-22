@@ -1,9 +1,13 @@
 use super::super::tree::{Kind, Ref, Tree};
+use super::modules::{Comments, Reader};
 use crate::lint::{File, Finding};
+use std::cell::OnceCell;
 
 pub struct Source<'f, 's> {
     pub file: &'f File<'s>,
     pub tree: Tree,
+    readers: &'f [Reader],
+    comments: OnceCell<Comments<'s>>,
 }
 
 pub struct Found<'f> {
@@ -12,11 +16,18 @@ pub struct Found<'f> {
 }
 
 impl<'f, 's> Source<'f, 's> {
-    pub fn new(file: &'f File<'s>) -> Self {
+    pub fn new(file: &'f File<'s>, readers: &'f [Reader]) -> Self {
         Self {
             file,
             tree: Tree::new(file),
+            readers,
+            comments: OnceCell::new(),
         }
+    }
+
+    pub fn comments(&self) -> &Comments<'s> {
+        self.comments
+            .get_or_init(|| Comments::new(self, self.readers))
     }
 
     pub fn kind(&self, at: Ref) -> Kind {
@@ -39,6 +50,36 @@ impl<'f, 's> Source<'f, 's> {
         self.file.line(self.start(at))
     }
 
+    pub fn raw_column(&self, at: u32) -> usize {
+        let index = self.file.line_index(at);
+        let start = self.file.line_start(index);
+        if self.file.is_plain(index) {
+            return at as usize - start;
+        }
+        self.file.source[start..at as usize].chars().count()
+    }
+
+    pub fn leftmost(&self, at: Ref) -> u32 {
+        let mut start = self.start(at);
+        let mut left = Some(at);
+        while let Some(at) = left {
+            start = start.min(self.start(at));
+            left = self
+                .children(at)
+                .find(|child| self.start(*child) < self.end(*child) || self.has_children(*child));
+        }
+        start
+    }
+
+    pub fn deepest(&self, at: Ref) -> Ref {
+        let last = std::iter::successors(Some(at), |at| self.last(*at)).last();
+        last.unwrap_or(at)
+    }
+
+    pub fn has_children(&self, at: Ref) -> bool {
+        self.first(at).is_some()
+    }
+
     pub fn first(&self, at: Ref) -> Option<Ref> {
         self.tree[at].first
     }
@@ -47,12 +88,52 @@ impl<'f, 's> Source<'f, 's> {
         self.tree[at].last
     }
 
+    pub fn deep_last(&self, at: Ref) -> Ref {
+        std::iter::successors(Some(at), |at| self.last(*at))
+            .last()
+            .unwrap_or(at)
+    }
+
     pub fn next(&self, at: Ref) -> Option<Ref> {
         self.tree[at].next
     }
 
     pub fn previous(&self, at: Ref) -> Option<Ref> {
         self.tree[at].previous
+    }
+
+    pub fn char_before(&self, at: u32) -> Option<char> {
+        let before = self.file.text(0, at).chars().next_back();
+        before.filter(|c| !matches!(c, '\n' | '\r'))
+    }
+
+    pub fn char_after(&self, end: u32) -> Option<char> {
+        let after = self.file.source.get(end as usize..)?.chars().next();
+        after.filter(|c| !matches!(c, '\n' | '\r'))
+    }
+
+    pub fn is_spaced_before(&self, at: u32) -> bool {
+        self.char_before(at).is_some_and(is_space)
+    }
+
+    pub fn is_spaced_after(&self, end: u32) -> bool {
+        self.char_after(end).is_some_and(is_space)
+    }
+
+    pub fn starts_line(&self, at: u32) -> bool {
+        let before = self.file.text(0, at).chars().rev();
+        Self::ends_with_line(before)
+    }
+
+    pub fn ends_line(&self, end: u32) -> bool {
+        let after = self.file.source.get(end as usize..).unwrap_or_default();
+        Self::ends_with_line(after.chars())
+    }
+
+    fn ends_with_line(mut chars: impl Iterator<Item = char>) -> bool {
+        chars
+            .find(|c| matches!(c, '\n' | '\r') || !is_space(*c))
+            .is_none_or(|c| matches!(c, '\n' | '\r'))
     }
 
     pub fn parent(&self, at: Ref) -> Option<Ref> {
@@ -73,6 +154,88 @@ impl<'f, 's> Source<'f, 's> {
 
     pub fn has(&self, at: Ref, kind: Kind) -> bool {
         self.child(at, kind).is_some()
+    }
+
+    pub fn leading(&self, at: Ref) -> u32 {
+        let mut start = self.start(at);
+        let mut node = at;
+        let is_real =
+            |child: &Ref| self.first(*child).is_some() || self.start(*child) < self.end(*child);
+        while let Some(child) = self.tree.children(node).find(is_real) {
+            start = start.min(self.start(child));
+            node = child;
+        }
+        start
+    }
+
+    pub fn children(&self, at: Ref) -> impl Iterator<Item = Ref> {
+        self.tree.children(at)
+    }
+
+    pub fn all(&self, kind: Kind) -> impl Iterator<Item = Ref> {
+        self.tree.walk().filter(move |at| self.kind(*at) == kind)
+    }
+
+    pub fn count(&self, at: Ref, kind: Kind) -> usize {
+        let children = self.children(at);
+        children.filter(|child| self.kind(*child) == kind).count()
+    }
+
+    pub fn above(&self, at: Ref, kinds: &[Kind]) -> Option<Ref> {
+        let mut above = self.tree.ancestors(at);
+        above.find(|above| kinds.contains(&self.kind(*above)))
+    }
+
+    pub fn dotted(&self, at: Ref) -> String {
+        let mut names = Vec::new();
+        let mut left = Some(at);
+        while let Some(at) = left {
+            if self.kind(at) != Kind::Dot {
+                names.push(self.text(at));
+                break;
+            }
+            let own = self
+                .children(at)
+                .filter(|child| self.kind(*child) == Kind::Ident);
+            names.extend(own.last().map(|name| self.text(name)));
+            if self.has(at, Kind::Annotations) {
+                names.push("@");
+            }
+            left = self.first(at);
+        }
+        names.reverse();
+        names.join(".")
+    }
+
+    pub fn doc_before(&self, at: u32) -> Option<&'s str> {
+        let start = self.file.previous(at).map_or(0, |token| token.end);
+        let comments = &self.file.lexed.comments;
+        let first = comments.partition_point(|comment| comment.start < start);
+        let last = comments.partition_point(|comment| comment.start < at);
+        let comments = comments.get(first..last).unwrap_or_default().iter();
+        comments.rev().find_map(|comment| {
+            let text = self.file.text(comment.start, comment.end);
+            let text = text.strip_prefix("/*")?.strip_suffix("*/")?;
+            text.starts_with('*').then_some(text)
+        })
+    }
+
+    pub fn annotations(&self, declaration: Ref) -> impl Iterator<Item = Ref> {
+        let all = self.children(declaration);
+        let lists = all.filter(|at| matches!(self.kind(*at), Kind::Modifiers | Kind::Annotations));
+        lists
+            .flat_map(|list| self.children(list))
+            .filter(|at| self.kind(*at) == Kind::Annotation)
+    }
+
+    pub fn annotation_name(&self, annotation: Ref) -> String {
+        let name = self.first(annotation).and_then(|at| self.next(at));
+        name.map_or(String::new(), |name| self.dotted(name))
+    }
+
+    pub fn is_annotated(&self, declaration: Ref, names: &[String]) -> bool {
+        self.annotations(declaration)
+            .any(|at| names.contains(&self.annotation_name(at)))
     }
 
     pub fn has_modifier(&self, declaration: Ref, modifier: Kind) -> bool {
@@ -162,7 +325,16 @@ impl<'f> Found<'f> {
         rule(self.file, &mut self.findings);
     }
 
+    pub fn append(&mut self, rule: impl FnOnce(&mut Vec<Finding>)) {
+        rule(&mut self.findings);
+    }
+
     pub fn into_findings(self) -> Vec<Finding> {
         self.findings
     }
+}
+
+pub fn is_space(c: char) -> bool {
+    matches!(c, '\u{1c}'..='\u{1f}')
+        || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
 }

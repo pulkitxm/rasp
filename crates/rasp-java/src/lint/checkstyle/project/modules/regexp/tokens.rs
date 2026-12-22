@@ -1,5 +1,5 @@
 use super::super::super::Check;
-use super::super::super::options::Options;
+use super::super::super::options::{Kinds, Options};
 use super::message;
 use crate::lint::checkstyle::text::{Allowed, unicode_literals};
 use crate::lint::checkstyle::tree::Kind;
@@ -25,7 +25,7 @@ pub(super) fn todo(options: &mut Options<'_>) -> Check {
 }
 
 pub(super) fn illegal_token(options: &mut Options<'_>) -> Check {
-    let kinds = options.any_tokens(&[Kind::LabeledStat]);
+    let kinds = any_tokens(options, "LABELED_STAT");
     Box::new(move |source, found| {
         for at in source.tree.walk() {
             if kinds.has(source.kind(at)) {
@@ -37,7 +37,7 @@ pub(super) fn illegal_token(options: &mut Options<'_>) -> Check {
 }
 
 pub(super) fn illegal_text(options: &mut Options<'_>) -> Check {
-    let kinds = options.any_tokens(&[]);
+    let kinds = any_tokens(options, "");
     let flags = if options.flag("ignoreCase", false) {
         "i"
     } else {
@@ -69,4 +69,19 @@ pub(super) fn unicode_escapes(options: &mut Options<'_>) -> Check {
             found.token(at, message)
         });
     })
+}
+
+const COMMENTS: [Kind; 4] = [
+    Kind::SingleLineComment,
+    Kind::BlockCommentBegin,
+    Kind::BlockCommentEnd,
+    Kind::CommentContent,
+];
+
+fn any_tokens(options: &mut Options<'_>, default: &'static str) -> Kinds {
+    let kinds = options.any_kinds("tokens", default);
+    if COMMENTS.iter().any(|kind| kinds.has(*kind)) {
+        options.refuse("tokens");
+    }
+    kinds
 }

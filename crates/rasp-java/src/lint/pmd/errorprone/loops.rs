@@ -1,4 +1,7 @@
+use super::settings::list;
 use crate::ast::{Data, Id};
+use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
 use crate::lint::pmd::{File, Violation};
@@ -7,22 +10,73 @@ use std::collections::BTreeSet;
 const BRANCHING: Kind = ("AvoidBranchingStatementAsLastInLoop", 2);
 const JUMBLED: Kind = ("JumbledIncrementer", 3);
 
+#[derive(Debug, Clone, Copy)]
+struct Loops {
+    counted: bool,
+    tested_last: bool,
+    tested_first: bool,
+}
+
+impl Loops {
+    const ALL: Self = Self {
+        counted: true,
+        tested_last: true,
+        tested_first: true,
+    };
+
+    fn read(options: &mut Options<'_>, name: &'static str) -> Self {
+        let names = list(options, name, "for,do,while");
+        let has = |wanted: &str| names.iter().any(|name| name == wanted);
+        let loops = Self {
+            counted: has("for"),
+            tested_last: has("do"),
+            tested_first: has("while"),
+        };
+        if names
+            .iter()
+            .any(|name| !["for", "do", "while"].contains(&name.as_str()))
+        {
+            options.refuse(name);
+        }
+        loops
+    }
+
+    const fn has(self, data: &Data<'_>) -> bool {
+        match data {
+            Data::For { .. } | Data::ForEach { .. } => self.counted,
+            Data::While { .. } => self.tested_first,
+            Data::DoWhile { .. } => self.tested_last,
+            _ => false,
+        }
+    }
+}
+
 pub fn branching_as_last(file: &File<'_>, found: &mut Vec<Violation>) {
+    branches_as_last(file, [Loops::ALL; 3], found);
+}
+
+pub fn chosen_branching_as_last(options: &mut Options<'_>) -> Check {
+    let loops = [
+        Loops::read(options, "checkBreakLoopTypes"),
+        Loops::read(options, "checkContinueLoopTypes"),
+        Loops::read(options, "checkReturnLoopTypes"),
+    ];
+    Box::new(move |file, found| branches_as_last(file, loops, found))
+}
+
+fn branches_as_last(
+    file: &File<'_>,
+    [breaks, continues, returns]: [Loops; 3],
+    found: &mut Vec<Violation>,
+) {
     for (id, node) in file.nodes() {
-        let is_break = matches!(node.data, Data::Break { .. });
-        if !is_break && !matches!(node.data, Data::Continue { .. } | Data::Return { .. }) {
-            continue;
-        }
-        if is_break && is_in_switch(file, id) {
-            continue;
-        }
-        let is_loop = enclosing(file, id).is_some_and(|above| {
-            matches!(
-                file.data(above),
-                Data::For { .. } | Data::ForEach { .. } | Data::While { .. } | Data::DoWhile { .. }
-            )
-        });
-        if is_loop {
+        let loops = match node.data {
+            Data::Break { .. } if !is_in_switch(file, id) => breaks,
+            Data::Continue { .. } => continues,
+            Data::Return { .. } => returns,
+            _ => continue,
+        };
+        if enclosing(file, id).is_some_and(|above| loops.has(file.data(above))) {
             let message = "Avoid using a branching statement as the last in a loop.";
             report(file, found, BRANCHING, tree::span(file, id), message);
         }

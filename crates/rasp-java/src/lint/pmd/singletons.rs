@@ -1,8 +1,10 @@
 use super::conditionals::{null_checked, path};
+use super::project::Check;
 use super::report::{Kind, report};
 use super::tree::{self, Role};
 use super::{File, Violation};
 use crate::ast::{Data, Flags, Id, LiteralKind, Method};
+use crate::lint::checkstyle::project::Options;
 
 const DOUBLE_CHECKED: Kind = ("DoubleCheckedLocking", 1);
 const NEW_INSTANCE: Kind = ("SingletonClassReturningNewInstance", 2);
@@ -125,13 +127,26 @@ pub fn double_checked_locking(file: &File<'_>, found: &mut Vec<Violation>) {
 }
 
 pub fn unsafe_lazy_fields(file: &File<'_>, found: &mut Vec<Violation>) {
+    lazy_fields(file, false, found);
+}
+
+pub fn unsafe_lazy_fields_with(options: &mut Options<'_>) -> Check {
+    _ = options.flag("checkNonStaticMethods", true);
+    let with_instances = options.flag("checkNonStaticFields", false);
+    Box::new(move |file, found| lazy_fields(file, with_instances, found))
+}
+
+fn lazy_fields(file: &File<'_>, with_instances: bool, found: &mut Vec<Violation>) {
+    let is_checked = |field: Id| {
+        is_static_field(file, field) || with_instances && tree::role(file, field) == Role::Field
+    };
     let message = "Singleton is not thread safe";
     let written = |id: Id| {
         let (target, _) = assigned(file, id)?;
         let field = file
             .types()
             .declaration(target)
-            .filter(|field| is_static_field(file, *field))?;
+            .filter(|field| is_checked(*field))?;
         let is_locked = file
             .ancestors(id)
             .any(|above| matches!(file.data(above), Data::Synchronized { .. }));
@@ -143,7 +158,7 @@ pub fn unsafe_lazy_fields(file: &File<'_>, found: &mut Vec<Violation>) {
         }
         for id in tree::descendants(file, id, false) {
             if let Data::If { condition, .. } = file.data(id)
-                && checked_field(file, *condition).is_some_and(|field| is_static_field(file, field))
+                && checked_field(file, *condition).is_some_and(is_checked)
                 && tree::descendants(file, id, false)
                     .into_iter()
                     .any(|id| written(id).is_some())
