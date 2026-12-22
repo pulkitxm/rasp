@@ -17,6 +17,19 @@ pub(super) fn interface_is_type(options: &mut Options<'_>) -> Check {
     })
 }
 
+pub(super) fn missing_ctor(_: &mut Options<'_>) -> Check {
+    Box::new(|source, found| {
+        for at in source.all(Kind::ClassDef) {
+            let has_ctor = source
+                .child(at, Kind::Objblock)
+                .is_some_and(|body| source.has(body, Kind::CtorDef));
+            if !has_ctor && !source.has_modifier(at, Kind::Abstract) {
+                found.node(source, at, "Declare a constructor in this class");
+            }
+        }
+    })
+}
+
 pub(super) fn hide_utility_class_constructor(options: &mut Options<'_>) -> Check {
     let ignored = options.words("ignoreAnnotatedBy", "");
     Box::new(move |source, found| {

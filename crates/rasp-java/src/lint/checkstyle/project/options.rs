@@ -21,6 +21,10 @@ impl Kinds {
         self.0.contains(&kind)
     }
 
+    pub fn all(&self) -> &[Kind] {
+        &self.0
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

@@ -1,3 +1,4 @@
+mod control;
 mod custom;
 mod docs;
 mod illegal;
@@ -18,6 +19,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("AvoidStaticImport", star::static_import),
     ("CustomImportOrder", custom::build),
     ("IllegalImport", illegal::build),
+    ("ImportControl", control::build),
     ("ImportOrder", order::build),
     ("OuterTypeFilename", package::outer_type_filename),
     ("PackageDeclaration", package::declaration),
