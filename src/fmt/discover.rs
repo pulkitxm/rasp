@@ -739,7 +739,7 @@ fn load(path: &Path, notes: &mut Vec<String>) -> Result<Option<External>> {
     let Some(value) = prettier_value(path)? else {
         return Ok(None);
     };
-    prettier(path, dir, &value, notes).map(Some)
+    Ok(Some(prettier(path, dir, &value, notes)))
 }
 
 pub(super) fn prettier_value(path: &Path) -> Result<Option<Value>> {
@@ -876,7 +876,7 @@ fn strings(value: Option<&Value>) -> Vec<String> {
     }
 }
 
-fn prettier(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Result<External> {
+fn prettier(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> External {
     let empty = Map::new();
     let map = value.as_object().unwrap_or(&empty);
     let mut layers = Vec::new();
@@ -913,14 +913,14 @@ fn prettier(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> 
             enabled: None,
         },
     );
-    Ok(External {
+    External {
         origin: Origin::Prettier,
         path: path.to_path_buf(),
         base: Options::default(),
         layers,
         includes: Vec::new(),
         editorconfig: true,
-    })
+    }
 }
 
 fn read_biome(path: &Path, seen: &mut Vec<PathBuf>) -> Result<Value> {
