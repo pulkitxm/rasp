@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use rasp_kotlin::{Config, Loader, format_once, lint_once};
+use rasp_kotlin::{Config, Loader, format, format_once, lint_once};
 use sha1::{Digest, Sha1};
 
 fn sha(text: &str) -> String {
@@ -63,6 +63,17 @@ fn check(mode: &str, file: &str, path: &Path, config: &Config) -> Result<String,
             out.push_str(&line);
             out.push('\n');
         }
+    }
+    if mode == "safe" {
+        match (
+            format_once(&source, &path, config),
+            format(&source, &path, config),
+        ) {
+            (Ok(once), Ok(text)) if once == text => out.push_str("safe\n"),
+            (_, Ok(_)) => out.push_str("unstable\n"),
+            (_, Err(error)) => writeln!(out, "error {error:?}")?,
+        }
+        return Ok(out);
     }
     if mode != "lint" {
         match format_once(&source, &path, config) {

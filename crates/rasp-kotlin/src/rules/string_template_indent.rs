@@ -88,8 +88,7 @@ pub struct StringTemplateIndentRule {
 }
 
 struct Style<'a> {
-    unexpected: char,
-    description: &'static str,
+    config: Option<&'a IndentConfig>,
     indent: &'a str,
     margin: usize,
     wrap: bool,
@@ -152,8 +151,13 @@ impl StringTemplateIndentRule {
             return Ok(());
         }
         let info = info.clone();
-        let found =
-            self.visit_template(tree, template, &info.indent, info.margin, false, emitter)?;
+        let style = Style {
+            config: self.config.as_ref(),
+            indent: &info.indent,
+            margin: info.margin,
+            wrap: false,
+        };
+        let found = visit_template(tree, template, &style, emitter)?;
         if !found && let Some(current) = &mut self.current {
             current.correct = true;
         }
@@ -240,8 +244,13 @@ impl StringTemplateIndentRule {
         );
         let content = content.split('\n').next().unwrap_or_default();
         if !is_blank(content) {
-            let margin = common_margin(content_lines(&tree.text(template)));
-            self.visit_template(tree, template, indent, margin, true, emitter)?;
+            let style = Style {
+                config: self.config.as_ref(),
+                indent,
+                margin: common_margin(content_lines(&tree.text(template))),
+                wrap: true,
+            };
+            visit_template(tree, template, &style, emitter)?;
         } else if emitter.emit(
             tree.start(next),
             format!("Unexpected spacing '{content}' after opening quotes"),
@@ -250,39 +259,27 @@ impl StringTemplateIndentRule {
         }
         Ok(())
     }
+}
 
-    fn visit_template(
-        &self,
-        tree: &mut Tree,
-        template: Node,
-        indent: &str,
-        margin: usize,
-        wrap: bool,
-        emitter: &mut Emitter,
-    ) -> Flow<bool> {
-        let config = self.config.as_ref().ok_or(Crash);
-        let mut found = false;
-        let mut child = tree.first(template);
-        while let Some(node) = child {
-            let line_start = tree.kind(node) != OPEN_QUOTE
-                && tree.text(node) != "\n"
-                && (is_line_feed(tree, tree.prev_leaf(node))
-                    || (wrap && tree.is_kind(tree.prev(node), OPEN_QUOTE)));
-            if line_start {
-                let config = config?;
-                let style = Style {
-                    unexpected: config.unexpected_indent_char(),
-                    description: config.unexpected_indent_char_description(),
-                    indent,
-                    margin,
-                    wrap,
-                };
-                found |= fix_line(tree, node, &style, emitter)?;
-            }
-            child = tree.next(node);
+fn visit_template(
+    tree: &mut Tree,
+    template: Node,
+    style: &Style,
+    emitter: &mut Emitter,
+) -> Flow<bool> {
+    let mut found = false;
+    let mut child = tree.first(template);
+    while let Some(node) = child {
+        let line_start = tree.kind(node) != OPEN_QUOTE
+            && tree.text(node) != "\n"
+            && (is_line_feed(tree, tree.prev_leaf(node))
+                || (style.wrap && tree.is_kind(tree.prev(node), OPEN_QUOTE)));
+        if line_start {
+            found |= fix_line(tree, node, style, emitter)?;
         }
-        Ok(found)
+        child = tree.next(node);
     }
+    Ok(found)
 }
 
 fn is_line_feed(tree: &Tree, leaf: Option<Node>) -> bool {
@@ -366,6 +363,7 @@ fn insert_literal_entry(tree: &mut Tree, node: Node, text: &str) {
 }
 
 fn fix_line(tree: &mut Tree, node: Node, style: &Style, emitter: &mut Emitter) -> Flow<bool> {
+    let unexpected = style.config.or_crash()?.unexpected_indent_char();
     let text = tree.text(node);
     let closing_line = is_blank(&text) && tree.is_kind(tree.next_code_sibling(node), CLOSING_QUOTE);
     let actual = if closing_line {
@@ -378,7 +376,7 @@ fn fix_line(tree: &mut Tree, node: Node, style: &Style, emitter: &mut Emitter) -
     } else {
         ""
     };
-    if actual.contains(style.unexpected) {
+    if actual.contains(unexpected) {
         let content = text
             .char_indices()
             .nth(style.margin)
@@ -409,13 +407,14 @@ fn fix_unexpected_character(
                 && tree.kind(*part) == REGULAR_STRING_PART
         })
         .or_crash()?;
+    let config = style.config.or_crash()?;
     let text = tree.leaf_text(part);
-    let at = text.find(style.unexpected).or_crash()?;
+    let at = text.find(config.unexpected_indent_char()).or_crash()?;
     if emitter.emit(
         tree.start(part) + utf16_len(&text[..at]),
         format!(
             "Unexpected '{}' character(s) in margin of multiline string",
-            style.description
+            config.unexpected_indent_char_description()
         ),
     ) {
         tree.replace_text_with(part, fixed);
@@ -431,9 +430,10 @@ fn fix_margin(
     style: &Style,
     emitter: &mut Emitter,
 ) -> Flow {
+    let unexpected = style.config.or_crash()?.unexpected_indent_char();
     let text = tree.text(node);
     let content =
-        text.trim_start_matches(|character| is_space(character) && character != style.unexpected);
+        text.trim_start_matches(|character| is_space(character) && character != unexpected);
     let old = &text[..text.len() - content.len()];
     let found = old.chars().count();
     let mut indent = margin.to_owned();

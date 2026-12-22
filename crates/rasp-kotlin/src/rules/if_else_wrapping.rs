@@ -1,6 +1,6 @@
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
-use crate::ext::{Flow, OrCrash};
+use crate::ext::{Crash, Flow, OrCrash};
 use crate::kind::{
     BLOCK, COMMENTS, ELSE, ELSE_KEYWORD, IF, IF_KEYWORD, LBRACE, RBRACE, RPAR, THEN,
 };
@@ -33,6 +33,10 @@ fn needs_wrapping(tree: &Tree, branch: Node, multiline: bool) -> bool {
         ELSE_KEYWORD if multiline => !next_is(IF_KEYWORD) && !next_is(LBRACE),
         _ => true,
     }
+}
+
+fn is_empty_branch(tree: &Tree, node: Node) -> bool {
+    tree.is_leaf(node) && !tree.is_leaf_element(node)
 }
 
 fn is_space_before_comment(tree: &Tree, node: Node) -> bool {
@@ -81,6 +85,9 @@ impl IfElseWrappingRule {
         if !tree.is_white_space_with_newline(space)
             && emitter.emit(tree.start(target), "Expected a newline")
         {
+            if is_empty_branch(tree, target) && !tree.is_white_space(tree.prev(target)) {
+                return Err(Crash);
+            }
             tree.upsert_white_space_before(target, &indent);
         }
         Ok(())

@@ -2,12 +2,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::kind::{
     ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, BLOCK, CLASS_BODY, CLOSING_QUOTE, COLON,
-    COMMA, COMMENTS, DOT_QUALIFIED_EXPRESSION, EQ, FILE_ANNOTATION_LIST, FUN, FUNCTION_LITERAL,
-    IMPORT_DIRECTIVE, IMPORT_LIST, LABEL_QUALIFIER, LAMBDA_ARGUMENT, LBRACE,
+    COMMA, COMMENTS, DOT_QUALIFIED_EXPRESSION, EQ, EXPECT_KEYWORD, FILE_ANNOTATION_LIST, FUN,
+    FUNCTION_LITERAL, IMPORT_DIRECTIVE, IMPORT_LIST, LABEL_QUALIFIER, LAMBDA_ARGUMENT, LBRACE,
     LITERAL_STRING_TEMPLATE_ENTRY, LONG_STRING_TEMPLATE_ENTRY, LONG_TEMPLATE_ENTRY_END,
-    LONG_TEMPLATE_ENTRY_START, LPAR, MODIFIER_LIST, OPEN_QUOTE, RBRACE, RETURN, RETURN_KEYWORD,
-    RPAR, SEMICOLON, SHORT_STRING_TEMPLATE_ENTRY, SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE,
-    TYPE_REFERENCE, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST, WHITE_SPACE,
+    LONG_TEMPLATE_ENTRY_START, LPAR, MODIFIER_LIST, OPEN_QUOTE, PRIMARY_CONSTRUCTOR, RBRACE,
+    RETURN, RETURN_KEYWORD, RPAR, SECONDARY_CONSTRUCTOR, SEMICOLON, SHORT_STRING_TEMPLATE_ENTRY,
+    SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE, TYPE_REFERENCE, VALUE_ARGUMENT,
+    VALUE_ARGUMENT_LIST, WHITE_SPACE,
 };
 use crate::tree::{Node, Tree};
 
@@ -193,6 +194,7 @@ impl Meaning {
             BLOCK | ANNOTATED_EXPRESSION => self.children(tree, node),
             CLASS_BODY if is_empty_body(tree, node) => self.children(tree, node),
             VALUE_ARGUMENT_LIST if is_redundant_list(tree, node) => {}
+            PRIMARY_CONSTRUCTOR if is_default_constructor(tree, node) => {}
             MODIFIER_LIST | FILE_ANNOTATION_LIST | ANNOTATION => self.sorted(tree, node),
             ANNOTATION_ENTRY => self.annotation(tree, node),
             IMPORT_LIST => self.children(tree, node),
@@ -244,6 +246,20 @@ impl Meaning {
 fn is_empty_body(tree: &Tree, node: Node) -> bool {
     tree.children(node)
         .all(|child| !is_code(tree, child) || matches!(tree.kind(child), LBRACE | RBRACE))
+}
+
+fn is_default_constructor(tree: &Tree, node: Node) -> bool {
+    let empty = tree
+        .descendants(node)
+        .filter(|child| tree.is_leaf(*child) && !tree.is_white_space(*child))
+        .all(|child| matches!(tree.kind(child), LPAR | RPAR));
+    empty
+        && tree.parent(node).is_some_and(|class| {
+            !tree.has_modifier(class, EXPECT_KEYWORD)
+                && tree
+                    .find_child(class, CLASS_BODY)
+                    .is_none_or(|body| !tree.has_child(body, SECONDARY_CONSTRUCTOR))
+        })
 }
 
 fn is_redundant_list(tree: &Tree, node: Node) -> bool {
