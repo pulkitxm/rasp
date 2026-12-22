@@ -33,6 +33,7 @@ pub mod heredoc;
 pub mod if_then_corrector;
 pub mod integer_node;
 pub mod lambda_literal_to_method_corrector;
+pub mod line_break_corrector;
 pub mod line_breakable;
 pub mod line_length;
 pub mod literal_brace_layout;
