@@ -656,6 +656,32 @@ pub struct AstBuilder {
     pub token_children: Vec<TokenId>,
 }
 
+impl Ast {
+    fn span_of(&self, id: NodeId) -> (TokenId, TokenId) {
+        let mut span: Option<(TokenId, TokenId)> = None;
+        self.node(id).entities(self, &mut |entity| {
+            let (first, last) = match entity {
+                Entity::Node(child) => self.spans[child.index()],
+                Entity::Token(token) => (token, token),
+            };
+            let (begin, end) = span.unwrap_or((first, last));
+            let earlier = self.token(first).offset < self.token(begin).offset;
+            let later = self.token(last).offset >= self.token(end).offset;
+            span = Some((
+                if earlier { first } else { begin },
+                if later { last } else { end },
+            ));
+        });
+        span.unwrap_or(self.spans[id.index()])
+    }
+
+    fn adopt(&mut self, id: NodeId) {
+        let mut parents = std::mem::take(&mut self.parents);
+        self.for_each_child(id, &mut |child| parents[child.index()] = Some(id));
+        self.parents = parents;
+    }
+}
+
 impl AstBuilder {
     pub fn add(&mut self, node: impl Into<Node>) -> NodeId {
         self.nodes.push(node.into());
@@ -704,39 +730,12 @@ impl AstBuilder {
         let mut stack = vec![(root, false)];
         while let Some((id, done)) = stack.pop() {
             if done {
-                let mut span: Option<(TokenId, TokenId)> = None;
-                ast.node(id).entities(&ast, &mut |entity| {
-                    let (first, last) = match entity {
-                        Entity::Node(child) => ast.spans[child.index()],
-                        Entity::Token(token) => (token, token),
-                    };
-                    span = Some(span.map_or((first, last), |(begin, end)| {
-                        (
-                            if ast.token(first).offset < ast.token(begin).offset {
-                                first
-                            } else {
-                                begin
-                            },
-                            if ast.token(last).offset >= ast.token(end).offset {
-                                last
-                            } else {
-                                end
-                            },
-                        )
-                    }));
-                });
-                if let Some(span) = span {
-                    ast.spans[id.index()] = span;
-                }
-            } else {
-                stack.push((id, true));
-                let mut children = Vec::new();
-                ast.for_each_child(id, &mut |child| children.push(child));
-                for child in children {
-                    ast.parents[child.index()] = Some(id);
-                    stack.push((child, false));
-                }
+                ast.spans[id.index()] = ast.span_of(id);
+                ast.adopt(id);
+                continue;
             }
+            stack.push((id, true));
+            ast.for_each_child(id, &mut |child| stack.push((child, false)));
         }
         ast
     }
