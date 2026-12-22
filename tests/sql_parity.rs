@@ -310,3 +310,69 @@ fn function_calls_in_the_oracle_dialect_are_read() {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), formatted);
     }
 }
+
+#[test]
+fn fmt_and_fix_keep_text_that_a_space_would_change() {
+    for (dialect, sources) in [
+        (
+            "sparksql",
+            &[
+                "SET path = s3a://bucket/path-to/data;\n",
+                "SET mode = dynamic,static;\n",
+                "SELECT * FROM events@v123;\n",
+            ][..],
+        ),
+        ("databricks", &["SET path = s3a://bucket/path-to/data;\n"]),
+        (
+            "mysql",
+            &["CREATE DEFINER=admin@'%' FUNCTION f() RETURNS INT DETERMINISTIC RETURN 1;\n"],
+        ),
+        (
+            "mariadb",
+            &["CREATE USER 'a'@'localhost' IDENTIFIED BY 'b';\n"],
+        ),
+        ("duckdb", &["SELECT 'abc' ^@ 'a';\n"]),
+        (
+            "ansi",
+            &["SELECT + +5;\n", "SELECT - -5;\n", "SELECT ~ ~5;\n"],
+        ),
+        (
+            "exasol",
+            &[
+                "CREATE LUA SCALAR SCRIPT s.f (a DOUBLE) RETURNS DOUBLE AS\nfunction run(ctx)\n    if ctx.a ~= nil and ctx.b==nil then return {x=1} end\nend\n/\n",
+            ],
+        ),
+    ] {
+        let (_dir, root) = project(Some(&format!("[sqruff]\ndialect = {dialect}\n")));
+        let path = root.join("queries/q.sql");
+        for source in sources {
+            for args in [
+                &["fmt", "--no-cache", "queries/q.sql"][..],
+                &["lint", "--fix", "--no-cache", "queries/q.sql"],
+            ] {
+                std::fs::write(&path, source).unwrap();
+                let output = rasp(&root, args);
+                assert!(output.status.code().is_some(), "{output:?}");
+                let kept = std::fs::read_to_string(&path).unwrap();
+                assert_eq!(
+                    kept.replace(" = admin", "=admin").trim_end(),
+                    source.trim_end(),
+                    "{dialect} {args:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn operators_that_start_with_an_at_sign_are_spaced() {
+    let (_dir, root) = project(Some("[sqruff]\ndialect = postgres\n"));
+    let path = root.join("queries/q.sql");
+    std::fs::write(&path, "SELECT a@>b, a@@b FROM t;\n").unwrap();
+    let output = rasp(&root, &["fmt", "--no-cache", "queries/q.sql"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "SELECT a @> b, a @@ b FROM t;\n"
+    );
+}

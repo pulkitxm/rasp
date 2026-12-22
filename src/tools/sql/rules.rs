@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 use sqruff_lib::core::config::Value;
 use sqruff_lib::core::rules::context::RuleContext;
 use sqruff_lib::core::rules::crawlers::Crawler;
@@ -9,7 +9,8 @@ use sqruff_lib::core::rules::{
 };
 use sqruff_lib_core::config::ConfigOption;
 use sqruff_lib_core::dialects::init::DialectKind;
-use sqruff_lib_core::dialects::syntax::SyntaxKind;
+use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
+use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
 pub(super) static RULES: LazyLock<RuleSet> = LazyLock::new(|| {
@@ -80,7 +81,7 @@ impl Rule for Guarded {
     }
 
     fn eval(&self, context: &RuleContext<'_>) -> Vec<LintResult> {
-        match self.code() {
+        let mut results = match self.code() {
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT08" => self.0.eval(&RuleContext::new(
                 context.tables,
@@ -89,9 +90,96 @@ impl Rule for Guarded {
                 without_main_query(&context.segment),
             )),
             _ => self.0.eval(context),
+        };
+        if results.is_empty() {
+            return results;
         }
+        let verbatim = verbatim_parts(context);
+        results.retain(|result| {
+            let anchors = result.fixes.iter().map(LintFix::anchor);
+            !anchors
+                .chain(&result.anchor)
+                .any(|anchor| verbatim.contains(&anchor.id()))
+        });
+        if self.code() == "LT01" {
+            let tokens: Vec<_> = context
+                .segment
+                .get_raw_segments()
+                .into_iter()
+                .filter(|token| !token.is_meta())
+                .collect();
+            let places: HashMap<_, _> = tokens
+                .iter()
+                .enumerate()
+                .map(|(place, token)| (token.id(), place))
+                .collect();
+            results.retain(|result| {
+                !result.fixes.iter().any(|fix| {
+                    places
+                        .get(&fix.anchor().id())
+                        .is_some_and(|place| changes_a_token(&tokens, *place, fix))
+                })
+            });
+        }
+        results
     }
 }
+
+fn verbatim_parts(context: &RuleContext<'_>) -> HashSet<u32> {
+    let kind = match context.dialect.name() {
+        DialectKind::Databricks | DialectKind::Sparksql => SyntaxKind::SetStatement,
+        DialectKind::Exasol => SyntaxKind::ScriptContent,
+        _ => return HashSet::new(),
+    };
+    let kinds = SyntaxSet::single(kind);
+    let outer = context.parent_stack.iter().find(|part| part.is_type(kind));
+    outer
+        .map_or_else(
+            || {
+                context
+                    .segment
+                    .recursive_crawl(&kinds, false, &SyntaxSet::EMPTY, true)
+            },
+            |outer| vec![outer.clone()],
+        )
+        .iter()
+        .flat_map(|part| part.recursive_crawl_all(false))
+        .map(|part| part.id())
+        .collect()
+}
+
+fn changes_a_token(tokens: &[ErasedSegment], place: usize, fix: &LintFix) -> bool {
+    let (before, after) = match fix {
+        LintFix::CreateBefore { .. } => (1, 0),
+        LintFix::CreateAfter { .. } => (0, 1),
+        LintFix::Delete { .. } => (1, 1),
+        LintFix::Replace { .. } => return false,
+    };
+    let near = |index: Option<usize>| index.and_then(|index| tokens.get(index));
+    let (Some(left), Some(right)) = (
+        near(place.checked_sub(before)),
+        near(place.checked_add(after)),
+    ) else {
+        return false;
+    };
+    let (left, right) = (left.raw(), right.raw());
+    let (Some(last), Some(first)) = (left.chars().last(), right.chars().next()) else {
+        return false;
+    };
+    let opens = if matches!(fix, LintFix::Delete { .. }) {
+        OPERATOR
+    } else {
+        "=<>/|&^#"
+    };
+    left == "@"
+        || right == "@"
+        || (right.starts_with('@')
+            && !right.chars().skip(1).any(|next| OPERATOR.contains(next))
+            && (last.is_alphanumeric() || "_\"'`".contains(last)))
+        || (OPERATOR.contains(last) && opens.contains(first))
+}
+
+const OPERATOR: &str = "~!@#%^&|?+-*/<>=:";
 
 fn is_plain_call(call: &ErasedSegment) -> bool {
     [SyntaxKind::FunctionName, SyntaxKind::FunctionContents]
