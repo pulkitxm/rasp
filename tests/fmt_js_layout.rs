@@ -220,3 +220,8 @@ fn jsx_has_parentheses_where_prettier_writes_them() {
 fn text_after_an_element_keeps_its_own_line() {
     matches_prettier("jsx-text-break.tsx");
 }
+
+#[test]
+fn blank_lines_in_member_chains_match_prettier() {
+    matches_prettier("member-chain-blank-lines.js");
+}
