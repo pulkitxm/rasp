@@ -1,13 +1,19 @@
 mod blanket_disable_command;
 mod comma;
+mod contains_over_filter_count;
+mod contains_over_filter_is_empty;
 mod contains_over_first_not_nil;
+mod contains_over_range_nil_comparison;
 mod discouraged_assert;
 mod discouraged_direct_init;
 mod duplicate_conditions;
 mod duplicate_enum_cases;
+mod empty_collection_literal;
 mod empty_count;
+mod empty_string;
 mod fatal_error_message;
 mod first_where;
+mod flatmap_over_map_reduce;
 mod for_where;
 mod force_cast;
 mod force_try;
@@ -17,6 +23,7 @@ mod implicit_getter;
 mod implicitly_unwrapped_optional;
 mod invalid_swiftlint_command;
 mod is_disjoint;
+mod last_where;
 mod legacy_hashing;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
@@ -26,15 +33,22 @@ mod non_optional_string_data_conversion;
 mod prefer_type_checking;
 mod private_swiftui_state;
 mod reduce_boolean;
+mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
+mod shorthand_optional_binding;
+mod sorted_first_last;
+mod static_operator;
 mod static_over_final_class;
+mod strict_fileprivate;
 mod superfluous_disable_command;
 mod trailing_whitespace;
 mod unneeded_override;
 mod unowned_variable_capture;
+mod untyped_error_in_catch;
 mod unused_control_flow_label;
 mod unused_enumerated;
 mod xctfail_message;
+mod yoda_condition;
 
 use super::file::File;
 use super::options::{Options, Severity};
@@ -97,14 +111,20 @@ impl Rule {
 pub static RULES: &[Rule] = &[
     blanket_disable_command::RULE,
     comma::RULE,
+    contains_over_filter_count::RULE,
+    contains_over_filter_is_empty::RULE,
     contains_over_first_not_nil::RULE,
+    contains_over_range_nil_comparison::RULE,
     discouraged_assert::RULE,
     discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
     duplicate_enum_cases::RULE,
+    empty_collection_literal::RULE,
     empty_count::RULE,
+    empty_string::RULE,
     fatal_error_message::RULE,
     first_where::RULE,
+    flatmap_over_map_reduce::RULE,
     for_where::RULE,
     force_cast::RULE,
     force_try::RULE,
@@ -113,6 +133,7 @@ pub static RULES: &[Rule] = &[
     implicitly_unwrapped_optional::RULE,
     invalid_swiftlint_command::RULE,
     is_disjoint::RULE,
+    last_where::RULE,
     legacy_hashing::RULE,
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
@@ -122,13 +143,20 @@ pub static RULES: &[Rule] = &[
     prefer_type_checking::RULE,
     private_swiftui_state::RULE,
     reduce_boolean::RULE,
+    redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,
+    shorthand_optional_binding::RULE,
+    sorted_first_last::RULE,
+    static_operator::RULE,
     static_over_final_class::RULE,
+    strict_fileprivate::RULE,
     superfluous_disable_command::RULE,
     trailing_whitespace::RULE,
     unneeded_override::RULE,
     unowned_variable_capture::RULE,
+    untyped_error_in_catch::RULE,
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
     xctfail_message::RULE,
+    yoda_condition::RULE,
 ];

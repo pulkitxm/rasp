@@ -1,0 +1,38 @@
+use super::Rule;
+use crate::lint::file::File;
+use crate::lint::options::Options;
+use crate::lint::report::Report;
+use crate::syntax::{
+    DeclReferenceExprSyntax, IdentifierPatternSyntax, OptionalBindingConditionSyntax,
+};
+
+pub const RULE: Rule = Rule::warning("shorthand_optional_binding", check).opt_in();
+
+const REASON: &str = "Use shorthand syntax for optional binding";
+
+fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
+    for binding in file.nodes::<OptionalBindingConditionSyntax<'_>>() {
+        let Some(name) = binding.pattern().as_::<IdentifierPatternSyntax<'_>>() else {
+            continue;
+        };
+        let Some(initializer) = binding.initializer() else {
+            continue;
+        };
+        let Some(value) = initializer
+            .value()
+            .as_::<DeclReferenceExprSyntax<'_>>()
+            .filter(|value| value.base_name().text() == name.identifier().text())
+        else {
+            continue;
+        };
+        let position = binding.start_position();
+        report.at(position, REASON);
+        let start = initializer.previous_token().map_or(position, |token| {
+            token.end_position_before_trailing_trivia()
+        });
+        let end = initializer.end_position_before_trailing_trivia();
+        if value.module_selector().is_none() && file.comments_between(start, end).is_empty() {
+            report.edit(position, start..end, "");
+        }
+    }
+}

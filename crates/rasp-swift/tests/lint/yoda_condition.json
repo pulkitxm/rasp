@@ -1,0 +1,23 @@
+[
+{"config": "only_rules:\n  - yoda_condition\n", "examples": [
+{"path": "1.swift", "source": "if foo == 42 {}", "findings": []},
+{"path": "2.swift", "source": "if foo <= 42.42 {}", "findings": []},
+{"path": "3.swift", "source": "guard foo >= 42 else { return }", "findings": []},
+{"path": "4.swift", "source": "guard foo != \"str str\" else { return }", "findings": []},
+{"path": "5.swift", "source": "while foo < 10 { }", "findings": []},
+{"path": "6.swift", "source": "while foo > 1 { }", "findings": []},
+{"path": "7.swift", "source": "while foo + 1 == 2 {}", "findings": []},
+{"path": "8.swift", "source": "if optionalValue?.property ?? 0 == 2 {}", "findings": []},
+{"path": "9.swift", "source": "if foo == nil {}", "findings": []},
+{"path": "10.swift", "source": "if flags & 1 == 1 {}", "findings": []},
+{"path": "11.swift", "source": "if 42 == foo {}", "findings": ["1:4 warning: The constant literal should be placed on the right-hand side of the comparison operator"]},
+{"path": "12.swift", "source": "if 42.42 >= foo {}", "findings": ["1:4 warning: The constant literal should be placed on the right-hand side of the comparison operator"]},
+{"path": "13.swift", "source": "guard 42 <= foo else { return }", "findings": ["1:7 warning: The constant literal should be placed on the right-hand side of the comparison operator"]},
+{"path": "14.swift", "source": "guard \"str str\" != foo else { return }", "findings": ["1:7 warning: The constant literal should be placed on the right-hand side of the comparison operator"]},
+{"path": "15.swift", "source": "while 10 > foo { }", "findings": ["1:7 warning: The constant literal should be placed on the right-hand side of the comparison operator"]},
+{"path": "16.swift", "source": "while 1 < foo { }", "findings": ["1:7 warning: The constant literal should be placed on the right-hand side of the comparison operator"]},
+{"path": "17.swift", "source": "if nil == foo {}", "findings": ["1:4 warning: The constant literal should be placed on the right-hand side of the comparison operator"]},
+{"path": "18.swift", "source": "while 1 > i + 5 {}", "findings": ["1:7 warning: The constant literal should be placed on the right-hand side of the comparison operator"]},
+{"path": "19.swift", "source": "if 200 <= i && i <= 299 || 600 <= i {}", "findings": ["1:4 warning: The constant literal should be placed on the right-hand side of the comparison operator", "1:28 warning: The constant literal should be placed on the right-hand side of the comparison operator"]}
+]}
+]

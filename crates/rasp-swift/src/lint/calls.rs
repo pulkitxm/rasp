@@ -1,7 +1,8 @@
 use super::file::File;
 use crate::syntax::{
-    DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax, MemberAccessExprSyntax,
-    StringLiteralExprSyntax, StringSegmentSyntax, SyntaxCollection, TokenSyntax, TupleExprSyntax,
+    BinaryOperatorExprSyntax, DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax,
+    IntegerLiteralExprSyntax, MemberAccessExprSyntax, StringLiteralExprSyntax, StringSegmentSyntax,
+    Syntax, SyntaxCollection, SyntaxKind, TokenSyntax, TupleExprSyntax,
 };
 
 pub fn as_call(expression: ExprSyntax<'_>) -> Option<FunctionCallExprSyntax<'_>> {
@@ -38,10 +39,55 @@ pub fn calls_without_message<'a>(
         })
 }
 
-fn is_empty_string(expression: ExprSyntax<'_>) -> bool {
+pub fn is_empty_string(expression: ExprSyntax<'_>) -> bool {
     expression
         .as_::<StringLiteralExprSyntax<'_>>()
         .and_then(|literal| literal.segments().only())
         .and_then(|segment| segment.as_::<StringSegmentSyntax<'_>>())
         .is_some_and(|segment| segment.content().text().is_empty())
+}
+
+pub fn called_before<'a>(
+    access: MemberAccessExprSyntax<'a>,
+    method: &str,
+) -> Option<FunctionCallExprSyntax<'a>> {
+    access
+        .base()
+        .and_then(as_call)
+        .filter(|call| called_member(*call).is_some_and(|name| name.text() == method))
+}
+
+pub fn is_zero(expression: ExprSyntax<'_>) -> bool {
+    expression
+        .as_::<IntegerLiteralExprSyntax<'_>>()
+        .is_some_and(|literal| {
+            let text = literal.literal().text();
+            let digits = ["0x", "0b", "0o"]
+                .iter()
+                .find_map(|prefix| text.strip_prefix(prefix))
+                .unwrap_or(text);
+            digits.bytes().all(|byte| matches!(byte, b'0' | b'_'))
+        })
+}
+
+pub fn compared_literals<'a>(file: &File<'a>) -> impl Iterator<Item = (usize, ExprSyntax<'a>)> {
+    file.nodes::<BinaryOperatorExprSyntax<'_>>()
+        .filter(|operator| matches!(operator.operator().text(), "==" | "!="))
+        .filter_map(|operator| {
+            let before = operator.previous_sibling()?;
+            let after = operator.next_sibling()?;
+            Some((
+                before.end_position_before_trailing_trivia(),
+                leftmost_literal(after)?,
+            ))
+        })
+}
+
+fn leftmost_literal(expression: Syntax<'_>) -> Option<ExprSyntax<'_>> {
+    match expression.kind() {
+        SyntaxKind::MemberAccessExpr | SyntaxKind::SubscriptCallExpr => {
+            expression.child(0).and_then(leftmost_literal)
+        }
+        _ => expression.as_(),
+    }
 }

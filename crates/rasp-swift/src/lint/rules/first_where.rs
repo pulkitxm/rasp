@@ -1,5 +1,5 @@
 use super::Rule;
-use crate::lint::calls::{as_call, called_member};
+use crate::lint::calls::called_before;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -24,8 +24,7 @@ pub fn filters_followed_by<'a>(
 ) -> impl Iterator<Item = FunctionCallExprSyntax<'a>> {
     file.nodes::<MemberAccessExprSyntax<'_>>()
         .filter(move |access| access.decl_name().base_name().text() == member)
-        .filter_map(|access| access.base().and_then(as_call))
-        .filter(|call| called_member(*call).is_some_and(|name| name.text() == "filter"))
+        .filter_map(|access| called_before(access, "filter"))
         .filter(|call| {
             !call
                 .arguments()

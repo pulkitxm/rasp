@@ -1,0 +1,10 @@
+[
+{"config": "only_rules:\n  - static_operator\n", "examples": [
+{"path": "3.swift", "source": "public extension Array where Element == Rule {\n  static func == (lhs: Array, rhs: Array) -> Bool {\n    if lhs.count != rhs.count { return false }\n    return !zip(lhs, rhs).contains { !$0.0.isEqualTo($0.1) }\n  }\n}", "findings": []},
+{"path": "4.swift", "source": "private extension Optional where Wrapped: Comparable {\n  static func < (lhs: Optional, rhs: Optional) -> Bool {\n    switch (lhs, rhs) {\n    case let (lhs?, rhs?):\n      return lhs < rhs\n    case (nil, _?):\n      return true\n    default:\n      return false\n    }\n  }\n}", "findings": []},
+{"path": "5.swift", "source": "func == (lhs: A, rhs: A) -> Bool {\n  return false\n}", "findings": ["1:1 warning: Operators should be declared as static functions, not free functions"]},
+{"path": "6.swift", "source": "func == <T>(lhs: A<T>, rhs: A<T>) -> Bool {\n  return false\n}", "findings": ["1:1 warning: Operators should be declared as static functions, not free functions"]},
+{"path": "7.swift", "source": "func == (lhs: [Rule], rhs: [Rule]) -> Bool {\n  if lhs.count != rhs.count { return false }\n  return !zip(lhs, rhs).contains { !$0.0.isEqualTo($0.1) }\n}", "findings": ["1:1 warning: Operators should be declared as static functions, not free functions"]},
+{"path": "8.swift", "source": "private func < <T: Comparable>(lhs: T?, rhs: T?) -> Bool {\n  switch (lhs, rhs) {\n  case let (lhs?, rhs?):\n    return lhs < rhs\n  case (nil, _?):\n    return true\n  default:\n    return false\n  }\n}", "findings": ["1:9 warning: Operators should be declared as static functions, not free functions"]}
+]}
+]

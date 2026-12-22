@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - empty_collection_literal\n", "examples": [
+{"path": "1.swift", "source": "myArray = []", "findings": []},
+{"path": "2.swift", "source": "myArray.isEmpty", "findings": []},
+{"path": "3.swift", "source": "!myArray.isEmpty", "findings": []},
+{"path": "4.swift", "source": "myDict = [:]", "findings": []},
+{"path": "5.swift", "source": "myArray == []", "findings": ["1:8 warning: Prefer checking `isEmpty` over comparing collection to an empty array or dictionary literal"]},
+{"path": "6.swift", "source": "myArray != []", "findings": ["1:8 warning: Prefer checking `isEmpty` over comparing collection to an empty array or dictionary literal"]},
+{"path": "7.swift", "source": "myArray == [ ]", "findings": ["1:8 warning: Prefer checking `isEmpty` over comparing collection to an empty array or dictionary literal"]},
+{"path": "8.swift", "source": "myDict == [:]", "findings": ["1:7 warning: Prefer checking `isEmpty` over comparing collection to an empty array or dictionary literal"]},
+{"path": "9.swift", "source": "myDict != [:]", "findings": ["1:7 warning: Prefer checking `isEmpty` over comparing collection to an empty array or dictionary literal"]},
+{"path": "10.swift", "source": "myDict == [: ]", "findings": ["1:7 warning: Prefer checking `isEmpty` over comparing collection to an empty array or dictionary literal"]},
+{"path": "11.swift", "source": "myDict == [ :]", "findings": ["1:7 warning: Prefer checking `isEmpty` over comparing collection to an empty array or dictionary literal"]},
+{"path": "12.swift", "source": "myDict == [ : ]", "findings": ["1:7 warning: Prefer checking `isEmpty` over comparing collection to an empty array or dictionary literal"]}
+]}
+]

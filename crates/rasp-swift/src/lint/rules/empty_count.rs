@@ -1,12 +1,13 @@
 use super::Rule;
+use crate::lint::calls::is_zero;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::lint::scopes::is_local_name;
 use crate::syntax::{
-    DeclReferenceExprSyntax, ExprSyntax, InfixOperatorExprSyntax, IntegerLiteralExprSyntax,
-    MacroExpansionDeclSyntax, MacroExpansionExprSyntax, MemberAccessExprSyntax,
-    OptionalChainingExprSyntax, Syntax, SyntaxCollection, TokenSyntax,
+    DeclReferenceExprSyntax, ExprSyntax, InfixOperatorExprSyntax, MacroExpansionDeclSyntax,
+    MacroExpansionExprSyntax, MemberAccessExprSyntax, OptionalChainingExprSyntax, Syntax,
+    SyntaxCollection, TokenSyntax,
 };
 
 pub const RULE: Rule = Rule::error("empty_count", check).opt_in();
@@ -64,19 +65,6 @@ fn replacement_prefix(operator: &str) -> Option<&'static str> {
         "!=" | ">" => Some("!"),
         _ => None,
     }
-}
-
-fn is_zero(expression: ExprSyntax<'_>) -> bool {
-    expression
-        .as_::<IntegerLiteralExprSyntax<'_>>()
-        .is_some_and(|literal| {
-            let text = literal.literal().text();
-            let digits = ["0x", "0b", "0o"]
-                .iter()
-                .find_map(|prefix| text.strip_prefix(prefix))
-                .unwrap_or(text);
-            digits.bytes().all(|byte| matches!(byte, b'0' | b'_'))
-        })
 }
 
 fn count_name<'a>(expression: ExprSyntax<'a>, only_after_dot: bool) -> Option<TokenSyntax<'a>> {
