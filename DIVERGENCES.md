@@ -240,6 +240,40 @@ into this, where the first comment has swallowed `#ifndef OP`:
 
 rasp formats none of these files.
 
+## Markdown: an HTML block below a list stays outside of it
+
+Prettier 3.10.3 prints every list item with a short marker, `- a`, but keeps the spaces in front of an HTML block. A block that stood below a list because its indent was too small for `-   a` is then deep enough for the new marker, so it moves into the list item and its later lines leave it again. rasp leaves one space in front of the block, which is never deep enough for an item. A comment keeps its spaces, as in Prettier.
+
+With the source:
+
+```text
+-   a
+
+  <p>
+ b
+</p>
+```
+
+Prettier prints the following, which renders the paragraph inside the list item:
+
+```text
+- a
+
+  <p>
+ b
+</p>
+```
+
+rasp prints:
+
+```text
+- a
+
+ <p>
+ b
+</p>
+```
+
 ## Terraform: labels, comments and indexes that `terraform fmt` deletes stay
 
 `terraform fmt` 1.17.3 deletes a block label that holds a `%` or a `$`, a comment between two labels, and an index that is only `true`, `false` or `null`. The resource then has another address or the file no longer parses. rasp keeps all of them.
