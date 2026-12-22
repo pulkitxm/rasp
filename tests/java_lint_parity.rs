@@ -46,6 +46,15 @@ fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn rasp(root: &Path, java: &Path, args: &[&str]) -> std::process::Output {
+    rasp_with(root, java, args, &[])
+}
+
+fn rasp_with(
+    root: &Path,
+    java: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(root)
@@ -54,12 +63,19 @@ fn rasp(root: &Path, java: &Path, args: &[&str]) -> std::process::Output {
         .env_remove("RASP_PMD")
         .env_remove("RASP_GOOGLE_JAVA_FORMAT_JAR")
         .env_remove("GITHUB_ACTIONS")
+        .envs(envs.iter().copied())
         .output()
         .unwrap()
 }
 
 fn rasp_findings(root: &Path, java: &Path, prefix: &str) -> BTreeSet<Key> {
-    let output = rasp(root, java, &["lint", "--output-format", "json", "."]);
+    findings(
+        &rasp(root, java, &["lint", "--output-format", "json", "."]),
+        prefix,
+    )
+}
+
+fn findings(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
     assert!(
         output.status.code().is_some_and(|code| code < 2),
         "rasp lint failed: {}",
@@ -263,5 +279,39 @@ fn jvm_format_matches_the_native_build() {
         let got = std::fs::read_to_string(root.join(rel)).unwrap();
         assert_ne!(got, *original, "{rel} was reformatted");
         assert_eq!(got, String::from_utf8(expected.stdout).unwrap(), "{rel}");
+    }
+}
+
+#[test]
+fn java_files_with_non_ascii_names_are_linted_without_a_utf8_locale() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let source = FILES[1].1;
+    let named = "src/main/java/demo/Caf\u{e9}.java";
+    for (config, prefix) in [
+        ("", "checkstyle/"),
+        ("[lint.java]\nengine = \"pmd\"\n", "pmd/"),
+    ] {
+        let (_dir, root) = project(Some(config));
+        std::fs::write(root.join(named), source).unwrap();
+        let output = rasp_with(
+            &root,
+            &java,
+            &["lint", "--output-format", "json", "."],
+            &[("LC_ALL", "C"), ("RASP_NO_CACHE", "1")],
+        );
+        let found = findings(&output, prefix);
+        let at = |path: &str| -> BTreeSet<(u64, u64, String)> {
+            found
+                .iter()
+                .filter(|key| key.0 == path)
+                .map(|key| (key.1, key.2, key.3.clone()))
+                .filter(|key| key.2 != "checkstyle/OuterTypeFilename")
+                .collect()
+        };
+        let want = at("src/main/java/demo/Box.java");
+        assert!(!want.is_empty(), "{prefix} reports the ASCII path");
+        assert_eq!(at(named), want, "{prefix}");
     }
 }
