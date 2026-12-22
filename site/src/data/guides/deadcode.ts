@@ -468,7 +468,7 @@ const guide: CommandGuide = {
           callout:
             "`--fix` rewrites `package.json` with each object on its own lines, so a compact manifest comes back expanded. Run `rasp fmt package.json` afterwards if your formatter prefers another layout.",
         },
-        "Unlisted dependencies, unresolved imports and Python findings are never changed. Files are deleted only with `--allow-remove-files`, and `--fix-type files --allow-remove-files` deletes them without the other JavaScript fixes. Rust fixes still apply; add `--lang js` to leave `Cargo.toml` alone.",
+        "Unlisted dependencies, unresolved imports and Python findings are never changed. A dependency that a config file or a component in the project needs, or whose package is not installed and not described by the lock file, is reported and kept, with a line on stderr that says so. Files are deleted only with `--allow-remove-files`, and `--fix-type files --allow-remove-files` deletes them without the other JavaScript fixes. Rust fixes still apply; add `--lang js` to leave `Cargo.toml` alone.",
       ],
     },
     {
@@ -584,7 +584,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "Every binary in a script is reported as unlisted",
-              "rasp finds the binaries a package provides in `node_modules`. Install dependencies before you run it, as you would for knip.",
+              "rasp finds the binaries a package provides in `node_modules`, then in the lock file, then in a list of common tools. Install dependencies before you run it, as you would for knip, for the most exact report.",
             ],
             [
               "A test or config file is reported as unused",

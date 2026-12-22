@@ -22,6 +22,7 @@ pub(crate) struct Plan {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) exports: Vec<Removal>,
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
+    pub(crate) kept: Vec<(&'static str, Kept)>,
 }
 
 #[derive(Debug, Default)]
@@ -29,6 +30,26 @@ pub(crate) struct Applied {
     pub(crate) exports: usize,
     pub(crate) dependencies: usize,
     pub(crate) files: usize,
+    pub(crate) kept: BTreeMap<Kept, usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Kept {
+    NotInstalled,
+    UsedByFiles,
+}
+
+impl Kept {
+    pub(crate) const fn reason(self) -> &'static str {
+        match self {
+            Self::NotInstalled => {
+                "because their packages are not installed; install them and run again"
+            }
+            Self::UsedByFiles => {
+                "because config files or components in the project need them; remove them by hand if they are not needed"
+            }
+        }
+    }
 }
 
 impl Plan {
@@ -38,15 +59,20 @@ impl Plan {
             self.files.clear();
         }
         self.exports.retain(|r| kinds.contains(&r.kind));
-        self.dependencies.retain(|(_, section, _)| {
+        let shown = |section: &str| {
             (section == "dependencies" && kinds.contains(&Kind::Dependencies))
                 || (section == "devDependencies" && kinds.contains(&Kind::DevDependencies))
-        });
+        };
+        self.dependencies.retain(|(_, section, _)| shown(section));
+        self.kept.retain(|(section, _)| shown(section));
     }
 
     pub(crate) fn apply(&self, types: &BTreeSet<String>, remove_files: bool) -> Result<Applied> {
         let wants = |key: &str| types.is_empty() || types.contains(key);
         let mut applied = Applied::default();
+        for (_, reason) in self.kept.iter().filter(|(section, _)| wants(section)) {
+            *applied.kept.entry(*reason).or_default() += 1;
+        }
         if wants("exports") || wants("types") {
             let mut by_file: BTreeMap<&PathBuf, Vec<(u32, u32)>> = BTreeMap::new();
             for removal in &self.exports {

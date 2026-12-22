@@ -1,0 +1,14 @@
+{
+  "name": "shop",
+  "version": "1.0.0",
+  "main": "index.js",
+  "dependencies": {
+    "next": "1.0.0",
+    "react": "1.0.0",
+    "react-dom": "1.0.0",
+    "svelte": "1.0.0"
+  },
+  "devDependencies": {
+    "vite": "1.0.0"
+  }
+}

@@ -305,6 +305,13 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             "rasp deadcode: removed {} exports, {} dependencies and {} files",
                             applied.exports, applied.dependencies, applied.files
                         )?;
+                        for (kept, count) in &applied.kept {
+                            writeln!(
+                                err,
+                                "rasp deadcode: kept {count} dependencies {}",
+                                kept.reason()
+                            )?;
+                        }
                     }
                     if args.stats {
                         writeln!(
