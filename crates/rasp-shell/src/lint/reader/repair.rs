@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use super::word::Word;
+use super::word::{ACUTE, Word};
 use super::{Reader, is_name};
 use crate::lexer::MASK;
 
@@ -103,6 +103,23 @@ impl Reader {
         let size = self.char_at(last).map_or(0, char::len_utf8);
         let edit = (self.offset(start), self.offset(last) + size, fill);
         self.repairs.edits.push(edit);
+    }
+
+    pub(super) fn accent(&mut self, at: usize) {
+        if self.char_at(at) == Some(ACUTE) {
+            self.note_at(1077, at);
+        }
+    }
+
+    pub(super) fn straighten(&mut self, at: usize, sign: usize) {
+        if self.char_at(at) == Some(ACUTE) {
+            self.repairs.force();
+            let start = self.offset(at);
+            self.repairs.edits.push((start, start + 2, ' '));
+            self.repairs
+                .edits
+                .push((start + sign, start + sign + 1, '`'));
+        }
     }
 
     pub(super) fn blank(&mut self, start: usize, stop: usize) {

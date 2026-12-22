@@ -143,6 +143,10 @@ const fn clauses(code: u16) -> (Severity, &'static str) {
 
 const fn symbols(code: u16) -> (Severity, &'static str) {
     match code {
+        1077 => (
+            Error,
+            "This is an accent. Use a backquote or `$( )` to run a command.",
+        ),
         1078 => (
             Warning,
             "Is this quoted text closed? The next quote is several lines away.",
