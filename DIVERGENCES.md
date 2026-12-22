@@ -78,7 +78,7 @@ Prettier prints the following, which renders one paragraph without a box and one
 rasp prints the source.
 
 - A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
-- In the pages of a MkDocs site, the files under `docs_dir` of the nearest `mkdocs.yml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them.
+- In the pages of a MkDocs site, the files under `docs_dir` of the nearest `mkdocs.yml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. A page without such a config is treated the same when one of the blocks above is indented by four spaces or more, as inside a list item. Everywhere else lists look as Prettier prints them.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 

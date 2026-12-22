@@ -12,6 +12,16 @@ pub fn is_python_block(paragraph: &Paragraph<'_>, f: &MarkdownFormatter<'_, '_>)
         .any(|[(outer, title), (inner, _)]| opens_block(title) && *inner >= outer + CONTENT_INDENT)
 }
 
+pub fn nests_python_block(markdown: &str) -> bool {
+    let mut title = None;
+    markdown.lines().filter(|line| !line.trim().is_empty()).any(|line| {
+        let (indent, text) = indent_after_quotes(line, 0);
+        let is_inner = title.is_some_and(|outer| indent >= outer + CONTENT_INDENT);
+        title = (indent >= CONTENT_INDENT && opens_block(text)).then_some(indent);
+        is_inner
+    })
+}
+
 pub fn write_python_block<'a>(paragraph: &'a Paragraph<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     let lines: Vec<&'a str> = lines(paragraph, f)
         .into_iter()

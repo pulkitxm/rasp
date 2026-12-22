@@ -138,7 +138,10 @@ pub(crate) fn verbatim_lines(markdown: &str, is_fragment: fn(&str) -> bool) -> V
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
-    format_with(&Arc::new(Settings::new(options, text)), language, text)
+    let mut options = *options;
+    options.python_markdown |=
+        matches!(language, Language::Markdown) && oxc_formatter_markdown::nests_python_block(text);
+    format_with(&Arc::new(Settings::new(&options, text)), language, text)
 }
 
 #[cfg(feature = "markup")]
