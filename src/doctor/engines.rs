@@ -392,23 +392,36 @@ fn swiftlint(
     files: &[PathBuf],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
-    Ok(
-        crate::tools::swift::lint_with(root, files, &swiftlint_yaml(config)?)?
-            .into_iter()
-            .map(|found| Diagnostic {
-                rule: found.rule,
-                severity: found.severity,
-                path: found.path,
-                line: found.line,
-                column: found.column,
-                end_line: found.end_line,
-                end_column: found.end_column,
-                message: found.message,
-                source: Some("swiftlint".to_owned()),
-                fixable: false,
-            })
-            .collect(),
-    )
+    let linted = crate::tools::swift::lint_with(root, files, &swiftlint_yaml(config)?)?;
+    let unread = linted.failed.into_iter().map(|failure| Diagnostic {
+        rule: "swiftlint/syntax_error".to_owned(),
+        severity: Severity::Error,
+        path: failure.path,
+        line: 1,
+        column: 1,
+        end_line: 1,
+        end_column: 1,
+        message: format!("this file was not linted: {}", failure.reason),
+        source: Some("swiftlint".to_owned()),
+        fixable: false,
+    });
+    Ok(linted
+        .found
+        .into_iter()
+        .map(|found| Diagnostic {
+            rule: found.rule,
+            severity: found.severity,
+            path: found.path,
+            line: found.line,
+            column: found.column,
+            end_line: found.end_line,
+            end_column: found.end_column,
+            message: found.message,
+            source: Some("swiftlint".to_owned()),
+            fixable: false,
+        })
+        .chain(unread)
+        .collect())
 }
 
 #[cfg(test)]

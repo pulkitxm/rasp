@@ -11,8 +11,10 @@ use rasp_swift::lint::options::Severity as RuleSeverity;
 use rasp_swift::lint::project::Project;
 use rayon::prelude::*;
 
-use super::Found;
+use super::lint_cache::Linted;
+use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
+use crate::engine::Unsaved;
 
 pub(crate) const SWIFTLINT_VERSION: &str = "0.65.1";
 
@@ -96,37 +98,54 @@ fn open(root: &Path) -> Result<Project> {
     Project::open(root).map_err(|error| anyhow!("{error}"))
 }
 
+enum Read<T> {
+    Done(T),
+    Skipped,
+    Failed(FileFailure),
+}
+
 fn for_each<T: Send>(
     root: &Path,
     project: &Project,
     files: &[PathBuf],
     work: impl Fn(&Path, &str, &str, &Configuration) -> Result<T> + Sync,
-) -> Result<Vec<T>> {
-    crate::fmt::on_large_stacks(|| {
-        files
-            .par_iter()
-            .map(|file| {
-                let relative = crate::engine::relative(root, file);
-                let Some(configuration) = project
-                    .configuration(Path::new(&relative))
-                    .map_err(|error| anyhow!("{error}"))?
-                else {
-                    return Ok(None);
-                };
-                note_problems(&configuration);
-                let bytes = std::fs::read(file)
-                    .with_context(|| format!("cannot read {}", file.display()))?;
-                let Ok(text) = String::from_utf8(bytes) else {
-                    note(format!(
-                        "{relative} is not valid UTF-8, so it was not linted"
-                    ));
-                    return Ok(None);
-                };
-                work(file, &relative, &text, &configuration).map(Some)
-            })
-            .filter_map(Result::transpose)
-            .collect()
-    })?
+) -> Result<(Vec<T>, Vec<FileFailure>)> {
+    let read = |file: &PathBuf| -> Result<Read<T>> {
+        let relative = crate::engine::relative(root, file);
+        let Some(configuration) = project
+            .configuration(Path::new(&relative))
+            .map_err(|error| anyhow!("{error}"))?
+        else {
+            return Ok(Read::Skipped);
+        };
+        note_problems(&configuration);
+        let text = match std::fs::read(file).map(String::from_utf8) {
+            Ok(Ok(text)) => text,
+            Ok(Err(_)) => return Ok(failed(relative, "it is not valid UTF-8".to_owned())),
+            Err(error) => return Ok(failed(relative, error.to_string())),
+        };
+        work(file, &relative, &text, &configuration).map(Read::Done)
+    };
+    let results: Vec<Result<Read<T>>> =
+        crate::fmt::on_large_stacks(|| files.par_iter().map(read).collect())?;
+    let mut done = Vec::with_capacity(files.len());
+    let mut failures = Vec::new();
+    for result in results {
+        match result? {
+            Read::Done(value) => done.push(value),
+            Read::Failed(failure) => failures.push(failure),
+            Read::Skipped => {}
+        }
+    }
+    Ok((done, failures))
+}
+
+fn failed<T>(path: String, reason: String) -> Read<T> {
+    Read::Failed(FileFailure {
+        tool: "swiftlint",
+        path,
+        reason,
+    })
 }
 
 fn note_problems(configuration: &Configuration) {
@@ -141,33 +160,32 @@ fn note_problems(configuration: &Configuration) {
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    let changed = for_each(root, &open(root)?, files, |file, _, text, configuration| {
+    let (changed, _) = for_each(root, &open(root)?, files, |file, _, text, configuration| {
         let Ok(fixed) = lint::fix(file, text, configuration) else {
             return Ok(false);
         };
         if fixed == text {
             return Ok(false);
         }
-        crate::write::replace(file, fixed)
-            .with_context(|| format!("cannot write {}", file.display()))?;
+        crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
         Ok(true)
     })?;
     Ok(changed.into_iter().filter(|changed| *changed).count())
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     lint_project(root, &open(root)?, files)
 }
 
-pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &str) -> Result<Vec<Found>> {
+pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &str) -> Result<Linted> {
     let project = Configuration::from_yaml(config)
         .and_then(|configuration| Project::with_configuration(root, configuration))
         .map_err(|error| anyhow!("{error}"))?;
     lint_project(root, &project, files)
 }
 
-fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Vec<Found>> {
-    let found = for_each(
+fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Linted> {
+    let (found, failed) = for_each(
         root,
         project,
         files,
@@ -195,14 +213,16 @@ fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Vec
                 Err(error) => vec![finding(
                     relative,
                     "syntax_error",
-                    Severity::Warn,
+                    Severity::Error,
                     (error.line, error.column),
                     format!("this file was not linted: {}", error.message),
                 )],
             })
         },
     )?;
-    Ok(found.into_iter().flatten().collect())
+    let mut linted = Linted::from(found.into_iter().flatten().collect::<Vec<_>>());
+    linted.failed = failed;
+    Ok(linted)
 }
 
 fn finding(

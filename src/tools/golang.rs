@@ -27,7 +27,10 @@ pub(crate) fn format(path: &Path, text: &str, options: &GoFormat) -> Result<Stri
     let options = rasp_go::Options {
         simplify: options.simplify,
     };
-    rasp_go::format(text, options).map_err(|error| anyhow!("{}:{error}", path.display()))
+    rasp_go::format(text, options).map_err(|error| match error {
+        rasp_go::FormatError::Syntax(error) => anyhow!("{}:{error}", path.display()),
+        error => anyhow!(error),
+    })
 }
 
 pub(crate) fn available() -> bool {
@@ -173,7 +176,7 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
         bail!(
             "go mod tidy failed in {}: {message}{}",
             module.display(),
-            offline_hint(online, &message)
+            offline_hint(online, &String::from_utf8_lossy(&output.stderr))
         );
     }
     Ok(Some(Found {
