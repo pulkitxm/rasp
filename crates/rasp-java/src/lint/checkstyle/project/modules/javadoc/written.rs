@@ -121,7 +121,7 @@ pub fn tag(options: &mut Options<'_>) -> Check {
             }
             for (index, block) in blocks {
                 let format = format.as_ref();
-                if format.is_some_and(|format| !format.finds(tags::written(doc, index))) {
+                if format.is_some_and(|format| !format.finds(&tags::written(doc, index))) {
                     let line = source.file.line(block.start);
                     found.line(line, format!("The text of `{tag}` has the wrong format"));
                 }
