@@ -609,6 +609,10 @@ impl Parser {
     fn header_type(&mut self) -> Result<NodeId> {
         let start = self.cursor;
         let ty = self.required_type()?;
+        self.check_header_type(start, ty)
+    }
+
+    fn check_header_type(&self, start: TokenId, ty: NodeId) -> Result<NodeId> {
         if matches!(self.ast.node(ty), Node::NamedType(_)) {
             Ok(ty)
         } else {
@@ -632,7 +636,17 @@ impl Parser {
         let Some(with_keyword) = self.eat(TokenKind::KwWith) else {
             return Ok(None);
         };
-        let mixin_types = self.header_types()?;
+        let mark = self.mark();
+        loop {
+            let start = self.cursor;
+            let ty = self.type_or_void()?;
+            let ty = self.check_header_type(start, ty)?;
+            self.stack.push(ty);
+            if self.eat(TokenKind::Comma).is_none() {
+                break;
+            }
+        }
+        let mixin_types = self.finish_list(mark);
         Ok(Some(self.add(WithClause {
             with_keyword,
             mixin_types,

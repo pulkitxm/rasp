@@ -417,6 +417,9 @@ impl Parser {
             }));
         }
         let expression = self.expression()?;
+        if self.at(TokenKind::KwWhen) {
+            return self.unsupported(self.cursor, "a guard needs language version 3.0 or later");
+        }
         let colon = self.expect(TokenKind::Colon)?;
         let statements = self.switch_statements()?;
         Ok(self.add(SwitchCase {

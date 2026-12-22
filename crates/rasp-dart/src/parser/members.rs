@@ -452,6 +452,9 @@ impl Parser {
             self.type_parameters(false)?
         };
         let parameters = self.member_parameters(property_keyword, self.parameter_owner(start))?;
+        if let Some(covariant_keyword) = modifiers.get(T::KwCovariant) {
+            return self.unsupported(covariant_keyword, "a setter can't be marked 'covariant'");
+        }
         let external_keyword = modifiers.get(T::KwExternal);
         let modifier_keyword = modifiers.get(T::KwStatic);
         let may_be_abstract =
