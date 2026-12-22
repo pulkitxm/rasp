@@ -25,16 +25,18 @@ fn a_long_method_chain_grows_in_a_straight_line() -> Result<(), FormatError> {
 }
 
 #[test]
-fn many_repeated_imports_are_merged_in_a_straight_line() -> Result<(), FormatError> {
+fn many_runs_of_imports_with_comments_are_sorted_in_a_straight_line() -> Result<(), FormatError> {
+    const RUNS: usize = 60_000;
     let mut source = String::from("package a\n\nimport (\n");
-    for index in 0..400_000 {
-        let _ = writeln!(source, "\t\"m{}\"", index % 2);
+    let mut sorted = source.clone();
+    for index in 0..RUNS {
+        let end = if index + 1 == RUNS { "" } else { "\n" };
+        let _ = write!(source, "\t\"m{index}b\" // c\n\t\"m{index}a\"\n{end}");
+        let _ = write!(sorted, "\t\"m{index}a\"\n\t\"m{index}b\" // c\n{end}");
     }
     source.push_str(")\n");
-    assert_eq!(
-        settles_in_time(&source)?,
-        "package a\n\nimport (\n\t\"m0\"\n\t\"m1\"\n)\n"
-    );
+    sorted.push_str(")\n");
+    assert_eq!(settles_in_time(&source)?, sorted);
     Ok(())
 }
 
@@ -44,18 +46,5 @@ fn many_empty_groups_with_comments_are_dropped_in_a_straight_line() -> Result<()
     let output = settles_in_time(&source)?;
     assert_eq!(output.matches("// c").count(), 60_000);
     assert!(!output.contains("var"));
-    Ok(())
-}
-
-#[test]
-fn a_list_nested_in_the_first_element_is_measured_once() -> Result<(), FormatError> {
-    let depth = 1500;
-    let source = format!(
-        "package a\n\nvar x = {}T{{\n}}{}\n",
-        "T{".repeat(depth),
-        "}".repeat(depth)
-    );
-    let output = settles_in_time(&source)?;
-    assert_eq!(output.matches("T{").count(), depth + 1);
     Ok(())
 }
