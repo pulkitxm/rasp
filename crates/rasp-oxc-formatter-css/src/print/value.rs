@@ -390,28 +390,36 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
     }
 
     let content = &raw[1..raw.len() - 1];
-    // Interpolated strings whose content has quote characters keep their original quotes
-    // (the inner quotes confuse the preference count).
-    if content.contains("#{") && (content.contains('"') || content.contains('\'')) {
-        // The outer quote re-appearing inside the content splits the string in postcss;
-        // every piece gets requoted to the preferred quote.
-        let outer = raw.as_bytes()[0] as char;
-        let preferred = f.options().quote_style.as_byte() as char;
-        if outer != preferred && content.contains(outer) && !content.contains(preferred) {
-            let replaced = raw.cow_replace(outer, f.options().quote_style.as_str());
-            write!(f, text(f.allocator().alloc_str(&replaced)));
-            return;
+    let outer = raw.as_bytes()[0];
+    if !has_unescaped(content, outer) {
+        let enclosing = f.options().preferred_quote(content);
+        let quotes_its_code =
+            outer != enclosing && content.contains("#{") && content.contains(enclosing as char);
+        if quotes_its_code {
+            write!(f, text(raw));
+        } else {
+            write!(f, text(print_string(raw, f.options(), f.allocator())));
         }
-        write!(f, text(raw));
         return;
     }
-
-    let enclosing = f.options().preferred_quote(content);
-    if raw.as_bytes()[0] == enclosing {
-        write!(f, text(raw));
+    // The outer quote re-appearing inside the content splits the string in postcss;
+    // every piece gets requoted to the preferred quote.
+    let preferred = f.options().quote_style.as_byte();
+    let requoted = if outer != preferred && !content.contains(preferred as char) {
+        raw.cow_replace(outer as char, f.options().quote_style.as_str())
     } else {
-        write!(f, text(quoted(enclosing, content, f.allocator())));
-    }
+        Cow::Borrowed(raw)
+    };
+    write!(f, text(f.allocator().alloc_str(&requoted)));
+}
+
+fn has_unescaped(content: &str, quote: u8) -> bool {
+    let mut escaped = false;
+    content.bytes().any(|byte| {
+        let found = byte == quote && !escaped;
+        escaped = byte == b'\\' && !escaped;
+        found
+    })
 }
 
 fn is_wide_keyword(value: &str) -> bool {
