@@ -450,21 +450,30 @@ fn write_file(path: &Path, text: &str) -> Result<()> {
 }
 
 fn write_object(root: &Path, file: &str, value: &Map<String, Value>) -> Result<()> {
-    let mut text = serde_json::to_string_pretty(value)?;
-    text.push('\n');
     let path = root.join(file);
-    let formatted = crate::config::load(root, None)
+    let existing = read_text(&path)?;
+    if existing.trim().is_empty() {
+        let mut text = serde_json::to_string_pretty(value)?;
+        text.push('\n');
+        let formatted = format_settings(root, file, &text);
+        return write_file(&path, formatted.as_deref().unwrap_or(&text));
+    }
+    let merged = super::merge::add_missing(&existing, value)
+        .with_context(|| format!("cannot edit {}", path.display()))?;
+    let formatted = format_settings(root, file, &existing)
+        .filter(|formatted| *formatted == existing)
+        .and_then(|_| format_settings(root, file, &merged));
+    write_file(&path, formatted.as_deref().unwrap_or(&merged))
+}
+
+fn format_settings(root: &Path, file: &str, text: &str) -> Option<String> {
+    let loaded = crate::config::load(root, None).ok()?;
+    let resolver =
+        crate::fmt::Resolver::new(root, &loaded.config.fmt, crate::fmt::Discovery::Auto, &[])
+            .ok()?;
+    crate::fmt::format_file(&resolver, &root.join(file), file, text, None)
         .ok()
-        .and_then(|loaded| {
-            crate::fmt::Resolver::new(root, &loaded.config.fmt, crate::fmt::Discovery::Auto, &[])
-                .ok()
-        })
-        .and_then(|resolver| {
-            crate::fmt::format_file(&resolver, &path, file, &text, None)
-                .ok()
-                .flatten()
-        });
-    write_file(&path, formatted.as_deref().unwrap_or(&text))
+        .flatten()
 }
 
 fn object_entry<'map>(

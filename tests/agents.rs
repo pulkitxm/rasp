@@ -769,3 +769,63 @@ fn mcp_server_lists_capabilities_explains_rules_and_reports_bad_requests() {
         replies[8]
     );
 }
+
+fn assert_lines_survive(before: &str, after: &str) {
+    let mut kept = after.lines();
+    for line in before.lines() {
+        let start = line.trim_end_matches(',');
+        assert!(
+            kept.any(|candidate| candidate.starts_with(start)),
+            "lost {line:?} in:\n{after}"
+        );
+    }
+}
+
+#[test]
+fn init_agents_keeps_comments_and_layout_of_existing_settings() {
+    let cases = [
+        (
+            "zed",
+            ".zed/settings.json",
+            "/context_servers/rasp/command",
+            "// Team settings, ask first\n{\n  // the linter is slow\n  \"format_on_save\": \"off\",\n  \"tab_size\": 2, // two spaces\n}\n",
+        ),
+        (
+            "copilot",
+            ".vscode/mcp.json",
+            "/servers/rasp/command",
+            "{\n    // local tools\n    \"servers\": {\n        \"db\": { \"command\": \"db-mcp\" }, /* read only */\n    }\n}\n",
+        ),
+        (
+            "gemini",
+            ".gemini/settings.json",
+            "/mcpServers/rasp/command",
+            "{\n\t/* theme */\n\t\"theme\": \"dark\",\n\n\t\"hooks\": {\n\t\t\"AfterTool\": [\n\t\t\t// ours\n\t\t\t{ \"matcher\": \"shell\", \"hooks\": [] }\n\t\t]\n\t}\n}\n",
+        ),
+        (
+            "cursor",
+            ".cursor/mcp.json",
+            "/mcpServers/rasp/command",
+            "{\r\n  // windows line endings\r\n  \"theme\": \"dark\"\r\n}\r\n",
+        ),
+    ];
+    for (agent, file, command, before) in cases {
+        let dir = git_repo();
+        let path = dir.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, before).unwrap();
+        let first = rasp(dir.path(), &["init", "--agents", agent], "");
+        assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert_lines_survive(before, &after);
+        let settings: Value = json5::from_str(&after).unwrap();
+        assert_eq!(
+            settings.pointer(command),
+            Some(&json!("rasp")),
+            "{file}:\n{after}"
+        );
+        let second = rasp(dir.path(), &["init", "--agents", agent], "");
+        assert_eq!(second.status.code(), Some(0), "{}", text(&second.stderr));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), after, "{file}");
+    }
+}
