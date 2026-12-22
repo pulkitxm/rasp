@@ -190,12 +190,11 @@ impl<'s> Engine<'_, 's> {
             return false;
         }
         let wanted = self.named(name);
-        let is_only_here = self.class_of(wanted).is_some_and(|class| {
-            let class = self.class(class);
-            matches!(class.origin, Origin::Source(_))
-                && table::find(&class.binary.replace('.', "/")).is_none()
+        let is_unknown = self.class_of(wanted).is_some_and(|class| {
+            let binary = self.class(class).binary.replace('.', "/");
+            table::find(&binary).is_none()
         });
-        !is_only_here && self.is_kind_of(wanted, ty, 0)
+        !is_unknown && self.is_kind_of(wanted, ty, 0)
     }
 
     pub fn is_kind_of_class(&mut self, ty: Ty, name: &str) -> bool {

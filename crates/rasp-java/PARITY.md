@@ -155,23 +155,23 @@ file, begin and end position and rule; priority and message text were compared a
 
 |  Files | Rules that occur | Findings, the same | Missing | Extra |
 | -----: | ---------------: | -----------------: | ------: | ----: |
-| 47,685 |              114 |            255,564 |       0 |     0 |
+| 54,382 |              114 |            259,927 |       0 |     0 |
 
 The largest rules: UnnecessaryFullyQualifiedName 40,371, ControlStatementBraces 38,519,
 TypeParameterNamingConventions 25,919, UnnecessaryModifier 19,692. The 8 rules that never occur have
-cases in `tests/pmd`, 74 files with the findings of the official tool. PMD prints 124 findings twice;
+cases in `tests/pmd`, 75 files with the findings of the official tool. PMD prints 124 findings twice;
 rasp prints each of them once.
 
 ### Files where PMD itself fails
 
-PMD stops with an error on 30 files of the corpus and reports nothing for them. They compile, so rasp
-checks them like any other file, and they are not in the table above. Examples:
+PMD stops with an error on 29 files of the corpus and reports nothing for them. They compile, so rasp
+checks them like any other file, and they are not in the table above. 1,000 more files wait for a second
+run, because one of them ends PMD with a `StackOverflowError`. Examples:
 
-- 7 files of byte-buddy with the exception
+- 6 files, such as `BoundedBuffer.java` of caffeine, with the exception
   `IllegalStateException: Disambiguation pass should resolve everything except qualified ctor calls`.
 - `org/apache/kafka/streams/processor/api/Processor.java`: PMD takes the class `Record` of the same
   package for `java.lang.Record` and says `Cannot parameterize java/lang/Record with [KIn, VIn]`.
-- 4 `module-info.java` files of JUnit: PMD does not parse `requires static transitive org.jspecify;`.
 - `org/apache/cassandra/db/ColumnFamilyStore.java`: a mismatched number of type arguments.
 
 ### Types
@@ -181,7 +181,8 @@ and calls the way PMD does. PMD reads classes from the JDK and from its own libr
 table with their names and public signatures, `data/classes.bin`, 800 KB, written by `data/Classes.java`.
 
 Known limits, none of them in the corpus: type annotations are left out of type names in messages, module
-imports are not followed, and a file has a budget of 200,000 steps for type inference (the most a corpus
+imports are not followed, PMD does not resolve a return type like `<E> @A java.util.List<E>` and rasp
+does, and a file has a budget of 200,000 steps for type inference (the most a corpus
 file used was about 51,000). Past the budget a call counts as unresolved.
 
 ### Safety
