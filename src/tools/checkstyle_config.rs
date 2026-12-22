@@ -274,10 +274,27 @@ fn existing(root: &Path, value: &str) -> Option<PathBuf> {
     let value = value.strip_prefix("file:").unwrap_or(value);
     [
         root.join(value.trim_start_matches('/')),
-        PathBuf::from(value),
+        from_root(root, value),
     ]
     .into_iter()
     .find(|path| path.is_absolute() && path.is_file())
+}
+
+fn from_root(root: &Path, value: &str) -> PathBuf {
+    value
+        .strip_prefix(root.to_string_lossy().as_ref())
+        .filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\']))
+        .map_or_else(
+            || root.join(value),
+            |rest| {
+                let mut path = root.to_path_buf();
+                path.extend(
+                    rest.split(std::path::is_separator)
+                        .filter(|part| !part.is_empty()),
+                );
+                path
+            },
+        )
 }
 
 fn checks(root: &Path, value: &str) -> Option<String> {
@@ -347,7 +364,7 @@ fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
         let value = caps.get(2)?.as_str();
         let here = root.to_string_lossy();
         let value = ROOT.replace_all(value, regex::NoExpand(&here));
-        let mut path = root.join(value.as_ref());
+        let mut path = from_root(root, &value);
         if caps.get(1)?.as_str() == "configDirectory" {
             path.push("checkstyle.xml");
         }
@@ -358,4 +375,36 @@ fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
             ..Declared::default()
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::from_root;
+
+    #[test]
+    fn a_path_written_after_the_root_is_joined_part_by_part() {
+        let root = Path::new(if cfg!(windows) {
+            r"\\?\C:\repo"
+        } else {
+            "/repo"
+        });
+        let want = root.join("etc").join("style").join("rules.xml");
+        let text = root.display();
+        for value in [
+            format!("{text}/etc/style/rules.xml"),
+            format!("{text}//etc/style/rules.xml"),
+            "etc/style/rules.xml".to_owned(),
+        ] {
+            assert_eq!(
+                from_root(root, &value).as_os_str(),
+                want.as_os_str(),
+                "{value}"
+            );
+        }
+        assert_eq!(from_root(root, &text.to_string()), root);
+        let beside = format!("{text}-other/rules.xml");
+        assert_eq!(from_root(root, &beside), Path::new(&beside));
+    }
 }
