@@ -6,7 +6,7 @@ use crate::{
     formatter::{
         JsFormatter,
         prelude::*,
-        trivia::{format_leading_comments, format_trailing_comments},
+        trivia::{FormatTrailingComments, format_leading_comments, format_trailing_comments},
     },
     print::FormatWrite,
     utils::{
@@ -33,13 +33,11 @@ where
     if !matches!(classify_type_cast(span, f), TypeCast::None) {
         return false;
     }
-    let trailing = has_trailing_comment(span, node.parent().span().end, has_arguments, f);
-    if !trailing && f.comments().comments_before(span.start).is_empty() {
+    let trailing_end = trailing_comments_end(span, node.parent().span().end, has_arguments, f);
+    if trailing_end.is_none() && f.comments().comments_before(span.start).is_empty() {
         return false;
     }
     let suppressed = f.comments().is_span_suppressed(span);
-    let trailing_comments =
-        format_trailing_comments(node.parent().span(), span, node.following_span_start);
     let content = format_with(|f: &mut JsFormatter<'_, 'a>| {
         write!(f, format_leading_comments(Span::new(node.leading_comments_start(), span.end)));
         if suppressed {
@@ -47,25 +45,28 @@ where
         } else {
             node.write(f);
         }
-        if trailing {
-            trailing_comments.fmt(f);
+        if let Some(end) = trailing_end {
+            let comments = f.context_mut().comments_mut();
+            comments.restore_view_limit(None);
+            comments.limit_comments_up_to(end);
+            let comments = f.context().comments().comments_before(end);
+            FormatTrailingComments::Comments(comments).fmt(f);
         }
     });
     write!(f, ["(", soft_block_indent(&content), ")"]);
-    if !trailing {
-        trailing_comments.fmt(f);
+    if trailing_end.is_none() {
+        format_trailing_comments(node.parent().span(), span, node.following_span_start).fmt(f);
     }
     true
 }
 
-fn has_trailing_comment(
+fn trailing_comments_end(
     span: Span,
     parent_end: u32,
     has_arguments: bool,
     f: &JsFormatter<'_, '_>,
-) -> bool {
+) -> Option<u32> {
     let mut end = span.end;
-    let mut found = false;
     for comment in f.comments().all_comments_in_range(span.end, parent_end) {
         let after_function = f.source_text().all_bytes_match(end, comment.span.start, |byte| {
             byte.is_ascii_whitespace() || matches!(byte, b')' | b'?' | b'.')
@@ -74,10 +75,9 @@ fn has_trailing_comment(
             break;
         }
         if has_arguments && comment.preceded_by_newline() {
-            return false;
+            return None;
         }
-        found = true;
         end = comment.span.end;
     }
-    found
+    (end > span.end).then_some(end)
 }

@@ -41,7 +41,13 @@ const SOURCES: &[&str] = &[
     "a=(function(){return 1})(/* d */);\n",
     "a=(function(){return 1})`${/* i */1}`;\n",
     "a=(/** @type {F} */(function(){return 1}))();\n",
-    "a=(\n// f\nfunction(){return 1}\n).call(this);\n",
+    "a=(function(){return 1} /* t */)().then(b).then(c).catch(d);\n",
+    "a=(()=>1 /* t */)();\n",
+    "a=(()=>{return 1} /* t */)?.();\n",
+    "a=(function(){return 1} /* t */)().b /* u */;\n",
+    "x((function(){return 1} /* t */)() /* u */, 1) // v\n",
+    "a=(\n// l\nfunction(){return 1} /* t */)();\nb() // w\n",
+    "a=(function(){return 1 /* i */} /* t */ /* u */)();\n",
 ];
 
 fn prettier() -> PathBuf {

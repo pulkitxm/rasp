@@ -3639,6 +3639,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, BindingRestElement<
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Function<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        if write_called_function(self, f) {
+            return;
+        }
         if f.comments().is_quiet(
             self.span(),
             || self.parent.span(),
@@ -3657,9 +3660,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Function<'a>> {
             if needs_parentheses {
                 ")".fmt(f);
             }
-            return;
-        }
-        if write_called_function(self, f) {
             return;
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
@@ -3789,6 +3789,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionBody<'
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionExpression<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        if write_called_function(self, f) {
+            return;
+        }
         if f.comments().is_quiet(
             self.span(),
             || self.parent.span(),
@@ -3807,9 +3810,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionExpres
             if needs_parentheses {
                 ")".fmt(f);
             }
-            return;
-        }
-        if write_called_function(self, f) {
             return;
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
