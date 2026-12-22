@@ -799,6 +799,14 @@ impl<'s> DocGen<'s> for Element<'s> {
                                 ctx.format_script(text_node.raw, lang, text_node.start, &state)
                             };
                             let is_svelte = ctx.language == Language::Svelte;
+                            let formatted = match formatted {
+                                Cow::Borrowed(code)
+                                    if is_svelte && matches!(lang, "js" | "mjs") =>
+                                {
+                                    ctx.format_script(code, "ts", text_node.start, &state)
+                                }
+                                formatted => formatted,
+                            };
                             let doc = if matches!(
                                 ctx.options.script_formatter,
                                 Some(ScriptFormatter::Dprint)

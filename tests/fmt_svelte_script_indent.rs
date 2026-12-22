@@ -69,8 +69,8 @@ fn a_script_in_another_language_keeps_the_indentation_of_its_lines() {
 #[test]
 fn a_script_that_cannot_be_formatted_keeps_its_indentation_on_every_run() {
     let source = "<script>
-    interface Entry {
-        name: string;
+    let entry = {
+        name: ;
     }
 </script>
 ";
