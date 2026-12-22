@@ -24,6 +24,12 @@ pub(super) fn format_svelte(
     embedded: &Embedded<'_>,
     expressions: &dyn Expressions,
 ) -> Result<String> {
+    const MARK: char = '\u{feff}';
+    if let Some(unmarked) = text.strip_prefix(MARK) {
+        let mut formatted = format_svelte(unmarked, options, embedded, expressions)?;
+        formatted.insert(0, MARK);
+        return Ok(formatted);
+    }
     let indent = options.svelte_indent_script_and_style.unwrap_or(true);
     let shorthand = Some(options.svelte_allow_shorthand.unwrap_or(true));
     let format = FormatOptions {

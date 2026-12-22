@@ -37,7 +37,7 @@ fn quotes_and_brackets_in_strings_and_comments_do_not_end_an_expression() {
         let windows = text.replace('\n', "\r\n");
         assert_eq!(format(&windows), text);
         let marked = format!("\u{feff}{}", text.trim_end());
-        assert_eq!(format(&marked).trim_start_matches('\u{feff}'), text);
+        assert_eq!(format(&marked), format!("\u{feff}{text}"));
     }
 }
 
@@ -55,4 +55,12 @@ fn an_expression_without_an_end_is_refused() {
         assert_eq!(output.status.code(), Some(2), "{text}");
         assert_eq!(std::fs::read_to_string(path).unwrap(), text);
     }
+}
+
+#[test]
+fn a_byte_order_mark_stays_at_the_start() {
+    let text = "\u{feff}<p>a</p>\n<script>\n  let b;\n</script>\n";
+    let expected = "\u{feff}<script>\n  let b;\n</script>\n\n<p>a</p>\n";
+    assert_eq!(format(text), expected);
+    assert_eq!(format(expected), expected);
 }
