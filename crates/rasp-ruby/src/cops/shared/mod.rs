@@ -27,6 +27,7 @@ pub mod gem_declaration;
 pub mod gemspec_help;
 pub mod hash_alignment_styles;
 pub mod hash_shorthand_syntax;
+pub mod hash_subset;
 pub mod hash_transform_method;
 pub mod heredoc;
 pub mod if_then_corrector;
