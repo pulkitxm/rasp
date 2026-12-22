@@ -581,6 +581,19 @@ fn swallows_slash(value: &ComponentValue<'_>) -> bool {
     }
 }
 
+fn ends_glued_word<'b, 'a: 'b>(before: impl IntoIterator<Item = &'b ComponentValue<'a>>) -> bool {
+    before
+        .into_iter()
+        .find_map(|operand| {
+            if swallows_slash(operand) {
+                Some(true)
+            } else {
+                (is_func_like(operand) || is_string(operand)).then_some(false)
+            }
+        })
+        .unwrap_or(false)
+}
+
 fn is_glued_division(binary: &SassBinaryExpression<'_>) -> bool {
     matches!(binary.op.kind, SassBinaryOperatorKind::Division)
         && !is_slash_spaced(binary.left.span(), binary.op.span, binary.right.span())
@@ -625,12 +638,12 @@ fn slash_separator(
     is_slash: impl Fn(&ComponentValue<'_>) -> bool,
 ) -> Option<Separator> {
     let gap = |k: usize| values.get(k).is_some_and(|v| !is_glued(values[k - 1].span(), v.span()));
-    let glued_run_start = |slash: usize| {
-        let mut start = slash - 1;
-        while start >= 2 && is_slash(&values[start - 1]) && !gap(start) && !gap(start - 1) {
-            start -= 2;
-        }
-        start
+    let is_in_word = |slash: usize| {
+        let before = (1..slash - 1).rev().step_by(2).map_while(|earlier| {
+            (is_slash(&values[earlier]) && !gap(earlier) && !gap(earlier + 1))
+                .then(|| &values[earlier - 1])
+        });
+        ends_glued_word(std::iter::once(&values[slash - 1]).chain(before))
     };
     let curr_is_slash = is_slash(&values[i]);
     if !curr_is_slash && !is_slash(&values[i - 1]) {
@@ -648,7 +661,7 @@ fn slash_separator(
         || (slash > 0
             && slash + 1 < values.len()
             && splits_glued_slash(&values[slash - 1], &values[slash + 1], ctx, source)
-            && !swallows_slash(&values[glued_run_start(slash)]));
+            && !is_in_word(slash));
     Some(match (spaced, curr_is_slash) {
         (false, _) => Separator::Tight,
         // A spaced `/` glues to its left operand and breaks after
@@ -2627,19 +2640,17 @@ fn flatten_sass_binary<'b, 'a>(
     }
 }
 
-fn glued_division_start(
+fn is_in_glued_word(
     parts: &[(&ComponentValue<'_>, Option<&SassBinaryOperator>)],
     end: usize,
-) -> usize {
-    let mut start = end;
-    while start > 0
-        && let (left, Some(op)) = parts[start - 1]
-        && matches!(op.kind, SassBinaryOperatorKind::Division)
-        && !is_slash_spaced(left.span(), op.span, parts[start].0.span())
-    {
-        start -= 1;
-    }
-    start
+) -> bool {
+    let glued = (0..end).rev().map_while(|i| {
+        let (left, Some(op)) = parts[i] else { return None };
+        (matches!(op.kind, SassBinaryOperatorKind::Division)
+            && !is_slash_spaced(left.span(), op.span, parts[i + 1].0.span()))
+        .then_some(left)
+    });
+    ends_glued_word(std::iter::once(parts[end].0).chain(glued))
 }
 
 /// SCSS binary expression: a flat fill of `operand op` entries;
@@ -2696,7 +2707,7 @@ fn fill_sass_binary<'a>(
             if matches!(op.kind, SassBinaryOperatorKind::Division) {
                 if is_slash_spaced(operand.span(), op.span, next.span())
                     || (splits_glued_slash(operand, next, ctx, source)
-                        && !swallows_slash(parts[glued_division_start(&parts, run_end)].0))
+                        && !is_in_glued_word(&parts, run_end))
                 {
                     break;
                 }
