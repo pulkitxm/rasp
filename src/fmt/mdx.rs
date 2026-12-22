@@ -6,7 +6,7 @@ use anyhow::Result;
 use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
 use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
-use oxc_formatter_core::spec::{cjk, parse_front_matter, split_bom};
+use oxc_formatter_core::spec::{parse_front_matter, split_bom};
 use oxc_formatter_markdown::mdx::{Markup, Script};
 
 use super::kept;
@@ -165,7 +165,6 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
                         .is_some_and(|(expected, found)| expected == found)
                 })
         }
-        (Item::Text(expected), Item::Text(found)) => same_text(expected, found),
         (Item::Code(kind, expected), Item::Code(found_kind, found)) => {
             kind == found_kind && same_code(*kind, expected, found, format_code)
         }
@@ -341,34 +340,38 @@ enum Attribute {
 #[derive(Default)]
 struct Outline {
     items: Vec<Item>,
-    space: Option<char>,
+    space: bool,
     inline: bool,
+    keeps_lines: bool,
     blank_lines: Vec<bool>,
 }
 
-fn is_wide(c: Option<char>) -> bool {
-    c.is_some_and(|c| cjk::is_cjk(c) && !cjk::is_hangul(c))
-}
+const LINE_ELEMENTS: [&str; 11] = [
+    "code", "console", "diagram", "katex", "latex", "listing", "math", "mermaid", "shell",
+    "snippet", "terminal",
+];
 
-fn on_one_line(value: &str) -> String {
-    value.replace('\n', " ")
-}
-
-fn same_text(expected: &str, found: &str) -> bool {
-    let mut expected = expected.chars().peekable();
-    let mut found = found.chars().peekable();
-    loop {
-        match (expected.peek().copied(), found.peek().copied()) {
-            (None, None) => return true,
-            (Some(a), Some(b)) if a == b || matches!((a, b), (' ', '\n') | ('\n', ' ')) => {
-                _ = expected.next();
-                _ = found.next();
-            }
-            (Some('\n'), _) => _ = expected.next(),
-            (_, Some('\n')) => _ = found.next(),
-            _ => return false,
-        }
-    }
+fn keeps_lines(name: Option<&str>, attributes: &[AttributeContent]) -> bool {
+    let name = name.unwrap_or_default();
+    let is_component = name.contains(|c: char| c.is_ascii_uppercase());
+    let name = name.to_ascii_lowercase();
+    matches!(name.as_str(), "pre" | "textarea")
+        || is_component && LINE_ELEMENTS.iter().any(|element| name.contains(element))
+        || attributes.iter().any(|attribute| {
+            let value = match attribute {
+                AttributeContent::Expression(spread) => Some(&spread.value),
+                AttributeContent::Property(property) => match &property.value {
+                    Some(AttributeValue::Literal(value)) => Some(value),
+                    Some(AttributeValue::Expression(expression)) => Some(&expression.value),
+                    None => None,
+                },
+            };
+            value.is_some_and(|value| {
+                ["whitespace-pre", "white-space", "whiteSpace"]
+                    .iter()
+                    .any(|style| value.contains(style))
+            })
+        })
 }
 
 fn attribute(attribute: &AttributeContent) -> Attribute {
@@ -417,7 +420,7 @@ const fn is_block(node: &Node) -> bool {
 }
 
 fn is_blank_text(node: &Node) -> bool {
-    matches!(node, Node::Text(text) if text.value.trim().is_empty())
+    matches!(node, Node::Text(text) if text.value.trim_ascii().is_empty())
 }
 
 fn stands_alone(paragraph: &Node) -> bool {
@@ -467,10 +470,8 @@ impl Outline {
     }
 
     fn flush(&mut self) {
-        if let Some(space) = self.space.take()
-            && self.inline
-        {
-            self.text(space);
+        if std::mem::take(&mut self.space) && self.inline {
+            self.text(' ');
         }
         self.inline = true;
     }
@@ -484,7 +485,7 @@ impl Outline {
     }
 
     const fn edge(&mut self) {
-        self.space = None;
+        self.space = false;
         self.inline = false;
     }
 
@@ -502,18 +503,14 @@ impl Outline {
     }
 
     fn prose(&mut self, value: &str) {
+        if self.keeps_lines {
+            self.leaf(format!("lines {value}"));
+            return;
+        }
         for c in value.chars() {
-            if c.is_whitespace() && c != '\u{a0}' {
-                let breaks = c == '\n' || self.space == Some('\n');
-                self.space = Some(if breaks { '\n' } else { ' ' });
+            if c.is_ascii_whitespace() {
+                self.space = true;
                 continue;
-            }
-            let previous = match self.items.last() {
-                Some(Item::Text(text)) => text.chars().next_back(),
-                _ => None,
-            };
-            if self.space.is_some() && !is_wide(Some(c)) && !is_wide(previous) {
-                self.space = Some(' ');
             }
             self.flush();
             self.text(c);
@@ -558,7 +555,9 @@ impl Outline {
                 self.items.push(Item::Leaf("break".to_owned()));
             }
             Node::ThematicBreak(_) => self.leaf("rule".to_owned()),
-            Node::InlineCode(inline) => self.leaf(format!("code {}", on_one_line(&inline.value))),
+            Node::InlineCode(inline) => {
+                self.leaf(format!("code {}", inline.value.replace('\n', " ")))
+            }
             Node::Code(fence) => {
                 self.fence(fence.lang.as_deref(), fence.meta.as_deref(), &fence.value);
             }
@@ -570,7 +569,7 @@ impl Outline {
             Node::MdxFlowExpression(markdown::mdast::MdxFlowExpression { value, .. })
             | Node::MdxTextExpression(markdown::mdast::MdxTextExpression { value, .. }) => {
                 if matches!(value.trim(), "\" \"" | "' '") {
-                    self.space = Some(' ');
+                    self.space = true;
                 } else {
                     self.flush();
                     self.items.push(Item::Code(Code::Expression, value.clone()));
@@ -578,16 +577,12 @@ impl Outline {
             }
             Node::Image(image) => self.leaf(format!(
                 "image {} {} {:?}",
-                on_one_line(&image.alt),
+                image.alt,
                 image.url,
-                image.title.as_deref().map(on_one_line)
+                image.title.as_deref()
             )),
             Node::ImageReference(image) => {
-                self.leaf(format!(
-                    "image {} [{}]",
-                    on_one_line(&image.alt),
-                    image.identifier
-                ));
+                self.leaf(format!("image {} [{}]", image.alt, image.identifier));
             }
             Node::FootnoteReference(reference) => {
                 self.leaf(format!("footnote {}", reference.identifier));
@@ -596,7 +591,7 @@ impl Outline {
                 "definition {} {} {:?}",
                 definition.identifier,
                 definition.url,
-                definition.title.as_deref().map(on_one_line)
+                definition.title.as_deref()
             )),
             Node::MdxJsxFlowElement(markdown::mdast::MdxJsxFlowElement {
                 name,
@@ -612,7 +607,10 @@ impl Outline {
                     name: name.clone(),
                     attributes: attributes.iter().map(attribute).collect(),
                 };
+                let outer = self.keeps_lines;
+                self.keeps_lines |= keeps_lines(name.as_deref(), attributes);
                 self.open(node, element, false);
+                self.keeps_lines = outer;
             }
             _ => self.open(node, Item::Open(self.container(node)), block),
         }
@@ -659,11 +657,7 @@ impl Outline {
                     .collect();
                 format!("table {sides:?}")
             }
-            Node::Link(link) => format!(
-                "link {} {:?}",
-                link.url,
-                link.title.as_deref().map(on_one_line)
-            ),
+            Node::Link(link) => format!("link {} {:?}", link.url, link.title.as_deref()),
             Node::LinkReference(link) => format!("link [{}]", link.identifier),
             Node::FootnoteDefinition(footnote) => format!("footnote {}", footnote.identifier),
             Node::Blockquote(_) => "quote".to_owned(),

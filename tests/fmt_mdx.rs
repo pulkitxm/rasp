@@ -241,6 +241,43 @@ fn code_keeps_every_character_of_its_strings_and_templates() {
 }
 
 #[test]
+fn an_element_whose_lines_count_keeps_them() {
+    let words = "one two three four five six seven eight nine ten eleven twelve thirteen";
+    for (open, close) in [
+        ("<pre>", "</pre>"),
+        ("<CodeBlock lang=\"sh\">", "</CodeBlock>"),
+        ("<Terminal>", "</Terminal>"),
+        ("<p className=\"whitespace-pre-line\">", "</p>"),
+        ("<p style={{ whiteSpace: \"pre\" }}>", "</p>"),
+    ] {
+        let block = format!("{open}\n  {words}\n  {words}   a\n{close}\n");
+        assert_eq!(
+            formatted(&format!("*  a\n\n{block}")),
+            format!("- a\n\n{block}")
+        );
+    }
+    let block = format!("<p>\n  a\n  {words} {words}\n</p>\n");
+    assert_ne!(formatted(&block), block);
+}
+
+#[test]
+fn a_line_break_beside_chinese_text_adds_no_space() {
+    let text = "\u{4f60}".repeat(30);
+    let source = format!("<Callout>\n  {text} <code>a</code>\u{ff0c}{text} b\n</Callout>\n");
+    assert!(formatted(&source).contains("</code>\u{ff0c}"));
+    let line = format!("{text}\n{text}\n");
+    assert_eq!(formatted_with("proseWrap: never\n", &line), line);
+}
+
+#[test]
+fn text_with_many_angle_brackets_is_not_deep() {
+    let text = "# a\n\n".to_owned() + &"see < prefix >/< name >\n\n".repeat(1100);
+    let dir = project(&[("page.mdx", &text)]);
+    let output = rasp(dir.path(), &["page.mdx"]);
+    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+}
+
+#[test]
 fn an_expression_is_not_wrapped_like_prose() {
     let source =
         "{ items.map(item=><Item key={item.id} {...item}/>) }\n\n{\n  a ? <A/> : <B/>\n}\n";

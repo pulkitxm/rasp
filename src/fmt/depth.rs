@@ -610,7 +610,7 @@ fn mdx(text: &str) -> usize {
                 tags.open.push(String::new());
                 index + 2
             }
-            b'<' => {
+            b'<' if bytes.get(index + 1).is_some_and(|c| is_name_byte(*c)) => {
                 let (end, inner) = tags.open_tag(bytes, index + 1);
                 deepest = deepest.max(inner);
                 end
