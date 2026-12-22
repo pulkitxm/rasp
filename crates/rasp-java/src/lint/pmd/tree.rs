@@ -412,18 +412,27 @@ fn variable_name(file: &File<'_>, id: Id, variable: &Variable<'_>) -> Option<Tok
         return file.tokens(from, node.end).first().copied();
     }
     let end = variable.init.map_or(node.end, |init| file.ast[init].start);
+    let kind = |index: usize| file.lexed.tokens.get(index).map(|token| token.kind);
     let mut index = file.token_index(end);
-    while let Some(token) = index
-        .checked_sub(1)
-        .and_then(|index| file.lexed.tokens.get(index))
-    {
-        index -= 1;
-        let named = matches!(
-            token.kind,
+    let mut depth = 0;
+    while let Some(at) = index.checked_sub(1) {
+        index = at;
+        match kind(at)? {
+            TokenKind::RightParen => depth += 1,
+            TokenKind::LeftParen => depth -= 1,
             TokenKind::Identifier | TokenKind::Underscore | TokenKind::Keyword(Keyword::This)
-        );
-        if named {
-            return Some(*token);
+                if depth == 0 =>
+            {
+                let mut first = at;
+                while first >= 2 && kind(first - 1) == Some(TokenKind::Dot) {
+                    first -= 2;
+                }
+                if first == 0 || kind(first - 1) != Some(TokenKind::At) {
+                    return file.lexed.tokens.get(at).copied();
+                }
+                index = first - 1;
+            }
+            _ => {}
         }
     }
     None
