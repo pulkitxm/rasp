@@ -1276,7 +1276,13 @@ impl<'s> Parser<'s> {
         };
         let mut end = start;
         let mut stack = 0u8;
-        for (i, c) in self.chars.by_ref() {
+        loop {
+            if self.skip_js_literal_or_comment() {
+                continue;
+            }
+            let Some((i, c)) = self.chars.next() else {
+                break;
+            };
             if c == open {
                 stack += 1;
             } else if c == close {
@@ -1899,7 +1905,13 @@ impl<'s> Parser<'s> {
                         let i = *i;
                         self.eat_ws();
                         let rest = self.rest();
-                        if rest.starts_with("then") || rest.starts_with("catch") {
+                        if rest
+                            .strip_prefix("then")
+                            .or_else(|| rest.strip_prefix("catch"))
+                            .is_some_and(|rest| {
+                                rest.starts_with(|c: char| c.is_ascii_whitespace() || c == '}')
+                            })
+                        {
                             end = i;
                             break;
                         }
@@ -2062,7 +2074,11 @@ impl<'s> Parser<'s> {
         loop {
             match self.chars.peek() {
                 Some((_, '{')) => {
-                    if self.rest()[1..].trim_ascii_start().starts_with(['/', ':']) {
+                    let tag = self.rest()[1..].trim_ascii_start();
+                    if tag.starts_with(['/', ':'])
+                        && !tag.starts_with("/*")
+                        && !tag.starts_with("//")
+                    {
                         break;
                     }
                     children.push(self.parse_node()?);
