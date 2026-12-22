@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write as _};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -116,13 +116,11 @@ static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
 
 static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
-static LEARNED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-
 static SLOTS: AtomicU64 = AtomicU64::new(0);
 
 const MIB: u64 = 1024 * 1024;
 
-const UNMEASURED: u64 = 512 * MIB;
+const UNMEASURED: u64 = 600 * MIB;
 
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
 
@@ -300,15 +298,11 @@ fn try_admit(slot: u64, tool: &str) -> bool {
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
     let fitting = {
         let peaks = PEAKS.lock().unwrap_or_else(PoisonError::into_inner);
-        let learned = LEARNED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(tool);
         let live: Vec<(&str, u64)> = running
             .values()
             .map(|running| (running.tool.as_str(), running.rss))
             .collect();
-        fits(&live, &peaks, tool, learned, budget())
+        fits(&live, &peaks, tool, budget())
     };
     if fitting {
         drop(running.insert(
@@ -328,7 +322,6 @@ fn fits(
     live: &[(&str, u64)],
     peaks: &BTreeMap<String, u64>,
     tool: &str,
-    learned: bool,
     budget: Option<u64>,
 ) -> bool {
     let Some(budget) = budget else {
@@ -336,9 +329,6 @@ fn fits(
     };
     if live.is_empty() {
         return true;
-    }
-    if !learned && live.iter().any(|(running, _)| *running == tool) {
-        return false;
     }
     let estimate = |tool: &str| peaks.get(tool).copied().unwrap_or(0).max(UNMEASURED);
     let reserved = live
@@ -365,16 +355,12 @@ fn record(slot: u64, tool: &str, rss: u64) {
 }
 
 fn release(slot: u64) {
-    let finished = RUNNING
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(&slot);
-    if let Some(finished) = finished {
-        _ = LEARNED
+    drop(
+        RUNNING
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(finished.tool);
-    }
+            .remove(&slot),
+    );
 }
 
 fn kill_tree(child: &mut Child) {
@@ -437,24 +423,33 @@ mod tests {
     fn a_child_starts_only_while_the_running_ones_and_it_fit_the_budget() {
         let mut peaks = BTreeMap::new();
         let budget = Some(2048 * MIB);
-        assert!(fits(&[], &peaks, "clang-tidy", false, Some(MIB)));
-        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", true, budget));
+        assert!(fits(&[], &peaks, "clang-tidy", Some(MIB)));
         assert!(fits(
+            &[("clang-tidy", 50 * MIB)],
+            &peaks,
+            "clang-tidy",
+            budget
+        ));
+        assert!(fits(
+            &[("clang-tidy", 50 * MIB), ("clang-tidy", 50 * MIB)],
+            &peaks,
+            "clang-tidy",
+            budget
+        ));
+        assert!(!fits(
             &[
-                ("shfmt", 10 * MIB),
-                ("shfmt", 10 * MIB),
-                ("shfmt", 10 * MIB)
+                ("clang-tidy", 50 * MIB),
+                ("clang-tidy", 50 * MIB),
+                ("clang-tidy", 50 * MIB)
             ],
             &peaks,
-            "shfmt",
-            true,
+            "clang-tidy",
             budget
         ));
         assert!(!fits(
             &[("clang-tidy", 1200 * MIB), ("clang-tidy", 300 * MIB)],
             &peaks,
             "clang-tidy",
-            true,
             budget
         ));
         _ = peaks.insert("clang-tidy".to_owned(), 1500 * MIB);
@@ -462,43 +457,14 @@ mod tests {
             &[("clang-tidy", 100 * MIB)],
             &peaks,
             "clang-tidy",
-            true,
             budget
         ));
-        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", true, budget));
+        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", budget));
         assert!(fits(
             &[("clang-tidy", 4096 * MIB), ("clang-tidy", 4096 * MIB)],
             &peaks,
             "clang-tidy",
-            true,
             None
-        ));
-    }
-
-    #[test]
-    fn a_tool_runs_alone_until_one_of_its_runs_has_finished() {
-        let peaks = BTreeMap::new();
-        let budget = Some(16384 * MIB);
-        assert!(!fits(
-            &[("clang-tidy", 50 * MIB)],
-            &peaks,
-            "clang-tidy",
-            false,
-            budget
-        ));
-        assert!(fits(
-            &[("clang-tidy", 50 * MIB)],
-            &peaks,
-            "shfmt",
-            false,
-            budget
-        ));
-        assert!(fits(
-            &[("clang-tidy", 50 * MIB)],
-            &peaks,
-            "clang-tidy",
-            true,
-            budget
         ));
     }
 }
