@@ -11,6 +11,7 @@ use super::lint_cache::Linted;
 use super::tool_key::Key;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
+use crate::engine::Unsaved;
 
 pub(crate) fn is_rust(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "rs")
@@ -639,6 +640,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut fixed = BTreeSet::new();
+    let mut unsaved = None;
     for (workspace, target) in workspaces(&cargo, files).0 {
         let paths = (workspace.as_path(), target.as_path());
         let mut offered = Fixes::default();
@@ -647,26 +649,46 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         }
         let known = offered.broken.clone();
         for _ in 0..FIX_PASSES {
-            let mut edits = apply(root, &workspace, &wanted, offered)?;
+            let mut edits = apply(root, &workspace, &wanted, offered, &mut unsaved)?;
             offered = Fixes::default();
             while !edits.is_empty() {
                 offered = Fixes::default();
-                clippy(&cargo, root, paths, online, &mut Vec::new(), &mut offered)?;
+                if let Err(error) =
+                    clippy(&cargo, root, paths, online, &mut Vec::new(), &mut offered)
+                {
+                    let every = edits.keys().cloned().collect();
+                    revert(root, &mut edits, every)?;
+                    return Err(error);
+                }
                 let new = &offered.broken - &known;
                 if new.is_empty() {
                     break;
                 }
-                for path in culprits(&edits, &new) {
-                    if let Some((_, before)) = edits.remove(&path) {
-                        crate::write::replace(&root.join(&path), before)?;
-                    }
-                    _ = wanted.remove(&path);
+                let culprits = culprits(&edits, &new);
+                for path in &culprits {
+                    _ = wanted.remove(path);
                 }
+                revert(root, &mut edits, culprits)?;
             }
             fixed.extend(edits.into_keys());
         }
     }
-    Ok(fixed.len())
+    unsaved.map_or(Ok(fixed.len()), |error| Err(error.into()))
+}
+
+fn revert(root: &Path, edits: &mut Edits, paths: Vec<String>) -> Result<()> {
+    let mut kept = None;
+    for path in paths {
+        if let Some((_, before)) = edits.remove(&path) {
+            let file = root.join(path);
+            if let Err(error) = crate::write::replace(&file, before) {
+                kept = kept.or_else(|| Some(Unsaved::new(&file, error)));
+            }
+        }
+    }
+    kept.map_or(Ok(()), |error| {
+        Err(error).context("a fix that does not compile could not be taken back")
+    })
 }
 
 fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
@@ -688,7 +710,13 @@ fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
     of(&|_, _| true)
 }
 
-fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes) -> Result<Edits> {
+fn apply(
+    root: &Path,
+    workspace: &Path,
+    wanted: &BTreeSet<String>,
+    fixes: Fixes,
+    unsaved: &mut Option<Unsaved>,
+) -> Result<Edits> {
     let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
     for (package, suggestion) in fixes.suggestions {
         if fixes.broken.iter().any(|(at, _)| *at == package) {
@@ -722,8 +750,10 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
         }
         let updated = code.finish()?;
         if updated != text {
-            crate::write::replace(&file, updated)?;
-            drop(edits.insert(path, (package, text)));
+            match crate::engine::overwrite(&file, &text, updated) {
+                Ok(()) => drop(edits.insert(path, (package, text))),
+                Err(error) => *unsaved = Some(Unsaved::new(&file, error)),
+            }
         }
     }
     Ok(edits)

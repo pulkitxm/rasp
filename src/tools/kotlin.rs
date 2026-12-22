@@ -423,16 +423,19 @@ pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Result<usize> {
         .iter()
         .map(|(file, text)| (*file, text.as_str()))
         .collect();
-    let mut fixed = 0;
-    for ((file, text), result) in sources.iter().zip(format_all(&sources)?) {
-        if let Ok(formatted) = result
-            && formatted != *text
-        {
-            crate::write::replace(file, formatted)?;
-            fixed += 1;
-        }
-    }
-    Ok(fixed)
+    let formatted = format_all(&sources)?;
+    super::save(
+        sources
+            .iter()
+            .zip(formatted)
+            .filter_map(|((path, before), after)| {
+                Some(super::Corrected {
+                    path: path.to_path_buf(),
+                    before: before.as_bytes().to_vec(),
+                    after: after.ok()?.into_bytes(),
+                })
+            }),
+    )
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {

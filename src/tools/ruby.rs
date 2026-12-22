@@ -231,53 +231,69 @@ struct Location {
     last_column: usize,
 }
 
-fn restore_line_endings(file: &Path, before: Option<&[u8]>) -> Result<()> {
+fn like_before(before: &[u8], after: &[u8]) -> Vec<u8> {
     let crlf = |bytes: &[u8]| bytes.windows(2).any(|pair| pair == b"\r\n");
-    let Some(before) = before else {
-        return Ok(());
-    };
-    let after = std::fs::read(file)?;
-    if crlf(before) || !crlf(&after) {
-        return Ok(());
+    match std::str::from_utf8(after) {
+        Ok(text) if cfg!(windows) && !crlf(before) => undo_text_mode(text.to_owned()).into_bytes(),
+        _ => after.to_vec(),
     }
-    if let Ok(text) = String::from_utf8(after) {
-        crate::write::replace(file, undo_text_mode(text))?;
+}
+
+fn corrected(report: &Path) -> Result<super::Corrected> {
+    let report = std::fs::read(report)?;
+    let (path, text) = memchr::memchr(b'\n', &report)
+        .and_then(|end| report.split_at_checked(end))
+        .context("RuboCop kept a correction without its path")?;
+    let path: PathBuf = serde_json::from_slice(path)?;
+    let before = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    let after = like_before(&before, text.get(1..).unwrap_or_default());
+    Ok(super::Corrected {
+        path,
+        before,
+        after,
+    })
+}
+
+const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
+
+fn autocorrect(root: &Path, files: &[PathBuf]) -> Result<usize> {
+    let dir = tempfile::tempdir()?;
+    let script = dir.path().join("corrections.rb");
+    let reports = dir.path().join("corrected");
+    std::fs::write(&script, CORRECTIONS)?;
+    std::fs::create_dir_all(&reports)?;
+    let mut args = vec![
+        "--require".to_owned(),
+        script.display().to_string(),
+        "--autocorrect".to_owned(),
+        "--force-exclusion".to_owned(),
+        "--format=quiet".to_owned(),
+    ];
+    args.extend(files.iter().map(|p| crate::engine::relative(root, p)));
+    let limits = crate::child::Limits::per_file(files.len());
+    let output = run_correction(&args, None, root, limits)?;
+    let mut whole = Vec::new();
+    for report in std::fs::read_dir(&reports)? {
+        let report = report?.path();
+        if report.extension().is_none() {
+            whole.push(corrected(&report)?);
+        }
     }
-    Ok(())
+    let fixed = super::save(whole)?;
+    if output.status.code().is_none_or(|code| code > 1) {
+        bail!("rubocop --autocorrect failed: {}", super::reason(&output));
+    }
+    Ok(fixed)
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     if !available() {
         return Ok(0);
     }
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for chunk in files.chunks(256) {
-        let mut args = vec![
-            "--autocorrect".to_owned(),
-            "--force-exclusion".to_owned(),
-            "--format=quiet".to_owned(),
-        ];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_correction(
-            &args,
-            None,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.status.code().is_none_or(|code| code > 1) {
-            bail!("rubocop --autocorrect failed: {}", super::reason(&output));
-        }
-    }
-    if cfg!(windows) {
-        for (file, old) in files.iter().zip(&before) {
-            restore_line_endings(file, old.as_deref())?;
-        }
-    }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+    files
+        .chunks(256)
+        .map(|chunk| autocorrect(root, chunk))
+        .sum()
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {

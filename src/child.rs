@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
-use std::io::{ErrorKind, Read, Write as _};
+use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::PathBuf;
-use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+use anyhow::Context as _;
 
 use crate::process_tree::ProcessTree;
 
@@ -243,9 +245,7 @@ pub(crate) fn output(
         .stderr(Stdio::piped());
     #[cfg(unix)]
     watch_signals();
-    let tool = std::path::Path::new(command.get_program())
-        .file_stem()
-        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    let tool = tool_name(command);
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
@@ -257,20 +257,50 @@ pub(crate) fn output(
     }
 }
 
-fn attempt(
+fn tool_name(command: &Command) -> String {
+    std::path::Path::new(command.get_program())
+        .file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+}
+
+pub(crate) fn converse<T: Send>(
     command: &mut Command,
-    stdin: Option<&str>,
     limits: Limits,
-    slot: u64,
-    tool: &str,
-) -> std::io::Result<Result<Output, End>> {
-    let mut child = match crate::tools::managed::spawn(command) {
-        Ok(child) => child,
-        Err(error) => {
-            release(slot);
-            return Err(error);
+    talk: impl FnOnce(ChildStdin, BufReader<ChildStdout>) -> anyhow::Result<T> + Send,
+) -> anyhow::Result<T> {
+    _ = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    watch_signals();
+    let tool = tool_name(command);
+    let slot = admit(&tool, false, 0);
+    let mut child = start(command, slot)?;
+    let pipes = child.take_stdin().zip(child.take_stdout());
+    let stderr = drain(child.take_stderr());
+    let (waited, talked) = thread::scope(|scope| {
+        let talking =
+            scope.spawn(move || pipes.map(|(input, output)| talk(input, BufReader::new(output))));
+        let waited = supervise(&mut child, limits, slot, &tool);
+        if !matches!(waited, Ok(Ok(_))) {
+            child.kill();
         }
-    };
+        (waited, talking.join())
+    });
+    release(slot);
+    let stderr = stderr.join().unwrap_or_default();
+    if let Err(End::Stopped(reason)) = waited? {
+        return Err(Stopped { tool, reason }.into());
+    }
+    talked
+        .ok()
+        .flatten()
+        .ok_or_else(|| anyhow::anyhow!("{tool} stopped before it answered"))?
+        .with_context(|| String::from_utf8_lossy(&stderr).trim().to_owned())
+}
+
+fn start(command: &mut Command, slot: u64) -> std::io::Result<ProcessTree> {
+    let child = crate::tools::managed::spawn(command).inspect_err(|_| release(slot))?;
     if let Some(running) = RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -278,6 +308,17 @@ fn attempt(
     {
         running.pid = Some(child.id());
     }
+    Ok(child)
+}
+
+fn attempt(
+    command: &mut Command,
+    stdin: Option<&str>,
+    limits: Limits,
+    slot: u64,
+    tool: &str,
+) -> std::io::Result<Result<Output, End>> {
+    let mut child = start(command, slot)?;
     let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
         thread::spawn(move || pipe.write_all(text.as_bytes()))

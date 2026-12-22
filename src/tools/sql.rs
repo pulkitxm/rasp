@@ -178,18 +178,23 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let (linter, config) = linter(root, true)?;
-    let mut fixed = 0;
+    let mut corrected = Vec::new();
+    let mut failed = None;
     for file in files {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
-        let updated = fix_text(&linter, &config, file, &text)?;
-        if updated != text {
-            crate::engine::overwrite(file, &text, &updated)?;
-            fixed += 1;
+        match fix_text(&linter, &config, file, &text) {
+            Ok(after) => corrected.push(super::Corrected {
+                path: file.clone(),
+                before: text.into_bytes(),
+                after: after.into_bytes(),
+            }),
+            Err(error) => failed = failed.or(Some(error)),
         }
     }
-    Ok(fixed)
+    let saved = super::save(corrected)?;
+    failed.map_or(Ok(saved), Err)
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {

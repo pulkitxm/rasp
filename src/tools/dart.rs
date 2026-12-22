@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -138,49 +139,186 @@ fn package(file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-fn fixed(args: &[&str], package: &Path, limits: crate::child::Limits) -> Result<String> {
-    let output = run(args, None, package, limits)?;
-    if !output.status.success() {
-        bail!(
-            "dart fix failed in {}: {}",
-            package.display(),
-            super::reason(&output)
-        );
+const MOST_PASSES: usize = 4;
+
+#[derive(Deserialize)]
+struct Answer {
+    id: Option<String>,
+    error: Option<Refusal>,
+    result: Option<BulkFixes>,
+}
+
+#[derive(Deserialize)]
+struct Refusal {
+    message: String,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct BulkFixes {
+    message: String,
+    edits: Vec<FileEdit>,
+}
+
+#[derive(Deserialize)]
+struct FileEdit {
+    file: PathBuf,
+    edits: Vec<Edit>,
+}
+
+#[derive(Deserialize)]
+struct Edit {
+    offset: usize,
+    length: usize,
+    replacement: String,
+}
+
+fn edited(text: &str, edits: &[Edit]) -> Result<String> {
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    for edit in edits {
+        let range = edit.offset..edit.offset.saturating_add(edit.length);
+        if units.get(range.clone()).is_none() {
+            bail!("the Dart analysis server sent an edit outside of the file");
+        }
+        drop(units.splice(range, edit.replacement.encode_utf16()));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(String::from_utf16(&units)?)
+}
+
+struct Server {
+    requests: std::process::ChildStdin,
+    answers: std::io::BufReader<std::process::ChildStdout>,
+    asked: usize,
+}
+
+impl Server {
+    fn ask(&mut self, method: &str, params: &serde_json::Value) -> Result<BulkFixes> {
+        self.asked += 1;
+        let id = self.asked.to_string();
+        let request = serde_json::json!({ "id": id, "method": method, "params": params });
+        writeln!(self.requests, "{request}")?;
+        self.requests.flush()?;
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            if self.answers.read_until(b'\n', &mut line)? == 0 {
+                bail!("the Dart analysis server ended before it answered {method}");
+            }
+            let Ok(answer) = serde_json::from_slice::<Answer>(&line) else {
+                continue;
+            };
+            if answer.id.as_ref() != Some(&id) {
+                continue;
+            }
+            if let Some(refusal) = answer.error {
+                bail!("{}", refusal.message);
+            }
+            let fixes = answer.result.unwrap_or_default();
+            if !fixes.message.is_empty() {
+                bail!("{}", fixes.message);
+            }
+            return Ok(fixes);
+        }
+    }
+}
+
+struct Text {
+    before: Vec<u8>,
+    now: String,
+}
+
+fn read(file: &Path) -> Result<Text> {
+    let before = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
+    let now = std::str::from_utf8(&before)
+        .with_context(|| format!("cannot read {}", file.display()))?
+        .trim_start_matches('\u{feff}')
+        .to_owned();
+    Ok(Text { before, now })
+}
+
+type Texts = BTreeMap<PathBuf, Text>;
+
+fn take(texts: &mut Texts, edits: Vec<FileEdit>) -> Result<serde_json::Value> {
+    let mut overlays = serde_json::Map::new();
+    for FileEdit { file, edits } in edits {
+        let mut text = match texts.remove(&file) {
+            Some(text) => text,
+            None => read(&file)?,
+        };
+        text.now = edited(&text.now, &edits)?;
+        let overlay = serde_json::json!({ "type": "add", "content": text.now });
+        drop(overlays.insert(file.display().to_string(), overlay));
+        drop(texts.insert(file, text));
+    }
+    Ok(serde_json::json!({ "files": overlays }))
+}
+
+fn corrected(server: &mut Server, package: &Path, wanted: &BTreeSet<PathBuf>) -> Result<Texts> {
+    let mut texts = Texts::new();
+    let mut whole = true;
+    drop(server.ask(
+        "analysis.setAnalysisRoots",
+        &serde_json::json!({ "included": [package], "excluded": [] }),
+    )?);
+    let request = serde_json::json!({ "included": [package] });
+    for _ in 0..MOST_PASSES {
+        let mut edits = server.ask("edit.bulkFixes", &request)?.edits;
+        edits.retain(|edit| {
+            let chosen = wanted.contains(&edit.file);
+            whole &= chosen;
+            chosen
+        });
+        if edits.is_empty() {
+            break;
+        }
+        let overlays = take(&mut texts, edits)?;
+        drop(server.ask("analysis.updateContent", &overlays)?);
+    }
+    if whole && !texts.is_empty() {
+        let request = serde_json::json!({ "included": [package], "updatePubspec": true });
+        let edits = server.ask("edit.bulkFixes", &request)?.edits;
+        drop(take(&mut texts, edits)?);
+    }
+    drop(server.ask("server.shutdown", &serde_json::json!({}))?);
+    Ok(texts)
 }
 
 pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
-    if !available() {
+    let Some(dart) = dart() else {
         return Ok(0);
-    }
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    let wanted: BTreeSet<&PathBuf> = files.iter().collect();
-    let limits = crate::child::Limits::per_file(files.len());
-    let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
-    for package in packages {
-        let proposed: Vec<PathBuf> = fixed(&["fix", "--dry-run"], &package, limits)?
-            .lines()
-            .filter(|line| !line.starts_with(' ') && is_dart(line))
-            .map(|line| package.join(line))
-            .collect();
-        if !proposed.is_empty() && proposed.iter().all(|file| wanted.contains(file)) {
-            drop(fixed(&["fix", "--apply"], &package, limits)?);
-            continue;
-        }
-        for file in proposed.iter().filter(|file| wanted.contains(file)) {
-            drop(fixed(
-                &["fix", "--apply", &file.display().to_string()],
-                &package,
-                limits,
-            )?);
-        }
-    }
-    Ok(files
+    };
+    let wanted: BTreeSet<PathBuf> = files
         .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+        .map(|file| dunce::simplified(file).to_path_buf())
+        .collect();
+    let packages: BTreeSet<PathBuf> = wanted.iter().filter_map(|file| package(file)).collect();
+    let mut fixed = 0;
+    for package in packages {
+        let mut command = Command::new(dart);
+        _ = command
+            .args([
+                "language-server",
+                "--protocol=analyzer",
+                "--suppress-analytics",
+            ])
+            .current_dir(&package);
+        let limits = crate::child::Limits::per_file(files.len());
+        let texts = crate::child::converse(&mut command, limits, |requests, answers| {
+            let mut server = Server {
+                requests,
+                answers,
+                asked: 0,
+            };
+            corrected(&mut server, &package, &wanted)
+        })
+        .with_context(|| format!("dart fix failed in {}", package.display()))?;
+        fixed += super::save(texts.into_iter().map(|(path, text)| super::Corrected {
+            path,
+            before: text.before,
+            after: text.now.into_bytes(),
+        }))?;
+    }
+    Ok(fixed)
 }
 
 fn fields(line: &str) -> Vec<String> {

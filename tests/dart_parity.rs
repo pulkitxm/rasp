@@ -120,6 +120,89 @@ fn fmt_matches_dart_format() {
     }
 }
 
+const FIXABLE: &[(&str, &str)] = &[
+    (
+        "app/pubspec.yaml",
+        "name: demo\nenvironment:\n  sdk: ^3.0.0\n",
+    ),
+    (
+        "app/analysis_options.yaml",
+        "analyzer:\n  exclude: [gen/**]\nlinter:\n  rules: [depend_on_referenced_packages, prefer_single_quotes, prefer_final_locals, prefer_const_constructors, unnecessary_new, unnecessary_this]\n",
+    ),
+    (
+        "app/lib/a.dart",
+        "import \"package:path/path.dart\" as p;\nimport 'dart:io';\nclass A {\n  const A();\n  int x() {\n    var s = \"é😀 a\";\n    print(s);\n    print(\"b\");\n    return this.y();\n  }\n\n  int y() => 1;\n}\n\nA f() {\n  var a = new A();\n  print(p.join(\"a\", \"b\"));\n  return a;\n}\n",
+    ),
+    (
+        "app/lib/b.dart",
+        "void g() {\r\n  print(\"a\");\r\n  var x = 1;\r\n  print(x);\r\n}\r\n",
+    ),
+    ("app/lib/bom.dart", "\u{feff}final String a = \"a\";\n"),
+    ("app/lib/same.dart", "void h() {}\n"),
+    ("app/gen/c.dart", "void c() {\n  print(\"a\");\n}\n"),
+    (
+        "path/pubspec.yaml",
+        "name: path\nenvironment:\n  sdk: ^3.0.0\n",
+    ),
+    (
+        "path/lib/path.dart",
+        "String join(String a, String b) => a + b;\n",
+    ),
+    (
+        "app/.dart_tool/package_config.json",
+        r#"{"configVersion":2,"packages":[{"name":"path","rootUri":"../../path","packageUri":"lib/","languageVersion":"3.0"},{"name":"demo","rootUri":"../","packageUri":"lib/","languageVersion":"3.0"}]}"#,
+    ),
+];
+
+#[test]
+fn lint_fix_matches_dart_fix_with_a_dependency_and_an_excluded_file() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let write = |files: &[(&str, &str)]| {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for (rel, text) in files {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        (dir, root)
+    };
+    let read = |root: &Path| -> Vec<(&str, String)> {
+        FIXABLE
+            .iter()
+            .map(|(rel, _)| (*rel, std::fs::read_to_string(root.join(rel)).unwrap()))
+            .collect()
+    };
+    let (_dir, root) = write(FIXABLE);
+    let (_expected_dir, expected) = write(FIXABLE);
+    let output = Command::new(&dart)
+        .args(["fix", "--apply"])
+        .current_dir(expected.join("app"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "dart fix failed");
+    let output = rasp(&root.join("app"), &dart, &["lint", "--fix", "."]);
+    let said = String::from_utf8_lossy(&output.stdout);
+    let (got, expected) = (read(&root), read(&expected));
+    assert_eq!(got, expected, "{said}");
+    for (before, after) in FIXABLE
+        .iter()
+        .zip(&got)
+        .take(5)
+        .filter(|(b, _)| b.0 != "app/analysis_options.yaml")
+    {
+        assert_ne!(before.1, after.1, "{} has something to fix", before.0);
+    }
+
+    let (_dir, root) = write(FIXABLE);
+    drop(rasp(&root, &dart, &["lint", "--fix", "app/lib/b.dart"]));
+    for ((rel, before), now) in FIXABLE.iter().zip(read(&root)) {
+        assert_eq!(now.1 == *before, *rel != "app/lib/b.dart", "{rel}");
+    }
+}
+
 const STUB: &str = "Future<void>  wait() async {\n  List<String> aLongVariableName =\n      await anotherLongObjectName.aLongMethodNameHere();\n}\n";
 
 const OLD: &[(&str, &str)] = &[
