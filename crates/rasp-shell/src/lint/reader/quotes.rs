@@ -37,9 +37,10 @@ impl Reader {
     }
 
     fn dollar_at_end(&mut self, open: usize) {
-        let continues = self.look(1).is_some_and(|c| {
-            c.is_alphanumeric() || matches!(c, '_' | '"' | '-' | '@' | '?' | '!' | '#')
-        });
+        let after = if self.look(1) == Some('"') { 2 } else { 1 };
+        let continues = self
+            .look(after)
+            .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '@' | '?' | '!' | '#'));
         let dollar = self.at - 1;
         if continues && self.char_at(dollar) == Some('$') && dollar > open {
             let dollars = self

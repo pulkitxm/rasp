@@ -84,15 +84,28 @@ impl Reader {
     }
 
     fn config_space(&mut self) -> Res<()> {
-        self.all_space()?;
-        let line = self.text.chars.iter().rposition(|c| *c == '\n');
-        let start = line.map_or(0, |at| at + 1);
-        let last = self.slice(start, self.end_at());
-        let comment = last.iter().find(|c| !is_space(**c)) == Some(&'#');
-        if self.done() && comment {
-            return Err(self.fail());
+        loop {
+            self.flat_space();
+            let continued = self.eat("\\\n");
+            if self.peek() == Some('#') {
+                let start = self.at;
+                self.rest_of_line();
+                if self.done() && self.at > start + 1 {
+                    return Err(self.fail());
+                }
+            }
+            if self.peek() == Some('\r') {
+                self.note_at(1017, self.at);
+                self.at += 1;
+                if self.peek() != Some('\n') {
+                    return Err(self.fail());
+                }
+            }
+            if !self.eat("\n") {
+                let odd = continued && !self.done();
+                return if odd { Err(self.fail()) } else { Ok(()) };
+            }
         }
-        Ok(())
     }
 
     fn disable_everywhere(&mut self, codes: Vec<Mark>) {
@@ -178,8 +191,8 @@ impl Reader {
         let key: String = self.slice(start, self.at).iter().collect();
         self.at += 1;
         match key.as_str() {
-            "disable" => self.quoted(|reader| reader.disabled_codes(marks)),
-            "enable" => self.quoted(Self::enabled_checks),
+            "disable" => self.quoted(|reader, stop| reader.disabled_codes(marks, stop)),
+            "enable" => self.quoted(|reader, _| reader.enabled_checks()),
             "shell" | "source" | "source-path" => self.named_setting(&key, marks, whole_file),
             "external-sources" | "extended-analysis" => self.switch(&key, whole_file),
             _ => {
@@ -190,28 +203,18 @@ impl Reader {
         }
     }
 
-    fn setting(&mut self, returns: bool) -> String {
-        if let Some(quote @ ('"' | '\'')) = self.peek() {
-            let start = self.at + 1;
-            let length = self
-                .rest()
-                .iter()
-                .skip(1)
-                .take_while(|c| **c != quote && **c != '\n')
-                .count();
-            if self.char_at(start + length) == Some(quote) {
-                self.at = start + length + 1;
-                return self.slice(start, start + length).iter().collect();
-            }
-        }
+    fn setting(&mut self, stop: Option<usize>) -> String {
         let start = self.at;
-        _ = self.eat_while(|c| !matches!(c, ' ' | '\t' | '\n') && (returns || c != '\r'));
+        match stop {
+            Some(stop) => self.at = stop,
+            None => _ = self.eat_while(|c| !matches!(c, ' ' | '\t' | '\n')),
+        }
         self.slice(start, self.at).iter().collect()
     }
 
     fn named_setting(&mut self, key: &str, marks: &mut Marks, whole_file: bool) -> Res<()> {
         let start = self.at;
-        let value = self.setting(true);
+        let value = self.quoted(|reader, stop| Ok(reader.setting(stop)))?;
         if value.is_empty() {
             return Err(self.fail());
         }
@@ -233,10 +236,10 @@ impl Reader {
 
     fn switch(&mut self, key: &str, whole_file: bool) -> Res<()> {
         let start = self.at;
-        let value = self.quoted(|reader| Ok(reader.letters(false)))?;
-        if value.is_empty() {
-            return Err(self.fail());
-        }
+        let value = self.quoted(|reader, _| match reader.letters(false) {
+            value if value.is_empty() => Err(reader.fail()),
+            value => Ok(value),
+        })?;
         let external = key == "external-sources";
         let on = match value.as_str() {
             "true" => true,
@@ -267,17 +270,20 @@ impl Reader {
         }
     }
 
-    fn quoted<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
-        let quote = self.peek().filter(|c| matches!(c, '"' | '\''));
-        if quote.is_some() {
-            self.at += 1;
-        }
-        let value = read(self)?;
-        if let Some(quote) = quote
-            && !self.eat(quote.encode_utf8(&mut [0; 4]))
-        {
+    fn quoted<T>(&mut self, read: impl FnOnce(&mut Self, Option<usize>) -> Res<T>) -> Res<T> {
+        let Some(quote @ ('"' | '\'')) = self.peek() else {
+            return read(self, None);
+        };
+        self.at += 1;
+        let start = self.at;
+        let length = self.eat_while(|c| c != quote && c != '\n');
+        let stop = self.at;
+        if length == 0 || self.peek() != Some(quote) {
             return Err(self.fail());
         }
+        self.at = start;
+        let value = read(self, Some(stop))?;
+        self.at = stop + 1;
         Ok(value)
     }
 
@@ -303,8 +309,8 @@ impl Reader {
         }
     }
 
-    fn disabled_codes(&mut self, marks: &mut Marks) -> Res<()> {
-        let mut first = true;
+    fn disabled_codes(&mut self, marks: &mut Marks, stop: Option<usize>) -> Res<()> {
+        let mut first = stop.is_none();
         loop {
             let start = self.at;
             _ = self.eat_while(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
@@ -312,8 +318,13 @@ impl Reader {
             if text.is_empty() && first {
                 return Ok(());
             }
-            let Some(mark) = range(&text) else {
-                _ = self.eat_while(|c| c.is_ascii_alphanumeric() || c == ',');
+            let ends = stop.is_none_or(|stop| self.at == stop || self.peek() == Some(','));
+            let Some(mark) = range(&text).filter(|_| ends) else {
+                if let Some(stop) = stop {
+                    self.at = stop + 1;
+                } else {
+                    _ = self.eat_while(|c| c.is_ascii_alphanumeric() || c == ',');
+                }
                 return Err(self.fail());
             };
             marks.codes.push(mark);

@@ -1,0 +1,1140 @@
+%% config
+foo=bar
+%% script
+#!/bin/sh
+echo $undef; [[ a ]]
+%% findings
+2078@2:17
+2086@2:6
+2154@2:6
+3010@2:14
+config 1107@1:1
+%% config
+disable=SC1107
+foo=bar
+%% script
+#!/bin/sh
+echo $undef; [[ a ]]
+%% findings
+2078@2:17
+2086@2:6
+2154@2:6
+3010@2:14
+%% config
+foo=bar
+disable=SC1107
+%% script
+#!/bin/sh
+echo $undef; [[ a ]]
+%% findings
+2078@2:17
+2086@2:6
+2154@2:6
+3010@2:14
+%% config
+foo=bar
+disable=all
+%% script
+#!/bin/sh
+echo $undef; [[ a ]]
+%% findings
+%% config
+disable=SC1134
+garbage
+%% script
+#!/bin/sh
+echo $undef; [[ a ]]
+%% findings
+2078@2:17
+2086@2:6
+2154@2:6
+3010@2:14
+config 1134@2:8
+%% config
+foo=bar
+x=y
+%% script
+#!/bin/sh
+echo $undef; [[ a ]]
+%% findings
+2078@2:17
+2086@2:6
+2154@2:6
+3010@2:14
+config 1107@1:1
+config 1107@2:1
+%% config
+foo=bar
+garbage x
+%% script
+#!/bin/sh
+echo $undef; [[ a ]]
+%% findings
+2078@2:17
+2086@2:6
+2154@2:6
+3010@2:14
+config 1134@2:8
+%% config
+foo=bar
+%% script
+#!/bin/sh
+# shellcheck disable=SC1107
+echo a
+%% findings
+%% config
+shell=bash
+%% script
+#!/bin/sh
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@2:10
+2034@2:22
+2078@2:4
+2219@2:17
+%% config
+shell=bash
+%% script
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@1:10
+2034@1:22
+2078@1:4
+2219@1:17
+%% config
+shell=sh
+%% script
+#!/bin/sh
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@2:10
+2034@2:22
+2078@2:4
+3010@2:1
+3030@2:12
+3039@2:17
+%% config
+shell=sh
+%% script
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@1:10
+2034@1:22
+2078@1:4
+3010@1:1
+3030@1:12
+3039@1:17
+%% config
+shell=ksh
+%% script
+#!/bin/sh
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@2:10
+2034@2:22
+2078@2:4
+2219@2:17
+%% config
+shell=ksh
+%% script
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@1:10
+2034@1:22
+2078@1:4
+2219@1:17
+%% config
+shell=dash
+%% script
+#!/bin/sh
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@2:10
+2034@2:22
+2078@2:4
+3010@2:1
+3030@2:12
+3039@2:17
+%% config
+shell=dash
+%% script
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@1:10
+2034@1:22
+2078@1:4
+3010@1:1
+3030@1:12
+3039@1:17
+%% config
+shell=busybox
+%% script
+#!/bin/sh
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@2:10
+2034@2:22
+2078@2:4
+3030@2:12
+3039@2:17
+%% config
+shell=busybox
+%% script
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@1:10
+2034@1:22
+2078@1:4
+3030@1:12
+3039@1:17
+%% config
+shell=bats
+%% script
+#!/bin/sh
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@2:10
+2034@2:22
+2078@2:4
+2219@2:17
+%% config
+shell=bats
+%% script
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@1:10
+2034@1:22
+2078@1:4
+2219@1:17
+%% config
+shell=nosuch
+%% script
+#!/bin/sh
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@2:10
+2034@2:22
+2078@2:4
+2219@2:17
+config 1103@1:7
+%% config
+shell=nosuch
+%% script
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@1:10
+2034@1:22
+2078@1:4
+2219@1:17
+config 1103@1:7
+%% config
+shell=zsh
+%% script
+#!/bin/sh
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@2:10
+2034@2:22
+2078@2:4
+2219@2:17
+config 1103@1:7
+%% config
+shell=zsh
+%% script
+[[ a ]]; x=(1); let a=1
+%% findings
+2034@1:10
+2034@1:22
+2078@1:4
+2219@1:17
+config 1103@1:7
+%% config
+shell=bash
+%% script
+#!/bin/ksh
+# shellcheck shell=sh
+[[ a ]]
+%% findings
+2078@3:4
+3010@3:1
+%% config
+shell=bash
+%% script
+#!/bin/zsh
+[[ a ]]
+%% findings
+2078@2:4
+%% config
+shell=bash
+shell=sh
+%% script
+#!/bin/ksh
+[[ a ]]
+%% findings
+2078@2:4
+%% config
+shell=bash shell=sh
+%% script
+#!/bin/ksh
+[[ a ]]
+%% findings
+2078@2:4
+%% config
+disable=SC2148
+%% script
+[ a ]
+%% findings
+2078@1:3
+%% config
+disable=SC1072,SC1073
+%% script
+if a
+%% findings
+1050@2:1
+%% config
+disable=all
+%% script
+if a
+%% findings
+%% config
+disable=SC1009
+%% script
+if a
+%% findings
+1050@2:1
+1072@2:1
+1073@1:1
+%% config
+disable=SC1071
+%% script
+#!/bin/zsh
+[ a ]
+%% findings
+%% config
+disable=all
+%% script
+#!/bin/zsh
+[ a ]
+%% findings
+%% config
+foo=bar
+%% script
+if a
+%% findings
+1050@2:1
+1072@2:1
+1073@1:1
+%% config
+foo=bar
+%% script
+#!/bin/zsh
+[ a ]
+%% findings
+1071@1:1
+config 1107@1:1
+%% config
+enable=
+%% script
+#!/bin/sh
+echo $undef; [[ a ]]
+%% findings
+2078@2:17
+2086@2:6
+2154@2:6
+3010@2:14
+%% config
+enable=all
+%% script
+#!/bin/sh
+# shellcheck disable=SC2250
+echo $undef
+%% findings
+2086@3:6
+2154@3:6
+%% config
+source=./foo
+%% script
+#!/bin/sh
+. "$x"
+%% findings
+1091@2:3
+2154@2:4
+%% config
+foo=bar foo=bar
+%% script
+#!/bin/sh
+echo $undef; [[ a ]]
+%% findings
+2078@2:17
+2086@2:6
+2154@2:6
+3010@2:14
+config 1107@1:1
+config 1107@1:9
+%% config
+garbage x
+%% script
+if a
+%% findings
+1050@2:1
+1072@2:1
+1073@1:1
+config 1134@1:8
+%% config
+garbage x
+%% script
+echo a
+%% findings
+2148@1:1
+config 1134@1:8
+%% config
+garbage x
+%% script
+#!/bin/zsh
+%% findings
+1071@1:1
+config 1134@1:8
+%% config
+garbage x
+%% script
+
+%% findings
+2148@1:1
+config 1134@1:8
+%% config
+garbage x
+%% script
+#!/bin/sh
+# shellcheck disable=all
+echo $x
+%% findings
+%% config
+shell=nosuch
+%% script
+if a
+%% findings
+1050@2:1
+1072@2:1
+1073@1:1
+%% config
+shell=nosuch
+%% script
+echo a
+%% findings
+config 1103@1:7
+%% config
+shell=nosuch
+%% script
+#!/bin/zsh
+%% findings
+config 1103@1:7
+%% config
+shell=nosuch
+%% script
+
+%% findings
+config 1103@1:7
+%% config
+shell=nosuch
+%% script
+#!/bin/sh
+# shellcheck disable=all
+echo $x
+%% findings
+%% config
+external-sources=x
+%% script
+if a
+%% findings
+1050@2:1
+1072@2:1
+1073@1:1
+%% config
+external-sources=x
+%% script
+echo a
+%% findings
+2148@1:1
+config 1145@1:18
+%% config
+external-sources=x
+%% script
+#!/bin/zsh
+%% findings
+1071@1:1
+config 1145@1:18
+%% config
+external-sources=x
+%% script
+
+%% findings
+2148@1:1
+config 1145@1:18
+%% config
+external-sources=x
+%% script
+#!/bin/sh
+# shellcheck disable=all
+echo $x
+%% findings
+%% config
+extended-analysis=x
+%% script
+if a
+%% findings
+1050@2:1
+1072@2:1
+1073@1:1
+%% config
+extended-analysis=x
+%% script
+echo a
+%% findings
+2148@1:1
+config 1146@1:19
+%% config
+extended-analysis=x
+%% script
+#!/bin/zsh
+%% findings
+1071@1:1
+config 1146@1:19
+%% config
+extended-analysis=x
+%% script
+
+%% findings
+2148@1:1
+config 1146@1:19
+%% config
+extended-analysis=x
+%% script
+#!/bin/sh
+# shellcheck disable=all
+echo $x
+%% findings
+%% config
+disable=SC2086;
+%% script
+if a
+%% findings
+1050@2:1
+1072@2:1
+1073@1:1
+%% config
+disable=SC2086;
+%% script
+echo a
+%% findings
+2148@1:1
+config 1125@1:15
+%% config
+disable=SC2086;
+%% script
+#!/bin/zsh
+%% findings
+1071@1:1
+config 1125@1:15
+%% config
+disable=SC2086;
+%% script
+
+%% findings
+2148@1:1
+config 1125@1:15
+%% config
+disable=SC2086;
+%% script
+#!/bin/sh
+# shellcheck disable=all
+echo $x
+%% findings
+%% config
+disable=SC2086␍
+%% script
+if a
+%% findings
+1050@2:1
+1072@2:1
+1073@1:1
+config 1017@1:15
+%% config
+disable=SC2086␍
+%% script
+echo a
+%% findings
+2148@1:1
+config 1017@1:15
+%% config
+disable=SC2086␍
+%% script
+#!/bin/zsh
+%% findings
+1071@1:1
+config 1017@1:15
+%% config
+disable=SC2086␍
+%% script
+
+%% findings
+2148@1:1
+config 1017@1:15
+%% config
+disable=SC2086␍
+%% script
+#!/bin/sh
+# shellcheck disable=all
+echo $x
+%% findings
+%% config
+foo=bar
+%% script
+echo a
+%% findings
+2148@1:1
+config 1107@1:1
+%% config
+foo=bar
+%% script
+#!/bin/zsh
+%% findings
+1071@1:1
+config 1107@1:1
+%% config
+foo=bar
+%% script
+
+%% findings
+2148@1:1
+config 1107@1:1
+%% config
+foo=bar
+%% script
+#!/bin/sh
+# shellcheck disable=all
+echo $x
+%% findings
+%% config
+extended-analysis=false
+%% script
+#!/bin/sh
+x=1; echo $x
+exit; echo a
+%% findings
+2086@2:11
+%% config
+extended-analysis=false
+%% script
+#!/bin/sh
+# shellcheck extended-analysis=true
+x=1; echo $x
+exit; echo a
+%% findings
+2317@4:7
+%% config
+extended-analysis=true
+%% script
+#!/bin/sh
+# shellcheck extended-analysis=false
+x=1; echo $x
+exit; echo a
+%% findings
+2086@3:11
+%% config
+extended-analysis=true
+extended-analysis=false
+%% script
+#!/bin/sh
+x=1; echo $x
+exit; echo a
+%% findings
+2317@3:7
+%% config
+extended-analysis=false
+extended-analysis=true
+%% script
+#!/bin/sh
+x=1; echo $x
+exit; echo a
+%% findings
+2086@2:11
+%% config
+disable=SC1000
+%% script
+#!/bin/sh
+# shellcheck extended-analysis=false
+x=1; echo $x
+exit; echo a
+%% findings
+2086@3:11
+%% config
+extended-analysis=false
+%% script
+#!/bin/sh
+# shellcheck extended-analysis=false
+x=1; echo $x
+exit; echo a
+%% findings
+2086@3:11
+%% config
+extended-analysis=false
+%% script
+#!/bin/sh
+#
+x=1; echo $x
+y=$1; echo $y
+f() { echo b; }
+g() { [ $? -ne 0 ]; }; echo a; [ $? = 0 ]; exit; echo
+%% findings
+2086@3:11
+2086@4:12
+2181@6:34
+%% config
+ÿ=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1107@1:1
+%% config
+foo=1 ÿ=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1107@1:1
+config 1107@1:7
+%% config
+!x
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:1
+%% config
+a1=2
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:2
+%% config
+foo-bar=2
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1107@1:1
+%% config
+-=2
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1107@1:1
+%% config
+=2
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:1
+%% config
+foo=
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1107@1:1
+%% config
+source=
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:8
+%% config
+shell=
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:7
+%% config
+foo=a b=c
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1107@1:1
+config 1107@1:7
+%% config
+foo="a b"
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:9
+%% config
+foo="a b
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:9
+%% config
+disable="SC2086
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:16
+%% config
+disable="SC2086" x
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:19
+%% config
+foo=1 # c
+x y
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@2:2
+%% config
+# c␍
+foo=1␍
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1017@1:4
+config 1017@2:6
+config 1107@2:1
+%% config
+foo=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:1
+%% config
+ foo=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1018@1:1
+config 1107@1:2
+%% config
+foo=1 
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1018@1:6
+config 1107@1:1
+%% config
+foo=1  
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1018@1:7
+config 1107@1:1
+%% config
+foo=1;x
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1107@1:1
+%% config
+disable=SC2086 !
+foo=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2154@2:6
+config 1107@2:1
+config 1125@1:16
+%% config
+disable=SC2154 \
+foo=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+config 1107@2:1
+config 1125@1:16
+%% config
+source=x
+foo=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1107@2:1
+%% config
+source-path=
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:13
+%% config
+external-sources=
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@1:18
+%% config
+external-sources=true
+external-sources=x
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1145@2:18
+%% config
+disable=SC2154␍
+disable=SC2086
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+config 1017@1:15
+%% config
+disable=SC2154␍disable=SC2086
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1017@1:15
+config 1134@1:16
+%% config
+␍
+foo=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1017@1:1
+config 1107@2:1
+%% config
+disable=SC2154 # shellcheck disable=SC2086
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+%% config
+disable=SC2086-SC2087
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2154@2:6
+%% config
+disable=SC20860-SC20870
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+%% config
+disable=1-9999
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+%% config
+disable=SC99999
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+%% config
+disable=all,SC1000
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+%% config
+disable=SC2154,all
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+%% config
+source=/dev/null
+%% script
+#!/bin/sh
+. "$x"
+. ./foo
+# shellcheck source=bar
+. "$x"
+%% findings
+1091@5:3
+2154@2:4
+%% config
+source=/dev/null
+%% script
+#!/bin/sh
+# shellcheck source=bar
+
+. "$x"
+. ./foo
+%% findings
+1091@4:3
+1091@5:3
+2154@4:4
+%% config
+source=foo
+source=/dev/null
+%% script
+#!/bin/sh
+. "$x"
+. ./foo
+%% findings
+1091@2:3
+1091@3:3
+2154@2:4
+%% config
+source=/dev/null
+source=foo
+%% script
+#!/bin/sh
+. "$x"
+. ./foo
+%% findings
+2154@2:4
+%% config
+source=foo
+%% script
+#!/bin/sh
+# shellcheck source=/dev/null
+true
+. "$x"
+. ./foo
+%% findings
+2154@4:4
+%% config
+disable=SC2154␍x=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1017@1:15
+config 1134@1:16
+%% config
+#c␍foo=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1017@1:3
+config 1134@1:4
+%% config
+foo=1 #c␍
+foo=2␍
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1017@1:9
+config 1017@2:6
+config 1107@1:1
+config 1107@2:1
+%% config
+\
+foo=1
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1134@2:1
+%% config
+foo=1\
+bar=2
+%% script
+#!/bin/sh
+echo $undef
+%% findings
+2086@2:6
+2154@2:6
+config 1107@1:1
+config 1107@2:1
