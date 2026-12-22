@@ -1,0 +1,27 @@
+[package]
+name = "rasp-dart"
+version.workspace = true
+edition = "2024"
+description = "Dart formatter and syntax lints for rasp, identical to dart format"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT AND BSD-3-Clause"
+rust-version = "1.98"
+keywords = ["dart", "formatter", "lint", "flutter"]
+categories = ["development-tools", "text-processing"]
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+unused = { level = "deny", priority = -1 }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+panic = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
