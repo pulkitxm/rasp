@@ -906,9 +906,10 @@ pub(super) fn comma_group_is_multi(
     position: usize,
     f: &CssFormatter<'_, '_>,
 ) -> bool {
-    (group.len() > 1 && !is_one_word(group, f.context().source_text()))
+    let source = f.context().source_text();
+    (group.len() > 1 && !is_one_word(group, source))
         || matches!(group.first(), Some(ComponentValue::LessEscapedStr(_)))
-        || (position > 0 && group.first().is_some_and(|value| starts_with_sign(value, f)))
+        || (position > 0 && group.first().is_some_and(|value| starts_with_sign(value, source)))
 }
 
 fn is_one_word(group: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
@@ -916,8 +917,8 @@ fn is_one_word(group: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
         .all(|i| base_separator(group, i, ValueContext::default(), source) == Separator::Word)
 }
 
-fn starts_with_sign(value: &ComponentValue<'_>, f: &CssFormatter<'_, '_>) -> bool {
-    let text = f.context().source_text().text_for(&to_span(value.span()));
+fn starts_with_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    let text = source.text_for(&to_span(value.span()));
     text.starts_with('-') && !text.starts_with("--")
 }
 
@@ -1103,6 +1104,13 @@ pub(super) fn write_value_groups<'a>(
     let ctx = ValueContext { in_list: groups.len() > 1, ..ctx };
     // A single comma group never forces (it isn't a list)
     let force_hard_line = force_hard_line && groups.len() > 1;
+    let group_ctx = |is_last: bool, comma: Option<u32>| {
+        let tail_bound = match ctx.tail_bound {
+            Some(_) if keep_trailing_comma => comma,
+            bound => bound,
+        };
+        ValueContext { tail_bound: tail_bound.filter(|_| is_last), ..ctx }
+    };
     if force_hard_line {
         let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
             write!(f, hard_line_break());
@@ -1112,11 +1120,7 @@ pub(super) fn write_value_groups<'a>(
                 }
                 let is_last = i + 1 == groups.len();
                 // The declaration tail belongs to the LAST group only
-                let tail_bound = match ctx.tail_bound {
-                    Some(_) if keep_trailing_comma => comma,
-                    bound => bound,
-                };
-                let gctx = ValueContext { tail_bound: tail_bound.filter(|_| is_last), ..ctx };
+                let gctx = group_ctx(is_last, comma);
                 // Comments between groups lead the group they precede
                 // (a `//` on the previous comma's line already went with the comma, see `write_group_comma`);
                 // own-line ones keep their line.
@@ -1124,7 +1128,7 @@ pub(super) fn write_value_groups<'a>(
                     .first()
                     .map_or(&[], |first| f.context().comments().take_before(first.span().start));
                 if lead.is_empty() {
-                    write_comma_group(group_values, gctx, f);
+                    write_signed_comma_group(group_values, i > 0, gctx, f);
                 } else if i == 0 {
                     let source = f.context().source_text();
                     for &comment in lead {
@@ -1158,13 +1162,14 @@ pub(super) fn write_value_groups<'a>(
             for (i, &(group_values, comma)) in groups.iter().enumerate() {
                 let is_last = i + 1 == groups.len();
                 // The declaration tail belongs to the LAST group only
-                let gctx = if is_last { ctx } else { ValueContext { tail_bound: None, ..ctx } };
+                let gctx = group_ctx(is_last, comma);
                 let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    if is_last {
-                        write_last_comma_group((group_values, comma), keep_trailing_comma, gctx, f);
-                    } else {
-                        write_comma_group(group_values, gctx, f);
+                    write_signed_comma_group(group_values, i > 0, gctx, f);
+                    if !is_last || keep_trailing_comma {
                         write_group_comma(comma, f);
+                    }
+                    if is_last && let Some(bound) = ctx.tail_bound {
+                        flush_trailing_value_comments(bound, f);
                     }
                 });
                 filler.entry(&soft_line_break_or_space(), &content);
@@ -1442,6 +1447,28 @@ impl<'fmt, 'buf, 'a> ValueFill<'fmt, 'buf, 'a> {
         if let Self::Fill(fill) = self {
             fill.finish();
         }
+    }
+}
+
+/// Prettier's parser reads the `-` of `-webkit-gradient(` after a comma or a parenthesis as a word of its own:
+/// the function is then the second part of its group, one level deeper.
+fn write_signed_comma_group<'a>(
+    values: &[ComponentValue<'a>],
+    after_separator: bool,
+    ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let source = f.context().source_text();
+    if after_separator
+        && let [value @ ComponentValue::Function(_)] = values
+        && starts_with_sign(value, source)
+    {
+        write!(
+            f,
+            indent(&format_with(|f: &mut CssFormatter<'_, 'a>| write_comma_group(values, ctx, f)))
+        );
+    } else {
+        write_comma_group(values, ctx, f);
     }
 }
 
@@ -2118,7 +2145,11 @@ fn base_separator(
     // Math operators with surrounding spaces:
     // `a + b` keeps the space before the operator non-breaking and breaks after it
     // (Prettier's `isNextMathOperator` merge).
-    if math_op_token(curr) || is_negative_number(curr, source) {
+    // The `-` of a negative number and of `-webkit-gradient(` is such an operator to Prettier's parser.
+    if math_op_token(curr)
+        || is_negative_number(curr, source)
+        || ((is_word_like(curr) || is_func_like(curr)) && starts_with_sign(curr, source))
+    {
         return Separator::Space;
     }
 
@@ -3156,7 +3187,7 @@ pub(super) fn write_function<'a>(
                     || (first_arg_is_kw || !is_kw) && !is_compound_argument(group_values),
                 ..ctx
             };
-            write_comma_group(group_values, arg_ctx, f);
+            write_signed_comma_group(group_values, true, arg_ctx, f);
             // `has_trailing_comma`: the kept `var(--x /* c */,)` comma counts too
             if i + 1 < groups_ref.len() || has_trailing_comma {
                 write_group_comma(comma, f);
