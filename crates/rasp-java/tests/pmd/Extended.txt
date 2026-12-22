@@ -1,0 +1,2 @@
+4 16 4 20 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+28 16 28 19 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final

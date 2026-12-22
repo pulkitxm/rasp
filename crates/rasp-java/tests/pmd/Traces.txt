@@ -1,0 +1,34 @@
+10 52 10 74 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+12 52 12 88 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+14 52 14 81 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+15 52 15 86 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+17 52 17 83 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+18 52 18 86 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+22 63 22 64 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+22 97 22 98 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+24 63 24 64 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+26 107 26 108 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+28 52 28 102 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+31 52 31 58 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+32 52 32 72 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+33 52 33 57 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+34 52 34 62 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+35 52 35 90 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+36 52 36 94 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+37 69 37 91 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+38 89 38 112 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'f' on all code paths
+39 89 39 112 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+40 55 40 56 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+42 52 42 74 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+42 104 42 109 AvoidCatchingGenericException 3 Avoid catching Error in try-catch block
+42 121 42 138 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+45 73 45 76 UselessParentheses 4 Useless parentheses around `e`.
+48 56 48 57 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'f'.
+50 133 50 134 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+52 59 52 81 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'expected' on all code paths
+54 77 54 94 DoubleBraceInitialization 3 Double-brace initialization should be avoided
+55 52 55 68 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+56 52 56 69 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+60 80 60 103 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+61 75 61 97 PreserveStackTrace 3 Thrown exception does not preserve the stack trace of exception 'e' on all code paths
+65 31 65 34 UncommentedEmptyMethodBody 3 Document empty method body

@@ -159,7 +159,7 @@ const overview: string[][] = [
     "Java",
     "google-java-format 2.0.0, reimplemented",
     "Checkstyle 14.5.0 or PMD 7.30.0",
-    "formatter compiled in, linters managed on your Java",
+    "compiled into rasp; with your own rules file, the official linter on your Java",
     "`checkstyle.xml`, `pmd.xml`, `[fmt.java]`, `[lint.java]`",
     "`checkstyle/WhitespaceAround`, `pmd/UnnecessaryImport`",
   ],
@@ -210,7 +210,7 @@ const sections: Section[] = [
           ],
         ],
       },
-      "Java linting uses a managed jar that runs on your Java. rasp looks for `RASP_JAVA`, then `JAVA_HOME`, then `java` on `PATH`, and uses the first one that starts.",
+      "Java linting with your own rules file uses a managed jar that runs on your Java. rasp looks for `RASP_JAVA`, then `JAVA_HOME`, then `java` on `PATH`, and uses the first one that starts.",
       { h3: "Environment variables" },
       {
         table: {
@@ -392,7 +392,8 @@ const sections: Section[] = [
       },
       "`style` is `google` or `aosp`. Without it, rasp takes the style from the google-java-format setup of your build, such as `googleJavaFormat().aosp()` in Spotless, and falls back to `google`. The four switches default to `true`; set one to `false` to skip that step.",
       "When the build names another Java formatter, rasp leaves the Java files as they are and says so: palantir-java-format, spring-javaformat, the Eclipse formatter and prettier-plugin-java, set up in a `pom.xml`, its parent, a Gradle script or the build's convention plugins. Set `style` to format them in a google-java-format style instead.",
-      '`rasp lint` runs Checkstyle 14.5.0 on your Java, with findings named `checkstyle/<check>`. It reads the rules file that `pom.xml` names for the Checkstyle plugin, with its suppressions and header files, or the one a Gradle file names with `configFile` or `configDirectory`. Then it looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, and falls back to Google style. Set `engine = "pmd"` to run PMD 7.30.0 instead, with findings named `pmd/<rule>`. It reads `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to PMD\'s quickstart rules. `config` names the file for either engine:',
+      '`rasp lint` checks your Java with the Google style rules of Checkstyle 14.5.0, with findings named `checkstyle/<check>`. Set `engine = "pmd"` to use the quickstart rules of PMD 7.30.0 instead, with findings named `pmd/<rule>`. Both sets are built into rasp and need no Java. They report the same rule, line and column as the official tools; the text of the Checkstyle messages is rasp\'s own.',
+      "With a rules file of your own, rasp runs the official tool on your Java instead. A note names the rules of your file that rasp does not have itself yet. For Checkstyle, rasp reads the file that `pom.xml` names for the Checkstyle plugin, with its suppressions and header files, or the one a Gradle file names with `configFile` or `configDirectory`, and then `checkstyle.xml` or `config/checkstyle/checkstyle.xml`. For PMD it reads `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`. `config` names the file for either engine:",
       { code: '[lint.java]\nengine = "pmd"\nconfig = "tools/pmd-rules.xml"' },
     ],
   },

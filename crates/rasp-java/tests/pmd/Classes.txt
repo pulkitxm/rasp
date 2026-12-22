@@ -1,0 +1,29 @@
+5 7 5 14 MissingStaticMethodInNonInstantiatableClass 3 Class cannot be instantiated and does not provide any static methods or fields
+5 7 5 14 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+9 26 9 34 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+18 18 18 24 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+22 28 22 29 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'a'.
+30 9 30 14 UncommentedEmptyConstructor 3 Document empty constructor
+49 27 49 35 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+54 18 54 22 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+68 15 68 20 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+77 17 77 21 UnnecessaryConstructor 3 Avoid unnecessary constructors - the compiler will generate these for you
+77 17 77 21 UnnecessaryModifier 3 Unnecessary modifier 'private' on constructor 'Kind()': enum constructors are implicitly private
+83 23 83 28 ProperCloneImplementation 2 Object clone() should be implemented with super.clone()
+83 23 83 28 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+90 23 90 28 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+97 23 97 28 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+103 32 103 38 ExtendsObject 4 No need to explicitly extend Object.
+104 24 104 30 SuspiciousEqualsMethodName 2 The method name and parameter number are suspiciously close to equals(Object)
+108 24 108 30 SuspiciousEqualsMethodName 2 The method name and parameter number are suspiciously close to equals(Object)
+112 24 112 29 SuspiciousEqualsMethodName 2 The method name and parameter number are suspiciously close to equals(Object)
+116 20 116 26 SuspiciousEqualsMethodName 2 The method name and parameter number are suspiciously close to equals(Object)
+125 31 125 47 ExtendsObject 4 No need to explicitly extend Object.
+125 31 125 47 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Object' is already in scope because it is declared in java.lang
+127 31 127 47 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Object' is already in scope because it is declared in java.lang
+142 11 144 10 IdenticalCatchBranches 3 'catch' branch identical to 'IOException' branch
+146 11 148 10 IdenticalCatchBranches 3 'catch' branch identical to 'IllegalArgumentException | NullPointerException' branch
+150 18 150 33 AvoidCatchingGenericException 3 Avoid catching Error in try-catch block
+150 18 150 33 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Error' is already in scope because it is declared in java.lang
+152 18 152 27 AvoidCatchingGenericException 3 Avoid catching Throwable in try-catch block
+160 32 160 37 AvoidCatchingGenericException 3 Avoid catching Error in try-catch block

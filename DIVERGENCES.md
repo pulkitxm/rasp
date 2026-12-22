@@ -403,6 +403,38 @@ Prettier prints the following, and rasp prints the source:
 </ul>
 ```
 
+## Java: the output is settled in one run
+
+google-java-format 2.0.0 changes its own output when run again on some files. It re-indents the continuation of a long string it split, and it re-wraps some comments and doc comments. rasp repeats the formatting in memory until nothing changes and writes that result, so `rasp fmt` then `rasp fmt --check` passes.
+
+With `style = "aosp"`, a long string argument is first split like this:
+
+```java
+        call(
+                "the first part of a string that is too long for one line and the rest of it, which"
+                    + " goes on",
+                1);
+```
+
+and the second run of google-java-format, like the first run of rasp, gives:
+
+```java
+        call(
+                "the first part of a string that is too long for one line and the rest of it, which"
+                        + " goes on",
+                1);
+```
+
+When the result never settles, rasp leaves the doc comments, then the long strings, of that file as they are, and formats the rest.
+
+## Java: findings where Checkstyle or PMD stop
+
+The built-in Java rules report the same rule, line and column as Checkstyle 14.5.0 with its Google style and PMD 7.30.0 with its quickstart rules. The text of the Checkstyle findings is rasp's own. rasp differs in these places:
+
+- PMD stops with an error on some files that compile, such as one that writes `Record<K, V>` for a class `Record` of its own package, which PMD takes for `java.lang.Record`, and reports nothing for them. rasp checks them like any other file.
+- Checkstyle stops with an exception on a doc comment that holds `{@snippet}` or `<!---->`. rasp goes on.
+- Checkstyle also reads `@SuppressWarnings` on the use of a type, as in `new @SuppressWarnings("all") A()`, where Java does not allow it, and then drops every finding up to the end of the file. rasp ignores it.
+
 ## Markdown: a code span line that would open a block stays indented
 
 Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.

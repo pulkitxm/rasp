@@ -1,0 +1,20 @@
+4 1 4 22 UnnecessaryImport 4 Unused import 'java.util.Map'
+5 1 5 22 UnnecessaryImport 4 Unused import 'java.util.Set'
+6 1 6 29 UnnecessaryImport 4 Unused import 'java.util.Collection'
+9 1 9 19 UnnecessaryImport 4 Unused import 'java.sql.*'
+10 1 10 20 UnnecessaryImport 4 Unused import 'java.util.*'
+14 1 14 25 UnnecessaryImport 4 Unnecessary import from the java.lang package 'java.lang.Object'
+16 1 16 26 UnnecessaryImport 4 Unnecessary import from the java.lang package 'java.lang.Integer'
+17 1 17 27 UnnecessaryImport 4 Unnecessary import from the java.lang package 'java.lang.Override'
+18 1 18 38 UnnecessaryImport 4 Unused static import 'java.util.Objects.hash'
+20 1 20 48 UnnecessaryImport 4 Unused static import 'java.util.Objects.requireNonNull'
+24 1 24 36 UnnecessaryImport 4 Unused static import 'java.lang.System.err'
+27 1 27 45 UnnecessaryImport 4 Unused static import 'java.util.stream.Collectors.*'
+34 13 34 16 TypeParameterNamingConventions 4 The type parameter name 'Map' doesn't match '[A-Z]'
+38 9 38 35 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'Collection' is already in scope because it is imported in this file
+50 30 50 31 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+51 13 51 52 UnusedReturnValue 3 Result of 'java.util.stream.Stream.collect()' is ignored.
+53 20 53 25 LocalVariableNamingConventions 1 The local variable name 'Point' doesn't match '[a-z][a-zA-Z0-9]*'
+54 13 54 29 UnusedReturnValue 3 Result of 'java.lang.Object.hashCode()' is ignored.
+57 21 57 28 UnusedLocalVariable 3 Avoid unused local variables such as 'version'.
+61 23 61 31 UselessOverridingMethod 3 Overriding method merely calls super

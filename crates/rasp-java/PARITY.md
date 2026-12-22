@@ -2,6 +2,12 @@
 
 Date: 2026-12-22
 
+| Part                     | State                                                     |
+| ------------------------ | --------------------------------------------------------- |
+| google-java-format       | done, used by `rasp fmt`, the download of the jar is gone |
+| checkstyle default rules | done, used by `rasp lint`, no Java and no download needed |
+| PMD quickstart rules     | done, used by `rasp lint`, no Java and no download needed |
+
 The formatter is a port of google-java-format 2.0.0. The judge is the official
 `google-java-format-2.0.0-all-deps.jar` on OpenJDK 25.0.5.
 
@@ -102,10 +108,101 @@ outside strings, characters and comments, a byte order mark, and invisible chara
 
 `rasp fmt` uses this crate. The download of google-java-format, its jar and the `runtime` option
 are removed. `tests/java_format_parity.rs` compares rasp with the official tool in CI, with the
-default options and with each of the five switches. Java lint still uses the official checkstyle
-and PMD.
+default options and with each of the five switches.
+
+`rasp lint` uses the two rule sets of this crate when the project has no rules file of its own. A
+project with a `checkstyle.xml`, a `pmd.xml` or `[lint.java] config` still gets the official tool with
+that file, and only such a project needs Java and the download. Those files can switch on any of
+several hundred rules, load classes of the project and change every option, so a part of them in rasp
+would give wrong results without a word. `tests/java_lint_parity.rs` compares both paths in CI.
+
+## Lint: checkstyle
+
+The rules of `google_checks.xml` are written from the public description of the rules and from the
+output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
+The comparison is the set of file, line, column and rule. The official tool prints more lines than there
+are places, because it reports some places twice for one rule, such as a `<p>` with two faults.
+rasp mostly prints one line for such a place.
+
+|  Files | Rules that occur | Places, the same | Missing | Extra |
+| -----: | ---------------: | ---------------: | ------: | ----: |
+| 55,411 |               83 |        6,241,703 |       0 |     0 |
+
+`@SuppressWarnings` and `CHECKSTYLE.OFF` comments are included. The largest rules: Indentation
+3,324,712, FileTabCharacter 1,004,211, LineLength 372,574, ParenPad 187,027, LeftCurlyEol 170,510.
+
+`tests/checkstyle` holds 36 synthetic files with the findings of the official binary, and the other
+`tests/checkstyle_*.rs` files hold small cases for each group of rules. `tests/token_columns.txt`,
+`tests/comment_columns.txt`, `tests/operator_columns.txt` and `tests/generic_columns.txt` hold 2,180
+layouts with every column the official binary accepts for a wrapped token or a comment.
+
+### Known differences
+
+None of these is in the corpus. They come from files written to break the rules.
+
+The official tool is wrong:
+
+- It also reads `@SuppressWarnings` on the use of a type, such as `new @SuppressWarnings("all") A()`,
+  and then drops every finding up to the end of the file. The language does not allow the annotation
+  there, so rasp ignores it.
+- It stops with an exception on a doc comment with `{@snippet}` or `<!---->`. rasp carries on.
+
+rasp is not exact yet:
+
+- Indentation, on a few layouts that no formatter writes, such as an annotation with its qualified name
+  on three lines, or the parentheses of a record pattern on their own line in a switch expression.
+- EmptyLineSeparator after a block comment between two members on one line, GenericWhitespace at
+  `a.<A>super()`, and the line that is named for some broken doc comments.
+
+## Lint: PMD
+
+The rules of `rulesets/java/quickstart.xml` are ported from the sources of PMD 7.30.0 (licence notice
+in `src/lint/pmd/mod.rs`, text in `LICENSE-pmd`). All 122 rules are in use. The comparison is the set of
+file, begin and end position and rule; priority and message text were compared as well.
+
+|  Files | Rules that occur | Findings, the same | Missing | Extra |
+| -----: | ---------------: | -----------------: | ------: | ----: |
+| 55,182 |              114 |            262,053 |       0 |     0 |
+
+The largest rules: UnnecessaryFullyQualifiedName 40,371, ControlStatementBraces 38,519,
+TypeParameterNamingConventions 25,919, UnnecessaryModifier 19,692. The 8 rules that never occur have
+cases in `tests/pmd`, 75 files with the findings of the official tool. PMD prints 124 findings twice;
+rasp prints each of them once.
+
+### Files where PMD itself fails
+
+PMD stops with an error on 29 files of the corpus and reports nothing for them. They compile, so rasp
+checks them like any other file, and they are not in the table above. 200 more files are not
+compared, because one of them ends PMD with a `StackOverflowError`. Examples:
+
+- 6 files, such as `BoundedBuffer.java` of caffeine, with the exception
+  `IllegalStateException: Disambiguation pass should resolve everything except qualified ctor calls`.
+- `org/apache/kafka/streams/processor/api/Processor.java`: PMD takes the class `Record` of the same
+  package for `java.lang.Record` and says `Cannot parameterize java/lang/Record with [KIn, VIn]`.
+- `org/apache/cassandra/db/ColumnFamilyStore.java`: a mismatched number of type arguments.
+
+### Types
+
+Many rules need types, overridden methods or the uses of a variable, so the crate resolves names, types
+and calls the way PMD does. PMD reads classes from the JDK and from its own libraries. The crate holds a
+table with their names and public signatures, `data/classes.bin`, 800 KB, written by `data/Classes.java`.
+
+Known limits, none of them in the corpus: type annotations are left out of type names in messages, module
+imports are not followed, PMD does not resolve a return type like `<E> @A java.util.List<E>` and rasp
+does, and a file has a budget of 200,000 steps for type inference (the most a corpus
+file used was about 51,000). Past the budget a call counts as unresolved.
+
+### Safety
+
+125,600 checks of real files with random edits, with overflow checks on: no panic. A file that does not
+parse is named in a warning and the others are still checked.
 
 ## Size
 
 A thin LTO build of rasp with the formatter is 109,086,544 bytes, the build of the main branch it
 starts from 108,519,696 bytes: 566,848 bytes more.
+
+## Next
+
+1. The remaining layouts under "rasp is not exact yet".
+2. Rules files of the projects, starting with the most used checkstyle modules.

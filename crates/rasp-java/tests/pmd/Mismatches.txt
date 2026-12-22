@@ -1,0 +1,191 @@
+15 5 15 18 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+15 5 15 18 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+16 5 16 18 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+16 5 16 18 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+17 5 17 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+18 5 18 18 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+19 5 19 18 CollectionTypeMismatch 3 Object of type 'java.lang.StringBuilder' cannot be in collection expecting 'java.lang.String'
+19 5 19 18 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+20 5 20 21 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+21 5 21 20 CollectionTypeMismatch 3 Object of type 'char' cannot be in collection expecting 'java.lang.String'
+21 5 21 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+22 5 22 20 CollectionTypeMismatch 3 Object of type 'double' cannot be in collection expecting 'java.lang.String'
+22 5 22 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+24 5 24 16 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+26 5 26 17 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+27 5 27 21 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+28 5 28 20 CollectionTypeMismatch 3 Object of type 't.Mismatches$Face' cannot be in collection expecting 'java.lang.String'
+29 5 29 20 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+29 5 29 20 UnusedReturnValue 3 Result of 'java.util.Collection.contains()' is ignored.
+30 5 30 18 CollectionTypeMismatch 3 Object of type 'long' cannot be in collection expecting 'java.lang.Integer'
+30 5 30 18 UnusedReturnValue 3 Result of 'java.util.Collection.contains()' is ignored.
+31 5 31 18 UnusedReturnValue 3 Result of 'java.util.Collection.contains()' is ignored.
+32 5 32 26 CollectionTypeMismatch 3 Object of type 'short' cannot be in collection expecting 'java.lang.Integer'
+32 5 32 26 UnusedReturnValue 3 Result of 'java.util.Collection.contains()' is ignored.
+33 5 33 20 CollectionTypeMismatch 3 Object of type 'char' cannot be in collection expecting 'java.lang.Integer'
+33 5 33 20 UnusedReturnValue 3 Result of 'java.util.Collection.contains()' is ignored.
+34 5 34 21 CollectionTypeMismatch 3 Object of type 't.Mismatches$Face' cannot be in collection expecting 'java.lang.Integer'
+34 5 34 21 UnusedReturnValue 3 Result of 'java.util.Collection.contains()' is ignored.
+35 5 35 16 CollectionTypeMismatch 3 Object of type 'long' cannot be in collection expecting 'java.lang.Integer'
+36 5 36 18 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+38 5 38 20 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Number'
+38 5 38 20 UnusedReturnValue 3 Result of 'java.util.Set.contains()' is ignored.
+39 5 39 18 UnusedReturnValue 3 Result of 'java.util.Set.contains()' is ignored.
+40 5 40 18 UnusedReturnValue 3 Result of 'java.util.Set.contains()' is ignored.
+41 5 41 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+42 5 42 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+43 5 43 22 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+44 5 44 31 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.Long'
+45 5 45 32 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Long'
+47 5 47 20 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'T'
+47 5 47 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+48 5 48 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+49 5 49 20 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'N'
+49 5 49 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+50 5 50 18 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'N'
+50 5 50 18 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+51 5 51 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+52 5 52 20 CollectionTypeMismatch 3 Object of type 'T' cannot be in collection expecting 'java.lang.String'
+52 5 52 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+53 5 53 20 CollectionTypeMismatch 3 Object of type 'N' cannot be in collection expecting 'java.lang.String'
+53 5 53 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+54 5 54 20 CollectionTypeMismatch 3 Object of type 'N' cannot be in collection expecting 'java.lang.Integer'
+54 5 54 20 UnusedReturnValue 3 Result of 'java.util.Collection.contains()' is ignored.
+55 5 55 22 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+56 5 56 25 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+57 5 57 24 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 't.Mismatches$Face'
+57 5 57 24 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+58 5 58 22 CollectionTypeMismatch 3 Object of type 'java.lang.StringBuilder' cannot be in collection expecting 't.Mismatches$Face'
+58 5 58 22 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+59 5 59 27 CollectionTypeMismatch 3 Object of type 'java.util.List<t.Mismatches$Closed>' cannot be in collection expecting 't.Mismatches$Face'
+59 5 59 27 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+60 5 60 26 CollectionTypeMismatch 3 Object of type 't.Mismatches$Face' cannot be in collection expecting 't.Mismatches$Closed'
+60 5 60 26 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+61 5 61 25 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 't.Mismatches$Closed'
+61 5 61 25 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+62 5 62 18 UnusedReturnValue 3 Result of 'java.util.ArrayList.contains()' is ignored.
+63 5 63 23 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'T'
+63 5 63 23 UnusedReturnValue 3 Result of 'java.util.ArrayList.contains()' is ignored.
+64 5 64 21 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'T'
+64 5 64 21 UnusedReturnValue 3 Result of 'java.util.ArrayList.contains()' is ignored.
+65 5 65 27 CollectionTypeMismatch 3 Object of type 'int[]' cannot be in collection expecting 'java.lang.String'
+65 5 65 27 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+66 5 66 30 CollectionTypeMismatch 3 Object of type 'java.lang.String[]' cannot be in collection expecting 'java.lang.String'
+66 5 66 30 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+67 5 67 29 CollectionTypeMismatch 3 Object of type 'java.util.List<java.lang.String>' cannot be in collection expecting 'java.lang.String'
+67 5 67 29 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+68 5 68 62 CollectionTypeMismatch 3 Object of type 'java.util.HashMap<java.lang.String, java.util.List<? extends java.lang.Number>>' cannot be in collection expecting 'java.lang.String'
+68 5 68 62 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+69 5 69 33 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+70 5 70 26 CollectionTypeMismatch 3 Object of type 't.Mismatches$Color' cannot be in collection expecting 'java.lang.String'
+70 5 70 26 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+71 5 71 29 CollectionTypeMismatch 3 Object of type 'java.lang.Class<java.lang.String>' cannot be in collection expecting 'java.lang.String'
+71 5 71 29 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+73 5 73 33 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+75 5 75 23 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.util.List<java.lang.String>'
+75 5 75 23 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+76 5 76 46 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+77 5 77 43 CollectionTypeMismatch 3 Object of type 'java.util.HashSet<java.lang.String>' cannot be in collection expecting 'java.util.List<java.lang.String>'
+77 5 77 43 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+79 5 79 31 CollectionTypeMismatch 3 Object of type 'long[]' cannot be in collection expecting 'int[]'
+79 5 79 31 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+80 5 80 30 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+81 5 81 21 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'int[]'
+81 5 81 21 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+83 5 83 26 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.util.Map$Entry<java.lang.String, java.lang.Integer>'
+83 5 83 26 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+84 5 84 40 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+84 5 84 40 UnusedReturnValue 3 Result of 'java.util.ArrayList.contains()' is ignored.
+85 5 85 44 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+85 5 85 44 UnusedReturnValue 3 Result of 'java.util.ArrayList.contains()' is ignored.
+86 5 86 20 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+86 5 86 20 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+86 5 86 8 UselessParentheses 4 Useless parentheses around `s`.
+87 5 87 38 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+87 5 87 38 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+88 5 88 37 CollectionTypeMismatch 3 Object of type 'long' cannot be in collection expecting 'java.lang.Integer'
+88 5 88 37 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+89 5 89 40 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+89 5 89 40 UnusedReturnValue 3 Result of 'java.util.Vector.contains()' is ignored.
+90 5 90 28 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+90 5 90 28 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+91 5 91 32 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+91 5 91 32 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+93 5 93 25 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+96 29 96 41 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+100 5 100 19 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+101 5 101 19 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+102 5 102 21 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+105 5 105 21 CollectionTypeMismatch 3 Object of type 'java.lang.Number' cannot be in collection expecting 'java.lang.String'
+109 5 109 21 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Number'
+111 5 111 19 CollectionTypeMismatch 3 Object of type 'java.lang.Long' cannot be in collection expecting 'java.lang.Integer'
+114 5 114 30 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+115 5 115 44 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+116 5 116 34 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+120 70 120 90 LooseCoupling 3 Avoid using implementation types like 'HashMap'; use the interface instead
+121 7 121 33 LooseCoupling 3 Avoid using implementation types like 'Hashtable'; use the interface instead
+121 37 121 71 LooseCoupling 3 Avoid using implementation types like 'ConcurrentHashMap'; use the interface instead
+121 75 121 97 LooseCoupling 3 Avoid using implementation types like 'EnumMap'; use the interface instead
+124 5 124 21 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+126 5 126 13 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+126 5 126 13 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+127 5 127 15 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+128 5 128 13 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+129 5 129 25 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+131 5 131 16 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+133 5 133 15 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+133 5 133 15 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+134 5 134 13 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+135 5 135 13 CollectionTypeMismatch 3 Object of type 'long' cannot be in collection expecting 'java.lang.Integer'
+135 5 135 13 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+136 5 136 20 CollectionTypeMismatch 3 Object of type 'byte' cannot be in collection expecting 'java.lang.Integer'
+136 5 136 20 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+137 5 137 15 CollectionTypeMismatch 3 Object of type 'char' cannot be in collection expecting 'java.lang.Integer'
+137 5 137 15 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+138 5 138 15 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+139 5 139 13 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+140 5 140 15 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 't.Mismatches$Color'
+140 5 140 15 UnusedReturnValue 3 Result of 'java.util.HashMap.get()' is ignored.
+141 5 141 21 UnusedReturnValue 3 Result of 'java.util.HashMap.get()' is ignored.
+142 5 142 23 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.Long'
+144 5 144 25 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Long'
+145 5 145 25 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+147 5 147 20 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+149 5 149 25 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+150 5 150 21 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+151 5 151 20 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+153 5 153 15 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 't.Mismatches$Color'
+153 5 153 15 UnusedReturnValue 3 Result of 'java.util.EnumMap.get()' is ignored.
+154 5 154 18 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 't.Mismatches$Color'
+155 5 155 15 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Number'
+155 5 155 15 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+156 5 156 13 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+158 5 158 19 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+159 5 159 23 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+161 5 161 21 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+162 5 162 13 UnusedReturnValue 3 Result of 'java.util.Properties.get()' is ignored.
+164 5 164 15 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Class<?>'
+164 5 164 15 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+165 5 165 24 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+166 5 166 25 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.util.List<java.lang.String>'
+167 5 167 15 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'T'
+167 5 167 15 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+168 5 168 25 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'N'
+169 5 169 41 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+169 5 169 41 UnusedReturnValue 3 Result of 'java.util.TreeMap.get()' is ignored.
+170 5 170 27 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+170 5 170 27 UnusedReturnValue 3 Result of 'java.util.Set.contains()' is ignored.
+171 5 171 29 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.lang.Integer'
+171 5 171 29 UnusedReturnValue 3 Result of 'java.util.Collection.contains()' is ignored.
+172 5 172 31 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 'java.util.Map$Entry<java.lang.String, java.lang.Integer>'
+172 5 172 31 UnusedReturnValue 3 Result of 'java.util.Set.contains()' is ignored.
+173 5 173 25 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+174 5 174 37 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
+176 5 176 27 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+176 5 176 27 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+178 51 178 68 CollectionTypeMismatch 3 Object of type 'java.lang.String' cannot be in collection expecting 't.Mismatches<T, N extends java.lang.Number>#Inner<K>'
+178 51 178 68 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+180 30 180 46 CollectionTypeMismatch 3 Object of type 't.Mismatches<T, N extends java.lang.Number>#Declared<K extends java.lang.Comparable<K>, V>' cannot be in collection expecting 'java.lang.String'
+180 30 180 46 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+180 48 180 75 CollectionTypeMismatch 3 Object of type 't.Mismatches' cannot be in collection expecting 'java.lang.String'
+180 48 180 75 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.

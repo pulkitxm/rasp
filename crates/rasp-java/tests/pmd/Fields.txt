@@ -1,0 +1,27 @@
+4 17 4 21 SingularField 3 Perhaps 'once' could be replaced by a local variable.
+7 17 7 21 SingularField 3 Perhaps 'both' could be replaced by a local variable.
+8 24 8 30 SingularField 3 Perhaps 'shared' could be replaced by a local variable.
+9 17 9 21 SingularField 3 Perhaps 'call' could be replaced by a local variable.
+10 17 10 26 SingularField 3 Perhaps 'afterCall' could be replaced by a local variable.
+13 17 13 23 UnusedPrivateField 3 Avoid unused private fields such as 'unused'.
+14 17 14 24 UnusedPrivateField 3 Avoid unused private fields such as 'written'.
+15 17 15 24 UnusedPrivateField 3 Avoid unused private fields such as 'counted'.
+17 17 17 23 SingularField 3 Perhaps 'looped' could be replaced by a local variable.
+20 17 20 24 SingularField 3 Perhaps 'started' could be replaced by a local variable.
+21 17 21 30 SingularField 3 Perhaps 'inConstructor' could be replaced by a local variable.
+22 17 22 23 SingularField 3 Perhaps 'leaked' could be replaced by a local variable.
+23 17 23 24 SingularField 3 Perhaps 'viaThis' could be replaced by a local variable.
+24 17 24 28 UnusedPrivateField 3 Avoid unused private fields such as 'otherObject'.
+26 23 26 28 UnusedPrivateField 3 Avoid unused private fields such as 'fixed'.
+26 23 26 28 FinalFieldCouldBeStatic 3 The final field fixed could be made static
+30 17 30 22 SingularField 3 Perhaps 'inFor' could be replaced by a local variable.
+40 16 41 6 UncommentedEmptyMethodBody 3 Document empty method body
+84 18 84 19 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+91 13 91 14 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+91 17 91 28 AssignmentInOperand 3 Avoid assignment to increased in operand
+116 18 116 30 AssignmentInOperand 3 Avoid assignment to short1 in operand
+119 18 119 30 AssignmentInOperand 3 Avoid assignment to short2 in operand
+127 26 127 31 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+128 13 128 19 SingularField 3 Perhaps 'hidden' could be replaced by a local variable.
+137 28 137 33 SingularField 3 Perhaps 'cache' could be replaced by a local variable.
+147 21 147 26 SingularField 3 Perhaps 'shade' could be replaced by a local variable.

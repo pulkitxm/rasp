@@ -7,6 +7,8 @@ use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 use regex::{Captures, Regex};
 
+pub(crate) const GOOGLE_CHECKS: &str = "/google_checks.xml";
+
 const BUILT_IN: [&str; 2] = ["google_checks.xml", "sun_checks.xml"];
 
 const GRADLE_DIRS: [&str; 3] = ["gradle", "buildSrc", "build-logic"];
@@ -25,17 +27,6 @@ pub(crate) struct Prepared {
     pub(crate) source: PathBuf,
     pub(crate) properties: Vec<String>,
     _dir: Option<tempfile::TempDir>,
-}
-
-impl Prepared {
-    pub(crate) fn plain(config: String) -> Self {
-        Self {
-            source: PathBuf::from(&config),
-            config,
-            properties: Vec::new(),
-            _dir: None,
-        }
-    }
 }
 
 pub(crate) fn declared(root: &Path) -> Option<Declared> {

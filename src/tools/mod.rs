@@ -6,6 +6,7 @@ pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
+mod java_rules;
 pub(crate) mod jvm;
 pub(crate) mod kotlin;
 mod links;
@@ -415,6 +416,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .chain(ruby::take_notes())
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+        .chain(java_rules::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -594,12 +596,6 @@ struct Requirement {
     available: fn() -> bool,
 }
 
-impl Requirement {
-    fn is_met(&self) -> bool {
-        self.fallback.is_some() || (self.available)()
-    }
-}
-
 const JAVA: Requirement = Requirement {
     name: "Java",
     install: "install a JDK or set JAVA_HOME or RASP_JAVA",
@@ -628,9 +624,13 @@ const CARGO: Requirement = Requirement {
     available: rust::available,
 };
 
-const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static str)> {
+fn requirement(
+    linter: Linter,
+    root: &Path,
+    config: &Config,
+) -> Option<(&'static Requirement, &'static str)> {
     match linter {
-        Linter::Java => Some((&JAVA, "Java")),
+        Linter::Java if java::needs_java(root, &config.lint.java) => Some((&JAVA, "Java")),
         Linter::Dart => Some((&DART, "Dart")),
         Linter::Govet => Some((&GO, "Go")),
         Linter::Clippy => Some((&CARGO, "Rust")),
@@ -638,19 +638,27 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
     }
 }
 
-fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
+fn unmet(
+    root: &Path,
+    config: &Config,
+    files: &[PathBuf],
+) -> BTreeMap<Linter, (&'static Requirement, &'static str)> {
+    let used: BTreeSet<Linter> = files.iter().filter_map(|file| linter(file)).collect();
+    used.into_iter()
+        .filter_map(|linter| Some((linter, requirement(linter, root, config)?)))
+        .filter(|(_, (needed, _))| !(needed.available)())
+        .collect()
+}
+
+fn missing_runtimes(unmet: &BTreeMap<Linter, (&'static Requirement, &'static str)>) -> Vec<String> {
     let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
         BTreeMap::new();
-    for engine in files.iter().filter_map(|file| linter(file)) {
-        if let Some((needed, language)) = requirement(engine)
-            && !(needed.available)()
-        {
-            skipped
-                .entry(needed.name)
-                .or_insert_with(|| (needed, BTreeSet::new()))
-                .1
-                .extend([language]);
-        }
+    for (needed, language) in unmet.values() {
+        skipped
+            .entry(needed.name)
+            .or_insert_with(|| (needed, BTreeSet::new()))
+            .1
+            .extend([*language]);
     }
     skipped
         .into_iter()
@@ -790,10 +798,15 @@ pub(crate) fn lint(
         });
     }
     outcome.diagnostics.sort();
+    let unmet = unmet(root, config, files);
     outcome.files_checked = files
         .iter()
         .filter_map(|file| linter(file))
-        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
+        .filter(|engine| {
+            unmet
+                .get(engine)
+                .is_none_or(|(needed, _)| needed.fallback.is_some())
+        })
         .count();
     outcome.duration = started.elapsed();
     let mut reported = BTreeSet::new();
@@ -805,7 +818,7 @@ pub(crate) fn lint(
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
-    let mut warnings = missing_runtimes(files);
+    let mut warnings = missing_runtimes(&unmet);
     warnings.extend(cfamily::missing_headers(
         root,
         &config.lint.cpp,
@@ -835,10 +848,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_TIDY],
-    },
-    Ecosystem {
-        name: "java",
-        tools: &[&java::CHECKSTYLE],
     },
     Ecosystem {
         name: "php",
@@ -886,7 +895,10 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("dart", "dart analyze from your Dart SDK"),
     ("rust", "cargo clippy from your Rust toolchain"),
     ("ruby", "RuboCop's cops, compiled into rasp"),
-    ("java", "your Java to run Checkstyle or PMD"),
+    (
+        "java",
+        "rules compiled into rasp, and your Java only for a Checkstyle or PMD file of the project",
+    ),
     ("sql", "sqruff, compiled into rasp"),
     (
         "terraform",

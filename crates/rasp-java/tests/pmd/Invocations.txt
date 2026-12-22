@@ -1,0 +1,130 @@
+11 3 11 20 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+16 5 16 20 UnusedReturnValue 3 Result of 'java.lang.String.toLowerCase()' is ignored.
+16 5 16 20 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+17 5 17 20 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+17 5 17 20 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+18 5 18 21 UnusedReturnValue 3 Result of 'java.lang.String.toLowerCase()' is ignored.
+19 5 19 45 UnusedReturnValue 3 Result of 'java.lang.String.toLowerCase()' is ignored.
+19 5 19 45 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+20 5 20 22 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+20 5 20 22 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+21 5 21 28 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+21 5 21 28 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+22 5 22 41 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+23 5 23 43 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+23 5 23 29 UselessParentheses 4 Useless parentheses around `Integer.toHexString(1)`.
+24 5 24 48 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+24 5 24 48 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+25 5 25 43 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+25 5 25 43 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+26 5 26 31 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+26 5 26 31 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+27 5 27 31 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+27 5 27 31 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+32 5 32 31 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+32 5 32 31 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+33 5 33 43 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+34 5 34 44 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+34 23 34 43 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::toUpperCase`
+34 28 34 43 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+35 18 35 38 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `String::toLowerCase`
+35 23 35 38 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+37 5 37 40 UnusedReturnValue 3 Result of 'java.lang.String.toUpperCase()' is ignored.
+37 5 37 40 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+38 5 38 62 UnusedReturnValue 3 Result of 'java.lang.String.concat()' is ignored.
+38 5 38 36 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+38 44 38 61 UseLocaleWithCaseConversions 3 When doing a String.toLowerCase()/toUpperCase() call, use a Locale
+43 5 43 16 DoNotCallGarbageCollectionExplicitly 2 Do not explicitly trigger a garbage collection.
+44 5 44 30 DoNotCallGarbageCollectionExplicitly 2 Do not explicitly trigger a garbage collection.
+45 5 45 11 DoNotCallGarbageCollectionExplicitly 2 Do not explicitly trigger a garbage collection.
+46 5 46 29 DoNotCallGarbageCollectionExplicitly 2 Do not explicitly trigger a garbage collection.
+47 5 47 24 DoNotCallGarbageCollectionExplicitly 2 Do not explicitly trigger a garbage collection.
+49 5 49 26 DoNotCallGarbageCollectionExplicitly 2 Do not explicitly trigger a garbage collection.
+49 5 49 21 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'System' is already in scope because it is declared in java.lang
+51 14 51 15 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+53 13 53 16 UncommentedEmptyMethodBody 3 Document empty method body
+56 5 56 24 AvoidDecimalLiteralsInBigDecimalConstructor 3 Avoid creating BigDecimal with a decimal (float/double) literal. Use a String literal
+57 5 57 22 AvoidDecimalLiteralsInBigDecimalConstructor 3 Avoid creating BigDecimal with a decimal (float/double) literal. Use a String literal
+58 5 58 22 AvoidDecimalLiteralsInBigDecimalConstructor 3 Avoid creating BigDecimal with a decimal (float/double) literal. Use a String literal
+60 5 60 22 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+61 5 61 23 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+64 5 64 28 AvoidDecimalLiteralsInBigDecimalConstructor 3 Avoid creating BigDecimal with a decimal (float/double) literal. Use a String literal
+65 5 65 34 AvoidDecimalLiteralsInBigDecimalConstructor 3 Avoid creating BigDecimal with a decimal (float/double) literal. Use a String literal
+65 9 65 29 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.math': 'BigDecimal' is already in scope because it is imported in this file
+66 5 66 26 AvoidDecimalLiteralsInBigDecimalConstructor 3 Avoid creating BigDecimal with a decimal (float/double) literal. Use a String literal
+66 5 66 32 UnusedReturnValue 3 Result of 'java.math.BigDecimal.abs()' is ignored.
+66 5 66 26 UselessParentheses 4 Useless parentheses around `new BigDecimal(1.0)`.
+68 5 68 33 AvoidDecimalLiteralsInBigDecimalConstructor 3 Avoid creating BigDecimal with a decimal (float/double) literal. Use a String literal
+69 5 69 38 AvoidDecimalLiteralsInBigDecimalConstructor 3 Avoid creating BigDecimal with a decimal (float/double) literal. Use a String literal
+73 53 73 54 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+77 14 77 15 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+77 29 77 44 ClassCastExceptionWithToArray 3 This usage of the Collection.toArray() method will throw a ClassCastException.
+78 20 78 34 ClassCastExceptionWithToArray 3 This usage of the Collection.toArray() method will throw a ClassCastException.
+79 20 79 38 ClassCastExceptionWithToArray 3 This usage of the Collection.toArray() method will throw a ClassCastException.
+80 14 80 15 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+81 10 81 26 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Object' is already in scope because it is declared in java.lang
+83 20 83 59 OptimizableToArrayCall 3 This call to Collection.toArray() may be optimizable
+85 20 85 37 ClassCastExceptionWithToArray 3 This usage of the Collection.toArray() method will throw a ClassCastException.
+85 20 85 37 UselessParentheses 4 Useless parentheses around `names.toArray()`.
+86 21 86 38 ClassCastExceptionWithToArray 3 This usage of the Collection.toArray() method will throw a ClassCastException.
+86 21 86 38 UselessParentheses 4 Useless parentheses around `names.toArray()`.
+88 22 88 37 ClassCastExceptionWithToArray 3 This usage of the Collection.toArray() method will throw a ClassCastException.
+91 26 91 41 ClassCastExceptionWithToArray 3 This usage of the Collection.toArray() method will throw a ClassCastException.
+94 27 94 42 ClassCastExceptionWithToArray 3 This usage of the Collection.toArray() method will throw a ClassCastException.
+96 32 96 47 ClassCastExceptionWithToArray 3 This usage of the Collection.toArray() method will throw a ClassCastException.
+99 24 99 36 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+102 5 102 30 UnnecessaryConversionTemporary 3 Avoid unnecessary temporaries when converting primitives to Strings
+102 5 102 19 PrimitiveWrapperInstantiation 3 Do not use `new Integer(...)`, prefer `Integer.valueOf(...)`
+102 5 102 30 UnusedReturnValue 3 Result of 'java.lang.Integer.toString()' is ignored.
+103 5 103 27 UnnecessaryConversionTemporary 3 Avoid unnecessary temporaries when converting primitives to Strings
+103 5 103 16 PrimitiveWrapperInstantiation 3 Do not use `new Long(...)`, prefer `Long.valueOf(...)`
+103 5 103 27 UnusedReturnValue 3 Result of 'java.lang.Long.toString()' is ignored.
+104 5 104 28 UnnecessaryConversionTemporary 3 Avoid unnecessary temporaries when converting primitives to Strings
+104 5 104 17 PrimitiveWrapperInstantiation 3 Do not use `new Float(...)`, prefer `Float.valueOf(...)`
+104 5 104 28 UnusedReturnValue 3 Result of 'java.lang.Float.toString()' is ignored.
+105 5 105 34 UnnecessaryConversionTemporary 3 Avoid unnecessary temporaries when converting primitives to Strings
+105 5 105 23 PrimitiveWrapperInstantiation 3 Do not use `new Byte(...)`, prefer `Byte.valueOf(...)`
+105 5 105 34 UnusedReturnValue 3 Result of 'java.lang.Byte.toString()' is ignored.
+106 5 106 29 UnnecessaryConversionTemporary 3 Avoid unnecessary temporaries when converting primitives to Strings
+106 5 106 18 PrimitiveWrapperInstantiation 3 Do not use `new Double(...)`, prefer `Double.valueOf(...)`
+106 5 106 29 UnusedReturnValue 3 Result of 'java.lang.Double.toString()' is ignored.
+107 5 107 36 UnnecessaryConversionTemporary 3 Avoid unnecessary temporaries when converting primitives to Strings
+107 5 107 25 PrimitiveWrapperInstantiation 3 Do not use `new Short(...)`, prefer `Short.valueOf(...)`
+107 5 107 36 UnusedReturnValue 3 Result of 'java.lang.Short.toString()' is ignored.
+108 5 108 22 PrimitiveWrapperInstantiation 3 Do not use `new Boolean(true)`, prefer `Boolean.TRUE`
+108 5 108 33 UnusedReturnValue 3 Result of 'java.lang.Boolean.toString()' is ignored.
+109 5 109 23 PrimitiveWrapperInstantiation 3 Do not use `new Character(...)`, prefer `Character.valueOf(...)`
+109 5 109 34 UnusedReturnValue 3 Result of 'java.lang.Character.toString()' is ignored.
+110 5 110 32 UnnecessaryConversionTemporary 3 Avoid unnecessary temporaries when converting primitives to Strings
+110 5 110 21 PrimitiveWrapperInstantiation 3 Do not use `new Integer(...)`, prefer `Integer.valueOf(...)`
+110 5 110 32 UnusedReturnValue 3 Result of 'java.lang.Integer.toString()' is ignored.
+110 5 110 21 UselessParentheses 4 Useless parentheses around `new Integer(i)`.
+111 5 111 31 UnnecessaryConversionTemporary 3 Avoid unnecessary temporaries when converting primitives to Strings
+111 5 111 19 PrimitiveWrapperInstantiation 3 Do not use `new Integer(...)`, prefer `Integer.valueOf(...)`
+112 5 112 28 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+113 5 113 17 UnusedReturnValue 3 Result of 'java.lang.Integer.toString()' is ignored.
+114 5 114 40 UnnecessaryConversionTemporary 3 Avoid unnecessary temporaries when converting primitives to Strings
+114 5 114 29 PrimitiveWrapperInstantiation 3 Do not use `new Integer(...)`, prefer `Integer.valueOf(...)`
+114 5 114 40 UnusedReturnValue 3 Result of 'java.lang.Integer.toString()' is ignored.
+114 9 114 26 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Integer' is already in scope because it is declared in java.lang
+115 5 115 17 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+116 5 116 34 UnusedReturnValue 3 Result of 'java.lang.Integer.toString()' is ignored.
+117 5 117 36 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+118 5 118 19 PrimitiveWrapperInstantiation 3 Do not use `new Integer(...)`, prefer `Integer.valueOf(...)`
+119 16 119 30 PrimitiveWrapperInstantiation 3 Do not use `new Integer(...)`, prefer `Integer.valueOf(...)`
+127 21 127 28 UselessParentheses 4 Useless parentheses around `false`.
+137 33 137 36 UncommentedEmptyMethodBody 3 Document empty method body
+142 7 142 28 AvoidAccessibilityAlteration 3 You should not modify visibility of constructors, methods or fields using setAccessible()
+144 23 144 26 MissingOverride 3 The method 'run()' is missing an @Override annotation.
+148 23 148 26 MissingOverride 3 The method 'run()' is missing an @Override annotation.
+148 31 148 52 AvoidAccessibilityAlteration 3 You should not modify visibility of constructors, methods or fields using setAccessible()
+150 16 150 17 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+150 26 150 47 AvoidAccessibilityAlteration 3 You should not modify visibility of constructors, methods or fields using setAccessible()
+152 23 152 26 MissingOverride 3 The method 'run()' is missing an @Override annotation.
+152 57 152 78 AvoidAccessibilityAlteration 3 You should not modify visibility of constructors, methods or fields using setAccessible()
+155 23 155 26 MissingOverride 3 The method 'run()' is missing an @Override annotation.
+155 48 155 69 AvoidAccessibilityAlteration 3 You should not modify visibility of constructors, methods or fields using setAccessible()
+157 32 157 33 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+157 53 157 54 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+160 21 160 24 MissingOverride 3 The method 'run()' is missing an @Override annotation.
+161 32 161 53 AvoidAccessibilityAlteration 3 You should not modify visibility of constructors, methods or fields using setAccessible()

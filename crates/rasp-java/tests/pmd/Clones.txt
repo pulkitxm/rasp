@@ -1,0 +1,44 @@
+3 17 3 22 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+3 17 3 22 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+3 17 3 22 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+8 19 8 24 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+8 19 8 24 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+14 19 14 24 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+14 19 14 24 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+15 16 15 17 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+15 28 15 35 UnnecessaryReturn 3 Unnecessary return statement
+16 14 16 15 UnusedLocalVariable 3 Avoid unused local variables such as 'o'.
+21 19 21 24 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+21 19 21 24 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+21 19 21 24 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+26 19 26 24 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+26 19 26 24 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+32 19 32 24 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+32 19 32 24 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+35 19 35 24 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+35 19 35 24 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+39 24 39 29 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+39 24 39 29 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+40 42 40 47 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+42 35 42 40 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+42 35 42 40 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+44 50 44 55 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+44 50 44 55 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+44 50 44 55 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+45 54 45 59 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+45 54 45 59 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+45 54 45 59 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+46 46 46 51 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+46 46 46 51 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+47 46 47 51 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+47 46 47 51 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+47 46 47 51 CloneMethodMustBePublic 3 clone() method must be public if the class implements Cloneable
+47 46 47 51 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+48 37 48 42 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+48 37 48 42 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+48 37 48 42 CloneMethodMustBePublic 3 clone() method must be public if the class implements Cloneable
+48 37 48 42 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+49 37 49 42 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+49 37 49 42 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+49 37 49 42 CloneMethodMustBePublic 3 clone() method must be public if the class implements Cloneable
+49 37 49 42 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface

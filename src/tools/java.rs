@@ -2,10 +2,11 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::checkstyle_compat::{self, LeftOut};
-use super::checkstyle_config::{self, Prepared};
+use super::checkstyle_config::{self, Declared, GOOGLE_CHECKS, Prepared};
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::tool_key::Key;
@@ -209,17 +210,19 @@ pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<St
     };
     let options = options.options(style);
     let formatted = crate::fmt::on_large_stacks(|| rasp_java::format(text, &options))?;
-    formatted.map_err(|error| {
-        let before = text.get(..error.offset as usize).unwrap_or(text);
-        let line = before.rsplit('\n').next().unwrap_or_default();
-        anyhow!(
-            "{}:{}:{}: {}",
-            path.display(),
-            before.matches('\n').count() + 1,
-            line.chars().count() + 1,
-            error.message
-        )
-    })
+    formatted.map_err(|error| place(path, text, &error))
+}
+
+fn place(path: &Path, text: &str, error: &rasp_java::token::SyntaxError) -> anyhow::Error {
+    let before = text.get(..error.offset as usize).unwrap_or(text);
+    let line = before.rsplit('\n').next().unwrap_or_default();
+    anyhow!(
+        "{}:{}:{}: {}",
+        path.display(),
+        before.matches('\n').count() + 1,
+        line.chars().count() + 1,
+        error.message
+    )
 }
 
 #[derive(Deserialize)]
@@ -269,43 +272,46 @@ static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
         .expect("valid checkstyle pattern")
 });
 
-fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
-    let engine = options.engine;
-    let (candidates, fallback): (&[&str], &str) = match engine {
-        Engine::Checkstyle => (
-            &["checkstyle.xml", "config/checkstyle/checkstyle.xml"],
-            "/google_checks.xml",
-        ),
-        Engine::Pmd => (
-            &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
-            "rulesets/java/quickstart.xml",
-        ),
+fn custom_rules(root: &Path, options: &JavaLint) -> Option<Declared> {
+    let named = |path: PathBuf| Declared {
+        config: path.to_string_lossy().into_owned(),
+        ..Declared::default()
     };
     if let Some(path) = &options.config {
-        let config = root.join(path).to_string_lossy().into_owned();
-        return Ok(Prepared::plain(config));
+        return Some(named(root.join(path)));
     }
-    if matches!(engine, Engine::Checkstyle)
-        && let Some(declared) = checkstyle_config::declared(root)
-    {
-        return declared.prepare();
-    }
-    let config = candidates
+    let candidates: &[&str] = match options.engine {
+        Engine::Checkstyle => {
+            if let Some(declared) = checkstyle_config::declared(root) {
+                return (declared.config != GOOGLE_CHECKS).then_some(declared);
+            }
+            &["checkstyle.xml", "config/checkstyle/checkstyle.xml"]
+        }
+        Engine::Pmd => &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
+    };
+    candidates
         .iter()
         .map(|name| root.join(name))
         .find(|path| path.is_file())
-        .map_or_else(
-            || fallback.to_owned(),
-            |path| path.to_string_lossy().into_owned(),
-        );
-    Ok(Prepared::plain(config))
+        .map(named)
+}
+
+pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
+    custom_rules(root, options).is_some()
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
+    let Some(rules) = custom_rules(root, options) else {
+        return built_in(root, files, options.engine);
+    };
     if super::jvm::java().is_none() {
         return Ok(Linted::default());
     }
-    let rules = rules(root, options)?;
+    if let Ok(text) = std::fs::read_to_string(&rules.config) {
+        let name = crate::engine::relative(root, Path::new(&rules.config));
+        super::java_rules::note(options.engine, &name, &text);
+    }
+    let rules = rules.prepare()?;
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
         .map(|chunk| {
@@ -320,6 +326,93 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         Engine::Pmd => run_chunks(&chunks, |sources| {
             pmd(root, sources, &rules.config).map(Linted::from)
         }),
+    }
+}
+
+fn built_in(root: &Path, files: &[PathBuf], engine: Engine) -> Result<Linted> {
+    let runs: Vec<std::thread::Result<Result<Vec<Found>>>> = crate::fmt::on_large_stacks(|| {
+        files
+            .par_iter()
+            .map(|file| std::panic::catch_unwind(|| check(root, file, engine)))
+            .collect()
+    })?;
+    let mut linted = Linted::from(Vec::new());
+    for (file, run) in files.iter().zip(runs) {
+        let reason = match run {
+            Ok(Ok(found)) => {
+                linted.found.extend(found);
+                continue;
+            }
+            Ok(Err(error)) => error.to_string(),
+            Err(panic) => super::panic_message(panic.as_ref()).to_owned(),
+        };
+        linted.failed.push(FileFailure {
+            tool: match engine {
+                Engine::Checkstyle => CHECKSTYLE.name,
+                Engine::Pmd => PMD.name,
+            },
+            path: crate::engine::relative(root, file),
+            reason,
+        });
+    }
+    Ok(linted)
+}
+
+fn check(root: &Path, file: &Path, engine: Engine) -> Result<Vec<Found>> {
+    let bytes = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let path = crate::engine::relative(root, file);
+    let full = file.to_string_lossy().replace('\\', "/");
+    let found = match engine {
+        Engine::Checkstyle => {
+            let findings = rasp_java::lint::checkstyle::check(&full, &text)
+                .map_err(|error| place(file, &text, &error))?;
+            findings
+                .into_iter()
+                .map(|finding| {
+                    let line = finding.line as usize;
+                    let column = finding.column.unwrap_or(1) as usize;
+                    Found {
+                        rule: format!("checkstyle/{}", finding.rule),
+                        severity: Severity::Warn,
+                        path: path.clone(),
+                        line,
+                        column,
+                        end_line: line,
+                        end_column: column,
+                        message: finding.message,
+                        fixes: Vec::new(),
+                    }
+                })
+                .collect()
+        }
+        Engine::Pmd => {
+            let violations = rasp_java::lint::pmd::check(&full, &text)
+                .map_err(|error| place(file, &text, &error))?;
+            violations
+                .into_iter()
+                .map(|violation| Found {
+                    rule: format!("pmd/{}", violation.rule),
+                    severity: pmd_severity(violation.priority),
+                    path: path.clone(),
+                    line: violation.start.0 as usize,
+                    column: violation.start.1 as usize,
+                    end_line: violation.end.0 as usize,
+                    end_column: violation.end.1 as usize,
+                    message: violation.message,
+                    fixes: Vec::new(),
+                })
+                .collect()
+        }
+    };
+    Ok(found)
+}
+
+const fn pmd_severity(priority: u8) -> Severity {
+    if priority <= 2 {
+        Severity::Error
+    } else {
+        Severity::Warn
     }
 }
 
@@ -548,11 +641,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         for violation in file.violations {
             found.push(Found {
                 rule: format!("pmd/{}", violation.rule),
-                severity: if violation.priority <= 2 {
-                    Severity::Error
-                } else {
-                    Severity::Warn
-                },
+                severity: pmd_severity(violation.priority),
                 path: path.clone(),
                 line: violation.beginline,
                 column: violation.begincolumn,
