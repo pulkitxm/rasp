@@ -18,7 +18,7 @@ The Terraform formatter is wired into `rasp fmt`, and rasp no longer downloads T
 - A second run changes nothing in any file.
 - About 53000 more files made by changing spaces, comments and line breaks of real files, and by generating programs from the grammar: 30163 identical, 22061 rejected by both, the others are the bugs below.
 - Speed on the 16355 files, one after the other: 1.4 s for rasp-infra on one thread, 26 s (33 s of processor time) for `terraform fmt`.
-- Size added to the binary: not measured yet.
+- Size added to the binary: 130 kB, measured on a small program with the release settings of rasp, with and without the formatter. With the Protocol Buffers formatter: 390 kB.
 
 ### Differences, all bugs of terraform fmt 1.17.3
 
