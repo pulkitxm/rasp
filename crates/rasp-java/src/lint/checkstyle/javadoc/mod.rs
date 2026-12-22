@@ -4,7 +4,7 @@ mod method;
 mod missing;
 mod scan;
 mod summary;
-mod tree;
+pub(super) mod tree;
 
 use super::Rule;
 use crate::ast::{Class, ClassKind, Data, Id, Method};

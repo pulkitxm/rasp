@@ -137,6 +137,53 @@ impl<'f, 's> Source<'f, 's> {
         self.child(declaration, Kind::Ident)
             .map_or("", |name| self.text(name))
     }
+
+    pub fn line_count(&self) -> usize {
+        let count = self.file.line_count();
+        let last = count - 1;
+        count - usize::from(self.file.line_start(last) == self.file.source.len())
+    }
+
+    pub fn lines(&self) -> impl Iterator<Item = (u32, &'s str)> {
+        (1..).zip((0..self.line_count()).map(|index| self.file.line_text(index)))
+    }
+
+    pub fn full_name(&self, at: Ref) -> Vec<Ref> {
+        let mut parts = Vec::new();
+        let mut next = self.name_part(at);
+        while let Some(part) = next {
+            if self.kind(part) == Kind::Dot {
+                parts.extend(self.last_part(part));
+                next = self.name_part(part);
+            } else {
+                parts.push(part);
+                break;
+            }
+        }
+        parts.reverse();
+        parts
+    }
+
+    fn name_part(&self, at: Ref) -> Option<Ref> {
+        let mut children = self.tree.children(at);
+        children.find(|child| matches!(self.kind(*child), Kind::Dot | Kind::Ident))
+    }
+
+    fn last_part(&self, dot: Ref) -> Option<Ref> {
+        let mut children = self.tree.children(dot).skip(1);
+        children.find(|child| matches!(self.kind(*child), Kind::Ident | Kind::Star))
+    }
+
+    pub fn join(&self, name: &[Ref]) -> String {
+        let parts: Vec<&str> = name.iter().map(|part| self.text(*part)).collect();
+        parts.join(".")
+    }
+
+    pub fn annotations(&self, declaration: Ref) -> impl Iterator<Item = Ref> {
+        let modifiers = self.child(declaration, Kind::Modifiers);
+        let all = modifiers.into_iter().flat_map(|at| self.tree.children(at));
+        all.filter(|at| self.kind(*at) == Kind::Annotation)
+    }
 }
 
 impl<'f> Found<'f> {
