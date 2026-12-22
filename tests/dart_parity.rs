@@ -351,6 +351,127 @@ fn lint_fix_writes_only_the_files_it_was_given() {
 }
 
 #[test]
+fn lint_fix_takes_back_the_import_a_part_adds_to_a_library_it_was_not_given() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let library = "import 'b.dart';\n\npart 'part.dart';\n";
+    let part = "part of 'library.dart';\n\nvoid f() {\n  var x = make();\n  print(x);\n}\n";
+    let old = "Object made() => new Object();\n";
+    let files = [
+        ("pubspec.yaml", "name: demo\nenvironment:\n  sdk: ^3.10.0\n"),
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - always_specify_types\n    - unnecessary_new\n",
+        ),
+        ("lib/library.dart", library),
+        ("lib/part.dart", part),
+        ("lib/b.dart", "import 'c.dart';\n\nC make() => C();\n"),
+        ("lib/c.dart", "class C {}\n"),
+        ("lib/old.dart", old),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("lib")).unwrap();
+    for (rel, text) in files {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    drop(rasp(
+        &root,
+        &dart,
+        &["lint", "--fix", "lib/part.dart", "lib/old.dart"],
+    ));
+    assert_eq!(read("lib/library.dart"), library);
+    assert_eq!(
+        read("lib/part.dart"),
+        part,
+        "without the import the new type is unknown"
+    );
+    assert_ne!(read("lib/old.dart"), old);
+    std::fs::write(root.join("lib/old.dart"), old).unwrap();
+    drop(rasp(
+        &root,
+        &dart,
+        &["lint", "--fix", "lib/library.dart", "lib/old.dart"],
+    ));
+    assert_eq!(read("lib/library.dart"), library);
+    assert_eq!(read("lib/part.dart"), part);
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    assert!(read("lib/library.dart").contains("import 'c.dart';"));
+    assert!(read("lib/part.dart").contains("C x = make();"));
+}
+
+#[cfg(unix)]
+fn old_dart(outside: &Path, apply_ends_with: u8) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dart = outside.join("dart");
+    std::fs::write(
+        &dart,
+        format!(
+            r#"#!/bin/sh
+echo "$*" >> '{}'
+[ "$1" = fix ] || exit 0
+[ "$#" = 2 ] || {{ echo "Directory doesn't exist: $3"; exit 64; }}
+if [ "$2" = --dry-run ]; then
+  printf 'Computing fixes in demo (dry run)...\n\n4 proposed fixes in 4 files.\n\n'
+  for file in 'lib/a - 1 fix.dart' lib/b.dart lib/c.dart pubspec.yaml; do
+    printf '%s\n  unnecessary_new - 1 fix\n\n' "$file"
+  done
+  printf 'To fix all diagnostics, run:\n  dart fix --apply \n'
+  exit 0
+fi
+for file in lib/*.dart pubspec.yaml; do echo changed > "$file"; done
+exit {apply_ends_with}
+"#,
+            outside.join("log").display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
+    dart
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_fix_runs_dart_fix_once_and_puts_the_other_files_back() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let asked = "lib/a - 1 fix.dart";
+    let files = [asked, "lib/b.dart", "lib/c.dart", "pubspec.yaml"];
+    for (ends_with, changed) in [(0, vec![asked]), (1, vec![])] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        let original = |rel: &str| format!("name: demo\r\n# {rel}").into_bytes();
+        for rel in files {
+            std::fs::write(root.join(rel), original(rel)).unwrap();
+        }
+        let mode = std::fs::Permissions::from_mode(0o640);
+        std::fs::set_permissions(root.join("lib/b.dart"), mode).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let dart = old_dart(outside.path(), ends_with);
+        let output = rasp(&root, &dart, &["lint", "--fix", asked]);
+        let now: Vec<&str> = files
+            .into_iter()
+            .filter(|rel| std::fs::read(root.join(rel)).unwrap() != original(rel))
+            .collect();
+        assert_eq!(now, changed, "{output:?}");
+        let kept = std::fs::metadata(root.join("lib/b.dart")).unwrap();
+        assert_eq!(kept.permissions().mode() & 0o777, 0o640);
+        let log = std::fs::read_to_string(outside.path().join("log")).unwrap();
+        let fixes: Vec<&str> = log.lines().filter(|line| line.starts_with("fix")).collect();
+        assert_eq!(fixes, ["fix --dry-run", "fix --apply"], "{output:?}");
+        assert_eq!(
+            output.status.code() == Some(2),
+            ends_with != 0,
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
 fn lint_fix_matches_dart_fix() {
     let Some(dart) = official() else {
         return;
