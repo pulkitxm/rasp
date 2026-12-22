@@ -1,4 +1,7 @@
+use super::settings::list;
 use crate::ast::{Class, ClassKind, Data, Flags, Id};
+use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree::{self, Visibility};
 use crate::lint::pmd::typing::is_annotated;
@@ -18,7 +21,21 @@ const INJECTED: &[&str] = &[
     "lombok.Builder",
 ];
 
+const INJECTED_TEXT: &str = "org.springframework.beans.factory.annotation.Autowired,javax.inject.Inject,com.google.inject.Inject,lombok.Builder";
+
 pub fn unreachable_class(file: &File<'_>, found: &mut Vec<Violation>) {
+    unreachable(file, INJECTED, found);
+}
+
+pub fn unreachable_classes(options: &mut Options<'_>) -> Check {
+    let injected = list(options, "annotations", INJECTED_TEXT);
+    Box::new(move |file, found| {
+        let injected: Vec<&str> = injected.iter().map(String::as_str).collect();
+        unreachable(file, &injected, found);
+    })
+}
+
+fn unreachable(file: &File<'_>, injected: &[&str], found: &mut Vec<Violation>) {
     for (id, class) in tree::classes(file) {
         if !tree::is_top_level(file, id)
             || !matches!(class.kind, ClassKind::Class | ClassKind::Interface)
@@ -26,7 +43,7 @@ pub fn unreachable_class(file: &File<'_>, found: &mut Vec<Violation>) {
             continue;
         }
         let is_utility = is_annotated(file, id, &["lombok.experimental.UtilityClass"]);
-        if (is_utility || is_closed(file, id, class))
+        if (is_utility || is_closed(file, (id, class), injected))
             && !is_reachable(file, (id, class), is_utility)
         {
             let message =
@@ -36,7 +53,7 @@ pub fn unreachable_class(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-fn is_closed(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
+fn is_closed(file: &File<'_>, (id, class): (Id, &Class<'_>), injected: &[&str]) -> bool {
     let mut constructors = class
         .members
         .iter()
@@ -45,7 +62,7 @@ fn is_closed(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
     constructors.peek().is_some()
         && constructors.all(|constructor| {
             tree::visibility(file, *constructor) == Visibility::Private
-                && !is_annotated(file, *constructor, INJECTED)
+                && !is_annotated(file, *constructor, injected)
         })
         && !is_annotated(file, id, GENERATED)
 }

@@ -1,9 +1,13 @@
 use super::super::tree::{Kind, Ref, Tree};
+use super::modules::{Comments, Reader};
 use crate::lint::{File, Finding};
+use std::cell::OnceCell;
 
 pub struct Source<'f, 's> {
     pub file: &'f File<'s>,
     pub tree: Tree,
+    readers: &'f [Reader],
+    comments: OnceCell<Comments<'s>>,
 }
 
 pub struct Found<'f> {
@@ -12,11 +16,18 @@ pub struct Found<'f> {
 }
 
 impl<'f, 's> Source<'f, 's> {
-    pub fn new(file: &'f File<'s>) -> Self {
+    pub fn new(file: &'f File<'s>, readers: &'f [Reader]) -> Self {
         Self {
             file,
             tree: Tree::new(file),
+            readers,
+            comments: OnceCell::new(),
         }
+    }
+
+    pub fn comments(&self) -> &Comments<'s> {
+        self.comments
+            .get_or_init(|| Comments::new(self, self.readers))
     }
 
     pub fn kind(&self, at: Ref) -> Kind {
@@ -77,12 +88,52 @@ impl<'f, 's> Source<'f, 's> {
         self.tree[at].last
     }
 
+    pub fn deep_last(&self, at: Ref) -> Ref {
+        std::iter::successors(Some(at), |at| self.last(*at))
+            .last()
+            .unwrap_or(at)
+    }
+
     pub fn next(&self, at: Ref) -> Option<Ref> {
         self.tree[at].next
     }
 
     pub fn previous(&self, at: Ref) -> Option<Ref> {
         self.tree[at].previous
+    }
+
+    pub fn char_before(&self, at: u32) -> Option<char> {
+        let before = self.file.text(0, at).chars().next_back();
+        before.filter(|c| !matches!(c, '\n' | '\r'))
+    }
+
+    pub fn char_after(&self, end: u32) -> Option<char> {
+        let after = self.file.source.get(end as usize..)?.chars().next();
+        after.filter(|c| !matches!(c, '\n' | '\r'))
+    }
+
+    pub fn is_spaced_before(&self, at: u32) -> bool {
+        self.char_before(at).is_some_and(is_space)
+    }
+
+    pub fn is_spaced_after(&self, end: u32) -> bool {
+        self.char_after(end).is_some_and(is_space)
+    }
+
+    pub fn starts_line(&self, at: u32) -> bool {
+        let before = self.file.text(0, at).chars().rev();
+        Self::ends_with_line(before)
+    }
+
+    pub fn ends_line(&self, end: u32) -> bool {
+        let after = self.file.source.get(end as usize..).unwrap_or_default();
+        Self::ends_with_line(after.chars())
+    }
+
+    fn ends_with_line(mut chars: impl Iterator<Item = char>) -> bool {
+        chars
+            .find(|c| matches!(c, '\n' | '\r') || !is_space(*c))
+            .is_none_or(|c| matches!(c, '\n' | '\r'))
     }
 
     pub fn parent(&self, at: Ref) -> Option<Ref> {
@@ -103,6 +154,18 @@ impl<'f, 's> Source<'f, 's> {
 
     pub fn has(&self, at: Ref, kind: Kind) -> bool {
         self.child(at, kind).is_some()
+    }
+
+    pub fn leading(&self, at: Ref) -> u32 {
+        let mut start = self.start(at);
+        let mut node = at;
+        let is_real =
+            |child: &Ref| self.first(*child).is_some() || self.start(*child) < self.end(*child);
+        while let Some(child) = self.tree.children(node).find(is_real) {
+            start = start.min(self.start(child));
+            node = child;
+        }
+        start
     }
 
     pub fn children(&self, at: Ref) -> impl Iterator<Item = Ref> {
@@ -184,6 +247,47 @@ impl<'f, 's> Source<'f, 's> {
         self.child(declaration, Kind::Ident)
             .map_or("", |name| self.text(name))
     }
+
+    pub fn line_count(&self) -> usize {
+        let count = self.file.line_count();
+        let last = count - 1;
+        count - usize::from(self.file.line_start(last) == self.file.source.len())
+    }
+
+    pub fn lines(&self) -> impl Iterator<Item = (u32, &'s str)> {
+        (1..).zip((0..self.line_count()).map(|index| self.file.line_text(index)))
+    }
+
+    pub fn full_name(&self, at: Ref) -> Vec<Ref> {
+        let mut parts = Vec::new();
+        let mut next = self.name_part(at);
+        while let Some(part) = next {
+            if self.kind(part) == Kind::Dot {
+                parts.extend(self.last_part(part));
+                next = self.name_part(part);
+            } else {
+                parts.push(part);
+                break;
+            }
+        }
+        parts.reverse();
+        parts
+    }
+
+    fn name_part(&self, at: Ref) -> Option<Ref> {
+        let mut children = self.tree.children(at);
+        children.find(|child| matches!(self.kind(*child), Kind::Dot | Kind::Ident))
+    }
+
+    fn last_part(&self, dot: Ref) -> Option<Ref> {
+        let mut children = self.tree.children(dot).skip(1);
+        children.find(|child| matches!(self.kind(*child), Kind::Ident | Kind::Star))
+    }
+
+    pub fn join(&self, name: &[Ref]) -> String {
+        let parts: Vec<&str> = name.iter().map(|part| self.text(*part)).collect();
+        parts.join(".")
+    }
 }
 
 impl<'f> Found<'f> {
@@ -228,4 +332,9 @@ impl<'f> Found<'f> {
     pub fn into_findings(self) -> Vec<Finding> {
         self.findings
     }
+}
+
+pub fn is_space(c: char) -> bool {
+    matches!(c, '\u{1c}'..='\u{1f}')
+        || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
 }
