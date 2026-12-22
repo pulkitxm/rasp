@@ -631,7 +631,10 @@ impl<'a> Vars<'a> {
         if has_flag(decl, 'f') || has_flag(decl, 'F') {
             return;
         }
-        let print = has_flag(decl, 'p');
+        let print = has_flag(decl, 'p') && variant != "local";
+        if print && variant == "readonly" {
+            return;
+        }
         for child in tree.children(id).skip(decl.assigns.len()) {
             let Node::Assign(arg) = tree.node(child) else {
                 continue;
@@ -640,9 +643,16 @@ impl<'a> Vars<'a> {
             if arg.name.is_none() {
                 if let Some(word) = &arg.value
                     && let Some(name) = plain(word)
-                    && is_name(name)
+                    && let Some(head) = leading_name(name)
                 {
-                    self.assign(name, span);
+                    let rest = name.get(head.len()..).unwrap_or_default();
+                    if rest.is_empty() {
+                        self.assign(name, span);
+                    } else if export
+                        && !rest.starts_with(['+', '@', '*', '?', '!', '[', '=', '{', '}'])
+                    {
+                        self.read(head, span, false);
+                    }
                 }
                 continue;
             }
@@ -665,7 +675,7 @@ impl<'a> Vars<'a> {
             {
                 used.safe = true;
             }
-            if export || has_flag(decl, 'x') {
+            if export || (variant != "readonly" && has_flag(decl, 'x')) {
                 self.read(name, span, false);
             }
         }
