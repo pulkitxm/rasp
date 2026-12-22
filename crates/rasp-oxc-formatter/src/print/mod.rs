@@ -222,8 +222,19 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Object
     }
 }
 
+fn write_comments_leading_property<'a>(
+    span: Span,
+    key: Span,
+    value: Span,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let comments = f.context().comments().comments_leading_property(span, key, value);
+    write!(f, FormatLeadingComments::Comments(comments));
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        write_comments_leading_property(self.span, self.key.span(), self.value.span(), f);
         write!(f, AssignmentLike::ObjectProperty(self));
     }
 }
@@ -438,6 +449,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentTargetPropertyIdentifier<
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentTargetPropertyProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        write_comments_leading_property(self.span, self.name.span(), self.binding.span(), f);
         AssignmentLike::AssignmentTargetPropertyProperty(self).fmt(f);
     }
 }
@@ -1234,6 +1246,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectPattern<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BindingProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        write_comments_leading_property(self.span, self.key.span(), self.value.span(), f);
         AssignmentLike::BindingProperty(self).fmt(f);
     }
 }

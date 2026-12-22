@@ -506,6 +506,34 @@ impl<'a> Comments<'a> {
         &comments[..trailing_count]
     }
 
+    /// The pending comments that end their line inside the property at `span`, but outside its key and value.
+    /// They lead the property (Prettier's `handlePropertyComments`):
+    /// ```js
+    /// a = {
+    ///   b: // c
+    ///     1,
+    /// };
+    /// ```
+    pub(crate) fn comments_leading_property(
+        &self,
+        span: Span,
+        key: Span,
+        value: Span,
+    ) -> &'a [Comment] {
+        let comments = self.comments_before(span.end);
+        let count = comments
+            .iter()
+            .take_while(|comment| {
+                !key.contains_inclusive(comment.span)
+                    && !value.contains_inclusive(comment.span)
+                    && !comment.preceded_by_newline()
+                    && comment.followed_by_newline()
+                    && !self.is_type_cast_comment(comment)
+            })
+            .count();
+        &comments[..count]
+    }
+
     /// Is the comment printed last a line comment, with only closing punctuation between it and `position`?
     pub(crate) fn is_behind_printed_line_comment(&self, position: u32) -> bool {
         self.printed_comments().last().is_some_and(|comment| {

@@ -132,6 +132,30 @@ type A = number[ /* a */ ] | string[ // b
 ]
 ";
 
+const COMMENTS_BEHIND_KEYS: &str = "o = { a // a
+: 1, b: // b
+ 2, [ // c
+ c ]: 3, [d // d
+ ]: 4, e: (5 // e
+ ), f: /* f */
+ 6, g:
+ // g
+ 7, h // h
+ : // i
+ 8, i: { j: // é
+ 9 }, n: /** @type {x} */
+ (13), o: function() {} // o
+ };
+({ a: // a
+ b, c: // b
+ [d], e = // c
+ 1 } = f);
+const { a: // a
+ b, c: // b
+ [d], e = // c
+ 1 } = f;
+";
+
 const COMMENTS_THAT_PRETTIER_MERGES: &str = "interface A { a? // one
 : B; /**
  * two
@@ -249,6 +273,11 @@ fn a_comment_behind_a_semicolon_stays_on_its_line() {
 #[test]
 fn comments_on_both_sides_of_punctuation_stay_apart() {
     assert_matches_prettier("punctuation.ts", COMMENTS_ON_BOTH_SIDES_OF_PUNCTUATION);
+}
+
+#[test]
+fn a_comment_at_the_end_of_a_line_behind_a_key_goes_above_the_property() {
+    assert_matches_prettier("keys.ts", COMMENTS_BEHIND_KEYS);
 }
 
 fn assert_formats_to(name: &str, text: &str, expected: &str) {
