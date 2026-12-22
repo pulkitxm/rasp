@@ -4,6 +4,7 @@ mod declarations;
 mod logging;
 mod loops;
 mod overrides;
+mod switches;
 mod traces;
 mod unused;
 
@@ -20,6 +21,7 @@ pub(super) const RULES: &[Rule] = &[
     logging::unguarded,
     loops::indexed,
     overrides::missing,
+    switches::not_exhaustive,
     traces::lost,
     unused::locals,
     unused::parameters,

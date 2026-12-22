@@ -492,9 +492,15 @@ impl<'s> Scanner<'s> {
             }
             "systemProperty" => {
                 self.gap()?;
-                self.take(|c| is_word(c) || c == '-');
-                if self.rest().starts_with("*}") {
+                let start = self.take(|c| is_word(c) || c == '-');
+                let rest = self.rest();
+                if start == self.at && rest.starts_with("*}") {
                     return Err(self.end);
+                }
+                if rest.starts_with("*}") || rest.starts_with("*\n") || rest.starts_with("*\r") {
+                    self.at += if rest.starts_with("*}") { 2 } else { 1 };
+                    self.gap()?;
+                    return Err(self.at);
                 }
                 self.gap()?;
                 self.finish()
@@ -776,7 +782,7 @@ impl<'s> Scanner<'s> {
         self.push(Event::Block, start);
         match name {
             "param" => {
-                self.name_start(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '<'));
+                self.name_start(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '<'))?;
                 if self.peek() == Some('<') {
                     let start = self.take(|c| !is_blank(c));
                     self.push(Event::Argument, start);
@@ -788,7 +794,7 @@ impl<'s> Scanner<'s> {
                 Ok(())
             }
             "throws" | "exception" => {
-                self.name_start(|c| is_word(c) || c == '<');
+                self.name_start(|c| is_word(c) || c == '<')?;
                 if self.peek() == Some('<') {
                     return Err(self.at);
                 }
@@ -796,15 +802,15 @@ impl<'s> Scanner<'s> {
                 Ok(())
             }
             "uses" | "provides" => {
-                self.name_start(is_word);
+                self.name_start(is_word)?;
                 self.required(is_word)
             }
             "serialField" => {
-                self.name_start(is_word);
+                self.name_start(is_word)?;
                 if self.at < self.end {
                     self.required(is_word)?;
                     let after = self.at;
-                    self.name_start(is_word);
+                    self.name_start(is_word)?;
                     let gap = &self.source[after..self.at];
                     if let Some(line) = gap.rfind(['\n', '\r']) {
                         let blank = self.at == self.end;
@@ -819,16 +825,22 @@ impl<'s> Scanner<'s> {
         }
     }
 
-    fn name_start(&mut self, accept: impl Fn(char) -> bool) {
+    fn name_start(&mut self, accept: impl Fn(char) -> bool) -> Scan {
         while let Some(c) = self.peek() {
             if self.blank(Event::NameNewline) {
                 continue;
             }
             if accept(c) {
-                return;
+                return Ok(());
+            }
+            if self.rest().starts_with("*\n") || self.rest().starts_with("*\r") {
+                self.at += 1;
+                self.gap()?;
+                return Err(self.at);
             }
             self.drop();
         }
+        Ok(())
     }
 
     fn argument(&mut self, accept: impl Fn(char) -> bool) {
@@ -850,7 +862,7 @@ impl<'s> Scanner<'s> {
 
     fn see(&mut self) -> Scan {
         let before = self.items.len();
-        self.name_start(|c| is_word(c) || matches!(c, '#' | '(' | '<' | '"'));
+        self.name_start(|c| is_word(c) || matches!(c, '#' | '(' | '<' | '"'))?;
         match self.peek() {
             None => Err(self.end),
             Some('"') => {

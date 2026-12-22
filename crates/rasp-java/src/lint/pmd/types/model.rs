@@ -7,7 +7,7 @@ use std::rc::Rc;
 use super::constant::Folded;
 use super::infer::Inference;
 use super::scope::{Group, Meaning};
-use super::source::{Source, rank};
+use super::source::{Rank, Source, rank};
 use super::table::{self, Entry};
 use crate::ast::Id;
 use crate::lint::File;
@@ -404,6 +404,7 @@ pub struct State<'s> {
     pub source: Source<'s>,
     pub inference: Inference,
     pub constants: Map<Id, Option<Folded>>,
+    pub joined_text: usize,
     pub usages: Map<Id, Rc<[Id]>>,
     pub overridden: Map<Id, Rc<Sig>>,
     pub resolved_classes: HashSet<ClassId>,
@@ -476,6 +477,7 @@ impl<'s> State<'s> {
             source,
             inference: Inference::default(),
             constants: Map::default(),
+            joined_text: 0,
             usages: Map::default(),
             overridden: Map::default(),
             resolved_classes: HashSet::new(),
@@ -679,6 +681,16 @@ impl<'s> Engine<'_, 's> {
         self.add_class(class)
     }
 
+    fn written_arity(&mut self, class: ClassId) -> usize {
+        let simple = self.class(class).simple.to_string();
+        let known = self.source.arities.get(simple.as_str()).cloned();
+        let written = known.into_iter().flatten().find(|written| {
+            let meaning = self.type_name(written.node, written.count, false);
+            matches!(meaning, Meaning::Class { sym, .. } if sym == class)
+        });
+        written.map_or(0, |written| written.count)
+    }
+
     pub fn missing_class(&mut self, name: &str, arity: usize) -> ClassId {
         let class = match self.missing.get(name) {
             Some(class) => *class,
@@ -689,10 +701,11 @@ impl<'s> Engine<'_, 's> {
             }
         };
         if self.class(class).vars.is_none() {
-            let simple = self.class(class).simple.to_string();
-            let arity = match self.source.arities.get(simple.as_str()) {
-                Some(known) if arity == 0 => *known,
-                _ => arity,
+            self.classes[class.at()].vars = Some(Rc::from([]));
+            let arity = if arity == 0 {
+                self.written_arity(class)
+            } else {
+                arity
             };
             let vars = (0..arity)
                 .map(|index| {
@@ -762,6 +775,27 @@ impl<'s> Engine<'_, 's> {
             .try_fold(outer, |outer, simple| self.declared_class(outer, simple))
     }
 
+    pub fn first_use(&self, outer: ClassId, simple: &str) -> Option<(Rank, usize)> {
+        let known = self.class(outer);
+        let canonical = known.canonical.as_deref().unwrap_or_default();
+        let is_class = known.outer.is_some() || self.source.imports_class(canonical);
+        let first = [false, true].map(|is_generic| {
+            let key = (known.simple.as_ref(), simple, is_generic);
+            let first = self.source.inner.get(&key).copied();
+            first.filter(|_| is_class || is_generic)
+        });
+        first.into_iter().flatten().min()
+    }
+
+    pub fn is_frozen(&self, class: ClassId) -> bool {
+        let known = self.class(class);
+        matches!(known.origin, Origin::Missing)
+            && known.outer.is_some_and(|outer| {
+                let first = self.first_use(outer, &known.simple);
+                first.is_some_and(|(_, count)| count == 0)
+            })
+    }
+
     pub fn declared_class(&mut self, outer: ClassId, simple: &str) -> Option<ClassId> {
         match self.class(outer).origin {
             Origin::Table(_) => {
@@ -777,10 +811,9 @@ impl<'s> Engine<'_, 's> {
                     .copied()
             }
             Origin::Missing => {
-                let known = self.class(outer).simple.as_ref();
-                let first = self.source.inner.get(&(known, simple));
-                let is_used =
-                    first.is_some_and(|first| *first <= rank(self.file, &self.source, self.here));
+                let first = self.first_use(outer, simple);
+                let here = rank(self.file, &self.source, self.here);
+                let is_used = first.is_some_and(|(first, _)| first <= here);
                 is_used.then(|| self.missing_member(Some(outer), simple, 0))
             }
             _ => None,

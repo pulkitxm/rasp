@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use super::infer::BoundKind;
 use super::model::{
-    Bound, ClassId, ClassTy, Engine, HAS_CAPTURE, HAS_INFER, HAS_VAR, Kind, MethodId, Owner, Param,
-    Shape, Sig, Subst, Ty, Tys, VarId, access,
+    Bound, ClassId, ClassTy, Engine, HAS_CAPTURE, HAS_INFER, HAS_VAR, Kind, MethodId, MethodOrigin,
+    Owner, Param, Shape, Sig, Subst, Ty, Tys, VarId, access,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -133,7 +133,6 @@ impl<'s> Engine<'_, 's> {
         let mut args = args;
         if !args.is_empty() && !self.is_unresolved(sym) && self.class_vars(sym).len() != args.len()
         {
-            self.failed = true;
             args = &[];
         }
         let outer = outer.or_else(|| {
@@ -1385,6 +1384,7 @@ impl<'s> Engine<'_, 's> {
                 adapted: None,
             }
         } else {
+            let is_accessor = matches!(self.method(sym).origin, MethodOrigin::Accessor(_));
             let subst = self.param_subst(owner);
             let erased = self.is_raw(owner);
             let formals: Vec<Ty> = subst.iter().map(|(var, _)| *var).collect();
@@ -1398,7 +1398,7 @@ impl<'s> Engine<'_, 's> {
                 }
             };
             let params = raw.params.iter().map(|ty| adapt(*ty)).collect();
-            let ret = adapt(raw.ret);
+            let ret = if is_accessor { raw.ret } else { adapt(raw.ret) };
             let thrown = raw.thrown.iter().map(|ty| adapt(*ty)).collect();
             let vars = self.method_vars(sym);
             let vars = vars

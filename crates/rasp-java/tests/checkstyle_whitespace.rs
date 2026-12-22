@@ -325,6 +325,20 @@ fn single_space() {
     statement("int a = b;  // c", &[]);
     statement("a(); /* c */  b();", &[]);
     statement("int a;\tint b;", &["5:17 SingleSpaceSeparator"]);
+    member("X(){ /* c */ }", &["4:6 WhitespaceAround"]);
+    statement(
+        "a(\n        \"\"\"\r  c\r        \"\"\");",
+        &["6:12 TextBlockGoogleStyleFormatting"],
+    );
+    member("X() {/* c */}", &[]);
+    member(
+        "record R(int a) { R{ /* c */ } }",
+        &["4:22 WhitespaceAround"],
+    );
+    file(
+        "class X {\n;\tint a;\n ;\tint b;\n}",
+        &["3:2 EmptyLineSeparator", "3:9 SingleSpaceSeparator"],
+    );
     statement("a(\"😀\",  b);", &["5:13 SingleSpaceSeparator"]);
     statement(
         "a = \"\"\"\n        b  \"\"\"  + c;",
@@ -472,6 +486,31 @@ fn empty_lines() {
         "X() {\n    class A {}\n    super();\n  }",
         &["6:5 EmptyLineSeparator"],
     );
+    member(
+        "int a; // b\n  // c\n\n  static {}",
+        &["7:3 EmptyLineSeparator"],
+    );
+    member(
+        "int z;\n\n\n  int a; // c\n  int b, d;",
+        &["7:3 EmptyLineSeparator", "8:3 EmptyLineSeparator"],
+    );
+    member("int a, b\n\n  ;\n  void c() {}", &[]);
+    member(
+        "int a() {}\n\n  A\n\n\n  <B> b() {}",
+        &["6:3 EmptyLineSeparator"],
+    );
+    member(
+        "int a() {}\n\n  int\n\n\n  // c\n  [] b() {}",
+        &[
+            "6:3 EmptyLineSeparator",
+            "10:3 ArrayBracketNoWhitespace",
+            "10:3 SeparatorWrapArrayDeclarator",
+        ],
+    );
+    file(
+        "package a;\r\n\r\nclass X {\r\n  int a; // b\r\n  // c\r\n\r\n  static {}\r\n}",
+        &["7:3 EmptyLineSeparator"],
+    );
 }
 
 #[test]
@@ -481,6 +520,12 @@ fn package_info() {
     named(name, "@A\npackage a;\n", &[]);
     named(name, "/* c */\npackage a;\n", &["2:1 EmptyLineSeparator"]);
     named(name, "@A\n\n\npackage a;\n", &["4:1 EmptyLineSeparator"]);
+}
+
+#[test]
+fn only_a_comment() {
+    let source = "/*\nTODO\n\npackage a;\n*/\n";
+    assert_eq!(checkstyle::check("X.java", source).expect(source), []);
 }
 
 #[test]

@@ -91,6 +91,16 @@ pub fn location(file: &File<'_>, id: Id) -> Span {
     }
 }
 
+pub fn is_whole(file: &File<'_>, statement: Id) -> bool {
+    match file.parent(statement).map(|owner| file.data(owner)) {
+        Some(Data::For { init, update, .. }) => {
+            !init.contains(&statement) && !update.contains(&statement)
+        }
+        Some(Data::Case { body, .. }) => *body != Some(statement),
+        _ => true,
+    }
+}
+
 pub fn class<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Class<'s>> {
     match file.data(id) {
         Data::Class(class) => Some(class),

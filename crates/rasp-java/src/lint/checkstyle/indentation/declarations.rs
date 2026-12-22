@@ -69,13 +69,13 @@ impl Checker<'_, '_> {
         if let Some(body) = body
             && let Data::Class(class) = self.file.data(*body)
         {
-            let own_line = self
-                .left_brace(*body)
-                .is_some_and(|open| self.is_first(open));
-            let inner = if own_line {
-                Levels::one(levels.min() + STEP).with(levels.min() + WRAP)
-            } else {
-                levels.plus(STEP)
+            let open = self.left_brace(*body).filter(|open| self.is_first(*open));
+            let inner = match open {
+                Some(open) if levels.is_open() => {
+                    Levels::one(self.column(open) + STEP).with(levels.min() + WRAP)
+                }
+                Some(_) => levels.plus(STEP).union(&levels.plus(WRAP)),
+                None => levels.plus(STEP),
             };
             self.members(&class.members, &inner);
         }
@@ -114,21 +114,62 @@ impl Checker<'_, '_> {
 
     pub fn wrap_tokens(&self, id: Id, modifiers: Id, to: u32) -> Vec<Token> {
         let start = self.start(id);
-        let from = self.after_annotations(id, modifiers);
+        let mut lines = self.first_tokens(start, to);
         let Data::Modifiers { annotations, .. } = self.file.data(modifiers) else {
-            return Vec::new();
+            return lines;
         };
-        if from == start {
-            return self.first_tokens(start, to);
+        if annotations
+            .first()
+            .is_none_or(|id| self.start(*id) != start)
+        {
+            return lines;
         }
-        let end = self.end(modifiers);
-        let mixed = annotations.iter().any(|id| self.start(*id) > from);
-        let last = self.file.previous(from).map_or(start, |token| token.start);
-        self.first_tokens(last, to)
-            .into_iter()
-            .skip(1)
-            .filter(|token| !mixed || token.start >= end)
-            .collect()
+        let place = |lines: &[Token], line: usize| {
+            lines.partition_point(|token| self.line(token.start) < line)
+        };
+        let first = place(&lines, self.line(start) + 1);
+        let mut kept = vec![true; lines.len()];
+        kept[..first].fill(false);
+        let mut head = first;
+        let mut group = None;
+        for id in annotations {
+            let from = group.unwrap_or(self.start(*id));
+            let end = self.end(*id);
+            let next = self.next_token(end);
+            let last = self.file.previous(end).map_or(end, |token| token.start);
+            let joined = self.line(next) == self.line(last)
+                && annotations
+                    .binary_search_by_key(&next, |id| self.start(*id))
+                    .is_ok();
+            group = joined.then_some(from);
+            if joined {
+                continue;
+            }
+            let line = self.line(from);
+            let from = place(&lines, line);
+            let after = place(&lines, self.line(last) + 1);
+            let is_kept = lines
+                .get(from)
+                .is_some_and(|token| self.line(token.start) == line)
+                && kept[from];
+            let is_last = self.line(next) != self.line(last);
+            if is_kept && is_last {
+                kept[from..after].fill(false);
+            } else if is_kept {
+                kept[from + 1..after].fill(false);
+            } else {
+                kept[from..after].fill(false);
+                while kept.get(head) == Some(&false) {
+                    head += 1;
+                }
+                if let Some(kept) = kept.get_mut(head) {
+                    *kept = false;
+                }
+            }
+        }
+        let mut kept = kept.into_iter();
+        lines.retain(|_| kept.next().unwrap_or(true));
+        lines
     }
 
     pub fn next_token(&self, at: u32) -> u32 {
@@ -176,7 +217,9 @@ impl Checker<'_, '_> {
         let mut skip = Vec::new();
         for id in args {
             skip.extend(self.array_ranges(*id));
+            skip.extend(self.exclusions(*id));
         }
+        let mut skip = merged(skip);
         if let Some(close) = self
             .file
             .previous(end)
