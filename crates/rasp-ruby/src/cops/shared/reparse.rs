@@ -183,6 +183,16 @@ impl<'a> Reparse<'a> {
     }
 }
 
+#[must_use]
+pub fn is_correction_parsable<'a>(cx: &Cx<'a>, fix: impl FnOnce(&mut Corrector<'a>)) -> bool {
+    let mut corrector = Corrector::new(cx.src);
+    fix(&mut corrector);
+    corrector.error().is_none() && {
+        let corrected = Source::new(cx.path(), corrector.process());
+        parse(&corrected, cx.ruby).error.is_none()
+    }
+}
+
 fn corrected_fragment(src: &Source, scope: Range<'_>, corrected: &str) -> String {
     let end = (scope.end_pos() + corrected.char_len()).saturating_sub(src.raw.char_len());
     corrected
