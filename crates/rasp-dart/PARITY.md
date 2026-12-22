@@ -19,6 +19,23 @@ The files are the Flutter repository at commit `fd84ba6db81a704a5cc59ea539c3ecc2
 
 Every output is also formatted a second time. All 32,849 files stay as they are.
 
+A second comparison can be repeated with two scripts. The 1,000 packages that pub.dev lists first in its search data, and 21 packages of lint rules, are pinned by version and SHA-256 in `compare/packages.tsv`.
+
+```sh
+cargo build --release -p rasp-dart --examples
+python3 crates/rasp-dart/compare/corpus.py crates/rasp-dart/compare/packages.tsv /tmp/packages
+python3 crates/rasp-dart/compare/format.py /tmp/packages /tmp/compared --dart path/to/dart
+```
+
+| Files                             | After `pub get` | Before `pub get` |
+| --------------------------------- | --------------- | ---------------- |
+| Compared                          | 52,657          | 52,657           |
+| Identical, stable in a second run | 52,650          | 51,933           |
+| Syntax errors for both tools      | 6               | 6                |
+| Different                         | 1               | 718              |
+
+The one different file is the SDK bug below. "Before `pub get`" is a fresh clone: rasp formats it without `package_config.json` and is compared with `dart format` after `pub get`. The 717 other files belong to 11 packages that take `trailing_commas` or `page_width` from a lint package, such as `flame_lint`, which is not there before `pub get`.
+
 The 5,411 inputs of the dart_style test suite are compared as well, at five settings: language version 2.19 with width 40, 3.6 with width 80, 3.7 with width 40, 3.10 with width 60 and preserved trailing commas, and 3.14 with width 40. `tests/dart_parity.rs` runs this comparison.
 
 ### Differences
