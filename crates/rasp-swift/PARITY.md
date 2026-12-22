@@ -493,4 +493,4 @@ None of these occur in the files compared above.
 
 ## Next
 
-`tests/configurations.rs` holds 92 small projects with their configuration files and what SwiftLint reports for them. `tests/swift_parity.rs` compares `rasp fmt` and `rasp lint` with both official binaries on every documented example of every rule.
+`tests/configurations.rs` holds 90 small projects with their configuration files and what SwiftLint reports for them. `tests/swift_parity.rs` compares `rasp fmt` and `rasp lint` with both official binaries on every documented example of every rule.
