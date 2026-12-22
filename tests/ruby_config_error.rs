@@ -61,7 +61,7 @@ fn a_nested_config_rubocop_refuses_stops_only_its_own_files() {
     let write = |name: &str, text: &str| std::fs::write(project.path().join(name), text).unwrap();
     write("Gemfile", "");
     write(".rubocop.yml", "AllCops:\n  NewCops: disable\n");
-    std::fs::create_dir(project.path().join("a")).unwrap();
+    std::fs::create_dir_all(project.path().join("a")).unwrap();
     write("a/.rubocop.yml", "Style/TrailingComma:\n  Enabled: false\n");
     for index in 0..40 {
         write(&format!("a/f{index}.rb"), "x  = 1\n");
