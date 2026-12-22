@@ -217,6 +217,10 @@ impl Checker<'_, '_> {
         let (second, rooted) = receiver.map_or((None, None), |id| self.chain(select, id));
         let direct = rooted.is_some() && rooted == receiver;
         let base = self.line_column(start);
+        let limit = match receiver.map(|id| self.file.data(id)) {
+            Some(Data::NewClass { .. } | Data::NewArray { .. }) => self.by.wrap,
+            _ => self.by.basic,
+        } + levels.min();
         let levels =
             &if rooted.is_some() || self.is_constructor_call(select) || !self.is_first(start) {
                 Levels::one(base)
@@ -238,7 +242,7 @@ impl Checker<'_, '_> {
         } else {
             levels.clone()
         };
-        let shift = i32::from(direct && base < self.by.wrap + self.by.wrap);
+        let shift = i32::from(direct && base < limit);
         self.at_least(dot, own.min() + shift);
         self.at_least(name, own.min());
         let open = self
@@ -299,7 +303,9 @@ impl Checker<'_, '_> {
                 }
                 Data::MemberSelect { expr, .. } => *expr,
                 Data::ArrayAccess { .. }
-                | Data::NewClass { .. }
+                | Data::NewClass {
+                    enclosing: None, ..
+                }
                 | Data::NewArray { .. }
                 | Data::SwitchExpression { .. } => return (second, Some(id)),
                 _ => return (second, None),
@@ -458,7 +464,7 @@ impl Checker<'_, '_> {
         };
         let start = self.new_start(id);
         let levels = self.placed(start, parent);
-        self.at_least(start, levels.min());
+        self.aligned(start, &levels);
         if let Some(enclosing) = enclosing {
             self.nested(*enclosing, parent, Place::Plain);
         }
@@ -514,12 +520,12 @@ impl Checker<'_, '_> {
             }
         } else if !self.is_first(start) && !parent.is_call {
             Levels::one(column)
-        } else if !self.is_first(start) || column >= parent.lambda.min() {
+        } else if !self.is_first(start) || (!self.by.strict && column >= parent.lambda.min()) {
             parent.lambda.clone().with(column)
         } else {
             parent.lambda.clone()
         };
-        self.at_least(start, levels.min());
+        self.aligned(start, &levels);
         let arrow = self
             .file
             .previous(self.start(body))
@@ -568,7 +574,7 @@ impl Checker<'_, '_> {
             }
         }
         if let Some(ty) = ty {
-            self.at_least(start, parent.levels.min());
+            self.aligned(start, &parent.levels);
             self.at_least(self.start(*ty), self.line_column(start));
         }
         let (Some(items), Some(open)) = (initializers, self.array_open(id)) else {

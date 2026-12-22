@@ -245,7 +245,7 @@ impl Checker<'_, '_> {
         }
         for token in self.first_tokens(start, end) {
             if !is_skipped(&skip, token.start) {
-                self.at_least(token.start, self.line_column(start) + wrap);
+                self.aligned(token.start, &Levels::one(self.line_column(start) + wrap));
             }
         }
         self.annotation_arrays(id);

@@ -275,6 +275,14 @@ impl<'a, 's> Checker<'a, 's> {
         }
     }
 
+    pub fn aligned(&mut self, at: u32, levels: &Levels) {
+        if self.by.strict {
+            self.exact_first(at, levels);
+        } else {
+            self.at_least(at, levels.min());
+        }
+    }
+
     pub fn at_least(&mut self, at: u32, level: i32) {
         if self.is_first(at) && self.line_column(at) < level {
             self.report(at, &format!("at least {level}"));
@@ -338,8 +346,11 @@ impl<'a, 's> Checker<'a, 's> {
             }
             let closes = matches!(token.kind, TokenKind::RightParen);
             let level = if closes { base } else { base + step };
-            if self.column(token.start) < level {
+            let column = self.column(token.start);
+            if column < level {
                 self.report(token.start, &format!("at least {level}"));
+            } else if self.by.strict && column != level {
+                self.report(token.start, &level.to_string());
             }
         }
     }
