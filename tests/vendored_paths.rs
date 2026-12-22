@@ -84,3 +84,28 @@ fn a_vendored_path_given_on_the_command_line_is_checked() {
     assert!(text.contains("third_party/zlib/data.json"), "{text}");
     assert!(text.contains("third_party/tool/gen.py"), "{text}");
 }
+
+#[test]
+fn a_build_folder_with_rust_source_is_checked() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    let manifest = "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    for (rel, text) in [
+        (".git/HEAD", ""),
+        ("app/build/helper.rs", "pub fn  help() {}\n"),
+        ("app/build/data.json", UNFORMATTED_JSON),
+        ("build/tool/Cargo.toml", manifest),
+        ("build/tool/data.json", UNFORMATTED_JSON),
+        ("site/build/data.json", UNFORMATTED_JSON),
+    ] {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap_or_else(|error| panic!("{error}"));
+        }
+        std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+    }
+    let text = check(root, &["."]);
+    assert!(text.contains("app/build/data.json"), "{text}");
+    assert!(text.contains("build/tool/data.json"), "{text}");
+    assert!(!text.contains("site/build"), "{text}");
+}

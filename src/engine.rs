@@ -414,9 +414,18 @@ fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
     dir.file_name().is_some_and(|name| {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
-            && !(OUTPUT_DIRS.contains(&name.as_ref()) && in_source_tree(start, dir)))
+            && !(OUTPUT_DIRS.contains(&name.as_ref()) && in_source_tree(start, dir))
+            && !(name == "build" && holds_rust_source(dir)))
             || (!vendored && VENDORED.contains(&name.as_ref()))
     }) || dir.join("pyvenv.cfg").is_file()
+}
+
+fn holds_rust_source(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().map(|entry| entry.path()).any(|path| {
+            path.extension().is_some_and(|ext| ext == "rs") || path.join("Cargo.toml").is_file()
+        })
+    })
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
