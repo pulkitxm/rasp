@@ -91,21 +91,21 @@ const SHORT: (&str, &str) = ("diff.short.textconv", "head -n 1");
 
 #[test]
 fn a_hook_that_changes_nothing_leaves_every_byte_of_unstaged_work() {
-    let cases: [(&str, &[(&str, &str)], &str, &str); 6] = [
-        ("textconv", &[SHORT], "*.txt diff=short\n", "\n"),
-        ("clean filter", &[STRIP], "*.txt filter=strip\n", "\n"),
+    let cases = [
+        ("textconv", vec![SHORT], "*.txt diff=short\n", "\n"),
+        ("clean filter", vec![STRIP], "*.txt filter=strip\n", "\n"),
         (
             "both",
-            &[STRIP, SHORT],
+            vec![STRIP, SHORT],
             "*.txt filter=strip diff=short\n",
             "\n",
         ),
-        ("no context", &[("diff.context", "0")], "", "\n"),
-        ("crlf", &[], "* text=auto\n", "\r\n"),
-        ("lf in a crlf file", &[], "*.txt text eol=crlf\n", "\n"),
+        ("no context", vec![("diff.context", "0")], "", "\n"),
+        ("crlf", vec![], "* text=auto\n", "\r\n"),
+        ("lf in a crlf file", vec![], "*.txt text eol=crlf\n", "\n"),
     ];
     for (name, settings, attributes, end) in cases {
-        let dir = project("true", settings, attributes);
+        let dir = project("true", &settings, attributes);
         let dir = dir.path();
         let write = |text: &str| put(dir, "a.txt", &text.replace('\n', end));
         let base = format!("{}output 1\n", lines());
