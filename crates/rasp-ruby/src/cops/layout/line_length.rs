@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use crate::ast::{LocKey, Node};
 use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::shared::allowed_pattern::allowed_patterns;
+use crate::cops::shared::allowed_pattern::AllowedPatterns;
 use crate::cops::shared::element_line_breaks::heredocs;
 use crate::cops::shared::endless_method::correct_to_multiline;
 use crate::cops::shared::line_breakable::{LineBreakable, is_compact_array_enforced};
@@ -14,7 +14,6 @@ use crate::cops::shared::line_length::{indentation_difference, line_length};
 use crate::directive::{Directive, before_directive};
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
-use crate::ruby_regex::Regexp;
 use crate::source::{Range, RubyStr};
 use crate::util::{signed, spaces};
 
@@ -68,7 +67,7 @@ struct LineLength<'a> {
 struct LineCheck<'a, 'c> {
     cx: &'c Cx<'a>,
     max: usize,
-    patterns: Vec<Regexp>,
+    patterns: AllowedPatterns,
     exemptions: Exemptions,
     heredocs: Vec<std::ops::Range<usize>>,
     allow_directives: bool,
@@ -276,25 +275,25 @@ fn correct_endless_method_block<'a>(node: Node<'a>, fix: &mut Corrector<'a>) {
 }
 
 impl<'a, 'c> LineCheck<'a, 'c> {
-    fn new(cx: &'c Cx<'a>, max: usize) -> Result<Self, String> {
+    fn new(cx: &'c Cx<'a>, max: usize) -> Self {
         let directives = cx
             .config
             .get("IgnoreCopDirectives")
             .filter(|value| **value != Value::Nil)
             .or_else(|| cx.config.get("AllowCopDirectives"));
-        Ok(Self {
+        Self {
             cx,
             max,
-            patterns: allowed_patterns(cx.config)?,
+            patterns: AllowedPatterns::new(cx),
             exemptions: Exemptions::new(cx),
             heredocs: allowed_heredocs(cx),
             allow_directives: directives.is_some_and(Value::truthy),
             allow_annotations: cx.config.truthy("AllowRBSInlineAnnotation"),
-        })
+        }
     }
 
     fn is_allowed(&self, line: usize, text: &str) -> bool {
-        self.patterns.iter().any(|pattern| pattern.is_match(text))
+        self.patterns.matches(self.cx, text)
             || (line == 1 && text.starts_with("#!"))
             || self.heredocs.iter().any(|lines| lines.contains(&line))
     }
@@ -365,7 +364,7 @@ impl<'a> Cop<'a> for LineLength<'a> {
     }
 
     fn on_investigation_end(&mut self, cx: &Cx<'a>) {
-        let Some(Ok(check)) = self.max.map(|max| LineCheck::new(cx, max)) else {
+        let Some(check) = self.max.map(|max| LineCheck::new(cx, max)) else {
             return;
         };
         for (line, text) in cx.lines() {
