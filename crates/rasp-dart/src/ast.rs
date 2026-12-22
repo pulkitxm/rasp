@@ -520,6 +520,7 @@ pub struct Ast {
     pub(crate) token_children: Vec<TokenId>,
     pub(crate) parents: Vec<Option<NodeId>>,
     pub(crate) spans: Vec<(TokenId, TokenId)>,
+    pub(crate) height: usize,
 }
 
 impl Ast {
@@ -726,15 +727,20 @@ impl AstBuilder {
             token_children: self.token_children,
             parents: vec![None; count],
             spans: vec![(eof, eof); count],
+            height: 0,
         };
         let mut stack = vec![(root, false)];
+        let mut open = 0;
         while let Some((id, done)) = stack.pop() {
             if done {
+                open -= 1;
                 ast.spans[id.index()] = ast.span_of(id);
                 ast.adopt(id);
                 continue;
             }
             stack.push((id, true));
+            open += 1;
+            ast.height = ast.height.max(open);
             ast.for_each_child(id, &mut |child| stack.push((child, false)));
         }
         ast
