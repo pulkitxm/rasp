@@ -312,3 +312,16 @@ a { &-#{$b}>{ c { d: e; } } > #{$a} { b: c; } }
 ",
     );
 }
+
+#[test]
+fn a_selector_after_at_root_is_one_level_in() {
+    check(
+        "a.scss",
+        "a {
+  @at-root .#{$main-content-class-name}.main-content-class-name .off-canvas.position-#{$position} { a: b; }
+  @at-root .main-content-class-name-of-the-page.main-content-class-name .off-canvas.position { a: b; }
+  @at-root .b,.c { a: b; }
+}
+",
+    );
+}

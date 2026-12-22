@@ -508,7 +508,10 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
         }
         AtRulePrelude::SassAtRoot(at_root) => match &at_root.kind {
             SassAtRootKind::Selector(list) => {
-                selector::write_selector_list(list, selector::SelectorListStyle::Line, f);
+                let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
+                    selector::write_selector_list(list, selector::SelectorListStyle::Hard, f);
+                });
+                write!(f, indent(&body));
             }
             SassAtRootKind::Query(query) => value::write_verbatim(to_span(query.span()), f),
         },
