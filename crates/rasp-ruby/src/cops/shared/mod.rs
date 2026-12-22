@@ -1,6 +1,8 @@
 pub mod allowed_methods;
 pub mod allowed_pattern;
+pub mod annotation_comment;
 pub mod comments_help;
+pub mod documentation_comment;
 pub mod duplication;
 pub mod element_line_breaks;
 pub mod empty_lines;
