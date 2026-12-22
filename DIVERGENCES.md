@@ -118,6 +118,29 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## PHP: the project's oldest PHP version decides the syntax
+
+mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
+
+```json
+{ "require": { "php": "^8.1" } }
+```
+
+```php
+// input
+$a = (new Foo())->bar();
+
+// mago fmt
+$a = new Foo()->bar();
+
+// rasp fmt
+$a = (new Foo())->bar();
+```
+
+The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
+
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.
@@ -169,6 +192,32 @@ A `style` attribute that contains a tag stays as written, and so does a page who
 
 An HTML code block in a Markdown file stays as written when formatting it would change a tag.
 
+## HTML: pages with server code stay as written
+
+Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
+
+With the source:
+
+```html
+<ul>
+% for item in items:
+% if item.shown:
+<li>${item.name}</li>
+% endif
+% endfor
+</ul>
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```html
+<ul>
+  % for item in items: % if item.shown:
+  <li>${item.name}</li>
+  % endif % endfor
+</ul>
+```
+
 ## Markdown: a code span line that would open a block stays indented
 
 Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
@@ -188,6 +237,28 @@ which renders one item, Prettier prints the following on its second run, which r
 ```
 
 rasp prints the source as it is.
+
+## SCSS: a number in a string inside `#{}` keeps its digits
+
+When a string holds an interpolation that repeats the string's own quotes, Prettier 3.10.3 takes the inner string for bare code and rewrites a number in it. In Sass the inner text is a string, so its value changes.
+
+With the source:
+
+```scss
+a {
+  b: "size-#{f(".50")}";
+}
+```
+
+Prettier prints:
+
+```scss
+a {
+  b: "size-#{f("0.5")}";
+}
+```
+
+rasp prints the source.
 
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
@@ -218,6 +289,29 @@ rasp prints:
   b
 ```
 
+## Markdown: a code block with an include line stays as written
+
+MkDocs with the snippets extension replaces a line such as `--8<-- "docs/a.html"` in a code block with the text of that file. The line has to stay on its own, but Prettier 3.10.3 formats the block as HTML, and `--8<-- "docs/a.py"` is valid Python too. rasp leaves a block with such a line as it is.
+
+With the source:
+
+````text
+```html
+--8<-- "docs/a.html"
+--8<-- "docs/b.html"
+```
+````
+
+Prettier prints the following, which includes neither file:
+
+````text
+```html
+--8<-- "docs/a.html" --8<-- "docs/b.html"
+```
+````
+
+rasp prints the source as it is.
+
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
 Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
@@ -239,6 +333,18 @@ into this, where the first comment has swallowed `#ifndef OP`:
 ```
 
 rasp formats none of these files.
+
+## Notebooks: integers keep every digit
+
+ruff 0.17.7 writes a notebook again from numbers of 64 bits, so an integer in a saved output or in the metadata that does not fit is rounded. rasp puts the digits back.
+
+With the source:
+
+```json
+{ "id": 123456789012345678901234567890 }
+```
+
+ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
 
 ## Markdown: an HTML block below a list stays outside of it
 
