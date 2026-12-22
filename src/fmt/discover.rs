@@ -348,8 +348,14 @@ impl Resolver {
 
     pub(crate) fn ignored(&self, path: &Path) -> bool {
         self.ignores.iter().any(|ignore| {
-            path.strip_prefix(ignore.path())
-                .is_ok_and(|_| ignore.matched_path_or_any_parents(path, false).is_ignore())
+            path.strip_prefix(ignore.path()).is_ok_and(|path| {
+                ignore.matched(path, false).is_ignore()
+                    || path
+                        .ancestors()
+                        .skip(1)
+                        .filter(|dir| !dir.as_os_str().is_empty())
+                        .any(|dir| ignore.matched(dir, true).is_ignore())
+            })
         })
     }
 
