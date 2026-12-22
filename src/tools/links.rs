@@ -126,6 +126,8 @@ struct Span {
     column: usize,
 }
 
+const NEEDS_SITE_ROOT: &str = "Cannot resolve root-relative link";
+
 fn rule(status: &str) -> &'static str {
     if status.starts_with("File not found") {
         "links/missing-file"
@@ -320,7 +322,10 @@ pub(crate) fn lint(
         }
         for (input, entries) in report.error_map.into_iter().chain(report.timeout_map) {
             let path = crate::engine::relative(root, &root.join(&input));
-            for entry in entries {
+            for entry in entries
+                .into_iter()
+                .filter(|entry| !entry.status.text.contains(NEEDS_SITE_ROOT))
+            {
                 let rule = rule(&entry.status.text);
                 if rule == "links/missing-fragment" && is_heading(&entry.url, &mut headings) {
                     continue;
