@@ -1,10 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Result, anyhow};
 use rasp_infra::buf;
+use regex::Regex;
 
-use super::Found;
+use super::lint_cache::Linted;
+use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_proto(name: &str) -> bool {
@@ -15,64 +18,144 @@ pub(crate) fn format(text: &str) -> Result<String> {
     Ok(rasp_infra::proto::format(text)?)
 }
 
-fn module(root: &Path, file: &Path) -> PathBuf {
-    file.ancestors()
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Module {
+    dir: PathBuf,
+    configured: bool,
+}
+
+fn module(root: &Path, file: &Path) -> Module {
+    let configured = file
+        .ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
-        .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file())
+        .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file());
+    Module {
+        dir: configured.map_or_else(|| source_folder(root, file), Path::to_path_buf),
+        configured: configured.is_some(),
+    }
+}
+
+fn source_folder(root: &Path, file: &Path) -> PathBuf {
+    static PACKAGE: LazyLock<Regex> = LazyLock::new(|| compile(r"(?m)^\s*package\s+([\w.]+)\s*;"));
+    static IMPORT: LazyLock<Regex> =
+        LazyLock::new(|| compile(r#"(?m)^\s*import\s+(?:public\s+|weak\s+)?["']([^"']+)["']"#));
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let first = |pattern: &Regex| Some(pattern.captures(&text)?.get(1)?.as_str().to_owned());
+    let dir = file.parent().unwrap_or(root);
+    let below_package = first(&PACKAGE).and_then(|package| {
+        let folders: PathBuf = package.split('.').collect();
+        dir.ends_with(&folders)
+            .then(|| dir.ancestors().nth(folders.components().count()))?
+    });
+    let below_source_set = dir.ancestors().find(|dir| {
+        dir.ancestors()
+            .nth(2)
+            .is_some_and(|sources| sources.ends_with("src"))
+    });
+    let imports: Vec<&str> = IMPORT
+        .captures_iter(&text)
+        .filter_map(|import| Some(import.get(1)?.as_str()))
+        .collect();
+    [Some(dir), Some(root), below_source_set, below_package]
+        .into_iter()
+        .flatten()
+        .filter(|dir| dir.starts_with(root))
+        .max_by_key(|dir| {
+            imports
+                .iter()
+                .filter(|import| dir.join(import).is_file())
+                .count()
+        })
         .unwrap_or(root)
         .to_path_buf()
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    let mut modules: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
+fn compile(pattern: &str) -> Regex {
+    #[expect(clippy::expect_used, reason = "every pattern is a literal")]
+    Regex::new(pattern).expect("the pattern is valid")
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let mut modules: BTreeMap<Module, BTreeSet<String>> = BTreeMap::new();
     for file in files {
         let wanted = modules.entry(module(root, file)).or_default();
-        let _ = wanted.insert(crate::engine::relative(root, file));
+        _ = wanted.insert(crate::engine::relative(root, file));
     }
-    let project = buf::Disk::new(root);
-    let mut found = Vec::new();
-    for (dir, wanted) in modules {
-        let input = crate::engine::relative(root, &dir);
-        let input = if input.is_empty() { "." } else { &input };
-        let report = buf::lint(&project, input).map_err(|error| anyhow!("{input}: {error}"))?;
-        let unchecked = report
-            .findings
-            .iter()
-            .filter(|finding| finding.rule == buf::COMPILE && !wanted.contains(&finding.path))
-            .map(|finding| {
-                format!(
-                    "{}:{}:{}: {}. The buf rules were not checked in the files that need it.",
-                    finding.path,
-                    finding.range.start_line.max(1),
-                    finding.range.start_column.max(1),
-                    finding.message
-                )
-            });
-        let notices: Vec<String> = report
-            .notices
-            .iter()
-            .map(|notice| format!("{}: {}", notice.path, notice.message))
-            .chain(unchecked)
-            .collect();
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let mut linted = Linted::default();
+    for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
+        lint_module(root, &module, &wanted)
+    }) {
+        let (run, notices) = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))??;
         super::notes(&notices);
-        found.extend(
-            report
-                .findings
-                .into_iter()
-                .filter(|finding| wanted.contains(&finding.path))
-                .map(|finding| Found {
-                    rule: format!("buf/{}", finding.rule),
-                    severity: Severity::Error,
-                    path: finding.path,
-                    line: finding.range.start_line.max(1),
-                    column: finding.range.start_column.max(1),
-                    end_line: finding.range.end_line.max(1),
-                    end_column: finding.range.end_column.max(1),
-                    message: finding.message,
-                    fixes: Vec::new(),
-                }),
-        );
+        linted.found.extend(run.found);
+        linted.failed.extend(run.failed);
     }
-    Ok(found)
+    Ok(linted)
+}
+
+fn lint_module(
+    root: &Path,
+    module: &Module,
+    wanted: &BTreeSet<String>,
+) -> Result<(Linted, Vec<String>)> {
+    let folder = crate::engine::relative(root, &module.dir);
+    let input = if folder.is_empty() { "." } else { &folder };
+    let report =
+        buf::lint(&buf::Disk::new(root), input).map_err(|error| anyhow!("{input}: {error}"))?;
+    let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
+    for finding in &report.findings {
+        if !module.configured && finding.message == buf::MISSING_IMPORT {
+            _ = unresolved
+                .entry(finding.path.clone())
+                .or_insert(finding.range.start_line);
+        }
+    }
+    let mut linted = Linted::default();
+    let mut notices: Vec<String> = report
+        .notices
+        .iter()
+        .map(|notice| format!("{}: {}", notice.path, notice.message))
+        .collect();
+    for finding in report.findings {
+        let line = finding.range.start_line.max(1);
+        let column = finding.range.start_column.max(1);
+        if !wanted.contains(&finding.path) {
+            if finding.rule == buf::COMPILE {
+                notices.push(format!(
+                    "{}:{line}:{column}: {}. The buf rules were not checked in the files that need it.",
+                    finding.path, finding.message
+                ));
+            }
+        } else if !unresolved.contains_key(&finding.path) {
+            linted.found.push(Found {
+                rule: format!("buf/{}", finding.rule),
+                severity: Severity::Error,
+                path: finding.path,
+                line,
+                column,
+                end_line: finding.range.end_line.max(1),
+                end_column: finding.range.end_column.max(1),
+                message: finding.message,
+                fixes: Vec::new(),
+            });
+        }
+    }
+    let folder = if folder.is_empty() {
+        "the project"
+    } else {
+        &folder
+    };
+    linted.failed.extend(
+        unresolved
+            .into_iter()
+            .filter(|(path, _)| wanted.contains(path))
+            .map(|(path, line)| FileFailure {
+                tool: "buf",
+                path,
+                reason: format!("line {line} imports a file that is not in {folder}"),
+            }),
+    );
+    Ok((linted, notices))
 }

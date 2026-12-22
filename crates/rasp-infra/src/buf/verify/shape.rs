@@ -6,6 +6,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::{HashMap, HashSet};
 
+use super::super::MISSING_IMPORT;
 use super::super::link::{Found, SymbolKind, Target};
 use super::super::option::{OptionUse, Place, allows_alias};
 use super::super::path::clean;
@@ -108,7 +109,7 @@ impl Verifier<'_, '_> {
             let Some(path) = path else { continue };
             let span = import.decl.span(tokens);
             if *target == Target::Missing {
-                self.issue(span, "imported file does not exist");
+                self.issue(span, MISSING_IMPORT);
             } else if !seen.insert(path) {
                 self.issue(span, "file imported multiple times");
             }

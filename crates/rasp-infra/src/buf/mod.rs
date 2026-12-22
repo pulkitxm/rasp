@@ -43,6 +43,7 @@ use unit::Unit;
 use workspace::Workspace;
 
 pub const COMPILE: &str = "COMPILE";
+pub const MISSING_IMPORT: &str = "imported file does not exist";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Finding {
