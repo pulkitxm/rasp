@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -544,6 +546,9 @@ impl Literals {
         if has_markup || matches!(rule, Rule::Markup | Rule::Xml) {
             ranges.extend(kept_elements(text));
         }
+        if rule == Rule::Xml {
+            ranges.extend(xml_content(text));
+        }
         if matches!(lang, Lang::Ruby) || matches!(ext, "pl" | "pm" | "t") {
             ranges.extend(data_section(text));
         }
@@ -581,23 +586,17 @@ impl Literals {
         }
         let blank = line.trim().is_empty();
         match self.rule {
-            Rule::Known | Rule::Markup => false,
+            Rule::Known | Rule::Markup | Rule::Xml => false,
             Rule::Never => true,
             Rule::AfterAssignment => !blank && !line.trim_start().starts_with(['#', '!', ';']),
             Rule::ZigLines => line.trim_start().starts_with("\\\\"),
-            Rule::Xml => {
-                let before = text.get(..line_start).unwrap_or("").trim_end();
-                let after = text.get(at..).unwrap_or("").trim_start();
-                !(line.ends_with('>') || blank && before.ends_with('>'))
-                    || !(after.is_empty() || after.starts_with('<'))
-            }
         }
     }
 
     pub(crate) fn keeps_end(&self, text: &str) -> bool {
         self.lost
             || self.rule == Rule::Never
-            || self.ranges.iter().any(|range| range.end >= text.len())
+            || self.rule != Rule::Xml && self.ranges.iter().any(|range| range.end >= text.len())
     }
 
     pub(crate) fn keeps_carriage_returns(&self, rel: &str, text: &str) -> bool {
@@ -623,7 +622,7 @@ impl Literals {
                 | Lang::Html
         ) || Lang::detect(rel).is_js_family();
         self.rule == Rule::Never
-            || !normalizes
+            || !(normalizes || self.rule == Rule::Xml)
                 && (self.lost
                     || self.ranges.iter().any(|range| {
                         text.get(range.clone())
@@ -659,7 +658,7 @@ fn data_section(text: &str) -> Option<Range<usize>> {
 }
 
 static KEPT_ELEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?is)<pre\b.*?</pre\s*>|<textarea\b.*?</textarea\s*>|<!\[CDATA\[.*?\]\]>|<(?:\w+:)?\w+\b[^<>]*\bxml:space\s*=\s*.preserve[^<>]*>[^<]*<").ok()
+    Regex::new(r"(?is)<pre\b.*?(?:</pre\s*>|\z)|<textarea\b.*?(?:</textarea\s*>|\z)|<!\[CDATA\[.*?(?:\]\]>|\z)|<(?:\w+:)?\w+\b[^<>]*\bxml:space\s*=\s*.preserve[^<>]*>[^<]*<").ok()
 });
 
 fn kept_elements(text: &str) -> Vec<Range<usize>> {
@@ -669,8 +668,29 @@ fn kept_elements(text: &str) -> Vec<Range<usize>> {
         .collect()
 }
 
+fn xml_content(text: &str) -> Vec<Range<usize>> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut from = 0;
+    for close in memchr::memchr_iter(b'>', bytes) {
+        let after = bytes.get(close + 1..).unwrap_or(&[]);
+        let blank = after
+            .iter()
+            .position(|byte| !byte.is_ascii_whitespace())
+            .unwrap_or(after.len());
+        if matches!(after.get(blank), None | Some(b'<')) {
+            found.push(from..close + 1);
+            from = close + 1 + blank;
+        }
+    }
+    if from < bytes.len() {
+        found.push(from..bytes.len());
+    }
+    found
+}
+
 static MAKE_ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?m)^ *(?:(?:export|override|private) +)*[^\s:#=]+ *(?:\+|\?|::?:?|!)?= *[^\n]*$|^[^\t\n#][^\n:=]*:[^\n=]*[?+:]?=[^\n]*$|^ *define\b(?s:.*?)^ *endef\b")
+    Regex::new(r"(?m)^ *(?:(?:export|override|private) +)*[^\s:#=]+ *(?:\+|\?|::?:?|!)?= *[^\n]*$|^[^\t\n#][^\n:=]*:[^\n=]*[?+:]?=[^\n]*$|^ *define\b(?s:.*?)(?:^ *endef\b|\z)")
         .ok()
 });
 
@@ -710,6 +730,7 @@ fn starts(bytes: &[u8], at: usize, mark: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(mark.as_bytes()))
 }
 
+#[derive(Debug)]
 struct Heredoc {
     word: String,
     indented: bool,
@@ -722,6 +743,7 @@ struct Scanner<'a> {
     grammar: Grammar,
     found: Vec<Range<usize>>,
     waiting: Vec<Heredoc>,
+    lines: OnceCell<HashSet<&'a str>>,
     lost: bool,
 }
 
@@ -732,6 +754,7 @@ fn scan(text: &str, grammar: Grammar) -> (Vec<Range<usize>>, bool) {
         grammar,
         found: Vec::new(),
         waiting: Vec::new(),
+        lines: OnceCell::new(),
         lost: false,
     };
     scanner.run();
@@ -916,10 +939,16 @@ impl Scanner<'_> {
         if quoted.is_some_and(|mark| mark != b'\\' && self.bytes.get(i) == Some(&mark)) {
             i += 1;
         }
+        let maybe = spaced && self.grammar.shifts;
+        let text = self.text;
+        let lines = || text.lines().map(str::trim_start).collect();
+        if maybe && !self.lines.get_or_init(lines).contains(word.as_str()) {
+            return at + 2;
+        }
         self.waiting.push(Heredoc {
             word,
             indented,
-            maybe: spaced && self.grammar.shifts,
+            maybe,
         });
         i
     }

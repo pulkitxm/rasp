@@ -88,9 +88,11 @@ fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usi
             from = start + open.len();
             let rest = text.get(start..).unwrap_or("");
             if let Some(after) = rest.strip_prefix(SIGNED) {
-                if after.starts_with(['\n', '\r'])
-                    && let Some(at) = find_from(text, from, SIGNED_END)
-                {
+                let Some(at) = find_from(text, from, SIGNED_END) else {
+                    from = start + SIGNED.len();
+                    continue;
+                };
+                if after.starts_with(['\n', '\r']) {
                     signed.push(start..at + SIGNED_END.len());
                 }
                 continue;
@@ -100,10 +102,11 @@ fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usi
             };
             let end = format!("{close}{}{dashes}", text.get(from..name).unwrap_or(""));
             let body = name + dashes.len();
-            if name - from > LONGEST_NAME {
-                continue;
-            }
-            if let Some(at) = find_from(text, body, &end)
+            let Some(at) = find_from(text, body, dashes) else {
+                break;
+            };
+            if name - from <= LONGEST_NAME
+                && text.get(at..).is_some_and(|rest| rest.starts_with(&end))
                 && text.get(body..at).is_some_and(is_armoured)
             {
                 from = at + end.len();
@@ -128,7 +131,11 @@ fn uuencoded(text: &str, found: &mut Vec<Range<usize>>) {
                 find_from(text, header.end(), close).map(|at| at + length)
             })
             .min();
-        if let Some(end) = end {
+        let Some(end) = end else { break };
+        let body = text.get(header.end()..end).unwrap_or("");
+        let base64 = header.as_str().starts_with("begin-");
+        let body = body.trim_end_matches(if base64 { "====" } else { "end" });
+        if base64 && is_armoured(body) || !base64 && !body.contains(char::is_lowercase) {
             found.push(header.start()..end);
             from = end;
         }

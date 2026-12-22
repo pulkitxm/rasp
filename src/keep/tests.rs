@@ -224,7 +224,7 @@ fn encoded_text_is_found_and_words_are_not() {
         "a: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  61626364\n  6162\nb: 1\n",
         "61626364"
     ));
-    assert!(sealed("begin 644 a\n#teh \n`\nend\n", "teh"));
+    assert!(sealed("begin 644 a\n#TEH \n`\nend\n", "TEH"));
     assert!(sealed(
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.tehsignature",
         "teh"
