@@ -6,7 +6,10 @@ use oxc_formatter_core::{
     spec::{FrontMatter, blank_front_matter, parse_page_front_matter},
     write, write_front_matter,
 };
-use oxc_markdown_parser::{Parser, Span, ast::Root};
+use oxc_markdown_parser::{
+    Parser, Span,
+    ast::{Block, Root},
+};
 
 use crate::{
     context::MarkdownFormatContext,
@@ -250,7 +253,14 @@ fn write_document<'a>(parsed: &ParsedMarkdown<'a>, f: &mut MarkdownFormatter<'_,
         } else {
             write_front_matter(fm, &["yaml", "toml"], f);
         }
-        if !parsed.root.children.is_empty() {
+        let direct_liquid = parsed.root.children.first().is_some_and(|first| {
+            matches!(first, Block::Liquid(_))
+                && parsed.source[fm.raw.len()..first.span().start as usize].matches('\n').count()
+                    < 2
+        });
+        if direct_liquid {
+            write!(f, hard_line_break());
+        } else if !parsed.root.children.is_empty() {
             write!(f, empty_line());
         }
     }
