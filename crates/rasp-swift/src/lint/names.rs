@@ -6,7 +6,10 @@ use super::options::{Levels, Options, Severity};
 use super::patterns::compiled;
 use super::report::Report;
 use crate::characters::{character_count, characters};
-use crate::syntax::{DeclModifierListSyntax, Keyword, SyntaxCollection};
+use crate::syntax::{
+    DeclModifierListSyntax, IdentifierTypeSyntax, InheritanceClauseSyntax, Keyword,
+    SyntaxCollection,
+};
 
 static ALPHANUMERIC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\p{L}\p{M}\p{N}]$").expect("the pattern is valid"));
@@ -162,5 +165,16 @@ pub fn is_private(modifiers: DeclModifierListSyntax<'_>) -> bool {
                 modifier.name().keyword(),
                 Some(Keyword::Private | Keyword::Fileprivate)
             )
+    })
+}
+
+pub fn inherits(clause: Option<InheritanceClauseSyntax<'_>>, name: &str) -> bool {
+    clause.is_some_and(|clause| {
+        clause.inherited_types().iter().any(|inherited| {
+            inherited
+                .type_()
+                .as_::<IdentifierTypeSyntax<'_>>()
+                .is_some_and(|named| named.name().text() == name)
+        })
     })
 }

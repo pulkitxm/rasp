@@ -1,12 +1,12 @@
 use super::Rule;
 use crate::lint::file::File;
-use crate::lint::names::{Limits, NameOptions, is_private, without_backticks};
+use crate::lint::names::{Limits, NameOptions, inherits, is_private, without_backticks};
 use crate::lint::options::{Levels, Options};
 use crate::lint::report::Report;
 use crate::syntax::{
     ActorDeclSyntax, AssociatedTypeDeclSyntax, ClassDeclSyntax, DeclModifierListSyntax,
-    EnumDeclSyntax, IdentifierTypeSyntax, InheritanceClauseSyntax, ProtocolDeclSyntax,
-    StructDeclSyntax, SyntaxCollection, TokenSyntax, TypeAliasDeclSyntax,
+    EnumDeclSyntax, InheritanceClauseSyntax, ProtocolDeclSyntax, StructDeclSyntax, TokenSyntax,
+    TypeAliasDeclSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("type_name", check);
@@ -23,7 +23,6 @@ const LIMITS: Limits = Limits {
     excluded: &[],
 };
 const PREVIEWS: &str = "_Previews";
-const PREVIEW_PROVIDER: &str = "PreviewProvider";
 
 type Declared<'a> = (
     TokenSyntax<'a>,
@@ -63,17 +62,20 @@ fn visible<'a>((name, modifiers, inheritance): Declared<'a>) -> &'a str {
     if modifiers.is_some_and(is_private) {
         name = name.strip_prefix('_').unwrap_or(name);
     }
-    if inheritance.is_some_and(is_preview_provider) {
+    if inherits(inheritance, "PreviewProvider") {
         name = name.strip_suffix(PREVIEWS).unwrap_or(name);
     }
     name
 }
 
-fn is_preview_provider(clause: InheritanceClauseSyntax<'_>) -> bool {
-    clause.inherited_types().iter().any(|inherited| {
-        inherited
-            .type_()
-            .as_::<IdentifierTypeSyntax<'_>>()
-            .is_some_and(|named| named.name().text() == PREVIEW_PROVIDER)
-    })
+#[cfg(test)]
+mod tests {
+    use crate::lint::tests::findings;
+
+    #[test]
+    fn previews_of_a_private_type_lose_both_affixes() {
+        let source = "private struct _Abc_Previews: PreviewProvider {}\n\
+                      struct Abc_Previews: SwiftUI.PreviewProvider {}";
+        assert_eq!(findings("type_name", "", source), ["2:8"]);
+    }
 }
