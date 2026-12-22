@@ -611,12 +611,12 @@ fn write_nth<'a>(nth: &Nth<'a>, f: &mut CssFormatter<'_, 'a>) {
 
 /// Normalize an `An+B` expression:
 /// exactly one space around each `+` between terms,
-/// digit-led segments lowercased, all other whitespace kept as-is (a glued `-` stays glued).
+/// digit-led segments lowercased, other whitespace printed as one space (a glued `-` stays glued).
 ///
 /// A leading sign stays glued, since the An+B grammar forbids whitespace after it.
 fn normalize_an_plus_b(raw: &str) -> Cow<'_, str> {
     let bytes = raw.as_bytes();
-    if !bytes.iter().any(|&b| b == b'+' || b.is_ascii_uppercase()) {
+    if !bytes.iter().any(|&b| b == b'+' || b.is_ascii_uppercase() || b.is_ascii_whitespace()) {
         return Cow::Borrowed(raw);
     }
 
@@ -641,7 +641,9 @@ fn normalize_an_plus_b(raw: &str) -> Cow<'_, str> {
                 out.push(' ');
             }
         } else if b.is_ascii_whitespace() {
-            out.push(b as char);
+            if !out.ends_with(' ') {
+                out.push(' ');
+            }
             i += 1;
         } else {
             seen_term = true;
