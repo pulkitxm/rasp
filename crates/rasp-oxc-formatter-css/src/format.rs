@@ -121,7 +121,7 @@ pub fn parse_for_format<'a>(
     // A document root owns front matter;
     // the session's dispatcher decides whether its body actually formats (`write_front_matter`).
     let PreparedSource { source, parse_source, front_matter } = prepare_source(allocator, stripped);
-    let masked = mask_interpolated_percentages(parse_source);
+    let masked = mask_interpolated_percentages(parse_source, options.variant == CssVariant::Scss);
     let parse_source = masked.map_or(parse_source, |masked| allocator.alloc_str(&masked));
     let (stylesheet, comments) =
         parse_stylesheet(allocator, parse_source, options, root).map_err(|mut err| {
@@ -139,9 +139,13 @@ pub fn parse_for_format<'a>(
     Ok(ParsedCss { stylesheet, comments, source, has_bom, front_matter })
 }
 
-fn mask_interpolated_percentages(source: &str) -> Option<String> {
+fn mask_interpolated_percentages(source: &str, is_scss: bool) -> Option<String> {
     let mut masked = None;
     for (at, _) in source.match_indices('%') {
+        if is_scss && ends_value(source, at) {
+            masked.get_or_insert_with(|| source.to_owned()).replace_range(at..=at, "_");
+            continue;
+        }
         let number = source[..at].trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
         if !number.ends_with('}') || !ends_with_block(&source[at + 1..]) {
             continue;
@@ -155,6 +159,21 @@ fn mask_interpolated_percentages(source: &str) -> Option<String> {
         }
     }
     masked
+}
+
+fn ends_value(source: &str, percent: usize) -> bool {
+    let before = &source[..percent];
+    let after = &source[percent + 1..];
+    let is_at_end = after.trim_ascii_start().starts_with([',', ')', ';', '}', '!']);
+    if before.ends_with(|c: char| c.is_ascii_whitespace()) {
+        return is_at_end;
+    }
+    let is_word_end = is_at_end || after.starts_with([' ', '\t', '\n', '/']);
+    is_word_end
+        && before
+            .strip_suffix('}')
+            .and_then(matching_brace)
+            .is_some_and(|open| source[..open].ends_with('#'))
 }
 
 fn statement_start(source: &str) -> usize {
