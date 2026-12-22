@@ -1,4 +1,3 @@
-use super::super::directive;
 use super::super::flow::func_names;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, param_name};
@@ -26,30 +25,8 @@ impl Enabled {
     }
 }
 
-pub(super) fn file(lint: &mut Lint<'_, '_>) -> Enabled {
-    let tree = lint.tree;
-    let found = directive::read(tree);
-    let shebang = tree.src.lines().next().unwrap_or_default();
-    if let Some(rest) = shebang.strip_prefix("#!")
-        && found.shell.is_none()
-    {
-        let mut words = rest
-            .split_ascii_whitespace()
-            .map(|word| word.rsplit('/').next().unwrap_or_default());
-        let mut program = words.next();
-        if program == Some("env") {
-            program = words.find(|word| !word.starts_with('-') && !word.contains('='));
-        }
-        if program == Some("ash") {
-            lint.span(
-                2187,
-                Severity::Warning,
-                (0, shebang.len()),
-                "Scripts for `ash` are checked as `dash`. Name the dialect with a `shell` directive.",
-            );
-        }
-    }
-    Enabled(found.enabled)
+pub(super) fn file(lint: &Lint<'_, '_>) -> Enabled {
+    Enabled(lint.directives.enabled.clone())
 }
 
 pub(super) fn call(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>, enabled: &Enabled) {

@@ -19,11 +19,11 @@ type Span = (usize, usize);
 
 pub(super) enum Cond<'a> {
     Word(&'a Word),
-    Unary(&'a str, Span, &'a Word),
-    Binary(&'a str, &'a Word, &'a Word),
-    Not(Span, Box<Self>),
+    Unary(&'a str, &'a Word),
+    Binary,
+    Not(Box<Self>),
     Group(Box<Self>),
-    Join(bool, Vec<Self>, Vec<Span>),
+    Join(Vec<Self>),
 }
 
 fn bounds(word: &Word) -> Span {
@@ -57,39 +57,35 @@ impl<'a> Reader<'_, 'a> {
     fn joined(&mut self, all: bool) -> Option<Cond<'a>> {
         let mark = if all { "-a" } else { "-o" };
         let mut items = Vec::new();
-        let mut marks = Vec::new();
         loop {
             items.push(if all { self.one()? } else { self.joined(true)? });
             if self.peek(0) != Some(mark) {
                 break;
             }
-            marks.push(bounds(self.next()?));
+            self.at += 1;
         }
-        if marks.is_empty() {
+        if items.len() == 1 {
             return items.pop();
         }
-        Some(Cond::Join(all, items, marks))
+        Some(Cond::Join(items))
     }
 
     fn one(&mut self) -> Option<Cond<'a>> {
         let left = self.words.len() - self.at.min(self.words.len());
-        if left >= 3
-            && let Some(op) = self.peek(1).filter(|op| COMPARE.contains(op))
-        {
-            let first = self.next()?;
-            self.at += 1;
-            return Some(Cond::Binary(op, first, self.next()?));
+        if left >= 3 && self.peek(1).is_some_and(|op| COMPARE.contains(&op)) {
+            self.at += 3;
+            return Some(Cond::Binary);
         }
         if left < 2 {
             return self.next().map(Cond::Word);
         }
         match self.peek(0) {
             Some("!") => {
-                let mark = bounds(self.next()?);
+                self.at += 1;
                 if self.peek(0) == Some("!") {
                     return None;
                 }
-                Some(Cond::Not(mark, Box::new(self.one()?)))
+                Some(Cond::Not(Box::new(self.one()?)))
             }
             Some("\\(") => {
                 self.at += 1;
@@ -106,8 +102,8 @@ impl<'a> Reader<'_, 'a> {
                 Some(Cond::Group(Box::new(inner)))
             }
             Some(op) if op.len() == 2 && op.starts_with('-') => {
-                let mark = bounds(self.next()?);
-                Some(Cond::Unary(op, mark, self.next()?))
+                self.at += 1;
+                Some(Cond::Unary(op, self.next()?))
             }
             _ => self.next().map(Cond::Word),
         }
@@ -131,9 +127,9 @@ fn convert<'a>(tree: &Tree<'_>, expr: &'a TestExpr) -> Cond<'a> {
         TestExpr::Unary(unary) => {
             let start = unary.op_pos.offset() as usize;
             if unary.op == Token::ExclMark {
-                return Cond::Not((start, start + 1), Box::new(convert(tree, &unary.x)));
+                return Cond::Not(Box::new(convert(tree, &unary.x)));
             }
-            let length = if tree
+            let op = if tree
                 .src
                 .get(start..)
                 .is_some_and(|rest| rest.starts_with("-a"))
@@ -143,37 +139,30 @@ fn convert<'a>(tree: &Tree<'_>, expr: &'a TestExpr) -> Cond<'a> {
                 unary.op.text()
             };
             match &unary.x {
-                TestExpr::Word(word) => Cond::Unary(length, (start, start + length.len()), word),
+                TestExpr::Word(word) => Cond::Unary(op, word),
                 other => convert(tree, other),
             }
         }
         TestExpr::Binary(binary) => {
-            if let (TestExpr::Word(left), TestExpr::Word(right)) = (&binary.x, &binary.y)
-                && !matches!(binary.op, Token::AndAnd | Token::OrOr)
+            if matches!(
+                (&binary.x, &binary.y),
+                (TestExpr::Word(_), TestExpr::Word(_))
+            ) && !matches!(binary.op, Token::AndAnd | Token::OrOr)
             {
-                return Cond::Binary(binary.op.text(), left, right);
+                return Cond::Binary;
             }
             let mut items = vec![convert(tree, &binary.x)];
-            let mut marks = vec![mark(tree, &binary.x)];
             let mut rest = &binary.y;
             while let TestExpr::Binary(next) = rest
                 && next.op == binary.op
             {
                 items.push(convert(tree, &next.x));
-                marks.push(mark(tree, &next.x));
                 rest = &next.y;
             }
             items.push(convert(tree, rest));
-            Cond::Join(binary.op == Token::AndAnd, items, marks)
+            Cond::Join(items)
         }
     }
-}
-
-fn mark(tree: &Tree<'_>, before: &TestExpr) -> Span {
-    let stop = before.end().offset() as usize;
-    let rest = tree.src.get(stop..).unwrap_or_default();
-    let start = stop + rest.find(['&', '|']).unwrap_or_default();
-    (start, start + 2)
 }
 
 pub(super) fn is_test(tree: &Tree<'_>, stmt: Id) -> bool {
@@ -209,35 +198,18 @@ pub(super) fn of<'a>(tree: &Tree<'a>, id: Id) -> Option<Cond<'a>> {
 
 pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
-    let single = match tree.node(id) {
-        Node::Command(Command::Test(_)) => false,
-        Node::Command(Command::Call(call)) => {
-            if call.args.first().and_then(bare) != Some("[") {
-                return;
-            }
-            true
-        }
-        _ => return,
+    let bracketed = match tree.node(id) {
+        Node::Command(Command::Test(_)) => true,
+        Node::Command(Command::Call(call)) => call.args.first().and_then(bare) == Some("["),
+        _ => false,
     };
+    if !bracketed {
+        return;
+    }
     let Some(cond) = of(tree, id).filter(|_| !redirected(tree, id)) else {
         return;
     };
-    if let Cond::Join(true, items, marks) = &cond
-        && let (
-            [
-                first @ Cond::Binary(_, left, _),
-                second @ Cond::Binary(_, right, _),
-                ..,
-            ],
-            [mark, ..],
-        ) = (items.as_slice(), marks.as_slice())
-        && literal(left).is_none()
-        && literal(right).is_none()
-        && opposed(tree, first, second)
-    {
-        report_opposed(lint, *mark);
-    }
-    inspect(lint, &cond, single);
+    inspect(lint, &cond);
 }
 
 fn redirected(tree: &Tree<'_>, id: Id) -> bool {
@@ -252,40 +224,24 @@ fn redirected(tree: &Tree<'_>, id: Id) -> bool {
         .any(|redir| Some(redir.op_pos.offset()) < last)
 }
 
-fn inspect(lint: &mut Lint<'_, '_>, cond: &Cond<'_>, single: bool) {
+fn inspect(lint: &mut Lint<'_, '_>, cond: &Cond<'_>) {
     match cond {
         Cond::Word(word) => alone(lint, word),
-        Cond::Unary(op, span, word) => {
+        Cond::Unary(op, word) => {
             if matches!(*op, "-n" | "-z")
                 && let Some(span) = constant(&word.parts)
             {
                 report_constant(lint, span);
             }
-            if *op == "-a" {
-                lint.span(
-                    2331,
-                    Severity::Style,
-                    *span,
-                    "Use `-e` to test that a file exists. `-a` also means `and`.",
-                );
-            }
         }
-        Cond::Binary(..) => {}
-        Cond::Not(span, inner) => {
-            if single && matches!(**inner, Cond::Unary("-a" | "-o", ..)) {
-                lint.span(
-                    2332,
-                    Severity::Error,
-                    *span,
-                    "`!` before `-a` or `-o` is read as text to compare. Use `[[ ]]`.",
-                );
-            }
-            inspect(lint, inner, single);
+        Cond::Binary => {}
+        Cond::Not(inner) => {
+            inspect(lint, inner);
         }
-        Cond::Group(inner) => inspect(lint, inner, single),
-        Cond::Join(_, items, _) => {
+        Cond::Group(inner) => inspect(lint, inner),
+        Cond::Join(items) => {
             for item in items {
-                inspect(lint, item, single);
+                inspect(lint, item);
             }
         }
     }
@@ -425,67 +381,6 @@ fn braces(text: &str) -> usize {
     })
 }
 
-fn fixed(word: &Word) -> Option<String> {
-    let simple = word.parts.iter().all(|part| match part {
-        WordPart::Lit(lit) => {
-            !globs(&lit.value)
-                && !lit.value.starts_with('~')
-                && !super::super::flow::has_braces(&lit.value)
-        }
-        WordPart::Single(single) => !single.dollar,
-        WordPart::Double(double) => !double.dollar,
-        _ => false,
-    });
-    literal(word).filter(|_| simple)
-}
-
-fn opposed(tree: &Tree<'_>, first: &Cond<'_>, second: &Cond<'_>) -> bool {
-    let (Some(first), Some(second)) = (equality(tree, first), equality(tree, second)) else {
-        return false;
-    };
-    first.0 == second.0 && first.1 == second.1 && first.2 != second.2
-}
-
-fn equality<'t>(tree: &Tree<'t>, cond: &Cond<'t>) -> Option<(&'t str, &'t str, String)> {
-    let Cond::Binary(op @ ("=" | "==" | "-eq"), left, right) = *cond else {
-        return None;
-    };
-    let (word, value) = match (fixed(left), fixed(right)) {
-        (None, Some(value)) if literal(left).is_none() => (left, value),
-        (Some(value), None) if literal(right).is_none() => (right, value),
-        _ => return None,
-    };
-    if op == "-eq" && (value.is_empty() || !value.bytes().all(|c| c.is_ascii_digit())) {
-        return None;
-    }
-    let (start, stop) = bounds(word);
-    Some((op, tree.src.get(start..stop)?, value))
-}
-
-fn report_opposed(lint: &mut Lint<'_, '_>, span: Span) {
-    lint.span(
-        2333,
-        Severity::Warning,
-        span,
-        "One value cannot equal both texts. Use `||`.",
-    );
-}
-
-fn plain_test<'a>(tree: &Tree<'a>, stmt: Id) -> Option<Cond<'a>> {
-    if !matches!(tree.node(stmt), Node::Stmt(stmt) if !stmt.negated && !stmt.background) {
-        return None;
-    }
-    let id = tree
-        .children(stmt)
-        .find(|id| matches!(tree.node(*id), Node::Command(_)))?;
-    if matches!(tree.node(id), Node::Command(Command::Call(call))
-        if call.args.first().and_then(bare) != Some("["))
-    {
-        return None;
-    }
-    of(tree, id).filter(|cond| matches!(cond, Cond::Binary(..)))
-}
-
 const fn is_list(cmd: &Command) -> bool {
     matches!(cmd, Command::Binary(binary) if matches!(binary.op, Token::AndAnd | Token::OrOr))
 }
@@ -537,20 +432,6 @@ pub(super) fn chained(lint: &mut Lint<'_, '_>, id: Id, inner: &mut HashSet<usize
     let Some(chain) = chain(tree, id) else {
         return;
     };
-    let alls = chain
-        .marks
-        .iter()
-        .take_while(|(op, _)| *op == Token::AndAnd)
-        .count();
-    if alls > 0
-        && let Some(first) = chain.leaves.first().and_then(|id| plain_test(tree, *id))
-    {
-        for (leaf, (_, start)) in chain.leaves.iter().skip(1).zip(&chain.marks).take(alls) {
-            if plain_test(tree, *leaf).is_some_and(|cond| opposed(tree, &first, &cond)) {
-                report_opposed(lint, (*start, start + 2));
-            }
-        }
-    }
     split(lint, &chain, inner);
 }
 
@@ -613,7 +494,7 @@ fn split(lint: &mut Lint<'_, '_>, chain: &Chain, inner: &mut HashSet<usize>) {
                 inner.extend(marks.iter().map(|(_, start)| *start));
                 report_split(lint, marks);
                 for cond in &conds {
-                    inspect(lint, cond, true);
+                    inspect(lint, cond);
                 }
             }
             continue;
