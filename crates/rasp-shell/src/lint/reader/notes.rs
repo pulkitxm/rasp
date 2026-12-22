@@ -291,6 +291,7 @@ const fn rest(code: u16) -> (Severity, &'static str) {
             "Outside files can be turned on only in the configuration.",
         ),
         1145 | 1146 => (Error, "This setting must be `true` or `false`."),
+        2296 => (Error, "No parameter name can start like this."),
         _ => unexpected(),
     }
 }

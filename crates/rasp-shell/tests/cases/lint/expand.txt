@@ -10245,3 +10245,755 @@ source a b
 2240 16:7-16:8 warning
 2240 17:9-17:10 warning
 2240 18:5-18:7 warning
+=== forms of array declarations 1|case.sh|2128,2178,2179,2190
+#!/bin/bash
+x=1 declare -a a; echo $x
+x=1 declare -A a; echo $x
+x=(1); x=1 declare a; echo $x
+x=(1); x=1 declare a; x=b
+x=(1); x=1 export a; echo $x
+x=(1); x=1 foo; echo $x
+x=(1); x=1 builtin declare a; echo $x
+x=1 declare -A a; x=(b)
+x=1 declare -A x; x=(b)
+IFS=n declare a
+PS1='\e[m' declare a
+IFS=n
+IFS=n foo
+x="'a'" declare a; foo $x
+x="'a'" export a=$x; foo $x
+x="'a'"; x=b declare a; foo $x
+declare -$x0 a0=(b)
+declare -"$x1" a1=(b)
+declare -$(x2) a2=(b)
+declare -`x3` a3=(b)
+declare -$((x4)) a4=(b)
+declare -{a5,b} a5=(b)
+declare -* a6=(b)
+declare -g$x7 a7=(b)
+declare -g$x8 a8=b; a8=c
+local -$x9 a9=(b)
+declare --$x10 a10=(b)
+declare -$x11+ a11=(b)
+declare -$x12 a12; a12=(b)
+declare -<(a13) a13=(b)
+declare -$'x14' a14=(b)
+declare -$"x15" a15=(b)
+declare -$"xA" a16=(b)
+declare -$'A' a17=(b)
+declare -'A' a18=(b)
+declare -g"A" a19=(b)
+declare -g"A"$x20 a20=(b)
+declare -@(a21) a21=(b)
+declare -[A] a22=(b)
+declare -[a23] a23; a23=b
+declare "-A" a24=(b)
+declare '-A' a25=(b)
+declare '-'A a26=(b)
+declare -\A a27=(b)
+declare $x28-A a28=(b)
+declare ""-A a29=(b)
+declare -g -A a30=(b)
+declare a31=(b) -A
+declare a32 -A; a32=(b)
+declare a33; a33=(b); declare -A c
+declare "a34 b" -A; a34=(b)
+export -A a35=(b)
+readonly -A a36=(b)
+readonly -a a37=(b); a37=c
+readonly -A a38=([x38]=b); a38=c
+local -a a39; a39=c
+local -A a40; a40=c
+export -a a41; a41=c
+typeset -A a42; a42=(b)
+integer -A a43; a43=(b)
+declare +A a44; a44=(b)
+declare -- -A a45; a45=(b)
+command declare -A a46; a46=(b)
+builtin declare -A a47; a47=(b)
+command typeset -A a48; a48=(b)
+declare -A $x49 a49; a49=(b)
+declare -A a50$x50; a50=(b)
+declare -A a51=$x51; a51=(b)
+declare -A "a52=x52"; a52=(b)
+declare -A 'a53'; a53=(b)
+---
+2190 4:4-4:5 warning
+2128 4:28-4:30 warning
+2190 5:4-5:5 warning
+2178 5:23-5:24 warning
+2190 6:4-6:5 warning
+2128 6:27-6:29 warning
+2190 7:4-7:5 warning
+2128 7:22-7:24 warning
+2190 8:4-8:5 warning
+2128 8:36-8:38 warning
+2190 9:22-9:23 warning
+2190 10:22-10:23 warning
+2128 15:24-15:26 warning
+2128 16:18-16:20 warning
+2128 16:26-16:28 warning
+2178 17:1-17:2 warning
+2128 17:29-17:31 warning
+2190 18:18-18:19 warning
+2190 19:20-19:21 warning
+2190 20:20-20:21 warning
+2190 21:19-21:20 warning
+2190 22:22-22:23 warning
+2190 25:19-25:20 warning
+2178 26:21-26:23 warning
+2190 27:16-27:17 warning
+2190 29:21-29:22 warning
+2190 30:25-30:26 warning
+2190 35:20-35:21 warning
+2190 36:19-36:20 warning
+2190 37:20-37:21 warning
+2190 38:24-38:25 warning
+2190 40:19-40:20 warning
+2178 41:21-41:24 warning
+2190 42:19-42:20 warning
+2190 43:19-43:20 warning
+2190 44:19-44:20 warning
+2190 45:18-45:19 warning
+2190 47:19-47:20 warning
+2190 48:20-48:21 warning
+2190 49:14-49:15 warning
+2190 50:22-50:23 warning
+2178 55:22-55:25 warning
+2178 56:28-56:31 warning
+2190 60:22-60:23 warning
+2190 64:30-64:31 warning
+2190 65:30-65:31 warning
+2190 66:30-66:31 warning
+2190 67:27-67:28 warning
+2190 69:27-69:28 warning
+2190 71:24-71:25 warning
+=== forms of array declarations 2|case.sh|2128,2178,2179,2190
+#!/bin/bash
+declare -A a54[1]; a54=(b)
+declare -A a55[1]=b; a55=(b)
+declare -A {a56,b}; a56=(b)
+printf -v x57'[1]' a57; echo "$x57"
+printf -v "x58"[1] a58; echo "$x58"
+printf -v 'x59'"[1]" a59; echo "$x59"
+printf -v "$y[1]" a60; echo "$y"
+printf -v "x61$y[1]" a61; echo "$x61"
+printf -v "x62[$y]" a62; echo "$x62"
+printf -v "x63$y[$y]" a63; echo "$x63"
+printf -v "x64"$y"[$y]" a64; echo "$x64"
+printf -v ${x65}[1] a65; echo "$x65"
+printf -v $'x66[1]' a66; echo "$x66"
+printf -v $"x67[1]" a67; echo "$x67"
+printf -v x68\[1] a68; echo "$x68"
+printf -v x69[$y] a69; echo "$x69"
+printf -v 'x70 y[1]' a70; echo "$x70"
+printf -v '1[1]' a71; echo "$1"
+printf -v ' x72[1]' a72; echo "$x72"
+printf -v x73"["1 a73; echo "$x73"
+printf -v "[1]" a74; echo "$x74"
+printf -vx a75; echo "$x75"
+printf -v"x76[1]" a76; echo "$x76"
+x77=(b); printf -vx a77; echo "$x77"
+x78=(b); printf -v x78 a78; echo "$x78"
+x79=(b); printf "-v" x79 a79; echo "$x79"
+x80=(b); printf -v "x80" a80; echo "$x80"
+x81=(b); printf -v x81$y a81; echo "$x81"
+x82=(b); printf -- -v x82 a82; echo "$x82"
+unset x83["a83"]
+unset x84[a84][b]
+unset x85[a85]b
+unset x86[a86].b
+unset x.y[a87]
+unset 'x88'.y[a88]
+unset x89[a89$b]
+unset x90["$a90"]"b"
+unset x.y["$a91"]"b"
+unset x.y"[a92]"
+unset x.y[$a93]
+unset x.y["a94"].z
+command declare -a a0; a0=b
+builtin declare -a a1; a1=b
+command typeset -a a2; a2=b
+command local -a a3; a3=b
+command local -A a4; a4=(b)
+command export -A a5; a5=(b)
+command declare a6=b; echo $a6
+a7=(b); command declare a7=c
+a8=(b); builtin declare a8=c
+a9=(b); command declare a9; a9=c
+a10=(b); builtin declare a10; a10=c
+a11=(b); builtin local a11; a11=c
+a12=(b); command export a12=c
+a13=(b); command readonly a13=c
+a14=(b); command local a14=c
+a15=(b); command local a15; echo $a15
+a16=(b); command declare a16; echo $a16
+a17=(b); command export a17; echo $a17
+a18=(b); export a18; echo $a18
+a19=(b); readonly a19; echo $a19
+a20=(b); command readonly a20; echo $a20
+a21=(b); builtin export a21; echo $a21
+exec declare -A a22; a22=(b)
+sudo declare -A a23; a23=(b)
+command -p declare -A a24; a24=(b)
+command -- declare -A a25; a25=(b)
+command builtin declare -A a26; a26=(b)
+command declare -a a27=b; echo $a27
+command declare -a a28; echo $a28
+---
+2190 3:27-3:28 warning
+2128 5:31-5:35 warning
+2128 7:33-7:37 warning
+2128 10:32-10:36 warning
+2128 14:32-14:36 warning
+2128 15:32-15:36 warning
+2128 16:30-16:34 warning
+2128 17:30-17:34 warning
+2128 19:29-19:31 warning
+2128 21:30-21:34 warning
+2128 25:32-25:36 warning
+2128 29:37-29:41 warning
+2128 30:38-30:42 warning
+2178 44:24-44:26 warning
+2190 47:26-47:27 warning
+2178 51:25-51:27 warning
+2178 52:29-52:31 warning
+2128 58:34-58:38 warning
+2128 59:36-59:40 warning
+2128 60:35-60:39 warning
+2128 63:37-63:41 warning
+2190 65:27-65:28 warning
+=== forms of array declarations 3|case.sh|2128,2178,2179,2190
+#!/bin/bash
+builtin declare -a a29; echo $a29
+command declare -a "a30"; echo $a30
+command declare -a "a31=b"; echo $a31
+command declare -a "a32=$b"; echo $a32
+command declare -a a33=$b; echo $a33
+command declare -a a34$b; echo $a34
+command declare -a $b; echo $a35
+\declare -a a36; echo $a36
+"declare" -a a37; echo $a37
+'declare' -A a38; a38=(b)
+/bin/declare -A a39; a39=(b)
+"typeset" -A a40; a40=(b)
+\typeset -A a41; a41=(b)
+command "declare" -A a42; a42=(b)
+command \declare -A a43; a43=(b)
+time declare -A a44; a44=(b)
+command time declare -A a45; a45=(b)
+x=1 declare -A a46; a46=(b)
+x=1 command declare -A a47; a47=(b)
+declare -- -a a48; a48=b
+declare -- -a a49; echo $a49
+declare -a -- a50; a50=b
+declare a51 -a; a51=b
+declare a52=b -a; echo $a52
+declare -a a53 -- b; b=c
+declare -a a54 -x b; b=c
+declare - a55 a55; a55=b
+a56=(b); declare -f a56; a56=b
+a57=(b); declare -F a57; a57=b
+a58=(b); declare -p a58; a58=b
+a59=(b); declare -p a59; echo $a59
+a60=(b); declare -f a60; echo $a60
+a61=(b); declare -F a61; echo $a61
+a62=(b); declare -g a62; echo $a62
+a63=(b); declare +a63 a63; echo $a63
+a64=(b); declare -x a64; echo $a64
+a65=(b); declare -i a65; echo $a65
+a66=(b); declare -n a66; echo $a66
+a67=(b); local -p a67; echo $a67
+a68=(b); local a68; echo $a68
+a69=(b); export -n a69; echo $a69
+a70=(b); export -f a70; echo $a70
+a71=(b); export -p a71; echo $a71
+a72=(b); readonly -f a72; echo $a72
+a73=(b); readonly -p a73; echo $a73
+a74=(b); readonly -a a74; echo $a74
+a75=(b); nameref a75; echo $a75
+a76=(b); integer a76; echo $a76
+a77=(b); float a77=1; echo $a77
+a78=(b); unset a78; echo $a78
+a79=(b); unset -v a79; echo $a79
+a80=(b); unset -f a80; echo $a80
+a81=(b); builtin unset a81; echo $a81
+a82=(b); command unset a82; echo $a82
+a83=(b); unset a83[1]; echo $a83
+a84=(b); alias a84=b; echo $a84
+a0=(b); declare -xp a0; echo $a0
+a1=(b); declare -x -p a1; echo $a1
+a2=(b); declare a2 -p; echo $a2
+a3=(b); declare -- -p a3; echo $a3
+a4=(b); declare -p -- a4; echo $a4
+a5=(b); typeset -F a5; echo $a5
+a6=(b); typeset -F2 a6; echo $a6
+a7=(b); typeset -f a7; echo $a7
+a8=(b); typeset -p a8; echo $a8
+a9=(b); local -f a9; echo $a9
+a10=(b); local -F a10; echo $a10
+a11=(b); local -p a11; echo $a11
+a12=(b); export -fn a12; echo $a12
+a13=(b); export -nf a13; echo $a13
+---
+2128 2:30-2:34 warning
+2128 9:23-9:27 warning
+2190 11:24-11:25 warning
+2190 13:24-13:25 warning
+2190 14:23-14:24 warning
+2190 15:32-15:33 warning
+2190 16:31-16:32 warning
+2190 17:27-17:28 warning
+2190 19:26-19:27 warning
+2190 20:34-20:35 warning
+2178 23:20-23:23 warning
+2178 24:17-24:20 warning
+2128 25:24-25:28 warning
+2178 26:22-26:23 warning
+2178 27:22-27:23 warning
+2178 29:26-29:29 warning
+2178 30:26-30:29 warning
+2178 31:26-31:29 warning
+2128 32:31-32:35 warning
+2128 33:31-33:35 warning
+2128 34:31-34:35 warning
+2128 43:30-43:34 warning
+2128 45:32-45:36 warning
+2128 46:32-46:36 warning
+2128 48:28-48:32 warning
+2128 49:28-49:32 warning
+2128 50:28-50:32 warning
+2128 51:26-51:30 warning
+2128 52:29-52:33 warning
+2128 53:29-53:33 warning
+2128 54:34-54:38 warning
+2128 55:34-55:38 warning
+2128 56:29-56:33 warning
+2128 57:28-57:32 warning
+2128 58:30-58:33 warning
+2128 59:32-59:35 warning
+2128 60:29-60:32 warning
+2128 62:32-62:35 warning
+2128 63:29-63:32 warning
+2128 64:30-64:33 warning
+2128 65:29-65:32 warning
+2128 66:29-66:32 warning
+2128 70:31-70:35 warning
+2128 71:31-71:35 warning
+=== forms of array declarations 4|case.sh|2128,2178,2179,2190
+#!/bin/bash
+a14=(b); export -F a14; echo $a14
+a15=(b); export -f a15=c; echo $a15
+a16=(b); declare -f a16=c; echo $a16
+a17=(b); declare -p a17=c; echo $a17
+a18=(b); declare -F a18=c; echo $a18
+a19=(b); declare -g a19=c; echo $a19
+a20=(b); readonly -f a20=c; echo $a20
+a21=(b); readonly -p a21=c; echo $a21
+a22=(b); readonly -F a22; echo $a22
+a23=(b); readonly a23=c; echo $a23
+declare -a -f a24; echo $a24
+declare -a -p a25; echo $a25
+declare -ap a26; echo $a26
+declare -F -a a27; echo $a27
+declare -af a28; echo $a28
+a29=(b); declare -$x a29; echo $a29
+a30=(b); export -$x a30; echo $a30
+a31=(b); export -"f" a31; echo $a31
+a32=(b); export +f a32; echo $a32
+a33=(b); readonly -$x a33; echo $a33
+a34=(b); local -$x a34; echo $a34
+a35=(b); declare +p a35; echo $a35
+a36=(b); declare +f a36; echo $a36
+a37=(b); integer -f a37; echo $a37
+a38=(b); float -p a38; echo $a38
+a39=(b); nameref a39=c; echo $a39
+a40=(b); nameref -f a40; echo $a40
+nameref -a a41; echo $a41
+integer -a a42; echo $a42
+float -a a43; echo $a43
+integer -A a44; a44=(b)
+float -A a45; a45=(b)
+nameref -A a46; a46=(b)
+local -a a47; echo $a47
+local -A a48; echo $a48
+local a49; echo $a49
+readonly -a a50; echo $a50
+readonly -A a51; echo $a51
+export -a a52; echo $a52
+export -A a53; echo $a53
+a58=(b); integer a58=c; echo $a58
+a59=(b); float a59=c; echo $a59
+builtin declare -a a60 b; echo $a60 $b
+builtin declare -a a61=b; echo $a61
+builtin declare -a "a62=b"; echo $a62
+builtin declare -a a63$x; echo $a63
+builtin declare -a a64=$x; echo $a64
+builtin declare -a "a65"; echo $a65
+builtin declare -a a66[1]; echo $a66
+builtin declare a67[1]=b; echo $a67
+builtin declare a68[1]; echo $a68
+a69=(b); builtin declare "a69=c"
+a70=(b); builtin declare "a70"=c
+a71=(b); builtin declare a71+=c
+a72=(b); builtin declare "$x" a72=c
+a73=(b); builtin declare a73=$x
+a74=(b); builtin declare a74=
+a75=(b); builtin declare 'a75='
+a76=(b); builtin declare a76=$x"b"
+a77=(b); builtin declare a77"b"=c
+a78=(b); builtin declare -g a78=c
+a79=(b); builtin declare a79[1]=c
+a80=(b); builtin local a80=c
+a81=(b); builtin export a81=c
+a82=(b); builtin readonly a82=c
+a83=(b); builtin typeset a83=c
+a84=(b); builtin nameref a84=c
+a85=(b); builtin integer a85=c
+a86=(b); \declare a86=c
+a87=(b); "export" a87=c
+---
+2128 3:32-3:36 warning
+2128 4:33-4:37 warning
+2128 5:33-5:37 warning
+2128 6:33-6:37 warning
+2178 7:21-7:24 warning
+2128 7:33-7:37 warning
+2128 8:34-8:38 warning
+2128 9:34-9:38 warning
+2178 11:19-11:22 warning
+2128 11:31-11:35 warning
+2190 17:6-17:7 warning
+2128 17:32-17:36 warning
+2128 19:32-19:36 warning
+2190 22:6-22:7 warning
+2128 25:31-25:35 warning
+2128 26:29-26:33 warning
+2128 27:30-27:34 warning
+2128 28:31-28:35 warning
+2128 42:30-42:34 warning
+2128 43:28-43:32 warning
+2128 44:32-44:36 warning
+2128 44:37-44:39 warning
+2128 45:32-45:36 warning
+2128 48:33-48:37 warning
+2128 49:32-49:36 warning
+2128 51:32-51:36 warning
+2179 55:26-55:29 warning
+2178 56:31-56:34 warning
+2178 57:26-57:29 warning
+2178 58:26-58:29 warning
+2178 60:26-60:29 warning
+2178 62:29-62:32 warning
+2178 64:24-64:27 warning
+2178 65:25-65:28 warning
+2178 66:27-66:30 warning
+2178 67:26-67:29 warning
+2178 70:19-70:22 warning
+=== forms of array declarations 5|case.sh|2128,2178,2179,2190
+#!/bin/bash
+a88=(b); "export" a88; echo $a88
+a89=(b); 'local' a89; echo $a89
+a90=(b); 'readonly' a90; echo $a90
+a91=(b); \builtin declare a91; echo $a91
+a92=(b); builtin \declare a92; echo $a92
+a93=(b); builtin "declare" a93; echo $a93
+a94=(b); builtin -p declare a94; echo $a94
+a95=(b); builtin -- declare a95; echo $a95
+a96=(b); builtin builtin declare a96; echo $a96
+a97=(b); builtin command declare a97; echo $a97
+a98=(b); builtin exec declare a98; echo $a98
+builtin command declare -A a99; a99=(b)
+exec command declare -A a100; a100=(b)
+exec -a x declare -A a101; a101=(b)
+"command" declare -A a102; a102=(b)
+\builtin declare -A a103; a103=(b)
+builtin "declare" -A a104; a104=(b)
+command declare -A a105=b; a105=(b)
+command declare -A "a106=b"; a106=(b)
+command declare -A "a107"; a107=(b)
+command declare -A a108$x; a108=(b)
+command declare -A a109=$x; a109=(b)
+command declare -A a110 b; b=(b)
+command declare -gA a111; a111=(b)
+command declare -$x a112; a112=(b)
+command declare a113 -A; a113=(b)
+command declare a114[1] -A; a114=(b)
+command declare -A a115[1]=b; a115=(b)
+command declare -A a116[1]; a116=(b)
+declare -A a117[x]=1; a117=(b)
+declare -A a118[1]=1 b; b=(b)
+declare -A "a119[1]"; a119=(b)
+declare -A 'a120 b'; a120=(b)
+env declare -A a121; a121=(b)
+eval declare -A a122; a122=(b)
+---
+2128 2:29-2:33 warning
+2128 3:28-3:32 warning
+2128 4:31-4:35 warning
+2128 7:38-7:42 warning
+2128 8:39-8:43 warning
+2128 9:39-9:43 warning
+2128 11:44-11:48 warning
+2128 12:41-12:45 warning
+2190 15:34-15:35 warning
+2190 16:34-16:35 warning
+2190 17:33-17:34 warning
+2190 18:34-18:35 warning
+2190 21:34-21:35 warning
+2190 24:31-24:32 warning
+2190 25:33-25:34 warning
+2190 26:33-26:34 warning
+2190 27:32-27:33 warning
+2190 31:29-31:30 warning
+2190 32:28-32:29 warning
+=== names that no parameter has 1|case.sh|2296,2223,2184
+#!/bin/bash
+echo ${.a}
+echo ${.a:-b}
+echo ${a.b}
+echo ${a.b:-c}
+echo ${a.b[1]}
+echo ${a.}
+echo ${a-b}
+echo ${=a}
+echo ${^a}
+echo ${^^a}
+echo ${~a}
+echo ${(a)b}
+echo ${(a)b[1]}
+echo ${(a)b:-c}
+echo ${(a)b#c}
+echo ${(a)$b}
+echo ${(a)"b"}
+echo ${(a)'b'}
+echo ${(a)`b`}
+echo ${(a)$(b)}
+echo ${(a)\b}
+echo ${(a$x)b}
+echo ${(s/$x/)b}
+echo ${(s: :)b}
+echo ${(f)"$(b)"}
+echo "${(a)b}"
+echo "${(a)b"c"}"
+echo "${(@f)$(b)}"
+echo ${ a;}
+echo ${$}
+echo ${$:-a}
+echo ${@}
+echo ${!a}
+echo ${#.a}
+echo ${##}
+echo ${#a.b}
+echo ${a=b}
+echo ${|a;}
+echo ${a-$b}
+echo $(( ${.a} + 1 ))
+echo ${.sh.version}
+a=${.sh.version}
+[[ ${.sh.version} == a ]]
+echo ${a^}
+echo ${a_}
+echo ${_a}
+echo ${.}
+echo ${.a:1}
+echo ${.a:1:$b}
+echo ${.a[1]}
+echo ${.a[$b]}
+echo ${.a[@]}
+echo ${=a:-$b}
+: ${.a:=b}
+: ${a.b:=c}
+: ${a[1]:=c}
+: ${a[$b]:=c}
+: ${a[1].b:=c}
+: ${!a:=c}
+: ${a:=c}
+: ${a=c}
+: ${1:=c}
+: ${@:=c}
+: ${(k)a:=c}
+: ${.a=b}
+: ${a.b=c}
+declare -$x a=(b)
+declare -"$x" a=(b)
+declare -$(x) a=(b)
+declare -`x` a=(b)
+---
+2296 2:8-2:10 error
+2296 3:8-3:13 error
+2296 10:8-10:10 error
+2296 11:8-11:11 error
+2296 12:8-12:10 error
+2296 13:8-13:12 error
+2296 14:8-14:15 error
+2296 15:8-15:15 error
+2296 16:8-16:14 error
+2296 17:8-17:11 error
+2296 18:8-18:11 error
+2296 19:8-19:11 error
+2296 20:8-20:11 error
+2296 21:8-21:11 error
+2296 22:8-22:13 error
+2296 23:8-23:10 error
+2296 24:8-24:11 error
+2296 25:8-25:15 error
+2296 26:8-26:11 error
+2296 27:9-27:13 error
+2296 28:9-28:13 error
+2296 29:9-29:13 error
+2296 41:12-41:14 error
+2296 42:8-42:19 error
+2296 43:5-43:16 error
+2296 44:6-44:17 error
+2296 48:8-48:9 error
+2296 49:8-49:12 error
+2296 50:8-50:13 error
+2296 51:8-51:13 error
+2296 52:8-52:11 error
+2296 53:8-53:13 error
+2296 55:5-55:10 error
+2223 60:3-60:11 info
+2223 61:3-61:10 info
+2223 62:3-62:9 info
+2223 63:3-63:10 info
+2296 65:5-65:12 error
+2296 66:5-66:9 error
+=== names that no parameter has 2|case.sh|2296,2223,2184
+#!/bin/bash
+declare -$((x)) a=(b)
+declare -{a,b} a=(b)
+declare -* a=(b)
+declare -g$x a=(b)
+declare -g$x a=b; a=c
+local -$x a=(b)
+declare --$x a=(b)
+declare -$x+ a=(b)
+declare -$x a; a=(b)
+declare -<(a) a=(b)
+declare -$'x' a=(b)
+declare -$"x" a=(b)
+declare -$"xA" a=(b)
+declare -$'A' a=(b)
+declare -'A' a=(b)
+declare -g"A" a=(b)
+declare -g"A"$x a=(b)
+declare -@(a) a=(b)
+declare -[A] a=(b)
+declare -[a] a; a=b
+declare "-A" a=(b)
+declare '-A' a=(b)
+declare '-'A a=(b)
+declare -\A a=(b)
+declare $x-A a=(b)
+declare ""-A a=(b)
+declare -g -A a=(b)
+declare a=(b) -A
+declare a -A; a=(b)
+declare a; a=(b); declare -A c
+declare "a b" -A; a=(b)
+export -A a=(b)
+readonly -A a=(b)
+readonly -a a=(b); a=c
+readonly -A a=([x]=b); a=c
+local -a a; a=c
+local -A a; a=c
+export -a a; a=c
+typeset -A a; a=(b)
+integer -A a; a=(b)
+declare +A a; a=(b)
+declare -- -A a; a=(b)
+command declare -A a; a=(b)
+builtin declare -A a; a=(b)
+command typeset -A a; a=(b)
+declare -A $x a; a=(b)
+declare -A a$x; a=(b)
+declare -A a=$x; a=(b)
+declare -A "a=x"; a=(b)
+declare -A 'a'; a=(b)
+declare -A a[1]; a=(b)
+declare -A a[1]=b; a=(b)
+declare -A {a,b}; a=(b)
+printf -v x'[1]' a; echo "$x"
+printf -v "x"[1] a; echo "$x"
+printf -v 'x'"[1]" a; echo "$x"
+printf -v "$y[1]" a; echo "$y"
+printf -v "x$y[1]" a; echo "$x"
+printf -v "x[$y]" a; echo "$x"
+printf -v "x$y[$y]" a; echo "$x"
+printf -v "x"$y"[$y]" a; echo "$x"
+printf -v ${x}[1] a; echo "$x"
+printf -v $'x[1]' a; echo "$x"
+printf -v $"x[1]" a; echo "$x"
+printf -v x\[1] a; echo "$x"
+printf -v x[$y] a; echo "$x"
+printf -v 'x y[1]' a; echo "$x"
+printf -v '1[1]' a; echo "$1"
+printf -v ' x[1]' a; echo "$x"
+printf -v x"["1 a; echo "$x"
+---
+=== names that no parameter has 3|case.sh|2296,2223,2184
+#!/bin/bash
+printf -v "[1]" a; echo "$x"
+printf -vx a; echo "$x"
+printf -v"x[1]" a; echo "$x"
+x=(b); printf -vx a; echo "$x"
+x=(b); printf -v x a; echo "$x"
+x=(b); printf "-v" x a; echo "$x"
+x=(b); printf -v "x" a; echo "$x"
+x=(b); printf -v x$y a; echo "$x"
+x=(b); printf -- -v x a; echo "$x"
+unset x["a"]
+unset x[a][b]
+unset x[a]b
+unset x[a].b
+unset x.y[a]
+unset 'x'.y[a]
+unset x[a$b]
+unset x["$a"]"b"
+unset x.y["$a"]"b"
+unset x.y"[a]"
+unset x.y[$a]
+unset x.y["a"].z
+---
+2184 11:7-11:13 warning
+2184 12:7-12:14 warning
+2184 13:7-13:12 warning
+2184 14:7-14:13 warning
+2184 15:7-15:13 warning
+2184 16:7-16:15 warning
+2184 17:7-17:13 warning
+2184 18:7-18:17 warning
+2184 19:7-19:19 warning
+2184 21:7-21:14 warning
+2184 22:7-22:17 warning
+=== long flags of declarations|case.sh|2128,2190
+#!/bin/bash
+declare --A a=(b)
+declare --g$x a=(b)
+declare --$x a=(b)
+declare --"$x"A a=(b)
+declare --A$x a=(b)
+declare --a a; foo $a
+declare --a$x a; foo $a
+declare --$x a; foo $a
+declare --$x"a" a; foo $a
+declare --xa a; foo $a
+a=(b); declare --f a; foo $a
+a=(b); declare --$x a; foo $a
+a=(b); declare --f$x a; foo $a
+declare -$x a; foo $a
+declare -x$x a; foo $a
+---
+2190 2:16-2:17 warning
+2190 3:18-3:19 warning
+2190 4:17-4:18 warning
+2190 5:20-5:21 warning
+2190 6:18-6:19 warning
+2128 7:20-7:22 warning
+2190 12:4-12:5 warning
+2128 12:27-12:29 warning
+2190 13:4-13:5 warning
+2190 14:4-14:5 warning
+2128 15:20-15:22 warning
+2128 16:21-16:23 warning
