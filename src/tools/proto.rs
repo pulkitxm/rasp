@@ -21,8 +21,10 @@ pub(crate) fn format(text: &str) -> Result<String> {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Module {
     dir: PathBuf,
-    configured: bool,
+    build_adds_imports: bool,
 }
+
+const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
 
 fn module(root: &Path, file: &Path) -> Module {
     let configured = file
@@ -32,8 +34,15 @@ fn module(root: &Path, file: &Path) -> Module {
         .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file());
     Module {
         dir: configured.map_or_else(|| source_folder(root, file), Path::to_path_buf),
-        configured: configured.is_some(),
+        build_adds_imports: configured.is_none() && has_build_file(root, file),
     }
+}
+
+fn has_build_file(root: &Path, file: &Path) -> bool {
+    file.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(root))
+        .any(|dir| BUILD_FILES.iter().any(|name| dir.join(name).is_file()))
 }
 
 fn source_folder(root: &Path, file: &Path) -> PathBuf {
@@ -106,7 +115,7 @@ fn lint_module(
         buf::lint(&buf::Disk::new(root), input).map_err(|error| anyhow!("{input}: {error}"))?;
     let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
     for finding in &report.findings {
-        if !module.configured && finding.message == buf::MISSING_IMPORT {
+        if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
             _ = unresolved
                 .entry(finding.path.clone())
                 .or_insert(finding.range.start_line);
