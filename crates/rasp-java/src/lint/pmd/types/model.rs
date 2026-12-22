@@ -7,7 +7,7 @@ use std::rc::Rc;
 use super::constant::Folded;
 use super::infer::Inference;
 use super::scope::Meaning;
-use super::source::{Source, rank};
+use super::source::{Rank, Source, rank};
 use super::table::{self, Entry};
 use crate::ast::Id;
 use crate::lint::File;
@@ -773,6 +773,27 @@ impl<'s> Engine<'_, 's> {
             .try_fold(outer, |outer, simple| self.declared_class(outer, simple))
     }
 
+    pub fn first_use(&self, outer: ClassId, simple: &str) -> Option<(Rank, usize)> {
+        let known = self.class(outer);
+        let canonical = known.canonical.as_deref().unwrap_or_default();
+        let is_class = known.outer.is_some() || self.source.imports_class(canonical);
+        let first = [false, true].map(|is_generic| {
+            let key = (known.simple.as_ref(), simple, is_generic);
+            let first = self.source.inner.get(&key).copied();
+            first.filter(|_| is_class || is_generic)
+        });
+        first.into_iter().flatten().min()
+    }
+
+    pub fn is_frozen(&self, class: ClassId) -> bool {
+        let known = self.class(class);
+        matches!(known.origin, Origin::Missing)
+            && known.outer.is_some_and(|outer| {
+                let first = self.first_use(outer, &known.simple);
+                first.is_some_and(|(_, count)| count == 0)
+            })
+    }
+
     pub fn declared_class(&mut self, outer: ClassId, simple: &str) -> Option<ClassId> {
         match self.class(outer).origin {
             Origin::Table(_) => {
@@ -788,17 +809,9 @@ impl<'s> Engine<'_, 's> {
                     .copied()
             }
             Origin::Missing => {
-                let known = self.class(outer);
-                let canonical = known.canonical.as_deref().unwrap_or_default();
-                let is_class = known.outer.is_some() || self.source.imports_class(canonical);
-                let first = [false, true].map(|is_generic| {
-                    let key = (known.simple.as_ref(), simple, is_generic);
-                    let first = self.source.inner.get(&key).copied();
-                    first.filter(|_| is_class || is_generic)
-                });
-                let first = first.into_iter().flatten().min();
-                let is_used =
-                    first.is_some_and(|first| first <= rank(self.file, &self.source, self.here));
+                let first = self.first_use(outer, simple);
+                let here = rank(self.file, &self.source, self.here);
+                let is_used = first.is_some_and(|(first, _)| first <= here);
                 is_used.then(|| self.missing_member(Some(outer), simple, 0))
             }
             _ => None,

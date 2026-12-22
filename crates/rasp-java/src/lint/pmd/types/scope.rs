@@ -4,7 +4,7 @@ use std::rc::Rc;
 use super::model::{
     ClassId, ClassTy, Engine, FieldId, FieldOrigin, MethodId, Origin, Shape, Sig, Ty, access,
 };
-use super::source::{FrameKind, NONE, Source, class_node, dotted};
+use super::source::{FrameKind, NONE, Source, class_node, dotted, header_rank, rank};
 use crate::ast::{Data, Id};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -548,6 +548,7 @@ impl<'s> Engine<'_, 's> {
                 Meaning::Variable(_) | Meaning::Field => Meaning::Field,
                 Meaning::Class { sym, .. } => {
                     let ty = self.declaration(sym);
+                    self.failed |= self.reads_open_header(sym, name);
                     if self.member_field(ty, name, site).is_some() {
                         Meaning::Field
                     } else {
@@ -579,6 +580,27 @@ impl<'s> Engine<'_, 's> {
             self.names.insert(next, meaning);
         }
         Some(meaning)
+    }
+
+    fn reads_open_header(&mut self, class: ClassId, name: &str) -> bool {
+        if !matches!(self.class(class).origin, Origin::Source(_))
+            || self.declared_field(class, name).is_some()
+        {
+            return false;
+        }
+        let here = rank(self.file, &self.source, self.here);
+        let own = self.erased_type(class);
+        let supertypes = self.supertypes(own);
+        supertypes.iter().any(|ty| {
+            let above = self
+                .class_of(*ty)
+                .map(|class| self.class(class).origin.clone());
+            let Some(Origin::Source(node)) = above else {
+                return false;
+            };
+            let header = header_rank(self.file, &self.source, node);
+            header.is_some_and(|header| header > here)
+        })
     }
 
     fn first_name(&mut self, node: Id, name: &'s str) -> Meaning {
@@ -731,20 +753,34 @@ impl<'s> Engine<'_, 's> {
         meaning
     }
 
-    fn is_in_header(&self, node: Id) -> bool {
-        let mut child = node;
-        for above in self.file.ancestors(node) {
-            match self.file.data(above) {
-                Data::Class(class) => {
-                    return class.implements.contains(&child) || class.extends == Some(child);
-                }
-                Data::ParameterizedType { .. }
-                | Data::MemberSelect { .. }
-                | Data::AnnotatedType { .. } => child = above,
-                _ => return false,
-            }
+    fn creation_qualifier(&self, node: Id) -> Option<Id> {
+        let creation = self.file.parent(node)?;
+        match self.file.data(creation) {
+            Data::NewClass { enclosing, ty, .. } if *ty == node => *enclosing,
+            _ => None,
         }
-        false
+    }
+
+    fn name_created(&mut self, name: Id, qualifier: Id) {
+        let Data::Identifier { name: simple } = self.file.data(name) else {
+            return;
+        };
+        if self.names.contains_key(&name) {
+            return;
+        }
+        let outer = self.typed(qualifier, 0);
+        let site = self.class_at(self.source.frame_of(name));
+        let inner = self.member_class(outer, simple, site);
+        let found = inner.and_then(|inner| self.class_of(inner));
+        let meaning = found.map_or(Meaning::Package, |sym| {
+            let owner = self.class(sym).outer;
+            Meaning::Class {
+                sym,
+                outer: owner.and_then(|owner| self.as_super(outer, owner)),
+                qualified: false,
+            }
+        });
+        self.names.insert(name, meaning);
     }
 
     pub fn class_node_type(&mut self, node: Id) -> Ty {
@@ -760,17 +796,17 @@ impl<'s> Engine<'_, 's> {
                 _ => break,
             }
         }
+        if let Some(outer) = self.creation_qualifier(node) {
+            self.name_created(name, outer);
+        }
         let (sym, implicit) = match self.type_name(name, args.len(), false) {
             Meaning::Class { sym, outer, .. } => (sym, outer),
             Meaning::TypeVar(ty) => return ty,
             _ => return Ty::UNKNOWN,
         };
-        if !args.is_empty() && self.class_vars(sym).len() != args.len() {
-            let is_missing = self.is_unresolved(sym);
-            self.failed |= is_missing || self.is_in_header(node);
-            if !is_missing {
-                return Ty::ERROR;
-            }
+        if !args.is_empty() && (self.is_frozen(sym) || self.class_vars(sym).len() != args.len()) {
+            self.failed = true;
+            return Ty::ERROR;
         }
         let args: Vec<Ty> = args.iter().map(|arg| self.type_of_node(*arg)).collect();
         let owner = self.class(sym).outer;

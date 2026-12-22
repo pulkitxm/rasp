@@ -243,3 +243,36 @@ fn survives_long_chains() {
         }
     });
 }
+
+#[test]
+fn creates_inner_classes_of_a_receiver() {
+    let source =
+        "class A { class In { int f; } static int m(A outer) { return outer.new In().f; } }";
+    assert_type(source, "outer.new In()", "A$In");
+}
+
+#[test]
+fn types_lambda_parameters_from_nested_calls() {
+    let source = "import java.util.*; import java.util.function.*; class H { Supplier<Optional<String>> a() { return () -> id(k -> k); } <U> Optional<U> id(Function<String, U> value) { return null; } }";
+    assert_type(source, "k", "java.lang.String");
+}
+
+#[test]
+fn rejects_the_files_that_pmd_rejects() {
+    let rejected = [
+        "class A { static class B {} B<String> b; }",
+        "import x.Tree; class A { static class C implements Tree.Builder.Resolver {} Tree.Builder<String> b; }",
+        "interface P { void m(Record<String, String> record); }",
+    ];
+    for source in rejected {
+        with(source, |_, types| assert!(types.is_rejected(), "{source}"));
+    }
+    let accepted = [
+        "class A { static class B<T> {} B<String> b; B c; }",
+        "import x.Tree; class A { Tree.Builder<String> b; Tree.Builder c; }",
+        "import x.Tree; class A { Tree b; Tree<String> c; }",
+    ];
+    for source in accepted {
+        with(source, |_, types| assert!(!types.is_rejected(), "{source}"));
+    }
+}

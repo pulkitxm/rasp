@@ -74,7 +74,7 @@ pub struct Source<'s> {
     pub variables: Names<'s>,
     pub types: Names<'s>,
     pub arities: Map<&'s str, Vec<Arity<'s>>>,
-    pub inner: Map<(&'s str, &'s str, bool), Rank>,
+    pub inner: Map<(&'s str, &'s str, bool), (Rank, usize)>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -189,6 +189,15 @@ pub fn rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Rank {
         child = above;
     }
     (round, at)
+}
+
+pub fn header_rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Option<Rank> {
+    let class = class_node(file, node)?;
+    if class.extends.is_none() && class.implements.is_empty() {
+        return None;
+    }
+    let outer = source.enclosing(file, node)?;
+    Some((rank(file, source, node).0, source.position(outer)))
 }
 
 impl<'s> Source<'s> {
@@ -706,8 +715,14 @@ impl<'s> Collector<'_, 's> {
                     let is_generic = matches!(file.data(*expr), Data::ParameterizedType { .. });
                     let rank = rank(file, &self.source, node);
                     let key = (outer, *name, is_generic);
-                    let first = self.source.inner.entry(key).or_insert(rank);
-                    *first = rank.min(*first);
+                    let count = match file.parent(node).map(|parent| file.data(parent)) {
+                        Some(Data::ParameterizedType { args, .. }) => args.len(),
+                        _ => 0,
+                    };
+                    let first = self.source.inner.entry(key).or_insert((rank, count));
+                    if rank < first.0 {
+                        *first = (rank, count);
+                    }
                 }
             }
             _ => self.visit_statement(node),
