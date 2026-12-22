@@ -1,6 +1,7 @@
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::unescape;
-use crate::ast::{Word, WordPart};
+use super::super::super::words::{assign_name, unescape};
+use crate::ast::{Assign, Word, WordPart};
+use crate::walk::Node;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Unit {
@@ -95,8 +96,9 @@ fn class(units: &[Unit], start: usize) -> Class {
                 }
             }
             Unit::Char(']') if !first => return Class::Closed(at),
-            Unit::Part(_) | Unit::Char('$' | '“' | '”' | '‘' | '’') => {
-                return Class::Broken(at);
+            Unit::Part(_) | Unit::Brace | Unit::Char('{' | '}' | '$' | '“' | '”' | '‘' | '’') =>
+            {
+                return Class::Broken(retry.min(at));
             }
             _ => {}
         }
@@ -162,6 +164,19 @@ pub(super) fn searched_text(word: &Word) -> String {
         }
     }
     text
+}
+
+pub(super) fn assigned_text(tree: &Tree<'_>, assign: &Assign, id: Id) -> bool {
+    let value = tree.words(id).last().map(|(value, _)| value);
+    assign_name(assign).is_some()
+        && value.is_none_or(|value| {
+            let text = tree.text(tree.span(value));
+            !text.starts_with('#') && !text.starts_with("==")
+        })
+}
+
+pub(super) fn named_argument(tree: &Tree<'_>, id: Id) -> bool {
+    matches!(tree.node(id), Node::Assign(assign) if assign.name.is_some() && assign_name(assign).is_none())
 }
 
 pub(super) struct Piece {

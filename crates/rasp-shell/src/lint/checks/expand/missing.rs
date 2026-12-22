@@ -1,7 +1,7 @@
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
 use super::command::leading_text;
-use super::flat::expands_to_files;
+use super::flat::{expands_to_files, searched_text};
 use super::looped::several;
 use super::name::command_span;
 use super::tool::base;
@@ -73,14 +73,22 @@ fn starts_nowhere(args: &[Word]) -> bool {
 
 fn alone(tree: &Tree<'_>, id: Id, args: &[Word]) -> bool {
     let mut files = split_targets(tree, id);
+    let mut ended = false;
     for word in args {
-        let text = leading_text(word);
-        if let Some(name) = text.strip_prefix("--") {
+        let text = searched_text(word);
+        let named = text.strip_prefix("--").filter(|_| !ended);
+        let unnamed = named.is_some_and(|name| name.is_empty() || name.starts_with('='));
+        if unnamed && expands_to_files(word) {
+            return false;
+        } else if unnamed {
+            files += 1;
+            ended = text == "--";
+        } else if let Some(name) = named {
             let name = name.split('=').next().unwrap_or_default();
             if "target-directory".starts_with(name) {
                 return false;
             }
-        } else if let Some(letters) = text.strip_prefix('-') {
+        } else if let Some(letters) = text.strip_prefix('-').filter(|_| !ended) {
             if letters.contains('t') {
                 return false;
             }
@@ -110,9 +118,12 @@ fn split_targets(tree: &Tree<'_>, id: Id) -> usize {
                     Some(WordPart::Lit(lit)) => lit.value.as_str(),
                     _ => "",
                 };
-                let rest = first.trim_start_matches(|c: char| c.is_ascii_digit());
+                let rest = first
+                    .strip_prefix('-')
+                    .unwrap_or_else(|| first.trim_start_matches(|c: char| c.is_ascii_digit()));
+                let closes = rest == "-" && !first.starts_with('-');
                 rest.len() < first.len()
-                    && !matches!(rest, "-")
+                    && !closes
                     && !rest.starts_with('#')
                     && (!rest.is_empty() || word.parts.len() > 1)
             }

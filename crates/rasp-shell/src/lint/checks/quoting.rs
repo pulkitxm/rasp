@@ -98,7 +98,11 @@ fn default_assignment(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
             .iter()
             .filter_map(literal)
             .find(|name| !plain_command(name))
-            .is_some_and(|name| name == ":")
+            .is_some_and(|name| {
+                name.rsplit_once('/')
+                    .map_or(name.as_str(), |(_, name)| name)
+                    == ":"
+            })
 }
 
 fn all_elements(param: &ParamExp) -> bool {

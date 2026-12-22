@@ -80,9 +80,23 @@ fn passed(args: &[Word]) -> Option<usize> {
     args.iter()
         .enumerate()
         .skip(start + 1)
-        .skip_while(|(_, word)| leading_text(word).starts_with('-'))
+        .skip_while(|(_, word)| option_text(word).starts_with('-'))
         .nth(nth)
         .map(|(at, _)| at)
+}
+
+fn option_text(word: &Word) -> String {
+    word.parts
+        .iter()
+        .map(|part| match part {
+            WordPart::Double(double) => double
+                .parts
+                .iter()
+                .filter_map(|part| part_literal(part, true))
+                .collect(),
+            part => part_literal(part, false).unwrap_or_default(),
+        })
+        .collect()
 }
 
 fn definitions(tree: &Tree<'_>) -> HashMap<String, Id> {

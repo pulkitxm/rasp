@@ -3,10 +3,12 @@ use std::collections::{HashMap, HashSet};
 use super::super::super::flow::{arithm_name, is_assign_op, plain};
 use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::{assign_name, is_name, literal, param_name, part_literal};
+use super::super::super::words::{
+    assign_name, is_field, is_name, literal, param_name, part_literal,
+};
 use super::bracket::{Operand, operands};
 use super::command::leading_text;
-use super::flat::{continued, expands_to_files};
+use super::flat::{continued, expands_to_files, searched_text};
 use super::quoted::prefixes_command;
 use super::tool::{Step, steps};
 use super::{Lint, Severity, mark};
@@ -117,7 +119,7 @@ impl<'a> Arrays<'_, '_, 'a> {
                 let Some(name) = param_name(param) else {
                     return;
                 };
-                if param.simple() && self.held.contains(name) {
+                if param.simple() && !is_field(param) && self.held.contains(name) {
                     mark(
                         self.lint,
                         2128,
@@ -492,10 +494,7 @@ fn options<'a>(args: &'a [Word], plain_flags: &str, valued: &str) -> Option<Opti
     };
     let mut args = args.iter();
     while let Some(word) = args.next() {
-        let text = literal(word).unwrap_or_default();
-        if text.is_empty() && leading_text(word).starts_with('-') {
-            return None;
-        }
+        let text = searched_text(word);
         if text == "--" {
             found.others.extend(args);
             return Some(found);
@@ -558,7 +557,7 @@ fn expanded_names(args: &[Word]) -> Vec<&Word> {
             };
             matches!(
                 part,
-                [WordPart::Param(param)] if param.simple() && param_name(param).is_some_and(is_name)
+                [WordPart::Param(param)] if param.simple() && !is_field(param) && param_name(param).is_some_and(is_name)
             )
         })
         .collect()
