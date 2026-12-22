@@ -399,6 +399,11 @@ impl Verifier<'_, '_> {
             let value = unit.members.get(at)?.def?.value.as_ref()?;
             integer_of(tokens, value)
         };
+        let noun = |at: usize| match self.linked.members.get(at) {
+            Some(Found::Missing) => "enum values",
+            _ => "message fields",
+        };
+        let mut found = Vec::new();
         let mut names: HashMap<String, usize> = HashMap::new();
         for member in &ty.members {
             let Some(field) = unit.members.get(*member) else {
@@ -413,8 +418,8 @@ impl Verifier<'_, '_> {
             let either = custom.contains_key(member) || custom.contains_key(&previous);
             let what = if either { "(default) " } else { "" };
             if let Some(span) = name_span(*member) {
-                let text = format!("message fields have the same {what}JSON name");
-                self.issue(span, text);
+                let noun = noun(previous);
+                found.push((span, format!("{noun} have the same {what}JSON name")));
             }
         }
         names.clear();
@@ -433,8 +438,12 @@ impl Verifier<'_, '_> {
             }
             let span = own.map(|(_, span)| *span).or_else(|| name_span(*member));
             if let Some(span) = span {
-                self.issue(span, "message fields have the same JSON name");
+                let noun = noun(previous);
+                found.push((span, format!("{noun} have the same JSON name")));
             }
+        }
+        for (span, text) in found {
+            self.issue(span, text);
         }
     }
 
