@@ -3,10 +3,12 @@ use std::collections::HashMap;
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
 use crate::config::Config;
-use crate::cop::{BoxCop, CopDef, Cx, Offense, Options, is_correcting};
+use crate::cop::{BoxCop, CopDef, Cx, Offense, Options, Status, is_correcting};
 use crate::file::SourceFile;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
+
+pub(crate) const SCRIPT_PERMISSION: &str = "Lint/ScriptPermission";
 
 #[derive(Debug, Default)]
 struct Dispatch {
@@ -135,6 +137,7 @@ fn incompatible(first: &CopDef, second: &CopDef) -> bool {
 pub struct Pass {
     pub offenses: Vec<Offense>,
     pub corrected: Option<String>,
+    pub make_executable: bool,
 }
 
 #[must_use]
@@ -152,7 +155,12 @@ pub fn pass<'a>(
     let mut merged = Corrector::new(file.src);
     let mut applied: Vec<&CopDef> = Vec::new();
     let mut offenses = Vec::new();
+    let mut make_executable = false;
     for (def, found, corrector) in results {
+        make_executable |= def.name == SCRIPT_PERMISSION
+            && found
+                .iter()
+                .any(|offense| offense.status != Status::Disabled);
         offenses.extend(found);
         if !corrector.is_empty() && !applied.iter().any(|other| incompatible(def, other)) {
             _ = merged.merge(&corrector);
@@ -163,6 +171,7 @@ pub fn pass<'a>(
         return Pass {
             offenses,
             corrected: Some(merged.process()),
+            make_executable,
         };
     }
     for (_, found, _) in investigate(file, &others, config, comments, options) {
@@ -171,5 +180,6 @@ pub fn pass<'a>(
     Pass {
         offenses,
         corrected: None,
+        make_executable,
     }
 }

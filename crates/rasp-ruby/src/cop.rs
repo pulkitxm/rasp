@@ -149,6 +149,7 @@ pub struct Options {
     pub autocorrect: bool,
     pub safe: bool,
     pub ignore_disable_comments: bool,
+    pub stdin: bool,
 }
 
 #[derive(Debug)]
@@ -207,6 +208,11 @@ impl<'a> Cx<'a> {
     #[must_use]
     pub const fn is_correcting(&self) -> bool {
         self.correcting
+    }
+
+    #[must_use]
+    pub const fn is_stdin(&self) -> bool {
+        self.options.stdin
     }
 
     #[must_use]

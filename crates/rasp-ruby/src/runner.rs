@@ -10,7 +10,7 @@ use crate::file::SourceFile;
 use crate::meaning::fingerprint;
 use crate::parse::{SyntaxError, parse};
 use crate::source::Source;
-use crate::team::{Pass, pass};
+use crate::team::{Pass, SCRIPT_PERMISSION, pass};
 
 const MAX_ITERATIONS: usize = 200;
 
@@ -33,6 +33,7 @@ pub struct Outcome {
     pub output: Option<String>,
     pub endless: Option<Vec<&'static str>>,
     pub same_meaning: bool,
+    pub make_executable: bool,
 }
 
 fn names_cop(names: &[&str], cop: &CopDef) -> bool {
@@ -66,6 +67,7 @@ struct Session<'r> {
     config: &'r Config,
     request: Request<'r>,
     meanings: Vec<u64>,
+    make_executable: bool,
 }
 
 struct Round {
@@ -102,13 +104,18 @@ impl Session<'_> {
     }
 
     fn inspect(&mut self, text: &str) -> Result<Pass, SyntaxError> {
-        let (pass, meaning) = self.with_file(text, |file, comments, config| {
+        let (mut pass, meaning) = self.with_file(text, |file, comments, config| {
             let request = self.request;
             let defs = relevant_cops(cops::ported(), self.path, config, comments, request);
             let pass = pass(file, &defs, config, comments, request.options);
             (pass, fingerprint(file.root))
         })?;
         self.meanings.push(meaning);
+        if self.make_executable {
+            pass.offenses
+                .retain(|offense| offense.cop != SCRIPT_PERMISSION);
+        }
+        self.make_executable |= pass.make_executable;
         Ok(pass)
     }
 
@@ -172,6 +179,7 @@ impl Session<'_> {
                 offenses,
                 corrected: (request.options.autocorrect && !corrector.is_empty())
                     .then(|| corrector.process()),
+                make_executable: false,
             }
         })
         .map_err(Error::BrokenByCorrection)
@@ -203,6 +211,7 @@ pub fn run(
         config,
         request,
         meanings: Vec::new(),
+        make_executable: false,
     };
     let Round {
         mut offenses,
@@ -240,5 +249,6 @@ pub fn run(
         output: output.filter(|output| output != text),
         endless,
         same_meaning: session.meanings.first() == session.meanings.last(),
+        make_executable: session.make_executable,
     })
 }
