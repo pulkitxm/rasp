@@ -70,10 +70,10 @@ fn position(root: &Path, module: &Path, posn: &str) -> Option<(String, usize, us
     } else {
         let mut path = module.to_path_buf();
         for part in file.components() {
-            if part == Component::ParentDir {
-                _ = path.pop();
-            } else {
-                path.push(part);
+            match part {
+                Component::ParentDir => _ = path.pop(),
+                Component::CurDir => {}
+                part => path.push(part),
             }
         }
         path
@@ -153,6 +153,11 @@ fn compile_error(root: &Path, module: &Path, line: &str) -> Option<Found> {
     })
 }
 
+fn is_excerpt(line: &str) -> bool {
+    line.trim_start_matches(|c: char| c.is_whitespace() || c.is_ascii_digit())
+        .starts_with('|')
+}
+
 fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, Option<String>) {
     let mut found: Vec<Found> = Vec::new();
     let mut unread = None;
@@ -160,11 +165,17 @@ fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, 
         if let Some(error) = compile_error(root, module, line) {
             found.push(error);
         } else if line.starts_with(char::is_whitespace) {
-            if let Some(last) = found.last_mut() {
+            if let Some(last) = found.last_mut()
+                && !is_excerpt(line)
+            {
                 last.message.push_str("; ");
                 last.message.push_str(line.trim());
             }
-        } else if line != "too many errors" {
+        } else if line != "too many errors"
+            && line != "compilation terminated."
+            && !line.starts_with("In file included from ")
+            && !line.ends_with(':')
+        {
             unread = unread.or_else(|| Some(line.clone()));
         }
     }

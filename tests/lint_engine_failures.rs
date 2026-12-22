@@ -205,6 +205,43 @@ fi
 }
 
 #[test]
+fn a_compile_error_in_the_root_package_of_a_nested_module_has_the_path_of_its_file() {
+    let (_dir, root) = project(&[
+        ("svc/go.mod", "module example.com/svc\n\ngo 1.22\n"),
+        ("svc/main.go", "package main\n\nfunc main() { gone() }\n"),
+    ]);
+    let go = script(
+        &root,
+        "fake-go",
+        r#"if [ "$1" = vet ]; then
+  echo '# example.com/svc' >&2
+  echo 'vet: ./main.go:3:15: undefined: gone' >&2
+  echo '	have (int | string)' >&2
+  echo 'In file included from ./main.go:3:' >&2
+  echo './main.go:3:11: fatal error: nope.h: No such file or directory' >&2
+  echo '    3 | // #include <nope.h>' >&2
+  echo '      |           ^~~~~~~~' >&2
+  echo 'compilation terminated.' >&2
+  exit 1
+fi
+"#,
+    );
+    let (code, stdout, stderr) = lint(
+        &root,
+        &["--output-format", "concise", "."],
+        &[("RASP_GO", &go)],
+    );
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stdout.contains(
+            "svc/main.go:3:11: error [govet/compile] fatal error: nope.h: No such file or directory\nsvc/main.go:3:15: error [govet/compile] undefined: gone; have (int | string)\n"
+        ),
+        "{stdout}{stderr}"
+    );
+    assert!(!stderr.contains("could not lint"), "{stderr}");
+}
+
+#[test]
 fn a_go_module_that_cannot_be_checked_keeps_the_findings_of_the_others() {
     let (_dir, root) = project(&[
         ("a/go.mod", "module example.com/a\n\ngo 1.22\n"),
