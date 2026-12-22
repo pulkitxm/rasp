@@ -108,12 +108,13 @@ fn from_rule(sources: &Sources<'_>, index: usize, from: &str) -> Option<&'static
         return None;
     }
     let earlier = stage.unwrap_or(0);
+    let declared = stage.map_or(0, |stage| stage + 1);
     let named = sources
         .stages
         .iter()
         .take(earlier)
         .any(|stage| stage.image.alias.as_deref() == Some(from));
-    let numbered = from.parse::<usize>().is_ok_and(|number| number < earlier);
+    let numbered = from.parse::<usize>().is_ok_and(|number| number < declared);
     (!named && !numbered).then_some("DL3022")
 }
 

@@ -70,8 +70,10 @@ Last run: 2026-12-22. A file counts as identical when the rule, line, column and
 | Input                                                                                                   | Files | Findings    | Identical | hadolint crashes | Different |
 | ------------------------------------------------------------------------------------------------------- | ----- | ----------- | --------- | ---------------- | --------- |
 | Files named like a Dockerfile in 346 public repositories, commits in `parity/corpus.tsv`                | 7,699 | 25,806      | 7,698     | 1                | 0         |
-| The same for 89 repositories that were fetched only after the rules were finished, `parity/holdout.tsv` | 700   | not counted | 699       | 0                | 1         |
-| Randomly mutated real Dockerfiles, seeds 101 and 102                                                    | 3,000 | not counted | 2,994     | 0                | 6         |
+| The same for 89 repositories that were fetched only after the rules were finished, `parity/holdout.tsv` | 700 | not counted | 700 | 0 | 0 |
+| Randomly mutated real Dockerfiles, seeds 301, 302, 401 and 402 | 4,000 | not counted | 3,999 | 0 | 1 |
+
+The first run on the 700 new files found one difference, a missing DL3014, which is fixed. The mutated file that differs has a syntax error in `ADD --ke`: both report DL1000 on line 3, hadolint at column 5 and rasp-ci at column 9. The smallest case is `ADD --ke` at the end of a file.
 
 The repositories use their real hadolint config files. `rasp lint` itself was compared on the same 7,699 files: 7,687 are identical, one crashes hadolint, and 11 are Go and Markdown files with names such as `dockerfile.go`, which rasp does not treat as Dockerfiles. `tests/docker_parity.rs` compares three written Dockerfiles that trigger more than 50 rules, and every version of them with one line removed or two lines swapped.
 
@@ -95,5 +97,5 @@ The Dockerfile linter adds 0.32 MB to the binary. hadolint is no longer download
 
 ## Next
 
-1. The 6 mutated files, the one holdout file and the two fixture versions without a first `FROM` that still differ.
+1. The column of the syntax error in the mutated file above.
 2. The `port-ci-ready` branch.

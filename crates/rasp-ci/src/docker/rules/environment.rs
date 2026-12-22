@@ -71,9 +71,6 @@ fn uses_itself(pairs: &[Pair], known: &[&str]) -> bool {
 }
 
 fn uses(value: &str, name: &str) -> bool {
-    if name.is_empty() {
-        return false;
-    }
     let braced = format!("${{{name}}}");
     let bare = format!("${name}");
     unescaped(value, &braced).any(|_| true)

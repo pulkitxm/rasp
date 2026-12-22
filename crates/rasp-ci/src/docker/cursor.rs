@@ -131,6 +131,14 @@ impl<'a> Cursor<'a> {
         Err(Stop(here + usize::from(self.is_dangling(here + 1))))
     }
 
+    pub(super) fn past_escape(&self, position: usize) -> usize {
+        if self.raw(position) == Some(self.escape) {
+            self.skip_blanks_from(position + 1)
+        } else {
+            position
+        }
+    }
+
     pub(super) fn peek(&self) -> Option<char> {
         self.raw(self.here())
     }
@@ -235,7 +243,7 @@ impl<'a> Cursor<'a> {
         if self.skip_blanks() {
             Ok(())
         } else {
-            self.stop()
+            Err(Stop(self.here()))
         }
     }
 

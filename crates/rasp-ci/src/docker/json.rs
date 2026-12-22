@@ -52,7 +52,7 @@ fn string(cursor: &mut Cursor<'_>, newlines: Newlines) -> Option<String> {
         match cursor.next()? {
             '"' => return Some(text),
             '\n' if newlines == Newlines::Refused => return None,
-            '\\' => {
+            character if character == cursor.escape => {
                 if closes_after_run(cursor) {
                     return None;
                 }
@@ -65,7 +65,9 @@ fn string(cursor: &mut Cursor<'_>, newlines: Newlines) -> Option<String> {
 
 fn closes_after_run(cursor: &Cursor<'_>) -> bool {
     let start = cursor.position;
-    let run = cursor.raw_while(start, |character| character == '\\').len();
+    let run = cursor
+        .raw_while(start, |character| character == cursor.escape)
+        .len();
     run > 0 && cursor.raw(start + run) == Some('"')
 }
 

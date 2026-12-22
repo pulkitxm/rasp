@@ -174,12 +174,12 @@ fn instruction(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
     cursor.stop()
 }
 
-fn finish_line(cursor: &mut Cursor<'_>) -> Parsed<()> {
+fn finish_array(cursor: &mut Cursor<'_>) -> Parsed<()> {
     let _ = cursor.skip_blanks();
     if cursor.at_line_end() {
         Ok(())
     } else {
-        cursor.stop()
+        Err(Stop(cursor.past_escape(cursor.here())))
     }
 }
 
@@ -212,6 +212,9 @@ fn platform(cursor: &mut Cursor<'_>) -> Parsed<Option<String>> {
     if value.is_empty() || !cursor.skip_blanks() {
         return Err(Stop(start));
     }
+    if cursor.raw_text(cursor.position, cursor.position + 2) == "--" {
+        return cursor.stop();
+    }
     Ok(Some(value))
 }
 
@@ -240,16 +243,12 @@ fn image(cursor: &mut Cursor<'_>) -> Parsed<Image> {
 
 fn registry(cursor: &mut Cursor<'_>) -> Option<String> {
     let start = cursor.position;
-    let mut name = cursor
-        .take_folded(|character| !is_space(character) && !matches!(character, ':' | '@' | '/'));
-    let inner =
-        name.trim_matches('.').contains('.') && !name.starts_with('.') && !name.ends_with('.');
-    if inner && cursor.eat(':') {
-        let port = cursor.take_folded(|character| character.is_ascii_digit());
-        name = format!("{name}:{port}");
-    }
-    if inner && cursor.eat('/') {
-        return Some(name);
+    let label = cursor.take_folded(|character| !is_space(character) && character != '.');
+    if !label.is_empty() && cursor.eat('.') {
+        let rest = cursor.take_folded(|character| !is_space(character) && character != '/');
+        if !rest.is_empty() && cursor.eat('/') {
+            return Some(format!("{label}.{rest}"));
+        }
     }
     cursor.position = start;
     None
@@ -329,7 +328,7 @@ fn run(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
 
 fn arguments(cursor: &mut Cursor<'_>) -> Parsed<Arguments> {
     if let Some(words) = json::array(cursor, json::Newlines::Refused) {
-        finish_line(cursor)?;
+        finish_array(cursor)?;
         return Ok(Arguments::List(words));
     }
     let text = cursor.joined_line()?;
@@ -471,6 +470,9 @@ fn add(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
         ("--unpack", Value::Switch),
     ];
     let from = transfer_flags(cursor, &FLAGS)?;
+    if cursor.raw_text(cursor.position, cursor.position + 2) == "--" {
+        return cursor.stop();
+    }
     transfer(cursor, from, false).map(Kind::Add)
 }
 
@@ -486,20 +488,24 @@ fn transfer_flags(cursor: &mut Cursor<'_>, known: &[(&str, Value)]) -> Parsed<Op
     let mut from = None;
     let mut refused = false;
     while cursor.peek() == Some('-') {
-        let Some((name, value)) = transfer_flag(cursor, known)? else {
+        let Some((name, value)) = transfer_flag(cursor, known) else {
             break;
         };
-        refused |= name.is_empty() || seen.contains(&name);
+        refused |= value.is_empty() || seen.contains(&name);
         if name == "--from=" {
             from = Some(value);
         }
-        if known
-            .iter()
-            .any(|&(flag, kind)| flag == name && kind != Value::Repeated)
-        {
+        let kind = known.iter().find(|(flag, _)| *flag == name);
+        if kind.is_some_and(|(_, kind)| *kind != Value::Repeated) {
             seen.push(name);
         }
-        cursor.blanks()?;
+        if kind.is_some_and(|(_, kind)| *kind == Value::Switch) && !cursor.continues() {
+            if !cursor.skip_blanks() {
+                break;
+            }
+        } else {
+            cursor.blanks()?;
+        }
     }
     if refused { cursor.stop() } else { Ok(from) }
 }
@@ -507,42 +513,31 @@ fn transfer_flags(cursor: &mut Cursor<'_>, known: &[(&str, Value)]) -> Parsed<Op
 fn transfer_flag<'k>(
     cursor: &mut Cursor<'_>,
     known: &[(&'k str, Value)],
-) -> Parsed<Option<(&'k str, String)>> {
+) -> Option<(&'k str, String)> {
     let start = cursor.position;
     for &(name, kind) in known {
         if !cursor.eat_text(name) {
             continue;
         }
-        if kind == Value::Switch {
+        let value = if kind == Value::Switch {
             let _ = cursor.eat_raw("=true") || cursor.eat_raw("=false");
-            if cursor.continues() || cursor.peek().is_none_or(is_space) {
-                return Ok(Some((name, String::new())));
-            }
-            cursor.position = start;
-            return Ok(None);
-        }
-        let value = if name == "--from=" {
+            name.to_owned()
+        } else if name == "--from=" {
             cursor.take_folded(|character| !is_space(character))
         } else {
             cursor.take_while(|character| !is_space(character))
         };
-        if value.is_empty() {
-            return cursor.stop();
-        }
-        return Ok(Some((name, value)));
+        return Some((name, value));
     }
     if cursor.eat_text("--") {
-        let _ = cursor.take_while(|character| !is_space(character) && character != '=');
-        if cursor.eat('=')
-            && !cursor
-                .take_while(|character| !is_space(character))
-                .is_empty()
-        {
-            return Ok(Some(("", String::new())));
+        let name = cursor.take_folded(|character| !is_space(character) && character != '=');
+        if !name.is_empty() && cursor.eat('=') {
+            let _ = cursor.take_while(|character| !is_space(character));
+            return Some(("", String::new()));
         }
     }
     cursor.position = start;
-    Ok(None)
+    None
 }
 
 fn transfer(cursor: &mut Cursor<'_>, from: Option<String>, heredocs: bool) -> Parsed<Transfer> {
@@ -550,7 +545,7 @@ fn transfer(cursor: &mut Cursor<'_>, from: Option<String>, heredocs: bool) -> Pa
         if words.len() < 2 {
             return cursor.stop();
         }
-        finish_line(cursor)?;
+        finish_array(cursor)?;
         return Ok(transfer_of(from, words));
     }
     let line = cursor.position;
@@ -603,7 +598,7 @@ fn transfer_heredocs(cursor: &mut Cursor<'_>) -> Parsed<Option<Vec<String>>> {
     words.push(target);
     match heredoc_body(cursor, &last) {
         Some(_) => Ok(Some(words)),
-        None if below => cursor.stop(),
+        None if below => Err(Stop(cursor.end())),
         None => Ok(None),
     }
 }
@@ -684,6 +679,13 @@ fn onbuild(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
 }
 
 fn expose(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
+    match exposed(cursor) {
+        Ok(ports) => Ok(Kind::Expose(ports)),
+        Err(Stop(position)) => Err(Stop(cursor.past_escape(position))),
+    }
+}
+
+fn exposed(cursor: &mut Cursor<'_>) -> Parsed<Vec<PortRange>> {
     let mut ports = Vec::new();
     while !cursor.at_line_end() {
         ports.push(port_range(cursor)?);
@@ -698,7 +700,7 @@ fn expose(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
             break;
         }
     }
-    Ok(Kind::Expose(ports))
+    Ok(ports)
 }
 
 fn port_range(cursor: &mut Cursor<'_>) -> Parsed<PortRange> {
@@ -812,7 +814,7 @@ fn healthcheck_flags(cursor: &mut Cursor<'_>) -> Parsed<bool> {
             if !cursor.eat_text("--") {
                 return Err(Stop(start));
             }
-            let name = cursor.take_while(|character| !is_space(character) && character != '=');
+            let name = cursor.take_folded(|character| !is_space(character) && character != '=');
             if name.is_empty() || !cursor.eat('=') {
                 return cursor.stop();
             }

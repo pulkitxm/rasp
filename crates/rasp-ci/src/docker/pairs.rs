@@ -52,8 +52,13 @@ fn segments(cursor: &mut Cursor<'_>, ends: fn(char) -> bool, strict: bool) -> Pa
             }
         }
         let resumed = cursor.here();
-        if strict {
-            cursor.fold();
+        while strict && cursor.continues() {
+            let start = cursor.here();
+            let end = cursor.skip_blanks_from(start);
+            if !text.is_empty() {
+                text.push_str(&cursor.raw_text(start, end));
+            }
+            cursor.position = end;
         }
         let skipped = fresh && continued && cursor.position <= resumed;
         match cursor.peek() {
