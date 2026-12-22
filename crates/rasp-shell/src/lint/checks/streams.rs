@@ -153,6 +153,7 @@ pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id) {
     let after = tree.after(id + 1);
     if let Node::Stmt(stmt) = tree.node(before)
         && op == Token::Or
+        && !tree.follows(before)
         && !matches!(stmt.cmd, Some(Command::Time(_)))
         && let Some(span) = last_of(stmt, "1", false)
         && !feeds(tree, before, false)
@@ -165,6 +166,7 @@ pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id) {
         );
     }
     if let Node::Stmt(stmt) = tree.node(after)
+        && !tree.follows(after)
         && let Some(span) = last_of(stmt, "0", true)
         && !feeds(tree, after, true)
     {

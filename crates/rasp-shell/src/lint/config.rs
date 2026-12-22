@@ -1,7 +1,9 @@
-use std::path::PathBuf;
+use std::fmt;
+use std::path::{Path, PathBuf};
 
 use super::directive::Directives;
 use super::reader::settings;
+use super::sourced::Library;
 use super::tree::Tree;
 use super::{Finding, places};
 use crate::ast::File;
@@ -12,12 +14,24 @@ pub const CONFIG_NAMES: [&str; 2] = [".shellcheckrc", "shellcheckrc"];
 pub struct Config {
     pub(super) directives: Directives,
     pub(super) source: Option<String>,
+    pub(super) folders: Vec<String>,
     found: Vec<Finding>,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+pub type Source<'a> = &'a (dyn Fn(&Path) -> Option<String> + Sync);
+
+#[derive(Default, Clone, Copy)]
 pub struct LintOptions<'a> {
     pub config: Option<&'a Config>,
+    pub source: Option<Source<'a>>,
+}
+
+impl fmt::Debug for LintOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LintOptions")
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Config {
@@ -25,13 +39,17 @@ impl Config {
     pub fn read(text: &str) -> Self {
         let settings = settings(text);
         let empty = File::default();
-        let mut found = places(&Tree::new(text, &empty), settings.notes);
+        let mut found = places(
+            &Tree::new(text, &empty, &Library::default()),
+            settings.notes,
+        );
         for finding in &mut found {
             finding.in_config = true;
         }
         Self {
             directives: settings.directives,
             source: settings.source,
+            folders: settings.folders,
             found,
         }
     }
@@ -42,11 +60,7 @@ impl Config {
     }
 
     #[must_use]
-    pub fn candidates(
-        script: &std::path::Path,
-        home: Option<&std::path::Path>,
-        settings: Option<&std::path::Path>,
-    ) -> Vec<PathBuf> {
+    pub fn candidates(script: &Path, home: Option<&Path>, settings: Option<&Path>) -> Vec<PathBuf> {
         let folders = script
             .parent()
             .into_iter()
