@@ -18,6 +18,7 @@ mod context;
 mod format;
 mod options;
 mod print;
+mod snippets;
 mod verbatim_lines;
 
 pub use crate::{
