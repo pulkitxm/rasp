@@ -265,3 +265,59 @@ impl<'l> MergedLines<'l> {
         line
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXT: &str = "a\nbb\n\nccc\ndd";
+
+    fn table() -> Lines {
+        let mut lines = Lines::new(TEXT);
+        lines.start_after_newlines(TEXT.as_bytes(), 0);
+        lines
+    }
+
+    #[test]
+    fn every_way_to_find_a_line_agrees() {
+        let lines = table();
+        assert_eq!(lines.count(), 5);
+        for offset in 0..=TEXT.len() {
+            let pos = Pos::from_offset(offset);
+            let line = TEXT[..offset].matches('\n').count();
+            assert_eq!(lines.index(pos), line);
+            assert_eq!(lines.line(pos), line as i32 + 1);
+            assert_eq!(lines.known_index(pos), None);
+            assert_eq!(
+                lines.known_index(Pos::on_line(offset, line as u32 + 1)),
+                Some(line)
+            );
+            for hint in 0..8 {
+                assert_eq!(lines.index_near(pos, hint), line);
+            }
+        }
+    }
+
+    #[test]
+    fn positions_are_compared_by_offset_only() {
+        assert_eq!(Pos::on_line(4, 2), Pos::from_offset(4));
+        assert!(Pos::from_offset(5) > Pos::on_line(4, 2));
+        assert_eq!(Pos::on_line(4, 2).after(1), Pos::from_offset(5));
+        assert_eq!(Pos::on_line(4, 2).before(9), Pos::NONE);
+    }
+
+    #[test]
+    fn merged_lines_leave_the_table_and_old_line_numbers_are_not_used() {
+        let mut lines = table();
+        let mut merged = MergedLines::new(&mut lines);
+        merged.merge_next(1);
+        merged.merge_next(1);
+        assert_eq!(merged.line(Pos::from_offset(6)), 1);
+        assert_eq!(merged.next(1), 4);
+        assert_eq!(merged.apply(8), 2);
+        assert_eq!(lines.count(), 3);
+        assert_eq!(lines.known_index(Pos::on_line(7, 4)), None);
+        assert_eq!(lines.index(Pos::from_offset(7)), 1);
+        assert_eq!(lines.known_index(Pos::on_line(12, 3)), Some(2));
+    }
+}

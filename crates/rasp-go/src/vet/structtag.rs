@@ -78,7 +78,7 @@ fn struct_fields<'p, 's>(
     let (mut file, mut typ) = (file, typ);
     for _ in 0..MAX_EMBEDDING {
         typ = match typ {
-            Expr::Struct(typ) => return Some((file, &typ.fields.list)),
+            Expr::Struct(typ) => return Some((file, typ.fields.list)),
             Expr::Index(index) => &index.x,
             Expr::IndexList(index) => &index.x,
             Expr::Paren(paren) => &paren.x,

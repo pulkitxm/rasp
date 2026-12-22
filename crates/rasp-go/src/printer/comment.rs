@@ -202,7 +202,7 @@ impl<'a, 's> Printer<'a, 's> {
                 index: self.upcoming.index + 1,
                 group: Some(group),
                 offset: self.position_for(group.pos()).offset,
-                has_newline: self.has_newline(&group.list),
+                has_newline: self.has_newline(group.list),
             };
             return;
         }
@@ -217,7 +217,7 @@ impl<'a, 's> Printer<'a, 's> {
         let saved = self.upcoming;
         let mut size = 0;
         while self.comment_before(next) {
-            let list = self.upcoming.group.map_or(&[][..], |group| &*group.list);
+            let list = self.upcoming.group.map_or(&[][..], |group| group.list);
             for comment in list {
                 size += comment.text.len() as i32;
                 if size > max {
@@ -326,7 +326,7 @@ impl<'a, 's> Printer<'a, 's> {
     }
 
     fn write_comment(&mut self, comment: &Comment<'_>) {
-        let text = &*comment.text;
+        let text = comment.text;
         let mut pos = self.position_for(comment.slash);
         let indent = self.indent;
         if text.starts_with("//line ") && (!pos.is_valid() || pos.column == 1) {
@@ -400,7 +400,7 @@ impl<'a, 's> Printer<'a, 's> {
             };
             let is_doc = self.is_doc_comment(group, next, token);
             let formatted = if is_doc {
-                format_doc_comment(&group.list)
+                format_doc_comment(group.list)
             } else {
                 None
             };

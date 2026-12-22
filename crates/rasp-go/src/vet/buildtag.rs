@@ -207,7 +207,7 @@ pub(super) fn check(report: &mut Report<'_, '_>) {
             if !comment.is_line() {
                 checker.plus_build_ok = false;
             }
-            checker.comment(comment.slash, &comment.text);
+            checker.comment(comment.slash, comment.text);
         }
     }
     checker.finish();

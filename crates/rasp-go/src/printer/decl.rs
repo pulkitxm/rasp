@@ -45,7 +45,7 @@ fn canonical_import_path(quoted: &str) -> Option<String> {
 impl<'a, 's> Printer<'a, 's> {
     fn aligned_value_spec(&mut self, s: &'a ValueSpec<'s>, keep_type: bool) {
         self.set_comment(s.doc.as_ref());
-        self.ident_list(&s.names, false);
+        self.ident_list(s.names, false);
         let mut extra_tabs = 3;
         if s.typ.is_some() || keep_type {
             self.space(Space::Vtab);
@@ -57,7 +57,7 @@ impl<'a, 's> Printer<'a, 's> {
         if !s.values.is_empty() {
             self.space(Space::Vtab);
             self.token_blank(Token::Assign);
-            self.expr_list(&s.values, ListLayout::plain(Pos::NONE, Pos::NONE, 1));
+            self.expr_list(s.values, ListLayout::plain(Pos::NONE, Pos::NONE, 1));
             extra_tabs -= 1;
         }
         if s.comment.is_some() {
@@ -74,7 +74,7 @@ impl<'a, 's> Printer<'a, 's> {
             self.expr(name);
             self.blank();
         }
-        match canonical_import_path(&s.path.value) {
+        match canonical_import_path(s.path.value) {
             Some(path) => {
                 self.set_pos(s.path.pos);
                 self.literal(Token::String, &path);
@@ -90,7 +90,7 @@ impl<'a, 's> Printer<'a, 's> {
             Spec::Import(s) => self.import_spec(s),
             Spec::Value(s) => {
                 self.set_comment(s.doc.as_ref());
-                self.ident_list(&s.names, indent);
+                self.ident_list(s.names, indent);
                 if let Some(typ) = &s.typ {
                     self.blank();
                     self.expr(typ);
@@ -98,7 +98,7 @@ impl<'a, 's> Printer<'a, 's> {
                 if !s.values.is_empty() {
                     self.blank();
                     self.token_blank(Token::Assign);
-                    self.expr_list(&s.values, ListLayout::plain(Pos::NONE, Pos::NONE, 1));
+                    self.expr_list(s.values, ListLayout::plain(Pos::NONE, Pos::NONE, 1));
                 }
                 self.set_comment(s.comment.as_ref());
             }
@@ -125,7 +125,7 @@ impl<'a, 's> Printer<'a, 's> {
     fn grouped_specs(&mut self, d: &'a GenDecl<'s>) {
         let count = d.specs.len();
         let keep = if count > 1 && matches!(d.tok, Token::Const | Token::Var) {
-            Some(keep_type_column(&d.specs))
+            Some(keep_type_column(d.specs))
         } else {
             None
         };

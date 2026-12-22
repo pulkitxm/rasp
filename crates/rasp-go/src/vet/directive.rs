@@ -55,7 +55,7 @@ pub(super) fn check(report: &mut Report<'_, '_>) {
             checker.in_header = false;
         }
         for comment in group.list {
-            checker.comment(comment.slash, &comment.text, report);
+            checker.comment(comment.slash, comment.text, report);
         }
     }
 }

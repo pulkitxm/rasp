@@ -409,3 +409,72 @@ impl Layout {
         layout
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::printer::tabwriter;
+
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, limit: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(0x5851_F42D_4C95_7F2D)
+                .wrapping_add(0x1405_7B7E_F767_814F);
+            (self.0 >> 33) % limit
+        }
+    }
+
+    fn marked_line(random: &mut Random, out: &mut Vec<u8>) {
+        for _ in 0..random.below(4) {
+            out.push(b'\t');
+        }
+        for _ in 0..random.below(5) {
+            match random.below(8) {
+                0 => out.push(b' '),
+                1 => out.extend_from_slice("\u{e9}\u{4e16}".as_bytes()),
+                2 => out.extend_from_slice(b"\xFF// a \t b \xFF"),
+                3 => out.extend_from_slice(b"\xFF`x\n\t y`\xFF"),
+                size => out.extend((0..size * 3).map(|_| b'x')),
+            }
+            match random.below(5) {
+                0 => {}
+                1 => out.push(b'\t'),
+                2 => out.push(b' '),
+                _ => out.push(b'\x0B'),
+            }
+        }
+    }
+
+    #[test]
+    fn aligned_text_is_the_same_as_the_text_of_a_full_tab_writer() {
+        let mut random = Random(7);
+        for case in 0..20_000 {
+            let mut marked = Vec::new();
+            for _ in 0..=random.below(9) {
+                marked_line(&mut random, &mut marked);
+                marked.push(if random.below(6) == 0 { b'\x0C' } else { b'\n' });
+            }
+            let aligned = String::from_utf8(Layout::replay(&marked).finish());
+            assert_eq!(
+                aligned.as_deref(),
+                Ok(tabwriter::align(&marked).as_str()),
+                "case {case}: {marked:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_measured_line_has_the_size_of_its_text_without_trailing_blanks() {
+        let mut layout = Layout::new(Mode::Measured, 0);
+        assert!(layout.is_empty());
+        layout.text(b"ab");
+        layout.blank();
+        layout.end_cell(false);
+        layout.escaped(b"cd");
+        layout.blank();
+        assert_eq!(layout.size(), 6);
+    }
+}

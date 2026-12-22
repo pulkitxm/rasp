@@ -127,7 +127,7 @@ fn combines_with_name(expr: &Expr<'_>) -> bool {
 }
 
 fn normalize_number<'v>(lit: &'v BasicLit<'_>) -> Cow<'v, str> {
-    let value = &*lit.value;
+    let value = lit.value;
     if !matches!(lit.kind, Token::Int | Token::Float | Token::Imag) || value.len() < 2 {
         return Cow::Borrowed(value);
     }
@@ -313,7 +313,7 @@ impl<'a, 's> Printer<'a, 's> {
                     self.blank();
                 }
                 if !param.names.is_empty() {
-                    self.ident_list(&param.names, space == Space::Indent);
+                    self.ident_list(param.names, space == Space::Indent);
                     self.blank();
                 }
                 self.expr(param.typ.unparen());
@@ -453,7 +453,7 @@ impl<'a, 's> Printer<'a, 's> {
     fn struct_field(&mut self, field: &'a Field<'s>, separator: Space) {
         let mut extra_tabs = 2;
         if !field.names.is_empty() {
-            self.ident_list(&field.names, false);
+            self.ident_list(field.names, false);
             self.space(separator);
             extra_tabs = 1;
         }
@@ -513,7 +513,7 @@ impl<'a, 's> Printer<'a, 's> {
     pub(super) fn basic_lit(&mut self, lit: &'a BasicLit<'s>) {
         self.set_pos(lit.pos);
         if self.measuring {
-            self.literal(lit.kind, &lit.value);
+            self.literal(lit.kind, lit.value);
         } else {
             self.literal(lit.kind, &normalize_number(lit));
         }
@@ -542,7 +542,7 @@ impl<'a, 's> Printer<'a, 's> {
         self.expr1(&x.x, HIGHEST_PRECEDENCE, 1);
         self.token_at(x.lbrack, Token::LBrack);
         self.expr_list(
-            &x.indices,
+            x.indices,
             ListLayout::with_comma(x.lbrack, x.rbrack, depth + 1),
         );
         self.token_at(x.rbrack, Token::RBrack);
@@ -602,14 +602,14 @@ impl<'a, 's> Printer<'a, 's> {
         }
         self.token_at(x.lparen, Token::LParen);
         if x.ellipsis.is_valid() {
-            self.expr_list(&x.args, ListLayout::plain(x.lparen, x.ellipsis, depth));
+            self.expr_list(x.args, ListLayout::plain(x.lparen, x.ellipsis, depth));
             self.token_at(x.ellipsis, Token::Ellipsis);
             if self.line_for(x.ellipsis) < self.line_for(x.rparen) {
                 self.token(Token::Comma);
                 self.space(Space::Formfeed);
             }
         } else {
-            self.expr_list(&x.args, ListLayout::with_comma(x.lparen, x.rparen, depth));
+            self.expr_list(x.args, ListLayout::with_comma(x.lparen, x.rparen, depth));
         }
         self.token_at(x.rparen, Token::RParen);
         if indented {
@@ -623,7 +623,7 @@ impl<'a, 's> Printer<'a, 's> {
         }
         self.level += 1;
         self.token_at(x.lbrace, Token::LBrace);
-        self.expr_list(&x.elts, ListLayout::with_comma(x.lbrace, x.rbrace, 1));
+        self.expr_list(x.elts, ListLayout::with_comma(x.lbrace, x.rbrace, 1));
         let mut mode = NO_EXTRA_LINEBREAK;
         if !x.elts.is_empty() {
             mode |= NO_EXTRA_BLANK;
