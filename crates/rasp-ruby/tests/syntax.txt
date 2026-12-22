@@ -2859,7 +2859,6 @@ array 0-15 begin:0-3,end:14-15 [@ @ @]
  str 10-14  ["#{d}]
 TOKENS
 tQWORDS_BEG 0-3
-tSPACE 3-3
 tSTRING_CONTENT 3-4
 tSPACE 4-5
 tSTRING_CONTENT 5-9
@@ -2879,7 +2878,6 @@ array 0-13 begin:0-3,end:12-13 [@ @ @]
  str 11-12  ["d]
 TOKENS
 tWORDS_BEG 0-3
-tSPACE 3-3
 tSTRING_CONTENT 3-4
 tSPACE 4-5
 tSTRING_CONTENT 5-6
@@ -2898,7 +2896,6 @@ array 0-7 begin:0-3,end:6-7 [@ @]
  sym 5-6  [:b]
 TOKENS
 tQSYMBOLS_BEG 0-3
-tSPACE 3-3
 tSTRING_CONTENT 3-4
 tSPACE 4-5
 tSTRING_CONTENT 5-6
@@ -2914,7 +2911,6 @@ array 0-9 begin:0-3,end:8-9 [@]
    send 6-7 selector:6-7 [nil :b]
 TOKENS
 tSYMBOLS_BEG 0-3
-tSPACE 3-3
 tSTRING_CONTENT 3-4
 tSTRING_DBEG 4-6
 tIDENTIFIER 6-7
