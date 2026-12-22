@@ -1,6 +1,6 @@
 # Kotlin parity with ktlint 2.0.0
 
-Date: 2026-12-22 07:05 UTC
+Date: 2026-12-22 07:42 UTC
 
 ## State
 
@@ -17,16 +17,16 @@ Every compared file is identical, so the crate is wired into rasp: `rasp fmt`, `
 | Stable result and unchanged meaning, corpus                                              | 23,650 files: 23,587 pass, 16 are refused, 47 are not valid Kotlin or crash the official tool too                                  |
 | Stable result and unchanged meaning, library sources                                     | 9,940 files: 9,929 pass, 11 are refused                                                                                            |
 
-| Measure                               | Value                                   |
-| ------------------------------------- | --------------------------------------- |
-| Files compared with the official tool | 33,590                                  |
-| Identical (lint and format)           | 33,590                                  |
-| Different                             | 0                                       |
-| Lint, 3,000 files, 384,213 lines      | 1.3 s, ktlint 33.5 s: 26 times as fast  |
-| Format, the same files                | 3.1 s, ktlint 169.8 s: 55 times as fast |
-| Added binary size                     | not measured yet                        |
+| Measure                               | Value                                                                |
+| ------------------------------------- | -------------------------------------------------------------------- |
+| Files compared with the official tool | 33,590                                                               |
+| Identical (lint and format)           | 33,590                                                               |
+| Different                             | 0                                                                    |
+| Lint, 3,000 files, 384,213 lines      | `rasp lint` 3.3 s, ktlint 33.5 s: 10 times as fast                   |
+| Format, the same files                | `rasp fmt` 5.4 s, ktlint 169.8 s: 31 times as fast                   |
+| Added binary size                     | 1.0 MB, 0.9% of rasp, optimized build without link time optimization |
 
-The speed is measured on 4 cores, with thin link time optimization, against `java -jar ktlint` with the default settings. Formatting includes the check that the result is stable and that the meaning did not change.
+The speed is the whole command on 4 cores with an empty cache, in an optimized build without link time optimization, against `java -jar ktlint` with the default settings. Formatting includes the check that the result is stable and that the meaning did not change.
 
 ## How it is compared
 
