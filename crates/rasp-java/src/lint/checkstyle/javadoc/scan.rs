@@ -97,6 +97,10 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.') || !c.is_ascii()
 }
 
+fn is_unknown(c: char) -> bool {
+    !is_word(c) && !is_blank(c) && !matches!(c, '#' | '(' | '<' | '}' | '>' | ',' | '?' | '/')
+}
+
 fn is_blank(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{c}')
 }
@@ -430,21 +434,22 @@ impl<'s> Scanner<'s> {
         } else {
             (1, '\'')
         };
+        let mut quoted = 0;
         if rest.starts_with(quote) && !self.unquoted[kind] {
             match rest[1..].find(quote) {
-                Some(end) if !rest[1..=end].contains("</") => {
-                    self.at += end + 2;
-                    return;
-                }
+                Some(end) if !rest[1..=end].contains("</") => quoted = end + 2,
                 Some(_) => {}
                 None => self.unquoted[kind] = true,
             }
         }
-        let start = self.at;
-        self.step();
-        self.take(|c| c != '>' && !is_blank(c));
-        if let Some(brace) = self.source[start..self.at].rfind('}') {
-            self.dropped = Some(start + brace);
+        let is_end = |c| matches!(c, '>' | '}') || is_blank(c);
+        let mut bare = rest.find(is_end).unwrap_or(rest.len());
+        if rest[..bare].contains(['"', '\'']) && rest[..bare].ends_with('/') {
+            bare -= usize::from(rest[bare..].starts_with('>'));
+        }
+        self.at += quoted.max(bare);
+        if self.peek() == Some('}') {
+            self.drop();
         }
     }
 
@@ -671,6 +676,11 @@ impl<'s> Scanner<'s> {
         if is_reserved(&self.source[start..self.at]) {
             return Err(start);
         }
+        if self.at > start && self.dropped == self.at.checked_sub(1) {
+            self.skipped();
+            self.take(is_word);
+            return Ok(());
+        }
         if self.at > start && self.peek() == Some('/') {
             self.at += 1;
             let name = self.take(is_word);
@@ -717,7 +727,27 @@ impl<'s> Scanner<'s> {
         match self.peek() {
             None => Ok(()),
             Some(c) if open || is_blank(c) || (inline && c == '}') => Ok(()),
+            Some(c) if is_unknown(c) => {
+                self.skipped();
+                match self.peek() {
+                    None => Ok(()),
+                    Some('}') if inline => Ok(()),
+                    Some(_) => Err(self.at),
+                }
+            }
             Some(_) => Err(self.at),
+        }
+    }
+
+    fn skipped(&mut self) {
+        while let Some(c) = self.peek() {
+            if self.blank(Event::NameNewline) {
+                continue;
+            }
+            if !is_unknown(c) {
+                break;
+            }
+            self.drop();
         }
     }
 
