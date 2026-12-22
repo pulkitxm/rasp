@@ -7,7 +7,7 @@ Updated: 2026-12-22
 | Tool         | Version | Where the binary comes from                                                          |
 | ------------ | ------- | ------------------------------------------------------------------------------------ |
 | swift-format | 6.4.4   | the official `swift:6.4.4-noble` container image                                     |
-| SwiftLint    | 0.65.1  | nixpkgs binary cache, which repackages the `swiftlint_linux_amd64.zip` release asset |
+| SwiftLint    | 0.65.1  | `swiftlint` and `swiftlint-static` of the `swiftlint_linux_amd64.zip` release asset  |
 
 The Rust code is a port of the `swift-6.4.2-RELEASE` source of swift-format and swift-syntax. The 6.4.4 binary is the judge.
 
@@ -17,8 +17,36 @@ The Rust code is a port of the `swift-6.4.2-RELEASE` source of swift-format and 
 | ------------------------------------------------------------------------------------------ | ----------- |
 | Source release of Swift 6.1.3: 38 swiftlang and apple repositories at their release pins   | 26,968      |
 | 269 released npm packages that carry Swift sources, such as Expo, Capacitor and lottie-ios | 5,049       |
+| 154 public GitHub repositories at the commits of [corpus.txt](tests/corpus.txt)            | 94,172      |
 
-Files keep the `.swift-format` and `.swiftlint.yml` files that come with them. GitHub is not reachable for other repositories from the machine that does this work, so pinned releases from package registries stand in for clones.
+Files keep the `.swift-format` and `.swiftlint.yml` files that come with them. The tables per rule come from the first two rows, the section about GitHub repositories from the last one.
+
+## The GitHub repositories
+
+**Formatter.** One run of swift-format 6.4.4 against one run of this crate, each file with the `.swift-format` that applies to it:
+
+| Result                                                                                                    | Files  |
+| --------------------------------------------------------------------------------------------------------- | ------ |
+| Compared                                                                                                  | 94,172 |
+| Different after one run of swift-format                                                                   | 424    |
+| Still different when swift-format runs until nothing changes, with the rule that drops labels turned off  | 50     |
+| Refused here, although swift-format writes something                                                      | 4      |
+| Not explained                                                                                             | 0      |
+
+The 50 files are the bugs 1, 3, 4, 5, 6, 7, 10, 11 and 12 of the list below. In more than 15 of them the text of swift-format does not parse any more.
+
+**Linter.** SwiftLint 0.65.1, started in the root of each repository as its users start it, against this crate. Three repositories (SwiftGen, woocommerce-ios, WordPress-iOS) ask for another version of SwiftLint, and both tools refuse them.
+
+| Result                                        | Findings |
+| --------------------------------------------- | -------- |
+| Equal                                         | 852,937  |
+| Missing here, in files that are not Swift     | 35       |
+| On another line, SwiftLint's bug with CRLF    | 2        |
+| Extra here                                    | 0        |
+
+A file that is not valid Swift gives one `swiftlint/syntax_error` instead of findings: 9 files, such as unfinished steps of tutorials and fixtures that must not compile.
+
+**Rules that ask for SourceKit.** The static binary cannot run `statement_position`, `custom_rules`, `indentation_width`, `literal_expression_end_indentation`, `multiline_function_chains`, `multiline_parameters_brackets`, `vertical_whitespace_closing_braces` and `vertical_whitespace_opening_braces`. The full `swiftlint` binary can. With all options of the seven rules changed, 30 repositories give 83,303 equal findings; the only differences are in templates that are not valid Swift and one CRLF file. `match_kinds` and `excluded_match_kinds` of custom rules follow the syntax map of SourceKit: one custom rule per kind over up to 60 files of 8 repositories agrees except for text inside bare regular expressions, `@section` and `nonisolated(nonsending)`.
 
 ## Formatter
 
@@ -59,10 +87,13 @@ This crate differs on purpose in these cases. The counts are files of the first 
 | 4   | 15    | Leaves a space between `.` and a comment, so the code does not parse any more                                  | `print(a . /*note*/b)` becomes `print(a. /*note*/b)`           | Leaves the file as it is and says why |
 | 5   | 6     | Moves lines of a multi-line interpolation left of the string around them, which is an error                    | `\(` and `)` on different lines of a `"""` string              | Moves the lines with the string       |
 | 6   | 3     | Removes a semicolon or parentheses that the code needs                                                         | `return;` and then `g()` becomes `return` with the value `g()` | Keeps them                            |
-| 7   | 3     | Breaks a line before an operator, which gives the operator another meaning                                     | `...x` at the start of a line                                  | Leaves the file as it is and says why |
+| 7   | 3     | Breaks a line before an operator, which gives the operator another meaning                                     | `...x` at the start of a line                                  | Keeps the operator with its value     |
 | 8   | 0     | Removes blank lines with spaces when `respectsExistingLineBreaks` is off and `indentBlankLines` is on          | the second run removes the blank lines of the first run        | Keeps them                            |
 | 9   | 0     | Adds one more `\` line to a long string on every run with `reflowMultilineStringLiterals: onlyLinesOverLength` | a line longer than the limit that ends with `\`                | Does not add the line                 |
-| 10  | 0     | Joins `#if` or `#endif` to the line before or after it when `respectsExistingLineBreaks` is off                | `#endif@available(...)`                                        | Leaves the file as it is and says why |
+| 10  | 0     | Joins `#endif` to the attribute after it                                                                       | `#endif@available(...)`                                        | Keeps the line break                  |
+| 11  | 0     | Joins a comment to the `#!` line above it                                                                      | `#!/usr/bin/env swift// note`                                  | Keeps the line break                  |
+| 12  | 0     | Breaks a trailing closure in the condition of an `if`, so the code does not parse any more                     | `if a.contains { $0` + newline + `== b }`                      | Leaves the file as it is and says why |
+| 13  | 0     | `NoLabelsInCasePatterns` drops the label of `case let .a(b, c: c)`, which then matches other cases             | `case let .meeting(meeting, syncUp: syncUp):`                  | Keeps the label                       |
 
 The one file left is a test file with a byte order mark that swift-format drops or keeps depending on whether anything else changes; this crate gives the same result over the whole run. The comments and the code of every file are compared before and after, so a case that is not in this list leaves the file as it is too.
 
@@ -446,8 +477,6 @@ The examples of the documentation of each finished rule, with the result of the 
 
 ### Not comparable
 
-The official Linux binary cannot run `statement_position`, `custom_rules` and six opt-in rules, because they ask for SourceKit there: `indentation_width`, `literal_expression_end_indentation`, `multiline_function_chains`, `multiline_parameters_brackets`, `vertical_whitespace_closing_braces` and `vertical_whitespace_opening_braces`. They follow the documentation here, and agree with every marked example of it.
-
 The five analyzer rules (`capture_variable`, `explicit_self`, `typesafe_array_init`, `unused_declaration`, `unused_import`) need the Swift compiler and only run in `swiftlint analyze`. They are not ported.
 
 ### Known small differences of this crate
@@ -457,6 +486,7 @@ None of these occur in the files compared above.
 - `expiring_todo` compares dates with the current day in UTC, SwiftLint with the day of the local time zone.
 - `sorted_enum_cases` and `sorted_imports` may order names with characters outside ASCII in another way.
 - A quoted `"yes"` or `"no"` counts as a boolean option; SwiftLint rejects it and uses the default options of the rule.
+- In `included`, `?` and `[!x]` match a letter outside ASCII; SwiftLint reads bytes on Linux and does not.
 - A negative limit, such as `warning: -1`, gives a warning and the default options; SwiftLint accepts it.
 
 ## Next

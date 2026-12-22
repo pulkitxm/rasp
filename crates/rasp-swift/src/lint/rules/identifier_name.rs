@@ -110,17 +110,20 @@ fn check_function(
 ) {
     let modifiers = function.modifiers();
     let name = function.name().text();
-    let is_operator = OPERATORS
-        .into_iter()
-        .chain(additional_operators.iter().map(String::as_str))
-        .any(|operator| name.starts_with(operator));
-    if is_operator || has_modifier(modifiers, Keyword::Override) || options.excludes(name) {
+    let is_operator = |name: &str| {
+        OPERATORS
+            .into_iter()
+            .chain(additional_operators.iter().map(String::as_str))
+            .any(|operator| name.starts_with(operator))
+    };
+    if is_operator(name) || has_modifier(modifiers, Keyword::Override) || options.excludes(name) {
         return;
     }
     let visible = visible(name, Some(modifiers));
     if visible != "_"
         && let Some(severity) = options.case_severity(visible)
         && starts_as_type_name(visible)
+        && !is_operator(visible)
     {
         report.at_with(
             function.name().start_position(),
@@ -242,5 +245,16 @@ mod tests {
     fn letters_outside_of_the_basic_plane_are_alphanumeric() {
         let source = "let a\u{1d44e}b = 1, a\u{1d6c1}b = 1, a\u{1f914}b = 1";
         assert_eq!(findings("identifier_name", "", source), ["1:15", "1:25"]);
+    }
+
+    #[test]
+    fn a_sentence_that_begins_like_an_operator_is_allowed() {
+        let allowed = "func `.taskLocal trait`() {}\nfunc `-x y`() {}";
+        assert_eq!(
+            findings("identifier_name", "", allowed),
+            Vec::<String>::new()
+        );
+        let source = "func `Task local trait`() {}\nfunc `9 lives`() {}";
+        assert_eq!(findings("identifier_name", "", source), ["1:6", "2:6"]);
     }
 }

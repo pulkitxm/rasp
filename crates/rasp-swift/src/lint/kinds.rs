@@ -372,8 +372,8 @@ fn is_thrown_by_type(name: Syntax<'_>) -> bool {
 fn ranges_of_comment(comment: &Comment<'_>) -> Vec<KindRange> {
     let text = comment.text;
     let mut parts = Vec::new();
-    let kind = if text.starts_with("///") {
-        doc_parts(text, 3, &text[3..], &mut parts);
+    let kind = if let Some(line) = text.strip_prefix("///") {
+        doc_parts(text, 3, line, &mut parts);
         Kind::DocComment
     } else if let Some(body) = text.strip_prefix("/**") {
         let body = body.strip_suffix("*/").unwrap_or_default();
