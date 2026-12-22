@@ -68,8 +68,8 @@ use crate::{
         separated::FormatSeparatedIter,
         token::number::{format_number_token, format_trimmed_number, is_simple_number},
         trivia::{
-            FormatLeadingComments, FormatTrailingComments, format_leading_comments,
-            format_trailing_comments,
+            FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments,
+            format_leading_comments, format_trailing_comments,
         },
     },
     options::{FormatTrailingCommas, Semicolons, TrailingSeparator},
@@ -1520,7 +1520,18 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeOperator<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [self.element_type(), "[]"]);
+        write!(f, FormatNodeWithoutTrailingComments(&self.element_type()));
+        let comments = f.context().comments().comments_before(self.span.end);
+        // A `[` on a later line than the element type does not continue the type.
+        if comments.iter().any(Comment::is_multiline_block) {
+            write!(f, "[");
+            for comment in comments {
+                write!(f, FormatCommentBeforeContent::new(comment));
+            }
+            write!(f, "]");
+        } else {
+            write!(f, [FormatTrailingComments::Comments(comments), "[]"]);
+        }
     }
 }
 
