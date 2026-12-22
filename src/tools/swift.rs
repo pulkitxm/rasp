@@ -1,14 +1,15 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::relative::Relative;
 use super::tool_key::Key;
-use super::{Found, run_tool};
+use super::{Crashed, Found, run_tool};
 use crate::diagnostic::Severity;
 
 pub(crate) static SWIFTLINT: Tool = Tool {
@@ -162,18 +163,11 @@ fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     for chunk in files.chunks(256) {
-        let mut args = vec!["--fix".to_owned(), "--quiet".to_owned()];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_tool(
-            &SWIFTLINT,
-            &args,
-            None,
-            Some(root),
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.status.code().is_none_or(|code| code > 2) {
-            bail!("swiftlint --fix failed: {}", failure(&output.stderr));
-        }
+        let rels: Vec<String> = chunk
+            .iter()
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        fix_files(root, &rels)?;
     }
     Ok(files
         .iter()
@@ -182,8 +176,39 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         .count())
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    lint_with(root, files, None)
+fn fix_files(root: &Path, rels: &[String]) -> Result<()> {
+    let mut args = vec!["--fix".to_owned(), "--quiet".to_owned()];
+    args.extend_from_slice(rels);
+    let output = run_tool(
+        &SWIFTLINT,
+        &args,
+        None,
+        Some(root),
+        crate::child::Limits::per_file(rels.len()),
+    )?;
+    if crashed(&output) {
+        if rels.len() > 1 {
+            let (first, second) = rels.split_at(rels.len().div_ceil(2));
+            fix_files(root, first)?;
+            fix_files(root, second)?;
+        }
+        return Ok(());
+    }
+    if output.status.code().is_none_or(|code| code > 2) {
+        bail!("swiftlint --fix failed: {}", failure(&output.stderr));
+    }
+    Ok(())
+}
+
+fn crashed(output: &Output) -> bool {
+    output
+        .status
+        .code()
+        .is_none_or(|code| !(0..=255).contains(&code))
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    super::lint_batches(SWIFTLINT.name, root, files, |rels| check(root, rels, None))
 }
 
 pub(crate) fn lint_with(
@@ -193,30 +218,51 @@ pub(crate) fn lint_with(
 ) -> Result<Vec<Found>> {
     let mut found = Vec::new();
     for chunk in files.chunks(256) {
-        let mut args = vec![
-            "lint".to_owned(),
-            "--reporter".to_owned(),
-            "json".to_owned(),
-            "--quiet".to_owned(),
-        ];
-        if let Some(config) = config {
-            args.push("--config".to_owned());
-            args.push(config.display().to_string());
-        }
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_tool(
-            &SWIFTLINT,
-            &args,
-            None,
-            Some(root),
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.stdout.is_empty() && output.status.code().is_none_or(|code| code > 2) {
-            bail!("swiftlint failed: {}", failure(&output.stderr));
-        }
-        found.extend(findings(root, &output.stdout)?);
+        let rels: Vec<String> = chunk
+            .iter()
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        found.extend(check(root, &rels, config)?);
     }
     Ok(found)
+}
+
+fn crash(mut output: Output) -> String {
+    output.stderr = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter(|line| !line.starts_with("warning: "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into_bytes();
+    super::reason(&output)
+}
+
+fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Found>> {
+    let mut args = vec![
+        "lint".to_owned(),
+        "--reporter".to_owned(),
+        "json".to_owned(),
+        "--quiet".to_owned(),
+    ];
+    if let Some(config) = config {
+        args.push("--config".to_owned());
+        args.push(config.display().to_string());
+    }
+    args.extend_from_slice(rels);
+    let output = run_tool(
+        &SWIFTLINT,
+        &args,
+        None,
+        Some(root),
+        crate::child::Limits::per_file(rels.len()),
+    )?;
+    if crashed(&output) {
+        return Err(Crashed(crash(output)).into());
+    }
+    if output.stdout.is_empty() && !output.status.success() {
+        bail!("swiftlint failed: {}", failure(&output.stderr));
+    }
+    findings(root, &output.stdout)
 }
 
 #[cfg(test)]
