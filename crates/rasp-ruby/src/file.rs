@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use crate::alignment::string_ranges;
 use crate::ast::{Node, Tree};
+use crate::cover::Cover;
 use crate::kind::Kind;
 use crate::rewriter::Ranged;
 use crate::source::{Range, RubyStr, Source, is_space};
@@ -131,7 +132,10 @@ pub struct SourceFile<'a> {
     associated: OnceCell<HashMap<u32, Vec<usize>>>,
     lexed: OnceCell<Vec<Token>>,
     variables: OnceCell<Variables<'a>>,
-    string_ranges: OnceCell<Vec<Range<'a>>>,
+    string_ranges: OnceCell<Cover>,
+    documents: OnceCell<Vec<Range<'a>>>,
+    next_code_lines: OnceCell<Vec<Option<usize>>>,
+    statements: OnceCell<HashMap<usize, (usize, Node<'a>)>>,
 }
 
 crate::regexes! {
@@ -180,6 +184,9 @@ impl<'a> SourceFile<'a> {
             lexed: OnceCell::new(),
             variables: OnceCell::new(),
             string_ranges: OnceCell::new(),
+            documents: OnceCell::new(),
+            next_code_lines: OnceCell::new(),
+            statements: OnceCell::new(),
         }
     }
 
@@ -248,7 +255,18 @@ impl<'a> SourceFile<'a> {
         self.line(line).indentation()
     }
 
-    pub(crate) fn string_ranges(&self) -> &[Range<'a>] {
+    pub(crate) fn has_document_comment_within(&self, range: Range<'a>) -> bool {
+        let documents = self.documents.get_or_init(|| {
+            let documents = self.comments.iter().filter(|c| c.is_document());
+            documents.map(|comment| comment.range).collect()
+        });
+        let next = documents.partition_point(|document| document.begin < range.begin);
+        documents
+            .get(next)
+            .is_some_and(|document| range.contains(*document))
+    }
+
+    pub(crate) fn string_ranges(&self) -> &Cover {
         self.string_ranges
             .get_or_init(|| self.root.map(string_ranges).unwrap_or_default())
     }
@@ -380,6 +398,40 @@ impl<'a> SourceFile<'a> {
             lines
         });
         !lines.get(line).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn code_line_from(&self, line: usize) -> Option<usize> {
+        let lines = self.next_code_lines.get_or_init(|| {
+            let mut lines = vec![None; self.line_count + 1];
+            let mut next = None;
+            for line in (1..=self.line_count).rev() {
+                if !self.is_comment_only_line(line) {
+                    next = Some(line);
+                } else if self.line(line).is_blank() {
+                    next = None;
+                }
+                lines[line] = next;
+            }
+            lines
+        });
+        lines.get(line).copied().flatten()
+    }
+
+    pub(crate) fn statement_at_line(&self, line: usize) -> Option<Node<'a>> {
+        let statements = self.statements.get_or_init(|| {
+            let mut statements: HashMap<usize, (usize, Node<'a>)> = HashMap::new();
+            for node in self.root.into_iter().flat_map(Node::each_node) {
+                if node.expr().is_some() && !node.is(Kind::Begin) {
+                    let last = node.last_line();
+                    let longest = statements.entry(node.first_line()).or_insert((last, node));
+                    if last > longest.0 {
+                        *longest = (last, node);
+                    }
+                }
+            }
+            statements
+        });
+        statements.get(&line).map(|(_, node)| *node)
     }
 
     #[must_use]

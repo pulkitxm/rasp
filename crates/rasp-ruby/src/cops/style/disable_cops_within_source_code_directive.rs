@@ -1,7 +1,6 @@
 use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::directive::Directive;
-use crate::file::Comment;
 use crate::rewriter::Corrector;
 use crate::ruby_regex::Regexp;
 use crate::source::RubyStr;
@@ -61,18 +60,6 @@ fn is_listed(names: &[String], cop: &str) -> bool {
     names
         .iter()
         .any(|name| name == cop || Some(name.as_str()) == department)
-}
-
-fn matching_pop<'a>(cx: &Cx<'a>, push: Comment<'a>) -> Option<Comment<'a>> {
-    let mut pushes = Vec::new();
-    for directive in &cx.comment_config.directives {
-        if directive.is_push() {
-            pushes.push(directive.comment);
-        } else if directive.is_pop() && pushes.pop().is_some_and(|p| p.range == push.range) {
-            return Some(directive.comment);
-        }
-    }
-    None
 }
 
 fn without_first(text: &str, regexp: &Regexp) -> String {
@@ -163,9 +150,8 @@ impl<'a> Cop<'a> for DisableCopsWithinSourceCodeDirective {
                     return;
                 }
                 fix.replace(directive.comment, "");
-                let pop = directive.is_push().then_some(directive.comment);
-                if let Some(pop) = pop.and_then(|push| matching_pop(cx, push)) {
-                    fix.replace(pop, "");
+                if let Some(pop) = cx.comment_config.matching_pop(directive) {
+                    fix.replace(pop.comment, "");
                 }
             });
         }

@@ -130,11 +130,7 @@ impl<'a> Receiver<'a> {
             }
             pending.extend(evaluated_parts(node));
             if is_reached_in_sequence(node) {
-                pending.extend(
-                    node.left_siblings()
-                        .into_iter()
-                        .filter_map(|sibling| sibling.node()),
-                );
+                pending.extend(node.left_siblings().filter_map(|sibling| sibling.node()));
             }
             pending.extend(node.parent());
         }

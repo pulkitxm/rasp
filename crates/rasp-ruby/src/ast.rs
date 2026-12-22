@@ -1,6 +1,7 @@
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
+use crate::cops::shared::visibility_help::Visibility;
 use crate::kind::Kind;
 use crate::source::{Range, Source};
 
@@ -75,6 +76,7 @@ pub struct Tree<'s> {
     pub(crate) locs: Vec<(LocKey, u32, u32)>,
     pub(crate) root: Option<u32>,
     pub(crate) ambiguous: Vec<(u32, u32)>,
+    pub(crate) visibility: Visibility,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -295,6 +297,10 @@ impl<'a> Node<'a> {
         self.id
     }
 
+    pub(crate) fn visibility(self) -> &'a Visibility {
+        &self.tree.visibility
+    }
+
     #[must_use]
     pub const fn src(self) -> &'a Source {
         self.tree.src
@@ -407,21 +413,23 @@ impl<'a> Node<'a> {
         }
     }
 
-    #[must_use]
-    pub fn left_siblings(self) -> Vec<Child<'a>> {
-        self.parent().map_or_else(Vec::new, |parent| {
-            parent.children().take(self.data().index as usize).collect()
-        })
+    pub fn left_siblings(self) -> impl DoubleEndedIterator<Item = Child<'a>> + ExactSizeIterator {
+        self.siblings(0, self.sibling_index().unwrap_or(0))
     }
 
-    #[must_use]
-    pub fn right_siblings(self) -> Vec<Child<'a>> {
-        self.parent().map_or_else(Vec::new, |parent| {
-            parent
-                .children()
-                .skip(self.data().index as usize + 1)
-                .collect()
-        })
+    pub fn right_siblings(self) -> impl DoubleEndedIterator<Item = Child<'a>> + ExactSizeIterator {
+        let count = self.parent().map_or(0, Node::child_count);
+        self.siblings(self.sibling_index().map_or(0, |index| index + 1), count)
+    }
+
+    fn siblings(
+        self,
+        from: usize,
+        to: usize,
+    ) -> impl DoubleEndedIterator<Item = Child<'a>> + ExactSizeIterator {
+        let parent = self.parent().unwrap_or(self);
+        let start = parent.data().children.0 as usize;
+        (start + from..start + to).map(move |at| parent.slot(at))
     }
 
     pub fn ancestors(self) -> impl Iterator<Item = Node<'a>> {

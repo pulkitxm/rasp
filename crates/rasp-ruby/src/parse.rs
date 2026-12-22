@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::{mem, slice};
 
@@ -9,6 +10,7 @@ use lib_ruby_parser::{
 };
 
 use crate::ast::{LocKey as L, NO_PARENT, NodeData, Slot, Tree};
+use crate::cops::shared::visibility_help::Visibility;
 use crate::encoding;
 use crate::kind::Kind as K;
 use crate::number;
@@ -35,9 +37,9 @@ impl Parsed<'_> {
     }
 }
 
-pub const MAX_NESTING: usize = 1000;
-
 type Span = (u32, u32);
+
+pub const MAX_NESTING: usize = 1000;
 
 struct Convert<'s> {
     src: &'s Source,
@@ -46,7 +48,7 @@ struct Convert<'s> {
     slots: Vec<Slot>,
     locs: Vec<(L, u32, u32)>,
     words: bool,
-    heredocs: Vec<(usize, usize)>,
+    heredocs: BTreeSet<(usize, usize)>,
     version: u16,
     inherited_then: Option<Span>,
     error: Option<SyntaxError>,
@@ -75,8 +77,7 @@ fn regexp_problem(text: &[u8], regexp: &nodes::Regexp, version: u16) -> Option<S
 }
 
 fn too_deep() -> SyntaxError {
-    let problem = format!("nested more than {MAX_NESTING} levels deep");
-    SyntaxError::new((0, 1), problem)
+    SyntaxError::new((0, 1), format!("nested more than {MAX_NESTING} levels deep"))
 }
 
 #[must_use]
@@ -158,15 +159,18 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
     if is_too_deep || !errors.is_empty() {
         std::mem::forget(result.ast);
     }
+    let mut tree = Tree {
+        src,
+        nodes: convert.nodes,
+        slots: convert.slots,
+        locs: convert.locs,
+        root,
+        ambiguous,
+        visibility: Visibility::default(),
+    };
+    tree.visibility = Visibility::new(tree.root());
     Parsed {
-        tree: Tree {
-            src,
-            nodes: convert.nodes,
-            slots: convert.slots,
-            locs: convert.locs,
-            root,
-            ambiguous,
-        },
+        tree,
         tokens,
         comments,
         errors,
@@ -285,7 +289,7 @@ impl<'s> Convert<'s> {
             slots: Vec::new(),
             locs: Vec::new(),
             words: false,
-            heredocs: Vec::new(),
+            heredocs: BTreeSet::new(),
             version,
             inherited_then: None,
             error: None,
@@ -2032,11 +2036,7 @@ impl<'s> Convert<'s> {
     fn gap(&self, begin: usize, end: usize, out: &mut Vec<Result<(usize, usize), Slot>>) {
         let mut at = begin;
         while at < end {
-            let hole = self
-                .heredocs
-                .iter()
-                .filter(|hole| hole.0 >= at && hole.0 < end)
-                .min();
+            let hole = self.heredocs.range((at, 0)..(end, 0)).next();
             let stop = hole.map_or(end, |hole| hole.0);
             if stop > at {
                 out.push(Ok((at, stop)));
@@ -2047,7 +2047,7 @@ impl<'s> Convert<'s> {
 
     fn heredoc(&mut self, kind: K, parts: &[Ast], body: &Loc, end: &Loc, expr: &Loc) -> Slot {
         let mut begin = body.begin;
-        while let Some(before) = self.heredocs.iter().find(|region| region.0 == begin) {
+        while let Some(before) = self.heredocs.range((begin, 0)..(begin + 1, 0)).next() {
             begin = before.1;
         }
         let body = Loc {
@@ -2098,7 +2098,7 @@ impl<'s> Convert<'s> {
                 children.push(self.piece(piece.begin, piece.end, value));
             }
         }
-        self.heredocs.push((body.begin, end.end + 1));
+        self.heredocs.insert((body.begin, end.end + 1));
         let body = Loc {
             begin: body_begin,
             end: body.end,
@@ -2173,16 +2173,18 @@ impl<'s> Convert<'s> {
         let text = self.src.text.as_bytes();
         let mut level: Option<usize> = None;
         let mut at = body.begin;
+        let mut parts = parts
+            .iter()
+            .filter(|part| !matches!(part, Ast::Str(_)))
+            .map(Ast::expression)
+            .peekable();
         while at < body.end {
             let stop = text[at..body.end]
                 .iter()
                 .position(|&b| b == b'\n')
                 .map_or(body.end, |i| at + i);
-            let inside = parts.iter().any(|part| {
-                !matches!(part, Ast::Str(_))
-                    && part.expression().begin < at
-                    && at < part.expression().end
-            });
+            while parts.next_if(|part| part.end <= at).is_some() {}
+            let inside = parts.peek().is_some_and(|part| part.begin < at);
             let continued = self.version < 33
                 && mode.interpolate
                 && at > body.begin

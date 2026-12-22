@@ -1,47 +1,73 @@
-use crate::ast::{Child, Node};
+use std::collections::HashMap;
+
+use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Casgn],
-    make: |_| Box::new(UselessConstantScoping),
+    make: |_| Box::<UselessConstantScoping<'_>>::default(),
     ..CopDef::new("Lint/UselessConstantScoping")
 };
 
-struct UselessConstantScoping;
+#[derive(Default)]
+struct Siblings<'a> {
+    is_after_private: Vec<bool>,
+    private: HashMap<&'a str, usize>,
+}
+
+#[derive(Default)]
+struct UselessConstantScoping<'a> {
+    siblings: HashMap<u32, Siblings<'a>>,
+}
 
 const MSG: &str = "Useless `private` access modifier for constant scope.";
 
-fn is_after_private(node: Node<'_>) -> bool {
-    node.left_siblings()
-        .into_iter()
-        .rev()
-        .filter_map(Child::node)
-        .find(|sibling| sibling.is_bare_access_modifier())
-        .is_some_and(|modifier| modifier.is_command("private"))
-}
-
-fn is_name(node: Node<'_>, name: &str) -> bool {
-    match node.kind() {
-        Kind::Sym => node.sym(0) == Some(name),
-        Kind::Str => node.str_value() == Some(name),
-        _ => false,
+fn name(argument: Node<'_>) -> Option<&str> {
+    match argument.kind() {
+        Kind::Sym => argument.sym(0),
+        Kind::Str => argument.str_value(),
+        _ => None,
     }
 }
 
-fn is_private_constant(node: Node<'_>) -> bool {
-    node.right_siblings()
-        .into_iter()
-        .filter_map(Child::node)
-        .filter(|sibling| sibling.is(Kind::Send) && sibling.is_command("private_constant"))
-        .flat_map(Node::arguments)
-        .any(|argument| is_name(argument, node.short_name()))
+impl<'a> Siblings<'a> {
+    fn new(parent: Node<'a>) -> Self {
+        let mut siblings = Self::default();
+        let mut is_private = false;
+        for (index, child) in parent.children().enumerate() {
+            siblings.is_after_private.push(is_private);
+            let Some(node) = child.node() else {
+                continue;
+            };
+            if node.is_bare_access_modifier() {
+                is_private = node.is_command("private");
+            }
+            if node.is(Kind::Send) && node.is_command("private_constant") {
+                let names = node.arguments().into_iter().filter_map(name);
+                siblings.private.extend(names.map(|name| (name, index)));
+            }
+        }
+        siblings
+    }
+
+    fn is_scoped_in_vain(&self, node: Node<'a>, index: usize) -> bool {
+        let is_private_constant = || {
+            let last = self.private.get(node.short_name());
+            last.is_some_and(|last| *last > index)
+        };
+        self.is_after_private.get(index) == Some(&true) && !is_private_constant()
+    }
 }
 
-impl<'a> Cop<'a> for UselessConstantScoping {
+impl<'a> Cop<'a> for UselessConstantScoping<'a> {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
-        if is_after_private(node)
-            && !is_private_constant(node)
+        let Some((parent, index)) = node.parent().zip(node.sibling_index()) else {
+            return;
+        };
+        let siblings = self.siblings.entry(parent.id());
+        let siblings = siblings.or_insert_with(|| Siblings::new(parent));
+        if siblings.is_scoped_in_vain(node, index)
             && !node.expression().is_some_and(Node::is_class_constructor)
         {
             cx.offense(node, MSG);

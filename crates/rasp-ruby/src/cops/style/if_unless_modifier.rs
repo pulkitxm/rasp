@@ -30,7 +30,6 @@ fn is_undefined_argument(node: Node<'_>, defined: Node<'_>) -> bool {
             Kind::Send => true,
             Kind::Lvar => !node
                 .left_siblings()
-                .into_iter()
                 .filter_map(|sibling| sibling.node())
                 .any(|sibling| sibling.is(Kind::Lvasgn) && sibling.sym(0) == argument.sym(0)),
             _ => false,

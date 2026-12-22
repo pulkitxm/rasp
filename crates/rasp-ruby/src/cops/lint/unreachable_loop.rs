@@ -105,7 +105,7 @@ impl UnreachableLoop {
 
     fn is_after_continue<'a>(&self, cx: &Cx<'a>, statement: Node<'a>) -> bool {
         let siblings = statement.left_siblings();
-        siblings.into_iter().filter_map(Child::node).any(|sibling| {
+        siblings.filter_map(Child::node).any(|sibling| {
             !sibling.kind().is_loop()
                 && !self.is_loop_method(cx, sibling)
                 && sibling.descendants_of(CONTINUE_KEYWORDS).next().is_some()

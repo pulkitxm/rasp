@@ -20,7 +20,6 @@ fn inherits_sibling_exception(class: Node<'_>, parent: Node<'_>) -> bool {
     !parent.is_absolute_const()
         && class
             .left_siblings()
-            .into_iter()
             .filter_map(|sibling| sibling.node())
             .filter(|sibling| sibling.is_any(&[Kind::Class, Kind::Module, Kind::Sclass]))
             .filter_map(|sibling| sibling.node(0))

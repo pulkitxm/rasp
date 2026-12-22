@@ -1,3 +1,7 @@
+use std::collections::HashMap;
+
+use indexmap::IndexMap;
+
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
@@ -13,13 +17,17 @@ pub static COP: CopDef = CopDef {
         "Style/SingleLineMethods",
         "Style/SuperWithArgsParentheses",
     ],
-    make: |_| Box::new(Semicolon),
+    make: |_| Box::<Semicolon<'_>>::default(),
     ..CopDef::new("Style/Semicolon")
 };
 
 const MESSAGE: &str = "Do not use semicolons to terminate expressions.";
 
-struct Semicolon;
+#[derive(Default)]
+struct Semicolon<'a> {
+    semicolons: Option<HashMap<usize, Vec<Range<'a>>>>,
+    heredoc_ends: Option<HashMap<usize, usize>>,
+}
 
 fn semicolon_and_previous(tokens: &[Token]) -> Option<(Token, Option<Token>)> {
     let from_end = |index: usize| {
@@ -112,15 +120,40 @@ fn correct_terminator<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, previous: Option
     }
 }
 
-fn is_after_heredoc_start(cx: &Cx<'_>, semicolon: Range<'_>) -> bool {
-    cx.root.into_iter().flat_map(Node::descendants).any(|node| {
-        node.is_heredoc()
-            && node.first_line() == semicolon.line()
-            && node.end_pos() <= semicolon.begin_pos()
-    })
+fn first_heredoc_ends(cx: &Cx<'_>) -> HashMap<usize, usize> {
+    let mut ends = HashMap::new();
+    let nodes = cx.root.into_iter().flat_map(Node::descendants);
+    for heredoc in nodes.filter(|node| node.is_heredoc()) {
+        let end = heredoc.end_pos();
+        let first = ends.entry(heredoc.first_line()).or_insert(end);
+        *first = end.min(*first);
+    }
+    ends
 }
 
-impl<'a> Cop<'a> for Semicolon {
+fn semicolons_by_line<'a>(cx: &Cx<'a>) -> HashMap<usize, Vec<Range<'a>>> {
+    let mut lines: HashMap<_, Vec<_>> = HashMap::new();
+    for token in cx
+        .lexed_tokens()
+        .iter()
+        .filter(|token| token.is_semicolon())
+    {
+        let ranges = lines.entry(cx.token_line(token)).or_default();
+        ranges.push(token.range(cx.src));
+    }
+    lines
+}
+
+fn shared_lines(node: Node<'_>) -> Vec<usize> {
+    let mut lines: IndexMap<usize, usize> = IndexMap::new();
+    for child in node.child_nodes() {
+        *lines.entry(child.last_line()).or_default() += 1;
+    }
+    let shared = lines.into_iter().filter(|(_, count)| *count > 1);
+    shared.map(|(line, _)| line).collect()
+}
+
+impl<'a> Cop<'a> for Semicolon<'a> {
     fn on_new_investigation(&mut self, cx: &Cx<'a>) {
         if cx.root.is_none() || !cx.src.raw.contains(';') {
             return;
@@ -144,18 +177,18 @@ impl<'a> Cop<'a> for Semicolon {
         {
             return;
         }
-        let lines: Vec<_> = node.child_nodes().map(Node::last_line).collect();
-        for (index, line) in lines.iter().enumerate() {
-            if lines[..index].contains(line) || !lines[index + 1..].contains(line) {
-                continue;
-            }
-            for token in cx.lexed_tokens() {
-                if !token.is_semicolon() || cx.token_line(token) != *line {
-                    continue;
-                }
-                let range = token.range(cx.src);
+        let semicolons = self
+            .semicolons
+            .get_or_insert_with(|| semicolons_by_line(cx));
+        let heredoc_ends = self
+            .heredoc_ends
+            .get_or_insert_with(|| first_heredoc_ends(cx));
+        for line in shared_lines(node) {
+            for &range in semicolons.get(&line).into_iter().flatten() {
+                let end = heredoc_ends.get(&range.line());
+                let is_after_heredoc = end.is_some_and(|end| *end <= range.begin_pos());
                 cx.add(range, MESSAGE, |fix| {
-                    if !is_after_heredoc_start(cx, range) {
+                    if !is_after_heredoc {
                         fix.replace(range, "\n");
                     }
                 });

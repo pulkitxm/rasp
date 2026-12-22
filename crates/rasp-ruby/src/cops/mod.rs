@@ -7,7 +7,7 @@ mod migration;
 mod names;
 mod naming;
 mod security;
-mod shared;
+pub(crate) mod shared;
 mod style;
 
 use crate::cop::CopDef;

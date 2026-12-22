@@ -1,10 +1,9 @@
-use std::borrow::Cow;
-
 use crate::ast::{LocKey, Node};
 use crate::cop::Cx;
+use crate::cover::Cover;
 use crate::rewriter::{Corrector, Ranged};
 use crate::source::{Range, RubyStr, is_space};
-use crate::util::{display_column, is_blank, is_within, signed, spaces};
+use crate::util::{display_column, is_blank, signed, spaces};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Base {
@@ -119,7 +118,7 @@ pub fn check_alignment<'a>(cx: &Cx<'a>, items: &[Node<'a>], base: Base, message:
     });
 }
 
-pub(crate) fn string_ranges<'a>(node: Node<'a>) -> Vec<Range<'a>> {
+pub(crate) fn string_ranges(node: Node<'_>) -> Cover {
     node.each_node()
         .filter(|n| n.is_any_str())
         .filter_map(|n| {
@@ -149,14 +148,10 @@ pub fn correct_with_tabs<'a>(
     tab_indentation: bool,
 ) {
     let (range, taboo) = match target.into() {
-        Target::Node(node) => (node.range(), Cow::Owned(string_ranges(node))),
-        Target::Range(range) => (range, Cow::Borrowed(cx.string_ranges())),
+        Target::Node(node) => (node.range(), &string_ranges(node)),
+        Target::Range(range) => (range, cx.string_ranges()),
     };
-    if cx
-        .comments
-        .iter()
-        .any(|c| c.is_document() && is_within(c.range, range))
-    {
+    if cx.has_document_comment_within(range) {
         return;
     }
     if cx.is_using_tabs() && !tab_indentation {
@@ -166,9 +161,9 @@ pub fn correct_with_tabs<'a>(
     let mut begin = range.begin_pos();
     for line in range.source().split_inclusive('\n') {
         if cx.is_using_tabs() {
-            correct_tab_line(cx, fix, src.line_range(src.line_of(begin)), delta, &taboo);
+            correct_tab_line(cx, fix, src.line_range(src.line_of(begin)), delta, taboo);
         } else {
-            correct_line(fix, range, begin, delta, &taboo);
+            correct_line(fix, range, begin, delta, taboo);
         }
         begin += line.char_len();
     }
@@ -179,7 +174,7 @@ fn correct_line<'a>(
     range: Range<'a>,
     begin: usize,
     delta: i64,
-    taboo: &[Range<'a>],
+    taboo: &Cover,
 ) {
     let src = range.src;
     let size = usize::try_from(delta.unsigned_abs()).unwrap_or(0);
@@ -190,7 +185,7 @@ fn correct_line<'a>(
     } else {
         src.range(begin.saturating_sub(size), begin)
     };
-    if taboo.iter().any(|&t| is_within(line, t)) {
+    if taboo.contains_range(line) {
         return;
     }
     if delta > 0 && src.char(begin) != Some('\n') {
@@ -205,7 +200,7 @@ fn correct_tab_line<'a>(
     fix: &mut Corrector<'a>,
     line: Range<'a>,
     delta: i64,
-    taboo: &[Range<'a>],
+    taboo: &Cover,
 ) {
     let text = line.source();
     let leading = text.chars().take_while(|&c| is_blank(c)).count();
@@ -213,7 +208,7 @@ fn correct_tab_line<'a>(
         return;
     }
     let range = line.resize(leading);
-    if taboo.iter().any(|&t| is_within(range, t)) {
+    if taboo.contains_range(range) {
         return;
     }
     let width = cx

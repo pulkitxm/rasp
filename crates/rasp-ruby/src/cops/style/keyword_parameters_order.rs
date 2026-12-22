@@ -50,7 +50,6 @@ impl<'a> Cop<'a> for KeywordParametersOrder {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         let required: Vec<_> = node
             .right_siblings()
-            .into_iter()
             .filter_map(|sibling| sibling.node())
             .filter(|sibling| sibling.is(Kind::Kwarg))
             .collect();

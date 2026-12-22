@@ -10,11 +10,17 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     methods: &["require", "require_relative"],
     autocorrect: true,
-    make: |_| Box::new(RequireOrder),
+    make: |_| Box::<RequireOrder<'_>>::default(),
     ..CopDef::new("Style/RequireOrder")
 };
 
-struct RequireOrder;
+#[derive(Default)]
+struct RequireOrder<'a> {
+    list: Option<(u32, &'a str)>,
+    next: usize,
+    seen_to: usize,
+    highest: Vec<(&'a [u8], Node<'a>)>,
+}
 
 fn is_block_form(node: Node<'_>) -> bool {
     node.is(Kind::If) && !node.is_modifier_form()
@@ -52,33 +58,52 @@ fn name(node: Node<'_>) -> Option<&[u8]> {
         .and_then(|first| first.child(0).bytes())
 }
 
-fn previous_older_sibling(node: Node<'_>) -> Option<Node<'_>> {
-    let mut oldest = None;
-    let own = name(node);
-    for sibling in statement(node).left_siblings().into_iter().rev() {
-        let Some(sibling) = sibling.node() else {
-            continue;
-        };
-        let Some(other) = required(sibling).filter(|other| {
+impl<'a> RequireOrder<'a> {
+    fn add(&mut self, cx: &Cx<'a>, method: &str, sibling: Node<'a>) {
+        let found = required(sibling).filter(|other| {
             other.is(Kind::Send)
-                && other.is_method(node.method_name())
+                && other.is_method(method)
                 && other.has_arguments()
                 && other.receiver().is_none()
-        }) else {
-            break;
+        });
+        let Some((other, name)) = found.and_then(|other| Some((other, name(other)?))) else {
+            self.highest.clear();
+            return;
         };
-        let between = other.range().join(node.range().end());
-        let (Some(own), Some(other)) = (own, name(other)) else {
-            break;
-        };
-        if between.source().contains("\n\n") {
-            break;
+        let begin = other.begin_pos();
+        if cx.src.slice(self.seen_to, begin).contains("\n\n") {
+            self.highest.clear();
         }
-        if own < other {
-            oldest = Some(sibling);
+        self.seen_to = begin;
+        if self.highest.last().is_none_or(|(last, _)| *last < name) {
+            self.highest.push((name, sibling));
         }
     }
-    oldest
+
+    fn previous_older_sibling(&mut self, cx: &Cx<'a>, node: Node<'a>) -> Option<Node<'a>> {
+        let statement = statement(node);
+        let (parent, index) = statement.parent().zip(statement.sibling_index())?;
+        let list = Some((parent.id(), node.method_name()));
+        if self.list != list || self.next > index {
+            *self = Self {
+                list,
+                ..Self::default()
+            };
+        }
+        for sibling in (self.next..index).filter_map(|index| parent.node(index)) {
+            self.add(cx, node.method_name(), sibling);
+        }
+        self.next = index;
+        let own = name(node)?;
+        let oldest = self.highest.partition_point(|(name, _)| *name <= own);
+        self.highest
+            .get(oldest)
+            .filter(|_| {
+                let between = cx.src.slice(self.seen_to, node.end_pos());
+                !between.contains("\n\n")
+            })
+            .map(|(_, sibling)| *sibling)
+    }
 }
 
 fn has_own_lines(node: Node<'_>) -> bool {
@@ -101,12 +126,12 @@ fn move_before<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, moved: Node<'a>, siblin
     fix.insert_before(target.begin(), source);
 }
 
-impl<'a> Cop<'a> for RequireOrder {
+impl<'a> Cop<'a> for RequireOrder<'a> {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         if !node.has_arguments() || node.parent().is_none_or(is_block_form) {
             return;
         }
-        let Some(sibling) = previous_older_sibling(node) else {
+        let Some(sibling) = self.previous_older_sibling(cx, node) else {
             return;
         };
         let message = format!("Sort `{}` in alphabetical order.", node.method_name());

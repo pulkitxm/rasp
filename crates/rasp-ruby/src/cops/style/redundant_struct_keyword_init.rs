@@ -66,7 +66,6 @@ impl<'a> Cop<'a> for RedundantStructKeywordInit {
             cx.add(pair, message, |fix| {
                 let has_double_splat_before = pair
                     .left_siblings()
-                    .iter()
                     .any(|left| left.node().is_some_and(|left| !left.is(Kind::Pair)));
                 if !is_emptying {
                     fix.remove(range_within_hash(pair));

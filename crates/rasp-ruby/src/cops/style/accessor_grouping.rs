@@ -80,11 +80,7 @@ fn groupable_siblings<'a>(cx: &Cx<'a>, node: Node<'a>) -> Vec<Node<'a>> {
 }
 
 fn is_grouped_later<'a>(cx: &Cx<'a>, node: Node<'a>) -> bool {
-    let following: Vec<_> = node
-        .right_siblings()
-        .into_iter()
-        .filter_map(Child::node)
-        .collect();
+    let following: Vec<_> = node.right_siblings().filter_map(Child::node).collect();
     following.iter().any(|n| n.is(Kind::Casgn))
         && following.iter().any(|n| is_groupable_sibling(cx, node, *n))
 }

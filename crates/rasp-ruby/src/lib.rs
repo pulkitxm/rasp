@@ -4,6 +4,7 @@ pub mod comment_config;
 pub mod config;
 pub mod cop;
 pub mod cops;
+mod cover;
 pub mod directive;
 pub mod encoding;
 pub mod file;

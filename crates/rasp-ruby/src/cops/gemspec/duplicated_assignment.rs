@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::gemspec_help::{
@@ -23,19 +25,27 @@ fn message(assignment: &str, line: usize) -> String {
 
 impl<'a> Cop<'a> for DuplicatedAssignment {
     fn on_new_investigation(&mut self, cx: &Cx<'a>) {
+        let mut first_equal = HashMap::new();
+        let mut specifications = HashMap::new();
+        for node in cx.root.into_iter().flat_map(Node::each_node) {
+            if specification_variable(node).is_some() {
+                let first = *first_equal.entry(node).or_insert_with(|| node.id());
+                specifications.insert(node.id(), first);
+            }
+        }
+        let specification = |node| {
+            let node = enclosing_specification(node)?;
+            specifications.get(&node.id())
+        };
         let assignments = grouped(assignment_method_declarations(cx), |node| {
-            (enclosing_specification(node), node.method_name())
+            (specification(node), node.method_name())
         });
         for nodes in assignments.values() {
             report_repeated(cx, nodes, |node, line| message(node.method_name(), line));
         }
         let indexed = grouped(indexed_assignment_declarations(cx), |node| {
             let attribute = node.receiver().map(Node::method_name);
-            (
-                enclosing_specification(node),
-                attribute,
-                node.first_argument(),
-            )
+            (specification(node), attribute, node.first_argument())
         });
         for nodes in indexed.values() {
             report_repeated(cx, nodes, |node, line| {

@@ -1,14 +1,19 @@
+use std::collections::{HashMap, HashSet};
+
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Casgn],
-    make: |_| Box::new(ConstantVisibility),
+    make: |_| Box::<ConstantVisibility<'_>>::default(),
     ..CopDef::new("Style/ConstantVisibility")
 };
 
-struct ConstantVisibility;
+#[derive(Default)]
+struct ConstantVisibility<'a> {
+    declared: HashMap<u32, Declared<'a>>,
+}
 
 fn is_in_class_or_module(node: Node<'_>) -> bool {
     node.parent().is_some_and(|parent| match parent.kind() {
@@ -18,37 +23,55 @@ fn is_in_class_or_module(node: Node<'_>) -> bool {
     })
 }
 
-fn declares_visibility(call: Node<'_>, name: &str) -> bool {
-    if !call.is(Kind::Send)
-        || call.receiver().is_some()
-        || !call.is_method_in(&["public_constant", "private_constant"])
-    {
-        return false;
-    }
-    let mut arguments = call.arguments();
-    if let Some(splat) = arguments.first().filter(|arg| arg.is(Kind::Splat)) {
-        match splat.node(0) {
-            Some(array) if array.is(Kind::Array) => arguments = array.child_nodes().collect(),
-            _ => return true,
-        }
-    }
-    arguments.iter().any(|argument| {
-        let value = argument.child(0);
-        match argument.kind() {
-            Kind::Sym => value.sym() == Some(name),
-            Kind::Str => value.str() == Some(name),
-            _ => false,
-        }
-    })
+#[derive(Default)]
+struct Declared<'a> {
+    names: HashSet<&'a str>,
+    is_any: bool,
 }
 
-impl<'a> Cop<'a> for ConstantVisibility {
+fn declared(parent: Node<'_>) -> Declared<'_> {
+    let mut declared = Declared::default();
+    for call in parent.child_nodes() {
+        if !call.is(Kind::Send)
+            || call.receiver().is_some()
+            || !call.is_method_in(&["public_constant", "private_constant"])
+        {
+            continue;
+        }
+        let mut arguments = call.arguments();
+        if let Some(splat) = arguments.first().filter(|arg| arg.is(Kind::Splat)) {
+            match splat.node(0) {
+                Some(array) if array.is(Kind::Array) => arguments = array.child_nodes().collect(),
+                _ => declared.is_any = true,
+            }
+        }
+        let names = arguments
+            .iter()
+            .filter_map(|argument| match argument.kind() {
+                Kind::Sym => argument.child(0).sym(),
+                Kind::Str => argument.child(0).str(),
+                _ => None,
+            });
+        declared.names.extend(names);
+    }
+    declared
+}
+
+impl<'a> ConstantVisibility<'a> {
+    fn declares(&mut self, node: Node<'a>) -> bool {
+        node.parent().is_some_and(|parent| {
+            let entry = self.declared.entry(parent.id());
+            let declared = entry.or_insert_with(|| declared(parent));
+            declared.is_any || declared.names.contains(node.short_name())
+        })
+    }
+}
+
+impl<'a> Cop<'a> for ConstantVisibility<'a> {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         let name = node.short_name();
         if !is_in_class_or_module(node)
-            || node
-                .parent()
-                .is_some_and(|parent| parent.child_nodes().any(|n| declares_visibility(n, name)))
+            || self.declares(node)
             || (cx.config.truthy("IgnoreModules")
                 && node.expression().is_some_and(Node::is_class_constructor))
         {

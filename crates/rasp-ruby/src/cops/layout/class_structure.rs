@@ -3,14 +3,14 @@ use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::empty_lines::is_blank_line;
 use crate::cops::shared::visibility_help::{
-    VISIBILITIES, has_symbol_argument, is_visibility_block, naming_sibling, node_visibility,
+    VISIBILITIES, is_named_by_sibling, is_visibility_block, naming_sibling, node_visibility,
 };
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 use crate::source::Range;
 use crate::util::is_comment_line;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Sclass, Kind::Class],
@@ -70,13 +70,7 @@ fn humanized(node: Node<'_>) -> String {
 fn is_private_constant(node: Node<'_>) -> bool {
     node.is(Kind::Casgn)
         && node.namespace().is_none()
-        && node.parent().is_some_and(|parent| {
-            parent.child_nodes().any(|call| {
-                call.is(Kind::Send)
-                    && call.is_method("private_constant")
-                    && has_symbol_argument(call, node.short_name())
-            })
-        })
+        && is_named_by_sibling(node, node.short_name(), "private_constant")
 }
 
 fn is_dynamic_constant(node: Node<'_>) -> bool {
@@ -149,30 +143,31 @@ fn separators<'a>(cx: &Cx<'a>, moved: &[Node<'a>]) -> Vec<Node<'a>> {
         .collect()
 }
 
-fn collapsing_nodes<'a>(cx: &Cx<'a>, misplaced: &[Misplaced<'a>]) -> Vec<Node<'a>> {
+fn collapsing_nodes<'a>(cx: &Cx<'a>, misplaced: &[Misplaced<'a>]) -> HashSet<Node<'a>> {
     let mut moved = Vec::new();
-    let mut anchors = Vec::new();
+    let mut seen = HashSet::new();
+    let mut anchors = HashSet::new();
     for item in misplaced {
         if item.group.is_empty() || !cx.is_enabled_at(item.node.range()) {
             continue;
         }
         anchors.extend(item.anchor);
         for &node in &item.group {
-            if !moved.contains(&node) {
+            if seen.insert(node) {
                 moved.push(node);
             }
         }
     }
-    let kept = separators(cx, &moved);
-    moved.retain(|node| !anchors.contains(node) && !kept.contains(node));
-    moved
+    anchors.extend(separators(cx, &moved));
+    seen.retain(|node| !anchors.contains(node));
+    seen
 }
 
 fn move_group<'a>(
     cx: &Cx<'a>,
     fix: &mut Corrector<'a>,
     item: &Misplaced<'a>,
-    collapsing: &[Node<'a>],
+    collapsing: &HashSet<Node<'a>>,
 ) -> Option<()> {
     if item.group.is_empty() {
         return Some(());
@@ -277,7 +272,6 @@ impl ClassStructure {
         let is_dependent = self.is_visibility_dependent(node);
         let siblings = node.left_siblings();
         siblings
-            .into_iter()
             .rev()
             .map_while(Child::node)
             .take_while(|&sibling| {
@@ -289,12 +283,9 @@ impl ClassStructure {
 
     fn group<'a>(&self, node: Node<'a>, position: usize) -> Vec<Node<'a>> {
         let siblings = node.right_siblings();
-        let following = siblings
-            .into_iter()
-            .map_while(Child::node)
-            .take_while(|&next| {
-                self.position(next) == Some(position) && !is_dynamic_constant(next)
-            });
+        let following = siblings.map_while(Child::node).take_while(|&next| {
+            self.position(next) == Some(position) && !is_dynamic_constant(next)
+        });
         std::iter::once(node).chain(following).collect()
     }
 

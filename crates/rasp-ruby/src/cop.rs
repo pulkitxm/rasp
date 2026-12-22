@@ -5,6 +5,7 @@ use std::ops::Deref;
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
 use crate::config::{Config, CopConfig};
+use crate::cover::Cover;
 use crate::file::SourceFile;
 use crate::kind::Kind;
 use crate::rewriter::{Corrector, Ranged};
@@ -183,11 +184,13 @@ pub struct Cx<'a> {
     options: Options,
     correcting: bool,
     offenses: RefCell<Vec<Offense>>,
+    reported: RefCell<Cover>,
     seen: RefCell<HashSet<(u32, u32)>>,
     corrector: RefCell<Corrector<'a>>,
     aborted: Cell<bool>,
     failures: RefCell<Vec<Failure>>,
-    ignored: RefCell<Vec<Node<'a>>>,
+    ignored: RefCell<HashSet<u32>>,
+    ignored_ranges: RefCell<Cover>,
 }
 
 impl<'a> Deref for Cx<'a> {
@@ -219,11 +222,13 @@ impl<'a> Cx<'a> {
             options,
             correcting: is_correcting(def, config, options),
             offenses: RefCell::default(),
+            reported: RefCell::default(),
             seen: RefCell::default(),
             corrector: RefCell::new(Corrector::new(file.src)),
             aborted: Cell::new(false),
             failures: RefCell::default(),
             ignored: RefCell::default(),
+            ignored_ranges: RefCell::default(),
         }
     }
 
@@ -361,10 +366,12 @@ impl<'a> Cx<'a> {
                 "Metrics" => Severity::Refactor,
                 _ => Severity::Convention,
             });
+        let (begin, end) = (range.begin_pos(), range.end_pos());
+        self.reported.borrow_mut().insert(begin, end);
         self.offenses.borrow_mut().push(Offense {
             cop: self.def.name,
-            begin: range.begin_pos(),
-            end: range.end_pos(),
+            begin,
+            end,
             line,
             column: range.column(),
             last_line,
@@ -403,10 +410,7 @@ impl<'a> Cx<'a> {
 
     #[must_use]
     pub fn has_offense_containing(&self, range: Range<'a>) -> bool {
-        self.offenses
-            .borrow()
-            .iter()
-            .any(|o| range.begin_pos() >= o.begin && range.end_pos() <= o.end)
+        self.reported.borrow().contains_range(range)
     }
 
     #[must_use]
@@ -415,23 +419,22 @@ impl<'a> Cx<'a> {
     }
 
     pub fn ignore_node(&self, node: Node<'a>) {
-        self.ignored.borrow_mut().push(node);
+        self.ignored.borrow_mut().insert(node.id());
+        let begin = node.begin_pos();
+        let end = node
+            .loc(crate::ast::LocKey::HeredocEnd)
+            .map_or_else(|| node.end_pos(), Range::end_pos);
+        self.ignored_ranges.borrow_mut().insert(begin, end);
     }
 
     #[must_use]
     pub fn is_ignored_node(&self, node: Node<'a>) -> bool {
-        self.ignored.borrow().iter().any(|n| n.same(node))
+        self.ignored.borrow().contains(&node.id())
     }
 
     #[must_use]
     pub fn is_part_of_ignored_node(&self, node: Node<'a>) -> bool {
-        self.ignored.borrow().iter().any(|ignored| {
-            ignored.begin_pos() <= node.begin_pos()
-                && ignored
-                    .loc(crate::ast::LocKey::HeredocEnd)
-                    .map_or_else(|| ignored.end_pos(), Range::end_pos)
-                    >= node.end_pos()
-        })
+        self.ignored_ranges.borrow().contains_range(node.range())
     }
 }
 

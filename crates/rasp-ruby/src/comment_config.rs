@@ -1,10 +1,11 @@
+use std::collections::HashMap;
+
 use indexmap::IndexMap;
 
 use crate::config::Config;
 use crate::directive::{Directive, Registry, directives};
 use crate::file::SourceFile;
-use crate::kind::Kind;
-use crate::source::RubyStr;
+use crate::source::Range;
 
 const START: i64 = i64::MIN;
 const FOREVER: i64 = i64::MAX;
@@ -17,10 +18,12 @@ pub struct DisabledRange<'a> {
     pub directive: Option<Directive<'a>>,
 }
 
+type Start<'a> = Option<(i64, Option<Directive<'a>>)>;
+
 #[derive(Clone, Debug, Default)]
 struct Analysis<'a> {
     ranges: Vec<DisabledRange<'a>>,
-    start: Option<(i64, Option<Directive<'a>>)>,
+    start: Start<'a>,
 }
 
 impl Analysis<'_> {
@@ -45,6 +48,8 @@ pub struct CommentConfig<'a> {
     pub detached: Vec<Directive<'a>>,
     pub opt_in: Vec<String>,
     pub directives: Vec<Directive<'a>>,
+    disabled: HashMap<String, Vec<(i64, i64)>>,
+    pops: HashMap<Range<'a>, Directive<'a>>,
 }
 
 fn signed(line: usize) -> i64 {
@@ -68,31 +73,8 @@ pub fn statement_scope_after(file: &SourceFile<'_>, line: usize) -> Option<(usiz
     if !file.is_comment_only_line(line) {
         return None;
     }
-    let mut code = line + 1;
-    loop {
-        if code > file.line_count() {
-            return None;
-        }
-        if !file.is_comment_only_line(code) {
-            break;
-        }
-        if file.line(code).is_blank() {
-            return None;
-        }
-        code += 1;
-    }
-    let statement = file.root.and_then(|root| {
-        let mut best = None;
-        for node in root.each_node() {
-            if node.expr().is_some() && node.first_line() == code && !node.is(Kind::Begin) {
-                let last = node.last_line();
-                if best.is_none_or(|(line, _)| last > line) {
-                    best = Some((last, node));
-                }
-            }
-        }
-        best.map(|(_, node)| node)
-    });
+    let code = file.code_line_from(line + 1)?;
+    let statement = file.statement_at_line(code);
     let last = statement.map_or(code, |statement| {
         statement
             .each_node()
@@ -110,12 +92,13 @@ pub fn statement_scope_after(file: &SourceFile<'_>, line: usize) -> Option<(usiz
 struct Walk<'a, 'r> {
     registry: &'r dyn Registry,
     analyses: Analyses<'a>,
-    stack: Vec<Analyses<'a>>,
+    stack: Vec<Vec<Start<'a>>>,
 }
 
 impl<'a> Walk<'a, '_> {
     fn push(&mut self, directive: Directive<'a>, at: i64) {
-        self.stack.push(self.analyses.clone());
+        let starts = self.analyses.values().map(|analysis| analysis.start);
+        self.stack.push(starts.collect());
         for (sign, name) in directive.signed_args() {
             for cop in expand(self.registry, name) {
                 let analysis = self.analyses.entry(cop).or_default();
@@ -135,12 +118,10 @@ impl<'a> Walk<'a, '_> {
         let Some(saved) = self.stack.pop() else {
             return;
         };
-        for (cop, analysis) in &mut self.analyses {
+        for (index, analysis) in self.analyses.values_mut().enumerate() {
             analysis.close(at - 1);
-            analysis.start = saved
-                .get(cop)
-                .and_then(|old| old.start)
-                .map(|(_, directive)| (at, directive));
+            let start = saved.get(index).copied().flatten();
+            analysis.start = start.map(|(_, directive)| (at, directive));
         }
     }
 
@@ -257,14 +238,20 @@ impl<'a> CommentConfig<'a> {
         if config.for_cop(DIRECTIVE_COP).bool("Enabled") == Some(true) {
             _ = analyses.shift_remove(DIRECTIVE_COP);
         }
+        let ranges: IndexMap<_, _> = analyses
+            .into_iter()
+            .map(|(cop, mut analysis)| {
+                analysis.close(FOREVER);
+                (cop, analysis.ranges)
+            })
+            .collect();
         Self {
-            ranges: analyses
-                .into_iter()
-                .map(|(cop, mut analysis)| {
-                    analysis.close(FOREVER);
-                    (cop, analysis.ranges)
-                })
+            disabled: ranges
+                .iter()
+                .map(|(cop, ranges)| (cop.clone(), reaches(ranges)))
                 .collect(),
+            pops: matching_pops(&all),
+            ranges,
             detached,
             opt_in,
             directives: all,
@@ -272,13 +259,45 @@ impl<'a> CommentConfig<'a> {
     }
 
     #[must_use]
+    pub fn matching_pop(&self, push: &Directive<'a>) -> Option<Directive<'a>> {
+        self.pops.get(&push.comment.range).copied()
+    }
+
+    #[must_use]
     pub fn is_enabled_at(&self, cop: &str, first: usize, last: usize) -> bool {
-        self.ranges.get(cop).is_none_or(|ranges| {
-            !ranges
-                .iter()
-                .any(|range| range.last >= signed(first) && range.first <= signed(last))
+        self.disabled.get(cop).is_none_or(|reaches| {
+            let before = reaches.partition_point(|(begin, _)| *begin <= signed(last));
+            reaches[..before]
+                .last()
+                .is_none_or(|(_, end)| *end < signed(first))
         })
     }
+}
+
+fn reaches(ranges: &[DisabledRange<'_>]) -> Vec<(i64, i64)> {
+    let mut reaches: Vec<_> = ranges.iter().map(|r| (r.first, r.last)).collect();
+    reaches.sort_unstable();
+    let mut end = START;
+    for reach in &mut reaches {
+        end = end.max(reach.1);
+        reach.1 = end;
+    }
+    reaches
+}
+
+fn matching_pops<'a>(directives: &[Directive<'a>]) -> HashMap<Range<'a>, Directive<'a>> {
+    let mut pushes = Vec::new();
+    let mut pops = HashMap::new();
+    for directive in directives {
+        if directive.is_push() {
+            pushes.push(directive.comment.range);
+        } else if directive.is_pop()
+            && let Some(push) = pushes.pop()
+        {
+            pops.insert(push, *directive);
+        }
+    }
+    pops
 }
 
 fn opted_in(directive: &Directive<'_>, registry: &dyn Registry) -> Vec<String> {

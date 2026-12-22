@@ -81,7 +81,6 @@ fn corresponding_defs(node: Node<'_>) -> Vec<Node<'_>> {
 
 fn is_followed_by_same_modifier(cx: &Cx<'_>, node: Node<'_>) -> bool {
     node.right_siblings()
-        .into_iter()
         .filter_map(Child::node)
         .any(|sibling| {
             sibling.is(Kind::Send)
@@ -94,7 +93,6 @@ fn is_followed_by_same_modifier(cx: &Cx<'_>, node: Node<'_>) -> bool {
 
 fn grouped_defs(node: Node<'_>) -> Vec<Node<'_>> {
     node.right_siblings()
-        .into_iter()
         .filter_map(Child::node)
         .take_while(|sibling| !sibling.is_bare_access_modifier_declaration())
         .filter(|sibling| sibling.is(Kind::Def))

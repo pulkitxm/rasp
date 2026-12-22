@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::comment_config::statement_scope_after;
 use crate::cop::{Cop, CopDef, Cx};
@@ -7,6 +7,7 @@ use crate::directive::{Directive, Registry as _};
 use crate::file::Comment;
 use crate::rewriter::Corrector;
 use crate::ruby_regex::Regexp;
+use crate::source::Range;
 use crate::util::{by_whole_lines, signed};
 
 pub static COP: CopDef = CopDef {
@@ -23,21 +24,41 @@ fn sorted_names<'a>(directive: &Directive<'a>) -> Vec<&'a str> {
     names
 }
 
-fn is_opened_by(range: Option<Directive<'_>>, directive: &Directive<'_>) -> bool {
-    range.is_some_and(|opening| opening.comment.range == directive.comment.range)
+#[derive(Default)]
+struct Ranges<'a> {
+    ends: HashMap<Range<'a>, Option<i64>>,
+    ending: HashSet<(&'a str, i64)>,
+    opened: HashSet<(&'a str, Range<'a>)>,
 }
 
-fn single_closing_line(cx: &Cx<'_>, directive: &Directive<'_>) -> Option<usize> {
-    let ends: HashSet<_> = cx
-        .comment_config
-        .ranges
-        .values()
-        .flatten()
-        .filter(|range| is_opened_by(range.directive, directive))
-        .map(|range| range.last)
-        .collect();
-    let end = ends.iter().next().filter(|_| ends.len() == 1)?;
-    usize::try_from(*end).ok()
+impl<'a> Ranges<'a> {
+    fn new(cx: &Cx<'a>) -> Self {
+        let mut found = Self::default();
+        for (cop, ranges) in &cx.comment_config.ranges {
+            for range in ranges {
+                found.ending.insert((cop, range.last));
+                let Some(opening) = range.directive.map(|opening| opening.comment.range) else {
+                    continue;
+                };
+                found.opened.insert((cop, opening));
+                let end = found.ends.entry(opening).or_insert(Some(range.last));
+                if *end != Some(range.last) {
+                    *end = None;
+                }
+            }
+        }
+        found
+    }
+
+    fn single_closing_line(&self, directive: &Directive<'a>) -> Option<usize> {
+        let end = self.ends.get(&directive.comment.range).copied().flatten()?;
+        usize::try_from(end).ok()
+    }
+
+    fn is_reopened(&self, cop: &str, directive: &Directive<'a>, closing: &Directive<'a>) -> bool {
+        self.ending.contains(&(cop, signed(directive.line())))
+            && self.opened.contains(&(cop, closing.comment.range))
+    }
 }
 
 fn wrapped_statement_end(cx: &Cx<'_>, directive: &Directive<'_>) -> Option<usize> {
@@ -45,8 +66,12 @@ fn wrapped_statement_end(cx: &Cx<'_>, directive: &Directive<'_>) -> Option<usize
     (first == directive.line() + 1).then_some(last)
 }
 
-fn closing_enable<'a>(cx: &Cx<'a>, directive: &Directive<'a>) -> Option<Directive<'a>> {
-    let line = single_closing_line(cx, directive)?;
+fn closing_enable<'a>(
+    cx: &Cx<'a>,
+    ranges: &Ranges<'a>,
+    directive: &Directive<'a>,
+) -> Option<Directive<'a>> {
+    let line = ranges.single_closing_line(directive)?;
     let closing = Directive::new(cx.comment_at_line(line)?);
     let is_pair = wrapped_statement_end(cx, directive)? + 1 == line
         && closing.is_enabled()
@@ -54,25 +79,11 @@ fn closing_enable<'a>(cx: &Cx<'a>, directive: &Directive<'a>) -> Option<Directiv
     is_pair.then_some(closing)
 }
 
-fn balancing_pop<'a>(cx: &Cx<'a>, push: &Directive<'a>) -> Option<Directive<'a>> {
-    let mut depth = 0;
-    for directive in &cx.comment_config.directives {
-        if directive.line() <= push.line() {
-            continue;
-        }
-        if directive.is_push() {
-            depth += 1;
-        } else if directive.is_pop() {
-            if depth == 0 {
-                return Some(*directive);
-            }
-            depth -= 1;
-        }
-    }
-    None
-}
-
-fn closing_disable<'a>(cx: &Cx<'a>, directive: &Directive<'a>) -> Option<Directive<'a>> {
+fn closing_disable<'a>(
+    cx: &Cx<'a>,
+    ranges: &Ranges<'a>,
+    directive: &Directive<'a>,
+) -> Option<Directive<'a>> {
     let line = wrapped_statement_end(cx, directive)? + 1;
     let closing = cx
         .comment_at_line(line)
@@ -82,18 +93,8 @@ fn closing_disable<'a>(cx: &Cx<'a>, directive: &Directive<'a>) -> Option<Directi
         && !closing.is_disable_next()
         && sorted_names(&closing) == sorted_names(directive);
     let is_reopened = |name: &String| {
-        let ranges = cx
-            .comment_config
-            .ranges
-            .get(&AllCops.qualified_cop_name(name));
-        ranges.is_some_and(|ranges| {
-            ranges
-                .iter()
-                .any(|range| range.last == signed(directive.line()))
-                && ranges
-                    .iter()
-                    .any(|range| is_opened_by(range.directive, &closing))
-        })
+        let cop = AllCops.qualified_cop_name(name);
+        ranges.is_reopened(&cop, directive, &closing)
     };
     (is_closing && directive.cop_names(&AllCops).iter().all(is_reopened)).then_some(closing)
 }
@@ -131,13 +132,13 @@ fn remove_line<'a>(fix: &mut Corrector<'a>, comment: Comment<'a>) {
     fix.remove(by_whole_lines(comment.range, true));
 }
 
-fn check<'a>(cx: &Cx<'a>, directive: &Directive<'a>) {
+fn check<'a>(cx: &Cx<'a>, ranges: &Ranges<'a>, directive: &Directive<'a>) {
     let comment = directive.comment;
     if directive.is_disabled() && !directive.is_disable_next() {
         let Some(mode) = directive.mode.map(|mode| mode.name()) else {
             return;
         };
-        if let Some(enable) = closing_enable(cx, directive) {
+        if let Some(enable) = closing_enable(cx, ranges, directive) {
             let message = format!(
                 "Use `{mode}-next` instead of a `{mode}`/`enable` pair around a single statement."
             );
@@ -147,7 +148,7 @@ fn check<'a>(cx: &Cx<'a>, directive: &Directive<'a>) {
             });
         }
     } else if directive.is_push() && !directive.signed_args().is_empty() {
-        let pop = balancing_pop(cx, directive).filter(|pop| {
+        let pop = cx.comment_config.matching_pop(directive).filter(|pop| {
             cx.is_comment_only_line(pop.line())
                 && wrapped_statement_end(cx, directive).is_some_and(|end| end + 1 == pop.line())
         });
@@ -163,7 +164,7 @@ fn check<'a>(cx: &Cx<'a>, directive: &Directive<'a>) {
     } else if directive.is_enabled()
         && !directive.is_enable_next()
         && !directive.is_all_cops()
-        && let Some(closing) = closing_disable(cx, directive)
+        && let Some(closing) = closing_disable(cx, ranges, directive)
     {
         cx.add(
             comment.range,
@@ -178,9 +179,13 @@ fn check<'a>(cx: &Cx<'a>, directive: &Directive<'a>) {
 
 impl<'a> Cop<'a> for DirectiveScope {
     fn on_new_investigation(&mut self, cx: &Cx<'a>) {
+        if cx.comment_config.directives.is_empty() {
+            return;
+        }
+        let ranges = Ranges::new(cx);
         for directive in &cx.comment_config.directives {
             if cx.is_comment_only_line(directive.line()) {
-                check(cx, directive);
+                check(cx, &ranges, directive);
             }
         }
     }

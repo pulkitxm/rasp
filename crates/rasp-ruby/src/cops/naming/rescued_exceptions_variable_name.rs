@@ -107,7 +107,7 @@ impl<'a> Cop<'a> for RescuedExceptionsVariableName<'a> {
                 if renaming.correct(fix, node.body()) {
                     return;
                 }
-                for sibling in block.map(Node::right_siblings).unwrap_or_default() {
+                for sibling in block.into_iter().flat_map(Node::right_siblings) {
                     if sibling.node().is_some() && renaming.correct(fix, sibling.node()) {
                         break;
                     }
