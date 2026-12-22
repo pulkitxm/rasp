@@ -1536,7 +1536,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
         write!(f, FormatNodeWithoutTrailingComments(&self.element_type()));
         let comments = f.context().comments().comments_before(self.span.end);
         // A `[` on a later line than the element type does not continue the type.
-        if comments.iter().any(Comment::is_multiline_block) {
+        // A comment on a line of its own, or behind a line comment, prints behind the type.
+        if comments
+            .iter()
+            .take_while(|comment| comment.is_block() && !comment.preceded_by_newline())
+            .any(Comment::is_multiline_block)
+        {
             write!(f, "[");
             for comment in comments {
                 write!(f, FormatCommentBeforeContent::new(comment));

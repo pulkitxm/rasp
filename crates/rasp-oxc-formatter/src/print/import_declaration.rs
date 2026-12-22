@@ -14,6 +14,7 @@ use crate::{
     },
     print::semicolon::{FormatContentWithSemicolon, OptionalSemicolon},
     utils::{
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
         object::should_preserve_string_quote,
         statement_body::{FormatBeforeOpener, write_comments_between_blocks},
         string::{FormatLiteralStringToken, StringLiteralParentKind},
@@ -127,8 +128,10 @@ impl<'a> Format<'a, JsFormatContext<'a>>
                 ImportDeclarationSpecifier::ImportDefaultSpecifier(_)
                 | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => {
                     let specifier = specifiers_iter.next().unwrap();
-                    write!(f, specifier);
-                    if specifiers_iter.peek().is_none() {
+                    if specifiers_iter.peek().is_some() {
+                        write!(f, specifier);
+                    } else {
+                        write!(f, FormatNodeWithoutTrailingComments(&specifier));
                         write!(
                             f,
                             format_trailing_comments(
