@@ -23,6 +23,22 @@ fn write_expression<'a>(expr: AstNode<'_, 'a, Expression<'a>>, f: &mut JsFormatt
     );
 }
 
+fn statement_tail(raw: &str) -> &str {
+    match raw.find([';', ':', '{', '}', '/', '\n']) {
+        Some(end) if raw[end..].starts_with(';') && !raw[..end].trim().is_empty() => &raw[..end],
+        _ => "",
+    }
+}
+
+fn write_statement_tail<'a>(tail: Option<&&'a str>, f: &mut JsFormatter<'_, 'a>) {
+    let Some(tail) = tail.filter(|tail| !tail.is_empty()) else { return };
+    let (suffix, rest) = tail.split_at(tail.find(char::is_whitespace).unwrap_or(tail.len()));
+    write!(f, text(suffix));
+    if !rest.is_empty() {
+        write!(f, [space(), text(rest.trim_start())]);
+    }
+}
+
 /// Format a CSS-in-JS template literal via the Doc→IR path with placeholder replacement.
 ///
 /// Joins quasis with special placeholder markers, formats as SCSS,
@@ -56,14 +72,24 @@ pub(super) fn format_css_doc<'a>(
     // Phase 1: Build joined text
     // quasis[0].raw + "`oxfmt_css_0`" + quasis[1].raw + ...
     let allocator = f.allocator();
+    let mut statement_tails = Vec::with_capacity(expressions.len());
     let joined = {
         let mut sb = ArenaStringBuilder::new_in(allocator);
+        let mut starts_statement = false;
         for (idx, quasi_elem) in quasis.iter().enumerate() {
+            // Use `.raw` (not `.cooked`), CSS/SCSS needs the original escape sequences
+            let mut raw = quasi_elem.value.raw.as_str();
             if idx > 0 {
                 CssInJsTemplate::PLACEHOLDER.write(&mut sb, idx - 1);
+                let tail = if starts_statement { statement_tail(raw) } else { "" };
+                raw = &raw[tail.len()..];
+                statement_tails.push(tail.trim_end());
             }
-            // Use `.raw` (not `.cooked`), CSS/SCSS needs the original escape sequences
-            sb.push_str(quasi_elem.value.raw.as_str());
+            sb.push_str(raw);
+            starts_statement = match raw.trim_end().chars().next_back() {
+                None => idx == 0 || starts_statement,
+                Some(last) => matches!(last, ';' | '{' | '}'),
+            };
         }
         sb.into_str()
     };
@@ -112,6 +138,7 @@ pub(super) fn format_css_doc<'a>(
                 FormatElement::EmbedPlaceholder(index) => {
                     if let Some(&expr) = expressions.get(index as usize) {
                         write_expression(expr, f);
+                        write_statement_tail(statement_tails.get(index as usize), f);
                     }
                 }
                 FormatElement::Text { text: run, width }
@@ -134,6 +161,7 @@ pub(super) fn format_css_doc<'a>(
                             PlaceholderPiece::Index(index) => {
                                 if let Some(&expr) = expressions.get(index) {
                                     write_expression(expr, f);
+                                    write_statement_tail(statement_tails.get(index), f);
                                 }
                             }
                         }
