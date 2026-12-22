@@ -150,8 +150,11 @@ These are bugs of the official tool. The numbers above compare one run of both t
 21. `string-template-indent` moves the text around a value inside a string before `.trimIndent()`. A value of several lines sets another smallest indent at run time, so the string changes. `rasp fmt` leaves strings with a value alone, and `rasp lint` still reports them.
 22. `unary-op-spacing` turns `- -a` into `--a`, `class-signature` changes `expect class A()`, and it moves the `{` of a class into a comment before it.
 23. `multiline-if-else` crashes on a branch that is only a comment, and `wrapping` crashes on some files. The official tool then says nothing else about the file. rasp names the rule that crashed, and the other rules still run.
+24. `no-unit-return` removes `: Unit` also when `Unit` is a class of the project, and the code does not compile when the body returns one. rasp keeps the type when the body returns a value.
+25. `string-template` turns `"${a.toString()}"` into `"$a"` also when the project has its own `toString` extension for a nullable type. rasp keeps the call when the file declares or imports one.
+26. `no-empty-class-body` removes the `{}` of a class before a line that starts with `(`, which is then read as its constructor.
 
-When the result of all rules would change what a file means, rasp formats it once more without one rule at a time: `string-template-indent`, `function-expression-body`, `multiline-expression-wrapping`, `annotation`, `multiline-if-else`, `if-else-bracing`, `no-unused-imports`, `lambda-return`, `unary-op-spacing`, `class-signature` and `when-entry-bracing`, and at last without all of them. The first result that keeps the meaning is written. When there is none, the file is left as it was with a message.
+When the result of all rules would change what a file means, rasp formats it once more without one rule at a time: `string-template-indent`, `function-expression-body`, `multiline-expression-wrapping`, `annotation`, `multiline-if-else`, `if-else-bracing`, `no-unused-imports`, `lambda-return`, `unary-op-spacing`, `class-signature`, `no-unit-return`, `no-empty-class-body`, `string-template` and `when-entry-bracing`, and at last without all of them. The first result that keeps the meaning is written. When there is none, the file is left as it was with a message.
 
 Two effects of the official rules lose something and are the same in rasp:
 

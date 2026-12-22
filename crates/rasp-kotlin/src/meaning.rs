@@ -24,6 +24,7 @@ struct Meaning {
     comments: Vec<String>,
     suppressions: Vec<String>,
     ktlint_rules: BTreeSet<String>,
+    has_own_to_string: bool,
 }
 
 fn hash(value: impl Hash) -> u64 {
@@ -103,6 +104,7 @@ fn margin(call: &str) -> Option<&str> {
 }
 
 fn trimmed(text: &str, call: &str) -> Option<String> {
+    let is_indent = without_white_space(call) == "trimIndent()";
     let lines: Vec<&str> = text.split('\n').collect();
     let last = lines.len().saturating_sub(1);
     let has_value = text.contains('\0');
@@ -113,25 +115,22 @@ fn trimmed(text: &str, call: &str) -> Option<String> {
         .map(|line| line.chars().take_while(|char| char.is_whitespace()).count())
         .min()
         .unwrap_or(0);
-    let margin = if call == "trimIndent()" {
-        None
-    } else {
-        Some(margin(call)?)
-    };
-    let mut out = String::new();
+    let margin = if is_indent { None } else { Some(margin(call)?) };
+    let mut out = Vec::new();
     for (at, line) in lines.into_iter().enumerate() {
         if (at == 0 || at == last) && line.trim().is_empty() {
             continue;
         }
-        match margin {
-            None => out.extend(line.chars().skip(indent)),
-            Some(prefix) => {
-                out.push_str(line.trim_start().strip_prefix(prefix).unwrap_or(line));
-            }
-        }
-        out.push('\n');
+        out.push(match margin {
+            None => line.chars().skip(indent).collect(),
+            Some(prefix) => line
+                .trim_start()
+                .strip_prefix(prefix)
+                .unwrap_or(line)
+                .to_owned(),
+        });
     }
-    Some(out)
+    Some(out.join("\n"))
 }
 
 fn returned(tree: &Tree, node: Node) -> Option<Node> {
@@ -139,6 +138,41 @@ fn returned(tree: &Tree, node: Node) -> Option<Node> {
         .filter(|child| is_code(tree, *child))
         .last()
         .filter(|child| !matches!(tree.kind(*child), RETURN_KEYWORD | LABEL_QUALIFIER))
+}
+
+fn returns_a_value(tree: &Tree, function: Node) -> bool {
+    let name = tree
+        .find_child(function, IDENTIFIER)
+        .map(|name| tree.leaf_text(name));
+    let mut open: Vec<Node> = tree.children(function).collect();
+    while let Some(node) = open.pop() {
+        if tree.kind(node) == FUN {
+            continue;
+        }
+        let leaves_function = tree.kind(node) == RETURN
+            && tree
+                .find_child(node, LABEL_QUALIFIER)
+                .is_none_or(|qualifier| label(tree, qualifier) == name);
+        if leaves_function && returned(tree, node).is_some() {
+            return true;
+        }
+        open.extend(tree.children(node));
+    }
+    false
+}
+
+fn defines_to_string(tree: &Tree) -> bool {
+    tree.descendants(tree.root())
+        .any(|node| match tree.kind(node) {
+            IMPORT_DIRECTIVE => import_names(tree, node).0.as_deref() == Some("toString"),
+            FUN => {
+                tree.has_child(node, DOT)
+                    && tree
+                        .find_child(node, IDENTIFIER)
+                        .is_some_and(|name| tree.leaf_text(name).trim_matches('`') == "toString")
+            }
+            _ => false,
+        })
 }
 
 struct Redundant {
@@ -214,7 +248,8 @@ impl Meaning {
             ) {
                 continue;
             }
-            let converted = kind == DOT_QUALIFIED_EXPRESSION
+            let converted = !self.has_own_to_string
+                && kind == DOT_QUALIFIED_EXPRESSION
                 && tree
                     .last(child)
                     .is_some_and(|call| tree.text(call) == "toString()");
@@ -242,9 +277,15 @@ impl Meaning {
             .and_then(|equals| tree.next_code_sibling(equals));
         for child in tree.children(node) {
             let kind = tree.kind(child);
-            let unit = |node: Node| tree.kind(node) == TYPE_REFERENCE && tree.text(node) == "Unit";
             if kind == COLON {
-                skip = tree.next_code_sibling(child).filter(|next| unit(*next));
+                skip = tree.next_code_sibling(child).filter(|next| {
+                    tree.kind(*next) == TYPE_REFERENCE
+                        && tree.text(*next) == "Unit"
+                        && body.map_or_else(
+                            || !returns_a_value(tree, node),
+                            |body| tree.kind(body) == THROW,
+                        )
+                });
                 if skip.is_some() {
                     returns_unit = true;
                     continue;
@@ -381,7 +422,10 @@ impl Meaning {
     }
 
     fn of(tree: &Tree) -> Self {
-        let mut meaning = Self::default();
+        let mut meaning = Self {
+            has_own_to_string: defines_to_string(tree),
+            ..Self::default()
+        };
         meaning.visit(tree, tree.root());
         meaning.imports.sort_unstable();
         meaning.imports.dedup();

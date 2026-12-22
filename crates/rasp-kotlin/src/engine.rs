@@ -31,6 +31,9 @@ const RISKY: &[&str] = &[
     "ktlint_standard_lambda-return",
     "ktlint_standard_unary-op-spacing",
     "ktlint_standard_class-signature",
+    "ktlint_standard_no-unit-return",
+    "ktlint_standard_no-empty-class-body",
+    "ktlint_standard_string-template",
     WHEN_ENTRY_BRACING,
 ];
 const WHEN_ENTRY_BRACING: &str = "ktlint_standard_when-entry-bracing";

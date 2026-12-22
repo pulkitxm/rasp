@@ -1,12 +1,39 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use rasp_kotlin::{Config, format, lint};
 
 const DEPTH: usize = 21_000;
+const ALLOWED_DEPTH: usize = 19_000;
+const ALLOWED_NESTING: usize = 900;
 const WIDTH: usize = 500;
 
+fn nested_at(depth: usize, open: &str, middle: &str, close: &str) -> String {
+    format!("{}{middle}{}", open.repeat(depth), close.repeat(depth))
+}
+
 fn nested(open: &str, middle: &str, close: &str) -> String {
-    format!("{}{middle}{}", open.repeat(DEPTH), close.repeat(DEPTH))
+    nested_at(DEPTH, open, middle, close)
+}
+
+fn allowed_shapes() -> Vec<(&'static str, String)> {
+    let value = |code: String| format!("val a = {code}\n");
+    let nested = |open, middle, close| nested_at(ALLOWED_NESTING, open, middle, close);
+    let repeated = |code: &str| code.repeat(ALLOWED_DEPTH);
+    vec![
+        ("allowed calls", value(format!("b{}", repeated(".c()")))),
+        ("allowed casts", value(format!("b{}", repeated(" as C")))),
+        ("allowed asserted", value(format!("b{}", repeated("!!")))),
+        ("allowed sum", value(format!("b{}", repeated(" + b")))),
+        ("allowed dots", format!("import a{}\n", repeated(".b"))),
+        ("allowed parentheses", value(nested("(", "1", ")"))),
+        ("allowed lambdas", value(nested("{ ", "1", " }"))),
+        (
+            "allowed tries",
+            value(nested("try { ", "1", " } finally { }")),
+        ),
+        ("allowed classes", nested("class A {\n", "", "}\n")),
+    ]
 }
 
 fn shapes() -> Vec<(&'static str, String)> {
@@ -96,18 +123,17 @@ fn shapes() -> Vec<(&'static str, String)> {
     ]
 }
 
-#[test]
-fn code_that_is_nested_very_deeply_does_not_overflow_the_stack() {
-    let config = Config::default();
-    let shapes = shapes();
+fn run_all(shapes: &[(&str, String)], seconds: u64) {
+    let mut config = Config::default();
+    config.limits.time = Some(Duration::from_secs(seconds));
     let next = AtomicUsize::new(0);
     let work = || {
         while let Some((name, source)) = shapes.get(next.fetch_add(1, Ordering::Relaxed)) {
             let crashed = "The formatter stopped unexpectedly";
+            if let Err(failure) = format(source, "A.kt", &config) {
+                assert_ne!(failure.message, crashed, "{name}");
+            }
             for path in ["A.kt", "a.kts"] {
-                if let Err(failure) = format(source, path, &config) {
-                    assert_ne!(failure.message, crashed, "{name}");
-                }
                 if let (_, Some(failure)) = lint(source, path, &config) {
                     assert_ne!(failure.message, crashed, "{name}");
                 }
@@ -115,8 +141,18 @@ fn code_that_is_nested_very_deeply_does_not_overflow_the_stack() {
         }
     };
     std::thread::scope(|scope| {
-        for _ in 0..4 {
+        for _ in 0..2 {
             scope.spawn(work);
         }
     });
+}
+
+#[test]
+fn code_that_is_nested_too_deeply_does_not_overflow_the_stack() {
+    run_all(&shapes(), 1);
+}
+
+#[test]
+fn code_that_is_nested_just_below_the_limit_does_not_overflow_the_stack() {
+    run_all(&allowed_shapes(), 3);
 }

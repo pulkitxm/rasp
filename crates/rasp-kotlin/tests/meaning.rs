@@ -149,3 +149,56 @@ fn a_comment_before_the_brace_of_a_class_does_not_swallow_it() {
     let text = formatted("class A : B() // Why\n{\n    val c  = 1\n}\n");
     assert_eq!(text, "class A : B() { // Why\n    val c = 1\n}\n");
 }
+
+#[test]
+fn a_type_of_the_project_with_the_name_unit_is_kept() {
+    let source = "class Unit(val n: Int)\n\nfun a(): Unit { return Unit(3) }\n\nval  b = 1\n";
+    let text = formatted(source);
+    assert!(
+        text.contains("): Unit") && text.contains("val b = 1"),
+        "{text}"
+    );
+    let source = "fun a(b: String): Unit {\n    val c = Unit(b)\n    return c\n}\n\nval  d = 1\n";
+    let text = formatted(source);
+    assert!(
+        text.contains("): Unit {") && text.contains("val d = 1"),
+        "{text}"
+    );
+    let text = formatted("fun a(): Unit {\n    b { return@b 1 }\n    return\n}\n");
+    assert!(text.contains("fun a() {"), "{text}");
+}
+
+#[test]
+fn an_extension_of_the_project_with_the_name_to_string_is_called() {
+    let own = "private fun A?.toString(): String = \"none\"\n\n";
+    let code = "val b = \"${c.toString()}\"\nval  d = 1\n";
+    let text = formatted(&(own.to_owned() + code));
+    assert!(
+        text.contains("${c.toString()}") && text.contains("val d = 1"),
+        "{text}"
+    );
+    let text = formatted(&("import a.toString\n\n".to_owned() + code));
+    assert!(
+        text.contains("${c.toString()}") && text.contains("val d = 1"),
+        "{text}"
+    );
+    assert!(formatted(code).contains("\"$c\""));
+}
+
+#[test]
+fn an_empty_class_before_a_parenthesis_keeps_its_body() {
+    let text =
+        formatted("fun a() {\n    class B {}\n    (1 + 2).let { c(it) }\n    val  d = 1\n}\n");
+    assert!(
+        text.contains("class B {}") && text.contains("val d = 1"),
+        "{text}"
+    );
+}
+
+#[test]
+fn strings_with_the_same_value_are_accepted() {
+    for string in ["\n\n\"\"\".trimIndent()", "\n  a\n\"\"\".trimIndent( )"] {
+        let text = formatted(&format!("val a =\n    \"\"\"{string}\nval  b = 1\n"));
+        assert!(text.contains("val b = 1"), "{text}");
+    }
+}
