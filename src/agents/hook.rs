@@ -239,12 +239,7 @@ pub(crate) fn respond(agent: Agent, event: Event, findings: Option<&str>) -> Rep
         }
         (Agent::Claude | Agent::Windsurf, Event::SessionStart)
         | (Agent::Windsurf, Event::PostTool | Event::Stop) => ok(text.to_owned()),
-        (Agent::Qwen, Event::PostTool) => ok(json_line(&json!({
-            "hookSpecificOutput": { "hookEventName": "PostToolUse", "additionalContext": text }
-        }))),
-        (Agent::Codex, Event::PostTool) => ok(json_line(&json!({
-            "decision": "block",
-            "reason": text,
+        (Agent::Codex | Agent::Qwen, Event::PostTool) => ok(json_line(&json!({
             "hookSpecificOutput": { "hookEventName": "PostToolUse", "additionalContext": text }
         }))),
         (Agent::Codex | Agent::Gemini | Agent::Qwen, Event::SessionStart) => {
