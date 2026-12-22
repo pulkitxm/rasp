@@ -471,6 +471,13 @@ fn add(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
         ("--unpack", Value::Switch),
     ];
     let from = transfer_flags(cursor, &FLAGS)?;
+    let start = cursor.here();
+    let switched = FLAGS
+        .iter()
+        .any(|&(name, kind)| kind == Value::Switch && cursor.clone().eat_text(name));
+    if !switched && cursor.eat_text("--") {
+        return Err(Stop(start));
+    }
     transfer(cursor, from, false).map(Kind::Add)
 }
 
@@ -532,8 +539,9 @@ fn transfer_flag<'k>(
         return Ok(Some((name, value)));
     }
     if cursor.eat_text("--") {
-        let _ = cursor.take_while(|character| !is_space(character) && character != '=');
-        if cursor.eat('=')
+        let name = cursor.take_while(|character| !is_space(character) && character != '=');
+        if !name.is_empty()
+            && cursor.eat('=')
             && !cursor
                 .take_while(|character| !is_space(character))
                 .is_empty()
@@ -603,7 +611,10 @@ fn transfer_heredocs(cursor: &mut Cursor<'_>) -> Parsed<Option<Vec<String>>> {
     words.push(target);
     match heredoc_body(cursor, &last) {
         Some(_) => Ok(Some(words)),
-        None if below => cursor.stop(),
+        None if below => {
+            let _ = cursor.eat('\n');
+            cursor.stop()
+        }
         None => Ok(None),
     }
 }

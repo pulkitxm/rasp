@@ -818,6 +818,22 @@ const SHELL_SYNTAX: &[Case] = &[
     ("", "FROM a:1\nRUN \\sudo a\n", &["DL3004 2:1 error"]),
     ("", "FROM a:1\nRUN exec sudo a\n", &["DL3004 2:1 error"]),
     ("", "FROM a:1\nRUN env sudo a\n", &[]),
+    (
+        "",
+        "FROM a:1\nRUN echo ${ sudo a; }\n",
+        &["DL3004 2:1 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nRUN echo \"${ a | b; }\"\n",
+        &["DL4006 2:1 warning"],
+    ),
+    ("", "FROM a:1\nRUN sudo ${ a}\n", &[]),
+    (
+        "",
+        "FROM a:1\nRUN [\\\na ]; sudo b\n",
+        &["DL3004 2:1 error"],
+    ),
 ];
 
 const SHELLS: &[Case] = &[
@@ -979,6 +995,45 @@ const PRAGMAS: &[Case] = &[
         "",
         "# hadolint ignore=DL1000\nFROM\n",
         &["DL1000 2:5 error"],
+    ),
+];
+
+const COPIES: &[Case] = &[
+    ("", "FROM a:1\nCOPY --from=0 /b /c\n", &[]),
+    (
+        "",
+        "FROM a:1\nCOPY --from=1 /b /c\n",
+        &["DL3022 2:1 warning"],
+    ),
+    ("", "FROM a:1\nADD -- a /b\n", &["DL1000 2:5 error"]),
+    ("", "FROM a:1\nADD --a b /c\n", &["DL1000 2:5 error"]),
+    ("", "FROM a:1\nCOPY -- a /b/\n", &[]),
+    ("", "FROM a:1\nCOPY --a=b c /d\n", &["DL1000 2:12 error"]),
+    ("", "FROM a:1\nCOPY --link=no a /b\n", &["DL3021 2:1 error"]),
+    ("", "FROM a:1\nADD --checksum a /b\n", &["DL1000 2:5 error"]),
+    ("", "FROM a:1\nCOPY [\"a\nb\", \"/c\"]\n", &[]),
+    ("", "FROM a:1\nCOPY <<E\n /a\nb\nE\n", &[]),
+    ("", "FROM a:1\nCOPY <<E\nRUN a\n", &["DL1000 4:1 error"]),
+    ("", "FROM a:1\nCOPY a\n", &["DL1000 2:7 error"]),
+    (
+        "",
+        "FROM a:1\nRUN --mount=type=cache,target=\"/a, b\" c\n",
+        &[],
+    ),
+    (
+        "",
+        "FROM a:1\nRUN --mount=type=cache,target=\"/a c\n",
+        &["DL1000 3:1 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nRUN --mount=type=cache c\n",
+        &["DL1000 2:23 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nRUN --mount=type=tmpfs,target=/a,uid=1 c\n",
+        &["DL1000 2:39 error"],
     ),
 ];
 
@@ -1263,6 +1318,11 @@ fn durations_and_ports_match() {
 #[test]
 fn pragmas_match() {
     check(PRAGMAS);
+}
+
+#[test]
+fn copies_and_mounts_match() {
+    check(COPIES);
 }
 
 #[test]

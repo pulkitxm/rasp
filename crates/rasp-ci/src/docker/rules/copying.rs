@@ -113,7 +113,9 @@ fn from_rule(sources: &Sources<'_>, index: usize, from: &str) -> Option<&'static
         .iter()
         .take(earlier)
         .any(|stage| stage.image.alias.as_deref() == Some(from));
-    let numbered = from.parse::<usize>().is_ok_and(|number| number < earlier);
+    let numbered = from
+        .parse::<usize>()
+        .is_ok_and(|number| stage.is_some_and(|stage| number <= stage));
     (!named && !numbered).then_some("DL3022")
 }
 

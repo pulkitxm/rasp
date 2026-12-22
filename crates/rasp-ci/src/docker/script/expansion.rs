@@ -25,6 +25,10 @@ impl Reader<'_> {
                 word.text.push('}');
                 Ok(())
             }
+            Some('{') if matches!(self.at(1), Some(' ' | '\t' | '\n' | '|')) => {
+                self.advance(if self.at(1) == Some('|') { 2 } else { 1 });
+                self.substituted_group()
+            }
             Some('{') => self.parameter(word),
             Some('[') => self.balanced('[', ']'),
             Some('\'') => {
@@ -57,6 +61,14 @@ impl Reader<'_> {
                 word.text.push('$');
                 Ok(())
             }
+        }
+    }
+
+    fn substituted_group(&mut self) -> Step<()> {
+        if self.inner_list()? && self.eat("}") {
+            Ok(())
+        } else {
+            Err(Halt::Fatal)
         }
     }
 
