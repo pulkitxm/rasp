@@ -172,13 +172,7 @@ fn run(program: &Path, prefix: &[&str], options: &str, name: &str, text: &str) -
         .unwrap_or_else(|error| panic!("{error}"))
 }
 
-fn format_stdin(
-    program: &Path,
-    prefix: &[&str],
-    options: &str,
-    name: &str,
-    text: &str,
-) -> String {
+fn format_stdin(program: &Path, prefix: &[&str], options: &str, name: &str, text: &str) -> String {
     let output = run(program, prefix, options, name, text);
     assert_eq!(
         output.status.code(),
@@ -196,7 +190,10 @@ fn assert_same(options: &str, name: &str, text: &str) {
     let actual = format_stdin(rasp, &["fmt"], options, name, text);
     assert_eq!(actual, expected, "{name} with {options}");
     let again = format_stdin(rasp, &["fmt"], options, name, &actual);
-    assert_eq!(again, actual, "{name} with {options} changes on a second run");
+    assert_eq!(
+        again, actual,
+        "{name} with {options} changes on a second run"
+    );
 }
 
 fn assert_matches_prettier(name: &str, text: &str) {

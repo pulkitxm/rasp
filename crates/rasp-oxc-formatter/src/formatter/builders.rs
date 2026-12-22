@@ -88,7 +88,13 @@ where
     Separator: Format<'ast, JsFormatContext<'ast>>,
 {
     pub(super) fn new(separator: Separator, fmt: &'fmt mut JsFormatter<'buf, 'ast>) -> Self {
-        Self { separator, fmt, has_elements: false, previous_ends: None, fits_with_blank_lines: false }
+        Self {
+            separator,
+            fmt,
+            has_elements: false,
+            previous_ends: None,
+            fits_with_blank_lines: false,
+        }
     }
 
     /// A blank line between two nodes prints only when the enclosing group breaks, and does not break it.
