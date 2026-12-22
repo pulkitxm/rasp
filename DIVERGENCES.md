@@ -689,7 +689,7 @@ Prettier 3.10.3 keeps or adds the space on one side of a `/` only, depending on 
 
 With the source:
 
-```scss
+```text
 a {
   margin: $a/ 2;
   padding: #{$a}/2;
@@ -699,7 +699,7 @@ a {
 
 Prettier prints:
 
-```scss
+```text
 a {
   margin: $a/ 2;
   padding: #{$a}/ 2;
@@ -723,7 +723,7 @@ When a key of an SCSS map has several parts and its value is a map or a list in 
 
 With the source:
 
-```scss
+```text
 $map: (
   "a" "b": (c: d)
 );
@@ -731,7 +731,7 @@ $map: (
 
 Prettier prints:
 
-```scss
+```text
 $map: (
   "a"
     "b": (

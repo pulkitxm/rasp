@@ -142,7 +142,7 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
 }
 
 /// Prettier's `printUnit`.
-fn without_escape_end<'a>(word: Span, source: SourceText<'a>) -> &'a str {
+fn without_escape_end(word: Span, source: SourceText<'_>) -> &str {
     let raw = source.text_for(&word);
     if !raw.as_bytes().last().is_some_and(u8::is_ascii_whitespace) {
         return raw;
