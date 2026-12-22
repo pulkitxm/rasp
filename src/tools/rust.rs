@@ -428,6 +428,7 @@ fn is_template(manifest: &Path) -> bool {
             .any(|(key, value)| has_placeholder(key, value, &marked)),
         Err(_) => text
             .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
             .any(|line| marked(line.split(['"', '\'']).next().unwrap_or(line))),
     }
 }
@@ -922,16 +923,17 @@ impl Check<'_> {
         let mut clippy = Command::new(self.cargo);
         _ = clippy.arg("clippy");
         let mut run = self.output(clippy, &lock)?;
+        run.unavailable = self.unavailable(&run, &lock);
         if run.stopped_by_lints(self.workspace)
             && let Some(command) = past_denied_lints(self.cargo)
-            && let Ok(whole) = self.output(command, &lock)
-            && whole
-                .unchecked(self.workspace)
-                .is_subset(&run.unchecked(self.workspace))
+            && let Ok(mut whole) = self.output(command, &lock)
         {
-            run = whole;
+            whole.unavailable.clone_from(&run.unavailable);
+            let left = whole.unchecked(self.workspace);
+            if left.is_subset(&run.unchecked(self.workspace)) {
+                return Ok(whole);
+            }
         }
-        run.unavailable = self.unavailable(&run, &lock);
         Ok(run)
     }
 

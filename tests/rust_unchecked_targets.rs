@@ -490,3 +490,77 @@ fn a_fix_in_a_target_the_next_run_never_reached_is_taken_back() {
     let fixed = lint(&root, &["--fix", "."]);
     assert_eq!(read(), main.replace("return 1;", "1"), "{}", fixed.shown());
 }
+
+#[test]
+fn a_whole_chain_of_crates_with_denied_lints_is_checked_and_fixed_in_one_run() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let member = |name: &str, more: &str| {
+        format!(
+            "{}\n[lints]\nworkspace = true\n{more}",
+            APP.replace("app", name)
+        )
+    };
+    let windows = "\u{feff}pm::make!{}\r\n// h\u{e9}llo \u{1f600}\r\npub fn is_empty(all: &[i32]) -> bool {\r\n    /* \u{1f600} */ return all.len() == 0;\r\n}\r\npub fn last() -> i32 { made() }";
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a b\", \"pm\", \"app\"]\nresolver = \"3\"\n\n[workspace.lints.clippy]\nneedless_return = \"deny\"\nlen_zero = \"forbid\"\n",
+        ),
+        (
+            "pm/Cargo.toml",
+            &member("pm", "\n[lib]\nproc-macro = true\n"),
+        ),
+        (
+            "pm/src/lib.rs",
+            "use proc_macro::TokenStream;\n#[proc_macro]\npub fn make(_: TokenStream) -> TokenStream {\n    return \"pub fn made() -> i32 { return 1; }\".parse().unwrap();\n}\n",
+        ),
+        (
+            "a b/Cargo.toml",
+            &member("ab", "\n[dependencies]\npm = { path = \"../pm\" }\n"),
+        ),
+        ("a b/src/lib.rs", windows),
+        (
+            "app/Cargo.toml",
+            &member("app", "\n[dependencies]\nab = { path = \"../a b\" }\n"),
+        ),
+        (
+            "app/src/main.rs",
+            "mod deep;\nfn main() {\n    println!(\"{}{}\", ab::is_empty(&[]), deep::one());\n}\n",
+        ),
+        ("app/src/deep/mod.rs", "mod inner;\npub use inner::one;\n"),
+        ("app/src/deep/inner.rs", RETURNS),
+    ]);
+    let all = lint(&root, &["."]);
+    let found: Vec<(&str, &str)> = all
+        .found
+        .iter()
+        .map(|(path, rule, _)| (path.as_str(), rule.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("a b/src/lib.rs", "clippy/needless_return"),
+            ("a b/src/lib.rs", "clippy/len_zero"),
+            ("app/src/deep/inner.rs", "clippy/needless_return"),
+            ("pm/src/lib.rs", "clippy/needless_return"),
+        ],
+        "{}",
+        all.shown()
+    );
+    assert!(all.complete, "{}", all.shown());
+    let fixed = lint(&root, &["--fix", "."]);
+    assert_eq!(
+        (&fixed.found[..], fixed.code),
+        (&[][..], Some(0)),
+        "{}",
+        fixed.shown()
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("a b/src/lib.rs")).unwrap(),
+        windows.replace("return all.len() == 0;", "all.is_empty()")
+    );
+    let again = lint(&root, &["--fix", "."]);
+    assert_eq!(again.code, Some(0), "{}", again.shown());
+}

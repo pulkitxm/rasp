@@ -8,7 +8,9 @@ use tempfile::{NamedTempFile, TempPath};
 static WRITING: RwLock<()> = RwLock::new(());
 
 #[derive(Debug)]
-pub struct Blocked(RwLockWriteGuard<'static, ()>);
+pub struct Blocked {
+    _writing: RwLockWriteGuard<'static, ()>,
+}
 
 impl Blocked {
     pub fn replace(&self, path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -17,7 +19,9 @@ impl Blocked {
 }
 
 pub fn wait_and_block() -> Blocked {
-    Blocked(WRITING.write().unwrap_or_else(PoisonError::into_inner))
+    Blocked {
+        _writing: WRITING.write().unwrap_or_else(PoisonError::into_inner),
+    }
 }
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
