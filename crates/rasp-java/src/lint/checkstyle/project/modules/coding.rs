@@ -3,6 +3,7 @@ mod assignments;
 mod booleans;
 mod constants;
 mod declarations;
+mod distance;
 mod equals_null;
 mod exceptions;
 mod finals;
@@ -49,6 +50,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("ArrayTrailingComma", arrays::array_trailing_comma),
     ("ArrayTypeStyle", declarations::array_type_style),
     ("CovariantEquals", methods::covariant_equals),
+    ("VariableDeclarationUsageDistance", distance::usage_distance),
     ("DefaultComesLast", switches::default_comes_last),
     ("EmptyStatement", empty_statement),
     ("EqualsAvoidNull", equals_null::equals_avoid_null),

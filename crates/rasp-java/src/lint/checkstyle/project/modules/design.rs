@@ -1,3 +1,4 @@
+mod complexity;
 mod exceptions;
 mod extension;
 mod finals;
@@ -14,6 +15,10 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
         "AvoidNoArgumentSuperConstructorCall",
         initializers::plain_super_call,
     ),
+    ("BooleanExpressionComplexity", complexity::operator_count),
+    ("CyclomaticComplexity", complexity::decision_count),
+    ("JavaNCSS", complexity::statement_count),
+    ("NPathComplexity", complexity::path_count),
     ("DeclarationOrder", order::declaration_order),
     ("DesignForExtension", extension::design_for_extension),
     ("FinalClass", finals::final_class),
