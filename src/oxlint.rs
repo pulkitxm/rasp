@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Termination};
 
 use anyhow::Result;
-use oxlint::cli::{CliRunner, LintCommand, init_tracing, lint_command, skip_files_with};
+use oxlint::cli::{
+    CliRunResult, CliRunner, LintCommand, init_tracing, lint_command, skip_files_with,
+};
 
 mod config;
 
@@ -122,19 +124,48 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
         .run(&mut stdout, &mut stderr);
     stdout.flush()?;
     stderr.flush()?;
-    Ok(u8::from(result.report() != ExitCode::SUCCESS))
+    Ok(exit_code(result))
 }
 
 pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> {
     let command = invocation.command;
     init_tracing();
     command.handle_threads();
+    let mut stdout = Vec::new();
     let mut stderr = BufWriter::new(std::io::stderr());
     let result = runner(command)
         .with_config_loader(Some(config::loader()))
-        .run(out, &mut stderr);
+        .run(&mut stdout, &mut stderr);
     stderr.flush()?;
-    Ok(u8::from(result.report() != ExitCode::SUCCESS))
+    if could_not_run(&result) {
+        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stdout).trim());
+    }
+    out.append(&mut stdout);
+    Ok(exit_code(result))
+}
+
+const fn could_not_run(result: &CliRunResult) -> bool {
+    matches!(
+        result,
+        CliRunResult::JsPluginWorkspaceSetupFailed
+            | CliRunResult::InvalidOptionConfig
+            | CliRunResult::InvalidOptionTsConfig
+            | CliRunResult::InvalidOptionTypeCheckWithoutTypeAware
+            | CliRunResult::InvalidOptionTypeCheckOnlyWithFix
+            | CliRunResult::InvalidOptionTypeCheckOnlyWithSuppressionUpdate
+            | CliRunResult::InvalidOptionSeverityWithoutFilter
+            | CliRunResult::InvalidOptionSeverityWithoutPluginName
+            | CliRunResult::InvalidOptionSeverityWithoutRuleName
+            | CliRunResult::TsGoLintError
+    )
+}
+
+fn exit_code(result: CliRunResult) -> u8 {
+    if could_not_run(&result) {
+        2
+    } else {
+        u8::from(result.report() != ExitCode::SUCCESS)
+    }
 }
 
 fn runner(command: LintCommand) -> CliRunner {
