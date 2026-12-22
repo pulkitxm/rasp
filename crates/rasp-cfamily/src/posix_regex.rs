@@ -432,7 +432,7 @@ mod tests {
         assert!(matches("^a.b$", "a\nb"));
         assert!(!matches("^a$", "a\n"));
         assert!(matches("^..$", "\u{e9}"));
-        assert!(matches("\u{e9}", "caf\u{e9}"));
+        assert!(matches("\u{e9}", "th\u{e9}"));
     }
 
     #[test]

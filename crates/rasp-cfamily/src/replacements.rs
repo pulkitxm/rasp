@@ -548,7 +548,7 @@ mod tests {
                 &[(4, 0, "c")],
             ),
             ("", "a", "ab", &[(0, 0, "a")], &[(1, 0, "b")]),
-            ("", "a", "ba", &[(0, 0, "a")], &[(0, 0, "b")]),
+            ("", "a", "xa", &[(0, 0, "a")], &[(0, 0, "x")]),
             ("aaaa", "abba", "acca", &[(1, 2, "bb")], &[(1, 2, "cc")]),
             ("aaaa", "abba", "abcc", &[(1, 2, "bb")], &[(2, 2, "cc")]),
             ("aaaa", "abba", "ccba", &[(1, 2, "bb")], &[(0, 2, "cc")]),
@@ -617,6 +617,6 @@ mod tests {
         }
         let first = set(&[(0, 0, "a")]);
         assert_eq!(first.merge(&set(&[(1, 0, "b")])), set(&[(0, 0, "ab")]));
-        assert_eq!(first.merge(&set(&[(0, 0, "b")])), set(&[(0, 0, "ba")]));
+        assert_eq!(first.merge(&set(&[(0, 0, "x")])), set(&[(0, 0, "xa")]));
     }
 }
