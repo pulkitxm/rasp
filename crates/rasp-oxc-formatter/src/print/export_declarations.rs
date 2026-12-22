@@ -4,7 +4,7 @@ use oxc_span::GetSpan;
 
 use crate::{
     FormatTrailingCommas,
-    ast_nodes::{AstNode, AstNodeKind},
+    ast_nodes::{AstNode, AstNodeKind, AstNodes},
     format_args,
     formatter::{
         JsFormatter,
@@ -153,6 +153,7 @@ fn format_export_specifiers_block<'a>(
     span: Span,
     export_kind: ImportOrExportKind,
     specifiers: &AstNode<'_, 'a, ArenaVec<'a, ExportSpecifier<'a>>>,
+    source_start: Option<u32>,
     f: &mut JsFormatter<'_, 'a>,
 ) {
     let needs_space = f.options().bracket_spacing.value();
@@ -181,6 +182,9 @@ fn format_export_specifiers_block<'a>(
         write!(f, [export_kind, "{", format_dangling_comments(span).with_block_indent()]);
     } else if specifiers.len() == 1
         && f.comments().comments_before_character(span.start, b'}').is_empty()
+        && source_start.is_none_or(|source_start| {
+            f.comments().comments_behind_last_specifier(span.start, source_start).is_empty()
+        })
     {
         let space = maybe_space(needs_space).memoized();
         write!(f, [export_kind, "{", space, specifiers.first(), space]);
@@ -258,7 +262,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportNamedDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         self.format_leading_comments(f);
         write!(f, ["export", space()]);
-        format_export_specifiers_block(self.span, self.export_kind(), &self.specifiers(), f);
+        format_export_specifiers_block(self.span, self.export_kind(), &self.specifiers(), None, f);
         write!(f, OptionalSemicolon);
         self.format_trailing_comments(f);
     }
@@ -268,7 +272,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportFromDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         self.format_leading_comments(f);
         write!(f, ["export", space()]);
-        format_export_specifiers_block(self.span, self.export_kind(), &self.specifiers(), f);
+        format_export_specifiers_block(
+            self.span,
+            self.export_kind(),
+            &self.specifiers(),
+            Some(self.source.span.start),
+            f,
+        );
 
         format_source_with_clause_and_semicolon(
             &format_args!(space(), "from", space()),
@@ -314,6 +324,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportSpecifier<'a>> {
             write!(f, self.exported());
         } else {
             write!(f, [self.local(), space(), "as", space(), self.exported()]);
+        }
+        if let AstNodes::ExportFromDeclaration(declaration) = self.parent()
+            && declaration.specifiers.last().is_some_and(|last| last.span == self.span)
+        {
+            let comments = f
+                .context()
+                .comments()
+                .comments_behind_last_specifier(self.span.end, declaration.source.span.start);
+            write!(f, FormatTrailingComments::Comments(comments));
         }
     }
 }

@@ -156,6 +156,35 @@ const { a: // a
  1 } = f;
 ";
 
+const COMMENTS_AROUND_SPECIFIERS: &str = "import { a } /* c */ from 'b';
+import { b } // c
+from 'b';
+import { c } from // c
+'b';
+import { d }
+// c
+from 'b';
+import { e } from
+// é
+'b';
+import f from // c
+ 'b';
+import f1
+// c
+ from 'b';
+import {} from // c
+ 'b';
+import x, { g } /* c */ from /* d */ 'b';
+import { h, i /* c */ } /* d */ from 'b';
+export { a } /* c */ from 'b';
+export { b } from // c
+ 'b';
+export { c } /* c */ ;
+export { d /* c */, /* d */ e /* e */ } from /* f */ 'b' /* g */;
+export * as /* c */ f /* e */ from // f
+ 'b';
+";
+
 const COMMENTS_THAT_PRETTIER_MERGES: &str = "interface A { a? // one
 : B; /**
  * two
@@ -278,6 +307,11 @@ fn comments_on_both_sides_of_punctuation_stay_apart() {
 #[test]
 fn a_comment_at_the_end_of_a_line_behind_a_key_goes_above_the_property() {
     assert_matches_prettier("keys.ts", COMMENTS_BEHIND_KEYS);
+}
+
+#[test]
+fn a_comment_behind_the_braces_of_an_import_stays_with_the_last_name() {
+    assert_matches_prettier("specifiers.ts", COMMENTS_AROUND_SPECIFIERS);
 }
 
 fn assert_formats_to(name: &str, text: &str, expected: &str) {
