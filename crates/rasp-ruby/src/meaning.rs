@@ -56,6 +56,10 @@ fn hash_node(node: Node<'_>, hasher: &mut DefaultHasher) {
         hash_text(node, hasher);
         return;
     }
+    if node.is(Kind::Int) && node.source() == "__LINE__" {
+        "__LINE__".hash(hasher);
+        return;
+    }
     node.kind().hash(hasher);
     node.child_count().hash(hasher);
     for child in node.children() {
@@ -67,5 +71,39 @@ fn hash_node(node: Node<'_>, hasher: &mut DefaultHasher) {
             Child::Int(value) => value.hash(hasher),
             Child::Float(value) => value.hash(hasher),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fingerprint;
+    use crate::parse::parse;
+    use crate::source::Source;
+
+    fn meaning(text: &str) -> u64 {
+        let src = Source::new("a.rb", text.to_owned());
+        let parsed = parse(&src);
+        assert!(parsed.error.is_none());
+        fingerprint(parsed.tree.root())
+    }
+
+    #[test]
+    fn a_moved_line_number_keeps_the_meaning() {
+        assert_eq!(meaning("a __LINE__ + 1\n"), meaning("\na __LINE__ + 1\n"));
+        assert_ne!(meaning("a __LINE__ + 1\n"), meaning("a __LINE__ + 2\n"));
+        assert_ne!(meaning("a 1\n"), meaning("a 2\n"));
+    }
+
+    #[test]
+    fn a_split_string_keeps_the_meaning_and_a_changed_one_does_not() {
+        assert_eq!(meaning("a 'bc'\n"), meaning("a 'b' \\\n  'c'\n"));
+        assert_ne!(meaning("a 'bc'\n"), meaning("a 'b c'\n"));
+    }
+
+    #[test]
+    fn a_heredoc_whose_text_loses_a_tab_changes_the_meaning() {
+        let before = "a = <<~EOS\n      b\n\tc\n\tEOS\n";
+        let after = "a = <<~EOS\n       b\n  c\n\tEOS\n";
+        assert_ne!(meaning(before), meaning(after));
     }
 }
