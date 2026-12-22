@@ -247,6 +247,17 @@ pub(crate) fn is_indentable_block_comment(comment: &str) -> bool {
             .all(|line| line.trim_start().starts_with('*'))
 }
 
+pub(crate) fn is_regex_start(line: &str, slash: usize) -> bool {
+    let before = line.get(..slash).unwrap_or_default();
+    let after = line.get(slash + 1..).unwrap_or_default();
+    let after_operand = before
+        .trim_end()
+        .ends_with(|c: char| c.is_alphanumeric() || "_$)]}'\"`+-".contains(c));
+    let glued = before.ends_with(|c: char| !c.is_whitespace());
+    let spaced = after.is_empty() || after.starts_with([' ', '\t', '=']);
+    !after_operand || (!glued && !spaced)
+}
+
 pub(crate) fn pascal2kebab(s: &'_ str) -> Cow<'_, str> {
     let uppers = s.chars().filter(char::is_ascii_uppercase).count();
     if uppers > 1

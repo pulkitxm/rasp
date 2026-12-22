@@ -2245,17 +2245,24 @@ fn reflow_with_indent<'i, 'o: 'i>(
     reflow_lines(s, detect_indent, true)
 }
 
+enum Scope {
+    Braces,
+    Comment,
+    Quote(char),
+    Template,
+}
+
 fn reflow_lines<'i, 'o: 'i>(
     text: &'i str,
     detect_indent: bool,
-    raw_comments: bool,
+    is_script: bool,
 ) -> impl Iterator<Item = Doc<'o>> + 'i {
     let indent = if detect_indent {
         helpers::detect_indent(text)
     } else {
         0
     };
-    let mut pair_stack = vec![];
+    let mut scopes = vec![];
     let mut raw_comment = false;
     let mut line_start = 0;
     text.split('\n').enumerate().flat_map(move |(i, line)| {
@@ -2267,53 +2274,73 @@ fn reflow_lines<'i, 'o: 'i>(
         } else {
             s
         };
-        let should_keep_raw = match pair_stack.last() {
-            Some('`') => true,
-            Some('*') => raw_comment,
+        let should_keep_raw = match scopes.last() {
+            Some(Scope::Template) => true,
+            Some(Scope::Comment) => raw_comment,
             _ => false,
         };
 
         let mut chars = s.char_indices().peekable();
         while let Some((at, c)) = chars.next() {
-            match c {
-                '`' | '\'' | '"' => {
-                    let last = pair_stack.last();
-                    if last.is_some_and(|last| *last == c) {
-                        pair_stack.pop();
-                    } else if matches!(last, Some('$' | '{') | None) {
-                        pair_stack.push(c);
+            match (scopes.last(), c) {
+                (Some(Scope::Comment), '*') => {
+                    if chars.next_if(|(_, next)| *next == '/').is_some() {
+                        scopes.pop();
                     }
                 }
-                '$' if matches!(pair_stack.last(), Some('`'))
-                    && chars.next_if(|(_, next)| *next == '{').is_some() =>
-                {
-                    pair_stack.push('$');
+                (Some(Scope::Comment), _) => {}
+                (Some(Scope::Quote(_) | Scope::Template), '\\') => {
+                    chars.next();
                 }
-                '{' if !matches!(pair_stack.last(), Some('`' | '\'' | '"' | '/')) => {
-                    pair_stack.push('{');
+                (Some(Scope::Quote(quote)), _) => {
+                    if *quote == c {
+                        scopes.pop();
+                    }
                 }
-                '}' if matches!(pair_stack.last(), Some('$' | '{')) => {
-                    pair_stack.pop();
+                (Some(Scope::Template), '`') => {
+                    scopes.pop();
                 }
-                '/' if !matches!(pair_stack.last(), Some('\'' | '"' | '`')) => {
+                (Some(Scope::Template), '$') => {
+                    if chars.next_if(|(_, next)| *next == '{').is_some() {
+                        scopes.push(Scope::Braces);
+                    }
+                }
+                (Some(Scope::Template), _) => {}
+                (_, '`') => scopes.push(Scope::Template),
+                (_, '\'' | '"') => scopes.push(Scope::Quote(c)),
+                (_, '{') => scopes.push(Scope::Braces),
+                (_, '}') => {
+                    scopes.pop();
+                }
+                (_, '/') => {
                     if chars.next_if(|(_, next)| *next == '*').is_some() {
-                        pair_stack.push('*');
-                        raw_comment = raw_comments
+                        scopes.push(Scope::Comment);
+                        raw_comment = is_script
                             && !text
                                 .get(start + at..)
                                 .is_some_and(helpers::is_indentable_block_comment);
                     } else if chars.next_if(|(_, next)| *next == '/').is_some() {
                         break;
+                    } else if is_script && helpers::is_regex_start(s, at) {
+                        let mut in_class = false;
+                        while let Some((_, c)) = chars.next() {
+                            match c {
+                                '\\' => {
+                                    chars.next();
+                                }
+                                '[' => in_class = true,
+                                ']' => in_class = false,
+                                '/' if !in_class => break,
+                                _ => {}
+                            }
+                        }
                     }
-                }
-                '*' if chars.next_if(|(_, next)| *next == '/').is_some() => {
-                    pair_stack.pop();
-                }
-                '\\' if matches!(pair_stack.last(), Some('\'' | '"' | '`')) => {
-                    chars.next();
                 }
                 _ => {}
             }
+        }
+        if matches!(scopes.last(), Some(Scope::Quote(_))) {
+            scopes.pop();
         }
 
         [
