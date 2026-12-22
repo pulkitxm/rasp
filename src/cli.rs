@@ -612,7 +612,7 @@ fn selection(
     if let Some(base) = changed {
         files.extend(git_files(
             &top,
-            &["diff", "--name-only", "--diff-filter=d", base],
+            &["diff", "--name-only", "--diff-filter=d", base, "--"],
         )?);
         files.extend(git_files(
             &top,
@@ -1680,6 +1680,9 @@ fn lint_with(
     if let Some(mut script) = script
         && pick_scripts(&setup, only.as_ref(), &mut script)
     {
+        if std::env::var_os(LINT_JSON).is_some() {
+            script.accept_no_files();
+        }
         codes.push(oxlint::run(script)?);
     }
     if let Some(first) = ruff {
@@ -1932,6 +1935,7 @@ fn python_only(
             (!file.exists() && !oxlint::is_lintable(file))
                 || file.is_dir()
                 || python::is_python(file)
+                || python::is_named(file, mode)
                 || python_script(file)
         });
     if kept.is_empty() {
@@ -1956,8 +1960,14 @@ fn without_too_deep(
     invocation: python::Invocation,
     prepared: &Prepared,
     level: LogLevel,
+    others: Option<python::Others>,
 ) -> Result<(Option<python::Invocation>, u8, PythonFiles)> {
-    let found = python::formattable(&prepared.root, &invocation.user_args, &prepared.overrides)?;
+    let found = python::formattable(
+        &prepared.root,
+        &invocation.user_args,
+        &prepared.overrides,
+        others,
+    )?;
     let counted = PythonFiles {
         formattable: found.files.len(),
         too_deep: found.too_deep.len(),
@@ -2068,10 +2078,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .paths
             .iter()
             .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
-    let blocks = if stdin || only_plain_files {
-        python::Blocks::default()
+    let python::Discovered { blocks, others } = if stdin || only_plain_files {
+        python::Discovered::default()
     } else {
-        python::markdown_blocks(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()
+        python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()
     };
     let range = flags.span()?;
     let mut codes = Vec::new();
@@ -2088,14 +2098,17 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && let Some(invocation) = python_targets(invocation, &flags, &rest, &prepared.overrides)
     {
         native = !invocation.stdin && invocation.range.is_none();
-        let invocation = python::without_markdown(invocation, &prepared.overrides)
-            .unwrap_or_else(|error| error.exit());
         if invocation.stdin {
             codes.push(python::run(invocation)?);
         } else {
             let summarized = native && !flags.diff;
             let terse = flags.list_different || flags.level() < LogLevel::Log;
-            let (invocation, code, files) = without_too_deep(invocation, &prepared, flags.level())?;
+            let (invocation, code, files) =
+                without_too_deep(invocation, &prepared, flags.level(), others)?;
+            let invocation = invocation.map(|invocation| {
+                python::without_markdown(invocation, &prepared.overrides)
+                    .unwrap_or_else(|error| error.exit())
+            });
             codes.push(code);
             let captured = match invocation {
                 Some(invocation) if summarized => {

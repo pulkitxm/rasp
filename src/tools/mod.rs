@@ -1,5 +1,7 @@
 mod actions;
 pub(crate) mod cfamily;
+mod checkstyle_compat;
+mod checkstyle_config;
 pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
@@ -29,13 +31,15 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
+use rayon::prelude::*;
+use twox_hash::XxHash3_128;
 
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
@@ -339,14 +343,32 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     docker::is_dockerfile(name).then_some(Linter::Hadolint)
 }
 
+fn named(config: &Config, key: &str) -> bool {
+    config.rules.contains_key(key) || config.overrides.iter().any(|o| o.rules.contains_key(key))
+}
+
 fn configured(config: &Config, rule: &str) -> bool {
     let family = rule.split_once('/').map_or(rule, |(family, _)| family);
-    let keys = [rule, family];
-    keys.iter().any(|key| config.rules.contains_key(*key))
-        || config
-            .overrides
-            .iter()
-            .any(|o| keys.iter().any(|key| o.rules.contains_key(*key)))
+    named(config, rule) || named(config, family)
+}
+
+fn reported_rule(config: &Config, rule: String) -> String {
+    let Some((family, names)) = rule
+        .split_once('/')
+        .filter(|(_, names)| names.contains(','))
+    else {
+        return rule;
+    };
+    let aliases: Vec<String> = names
+        .split(',')
+        .map(|name| format!("{family}/{name}"))
+        .collect();
+    aliases
+        .iter()
+        .find(|alias| named(config, alias))
+        .or_else(|| aliases.first())
+        .cloned()
+        .unwrap_or(rule)
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -438,6 +460,19 @@ fn reason(output: &Output) -> String {
         || "exited without a status".to_owned(),
         |code| format!("exited with code {code} and printed no error"),
     )
+}
+
+fn reason_from(output: &Output, marker: &str) -> String {
+    let all = reason(output);
+    let lines: Vec<&str> = all
+        .lines()
+        .skip_while(|line| !line.contains(marker))
+        .collect();
+    if lines.is_empty() {
+        all
+    } else {
+        lines.join("\n")
+    }
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
@@ -578,14 +613,14 @@ fn run_linter(
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
-        Linter::Buf => proto::lint(root, files),
+        Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => java::lint(root, files, &config.lint.java),
+        Linter::Java => return java::lint(root, files, &config.lint.java),
         Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
@@ -683,6 +718,17 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
+    files
+        .par_iter()
+        .filter(|file| linter(file).is_some())
+        .filter_map(|file| {
+            let bytes = std::fs::read(file).ok()?;
+            Some((file.clone(), XxHash3_128::oneshot(&bytes)))
+        })
+        .collect()
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -734,6 +780,7 @@ pub(crate) fn lint(
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     );
     let mut failures = Vec::new();
+    let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
         let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
@@ -746,6 +793,10 @@ pub(crate) fn lint(
         for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
             let absolute = root.join(&path);
             let text = std::fs::read_to_string(&absolute)?;
+            let now = XxHash3_128::oneshot(text.as_bytes());
+            if before.get(&absolute).is_some_and(|digest| *digest != now) {
+                continue;
+            }
             let count = fixes.len();
             if let Some(updated) = engine::apply_fixes(&text, fixes)
                 && updated != text
@@ -761,7 +812,8 @@ pub(crate) fn lint(
         }
     }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
-    for item in found {
+    for mut item in found {
+        item.rule = reported_rule(config, item.rule);
         let severity = if configured(config, &item.rule) {
             plan.engine_level(&item.rule, &item.path)
         } else {
