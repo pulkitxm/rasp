@@ -126,7 +126,7 @@ static ROOT: OnceLock<PathBuf> = OnceLock::new();
 static LEFT: Mutex<BTreeSet<(Keep, String)>> = Mutex::new(BTreeSet::new());
 
 pub(crate) fn start(root: &Path) {
-    _ = ROOT.set(root.to_path_buf());
+    drop(ROOT.set(root.to_path_buf()));
     rasp_write::keep_with(leaves_alone);
 }
 
@@ -134,11 +134,12 @@ pub(crate) fn leaves_alone(path: &Path, text: &str, change: Change) -> bool {
     let Ok(path) = std::path::absolute(path) else {
         return false;
     };
-    let rel = ROOT
-        .get()
-        .map_or_else(|| crate::skipped::shown(&path), |root| relative(root, &path));
-    let keep = whole(&path, &rel, text)
-        .filter(|keep| change == Change::Content || !keep.allows_layout());
+    let rel = ROOT.get().map_or_else(
+        || crate::skipped::shown(&path),
+        |root| relative(root, &path),
+    );
+    let keep =
+        whole(&path, &rel, text).filter(|keep| change == Change::Content || !keep.allows_layout());
     if let Some(keep) = keep {
         _ = LEFT
             .lock()
@@ -175,19 +176,8 @@ const CHECKSUM_EXTENSIONS: &[&str] = &[
     "hash",
 ];
 const RECORDED_EXTENSIONS: &[&str] = &[
-    "golden",
-    "approved",
-    "received",
-    "verified",
-    "expected",
-    "expect",
-    "stdout",
-    "stderr",
-    "snap",
-    "ambr",
-    "har",
-    "cassette",
-    "saz",
+    "golden", "approved", "received", "verified", "expected", "expect", "stdout", "stderr", "snap",
+    "ambr", "har", "cassette", "saz",
 ];
 const RECORDED_FOLDERS: &[&str] = &[
     "__snapshots__",
@@ -371,9 +361,8 @@ static GENERATED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     )
     .ok()
 });
-static PATCH: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?m)^--- \S.*\r?\n\+\+\+ \S.*\r?\n@@ -\d+(?:,\d+)? \+\d").ok()
-});
+static PATCH: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?m)^--- \S.*\r?\n\+\+\+ \S.*\r?\n@@ -\d+(?:,\d+)? \+\d").ok());
 static MAIL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?m)\A(?:From \S+ .*\d{4}\r?\n)?(?:[A-Za-z][A-Za-z-]*: .*\r?\n(?:[ \t].*\r?\n)*)*(?:Message-ID|MIME-Version|Received): ").ok()
 });
@@ -436,9 +425,9 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
             return Some(Keep::Mail);
         }
     }
-    let names_a_generator = head
-        .lines()
-        .any(|line| !line.contains(['"', '`']) && GENERATED.as_ref().is_some_and(|re| re.is_match(line)));
+    let names_a_generator = head.lines().any(|line| {
+        !line.contains(['"', '`']) && GENERATED.as_ref().is_some_and(|re| re.is_match(line))
+    });
     (!prose && names_a_generator).then_some(Keep::Generated)
 }
 

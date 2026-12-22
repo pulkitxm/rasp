@@ -39,6 +39,7 @@ struct Grammar {
     chars: bool,
     spaced_hash: bool,
     heredocs: bool,
+    shifts: bool,
     inline_html: bool,
 }
 
@@ -54,6 +55,7 @@ const BRACED: Grammar = Grammar {
     chars: true,
     spaced_hash: false,
     heredocs: false,
+    shifts: false,
     inline_html: false,
 };
 const PYTHON: Grammar = Grammar {
@@ -64,6 +66,7 @@ const PYTHON: Grammar = Grammar {
     chars: false,
     spaced_hash: false,
     heredocs: false,
+    shifts: false,
     inline_html: false,
 };
 const SHELL: Grammar = Grammar {
@@ -74,6 +77,7 @@ const SHELL: Grammar = Grammar {
     chars: false,
     spaced_hash: true,
     heredocs: true,
+    shifts: false,
     inline_html: false,
 };
 const RUBY: Grammar = Grammar {
@@ -84,6 +88,7 @@ const RUBY: Grammar = Grammar {
     chars: false,
     spaced_hash: true,
     heredocs: true,
+    shifts: true,
     inline_html: false,
 };
 const LISP: Grammar = Grammar {
@@ -94,6 +99,7 @@ const LISP: Grammar = Grammar {
     chars: false,
     spaced_hash: false,
     heredocs: false,
+    shifts: false,
     inline_html: false,
 };
 
@@ -106,12 +112,14 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
             ..BRACED
         },
         Lang::CSharp => Grammar {
-            long: const { &[
-                quote("\"\"\""),
-                raw("@$\"", "\""),
-                raw("$@\"", "\""),
-                raw("@\"", "\""),
-            ] },
+            long: const {
+                &[
+                    quote("\"\"\""),
+                    raw("@$\"", "\""),
+                    raw("$@\"", "\""),
+                    raw("@\"", "\""),
+                ]
+            },
             ..BRACED
         },
         Lang::Php => Grammar {
@@ -126,12 +134,14 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
         Lang::Shell => SHELL,
         Lang::PowerShell => Grammar {
             block_comments: &[("<#", "#>")],
-            long: const { &[
-                raw("@\"", "\"@"),
-                raw("@'", "'@"),
-                raw("\"", "\""),
-                raw("'", "'"),
-            ] },
+            long: const {
+                &[
+                    raw("@\"", "\"@"),
+                    raw("@'", "'@"),
+                    raw("\"", "\""),
+                    raw("'", "'"),
+                ]
+            },
             ..PYTHON
         },
         Lang::Terraform => Grammar {
@@ -152,12 +162,14 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
         Lang::Sql => Grammar {
             line_comments: &["--"],
             block_comments: SLASHES,
-            long: const { &[
-                raw("$$", "$$"),
-                raw("'", "'"),
-                raw("\"", "\""),
-                raw("`", "`"),
-            ] },
+            long: const {
+                &[
+                    raw("$$", "$$"),
+                    raw("'", "'"),
+                    raw("\"", "\""),
+                    raw("`", "`"),
+                ]
+            },
             short: b"",
             ..BRACED
         },
@@ -187,12 +199,14 @@ fn other(ext: &str) -> Option<Grammar> {
         },
         "lua" => Grammar {
             line_comments: &["--"],
-            long: const { &[
-                raw("[[", "]]"),
-                raw("[=[", "]=]"),
-                raw("[==[", "]==]"),
-                raw("[===[", "]===]"),
-            ] },
+            long: const {
+                &[
+                    raw("[[", "]]"),
+                    raw("[=[", "]=]"),
+                    raw("[==[", "]==]"),
+                    raw("[===[", "]===]"),
+                ]
+            },
             ..PYTHON
         },
         "cmake" => Grammar {
@@ -221,14 +235,121 @@ fn other(ext: &str) -> Option<Grammar> {
 
 const PROSE: &[&str] = &["txt", "rst", "adoc", "asciidoc", "org", "tex"];
 const PLAIN: &[&str] = &[
-    "cfg", "conf", "ini", "proto", "sln", "csproj", "props", "targets", "vcxproj", "service",
-    "zig", "v", "sv", "vhd", "vhdl", "f90", "f95", "pas", "ada", "adb", "ads", "asm", "s",
-    "sol", "csv", "tsv", "tab", "psv", "spec", "mk", "am", "ac", "m4", "gn", "gni", "bib", "sty",
-    "cls", "glsl", "vert", "frag", "hlsl", "wgsl", "metal", "vb", "vbs", "gv", "dot", "puml",
-    "mmd", "po", "pot", "styl", "graphql", "gql", "prisma", "xsd", "xsl", "xslt", "svg", "qml",
-    "ui", "qrc", "desktop", "editorconfig", "gitignore", "gitattributes", "dockerignore", "npmignore",
-    "eslintignore", "prettierignore", "gitmodules", "gitconfig", "mailmap", "browserslistrc",
-    "npmrc", "yarnrc", "wat", "nsi", "iss", "plist", "storyboard", "xib", "xaml", "pro", "pri",
+    "cfg",
+    "conf",
+    "ini",
+    "proto",
+    "sln",
+    "csproj",
+    "props",
+    "targets",
+    "vcxproj",
+    "service",
+    "zig",
+    "v",
+    "sv",
+    "vhd",
+    "vhdl",
+    "f90",
+    "f95",
+    "pas",
+    "ada",
+    "adb",
+    "ads",
+    "asm",
+    "s",
+    "sol",
+    "csv",
+    "tsv",
+    "tab",
+    "psv",
+    "spec",
+    "mk",
+    "am",
+    "ac",
+    "m4",
+    "gn",
+    "gni",
+    "bib",
+    "sty",
+    "cls",
+    "glsl",
+    "vert",
+    "frag",
+    "hlsl",
+    "wgsl",
+    "metal",
+    "vb",
+    "vbs",
+    "gv",
+    "dot",
+    "puml",
+    "mmd",
+    "po",
+    "pot",
+    "styl",
+    "graphql",
+    "gql",
+    "prisma",
+    "xsd",
+    "xsl",
+    "xslt",
+    "svg",
+    "qml",
+    "ui",
+    "qrc",
+    "desktop",
+    "editorconfig",
+    "gitignore",
+    "gitattributes",
+    "dockerignore",
+    "npmignore",
+    "eslintignore",
+    "prettierignore",
+    "gitmodules",
+    "gitconfig",
+    "mailmap",
+    "browserslistrc",
+    "npmrc",
+    "yarnrc",
+    "wat",
+    "nsi",
+    "iss",
+    "plist",
+    "storyboard",
+    "xib",
+    "xaml",
+    "pro",
+    "pri",
+];
+const XML: &[&str] = &[
+    "xml",
+    "xsd",
+    "xsl",
+    "xslt",
+    "svg",
+    "plist",
+    "resx",
+    "xlf",
+    "xliff",
+    "rng",
+    "wsdl",
+    "xaml",
+    "csproj",
+    "props",
+    "targets",
+    "vcxproj",
+    "storyboard",
+    "xib",
+    "docbook",
+    "dbk",
+    "opml",
+    "rss",
+    "atom",
+    "gpx",
+    "kml",
+    "ui",
+    "qrc",
 ];
 const PLAIN_NAMES: &[&str] = &[
     "readme",
@@ -252,10 +373,37 @@ const PLAIN_NAMES: &[&str] = &[
     "contributing",
 ];
 const TEMPLATES: &[&str] = &[
-    "j2", "jinja", "jinja2", "tmpl", "tpl", "gotmpl", "erb", "epp", "mustache", "hbs", "handlebars",
-    "ejs", "eta", "liquid", "twig", "ftl", "vm", "mako", "njk", "tt",
+    "j2",
+    "jinja",
+    "jinja2",
+    "tmpl",
+    "tpl",
+    "gotmpl",
+    "erb",
+    "epp",
+    "mustache",
+    "hbs",
+    "handlebars",
+    "ejs",
+    "eta",
+    "liquid",
+    "twig",
+    "ftl",
+    "vm",
+    "mako",
+    "njk",
+    "tt",
 ];
-const PAGE_TEMPLATES: &[&str] = &["ejs", "erb", "hbs", "handlebars", "twig", "liquid", "njk", "eta"];
+const PAGE_TEMPLATES: &[&str] = &[
+    "ejs",
+    "erb",
+    "hbs",
+    "handlebars",
+    "twig",
+    "liquid",
+    "njk",
+    "eta",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Rule {
@@ -263,6 +411,7 @@ enum Rule {
     Never,
     AfterAssignment,
     Markup,
+    Xml,
     ZigLines,
 }
 
@@ -323,7 +472,13 @@ fn rule(lang: Lang, rel: &str, ext: &str, text: &str) -> Rule {
     }
     if TEMPLATES.contains(&ext) {
         let page = name.contains(".html.") || name.contains(".htm.");
-        return if page || PAGE_TEMPLATES.contains(&ext) && !name.trim_end_matches(ext).trim_end_matches('.').contains('.') {
+        return if page
+            || PAGE_TEMPLATES.contains(&ext)
+                && !name
+                    .trim_end_matches(ext)
+                    .trim_end_matches('.')
+                    .contains('.')
+        {
             Rule::Markup
         } else {
             Rule::Never
@@ -332,8 +487,11 @@ fn rule(lang: Lang, rel: &str, ext: &str, text: &str) -> Rule {
     if ext == "zig" {
         return Rule::ZigLines;
     }
-    let is_xml = text.trim_start_matches('\u{feff}').starts_with("<?xml");
-    if is_xml || lang == Lang::Html {
+    let start = text.trim_start_matches('\u{feff}');
+    if start.starts_with("<?xml") || XML.contains(&ext) {
+        return Rule::Xml;
+    }
+    if lang == Lang::Html {
         return Rule::Markup;
     }
     if lang != Lang::Text {
@@ -375,7 +533,7 @@ impl Literals {
         } else if let Some(grammar) = grammar(lang, ext) {
             (ranges, lost) = scan(text, grammar);
         }
-        if rule == Rule::Markup {
+        if matches!(rule, Rule::Markup | Rule::Xml) {
             ranges.extend(kept_elements(text));
         }
         if matches!(lang, Lang::Ruby) || matches!(ext, "pl" | "pm" | "t") {
@@ -411,7 +569,13 @@ impl Literals {
             Rule::Never => true,
             Rule::AfterAssignment => !blank && !line.trim_start().starts_with(['#', '!', ';']),
             Rule::ZigLines => line.trim_start().starts_with("\\\\"),
-            Rule::Markup => !blank && !line.ends_with('>') && is_xml(text),
+            Rule::Markup => false,
+            Rule::Xml => {
+                let before = text.get(..line_start).unwrap_or("").trim_end();
+                let after = text.get(at..).unwrap_or("").trim_start();
+                !(line.ends_with('>') || blank && before.ends_with('>'))
+                    || !(after.is_empty() || after.starts_with('<'))
+            }
         }
     }
 
@@ -425,7 +589,10 @@ impl Literals {
         let ext = Path::new(rel)
             .extension()
             .map_or_default(|ext| ext.to_string_lossy().to_ascii_lowercase());
-        if matches!(ext.as_str(), "bat" | "cmd" | "http" | "rest" | "reg" | "inf" | "vcf" | "ics") {
+        if matches!(
+            ext.as_str(),
+            "bat" | "cmd" | "http" | "rest" | "reg" | "inf" | "vcf" | "ics"
+        ) {
             return true;
         }
         let normalizes = matches!(
@@ -448,10 +615,6 @@ impl Literals {
                             .is_some_and(|held| held.contains("\r\n"))
                     }))
     }
-}
-
-fn is_xml(text: &str) -> bool {
-    text.trim_start_matches('\u{feff}').starts_with("<?xml")
 }
 
 fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
@@ -532,12 +695,18 @@ fn starts(bytes: &[u8], at: usize, mark: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(mark.as_bytes()))
 }
 
+struct Heredoc {
+    word: String,
+    indented: bool,
+    maybe: bool,
+}
+
 struct Scanner<'a> {
     text: &'a str,
     bytes: &'a [u8],
     grammar: Grammar,
     found: Vec<Range<usize>>,
-    waiting: Vec<(String, bool)>,
+    waiting: Vec<Heredoc>,
     lost: bool,
 }
 
@@ -697,14 +866,13 @@ impl Scanner<'_> {
 
     fn heredoc(&mut self, at: usize) -> usize {
         let mut i = at + 2;
-        if self.bytes.get(i) == Some(&b'<') {
+        let mut indented = false;
+        while matches!(self.bytes.get(i), Some(b'<' | b'-' | b'~')) && i < at + 4 {
+            indented = true;
             i += 1;
         }
-        let indented = matches!(self.bytes.get(i), Some(b'-' | b'~'));
-        if indented {
-            i += 1;
-        }
-        while matches!(self.bytes.get(i), Some(b' ')) {
+        let spaced = self.bytes.get(i) == Some(&b' ');
+        while self.bytes.get(i) == Some(&b' ') {
             i += 1;
         }
         let quoted = self
@@ -733,26 +901,44 @@ impl Scanner<'_> {
         if quoted.is_some_and(|mark| mark != b'\\' && self.bytes.get(i) == Some(&mark)) {
             i += 1;
         }
-        self.waiting.push((word, indented));
+        self.waiting.push(Heredoc {
+            word,
+            indented,
+            maybe: spaced && self.grammar.shifts,
+        });
         i
     }
 
     fn heredoc_bodies(&mut self, from: usize) -> usize {
         let mut at = from;
-        for (word, _) in std::mem::take(&mut self.waiting) {
+        let inline_html = self.grammar.inline_html;
+        for heredoc in std::mem::take(&mut self.waiting) {
             let start = at;
             let mut closed = false;
             while at < self.bytes.len() {
                 let end = self.line_end(at);
-                let line = self.text.get(at..end).unwrap_or("").trim();
+                let line = self.text.get(at..end).unwrap_or("");
+                let line = if heredoc.indented {
+                    line.trim_start()
+                } else {
+                    line
+                };
                 let ends = line
-                    .strip_prefix(word.as_str())
-                    .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'));
+                    .strip_prefix(heredoc.word.as_str())
+                    .is_some_and(|rest| {
+                        matches!(rest, "" | "\r")
+                            || inline_html
+                                && !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                    });
                 if ends {
                     closed = true;
                     break;
                 }
                 at = end + 1;
+            }
+            if !closed && heredoc.maybe {
+                at = start;
+                continue;
             }
             self.found.push(start..at.min(self.bytes.len()));
             self.lost |= !closed;
@@ -761,7 +947,6 @@ impl Scanner<'_> {
         at
     }
 }
-
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {

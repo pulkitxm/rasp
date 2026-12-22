@@ -102,9 +102,8 @@ fn list(path: &Path) -> Option<HashSet<String>> {
         return None;
     }
     let mut names = HashSet::new();
-    let breaks = |c: char| {
-        c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | ',' | '=' | '*' | ':')
-    };
+    let breaks =
+        |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | ',' | '=' | '*' | ':');
     for word in text.split(breaks) {
         let word = word.trim_start_matches("./");
         if !word.is_empty() {
@@ -133,10 +132,12 @@ fn folder(dir: &Path) -> Listed {
             _ = found.names.insert(name);
         }
         let found = Arc::new(found);
-        _ = FOLDERS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(dir.to_path_buf(), Arc::clone(&found));
+        drop(
+            FOLDERS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(dir.to_path_buf(), Arc::clone(&found)),
+        );
         found
     })
 }
@@ -152,8 +153,15 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
     if DIGESTS.iter().any(|ext| has(ext)) {
         return Some(Keep::Listed);
     }
-    let inside = path.ancestors().skip(1).any(|dir| dir.join(".git").exists());
-    let depth = if inside { usize::MAX } else { DEPTH_WITHOUT_GIT };
+    let inside = path
+        .ancestors()
+        .skip(1)
+        .any(|dir| dir.join(".git").exists());
+    let depth = if inside {
+        usize::MAX
+    } else {
+        DEPTH_WITHOUT_GIT
+    };
     for dir in path.ancestors().skip(1).take(depth) {
         let folder = folder(dir);
         if !folder.lists.is_empty() {

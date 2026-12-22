@@ -760,7 +760,11 @@ pub(crate) fn text_of(bytes: &[u8]) -> Result<&str, std::str::Utf8Error> {
 pub(crate) fn like(read: &str, updated: &str) -> String {
     let mark = if read.starts_with(MARK) { MARK } else { "" };
     let first = read.split_inclusive('\n').next().unwrap_or("");
-    let newline = if first.ends_with("\r\n") { "\r\n" } else { "\n" };
+    let newline = if first.ends_with("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let unix = updated.replace("\r\n", "\n");
     let body = unix.trim_end_matches('\n').replace('\n', newline);
     let end = if read.ends_with('\n') { newline } else { "" };

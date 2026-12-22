@@ -105,7 +105,11 @@ fn main() -> ExitCode {
 fn say_what_was_left() {
     let notes = keep::take_notes();
     let quiet = || {
-        std::env::args_os().any(|arg| ["-q", "--quiet", "-s", "--silent"].iter().any(|q| arg == *q))
+        std::env::args_os().any(|arg| {
+            ["-q", "--quiet", "-s", "--silent"]
+                .iter()
+                .any(|q| arg == *q)
+        })
     };
     if !notes.is_empty() && !quiet() {
         let mut err = std::io::stderr().lock();

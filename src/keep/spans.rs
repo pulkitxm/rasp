@@ -63,7 +63,9 @@ fn armour(text: &str, found: &mut Vec<Range<usize>>) {
         let mut from = 0;
         while let Some(start) = find_from(text, from, open) {
             from = start + open.len();
-            let signed = text.get(start..).is_some_and(|rest| rest.starts_with(SIGNED));
+            let signed = text
+                .get(start..)
+                .is_some_and(|rest| rest.starts_with(SIGNED));
             let end = if signed {
                 find_from(text, from, SIGNED_END).map(|at| at + SIGNED_END.len())
             } else {
@@ -91,7 +93,9 @@ fn uuencoded(text: &str, found: &mut Vec<Range<usize>>) {
         }
         let end = [("\nend", 4), ("\n====", 5)]
             .iter()
-            .filter_map(|(close, length)| find_from(text, header.end(), close).map(|at| at + length))
+            .filter_map(|(close, length)| {
+                find_from(text, header.end(), close).map(|at| at + length)
+            })
             .min();
         if let Some(end) = end {
             found.push(header.start()..end);
@@ -183,7 +187,9 @@ impl Spans {
 
 fn touches(spans: &[Range<usize>], start: usize, end: usize) -> bool {
     let after = spans.partition_point(|span| span.end <= start);
-    spans.get(after).is_some_and(|span| span.start < end.max(start + 1))
+    spans
+        .get(after)
+        .is_some_and(|span| span.start < end.max(start + 1))
 }
 
 fn random(bytes: &[u8]) -> Vec<Range<usize>> {

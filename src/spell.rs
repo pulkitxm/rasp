@@ -339,29 +339,28 @@ mod checker {
             .flat_map(|pattern| pattern.find_iter(text).map(|found| found.range()))
             .collect();
         let spans = std::cell::LazyCell::new(|| crate::keep::Spans::find(text));
-        let mut found: Vec<Finding> = typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
-            .filter(|typo| {
-                let first = typo.byte_offset;
-                let last = (first + typo.typo.len()).saturating_sub(1);
-                !ignored
-                    .iter()
-                    .any(|range| range.contains(&first) || range.contains(&last))
-            })
-            .filter(|typo| {
-                !spans.sealed(typo.byte_offset, typo.byte_offset + typo.typo.len())
-            })
-            .filter_map(|typo| {
-                let start = typo.byte_offset;
-                let end = start + typo.typo.len();
-                describe(&typo).map(|(message, fix)| {
-                    let finding = Finding::new(start, end, message);
-                    match fix {
-                        Some(fix) => finding.with_fix(fix),
-                        None => finding,
-                    }
+        let mut found: Vec<Finding> =
+            typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
+                .filter(|typo| {
+                    let first = typo.byte_offset;
+                    let last = (first + typo.typo.len()).saturating_sub(1);
+                    !ignored
+                        .iter()
+                        .any(|range| range.contains(&first) || range.contains(&last))
                 })
-            })
-            .collect();
+                .filter(|typo| !spans.sealed(typo.byte_offset, typo.byte_offset + typo.typo.len()))
+                .filter_map(|typo| {
+                    let start = typo.byte_offset;
+                    let end = start + typo.typo.len();
+                    describe(&typo).map(|(message, fix)| {
+                        let finding = Finding::new(start, end, message);
+                        match fix {
+                            Some(fix) => finding.with_fix(fix),
+                            None => finding,
+                        }
+                    })
+                })
+                .collect();
         crate::keep::guard(rel, text, &mut found.iter_mut().collect::<Vec<_>>());
         found
     }
@@ -544,7 +543,12 @@ mod checker {
         else {
             return diagnostics;
         };
-        let mut found = find_in(rel, &text, raw.as_deref().unwrap_or(text.as_bytes()), resolved);
+        let mut found = find_in(
+            rel,
+            &text,
+            raw.as_deref().unwrap_or(text.as_bytes()),
+            resolved,
+        );
         if !lossless {
             for finding in &mut found {
                 finding.fix = None;

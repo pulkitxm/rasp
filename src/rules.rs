@@ -859,13 +859,11 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                     start + content.len(),
                     "trailing whitespace",
                 );
-                out.push(
-                    if literals.keeps_blank(ctx.text, start + kept.len()) {
-                        finding.without_fix(keep::VALUE)
-                    } else {
-                        finding.with_fix("")
-                    },
-                );
+                out.push(if literals.keeps_blank(ctx.text, start + kept.len()) {
+                    finding.without_fix(keep::VALUE)
+                } else {
+                    finding.with_fix("")
+                });
             }
         }
         start = end + 1;
@@ -924,10 +922,14 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     } else {
         let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let finding = Finding::new(text.len(), text.len(), "missing final newline");
-        (finding, newline, chomping().is_some_and(|chomping| chomping != "-"))
+        (
+            finding,
+            newline,
+            chomping().is_some_and(|chomping| chomping != "-"),
+        )
     };
-    let is_value = is_value
-        || (ctx.lang != Lang::Yaml && Literals::find(ctx.path, text).keeps_end(text));
+    let is_value =
+        is_value || (ctx.lang != Lang::Yaml && Literals::find(ctx.path, text).keeps_end(text));
     out.push(if is_value {
         finding.without_fix(keep::VALUE)
     } else {
