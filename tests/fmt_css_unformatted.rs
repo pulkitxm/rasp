@@ -337,3 +337,28 @@ fn the_selector_in_a_supports_rule_breaks_only_when_it_does_not_fit() {
 ",
     );
 }
+
+#[test]
+fn a_comment_at_the_end_of_a_map_does_not_change_the_entries_before_it() {
+    check(
+        "a.scss",
+        "$a: map.merge((
+  \"b\": rgba(var(--#{$prefix}secondary-background-rgb), var(--#{$prefix}background-opacity)),
+  c: (d: 1, // e
+  ),
+
+  // f
+), $g);
+$h: map.merge((a, b, // c
+), (a: 1, b: 2 /* c */));
+$i: (a, b, // c
+);
+$j: (a: 1, b: (c: 2), // d
+);
+$k: f($a, $b // c
+);
+$l: (a /* b */,);
+$m: map.merge((a: 1 /* b */, c: 2), (d /* e */, f));
+",
+    );
+}

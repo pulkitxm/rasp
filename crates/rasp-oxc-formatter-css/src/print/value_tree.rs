@@ -3,8 +3,8 @@ use cow_utils::CowUtils;
 use oxc_formatter_core::{
     arena_cow_str,
     builders::{
-        dedent, empty_line, group, hard_line_break, if_group_breaks, indent, soft_line_break,
-        soft_line_break_or_space, space, text, token,
+        dedent, empty_line, group, hard_line_break, if_group_breaks, indent, line_suffix,
+        soft_line_break, soft_line_break_or_space, space, text, token,
     },
     write,
 };
@@ -194,7 +194,7 @@ fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> 
     if comments[1] {
         move_line_comments_after_commas(source, &mut tokens);
     }
-    if comments != [false; 2] && !has_only_leading_comments(source, &tokens) {
+    if comments != [false; 2] && !has_only_known_comments(source, &tokens) {
         return None;
     }
     Some(tokens)
@@ -221,7 +221,7 @@ fn move_line_comments_after_commas(source: &str, tokens: &mut [Token]) {
     }
 }
 
-fn has_only_leading_comments(source: &str, tokens: &[Token]) -> bool {
+fn has_only_known_comments(source: &str, tokens: &[Token]) -> bool {
     let is_blank = |token: &&Token| matches!(token.kind, TokenKind::Space | TokenKind::Comment);
     let mut depth = 0usize;
     for (i, token) in tokens.iter().enumerate() {
@@ -232,13 +232,25 @@ fn has_only_leading_comments(source: &str, tokens: &[Token]) -> bool {
                 let before = tokens[..i].iter().rfind(|token| !is_blank(token));
                 let after = tokens[i..].iter().find(|token| !is_blank(token));
                 let comment = token.text(source);
+                let is_first = before
+                    .is_some_and(|token| matches!(token.kind, TokenKind::Open | TokenKind::Comma));
+                let is_last = before.is_some_and(|token| token.kind != TokenKind::Open)
+                    && after.is_some_and(|token| {
+                        token.kind == TokenKind::Close
+                            || token.kind == TokenKind::Comma && comment.starts_with("/*")
+                    });
+                let is_in_a_run = is_last
+                    && (tokens[..i].iter().rfind(|token| token.kind != TokenKind::Space))
+                        .into_iter()
+                        .chain(tokens[i + 1..].iter().find(|token| token.kind != TokenKind::Space))
+                        .any(|token| token.kind == TokenKind::Comment);
                 if depth == 0
-                    || !before.is_some_and(|token| {
-                        matches!(token.kind, TokenKind::Open | TokenKind::Comma)
-                    })
-                    || after.is_none_or(|token| {
-                        matches!(token.kind, TokenKind::Close | TokenKind::Comma)
-                    })
+                    || is_in_a_run
+                    || !is_first && !is_last
+                    || !is_last
+                        && after.is_none_or(|token| {
+                            matches!(token.kind, TokenKind::Close | TokenKind::Comma)
+                        })
                     || comment.contains(['\\', '\n'])
                     || comment.starts_with("/*//")
                 {
@@ -445,7 +457,9 @@ impl<'a> Parser<'a> {
                 }
                 TokenKind::Colon => self.push_token(Kind::Colon),
                 TokenKind::Comma => {
-                    self.flatten()?;
+                    if !self.is_before_last_comment() {
+                        self.flatten()?;
+                    }
                     self.follows_operator = false;
                     self.has_space = false;
                     self.position += 1;
@@ -494,6 +508,18 @@ impl<'a> Parser<'a> {
         }
         self.frames.last_mut()?.list = self.nodes.len();
         Some(())
+    }
+
+    fn is_before_last_comment(&self) -> bool {
+        let mut rest = (self.position + 1..self.tokens.len())
+            .filter(|&at| self.tokens[at].kind != TokenKind::Space);
+        let is_comment = rest.next().is_some_and(|at| self.tokens[at].kind == TokenKind::Comment);
+        is_comment
+            && rest.next().is_some_and(|at| self.tokens[at].kind == TokenKind::Close)
+            && match self.frames.last() {
+                Some(Frame { call: Some(_), .. }) => true,
+                _ => self.frames.len() == 2 && rest.next().is_none(),
+            }
     }
 
     fn operator(&mut self) -> Option<()> {
@@ -872,7 +898,21 @@ fn is_next_line_empty(source: &str, from: u32) -> bool {
 
 fn is_followed_by_comma(source: &str, from: u32) -> bool {
     let bytes = source.as_bytes();
-    bytes.get(skip(bytes, from as usize, b" \t\r\n")) == Some(&b',')
+    let mut at = from as usize;
+    loop {
+        at = skip(bytes, at, b" \t\r\n");
+        let Some(rest) = source.get(at..) else {
+            return false;
+        };
+        let end = if rest.starts_with("/*") { "*/" } else { "\n" };
+        if !rest.starts_with("/*") && !rest.starts_with("//") {
+            return rest.starts_with(',');
+        }
+        let Some(length) = rest.find(end) else {
+            return false;
+        };
+        at += length + end.len();
+    }
 }
 
 fn write_node<'a>(
@@ -1152,6 +1192,23 @@ fn write_paren<'a>(
     let is_dedented = is_configuration || is_key;
     let has_one_entry =
         groups.len() == 1 && !groups[0].is_pair() && !parent.is_some_and(Node::is_function);
+    let is_last_in_container = parent.is_none_or(Node::is_function)
+        || above.is_some_and(|above| {
+            above.up.is_none()
+                && above.node.children().last().is_some_and(|last| last.end == node.end)
+        });
+    let last_entry = match groups.last() {
+        Some(Node { kind: Kind::Group(children), .. }) => *children,
+        Some(comment) if comment.is_comment() => std::slice::from_ref(comment),
+        _ => &[],
+    };
+    let closing_comment = last_entry.split_last().filter(|(last, rest)| {
+        matches!(last.kind, Kind::Comment { is_line: true }) && !rest.iter().all(Node::is_comment)
+    });
+    let comment = closing_comment.map_or("", |(comment, _)| comment.text.trim_end());
+    let should_break = should_break
+        || closing_comment.is_some()
+        || matches!(groups.last().map(|group| &group.kind), Some(Kind::Comment { is_line: true }));
     let here = &here;
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         if groups.is_empty() {
@@ -1166,7 +1223,16 @@ fn write_paren<'a>(
             let is_block_pair = root.scope != AtRuleScope::Control
                 && group.is_pair()
                 && matches!(group.after_comments(), [key, _, value, ..] if !key.is_paren() && value.is_paren());
-            write_node(group, Some(here), root, is_block_pair, f);
+            let closing_comment = closing_comment.filter(|_| i + 1 == groups.len());
+            match closing_comment {
+                None => write_node(group, Some(here), root, is_block_pair, f),
+                Some((_, [value])) => write_node(value, Some(here), root, false, f),
+                Some((_, rest)) => {
+                    let children = f.allocator().alloc_slice_copy(rest);
+                    let entry = Node { kind: Kind::Group(children), ..*group };
+                    write_node(&entry, Some(here), root, is_block_pair, f);
+                }
+            }
             if i + 1 < groups.len() {
                 write!(f, ",");
                 if group.children().last().is_some_and(|last| {
@@ -1180,10 +1246,26 @@ fn write_paren<'a>(
             let keeps_comma = parent.is_some_and(|parent| {
                 parent.is_function() && parent.text.eq_ignore_ascii_case("var")
             }) || scss && has_one_entry;
-            if keeps_comma && is_followed_by_comma(root.source, group.end) {
+            let value_end = last_entry
+                .iter()
+                .rfind(|child| !child.is_comment())
+                .map_or(group.end, |child| child.end);
+            if keeps_comma && is_followed_by_comma(root.source, value_end) {
                 write!(f, ",");
             } else if is_item && !has_one_entry && f.options().allow_trailing_comma() {
-                write!(f, if_group_breaks(&token(",")));
+                if closing_comment.is_some() && !is_last_in_container {
+                    write!(f, [",", hard_line_break(), text(comment)]);
+                    return;
+                }
+                if last_entry.is_empty() || !last_entry.iter().all(Node::is_comment) {
+                    write!(f, if_group_breaks(&token(",")));
+                }
+            }
+            if closing_comment.is_some() {
+                let suffix = format_with(|f: &mut CssFormatter<'_, 'a>| {
+                    write!(f, [space(), text(comment)]);
+                });
+                write!(f, line_suffix(&suffix));
             }
         }
     });
