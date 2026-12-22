@@ -83,7 +83,10 @@ fn default_assignment(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
     let Some(Node::Command(Command::Call(call))) = holder.map(|id| tree.node(id)) else {
         return false;
     };
+    let source = tree.text(tree.span(id));
+    let head = source.split('=').next().unwrap_or_default();
     assigns
+        && !head.contains(['.', '('])
         && call
             .args
             .iter()

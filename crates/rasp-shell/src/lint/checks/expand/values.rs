@@ -1,7 +1,8 @@
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::{assign_name, part_literal, unescape};
+use super::super::super::words::{assign_name, literal, part_literal, unescape};
 use super::command::ansi;
-use super::unindexed::has_letter;
+use super::tool::invoked;
+use super::unindexed::{flag_word, has_letter};
 use super::{Lint, Severity};
 use crate::ast::{Assign, Command, Word, WordPart};
 use crate::walk::Node;
@@ -85,30 +86,49 @@ fn has_escape_code(text: &str) -> bool {
         .any(|code| text.contains(code))
 }
 
-fn keyed_arrays<'a>(tree: &Tree<'a>) -> HashSet<&'a str> {
+fn keyed_arrays(tree: &Tree<'_>) -> HashSet<String> {
     let mut names = HashSet::new();
     for id in 0..tree.len() {
-        if let Node::Command(Command::Decl(decl)) = tree.node(id)
-            && matches!(decl.variant.value.as_str(), "declare" | "typeset" | "local")
-            && has_letter(decl, &['A'])
-        {
-            names.extend(decl.args.iter().filter_map(declared_name));
+        match tree.node(id) {
+            Node::Command(Command::Decl(decl)) => {
+                if declares(&decl.variant.value)
+                    && has_letter(decl.args.iter().filter_map(flag_word), &['A'])
+                {
+                    names.extend(decl.args.iter().filter_map(declared_name));
+                }
+            }
+            Node::Command(Command::Call(call)) => {
+                let skip = invoked(&call.args).unwrap_or_default();
+                let mut words = call.args.iter().skip(skip);
+                if words
+                    .next()
+                    .and_then(literal)
+                    .is_some_and(|name| declares(&name))
+                    && has_letter(words.clone(), &['A'])
+                {
+                    names.extend(words.filter_map(literal));
+                }
+            }
+            _ => {}
         }
     }
     names
 }
 
-fn declared_name(assign: &Assign) -> Option<&str> {
-    assign_name(assign).or_else(|| {
-        let word = assign.value.as_ref()?;
-        match word.parts.as_slice() {
-            [WordPart::Double(double)] => match double.parts.as_slice() {
-                [WordPart::Lit(lit)] => Some(lit.value.as_str()),
-                _ => None,
-            },
-            [WordPart::Single(single)] => Some(single.value.as_str()),
-            _ => None,
-        }
+fn declares(name: &str) -> bool {
+    matches!(name, "declare" | "typeset" | "local")
+}
+
+fn declared_name(assign: &Assign) -> Option<String> {
+    if assign.naked && assign.index.is_some() {
+        return None;
+    }
+    assign_name(assign).map(str::to_owned).or_else(|| {
+        assign
+            .value
+            .as_ref()
+            .filter(|_| assign.naked)
+            .and_then(literal)
     })
 }
 

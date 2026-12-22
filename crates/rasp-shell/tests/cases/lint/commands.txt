@@ -712,7 +712,7 @@ set -e; cd a; b; cd ..
 ---
 === streams with more than one redirect|case.sh|2259,2260,2261,2327,2328
 a >x >y; a >x 2>y; a >x 2>&1 >y; a &>x 2>>y; a <x <<<y; a >x <y; a 3>x 3<y; a <> x <y; a {x}>y >z >w
-a <<E <<"F G" 
+a <<E <<"F G"␠
 E
 F G
 a >x | b; a >&2 | b; a >x |& b; a 2>x | b; a >x 2>&1 | b; a > >(b) | c; { a; } &>x | b
@@ -799,8 +799,8 @@ declare -A y; y[$((1))]=2; y[(1)]=2; declare x[$((1))]=2
 2321 3:48-3:54 style
 === arguments of find and xargs|case.sh|2146,2150,2156,2227,2267
 find . -name a -o -iname "$b" -print; find . \( -name a -o -name b \) -print; find . -name a -print -o -name b -print; find . -name a -o -prune
-find . -exec 'a b' \;; find . -exec "$x" {} \;; find . -exec "$x" +; find . -exec {} \; 
-find . -exec sh -e -c 'a {}' \;; find . -exec sh -c 'a "$1"' _ {} \;; find . -execdir a bash -c "{}" \; 
+find . -exec 'a b' \;; find . -exec "$x" {} \;; find . -exec "$x" +; find . -exec {} \;␠
+find . -exec sh -e -c 'a {}' \;; find . -exec sh -c 'a "$1"' _ {} \;; find . -execdir a bash -c "{}" \;␠
 find . -exec a {} > {}.b \;; find . -exec a {} \; > b; find > a . -name b
 a | xargs -0 -n1 -i{} b {}; xargs -i b -x; xargs -I i a -i; xargs --null -i a; xargs -i
 ---

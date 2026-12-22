@@ -178,7 +178,9 @@ impl Reader {
         }
         offsets.push(self.offset(line + column));
         if !chars.starts_with(&['-']) {
+            let notes = self.notes.len();
             _ = self.inner_script(Text { chars, offsets });
+            self.forget(notes, &[2296]);
         }
     }
 

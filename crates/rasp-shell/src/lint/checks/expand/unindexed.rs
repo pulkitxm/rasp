@@ -3,15 +3,14 @@ use std::collections::{HashMap, HashSet};
 use super::super::super::flow::{arithm_name, is_assign_op, plain};
 use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::{assign_name, is_name, literal, param_name};
+use super::super::super::words::{assign_name, is_name, literal, param_name, part_literal};
 use super::bracket::{Operand, operands};
 use super::command::leading_text;
+use super::flat::expands_to_files;
 use super::quoted::prefixes_command;
 use super::tool::{Step, steps};
 use super::{Lint, Severity};
-use crate::ast::{
-    ArithmExpr, Assign, Command, DeclClause, Loop, Redirect, TestExpr, Word, WordPart,
-};
+use crate::ast::{ArithmExpr, Assign, Command, Loop, Redirect, TestExpr, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -150,9 +149,20 @@ impl<'a> Arrays<'_, '_, 'a> {
         if prefixes_command(tree, id) {
             return;
         }
-        let declared = tree
-            .parent(id)
-            .is_some_and(|parent| declares_array(tree, parent));
+        let declaration = tree.parent(id).and_then(|parent| match tree.node(parent) {
+            Node::Command(Command::Decl(decl)) => Some(decl),
+            _ => None,
+        });
+        let flags = || {
+            declaration
+                .iter()
+                .flat_map(|decl| decl.args.iter().filter_map(flag_word))
+        };
+        let variant = declaration.map_or("", |decl| decl.variant.value.as_str());
+        if variant == "nameref" || shows(variant, flags()) {
+            return;
+        }
+        let declared = declares_array(variant, flags());
         let change = if assign.array.is_some() || assign.index.is_some() || declared {
             Change::Array
         } else if assign.naked {
@@ -260,10 +270,17 @@ impl<'a> Arrays<'_, '_, 'a> {
     fn command(&mut self, tree: &Tree<'a>, id: Id, cmd: &'a Command) {
         match cmd {
             Command::Call(call) => {
-                let args = match call.args.as_slice() {
-                    [first, rest @ ..] if plain(first) == Some("builtin") => rest,
-                    args => args,
-                };
+                let mut args = call.args.as_slice();
+                while let [first, rest @ ..] = args
+                    && bare(first).as_deref() == Some("builtin")
+                {
+                    args = rest;
+                }
+                if let Some((name, args)) = args.split_first()
+                    && let Some(name) = bare(name)
+                {
+                    self.declare(id, &name, args);
+                }
                 if args.first().and_then(plain) == Some("[") {
                     self.bracket(tree, id, args);
                 }
@@ -300,6 +317,46 @@ impl<'a> Arrays<'_, '_, 'a> {
         }
     }
 
+    fn declare(&mut self, id: Id, name: &str, args: &[Word]) {
+        if !matches!(
+            name,
+            "declare" | "typeset" | "local" | "export" | "readonly"
+        ) || shows(name, args.iter())
+        {
+            return;
+        }
+        let array = declares_array(name, args.iter());
+        for word in args {
+            if let Some(name) = plain(word) {
+                let change = if array { Change::Array } else { Change::Plain };
+                self.later(id, name, change);
+            }
+            let bare: String = word
+                .parts
+                .iter()
+                .map_while(|part| match part {
+                    WordPart::Lit(lit) => Some(lit.value.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let Some((target, _)) = bare.split_once('=') else {
+                continue;
+            };
+            let name = target.strip_suffix('+').unwrap_or(target);
+            if let Some((name, _)) = name.split_once('[') {
+                self.later(id, name, Change::Array);
+            } else if array {
+                self.later(id, name, Change::Array);
+            } else {
+                let change = Change::Text {
+                    at: word.pos().offset() as usize,
+                    append: target != name,
+                };
+                self.later(id, name, change);
+            }
+        }
+    }
+
     fn builtin(&mut self, id: Id, name: &str, args: &'a [Word]) {
         match name {
             "read" => {
@@ -333,11 +390,11 @@ impl<'a> Arrays<'_, '_, 'a> {
                 {
                     if let Some(name) = plain(target).filter(|name| is_name(name)) {
                         self.later(id, name, Change::Plain);
-                    } else if let [WordPart::Double(double)] = target.parts.as_slice()
-                        && let Some(WordPart::Lit(lit)) = double.parts.first()
-                        && let Some((name, _)) = lit.value.split_once('[')
+                    } else if !expands_to_files(target)
+                        && let Some((name, _)) = leading_text(target).split_once('[')
                     {
-                        self.later(id, name, Change::Array);
+                        let change = (name.to_owned(), Change::Array);
+                        self.pending.entry(id).or_default().push(change);
                     }
                 }
             }
@@ -346,21 +403,52 @@ impl<'a> Arrays<'_, '_, 'a> {
     }
 }
 
-fn declares_array(tree: &Tree<'_>, id: Id) -> bool {
-    matches!(
-        tree.node(id),
-        Node::Command(Command::Decl(decl))
-            if matches!(decl.variant.value.as_str(), "declare" | "typeset")
-                && has_letter(decl, &['a', 'A'])
-    )
+fn declares_array<'a>(name: &str, words: impl Iterator<Item = &'a Word>) -> bool {
+    matches!(name, "declare" | "typeset") && has_letter(words, &['a', 'A'])
 }
 
-pub(super) fn has_letter(decl: &DeclClause, letters: &[char]) -> bool {
-    decl.args
+fn shows<'a>(name: &str, words: impl Iterator<Item = &'a Word>) -> bool {
+    let letters: &[char] = match name {
+        "declare" | "typeset" => &['f', 'F', 'p'],
+        "export" => &['f'],
+        "readonly" => &['f', 'p'],
+        _ => return false,
+    };
+    has_letter(words, letters)
+}
+
+pub(super) fn bare(word: &Word) -> Option<String> {
+    let lits = word
+        .parts
         .iter()
-        .filter(|arg| arg.naked)
-        .filter_map(|arg| arg.value.as_ref().and_then(plain))
-        .any(|flags| flags.starts_with('-') && flags.contains(letters))
+        .all(|part| matches!(part, WordPart::Lit(_)));
+    literal(word).filter(|_| lits)
+}
+
+pub(super) fn flag_word(arg: &Assign) -> Option<&Word> {
+    arg.value.as_ref().filter(|_| arg.naked)
+}
+
+pub(super) fn has_letter<'a>(words: impl Iterator<Item = &'a Word>, letters: &[char]) -> bool {
+    words
+        .map(|word| flag_text(&word.parts))
+        .take_while(|text| text != "--")
+        .any(|text| {
+            let long = text.starts_with("--");
+            text.starts_with('-') && text.contains(letters) && (!long || text.chars().count() == 3)
+        })
+}
+
+fn flag_text(parts: &[WordPart]) -> String {
+    parts
+        .iter()
+        .map(|part| match part {
+            WordPart::Double(double) if double.dollar => String::new(),
+            WordPart::Double(double) => flag_text(&double.parts),
+            WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_) => "$A".to_owned(),
+            part => part_literal(part, false).unwrap_or_default(),
+        })
+        .collect()
 }
 
 fn assigned_names(text: &str) -> Vec<&str> {

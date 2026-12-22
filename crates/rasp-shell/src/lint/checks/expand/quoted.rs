@@ -80,9 +80,14 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
 }
 
 pub(super) fn prefixes_command(tree: &Tree<'_>, id: Id) -> bool {
-    tree.parent(id).is_some_and(
-        |id| matches!(tree.node(id), Node::Command(Command::Call(call)) if !call.args.is_empty()),
-    )
+    tree.parent(id)
+        .is_some_and(|parent| match tree.node(parent) {
+            Node::Command(Command::Call(call)) => !call.args.is_empty(),
+            Node::Command(Command::Decl(decl)) => {
+                tree.span(id).0 < decl.variant.pos.offset() as usize
+            }
+            _ => false,
+        })
 }
 
 fn quoted_run((span, text): (Span, String)) -> Option<Span> {

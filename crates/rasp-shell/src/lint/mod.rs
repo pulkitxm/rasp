@@ -199,6 +199,7 @@ fn run(path: &Path, text: &str) -> Vec<Finding> {
     }
     let broken = reading.end == End::Broken;
     let mut found = reading.notes;
+    found.retain(|raw| !broken || raw.code < 2000);
     found.extend(
         header
             .found
