@@ -300,6 +300,14 @@ pub fn collect_inlines<'a>(
         {
             parts.push_str("    ");
         }
+        let outside = children
+            .get(i + 1)
+            .filter(|_| matches!(child, Inline::SoftBreak(_) | Inline::HardBreak(_)))
+            .and_then(|next| f.context().outside_prefix(next.span().start));
+        let breaks_outside = outside.is_some();
+        if let Some(prefix) = outside {
+            parts.break_with(f.allocator().alloc_concat_strs_array(["\n", &prefix]));
+        }
         match child {
             Inline::Text(t) => {
                 let mut raw = f.context().slice(t.span);
@@ -394,7 +402,9 @@ pub fn collect_inlines<'a>(
             Inline::SoftBreak(_) if parent.paragraph && (i == 0 || i == last) => {}
             Inline::SoftBreak(_) => {
                 let next_raw = raw_line(i + 1, f);
-                let keep = f.context().raw_text().get() != Raw::No || next_raw != Raw::No;
+                let keep = breaks_outside
+                    || f.context().raw_text().get() != Raw::No
+                    || next_raw != Raw::No;
                 f.context().raw_text().set(next_raw);
                 last_break_kept = keep;
                 if keep {
@@ -455,7 +465,9 @@ pub fn collect_inlines<'a>(
                 parts.push_str(style);
                 let inner = InlineParent {
                     delimiter: Some(style.as_bytes()[0]),
-                    strong_neighbor: Some(has_word_neighbor(children, i, f)),
+                    strong_neighbor: Some(
+                        has_word_neighbor(children, i, f) && !is_literal_strong(s, children, i, f),
+                    ),
                     ..InlineParent::default()
                 };
                 with_depth(f, MarkdownFormatContext::delimiter_depth, |f| {
@@ -750,32 +762,54 @@ fn sentence_has_cjk_at(children: &[Inline<'_>], i: usize) -> bool {
     children[start..=end].iter().any(|c| matches!(c, Inline::Text(t) if t.contains_cjk))
 }
 
+fn is_word_char(c: char) -> bool {
+    !unicode::is_whitespace(c)
+        && !c.is_ascii_punctuation()
+        && !matches!(
+            get_general_category(c),
+            GeneralCategory::ConnectorPunctuation
+                | GeneralCategory::DashPunctuation
+                | GeneralCategory::OpenPunctuation
+                | GeneralCategory::ClosePunctuation
+                | GeneralCategory::InitialPunctuation
+                | GeneralCategory::FinalPunctuation
+                | GeneralCategory::OtherPunctuation
+        )
+}
+
 /// A word character directly before or after node `i`.
 fn has_word_neighbor<'a>(
     children: &'a [Inline<'a>],
     i: usize,
     f: &MarkdownFormatter<'_, 'a>,
 ) -> bool {
-    let is_word_char = |c: char| {
-        !unicode::is_whitespace(c)
-            && !c.is_ascii_punctuation()
-            && !matches!(
-                get_general_category(c),
-                GeneralCategory::ConnectorPunctuation
-                    | GeneralCategory::DashPunctuation
-                    | GeneralCategory::OpenPunctuation
-                    | GeneralCategory::ClosePunctuation
-                    | GeneralCategory::InitialPunctuation
-                    | GeneralCategory::FinalPunctuation
-                    | GeneralCategory::OtherPunctuation
-            )
-    };
-    let before = i > 0
+    has_word_before(children, i, f) || has_word_after(children, i, f)
+}
+
+fn has_word_before<'a>(
+    children: &'a [Inline<'a>],
+    i: usize,
+    f: &MarkdownFormatter<'_, 'a>,
+) -> bool {
+    i > 0
         && matches!(&children[i - 1], Inline::Text(t)
-            if f.context().slice(t.span).chars().next_back().is_some_and(is_word_char));
-    let after = matches!(children.get(i + 1), Some(Inline::Text(t))
-        if f.context().slice(t.span).chars().next().is_some_and(is_word_char));
-    before || after
+            if f.context().slice(t.span).chars().next_back().is_some_and(is_word_char))
+}
+
+fn has_word_after<'a>(children: &'a [Inline<'a>], i: usize, f: &MarkdownFormatter<'_, 'a>) -> bool {
+    matches!(children.get(i + 1), Some(Inline::Text(t))
+        if f.context().slice(t.span).chars().next().is_some_and(is_word_char))
+}
+
+fn is_literal_strong<'a>(
+    s: &'a Strong<'a>,
+    children: &'a [Inline<'a>],
+    i: usize,
+    f: &MarkdownFormatter<'_, 'a>,
+) -> bool {
+    let source = f.context().slice(s.span);
+    source.starts_with("**_") && has_word_before(children, i, f)
+        || source.ends_with("_**") && has_word_after(children, i, f)
 }
 
 fn push_code_span_lines<'a>(
