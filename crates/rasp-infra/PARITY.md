@@ -9,7 +9,7 @@ Last update: 2026-12-22
 | Protobuf lint        | buf lint 1.76.0      | 20016          | see [Protobuf lint](#protobuf-lint)   | 0 findings; 3 configuration errors that buf words at random | 0              |
 | Terraform lint       | tflint 0.66.0        | 19132          | see [Terraform lint](#terraform-lint) | 1, with a cause                                             | 15 directories |
 
-Both formatters are wired into `rasp fmt`, and the Terraform lint into `rasp lint`. rasp no longer downloads Terraform and tflint. It downloads buf only for `buf lint`. `tests/terraform_parity.rs`, `tests/proto_parity.rs` and `tests/tflint_parity.rs` compare the results with the official binaries.
+All four parts are wired into `rasp fmt` and `rasp lint`, and rasp no longer downloads Terraform, tflint and buf. `tests/terraform_parity.rs`, `tests/tflint_parity.rs` and `tests/proto_parity.rs` compare the results with the official binaries.
 
 ## Terraform formatting
 
@@ -38,6 +38,7 @@ Both formatters are wired into `rasp fmt`, and the Terraform lint into `rasp lin
 
 ### Choices
 
+- Through `rasp lint` each `.proto` file is checked with the nearest `buf.yaml` or `buf.work.yaml` above it, as `buf lint` does in that directory. buf from the root of the project ignores a configuration inside a workspace, so the two differ in 4 of 843 modules with an own configuration. In all 4 rasp gives the findings of buf in the nested directory.
 - The lexer and the parser are new. `hcl-edit` rejects 9 of the 16355 files that Terraform accepts, accepts 2 that Terraform rejects, and does not give the tokens that a formatter of tokens needs.
 - The code is written from the public HCL specification and from the output of the official binary. No source of Terraform, HCL or tflint was read.
 - Message texts are our own.
@@ -287,7 +288,11 @@ The repositories come from the public Go module mirror, which gives the content 
 
 ## Next
 
-1. Use the module `buf` for `buf lint`, then remove the download of buf.
+Nothing is open for the files compared here. Possible later work, in this order:
+
+1. The few protovalidate expressions that give a notice: lists as a result, `getField` with a number, and time zones.
+2. `urlencode` and the other functions that the Terraform lint does not compute, which matter only in random cases so far.
+3. The rules of the aws, azurerm and google plugins of tflint.
 
 ## Repositories
 
