@@ -13,6 +13,7 @@ on:
     paths:
       - ".github/workflows/first-run.yml"
       - "scripts/first-run.py"
+      - "scripts/hostile-run.py"
       - "src/tools/**"
 
 permissions:
@@ -46,6 +47,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo build --locked --target x86_64-unknown-linux-musl
       - run: python3 scripts/first-run.py target/x86_64-unknown-linux-musl/debug/rasp
+      - if: "!cancelled()"
+        run: python3 scripts/hostile-run.py target/x86_64-unknown-linux-musl/debug/rasp
 
   release:
     name: ${{ matrix.target }} on ${{ matrix.runner }}
@@ -61,6 +64,9 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
           - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: --native
+          - runner: windows-11-arm
             target: x86_64-pc-windows-msvc
             args: --native
     defaults:
@@ -88,5 +94,9 @@ jobs:
             *) tar -xJf "dist/rasp-$TARGET.tar.xz" -C dist ;;
           esac
       - run: python3 scripts/first-run.py dist/rasp${{ runner.os == 'Windows' && '.exe' || '' }} ${{ matrix.args }}
+        env:
+          PYTHONUTF8: "1"
+      - if: "!cancelled()"
+        run: python3 scripts/hostile-run.py dist/rasp${{ runner.os == 'Windows' && '.exe' || '' }}
         env:
           PYTHONUTF8: "1"
