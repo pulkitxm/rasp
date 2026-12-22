@@ -415,7 +415,8 @@ fn angle(text: &[u8]) -> Angle {
         .take_while(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_lowercase() as char)
         .collect();
-    let ends = matches!(text[start + name.len()], b' ' | b'\t' | b'/' | b'>' | b'\r');
+    let after = &text[start + name.len()..];
+    let ends = matches!(after, [b' ' | b'\t' | b'>' | b'\r', ..] | [b'/', b'>', ..]);
     let known = TAGS.contains(&name.as_str());
     if known && ends {
         Angle::Skip(length)

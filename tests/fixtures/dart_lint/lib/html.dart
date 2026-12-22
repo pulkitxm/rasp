@@ -87,3 +87,6 @@ class A11 {}
 class A12 {}
 /// <?xml <b1>>
 class A13 {}
+
+/// <br/> <foo/> <input/range> <b/i> <foo / bar>
+int slashes = 1;

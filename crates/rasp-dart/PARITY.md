@@ -59,7 +59,7 @@ Wall time on the same files, 4 cores, no other work on the machine. rasp-dart ru
 
 ### Size
 
-The formatter adds 0.95 MB to a stripped release binary that already contains the JSON, YAML, URL and regex crates. The lint rules add 0.09 MB.
+The formatter adds 0.95 MB to a stripped release binary that already contains the JSON, YAML, URL and regex crates. The lint rules add 0.14 MB.
 
 ## Lints
 
@@ -77,14 +77,28 @@ The files are the same 32,872 files, with all rules of `package:flutter_lints` 6
 
 The rules are also compared on the dart_style test inputs that have no syntax error, and on examples of every rule in `tests/fixtures/dart_lint`. Both run in `tests/dart_parity.rs`.
 
+### Second set of packages
+
+After the work on the first set was complete, both parts were compared on 117 other pub.dev packages with 10,375 files that had not been used before.
+
+| Check            | Result                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| Formatter        | 10,311 files identical, 64 files with syntax errors that both tools reject, 0 different |
+| Lints, first run | 23 missing and 20 extra findings besides the causes below                               |
+| Lints now        | 16,766 findings, 31 missing (causes below), 0 extra                                     |
+
+Three causes were real errors and are fixed, each with an example in `tests/fixtures/dart_lint`: `file_names` judges a part file by the name of its library (22), `unnecessary_getters_setters` accepts a setter whose parameter is `_` (1), and `unintended_html_in_doc_comment` reports `<input/range>` (1). The other extra findings came from the comparison program, which ignored rules that a project turns off.
+
 ### Missing findings
+
+The first number is for the first set, the second number for the second set.
 
 | Findings | Rule                | Cause                                                                                                                                                                                        |
 | -------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 25       | `unnecessary_this`  | The member comes from a superclass or an extended type. An import can hide such a name, so rasp reports only members that the class itself declares, and those of `Object`.                  |
-| 21       | `type_init_formals` | The type is that of a parameter in a superclass in another file.                                                                                                                             |
-| 17       | `type_init_formals` | Wrong in the reference. Flutter and some other packages are not installed on the test machine, so `dart analyze` does not know the types and takes `Widget` and `Widget?` for the same type. |
-| 7        | `avoid_print`       | Same cause: `dart analyze` does not know `kDebugMode` without Flutter. With a `package:flutter` that contains it, both tools accept `if (kDebugMode) print(1);`.                             |
+| 25 / 22  | `unnecessary_this`  | The member comes from a superclass or an extended type. An import can hide such a name, so rasp reports only members that the class itself declares, and those of `Object`.                  |
+| 21 / 4   | `type_init_formals` | The type is that of a parameter in a superclass in another file.                                                                                                                             |
+| 17 / 5   | `type_init_formals` | Wrong in the reference. Flutter and some other packages are not installed on the test machine, so `dart analyze` does not know the types and takes `Widget` and `Widget?` for the same type. |
+| 7 / 0    | `avoid_print`       | Same cause: `dart analyze` does not know `kDebugMode` without Flutter. With a `package:flutter` that contains it, both tools accept `if (kDebugMode) print(1);`.                             |
 
 ### Rules
 

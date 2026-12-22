@@ -1,5 +1,6 @@
 use super::Linter;
 use super::names::is_just_underscores;
+use super::rules::directives;
 use super::scope::{self, Declaration};
 use crate::ast::{Node, NodeId, NodeList, VariableDeclarationList};
 use crate::options::Version;
@@ -276,10 +277,7 @@ impl Linter<'_> {
 
     fn is_print_imported(&self) -> bool {
         let ast = self.ast;
-        let Node::CompilationUnit(unit) = ast.node(ast.root) else {
-            return false;
-        };
-        ast.list(unit.directives).iter().any(|&directive| {
+        directives(ast).any(|directive| {
             let Node::ImportDirective(import) = ast.node(directive) else {
                 return false;
             };
@@ -310,10 +308,7 @@ impl Linter<'_> {
 
     fn core_prefix(&self, node: NodeId) -> bool {
         let ast = self.ast;
-        let Node::CompilationUnit(unit) = ast.node(ast.root) else {
-            return false;
-        };
-        ast.list(unit.directives).iter().any(|&directive| {
+        directives(ast).any(|directive| {
             matches!(ast.node(directive), Node::ImportDirective(import)
                 if ast.string_value(import.uri).as_deref() == Some("dart:core")
                     && import.prefix.is_some_and(|prefix| ast.text(prefix) == ast.text(node)))
@@ -322,10 +317,7 @@ impl Linter<'_> {
 
     fn imports_flutter(&self) -> bool {
         let ast = self.ast;
-        let Node::CompilationUnit(unit) = ast.node(ast.root) else {
-            return false;
-        };
-        ast.list(unit.directives).iter().any(|&directive| {
+        directives(ast).any(|directive| {
             matches!(ast.node(directive), Node::ImportDirective(import)
                 if ast.string_value(import.uri).is_some_and(|uri| uri.starts_with("package:flutter/")))
         })
@@ -1113,6 +1105,7 @@ impl Linter<'_> {
                 ast.kind(assignment.operator) == TokenKind::Eq
                     && ast.lexeme(parameter.name) == source
                     && target != source
+                    && !(source == "_" && self.language_version >= WILDCARDS)
                     && find(target).is_some_and(|field| {
                         self.field_type(field)
                             == Some(

@@ -64,6 +64,9 @@ class F {
   var _w = 1;
   int get w => _w;
   set w(int x) => _w = x;
+  int _v = 1;
+  int get v => _v;
+  set v(int _) => _v = _;
   dynamic _u;
   get u => _u;
   set u(x) => _u = x;
