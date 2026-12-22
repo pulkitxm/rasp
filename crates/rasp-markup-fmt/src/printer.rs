@@ -647,7 +647,11 @@ impl<'s> DocGen<'s> for Element<'s> {
 
                 if self_closing && (self.void_element || is_empty) {
                     docs.push(attrs);
-                    docs.push(Doc::line_or_space());
+                    docs.push(if bracket_same_line {
+                        Doc::space()
+                    } else {
+                        Doc::line_or_space()
+                    });
                     docs.push(Doc::text("/>"));
                     return Doc::list(docs).group();
                 }
