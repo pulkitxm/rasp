@@ -15,6 +15,7 @@ pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod shell;
+mod shell_scripts;
 #[cfg(feature = "sql")]
 mod sql;
 pub(crate) mod swift;
@@ -416,6 +417,10 @@ fn lint_jobs(value: Option<&str>, cores: usize) -> (usize, Option<String>) {
     }
 }
 
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
 fn run_bounded<T, R, F>(items: Vec<T>, jobs: usize, work: F) -> Vec<std::thread::Result<R>>
 where
     T: Send,
@@ -469,7 +474,6 @@ fn lint_batches(
             reason,
         })
     };
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut linted = lint_cache::Linted::from(Vec::new());
     for chunk in files.chunks(256) {
         let rels: Vec<String> = chunk
@@ -490,7 +494,7 @@ fn lint_batches(
         if !error.is::<Crashed>() && !error.is::<crate::child::Stopped>() {
             return Err(error);
         }
-        let alone = run_bounded(rels.iter().collect(), cores.div_ceil(2), |rel| {
+        let alone = run_bounded(rels.iter().collect(), cores().div_ceil(2), |rel| {
             check(std::slice::from_ref(rel))
         });
         for (rel, result) in rels.iter().zip(alone) {

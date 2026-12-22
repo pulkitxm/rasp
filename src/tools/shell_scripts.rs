@@ -1,0 +1,146 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail};
+use rasp_ci::Severity;
+use rasp_ci::shell::{Dialect, Issue, Script, ShellLinter};
+use serde::Deserialize;
+
+use super::shell::SHELLCHECK;
+use super::{cores, run_bounded, run_tool};
+
+const SCRIPTS_PER_RUN: usize = 64;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Task<'a> {
+    dialect: &'static str,
+    excluded: &'a [u32],
+    text: &'a str,
+}
+
+impl<'a> From<&'a Script> for Task<'a> {
+    fn from(script: &'a Script) -> Self {
+        Self {
+            dialect: dialect(script.dialect),
+            excluded: &script.excluded,
+            text: &script.text,
+        }
+    }
+}
+
+pub(super) struct Shellcheck<'a> {
+    pub(super) root: &'a Path,
+    pub(super) follow_sources: bool,
+}
+
+#[derive(Deserialize)]
+struct Comment {
+    file: PathBuf,
+    line: usize,
+    column: usize,
+    level: String,
+    code: u32,
+    message: String,
+}
+
+impl ShellLinter for Shellcheck<'_> {
+    fn lint(&self, scripts: &[Script]) -> Result<Vec<Vec<Issue>>, String> {
+        self.check(scripts).map_err(|error| format!("{error:#}"))
+    }
+}
+
+impl Shellcheck<'_> {
+    fn check(&self, scripts: &[Script]) -> Result<Vec<Vec<Issue>>> {
+        let mut issues = vec![Vec::new(); scripts.len()];
+        if scripts.is_empty() {
+            return Ok(issues);
+        }
+        let mut uses: BTreeMap<Task<'_>, Vec<usize>> = BTreeMap::new();
+        for (index, script) in scripts.iter().enumerate() {
+            uses.entry(Task::from(script)).or_default().push(index);
+        }
+        let dir = tempfile::tempdir().context("cannot create a directory for the scripts")?;
+        let mut tasks = Vec::new();
+        for (index, task) in uses.keys().enumerate() {
+            let path = dir.path().join(index.to_string());
+            std::fs::write(&path, task.text)
+                .with_context(|| format!("cannot write {}", path.display()))?;
+            tasks.push((*task, path));
+        }
+        let runs = tasks
+            .chunk_by(|(a, _), (b, _)| (a.dialect, a.excluded) == (b.dialect, b.excluded))
+            .flat_map(|same| same.chunks(SCRIPTS_PER_RUN))
+            .collect();
+        let mut results = Vec::new();
+        for result in run_bounded(runs, cores(), |run| self.run(run)) {
+            results.extend(result.map_err(|_| anyhow::anyhow!("shellcheck panicked"))??);
+        }
+        for (indexes, found) in uses.values().zip(results) {
+            for index in indexes {
+                if let Some(slot) = issues.get_mut(*index) {
+                    slot.clone_from(&found);
+                }
+            }
+        }
+        Ok(issues)
+    }
+
+    fn run(&self, tasks: &[(Task<'_>, PathBuf)]) -> Result<Vec<Vec<Issue>>> {
+        let Some((first, _)) = tasks.first() else {
+            return Ok(Vec::new());
+        };
+        let excluded: Vec<String> = first.excluded.iter().map(u32::to_string).collect();
+        let mut args = ["--norc", "-f", "json", "--shell", first.dialect, "-e"]
+            .map(str::to_owned)
+            .to_vec();
+        args.push(excluded.join(","));
+        if self.follow_sources {
+            args.push("-x".to_owned());
+        }
+        args.extend(tasks.iter().map(|(_, path)| path.display().to_string()));
+        let output = run_tool(
+            &SHELLCHECK,
+            &args,
+            None,
+            Some(self.root),
+            crate::child::Limits::per_file(tasks.len()),
+        )?;
+        if output.status.code().is_none_or(|code| code > 1) {
+            bail!("shellcheck failed: {}", super::reason(&output));
+        }
+        let comments: Vec<Comment> =
+            serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
+        let mut issues = vec![Vec::new(); tasks.len()];
+        for comment in comments {
+            let own = tasks.iter().position(|(_, path)| *path == comment.file);
+            if let Some(slot) = own.and_then(|index| issues.get_mut(index)) {
+                slot.push(Issue {
+                    code: comment.code,
+                    severity: severity(&comment.level),
+                    line: comment.line,
+                    column: comment.column,
+                    message: comment.message,
+                });
+            }
+        }
+        Ok(issues)
+    }
+}
+
+const fn dialect(dialect: Dialect) -> &'static str {
+    match dialect {
+        Dialect::Sh => "sh",
+        Dialect::Bash => "bash",
+        Dialect::Dash => "dash",
+        Dialect::Ksh => "ksh",
+    }
+}
+
+fn severity(level: &str) -> Severity {
+    match level {
+        "error" => Severity::Error,
+        "warning" => Severity::Warning,
+        "info" => Severity::Info,
+        _ => Severity::Style,
+    }
+}
