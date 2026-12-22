@@ -785,12 +785,7 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
             if_start = comment.span.end;
         }
         // `if` is a value word in postcss, so the condition may break after it
-        if matches!(clause.condition, ComponentValue::SassParenthesizedExpression(_)) {
-            write!(f, ["if", space()]);
-            write_control_condition(&clause.condition, clause.block.span.start, f);
-        } else {
-            write_condition_chain(Some("if"), &clause.condition, clause.block.span.start, f);
-        }
+        write_condition_chain(Some("if"), &clause.condition, clause.block.span.start, f);
         statement::write_block(&clause.block, f);
     }
     if let Some(else_block) = &if_rule.else_clause {
@@ -836,17 +831,23 @@ pub(super) fn write_control_condition<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     if matches!(condition, ComponentValue::SassParenthesizedExpression(_)) {
-        value::write_list_element(condition, ValueContext::default(), f);
+        value::flush_value_comments(condition.span().start, f);
+        write_condition_operand(condition, f);
         value::write_comments_before_block(condition.span().end, block_start, f);
         write!(f, space());
         return;
     }
-    if matches!(condition, ComponentValue::SassBinaryExpression(_)) {
+    if is_condition_chain(condition) && leading_not_operand(condition, f).is_none() {
         write_condition_chain(None, condition, block_start, f);
         return;
     }
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        write_leading_expression(condition, f);
+        if let Some(operand) = leading_not_operand(condition, f) {
+            write!(f, "not");
+            write_condition_operand(operand, f);
+        } else {
+            value::write_list_element(condition, ValueContext::default(), f);
+        }
         value::write_comments_before_block(condition.span().end, block_start, f);
         write!(f, soft_line_break_or_space());
     });
@@ -857,16 +858,54 @@ pub(super) fn write_leading_expression<'a>(
     value: &ComponentValue<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    if let ComponentValue::SassUnaryExpression(unary) = value
-        && matches!(unary.op.kind, SassUnaryOperatorKind::Not)
-        && is_paren_block(&unary.expr)
-        && f.context().comments().iter_before(unary.expr.span().start).next().is_none()
-    {
+    if let Some(operand) = leading_not_operand(value, f) {
         write!(f, "not");
-        value::write_component_value(&unary.expr, ValueContext::default(), f);
+        value::write_component_value(operand, ValueContext::default(), f);
     } else {
         value::write_list_element(value, ValueContext::default(), f);
     }
+}
+
+fn leading_not_operand<'b, 'a>(
+    value: &'b ComponentValue<'a>,
+    f: &CssFormatter<'_, 'a>,
+) -> Option<&'b ComponentValue<'a>> {
+    let ComponentValue::SassUnaryExpression(unary) = value else {
+        return None;
+    };
+    let operand = &*unary.expr;
+    (matches!(unary.op.kind, SassUnaryOperatorKind::Not)
+        && is_paren_block(operand)
+        && f.context().comments().iter_before(operand.span().start).next().is_none())
+    .then_some(operand)
+}
+
+fn is_condition_chain(value: &ComponentValue<'_>) -> bool {
+    match value {
+        ComponentValue::SassBinaryExpression(_) => true,
+        ComponentValue::SassUnaryExpression(unary) => {
+            matches!(unary.op.kind, SassUnaryOperatorKind::Not)
+        }
+        _ => false,
+    }
+}
+
+fn write_condition_operand<'a>(value: &ComponentValue<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let ComponentValue::SassParenthesizedExpression(paren) = value else {
+        value::write_component_value(value, ValueContext::default(), f);
+        return;
+    };
+    if !is_condition_chain(&paren.expr) {
+        value::write_component_value(value, ValueContext::default(), f);
+        return;
+    }
+    let r_paren = paren.span().end.saturating_sub(1);
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        write!(f, soft_line_break());
+        write_condition_parts(None, &paren.expr, None, f);
+        value::flush_paren_tail_comments(r_paren, true, f);
+    });
+    write!(f, group(&format_args!("(", indent(&body), soft_line_break(), ")")));
 }
 
 /// Operand-or-operator part of a flattened control-directive condition.
@@ -919,6 +958,19 @@ fn write_condition_chain<'a>(
     prefix: Option<&'static str>,
     condition: &ComponentValue<'a>,
     block_start: u32,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        write_condition_parts(prefix, condition, Some(block_start), f);
+        write!(f, soft_line_break_or_space());
+    });
+    write!(f, group(&body));
+}
+
+fn write_condition_parts<'a>(
+    prefix: Option<&'static str>,
+    condition: &ComponentValue<'a>,
+    block_start: Option<u32>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let mut parts = Vec::new();
@@ -1005,22 +1057,19 @@ fn write_condition_chain<'a>(
             match part {
                 CondPart::Op(span, _) => value::write_text_with_leading_comments(to_span(*span), f),
                 CondPart::Value(v) => {
-                    value::write_list_element(v, ValueContext::default(), f);
+                    value::flush_value_comments(v.span().start, f);
+                    write_condition_operand(v, f);
                 }
             }
         }
     });
-    write!(
-        f,
-        group(&format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            let condition = format_with(|f: &mut CssFormatter<'_, 'a>| {
-                write!(f, indent(&inner));
-                value::write_comments_before_block(condition.span().end, block_start, f);
-            });
-            write!(f, group(&condition));
-            write!(f, soft_line_break_or_space());
-        }))
-    );
+    let condition = format_with(|f: &mut CssFormatter<'_, 'a>| {
+        write!(f, indent(&inner));
+        if let Some(block_start) = block_start {
+            value::write_comments_before_block(condition.span().end, block_start, f);
+        }
+    });
+    write!(f, group(&condition));
 }
 
 /// `@use "path" as ns with (...)`.

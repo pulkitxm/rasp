@@ -69,7 +69,7 @@ a| {| font|:| #{$a}¦/¦#{$b}| $c|;| }|
 @include| foo|;|
 @include| m.foo(¦$a¦,¦ $b...¦)| using| (¦$c¦)¦ {| d|:| e|;| }|
 @each¦ $a¦,¦ $b¦ in¦ (|c¦:| d|,| e¦:| f|)¦ {| g| {| h|:| $a|;| }| }|
-@if¦ not¦ $a¦ {| b| {| c|:| d|;| }| }| @else¦ if| (¦$a¦ and¦ $b¦)¦ or| $c| {| e| {| f|:| g|;| }| }|
+@if| not| $a| {| b| {| c|:| d|;| }| }| @else¦ if| (¦$a¦ and¦ $b¦)¦ or| $c| {| e| {| f|:| g|;| }| }|
 a| {| --x|:¦ #{$b}¦;| }|
 .a-|#{$b}| .c| {| d|:| e|;| }|
 a| {| transition|:| color| 0.3s| ease|,| width| 0.3s|;| }|
