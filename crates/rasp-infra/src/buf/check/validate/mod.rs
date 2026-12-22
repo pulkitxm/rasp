@@ -516,10 +516,16 @@ impl<'p, 'a> Checker<'p, 'a> {
             start.push(tag);
             let report = validator.report;
             cel = validator.cel;
-            if let Some(message) = report.failure {
-                self.failure.get_or_insert(message);
+            let garbled = || "string field contains invalid UTF-8".to_owned();
+            let fault = report
+                .failure
+                .map(|message| format!("unexpected error from protovalidate: {message}"))
+                .or_else(|| report.garbled.then(garbled));
+            if let Some(message) = fault {
+                let found = file.locations.get(&start);
+                let line = found.map_or(1, |location| location.range.start_line);
+                self.faults.entry(file.at).or_insert((line, message));
             }
-            self.garbled |= report.garbled;
             if report.unchecked {
                 self.unchecked.insert(file.at);
             }

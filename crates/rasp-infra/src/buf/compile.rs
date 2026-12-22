@@ -37,7 +37,7 @@ impl Extendee {
 
 pub(super) struct Compiled<'s> {
     pub(super) known: &'s HashMap<String, usize>,
-    pub(super) broken: &'s [bool],
+    pub(super) broken: &'s [Option<(Range, String)>],
     pub(super) unknown: bool,
 }
 
@@ -45,7 +45,7 @@ pub(super) struct Compiler<'p, 'a> {
     pub(super) program: &'p Program<'a>,
     pub(super) links: &'p [Option<Linked<'a>>],
     pub(super) evaluated: &'p [Option<Evaluated>],
-    pub(super) broken: &'p [bool],
+    pub(super) broken: &'p [Option<(Range, String)>],
     pub(super) issues: HashMap<usize, Vec<Error>>,
 }
 
@@ -54,11 +54,18 @@ pub(super) fn import_key(path: &str) -> String {
 }
 
 impl Compiled<'_> {
+    pub(super) fn needs(&self, unit: &Unit<'_>) -> Vec<usize> {
+        let imports = unit.imports.iter();
+        imports
+            .filter_map(|import| self.known.get(&import_key(&import.path)).copied())
+            .collect()
+    }
+
     pub(super) fn targets(&self, unit: &Unit<'_>) -> Vec<Target> {
         unit.imports
             .iter()
             .map(|import| match self.known.get(&import_key(&import.path)) {
-                Some(at) if self.broken.get(*at) == Some(&false) => Target::Unit(*at),
+                Some(at) if self.broken.get(*at) == Some(&None) => Target::Unit(*at),
                 Some(_) => Target::Unknown,
                 None if self.unknown => Target::Unknown,
                 None => Target::Missing,
@@ -84,9 +91,12 @@ impl Compiler<'_, '_> {
     }
 
     fn unit(&self, at: usize) -> Vec<Error> {
-        let (Some(unit), Some(false)) = (self.program.units.get(at), self.broken.get(at)) else {
+        let (Some(unit), Some(broken)) = (self.program.units.get(at), self.broken.get(at)) else {
             return Vec::new();
         };
+        if let Some((range, message)) = broken {
+            return vec![(at, *range, message.clone())];
+        }
         let mut issues = verify(self.program, self.links, self.evaluated, at);
         if let Some(Some(linked)) = self.links.get(at) {
             issues.extend(linked.issues.iter().cloned());

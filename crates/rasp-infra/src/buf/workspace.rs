@@ -4,17 +4,17 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
 
-use super::config::{Config, Module, default, read, read_work};
+use super::Notice;
+use super::config::{Config, Module, Root, default, read, read_work};
 use super::files::Files;
 use super::names::quote;
 use super::path::{ROOT, contains, extension, join, parent, relative};
 use super::rules::Version;
+use super::walk::Walk;
 
-const MAX_DIRS: usize = 200_000;
-const MAX_DEPTH: usize = 40;
 const CONFIGS: [&str; 2] = ["buf.yaml", "buf.mod"];
 const WORK_CONFIGS: [&str; 2] = ["buf.work.yaml", "buf.work"];
 
@@ -30,17 +30,28 @@ pub(super) struct Workspace {
     pub(super) targets: Vec<usize>,
     pub(super) configs: Vec<(String, Config)>,
     pub(super) files: BTreeMap<String, Found>,
+    pub(super) notices: Vec<Notice>,
+    partial: BTreeSet<usize>,
 }
 
 #[derive(Debug, Clone)]
 pub(super) struct Found {
     pub(super) external: String,
+    pub(super) real: String,
     pub(super) module: usize,
 }
 
-struct Walk<'f, F> {
-    files: &'f F,
-    left: usize,
+struct Proto {
+    path: String,
+    external: String,
+    real: String,
+    linked: bool,
+}
+
+pub(super) struct Hidden {
+    pub(super) external: String,
+    pub(super) real: String,
+    pub(super) bytes: io::Result<Vec<u8>>,
 }
 
 fn failed(path: &str, error: &io::Error) -> String {
@@ -179,49 +190,150 @@ impl Workspace {
                 }
             })
         });
-        let mut walk = Walk {
-            files,
-            left: MAX_DIRS,
-        };
-        let mut found: BTreeMap<String, Found> = BTreeMap::new();
+        let mut notices = Vec::new();
+        let mut partial = BTreeSet::new();
+        let mut found: Vec<Vec<Proto>> = Vec::new();
         for (at, placed) in modules.iter().enumerate() {
-            let mut own = Vec::new();
-            for root in &placed.module.roots {
-                let base = join(&placed.dir, &root.path);
-                let starts = if root.includes.is_empty() {
-                    vec![ROOT.to_owned()]
-                } else {
-                    root.includes.clone()
-                };
-                for start in starts {
-                    walk.dir(&base, &start, &root.excludes, 0, &mut own)?;
-                }
+            let mut walk = Walk::new(files);
+            found.push(placed.protos(&mut walk));
+            if walk.partial {
+                partial.insert(at);
             }
-            for (path, external) in own {
-                let new = Found {
-                    external,
-                    module: at,
-                };
-                if let Some(old) = found.insert(path.clone(), new) {
-                    let names: BTreeSet<String> = [old.module, at]
-                        .iter()
-                        .filter_map(|at| modules.get(*at))
-                        .map(describe)
-                        .collect();
-                    let names: Vec<String> = names.into_iter().collect();
-                    return Err(format!(
-                        "{path} is contained in multiple modules:\n  {}",
-                        names.join("\n  ")
-                    ));
-                }
+            notices.append(&mut walk.notices);
+        }
+        let mut kept: BTreeMap<String, Found> = BTreeMap::new();
+        for (at, proto) in once(&targets, found) {
+            let Some(proto) = proto else {
+                partial.insert(at);
+                continue;
+            };
+            let new = Found {
+                external: proto.external,
+                real: proto.real,
+                module: at,
+            };
+            if let Some(old) = kept.insert(proto.path.clone(), new) {
+                let names: BTreeSet<String> = [old.module, at]
+                    .iter()
+                    .filter_map(|at| modules.get(*at))
+                    .map(describe)
+                    .collect();
+                let names: Vec<String> = names.into_iter().collect();
+                return Err(format!(
+                    "{} is contained in multiple modules:\n  {}",
+                    proto.path,
+                    names.join("\n  ")
+                ));
             }
         }
         Ok(Self {
             modules,
             targets,
             configs,
-            files: found,
+            files: kept,
+            notices,
+            partial,
         })
+    }
+
+    pub(super) fn dir(&self, module: usize) -> String {
+        let placed = self.modules.get(module);
+        placed.map_or_default(|placed| placed.dir.clone())
+    }
+
+    pub(super) fn is_partial(&self, module: usize) -> bool {
+        self.partial.contains(&module)
+    }
+
+    pub(super) fn hidden(&self, files: &impl Files, path: &str) -> Option<Hidden> {
+        if extension(path) != ".proto" || path.starts_with('/') || path.starts_with("../") {
+            return None;
+        }
+        let roots = self.modules.iter().flat_map(|placed| {
+            let roots = placed.module.roots.iter();
+            roots
+                .filter(|root| root.holds(path))
+                .map(|root| join(&placed.dir, &root.path))
+        });
+        for base in roots {
+            let external = join(&base, path);
+            let bytes = match files.read(&external) {
+                Ok(None) => continue,
+                Ok(Some(bytes)) => Ok(bytes),
+                Err(error) => Err(error),
+            };
+            let real = files.real(&external).unwrap_or_else(|_| external.clone());
+            if real != external && real.eq_ignore_ascii_case(&external) {
+                continue;
+            }
+            return Some(Hidden {
+                external,
+                real,
+                bytes,
+            });
+        }
+        None
+    }
+}
+
+fn once(targets: &[usize], found: Vec<Vec<Proto>>) -> Vec<(usize, Option<Proto>)> {
+    let mut seen: HashSet<String> = HashSet::new();
+    for proto in found.iter().flatten().filter(|proto| !proto.linked) {
+        seen.insert(proto.real.clone());
+    }
+    let mut all: Vec<(usize, Proto)> = Vec::new();
+    for (at, protos) in found.into_iter().enumerate() {
+        all.extend(protos.into_iter().map(|proto| (at, proto)));
+    }
+    all.sort_by_cached_key(|(at, proto)| (!targets.contains(at), *at, proto.path.clone()));
+    let mut output = Vec::with_capacity(all.len());
+    for (at, proto) in all {
+        let is_new = !proto.linked || seen.insert(proto.real.clone());
+        output.push((at, is_new.then_some(proto)));
+    }
+    output
+}
+
+impl Root {
+    fn holds(&self, path: &str) -> bool {
+        let inside = |dirs: &[String]| dirs.iter().any(|dir| contains(dir, path));
+        (self.includes.is_empty() || inside(&self.includes)) && !inside(&self.excludes)
+    }
+}
+
+impl Placed {
+    fn protos(&self, walk: &mut Walk<'_, impl Files>) -> Vec<Proto> {
+        let mut output = Vec::new();
+        for root in &self.module.roots {
+            let base = join(&self.dir, &root.path);
+            if root.includes.is_empty() {
+                walk.start(&base);
+            }
+            for start in &root.includes {
+                walk.start(&join(&base, start));
+            }
+            while let Some((_, found)) = walk.next() {
+                for found in found {
+                    let Some(path) = relative(&base, &found.path) else {
+                        continue;
+                    };
+                    if root.excludes.iter().any(|exclude| contains(exclude, path)) {
+                        continue;
+                    }
+                    if found.entry.is_dir {
+                        walk.enter(found);
+                    } else if extension(&found.entry.name) == ".proto" {
+                        output.push(Proto {
+                            path: path.to_owned(),
+                            external: found.path,
+                            real: found.real,
+                            linked: found.linked,
+                        });
+                    }
+                }
+            }
+        }
+        output
     }
 }
 
@@ -264,42 +376,6 @@ fn place(modules: &mut Vec<Placed>, dir: &str, config: &Config) {
     }));
 }
 
-impl<F: Files> Walk<'_, F> {
-    fn dir(
-        &mut self,
-        base: &str,
-        dir: &str,
-        excludes: &[String],
-        depth: usize,
-        output: &mut Vec<(String, String)>,
-    ) -> Result<(), String> {
-        let external = join(base, dir);
-        if depth > MAX_DEPTH || self.left == 0 {
-            return Err(format!("{external}: too many directories to search"));
-        }
-        self.left -= 1;
-        let entries = self
-            .files
-            .list(&external)
-            .map_err(|error| failed(&external, &error))?;
-        for entry in entries {
-            let path = join(dir, &entry.name);
-            if excludes.iter().any(|exclude| contains(exclude, &path)) {
-                continue;
-            }
-            if entry.is_dir {
-                if entry.name != ".git" {
-                    self.dir(base, &path, excludes, depth + 1, output)?;
-                }
-            } else if extension(&entry.name) == ".proto" {
-                let external = join(base, &path);
-                output.push((path, external));
-            }
-        }
-        Ok(())
-    }
-}
-
 #[derive(Default)]
 struct Survey {
     whole: Vec<String>,
@@ -307,20 +383,15 @@ struct Survey {
     protos: BTreeSet<String>,
 }
 
-pub(super) fn inputs(files: &impl Files) -> Result<Vec<String>, String> {
+pub(super) fn inputs(files: &impl Files) -> Vec<String> {
     let mut survey = Survey::default();
-    let mut waiting = vec![(ROOT.to_owned(), 0)];
-    let mut left = MAX_DIRS;
-    while let Some((dir, depth)) = waiting.pop() {
-        if left == 0 {
-            return Err(format!("{dir}: too many directories to search"));
-        }
-        left -= 1;
-        let entries = files.list(&dir).map_err(|error| failed(&dir, &error))?;
+    let mut walk = Walk::new(files);
+    walk.start(ROOT);
+    while let Some((dir, found)) = walk.next() {
         let has = |names: [&str; 2]| {
-            entries
+            found
                 .iter()
-                .any(|entry| !entry.is_dir && names.contains(&entry.name.as_str()))
+                .any(|found| !found.entry.is_dir && names.contains(&found.entry.name.as_str()))
         };
         if has(WORK_CONFIGS) {
             survey.whole.push(dir.clone());
@@ -333,13 +404,12 @@ pub(super) fn inputs(files: &impl Files) -> Result<Vec<String>, String> {
                 survey.modules.push(dir.clone());
             }
         }
-        for entry in entries {
-            if entry.is_dir {
-                if depth < MAX_DEPTH && !entry.name.starts_with('.') && entry.name != "node_modules"
-                {
-                    waiting.push((join(&dir, &entry.name), depth + 1));
+        for found in found {
+            if found.entry.is_dir {
+                if !found.entry.name.starts_with('.') {
+                    walk.enter(found);
                 }
-            } else if extension(&entry.name) == ".proto" {
+            } else if extension(&found.entry.name) == ".proto" {
                 survey.protos.insert(dir.clone());
             }
         }
@@ -350,11 +420,11 @@ pub(super) fn inputs(files: &impl Files) -> Result<Vec<String>, String> {
         protos,
     } = survey;
     if whole.is_empty() && modules.is_empty() {
-        return Ok(if protos.is_empty() {
+        return if protos.is_empty() {
             Vec::new()
         } else {
             vec![ROOT.to_owned()]
-        });
+        };
     }
     let mut output: Vec<String> = modules
         .into_iter()
@@ -367,5 +437,5 @@ pub(super) fn inputs(files: &impl Files) -> Result<Vec<String>, String> {
     output.extend(whole);
     output.sort();
     output.dedup();
-    Ok(output)
+    output
 }

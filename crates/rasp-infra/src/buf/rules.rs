@@ -293,6 +293,11 @@ pub(super) fn select(
     Ok(Selection { rules, ignored })
 }
 
+#[must_use]
+pub fn has_rule(name: &str) -> bool {
+    RULES.iter().any(|rule| rule.id == name)
+}
+
 pub(super) fn known_rules(version: Version, names: &[String]) -> Result<(), String> {
     for name in names.iter().filter(|name| !name.is_empty()) {
         let is_breaking = BREAKING.iter().any(|(id, [beta, v1, v2])| {
