@@ -4,7 +4,7 @@ mod method;
 mod missing;
 mod scan;
 mod summary;
-mod tree;
+pub(super) mod tree;
 
 use super::Rule;
 use crate::ast::{Class, ClassKind, Data, Id, Method};
@@ -15,14 +15,14 @@ use tree::Doc;
 
 pub(super) const RULES: &[Rule] = &[check];
 
-struct Docs {
+pub(super) struct Docs {
     by_start: HashMap<u32, usize>,
     valid: Vec<bool>,
     lines: HashSet<u32>,
 }
 
 impl Docs {
-    fn new(file: &File<'_>) -> Self {
+    pub(super) fn new(file: &File<'_>) -> Self {
         let comments = &file.lexed.comments;
         let mut by_start = HashMap::new();
         for (index, comment) in comments.iter().enumerate() {
@@ -59,7 +59,7 @@ impl Docs {
         self.lines.contains(&line)
     }
 
-    fn is_valid(&self, index: usize) -> bool {
+    pub(super) fn is_valid(&self, index: usize) -> bool {
         self.valid.get(index).copied().unwrap_or_default()
     }
 

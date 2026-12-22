@@ -2,7 +2,7 @@ use super::scan::{Event, Scanner, Shape};
 use crate::lint::File;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
+pub enum Kind {
     Root,
     Text,
     Newline,
@@ -19,7 +19,7 @@ pub(super) enum Kind {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Node {
+pub struct Node {
     pub kind: Kind,
     pub start: u32,
     pub end: u32,
@@ -35,7 +35,7 @@ impl Node {
     }
 }
 
-pub(super) struct Doc<'s> {
+pub struct Doc<'s> {
     pub start: u32,
     pub end: u32,
     pub nodes: Vec<Node>,
