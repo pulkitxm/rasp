@@ -140,6 +140,17 @@ These are bugs of the official tool. The numbers above compare one run of both t
 12. `string-template-indent` reports the same finding many times. `rasp lint` gives each finding once.
 13. The internal rule that turns `ktlint-disable` comments into annotations can write `@Suppress("ktlint:...")` twice on one expression, or before the first operand of a longer expression. The first does not compile. Found in 4 files.
 
+## Checks of the whole project
+
+Formatting, both clippy runs, `rasp fmt --check` and `rasp --deny-warnings` pass. In the full test suite 7 tests of 4 files fail in the work environment, and none of them reach the Kotlin code:
+
+- `grep_parity`, 3 tests: the ripgrep there is 15.1 without PCRE2, the tests need 16.0.
+- `oxlint_parity`, 2 tests: oxlint comes from npm there, and its help text names the program differently.
+- `hostile_trees`, 1 test: it runs as root, so no file is unreadable.
+- `helper_memory_limit`, 1 test: the stopped helper stays in the process list for about a second there.
+
+The Java tests ran with the official google-java-format 2.0.0 jar, because the lookup of Java moved to its own file. Parity tests for other tools that are not installed there, such as SwiftLint and hadolint, return at once. They need a run in CI.
+
 ## Next
 
 Nothing is open for ktlint 2.0.0. Custom rule sets, given to ktlint as jar files, are not supported.
