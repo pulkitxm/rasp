@@ -1,6 +1,6 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 
 use crate::ast::Node;
 use crate::kind::Kind;
@@ -370,6 +370,7 @@ pub struct Variables<'a> {
     pub left: Vec<usize>,
     stack: Vec<usize>,
     scanned: HashSet<u32>,
+    assigned: HashMap<(usize, Node<'a>), Vec<usize>>,
 }
 
 impl<'a> Variables<'a> {
@@ -480,6 +481,8 @@ impl<'a> Variables<'a> {
         {
             last.is_reassigned = true;
         }
+        let equal = self.assigned.entry((index, node)).or_default();
+        equal.push(variable.assignments.len());
         variable.assignments.push(Assignment {
             node,
             references: Vec::new(),
@@ -500,10 +503,10 @@ impl<'a> Variables<'a> {
         let scope = &self.scopes[variable.scope];
         variable.references.push(node);
         let reference = Branch::of(node, scope);
-        let mut consumed: Vec<Branch<'a>> = Vec::new();
+        let mut consumed: HashSet<u32> = HashSet::new();
         for assignment in variable.assignments.iter_mut().rev() {
             let branch = assignment.branch;
-            if branch.is_some_and(|branch| consumed.contains(&branch)) {
+            if branch.is_some_and(|branch| consumed.contains(&branch.child.id())) {
                 continue;
             }
             let is_exclusive = branch
@@ -519,7 +522,7 @@ impl<'a> Variables<'a> {
                 break;
             };
             if !branch.may_run_incompletely() && !branch.may_raise_into(node, scope) {
-                consumed.push(branch);
+                consumed.insert(branch.child.id());
             }
         }
     }
@@ -646,12 +649,15 @@ impl<'a> Variables<'a> {
     }
 
     fn mark_loop(&mut self, node: Node<'a>) {
-        let mut names = Vec::new();
-        let mut assigned = Vec::new();
+        let mut names = IndexSet::new();
+        let mut assigned: HashMap<&str, HashSet<Node<'a>>> = HashMap::new();
         for inner in node.descendants() {
             match inner.kind() {
                 Kind::Lvar => names.extend(inner.sym(0)),
-                Kind::Lvasgn => assigned.push(inner),
+                Kind::Lvasgn => {
+                    let name = inner.sym(0).unwrap_or_default();
+                    assigned.entry(name).or_default().insert(inner);
+                }
                 Kind::OrAsgn | Kind::AndAsgn | Kind::OpAsgn => {
                     let target = inner.lhs().filter(|lhs| lhs.is(Kind::Lvasgn));
                     names.extend(target.and_then(|lhs| lhs.sym(0)));
@@ -663,19 +669,25 @@ impl<'a> Variables<'a> {
             let Some(index) = self.find(name) else {
                 continue;
             };
-            let mut last = None;
-            for assignment in &mut self.all[index].assignments {
-                if !assigned.contains(&assignment.node) {
-                    continue;
-                }
+            let mut positions: Vec<usize> = assigned
+                .get(name)
+                .into_iter()
+                .flatten()
+                .filter_map(|&node| self.assigned.get(&(index, node)))
+                .flatten()
+                .copied()
+                .collect();
+            positions.sort_unstable();
+            let assignments = &mut self.all[index].assignments;
+            for &position in &positions {
+                let assignment = &mut assignments[position];
                 let branches = [Kind::If, Kind::Case, Kind::CaseMatch, Kind::Rescue];
                 if assignment.node.ancestors().any(|n| n.is_any(&branches)) {
                     assignment.references.push(node);
                 }
-                last = Some(assignment);
             }
-            if let Some(last) = last {
-                last.references.push(node);
+            if let Some(&last) = positions.last() {
+                assignments[last].references.push(node);
             }
         }
     }

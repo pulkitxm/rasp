@@ -65,6 +65,7 @@ pub mod rescue_node;
 pub mod safe_assignment;
 pub mod select_by;
 pub mod sexp;
+pub mod similar_names;
 pub mod single_line;
 pub mod sprintf;
 pub mod statement_modifier;

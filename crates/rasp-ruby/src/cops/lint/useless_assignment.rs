@@ -1,8 +1,10 @@
+use std::cell::{LazyCell, OnceCell};
+
 use indexmap::IndexSet;
 
 use crate::ast::Node;
-use crate::config::similar;
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::similar_names::SimilarNames;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 use crate::variables::{Assignment, Variable, Variables};
@@ -60,19 +62,16 @@ fn is_chained(node: Node<'_>) -> bool {
     })
 }
 
-fn similar_name<'a>(variables: &Variables<'a>, variable: &Variable<'a>) -> Option<String> {
-    let nodes = variables.scopes[variable.scope].nodes();
+fn names_of_scope<'a>(variables: &Variables<'a>, scope: usize) -> SimilarNames<'a> {
+    let nodes = variables.scopes[scope].nodes();
     let calls = nodes
         .into_iter()
         .filter(|n| n.is(Kind::Send) && n.receiver().is_none() && !n.has_arguments())
         .map(Node::method_name);
     let names: IndexSet<&str> = calls
-        .chain(variables.of_scope(variable.scope).map(|other| other.name))
+        .chain(variables.of_scope(scope).map(|other| other.name))
         .collect();
-    let names: Vec<&str> = names.into_iter().collect();
-    similar::corrections(variable.name, &names)
-        .into_iter()
-        .next()
+    SimilarNames::new(names)
 }
 
 fn is_return_value<'a>(variables: &Variables<'a>, variable: &Variable<'a>, node: Node<'a>) -> bool {
@@ -92,6 +91,7 @@ fn message<'a>(
     variables: &Variables<'a>,
     variable: &Variable<'a>,
     assignment: &Assignment<'a>,
+    similar_name: impl FnOnce() -> Option<&'a str>,
 ) -> String {
     let name = variable.name;
     let advice = if assignment.is_multiple_assignment() {
@@ -106,8 +106,7 @@ fn message<'a>(
                 format!(" Use `{plain}` instead of `{operator}`.")
             })
     } else {
-        similar_name(variables, variable)
-            .map_or_else(String::new, |similar| format!(" Did you mean `{similar}`?"))
+        similar_name().map_or_else(String::new, |similar| format!(" Did you mean `{similar}`?"))
     };
     format!("Useless assignment to variable - `{name}`.{advice}")
 }
@@ -264,6 +263,7 @@ fn check<'a>(
     variables: &Variables<'a>,
     variable: &Variable<'a>,
     assignment: &Assignment<'a>,
+    similar_name: impl FnOnce() -> Option<&'a str>,
 ) {
     let node = assignment.node;
     if assignment.is_used(variable)
@@ -278,11 +278,15 @@ fn check<'a>(
         node.loc_name()
     };
     if let Some(range) = range {
-        cx.add(range, message(variables, variable, assignment), |fix| {
-            if !is_uncorrectable(node) {
-                correct(cx, fix, assignment, variable.name);
-            }
-        });
+        cx.add(
+            range,
+            message(variables, variable, assignment, similar_name),
+            |fix| {
+                if !is_uncorrectable(node) {
+                    correct(cx, fix, assignment, variable.name);
+                }
+            },
+        );
     }
     if is_chained(node) {
         cx.ignore_node(node);
@@ -292,11 +296,17 @@ fn check<'a>(
 impl<'a> Cop<'a> for UselessAssignment {
     fn on_new_investigation(&mut self, cx: &Cx<'a>) {
         let variables = cx.variables();
-        let scopes = variables.left.iter();
-        for variable in scopes.flat_map(|&scope| variables.of_scope(scope)) {
-            if !variable.should_be_unused() {
+        for &scope in &variables.left {
+            let names = LazyCell::new(|| names_of_scope(variables, scope));
+            for variable in variables.of_scope(scope) {
+                if variable.should_be_unused() {
+                    continue;
+                }
+                let similar = OnceCell::new();
                 for assignment in variable.assignments.iter().rev() {
-                    check(cx, variables, variable, assignment);
+                    check(cx, variables, variable, assignment, || {
+                        *similar.get_or_init(|| names.find(variable.name))
+                    });
                 }
             }
         }
