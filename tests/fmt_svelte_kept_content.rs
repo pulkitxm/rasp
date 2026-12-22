@@ -302,7 +302,7 @@ fn a_no_break_space_at_the_start_of_a_page_is_kept() {
 fn an_unquoted_value_of_a_top_level_tag_ends_at_its_bracket() {
     check(
         "{}",
-        "<style lang=ts/>p{color:red}</style>\n",
+        "<style lang=ts/>p {   color: red }</style>\n",
         "<style lang=\"ts/\">\n  p {\n    color: red;\n  }\n</style>\n",
     );
 }
