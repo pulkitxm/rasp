@@ -238,7 +238,11 @@ impl Reader {
         let mut first = !double;
         loop {
             _ = self.space();
+            let before = self.at;
             if self.comment() {
+                if !double {
+                    self.fill(before, self.at, ' ');
+                }
                 continue;
             }
             if self.peek() != Some('\n') {
@@ -247,6 +251,10 @@ impl Reader {
             if first {
                 self.note_at(1080, start.unwrap_or(self.at));
                 first = false;
+            }
+            if !double {
+                self.repairs.force();
+                self.fill(self.at, self.at + 1, ' ');
             }
             _ = self.newline()?;
         }
