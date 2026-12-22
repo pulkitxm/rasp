@@ -1,9 +1,11 @@
+use std::borrow::Cow;
+
 use super::file::{File, Location};
 use super::options::Severity;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Violation {
-    pub rule: &'static str,
+    pub rule: Cow<'static, str>,
     pub severity: Severity,
     pub location: Location,
     pub reason: String,
@@ -58,7 +60,7 @@ impl<'r, 'a> Report<'r, 'a> {
 
     pub fn location(&mut self, location: Location, severity: Severity, reason: impl Into<String>) {
         self.violations.push(Violation {
-            rule: self.rule,
+            rule: self.rule.into(),
             severity,
             location,
             reason: reason.into(),

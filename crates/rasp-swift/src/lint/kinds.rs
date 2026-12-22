@@ -1,0 +1,151 @@
+use super::file::File;
+use crate::syntax::{
+    AttributeSyntax, DeclModifierSyntax, FunctionParameterSyntax, IdentifierTypeSyntax,
+    IfConfigClauseSyntax, IfConfigDeclSyntax, LabeledExprSyntax, OperatorDeclSyntax,
+    PlatformVersionItemSyntax, PlatformVersionSyntax, PrecedenceGroupAssociativitySyntax,
+    PrecedenceGroupRelationSyntax, Syntax, SyntaxKind, TokenKind, TokenSyntax, TriviaPiece,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Argument,
+    Attribute,
+    Comment,
+    DocComment,
+    Identifier,
+    Keyword,
+    Number,
+    Operator,
+    Placeholder,
+    PoundDirective,
+    String,
+    Type,
+}
+
+impl Kind {
+    pub fn is_known_name(name: &str) -> bool {
+        Self::from_name(name).is_some()
+            || matches!(
+                name.to_lowercase().as_str(),
+                "comment.mark"
+                    | "comment.url"
+                    | "doccomment.field"
+                    | "objectliteral"
+                    | "parameter"
+                    | "string_interpolation_anchor"
+            )
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name.to_lowercase().as_str() {
+            "argument" => Self::Argument,
+            "attribute.builtin" | "attribute.id" => Self::Attribute,
+            "comment" => Self::Comment,
+            "doccomment" => Self::DocComment,
+            "identifier" => Self::Identifier,
+            "keyword" => Self::Keyword,
+            "number" => Self::Number,
+            "operator" => Self::Operator,
+            "placeholder" => Self::Placeholder,
+            "buildconfig.id" | "buildconfig.keyword" | "pounddirective.keyword" => {
+                Self::PoundDirective
+            }
+            "string" => Self::String,
+            "typeidentifier" => Self::Type,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct KindRange {
+    pub start: usize,
+    pub end: usize,
+    pub kind: Kind,
+}
+
+pub fn kind_ranges(file: &File<'_>) -> Vec<KindRange> {
+    let tokens = file.tokens.iter().filter_map(|token| {
+        Some(KindRange {
+            start: token.start_position(),
+            end: token.end_position_before_trailing_trivia(),
+            kind: kind_of_token(*token)?,
+        })
+    });
+    let comments = file.comments.iter().map(|comment| KindRange {
+        start: comment.start,
+        end: comment.end(),
+        kind: match comment.piece {
+            TriviaPiece::DocLineComment(_) | TriviaPiece::DocBlockComment(_) => Kind::DocComment,
+            _ => Kind::Comment,
+        },
+    });
+    let mut ranges: Vec<_> = tokens.chain(comments).collect();
+    ranges.sort_by_key(|range| range.start);
+    ranges
+}
+
+fn kind_of_token(token: TokenSyntax<'_>) -> Option<Kind> {
+    if let Some((kind, is_forced)) = kind_from_position(*token)
+        && (is_forced || token.token_kind() == TokenKind::Identifier)
+    {
+        return Some(kind);
+    }
+    if token.text().starts_with("<#") && token.text().ends_with("#>") {
+        return Some(Kind::Placeholder);
+    }
+    Some(match token.token_kind() {
+        TokenKind::AtSign => Kind::Attribute,
+        TokenKind::BinaryOperator
+        | TokenKind::ColonColon
+        | TokenKind::PostfixOperator
+        | TokenKind::PrefixOperator => Kind::Operator,
+        TokenKind::DollarIdentifier | TokenKind::Identifier => Kind::Identifier,
+        TokenKind::FloatLiteral | TokenKind::IntegerLiteral => Kind::Number,
+        TokenKind::Keyword | TokenKind::PoundSourceLocation => Kind::Keyword,
+        TokenKind::PoundIf
+        | TokenKind::PoundElseif
+        | TokenKind::PoundElse
+        | TokenKind::PoundEndif => Kind::PoundDirective,
+        TokenKind::MultilineStringQuote
+        | TokenKind::RegexLiteralPattern
+        | TokenKind::RegexPoundDelimiter
+        | TokenKind::RegexSlash
+        | TokenKind::SingleQuote
+        | TokenKind::StringQuote
+        | TokenKind::StringSegment => Kind::String,
+        _ => return None,
+    })
+}
+
+fn kind_from_position(node: Syntax<'_>) -> Option<(Kind, bool)> {
+    node.ancestors_or_self().find_map(|node| {
+        let index = node.index_in_parent();
+        Some(match (node.parent()?.kind(), index) {
+            (SyntaxKind::Attribute, AttributeSyntax::ATTRIBUTE_NAME) => (Kind::Attribute, true),
+            (SyntaxKind::DeclModifier, DeclModifierSyntax::NAME) => (Kind::Attribute, false),
+            (SyntaxKind::PlatformVersionItem, PlatformVersionItemSyntax::PLATFORM_VERSION)
+            | (SyntaxKind::PlatformVersion, PlatformVersionSyntax::PLATFORM)
+            | (
+                SyntaxKind::PrecedenceGroupAssociativity,
+                PrecedenceGroupAssociativitySyntax::ASSOCIATIVITY_LABEL,
+            )
+            | (
+                SyntaxKind::PrecedenceGroupRelation,
+                PrecedenceGroupRelationSyntax::HIGHER_THAN_OR_LOWER_THAN_LABEL,
+            ) => (Kind::Keyword, false),
+            (
+                SyntaxKind::IfConfigClause,
+                IfConfigClauseSyntax::POUND_KEYWORD | IfConfigClauseSyntax::CONDITION,
+            )
+            | (SyntaxKind::IfConfigDecl, IfConfigDeclSyntax::POUND_ENDIF) => {
+                (Kind::PoundDirective, false)
+            }
+            (SyntaxKind::IdentifierType, IdentifierTypeSyntax::NAME) => (Kind::Type, false),
+            (SyntaxKind::OperatorDecl, OperatorDeclSyntax::NAME) => (Kind::Operator, false),
+            (SyntaxKind::FunctionParameter, FunctionParameterSyntax::FIRST_NAME)
+            | (SyntaxKind::LabeledExpr, LabeledExprSyntax::LABEL) => (Kind::Argument, false),
+            _ => return None,
+        })
+    })
+}

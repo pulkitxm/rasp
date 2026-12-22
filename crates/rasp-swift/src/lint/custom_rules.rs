@@ -1,0 +1,148 @@
+use fancy_regex::Regex;
+use serde_yaml_ng::Value;
+
+use super::file::File;
+use super::kinds::{Kind, KindRange, kind_ranges};
+use super::options::{Options, Severity};
+use super::report::Violation;
+
+pub const CUSTOM_RULES: &str = "custom_rules";
+
+#[derive(Clone, Debug)]
+pub struct CustomRule {
+    pub id: String,
+    pattern: Regex,
+    capture_group: usize,
+    message: String,
+    severity: Severity,
+    included: Vec<Regex>,
+    excluded: Vec<Regex>,
+    kinds: KindFilter,
+}
+
+#[derive(Clone, Debug)]
+enum KindFilter {
+    Any,
+    Only(Vec<Kind>),
+    Except(Vec<Kind>),
+}
+
+impl CustomRule {
+    pub fn all(value: &Value) -> Result<Vec<Self>, String> {
+        let Some(mapping) = value.as_mapping() else {
+            return Ok(Vec::new());
+        };
+        mapping
+            .iter()
+            .filter(|(_, value)| value.is_mapping())
+            .filter_map(|(id, value)| Some((id.as_str()?, Options::new(value.clone()))))
+            .map(|(id, options)| Self::new(id, &options))
+            .collect()
+    }
+
+    fn new(id: &str, options: &Options) -> Result<Self, String> {
+        let pattern = options
+            .string("regex")
+            .ok_or_else(|| format!("the custom rule {id} has no regex"))?;
+        let compile = |pattern: &str| {
+            Regex::new(&format!("(?ms){pattern}"))
+                .map_err(|error| format!("the custom rule {id} has an invalid regex: {error}"))
+        };
+        let list = |key: &str| -> Result<Vec<Regex>, String> {
+            let patterns = options.strings(key).unwrap_or_default();
+            patterns.iter().map(|pattern| compile(pattern)).collect()
+        };
+        let kinds = |key: &str| -> Result<Option<Vec<Kind>>, String> {
+            let Some(names) = options.strings(key) else {
+                return Ok(None);
+            };
+            if let Some(name) = names.iter().find(|name| !Kind::is_known_name(name)) {
+                return Err(format!(
+                    "the custom rule {id} names the unknown syntax kind {name}"
+                ));
+            }
+            Ok(Some(
+                names
+                    .iter()
+                    .filter_map(|name| Kind::from_name(name))
+                    .collect(),
+            ))
+        };
+        Ok(Self {
+            id: id.to_owned(),
+            pattern: compile(pattern)?,
+            capture_group: options.usize("capture_group").unwrap_or(0),
+            message: options
+                .string("message")
+                .unwrap_or("Regex matched")
+                .to_owned(),
+            severity: options.severity(Severity::Warning),
+            included: list("included")?,
+            excluded: list("excluded")?,
+            kinds: match (kinds("match_kinds")?, kinds("excluded_match_kinds")?) {
+                (Some(only), _) => KindFilter::Only(only),
+                (None, Some(except)) => KindFilter::Except(except),
+                (None, None) => KindFilter::Any,
+            },
+        })
+    }
+
+    fn applies_to(&self, path: &str) -> bool {
+        let matches = |patterns: &[Regex]| {
+            patterns
+                .iter()
+                .any(|pattern| pattern.is_match(path).unwrap_or(false))
+        };
+        !matches(&self.excluded) && (self.included.is_empty() || matches(&self.included))
+    }
+
+    fn check(&self, file: &File<'_>, ranges: &[KindRange]) -> Vec<Violation> {
+        self.pattern
+            .captures_iter(file.source)
+            .map_while(Result::ok)
+            .filter_map(|captures| {
+                let whole = captures.get(0)?;
+                let group = captures.get(self.capture_group)?;
+                self.kinds
+                    .accept(ranges, whole.start(), whole.end())
+                    .then(|| Violation {
+                        rule: self.id.clone().into(),
+                        severity: self.severity,
+                        location: file.location(group.start()),
+                        reason: self.message.clone(),
+                    })
+            })
+            .collect()
+    }
+}
+
+impl KindFilter {
+    fn accept(&self, ranges: &[KindRange], start: usize, end: usize) -> bool {
+        let first = ranges.partition_point(|range| range.end <= start);
+        let mut kinds = ranges[first..]
+            .iter()
+            .take_while(|range| range.start < end)
+            .map(|range| range.kind);
+        match self {
+            Self::Any => true,
+            Self::Only(only) => kinds.all(|kind| only.contains(&kind)),
+            Self::Except(except) => !kinds.any(|kind| except.contains(&kind)),
+        }
+    }
+}
+
+pub fn check<'r>(
+    file: &File<'_>,
+    rules: impl Iterator<Item = &'r CustomRule>,
+) -> Vec<(&'r CustomRule, Vec<Violation>)> {
+    let path = file.path.to_string_lossy();
+    let rules: Vec<_> = rules.filter(|rule| rule.applies_to(&path)).collect();
+    if rules.is_empty() {
+        return Vec::new();
+    }
+    let ranges = kind_ranges(file);
+    rules
+        .into_iter()
+        .map(|rule| (rule, rule.check(file, &ranges)))
+        .collect()
+}

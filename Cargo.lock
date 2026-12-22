@@ -4792,7 +4792,8 @@ name = "rasp-swift"
 version = "0.1.4"
 dependencies = [
  "bumpalo",
- "regex",
+ "fancy-regex 0.21.0",
+ "globset",
  "rustc-hash",
  "serde_yaml_ng",
  "unicode-segmentation",

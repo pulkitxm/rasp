@@ -2,6 +2,7 @@ use std::io::{stdin, stdout};
 use std::path::Path;
 
 use rasp_swift::lint::config::Configuration;
+use rasp_swift::lint::config_file::{PathFilter, load, nested_config_path, root_configuration};
 use rasp_swift::lint::{fix, lint};
 
 const STACK_SIZE: usize = 1 << 30;
@@ -25,6 +26,10 @@ fn run() -> Result<(), String> {
                 let path = arguments.next().ok_or("--config needs a path")?;
                 config = Configuration::from_yaml(&read(&path)?)?;
             }
+            "--root" => {
+                let path = arguments.next().ok_or("--root needs a path")?;
+                return lint_directory(Path::new(&path));
+            }
             "--fix" => fixes = true,
             other => return Err(format!("unknown argument {other}")),
         }
@@ -33,6 +38,26 @@ fn run() -> Result<(), String> {
     for path in stdin().lines() {
         let path = path.map_err(|error| error.to_string())?;
         report(&mut out, &path, &config, fixes).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn lint_directory(root: &Path) -> Result<(), String> {
+    let base = root_configuration(root)?;
+    let filter = PathFilter::new(&base)?;
+    let mut out = std::io::BufWriter::new(stdout().lock());
+    for path in stdin().lines() {
+        let path = path.map_err(|error| error.to_string())?;
+        if !filter.accepts(Path::new(&path)) {
+            continue;
+        }
+        let path = root.join(path);
+        let config = match nested_config_path(root, path.parent().unwrap_or(root)) {
+            Some(nested) => base.merged_with(load(&nested)?),
+            None => base.clone(),
+        };
+        report(&mut out, &path.to_string_lossy(), &config, false)
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }

@@ -1,6 +1,9 @@
 pub mod commands;
 pub mod config;
+pub mod config_file;
+mod custom_rules;
 pub mod file;
+mod kinds;
 pub mod options;
 pub mod report;
 pub mod rules;
@@ -12,6 +15,7 @@ use crate::arena::Arena;
 use crate::parser::{SyntaxError, parse_source_file};
 use commands::Commands;
 use config::Configuration;
+use custom_rules::CUSTOM_RULES;
 use file::File;
 use options::{Options, Severity};
 use report::{Edit, Report, Violation};
@@ -30,23 +34,31 @@ pub fn lint(
             .enabled_rules()
             .find(|rule| rule.id == SUPERFLUOUS_DISABLE_COMMAND)
             .map(|rule| config.options(rule).severity(Severity::Warning));
-        for rule in config.enabled_rules() {
-            let identifiers = rule.identifiers();
-            let violations = run(rule, file, &config.options(rule)).violations;
+        let mut keep = |identifiers: &[&str], violations: Vec<Violation>| {
             if let Some(severity) = superfluous {
-                found.extend(commands.superfluous(&identifiers, &violations, severity));
+                found.extend(commands.superfluous(identifiers, &violations, severity));
             }
             found.extend(
                 violations
                     .into_iter()
-                    .filter(|violation| commands.is_enabled(&identifiers, violation.location)),
+                    .filter(|violation| commands.is_enabled(identifiers, violation.location)),
             );
+        };
+        for rule in config.enabled_rules() {
+            let report = run(rule, file, &config.options(rule));
+            keep(&rule.identifiers(), report.violations);
+        }
+        for (rule, violations) in custom_rules::check(file, config.enabled_custom_rules()) {
+            keep(&[&rule.id, CUSTOM_RULES], violations);
         }
         if let Some(severity) = superfluous {
-            found.extend(commands.unknown_rules(&[], severity));
+            found.extend(commands.unknown_rules(&config.custom_rule_ids(), severity));
         }
     })?;
-    found.sort_by_key(|violation| (violation.location, violation.rule));
+    for violation in &mut found {
+        violation.severity = config.reported_severity(violation.severity);
+    }
+    found.sort_by(|a, b| (a.location, &a.rule).cmp(&(b.location, &b.rule)));
     Ok(found)
 }
 

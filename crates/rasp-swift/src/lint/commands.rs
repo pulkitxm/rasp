@@ -252,7 +252,7 @@ impl<'a> Commands<'a> {
                 .any(|violation| region.contains(violation.location));
             if is_ours && !is_allowed && !is_used {
                 found.push(Violation {
-                    rule: SUPERFLUOUS_DISABLE_COMMAND,
+                    rule: SUPERFLUOUS_DISABLE_COMMAND.into(),
                     severity,
                     location: region.start,
                     reason: format!(
@@ -274,7 +274,7 @@ impl<'a> Commands<'a> {
                     .iter()
                     .filter(|rule| !RULE_IDS.contains(rule) && !custom_rules.contains(rule))
                     .map(|rule| Violation {
-                        rule: SUPERFLUOUS_DISABLE_COMMAND,
+                        rule: SUPERFLUOUS_DISABLE_COMMAND.into(),
                         severity,
                         location: region.start,
                         reason: format!(

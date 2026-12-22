@@ -67,7 +67,15 @@ impl Options {
     }
 
     pub fn bool(&self, key: &str, default: bool) -> bool {
-        self.get(key).and_then(Value::as_bool).unwrap_or(default)
+        match self.get(key) {
+            Some(Value::Bool(value)) => *value,
+            Some(Value::String(text)) => match text.to_lowercase().as_str() {
+                "yes" | "on" => true,
+                "no" | "off" => false,
+                _ => default,
+            },
+            _ => default,
+        }
     }
 
     pub fn usize(&self, key: &str) -> Option<usize> {
