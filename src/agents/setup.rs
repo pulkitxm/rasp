@@ -136,7 +136,8 @@ impl Plan {
     fn edit(&mut self, root: &Path, file: &str, before: &str, edited: Edited) -> Result<()> {
         let text = match edited {
             Edited::Unchanged => return Ok(()),
-            Edited::Empty => None,
+            Edited::Empty(text) if root.join(file).is_symlink() => Some(text.to_owned()),
+            Edited::Empty(_) => None,
             Edited::Text(text) => Some(keep_formatted(root, file, before, text)),
         };
         self.push(root, file.to_owned(), text, false)

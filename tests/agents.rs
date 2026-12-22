@@ -1033,3 +1033,17 @@ fn a_link_out_of_the_project_is_never_followed() {
         "{}\n"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn undo_keeps_a_settings_file_that_is_a_link() {
+    let dir = git_repo();
+    write_all(dir.path(), &[("shared/mcp.json", "{}\n")]);
+    std::os::unix::fs::symlink("shared/mcp.json", dir.path().join(".mcp.json")).unwrap();
+    drop(init(dir.path(), &["claude"]));
+    let shared = dir.path().join("shared/mcp.json");
+    assert!(std::fs::read_to_string(&shared).unwrap().contains("rasp"));
+    drop(init(dir.path(), &["claude", "--undo"]));
+    assert!(dir.path().join(".mcp.json").is_symlink());
+    assert_eq!(std::fs::read_to_string(&shared).unwrap(), "{}\n");
+}

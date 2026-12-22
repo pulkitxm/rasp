@@ -33,7 +33,7 @@ struct Hook {
 pub(super) enum Edited {
     Unchanged,
     Text(String),
-    Empty,
+    Empty(&'static str),
 }
 
 impl Settings {
@@ -148,7 +148,7 @@ impl Settings {
         let has_comments = root.children().iter().any(CstNode::is_comment)
             || object.children().iter().any(CstNode::is_comment);
         Ok(if only_ours && !has_comments {
-            Edited::Empty
+            Edited::Empty("{}\n")
         } else {
             Edited::Text(root.to_string())
         })
@@ -424,7 +424,7 @@ pub(super) fn remove_codex_server(
     changes.push(format!("{file}: removed mcp_servers.rasp"));
     let text = document.to_string();
     Ok(if text.trim().is_empty() {
-        Edited::Empty
+        Edited::Empty("")
     } else {
         Edited::Text(text)
     })
