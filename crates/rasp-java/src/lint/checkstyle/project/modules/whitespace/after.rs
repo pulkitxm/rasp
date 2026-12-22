@@ -44,7 +44,7 @@ pub fn whitespace_after(options: &mut Options<'_>) -> Check {
             {
                 found.node(
                     source,
-                    at,
+                    token,
                     format!("Put a space after `{}`", source.text(token)),
                 );
             }
@@ -83,63 +83,4 @@ fn line_comments(source: &Source<'_, '_>, found: &mut Found<'_>) {
             found.token(comment.start, "Put a space after `//`");
         }
     }
-}
-
-pub fn no_whitespace_after(options: &mut Options<'_>) -> Check {
-    let kinds = options.tokens(
-        &[
-            Kind::ArrayInit,
-            Kind::At,
-            Kind::Inc,
-            Kind::Dec,
-            Kind::UnaryMinus,
-            Kind::UnaryPlus,
-            Kind::Bnot,
-            Kind::Lnot,
-            Kind::Dot,
-            Kind::ArrayDeclarator,
-            Kind::IndexOp,
-        ],
-        &[
-            Kind::Typecast,
-            Kind::LiteralSynchronized,
-            Kind::MethodRef,
-            Kind::DoWhile,
-            Kind::LiteralFor,
-            Kind::LiteralWhile,
-            Kind::LiteralIf,
-            Kind::LiteralCatch,
-        ],
-    );
-    let allows_break = options.flag("allowLineBreaks", true);
-    Box::new(move |source, found| {
-        for at in source.tree.walk() {
-            let kind = source.kind(at);
-            let is_modifier = kind == Kind::LiteralSynchronized
-                && source.parent_kind(at) == Some(Kind::Modifiers);
-            if !kinds.has(kind) || is_modifier {
-                continue;
-            }
-            let (place, end) = if matches!(kind, Kind::ArrayDeclarator | Kind::IndexOp) {
-                match source.file.previous(source.start(at)) {
-                    Some(before) if !follows_annotation(source, at) => (before.end - 1, before.end),
-                    _ => continue,
-                }
-            } else {
-                let part = last_part(source, at).unwrap_or(at);
-                (source.start(at), source.end(part))
-            };
-            let is_bad = match source.char_after(end) {
-                None => !allows_break,
-                Some(after) => is_space(after) && !(allows_break && source.ends_line(end)),
-            };
-            if is_bad {
-                found.token(place, "Remove the space after this");
-            }
-        }
-    })
-}
-
-fn follows_annotation(source: &Source<'_, '_>, at: Ref) -> bool {
-    source.is(source.previous(at), Kind::Annotations)
 }
