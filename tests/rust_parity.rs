@@ -854,6 +854,9 @@ fn lint_names_every_crate_that_another_crate_kept_from_being_checked() {
         assert!(stderr.contains(expected), "{expected}: {stderr}");
     }
     assert!(!stderr.contains("lint beta/Cargo.toml"), "{stderr}");
+    let (code, _, stderr) = linted(&root, &["alpha/src/lib.rs"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(stderr.lines().count(), 1, "only the reason: {stderr}");
     let (code, stdout, stderr) = linted(&root, &["beta/src/lib.rs"]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(!stderr.contains("could not lint"), "{stderr}");

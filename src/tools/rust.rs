@@ -554,7 +554,7 @@ impl Run {
 fn stopped_by(output: &Output, package: &Package) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let mut errors: Vec<(&str, String)> = Vec::new();
-    for line in stderr.lines() {
+    for line in stderr.lines().filter(|line| !line.starts_with("warning: ")) {
         if let Some(first) = line.strip_prefix("error: ") {
             errors.push((first, first.to_owned()));
         } else if let Some((_, whole)) = errors.last_mut() {
