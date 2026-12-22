@@ -211,6 +211,17 @@ mod tests {
     }
 
     #[test]
+    fn a_range_next_to_a_comment_keeps_its_spaces() {
+        for source in [
+            "for a in 1 /* one */ ..< end {}\n",
+            "let a = b[1 /* one */ ... c]\nlet d = 1...2\n",
+            "let a = 1 ... /* two */ 2\n",
+        ] {
+            assert_eq!(formatted(source), source);
+        }
+    }
+
+    #[test]
     fn code_is_laid_out() {
         assert_eq!(
             formatted("func  f( a:Int )->Int{return a+1}"),

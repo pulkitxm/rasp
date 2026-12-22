@@ -1,4 +1,4 @@
-use fancy_regex::Regex;
+use fancy_regex::{Regex, RegexBuilder};
 use serde_yaml_ng::Value;
 
 use super::file::File;
@@ -8,6 +8,7 @@ use super::options::{Options, Severity};
 use super::report::Violation;
 
 pub const CUSTOM_RULES: &str = "custom_rules";
+const MAXIMUM_STEPS: usize = 100_000_000;
 
 #[derive(Clone, Debug)]
 pub struct CustomRule {
@@ -48,7 +49,9 @@ impl CustomRule {
             .ok_or_else(|| format!("the custom rule {id} has no regex"))?;
         let with_flags = |pattern: &str| format!("(?ms){pattern}");
         let compile = |pattern: &str| {
-            Regex::new(&with_flags(pattern))
+            RegexBuilder::new(&with_flags(pattern))
+                .backtrack_limit(MAXIMUM_STEPS)
+                .build()
                 .map_err(|error| format!("the custom rule {id} has an invalid regex: {error}"))
         };
         let list = |key: &str| -> Result<Vec<Regex>, String> {

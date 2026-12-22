@@ -459,7 +459,9 @@ impl<'a> TokenStreamCreator<'a> {
         }
         let right_operand = node.right_operand();
         self.maybe_group_around_subexpression(right_operand, operator);
-        if !should_require_whitespace(operator, self.config) {
+        let stands_next_to_a_comment =
+            self.repairs.contains(&Repair::KeepRanges) && touches_a_comment(operator);
+        if !should_require_whitespace(operator, self.config) && !stands_next_to_a_comment {
             return;
         }
         if is_assigning_operator(operator) {
@@ -720,6 +722,26 @@ impl<'a> TokenStreamCreator<'a> {
             rest = tail;
         }
     }
+}
+
+fn touches_a_comment(operator: ExprSyntax<'_>) -> bool {
+    let is_comment = |pieces: &[TriviaPiece<'_>]| {
+        pieces.iter().any(|piece| {
+            matches!(
+                piece,
+                TriviaPiece::LineComment(_) | TriviaPiece::BlockComment(_)
+            )
+        })
+    };
+    let around = [
+        operator
+            .previous_token()
+            .map(|token| token.trailing_trivia()),
+        operator.first_token().map(|token| token.leading_trivia()),
+        operator.last_token().map(|token| token.trailing_trivia()),
+        operator.next_token().map(|token| token.leading_trivia()),
+    ];
+    around.into_iter().flatten().any(is_comment)
 }
 
 fn enclosing_string(segment: Syntax<'_>) -> Option<StringLiteralExprSyntax<'_>> {
