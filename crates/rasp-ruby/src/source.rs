@@ -157,7 +157,8 @@ impl Source {
         if line == 0 || line > self.line_count() {
             return "";
         }
-        self.slice(self.line_start(line), self.line_end(line))
+        let text = self.slice(self.line_start(line), self.line_end(line));
+        text.strip_suffix('\r').unwrap_or(text)
     }
 
     #[must_use]

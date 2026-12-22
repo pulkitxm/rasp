@@ -127,7 +127,9 @@ pub fn with_surrounding_comma<'a>(at: impl Ranged<'a>, side: Side) -> Range<'a> 
 pub fn by_whole_lines<'a>(at: impl Ranged<'a>, include_final_newline: bool) -> Range<'a> {
     let range = at.as_range();
     let src = range.src;
-    let end = src.line_end(range.last_line()) + usize::from(include_final_newline);
+    let line = range.last_line();
+    let has_return = src.char_before(src.line_end(line)) == Some('\r');
+    let end = src.line_end(line) - usize::from(has_return) + usize::from(include_final_newline);
     src.range(src.line_start(range.line()), end.min(src.len()))
 }
 
