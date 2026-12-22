@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-LIMIT = 30
+LIMIT = 45
 FILES = {
     "Dockerfile": "FROM alpine\nRUN cd /tmp\n",
     "long.js": "".join(f"const  value{n}  =  {{a:{n}}}\n" for n in range(4000)),
