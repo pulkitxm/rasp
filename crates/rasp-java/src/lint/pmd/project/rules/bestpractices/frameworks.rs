@@ -102,7 +102,7 @@ pub fn without_annotation(options: &mut Options<'_>) -> Check {
                     && !is_annotated(file, id, TESTS)
                     && !is_annotated(file, id, SPECIAL_TESTS)
                 {
-                    let message = "Unit tests should use the @Test annotation or won't be run. In case of JUnit Jupiter, test methods might use @RepeatedTest, @TestFactory, @TestTemplate or @ParameterizedTest annotations instead.";
+                    let message = "Unit tests should use the @Test annotation or wont be run. In case of JUnit Jupiter, test methods might use @RepeatedTest, @TestFactory, @TestTemplate or @ParameterizedTest annotations instead.";
                     report(file, found, TEST, tree::name_span(file, id), message);
                 }
             }
