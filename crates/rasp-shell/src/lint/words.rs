@@ -44,7 +44,8 @@ pub(super) fn literal(word: &Word) -> Option<String> {
 
 pub(super) fn param_name(param: &ParamExp) -> Option<&str> {
     let name = param.param.as_ref()?.value.as_str();
-    Some(name.split_once(MASK).map_or(name, |(name, _)| name))
+    let base = name.split_once(MASK).map_or(name, |(name, _)| name);
+    (!base.is_empty()).then_some(base)
 }
 
 pub(super) fn is_field(param: &ParamExp) -> bool {

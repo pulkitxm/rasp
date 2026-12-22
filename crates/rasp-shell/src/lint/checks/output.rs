@@ -21,18 +21,15 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
 }
 
 pub(super) fn format_args<'s, 'a>(args: &'s [Arg<'a>]) -> &'s [Arg<'a>] {
-    let first = text(args.first()).unwrap_or_default();
-    let skipped = match first {
-        "--" => 1,
-        "-v" => 2,
-        _ if first.starts_with("-v") => 1,
-        _ => 0,
-    };
-    let rest = args.get(skipped..).unwrap_or_default();
-    if skipped > 0 && first != "--" && text(rest.first()) == Some("--") {
-        return rest.get(1..).unwrap_or_default();
+    let mut rest = args;
+    loop {
+        let skipped = match text(rest.first()).unwrap_or_default() {
+            "-v" => 2,
+            first if first == "--" || first.starts_with("-v") => 1,
+            _ => return rest,
+        };
+        rest = rest.get(skipped..).unwrap_or_default();
     }
-    rest
 }
 
 fn dynamic(word: &Word) -> bool {

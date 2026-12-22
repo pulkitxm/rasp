@@ -323,7 +323,7 @@ fn handled(lint: &mut Lint<'_, '_>, case: Id, spec: &str) {
     }
     let (start, stop) = tree.span(case);
     let span = (start, blank_end(tree, stop));
-    if !known.iter().all(|text| seen.contains_key(text)) {
+    for _ in known.iter().filter(|text| !seen.contains_key(*text)) {
         lint.span(
             2213,
             Severity::Warning,

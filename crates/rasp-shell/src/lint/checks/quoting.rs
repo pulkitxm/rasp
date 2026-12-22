@@ -5,6 +5,7 @@ use super::super::tree::{Id, Tree};
 use super::super::words::{is_field, literal, plain_command};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Command, ParamExp, ParamPrefix, WordPart};
+use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -29,7 +30,12 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                         "Quote this expansion, or its value is split into words and expanded as a pattern.",
                     )
                 };
-                lint.at(code, Severity::Info, id, message);
+                let fix = if code == 2086 {
+                    Edit::quote(tree.span(id), lint.depth(id))
+                } else {
+                    Vec::new()
+                };
+                lint.fixable(code, Severity::Info, tree.span(id), message, fix);
             }
         }
     }

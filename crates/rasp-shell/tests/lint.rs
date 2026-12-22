@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rasp_shell::{Severity, lint};
+use rasp_shell::{Insertion, Severity, lint};
 
 const BLANK_BEFORE_END: &str = "\u{2420}\n";
 
@@ -17,6 +17,7 @@ struct Case {
     name: String,
     file: String,
     codes: BTreeSet<String>,
+    fixes: bool,
     text: String,
     want: String,
 }
@@ -38,6 +39,7 @@ fn cases(path: &Path) -> Vec<Case> {
                 name,
                 file,
                 codes: codes.split(',').map(str::to_owned).collect(),
+                fixes: head.next() == Some("fix"),
                 text: format!("{text}\n"),
                 want: want.trim_end().to_owned(),
             }
@@ -67,12 +69,25 @@ fn ours(case: &Case) -> String {
             Severity::Info => "info",
             Severity::Style => "style",
         };
-        writeln!(
+        write!(
             out,
             "{} {}:{}-{}:{} {severity}",
             found.code, found.line, found.column, found.end_line, found.end_column
         )
         .unwrap();
+        for part in found.fix.iter().filter(|_| case.fixes) {
+            let mark = match part.insertion {
+                Insertion::BeforeStart => '<',
+                Insertion::AfterEnd => '>',
+            };
+            write!(
+                out,
+                " {}@{}:{}-{}:{}{mark}{:?}",
+                part.precedence, part.line, part.column, part.end_line, part.end_column, part.text
+            )
+            .unwrap();
+        }
+        out.push('\n');
     }
     out.trim_end().to_owned()
 }
@@ -123,7 +138,7 @@ fn recorded_findings_match_the_official_linter() {
             {
                 let field = |name: &str| found.get(name).unwrap().to_string().replace('"', "");
                 if case.codes.contains(&field("code")) {
-                    writeln!(
+                    write!(
                         got,
                         "{} {}:{}-{}:{} {}",
                         field("code"),
@@ -134,6 +149,10 @@ fn recorded_findings_match_the_official_linter() {
                         field("level")
                     )
                     .unwrap();
+                    if case.fixes {
+                        got.push_str(&official_fix(found));
+                    }
+                    got.push('\n');
                 }
             }
             assert_eq!(
@@ -145,4 +164,31 @@ fn recorded_findings_match_the_official_linter() {
             );
         }
     }
+}
+
+fn official_fix(found: &serde_json::Value) -> String {
+    let parts = found
+        .pointer("/fix/replacements")
+        .and_then(|parts| parts.as_array());
+    let mut out = String::new();
+    for part in parts.into_iter().flatten() {
+        let field = |name: &str| part.get(name).unwrap();
+        let mark = if field("insertionPoint") == "beforeStart" {
+            '<'
+        } else {
+            '>'
+        };
+        write!(
+            out,
+            " {}@{}:{}-{}:{}{mark}{}",
+            field("precedence"),
+            field("line"),
+            field("column"),
+            field("endLine"),
+            field("endColumn"),
+            field("replacement")
+        )
+        .unwrap();
+    }
+    out
 }

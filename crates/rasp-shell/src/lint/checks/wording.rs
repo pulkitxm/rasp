@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::super::flow::func_names;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, param_name};
@@ -207,7 +209,7 @@ pub(super) fn background(lint: &mut Lint<'_, '_>, id: Id) {
     }
 }
 
-pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled) {
+pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled, split: &HashSet<usize>) {
     let tree = lint.tree;
     let Node::Command(Command::Binary(binary)) = tree.node(id) else {
         return;
@@ -217,7 +219,8 @@ pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled) {
             .children(id + 1)
             .find(|id| matches!(tree.node(*id), Node::Command(cmd) if is_pipe(cmd)))
             .map_or(id + 1, |id| tree.after(id + 1));
-        if is_test(tree, left) || is_test(tree, tree.after(id + 1)) {
+        let closes = split.contains(&tree.span(left).0);
+        if closes || is_test(tree, left) || is_test(tree, tree.after(id + 1)) {
             let start = binary.op_pos.offset() as usize;
             lint.span(
                 2266,

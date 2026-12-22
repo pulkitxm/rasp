@@ -1,0 +1,241 @@
+use super::checks::operand_depths;
+use super::directive::Directives;
+use super::tree::{Id, Tree};
+use super::words::literal;
+use crate::ast::{ArithmExpr, CallExpr, Command, Stmt, Word, WordPart};
+use crate::token::Token;
+use crate::walk::Node;
+
+const TOP: usize = 2;
+
+#[derive(Clone, Copy, Default)]
+struct Level {
+    depth: usize,
+    flat: bool,
+}
+
+pub(super) struct Depths(Vec<Level>);
+
+struct Builder<'t, 'a> {
+    tree: &'t Tree<'a>,
+    directives: &'t Directives,
+    levels: Vec<Level>,
+    extra: Vec<usize>,
+}
+
+impl Depths {
+    pub(super) fn new(tree: &Tree<'_>, directives: &Directives) -> Self {
+        let mut builder = Builder {
+            tree,
+            directives,
+            levels: Vec::with_capacity(tree.len()),
+            extra: vec![0; tree.len()],
+        };
+        for (id, depth) in operand_depths(tree) {
+            if let Some(extra) = builder.extra.get_mut(id) {
+                *extra = depth;
+            }
+        }
+        for id in 0..tree.len() {
+            let level = builder.level(id);
+            builder.levels.push(level);
+            if let Node::Word(word) = tree.node(id) {
+                builder.braces(id, word);
+            }
+        }
+        Self(builder.levels)
+    }
+
+    pub(super) fn of(&self, id: Id) -> usize {
+        self.0.get(id).copied().unwrap_or_default().depth
+    }
+}
+
+impl Builder<'_, '_> {
+    fn level(&self, id: Id) -> Level {
+        let Some(parent) = self.tree.parent(id) else {
+            return Level {
+                depth: TOP,
+                flat: false,
+            };
+        };
+        let above = self.levels.get(parent).copied().unwrap_or_default();
+        let around = self.tree.node(parent);
+        let flat = match around {
+            Node::Part(WordPart::Param(param)) => !param.naked_index(),
+            Node::Arithm(_) | Node::List("offset" | "length") => above.flat,
+            Node::Command(Command::Let(cmd)) => {
+                !(self.tree.after(id) == self.tree.after(parent)
+                    && cmd.exprs.last().is_some_and(is_sum))
+            }
+            _ => false,
+        };
+        let step = match self.tree.node(id) {
+            Node::Stmt(stmt) => return self.statement(id, stmt, parent, above.depth),
+            Node::Arithm(_) => arithmetic(around, self.tree.node(id), flat),
+            Node::Word(_) => word(around),
+            Node::Part(WordPart::Param(param)) if param.naked_index() => 0,
+            Node::Elem(elem) => usize::from(elem.index.is_some()),
+            Node::Command(Command::Call(call)) if times(call) => 4,
+            Node::Redirect(_) if self.is_body(parent) => 0,
+            Node::Command(_)
+            | Node::Redirect(_)
+            | Node::Heredoc(_)
+            | Node::Part(_)
+            | Node::Assign(_)
+            | Node::Array(_) => 1,
+            Node::List(_) | Node::Lit(_) | Node::Comment(_) | Node::Test(_) | Node::CaseItem(_) => {
+                0
+            }
+        };
+        let extra = self.extra.get(id).copied().unwrap_or_default();
+        Level {
+            depth: above.depth + step + extra,
+            flat,
+        }
+    }
+
+    fn is_body(&self, id: Id) -> bool {
+        self.tree.parent(id).is_some_and(|id| {
+            matches!(
+                self.tree.node(id),
+                Node::Command(Command::Func(_) | Command::TestDecl(_))
+            )
+        })
+    }
+
+    fn statement(&self, id: Id, stmt: &Stmt, parent: Id, above: usize) -> Level {
+        let first = id == parent + 1;
+        let around = self.tree.node(parent);
+        let mut depth = above + usize::from(stmt.negated) + usize::from(stmt.background);
+        let nested = matches!(around, Node::Command(Command::Binary(_))) && first;
+        if !nested && self.directives.annotates(self.tree.span(id).0) {
+            depth += 1;
+        }
+        let own = operator(stmt.cmd.as_ref());
+        depth += match around {
+            Node::Command(Command::Func(_) | Command::TestDecl(_)) => 0,
+            Node::Command(Command::Coproc(_)) => 1,
+            Node::Command(Command::Binary(binary)) if is_pipe(binary.op) => {
+                let depth = if own.is_some_and(is_pipe) {
+                    depth - 1
+                } else {
+                    depth + 1
+                };
+                return Level { depth, flat: false };
+            }
+            _ if own.is_some() => 0,
+            _ => 2,
+        };
+        Level { depth, flat: false }
+    }
+
+    fn braces(&mut self, id: Id, word: &Word) {
+        if !word
+            .parts
+            .iter()
+            .any(|part| matches!(part, WordPart::Lit(lit) if lit.value.contains('{')))
+        {
+            return;
+        }
+        let parts: Vec<Id> = self.tree.children(id).collect();
+        for (from, to) in expansions(word) {
+            for id in parts.get(from + 1..to).unwrap_or_default() {
+                if let Some(extra) = self.extra.get_mut(*id) {
+                    *extra += 2;
+                }
+            }
+        }
+    }
+}
+
+const fn operator(cmd: Option<&Command>) -> Option<Token> {
+    match cmd {
+        Some(Command::Binary(binary)) => Some(binary.op),
+        _ => None,
+    }
+}
+
+const fn is_pipe(op: Token) -> bool {
+    matches!(op, Token::Or | Token::OrAnd)
+}
+
+fn times(call: &CallExpr) -> bool {
+    match call.args.as_slice() {
+        [first, next, ..] if literal(first).as_deref() == Some("time") => {
+            literal(next).is_some()
+                || !matches!(next.parts.first(), Some(WordPart::Lit(lit)) if lit.value.starts_with('-'))
+        }
+        _ => false,
+    }
+}
+
+fn is_sum(expr: &ArithmExpr) -> bool {
+    match expr {
+        ArithmExpr::Word(word) => {
+            word.parts.len() < 2
+                || !word
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, WordPart::Lit(_)))
+        }
+        ArithmExpr::Binary(expr) => is_sum(&expr.x) && is_sum(&expr.y),
+        ArithmExpr::Unary(expr) => is_sum(&expr.x),
+        ArithmExpr::Paren(expr) => is_sum(&expr.x),
+        ArithmExpr::Flags(_) | ArithmExpr::Call(_) => true,
+    }
+}
+
+const fn word(around: Node<'_>) -> usize {
+    match around {
+        Node::Redirect(_) => 2,
+        Node::Assign(assign) if assign.naked => 0,
+        Node::Arithm(_) | Node::Test(_) => 0,
+        _ => 1,
+    }
+}
+
+fn arithmetic(around: Node<'_>, own: Node<'_>, flat: bool) -> usize {
+    match around {
+        Node::Part(WordPart::Param(_)) | Node::List(_) | Node::Command(_) if flat => 1,
+        _ if flat => 0,
+        Node::Arithm(ArithmExpr::Binary(binary)) => usize::from(
+            binary.op != Token::Comma
+                && !matches!(own, Node::Arithm(ArithmExpr::Binary(inner))
+                    if binary.op == Token::Quest && inner.op == Token::Colon),
+        ),
+        Node::Arithm(ArithmExpr::Paren(_)) => 2,
+        Node::Arithm(_) => 1,
+        _ => 2,
+    }
+}
+
+fn expansions(word: &Word) -> Vec<(usize, usize)> {
+    let mut open: Vec<(usize, bool)> = Vec::new();
+    let mut found = Vec::new();
+    for (at, part) in word.parts.iter().enumerate() {
+        let WordPart::Lit(lit) = part else {
+            continue;
+        };
+        let mut before = ' ';
+        for c in lit.value.chars() {
+            if before == '\\' {
+                before = ' ';
+                continue;
+            }
+            match (c, open.last_mut()) {
+                ('{', _) => open.push((at, false)),
+                (',', Some(last)) => last.1 = true,
+                ('.', Some(last)) if before == '.' => last.1 = true,
+                ('}', Some((from, true))) => {
+                    found.push((*from, at));
+                    _ = open.pop();
+                }
+                ('}', Some(_)) => _ = open.pop(),
+                _ => {}
+            }
+            before = c;
+        }
+    }
+    found
+}
