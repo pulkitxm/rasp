@@ -81,7 +81,30 @@ A small program with only the formatter is 1.2 MB; an empty Rust program is 0.3 
 
 ## Linter
 
-In progress. The descriptions and the 1,956 examples of the 256 rules of SwiftLint are extracted from the official binary, and its result with the default configuration is recorded for every project of the corpus. Next is the engine (configuration, `swiftlint:disable` comments, reports), then the default rules, most reported first.
+State: in progress. The engine is done: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. The default rules follow in five groups at the same time.
+
+Findings are compared as a set of rule, line, column, severity and message, on 13,067 files (the packages and the projects without the `swift` repository) and on 12,034 files of the `swift` repository. Fixes are compared byte for byte.
+
+| Rule                       | Official findings | Same here | Only official | Only here |
+| -------------------------- | ----------------- | --------- | ------------- | --------- |
+| line_length                | 66,141            | 66,141    | 0             | 0         |
+| comma                      | 46,335            | 46,335    | 0             | 0         |
+| trailing_whitespace        | 44,933            | 44,933    | 0             | 0         |
+| blanket_disable_command    | 29                | 29        | 0             | 0         |
+| invalid_swiftlint_command  | 0                 | 0         | 0             | 0         |
+
+The examples of the documentation of each finished rule, with the result of the official binary, are in `tests/lint` and run with the tests of the crate.
+
+### Bugs of SwiftLint 0.65.1
+
+| #   | What SwiftLint does                                                                       | Example                          | What this crate does              |
+| --- | ----------------------------------------------------------------------------------------- | -------------------------------- | --------------------------------- |
+| 1   | The fix of `comma` deletes the comment next to the comma                                  | `f(a, // note` and `b)`          | Fixes the spaces and keeps it     |
+| 2   | On Linux every line of a file with CRLF line ends counts twice, so the lines are wrong    | line 10 is reported as line 19   | Reports the real line             |
+
+### Not comparable
+
+The official Linux binary cannot run `statement_position` and `custom_rules`, because both ask for SourceKit there. Both follow the documentation here.
 
 ## Next
 
