@@ -144,7 +144,9 @@ pub(super) struct Report<'r, 'm, 'a> {
 
 impl Report<'_, '_, '_> {
     fn add(&mut self, file: usize, span: Span, message: impl Into<String>) {
-        if let Some(file) = self.module.files.get(file) {
+        if let Some(file) = self.module.files.get(file)
+            && !limit::step()
+        {
             self.findings.push(
                 file.source
                     .finding(self.name, self.severity, span, message.into()),

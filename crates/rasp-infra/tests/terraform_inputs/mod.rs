@@ -54,7 +54,7 @@ fn long(size: usize) -> Vec<Input> {
             "findings on one line",
             format!(
                 "locals {{\n  a = [{}]\n}}\n",
-                times(size, |_| "\"é${var.a}\", ".to_owned())
+                times(size, |_| "\"é\", \"${var.a}\", ".to_owned())
             ),
         ),
         hcl(
