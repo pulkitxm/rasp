@@ -75,6 +75,7 @@ pub struct Lexer {
     pub(crate) comments: Vec<Comment>,
 
     pub(crate) version: u16,
+    pub(crate) is_binary: bool,
     leading_dots: Option<usize>,
     pub(crate) heredoc_newline: Option<(usize, usize)>,
 }

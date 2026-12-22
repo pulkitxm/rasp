@@ -8,7 +8,7 @@ use crate::DiagnosticMessage;
 impl Lexer {
     fn is_var_name(&self, ident: &str) -> bool {
         ident.chars().next().is_some_and(|first| {
-            if self.version < 33 {
+            if self.version < 33 || self.is_binary {
                 !first.is_ascii_uppercase()
             } else {
                 !first.is_uppercase()

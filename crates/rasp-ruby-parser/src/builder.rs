@@ -63,6 +63,7 @@ pub(crate) struct Builder {
     pattern_hash_keys: VariablesStack,
     diagnostics: Diagnostics,
     pub(crate) version: u16,
+    pub(crate) is_binary: bool,
 }
 
 impl Builder {
@@ -85,6 +86,7 @@ impl Builder {
             pattern_hash_keys,
             diagnostics,
             version,
+            is_binary: false,
         }
     }
 
@@ -785,12 +787,10 @@ impl Builder {
         let value_l = key_l.adjust_end(-1);
 
         let label = value(key_t.clone());
-        let value = if label
-            .chars()
-            .next()
-            .expect("bug: label can't be empty")
-            .is_uppercase()
-        {
+        let is_constant = label.chars().next().is_some_and(|first| {
+            first.is_ascii_uppercase() || (!self.is_binary && first.is_uppercase())
+        });
+        let value = if is_constant {
             Box::new(Node::Const(Const {
                 scope: None,
                 name: label,

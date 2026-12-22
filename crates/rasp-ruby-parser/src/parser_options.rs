@@ -18,6 +18,10 @@ pub struct ParserOptions {
     /// Ruby version whose syntax is accepted, such as 34 for Ruby 3.4
     pub version: u16,
 
+    /// Whether the characters of the input stand for the bytes of a source file without a text
+    /// encoding, where only ASCII letters are uppercase
+    pub is_binary: bool,
+
     /// Called with every regular expression, whose problem becomes a syntax error
     pub check_regexp: Option<CheckRegexp>,
 }
@@ -30,6 +34,7 @@ impl Default for ParserOptions {
             buffer_name: DEFAULT_BUFFER_NAME.to_string(),
             record_tokens: true,
             version: 31,
+            is_binary: false,
             check_regexp: None,
         }
     }

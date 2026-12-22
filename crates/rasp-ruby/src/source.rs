@@ -8,6 +8,7 @@ pub struct Source {
     pub raw: String,
     pub text: String,
     binary: Option<Vec<u8>>,
+    is_byte_text: bool,
     offsets: Option<Vec<u32>>,
     line_starts: Vec<u32>,
     len: u32,
@@ -22,6 +23,7 @@ impl Source {
                 let binary = source.text.chars().map(|c| c as u8).collect();
                 Ok(Self {
                     binary: Some(binary),
+                    is_byte_text: true,
                     ..source
                 })
             }
@@ -33,14 +35,16 @@ impl Source {
         self.binary.as_deref()
     }
 
+    pub(crate) const fn is_byte_text(&self) -> bool {
+        self.is_byte_text
+    }
+
     #[must_use]
     pub fn restored(&self, text: String) -> String {
-        if self.binary.is_none() || text.is_ascii() {
+        if !self.is_byte_text || text.is_ascii() {
             return text;
         }
-        let bytes: Result<Vec<u8>, _> = text.chars().map(u8::try_from).collect();
-        bytes
-            .ok()
+        encoding::from_latin_1(&text)
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .unwrap_or(text)
     }
@@ -67,6 +71,9 @@ impl Source {
             offsets.push(to_u32(text.len()));
             Some(offsets)
         };
+        let bytes = (offsets.is_some() && encoding::is_binary(text.as_bytes()))
+            .then(|| encoding::from_latin_1(&text))
+            .flatten();
         let len = offsets
             .as_ref()
             .map_or_else(|| to_u32(text.len()), |o| to_u32(o.len() - 1));
@@ -74,7 +81,8 @@ impl Source {
             path: path.to_owned(),
             raw,
             text,
-            binary: None,
+            is_byte_text: bytes.is_some(),
+            binary: bytes.filter(|bytes| std::str::from_utf8(bytes).is_ok()),
             offsets,
             line_starts,
             len,

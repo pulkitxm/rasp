@@ -375,3 +375,16 @@ fn every_construct_of_a_newer_ruby_is_listed_in_a_long_file() {
         );
     }
 }
+
+#[test]
+fn a_name_in_a_binary_file_is_a_constant_only_with_an_ascii_capital() {
+    for version in [27, 31, 34] {
+        for (name, kind) in [("\u{e9}t\u{e9}", "lvasgn"), ("A\u{e9}", "casgn")] {
+            let text = format!("# encoding: binary\n{name} = 1\n");
+            let source = Source::decode("a.rb", text.into_bytes()).unwrap();
+            let parsed = parse(&source, version);
+            let root = parsed.tree.root().unwrap();
+            assert_eq!(root.kind().name(), kind, "{version} {name}");
+        }
+    }
+}

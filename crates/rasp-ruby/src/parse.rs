@@ -60,6 +60,7 @@ fn run(src: &Source, version: u16, check_regexp: Option<CheckRegexp>) -> ParserR
         buffer_name: src.path.clone(),
         record_tokens: true,
         version,
+        is_binary: src.is_byte_text(),
         check_regexp,
     };
     Parser::new(src.text.as_bytes().to_vec(), options).do_parse()

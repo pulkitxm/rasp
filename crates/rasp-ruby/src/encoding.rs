@@ -260,6 +260,10 @@ pub(crate) fn latin_1(bytes: &[u8]) -> String {
     bytes.iter().map(|&byte| char::from(byte)).collect()
 }
 
+pub(crate) fn from_latin_1(text: &str) -> Option<Vec<u8>> {
+    text.chars().map(|c| u8::try_from(c).ok()).collect()
+}
+
 fn single_byte(encoding: &'static Encoding, bytes: &[u8]) -> Option<String> {
     let mut text = String::with_capacity(bytes.len());
     for &byte in bytes {

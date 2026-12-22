@@ -2,7 +2,7 @@ use std::path::Path;
 
 use rasp_ruby::config::{ConfigStore, Environment, Options};
 use rasp_ruby::cop::Severity;
-use rasp_ruby::runner::lint;
+use rasp_ruby::runner::{Request, lint, run};
 
 fn offenses(bytes: &[u8]) -> Vec<(&'static str, usize, usize, String)> {
     let options = Options {
@@ -66,5 +66,41 @@ fn a_file_in_a_declared_encoding_is_checked() {
             ("Layout/ExtraSpacing", 3, 7),
             ("Layout/SpaceInsideParens", 3, 7)
         ]
+    );
+}
+
+#[test]
+fn a_message_about_a_binary_file_shows_its_text() {
+    for rest in [&b""[..], b"# \xff\n"] {
+        let start = b"# encoding: binary\n\n\xc3\xa9t\xc3\xa9.()\n";
+        let found = offenses(&[start, rest].concat());
+        let message = "Prefer the use of `\u{e9}t\u{e9}.call` over `\u{e9}t\u{e9}.()`.";
+        assert!(
+            found.contains(&("Style/LambdaCall", 3, 0, message.to_owned())),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn decoded_text_with_a_binary_declaration_is_shown_as_it_is() {
+    let config = ConfigStore::new(
+        Path::new("."),
+        Options {
+            force_default_config: true,
+            ..Options::default()
+        },
+        Environment::from_process(),
+    )
+    .for_pwd()
+    .unwrap();
+    let text = "# encoding: binary\n\n\u{e9}t\u{e9}.()\n";
+    let outcome = run("a.rb", text, &config, Request::default()).unwrap();
+    let message = "Prefer the use of `\u{e9}t\u{e9}.call` over `\u{e9}t\u{e9}.()`.";
+    assert!(
+        outcome
+            .offenses
+            .iter()
+            .any(|found| found.message == message)
     );
 }

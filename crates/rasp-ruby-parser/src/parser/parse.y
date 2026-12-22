@@ -7195,6 +7195,7 @@ impl Parser {
             buffer_name,
             record_tokens,
             version,
+            is_binary,
             check_regexp,
         } = options;
 
@@ -7214,9 +7215,10 @@ impl Parser {
         lexer.static_env = static_env.clone();
         lexer.diagnostics = diagnostics.clone();
         lexer.version = version;
+        lexer.is_binary = is_binary;
         lexer.command_start = true;
 
-        let builder = Builder::new(
+        let mut builder = Builder::new(
             static_env.clone(),
             context.clone(),
             current_arg_stack.clone(),
@@ -7226,6 +7228,7 @@ impl Parser {
             diagnostics.clone(),
             version,
         );
+        builder.is_binary = is_binary;
 
         let last_token_type = 0;
 
