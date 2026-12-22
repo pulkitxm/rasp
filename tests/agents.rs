@@ -866,7 +866,7 @@ const AGENTS: [&str; 10] = [
     "qwen",
 ];
 
-const EXISTING: [(&str, &str); 13] = [
+const EXISTING: [(&str, &str); 12] = [
     (
         ".opencode/opencode.jsonc",
         "{\n  // which model we use\n  \"model\": \"m\",\n  \"mcp\": {\n    \"servers\": { \"db\": { \"type\": \"local\", \"command\": [\"db-mcp\"] } }\n  }\n}\n",
