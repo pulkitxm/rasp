@@ -1,8 +1,12 @@
 use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rasp_ruby::config::{ConfigStore, Environment, Options as ConfigOptions};
 use rasp_ruby::cop::Options;
+use rasp_ruby::parse::{Parsed, parse};
 use rasp_ruby::runner::{Error, Outcome, Request, run};
+use rasp_ruby::source::Source;
 
 fn try_correct(config: &str, text: &str) -> Result<Outcome, Error> {
     let options = ConfigOptions {
@@ -24,6 +28,23 @@ fn try_correct(config: &str, text: &str) -> Result<Outcome, Error> {
         ..Request::default()
     };
     run("a.rb", text, &config, request)
+}
+
+fn with_large_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let thread = thread::Builder::new().stack_size(64 << 20).spawn(work);
+    thread.unwrap().join().unwrap()
+}
+
+fn errors(text: String) -> Vec<(u32, String)> {
+    with_large_stack(move || {
+        let source = Source::new("a.rb", text);
+        let Parsed { tree, errors, .. } = parse(&source, 27);
+        assert!(tree.root().is_none());
+        errors
+            .into_iter()
+            .map(|error| (error.begin, error.message))
+            .collect()
+    })
 }
 
 fn correct(text: &str) -> Outcome {
@@ -221,10 +242,44 @@ fn code_that_is_nested_too_deep_is_an_error() {
         format!("{}{}\n", "if a\n".repeat(20_000), "end\n".repeat(20_000)),
         format!("x = {}1{}\n", "{a: ".repeat(20_000), "}".repeat(20_000)),
     ] {
-        let thread = std::thread::Builder::new()
-            .stack_size(64 << 20)
-            .spawn(move || try_correct("safety.yml", &text));
-        let result = thread.unwrap().join().unwrap();
+        let result = with_large_stack(move || try_correct("safety.yml", &text));
         assert!(matches!(result, Err(Error::Syntax(_))), "{result:?}");
+    }
+}
+
+#[test]
+fn a_rejected_construct_in_extremely_nested_code_is_one_error() {
+    for text in [
+        format!(
+            "def f = 1\n{}{}\n",
+            "[".repeat(400_000),
+            "]".repeat(400_000)
+        ),
+        format!("{}\ndef f = 1\n", "(".repeat(400_000)),
+        format!("{}\ndef f = 1\n", "-> { ".repeat(200_000)),
+        format!("def f = 1\nx = {}a\n", "a + ".repeat(400_000)),
+        format!("x = a{}\ndef f = 1\n", ".b".repeat(400_000)),
+    ] {
+        let begin = Instant::now();
+        let message = "nested more than 1000 levels deep".to_owned();
+        assert_eq!(errors(text), [(0, message)]);
+        assert!(begin.elapsed() < Duration::from_secs(60));
+    }
+}
+
+#[test]
+fn rejected_constructs_around_1000_levels_are_all_listed() {
+    for (open, close, begin) in [
+        ("[", "]", 2017),
+        ("(", ")", 2017),
+        ("-> { ", "}", 6017),
+        ("if a\n", "end\n", 9017),
+    ] {
+        let nested = format!("{}{}", open.repeat(1000), close.repeat(1000));
+        let message = "unexpected token tEQL".to_owned();
+        assert_eq!(
+            errors(format!("def f = 1\n{nested}\ndef g = 1\n")),
+            [(6, message.clone()), (begin, message)]
+        );
     }
 }

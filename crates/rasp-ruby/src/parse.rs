@@ -72,6 +72,11 @@ fn regexp_problem(text: &[u8], regexp: &nodes::Regexp, version: u16) -> Option<S
     convert.error.map(|error| error.message)
 }
 
+fn too_deep() -> SyntaxError {
+    let problem = format!("nested more than {MAX_NESTING} levels deep");
+    SyntaxError::new((0, 1), problem)
+}
+
 #[must_use]
 pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
     let mut result = run(src, version, None);
@@ -107,12 +112,17 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
     }
     if version < 33 && (error.is_some() || !is_accepted) {
         let recovered = run(src, version, Some(regexp_problem));
+        result.is_too_deep |= recovered.is_too_deep;
         if recovered.diagnostics.iter().any(Diagnostic::is_error) {
             error = None;
             raw = convert.tokens(&recovered);
             result.diagnostics = recovered.diagnostics;
         }
         mem::forget(recovered.ast);
+    }
+    if result.is_too_deep {
+        result.diagnostics.clear();
+        error = Some(too_deep());
     }
     let tokens = tokens::normalize(src, &raw, &comments, version);
     let last = convert.pos(src.text.len());
@@ -526,10 +536,7 @@ impl<'s> Convert<'s> {
     fn convert(&mut self, ast: &Ast) -> Slot {
         if self.nesting == MAX_NESTING {
             self.is_too_deep = true;
-            self.error.get_or_insert_with(|| {
-                let problem = format!("nested more than {MAX_NESTING} levels deep");
-                SyntaxError::new((0, 1), problem)
-            });
+            self.error.get_or_insert_with(too_deep);
             return self.push(K::Nil, None, &[], Vec::new());
         }
         self.nesting += 1;

@@ -45,6 +45,7 @@
     next_rejected: usize,
     last_shifted: i32,
     open_string: Option<i32>,
+    is_too_deep: bool,
     check_regexp: Option<CheckRegexp>,
     max_numparam_stack: MaxNumparamStack,
     pattern_variables: VariablesStack,
@@ -7173,7 +7174,9 @@ f_opt_paren_args: f_paren_args
 %%
 
 const SNAPSHOT_DISTANCE: usize = 256;
-const MAX_SNAPSHOTS: usize = 32;
+const MAX_SNAPSHOTS: usize = 16;
+const MAX_STACK: usize = 10_000;
+const MAX_DEPTH: usize = 5_000;
 
 impl Parser {
     fn check_plain_body(&self, version: u16) -> Result<(), ()> {
@@ -7250,6 +7253,7 @@ impl Parser {
             next_rejected: 0,
             last_shifted: 0,
             open_string: None,
+            is_too_deep: false,
             record_tokens,
             version,
         }
@@ -7269,6 +7273,7 @@ impl Parser {
             tokens: self.tokens,
             diagnostics: self.diagnostics.take_inner(),
             comments: self.yylexer.comments,
+            is_too_deep: self.is_too_deep,
             input: self.yylexer.buffer.input.decoded,
         }
     }
@@ -7284,6 +7289,7 @@ impl Parser {
             tokens: self.tokens,
             diagnostics: self.diagnostics.take_inner(),
             comments: self.yylexer.comments,
+            is_too_deep: self.is_too_deep,
             input: self.yylexer.buffer.input.decoded,
         }
     }
@@ -7334,9 +7340,32 @@ impl Parser {
         }
     }
 
+    fn is_nested_too_deep(&mut self, stack: &YYStack) -> bool {
+        self.is_too_deep |= !self.rejected.is_empty() && stack.len() > MAX_STACK;
+        self.is_too_deep
+    }
+
+    fn is_abandoned(&mut self, stack: &YYStack) -> bool {
+        self.is_too_deep |= stack.len() > MAX_STACK || stack.depth(stack.len()) > MAX_DEPTH;
+        self.is_too_deep
+    }
+
+    fn nested_depth(&mut self, value: &Value, inner: usize, len: usize) -> usize {
+        let depth = match value {
+            Value::None | Value::Token(_) => 0,
+            Value::NodeList(_) => inner,
+            _ => inner + usize::from(len > 1),
+        };
+        self.is_too_deep |= !self.rejected.is_empty() && depth > MAX_DEPTH;
+        depth
+    }
+
     fn save(&mut self, snapshots: &mut Vec<Snapshot>, stack: &YYStack) {
-        let is_due = snapshots.last().is_some_and(|last| self.read_end >= last.read_end + SNAPSHOT_DISTANCE);
-        if self.rejected.is_empty() || !is_due {
+        let (Some(first), Some(last)) = (snapshots.first(), snapshots.last()) else {
+            return;
+        };
+        let distance = SNAPSHOT_DISTANCE.max((last.read_end - first.read_end) / 64);
+        if self.rejected.is_empty() || self.read_end < last.read_end + distance {
             return;
         }
         snapshots.push(self.snapshot(stack));

@@ -27,6 +27,9 @@ pub struct ParserResult {
     /// Pass **this** data to `Loc::source`, otherwise you'll get
     /// incorrect source ranges.
     pub input: DecodedInput,
+
+    /// Whether the parse was given up after a rejected construct because of the nesting
+    pub is_too_deep: bool,
 }
 
 impl std::fmt::Debug for ParserResult {
@@ -50,10 +53,11 @@ fn test_fmt() {
                 tokens: vec![],
                 diagnostics: vec![],
                 comments: vec![],
-                input: DecodedInput::default()
+                input: DecodedInput::default(),
+                is_too_deep: false,
             }
         ),
-        // All fields except `input`
+        // All fields except `input` and `is_too_deep`
         "ParserResult { ast: None, tokens: [], diagnostics: [], comments: [] }"
     )
 }
