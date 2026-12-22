@@ -10,9 +10,7 @@ fn width(text: &str) -> usize {
 
 fn column(file: &File<'_>, at: u32) -> usize {
     let start = file.line_start(file.line_index(at));
-    file.source
-        .get(start..at as usize)
-        .map_or(0, |before| width(before))
+    file.source.get(start..at as usize).map_or(0, width)
 }
 
 pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {

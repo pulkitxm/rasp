@@ -14,7 +14,8 @@ fn is_open_type(kind: ClassKind) -> bool {
 }
 
 fn enclosing(file: &File<'_>, id: Id) -> Option<Id> {
-    file.ancestors(id).find(|outer| class(file, *outer).is_some())
+    file.ancestors(id)
+        .find(|outer| class(file, *outer).is_some())
 }
 
 pub(super) fn is_visible(file: &File<'_>, id: Id, modifiers: Id) -> bool {

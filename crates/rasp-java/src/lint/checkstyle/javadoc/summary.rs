@@ -30,7 +30,8 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
         let message = "Start the comment with a summary sentence that ends with a period";
         report(start, message);
     } else if is_forbidden(&plain(doc, 1, doc.description())) {
-        report(start,
+        report(
+            start,
             "Start the summary with a capitalized fragment, not with a filler phrase",
         );
     }

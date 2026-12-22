@@ -18,7 +18,7 @@ pub(super) fn location(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
         if !first.ends_with('\n') {
             continue;
         }
-                let second = lines.next().unwrap_or_default();
+        let second = lines.next().unwrap_or_default();
         if !is_empty(first) || is_empty(second) && !is_empty(text) {
             let message = "Start the text of the comment on the second line".to_owned();
             found.push(file.finding("JavadocContentLocation", comment.start, message));
@@ -78,7 +78,7 @@ fn unfinished(file: &File<'_>, id: Id, end: u32) -> Option<(u32, u32)> {
     let from = match file.data(id) {
         Data::DoWhile { condition, .. } => file.ast[*condition].end,
         Data::Method(method) if method.body.is_none() && !method.compact => {
-            let start = method.params.last().map_or_else(
+            method.params.last().map_or_else(
                 || {
                     let ty = method
                         .return_type
@@ -86,8 +86,7 @@ fn unfinished(file: &File<'_>, id: Id, end: u32) -> Option<(u32, u32)> {
                     ty.max(file.ast[id].start)
                 },
                 |param| file.ast[*param].end,
-            );
-            start
+            )
         }
         _ => return None,
     };

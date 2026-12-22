@@ -100,23 +100,16 @@ The comparison is the set of file, line, column and rule. Work in progress, not 
 
 3,000 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included:
 
-- 65 rules report exactly the same places, 115,858 findings in total. The largest: LineLength
+- 72 rules report exactly the same places, 126,025 findings in total. The largest: LineLength
   33,234, FileTabCharacter 18,328, MissingJavadocMethod 10,116, CustomImportOrder 7,978, NeedBraces
   7,056, LeftCurlyEol 6,025, noTrailingWhitespace 4,836, LocalVariableName 3,418, ParenPad 3,128.
 - The others so far:
 
-| Rule                                |    Same | Missing |  Extra |
-| ----------------------------------- | ------: | ------: | -----: |
-| Indentation                         | 222,314 |     179 |    373 |
-| JavadocParagraph                    |   4,347 |       0 |      6 |
-| SummaryJavadoc                      |   2,698 |       0 |     11 |
-| MissingJavadocType                  |   1,283 |       1 |      0 |
-| JavadocTagContinuationIndentation   |     902 |       0 | 11,404 |
-| RequireEmptyLineBeforeBlockTagGroup |     864 |       1 |      0 |
-| JavadocMissingLeadingAsterisk       |      56 |       0 |      1 |
-| EmptyLineSeparator                  |       0 |   3,808 |      0 |
-| CommentsIndentation                 |       0 |     395 |      0 |
-| TextBlockGoogleStyleFormatting      |       0 |      15 |      0 |
+| Rule                |    Same | Missing | Extra |
+| ------------------- | ------: | ------: | ----: |
+| Indentation         | 222,410 |      83 |   362 |
+| EmptyLineSeparator  |       0 |   3,808 |     0 |
+| CommentsIndentation |       0 |     395 |     0 |
 
 `tests/checkstyle` holds 19 synthetic files with the findings of the official binary.
 

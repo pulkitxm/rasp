@@ -163,7 +163,14 @@ impl<'s> Scanner<'s> {
             self.at = start;
             self.take(|c| c == '*');
             let single = self.at == start + 1;
-            self.push(if single { Event::Asterisk } else { Event::Stars }, start);
+            self.push(
+                if single {
+                    Event::Asterisk
+                } else {
+                    Event::Stars
+                },
+                start,
+            );
         } else if report && indent < rest.len() && !matches!(rest, "\n" | "\r\n" | "\r") {
             self.missing.push(line);
         }
