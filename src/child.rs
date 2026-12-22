@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -115,6 +115,8 @@ struct Running {
 
 static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
 
+static DETACHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
 static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 static SLOTS: AtomicU64 = AtomicU64::new(0);
@@ -190,6 +192,13 @@ pub(crate) fn configure(limits: crate::config::Limits) {
 }
 
 impl Limits {
+    pub(crate) const fn time(limit: Duration) -> Self {
+        Self {
+            time: Some(limit),
+            memory: None,
+        }
+    }
+
     pub(crate) fn per_file(files: usize) -> Self {
         let configured = LIMITS.get().copied().unwrap_or_default();
         let files = u32::try_from(files.max(1)).unwrap_or(u32::MAX);
@@ -245,7 +254,7 @@ pub(crate) fn output(
         _ = command.process_group(0);
         watch_signals();
     }
-    let tool = std::path::Path::new(command.get_program())
+    let tool = Path::new(command.get_program())
         .file_stem()
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
     let mut needed = 0;
@@ -577,18 +586,54 @@ fn release(slot: u64) {
     );
 }
 
+#[derive(Debug)]
+pub(crate) struct PidFolder(PathBuf);
+
+impl PidFolder {
+    pub(crate) fn watch(dir: &Path) -> Self {
+        _ = DETACHED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(dir.to_path_buf());
+        Self(dir.to_path_buf())
+    }
+}
+
+impl Drop for PidFolder {
+    fn drop(&mut self) {
+        end_detached(&self.0);
+        _ = DETACHED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
+
+fn end_detached(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    entries
+        .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path().join("chrome.pid")).ok())
+        .filter_map(|pid| pid.trim().parse().ok())
+        .filter(|pid| *pid > 1)
+        .for_each(kill_group);
+}
+
 fn kill_tree(child: &mut Child) {
-    #[cfg(unix)]
     kill_group(child.id());
-    #[cfg(windows)]
+    drop(child.kill());
+}
+
+#[cfg(windows)]
+fn kill_group(id: u32) {
     drop(
         Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .args(["/T", "/F", "/PID", &id.to_string()])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status(),
     );
-    drop(child.kill());
 }
 
 #[cfg(unix)]
@@ -622,6 +667,12 @@ pub(crate) fn watch_signals() {
                                 .values()
                                 .filter_map(|running| running.pid)
                                 .for_each(kill_group);
+                        }
+                        if let Ok(folders) = DETACHED.lock() {
+                            for folder in folders.iter() {
+                                end_detached(folder);
+                                drop(std::fs::remove_dir_all(folder));
+                            }
                         }
                         let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));

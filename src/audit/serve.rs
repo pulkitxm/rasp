@@ -9,12 +9,13 @@ pub(crate) struct StaticServer {
     server: Arc<Server>,
     workers: Vec<JoinHandle<()>>,
     pub(crate) base: String,
+    pub(crate) mount: String,
 }
 
 const WORKERS: usize = 8;
 
 impl StaticServer {
-    pub(crate) fn start(dir: &Path) -> Result<Self> {
+    pub(crate) fn start(dir: &Path, mount: &str) -> Result<Self> {
         let root = dir.canonicalize()?;
         let server = Arc::new(
             Server::http("127.0.0.1:0")
@@ -29,9 +30,10 @@ impl StaticServer {
             .map(|_| {
                 let server = Arc::clone(&server);
                 let root = root.clone();
+                let mount = mount.to_owned();
                 std::thread::spawn(move || {
                     for request in server.incoming_requests() {
-                        drop(respond(&root, request));
+                        drop(respond(&root, &mount, request));
                     }
                 })
             })
@@ -40,15 +42,13 @@ impl StaticServer {
             server,
             workers,
             base: format!("http://127.0.0.1:{port}"),
+            mount: mount.to_owned(),
         })
     }
 
     pub(crate) fn url(&self, page: &str) -> String {
-        if page.starts_with('/') {
-            format!("{}{page}", self.base)
-        } else {
-            format!("{}/{page}", self.base)
-        }
+        let page = page.trim_start_matches('/');
+        format!("{}{}/{page}", self.base, self.mount)
     }
 }
 
@@ -107,10 +107,12 @@ pub(crate) fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
             other => target.push(other),
         }
     }
+    let mut with_extension = target.clone().into_os_string();
+    with_extension.push(".html");
     let candidates = [
         target.clone(),
         target.join("index.html"),
-        target.with_extension("html"),
+        PathBuf::from(with_extension),
     ];
     candidates
         .into_iter()
@@ -122,8 +124,13 @@ fn header(name: &str, value: &str) -> Option<Header> {
     Header::from_bytes(name.as_bytes(), value.as_bytes()).ok()
 }
 
-fn respond(root: &Path, request: tiny_http::Request) -> Result<()> {
-    let found = resolve(root, request.url());
+pub(crate) fn below<'a>(mount: &str, url_path: &'a str) -> Option<&'a str> {
+    let rest = url_path.strip_prefix(mount)?;
+    (rest.is_empty() || rest.starts_with(['/', '?', '#'])).then_some(rest)
+}
+
+fn respond(root: &Path, mount: &str, request: tiny_http::Request) -> Result<()> {
+    let found = below(mount, request.url()).and_then(|path| resolve(root, path));
     let (status, file) = match found {
         Some(file) => (200, file),
         None => match root.join("404.html") {
@@ -176,9 +183,10 @@ mod tests {
         std::fs::write(dir.path().join("site/index.html"), "<h1>home</h1>").unwrap();
         std::fs::write(dir.path().join("site/docs/index.html"), "<h1>docs</h1>").unwrap();
         std::fs::write(dir.path().join("site/about.html"), "<h1>about</h1>").unwrap();
+        std::fs::write(dir.path().join("site/v1.html"), "<h1>one</h1>").unwrap();
         std::fs::write(dir.path().join("site/404.html"), "<h1>missing</h1>").unwrap();
         std::fs::write(dir.path().join("site/app.js"), "1").unwrap();
-        let server = StaticServer::start(&dir.path().join("site")).unwrap();
+        let server = StaticServer::start(&dir.path().join("site"), "").unwrap();
         let home = get(&server.base, "/");
         assert!(home.starts_with("HTTP/1.1 200"), "{home}");
         assert!(
@@ -191,9 +199,21 @@ mod tests {
             get(&server.base, "/app.js?v=1").contains("text/javascript"),
             "js"
         );
+        assert!(
+            get(&server.base, "/v1.2").starts_with("HTTP/1.1 404"),
+            "a dot in a page name is not an extension to replace"
+        );
         let missing = get(&server.base, "/../secret.txt");
         assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
         assert!(!missing.contains("secret"), "escape");
         drop(server);
+        let mounted = StaticServer::start(&dir.path().join("site"), "/project").unwrap();
+        assert_eq!(
+            mounted.url("/docs/"),
+            format!("{}/project/docs/", mounted.base)
+        );
+        assert!(get(&mounted.base, "/project/docs/").contains("docs"));
+        assert!(get(&mounted.base, "/docs/").starts_with("HTTP/1.1 404"));
+        assert!(get(&mounted.base, "/projects/docs/").starts_with("HTTP/1.1 404"));
     }
 }
