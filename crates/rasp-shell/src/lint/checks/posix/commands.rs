@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use super::super::super::reader::is_sum;
 use super::super::super::shell::Shell;
 use super::super::super::words::gap;
 use super::{Arg, Posix, Simple, UNKNOWN};
@@ -114,7 +115,11 @@ pub(super) fn let_span<'c>(
         gap(src, stop)
     };
     let after = src.get(stop + spaces..).unwrap_or_default();
-    let open = src.get(..stop).is_some_and(|text| text.ends_with('='));
+    let open = quoted.is_none()
+        && cmd.exprs.last().is_some_and(|expr| {
+            let from = expr.pos().offset() as usize;
+            !is_sum(src.get(from..stop).unwrap_or_default())
+        });
     let last = quoted.filter(|_| spaces == 0);
     if last.is_some() {
         stop -= 1;

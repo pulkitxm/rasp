@@ -94,15 +94,20 @@ fn trailing_bracket(lint: &mut Lint<'_, '_>, args: &[Id]) {
         "]]" => "[[",
         _ => return,
     };
-    let balanced = args.iter().any(|id| match lint.tree.node(*id) {
-        Node::Word(word) => {
-            constant(word).is_some_and(|text| text == open) || source(lint.tree, *id) == open
-        }
-        _ => false,
+    let balanced = args.iter().any(|id| {
+        let text = match lint.tree.node(*id) {
+            Node::Word(word) => constant(word),
+            _ => None,
+        };
+        text.is_some_and(|text| text == open) || source(lint.tree, *id) == open
     });
-    let test = args
-        .first()
-        .is_some_and(|first| source(lint.tree, *first).starts_with('['));
+    let test = args.first().is_some_and(|first| {
+        let bare = lint.tree.parent(*first).is_some_and(|id| {
+            matches!(lint.tree.node(id), Node::Command(Command::Call(_))) && lint.tree.leads(id)
+        });
+        let first = source(lint.tree, *first);
+        first == "[" || (bare && first.starts_with('['))
+    });
     if !balanced && !test {
         lint.at(
             2171,

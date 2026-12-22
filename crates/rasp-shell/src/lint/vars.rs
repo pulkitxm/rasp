@@ -601,6 +601,7 @@ impl<'a> Vars<'a> {
                     && let Some(name) = literal(first)
                     && !call.args.is_empty()
                     && !call.assigns.iter().any(split_name)
+                    && (name != "[" || tree.leads(id))
                 {
                     self.call(tree, &name, words.get(1..).unwrap_or_default());
                 }

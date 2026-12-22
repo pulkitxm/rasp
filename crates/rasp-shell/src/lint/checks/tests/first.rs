@@ -38,7 +38,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 };
                 let second = words.next();
                 let test = source(tree, first).starts_with('[');
-                if test && call.assigns.is_empty() {
+                if test && tree.leads(id) {
                     continue;
                 }
                 text(lint, first, word);
@@ -51,6 +51,11 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 );
                 if let Some((second, _)) = second {
                     operator(lint, id, second);
+                }
+            }
+            Node::Command(Command::Let(_)) => {
+                if let Some(first) = tree.children(id).next() {
+                    operator(lint, id, first);
                 }
             }
             Node::Command(Command::Decl(decl)) => {

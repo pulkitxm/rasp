@@ -127,7 +127,9 @@ impl Posix<'_, '_, '_> {
             return;
         };
         match simple.name() {
-            Some("[") if matches!(&stmt.cmd, Some(Command::Call(call)) if call.assigns.is_empty()) =>
+            Some("[")
+                if matches!(&stmt.cmd, Some(Command::Call(call)) if call.assigns.is_empty()
+                && !stmt.redirs.iter().any(|redir| redir.pos().offset() < call.args.first().map_or(0, |word| word.pos().offset()))) =>
             {
                 self.brackets(&simple);
             }

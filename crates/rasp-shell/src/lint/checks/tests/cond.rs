@@ -1,4 +1,4 @@
-use crate::ast::{BinaryTest, CallExpr, Command, TestExpr, Word, WordPart};
+use crate::ast::{BinaryTest, Command, TestExpr, Word, WordPart};
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{part_literal, unescape};
 use crate::token::Token;
@@ -95,7 +95,7 @@ pub(super) fn tests<'a>(tree: &Tree<'a>) -> Vec<Test<'a>> {
                     let child = tree.children(id).next()?;
                     (true, double_chain(tree, child, &test.x)?.build())
                 }
-                Node::Command(Command::Call(cmd)) => (false, single(tree, id, cmd)?),
+                Node::Command(Command::Call(_)) => (false, single(tree, id)?),
                 _ => return None,
             };
             Some(Test { id, double, cond })
@@ -209,8 +209,8 @@ pub(super) fn source<'a>(tree: &Tree<'a>, id: Id) -> &'a str {
     tree.src.get(start..stop).unwrap_or_default()
 }
 
-fn single<'a>(tree: &Tree<'a>, id: Id, call: &CallExpr) -> Option<Cond<'a>> {
-    if !call.assigns.is_empty() {
+fn single<'a>(tree: &Tree<'a>, id: Id) -> Option<Cond<'a>> {
+    if !tree.leads(id) {
         return None;
     }
     let words: Vec<Id> = tree.words(id).map(|(id, _)| id).collect();

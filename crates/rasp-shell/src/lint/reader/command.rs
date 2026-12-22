@@ -367,12 +367,13 @@ impl Reader {
                 self.note_at(1036, self.at);
             }
             _ = self.space();
-            if self.eat("-p") {
+            while self.peek() == Some('-') {
+                _ = self.word()?;
                 if self.peek() == Some('(') {
                     self.note_at(1036, self.at);
                 }
                 _ = self.space();
-                if !self.starts_statement() {
+                if !self.starts_statement() || matches!(self.peek(), None | Some('\n' | '#')) {
                     return self.within(start, |reader| Err(reader.fail()));
                 }
             }
@@ -796,6 +797,7 @@ impl Reader {
         }
         let start = self.at;
         if self.comment() {
+            self.repairs.force();
             self.blank(start, self.at);
             return Ok(());
         }
@@ -882,9 +884,19 @@ impl Reader {
                 if self.peek() == Some('(') {
                     return self.nested_array();
                 }
-                return self.value();
+                if self.peek() == Some('#') {
+                    self.repairs.force();
+                    self.fill(self.at, self.at + 1, '0');
+                }
+                return self.checked_word().map(|_| ());
             }
             self.at = start;
+            if self
+                .look(1)
+                .is_none_or(|c| is_space(c) || matches!(c, ')' | '\n'))
+            {
+                self.plain_mark(start);
+            }
         }
         let word = self.checked_word()?;
         if word.is_empty() {

@@ -376,6 +376,9 @@ impl Reader {
     fn parameter(&mut self) -> Res<()> {
         let start = self.at;
         self.unnamed();
+        if self.peek() == Some('$') && matches!(self.look(1), Some('?' | '-' | '#')) {
+            self.plain_mark(start - 2);
+        }
         let flagged = matches!(self.peek(), Some('(' | '=' | '^' | '~'));
         let mut head = !flagged;
         let mut open = Vec::new();

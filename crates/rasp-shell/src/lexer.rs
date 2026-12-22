@@ -495,7 +495,8 @@ impl Parser<'_> {
             }
             '#' if self.spaced || !self.word_cont => return Some(self.comment()),
             '[' if self.quote == quote::ARRAY_ELEMS
-                && (self.spaced || matches!(self.tok, Token::LeftParen | Token::Newl)) =>
+                && (self.spaced || matches!(self.tok, Token::LeftParen | Token::Newl))
+                && !self.plain_here() =>
             {
                 _ = self.rune();
                 self.tok = Token::LeftBrack;
