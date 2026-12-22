@@ -20,7 +20,7 @@ use oxc_markdown_parser::{
 };
 
 use crate::{
-    context::{Container, MarkdownFormatContext},
+    context::{Container, DirectiveAround, MarkdownFormatContext},
     options::ProseWrap,
 };
 
@@ -301,9 +301,12 @@ pub fn write_hard_break_beside_tag(
     let kept = matches!(
         (previous, node),
         (Block::Liquid(_), Block::Liquid(_) | Block::Paragraph(_))
-            | (Block::Paragraph(_), Block::Liquid(_))
+            | (Block::Paragraph(_), Block::Liquid(_) | Block::ContainerDirective(_))
     ) && !f.context().has_blank_between(previous.span().end, node.span().start)
-        && gap.starts_with("  ");
+        && gap
+            .split('\n')
+            .next()
+            .is_some_and(|end| end.len() > 1 && end.bytes().all(|b| b == b' '));
     if kept {
         write!(f, [token("  "), mark_as_root(&literal_line_break())]);
     }
@@ -499,33 +502,63 @@ pub fn write_block<'a>(
             // Fence lines are verbatim (dialects disagree on their grammar); children are markdown.
             // A blank line after the opener / before the closer stays (Docusaurus style).
             let blank_between = |a: u32, b: u32| f.context().has_blank_between(a, b);
+            // A list item without empty lines gets none from a directive in it
+            let tight = match parent {
+                Parent::ListItem { loose, .. } => !loose,
+                Parent::Container { .. } => f.context().in_tight_item().get(),
+                Parent::Root => false,
+            } && !blank_between(d.opening.end, d.span.end);
             let after_opening = d.children.first().is_some_and(|first| {
-                blank_between(d.opening.end, first.span().start) || ends_directive_line(first, f)
+                blank_between(d.opening.end, first.span().start)
+                    || !tight && ends_directive_line(first, f)
             });
             let before_closing = d.closing.is_some_and(|closing| {
                 let before = d.children.last().map_or(d.opening.end, |last| last.span().end);
                 let continues_opening = !after_opening
                     && matches!(d.children.as_slice(), [Block::CodeBlock(code)] if matches!(code.kind, CodeBlockKind::Indented));
                 blank_between(before, closing.start)
-                    || !continues_opening
-                        && d.children.last().is_some_and(ends_before_directive_line)
+                    || !tight && !continues_opening && ends_before_directive_line(&d.children)
             });
             let lazy = d
                 .closing
                 .filter(|_| !before_closing)
                 .and_then(|closing| Some((last_list_paragraph_end(&d.children)?, closing)));
             let enclosing = f.context().lazy_closing_fence().replace(lazy);
-            write_directive_line(d.opening, d.children.first(), f);
+            let ends = f.context().directive_ends();
+            let next = ends.get(ends.partition_point(|&end| end < d.opening.end));
+            let before_end = d.children.is_empty()
+                && !before_closing
+                && next.is_some_and(|&end| {
+                    let gap = f.context().source_text().slice_range(d.opening.end, end);
+                    gap.matches('\n').count() == 1
+                });
+            write_directive_line(d.opening, d.children.first(), before_end, f);
             if !d.children.is_empty() {
                 super::write_gap(after_opening, f);
                 let inner = Parent::Container { top_level: parent.is_top_level() };
+                let source = &f.context().source_text().as_str()[..d.opening.start as usize];
+                let line = &source[source.rfind('\n').map_or(0, |at| at + 1)..];
+                let column = line.bytes().fold(0, |column, byte| {
+                    column + if byte == b'\t' { 4 - column % 4 } else { 1 }
+                });
+                let outer = f.context().in_directive().get();
+                let opening = f.context().slice(d.opening);
+                let colons = opening.len() - opening.trim_start_matches(':').len();
+                f.context().in_directive().set(Some(DirectiveAround {
+                    column,
+                    quotes: f.context().quotes(),
+                    colons: outer.map_or(colons, |outer| outer.colons.min(colons)),
+                }));
+                let outer_tight = f.context().in_tight_item().replace(tight);
                 write_blocks(&d.children, inner, f);
+                f.context().in_directive().set(outer);
+                f.context().in_tight_item().set(outer_tight);
             }
             let unprinted = f.context().lazy_closing_fence().replace(enclosing);
             let printed_in_list = lazy.is_some() && unprinted.is_none();
             if let Some(closing) = d.closing.filter(|_| !printed_in_list) {
                 super::write_gap(before_closing, f);
-                write_directive_line(closing, siblings.get(index + 1), f);
+                write_directive_line(closing, siblings.get(index + 1), false, f);
             }
         }
         Block::Table(t) => table::write_table(t, f),
@@ -552,27 +585,53 @@ fn ends_directive_line(first: &Block<'_>, f: &MarkdownFormatter<'_, '_>) -> bool
     }
 }
 
-fn ends_before_directive_line(last: &Block<'_>) -> bool {
+fn ends_before_directive_line(blocks: &[Block<'_>]) -> bool {
+    let Some((last, before)) = blocks.split_last() else { return false };
     match last {
-        Block::CodeBlock(_)
-        | Block::Heading(_)
-        | Block::ThematicBreak(_)
-        | Block::MathBlock(_)
-        | Block::Definition(_) => true,
+        Block::CodeBlock(_) | Block::Heading(_) | Block::ThematicBreak(_) | Block::MathBlock(_) => {
+            true
+        }
         Block::ContainerDirective(d) => {
-            d.closing.is_none() && d.children.last().is_some_and(ends_before_directive_line)
+            d.closing.is_none() && ends_before_directive_line(&d.children)
+        }
+        Block::Definition(_) => {
+            before.last().is_some_and(|block| !matches!(block, Block::Definition(_)))
         }
         _ => false,
     }
 }
 
-fn write_directive_line(line: Span, next: Option<&Block<'_>>, f: &mut MarkdownFormatter<'_, '_>) {
+/// `line` as written, apart from its trailing spaces: two or more stay where a reader without directives
+/// sees a hard break, before a line that continues the paragraph (`before_end`: the directive's own end).
+fn write_directive_line(
+    line: Span,
+    next: Option<&Block<'_>>,
+    before_end: bool,
+    f: &mut MarkdownFormatter<'_, '_>,
+) {
     let raw = f.context().slice(line).trim_end_matches('\n');
     let printed = raw.trim_end_matches([' ', '\t']);
     write!(f, text(printed));
     let breaks = raw[printed.len()..].len() > 1
         && raw[printed.len()..].bytes().all(|b| b == b' ')
-        && matches!(next, Some(Block::Paragraph(p)) if !f.context().has_blank_between(line.end, p.span.start));
+        && (before_end
+            || next.is_some_and(|next| {
+                let is_text = match next {
+                    Block::Paragraph(_) | Block::Definition(_) | Block::ContainerDirective(_) => {
+                        true
+                    }
+                    // Only a list from number 1 ends a paragraph
+                    Block::List(list) => {
+                        matches!(list.marker, ListMarker::Ordered { .. })
+                            && list::marker_number(&list.children[0], f) != 1
+                    }
+                    Block::CodeBlock(code) => matches!(code.kind, CodeBlockKind::Indented),
+                    Block::HtmlBlock(html) => html.kind == 7,
+                    Block::Heading(heading) => !matches!(heading.kind, HeadingKind::Atx),
+                    _ => false,
+                };
+                is_text && !f.context().has_blank_between(line.end, next.span().start)
+            }));
     if breaks {
         write!(f, token("  "));
     }

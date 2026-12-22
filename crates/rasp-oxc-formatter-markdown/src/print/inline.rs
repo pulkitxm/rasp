@@ -18,7 +18,7 @@ use oxc_markdown_parser::{
 use crate::{
     context::{MarkdownFormatContext, Raw},
     options::ProseWrap,
-    print::{Mark, pairing},
+    print::{Mark, pairing, pairing::Rules},
 };
 
 use super::{
@@ -86,7 +86,7 @@ pub fn collect_phrasing<'a>(
         f.context().raw_text().set(Raw::No);
         parts
     };
-    let consistent = |parts: &Parts<'a>, f: &MarkdownFormatter<'_, 'a>| {
+    let consistent = |parts: &Parts<'a>, rules: &[Rules], f: &MarkdownFormatter<'_, 'a>| {
         if !parts.marks.iter().any(|m| matches!(m, Mark::Delimiter { .. })) {
             return true;
         }
@@ -96,21 +96,26 @@ pub fn collect_phrasing<'a>(
                 f.context().source_text().slice_range(first.span().start, last.span().end),
             )
         });
-        as_written || pairing::consistent(parts.flat(f.allocator()), &parts.marks)
+        as_written || {
+            let flat = parts.flat(f.allocator());
+            rules.iter().all(|&rules| pairing::consistent(flat, &parts.marks, rules))
+        }
     };
     let initial = if raw { Raw::Text } else { Raw::No };
     f.context().reference_escapes().set(true);
     let mut parts = collect(initial, f);
     f.context().reference_escapes().set(false);
-    if !consistent(&parts, f) {
-        parts = collect(initial, f);
+    // Prettier's escapes are fewer: they only stay where every reader still finds the same nodes
+    if consistent(&parts, &[Rules::Parser, Rules::CommonMark], f) {
+        return parts;
     }
+    parts = collect(initial, f);
     // Normalized markers must pair as the source's did; otherwise the markers are printed as written,
     // and if joined lines still pair differently, the text as written too
-    if !consistent(&parts, f) {
+    if !consistent(&parts, &[Rules::Parser], f) {
         f.context().literal_markers().set(true);
         parts = collect(initial, f);
-        if !consistent(&parts, f) {
+        if !consistent(&parts, &[Rules::Parser], f) {
             parts = collect(Raw::Text, f);
         }
         f.context().literal_markers().set(false);

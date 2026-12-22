@@ -163,6 +163,30 @@ pub fn format_to_ir<'a>(
 /// Parse the source into the AST, bailing out on any diagnostic.
 ///
 /// Entries own the BOM strip; this layer assumes BOM-free input (see [`oxc_formatter_core::spec::split_bom`]).
+/// The printer recurses into each level.
+const MAX_NESTED_DIRECTIVES: usize = 2000;
+
+fn directives_fit(blocks: &[Block<'_>]) -> bool {
+    let mut open = vec![(blocks, 0)];
+    while let Some((blocks, depth)) = open.pop() {
+        if depth > MAX_NESTED_DIRECTIVES {
+            return false;
+        }
+        for block in blocks {
+            match block {
+                Block::ContainerDirective(directive) => open.push((&directive.children, depth + 1)),
+                Block::Blockquote(quote) => open.push((&quote.children, depth)),
+                Block::List(list) => {
+                    open.extend(list.children.iter().map(|item| (&item.children[..], depth)));
+                }
+                Block::FootnoteDefinition(note) => open.push((&note.children, depth)),
+                _ => {}
+            }
+        }
+    }
+    true
+}
+
 fn parse_root<'a>(
     allocator: &'a Allocator,
     source_text: &'a str,
@@ -188,6 +212,11 @@ fn parse_root<'a>(
     };
 
     let mut ret = Parser::new(allocator, source).parse();
+    if !directives_fit(&ret.root.children) {
+        return Err(OxcDiagnostic::error(format!(
+            "Directives are nested more than {MAX_NESTED_DIRECTIVES} levels deep, too deep to format"
+        )));
+    }
     if parts_python_blocks && let Some(parted) = part_python_blocks(&ret.root, source) {
         source = allocator.alloc_str(&parted);
         ret = Parser::new(allocator, source).parse();

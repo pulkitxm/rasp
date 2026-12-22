@@ -62,3 +62,19 @@ fn literal_delimiters_are_escaped_where_prettier_escapes_them() {
         assert_formats(config, source, expected);
     }
 }
+
+#[test]
+fn a_literal_delimiter_at_the_edge_of_emphasis_stays_inside() {
+    for (source, expected) in [
+        ("__required*__ field\n", "**required\\*** field\n"),
+        ("*foo_* x\n", "_foo\\__ x\n"),
+        ("__a^*__\n", "**a^\\***\n"),
+        ("__*a__\n", "**\\*a**\n"),
+        ("__**b__\n", "**\\*\\*b**\n"),
+        ("***a***\n", "_**a**_\n"),
+        ("***a** b*\n", "_**a** b_\n"),
+        ("*a **b***\n", "_a **b**_\n"),
+    ] {
+        assert_formats("{}", source, expected);
+    }
+}

@@ -32,3 +32,13 @@ fn a_tab_after_a_number_counts_as_one_space() {
         assert_eq!(formatted(expected), expected, "{expected:?}");
     }
 }
+
+#[test]
+fn a_nested_directive_keeps_its_end_behind_a_tab() {
+    let bullet = ":::a\n\n-   :::b\n    q\n    :::\n\n:::\n";
+    assert_eq!(formatted(":::a\n\n-\t:::b\n\tq\n\t:::\n\n:::\n"), bullet);
+    assert_eq!(formatted(bullet), bullet, "second run");
+    let expected = ":::a\n\n1.  :::b\n    q\n    :::\n\n:::\n";
+    assert_eq!(formatted(":::a\n\n1.\t:::b\n\tq\n\t:::\n\n:::\n"), expected);
+    assert_eq!(formatted(expected), expected, "second run");
+}
