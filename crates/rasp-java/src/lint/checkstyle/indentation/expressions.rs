@@ -613,16 +613,18 @@ impl Checker<'_, '_> {
                     continue;
                 }
                 let start = self.start(item);
-                if !matches!(
+                let handled = self.handled(item);
+                let is_new = matches!(
                     self.file.data(item),
-                    Data::MethodInvocation { .. } | Data::Lambda { .. } | Data::ArrayAccess { .. }
-                ) {
+                    Data::NewClass { .. } | Data::NewArray { .. } | Data::SwitchExpression { .. }
+                );
+                if is_new || !is_skipped(&handled, start) {
                     self.exact_first(start, &inner);
                 }
                 let (skip, wrap) = if let Data::Annotation { .. } = self.file.data(item) {
                     (self.array_ranges(item), 0)
                 } else {
-                    (self.handled(item), WRAP)
+                    (handled, WRAP)
                 };
                 for token in self.first_tokens(start, self.end(item)) {
                     if !is_skipped(&skip, token.start) {

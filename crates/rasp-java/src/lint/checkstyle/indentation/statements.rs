@@ -121,20 +121,13 @@ impl Checker<'_, '_> {
 
     fn statement_start(&mut self, id: Id, levels: &Levels) {
         match self.file.data(id) {
-            Data::Assert { .. } | Data::EmptyStatement => {}
+            Data::Assert { .. } | Data::EmptyStatement | Data::Class(_) => {}
             Data::Labeled { body, .. } => {
                 let label = levels.clone().with(levels.min() - STEP);
                 self.exact(self.start(id), &label);
                 if !self.is_first(self.start(*body)) {
                     let inner = levels.clone().union(&levels.plus(STEP));
                     self.exact(self.start(*body), &inner);
-                }
-            }
-            Data::Class(class) => {
-                let start = self.start(id);
-                let mark = self.class_mark(start, class);
-                if mark != start && !self.is_first(start) {
-                    self.exact(mark, levels);
                 }
             }
             Data::Block { .. }
