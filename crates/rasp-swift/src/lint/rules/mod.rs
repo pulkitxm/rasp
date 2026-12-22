@@ -3,21 +3,29 @@ mod comma;
 mod discouraged_direct_init;
 mod duplicate_conditions;
 mod duplicate_enum_cases;
+mod for_where;
+mod force_cast;
+mod force_try;
 mod ids;
+mod implicit_getter;
 mod invalid_swiftlint_command;
 mod is_disjoint;
 mod legacy_hashing;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
 mod line_length;
+mod no_fallthrough_only;
+mod non_optional_string_data_conversion;
 mod prefer_type_checking;
 mod reduce_boolean;
 mod redundant_objc_attribute;
+mod static_over_final_class;
 mod superfluous_disable_command;
 mod trailing_whitespace;
 mod unneeded_override;
 mod unused_control_flow_label;
 mod unused_enumerated;
+mod xctfail_message;
 
 use super::file::File;
 use super::options::{Options, Severity};
@@ -76,18 +84,26 @@ pub static RULES: &[Rule] = &[
     discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
     duplicate_enum_cases::RULE,
+    for_where::RULE,
+    force_cast::RULE,
+    force_try::RULE,
+    implicit_getter::RULE,
     invalid_swiftlint_command::RULE,
     is_disjoint::RULE,
     legacy_hashing::RULE,
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
     line_length::RULE,
+    no_fallthrough_only::RULE,
+    non_optional_string_data_conversion::RULE,
     prefer_type_checking::RULE,
     reduce_boolean::RULE,
     redundant_objc_attribute::RULE,
+    static_over_final_class::RULE,
     superfluous_disable_command::RULE,
     trailing_whitespace::RULE,
     unneeded_override::RULE,
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
+    xctfail_message::RULE,
 ];

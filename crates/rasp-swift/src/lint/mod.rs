@@ -6,6 +6,8 @@ pub mod config_file;
 mod custom_rules;
 pub mod file;
 mod kinds;
+#[cfg(test)]
+mod marked;
 pub mod options;
 pub mod report;
 pub mod rules;
