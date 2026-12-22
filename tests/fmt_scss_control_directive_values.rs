@@ -59,6 +59,24 @@ const OPERATIONS: &str = "@if $orientation == 'landscape' and (index($portraitOn
 }
 ";
 
+const TIGHT_OPERATIONS: &str = "@for $i from 1 through $count*2 {
+  .a {
+    width: $size*$i;
+    height: 50% + sin($angle)*50%;
+    margin: (100%*$i) -$size* 2;
+    padding: $size+$i f($size)+2 $size+1;
+  }
+}
+@if $size*2 == 4 {
+  $width: ($size *3)+1;
+} @else if ($size* 2) == 8 {
+  $width: f($size*3, 2*$i);
+}
+@while $i*2 > 0 {
+  $i: $i*0.5;
+}
+";
+
 fn prettier() -> PathBuf {
     if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
         return PathBuf::from(path);
@@ -135,4 +153,9 @@ fn long_values_inside_control_directives_go_one_per_line() {
 #[test]
 fn operations_break_after_the_words_between_them() {
     assert_matches_prettier("input.scss", OPERATIONS);
+}
+
+#[test]
+fn tight_operations_get_spaces_inside_control_directives() {
+    assert_matches_prettier("input.scss", TIGHT_OPERATIONS);
 }

@@ -2037,7 +2037,9 @@ pub(super) fn write_component_value<'a>(
                 write_component_value(&unary.expr, ctx, f);
             }
         }
-        ComponentValue::SassBinaryExpression(_) if f.context().in_control_directive().get() => {
+        ComponentValue::SassBinaryExpression(_)
+            if f.context().in_control_directive().get() && scss::has_logical_operator(value) =>
+        {
             scss::write_condition_chain(None, value, false, f);
         }
         ComponentValue::SassBinaryExpression(binary) => write_sass_binary(binary, ctx, f),
@@ -2168,7 +2170,7 @@ fn write_sass_binary<'a>(
     flatten_sass_binary(&binary.right, &mut parts);
 
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        let mut filler = f.fill();
+        let mut filler = Items::new(f);
         let mut i = 0;
         while i < parts.len() {
             // Merge a run while operators are tight to the next operand.

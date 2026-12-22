@@ -796,6 +796,7 @@ enum OpClass {
     Comparison,
     /// `/`: glued on both sides or spaced on both (DIVERGENCES.md#slash-spacing)
     Division,
+    Multiplication,
     Other,
 }
 
@@ -812,6 +813,7 @@ fn flatten_condition<'b, 'a>(cond: &'b ComponentValue<'a>, out: &mut Vec<CondPar
                 | SassBinaryOperatorKind::LessThan
                 | SassBinaryOperatorKind::LessThanOrEqual => OpClass::Comparison,
                 SassBinaryOperatorKind::Division => OpClass::Division,
+                SassBinaryOperatorKind::Multiply => OpClass::Multiplication,
                 _ => OpClass::Other,
             };
             out.push(CondPart::Op(binary.op.span, class));
@@ -825,6 +827,12 @@ fn flatten_condition<'b, 'a>(cond: &'b ComponentValue<'a>, out: &mut Vec<CondPar
         }
         other => out.push(CondPart::Value(other)),
     }
+}
+
+pub(super) fn has_logical_operator(value: &ComponentValue<'_>) -> bool {
+    let mut parts = Vec::new();
+    flatten_condition(value, &mut parts);
+    parts.iter().any(|part| matches!(part, CondPart::Op(_, OpClass::Logical)))
 }
 
 /// Prettier's control-directive condition layout (`group(indent(parts))`, NOT a fill):
@@ -859,6 +867,10 @@ pub(super) fn write_condition_chain<'a>(
                 let both = !value::is_slash_spaced(left, slash, right);
                 glued[i] = both;
                 glued[i + 1] = both;
+            }
+            CondPart::Op(_, OpClass::Multiplication) => {
+                glued[i] = false;
+                glued[i + 1] = false;
             }
             // A `+` / `-` glued after a comment, an operator, takes a space after it (`1 /* c */ - 2`)
             CondPart::Op(span, _)
