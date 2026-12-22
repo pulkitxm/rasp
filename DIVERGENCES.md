@@ -260,6 +260,34 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## JavaScript: a chain of two calls prints as in Prettier's second run
+
+With the source:
+
+```js
+res.status(401).json({ message: "The session has expired, sign in again", code: "SESSION_EXPIRED" });
+```
+
+Prettier 3.10.3 breaks the chain on its first run:
+
+```js
+res
+  .status(401)
+  .json({
+    message: "The session has expired, sign in again",
+    code: "SESSION_EXPIRED",
+  });
+```
+
+The object now starts with a line break, so a second run of Prettier joins the chain again. rasp prints that result at once:
+
+```js
+res.status(401).json({
+  message: "The session has expired, sign in again",
+  code: "SESSION_EXPIRED",
+});
+```
+
 ## JavaScript: `lint --fix` keeps a regex test on a value that may not be a string
 
 oxlint 1.98.0 rewrites `/^touch/.test(event.type)` (`unicorn/prefer-string-starts-ends-with`). The regex returns `false` for `undefined`, `null` and numbers, and `startsWith` throws an error for them:
