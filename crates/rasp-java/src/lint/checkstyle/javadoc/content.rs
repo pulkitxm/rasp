@@ -37,6 +37,7 @@ pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding
         found.push(file.finding("JavadocParagraph", at, message.to_owned()));
     };
     let description = doc.description();
+    let hidden = hidden(doc);
     let mut content = 0;
     let mut newline = None;
     let mut started = false;
@@ -62,7 +63,10 @@ pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding
                 }
             }
             Kind::Element(Shape::Closed | Shape::Unclosed)
-                if described && !node.in_closed && doc.element(node).eq_ignore_ascii_case("p") =>
+                if described
+                    && !node.in_closed
+                    && !hidden[index]
+                    && doc.element(node).eq_ignore_ascii_case("p") =>
             {
                 let separated = !node.in_inline
                     && newline.is_some_and(|newline| {
@@ -103,6 +107,17 @@ pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding
             _ => true,
         };
     }
+}
+
+fn hidden(doc: &Doc<'_>) -> Vec<bool> {
+    let mut unclosed = vec![false; doc.nodes.len()];
+    let mut hidden = vec![false; doc.nodes.len()];
+    for (index, node) in doc.nodes.iter().enumerate().skip(1) {
+        let outer = doc.nodes[node.parent].kind;
+        unclosed[index] = unclosed[node.parent] || outer == Kind::Element(Shape::Unclosed);
+        hidden[index] = hidden[node.parent] || outer == Kind::Inline && unclosed[node.parent];
+    }
+    hidden
 }
 
 fn next_content(doc: &Doc<'_>, newline: usize) -> usize {
