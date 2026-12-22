@@ -1,4 +1,5 @@
 use cow_utils::CowUtils;
+use memchr::memmem;
 use oxc_css_parser::{
     ParserBuilder, ParserOptions, TemplatePlaceholder,
     ast::{AtRulePrelude, Statement, Stylesheet, UnknownAtRulePrelude},
@@ -315,7 +316,7 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
 }
 
 fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
-    if !source.contains("//") {
+    if memmem::find(source.as_bytes(), b"//").is_none() {
         return source;
     }
     let mut masked = String::with_capacity(source.len());
@@ -479,7 +480,7 @@ fn end_calls_with_mixins<'a>(
 
 fn mask_moz_pref<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     let mut masked = None;
-    for (call, _) in source.match_indices("-moz-pref(") {
+    for call in memmem::find_iter(source.as_bytes(), "-moz-pref(") {
         let before = &source[..call];
         let prelude = &before[before.rfind(['{', '}', ';']).map_or(0, |end| end + 1)..];
         let len = source[call..].find(')').map(|end| end + 1);
@@ -661,7 +662,7 @@ pub fn to_span(span: oxc_css_parser::Span) -> Span {
 
 fn mask_container_queries<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     let mut masked = None;
-    for (rule, _) in source.match_indices("@container") {
+    for rule in memmem::find_iter(source.as_bytes(), "@container") {
         let end = source[rule..].find('{').map_or(source.len(), |block| rule + block);
         let prelude = &source[rule..end];
         for (at, _) in prelude.match_indices('(') {
