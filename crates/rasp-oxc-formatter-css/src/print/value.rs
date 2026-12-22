@@ -95,7 +95,7 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
 
 fn write_dimension<'a>(dimension: &Dimension<'a>, f: &mut CssFormatter<'_, 'a>) {
     write_number(&dimension.value, f);
-    print_unit(f.context().source_text().text_for(&to_span(dimension.unit.span)), f);
+    print_unit(without_escape_end(to_span(dimension.unit.span), f.context().source_text()), f);
 }
 
 fn write_hash<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
@@ -127,7 +127,8 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
         Token::Dimension(_) => {
             let dimension = tok.dimension(source.as_str()).unwrap();
             write!(f, text(arena_cow_str(&print_css_number(dimension.value.raw), f)));
-            print_unit(dimension.unit.raw, f);
+            let unit_start = span.end - u32::try_from(dimension.unit.raw.len()).unwrap();
+            print_unit(without_escape_end(Span::new(unit_start, span.end), source), f);
         }
         Token::Percentage(_) => {
             let percentage = tok.percentage(source.as_str()).unwrap();
@@ -141,6 +142,17 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
 }
 
 /// Prettier's `printUnit`.
+fn without_escape_end<'a>(word: Span, source: SourceText<'a>) -> &'a str {
+    let raw = source.text_for(&word);
+    let name = raw.trim_ascii_end();
+    let is_followed_by_separator =
+        source.as_bytes().get(word.end as usize).is_none_or(|byte| b" \t\n;!,)}".contains(byte));
+    let is_hex_escape = name.rfind('\\').is_some_and(|at| {
+        name.len() > at + 1 && name.as_bytes()[at + 1..].iter().all(u8::is_ascii_hexdigit)
+    });
+    if name.len() < raw.len() && is_followed_by_separator && is_hex_escape { name } else { raw }
+}
+
 fn print_unit<'a>(raw_unit: &'a str, f: &mut CssFormatter<'_, 'a>) {
     let lowered = raw_unit.cow_to_ascii_lowercase();
     if let Some(canonical) = canonical_unit(&lowered) {
@@ -2289,7 +2301,7 @@ pub(super) fn write_component_value<'a>(
         }
         ComponentValue::TokenWithSpan(tok) => write_token(tok, f),
         ComponentValue::InterpolableIdent(InterpolableIdent::Literal(ident)) => {
-            let raw = source.text_for(&to_span(ident.span));
+            let raw = without_escape_end(to_span(ident.span), source);
             if is_wide_keyword(raw) {
                 let lower = raw.cow_to_ascii_lowercase();
                 write!(f, text(arena_cow_str(&lower, f)));
