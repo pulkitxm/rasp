@@ -390,3 +390,61 @@ fn a_state_file_of_another_process_is_not_read() {
     );
     assert!(!cfg!(unix) || Path::new(&state).exists());
 }
+
+#[test]
+fn an_analysis_of_a_whole_project_stops_and_names_the_file() {
+    let project = Project::new(&[
+        ("package.json", "{\"name\":\"a\",\"main\":\"a.js\"}"),
+        ("a.js", "import './b.js';\n"),
+        ("b.js", "export const unused = 1;\n"),
+        ("c.py", "import os\n"),
+        ("dist/index.html", "<html></html>\n"),
+        ("locales/en.json", "{\"a\":\"a\"}\n"),
+        ("locales/fr.json", "{\"a\":\"b\"}\n"),
+    ]);
+    for (arguments, engine, file) in [
+        (&["deadcode", "."][..], "deadcode", "b.js"),
+        (&["deadcode", "."], "deadcode", "c.py"),
+        (&["i18n", "check"], "the i18n check", "fr.json"),
+        (
+            &["audit", "web", "dist", "--static-only"],
+            "the site audit",
+            "index.html",
+        ),
+    ] {
+        let output = project.rasp(arguments, &format!("{engine}={file}"));
+        assert_left_out(&output, engine, file);
+        assert_eq!(stdout(&output), "", "{arguments:?}");
+    }
+}
+
+#[test]
+fn a_crash_in_loc_and_schema_leaves_out_one_file() {
+    let project = Project::new(&[
+        ("schema.json", "{\"type\":\"object\"}"),
+        (
+            "rasp.toml",
+            "[schema.schemas]\n\"schema.json\" = [\"*.data.json\"]\n",
+        ),
+        ("a.data.json", "[]"),
+        ("b.data.json", "[]"),
+        ("a.rs", "fn a() {}\n"),
+        ("b.rs", "fn b() {}\n"),
+    ]);
+    let output = project.rasp(&["loc", "--output", "json"], "the line counter=a.rs");
+    assert_left_out(&output, "the line counter", "a.rs");
+    let rust = &json(&output)["Rust"];
+    assert_eq!(rust["reports"].as_array().unwrap().len(), 1, "{rust}");
+    assert_eq!(rust["inaccurate"], true, "{rust}");
+    let output = project.rasp(
+        &["schema", "validate", "--format", "json"],
+        "the schema check=a.data.json",
+    );
+    assert_left_out(&output, "the schema check", "a.data.json");
+    assert!(stdout(&output).contains("b.data.json"), "{}", text(&output));
+    assert!(
+        !stdout(&output).contains("a.data.json"),
+        "{}",
+        text(&output)
+    );
+}
