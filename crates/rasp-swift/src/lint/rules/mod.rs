@@ -6,6 +6,7 @@ mod comment_spacing;
 mod control_statement;
 mod ids;
 mod line_length;
+mod no_space_in_method_call;
 mod opening_brace;
 mod return_arrow_whitespace;
 mod switch_case_alignment;
@@ -75,6 +76,7 @@ pub static RULES: &[Rule] = &[
     comment_spacing::RULE,
     control_statement::RULE,
     line_length::RULE,
+    no_space_in_method_call::RULE,
     opening_brace::RULE,
     return_arrow_whitespace::RULE,
     switch_case_alignment::RULE,
