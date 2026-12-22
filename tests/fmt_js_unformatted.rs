@@ -119,6 +119,30 @@ d()
   ;/* last */
 ";
 
+const COMMENTS_ON_BOTH_SIDES_OF_PUNCTUATION: &str = "foo() // a
+;// b
+bar()
+foo(a // a
+, // b
+ b // c
+, /* d */ d) // e
+foo(); /** a */ /** @type {b} */
+const x = 1
+type A = number[ /* a */ ] | string[ // b
+]
+";
+
+const COMMENTS_THAT_PRETTIER_MERGES: &str = "interface A { a? // one
+: B; /**
+ * two
+ */
+ b: C }
+";
+
+const COMMENT_IN_ARRAY_TYPE: &str = "type A = number[ /* one
+two */ ] | string
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -220,6 +244,57 @@ fn a_member_of_this_breaks_before_the_dot() {
 #[test]
 fn a_comment_behind_a_semicolon_stays_on_its_line() {
     assert_matches_prettier("semicolons.ts", COMMENTS_BEHIND_SEMICOLONS);
+}
+
+#[test]
+fn comments_on_both_sides_of_punctuation_stay_apart() {
+    assert_matches_prettier("punctuation.ts", COMMENTS_ON_BOTH_SIDES_OF_PUNCTUATION);
+}
+
+fn assert_formats_to(name: &str, text: &str, expected: &str) {
+    let options = r#"{"endOfLine":"auto"}"#;
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for source in [text, expected] {
+        assert_eq!(
+            format_stdin(rasp, &["fmt"], options, name, source),
+            expected,
+            "{name}"
+        );
+    }
+    assert_ne!(
+        format_stdin(&prettier(), &[], options, name, text),
+        expected,
+        "{name}: Prettier prints this now"
+    );
+}
+
+#[test]
+fn a_line_comment_is_not_printed_into_a_block_comment() {
+    assert_formats_to(
+        "merged.ts",
+        COMMENTS_THAT_PRETTIER_MERGES,
+        "interface A {
+  a?: B; // one
+  /**
+   * two
+   */
+  b: C;
+}
+",
+    );
+}
+
+#[test]
+fn a_comment_of_several_lines_stays_in_an_array_type() {
+    assert_formats_to(
+        "array.ts",
+        COMMENT_IN_ARRAY_TYPE,
+        "type A =
+  | number[/* one
+two */]
+  | string;
+",
+    );
 }
 
 #[test]
