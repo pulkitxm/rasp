@@ -30,7 +30,7 @@ fn problem(message: impl Into<String>) -> Problem {
     }
 }
 
-fn precision(text: &[u8]) -> Result<usize, String> {
+pub(super) fn precision(text: &[u8]) -> Result<usize, String> {
     let Some(rest) = text.strip_prefix(b".") else {
         return Ok(0);
     };
@@ -77,7 +77,7 @@ const TEXTS: &[Kind] = &[
     Kind::Null,
 ];
 
-fn clause(byte: u8) -> Option<(&'static [Kind], &'static str)> {
+pub(super) fn clause(byte: u8) -> Option<(&'static [Kind], &'static str)> {
     Some(match byte {
         b's' => (
             TEXTS,

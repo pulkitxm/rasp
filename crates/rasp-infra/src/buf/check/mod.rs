@@ -51,11 +51,15 @@ pub(super) struct Checker<'p, 'a> {
     local: BTreeSet<usize>,
     hits: BTreeSet<Hit>,
     unchecked: BTreeSet<usize>,
+    failure: Option<String>,
+    garbled: bool,
+    built: BTreeSet<(usize, usize)>,
 }
 
 pub(super) struct Outcome {
     pub(super) hits: BTreeSet<Hit>,
     pub(super) unchecked: BTreeSet<usize>,
+    pub(super) failure: Option<String>,
 }
 
 impl<'p, 'a> Checker<'p, 'a> {
@@ -90,6 +94,9 @@ impl<'p, 'a> Checker<'p, 'a> {
             local: local.iter().copied().collect(),
             hits: BTreeSet::new(),
             unchecked: BTreeSet::new(),
+            failure: None,
+            garbled: false,
+            built: BTreeSet::new(),
         }
     }
 
@@ -148,7 +155,7 @@ impl<'p, 'a> Checker<'p, 'a> {
         }
     }
 
-    pub(super) fn run(mut self, evaluated: &[Option<Evaluated>]) -> Outcome {
+    pub(super) fn run(mut self, evaluated: &'p [Option<Evaluated>]) -> Outcome {
         let files = std::mem::take(&mut self.files);
         for file in &files {
             self.names(file);
@@ -156,9 +163,7 @@ impl<'p, 'a> Checker<'p, 'a> {
             self.methods(file);
             self.imports(file);
             self.file(file);
-            if let Some(Some(evaluated)) = evaluated.get(file.at) {
-                self.validate(file, evaluated);
-            }
+            self.validate(file, evaluated);
         }
         self.unique_types(&files);
         self.packages(&files);
@@ -166,6 +171,11 @@ impl<'p, 'a> Checker<'p, 'a> {
         Outcome {
             hits: self.hits,
             unchecked: self.unchecked,
+            failure: match self.failure {
+                Some(message) => Some(format!("unexpected error from protovalidate: {message}")),
+                None if self.garbled => Some("string field contains invalid UTF-8".to_owned()),
+                None => None,
+            },
         }
     }
 }

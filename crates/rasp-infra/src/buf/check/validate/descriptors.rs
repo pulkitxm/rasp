@@ -7,13 +7,15 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 use std::collections::{BTreeSet, HashMap};
 
 use super::rules::number_of;
-use crate::buf::cel::{Kind, Provider, Type, globals};
+use crate::buf::cel::{Initial, Kind, Provider, Type, globals};
 use crate::buf::link::{Found, Linked, Program, Symbol, SymbolKind, Target};
+use crate::buf::unit::Unit;
 use crate::proto::Keyword;
+use crate::proto::tree::Path;
 
 pub(super) struct Descriptors<'p, 'a> {
-    program: &'p Program<'a>,
-    links: &'p [Option<Linked<'a>>],
+    pub(super) program: &'p Program<'a>,
+    pub(super) links: &'p [Option<Linked<'a>>],
     files: BTreeSet<usize>,
     extensions: HashMap<(&'p str, &'p str), Symbol>,
     pub(super) partial: bool,
@@ -34,16 +36,16 @@ impl<'p, 'a> Descriptors<'p, 'a> {
     pub(super) fn new(
         program: &'p Program<'a>,
         links: &'p [Option<Linked<'a>>],
-        file: usize,
+        files: &[usize],
     ) -> Self {
         let mut found = Self {
             program,
             links,
-            files: BTreeSet::from([file]),
+            files: files.iter().copied().collect(),
             extensions: HashMap::new(),
             partial: false,
         };
-        let mut waiting = vec![file];
+        let mut waiting = files.to_vec();
         while let Some(at) = waiting.pop() {
             for target in program.targets.get(at).into_iter().flatten() {
                 match target {
@@ -58,6 +60,25 @@ impl<'p, 'a> Descriptors<'p, 'a> {
             found.add_extensions(unit);
         }
         found
+    }
+
+    pub(super) fn only(&self, files: &[usize]) -> Self {
+        Self::new(self.program, self.links, files)
+    }
+
+    pub(super) fn files_of(&self, member: Symbol) -> Vec<usize> {
+        let unit = self.program.units.get(member.unit);
+        let entry = self.program.member(member).and_then(|found| found.entry);
+        let inner = entry.and_then(|entry| unit?.types.get(entry));
+        let inner = inner.map_or_else(Vec::new, |ty| ty.members.clone());
+        let members = inner.iter().map(|at| Symbol { at: *at, ..member });
+        let files = members.chain([member]).filter_map(|member| {
+            let Some(Found::Symbol(symbol)) = self.found(member) else {
+                return None;
+            };
+            (symbol.kind == SymbolKind::Message).then_some(symbol.unit)
+        });
+        files.collect()
     }
 
     fn add_extensions(&mut self, unit: usize) {
@@ -104,6 +125,60 @@ impl<'p, 'a> Descriptors<'p, 'a> {
         }
     }
 
+    fn member(&self, message: Symbol, name: &str) -> Option<Symbol> {
+        let unit = self.program.units.get(message.unit)?;
+        let mut members = unit.types.get(message.at)?.members.iter().copied();
+        let named = |at: &usize| {
+            unit.members
+                .get(*at)
+                .is_some_and(|member| member.name == name)
+        };
+        let own = members.find(named).map(|at| Symbol {
+            kind: SymbolKind::Field,
+            at,
+            ..message
+        });
+        let key = (self.program.full_name(message), name);
+        own.or_else(|| self.extensions.get(&key).copied())
+    }
+
+    fn first(&self, member: Symbol) -> Initial {
+        let unit = self.program.units.get(member.unit);
+        let options = self
+            .program
+            .member(member)
+            .and_then(|member| member.def?.options.as_ref());
+        let is_default = |path: &Path| {
+            let tokens = unit.map(Unit::tokens);
+            tokens.is_some_and(|tokens| {
+                let first = path.components(tokens).next();
+                let ident = first.and_then(|first| first.ident(tokens));
+                ident.is_some_and(|ident| tokens.text(ident) == "default")
+            })
+        };
+        let mut entries = options.into_iter().flat_map(|options| &options.entries);
+        if entries.any(|entry| is_default(&entry.value.path)) {
+            return Initial::Unsure;
+        }
+        let Some(Found::Symbol(symbol)) = self.found(member) else {
+            return Initial::Zero;
+        };
+        if symbol.kind != SymbolKind::Enum || self.program.is_repeated(member) {
+            return Initial::Zero;
+        }
+        let unit = self.program.units.get(symbol.unit);
+        let ty = unit.and_then(|unit| unit.types.get(symbol.at));
+        let number = ty.and_then(|ty| ty.members.first()).and_then(|at| {
+            let value = Symbol {
+                kind: SymbolKind::EnumValue,
+                at: *at,
+                ..symbol
+            };
+            number_of(self.program, value)
+        });
+        number.map_or(Initial::Unsure, |number| Initial::Number(number.into()))
+    }
+
     pub(super) fn type_of(&self, member: Symbol, items: bool) -> Option<Type> {
         let found = self.program.member(member)?;
         let unit = self.program.units.get(member.unit)?;
@@ -132,22 +207,14 @@ impl Provider for Descriptors<'_, '_> {
         let Some(symbol) = self.find(message, SymbolKind::Message) else {
             return globals::field(message, name);
         };
-        let unit = self.program.units.get(symbol.unit)?;
-        let mut members = unit.types.get(symbol.at)?.members.iter().copied();
-        let named = |at: &usize| {
-            unit.members
-                .get(*at)
-                .is_some_and(|member| member.name == name)
-        };
-        let own = members.find(named).map(|at| Symbol {
-            kind: SymbolKind::Field,
-            at,
-            ..symbol
-        });
-        self.type_of(
-            own.or_else(|| self.extensions.get(&(message, name)).copied())?,
-            false,
-        )
+        self.type_of(self.member(symbol, name)?, false)
+    }
+
+    fn initial(&self, message: &str, name: &str) -> Initial {
+        let member = self
+            .find(message, SymbolKind::Message)
+            .and_then(|symbol| self.member(symbol, name));
+        member.map_or(Initial::Zero, |member| self.first(member))
     }
 
     fn enum_value(&self, name: &str) -> Option<i64> {

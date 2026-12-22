@@ -9,11 +9,13 @@ use std::rc::Rc;
 use super::catalog::Catalog;
 use super::library::{Library, Overload, standard_type};
 use super::types::Type;
+use super::value::Initial;
 
 pub(in super::super) trait Provider {
     fn has_message(&self, name: &str) -> bool;
     fn field(&self, message: &str, name: &str) -> Option<Type>;
     fn enum_value(&self, name: &str) -> Option<i64>;
+    fn initial(&self, message: &str, name: &str) -> Initial;
 }
 
 #[derive(Debug, Clone, PartialEq)]

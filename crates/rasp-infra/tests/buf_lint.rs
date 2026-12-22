@@ -157,7 +157,7 @@ fn says_that_plugins_and_policies_are_not_run() {
 }
 
 #[test]
-fn says_that_examples_are_not_checked() {
+fn checks_the_examples() {
     let validate = sections(include_str!("buf_lint/protovalidate.txt"))
         .into_iter()
         .find(|(name, _)| name.ends_with("validate.proto"))
@@ -167,22 +167,43 @@ fn says_that_examples_are_not_checked() {
             "min_len = 2;",
             "min_len = 2;\n  repeated string example = 34;",
         );
-    let source = "syntax = \"proto3\";\npackage a.v1;\nimport \"buf/validate/validate.proto\";\nmessage M {\n  string a = 1 [(buf.validate.field).string = {min_len: 2, example: \"a\"}];\n}\n";
-    let files = memory(&[
-        (
-            "buf.yaml",
-            "version: v2\nmodules:\n  - path: m\n  - path: deps\n    lint:\n      ignore: [deps]\n",
-        ),
-        ("m/a/v1/a.proto", source),
-        ("deps/buf/validate/validate.proto", &validate),
-    ]);
-    let report = lint(&files, ".").unwrap();
+    let check = |field: &str| {
+        let source = format!(
+            "syntax = \"proto3\";\npackage a.v1;\nimport \"buf/validate/validate.proto\";\nmessage M {{\n  string a = 1 [(buf.validate.field) = {{{field}}}];\n}}\n"
+        );
+        let files = memory(&[
+            (
+                "buf.yaml",
+                "version: v2\nmodules:\n  - path: m\n  - path: deps\n    lint:\n      ignore: [deps]\n",
+            ),
+            ("m/a/v1/a.proto", &source),
+            ("deps/buf/validate/validate.proto", &validate),
+        ]);
+        lint(&files, ".")
+    };
+    let report = check("string: {min_len: 2, example: \"a\", example: \"ab\"}").unwrap();
+    assert_eq!(
+        show(&report),
+        "m/a/v1/a.proto:5:62-5:74: PROTOVALIDATE: \"a\" is an example value but does not satisfy rule \"string.min_len\": must be at least 2 characters\n"
+    );
+    assert_eq!(notices(&report), []);
+    let failure = check(
+        "string: {example: \"a\"}, cel: {id: \"x\", expression: \"size(this) / int(size(this) - 1) == 1\"}",
+    );
+    assert_eq!(
+        failure.unwrap_err(),
+        "Failed with code unknown: unexpected error from protovalidate: runtime error: error evaluating x: division by zero"
+    );
+    let report = check(
+        "string: {example: \"a\"}, cel: {id: \"x\", expression: \"timestamp(0).getHours(this) == 1\"}",
+    )
+    .unwrap();
     assert_eq!(show(&report), "");
     assert_eq!(
         notices(&report),
         [(
             "m/a/v1/a.proto",
-            "The CEL expressions and example values of the protovalidate rules in this file were not checked."
+            "Some CEL expressions or example values of the protovalidate rules in this file were not checked."
         )]
     );
 }

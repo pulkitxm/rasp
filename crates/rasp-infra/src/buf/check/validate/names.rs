@@ -152,29 +152,45 @@ const FIELDS: &[(i32, &str)] = &[
     (29, "cel_expression"),
 ];
 
-const EXTENDED: &[&str] = &[
-    "FloatRules",
-    "DoubleRules",
-    "Int32Rules",
-    "Int64Rules",
-    "UInt32Rules",
-    "UInt64Rules",
-    "SInt32Rules",
-    "SInt64Rules",
-    "Fixed32Rules",
-    "Fixed64Rules",
-    "SFixed32Rules",
-    "SFixed64Rules",
-    "BoolRules",
-    "StringRules",
-    "BytesRules",
-    "EnumRules",
-    "RepeatedRules",
-    "MapRules",
-    "AnyRules",
-    "DurationRules",
-    "TimestampRules",
-    "FieldMaskRules",
+fn folded(name: &str) -> impl Iterator<Item = u8> {
+    let bytes = name.bytes().filter(|byte| *byte != b'_');
+    bytes.map(|byte| byte.to_ascii_lowercase())
+}
+
+pub(super) fn rules_name(kind: &str) -> Option<&'static str> {
+    let kind = kind.strip_suffix("Rules").unwrap_or(kind);
+    let mut names = QUALIFIED.iter().copied();
+    names.find(|name| {
+        let stem = name
+            .strip_prefix("buf.validate.")
+            .and_then(|name| name.strip_suffix("Rules"));
+        stem.is_some_and(|stem| folded(stem).eq(folded(kind)))
+    })
+}
+
+const QUALIFIED: &[&str] = &[
+    "buf.validate.FloatRules",
+    "buf.validate.DoubleRules",
+    "buf.validate.Int32Rules",
+    "buf.validate.Int64Rules",
+    "buf.validate.UInt32Rules",
+    "buf.validate.UInt64Rules",
+    "buf.validate.SInt32Rules",
+    "buf.validate.SInt64Rules",
+    "buf.validate.Fixed32Rules",
+    "buf.validate.Fixed64Rules",
+    "buf.validate.SFixed32Rules",
+    "buf.validate.SFixed64Rules",
+    "buf.validate.BoolRules",
+    "buf.validate.StringRules",
+    "buf.validate.BytesRules",
+    "buf.validate.EnumRules",
+    "buf.validate.RepeatedRules",
+    "buf.validate.MapRules",
+    "buf.validate.AnyRules",
+    "buf.validate.DurationRules",
+    "buf.validate.TimestampRules",
+    "buf.validate.FieldMaskRules",
 ];
 
 fn fields(kind: &str) -> &'static [(i32, &'static str)] {
@@ -257,8 +273,7 @@ pub(super) fn describe(path: impl IntoIterator<Item = i32>) -> String {
 }
 
 pub(super) fn takes_predefined(name: &str) -> bool {
-    name.strip_prefix("buf.validate.")
-        .is_some_and(|name| EXTENDED.contains(&name))
+    QUALIFIED.contains(&name)
 }
 
 pub(super) fn subject_of(rules: &str) -> Option<Type> {

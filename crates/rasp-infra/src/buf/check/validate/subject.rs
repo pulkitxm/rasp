@@ -31,6 +31,8 @@ impl Mishap {
 pub(super) struct Report {
     pub(super) mishaps: Vec<Mishap>,
     pub(super) unchecked: bool,
+    pub(super) failure: Option<String>,
+    pub(super) garbled: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
