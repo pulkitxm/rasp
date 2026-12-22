@@ -48,7 +48,12 @@ fn offset(at: usize) -> u32 {
 }
 
 pub(super) fn is_blank(text: &str) -> bool {
-    text.trim().is_empty()
+    text.chars().all(is_space)
+}
+
+pub(super) fn is_space(c: char) -> bool {
+    matches!(c, '\u{1c}'..='\u{1f}')
+        || c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}')
 }
 
 struct Builder {
