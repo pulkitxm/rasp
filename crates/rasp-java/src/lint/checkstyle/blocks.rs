@@ -42,7 +42,7 @@ fn is_block(file: &File<'_>, id: Id) -> bool {
 fn need_braces(file: &File<'_>, found: &mut Vec<Finding>) {
     let mut report = |at: u32, word: &str| {
         let message = format!("Put braces around the body of `{word}`");
-        found.push(file.finding("NeedBraces", at, message));
+        found.push(file.token_finding("NeedBraces", at, message));
     };
     for (_, node) in file.nodes() {
         let (word, body) = match &node.data {
@@ -195,7 +195,7 @@ fn left_curly(file: &File<'_>, found: &mut Vec<Finding>) {
                 ("LeftCurlyEol", "Break the line after `{`")
             }
         };
-        found.push(file.finding(rule, open, message.to_owned()));
+        found.push(file.token_finding(rule, open, message.to_owned()));
     }
 }
 
@@ -234,7 +234,7 @@ fn right_curly(file: &File<'_>, found: &mut Vec<Finding>) {
         } else {
             continue;
         };
-        found.push(file.finding("GoogleRightCurly", close, message.to_owned()));
+        found.push(file.token_finding("GoogleRightCurly", close, message.to_owned()));
     }
 }
 
@@ -260,7 +260,7 @@ fn empty_catch(file: &File<'_>, found: &mut Vec<Finding>) {
             .contains(|c: char| c.is_ascii_alphanumeric() || c == '_');
         if !explained {
             let message = "Handle the exception, or say in a comment why it is ignored";
-            found.push(file.finding("EmptyCatchBlock", body.start, message.to_owned()));
+            found.push(file.token_finding("EmptyCatchBlock", body.start, message.to_owned()));
         }
     }
 }
@@ -281,7 +281,7 @@ fn missing_switch_default(file: &File<'_>, found: &mut Vec<Finding>) {
         });
         if !covered {
             let message = "Add a `default` to this switch".to_owned();
-            found.push(file.finding("MissingSwitchDefault", node.start, message));
+            found.push(file.token_finding("MissingSwitchDefault", node.start, message));
         }
     }
 }
@@ -380,7 +380,7 @@ fn holds_variables(file: &File<'_>, parent: Id) -> bool {
 fn one_statement_per_line(file: &File<'_>, found: &mut Vec<Finding>) {
     let mut report = |at: u32| {
         let message = "Put each statement on its own line".to_owned();
-        found.push(file.finding("OneStatementPerLine", at, message));
+        found.push(file.token_finding("OneStatementPerLine", at, message));
     };
     let mut last: HashMap<Option<Id>, u32> = HashMap::new();
     for statement in statements(file) {
@@ -463,7 +463,7 @@ fn fall_through(file: &File<'_>, found: &mut Vec<Finding>) {
             if !leaves(file, *last, true, true) && !says_fall_through(file, next) {
                 let message =
                     "The case before this one falls through, end it or say so in a comment";
-                found.push(file.finding("FallThrough", next, message.to_owned()));
+                found.push(file.token_finding("FallThrough", next, message.to_owned()));
             }
         }
     }

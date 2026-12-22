@@ -117,14 +117,14 @@ fn literals(file: &File<'_>, found: &mut Vec<Finding>) {
     for token in file.lexed.tokens.iter().filter(|token| is_text(token.kind)) {
         let text = file.token_text(*token);
         if text.contains(is_unescaped_space) {
-            found.push(file.finding(
+            found.push(file.token_finding(
                 "whitespaceCharactersMustBeEscaped",
                 content_start(*token),
                 "Write this whitespace character as an escape".to_owned(),
             ));
         }
         if has_named_escape(text) {
-            found.push(file.finding(
+            found.push(file.token_finding(
                 "IllegalTokenText",
                 content_start(*token),
                 "Use the short escape, such as `\\t`, for this character".to_owned(),
@@ -170,7 +170,7 @@ fn escapes(file: &File<'_>, found: &mut Vec<Finding>) {
         let text = file.token_text(*token);
         if !all_in(text, CONTROLS) && !all_in(text, UNPRINTABLE) && !is_explained(file, *token) {
             found.push(
-                file.finding(
+                file.token_finding(
                     "AvoidEscapedUnicodeCharacters",
                     content_start(*token),
                     "Write the character itself, or explain the escape in a comment on this line"
@@ -211,7 +211,7 @@ fn long_suffix(file: &File<'_>, found: &mut Vec<Finding>) {
     for token in &file.lexed.tokens {
         if token.kind == TokenKind::LongLiteral && file.token_text(*token).ends_with('l') {
             let message = "End a `long` literal with `L`, `l` looks like `1`".to_owned();
-            found.push(file.finding("UpperEll", token.start, message));
+            found.push(file.token_finding("UpperEll", token.start, message));
         }
     }
 }
@@ -226,11 +226,11 @@ fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
         let mut lines = content.split(['\n', '\r']);
         if lines.clone().any(is_wrong_todo) {
             let message = "Write this as `TODO:` with a colon".to_owned();
-            found.push(file.finding("TodoFormat", comment.start + 2, message));
+            found.push(file.token_finding("TodoFormat", comment.start + 2, message));
         }
         if lines.any(is_box) {
             let message = "Do not draw boxes in comments".to_owned();
-            found.push(file.finding("BoxComments", comment.start + 2, message));
+            found.push(file.token_finding("BoxComments", comment.start + 2, message));
         }
     }
 }
