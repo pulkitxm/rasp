@@ -45,7 +45,13 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             Node::Part(WordPart::Double(double)) if double.dollar => {
                 let first = double.parts.first();
                 if matches!(first, Some(WordPart::Lit(lit)) if lit.value.starts_with(['(', '{'])) {
-                    let fix = vec![Edit::head(tree.span(id).0, 2, "\"$", lint.depth(id))];
+                    let text = tree.text(tree.span(id));
+                    let close = if text.starts_with("$\"{") { '}' } else { ')' };
+                    let fix = if text.contains(close) {
+                        vec![Edit::head(tree.span(id).0, 2, "\"$", lint.depth(id))]
+                    } else {
+                        Vec::new()
+                    };
                     lint.fixable(2247, Severity::Warning, lint.tree.span(id),
                         "`$\"` marks text to translate. Put the `$` inside the quotes to expand it.", fix);
                 }

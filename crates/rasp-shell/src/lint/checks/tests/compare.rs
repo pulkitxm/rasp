@@ -513,7 +513,7 @@ fn first_removed(lint: &Lint<'_, '_>, id: Id) -> Option<Edit> {
     let tree = lint.tree;
     let whole = matches!(tree.node(id), Node::Word(_));
     tree.children(id).find_map(|part| {
-        let start = tree.span(part).0;
+        let (start, stop) = tree.span(part);
         let (width, text) = match tree.node(part) {
             Node::Part(WordPart::Lit(lit))
                 if whole && lit.value.len() == 1 && tree.children(id).nth(1).is_none() =>
@@ -522,7 +522,7 @@ fn first_removed(lint: &Lint<'_, '_>, id: Id) -> Option<Edit> {
             }
             Node::Part(WordPart::Single(_)) => (2, "'"),
             Node::Part(WordPart::Double(_)) => return first_removed(lint, part),
-            _ => (1, ""),
+            _ => (tree.text((start, stop)).chars().next()?.len_utf8(), ""),
         };
         Some(Edit::head(start, width, text, lint.depth(part)))
     })

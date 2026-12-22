@@ -59,16 +59,21 @@ impl Edit {
         let at = self.at - usize::from(returns == Some(self.at));
         let (line, column) = tree.position(at);
         let width = self.width;
-        let (column, end_column, start, end) = match self.insertion {
-            Insertion::AfterEnd => (column, column + width, at, at + width),
-            Insertion::BeforeStart => (column.saturating_sub(width), column, at - width, at),
+        let replaced = match self.insertion {
+            Insertion::AfterEnd => (at, at + width),
+            Insertion::BeforeStart => (at - width, at),
+        };
+        let columns = tree.text(replaced).chars().count();
+        let (column, end_column) = match self.insertion {
+            Insertion::AfterEnd => (column, column + columns),
+            Insertion::BeforeStart => (column.saturating_sub(columns), column),
         };
         let escapes = if width == 0 && tree.in_backquotes(at) {
             tree.escapes_before(at)
         } else {
             0
         };
-        let (start, end) = (start - escapes, end - escapes);
+        let (start, end) = (replaced.0 - escapes, replaced.1 - escapes);
         Replacement {
             line,
             column,

@@ -614,6 +614,10 @@ impl Parser<'_> {
         let zsh = self.lang == Lang::Zsh;
         match self.rune() {
             '&' => self.take(Token::AndAnd),
+            '<' if self.wide && self.peek() != b'(' => {
+                "&".clone_into(&mut self.val);
+                Token::LitRedir
+            }
             '>' => match self.rune() {
                 '|' => self.take(Token::RdrAllClob),
                 '!' if zsh => self.take(Token::RdrAllClob),

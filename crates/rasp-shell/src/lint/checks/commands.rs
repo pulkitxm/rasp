@@ -324,7 +324,8 @@ fn dollar_form(tree: &Tree<'_>, id: Id) -> Option<&'static str> {
         .within(id)
         .any(|id| matches!(tree.node(id), Node::Comment(_)) && tree.span(id).1 + 1 >= stop);
     let nested = tree.in_backquotes(start) && tree.escapes_before(start) > 0;
-    if nested || changes || ends_in_comment {
+    let dollar = tree.text((0, start)).ends_with('$');
+    if nested || dollar || changes || ends_in_comment {
         return None;
     }
     Some(if inside.starts_with('(') { "$( " } else { "$(" })
