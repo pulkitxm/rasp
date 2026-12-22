@@ -287,7 +287,6 @@ impl KnipConfig {
             ignore_members: self.root.ignore_members.clone(),
             ignore_exports_used_in_file: self.root.ignore_exports_used_in_file,
             include_entry_exports: self.root.include_entry_exports,
-            paths: self.root.paths.clone(),
             plugins: self
                 .root
                 .plugins

@@ -256,6 +256,80 @@ pub(crate) fn script_source(path: &Path, source: &str) -> String {
     }
 }
 
+pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)> {
+    let allocator = Allocator::default();
+    let ret = Parser::new(&allocator, source, source_type(path)).parse();
+    let mut finder = AliasFinder { found: Vec::new() };
+    finder.visit_program(&ret.program);
+    finder.found
+}
+
+struct AliasFinder {
+    found: Vec<(String, String)>,
+}
+
+impl<'a> Visit<'a> for AliasFinder {
+    fn visit_object_property(&mut self, it: &oxc_ast::ast::ObjectProperty<'a>) {
+        if it.key.static_name().is_some_and(|name| name == "alias") {
+            match it.value.get_inner_expression() {
+                Expression::ObjectExpression(object) => {
+                    for (key, value) in properties(object) {
+                        self.found.extend(last_string(value).map(|v| (key, v)));
+                    }
+                }
+                Expression::ArrayExpression(items) => {
+                    for item in items.elements.iter().filter_map(|e| e.as_expression()) {
+                        let Expression::ObjectExpression(object) = item.get_inner_expression()
+                        else {
+                            continue;
+                        };
+                        let fields = properties(object);
+                        let field = |name: &str| {
+                            fields
+                                .iter()
+                                .find(|(key, _)| key == name)
+                                .and_then(|(_, value)| last_string(value))
+                        };
+                        self.found.extend(field("find").zip(field("replacement")));
+                    }
+                }
+                _ => {}
+            }
+        }
+        walk::walk_object_property(self, it);
+    }
+}
+
+fn properties<'e, 'a>(
+    object: &'e oxc_ast::ast::ObjectExpression<'a>,
+) -> Vec<(String, &'e Expression<'a>)> {
+    object
+        .properties
+        .iter()
+        .filter_map(|property| match property {
+            ObjectPropertyKind::ObjectProperty(p) => {
+                Some((p.key.static_name()?.as_str()?.to_owned(), &p.value))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn last_string(expression: &Expression<'_>) -> Option<String> {
+    let last = |arguments: &[Argument<'_>]| {
+        arguments
+            .iter()
+            .rev()
+            .filter_map(Argument::as_expression)
+            .find_map(last_string)
+    };
+    match expression.get_inner_expression() {
+        Expression::CallExpression(call) => last(&call.arguments),
+        Expression::NewExpression(new) => last(&new.arguments),
+        other => literal_specifier(other).map(|(value, _)| value),
+    }
+}
+
 fn line_starts(source: &str) -> Vec<u32> {
     let mut lines = vec![0];
     for (index, byte) in source.bytes().enumerate() {

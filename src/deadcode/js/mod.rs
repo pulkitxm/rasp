@@ -1447,6 +1447,45 @@ type Parsed = (
     Vec<(Target, Option<PathBuf>)>,
 );
 
+fn config_aliases(ws: &Ws) -> Vec<alias::Mapping> {
+    let patterns: BTreeSet<&String> = ws
+        .plugins
+        .iter()
+        .flat_map(|plugin| &plugin.config)
+        .filter(|pattern| !pattern.contains("**"))
+        .collect();
+    let patterns: Vec<String> = patterns.into_iter().cloned().collect();
+    let mut out = Vec::new();
+    for path in config_matches(&ws.dir, &patterns) {
+        if !is_script(&path) {
+            continue;
+        }
+        let dir = path.parent().unwrap_or(&ws.dir);
+        let source = crate::engine::read_text(&path).unwrap_or_default();
+        for (key, target) in parse::config_aliases(&path, &source) {
+            let key = key.trim_end_matches("/*").trim_end_matches('/');
+            let target = target
+                .trim_start_matches('/')
+                .trim_end_matches("/*")
+                .trim_end_matches('/');
+            let targets = |suffix: &str| {
+                [dir, ws.dir.as_path()].map(|base| absolute(base, &format!("{target}{suffix}")))
+            };
+            if let Some(exact) = key.strip_suffix('$') {
+                out.push(alias::Mapping::new(&ws.dir, exact, &targets("")));
+            } else if !key.is_empty() {
+                out.push(alias::Mapping::new(&ws.dir, key, &targets("")));
+                out.push(alias::Mapping::new(
+                    &ws.dir,
+                    &format!("{key}/*"),
+                    &targets("/*"),
+                ));
+            }
+        }
+    }
+    out
+}
+
 #[expect(
     clippy::case_sensitive_file_extension_comparisons,
     reason = "tsconfig names are lowercase by convention"
@@ -2096,17 +2135,18 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             .cloned(),
     );
 
-    let primary = resolver(root, &config.root.paths, true);
-    let fallback = resolver(root, &config.root.paths, false);
+    let primary = resolver(true);
+    let fallback = resolver(false);
     let mut mappings: Vec<alias::Mapping> = workspaces
         .iter()
         .flat_map(|ws| {
-            ws.plugins
-                .iter()
-                .flat_map(|plugin| &plugin.alias)
+            let plugins = ws.plugins.iter().flat_map(|plugin| &plugin.alias);
+            plugins
+                .chain(&ws.scope.paths)
                 .map(|(key, targets)| alias::Mapping::new(&ws.dir, key, targets))
         })
         .collect();
+    mappings.extend(workspaces.iter().flat_map(config_aliases));
     alias::sort(&mut mappings);
     let workspace_names: HashMap<String, usize> = workspaces
         .iter()
@@ -2853,24 +2893,7 @@ fn cycles(graph: &Graph<'_>) -> Vec<Issue> {
         .collect()
 }
 
-fn resolver(root: &Path, paths: &BTreeMap<String, Vec<String>>, types: bool) -> Resolver {
-    let alias = paths
-        .iter()
-        .map(|(key, targets)| {
-            let key = key.trim_end_matches("/*").to_owned();
-            let values = targets
-                .iter()
-                .map(|t| {
-                    oxc_resolver::AliasValue::Path(
-                        root.join(t.trim_end_matches("/*"))
-                            .to_string_lossy()
-                            .into_owned(),
-                    )
-                })
-                .collect();
-            (key, values)
-        })
-        .collect();
+fn resolver(types: bool) -> Resolver {
     let mut conditions: Vec<String> = Vec::new();
     if types {
         conditions.push("types".to_owned());
@@ -2920,7 +2943,6 @@ fn resolver(root: &Path, paths: &BTreeMap<String, Vec<String>>, types: bool) -> 
             vec!["module".into(), "main".into()]
         },
         condition_names: conditions,
-        alias,
         tsconfig: Some(TsconfigDiscovery::Auto),
         builtin_modules: true,
         ..ResolveOptions::default()
