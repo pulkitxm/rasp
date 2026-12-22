@@ -41,7 +41,9 @@ fn fingerprint(image: &Path) -> String {
 }
 
 pub(super) fn top(root: &Path) -> Option<&Path> {
-    root.ancestors().find(|dir| dir.join(".git").exists())
+    root.ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .filter(|dir| std::env::home_dir().is_none_or(|home| home != *dir))
 }
 
 #[derive(Debug, Clone)]

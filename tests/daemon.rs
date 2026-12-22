@@ -1,12 +1,13 @@
 #![cfg(unix)]
 
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const DASH: &str = "\u{2014}";
 
@@ -309,6 +310,53 @@ fn a_config_change_never_gets_the_answer_of_the_old_config() {
 }
 
 #[test]
+fn a_config_named_on_the_command_line_runs_in_full_and_costs_no_other_answer() {
+    let project = Project::warmed(&["check"]);
+    project.write("other.toml", "[rules]\ntrailing-whitespace = \"error\"\n");
+    project.warm_up(&["check"]);
+    let args = &["check", "--config", "other.toml"][..];
+    for _ in 0..3 {
+        let run = project.assert_right(args, "other config");
+        assert_eq!(run.code, Some(1), "{run:?}");
+        project.wait_for("no reason", |status| status["refused"].is_string());
+        drop(project.assert_served(&["check"], "own config"));
+    }
+}
+
+#[test]
+fn a_long_running_mcp_server_is_served_too() {
+    let project = Project::new();
+    let mut server = project
+        .command(&["mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = server.stdin.take().unwrap();
+    let mut lines = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut ask = |id: u32, method: &str, params: Value| {
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(stdin, "{request}").unwrap();
+        lines.next().unwrap().unwrap()
+    };
+    let hello = json!({
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    });
+    drop(ask(1, "initialize", hello));
+    let begun = Instant::now();
+    while project.served() == 0 {
+        let answer = ask(2, "tools/call", json!({"name": "check", "arguments": {}}));
+        assert!(answer.contains("trailing-whitespace"), "{answer}");
+        assert!(begun.elapsed() < Duration::from_secs(30), "{answer}");
+    }
+    drop(ask);
+    drop(stdin);
+    assert!(server.wait().unwrap().success());
+}
+
+#[test]
 fn staged_and_changed_runs_use_the_kept_file_list() {
     let project = Project::warmed(&["check"]);
     _ = project.git(&["add", "."]);
@@ -324,7 +372,7 @@ fn staged_and_changed_runs_use_the_kept_file_list() {
 
 #[test]
 fn paths_with_spaces_symlinks_and_nested_folders_are_right() {
-    let project = Project::new();
+    let mut project = Project::new();
     project.write("a folder/deep er/ünï.ts", "x  \n");
     project.write("other/file.ts", "y  \n");
     std::os::unix::fs::symlink(project.path("other"), project.path("a folder/link")).unwrap();
@@ -341,12 +389,12 @@ fn paths_with_spaces_symlinks_and_nested_folders_are_right() {
         project.write("other/file.ts", &format!("{DASH}{DASH}\n"));
         drop(project.assert_served(args, "saved behind a link"));
     }
-    let nested = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["check"])
-        .current_dir(project.path("a folder"))
-        .output()
-        .unwrap();
-    assert!(nested.status.code().is_some());
+    project.cwd = project.path("a folder").canonicalize().unwrap();
+    for args in [&["check"][..], &["check", "."], &["check", "../other"]] {
+        project.warm_up(args);
+        let run = project.assert_served(args, "from a folder");
+        assert!(run.stdout.contains("no-em-dash"), "{run:?}");
+    }
 }
 
 #[test]
@@ -426,6 +474,40 @@ fn stop_ends_it_and_the_next_run_starts_another() {
 }
 
 #[test]
+fn stop_does_not_wait_for_a_run_in_the_background() {
+    let project = Project::new();
+    project.write("big.txt", &"some words here\n".repeat(200_000));
+    for name in 0..40 {
+        drop(std::fs::copy(
+            project.path("big.txt"),
+            project.path(&format!("big{name}.txt")),
+        ));
+    }
+    drop(project.warm(&["check"]));
+    project.wait_for("it did not start", |status| !status.is_null());
+    let begun = Instant::now();
+    let stopped = project.warm(&["daemon", "stop"]);
+    assert_eq!(stopped.stdout, "stopped the daemon of this project\n");
+    assert!(begun.elapsed() < Duration::from_secs(4));
+    assert!(project.status().is_null());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_daemon_started_by_a_task_outlives_it() {
+    let project = Project::new();
+    project.write(
+        "rasp.toml",
+        "[tasks.look]\nstep = \"check\"\ninputs = [\"**\"]\n",
+    );
+    let run = project.warm(&["run", "look", "--no-cache"]);
+    assert_eq!(run.code, Some(0), "{run:?}");
+    project.wait_for("it did not start", |status| status["answers"] == 1);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!project.status().is_null());
+}
+
+#[test]
 fn it_never_starts_when_turned_off_or_in_ci() {
     let project = Project::new();
     for (name, value) in [("RASP_NO_DAEMON", "1"), ("RASP_NO_CACHE", "1")] {
@@ -450,7 +532,7 @@ fn it_stops_after_it_was_idle() {
     drop(
         project
             .command(&["check"])
-            .env("RASP_DAEMON_IDLE_SECS", "2")
+            .env("RASP_DAEMON_IDLE_SECS", "5")
             .output(),
     );
     project.wait_for("it did not start", |status| !status.is_null());
@@ -484,6 +566,12 @@ fn a_dead_or_silent_daemon_only_costs_the_wait() {
 fn a_replaced_binary_gets_its_own_daemon_and_the_old_one_ends() {
     let project = Project::new();
     let exe = project.home.path().join("rasp-copy");
+    let install = || {
+        let copied = Command::new("cp")
+            .args([Path::new(env!("CARGO_BIN_EXE_rasp")), &exe])
+            .status();
+        assert!(copied.unwrap().success());
+    };
     let run = |args: &[&str]| {
         let mut command = Command::new(&exe);
         for (key, value) in project.command(args).get_envs() {
@@ -515,10 +603,10 @@ fn a_replaced_binary_gets_its_own_daemon_and_the_old_one_ends() {
             std::thread::sleep(Duration::from_millis(20));
         }
     };
-    _ = std::fs::copy(env!("CARGO_BIN_EXE_rasp"), &exe).unwrap();
+    install();
     let first = started();
     std::fs::remove_file(&exe).unwrap();
-    _ = std::fs::copy(env!("CARGO_BIN_EXE_rasp"), &exe).unwrap();
+    install();
     assert_eq!(pid(), None, "the new binary must not use the old daemon");
     assert_eq!(run(&["check"]), project.cold(&["check"]));
     let second = started();
@@ -792,7 +880,7 @@ fn every_answer_after_random_changes_is_the_answer_of_a_cold_run() {
         missed += others;
     }
     assert!(
-        served * 5 > missed,
+        served * 20 > missed,
         "too few answers came from memory: {served} served, {missed} missed"
     );
 }

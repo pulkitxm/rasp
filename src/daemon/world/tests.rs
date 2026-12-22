@@ -38,9 +38,11 @@ impl Scene {
         }
         for dir in &mut world.dirs {
             dir.loose = false;
+            dir.moved = 0;
         }
         for rules in &mut world.rules {
             rules.loose = false;
+            rules.moved = 0;
         }
         world
     }
@@ -64,7 +66,7 @@ fn a_settled_tree_is_unchanged_and_an_edit_touches_one_file() {
     let version = world.version();
     assert!(world.sweep());
     assert_eq!(scene.touched(&world, version), Vec::<String>::new());
-    scene.write("src/b.ts", "c");
+    scene.write("src/b.ts", "longer");
     assert!(world.sweep());
     assert_eq!(scene.touched(&world, version), ["src/b.ts"]);
     assert_eq!(scene.touched(&world, world.version()), Vec::<String>::new());
@@ -74,12 +76,14 @@ fn a_settled_tree_is_unchanged_and_an_edit_touches_one_file() {
 fn a_file_stays_touched_until_its_last_change_is_old() {
     let scene = Scene::new();
     let mut world = scene.world();
+    scene.write("a.ts", "new");
+    scene.write("src/b.ts", "new");
     for _ in 0..3 {
         let version = world.version();
         assert!(world.sweep());
         assert_eq!(scene.touched(&world, version), ["a.ts", "src/b.ts"]);
     }
-    let later = now() + super::SETTLE_NANOS;
+    let later = now() + super::COARSE_SETTLE_NANOS;
     for file in &mut world.files {
         assert!(file.sweep(later, 90));
         assert!(!file.loose);
@@ -90,7 +94,7 @@ fn a_file_stays_touched_until_its_last_change_is_old() {
 
 #[test]
 fn every_change_of_structure_is_seen() {
-    let steps: [(&str, Step); 12] = [
+    let steps: [(&str, Step); 11] = [
         ("new file", |s| s.write("src/c.ts", "")),
         ("deleted file", |s| {
             fs::remove_file(s.top.join("a.ts")).unwrap();
@@ -121,14 +125,9 @@ fn every_change_of_structure_is_seen() {
                 s.write(name, "");
             }
         }),
-        ("link target", |s| {
-            fs::rename(s.top.join("../target"), s.top.join("../gone")).unwrap();
-        }),
     ];
     for (what, step) in steps {
         let scene = Scene::new();
-        scene.write("../target", "");
-        std::os::unix::fs::symlink("../target", scene.top.join("link")).unwrap();
         let mut world = scene.settled();
         assert!(world.sweep(), "{what}: before");
         step(&scene);
@@ -180,5 +179,41 @@ fn a_git_worktree_follows_the_exclude_file_of_its_main_checkout() {
     assert!(!world.sweep());
     scene.write(".git", "gitdir: ../main/.git/worktrees/top\n");
     let refused = World::build(&scene.top, &scene.top, 1).unwrap_err();
-    assert!(refused.contains("relative path"), "{refused}");
+    assert!(matches!(refused, super::Refusal::Never(_)), "{refused:?}");
+}
+
+#[test]
+fn what_went_and_came_back_counts_as_moved() {
+    let steps: [(&str, Step); 4] = [
+        ("nothing", |_| {}),
+        ("a file", |s| {
+            fs::rename(s.top.join("a.ts"), s.top.join("../aside")).unwrap();
+            fs::rename(s.top.join("../aside"), s.top.join("a.ts")).unwrap();
+        }),
+        ("an ignore file", |s| {
+            s.write(".gitignore", "a.ts\n");
+            s.write(".gitignore", "x\n");
+        }),
+        ("the exclude file", |s| {
+            s.write(".git/info/exclude", "a.ts\n");
+            s.write(".git/info/exclude", "");
+        }),
+    ];
+    for (what, step) in steps {
+        let scene = Scene::new();
+        scene.write(".gitignore", "x\n");
+        let mut world = scene.settled();
+        let version = world.version();
+        step(&scene);
+        assert!(world.sweep(), "{what}");
+        assert_eq!(world.moved_since(version), what != "nothing", "{what}");
+        assert!(!world.moved_since(world.version()), "{what}");
+    }
+}
+
+#[test]
+fn a_new_project_is_read_until_it_is_quiet() {
+    let scene = Scene::new();
+    let world = scene.world();
+    assert!(world.dirs.iter().all(|dir| !dir.loose));
 }

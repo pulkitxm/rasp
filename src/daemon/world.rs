@@ -4,7 +4,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nix::libc::{dev_t, ino_t, off_t};
 use nix::sys::stat::{FileStat, SFlag, lstat, stat};
@@ -13,12 +13,15 @@ use twox_hash::XxHash3_128;
 
 use crate::engine;
 
-const SETTLE_NANOS: i64 = 2_000_000_000;
+const SECOND: i64 = 1_000_000_000;
+const SETTLE_NANOS: i64 = 200_000_000;
+const COARSE_SETTLE_NANOS: i64 = 2 * SECOND;
+const SETTLE: Duration = Duration::from_millis(220);
 const MAX_ENTRIES: usize = 500_000;
 const MAX_THREADS: usize = 8;
 const PER_THREAD: usize = 2_000;
 const PER_TURN: usize = 256;
-const BUILD_ATTEMPTS: usize = 3;
+const BUILD_ATTEMPTS: usize = 4;
 const IGNORE_FILES: [&str; 3] = [".gitignore", ".ignore", ".raspignore"];
 const PROBED_FILES: [&str; 2] = ["package.json", "pyvenv.cfg"];
 
@@ -47,7 +50,12 @@ impl Stamp {
     }
 
     const fn loose(&self, now: i64) -> bool {
-        now.saturating_sub(self.changed) < SETTLE_NANOS
+        let settle = if self.changed % SECOND == 0 {
+            COARSE_SETTLE_NANOS
+        } else {
+            SETTLE_NANOS
+        };
+        now.saturating_sub(self.changed) < settle
     }
 }
 
@@ -118,6 +126,7 @@ struct Dir {
     path: Box<CStr>,
     stamp: Stamp,
     loose: bool,
+    moved: u64,
     listing: u128,
 }
 
@@ -129,6 +138,7 @@ impl Dir {
             path: raw(at)?,
             stamp,
             loose: stamp.loose(now),
+            moved: 0,
             listing: listing(at, visit)?,
         })
     }
@@ -138,7 +148,7 @@ impl Dir {
         path.strip_prefix(".").unwrap_or(path)
     }
 
-    fn sweep(&mut self, now: i64) -> bool {
+    fn sweep(&mut self, now: i64, version: u64) -> bool {
         let Ok(meta) = stat(&*self.path) else {
             return false;
         };
@@ -146,6 +156,7 @@ impl Dir {
         if self.loose || stamp != self.stamp {
             self.stamp = stamp;
             self.loose = stamp.loose(now);
+            self.moved = version;
             return listing(plain(&self.path), &mut |_| {}) == Some(self.listing);
         }
         true
@@ -190,17 +201,16 @@ fn kind(file_type: std::fs::FileType) -> u8 {
 struct Link {
     path: Box<Path>,
     stamp: Stamp,
-    target: u8,
+    target: Option<Stamp>,
 }
 
 impl Link {
     fn read(path: &Path) -> Option<Self> {
         let stamp = Stamp::of(&lstat(path).ok()?);
-        let target = std::fs::metadata(path).map_or(b'-', |meta| kind(meta.file_type()));
         Some(Self {
             path: path.into(),
             stamp,
-            target,
+            target: Stamp::at(path),
         })
     }
 
@@ -214,6 +224,7 @@ struct Rules {
     path: Box<Path>,
     stamp: Option<Stamp>,
     loose: bool,
+    moved: u64,
     content: Option<u128>,
 }
 
@@ -223,6 +234,7 @@ impl Rules {
         Self {
             stamp,
             loose: stamp.is_some_and(|stamp| stamp.loose(now)),
+            moved: 0,
             content: Self::content(&path),
             path: path.into(),
         }
@@ -234,11 +246,12 @@ impl Rules {
             .map(|bytes| XxHash3_128::oneshot(&bytes))
     }
 
-    fn sweep(&mut self, now: i64) -> bool {
+    fn sweep(&mut self, now: i64, version: u64) -> bool {
         let stamp = Stamp::at(&self.path);
         if self.loose || stamp != self.stamp {
             self.stamp = stamp;
             self.loose = stamp.is_some_and(|stamp| stamp.loose(now));
+            self.moved = version;
             return Self::content(&self.path) == self.content;
         }
         true
@@ -267,8 +280,8 @@ impl Tracked {
         }
     }
 
-    fn sweep(&mut self, now: i64) -> bool {
-        if self.index.sweep(now) {
+    fn sweep(&mut self, now: i64, version: u64) -> bool {
+        if self.index.sweep(now, version) {
             return true;
         }
         self.index.content = Rules::content(&self.index.path);
@@ -276,15 +289,20 @@ impl Tracked {
     }
 }
 
+#[derive(Debug)]
+pub(super) enum Refusal {
+    Moving,
+    Never(String),
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Tree {
     files: Vec<PathBuf>,
     dirs: Vec<PathBuf>,
-    links: Vec<PathBuf>,
 }
 
 impl Tree {
-    fn walk(top: &Path, base: &Path) -> Result<Self, String> {
+    fn walk(top: &Path, base: &Path) -> Result<Self, Refusal> {
         let tree = Mutex::new(Self::default());
         let failure = Mutex::new(None);
         let fail = |reason: String| {
@@ -331,7 +349,6 @@ impl Tree {
                     match kind(file_type) {
                         b'd' => tree.dirs.push(path),
                         b'f' => tree.files.push(path),
-                        b'l' => tree.links.push(path),
                         _ => {}
                     }
                     if tree.files.len() + tree.dirs.len() > MAX_ENTRIES {
@@ -343,12 +360,11 @@ impl Tree {
                 })
             });
         if let Some(reason) = failure.into_inner().unwrap_or_default() {
-            return Err(reason);
+            return Err(Refusal::Never(reason));
         }
-        let mut tree = tree.into_inner().map_err(|error| error.to_string())?;
+        let mut tree = tree.into_inner().map_err(|_| Refusal::Moving)?;
         tree.files.sort_unstable();
         tree.dirs.sort_unstable();
-        tree.links.sort_unstable();
         Ok(tree)
     }
 }
@@ -367,28 +383,33 @@ pub(super) struct World {
 }
 
 impl World {
-    pub(super) fn build(top: &Path, base: &Path, version: u64) -> Result<Self, String> {
+    pub(super) fn build(top: &Path, base: &Path, version: u64) -> Result<Self, Refusal> {
         for _ in 0..BUILD_ATTEMPTS {
             let tree = Tree::walk(top, base)?;
-            let Some(world) = Self::stamp(top, base, version, &tree)? else {
+            let Some(mut world) = Self::stamp(top, base, version, &tree)? else {
                 continue;
             };
-            if Tree::walk(top, base)? == tree {
+            let version = world.version;
+            if Tree::walk(top, base)? == tree && world.sweep() && !world.moved_since(version) {
                 return Ok(world);
             }
+            std::thread::sleep(SETTLE);
         }
-        Err("the project changed while it was read".to_owned())
+        Err(Refusal::Moving)
     }
 
-    fn stamp(top: &Path, base: &Path, version: u64, tree: &Tree) -> Result<Option<Self>, String> {
+    fn stamp(top: &Path, base: &Path, version: u64, tree: &Tree) -> Result<Option<Self>, Refusal> {
         let now = now();
         let Some(identity) = identity(top) else {
+            return Ok(None);
+        };
+        let Some(Stamp { device, .. }) = Stamp::at(top) else {
             return Ok(None);
         };
         let mut rules = Vec::new();
         let mut dirs = Vec::with_capacity(tree.dirs.len());
         let mut tracked = Vec::new();
-        let mut links = Vec::with_capacity(tree.links.len());
+        let mut links = Vec::new();
         for path in &tree.dirs {
             let mut named = Vec::new();
             let mut git = false;
@@ -405,6 +426,12 @@ impl World {
             let Some(dir) = dir else {
                 return Ok(None);
             };
+            if dir.stamp.device != device {
+                return Err(Refusal::Never(format!(
+                    "another file system is mounted at {}",
+                    path.display()
+                )));
+            }
             links.extend(
                 probed
                     .iter()
@@ -439,12 +466,6 @@ impl World {
         let Some(files) = files else {
             return Ok(None);
         };
-        for path in &tree.links {
-            let Some(link) = Link::read(path) else {
-                return Ok(None);
-            };
-            links.push(link);
-        }
         Ok(Some(Self {
             top: top.to_path_buf(),
             base: base.to_path_buf(),
@@ -481,9 +502,12 @@ impl World {
         {
             return false;
         }
-        let still = self.rules.iter_mut().all(|rules| rules.sweep(now))
+        let still = self.rules.iter_mut().all(|rules| rules.sweep(now, version))
             && self.links.iter().all(Link::sweep)
-            && self.tracked.iter_mut().all(|tracked| tracked.sweep(now));
+            && self
+                .tracked
+                .iter_mut()
+                .all(|tracked| tracked.sweep(now, version));
         if !still {
             return false;
         }
@@ -498,7 +522,7 @@ impl World {
         let run = || {
             while !moved.load(Ordering::Relaxed) {
                 let same = if let Some(dirs) = turn(&dirs) {
-                    dirs.iter_mut().all(|dir| dir.sweep(now))
+                    dirs.iter_mut().all(|dir| dir.sweep(now, version))
                 } else if let Some(files) = turn(&files) {
                     files.iter_mut().all(|file| file.sweep(now, version))
                 } else {
@@ -547,6 +571,15 @@ impl World {
             .map(|(index, _)| index)
     }
 
+    pub(super) fn moved_since(&self, version: u64) -> bool {
+        self.dirs.iter().any(|dir| dir.moved > version)
+            || self
+                .rules
+                .iter()
+                .chain(self.tracked.iter().map(|tracked| &tracked.index))
+                .any(|rules| rules.moved > version)
+    }
+
     pub(super) fn path(&self, index: usize) -> Option<PathBuf> {
         self.files
             .get(index)
@@ -566,7 +599,7 @@ fn absolute(top: &Path, base: &Path, path: &Path) -> PathBuf {
     }
 }
 
-fn exclude_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
+fn exclude_files(dir: &Path) -> Result<Vec<PathBuf>, Refusal> {
     let git = dir.join(".git");
     if !git.is_file() {
         return Ok(vec![git.join("info/exclude")]);
@@ -582,7 +615,9 @@ fn exclude_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
         let link = dir.join(target).join("commondir");
         if target.is_relative() {
             if link.exists() {
-                return Err("the git worktree is linked with a relative path".to_owned());
+                return Err(Refusal::Never(
+                    "the git worktree is linked with a relative path".to_owned(),
+                ));
             }
             return Ok(found);
         }

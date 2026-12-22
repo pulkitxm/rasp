@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::process_tree::ProcessTree;
 
-const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
+pub(crate) const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
 pub(crate) fn rasp() -> std::io::Result<Command> {
     let mut command = Command::new(std::env::current_exe()?);

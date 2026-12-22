@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::Read as _;
+use std::io::Read;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
@@ -8,13 +8,13 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use notify::Watcher as _;
 use serde_json::value::RawValue;
 
 use super::place::{self, Place};
 use super::wire::{self, Ask, Job, Reply, Shadow, Status};
-use super::world::{self, World};
+use super::world::{self, Refusal, World};
 
 const MAX_ANSWERS: usize = 8;
 const MAX_CHANGED: usize = 1_000;
@@ -22,13 +22,18 @@ const RENEW_ABOVE: usize = 32;
 const QUIET: Duration = Duration::from_millis(150);
 const LONGEST_WAIT: Duration = Duration::from_secs(2);
 const REST: u32 = 4;
+const MOST_REST: u32 = 5;
 const TICK: Duration = Duration::from_secs(15);
 const IDLE: Duration = Duration::from_mins(30);
 const FORGET: Duration = Duration::from_mins(15);
+const OTHER_CONFIG: &str = "the settings are not the ones of the project folder";
 const OUTSIDE: &str = "an ignore file brings back files that git ignores";
 const FAILED: &str = "the run in the background failed or printed a warning";
 const REQUEST: Duration = Duration::from_secs(5);
 const SHADOW: Duration = Duration::from_mins(5);
+const REFUSED: Duration = Duration::from_mins(5);
+const MAX_ANSWER: u64 = 32 << 20;
+const MOVING: &str = "the project keeps changing";
 
 enum Event {
     Want(Box<Job>),
@@ -54,6 +59,7 @@ enum Kept {
     Wanted,
     Answer(Base),
     Failed(u64),
+    OtherConfig,
     Outside,
 }
 
@@ -66,8 +72,11 @@ struct Known {
 struct State {
     world: Option<World>,
     refused: Option<String>,
+    refused_until: Option<Instant>,
     version: u64,
     swept: Option<Instant>,
+    pace: Duration,
+    overdue: bool,
     known: Vec<Known>,
     asked: Instant,
     served: u64,
@@ -87,6 +96,7 @@ impl State {
         if world.sweep() {
             self.version = world.version();
             self.swept = Some(begun);
+            self.pace = begun.elapsed();
             return true;
         }
         self.forget_world();
@@ -107,6 +117,9 @@ impl State {
         let now = Instant::now();
         if let Some(known) = self.known.iter_mut().find(|known| known.job == job) {
             known.used = now;
+            if matches!(known.kept, Kept::OtherConfig) {
+                known.kept = Kept::Wanted;
+            }
             return;
         }
         if self.known.len() >= MAX_ANSWERS
@@ -151,6 +164,7 @@ struct Server {
     state: Mutex<State>,
     events: Mutex<Sender<Event>>,
     signalled: AtomicBool,
+    stopping: AtomicBool,
 }
 
 impl Server {
@@ -174,12 +188,22 @@ impl Server {
         match wire::receive(stream)? {
             Ask::Status => wire::send(stream, &Reply::<()>::Status(self.status())),
             Ask::Stop => {
+                self.stopping.store(true, Ordering::SeqCst);
                 wire::send(stream, &Reply::<()>::Stopping)?;
                 self.tell(Event::Quit);
                 Ok(())
             }
-            Ask::Check { job, top, only } => {
-                let line = self.check(&job, top, only, arrived)?;
+            Ask::Check {
+                job,
+                top,
+                only,
+                patience,
+            } => {
+                let line = if self.state().pace < patience {
+                    self.check(&job, top, only, arrived)?
+                } else {
+                    None
+                };
                 let missed = line.is_none();
                 match line {
                     Some(line) => std::io::Write::write_all(&mut &*stream, &line)?,
@@ -214,7 +238,11 @@ impl Server {
         } else {
             state.missed += 1;
         }
+        let overdue = std::mem::take(&mut state.overdue);
         drop(state);
+        if overdue {
+            self.tell(Event::Moved);
+        }
         Ok(found)
     }
 
@@ -228,7 +256,12 @@ impl Server {
         if !state.known.iter().any(held) || !state.sweep(arrived) {
             return Ok(None);
         }
-        let State { world, known, .. } = state;
+        let State {
+            world,
+            known,
+            overdue,
+            ..
+        } = state;
         let (Some(world), Some(known)) = (world, known.iter_mut().find(|known| held(known))) else {
             return Ok(None);
         };
@@ -250,6 +283,9 @@ impl Server {
                 .take(MAX_CHANGED + 1)
                 .filter_map(|index| world.path(index))
                 .collect();
+            if changed.len() > RENEW_ABOVE {
+                *overdue = true;
+            }
             if changed.len() > MAX_CHANGED {
                 return Ok(None);
             }
@@ -280,6 +316,7 @@ impl Server {
             watching: state.watching,
             refused: state.refused.clone().or_else(|| {
                 state.known.iter().find_map(|known| match known.kept {
+                    Kept::OtherConfig => Some(OTHER_CONFIG.to_owned()),
                     Kept::Outside => Some(OUTSIDE.to_owned()),
                     Kept::Failed(_) => Some(FAILED.to_owned()),
                     Kept::Wanted | Kept::Answer(_) => None,
@@ -301,7 +338,8 @@ impl Server {
         let mut burst: Option<Burst> = None;
         let mut urgent = false;
         let mut stale = false;
-        loop {
+        let mut again = 0;
+        while !self.stopping.load(Ordering::SeqCst) {
             let now = Instant::now();
             let due = match &burst {
                 _ if urgent => now,
@@ -341,7 +379,8 @@ impl Server {
             urgent = false;
             stale = true;
             burst = self.renew(&mut watcher, RENEW_ABOVE);
-            rest_until = Instant::now() + now.elapsed() * REST;
+            again = if burst.is_some() { again + 1 } else { 0 };
+            rest_until = Instant::now() + now.elapsed() * (REST << again.min(MOST_REST));
             if self.outdated() {
                 return;
             }
@@ -367,6 +406,12 @@ impl Server {
     ) -> bool {
         let mut state = self.state();
         if !state.sweep(Instant::now()) {
+            if state
+                .refused_until
+                .is_some_and(|until| Instant::now() < until)
+            {
+                return false;
+            }
             let version = state.version + 1;
             drop(state);
             let built = World::build(&self.top, Path::new(""), version);
@@ -376,13 +421,20 @@ impl Server {
                     *watcher = self.watch(&world);
                     state.watching = watcher.is_some();
                     state.refused = None;
-                    state.version = version;
+                    state.refused_until = None;
+                    state.version = world.version();
                     state.world = Some(world);
                 }
-                Err(reason) => {
+                Err(refusal) => {
                     *watcher = None;
                     state.watching = false;
+                    state.version = version;
+                    let Refusal::Never(reason) = refusal else {
+                        state.refused = Some(MOVING.to_owned());
+                        return true;
+                    };
                     state.refused = Some(reason);
+                    state.refused_until = Some(Instant::now() + REFUSED);
                     return false;
                 }
             }
@@ -397,7 +449,7 @@ impl Server {
             .iter()
             .filter(|known| match &known.kept {
                 Kept::Wanted => true,
-                Kept::Outside => false,
+                Kept::OtherConfig | Kept::Outside => false,
                 Kept::Failed(version) => world.touched_since(*version).next().is_some(),
                 Kept::Answer(base) => {
                     world
@@ -412,7 +464,10 @@ impl Server {
             .collect();
         drop(state);
         for job in jobs {
-            if !self.keep(&job, shadow(&job), version) {
+            if self.stopping.load(Ordering::SeqCst) {
+                return false;
+            }
+            if !self.keep(&job, self.shadow(&job), version) {
                 return true;
             }
         }
@@ -424,9 +479,17 @@ impl Server {
         if !state.sweep(Instant::now()) {
             return false;
         }
+        if state
+            .world
+            .as_ref()
+            .is_some_and(|world| world.moved_since(version))
+        {
+            return false;
+        }
         let State { world, known, .. } = &mut *state;
         let kept = match (shadow, world) {
-            (Ok(shadow), Some(world)) if shadow.key == job.key => {
+            (Ok(shadow), _) if shadow.key != job.key => Kept::OtherConfig,
+            (Ok(shadow), Some(world)) => {
                 base(shadow, world, version).map_or(Kept::Outside, Kept::Answer)
             }
             _ => Kept::Failed(version),
@@ -438,8 +501,49 @@ impl Server {
         true
     }
 
+    fn shadow(&self, job: &Job) -> Result<Shadow<Box<RawValue>>> {
+        let mut child = crate::child::rasp()?
+            .args(["daemon", "shadow"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (stdin, stdout, stderr) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let output = std::thread::scope(|scope| {
+            let noise = scope.spawn(move || read(stderr));
+            let answer = scope.spawn(move || read(stdout));
+            drop(stdin.map(|stdin| serde_json::to_writer(stdin, job)));
+            let begun = Instant::now();
+            while !answer.is_finished()
+                && begun.elapsed() < SHADOW
+                && !self.stopping.load(Ordering::SeqCst)
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if !answer.is_finished() {
+                drop(child.kill());
+            }
+            (child.wait(), answer.join(), noise.join())
+        });
+        let (Ok(status), Ok(answer), Ok(noise)) = output else {
+            bail!("the shadow run failed");
+        };
+        if !status.success() || !noise.is_empty() {
+            bail!("the shadow run failed or warned");
+        }
+        let answer: Shadow<Box<RawValue>> = serde_json::from_slice(&answer)?;
+        if answer.build != place::build() {
+            bail!("the shadow ran another build");
+        }
+        Ok(answer)
+    }
+
     fn watch(self: &Arc<Self>, world: &World) -> Option<notify::RecommendedWatcher> {
         let server = Arc::clone(self);
+        if world.dirs().count() > watches() {
+            return None;
+        }
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
                 if !event.is_ok_and(|event| event.kind.is_access())
@@ -480,50 +584,19 @@ fn base(shadow: Shadow<Box<RawValue>>, world: &World, version: u64) -> Option<Ba
     })
 }
 
-fn shadow(job: &Job) -> Result<Shadow<Box<RawValue>>> {
-    let mut command = crate::child::rasp()?;
-    let mut child = command
-        .args(["daemon", "shadow"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    if let Some(stdin) = child.stdin.take() {
-        serde_json::to_writer(stdin, job)?;
+fn watches() -> usize {
+    std::fs::read_to_string("/proc/sys/fs/inotify/max_user_watches")
+        .ok()
+        .and_then(|most| most.trim().parse::<usize>().ok())
+        .map_or(usize::MAX, |most| most / 4)
+}
+
+fn read(pipe: Option<impl Read>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if let Some(pipe) = pipe {
+        drop(pipe.take(MAX_ANSWER).read_to_end(&mut bytes));
     }
-    let mut stderr = child.stderr.take().context("no stderr")?;
-    let mut stdout = child.stdout.take().context("no stdout")?;
-    let output = std::thread::scope(|scope| {
-        let noise = scope.spawn(move || {
-            let mut noise = Vec::new();
-            drop(stderr.read_to_end(&mut noise));
-            noise
-        });
-        let answer = scope.spawn(move || {
-            let mut answer = Vec::new();
-            drop(stdout.read_to_end(&mut answer));
-            answer
-        });
-        let begun = Instant::now();
-        while !answer.is_finished() && begun.elapsed() < SHADOW {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        if !answer.is_finished() {
-            drop(child.kill());
-        }
-        (child.wait(), answer.join(), noise.join())
-    });
-    let (Ok(status), Ok(answer), Ok(noise)) = output else {
-        bail!("the shadow run failed");
-    };
-    if !status.success() || !noise.is_empty() {
-        bail!("the shadow run failed or warned");
-    }
-    let answer: Shadow<Box<RawValue>> = serde_json::from_slice(&answer)?;
-    if answer.build != place::build() {
-        bail!("the shadow ran another build");
-    }
-    Ok(answer)
+    bytes
 }
 
 pub(super) fn serve() -> Result<ExitCode> {
@@ -558,7 +631,10 @@ pub(super) fn serve() -> Result<ExitCode> {
             world: None,
             refused: None,
             version: 0,
+            refused_until: None,
             swept: None,
+            pace: Duration::ZERO,
+            overdue: false,
             known: Vec::new(),
             asked: now,
             served: 0,
@@ -567,6 +643,7 @@ pub(super) fn serve() -> Result<ExitCode> {
         }),
         events: Mutex::new(sender),
         signalled: AtomicBool::new(false),
+        stopping: AtomicBool::new(false),
     });
     if let Some(job) = first {
         server.tell(Event::Want(Box::new(job)));
@@ -574,7 +651,11 @@ pub(super) fn serve() -> Result<ExitCode> {
     drop(std::thread::spawn({
         let server = Arc::clone(&server);
         move || {
-            for stream in listener.incoming().filter_map(Result::ok) {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else {
+                    std::thread::sleep(QUIET);
+                    continue;
+                };
                 let server = Arc::clone(&server);
                 drop(std::thread::spawn(move || drop(server.answer(&stream))));
             }
@@ -623,3 +704,6 @@ fn remote(top: &Path) -> bool {
             .contains(&stats.filesystem_type_name())
     })
 }
+
+#[cfg(test)]
+mod tests;

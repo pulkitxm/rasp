@@ -24,13 +24,22 @@ pub(crate) use client::{check, stop};
 pub(crate) use crate::engine::run as check;
 
 #[cfg(not(unix))]
-pub(crate) const fn stop(_root: &std::path::Path) -> usize {
-    0
+pub(crate) const fn stop(_root: &std::path::Path) -> Stopped {
+    Stopped::NoneRan
 }
 
 #[cfg(unix)]
 fn setting(variable: &str) -> Option<u64> {
     std::env::var(variable).ok()?.parse().ok()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stopped {
+    NoneRan,
+    #[cfg(unix)]
+    Ended,
+    #[cfg(unix)]
+    StillRuns,
 }
 
 #[derive(Debug, Subcommand)]
@@ -56,12 +65,16 @@ pub(crate) fn command(command: &DaemonCommand) -> Result<ExitCode> {
             let root = std::env::current_dir()?.canonicalize()?;
             let stopped = stop(&root);
             let mut out = std::io::stdout().lock();
-            if stopped == 0 {
-                writeln!(out, "no daemon was running for this project")?;
-            } else {
-                writeln!(out, "stopped the daemon of this project")?;
-            }
-            Ok(ExitCode::SUCCESS)
+            writeln!(
+                out,
+                "{}",
+                match stopped {
+                    Stopped::NoneRan => "no daemon was running for this project",
+                    Stopped::Ended => "stopped the daemon of this project",
+                    Stopped::StillRuns => "the daemon of this project is busy and stops soon",
+                }
+            )?;
+            Ok(ExitCode::from(u8::from(stopped == Stopped::StillRuns)))
         }
         DaemonCommand::Serve => server::serve(),
         DaemonCommand::Shadow => shadow::run(),

@@ -2,11 +2,11 @@ use std::io::Write as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 
+use super::Stopped;
 use super::place::{self, Place};
 use super::wire::{self, Ask, Job, Reply, Status};
 use super::world;
@@ -17,24 +17,25 @@ const PATIENCE: Duration = Duration::from_millis(250);
 const WORTH_KEEPING: Duration = Duration::from_millis(60);
 const STOPPING: Duration = Duration::from_secs(5);
 
-static ASKED: OnceLock<UnixStream> = OnceLock::new();
-
 pub(crate) fn check(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
     let started = Instant::now();
     let Some((top, place)) = daemon_for(request) else {
         return engine::run(request, progress);
     };
+    let mut waiting = None;
     let running = match ask(request, top, &place) {
-        Ok(reply) => {
+        Ok((reply, stream)) => {
             if let Some(mut outcome) = finish(request, reply)? {
                 outcome.duration = started.elapsed();
                 return Ok(outcome);
             }
+            waiting = Some(stream);
             true
         }
         Err(_) => UnixStream::connect(&place.socket).is_ok(),
     };
     let outcome = engine::run(request, progress)?;
+    drop(waiting);
     if !running && worth_keeping(outcome.duration) {
         drop(start(top, request));
     }
@@ -65,7 +66,7 @@ fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
     Some((top, Place::of(top)?))
 }
 
-fn ask(request: &Request<'_>, top: &Path, place: &Place) -> Result<Reply<Outcome>> {
+fn ask(request: &Request<'_>, top: &Path, place: &Place) -> Result<(Reply<Outcome>, UnixStream)> {
     let stream = UnixStream::connect(&place.socket)?;
     let patience = super::setting("RASP_DAEMON_WAIT_MS")
         .filter(|wait| *wait > 0)
@@ -82,13 +83,11 @@ fn ask(request: &Request<'_>, top: &Path, place: &Place) -> Result<Reply<Outcome
             .only
             .as_ref()
             .map(|only| only.iter().cloned().collect()),
+        patience,
     };
     wire::send(&stream, &ask)?;
     let reply = wire::receive(&stream)?;
-    if matches!(reply, Reply::Miss) {
-        drop(ASKED.set(stream));
-    }
-    Ok(reply)
+    Ok((reply, stream))
 }
 
 fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome>> {
@@ -133,6 +132,7 @@ fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome
 
 fn start(top: &Path, request: &Request<'_>) -> Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
+    _ = command.env_remove(crate::child::SPAWNED);
     for (name, _) in std::env::vars_os() {
         if name.as_encoded_bytes().starts_with(b"GIT_") {
             _ = command.env_remove(name);
@@ -149,6 +149,7 @@ fn start(top: &Path, request: &Request<'_>) -> Result<()> {
         serde_json::to_writer(&mut stdin, &Job::of(request))?;
         stdin.flush()?;
     }
+    drop(std::thread::spawn(move || child.wait()));
     Ok(())
 }
 
@@ -163,26 +164,25 @@ fn query<T>(
     read(wire::receive(&stream).ok()?)
 }
 
-pub(crate) fn stop(root: &Path) -> usize {
-    let Some(top) = place::top(root) else {
-        return 0;
-    };
-    Place::every(top)
-        .into_iter()
-        .filter(|socket| {
-            let stopping = query(socket, &Ask::Stop, |reply| {
-                matches!(reply, Reply::Stopping).then_some(())
-            });
-            if stopping.is_none() {
-                return false;
-            }
-            let deadline = Instant::now() + STOPPING;
-            while socket.exists() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            true
-        })
-        .count()
+pub(crate) fn stop(root: &Path) -> Stopped {
+    let mut stopped = Stopped::NoneRan;
+    for socket in place::top(root).map(Place::every).unwrap_or_default() {
+        let told = query(&socket, &Ask::Stop, |reply| {
+            matches!(reply, Reply::Stopping).then_some(())
+        });
+        if told.is_none() {
+            continue;
+        }
+        let deadline = Instant::now() + STOPPING;
+        while socket.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if socket.exists() {
+            return Stopped::StillRuns;
+        }
+        stopped = Stopped::Ended;
+    }
+    stopped
 }
 
 pub(super) fn status(json: bool) -> Result<ExitCode> {

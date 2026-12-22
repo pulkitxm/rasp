@@ -1,6 +1,7 @@
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::{Result, bail};
 use serde::de::DeserializeOwned;
@@ -45,6 +46,7 @@ pub(super) enum Ask {
         job: Job,
         top: (u64, u64),
         only: Option<Vec<PathBuf>>,
+        patience: Duration,
     },
     Status,
     Stop,
