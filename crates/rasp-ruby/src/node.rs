@@ -4,7 +4,7 @@ use crate::source::{Range, RubyStr};
 
 pub const COMPARISON_OPERATORS: &[&str] = &["==", "===", "!=", "<=", ">=", ">", "<"];
 
-const OPERATOR_METHODS: &[&str] = &[
+pub const OPERATOR_METHODS: &[&str] = &[
     "|", "^", "&", "<=>", "==", "===", "=~", ">", ">=", "<", "<=", "<<", ">>", "+", "-", "*", "/",
     "%", "**", "~", "+@", "-@", "!@", "~@", "[]", "[]=", "!", "!=", "!~", "`",
 ];
