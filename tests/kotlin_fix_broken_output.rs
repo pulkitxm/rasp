@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-const BAD: &str = "class Bad : A() // Why\n{\n    val a  = 1\n}\n";
+const BAD: &str = "fun bad(): Int // Why\n{\n    return  1\n}\n";
 
 #[test]
 fn a_fix_that_is_not_valid_kotlin_is_not_written() {

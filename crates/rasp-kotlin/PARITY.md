@@ -146,8 +146,17 @@ These are bugs of the official tool. The numbers above compare one run of both t
 17. `no-unused-imports` removes the imports of `next`, `hasNext` and `remAssign` that a `for` loop or `%=` needs, and the import of an extension that has the name of a static call.
 18. `lambda-return` removes a `return@run` in a lambda inside of the lambda it leaves.
 19. The words after a `ktlint-disable` comment that are not rules, such as the reason, are deleted together with the comment. rasp keeps the comment and still reports it.
+20. `function-expression-body` turns `{ return x }` into `= x` in a function that returns `Unit` and drops the type, so `open fun a(): Unit { return TODO() }` returns `Nothing` and does not compile.
+21. `string-template-indent` moves the text around a value inside a string before `.trimIndent()`. A value of several lines sets another smallest indent at run time, so the string changes. `rasp fmt` leaves strings with a value alone, and `rasp lint` still reports them.
+22. `unary-op-spacing` turns `- -a` into `--a`, `class-signature` changes `expect class A()`, and it moves the `{` of a class into a comment before it.
+23. `multiline-if-else` crashes on a branch that is only a comment, and `wrapping` crashes on some files. The official tool then says nothing else about the file. rasp names the rule that crashed, and the other rules still run.
 
-When the result of all rules would change what a file means, rasp formats it once more without one rule at a time: `string-template-indent`, `function-expression-body`, `multiline-expression-wrapping`, `annotation`, `multiline-if-else`, `if-else-bracing`, `no-unused-imports`, `lambda-return` and `when-entry-bracing`. The first result that keeps the meaning is written. When there is none, the file is left as it was with a message.
+When the result of all rules would change what a file means, rasp formats it once more without one rule at a time: `string-template-indent`, `function-expression-body`, `multiline-expression-wrapping`, `annotation`, `multiline-if-else`, `if-else-bracing`, `no-unused-imports`, `lambda-return`, `unary-op-spacing`, `class-signature` and `when-entry-bracing`, and at last without all of them. The first result that keeps the meaning is written. When there is none, the file is left as it was with a message.
+
+Two effects of the official rules lose something and are the same in rasp:
+
+- The annotation that replaces a `ktlint-disable` comment covers the whole statement or declaration. Code next to the comment that was reported before is then suppressed too. The annotation is visible in the diff.
+- `indent` gives every line of a KDoc text without leading asterisks the same indent, so a code sample in such a comment loses its inner indent.
 
 ## Checks of the whole project
 

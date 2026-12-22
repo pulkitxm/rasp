@@ -143,3 +143,9 @@ fn a_directive_with_a_reason_still_protects_its_code() {
         formatted("fun a() {\n    b(1,  2) // ktlint-disable no-multi-spaces as a table\n}\n");
     assert!(text.contains("b(1,  2) // ktlint-disable"), "{text}");
 }
+
+#[test]
+fn a_comment_before_the_brace_of_a_class_does_not_swallow_it() {
+    let text = formatted("class A : B() // Why\n{\n    val c  = 1\n}\n");
+    assert_eq!(text, "class A : B() { // Why\n    val c = 1\n}\n");
+}
