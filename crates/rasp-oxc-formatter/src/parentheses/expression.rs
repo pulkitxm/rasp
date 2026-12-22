@@ -440,6 +440,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, UnaryExpression<'_>> {
             {
                 true
             }
+            AstNodes::PrivateInExpression(_) => ends_with_instantiation(&self.argument),
             _ => unary_like_expression_needs_parens(UnaryLike::UnaryExpression(self)),
         }
     }
@@ -1237,7 +1238,9 @@ fn leftmost_container<'b, 'a>(
         if is_cast_target(ancestor.span(), f) {
             return None;
         }
-        is_parenthesized |= prints_own_parens(ancestor, f);
+        is_parenthesized |= ancestor.needs_parentheses(f)
+            || (matches!(ancestor, AstNodes::SequenceExpression(_))
+                && matches!(ancestor.parent(), AstNodes::ArrowFunctionExpression(_)));
         span = ancestor.span();
     }
     None
@@ -1247,17 +1250,6 @@ struct LeftmostContainer<'b, 'a> {
     node: &'b AstNodes<'b, 'a>,
     child_span: Span,
     is_parenthesized: bool,
-}
-
-/// Whether `node` is printed inside parentheses,
-/// including the ones `needs_parentheses` does not report.
-fn prints_own_parens(node: &AstNodes<'_, '_>, f: &JsFormatter<'_, '_>) -> bool {
-    node.needs_parentheses(f)
-        // A type cast target prints them itself, see `utils/typecast.rs`
-        || is_cast_target(node.span(), f)
-        // The arrow prints them around a sequence body
-        || (matches!(node, AstNodes::SequenceExpression(_))
-            && matches!(node.parent(), AstNodes::ArrowFunctionExpression(_)))
 }
 
 fn await_or_yield_needs_parens(span: Span, node: &AstNodes<'_, '_>) -> bool {
@@ -1307,17 +1299,38 @@ fn jsx_element_or_fragment_needs_paren(span: Span, parent: &AstNodes<'_, '_>) ->
             let is_left = binary.left.span() == span;
             binary.operator == BinaryOperator::LessThan && is_left
         }
-        AstNodes::TSAsExpression(_)
-        | AstNodes::TSSatisfiesExpression(_)
-        | AstNodes::AwaitExpression(_)
-        | AstNodes::SequenceExpression(_)
-        | AstNodes::UnaryExpression(_)
-        | AstNodes::TSNonNullExpression(_)
-        | AstNodes::SpreadElement(_)
-        | AstNodes::TaggedTemplateExpression(_)
-        | AstNodes::JSXSpreadAttribute(_)
-        | AstNodes::JSXSpreadChild(_) => true,
-        _ => parent.is_member_expression() || parent.is_call_like_callee_span(span),
+        AstNodes::CallExpression(_) | AstNodes::NewExpression(_) => {
+            parent.is_call_like_callee_span(span)
+        }
+        _ => !matches!(
+            parent,
+            AstNodes::ArrayExpression(_)
+                | AstNodes::ArrowFunctionExpression(_)
+                | AstNodes::AssignmentExpression(_)
+                | AstNodes::AssignmentPattern(_)
+                | AstNodes::AssignmentTargetWithDefault(_)
+                | AstNodes::AssignmentTargetPropertyIdentifier(_)
+                | AstNodes::AssignmentTargetPropertyProperty(_)
+                | AstNodes::BindingProperty(_)
+                | AstNodes::ConditionalExpression(_)
+                | AstNodes::Program(_)
+                | AstNodes::ExportDefaultDeclaration(_)
+                | AstNodes::ExpressionStatement(_)
+                | AstNodes::FormalParameter(_)
+                | AstNodes::FunctionBody(_)
+                | AstNodes::JSXAttribute(_)
+                | AstNodes::JSXElement(_)
+                | AstNodes::JSXExpressionContainer(_)
+                | AstNodes::JSXFragment(_)
+                | AstNodes::LogicalExpression(_)
+                | AstNodes::ObjectMethodProperty(_)
+                | AstNodes::ObjectProperty(_)
+                | AstNodes::PrivateInExpression(_)
+                | AstNodes::ReturnStatement(_)
+                | AstNodes::ThrowStatement(_)
+                | AstNodes::VariableDeclarator(_)
+                | AstNodes::YieldExpression(_)
+        ),
     }
 }
 
