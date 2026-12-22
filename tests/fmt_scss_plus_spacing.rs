@@ -73,6 +73,55 @@ $l: $v>='l';
 }
 "#;
 
+const PARENTHESES: &str = r#"$y: ($a) -($b);
+$y: ($a)- ($b);
+$y: 2-$b;
+$y: 2px -$b;
+$y: f($a)-$b;
+$y: f($a)-2;
+$y: f($a)-2px;
+$y: f($a)-(2);
+$y: $a -f($b);
+$y: $a - f($b);
+$y: f($a) -f($b);
+$y: "a"-"b";
+$y: (2-$b)*3;
+$y: ($a - $b)-($c - $d);
+$y: ($a)-($b)-($c);
+$y: ($a)+($b)+($c);
+$y: ($a)+($b)*2;
+$y: 2*($b)-($c);
+$y: 2*($b)+($c);
+$y: 2*($b)-1;
+$y: 2+3-4;
+$y: ($a)%($b);
+$y: ($a)==($b);
+$y: ($a)-#{$b};
+$y: #{$a}-($b);
+$y: f($a)+m.$b;
+$y: -($a)-($b);
+$y: 100%-($a);
+$y: 100%-$a;
+$y: $a+(-$b);
+$y: ($a)-(-$b);
+$y: ($a)+($b);
+$y: ($a)-($b);
+$y: ($a)+$b;
+$y: ($a)-$b;
+$y: ($a)+2;
+$y: ($a) +($b);
+$y: ($a)+ ($b);
+$y: 2px+($b);
+$y: 2+($b);
+$y: "a"+($b);
+$y: ($a)+"b";
+$y: (($a*299)+($b*587)+($c*114))/1000;
+a {
+  width: ($a*2)+($b*3);
+  margin: f(($a)-($b), ($a)+($b));
+}
+"#;
+
 fn prettier() -> PathBuf {
     if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
         return PathBuf::from(path);
@@ -149,4 +198,9 @@ fn plus_next_to_a_word_or_call_is_spaced_on_both_sides() {
 #[test]
 fn a_comparison_with_a_string_is_spaced_from_it() {
     assert_matches_prettier("input.scss", COMPARISONS);
+}
+
+#[test]
+fn signs_next_to_parentheses_match_prettier() {
+    assert_matches_prettier("input.scss", PARENTHESES);
 }

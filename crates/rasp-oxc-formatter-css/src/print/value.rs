@@ -2162,8 +2162,18 @@ fn write_sass_binary<'a>(
                     run_end += 1;
                     continue;
                 }
-                if source.text_for(&op_span) == "+" && is_plus_spaced(operand, next) {
+                if source.text_for(&op_span) == "+"
+                    && (is_plus_spaced(operand, next)
+                        || matches!(next, ComponentValue::SassParenthesizedExpression(_)))
+                {
                     break;
+                }
+                if source.text_for(&op_span) == "-"
+                    && operand.span().end == op_span.start
+                    && op_span.end == next_start
+                {
+                    run_end += 1;
+                    continue;
                 }
                 if source.text_for(&op_span) == "-"
                     && (is_word_like(operand)
@@ -2211,11 +2221,12 @@ fn write_sass_binary<'a>(
                                 .get(run_start + j + 1)
                                 .is_some_and(|(next, _)| is_plus_spaced(operand, next)),
                             "-" => {
-                                is_word_like(operand)
-                                    || is_func_like(operand)
-                                    || run.get(j + 1).is_some_and(|(next, _)| {
-                                        is_word_like(next) || is_func_like(next)
-                                    })
+                                !fuses_paren
+                                    && (is_word_like(operand)
+                                        || is_func_like(operand)
+                                        || run.get(j + 1).is_some_and(|(next, _)| {
+                                            is_word_like(next) || is_func_like(next)
+                                        }))
                             }
                             _ => is_comparison(&op.kind) && ends_word(operand),
                         };
@@ -2228,7 +2239,7 @@ fn write_sass_binary<'a>(
                             || op_text == "*"
                             // A glued `/` stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
                             || (fuses_paren
-                                && op_text != "/"
+                                && !matches!(op_text, "/" | "-")
                                 && run.get(j + 1).is_some_and(|(next, _)| {
                                     matches!(next, ComponentValue::SassParenthesizedExpression(_))
                                 }))
