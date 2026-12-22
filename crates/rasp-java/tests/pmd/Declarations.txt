@@ -1,0 +1,76 @@
+6 16 6 28 NoPackage 3 All classes, interfaces, enums and annotations must belong to a named package
+6 16 6 28 AbstractClassWithoutAnyMethod 1 No abstract method which means that the keyword is most likely used to prevent instantiation. Use a private or protected constructor instead.
+9 16 9 25 AbstractClassWithoutAnyMethod 1 No abstract method which means that the keyword is most likely used to prevent instantiation. Use a private or protected constructor instead.
+14 13 14 14 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+19 19 19 22 FinalParameterInAbstractMethod 1 Final parameter in abstract method
+21 17 21 22 FinalParameterInAbstractMethod 1 Final parameter in abstract method
+23 25 23 30 FinalParameterInAbstractMethod 1 Final parameter in abstract method
+32 16 32 28 AbstractClassWithoutAnyMethod 1 No abstract method which means that the keyword is most likely used to prevent instantiation. Use a private or protected constructor instead.
+36 12 36 17 UncommentedEmptyConstructor 3 Document empty constructor
+41 5 41 17 UnnecessaryConstructor 3 Avoid unnecessary constructors - the compiler will generate these for you
+41 5 41 17 UncommentedEmptyConstructor 3 Document empty constructor
+46 12 46 23 UnnecessaryConstructor 3 Avoid unnecessary constructors - the compiler will generate these for you
+53 5 53 15 UncommentedEmptyConstructor 3 Document empty constructor
+59 5 59 14 UnnecessaryConstructor 3 Avoid unnecessary constructors - the compiler will generate these for you
+71 5 71 13 UncommentedEmptyConstructor 3 Document empty constructor
+76 5 76 8 UncommentedEmptyConstructor 3 Document empty constructor
+79 5 79 8 UncommentedEmptyConstructor 3 Document empty constructor
+82 24 82 25 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'b'.
+93 5 93 9 UnnecessaryConstructor 3 Avoid unnecessary constructors - the compiler will generate these for you
+96 16 97 6 UncommentedEmptyMethodBody 3 Document empty method body
+114 19 114 20 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+114 19 114 20 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+115 35 115 36 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+116 15 116 19 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+116 15 116 19 UncommentedEmptyConstructor 3 Document empty constructor
+119 20 119 23 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+119 26 120 6 UncommentedEmptyMethodBody 3 Document empty method body
+123 31 124 6 EmptyFinalizer 3 Avoid empty finalize methods
+123 31 124 6 UncommentedEmptyMethodBody 3 Document empty method body
+126 21 126 26 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+129 25 129 30 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+132 20 132 25 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+135 22 135 26 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+138 26 138 30 ProtectedMemberInFinalClass 3 Avoid protected members in a final class. Change to private or package access.
+142 7 142 14 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+145 23 146 6 UncommentedEmptyMethodBody 3 Document empty method body
+149 7 149 21 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+153 23 154 6 UncommentedEmptyMethodBody 3 Document empty method body
+157 7 157 20 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+158 15 158 28 UncommentedEmptyConstructor 3 Document empty constructor
+161 23 162 6 UncommentedEmptyMethodBody 3 Document empty method body
+166 23 167 6 UncommentedEmptyMethodBody 3 Document empty method body
+169 44 170 6 UncommentedEmptyMethodBody 3 Document empty method body
+175 23 176 6 UncommentedEmptyMethodBody 3 Document empty method body
+180 7 180 17 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+181 23 182 6 UncommentedEmptyMethodBody 3 Document empty method body
+192 5 194 6 NonStaticInitializer 3 Non-static initializers are confusing
+197 7 197 15 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+206 9 206 10 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+206 9 206 10 ConstantsInInterface 3 Using constants in interfaces is a bad practice.
+207 12 207 13 ConstantsInInterface 3 Using constants in interfaces is a bad practice.
+227 9 227 13 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+228 18 228 19 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+228 28 228 32 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+229 18 229 19 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+230 25 230 28 MissingOverride 3 The method 'run()' is missing an @Override annotation.
+239 13 239 23 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+240 13 240 18 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+245 18 245 31 UnnecessaryAnnotationValueElement 3 Avoid the use of value in annotations when its the only element
+248 22 248 42 UnnecessaryAnnotationValueElement 3 Avoid the use of value in annotations when its the only element
+257 18 257 19 AvoidUsingVolatile 2 Use of modifier volatile is not recommended.
+257 18 257 19 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+258 36 258 37 AvoidUsingVolatile 2 Use of modifier volatile is not recommended.
+261 13 261 14 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+261 16 261 17 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+262 13 262 14 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+262 13 262 14 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+262 20 262 21 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+263 13 263 14 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+264 13 264 14 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+265 13 265 14 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+266 25 266 26 UnusedLocalVariable 3 Avoid unused local variables such as 'j'.
+269 9 269 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+271 21 271 22 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+271 21 271 22 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+271 24 271 25 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.

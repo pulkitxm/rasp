@@ -36,7 +36,6 @@ struct Container {
     inline: bool,
     balanced: bool,
     depth: u32,
-    open: HashMap<String, Vec<usize>>,
 }
 
 impl Container {
@@ -45,7 +44,6 @@ impl Container {
             inline,
             balanced,
             depth: 0,
-            open: HashMap::new(),
         }
     }
 }
@@ -58,6 +56,7 @@ pub(super) struct Scanner<'s> {
     pub missing: Vec<usize>,
     dropped: Option<usize>,
     containers: Vec<Container>,
+    open: HashMap<String, Vec<usize>>,
     unquoted: [bool; 2],
 }
 
@@ -72,8 +71,16 @@ fn is_name(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')
 }
 
+fn is_name_start(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')
+}
+
+fn is_reserved(name: &str) -> bool {
+    matches!(name, "super" | "extends")
+}
+
 fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '_' | '$' | '.')
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.') || !c.is_ascii()
 }
 
 fn is_blank(c: char) -> bool {
@@ -90,11 +97,19 @@ impl<'s> Scanner<'s> {
             missing: Vec::new(),
             dropped: None,
             containers: vec![Container::new(false, false)],
+            open: HashMap::new(),
             unquoted: [false; 2],
         }
     }
 
     pub fn run(&mut self) -> Scan {
+        let result = self.scan();
+        self.balance()?;
+        result?;
+        self.dropped.map_or(Ok(()), Err)
+    }
+
+    fn scan(&mut self) -> Scan {
         self.line_start(true)?;
         while self.at < self.end {
             self.content()?;
@@ -102,7 +117,47 @@ impl<'s> Scanner<'s> {
         if self.containers.last().is_some_and(|top| top.inline) {
             return Err(self.end);
         }
-        self.dropped.map_or(Ok(()), Err)
+        Ok(())
+    }
+
+    fn balance(&self) -> Scan {
+        let mut containers: Vec<Vec<bool>> = vec![Vec::new()];
+        for item in &self.items {
+            let Some(open) = containers.last_mut() else {
+                return Ok(());
+            };
+            match item.event {
+                Event::Element(shape) => {
+                    if let Some(filled) = open.last_mut() {
+                        *filled = true;
+                    }
+                    if shape == Shape::Closed {
+                        open.push(false);
+                    }
+                }
+                Event::Comment => {
+                    if let Some(filled) = open.last_mut() {
+                        *filled = true;
+                    }
+                }
+                Event::ClosingTag => {
+                    open.pop().ok_or(item.start)?;
+                }
+                Event::Inline => containers.push(Vec::new()),
+                Event::InlineEnd | Event::Block => {
+                    if open.contains(&true) {
+                        return Err(item.start);
+                    }
+                    if item.event == Event::Block {
+                        open.clear();
+                    } else {
+                        containers.pop();
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn rest(&self) -> &'s str {
@@ -185,7 +240,7 @@ impl<'s> Scanner<'s> {
         }
         let rest = self.rest();
         let indent = rest.len() - rest.trim_start_matches([' ', '\t', '\u{c}']).len();
-        if rest[indent..].starts_with('@') {
+        if rest[indent..].starts_with('@') && !rest[indent..].starts_with("@@") {
             if indent > 0 {
                 let start = self.at;
                 self.at += indent;
@@ -301,13 +356,12 @@ impl<'s> Scanner<'s> {
         self.push(Event::TagEnd, self.at);
         let shape = if VOID.contains(&name.as_str()) {
             Shape::Void
-        } else if empty {
-            Shape::Empty
         } else {
-            if let Some(top) = self.containers.last_mut() {
-                top.open.entry(name).or_default().push(index);
+            self.open.entry(name).or_default().push(index);
+            if !empty {
+                return Ok(());
             }
-            return Ok(());
+            Shape::Empty
         };
         self.items[index].event = Event::Element(shape);
         Ok(())
@@ -363,8 +417,8 @@ impl<'s> Scanner<'s> {
             (1, '\'')
         };
         if rest.starts_with(quote) && !self.unquoted[kind] {
-            match rest[1..].find([quote, '<']) {
-                Some(end) if rest[1 + end..].starts_with(quote) => {
+            match rest[1..].find(quote) {
+                Some(end) if !rest[1..=end].contains("</") => {
                     self.at += end + 2;
                     return;
                 }
@@ -372,8 +426,12 @@ impl<'s> Scanner<'s> {
                 None => self.unquoted[kind] = true,
             }
         }
+        let start = self.at;
         self.step();
         self.take(|c| c != '>' && !is_blank(c));
+        if let Some(brace) = self.source[start..self.at].rfind('}') {
+            self.dropped = Some(start + brace);
+        }
     }
 
     fn closing_tag(&mut self) -> Scan {
@@ -381,15 +439,12 @@ impl<'s> Scanner<'s> {
         self.at += 2;
         let name = self.take(is_name);
         let name = self.source[name..self.at].to_ascii_lowercase();
-        let index = self
-            .containers
-            .last_mut()
-            .and_then(|top| top.open.get_mut(&name))
-            .and_then(Vec::pop);
-        let Some(index) = index else {
-            return Err(start);
-        };
-        self.items[index].event = Event::Element(Shape::Closed);
+        if let Some(index) = self.open.get_mut(&name).and_then(Vec::pop)
+            && let Some(item) = self.items.get_mut(index)
+            && item.event == Event::Element(Shape::Unclosed)
+        {
+            item.event = Event::Element(Shape::Closed);
+        }
         self.push(Event::ClosingTag, start);
         while let Some(c) = self.peek() {
             if self.blank(Event::NameNewline) {
@@ -411,7 +466,7 @@ impl<'s> Scanner<'s> {
     fn inline(&mut self) -> Scan {
         let start = self.at;
         self.at += 2;
-        while self.peek().is_some_and(|c| is_blank(c) || c == '{') {
+        while self.peek().is_some_and(|c| !is_name_start(c) && c != '}') {
             self.drop();
         }
         if self.peek() == Some('}') {
@@ -438,6 +493,9 @@ impl<'s> Scanner<'s> {
             "systemProperty" => {
                 self.gap()?;
                 self.take(|c| is_word(c) || c == '-');
+                if self.rest().starts_with("*}") {
+                    return Err(self.end);
+                }
                 self.gap()?;
                 self.finish()
             }
@@ -522,7 +580,8 @@ impl<'s> Scanner<'s> {
                     self.at += length + 2;
                 }
                 Some(c) if is_word(c) || matches!(c, '%' | '-') => self.step(),
-                _ => return Err(self.at),
+                Some('*') if self.rest().starts_with("*}") => return Err(self.end),
+                _ => self.drop(),
             }
         }
     }
@@ -563,7 +622,10 @@ impl<'s> Scanner<'s> {
     fn reference(&mut self, inline: bool) -> Scan {
         let start = self.at;
         let mut open = false;
-        self.take(is_word);
+        self.word()?;
+        if is_reserved(&self.source[start..self.at]) {
+            return Err(start);
+        }
         if self.at > start && self.peek() == Some('/') {
             self.at += 1;
             let name = self.take(is_word);
@@ -586,9 +648,15 @@ impl<'s> Scanner<'s> {
                 return Ok(());
             }
             self.gap()?;
+            if self.peek() == Some('*') {
+                self.word()?;
+            }
             let name = self.take(is_word);
-            if name == self.at {
-                return Err(self.at);
+            if name == self.at || is_reserved(&self.source[name..self.at]) {
+                return Err(name);
+            }
+            if self.peek() == Some('*') {
+                self.word()?;
             }
             open = false;
         } else if self.at == start {
@@ -604,9 +672,28 @@ impl<'s> Scanner<'s> {
         match self.peek() {
             None => Ok(()),
             Some(c) if open || is_blank(c) || (inline && c == '}') => Ok(()),
-            Some('*') => Err(self.end),
             Some(_) => Err(self.at),
         }
+    }
+
+    fn word(&mut self) -> Scan {
+        while let Some(c) = self.peek() {
+            let rest = &self.rest()[c.len_utf8()..];
+            match c {
+                '*' if rest.starts_with('}') => return Err(self.end),
+                '*' if rest.starts_with(['\n', '\r']) => {
+                    self.at += 1;
+                    self.gap()?;
+                    return Err(self.at);
+                }
+                '"' if !rest.contains('"') => return Err(self.end),
+                c if is_word(c) => self.step(),
+                '#' | '(' | '<' | '}' | '>' | ',' | '?' | '/' => break,
+                c if is_blank(c) => break,
+                _ => self.drop(),
+            }
+        }
+        Ok(())
     }
 
     fn generics(&mut self) -> Scan {
@@ -624,9 +711,10 @@ impl<'s> Scanner<'s> {
                         return Ok(());
                     }
                 }
+                '(' | '/' | '}' => return Err(self.at),
                 '?' | ',' | '&' | '[' | ']' => {}
                 c if is_word(c) => {}
-                _ => return Err(self.at),
+                _ => self.dropped = Some(self.at),
             }
             self.at += c.len_utf8();
         }
@@ -654,8 +742,9 @@ impl<'s> Scanner<'s> {
                 }
                 '[' | ']' if some => {}
                 c if is_word(c) => some = true,
-                '*' => return Err(self.end),
-                _ => return Err(self.at),
+                '[' | ']' => return Err(self.at),
+                '}' => return Err(self.end),
+                _ => self.dropped = Some(self.at),
             }
             self.at += c.len_utf8();
         }
@@ -667,7 +756,7 @@ impl<'s> Scanner<'s> {
         self.containers.push(Container::new(false, false));
         let start = self.at;
         self.at += 1;
-        while self.peek().is_some_and(is_blank) {
+        while self.peek().is_some_and(|c| !is_name_start(c) && c != '@') {
             self.drop();
         }
         if self.at == self.end {
@@ -678,7 +767,7 @@ impl<'s> Scanner<'s> {
         self.push(Event::Block, start);
         match name {
             "param" => {
-                self.name_start(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '$' | '<'));
+                self.name_start(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '<'));
                 if self.peek() == Some('<') {
                     let start = self.take(|c| !is_blank(c));
                     self.push(Event::Argument, start);
@@ -703,7 +792,13 @@ impl<'s> Scanner<'s> {
                 self.name_start(is_word);
                 if self.at < self.end {
                     self.required(is_word)?;
+                    let after = self.at;
                     self.name_start(is_word);
+                    let gap = &self.source[after..self.at];
+                    if let Some(line) = gap.rfind(['\n', '\r']) {
+                        let blank = self.at == self.end;
+                        return Err(if blank { after + line } else { self.at });
+                    }
                     self.required(is_word)?;
                 }
                 Ok(())
@@ -743,6 +838,7 @@ impl<'s> Scanner<'s> {
     }
 
     fn see(&mut self) -> Scan {
+        let before = self.items.len();
         self.name_start(|c| is_word(c) || matches!(c, '#' | '(' | '<' | '"'));
         match self.peek() {
             None => Err(self.end),
@@ -771,6 +867,11 @@ impl<'s> Scanner<'s> {
             }
             Some('<') => {
                 if self.rest()[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+                    for item in &mut self.items[before..] {
+                        if item.event == Event::NameNewline {
+                            item.event = Event::Newline;
+                        }
+                    }
                     Ok(())
                 } else {
                     Err(self.at)

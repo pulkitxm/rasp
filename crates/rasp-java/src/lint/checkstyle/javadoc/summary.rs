@@ -1,6 +1,7 @@
 use super::scan::Shape;
-use super::tree::{Doc, Kind, Node, is_blank};
+use super::tree::{Doc, Kind, Node, is_blank, is_space};
 use crate::lint::{File, Finding};
+use std::collections::HashSet;
 
 const RULE: &str = "SummaryJavadoc";
 
@@ -9,7 +10,7 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
         found.push(file.finding(RULE, at, message.to_owned()));
     };
     let start = doc.nodes.get(1).map_or(doc.start, |first| first.start);
-    if let Some(index) = leading_summary(doc) {
+    if let Some(index) = leading_summary(doc).or_else(|| nested_summary(doc)) {
         if !is_good_summary(doc, index) {
             let message = "Write a full sentence that ends with a period in `{@summary}`";
             report(doc.nodes[index].start, message);
@@ -56,6 +57,20 @@ fn leading_summary(doc: &Doc<'_>) -> Option<usize> {
             }
         } else if !is_layout(doc, node) {
             return None;
+        }
+    }
+    None
+}
+
+fn nested_summary(doc: &Doc<'_>) -> Option<usize> {
+    let mut filled = HashSet::new();
+    for (index, node) in doc.nodes.iter().enumerate().take(doc.description()) {
+        let is_nested = node.parent != 0 && !filled.contains(&node.parent);
+        if node.kind == Kind::Inline && is_nested && doc.tag(node) == "summary" {
+            return Some(index);
+        }
+        if !is_layout(doc, node) {
+            filled.insert(node.parent);
         }
     }
     None
@@ -119,12 +134,8 @@ fn returns(doc: &Doc<'_>) -> Vec<(u32, bool)> {
 }
 
 fn ends_sentence(text: &str) -> bool {
-    text.match_indices('.').any(|(at, _)| {
-        text[at + 1..]
-            .chars()
-            .next()
-            .is_none_or(char::is_whitespace)
-    })
+    text.match_indices('.')
+        .any(|(at, _)| text[at + 1..].chars().next().is_none_or(is_space))
 }
 
 fn has_sentence(doc: &Doc<'_>) -> bool {
@@ -144,7 +155,7 @@ fn has_sentence(doc: &Doc<'_>) -> bool {
                     return true;
                 }
                 if text.contains('.') {
-                    return has_later_sentence(doc, index + 1);
+                    return has_any_sentence(doc);
                 }
                 started |= !is_blank(text);
             }
@@ -153,9 +164,9 @@ fn has_sentence(doc: &Doc<'_>) -> bool {
     false
 }
 
-fn has_later_sentence(doc: &Doc<'_>, first: usize) -> bool {
-    let mut at = doc.nodes[first - 1].end;
-    for node in doc.nodes.get(first..).unwrap_or_default() {
+fn has_any_sentence(doc: &Doc<'_>) -> bool {
+    let mut at = doc.start;
+    for node in &doc.nodes {
         if node.kind == Kind::Text {
             if ends_token(doc.between(at, node.start)) || ends_sentence(doc.text(node)) {
                 return true;
@@ -171,7 +182,7 @@ fn ends_token(text: &str) -> bool {
         text[at + 1..]
             .chars()
             .next()
-            .is_none_or(|c| c.is_whitespace() || c == '}')
+            .is_none_or(|c| is_space(c) || c == '}')
     })
 }
 
@@ -185,7 +196,7 @@ fn plain(doc: &Doc<'_>, first: usize, last: usize) -> String {
         );
         let part = if is_break { " " } else { doc.text(node) };
         for c in part.chars() {
-            if !c.is_whitespace() {
+            if !is_space(c) {
                 text.push(c);
             } else if !text.is_empty() && !text.ends_with(' ') {
                 text.push(' ');

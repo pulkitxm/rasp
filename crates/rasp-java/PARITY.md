@@ -98,21 +98,28 @@ The rules of `google_checks.xml` are written from the public description of the 
 output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
 The comparison is the set of file, line, column and rule. Work in progress, not used by `rasp lint`.
 
-3,000 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included:
+46,675 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included (1,040 more
+files are being compared, the first run of the official tool over them was cut off):
 
-- 73 rules report exactly the same places, 129,833 findings in total. The largest: LineLength
-  33,234, FileTabCharacter 18,328, MissingJavadocMethod 10,116, CustomImportOrder 7,978, NeedBraces
-  7,056, LeftCurlyEol 6,025, noTrailingWhitespace 4,836, LocalVariableName 3,418, ParenPad 3,128.
+- 79 rules report exactly the same places, 2,283,936 findings in total. The largest: FileTabCharacter
+  1,075,838, LineLength 330,951, ParenPad 185,072, MissingJavadocMethod 104,741, CustomImportOrder
+  91,227, SummaryJavadoc 56,869, EmptyLineSeparator 52,018, LeftCurlyEol 50,853.
 - The others so far:
 
-| Rule                |    Same | Missing | Extra |
-| ------------------- | ------: | ------: | ----: |
-| Indentation         | 222,410 |      83 |   362 |
-| CommentsIndentation |       0 |     395 |     0 |
+| Rule                              |      Same | Missing | Extra |
+| --------------------------------- | --------: | ------: | ----: |
+| Indentation                       | 2,662,170 |     169 |    67 |
+| CommentsIndentation               |         0 |   1,472 |     0 |
+| JavadocTagContinuationIndentation |    10,623 |     103 |     0 |
+| JavadocParagraph                  |    50,243 |       0 |     9 |
+| InvalidJavadocPosition            |       215 |       3 |     0 |
 
-`tests/checkstyle` holds 19 synthetic files with the findings of the official binary.
+`tests/checkstyle` holds 20 synthetic files with the findings of the official binary.
 
-One known difference: the official tool also reads `@SuppressWarnings` on the use of a type, such as
+Known differences, none of them in the corpus. OneStatementPerLine: when several anonymous classes
+with members are nested in the arguments of one constructor call or enum constant on a single line,
+the official tool carries the end of an inner statement over to the outer one, as in
+`N n = new N(new N() { int a; }) { };`, and reports it. rasp does not. The official tool also reads `@SuppressWarnings` on the use of a type, such as
 `new @SuppressWarnings("all") A()`, and then drops every finding up to the end of the file. The
 language does not allow the annotation there, so rasp ignores it.
 

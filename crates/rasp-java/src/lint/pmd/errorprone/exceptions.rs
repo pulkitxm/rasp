@@ -1,0 +1,139 @@
+use crate::ast::{Data, Id};
+use crate::lint::pmd::names::Names;
+use crate::lint::pmd::report::{Kind, report};
+use crate::lint::pmd::tree;
+use crate::lint::pmd::{File, Violation};
+
+const EMPTY: Kind = ("EmptyCatchBlock", 3);
+const GENERIC: Kind = ("AvoidCatchingGenericException", 3);
+const FINALLY: Kind = ("ReturnFromFinallyBlock", 3);
+const INSTANCEOF: Kind = ("AvoidInstanceofChecksInCatchClause", 3);
+
+pub fn empty_catch(file: &File<'_>, found: &mut Vec<Violation>) {
+    for (id, node) in file.nodes() {
+        let Data::Catch { param, block } = node.data else {
+            continue;
+        };
+        let is_ignored = tree::variable(file, param)
+            .is_some_and(|param| matches!(param.name, "ignored" | "expected"));
+        if !is_ignored && tree::block(file, block).is_some_and(<[_]>::is_empty) {
+            let message = "Avoid empty catch blocks";
+            report(file, found, EMPTY, tree::span(file, id), message);
+        }
+    }
+}
+
+pub fn instanceof_in_catch(file: &File<'_>, found: &mut Vec<Violation>) {
+    let is_catch = |_, data: &Data<'_>| matches!(data, Data::Catch { .. });
+    let mut nearest = None;
+    for (_, node) in file.nodes() {
+        let Data::InstanceOf { expr, target } = node.data else {
+            continue;
+        };
+        let Data::Identifier { name } = tree::stripped(file, expr) else {
+            continue;
+        };
+        let nearest = nearest.get_or_insert_with(|| tree::nearest(file, is_catch));
+        let mut around = tree::lookup(nearest, target);
+        while let Some(catch) = around {
+            let is_caught = matches!(file.data(catch), Data::Catch { param, .. }
+                if tree::variable(file, *param).is_some_and(|param| param.name == *name));
+            if is_caught {
+                report_types(file, found, target);
+                break;
+            }
+            around = file
+                .parent(catch)
+                .and_then(|above| tree::lookup(nearest, above));
+        }
+    }
+}
+
+fn report_types(file: &File<'_>, found: &mut Vec<Violation>, target: Id) {
+    let mut pending = vec![target];
+    while let Some(id) = pending.pop() {
+        match file.data(id) {
+            Data::Identifier { name } | Data::MemberSelect { name, .. } => {
+                let message = format!(
+                    "An instanceof check is being performed on the caught exception. Create a separate catch clause for {name}."
+                );
+                report(file, found, INSTANCEOF, tree::span(file, id), message);
+            }
+            Data::BindingPattern { variable } => {
+                pending.extend(tree::variable(file, *variable).and_then(|variable| variable.ty));
+            }
+            Data::DeconstructionPattern {
+                deconstructor,
+                patterns,
+            } => {
+                pending.push(*deconstructor);
+                pending.extend(patterns);
+            }
+            Data::ParameterizedType { ty, args } => {
+                pending.push(*ty);
+                pending.extend(args.first());
+            }
+            Data::AnnotatedType { ty, .. } => pending.push(*ty),
+            Data::ArrayType { element } => pending.push(*element),
+            Data::Wildcard { bound, .. } => pending.extend(*bound),
+            _ => {}
+        }
+    }
+}
+
+pub fn return_from_finally(file: &File<'_>, found: &mut Vec<Violation>) {
+    if !file.nodes().any(|(_, node)| {
+        matches!(
+            node.data,
+            Data::Try {
+                finally: Some(_),
+                ..
+            }
+        )
+    }) {
+        return;
+    }
+    let mut states = vec![(false, false); file.ast.len()];
+    for (id, node) in file.nodes() {
+        let Some(above) = file.parent(id) else {
+            continue;
+        };
+        let (mut in_finally, mut is_hidden) =
+            states.get(above.0 as usize).copied().unwrap_or_default();
+        is_hidden |= in_finally
+            && match &node.data {
+                Data::Method(method) => !method.constructor,
+                Data::Lambda { .. } => true,
+                _ => false,
+            };
+        in_finally |= matches!(file.data(above), Data::Try { finally, .. } if *finally == Some(id));
+        if let Some(state) = states.get_mut(id.0 as usize) {
+            *state = (in_finally, is_hidden);
+        }
+        if in_finally && !is_hidden && matches!(node.data, Data::Return { .. }) {
+            let message = "Avoid returning from a finally block";
+            report(file, found, FINALLY, tree::span(file, id), message);
+        }
+    }
+}
+
+pub fn caught_generic(file: &File<'_>, found: &mut Vec<Violation>) {
+    let generic = Names::new(file, &["java.lang.Throwable", "java.lang.Error"]);
+    for (_, node) in file.nodes() {
+        let Data::Catch { param, .. } = node.data else {
+            continue;
+        };
+        let Some(ty) = tree::variable(file, param).and_then(|param| param.ty) else {
+            continue;
+        };
+        let types = match file.data(ty) {
+            Data::UnionType { alternatives } => alternatives.as_slice(),
+            _ => &[ty],
+        };
+        for ty in types.iter().filter(|ty| generic.refers(file, **ty)) {
+            let name = tree::simple_name(file, *ty).unwrap_or_default();
+            let message = format!("Avoid catching {name} in try-catch block");
+            report(file, found, GENERIC, tree::span(file, *ty), message);
+        }
+    }
+}
