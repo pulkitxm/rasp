@@ -443,7 +443,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
             &expected,
             &args,
             files.iter().map(String::as_str),
-        ))
+        ));
     };
     let read = |root: &Path, rel: &String| std::fs::read(root.join(rel)).unwrap();
     let before: Vec<_> = files.iter().map(|rel| read(&root, rel)).collect();
