@@ -84,6 +84,26 @@ fn a_server_that_never_answers_fails_fast_after_three_attempts() {
 }
 
 #[test]
+fn a_host_that_did_not_answer_is_not_asked_again() {
+    let (url, accepted) = serve(vec![SILENCE, SILENCE, SILENCE, TOOL]);
+    _ = fetch(&url).unwrap_err();
+    let error = fetch(&url).unwrap_err();
+    assert_eq!(accepted.load(Ordering::SeqCst), 3);
+    assert!(
+        format!("{error:#}").ends_with("did not answer a moment ago"),
+        "{error:#}"
+    );
+}
+
+#[test]
+fn a_host_that_answered_with_an_error_is_asked_again() {
+    let (url, accepted) = serve(vec![UNAVAILABLE, UNAVAILABLE, UNAVAILABLE, TOOL]);
+    _ = fetch(&url).unwrap_err();
+    assert_eq!(fetch(&url).unwrap(), b"tool bytes");
+    assert_eq!(accepted.load(Ordering::SeqCst), 4);
+}
+
+#[test]
 fn a_body_that_stops_arriving_is_abandoned() {
     let (url, accepted) = serve(vec![PARTIAL, PARTIAL, PARTIAL]);
     let started = Instant::now();

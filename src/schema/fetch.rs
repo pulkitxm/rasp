@@ -1,11 +1,13 @@
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
+use url::Position;
 
 use crate::output::hex;
 
@@ -31,6 +33,8 @@ const DOWNLOAD: Timeouts = Timeouts {
     total: Duration::from_mins(15),
     backoff: &[Duration::from_secs(1), Duration::from_secs(3)],
 };
+
+const SILENT_FOR: Duration = Duration::from_mins(1);
 
 pub(crate) fn tls() -> ureq::tls::TlsConfig {
     #[expect(
@@ -83,6 +87,15 @@ pub(crate) fn download_with(
     url: &str,
     limit: u64,
 ) -> Result<Vec<u8>> {
+    static SILENT: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
+    let host = url::Url::parse(url)?[Position::BeforeHost..Position::AfterPort].to_owned();
+    let silent = || SILENT.lock().unwrap_or_else(PoisonError::into_inner);
+    if silent()
+        .get(&host)
+        .is_some_and(|since| since.elapsed() < SILENT_FOR)
+    {
+        bail!("cannot download {what} from {url}: {host} did not answer a moment ago");
+    }
     let attempts = timeouts.backoff.len() + 1;
     let mut attempt = 1;
     loop {
@@ -100,6 +113,9 @@ pub(crate) fn download_with(
             } else {
                 String::new()
             };
+            if transient(&error) && !matches!(error, ureq::Error::StatusCode(_)) {
+                _ = silent().insert(host, Instant::now());
+            }
             return Err(anyhow::Error::new(error)
                 .context(format!("cannot download {what} from {url}{tries}")));
         };
