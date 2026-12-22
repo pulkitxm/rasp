@@ -6,11 +6,14 @@ use serde::Serialize;
 
 use super::budget::{Finding, TargetResult, format_metric, format_score, metric_label};
 use super::config::{CATEGORIES, METRICS};
+use super::plan::{Fix, State};
+use super::problem::Problem;
+use super::remedies::Kind;
 use super::static_audit::{human_bytes, rule_description};
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::style::Style;
+use crate::style::{Style, plural};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub(crate) struct Report {
     pub(crate) passed: bool,
     pub(crate) lighthouse: Option<String>,
@@ -21,6 +24,13 @@ pub(crate) struct Report {
     #[serde(rename = "static")]
     pub(crate) static_findings: Vec<Diagnostic>,
     pub(crate) baseline: Option<String>,
+    pub(crate) problems: Vec<Problem>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) fixes: Vec<Fix>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) before: Vec<TargetResult>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) next: Vec<String>,
 }
 
 impl Report {
@@ -62,6 +72,124 @@ fn summary_line(report: &Report) -> String {
         report.static_errors(),
         warnings
     )
+}
+
+fn counted(fixes: &[&Fix]) -> Vec<(&'static str, usize)> {
+    let mut found: Vec<(&'static str, usize)> = Vec::new();
+    for fix in fixes {
+        match found.iter_mut().find(|(rule, _)| *rule == fix.rule) {
+            Some((_, count)) => *count += 1,
+            None => found.push((fix.rule, 1)),
+        }
+    }
+    found
+}
+
+fn in_state(report: &Report, state: State) -> Vec<&Fix> {
+    report
+        .fixes
+        .iter()
+        .filter(|fix| fix.state == state)
+        .collect()
+}
+
+fn list(counts: &[(&'static str, usize)]) -> String {
+    counts
+        .iter()
+        .map(|(rule, count)| format!("{rule} {count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn score_changes(report: &Report) -> Vec<(String, Vec<String>)> {
+    report
+        .before
+        .iter()
+        .filter_map(|before| {
+            let after = report
+                .results
+                .iter()
+                .find(|one| one.key() == before.key())?;
+            let changes = CATEGORIES
+                .iter()
+                .map(|category| {
+                    let cell = |result: &TargetResult| {
+                        score_cell(result.median.scores.get(*category).copied())
+                    };
+                    format!(
+                        "{} {} to {}",
+                        metric_label(category),
+                        cell(before),
+                        cell(after)
+                    )
+                })
+                .collect();
+            Some((before.key(), changes))
+        })
+        .collect()
+}
+
+fn fix_lines(report: &Report) -> Vec<String> {
+    let mut lines = Vec::new();
+    let applied = in_state(report, State::Applied);
+    let planned = in_state(report, State::Planned);
+    let undone = in_state(report, State::Undone);
+    if !applied.is_empty() {
+        lines.push(format!(
+            "Fixed {} ({})",
+            plural(applied.len(), "place"),
+            list(&counted(&applied))
+        ));
+    }
+    if !planned.is_empty() {
+        lines.push(format!(
+            "Would fix {} ({})",
+            plural(planned.len(), "place"),
+            list(&counted(&planned))
+        ));
+    }
+    for (rule, count) in counted(&undone) {
+        let reason = undone
+            .iter()
+            .find(|fix| fix.rule == rule)
+            .and_then(|fix| fix.reason.as_deref())
+            .unwrap_or("a score got worse");
+        lines.push(format!(
+            "Undid {rule} in {}: {reason}",
+            plural(count, "place")
+        ));
+    }
+    if report.fixes.is_empty() {
+        let can = |kind: Kind| {
+            report
+                .problems
+                .iter()
+                .filter(|problem| problem.fix == Some(kind))
+                .count()
+        };
+        let (safe, more) = (can(Kind::Safe), can(Kind::Unsafe));
+        if safe > 0 {
+            lines.push(format!(
+                "{} can be fixed with --fix",
+                plural(safe, "problem")
+            ));
+        }
+        if more > 0 {
+            lines.push(format!(
+                "{} can be fixed with --fix --unsafe",
+                plural(more, "problem")
+            ));
+        }
+    }
+    for (key, changes) in score_changes(report) {
+        lines.push(format!("{key}: {}", changes.join(", ")));
+    }
+    for command in &report.next {
+        lines.push(format!(
+            "Run `{command}` to build the site again, then audit it again"
+        ));
+    }
+    lines
 }
 
 pub(crate) fn pretty(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {
@@ -133,6 +261,9 @@ pub(crate) fn pretty(out: &mut dyn Write, report: &Report, style: Style) -> Resu
             diagnostic.message
         )?;
     }
+    for line in fix_lines(report) {
+        writeln!(out, "{line}")?;
+    }
     let mark = if report.passed {
         style.green("✓")
     } else {
@@ -202,6 +333,14 @@ pub(crate) fn markdown(report: &Report) -> String {
                 finding.form_factor.name(),
                 finding.message
             );
+        }
+        _ = writeln!(text);
+    }
+    let fixes = fix_lines(report);
+    if !fixes.is_empty() {
+        _ = writeln!(text, "### Fixes\n");
+        for line in fixes {
+            _ = writeln!(text, "- {line}");
         }
         _ = writeln!(text);
     }
@@ -313,6 +452,14 @@ pub(crate) fn html(report: &Report) -> String {
         }
         _ = write!(body, "</ul></section>");
     }
+    let fixes = fix_lines(report);
+    if !fixes.is_empty() {
+        _ = write!(body, "<section><h2>Fixes</h2><ul>");
+        for line in fixes {
+            _ = write!(body, "<li>{}</li>", html_escape(&line));
+        }
+        _ = write!(body, "</ul></section>");
+    }
     if !report.static_findings.is_empty() {
         _ = write!(
             body,
@@ -372,6 +519,7 @@ mod tests {
     use super::{Report, github, html, markdown};
     use crate::audit::budget::{Finding, FindingKind, TargetResult};
     use crate::audit::config::FormFactor;
+    use crate::audit::detail::Detail;
     use crate::audit::lighthouse::Measurement;
     use crate::diagnostic::{Diagnostic, Severity};
 
@@ -391,6 +539,9 @@ mod tests {
                 runs: 3,
                 median,
                 warnings: Vec::new(),
+                each: Vec::new(),
+                detail: Detail::default(),
+                owner: 0,
             }],
             findings: vec![Finding {
                 kind: FindingKind::Budget,
@@ -413,7 +564,7 @@ mod tests {
                 source: None,
                 fixable: false,
             }],
-            baseline: None,
+            ..Report::default()
         }
     }
 

@@ -1,10 +1,32 @@
+pub(crate) mod aria;
+pub(crate) mod assets;
 pub(crate) mod budget;
+pub(crate) mod checks;
 pub(crate) mod config;
+pub(crate) mod detail;
+pub(crate) mod edit;
+pub(crate) mod fix;
+pub(crate) mod image_size;
+pub(crate) mod jpeg_encode;
+#[cfg(feature = "js")]
+pub(crate) mod jsx;
 pub(crate) mod lighthouse;
+pub(crate) mod markup;
+pub(crate) mod measured;
+pub(crate) mod origin;
+pub(crate) mod page;
+pub(crate) mod plan;
+pub(crate) mod problem;
+pub(crate) mod proof;
+pub(crate) mod recompress;
+pub(crate) mod remedies;
 pub(crate) mod report;
 pub(crate) mod runtime;
 pub(crate) mod serve;
+pub(crate) mod site;
+pub(crate) mod sources;
 pub(crate) mod static_audit;
+pub(crate) mod styles;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -15,10 +37,13 @@ use clap::{Args, Subcommand, ValueEnum};
 
 use self::budget::{Baseline, TargetResult, check_budgets, check_regressions};
 use self::config::{ChromeSource, FormFactor, WebConfig};
+use self::detail::Detail;
+use self::fix::{Case, Mode};
+use self::page::Page;
 use self::report::Report;
 use self::runtime::Runtime;
 use self::serve::StaticServer;
-use crate::diagnostic::{Diagnostic, Severity};
+use self::static_audit::Found;
 use crate::style::Style;
 
 #[derive(Debug, Subcommand)]
@@ -39,6 +64,10 @@ pub(crate) enum ReportFormat {
 }
 
 #[derive(Debug, Args, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is one independent command line flag"
+)]
 pub(crate) struct WebArgs {
     #[arg(
         help = "URLs or a built static directory to serve and audit, defaults to urls and dir under [audit.web]"
@@ -77,6 +106,18 @@ pub(crate) struct WebArgs {
     pub(crate) no_static: bool,
     #[arg(
         long,
+        help = "Fix what the audit finds in the source of the site, then audit again when no build is needed"
+    )]
+    pub(crate) fix: bool,
+    #[arg(
+        long = "unsafe",
+        help = "With --fix or --diff, also apply fixes that can change how the page looks or loads"
+    )]
+    pub(crate) unsafe_fixes: bool,
+    #[arg(long, help = "Show the fixes as a diff and write nothing")]
+    pub(crate) diff: bool,
+    #[arg(
+        long,
         help = "Baseline file to compare against (default .rasp/audit/baseline.json)"
     )]
     pub(crate) baseline: Option<PathBuf>,
@@ -84,6 +125,7 @@ pub(crate) struct WebArgs {
     pub(crate) update_baseline: bool,
     #[arg(
         long,
+        visible_alias = "output-format",
         value_enum,
         help = "Output format, defaults to pretty, or github inside GitHub Actions"
     )]
@@ -166,32 +208,35 @@ fn progress(text: &str) {
     drop(writeln!(err, "{text}"));
 }
 
-fn static_pass(targets: &[Target], root: &Path, web: &WebConfig) -> Result<Vec<Diagnostic>> {
-    let mut found = Vec::new();
-    for target in targets {
-        match target {
-            Target::Dir(dir) => {
-                found.extend(static_audit::audit_dir(dir, root, &web.static_audit)?);
-            }
-            Target::Url(url) => {
-                match crate::schema::fetch::download("the page", url, 16 * 1024 * 1024) {
-                    Ok(bytes) => {
-                        let source = String::from_utf8_lossy(&bytes);
-                        found.extend(static_audit::audit_html(
-                            url,
-                            &source,
-                            &web.static_audit,
-                            &|_| None,
-                        ));
-                    }
-                    Err(error) => progress(&format!(
-                        "rasp audit: skipped the static audit of {url}: {error:#}"
-                    )),
-                }
-            }
+#[derive(Debug, Default)]
+struct Scan {
+    found: Vec<Found>,
+    urls: Vec<(String, String)>,
+}
+
+fn static_pass(target: &Target, root: &Path, web: &WebConfig, skip: bool) -> Result<Scan> {
+    let mut scan = Scan::default();
+    match target {
+        Target::Dir(dir) if !skip => {
+            scan.found = static_audit::audit_dir(dir, root, &web.static_audit)?;
         }
+        Target::Dir(_) => {}
+        Target::Url(url) => match crate::schema::fetch::download("the page", url, 16 * 1024 * 1024)
+        {
+            Ok(bytes) => {
+                let source = String::from_utf8_lossy(&bytes).into_owned();
+                if !skip {
+                    let page = Page::parse(url, source.clone());
+                    scan.found = static_audit::audit_page(&page, &web.static_audit, &|_| None);
+                }
+                scan.urls.push((url.clone(), source));
+            }
+            Err(error) => progress(&format!(
+                "rasp audit: skipped the static audit of {url}: {error:#}"
+            )),
+        },
     }
-    Ok(found)
+    Ok(scan)
 }
 
 fn pages(args: &WebArgs, web: &WebConfig) -> Vec<String> {
@@ -204,71 +249,102 @@ fn pages(args: &WebArgs, web: &WebConfig) -> Vec<String> {
     vec!["/".to_owned()]
 }
 
-fn lighthouse_pass(
-    targets: &[Target],
-    args: &WebArgs,
-    web: &WebConfig,
-    runtime: &Runtime,
-) -> Result<Vec<TargetResult>> {
-    let runs = args.runs.unwrap_or(web.runs).max(1);
-    let form_factors = if args.form_factors.is_empty() {
-        web.form_factors.clone()
-    } else {
-        args.form_factors.clone()
-    };
-    let mut results = Vec::new();
-    for target in targets {
-        let (server, list): (Option<StaticServer>, Vec<(String, String)>) = match target {
-            Target::Url(url) => (None, vec![(url.clone(), url.clone())]),
-            Target::Dir(dir) => {
-                let server = StaticServer::start(dir)?;
-                let list = pages(args, web)
-                    .into_iter()
-                    .map(|page| (page.clone(), server.url(&page)))
-                    .collect();
-                (Some(server), list)
-            }
-        };
-        for (label, url) in list {
-            for &form_factor in &form_factors {
-                results.push(measure(runtime, &label, &url, form_factor, runs)?);
-            }
-        }
-        drop(server);
-    }
-    Ok(results)
+struct Lab<'a> {
+    runtime: &'a Runtime,
+    look_closer: bool,
 }
 
-fn measure(
-    runtime: &Runtime,
-    label: &str,
-    url: &str,
-    form_factor: FormFactor,
-    runs: usize,
-) -> Result<TargetResult> {
-    let mut measurements = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
-    for run in 1..=runs {
-        progress(&format!(
-            "rasp audit: {label} [{}] run {run}/{runs}",
-            form_factor.name()
-        ));
-        let outcome = lighthouse::run_once(runtime, url, form_factor)?;
-        measurements.push(outcome.measurement);
-        for warning in outcome.warnings {
-            if !warnings.contains(&warning) {
-                warnings.push(warning);
+impl Lab<'_> {
+    fn pass(
+        &self,
+        targets: &[Target],
+        args: &WebArgs,
+        web: &WebConfig,
+    ) -> Result<Vec<TargetResult>> {
+        let runs = args.runs.unwrap_or(web.runs).max(1);
+        let form_factors = if args.form_factors.is_empty() {
+            web.form_factors.clone()
+        } else {
+            args.form_factors.clone()
+        };
+        let mut results = Vec::new();
+        for (owner, target) in targets.iter().enumerate() {
+            let (server, list): (Option<StaticServer>, Vec<(String, String)>) = match target {
+                Target::Url(url) => (None, vec![(url.clone(), url.clone())]),
+                Target::Dir(dir) => {
+                    let server = StaticServer::start(dir)?;
+                    let list = pages(args, web)
+                        .into_iter()
+                        .map(|page| (page.clone(), server.url(&page)))
+                        .collect();
+                    (Some(server), list)
+                }
+            };
+            for (label, url) in list {
+                for &form_factor in &form_factors {
+                    let result = self.measure(&label, &url, form_factor, runs)?;
+                    results.push(TargetResult { owner, ..result });
+                }
+            }
+            drop(server);
+        }
+        Ok(results)
+    }
+
+    fn again(&self, target: &Target, result: &TargetResult, runs: usize) -> Result<TargetResult> {
+        let server = match target {
+            Target::Url(_) => None,
+            Target::Dir(dir) => Some(StaticServer::start(dir)?),
+        };
+        let url = server
+            .as_ref()
+            .map_or_else(|| result.url.clone(), |server| server.url(&result.target));
+        let after = self.measure(&result.target, &url, result.form_factor, runs)?;
+        drop(server);
+        Ok(TargetResult {
+            owner: result.owner,
+            ..after
+        })
+    }
+
+    fn measure(
+        &self,
+        label: &str,
+        url: &str,
+        form_factor: FormFactor,
+        runs: usize,
+    ) -> Result<TargetResult> {
+        let mut measurements = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
+        let mut detail = Detail::default();
+        for run in 1..=runs {
+            progress(&format!(
+                "rasp audit: {label} [{}] run {run}/{runs}",
+                form_factor.name()
+            ));
+            let outcome = lighthouse::run_once(self.runtime, url, form_factor, self.look_closer)?;
+            measurements.push(outcome.measurement);
+            if run == 1 {
+                detail = outcome.detail;
+            }
+            for warning in outcome.warnings {
+                if !warnings.contains(&warning) {
+                    warnings.push(warning);
+                }
             }
         }
+        Ok(TargetResult {
+            target: label.to_owned(),
+            url: url.to_owned(),
+            form_factor,
+            runs,
+            median: lighthouse::median(&measurements),
+            warnings,
+            each: measurements,
+            detail,
+            owner: 0,
+        })
     }
-    Ok(TargetResult {
-        target: label.to_owned(),
-        url: url.to_owned(),
-        form_factor,
-        runs,
-        median: lighthouse::median(&measurements),
-        warnings,
-    })
 }
 
 fn default_format() -> ReportFormat {
@@ -302,101 +378,222 @@ fn job_summary(report: &Report) -> Result<()> {
     Ok(())
 }
 
+struct Session<'a> {
+    args: &'a WebArgs,
+    web: &'a WebConfig,
+    root: &'a Path,
+    targets: Vec<Target>,
+}
+
+impl Session<'_> {
+    const fn mode(&self) -> Mode {
+        let allow_unsafe = self.args.unsafe_fixes;
+        if self.args.diff {
+            Mode::Diff { allow_unsafe }
+        } else if self.args.fix {
+            Mode::Write { allow_unsafe }
+        } else {
+            Mode::Look
+        }
+    }
+
+    fn scan(&self) -> Result<Vec<Scan>> {
+        let skip = self.args.no_static || !self.web.static_audit.enabled;
+        self.targets
+            .iter()
+            .map(|target| match target {
+                Target::Url(_) if skip && self.mode() == Mode::Look => Ok(Scan::default()),
+                _ => static_pass(target, self.root, self.web, skip),
+            })
+            .collect()
+    }
+
+    fn treat(
+        &self,
+        scans: Vec<Scan>,
+        results: Vec<TargetResult>,
+        lab: Option<&Lab<'_>>,
+        report: &mut Report,
+    ) -> Result<Vec<String>> {
+        let mut diffs = Vec::new();
+        let folders: Vec<PathBuf> = self
+            .targets
+            .iter()
+            .filter_map(|target| match target {
+                Target::Dir(dir) => Some(dir.clone()),
+                Target::Url(_) => None,
+            })
+            .collect();
+        let mut results = results;
+        for (owner, (target, scan)) in self.targets.iter().zip(scans).enumerate() {
+            let (own, rest) = results
+                .into_iter()
+                .partition(|result| result.owner == owner);
+            results = rest;
+            let measure = |result: &TargetResult, runs: usize| match lab {
+                Some(lab) => lab.again(target, result, runs),
+                None => bail!("Lighthouse is not running"),
+            };
+            let outcome = fix::treat(Case {
+                root: self.root,
+                folder: match target {
+                    Target::Dir(dir) => Some(dir),
+                    Target::Url(_) => None,
+                },
+                urls: scan.urls,
+                others: folders.clone(),
+                web: self.web,
+                mode: self.mode(),
+                found: scan.found,
+                results: own,
+                measure: &measure,
+            })?;
+            report
+                .static_findings
+                .extend(outcome.found.into_iter().map(|found| found.diagnostic));
+            report.results.extend(outcome.results);
+            report.before.extend(outcome.before);
+            report.fixes.extend(outcome.fixes);
+            report.problems.extend(outcome.problems);
+            report.next.extend(outcome.next);
+            diffs.extend(outcome.diffs);
+        }
+        report.static_findings.sort();
+        Ok(diffs)
+    }
+
+    fn compare(&self, report: &mut Report) -> Result<()> {
+        let path = self
+            .args
+            .baseline
+            .clone()
+            .or_else(|| self.web.baseline.as_ref().map(|b| self.root.join(b)))
+            .unwrap_or_else(|| self.root.join(".rasp").join("audit").join("baseline.json"));
+        let baseline = Baseline::load(&path)?;
+        for result in &report.results {
+            report
+                .findings
+                .extend(check_budgets(result, &self.web.budgets));
+            if let Some(before) = baseline.as_ref().and_then(|b| b.entries.get(&result.key())) {
+                report
+                    .findings
+                    .extend(check_regressions(result, before, self.web.regression));
+            }
+        }
+        if baseline.is_some() {
+            report.baseline = Some(display(&path, self.root));
+        }
+        if self.args.update_baseline {
+            Baseline::from_results(&report.results).save(&path)?;
+            progress(&format!(
+                "rasp audit: wrote the baseline to {}",
+                display(&path, self.root)
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_baseline(&self) -> Result<()> {
+        let named = self
+            .args
+            .baseline
+            .as_ref()
+            .map(|path| (path.display().to_string(), path.clone()))
+            .or_else(|| {
+                self.web
+                    .baseline
+                    .as_ref()
+                    .map(|path| (path.clone(), self.root.join(path)))
+            });
+        if let Some((name, path)) = named
+            && !self.args.update_baseline
+            && !path.exists()
+        {
+            bail!("baseline {name} does not exist; run with --update-baseline to create it");
+        }
+        Ok(())
+    }
+
+    fn show(&self, report: &Report, diffs: &[String]) -> Result<()> {
+        let mut out = std::io::stdout().lock();
+        let audited = format!(
+            "Audited {}",
+            crate::style::plural(report.results.len(), "page")
+        );
+        let format = self.args.format.unwrap_or_else(default_format);
+        if matches!(format, ReportFormat::Pretty | ReportFormat::Github) {
+            for diff in diffs {
+                write!(out, "{diff}")?;
+            }
+        }
+        match format {
+            ReportFormat::Pretty => {
+                report::pretty(&mut out, report, Style::stdout())?;
+                crate::footer::say(audited);
+            }
+            ReportFormat::Json => report::json(&mut out, report)?,
+            ReportFormat::Markdown => write!(out, "{}", report::markdown(report))?,
+            ReportFormat::Html => write!(out, "{}", report::html(report))?,
+            ReportFormat::Github => {
+                report::github(&mut out, report)?;
+                report::pretty(&mut out, report, Style { color: false })?;
+            }
+        }
+        let report_dir = self
+            .args
+            .report_dir
+            .clone()
+            .or_else(|| self.web.output.as_ref().map(|o| self.root.join(o)));
+        if let Some(dir) = report_dir {
+            write_reports(&dir, report)?;
+        }
+        job_summary(report)
+    }
+}
+
 fn web(args: &WebArgs) -> Result<ExitCode> {
     let cwd = std::env::current_dir()?;
     let loaded = crate::config::load(&cwd, args.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let web = loaded.config.audit.web;
     web.budgets.validate()?;
-    let targets = targets(args, &web, &root, &cwd)?;
-    let mut static_findings = if args.no_static || !web.static_audit.enabled {
-        Vec::new()
-    } else {
-        static_pass(&targets, &root, &web)?
+    if args.unsafe_fixes && !args.fix && !args.diff {
+        bail!("--unsafe goes with --fix or --diff");
+    }
+    let session = Session {
+        targets: targets(args, &web, &root, &cwd)?,
+        args,
+        web: &web,
+        root: &root,
     };
-    static_findings.sort();
-    let baseline_path = args
-        .baseline
-        .clone()
-        .or_else(|| web.baseline.as_ref().map(|b| root.join(b)))
-        .unwrap_or_else(|| root.join(".rasp").join("audit").join("baseline.json"));
-    let named_baseline = args
-        .baseline
-        .as_ref()
-        .map(|path| path.display().to_string())
-        .or_else(|| web.baseline.clone());
     let mut report = Report {
-        passed: true,
-        lighthouse: None,
-        chrome: None,
         runs: args.runs.unwrap_or(web.runs).max(1),
-        results: Vec::new(),
-        findings: Vec::new(),
-        static_findings,
-        baseline: None,
+        ..Report::default()
     };
-    if !args.static_only {
-        if let Some(named) = &named_baseline
-            && !args.update_baseline
-            && !baseline_path.exists()
-        {
-            bail!("baseline {named} does not exist; run with --update-baseline to create it");
-        }
-        let runtime = Runtime::prepare(&chrome_source(args, &web), &root)?;
-        report.results = lighthouse_pass(&targets, args, &web, &runtime)?;
-        report.lighthouse = Some(runtime.lighthouse_label);
-        report.chrome = Some(runtime.chrome_label);
-        let baseline = Baseline::load(&baseline_path)?;
-        for result in &report.results {
-            report.findings.extend(check_budgets(result, &web.budgets));
-            if let Some(before) = baseline.as_ref().and_then(|b| b.entries.get(&result.key())) {
-                report
-                    .findings
-                    .extend(check_regressions(result, before, web.regression));
-            }
-        }
-        if baseline.is_some() {
-            report.baseline = Some(display(&baseline_path, &root));
-        }
-        if args.update_baseline {
-            Baseline::from_results(&report.results).save(&baseline_path)?;
-            progress(&format!(
-                "rasp audit: wrote the baseline to {}",
-                display(&baseline_path, &root)
-            ));
-        }
+    let scans = session.scan()?;
+    let runtime = if args.static_only {
+        None
+    } else {
+        session.check_baseline()?;
+        Some(Runtime::prepare(&chrome_source(args, &web), &root)?)
+    };
+    let lab = runtime.as_ref().map(|runtime| Lab {
+        runtime,
+        look_closer: args.unsafe_fixes,
+    });
+    let results = lab
+        .as_ref()
+        .map(|lab| lab.pass(&session.targets, args, &web))
+        .transpose()?
+        .unwrap_or_default();
+    let diffs = session.treat(scans, results, lab.as_ref(), &mut report)?;
+    if let Some(runtime) = &runtime {
+        report.lighthouse = Some(runtime.lighthouse_label.clone());
+        report.chrome = Some(runtime.chrome_label.clone());
+        session.compare(&mut report)?;
     }
-    report.passed = report.failures() == 0
-        && !report
-            .static_findings
-            .iter()
-            .any(|d| d.severity == Severity::Error);
-    let mut out = std::io::stdout().lock();
-    let audited = format!(
-        "Audited {}",
-        crate::style::plural(report.results.len(), "page")
-    );
-    match args.format.unwrap_or_else(default_format) {
-        ReportFormat::Pretty => {
-            report::pretty(&mut out, &report, Style::stdout())?;
-            crate::footer::say(audited);
-        }
-        ReportFormat::Json => report::json(&mut out, &report)?,
-        ReportFormat::Markdown => write!(out, "{}", report::markdown(&report))?,
-        ReportFormat::Html => write!(out, "{}", report::html(&report))?,
-        ReportFormat::Github => {
-            report::github(&mut out, &report)?;
-            report::pretty(&mut out, &report, Style { color: false })?;
-        }
-    }
-    let report_dir = args
-        .report_dir
-        .clone()
-        .or_else(|| web.output.as_ref().map(|o| root.join(o)));
-    if let Some(dir) = report_dir {
-        write_reports(&dir, &report)?;
-    }
-    job_summary(&report)?;
+    report.passed = report.failures() == 0 && report.static_errors() == 0;
+    session.show(&report, &diffs)?;
     Ok(if report.passed {
         ExitCode::SUCCESS
     } else {

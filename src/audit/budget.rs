@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use super::config::{Budgets, CATEGORIES, FormFactor, METRICS, Regression};
+use super::detail::Detail;
 use super::lighthouse::Measurement;
 use super::static_audit::human_bytes;
 
@@ -17,6 +18,12 @@ pub(crate) struct TargetResult {
     pub(crate) median: Measurement,
     #[serde(default)]
     pub(crate) warnings: Vec<String>,
+    #[serde(skip)]
+    pub(crate) each: Vec<Measurement>,
+    #[serde(skip)]
+    pub(crate) detail: Detail,
+    #[serde(skip)]
+    pub(crate) owner: usize,
 }
 
 impl TargetResult {
@@ -334,6 +341,7 @@ impl Baseline {
 mod tests {
     use super::{Baseline, FindingKind, TargetResult, check_budgets, check_regressions};
     use crate::audit::config::{AuditConfig, FormFactor, Regression};
+    use crate::audit::detail::Detail;
     use crate::audit::lighthouse::{Measurement, Resource};
 
     fn result(score: f64, lcp: f64, script: f64) -> TargetResult {
@@ -355,6 +363,9 @@ mod tests {
             runs: 3,
             median,
             warnings: Vec::new(),
+            each: Vec::new(),
+            detail: Detail::default(),
+            owner: 0,
         }
     }
 

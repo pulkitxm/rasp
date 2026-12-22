@@ -69,7 +69,7 @@ pub(crate) fn content_type(path: &Path) -> &'static str {
         .extension()
         .map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
     match extension.as_str() {
-        "html" | "htm" => "text/html; charset=utf-8",
+        "html" | "htm" => "text/html",
         "css" => "text/css; charset=utf-8",
         "js" | "mjs" | "cjs" => "text/javascript; charset=utf-8",
         "json" | "map" => "application/json",

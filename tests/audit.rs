@@ -27,7 +27,7 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-const CLEAN: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Home</title>\n<link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body><img src=\"/logo.png\" alt=\"logo\" width=\"10\" height=\"10\"></body>\n</html>\n";
+const CLEAN: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Home</title>\n<meta name=\"description\" content=\"A page\">\n<link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body><main><img src=\"/logo.png\" alt=\"logo\" width=\"10\" height=\"10\"></main></body>\n</html>\n";
 
 fn site(root: &Path) {
     write(root, "dist/index.html", CLEAN);

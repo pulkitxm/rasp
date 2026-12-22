@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::config::{CATEGORIES, FormFactor};
+use super::detail::{self, Detail};
 use super::runtime::Runtime;
 
 pub(crate) const METRIC_AUDITS: [(&str, &str); 6] = [
@@ -33,6 +34,7 @@ pub(crate) struct Measurement {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Run {
     pub(crate) measurement: Measurement,
+    pub(crate) detail: Detail,
     pub(crate) lighthouse_version: Option<String>,
     pub(crate) warnings: Vec<String>,
 }
@@ -145,6 +147,7 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
     }
     Ok(Run {
         measurement,
+        detail: detail::read(report),
         lighthouse_version: report
             .get("lighthouseVersion")
             .and_then(Value::as_str)
@@ -162,7 +165,19 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
     })
 }
 
-pub(crate) fn run_once(runtime: &Runtime, url: &str, form_factor: FormFactor) -> Result<Run> {
+fn artifacts(folder: &std::path::Path) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(folder.join("artifacts.json")).ok()?).ok()
+}
+
+const EMPTY_PAGE_RETRIES: usize = 2;
+
+pub(crate) fn run_once(
+    runtime: &Runtime,
+    url: &str,
+    form_factor: FormFactor,
+    look_closer: bool,
+) -> Result<Run> {
+    let saved = look_closer.then(tempfile::tempdir).transpose()?;
     let (program, prefix) = runtime
         .lighthouse
         .split_first()
@@ -180,13 +195,27 @@ pub(crate) fn run_once(runtime: &Runtime, url: &str, form_factor: FormFactor) ->
         ])
         .env("CHROME_PATH", &runtime.chrome)
         .stdin(Stdio::null());
+    if let Some(saved) = &saved {
+        _ = command.arg(format!("-GA={}", saved.path().display()));
+    }
     match form_factor {
         FormFactor::Desktop => _ = command.arg("--preset=desktop"),
         FormFactor::Mobile => _ = command.arg("--form-factor=mobile"),
     }
-    let output = command
-        .output()
-        .with_context(|| format!("cannot start Lighthouse ({})", runtime.lighthouse_label))?;
+    let mut start = || {
+        command
+            .output()
+            .with_context(|| format!("cannot start Lighthouse ({})", runtime.lighthouse_label))
+    };
+    let mut output = start()?;
+    for _ in 0..EMPTY_PAGE_RETRIES {
+        let painted_nothing = !output.status.success()
+            && String::from_utf8_lossy(&output.stderr).contains("(NO_FCP)");
+        if !painted_nothing {
+            break;
+        }
+        output = start()?;
+    }
     if !output.status.success() {
         bail!(
             "Lighthouse failed on {url} ({}):\n{}",
@@ -200,7 +229,11 @@ pub(crate) fn run_once(runtime: &Runtime, url: &str, form_factor: FormFactor) ->
             String::from_utf8_lossy(&output.stderr).trim()
         )
     })?;
-    parse_report(&report)
+    let mut run = parse_report(&report)?;
+    if let Some(artifacts) = saved.as_ref().and_then(|saved| artifacts(saved.path())) {
+        detail::add_artifacts(&mut run.detail, &artifacts);
+    }
+    Ok(run)
 }
 
 pub(crate) fn median_of(values: &mut [f64]) -> Option<f64> {
