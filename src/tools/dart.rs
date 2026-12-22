@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -12,6 +13,10 @@ use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
+}
+
+pub(crate) fn is_dart_config(name: &str) -> bool {
+    matches!(name, "pubspec.yaml" | "analysis_options.yaml")
 }
 
 fn dart() -> Option<&'static PathBuf> {
@@ -226,7 +231,10 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     if !available() {
         return Ok(0);
     }
-    let files = in_scope(root, files);
+    let files: Vec<PathBuf> = in_scope(root, files)
+        .into_iter()
+        .filter(|file| file.extension().is_some_and(|ext| ext == "dart"))
+        .collect();
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
     for package in packages {
@@ -313,6 +321,23 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
+fn own_part<'a>(packages: &BTreeSet<PathBuf>, file: &'a Path) -> &'a Path {
+    let Some(package) = package(file) else {
+        return file;
+    };
+    file.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(&package))
+        .take_while(|dir| {
+            packages
+                .range::<Path, _>((Bound::Included(*dir), Bound::Unbounded))
+                .take_while(|other| other.starts_with(dir))
+                .all(|other| *other == package)
+        })
+        .last()
+        .unwrap_or(file)
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
@@ -322,6 +347,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
+    let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
     let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
     for file in &files {
@@ -330,8 +356,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             .or_insert_with(|| plugin_scope(root, file));
         let target = scope
             .clone()
-            .or_else(|| package(file))
-            .unwrap_or_else(|| file.clone());
+            .unwrap_or_else(|| own_part(&packages, file).to_path_buf());
         *targets.entry(target).or_default() += 1;
     }
     let mut found = Vec::new();
