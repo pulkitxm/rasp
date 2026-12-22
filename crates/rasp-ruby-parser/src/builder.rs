@@ -4428,7 +4428,8 @@ impl Builder {
             _ => return false,
         };
         if self.version < 27
-            || self.max_numparam_stack.is_static()
+            || self.max_numparam_stack.is_outside_blocks()
+            || (self.version >= 33 && self.max_numparam_stack.is_static())
             || (self.version < 33 && self.static_env.is_declared(name))
         {
             return false;

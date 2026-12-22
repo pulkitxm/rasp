@@ -37,9 +37,22 @@ enum Item {
     Set,
 }
 
-pub(crate) fn check(source: &str, options: &str, version: u16) -> Check<()> {
-    if !options.contains(['e', 's']) {
-        check_bytes(source, options.contains('n'), version)?;
+pub(crate) fn check(source: &str, options: &str, is_binary_file: bool, version: u16) -> Check<()> {
+    let ignores_encoding = options.contains('n');
+    let is_binary_file =
+        is_binary_file && !(version >= 33 && source.is_ascii() && source.contains('\n'));
+    if ignores_encoding || is_binary_file && !options.contains(['e', 's', 'u']) {
+        if ignores_encoding && !is_binary_file && !source.is_ascii() {
+            return Err("non-ASCII character in a regexp with the option n");
+        }
+        let (has_high_byte, has_wide_codepoint) = escapes(source);
+        if has_wide_codepoint
+            && (has_high_byte || !source.is_ascii() || ignores_encoding && version >= 33)
+        {
+            return Err("UTF-8 character in non UTF-8 regexp");
+        }
+    } else if !options.contains(['e', 's']) {
+        check_bytes(source)?;
     }
     Pattern::new(source).check(options.contains('x'))
 }
@@ -53,7 +66,50 @@ pub fn captures(source: &str, extended: bool) -> Captures {
     pattern.captures
 }
 
-fn check_bytes(source: &str, binary: bool, version: u16) -> Check<()> {
+fn escapes(source: &str) -> (bool, bool) {
+    let hex = |digits: &str, most: usize| {
+        let count = digits
+            .bytes()
+            .take(most)
+            .take_while(u8::is_ascii_hexdigit)
+            .count();
+        u32::from_str_radix(&digits[..count], 16).unwrap_or(0)
+    };
+    let mut has_high_byte = false;
+    let mut has_wide_codepoint = false;
+    let mut rest = source;
+    while let Some((_, escape)) = rest.split_once('\\') {
+        let mut chars = escape.chars();
+        let kind = chars.next();
+        rest = chars.as_str();
+        match kind {
+            Some('x') => has_high_byte |= hex(rest, 2) >= 0x80,
+            Some('2' | '3') => {
+                has_high_byte |= rest
+                    .as_bytes()
+                    .get(..2)
+                    .is_some_and(|digits| digits.iter().all(|digit| matches!(digit, b'0'..=b'7')));
+            }
+            Some('M') => has_high_byte = true,
+            Some('u') => {
+                has_wide_codepoint |= rest.strip_prefix('{').map_or_else(
+                    || hex(rest, 4) >= 0x80,
+                    |list| {
+                        list.split('}')
+                            .next()
+                            .unwrap_or_default()
+                            .split_ascii_whitespace()
+                            .any(|codepoint| hex(codepoint, 6) >= 0x80)
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+    (has_high_byte, has_wide_codepoint)
+}
+
+fn check_bytes(source: &str) -> Check<()> {
     let bytes = source.as_bytes();
     let digits = |from: usize, most: usize, radix: u32| {
         let count = bytes[from..]
@@ -66,13 +122,6 @@ fn check_bytes(source: &str, binary: bool, version: u16) -> Check<()> {
             from + count,
         )
     };
-    if binary {
-        return if source.is_ascii() && (version < 33 || !source.contains("\\u")) {
-            Ok(())
-        } else {
-            Err("non-ASCII character in a regexp with the option n")
-        };
-    }
     let mut run = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
@@ -152,9 +201,10 @@ impl Pattern {
             self.at += 1;
             match c {
                 '\\' => {
+                    let escaped = self.peek().ok_or(SHORT_ESCAPE)?;
                     self.at += 1;
-                    if self.at > self.chars.len() {
-                        return Err(SHORT_ESCAPE);
+                    if matches!(escaped, 'c' | 'C' | 'M') {
+                        self.escape(escaped);
                     }
                     target = true;
                 }
@@ -532,19 +582,26 @@ mod tests {
     #[test]
     fn verdicts_match_onigmo() {
         for pattern in VALID {
-            assert_eq!(check(pattern, "", 34), Ok(()), "{pattern}");
+            assert_eq!(check(pattern, "", false, 34), Ok(()), "{pattern}");
         }
         for pattern in INVALID {
-            assert!(check(pattern, "", 34).is_err(), "{pattern}");
+            assert!(check(pattern, "", false, 34).is_err(), "{pattern}");
         }
     }
 
     #[test]
     fn options_change_the_verdict() {
-        assert!(check("a # (", "x", 34).is_ok());
-        assert!(check("a # (", "", 34).is_err());
-        assert!(check(r"\xff", "n", 34).is_ok());
-        assert!(check("\u{3042}", "n", 34).is_err());
+        assert!(check("a # (", "x", false, 34).is_ok());
+        assert!(check("a # (", "", false, 34).is_err());
+        assert!(check(r"\xff", "n", false, 34).is_ok());
+        assert!(check("\u{3042}", "n", false, 34).is_err());
+        assert!(check(r"\\u00e9", "n", false, 34).is_ok());
+        assert!(check(r"\u0041", "n", false, 34).is_ok());
+        assert!(check(r"\u00e9", "n", false, 34).is_err());
+        assert!(check(r"\u00e9", "n", false, 27).is_ok());
+        assert!(check(r"\xff", "", true, 34).is_ok());
+        assert!(check(r"\xff\u{41 e9}", "", true, 34).is_err());
+        assert!(check(r"\xff", "u", true, 34).is_err());
     }
 
     #[test]

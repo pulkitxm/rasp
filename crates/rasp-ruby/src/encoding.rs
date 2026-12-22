@@ -193,6 +193,10 @@ fn declared(bytes: &[u8]) -> Option<String> {
     Some(String::from_utf8_lossy(name.as_bytes()).into_owned())
 }
 
+pub(crate) fn is_binary(bytes: &[u8]) -> bool {
+    declared(bytes).is_some_and(|name| BINARY.contains(&name.to_ascii_lowercase().as_str()))
+}
+
 pub(crate) fn decode(bytes: Vec<u8>) -> Result<Decoded, EncodingError> {
     let declared = declared(&bytes).unwrap_or_else(|| "UTF-8".to_owned());
     let name = declared.to_ascii_lowercase();

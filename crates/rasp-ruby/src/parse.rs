@@ -3,6 +3,7 @@ use lib_ruby_parser::source::CommentType;
 use lib_ruby_parser::{DiagnosticMessage, Loc, Node as Ast, Parser, ParserOptions};
 
 use crate::ast::{LocKey as L, NO_PARENT, NodeData, Slot, Tree};
+use crate::encoding;
 use crate::kind::Kind as K;
 use crate::number;
 use crate::regexp;
@@ -37,6 +38,7 @@ struct Convert<'s> {
     error: Option<(usize, String)>,
     nesting: usize,
     is_too_deep: bool,
+    is_binary: bool,
 }
 
 #[must_use]
@@ -75,6 +77,7 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         error: None,
         nesting: 0,
         is_too_deep: false,
+        is_binary: encoding::is_binary(src.raw.as_bytes()),
     };
     let mut error = result
         .diagnostics
@@ -1861,9 +1864,9 @@ impl Convert<'_> {
             _ => "",
         };
         let is_binary =
-            self.src.binary().is_some() || (self.version >= 33 && options.contains('n'));
+            self.is_binary || (self.version >= 33 && options.contains('n'));
         let checked = match str::from_utf8(&pattern) {
-            Ok(pattern) => regexp::check(pattern, options, self.version),
+            Ok(pattern) => regexp::check(pattern, options, self.is_binary, self.version),
             Err(_) if is_binary => Ok(()),
             Err(_) => Err("invalid multibyte character"),
         };

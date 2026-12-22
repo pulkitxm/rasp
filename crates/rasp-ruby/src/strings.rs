@@ -135,7 +135,7 @@ fn escape(text: &[u8], at: usize, end: usize, mode: Mode, value: &mut Vec<u8>) -
     if next == b'u' {
         return unicode(text, at, end, value);
     }
-    let (byte, after) = byte_escape(text, at, end);
+    let (byte, after) = byte_escape(text, at, end, mode.version < 33);
     match byte {
         Some(byte) if mode.regexp && mode.version >= 33 => {
             value.extend_from_slice(format!("\\x{byte:02X}").as_bytes());
@@ -174,7 +174,7 @@ fn unicode(text: &[u8], at: usize, end: usize, value: &mut Vec<u8>) -> usize {
     }
 }
 
-fn byte_escape(text: &[u8], at: usize, end: usize) -> (Option<u8>, usize) {
+fn byte_escape(text: &[u8], at: usize, end: usize, is_legacy: bool) -> (Option<u8>, usize) {
     let next = text[at + 1];
     let simple = |byte| (Some(byte), at + 2);
     match next {
@@ -189,30 +189,38 @@ fn byte_escape(text: &[u8], at: usize, end: usize) -> (Option<u8>, usize) {
         b'e' => simple(0x1b),
         b'0'..=b'7' => digits(text, at + 1, end, 3, 8),
         b'x' => digits(text, at + 2, end, 2, 16),
-        b'c' => control(text, at + 2, end),
-        b'C' if text.get(at + 2) == Some(&b'-') => control(text, at + 3, end),
+        b'c' => control(text, at + 2, end, is_legacy),
+        b'C' if text.get(at + 2) == Some(&b'-') => control(text, at + 3, end, is_legacy),
         b'M' if text.get(at + 2) == Some(&b'-') => {
-            let (byte, after) = plain_or_escape(text, at + 3, end);
-            (byte.map(|b| b | 0x80), after)
+            let (byte, after) = plain_or_escape(text, at + 3, end, is_legacy);
+            let mask = if is_legacy && text[at + 3..].starts_with(b"\\x") {
+                0x9f
+            } else {
+                0xff
+            };
+            (byte.map(|b| b & mask | 0x80), after)
         }
         _ => (None, (at + 1 + char_len(next)).min(end)),
     }
 }
 
-fn control(text: &[u8], at: usize, end: usize) -> (Option<u8>, usize) {
+fn control(text: &[u8], at: usize, end: usize, is_legacy: bool) -> (Option<u8>, usize) {
     if text.get(at) == Some(&b'?') {
         return (Some(0x7f), at + 1);
     }
-    let (byte, after) = plain_or_escape(text, at, end);
+    let (byte, after) = plain_or_escape(text, at, end, is_legacy);
     (byte.map(|b| b & 0x9f), after)
 }
 
-fn plain_or_escape(text: &[u8], at: usize, end: usize) -> (Option<u8>, usize) {
+fn plain_or_escape(text: &[u8], at: usize, end: usize, is_legacy: bool) -> (Option<u8>, usize) {
     if at >= end {
         return (None, end);
     }
     if text[at] == b'\\' && at + 1 < end {
-        let (byte, after) = byte_escape(text, at, end);
+        if is_legacy && text[at + 1].is_ascii_digit() {
+            return (Some(text[at + 1]), at + 2);
+        }
+        let (byte, after) = byte_escape(text, at, end, is_legacy);
         (byte.or_else(|| text.get(at + 1).copied()), after)
     } else {
         (Some(text[at]), at + 1)

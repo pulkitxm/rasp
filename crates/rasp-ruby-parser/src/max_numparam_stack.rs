@@ -77,6 +77,10 @@ impl MaxNumparamStack {
         self.stack.borrow().last().is_none_or(|item| item.is_static)
     }
 
+    pub(crate) fn is_outside_blocks(&self) -> bool {
+        self.stack.borrow().iter().all(|item| item.is_static)
+    }
+
     pub(crate) fn register_it(&self) {
         if let Some(item) = self.stack.borrow_mut().last_mut() {
             item.it = true;

@@ -194,6 +194,9 @@ impl Lexer {
                         return None;
                     }
                     c = self.char_at(ptr);
+                    if self.version < 33 && c.is_digit() {
+                        return Some(Self::tSTRING_DVAR);
+                    }
                 } else if c.is_global_name_punct() || c.is_digit() {
                     return Some(Self::tSTRING_DVAR);
                 }
@@ -709,14 +712,26 @@ impl Lexer {
                 c = self.nextc();
                 if c == b'\\' {
                     match self.buffer.peekc() {
+                        MaybeByte::Some(c)
+                            if self.version < 33 && c.is_ascii_digit()
+                                || self.version < 30 && matches!(c, b'u' | b'U') =>
+                        {
+                            self.nextc();
+                            return MaybeByte::new(c | 0x80);
+                        }
                         MaybeByte::Some(b'u') | MaybeByte::Some(b'U') => {
                             self.nextc();
                             return self.read_escape_eof();
                         }
                         _ => {}
                     }
+                    let mask = if self.version < 33 && self.buffer.peek(b'x') {
+                        0x9f
+                    } else {
+                        0xff
+                    };
                     self.read_escape(flags | ESCAPE_META)
-                        .map(|byte| MaybeByte::Some(byte | 0x80))
+                        .map(|byte| MaybeByte::Some(byte & mask | 0x80))
                 } else if c.is_eof() || !c.is_ascii() {
                     self.read_escape_eof()
                 } else {
@@ -747,6 +762,13 @@ impl Lexer {
                 c = self.nextc();
                 if c == b'\\' {
                     match self.buffer.peekc() {
+                        MaybeByte::Some(c)
+                            if self.version < 33 && c.is_ascii_digit()
+                                || self.version < 30 && matches!(c, b'u' | b'U') =>
+                        {
+                            self.nextc();
+                            return MaybeByte::new(c & 0x9f);
+                        }
                         MaybeByte::Some(b'u') | MaybeByte::Some(b'U') => {
                             self.nextc();
                             return self.read_escape_eof();
