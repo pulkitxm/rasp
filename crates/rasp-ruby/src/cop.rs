@@ -1,0 +1,397 @@
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::ops::Deref;
+
+use crate::ast::Node;
+use crate::comment_config::CommentConfig;
+use crate::config::{Config, CopConfig};
+use crate::file::SourceFile;
+use crate::kind::Kind;
+use crate::rewriter::{Corrector, Ranged};
+use crate::source::Range;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    Info,
+    Refactor,
+    Convention,
+    Warning,
+    Error,
+    Fatal,
+}
+
+impl Severity {
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "info" | "I" => Self::Info,
+            "refactor" | "R" => Self::Refactor,
+            "convention" | "C" => Self::Convention,
+            "warning" | "W" => Self::Warning,
+            "error" | "E" => Self::Error,
+            "fatal" | "F" => Self::Fatal,
+            _ => return None,
+        })
+    }
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Refactor => "refactor",
+            Self::Convention => "convention",
+            Self::Warning => "warning",
+            Self::Error => "error",
+            Self::Fatal => "fatal",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Status {
+    Uncorrected,
+    Unsupported,
+    Corrected,
+    Disabled,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offense {
+    pub cop: &'static str,
+    pub begin: usize,
+    pub end: usize,
+    pub line: usize,
+    pub column: usize,
+    pub last_line: usize,
+    pub last_column: usize,
+    pub message: String,
+    pub severity: Severity,
+    pub status: Status,
+}
+
+impl Offense {
+    fn key(&self) -> (usize, usize, &str, &str, Severity) {
+        (
+            self.line,
+            self.column,
+            self.cop,
+            &self.message,
+            self.severity,
+        )
+    }
+
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        self.key() == other.key()
+    }
+
+    #[must_use]
+    pub fn order(&self, other: &Self) -> std::cmp::Ordering {
+        self.key().cmp(&other.key())
+    }
+}
+
+pub type BoxCop<'a> = Box<dyn Cop<'a> + 'a>;
+
+#[derive(Clone, Copy, Debug)]
+pub struct CopDef {
+    pub name: &'static str,
+    pub ported: bool,
+    pub kinds: &'static [Kind],
+    pub after: &'static [Kind],
+    pub methods: &'static [&'static str],
+    pub min_ruby: u16,
+    pub max_ruby: u16,
+    pub autocorrect: bool,
+    pub incompatible: &'static [&'static str],
+    pub make: for<'a> fn(&Cx<'a>) -> BoxCop<'a>,
+}
+
+struct Nothing;
+impl Cop<'_> for Nothing {}
+
+fn make_nothing<'a>(_: &Cx<'a>) -> BoxCop<'a> {
+    Box::new(Nothing)
+}
+
+impl CopDef {
+    #[must_use]
+    pub const fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            ported: true,
+            kinds: &[],
+            after: &[],
+            methods: &[],
+            min_ruby: 0,
+            max_ruby: u16::MAX,
+            autocorrect: false,
+            incompatible: &[],
+            make: make_nothing,
+        }
+    }
+
+    #[must_use]
+    pub fn department(&self) -> &'static str {
+        self.name.rsplit_once('/').map_or("", |(dept, _)| dept)
+    }
+}
+
+pub trait Cop<'a> {
+    fn on_new_investigation(&mut self, _cx: &Cx<'a>) {}
+    fn on_node(&mut self, _node: Node<'a>, _cx: &Cx<'a>) {}
+    fn after_node(&mut self, _node: Node<'a>, _cx: &Cx<'a>) {}
+    fn on_investigation_end(&mut self, _cx: &Cx<'a>) {}
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    pub autocorrect: bool,
+    pub safe: bool,
+    pub ignore_disable_comments: bool,
+}
+
+#[derive(Debug)]
+pub struct Cx<'a> {
+    pub file: &'a SourceFile<'a>,
+    pub def: &'static CopDef,
+    pub config: &'a CopConfig,
+    pub all: &'a Config,
+    pub comment_config: &'a CommentConfig<'a>,
+    pub ruby: u16,
+    options: Options,
+    correcting: bool,
+    offenses: RefCell<Vec<Offense>>,
+    seen: RefCell<HashSet<(u32, u32)>>,
+    corrector: RefCell<Corrector<'a>>,
+    aborted: Cell<bool>,
+    ignored: RefCell<Vec<Node<'a>>>,
+}
+
+impl<'a> Deref for Cx<'a> {
+    type Target = SourceFile<'a>;
+    fn deref(&self) -> &Self::Target {
+        self.file
+    }
+}
+
+impl<'a> Cx<'a> {
+    #[must_use]
+    pub fn new(
+        file: &'a SourceFile<'a>,
+        def: &'static CopDef,
+        all: &'a Config,
+        comment_config: &'a CommentConfig<'a>,
+        options: Options,
+    ) -> Self {
+        let config = all.for_cop(def.name);
+        Self {
+            file,
+            def,
+            config,
+            all,
+            comment_config,
+            ruby: all.target_ruby_version(),
+            options,
+            correcting: is_correcting(def, config, options),
+            offenses: RefCell::default(),
+            seen: RefCell::default(),
+            corrector: RefCell::new(Corrector::new(file.src)),
+            aborted: Cell::new(false),
+            ignored: RefCell::default(),
+        }
+    }
+
+    #[must_use]
+    pub const fn is_correcting(&self) -> bool {
+        self.correcting
+    }
+
+    #[must_use]
+    pub const fn is_aborted(&self) -> bool {
+        self.aborted.get()
+    }
+
+    pub fn abort(&self) {
+        self.aborted.set(true);
+    }
+
+    pub(crate) fn resume(&self) {
+        self.aborted.set(false);
+    }
+
+    pub(crate) fn finish(self) -> (Vec<Offense>, Corrector<'a>) {
+        (self.offenses.into_inner(), self.corrector.into_inner())
+    }
+
+    #[must_use]
+    pub fn style(&self) -> &'a str {
+        self.config.str("EnforcedStyle").unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn is_style(&self, style: &str) -> bool {
+        self.style() == style
+    }
+
+    pub fn offense(&self, at: impl Ranged<'a>, message: impl Into<String>) -> bool {
+        self.report(at.as_range(), message.into(), None, None)
+    }
+
+    pub fn add(
+        &self,
+        at: impl Ranged<'a>,
+        message: impl Into<String>,
+        fix: impl FnOnce(&mut Corrector<'a>),
+    ) -> bool {
+        let mut corrector = Corrector::new(self.file.src);
+        self.report(
+            at.as_range(),
+            message.into(),
+            None,
+            Some((&mut corrector, Box::new(fix))),
+        )
+    }
+
+    pub fn add_severe(
+        &self,
+        at: impl Ranged<'a>,
+        message: impl Into<String>,
+        severity: Severity,
+        fix: impl FnOnce(&mut Corrector<'a>),
+    ) -> bool {
+        let mut corrector = Corrector::new(self.file.src);
+        self.report(
+            at.as_range(),
+            message.into(),
+            Some(severity),
+            Some((&mut corrector, Box::new(fix))),
+        )
+    }
+
+    fn report(
+        &self,
+        range: Range<'a>,
+        message: String,
+        severity: Option<Severity>,
+        fix: Option<(&mut Corrector<'a>, Box<dyn FnOnce(&mut Corrector<'a>) + '_>)>,
+    ) -> bool {
+        if self.aborted.get() || !self.seen.borrow_mut().insert((range.begin, range.end)) {
+            return false;
+        }
+        let (line, last_line) = (range.line(), range.last_line());
+        let enabled = self.options.ignore_disable_comments
+            || self
+                .comment_config
+                .is_enabled_at(self.def.name, line, last_line);
+        let mut status = if enabled {
+            Status::Unsupported
+        } else {
+            Status::Disabled
+        };
+        if enabled && let Some((corrector, fix)) = fix {
+            fix(corrector);
+            if corrector.error().is_some() || self.aborted.get() {
+                self.abort();
+                return false;
+            }
+            if !corrector.is_empty() {
+                if self.correcting {
+                    if self.corrector.borrow_mut().merge(corrector).is_err() {
+                        self.abort();
+                        return false;
+                    }
+                    status = Status::Corrected;
+                } else if self.is_correction_offered() {
+                    status = Status::Uncorrected;
+                }
+            }
+        }
+        let severity = self
+            .config
+            .str("Severity")
+            .and_then(Severity::parse)
+            .or(severity)
+            .unwrap_or_else(|| match self.def.department() {
+                "Lint" | "Security" => Severity::Warning,
+                "Metrics" => Severity::Refactor,
+                _ => Severity::Convention,
+            });
+        self.offenses.borrow_mut().push(Offense {
+            cop: self.def.name,
+            begin: range.begin_pos(),
+            end: range.end_pos(),
+            line,
+            column: range.column(),
+            last_line,
+            last_column: range.last_column(),
+            message,
+            severity,
+            status,
+        });
+        true
+    }
+
+    fn is_correction_offered(&self) -> bool {
+        autocorrect_setting(self.config) != Autocorrect::Disabled
+    }
+
+    #[must_use]
+    pub fn has_offense_containing(&self, range: Range<'a>) -> bool {
+        self.offenses
+            .borrow()
+            .iter()
+            .any(|o| range.begin_pos() >= o.begin && range.end_pos() <= o.end)
+    }
+
+    #[must_use]
+    pub fn has_offenses(&self) -> bool {
+        !self.offenses.borrow().is_empty()
+    }
+
+    pub fn ignore_node(&self, node: Node<'a>) {
+        self.ignored.borrow_mut().push(node);
+    }
+
+    #[must_use]
+    pub fn is_ignored_node(&self, node: Node<'a>) -> bool {
+        self.ignored.borrow().iter().any(|n| n.same(node))
+    }
+
+    #[must_use]
+    pub fn is_part_of_ignored_node(&self, node: Node<'a>) -> bool {
+        self.ignored.borrow().iter().any(|ignored| {
+            ignored.begin_pos() <= node.begin_pos()
+                && ignored
+                    .loc(crate::ast::LocKey::HeredocEnd)
+                    .map_or_else(|| ignored.end_pos(), Range::end_pos)
+                    >= node.end_pos()
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Autocorrect {
+    Always,
+    Contextual,
+    Disabled,
+}
+
+fn autocorrect_setting(config: &CopConfig) -> Autocorrect {
+    if config.bool("AutoCorrect") == Some(false) || config.str("AutoCorrect") == Some("disabled") {
+        Autocorrect::Disabled
+    } else if config.str("AutoCorrect") == Some("contextual") {
+        Autocorrect::Contextual
+    } else {
+        Autocorrect::Always
+    }
+}
+
+#[must_use]
+pub fn is_correcting(def: &CopDef, config: &CopConfig, options: Options) -> bool {
+    let safe = config.bool("Safe") != Some(false) && config.bool("SafeAutoCorrect") != Some(false);
+    options.autocorrect
+        && def.autocorrect
+        && autocorrect_setting(config) != Autocorrect::Disabled
+        && (!options.safe || safe)
+}

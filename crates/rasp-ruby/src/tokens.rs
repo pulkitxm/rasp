@@ -114,6 +114,16 @@ pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) 
         end,
     }));
     out.sort_by_key(|token| token.begin);
+    out.dedup();
+    let empty_space = |out: &[Token], at: usize| {
+        out[at].kind == "tSPACE"
+            && out[at].begin == out[at].end
+            && at > 0
+            && out[at - 1].kind.ends_with("_BEG")
+    };
+    let keep: Vec<_> = (0..out.len()).map(|at| !empty_space(&out, at)).collect();
+    let mut keep = keep.into_iter();
+    out.retain(|_| keep.next().unwrap_or(true));
     out
 }
 

@@ -1,0 +1,42 @@
+use crate::cop::CopDef;
+use crate::kind::Kind;
+
+pub static COP: CopDef = CopDef {
+    ported: false,
+    kinds: &[
+        Kind::Numblock,
+        Kind::Itblock,
+        Kind::Send,
+        Kind::Zsuper,
+        Kind::Defined,
+        Kind::IfGuard,
+        Kind::UnlessGuard,
+        Kind::Preexe,
+        Kind::Postexe,
+        Kind::While,
+        Kind::Until,
+        Kind::Super,
+        Kind::Yield,
+        Kind::Or,
+        Kind::And,
+        Kind::Kwbegin,
+        Kind::Return,
+        Kind::Break,
+        Kind::Next,
+        Kind::Case,
+        Kind::Rescue,
+        Kind::Resbody,
+        Kind::Ensure,
+        Kind::For,
+        Kind::When,
+        Kind::CaseMatch,
+        Kind::InPattern,
+        Kind::MatchPattern,
+        Kind::MatchPatternP,
+        Kind::If,
+        Kind::Block,
+    ],
+    methods: &["!"],
+    autocorrect: true,
+    ..CopDef::new("Layout/SpaceAroundKeyword")
+};

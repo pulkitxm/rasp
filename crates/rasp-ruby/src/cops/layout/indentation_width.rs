@@ -1,0 +1,40 @@
+use crate::cop::CopDef;
+use crate::kind::Kind;
+
+pub static COP: CopDef = CopDef {
+    ported: false,
+    kinds: &[
+        Kind::Numblock,
+        Kind::Itblock,
+        Kind::Defs,
+        Kind::Send,
+        Kind::Csend,
+        Kind::While,
+        Kind::Until,
+        Kind::Module,
+        Kind::Sclass,
+        Kind::Begin,
+        Kind::Kwbegin,
+        Kind::Case,
+        Kind::Rescue,
+        Kind::Resbody,
+        Kind::Ensure,
+        Kind::For,
+        Kind::CaseMatch,
+        Kind::Class,
+        Kind::Def,
+        Kind::If,
+        Kind::Block,
+        Kind::AndAsgn,
+        Kind::Lvasgn,
+        Kind::Ivasgn,
+        Kind::Cvasgn,
+        Kind::Gvasgn,
+        Kind::Masgn,
+        Kind::Casgn,
+        Kind::OpAsgn,
+        Kind::OrAsgn,
+    ],
+    autocorrect: true,
+    ..CopDef::new("Layout/IndentationWidth")
+};
