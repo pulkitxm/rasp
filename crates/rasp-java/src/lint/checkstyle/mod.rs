@@ -4,9 +4,11 @@ mod indentation;
 mod javadoc;
 mod lines;
 mod naming;
+pub mod project;
 mod siblings;
 mod suppress;
 mod text;
+pub mod tree;
 mod whitespace;
 
 use super::{File, Finding};

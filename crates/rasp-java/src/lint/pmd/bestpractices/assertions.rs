@@ -1,20 +1,13 @@
 use crate::ast::{BinaryOp, Data, Id, UnaryOp};
 use crate::lint::pmd::expressions::{boolean, equality, is_null};
 use crate::lint::pmd::report::{Kind, report};
+use crate::lint::pmd::testing::is_assertion_owner;
 use crate::lint::pmd::tree;
 use crate::lint::pmd::types::{Constant, Invocation, Ty};
 use crate::lint::pmd::{File, Violation};
 
 const SIMPLIFIABLE: Kind = ("SimplifiableTestAssertion", 3);
 
-const CONTAINERS: [&str; 6] = [
-    "org.junit.Assert",
-    "org.junit.jupiter.api.Assertions",
-    "org.hamcrest.MatcherAssert",
-    "org.testng.Assert",
-    "junit.framework.Assert",
-    "junit.framework.TestCase",
-];
 const EQUALS: &str = "_#equals(java.lang.Object)";
 
 pub fn simplifiable(file: &File<'_>, found: &mut Vec<Violation>) {
@@ -30,7 +23,7 @@ pub fn simplifiable(file: &File<'_>, found: &mut Vec<Violation>) {
             _ => continue,
         };
         let call = file.types().call(id);
-        if call.is_failed || !is_container(file, call.sig.owner) {
+        if call.is_failed || !is_assertion_owner(file, call.sig.owner) {
             continue;
         }
         let better = if is_condition {
@@ -43,15 +36,6 @@ pub fn simplifiable(file: &File<'_>, found: &mut Vec<Violation>) {
             report(file, found, SIMPLIFIABLE, tree::location(file, id), message);
         }
     }
-}
-
-fn is_container(file: &File<'_>, owner: Ty) -> bool {
-    let types = file.types();
-    types.class_of(owner).is_some_and(|class| {
-        let class = types.class(class);
-        CONTAINERS.contains(&class.binary.as_str())
-            || types.is_subtype_of(owner, "junit.framework.Assert")
-    })
 }
 
 fn simpler_condition(

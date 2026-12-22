@@ -693,7 +693,8 @@ fn requirement(
 fn missing_runtimes(root: &Path, config: &Config, files: &[PathBuf]) -> Vec<String> {
     let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
         BTreeMap::new();
-    for engine in files.iter().filter_map(|file| linter(file)) {
+    let engines: BTreeSet<Linter> = files.iter().filter_map(|file| linter(file)).collect();
+    for engine in engines {
         if let Some((needed, language)) = requirement(engine, root, config)
             && !(needed.available)()
         {

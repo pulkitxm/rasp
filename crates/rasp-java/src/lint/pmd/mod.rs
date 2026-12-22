@@ -5,6 +5,7 @@ This product includes software developed in part by support from the Defense Adv
 Project Agency (DARPA). See LICENSE-pmd.
 */
 
+mod accessors;
 mod bestpractices;
 mod codestyle;
 mod comments;
@@ -19,6 +20,7 @@ mod multithreading;
 mod paths;
 mod performance;
 mod printing;
+pub mod project;
 mod report;
 mod singletons;
 mod suppress;
