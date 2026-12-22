@@ -2073,7 +2073,7 @@ set -o a=1
 set +a=1
 set a $x
 set a "$x"
-set a '' 
+set a ''
 set a > b c
 set a `x`
 set a-b=c
@@ -3275,7 +3275,7 @@ echo '' -e "\n"
 echo {a,"\n"}
 echo "$((1))\n"
 x="\n"; echo "$x"
-echo "\n"* 
+echo "\n"*
 "echo" "\n"
 \echo "\n"
 $x echo "\n"

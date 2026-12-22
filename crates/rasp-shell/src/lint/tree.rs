@@ -15,6 +15,7 @@ pub(super) struct Entry<'a> {
 pub(super) struct Tree<'a> {
     pub(super) src: &'a str,
     lines: Vec<usize>,
+    blocks: Vec<usize>,
     entries: Vec<Entry<'a>>,
     backquotes: Vec<Backquote>,
 }
@@ -36,6 +37,22 @@ const fn at(pos: Pos) -> usize {
 
 pub(super) const fn stmt_start(stmt: &Stmt) -> usize {
     at(stmt.position)
+}
+
+const BLOCK: usize = 10;
+
+fn count_chars(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|byte| **byte & 0xC0 != 0x80).count()
+}
+
+fn blocks(text: &str) -> Vec<usize> {
+    let sizes = text.as_bytes().chunks(1 << BLOCK).map(count_chars);
+    std::iter::once(0)
+        .chain(sizes.scan(0, |total, size| {
+            *total += size;
+            Some(*total)
+        }))
+        .collect()
 }
 
 fn first_stmt(stmt: &Stmt) -> &Stmt {
@@ -147,6 +164,7 @@ impl<'a> Tree<'a> {
         let mut tree = Self {
             src,
             lines,
+            blocks: blocks(src),
             entries: builder.entries,
             backquotes: Vec::new(),
         };
@@ -331,6 +349,12 @@ impl<'a> Tree<'a> {
             .unwrap_or_else(|| self.plain_position(offset))
     }
 
+    fn chars_before(&self, offset: usize) -> usize {
+        let block = offset >> BLOCK;
+        let inside = self.src.as_bytes().get(block << BLOCK..offset);
+        self.blocks.get(block).copied().unwrap_or_default() + inside.map_or(0, count_chars)
+    }
+
     fn plain_position(&self, offset: usize) -> (usize, usize) {
         let line = self.lines.partition_point(|start| *start <= offset);
         let start = self
@@ -338,10 +362,7 @@ impl<'a> Tree<'a> {
             .get(line.saturating_sub(1))
             .copied()
             .unwrap_or_default();
-        let column = self
-            .src
-            .get(start..offset)
-            .map_or(0, |text| text.chars().count());
+        let column = self.chars_before(offset) - self.chars_before(start);
         (line, column + 1)
     }
 
