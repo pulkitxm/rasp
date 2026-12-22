@@ -173,6 +173,8 @@ const COMMANDS: [&str; 168] = [
     "zcat",
 ];
 
+const OPERATORS: [&str; 8] = ["==", "!=", "<=", ">=", "=~", "=", "<", ">"];
+
 const fn is_dash(c: char) -> bool {
     matches!(c, '-' | '\u{2010}'..='\u{2015}')
 }
@@ -186,6 +188,7 @@ impl Reader {
         let spaced = self.test_space(double)?;
         if !spaced {
             self.note(1035, start, after);
+            self.plain_bracket(start);
         }
         if self.peek() == Some(']') {
             if !spaced {
@@ -480,18 +483,8 @@ impl Reader {
     }
 
     fn comparison(&mut self) -> bool {
-        for op in ["==", "!=", "<=", ">=", "=~", "=", "\\<", "\\>", "<", ">"] {
-            if self.eat(op) {
-                return true;
-            }
-        }
-        for op in [
-            "\"=\"", "'='", "\"==\"", "'=='", "\"!=\"", "'!='", "\"<\"", "\">\"",
-        ] {
-            if self.sees(op) && self.look(op.len()).is_some_and(ends_word) {
-                self.at += op.len();
-                return true;
-            }
+        if OPERATORS.iter().any(|op| self.eat(op)) || self.escaped_comparison() {
+            return true;
         }
         if self.peek().is_some_and(is_dash) && self.look(1).is_some_and(|c| c.is_ascii_alphabetic())
         {
@@ -507,6 +500,38 @@ impl Reader {
             return true;
         }
         false
+    }
+
+    fn escaped_comparison(&mut self) -> bool {
+        let Some(mark) = self.peek().filter(|c| matches!(c, '\\' | '"' | '\'')) else {
+            return false;
+        };
+        let from = self.at + 1;
+        let letters = self
+            .slice(from + 1, self.end_at())
+            .iter()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .count();
+        let named = self.char_at(from) == Some('-')
+            && letters > 0
+            && !(letters == 1 && matches!(self.char_at(from + 1), Some('a' | 'o')));
+        let sign = || OPERATORS.iter().find(|op| self.sees_at(from, op));
+        let Some(len) = (if named {
+            Some(letters + 1)
+        } else {
+            sign().map(|op| op.len())
+        }) else {
+            return false;
+        };
+        if mark == '\\' {
+            self.at = from + len;
+            return true;
+        }
+        let closed = self.char_at(from + len) == Some(mark);
+        if closed {
+            self.at = from + len + 1;
+        }
+        closed
     }
 
     fn regex(&mut self) -> Res<()> {

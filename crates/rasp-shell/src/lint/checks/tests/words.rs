@@ -5,7 +5,7 @@ use super::cond::{
     Operand, Piece, bracket_end, chunk, constant, is_brace, is_glob, pieces, skeleton, source,
     split_tests,
 };
-use super::first::chunk_end;
+use super::first::{chunk_end, nameless};
 use super::{Lint, Severity};
 use crate::ast::{ArrayExpr, Assign, Command, DeclClause, SubstForm, Word, WordPart};
 use crate::lexer::is_number;
@@ -239,13 +239,17 @@ fn lone_equals(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
         } else {
             continue;
         };
-        lint.span(
-            2290,
-            Severity::Error,
-            (start, stop),
-            "An assignment has no spaces around the equals sign.",
-        );
+        spaced(lint, (start, stop));
     }
+}
+
+fn spaced(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    lint.span(
+        2290,
+        Severity::Error,
+        span,
+        "An assignment has no spaces around the equals sign.",
+    );
 }
 
 fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
@@ -255,6 +259,12 @@ fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
         .filter(|id| matches!(tree.node(*id), Node::Assign(_)))
         .skip(decl.assigns.len())
         .collect();
+    for id in &children {
+        if matches!(tree.node(*id), Node::Assign(assign) if nameless(assign)) {
+            let start = tree.span(*id).0;
+            spaced(lint, (start, start + 1));
+        }
+    }
     let words: Vec<Operand<'_>> = children
         .iter()
         .filter(|id| matches!(tree.node(**id), Node::Assign(assign) if assign.name.is_none()))

@@ -219,7 +219,16 @@ fn run(path: &Path, text: &str) -> Vec<Finding> {
     };
     let repaired = || {
         let repaired = reading.repairs.apply(readable);
-        parse(&repaired, lang, header.ksh, &reading.repairs.plain())
+        let plain = reading.repairs.plain();
+        parse(&repaired, lang, header.ksh, &plain).or_else(|_| {
+            parser::parse_plain(
+                &repaired,
+                Lang::Bats,
+                parser::MAX_NESTING,
+                &plain,
+                (true, true),
+            )
+        })
     };
     let file = if reading.repairs.forced() {
         repaired()
@@ -290,9 +299,9 @@ fn ends_with_return(tree: &Tree<'_>, start: usize, stop: usize) -> bool {
 }
 
 fn parse(text: &str, lang: Lang, ksh: bool, plain: &[usize]) -> Result<File, ParseError> {
-    parser::parse_plain(text, lang, parser::MAX_NESTING, plain).or_else(|error| {
+    parser::parse_plain(text, lang, parser::MAX_NESTING, plain, (true, false)).or_else(|error| {
         if ksh {
-            parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, plain)
+            parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, plain, (true, false))
         } else {
             Err(error)
         }

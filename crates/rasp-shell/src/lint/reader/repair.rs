@@ -56,6 +56,10 @@ impl Reader {
         self.repairs.negations.push(self.offset(start));
     }
 
+    pub(super) fn plain_bracket(&mut self, start: usize) {
+        self.repairs.negations.push(self.offset(start));
+    }
+
     pub(super) fn plain_parentheses(&mut self, start: usize) {
         self.repairs.plain.push(self.offset(start));
     }
@@ -66,9 +70,13 @@ impl Reader {
     }
 
     pub(super) fn blank(&mut self, start: usize, stop: usize) {
+        self.mask_with(start, stop, ' ');
+    }
+
+    pub(super) fn mask_with(&mut self, start: usize, stop: usize, fill: char) {
         for at in start..stop {
             if self.char_at(at) != Some('\n') {
-                self.fill(at, at + 1, ' ');
+                self.fill(at, at + 1, fill);
             }
         }
     }

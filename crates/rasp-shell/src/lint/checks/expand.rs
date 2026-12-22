@@ -1,4 +1,4 @@
-mod array;
+pub(super) mod array;
 mod bracket;
 mod class;
 mod command;
@@ -8,7 +8,7 @@ mod glob;
 mod home;
 mod looped;
 mod missing;
-mod name;
+pub(super) mod name;
 mod passed;
 mod pattern;
 mod quoted;

@@ -16,7 +16,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     }
 }
 
-fn name_index(tree: &Tree<'_>, id: Id, call: &CallExpr) -> usize {
+pub(in super::super) fn name_index(tree: &Tree<'_>, id: Id, call: &CallExpr) -> usize {
     let first = |word: &Word| match word.parts.first() {
         Some(WordPart::Lit(lit)) => Some(lit.value.clone()),
         _ => None,
@@ -114,7 +114,7 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
     }
 }
 
-pub(super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
+pub(in super::super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
     let (start, stop) = tree.span(id);
     let skipped = match tree.node(id) {
         Node::Command(Command::Call(call)) => name_index(tree, id, call),

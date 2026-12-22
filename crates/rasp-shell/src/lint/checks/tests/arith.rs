@@ -40,7 +40,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 );
             }
             Node::Command(Command::Let(cmd)) if lint.shell != Shell::Ksh => {
-                if let Some(ArithmExpr::Word(word)) = cmd.exprs.last() {
+                if let Some(ArithmExpr::Word(word)) = cmd.exprs.last()
+                    && !matches!(word.parts.as_slice(), [WordPart::Lit(_)])
+                {
                     fractions(lint, word);
                 }
             }
@@ -168,6 +170,7 @@ fn expression(lint: &mut Lint<'_, '_>, id: Id, expr: &ArithmExpr, place: Place) 
                 dollar(lint, id, word);
             }
             octal(lint, id, word);
+            decimal(lint, id);
         }
         ArithmExpr::Binary(expr) => {
             let mut children = lint.tree.children(id);
@@ -226,6 +229,27 @@ fn octal(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
             "A leading zero makes this number octal, which has no digits 8 and 9.",
         );
     }
+}
+
+fn decimal(lint: &mut Lint<'_, '_>, id: Id) {
+    let text = source(lint.tree, id);
+    let number = text.trim_start_matches(['"', '\'', '\\']);
+    if lint.shell != Shell::Ksh
+        && number.starts_with(|c: char| c.is_ascii_digit())
+        && text.contains('.')
+        && !text.contains(['$', '`'])
+    {
+        whole_only(lint, lint.tree.span(id));
+    }
+}
+
+fn whole_only(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    lint.span(
+        2079,
+        Severity::Error,
+        span,
+        "The shell only knows integers. Use a program such as `bc` or `awk` for decimals.",
+    );
 }
 
 fn operator(tree: &Tree<'_>, left: Id, len: usize) -> (usize, usize) {
@@ -317,12 +341,7 @@ fn fractions(lint: &mut Lint<'_, '_>, word: &Word) {
             .trim_start()
             .starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '$' | '.'));
         if number && ended {
-            lint.span(
-                2079,
-                Severity::Error,
-                (from, from + len),
-                "The shell only knows integers. Use a program such as `bc` or `awk` for decimals.",
-            );
+            whole_only(lint, (from, from + len));
         }
     }
 }

@@ -1,7 +1,7 @@
 use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, advance};
 use super::super::super::words::{is_name, literal, part_literal, unescape};
-use super::array::{brace_parts, in_braces};
+use super::array::brace_parts;
 use super::name::command_span;
 use super::tool::base;
 use super::{Lint, Severity};
@@ -195,7 +195,7 @@ pub(super) fn visible_text(word: &Word) -> String {
     word.parts
         .iter()
         .enumerate()
-        .filter(|(at, _)| !in_braces(&braces, *at))
+        .filter(|(at, _)| !braces.hold(*at))
         .map(|(_, part)| visible_part(part))
         .collect()
 }

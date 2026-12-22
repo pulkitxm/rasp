@@ -293,10 +293,7 @@ impl Reader {
             }
             ']' => {
                 *open = open.saturating_sub(1);
-                if *open == 0 && self.look(1) == Some('[') {
-                    self.fill(at, at + 2, '_');
-                    self.fill_all(at + 2);
-                } else if *open == 0 && self.look(1) == Some('.') {
+                if *open == 0 && self.look(1) == Some('.') {
                     self.at += 1;
                     let stop = at + 1 + self.eat_while(|c| is_name(c) || c == '.');
                     self.at = at;
@@ -323,7 +320,7 @@ impl Reader {
 
     fn unnamed(&mut self) {
         let fine = |c: char| c.is_ascii_alphanumeric() || "_!#-?*@%+/:=$}\"'`".contains(c);
-        if self.peek().is_none_or(fine) {
+        if self.peek().is_none_or(fine) || self.sees("\\$") {
             return;
         }
         let mut stop = self.at;
@@ -347,9 +344,6 @@ impl Reader {
             }
             match c {
                 '}' => {
-                    if flagged {
-                        self.fill(start, self.at, '_');
-                    }
                     self.at += 1;
                     return Ok(());
                 }

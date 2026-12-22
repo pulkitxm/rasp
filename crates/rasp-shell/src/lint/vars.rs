@@ -460,10 +460,6 @@ impl<'a> Vars<'a> {
                         .get(..from)
                         .is_some_and(|before| before.ends_with("++") || before.ends_with("--"));
                 let sets = steps || (op.starts_with('=') && !op.starts_with("=="));
-                if sets {
-                    let width = trimmed.len() - op.len() + 1;
-                    self.assign(name, (at, at + width));
-                }
                 if !sets || steps || op.len() < trimmed.len() {
                     let before = text.get(..from).unwrap_or_default();
                     let (sign, tail) = if before.ends_with("${") {
@@ -475,6 +471,10 @@ impl<'a> Vars<'a> {
                     };
                     let stop = start + from + size + tail;
                     self.read(name, (start + from - sign, stop), false);
+                }
+                if sets {
+                    let width = trimmed.len() - op.len() + 1;
+                    self.assign(name, (at, at + width));
                 }
             }
             from += size.max(1);
