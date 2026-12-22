@@ -41,7 +41,7 @@ end
 RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
 
 refused = Hash.new do |known, config|
-  RuboCop::ConfigLoader.configuration_from_file(config)
+  RuboCop::ConfigLoader.configuration_from_file(config, check: true)
   known[config] = nil
 rescue StandardError, SyntaxError, LoadError => e
   known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
@@ -83,7 +83,8 @@ end
 request['files'].each do |path, text|
   turn.synchronize { started = now.call }
   $stdin = StringIO.new(text.b)
-  $stdout = File.open(printed, 'w')
+  $stdout = $stderr
+  source = File.open(printed, 'w')
   name = File.join('.', File.basename(path))
   arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
   directory = File.absolute_path(File.dirname(path))
@@ -94,13 +95,14 @@ request['files'].each do |path, text|
     if broken
       [broken, 2]
     elsif included.call(name)
+      $stdout = source
       [nil, RuboCop::CLI.new.run(arguments)]
     else
-      $stdout.write(text)
+      source.write(text)
       [nil, 0]
     end
   end
-  $stdout.close
+  source.close
   text = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
   turn.synchronize do
     started = nil
