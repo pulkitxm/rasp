@@ -1,9 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
+use rayon::prelude::*;
+use serde::Deserialize;
 
 use super::Found;
 use super::tool_key::Key;
@@ -80,6 +82,75 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         bail!("{}", super::reason(&output));
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+const BATCH: usize = 64;
+
+const VERSIONS: [&str; 3] = [".tool-versions", "mise.toml", ".mise.toml"];
+
+type Source<'a> = (&'a Path, &'a str);
+
+fn pinned_dir(path: &Path) -> Option<&Path> {
+    path.ancestors()
+        .skip(1)
+        .find(|dir| VERSIONS.iter().any(|name| dir.join(name).is_file()))
+}
+
+pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
+    let mut groups: BTreeMap<Option<&Path>, Vec<Source<'_>>> = BTreeMap::new();
+    for source in files {
+        groups
+            .entry(pinned_dir(source.0))
+            .or_default()
+            .push(*source);
+    }
+    let chunks: Vec<&[Source<'_>]> = groups
+        .values()
+        .flat_map(|group| {
+            let share = group.len().div_ceil(rayon::current_num_threads());
+            group.chunks(share.clamp(1, BATCH))
+        })
+        .collect();
+    let formatted: HashMap<PathBuf, String> =
+        chunks.into_par_iter().flat_map_iter(together).collect();
+    files
+        .par_iter()
+        .map(|(path, text)| match formatted.get(*path) {
+            Some(formatted) if std::fs::read(path).is_ok_and(|now| now == text.as_bytes()) => {
+                Ok(formatted.clone())
+            }
+            _ => format(path, text),
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+struct Formatted {
+    path: PathBuf,
+    source: String,
+}
+
+fn together(files: &[Source<'_>]) -> Vec<(PathBuf, String)> {
+    let [(first, _), _, ..] = files else {
+        return Vec::new();
+    };
+    let args: Option<Vec<&str>> = ["format", "--output=json"]
+        .into_iter()
+        .map(Some)
+        .chain(files.iter().map(|(path, _)| path.to_str()))
+        .collect();
+    let (Some(args), Some(dir)) = (args, first.parent()) else {
+        return Vec::new();
+    };
+    let Ok(output) = run(&args, None, dir, crate::child::Limits::per_file(1)) else {
+        return Vec::new();
+    };
+    output
+        .stdout
+        .split(|byte| *byte == b'\n')
+        .filter_map(|line| serde_json::from_slice::<Formatted>(line).ok())
+        .map(|formatted| (formatted.path, formatted.source))
+        .collect()
 }
 
 fn packages(files: &[PathBuf]) -> BTreeSet<PathBuf> {
@@ -200,4 +271,89 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         );
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{available, format, format_all, together};
+
+    #[test]
+    fn a_batch_prints_what_each_file_prints_alone() {
+        if !available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let long = "void main() { print(\"aaaaaaaaaaaaaaaaaaaaaa\", \"bbbbbbbbbbbbbbbbbbbb\"); }\n";
+        let sources = [
+            ("a.dart", "void  main( ) { }\n"),
+            ("broken.dart", "void (((\n"),
+            ("empty.dart", ""),
+            ("crlf.dart", "void  main() {}\r\n"),
+            ("formatted_crlf.dart", "void main() {}\r\n"),
+            ("bom.dart", "\u{feff}void main() {}\n"),
+            ("old.dart", "// @dart=2.9\nvoid  main() {}\n"),
+            ("off.dart", "// dart format off\nvoid  main() {}\n"),
+            ("wide.dart", long),
+            ("narrow/deep/a b.dart", long),
+        ];
+        std::fs::create_dir_all(root.join("narrow/deep")).unwrap();
+        std::fs::write(
+            root.join("pubspec.yaml"),
+            "name: a\nenvironment:\n  sdk: ^3.7.0\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("narrow/analysis_options.yaml"),
+            "formatter:\n  page_width: 40\n",
+        )
+        .unwrap();
+        let paths: Vec<PathBuf> = sources
+            .iter()
+            .map(|(name, text)| {
+                let path = root.join(name);
+                std::fs::write(&path, text).unwrap();
+                path
+            })
+            .collect();
+        let files: Vec<(&Path, &str)> = paths
+            .iter()
+            .zip(sources)
+            .map(|(path, (_, text))| (path.as_path(), text))
+            .collect();
+        let known = |result: anyhow::Result<String>| result.map_err(|error| error.to_string());
+        let alone: Vec<_> = files
+            .iter()
+            .map(|(path, text)| known(format(path, text)))
+            .collect();
+        let batched: Vec<_> = format_all(&files).into_iter().map(known).collect();
+        assert_eq!(batched, alone);
+        assert!(alone[1].as_ref().unwrap_err().contains("broken.dart"));
+        assert_ne!(alone[8], alone[9]);
+        assert_eq!(together(&files).len(), files.len() - 1);
+        for ((path, _), (_, text)) in files.iter().zip(sources) {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn a_file_that_changed_on_disk_is_formatted_from_the_text_that_was_read() {
+        if !available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ["a.dart", "b.dart"].map(|name| dir.path().join(name));
+        for path in &paths {
+            std::fs::write(path, "void  edited() {}\n").unwrap();
+        }
+        let files: Vec<(&Path, &str)> = paths
+            .iter()
+            .map(|path| (path.as_path(), "void  read() {}\n"))
+            .collect();
+        for result in format_all(&files) {
+            assert_eq!(result.unwrap(), "void read() {}\n");
+        }
+    }
 }
