@@ -3,6 +3,7 @@
     reason = "AST, glob and graph walks mirror nested node shapes"
 )]
 
+mod binaries;
 pub(crate) mod config;
 pub(crate) mod fix;
 mod parse;
@@ -70,6 +71,9 @@ struct Ws {
     ancestors: Vec<usize>,
     referenced: BTreeSet<String>,
     binaries: BTreeMap<String, BTreeSet<String>>,
+    unnamed: BTreeSet<String>,
+    held: bool,
+    unjudged: BTreeSet<String>,
     hosts: BTreeMap<String, BTreeSet<String>>,
     has_types: BTreeSet<String>,
     entry: Patterns,
@@ -180,6 +184,12 @@ fn rel_path(root: &Path, path: &Path) -> String {
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/")
+}
+
+impl Ws {
+    fn keeps(&self, dependency: &str) -> bool {
+        self.unjudged.contains(dependency) || (self.held && self.unnamed.contains(dependency))
+    }
 }
 
 fn find_manifest(start: &Path, root: &Path, package: &str) -> Option<Json> {
@@ -755,7 +765,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     list
 }
 
-fn install_metadata(ws: &mut Ws, root: &Path, production: bool) {
+fn install_metadata(ws: &mut Ws, root: &Path, production: bool, lock: &binaries::Lock) {
     let packages: Vec<String> = ws
         .deps
         .iter()
@@ -765,20 +775,23 @@ fn install_metadata(ws: &mut Ws, root: &Path, production: bool) {
         .collect();
     for package in packages {
         let Some(manifest) = find_manifest(&ws.dir, root, &package) else {
-            continue;
-        };
-        match manifest.get("bin") {
-            Some(Json::String(_)) => {
-                let name = package.rsplit('/').next().unwrap_or(&package).to_owned();
+            if !lock.contains_key(&package) {
+                _ = ws.unjudged.insert(package.clone());
+            }
+            let known = binaries::describe(lock, &package, &ws.all);
+            for name in known.binaries {
                 _ = ws.binaries.entry(name).or_default().insert(package.clone());
             }
-            Some(Json::Object(map)) => {
-                for key in map.keys() {
-                    let name = key.rsplit('/').next().unwrap_or(key).to_owned();
-                    _ = ws.binaries.entry(name).or_default().insert(package.clone());
-                }
+            for peer in known.peers {
+                _ = ws.hosts.entry(peer).or_default().insert(package.clone());
             }
-            _ => {}
+            if known.unnamed {
+                _ = ws.unnamed.insert(package);
+            }
+            continue;
+        };
+        for name in binaries::binary_names(&package, manifest.get("bin")) {
+            _ = ws.binaries.entry(name).or_default().insert(package.clone());
         }
         for peer in names(manifest.get("peerDependencies")) {
             _ = ws.hosts.entry(peer).or_default().insert(package.clone());
@@ -1199,6 +1212,17 @@ impl Deputy<'_> {
         false
     }
 
+    fn hold(&mut self, ws: usize, binary: &str) {
+        if plugins::GLOBAL_BINARIES.contains(binary) {
+            return;
+        }
+        for c in self.chain(ws) {
+            if let Some(w) = self.workspaces.get_mut(c) {
+                w.held = true;
+            }
+        }
+    }
+
     fn binary(&mut self, ws: usize, binary: &str) -> bool {
         let chain = self.chain(ws);
         for c in &chain {
@@ -1270,8 +1294,13 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     }
     let production = options.production;
     let root_deps: BTreeSet<String> = workspaces.first().map_or_default(|w| w.all.clone());
+    let mut lock = binaries::load(root);
+    for ws in &workspaces {
+        let known = binaries::from_json(&ws.name, &ws.manifest);
+        drop(lock.insert(ws.name.clone(), known));
+    }
     for (index, ws) in workspaces.iter_mut().enumerate() {
-        install_metadata(ws, root, production);
+        install_metadata(ws, root, production, &lock);
         let mut deps = ws.all.clone();
         if index != 0 {
             deps.extend(root_deps.iter().cloned());
@@ -1350,6 +1379,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
     }
 
+    let used_by_files: Vec<BTreeSet<&str>> = workspaces
+        .iter()
+        .zip(&owned)
+        .map(|(ws, files)| binaries::used_by_files(&ws.dir, files))
+        .collect();
     let mut entries: BTreeSet<PathBuf> = BTreeSet::new();
     let mut string_files: HashSet<PathBuf> = HashSet::new();
     let mut config_texts: Vec<(usize, String)> = Vec::new();
@@ -1813,6 +1847,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             names,
             strict: options.strict,
         };
+        for (ws, packages) in used_by_files.iter().enumerate() {
+            for package in packages {
+                deputy.soft(ws, package);
+            }
+        }
         for node in &graph.nodes {
             let Some(ws) = node.ws else {
                 continue;
@@ -1884,14 +1923,20 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 deputy.soft(*ws, package);
             }
             for binary in &parsed.optional_binaries {
-                _ = deputy.binary(*ws, binary);
+                if !deputy.binary(*ws, binary) {
+                    deputy.hold(*ws, binary);
+                }
                 deputy.soft(*ws, binary);
             }
             for binary in &parsed.binaries {
                 let is_script_name = workspaces_scripts
                     .get(*ws)
                     .is_some_and(|names| names.contains(binary));
-                if is_script_name || deputy.binary(*ws, binary) || !report {
+                if is_script_name || deputy.binary(*ws, binary) {
+                    continue;
+                }
+                deputy.hold(*ws, binary);
+                if !report {
                     continue;
                 }
                 unlisted_binaries.push((*ws, binary.clone()));
@@ -1942,11 +1987,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             {
                 continue;
             }
-            plan.dependencies.push((
-                ws.dir.join("package.json"),
-                "dependencies".to_owned(),
-                dep.clone(),
-            ));
+            if ws.keeps(dep) {
+                plan.kept.push("dependencies");
+            } else {
+                plan.dependencies.push((
+                    ws.dir.join("package.json"),
+                    "dependencies".to_owned(),
+                    dep.clone(),
+                ));
+            }
             issues.push(Issue {
                 kind: Kind::Dependencies,
                 file: manifest.clone(),
@@ -1970,11 +2019,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 {
                     continue;
                 }
-                plan.dependencies.push((
-                    ws.dir.join("package.json"),
-                    "devDependencies".to_owned(),
-                    dep.clone(),
-                ));
+                if ws.keeps(dep) {
+                    plan.kept.push("devDependencies");
+                } else {
+                    plan.dependencies.push((
+                        ws.dir.join("package.json"),
+                        "devDependencies".to_owned(),
+                        dep.clone(),
+                    ));
+                }
                 issues.push(Issue {
                     kind: Kind::DevDependencies,
                     file: manifest.clone(),
