@@ -5,7 +5,7 @@ use super::flow::{is_assign_op, plain};
 use super::reader;
 use super::tree::{Id, Tree};
 use super::words::{
-    assign_name, element_depths, is_field, is_name, literal, loose_sum, param_name,
+    assign_name, element_depths, is_field, is_name, leading_text, literal, loose_sum, param_name,
 };
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
@@ -22,12 +22,14 @@ pub(super) struct Use<'a> {
     pub(super) order: usize,
 }
 
+const RUN_RESULTS: &[&str] = &["status", "output", "lines"];
+const TEST_RESULTS: &[&str] = &["status", "output", "lines", "stderr", "stderr_lines"];
+
 pub(super) struct Vars<'a> {
     pub(super) assigned: Vec<Use<'a>>,
     pub(super) read: Vec<Use<'a>>,
-    pub(super) guarded: HashSet<&'a str>,
+    pub(super) guarded: HashSet<Cow<'a, str>>,
     pub(super) defaults: Vec<Use<'a>>,
-    pub(super) bats: bool,
     pub(super) exports: bool,
     maps: HashSet<&'a str>,
     nested: HashSet<Id>,
@@ -41,7 +43,6 @@ pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
         read: Vec::new(),
         guarded: HashSet::new(),
         defaults: Vec::new(),
-        bats: false,
         exports: false,
         maps: HashSet::new(),
         nested: HashSet::new(),
@@ -63,10 +64,9 @@ pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
             );
         }
     }
-    if (0..tree.len()).any(|id| matches!(tree.node(id), Node::Command(Command::TestDecl(_)))) {
-        vars.bats = true;
+    if tree.has_tests() {
         vars.guarded
-            .extend(["status", "output", "lines", "stderr", "stderr_lines"]);
+            .extend(TEST_RESULTS.iter().map(|name| Cow::from(*name)));
     }
     vars.visit(tree, 0);
     vars
@@ -188,12 +188,27 @@ impl<'a> Vars<'a> {
         self.assigned.push(used);
     }
 
+    fn provide(&mut self, names: &'static [&'static str], span: (usize, usize)) {
+        self.guarded
+            .extend(names.iter().map(|name| Cow::from(*name)));
+        for name in names {
+            let used = Use {
+                name: (*name).into(),
+                span,
+                safe: false,
+                at: self.at,
+                order: self.next_order(),
+            };
+            self.defaults.push(used);
+        }
+    }
+
     const fn next_order(&mut self) -> usize {
         self.events += 1;
         self.events
     }
 
-    fn read(&mut self, name: &'a str, span: (usize, usize), safe: bool) {
+    fn read(&mut self, name: impl Into<Cow<'a, str>>, span: (usize, usize), safe: bool) {
         let used = Use {
             name: name.into(),
             span,
@@ -216,6 +231,8 @@ impl<'a> Vars<'a> {
             self.node(tree, id);
         }
         if let Node::Command(Command::TestDecl(_)) = tree.node(id) {
+            self.at = id;
+            self.provide(TEST_RESULTS, tree.span(id));
             for body in tree.children(id).skip(1) {
                 self.visit(tree, body);
             }
@@ -313,7 +330,7 @@ impl<'a> Vars<'a> {
                 .as_ref()
                 .is_some_and(|exp| matches!(exp.op, Token::Assgn | Token::ColAssgn))
         {
-            _ = self.guarded.insert(name);
+            _ = self.guarded.insert(name.into());
             self.read(name, tree.span(id), safe);
             let used = Use {
                 name: name.into(),
@@ -537,23 +554,27 @@ impl<'a> Vars<'a> {
                 if let WordPart::Param(param) = part
                     && let Some(name) = param_name(param)
                 {
-                    _ = self.guarded.insert(name);
+                    _ = self.guarded.insert(name.into());
                 }
             }
         }
     }
 
-    fn set_name(&mut self, word: &'a Word) {
-        if let Some(name) = plain(word) {
-            let name = name.split_once('[').map_or(name, |(name, _)| name);
-            if is_name(name) {
-                _ = self.guarded.insert(name);
-                self.read(
-                    name,
-                    (word.pos().offset() as usize, word.end().offset() as usize),
-                    false,
-                );
+    fn tested_name(&mut self, word: &'a Word, guards: bool) {
+        let text = leading_text(word);
+        let Some(name) = text
+            .split_once('[')
+            .map(|(name, _)| name.to_owned())
+            .or_else(|| literal(word))
+        else {
+            return;
+        };
+        if is_name(&name) {
+            if guards {
+                _ = self.guarded.insert(name.clone().into());
             }
+            let span = (word.pos().offset() as usize, word.end().offset() as usize);
+            self.read(name, span, false);
         }
     }
 
@@ -563,7 +584,7 @@ impl<'a> Vars<'a> {
                 let lone = tree.parent(id).is_some_and(|id| match tree.node(id) {
                     Node::Test(TestExpr::Unary(expr)) => matches!(
                         expr.op,
-                        Token::ExclMark | Token::TsEmpStr | Token::TsNempStr | Token::TsVarSet
+                        Token::ExclMark | Token::TsEmpStr | Token::TsNempStr
                     ),
                     Node::Test(TestExpr::Binary(expr)) => {
                         matches!(expr.op, Token::AndAnd | Token::OrOr)
@@ -574,9 +595,9 @@ impl<'a> Vars<'a> {
                     self.guard_word(word);
                 }
             }
-            TestExpr::Unary(expr) if expr.op == Token::TsVarSet => {
+            TestExpr::Unary(expr) if matches!(expr.op, Token::TsVarSet | Token::TsRefVar) => {
                 if let TestExpr::Word(word) = &expr.x {
-                    self.set_name(word);
+                    self.tested_name(word, expr.op == Token::TsVarSet);
                 }
             }
             TestExpr::Binary(expr) if compares_numbers(expr.op) => {
@@ -619,7 +640,7 @@ impl<'a> Vars<'a> {
             }
             Command::Coproc(cmd) => {
                 if let Some(name) = cmd.name.as_ref().and_then(plain) {
-                    _ = self.guarded.insert(name);
+                    _ = self.guarded.insert(name.into());
                 }
             }
             _ => {}
@@ -664,7 +685,7 @@ impl<'a> Vars<'a> {
                 continue;
             };
             if arg.naked && export {
-                _ = self.guarded.insert(name);
+                _ = self.guarded.insert(name.into());
             }
             if print || (arg.naked && export) {
                 self.read(name, span, false);
@@ -752,7 +773,7 @@ impl<'a> Vars<'a> {
                     if is_name(name) {
                         self.assign(name, tree.span(*id));
                     } else if let Some((name, _)) = name.split_once('[') {
-                        _ = self.guarded.insert(name);
+                        _ = self.guarded.insert(name.into());
                     }
                 }
             }
@@ -764,7 +785,14 @@ impl<'a> Vars<'a> {
                     self.assign(name, tree.span(*id));
                 }
             }
-            "run" => self.guarded.extend(["status", "output", "lines"]),
+            "run" => {
+                let split = args.iter().map_while(|(_, word)| plain(word));
+                let split = split
+                    .take_while(|flag| flag.starts_with('-'))
+                    .any(|flag| flag == "--separate-stderr");
+                let names = if split { TEST_RESULTS } else { RUN_RESULTS };
+                self.provide(names, tree.command(self.at));
+            }
             "set" => {
                 let words = args
                     .iter()
@@ -804,12 +832,13 @@ impl<'a> Vars<'a> {
             let after = args.get(at + 1).and_then(|(_, word)| joint(word));
             if matches!(
                 before,
-                Some("[" | "!" | "-a" | "-o" | "(" | "-n" | "-z" | "-v")
+                Some("[" | "!" | "-a" | "-o" | "(" | "-n" | "-z" | "-v" | "-R")
             ) && matches!(after, None | Some("]" | "]]" | "-a" | "-o" | ")"))
             {
-                self.guard_word(word);
-                if before == Some("-v") {
-                    self.set_name(word);
+                match before {
+                    Some("-v") => self.tested_name(word, true),
+                    Some("-R") => self.tested_name(word, false),
+                    _ => self.guard_word(word),
                 }
             }
             before = joint(word);

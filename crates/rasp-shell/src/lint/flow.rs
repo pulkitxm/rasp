@@ -153,7 +153,7 @@ pub(super) fn has_braces(text: &str) -> bool {
         .is_some_and(|(inner, _)| inner.contains(',') || inner.contains(".."))
 }
 
-pub(super) fn analyse<'a>(tree: &Tree<'a>, bats: bool) -> Flow<'a> {
+pub(super) fn analyse<'a>(tree: &Tree<'a>) -> Flow<'a> {
     let mut names = HashMap::new();
     for &name in NUMERIC {
         let next = names.len();
@@ -189,7 +189,9 @@ pub(super) fn analyse<'a>(tree: &Tree<'a>, bats: bool) -> Flow<'a> {
     for value in initial.iter_mut().take(numeric) {
         *value = CLEAN;
     }
-    if bats && let Some(value) = names.get("status").and_then(|at| initial.get_mut(*at)) {
+    if tree.has_tests()
+        && let Some(value) = names.get("status").and_then(|at| initial.get_mut(*at))
+    {
         *value = CLEAN;
     }
     let mut engine = Engine {

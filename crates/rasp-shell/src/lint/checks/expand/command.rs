@@ -1,6 +1,6 @@
 use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, advance};
-use super::super::super::words::{is_name, literal, part_literal, unescape};
+use super::super::super::words::{is_name, leading_text, literal, part_literal, unescape};
 use super::array::brace_parts;
 use super::flat::continued;
 use super::name::command_span;
@@ -149,26 +149,6 @@ fn has_flag(args: &[Word], flag: char) -> bool {
                 )
             })
         })
-}
-
-pub(super) fn leading_text(word: &Word) -> String {
-    let mut out = String::new();
-    for part in &word.parts {
-        if let Some(text) = part_literal(part, false) {
-            out.push_str(&text);
-            continue;
-        }
-        if let WordPart::Double(double) = part {
-            out.extend(
-                double
-                    .parts
-                    .iter()
-                    .map_while(|part| part_literal(part, true)),
-            );
-        }
-        break;
-    }
-    out
 }
 
 pub(super) fn ansi(text: &str) -> String {

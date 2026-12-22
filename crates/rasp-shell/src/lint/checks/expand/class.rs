@@ -12,7 +12,11 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     for id in 0..tree.len() {
         match tree.node(id) {
-            Node::Word(word) if matches_files(tree, id) => {
+            Node::Word(word)
+                if tree.text(tree.span(id)).contains('[')
+                    && matches_files(tree, id)
+                    && !names_a_variable(tree, id) =>
+            {
                 let braces = brace_parts(word);
                 for (at, (part_id, part)) in tree.children(id).zip(&word.parts).enumerate() {
                     let negated = matches!(part, WordPart::Glob(glob) if glob.op == Token::GlobExcl)
@@ -43,6 +47,23 @@ fn runs(tree: &Tree<'_>, id: Id) -> bool {
                 .next()
                 .is_some_and(|(first, _)| first == id)
     })
+}
+
+fn names_a_variable(tree: &Tree<'_>, id: Id) -> bool {
+    let Some(parent) = tree.parent(id) else {
+        return false;
+    };
+    if let Node::Test(_) = tree.node(parent) {
+        let test = tree.parent(parent).map(|test| tree.node(test));
+        return matches!(test, Some(Node::Test(TestExpr::Unary(test))) if test.op == Token::TsVarSet);
+    }
+    let words: Vec<_> = tree.words(parent).collect();
+    let at = words.iter().position(|(word, _)| *word == id);
+    let before = at.and_then(|at| words.get(at.checked_sub(1)?));
+    before.is_some_and(|(_, word)| literal(word).as_deref() == Some("-v"))
+        && words
+            .first()
+            .is_some_and(|(_, word)| literal(word).as_deref() == Some("["))
 }
 
 fn matches_files(tree: &Tree<'_>, id: Id) -> bool {

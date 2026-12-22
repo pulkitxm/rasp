@@ -62,6 +62,26 @@ pub(super) fn part_literal(part: &WordPart, quoted: bool) -> Option<String> {
     }
 }
 
+pub(super) fn leading_text(word: &Word) -> String {
+    let mut out = String::new();
+    for part in &word.parts {
+        if let Some(text) = part_literal(part, false) {
+            out.push_str(&text);
+            continue;
+        }
+        if let WordPart::Double(double) = part {
+            out.extend(
+                double
+                    .parts
+                    .iter()
+                    .map_while(|part| part_literal(part, true)),
+            );
+        }
+        break;
+    }
+    out
+}
+
 pub(super) fn literal(word: &Word) -> Option<String> {
     word.parts
         .iter()

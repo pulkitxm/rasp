@@ -290,6 +290,10 @@ impl<'a> Tree<'a> {
         }
     }
 
+    pub(super) fn has_tests(&self) -> bool {
+        (0..self.len()).any(|id| matches!(self.node(id), Node::Command(Command::TestDecl(_))))
+    }
+
     pub(super) const fn len(&self) -> usize {
         self.entries.len()
     }

@@ -207,15 +207,26 @@ fn unary(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>) {
     if matches!(op.text.as_str(), "-n" | "-z") && searches(x.word) {
         search(lint, op.span);
     }
-    if is_glob(x.word) {
+    if op.text == "-v" {
+        if !double && in_brackets(lint.tree, x.id) && is_glob(x.word) {
+            lint.at(
+                2208,
+                Severity::Error,
+                x.id,
+                "Quote this name, or the shell reads its brackets as a file pattern.",
+            );
+        }
+    } else if is_glob(x.word) {
         unary_glob(lint, double, op, x.id);
     }
 }
 
+fn in_brackets(tree: &Tree<'_>, id: Id) -> bool {
+    let first = tree.parent(id).and_then(|call| tree.words(call).next());
+    first.is_some_and(|(first, _)| source(tree, first) == "[")
+}
+
 fn unary_glob(lint: &mut Lint<'_, '_>, double: bool, op: &Op, id: Id) {
-    if op.text == "-v" {
-        return;
-    }
     if lint.shell == Shell::Ksh && !double {
         if !matches!(op.text.as_str(), "-a" | "-e" | "-n" | "-o" | "-t" | "-z") {
             lint.at(
