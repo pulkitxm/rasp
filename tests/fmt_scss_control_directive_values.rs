@@ -153,7 +153,11 @@ fn operations() -> String {
                     let splits_the_call = left == "2"
                         && right.starts_with('f')
                         && matches!(operator, "==" | "<" | "<=");
-                    if !is_glued || !(is_refused || splits_the_call) {
+                    let is_ambiguous_for_sass = operator == "+"
+                        && after.is_empty()
+                        && right.starts_with("#{")
+                        && !left.starts_with("#{");
+                    if !is_ambiguous_for_sass && !(is_glued && (is_refused || splits_the_call)) {
                         lines.push(format!("    a: {left}{before}{operator}{after}{right};\n"));
                     }
                 }
