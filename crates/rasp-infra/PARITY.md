@@ -108,7 +108,7 @@ The module `buf` gives the findings of `buf lint --error-format=json`: path, fir
 | Random protovalidate rules                                                                       | 700     | 1400  | 700               | 26630              | 0         |
 | Random CEL expressions in rules, checked for syntax and types                                    | 600     | 1800  | 599               | 207997             | 1         |
 | Random rules with example values                                                                 | 346     | 420   | 346               | 37346              | 0         |
-| Random own CEL rules with example values, many with an error at run time                         | 95      | 143   | 78                | 691                | 17        |
+| Random own CEL rules with example values, many with an error at run time                         | 95      | 95    | 78                | 691                | 17        |
 | Random `lint` and `breaking` settings for one or two modules, with wrong names and paths         | 2000    | 1166  | 2000              | 3690               | 0         |
 
 - The repositories are the ones listed below under "Protocol Buffers", with cncf/xds at `4d933fe32d2f` and cel.dev/expr `v0.27.0`. A changed configuration is a real module with a random `buf.yaml` of version v1beta1, v1 or v2: rules, categories, `except`, `ignore`, `ignore_only`, suffixes, `rpc_allow_*` and comment ignores.
