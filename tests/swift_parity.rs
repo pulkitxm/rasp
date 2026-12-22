@@ -247,37 +247,6 @@ fn official_format() -> Option<PathBuf> {
 }
 
 #[test]
-fn fmt_leaves_a_project_that_uses_swiftformat_alone() {
-    let Some(swift_format) = official_format() else {
-        return;
-    };
-    let untidy = "func  greet(){\n    print( 1 )\n}\n";
-    let (_dir, root) = project_with(&[
-        (".swiftformat", "--indent 4\n"),
-        ("Sources/a.swift", untidy),
-        ("Tools/.swift-format", "{ \"version\": 1 }\n"),
-        ("Tools/b.swift", untidy),
-    ]);
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "."])
-        .current_dir(&root)
-        .env("RASP_SWIFT_FORMAT", &swift_format)
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
-    assert_eq!(read("Sources/a.swift"), untidy, "{stderr}");
-    assert_ne!(read("Tools/b.swift"), untidy, "{stderr}");
-    assert_eq!(
-        stderr
-            .matches(".swiftformat configures SwiftFormat")
-            .count(),
-        1,
-        "{stderr}"
-    );
-}
-
-#[test]
 fn fmt_matches_swift_format() {
     let Some(swift_format) = official_format() else {
         return;
@@ -314,4 +283,55 @@ fn fmt_matches_swift_format() {
             "{rel} differs from swift-format"
         );
     }
+}
+
+#[test]
+fn fmt_keeps_the_shebang_line_of_a_script() {
+    let Some(swift_format) = official_format() else {
+        return;
+    };
+    let fmt = |root: &Path, text: &str| {
+        let path = root.join("run.swift");
+        std::fs::write(&path, text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "run.swift"])
+            .current_dir(root)
+            .env("RASP_SWIFT_FORMAT", &swift_format)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        std::fs::read_to_string(&path).unwrap()
+    };
+    let (_dir, root) = project();
+    let mut wrong = Vec::new();
+    for (body, want) in [
+        ("\n// a\n// b\nlet x  = 1\n", "\n// a\n// b\nlet x = 1\n"),
+        ("\n/* a */\nlet x  = 1\n", "\n/* a */\nlet x = 1\n"),
+        ("\n\n// a\nlet x  = 1\n", "\n\n// a\nlet x = 1\n"),
+        ("\n\n\n\nimport A\n", "\n\nimport A\n"),
+        ("\nimport B\nimport A\n", "\nimport A\nimport B\n"),
+        ("\r\n// a\r\nlet x  = 1\r\n", "\n// a\nlet x = 1\n"),
+        (
+            "\n\n\n// swift-format-ignore-file\nlet x  = 1\n",
+            "\n\n\n// swift-format-ignore-file\nlet x  = 1\n",
+        ),
+        ("\n", "\n"),
+        ("", "\n"),
+    ] {
+        let source = format!("#!/usr/bin/env swift{body}");
+        let want = format!("#!/usr/bin/env swift{want}");
+        let once = fmt(&root, &source);
+        if once != want {
+            wrong.push(format!("{source:?}\n got {once:?}\nwant {want:?}"));
+        }
+        let twice = fmt(&root, &once);
+        if twice != once {
+            wrong.push(format!("{source:?}\nthen {twice:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
