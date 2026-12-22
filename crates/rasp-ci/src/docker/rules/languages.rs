@@ -91,10 +91,8 @@ fn pip_pinned(install: &Command) -> bool {
     if listed || install.has_flag(&["c", "constraint", "e", "editable"]) {
         return true;
     }
-    install
-        .plain_without(&PIP_VALUES)
-        .into_iter()
-        .all(pip_package_pinned)
+    let packages = install.plain_without(&PIP_VALUES);
+    packages.contains(&".") || packages.into_iter().all(pip_package_pinned)
 }
 
 fn pip_package_pinned(package: &str) -> bool {

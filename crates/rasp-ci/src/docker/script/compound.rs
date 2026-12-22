@@ -190,12 +190,12 @@ impl Reader<'_> {
         let mut any = false;
         loop {
             self.skip_blanks();
-            if any && self.eat_keyword(close) {
+            if (any || !double) && self.eat_keyword(close) {
                 return Ok(());
             }
             match self.peek() {
                 None | Some(';') => return Err(Halt::Fatal),
-                Some('&' | '|' | '\n' | '(' | ')') if !double => return Err(Halt::Fatal),
+                Some('&' | '|' | '(' | ')') if !double => return Err(Halt::Fatal),
                 Some('\n' | '&' | '|' | '(' | ')' | '<' | '>') => {
                     self.advance(1);
                     continue;

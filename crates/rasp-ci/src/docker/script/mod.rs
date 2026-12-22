@@ -251,7 +251,11 @@ impl<'a> Reader<'a> {
                     return Err(Halt::Fatal);
                 }
             }
-            self.nested(Self::command)?;
+            let read = self.nested(Self::command);
+            if stages > 1 && read == Err(Halt::Early) {
+                self.piped = true;
+            }
+            read?;
             self.skip_blanks();
             if self.peek() != Some('|') || self.at(1) == Some('|') {
                 break;

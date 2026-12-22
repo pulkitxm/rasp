@@ -106,7 +106,7 @@ impl<'a> Cursor<'a> {
                 Some('#') => {
                     let end = self.line_end(first);
                     if self.raw(end).is_none() {
-                        return Some(end);
+                        return Some(start);
                     }
                     start = end + 1;
                 }

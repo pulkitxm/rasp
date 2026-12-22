@@ -79,6 +79,9 @@ fn read_file(cursor: &mut Cursor<'_>) -> Parsed<Dockerfile> {
         match cursor.raw(start) {
             None => return Ok(file),
             Some(character) if is_space(character) => cursor.position = start + 1,
+            Some('\r') if file.instructions.is_empty() && file.comments.is_empty() => {
+                cursor.position = start + 1;
+            }
             Some('#') => {
                 let end = cursor.line_end(start);
                 file.comments.push(Comment {
@@ -118,6 +121,9 @@ fn is_line_end(character: Option<char>) -> bool {
 
 fn escape_directive(cursor: &mut Cursor<'_>) {
     let mut start = cursor.skip_blanks_from(0);
+    while cursor.raw(start) == Some('\r') {
+        start = cursor.skip_blanks_from(start + 1);
+    }
     while let Some(value) = directive(cursor, start, "syntax") {
         if is_line_end(cursor.raw(value)) {
             return;
@@ -343,7 +349,9 @@ fn heredoc_script(cursor: &mut Cursor<'_>) -> Option<String> {
             let name = if doubled { None } else { delimiter(cursor) };
             if let Some(delimiter) = name {
                 let rest = cursor.rest_of_line().ok()?;
-                if let Some(body) = heredoc_body(cursor, &delimiter) {
+                if let Some(rest) = shell_words(&rest)
+                    && let Some(body) = heredoc_body(cursor, &delimiter)
+                {
                     return Some(if before.is_empty() {
                         format!("{rest}\n{}", body.trim_end())
                     } else {
@@ -360,6 +368,15 @@ fn heredoc_script(cursor: &mut Cursor<'_>) -> Option<String> {
     }
     cursor.position = start;
     None
+}
+
+fn shell_words(rest: &str) -> Option<&str> {
+    let words = rest.trim_start();
+    match words.strip_prefix(['>', '|']) {
+        Some("") => None,
+        Some(_) => Some(""),
+        None => Some(words),
+    }
 }
 
 fn nameless_heredoc(cursor: &mut Cursor<'_>) -> Option<String> {
@@ -648,7 +665,7 @@ fn onbuild(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
 
 fn expose(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
     let mut ports = Vec::new();
-    loop {
+    while !cursor.at_line_end() {
         ports.push(port_range(cursor)?);
         if cursor
             .raw(cursor.position)

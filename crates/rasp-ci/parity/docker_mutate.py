@@ -87,7 +87,7 @@ def main():
             Path(folder, names[-1]).write_bytes(text.encode())
         parts = [names[start : start + 100] for start in range(0, count, 100)]
         expected = {}
-        with ThreadPoolExecutor(2) as pool:
+        with ThreadPoolExecutor(int(os.environ.get("WORKERS", "1"))) as pool:
             for part in pool.map(lambda part: reference(folder, part), parts):
                 expected.update(part)
         output = subprocess.run([linter, "check", *names], cwd=folder, capture_output=True, check=True)
