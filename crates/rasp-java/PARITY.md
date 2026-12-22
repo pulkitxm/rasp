@@ -151,10 +151,10 @@ rasp is not exact yet:
 
 Measured 2026-12-22 on 9,236 files of the corpus, every sixth one. Work in progress.
 
-| Tool       | Rules with their properties                  | The same  | Missing | Extra |
-| ---------- | -------------------------------------------- | --------: | ------: | ----: |
-| Checkstyle | 318 of 335 configured modules of real files  | 3,166,431 |      12 |     1 |
-| PMD        | 218 rules                                    |   500,238 |       0 |     0 |
+| Tool       | Rules with their properties                 |  The same | Missing | Extra |
+| ---------- | ------------------------------------------- | --------: | ------: | ----: |
+| Checkstyle | 318 of 335 configured modules of real files | 3,166,431 |      12 |     1 |
+| PMD        | 218 rules                                   |   500,238 |       0 |     0 |
 
 The 335 modules are the distinct ones, with their properties, of 25 `checkstyle.xml` files that public
 projects publish on Maven Central, plus every module with its defaults. The Checkstyle differences:
