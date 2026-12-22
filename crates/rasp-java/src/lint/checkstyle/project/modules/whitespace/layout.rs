@@ -1,4 +1,4 @@
-use super::gaps::inside_members;
+use super::gaps::{around_constants, inside_members};
 use crate::lint::checkstyle::comments::check;
 use crate::lint::checkstyle::indentation;
 use crate::lint::checkstyle::project::Check;
@@ -10,7 +10,9 @@ pub fn comments_indentation(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(&[Kind::SingleLineComment, Kind::BlockCommentBegin], &[]);
     let lines = kinds.has(Kind::SingleLineComment);
     let blocks = kinds.has(Kind::BlockCommentBegin);
-    Box::new(move |source, found| found.append(|all| check(source.file, lines, blocks, all)))
+    Box::new(move |source, found| {
+        found.append(|all| check(source.file, lines, blocks, all));
+    })
 }
 
 const LEVELS: [(&str, usize, usize); 6] = [
@@ -40,6 +42,8 @@ pub fn indentation(options: &mut Options<'_>) -> Check {
     })
 }
 
+const MESSAGE: &str = "Put no more than one empty line here";
+
 const SEPARATED: [Kind; 15] = [
     Kind::PackageDef,
     Kind::Import,
@@ -65,13 +69,18 @@ pub fn empty_line_separator(options: &mut Options<'_>) -> Check {
         listed: listed.collect(),
         allows_many: options.flag("allowMultipleEmptyLines", true),
         allows_close_fields: options.flag("allowNoEmptyLineBetweenFields", false),
-        anchors_annotated_types: true,
+        is_exact: true,
     };
     let allows_inside = options.flag("allowMultipleEmptyLinesInsideClassMembers", true);
     Box::new(move |source, found| {
+        if !settings.allows_many && settings.listed.contains(&Kind::EnumConstantDef) {
+            for at in around_constants(source) {
+                found.token(at, MESSAGE);
+            }
+        }
         if !allows_inside {
             for at in inside_members(source, &settings.listed) {
-                found.token(at, "Put no more than one empty line here");
+                found.token(at, MESSAGE);
             }
         }
         found.append(|all| empty_lines(source.file, &settings, all));
