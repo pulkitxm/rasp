@@ -1,22 +1,23 @@
 use std::collections::HashSet;
 
-use super::super::shell::Shell;
-use super::super::tree::{Id, Tree};
-use super::super::words::{assign_name, is_name, literal, param_name, part_literal};
-use super::tests_cond::{
-    Operand, Piece, bracket_end, constant, is_brace, is_glob, pieces, skeleton, source,
+use super::cond::{
+    Operand, Piece, bracket_end, constant, is_brace, is_glob, pieces, skeleton, source, split_tests,
 };
 use super::{Lint, Severity};
 use crate::ast::{ArrayExpr, Assign, Command, DeclClause, SubstForm, Word, WordPart};
 use crate::lexer::is_number;
+use crate::lint::shell::Shell;
+use crate::lint::tree::{Id, Tree};
+use crate::lint::words::{assign_name, is_name, literal, param_name, part_literal};
 use crate::walk::Node;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     let integers = integers(tree);
+    let split = split_tests(tree);
     for id in 0..tree.len() {
         match tree.node(id) {
-            Node::Command(Command::Call(_)) => call(lint, id),
+            Node::Command(Command::Call(_)) if !split.contains(&id) => call(lint, id),
             Node::Command(Command::Decl(decl)) => declaration(lint, id, decl),
             Node::Array(array) => elements(lint, id, array),
             Node::Assign(assign) => append(lint, &integers, id, assign),
@@ -110,7 +111,7 @@ fn copy(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
     }
 }
 
-fn flag_text(parts: &[WordPart], out: &mut String) {
+pub(super) fn flag_text(parts: &[WordPart], out: &mut String) {
     for part in parts {
         match part {
             WordPart::Double(double) => flag_text(&double.parts, out),
@@ -285,7 +286,7 @@ fn mentions(tree: &Tree<'_>, id: Id, name: &str) -> bool {
     match tree.node(id) {
         Node::Part(WordPart::Param(param)) => param_name(param) == Some(name),
         Node::Word(word) => {
-            super::super::flow::arithm_name(word) == Some(name)
+            crate::lint::flow::arithm_name(word) == Some(name)
                 && tree
                     .parent(id)
                     .is_some_and(|id| matches!(tree.node(id), Node::Arithm(_)))
@@ -409,7 +410,7 @@ fn integers<'a>(tree: &Tree<'a>) -> HashSet<(&'a str, Id)> {
         }
         let owner = enclosing(tree, id);
         for assign in &decl.args {
-            let quoted = assign.value.as_ref().and_then(super::super::flow::plain);
+            let quoted = assign.value.as_ref().and_then(crate::lint::flow::plain);
             let name = assign_name(assign).or_else(|| quoted.filter(|name| is_name(name)));
             names.extend(name.map(|name| (name, owner)));
         }
@@ -423,7 +424,7 @@ fn append(lint: &mut Lint<'_, '_>, integers: &HashSet<(&str, Id)>, id: Id, assig
         return;
     };
     let number = match value.parts.as_slice() {
-        [WordPart::Lit(lit)] => is_number(&super::super::words::unescape(&lit.value, false)),
+        [WordPart::Lit(lit)] => is_number(&crate::lint::words::unescape(&lit.value, false)),
         _ => false,
     };
     if !assign.append || !number {

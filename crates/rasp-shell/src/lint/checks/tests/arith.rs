@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
-use super::super::tree::{Id, Tree};
-use super::super::words::{assign_name, is_name, literal};
-use super::tests_cond::{constant, operator_start, source};
+use super::cond::{constant, operator_start, source};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Assign, Command, ParamExp, Word, WordPart};
+use crate::lint::tree::{Id, Tree};
+use crate::lint::words::{assign_name, is_name, literal};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -92,7 +92,7 @@ fn option(assign: &Assign) -> Option<String> {
 }
 
 fn declared(assign: &Assign) -> Option<&str> {
-    let quoted = assign.value.as_ref().and_then(super::super::flow::plain);
+    let quoted = assign.value.as_ref().and_then(crate::lint::flow::plain);
     assign_name(assign).or_else(|| quoted.filter(|name| is_name(name)))
 }
 

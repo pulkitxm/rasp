@@ -21,6 +21,7 @@ mod shapes;
 mod shared;
 mod status;
 mod subshells;
+mod tests;
 mod tests_arith;
 mod tests_compare;
 mod tests_cond;
@@ -50,6 +51,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     printed::run(lint);
     posix::run(lint);
     expand::run(lint);
+    tests::run(lint);
 }
 
 pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), named: bool) {
