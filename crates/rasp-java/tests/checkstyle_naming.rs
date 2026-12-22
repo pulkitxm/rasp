@@ -411,7 +411,7 @@ class Variables {
   int x, y; int z;
   int w; ; int q; ; ; int r; int
       s;
-  int t = 
+  int t =
       1; int a[], b @X [] @Y(")") [];
   int c
       [];

@@ -5,13 +5,15 @@ fn main() {
     let mut args = std::env::args().skip(1).peekable();
     let is_pmd = args.next_if(|arg| arg == "pmd").is_some();
     for path in args {
+        let full = std::path::absolute(&path).unwrap_or_default();
+        let full = full.to_string_lossy();
         let source = std::fs::read(&path).unwrap_or_default();
         let source = String::from_utf8_lossy(&source);
         let name = path.rsplit('/').next().unwrap_or(&path);
         let lines = if is_pmd {
-            pmd_lines(name, &source)
+            pmd_lines(&full, &source)
         } else {
-            checkstyle_lines(name, &source)
+            checkstyle_lines(&full, &source)
         };
         match lines {
             Ok(lines) => lines.iter().for_each(|line| println!("{name} {line}")),

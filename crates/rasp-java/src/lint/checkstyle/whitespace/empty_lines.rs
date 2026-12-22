@@ -319,7 +319,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
             .previous(self.file.ast[*name].start)
             .map_or(self.file.ast[id].start, |keyword| keyword.start);
         let line = self.file.line_index(start);
-        let documented = self.file.name.ends_with("package-info.java")
+        let documented = self.file.path.ends_with("package-info.java")
             && (!annotations.is_empty() || self.follows_doc(start));
         let close = !documented && line > 0 && self.blank_lines(line - 1, line) == 0;
         if close || self.is_far(line) {

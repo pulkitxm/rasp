@@ -102,10 +102,11 @@ fn compare(
     wanted: &dyn Fn(&str) -> bool,
     total: &Mutex<(Counts, Vec<String>)>,
 ) {
-    let source = std::fs::read(Path::new(sources).join(file)).unwrap_or_default();
+    let path = Path::new(sources).join(file);
+    let source = std::fs::read(&path).unwrap_or_default();
     let source = String::from_utf8_lossy(&source);
-    let name = file.rsplit('/').next().unwrap_or(file);
-    let result = std::panic::catch_unwind(|| check(name, &source));
+    let path = path.to_string_lossy();
+    let result = std::panic::catch_unwind(|| check(&path, &source));
     let mut problem = String::new();
     let actual: Vec<Key> = match result {
         Ok(Ok(found)) => found

@@ -13,7 +13,7 @@ fn is_blank(c: char) -> bool {
 
 #[derive(Debug)]
 pub struct File<'s> {
-    pub name: &'s str,
+    pub path: &'s str,
     pub source: &'s str,
     pub lexed: Lexed,
     pub ast: Ast<'s>,
@@ -25,7 +25,7 @@ pub struct File<'s> {
 }
 
 impl<'s> File<'s> {
-    pub fn new(name: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
+    pub fn new(path: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
         let lexed = lex(source)?;
         let (ast, root) = parse(source, &lexed)?;
         let mut parents = vec![None; ast.len()];
@@ -50,7 +50,7 @@ impl<'s> File<'s> {
         }
         plain.push(is_plain);
         Ok(Self {
-            name,
+            path,
             source,
             lexed,
             ast,
