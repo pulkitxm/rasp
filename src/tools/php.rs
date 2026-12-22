@@ -1,13 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use regex::Regex;
 use serde::Deserialize;
 
 use super::managed::{Archive, Asset, Tool};
 use super::{Corrected, Fixed, Found, run_tool};
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Fix, Severity};
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -262,24 +262,6 @@ fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
         .collect())
 }
 
-const HEADING: &[u8] = b"diff of '";
-
-fn split(printed: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut diffs: Vec<(PathBuf, Vec<u8>)> = Vec::new();
-    for line in printed.split_inclusive(|byte| *byte == b'\n') {
-        let file = line
-            .strip_prefix(HEADING)
-            .and_then(|rest| rest.trim_ascii_end().strip_suffix(b"':"))
-            .and_then(|path| std::str::from_utf8(path).ok());
-        if let Some(file) = file {
-            diffs.push((PathBuf::from(file), Vec::new()));
-        } else if let Some((_, diff)) = diffs.last_mut() {
-            diff.extend_from_slice(line);
-        }
-    }
-    diffs
-}
-
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed = Fixed::default();
     for (dir, paths) in grouped(root, files) {
@@ -289,6 +271,8 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     }
     fixed
 }
+
+type Texts = BTreeMap<PathBuf, (PathBuf, String)>;
 
 fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
     let version = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
@@ -300,42 +284,114 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
         let mut args = version.clone();
         args.extend([
             "lint".to_owned(),
-            "--fix".to_owned(),
-            "--dry-run".to_owned(),
+            "--reporting-format".to_owned(),
+            "json".to_owned(),
+            "--fixable-only".to_owned(),
             "--only".to_owned(),
             rules.join(","),
         ]);
         args.extend(chunk.iter().cloned());
-        let output = run_tool(
-            &MAGO,
-            &args,
-            None,
-            Some(dir),
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.status.code().is_none_or(|code| code > 1) {
-            bail!("mago lint --fix failed: {}", super::reason(&output));
+        let texts: Texts = chunk
+            .iter()
+            .filter_map(|file| {
+                let path = dir.join(file);
+                let text = std::fs::read_to_string(&path).ok()?;
+                Some((std::fs::canonicalize(&path).ok()?, (path, text)))
+            })
+            .collect();
+        let limits = crate::child::Limits::per_file(chunk.len());
+        let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+        if output.status.success() && output.stdout.trim_ascii().is_empty() {
+            continue;
         }
-        for (file, diff) in split(&output.stdout) {
-            match patched(dir.join(file), &diff) {
-                Ok(corrected) => fixed.save([corrected]),
-                Err(error) => fixed.fail(error),
-            }
-        }
+        let Ok(offered) = serde_json::from_slice(&output.stdout) else {
+            bail!("mago lint failed: {}", super::reason(&output));
+        };
+        fixed.save(corrected(offered, texts));
     }
     Ok(())
 }
 
-fn patched(path: PathBuf, diff: &[u8]) -> Result<Corrected> {
-    let failed = || format!("cannot apply the fixes of mago to {}", path.display());
-    let before = std::fs::read(&path).with_context(failed)?;
-    let after = diffy::Patch::from_bytes(diff).with_context(failed)?;
-    let after = diffy::apply_bytes(&before, &after).with_context(failed)?;
-    Ok(Corrected {
-        path,
-        before,
-        after,
-    })
+#[derive(Deserialize)]
+struct Offered {
+    issues: Vec<OfferedFix>,
+}
+
+#[derive(Deserialize)]
+struct OfferedFix {
+    #[serde(default)]
+    edits: Vec<(Source, Vec<Edit>)>,
+}
+
+#[derive(Deserialize)]
+struct Source {
+    path: PathBuf,
+    size: usize,
+}
+
+#[derive(Deserialize)]
+struct Edit {
+    range: std::ops::Range<usize>,
+    new_text: Vec<u8>,
+    safety: String,
+}
+
+impl Edit {
+    fn fix(self) -> Option<Fix> {
+        Some(Fix {
+            start: self.range.start,
+            end: self.range.end,
+            replacement: String::from_utf8(self.new_text).ok()?,
+        })
+    }
+}
+
+fn collide(one: &Fix, other: &Fix) -> bool {
+    let overlap = one.start < other.end && other.start < one.end;
+    let same_place = one.start == other.start && one.end == one.start && other.end == other.start;
+    overlap || same_place
+}
+
+fn accept(chosen: &mut Vec<Fix>, text: &str, offered: Vec<Fix>) {
+    let fits = |fix: &Fix| text.get(fix.start..fix.end).is_some();
+    let free = |(index, fix): (usize, &Fix)| {
+        fits(fix)
+            && !chosen
+                .iter()
+                .chain(offered.iter().take(index))
+                .any(|other| collide(fix, other))
+    };
+    if offered.iter().enumerate().all(free) {
+        chosen.extend(offered);
+    }
+}
+
+fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
+    let mut chosen: HashMap<PathBuf, Vec<Fix>> = HashMap::new();
+    for (source, edits) in offered.issues.into_iter().flat_map(|issue| issue.edits) {
+        let Ok(path) = std::fs::canonicalize(&source.path) else {
+            continue;
+        };
+        let safe = edits.iter().all(|edit| edit.safety == "safe");
+        let fixes: Option<Vec<Fix>> = edits.into_iter().map(Edit::fix).collect();
+        if let Some(fixes) = fixes.filter(|_| safe)
+            && let Some((_, text)) = texts.get(&path)
+            && text.len() == source.size
+        {
+            accept(chosen.entry(path).or_default(), text, fixes);
+        }
+    }
+    texts
+        .into_iter()
+        .filter_map(|(found, (path, text))| {
+            let after = crate::engine::apply_fixes(&text, chosen.remove(&found)?)?;
+            Some(Corrected {
+                path,
+                before: text.into_bytes(),
+                after: after.into_bytes(),
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
@@ -399,7 +455,37 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use super::oldest_allowed;
+    use super::{accept, oldest_allowed};
+    use crate::diagnostic::Fix;
+
+    fn fix(start: usize, end: usize) -> Fix {
+        Fix {
+            start,
+            end,
+            replacement: "x".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_fix_is_taken_whole_or_not_at_all() {
+        let text = "a \u{e9} text";
+        let mut chosen = Vec::new();
+        accept(&mut chosen, text, vec![fix(0, 1), fix(5, 7)]);
+        assert_eq!(chosen.len(), 2);
+        for refused in [
+            vec![fix(8, 9), fix(6, 8)],
+            vec![fix(1, 2), fix(3, 4)],
+            vec![fix(1, 2), fix(8, 90)],
+            vec![fix(8, 9), fix(8, 9)],
+        ] {
+            accept(&mut chosen, text, refused);
+            assert_eq!(chosen.len(), 2);
+        }
+        accept(&mut chosen, text, vec![fix(1, 1), fix(7, 8)]);
+        assert_eq!(chosen.len(), 4);
+        accept(&mut chosen, text, vec![fix(1, 1)]);
+        assert_eq!(chosen.len(), 4);
+    }
 
     #[test]
     fn composer_constraints_give_the_oldest_php() {

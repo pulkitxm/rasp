@@ -478,13 +478,18 @@ fn like_before(before: &[u8], after: &[u8]) -> Vec<u8> {
     }
 }
 
-fn corrected(report: &Path) -> Result<Corrected> {
+type Texts = HashMap<PathBuf, (PathBuf, Vec<u8>)>;
+
+fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
     let report = std::fs::read(report)?;
     let (path, text) = memchr::memchr(b'\n', &report)
         .and_then(|end| report.split_at_checked(end))
         .context("RuboCop kept a correction without its path")?;
     let path: PathBuf = serde_json::from_slice(path)?;
-    let before = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    let (path, before) = std::fs::canonicalize(&path)
+        .ok()
+        .and_then(|found| texts.remove(&found))
+        .with_context(|| format!("RuboCop corrected another file: {}", path.display()))?;
     let after = like_before(&before, text.get(1..).unwrap_or_default());
     Ok(Corrected {
         path,
@@ -510,11 +515,18 @@ fn autocorrect(root: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> 
     ];
     args.extend(files.iter().map(|p| crate::engine::relative(root, p)));
     let limits = crate::child::Limits::per_file(files.len());
+    let mut texts: Texts = files
+        .iter()
+        .filter_map(|file| {
+            let text = std::fs::read(file).ok()?;
+            Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
+        })
+        .collect();
     let output = run_correction(&args, None, root, limits)?;
     for report in std::fs::read_dir(&reports)? {
         let report = report?.path();
         if report.extension().is_none() {
-            match corrected(&report) {
+            match corrected(&report, &mut texts) {
                 Ok(correction) => fixed.save([correction]),
                 Err(error) => fixed.fail(error),
             }
