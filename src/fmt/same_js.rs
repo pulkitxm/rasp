@@ -1,7 +1,7 @@
-use oxc_allocator::{Allocator, ArenaVec, TakeIn};
+use oxc_allocator::{Allocator, ArenaBox, ArenaVec, TakeIn};
 use oxc_ast::ast::{
-    Expression, JSXAttribute, JSXAttributeValue, JSXChild, JSXExpression, JSXText, Program,
-    PropertyKey, Statement, StringLiteral, TaggedTemplateExpression,
+    Expression, JSXAttribute, JSXAttributeValue, JSXChild, JSXExpression, JSXText,
+    LogicalExpression, Program, PropertyKey, Statement, StringLiteral, TaggedTemplateExpression,
 };
 use oxc_ast::builder::AstBuilder;
 use oxc_ast_visit::{VisitMut, walk_mut};
@@ -38,6 +38,9 @@ pub(super) fn string_value(expression: &str) -> Option<String> {
         allocator.alloc_str(&format!("({expression}\n)")),
         &allocator,
     )?;
+    if !program.comments.is_empty() {
+        return None;
+    }
     match program.body.as_slice() {
         [Statement::ExpressionStatement(statement)] => match &statement.expression {
             Expression::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
@@ -100,6 +103,8 @@ fn comments(program: &Program<'_>) -> Vec<String> {
         })
         .collect()
 }
+
+const WHOLE_NUMBERS: f64 = 9_007_199_254_740_992.0;
 
 struct Canonical<'a> {
     builder: AstBuilder<'a>,
@@ -188,15 +193,29 @@ impl<'a> VisitMut<'a> for Canonical<'a> {
         walk_mut::walk_statements(self, statements);
     }
 
+    fn visit_logical_expression(&mut self, logical: &mut LogicalExpression<'a>) {
+        while let Expression::LogicalExpression(right) = &mut logical.right
+            && right.operator == logical.operator
+        {
+            let mut right = right.take_in(&self.builder);
+            let last = right.right.take_in(&self.builder);
+            let middle = right.left.take_in(&self.builder);
+            let first = logical.left.take_in(&self.builder);
+            right.left = first;
+            right.right = middle;
+            right.operator = logical.operator;
+            logical.left = Expression::LogicalExpression(ArenaBox::new_in(right, &self.builder));
+            logical.right = last;
+        }
+        walk_mut::walk_logical_expression(self, logical);
+    }
+
     fn visit_property_key(&mut self, key: &mut PropertyKey<'a>) {
         let name = match key {
             PropertyKey::StaticIdentifier(name) => Some(name.name.as_str().to_owned()),
-            PropertyKey::StaticNumericLiteral(number) if number.value.fract() == 0.0 => {
+            PropertyKey::StaticNumericLiteral(number) if number.value < WHOLE_NUMBERS => {
                 let written = number.span.source_text(self.source);
-                written
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit())
-                    .then(|| written.to_owned())
+                (number.value.to_string() == written).then(|| written.to_owned())
             }
             _ => None,
         };

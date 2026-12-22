@@ -20,8 +20,11 @@ pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
         Syntax::Css => plain(bytes, Comments::Css),
         Syntax::Toml | Syntax::Graphql => plain(bytes, Comments::Hash),
         Syntax::Yaml => yaml(text),
-        Syntax::Markdown => markdown(text),
-        Syntax::Mdx => markdown(text).max(mdx(text)),
+        Syntax::Markdown => front_matter(text).max(markdown(text)),
+        Syntax::Mdx => {
+            let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+            front_matter(text).max(markdown(text)).max(mdx(text))
+        }
         Syntax::Markup { expressions } => Markup::new(expressions).scan(bytes, 0),
         Syntax::Python => python(bytes),
     }
@@ -566,6 +569,30 @@ fn markdown(text: &str) -> usize {
 
 const UNCLOSED_RUNS: usize = 64;
 
+fn front_matter(text: &str) -> usize {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let (delimiter, syntax) = if text.starts_with("---") {
+        ("---", Syntax::Yaml)
+    } else if text.starts_with("+++") {
+        ("+++", Syntax::Toml)
+    } else {
+        return 0;
+    };
+    let start = line_end(text.as_bytes(), 0);
+    let end = text
+        .get(start..)
+        .and_then(|rest| rest.find(&format!("\n{delimiter}")))
+        .map(|at| start + at);
+    end.and_then(|end| text.get(start..end))
+        .map_or(0, |body| nesting(body, syntax))
+}
+
+fn is_module_line(line: &str) -> bool {
+    line.strip_prefix("import")
+        .or_else(|| line.strip_prefix("export"))
+        .is_some_and(|rest| rest.starts_with([' ', '\t']))
+}
+
 fn mdx(text: &str) -> usize {
     let bytes = text.as_bytes();
     let mut tags = Markup {
@@ -585,7 +612,7 @@ fn mdx(text: &str) -> usize {
                 line_start = true;
                 continue;
             }
-            if line.starts_with("import ") || line.starts_with("export ") {
+            if is_module_line(line) {
                 let (inner, end) = Script::new(bytes, index, true).run(Stop::BlankLine);
                 deepest = deepest.max(inner);
                 if end < bytes.len() || inner > MAX_NESTING {

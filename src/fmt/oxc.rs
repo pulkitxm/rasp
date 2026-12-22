@@ -167,18 +167,23 @@ pub(crate) fn check_mdx(options: &Options, before: &str, after: &str) -> Result<
     })
 }
 
-fn keeps_meaning(settings: &Arc<Settings>, jsx: &str) -> bool {
-    jsx.strip_prefix(&format!("<{}>", mdx::JSX_ROOT))
-        .and_then(|jsx| jsx.strip_suffix(&format!("</{}>", mdx::JSX_ROOT)))
-        .is_some_and(|jsx| {
-            format_mdx(settings, jsx, mdx::Markup::Formatted)
-                .and_then(|formatted| {
-                    super::mdx::check(jsx, &formatted, &|language, code| {
-                        format_with(settings, language, code, 0).ok()
-                    })
+fn changes_meaning(settings: &Arc<Settings>, code: mdx::MdxCode, text: &str) -> bool {
+    let part = match code {
+        mdx::MdxCode::Jsx | mdx::MdxCode::Esm => return false,
+        mdx::MdxCode::CheckedEsm => Some(text),
+        mdx::MdxCode::CheckedJsx => text
+            .strip_prefix(&format!("<{}>", mdx::JSX_ROOT))
+            .and_then(|jsx| jsx.strip_suffix(&format!("</{}>", mdx::JSX_ROOT))),
+    };
+    !part.is_some_and(|part| {
+        format_mdx(settings, part, mdx::Markup::Formatted)
+            .and_then(|formatted| {
+                super::mdx::check(part, &formatted, &|language, code| {
+                    format_with(settings, language, code, 0).ok()
                 })
-                .is_ok()
-        })
+            })
+            .is_ok()
+    })
 }
 
 fn session<'a>(allocator: &'a Allocator, settings: &Arc<Settings>) -> FormatSession<'a> {
@@ -379,8 +384,9 @@ fn dispatch<'a>(
     };
     let text = request.text;
     if breaks_template_tags(settings, request, language)
-        || (request.parent_context_as::<mdx::MdxCode>() == Some(&mdx::MdxCode::CheckedJsx)
-            && !keeps_meaning(settings, text))
+        || request
+            .parent_context_as::<mdx::MdxCode>()
+            .is_some_and(|code| changes_meaning(settings, *code, text))
     {
         return DispatchResponse::PreserveOriginal;
     }

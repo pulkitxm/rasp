@@ -23,7 +23,7 @@ use oxc_formatter_core::{
 use crate::{context::MarkdownFormatContext, options::MarkdownFormatOptions};
 
 pub use blocks::{JSX_ROOT, Markup, MdxCode};
-pub use script::Script;
+pub use script::{Script, is_balanced};
 
 #[expect(clippy::missing_errors_doc)]
 pub fn format_with_session<'a>(

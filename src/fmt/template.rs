@@ -43,13 +43,13 @@ fn has_html_tags(text: &str, fluid: bool) -> bool {
 }
 
 pub(super) fn fills_yaml(text: &str) -> bool {
-    text.match_indices("<%").any(|(at, _)| {
-        let line = text
-            .get(..at)
-            .and_then(|before| before.rsplit('\n').next())
-            .unwrap_or_default();
-        let closes = text.get(at..).is_some_and(|rest| rest.contains("%>"));
-        closes && !ends_in_yaml_comment(line)
+    let last = text.rfind("%>").unwrap_or_default();
+    let mut start = 0;
+    text.split_inclusive('\n').any(|line| {
+        let tag = line.find("<%").filter(|at| start + at < last);
+        start += line.len();
+        tag.and_then(|at| line.get(..at))
+            .is_some_and(|before| !ends_in_yaml_comment(before))
     })
 }
 

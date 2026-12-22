@@ -1,4 +1,4 @@
-use super::{Code, same};
+use super::{Code, same, string_value};
 
 const NO_FORMAT: super::FormatJs<'_> = &|_| None;
 
@@ -29,6 +29,13 @@ fn quotes_around_the_same_value_are_no_change() {
     assert_same(Code::Expression, "({2: 3})", "({ \"2\": 3 })");
     assert_differs(Code::Expression, "({a: 1})", "({ [\"a\"]: 1 })");
     assert_differs(Code::Expression, "({2.5: 3})", "({ \"25\": 3 })");
+    assert_differs(
+        Code::Expression,
+        "({999999999999999999999: 1})",
+        "({ \"999999999999999999999\": 1 })",
+    );
+    assert_eq!(string_value("\"x\"").as_deref(), Some("x"));
+    assert_eq!(string_value("/* c */ \"x\""), None);
 }
 
 #[test]
@@ -67,6 +74,11 @@ fn parentheses_without_meaning_are_no_change() {
     assert_same(Code::Expression, "(a) => a", "a => (a)");
     assert_same(Code::Expression, "(a * b) + c", "a * b + c");
     assert_differs(Code::Expression, "a * (b + c)", "a * b + c");
+    assert_same(Code::Expression, "a && (b && (c && d))", "a && b && c && d");
+    assert_same(Code::Expression, "a || (b || c && d)", "a || b || (c && d)");
+    assert_differs(Code::Expression, "a && (b || c)", "(a && b) || c");
+    assert_differs(Code::Expression, "a - (b - c)", "a - b - c");
+    assert_differs(Code::Expression, "a && (b && c)", "a && c && b");
     assert_differs(Code::Expression, "(a?.b).c", "a?.b.c");
     assert_differs(Code::Expression, "(a, b)", "[a, b]");
 }

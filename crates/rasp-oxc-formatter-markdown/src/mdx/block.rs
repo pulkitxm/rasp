@@ -761,8 +761,24 @@ fn space_items(items: &mut [Node], parted: &[bool]) {
     }
 }
 
+fn paragraph_len(value: &str) -> usize {
+    let mut scanned = 0;
+    let mut end = paragraph_end(value);
+    while end < value.len()
+        && !is_blank(&value[end + 1..line_end(value, end + 1)])
+        && let Some(after) = markup_across(value, &mut scanned, end)
+    {
+        end = paragraph_end_from(value, after);
+    }
+    end
+}
+
 fn paragraph_end(value: &str) -> usize {
-    let mut index = find(value, 0, b'\n');
+    paragraph_end_from(value, 0)
+}
+
+fn paragraph_end_from(value: &str, from: usize) -> usize {
+    let mut index = find(value, from, b'\n');
     while let Some(at_newline) = index {
         if at(value, at_newline + 1) == b'\n' {
             return at_newline;
@@ -937,7 +953,7 @@ impl Parser<'_> {
             self.table(eater, shape, out);
             return;
         }
-        let content = value[..paragraph_end(value)].trim_end_matches('\n');
+        let content = value[..paragraph_len(value)].trim_end_matches('\n');
         let now = self.now(eater);
         let children = self.tokenize_inline(content, now);
         let position = self.eat(eater, content.len());

@@ -321,7 +321,7 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         Group::Yaml => depth::Syntax::Yaml,
         Group::Toml => depth::Syntax::Toml,
         Group::Graphql => depth::Syntax::Graphql,
-        Group::Markdown if ext == "mdx" => depth::Syntax::Mdx,
+        Group::Markdown if is_mdx(kind) => depth::Syntax::Mdx,
         Group::Markdown => depth::Syntax::Markdown,
         Group::Html => depth::Syntax::Markup {
             expressions: !matches!(ext.as_str(), "html" | "htm" | "hta" | "xhtml" | "xht"),
@@ -330,6 +330,18 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         Group::Python => depth::Syntax::Python,
         Group::External => return None,
     })
+}
+
+const fn is_mdx(kind: Kind) -> bool {
+    #[cfg(feature = "js")]
+    {
+        matches!(kind, Kind::Oxc(oxc::Language::Mdx))
+    }
+    #[cfg(not(feature = "js"))]
+    {
+        let _ = kind;
+        false
+    }
 }
 
 const fn ignores_require_pragma(kind: Kind) -> bool {

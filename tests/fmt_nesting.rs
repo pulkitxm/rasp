@@ -549,3 +549,34 @@ fn python_shapes_that_overflow_ruffs_stack_are_reported_before_ruff_runs() {
         }
     }
 }
+
+#[test]
+fn deep_code_in_mdx_and_front_matter_is_an_error_wherever_it_stands() {
+    let deep = brackets(40000);
+    let files = [
+        ("bom.mdx", format!("\u{feff}export const a = {deep}\n")),
+        ("tab.mdx", format!("export\tconst a = {deep}\n")),
+        ("matter.mdx", format!("---\na: {deep}\n---\n\nb\n")),
+        ("matter.md", format!("---\na: {deep}\n---\n\nb\n")),
+        ("other.md", format!("export const a = {deep}\n")),
+        (
+            ".prettierrc",
+            r#"{"overrides":[{"files":"other.md","options":{"parser":"mdx"}}]}"#.to_owned(),
+        ),
+    ];
+    let (_dir, root) = project(&files);
+    for (name, _) in files.iter().filter(|(name, _)| *name != ".prettierrc") {
+        let output = rasp(&root, &["fmt", "--no-cache", name]);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{name}: {}",
+            printed(&output)
+        );
+        assert!(
+            printed(&output).contains(TOO_DEEP),
+            "{name}: {}",
+            printed(&output)
+        );
+    }
+}

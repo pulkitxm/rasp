@@ -76,6 +76,27 @@ pub fn expression_end(value: &str, open: usize, script: Script) -> Option<usize>
     })
 }
 
+fn count_brackets(open: &mut [i32; 4], code: &[u8]) {
+    for byte in code {
+        match byte {
+            b'{' => open[0] += 1,
+            b'}' => open[0] -= 1,
+            b'(' => open[1] += 1,
+            b')' => open[1] -= 1,
+            b'[' => open[2] += 1,
+            b']' => open[2] -= 1,
+            b'`' => open[3] ^= 1,
+            _ => {}
+        }
+    }
+}
+
+pub fn is_balanced(code: &str) -> bool {
+    let mut open = [0; 4];
+    count_brackets(&mut open, code.as_bytes());
+    open == [0; 4]
+}
+
 pub fn module_end(value: &str) -> Option<usize> {
     let mut open = [0i32; 4];
     let mut from = 0;
@@ -83,18 +104,7 @@ pub fn module_end(value: &str) -> Option<usize> {
     let mut attempts = 0;
     while from <= value.len() {
         let end = blank_from(value, from);
-        for byte in &value.as_bytes()[from..end] {
-            match byte {
-                b'{' => open[0] += 1,
-                b'}' => open[0] -= 1,
-                b'(' => open[1] += 1,
-                b')' => open[1] -= 1,
-                b'[' => open[2] += 1,
-                b']' => open[2] -= 1,
-                b'`' => open[3] ^= 1,
-                _ => {}
-            }
-        }
+        count_brackets(&mut open, &value.as_bytes()[from..end]);
         if open != [0; 4] {
             if other.len() < ATTEMPTS {
                 other.push(end);

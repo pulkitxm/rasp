@@ -317,6 +317,7 @@ const guide: CommandGuide = {
         },
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
         "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx was left unformatted: formatting it would change what MDX reads`. That does not change the exit code.",
+        "A YAML file that is no YAML before its `<% %>` tags run, such as a Rails `database.yml`, is left untouched with one line that says so, and that does not change the exit code. A syntax error in a YAML file without such tags still fails.",
       ],
     },
     {
@@ -419,6 +420,7 @@ const guide: CommandGuide = {
             "rasp points ruff's own cache at the `ruff` folder of its cache directory, so nothing is written to `.ruff_cache` in the project. `rasp cache stats` shows its size and `rasp cache clean` removes it.",
             "The first run that meets a managed language downloads its formatter, so it is slower. Downloads are retried, and files whose tool cannot be downloaded fail with exit `2` while the rest are formatted; [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains both, and `RASP_OFFLINE=1`. Set `RASP_TOOLS_DIR` to cache tools somewhere you can save between CI runs.",
             'A Markdown code block with a line that includes a file, such as `--8<-- "app.py"` in MkDocs, stays as written.',
+            "Code in a Markdown or MDX code block that rasp does not format itself keeps the spaces at the end of its lines.",
             "Flow files, JavaScript with an `@flow` or `@noflow` pragma in its leading comments, are refused with `Flow is not supported` and left unchanged, because rasp has no Flow parser. The run exits `2`, like any file that cannot be formatted.",
             "A file that does not parse is reported as an error and left unchanged. The other files are still formatted. TypeScript that breaks only a rule the type checker enforces, such as a method body inside `declare class` or `export =` inside a namespace, is formatted, as Prettier does; a body on a `declare function` or an initializer on `declare let` is still refused, also as Prettier does. One case goes the other way: rasp formats `declare async function f(): Promise<void>;`, which Prettier refuses.",
           ],

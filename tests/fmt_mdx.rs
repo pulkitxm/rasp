@@ -426,3 +426,72 @@ fn a_list_stays_as_tight_or_loose_as_mdx_reads_it() {
         assert_eq!(formatted(source), expected, "{source:?}");
     }
 }
+
+#[test]
+fn a_loose_list_with_a_tag_stays_loose() {
+    for text in [
+        "- <pre>\n\n  {a}\n\n  </pre>\n- b\n",
+        "1. a\n1. <pre>\n\n   {b}\n   </pre>\n",
+    ] {
+        assert_eq!(formatted(text), text, "{text:?}");
+    }
+}
+
+#[test]
+fn a_marker_beside_an_emoji_stays_as_written() {
+    for text in [
+        "\u{1f642}_e_ x\n",
+        "\u{1f642}*e* x\n",
+        "x _e_\u{1f642}\n",
+        "x*\u{1f642}*x\n",
+    ] {
+        let printed = formatted(text);
+        for mark in ["_e_", "*e*", "*\u{1f642}*"] {
+            assert_eq!(
+                printed.contains(mark),
+                text.contains(mark),
+                "{text:?} {printed:?}"
+            );
+        }
+    }
+    assert_eq!(formatted("a *\u{1f642} b* c\n"), "a _\u{1f642} b_ c\n");
+}
+
+#[test]
+fn code_that_reads_differently_once_formatted_stays_alone() {
+    for (text, expected) in [
+        (
+            "export const a = b && (c && d)\n",
+            "export const a = b && c && d;\n",
+        ),
+        (
+            "export const a = html`<p   >a</p>`\n\n*  a\n",
+            "export const a = html`<p   >a</p>`\n\n- a\n",
+        ),
+        (
+            "export const a = /* GraphQL */ `{a   b}`\n\nexport const b  =  1\n",
+            "export const a = /* GraphQL */ `{a   b}`\n\nexport const b = 1;\n",
+        ),
+    ] {
+        assert_eq!(formatted(text), expected, "{text:?}");
+    }
+}
+
+#[test]
+fn an_expression_below_a_line_of_text_stays_whole() {
+    for text in [
+        "Items:\n{items.map((item) => (\n<li key={item}>{item}</li>\n))}\n",
+        "text a\n{/* one\n  - two\n  <p>\n*/}\n",
+    ] {
+        assert_eq!(formatted(&text.replace("text a", "text  a")), text);
+    }
+}
+
+#[test]
+fn an_export_with_many_blank_lines_is_read_quickly() {
+    let templates = "  `a\n\nb`,\n".repeat(1000);
+    let text = format!("export const a = [\n{templates}];\n\n*  a\n");
+    let started = std::time::Instant::now();
+    assert!(formatted(&text).ends_with("];\n\n- a\n"));
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}

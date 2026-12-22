@@ -141,6 +141,19 @@ fn touches_word(path: &Path<'_>) -> bool {
     before || after
 }
 
+fn beside_wide_symbol(source: &str, node: &Node) -> bool {
+    let (start, end) = (node.position.start.offset, node.position.end.offset);
+    let marks = |outside: Option<char>, inside: Option<char>| {
+        let is_wide = |c: Option<char>| c.is_some_and(|c| c.len_utf16() > 1);
+        let is_letter = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
+        (is_wide(outside) || is_wide(inside)) && is_letter(outside)
+    };
+    let before = source.get(..start).and_then(|text| text.chars().next_back());
+    let after = source.get(end..).and_then(|text| text.chars().next());
+    let inside = source.get(start + 1..end.saturating_sub(1)).unwrap_or_default();
+    marks(before, inside.chars().next()) || marks(after, inside.chars().next_back())
+}
+
 fn escape_word(value: &str) -> String {
     let chars: Vec<char> = value.cow_replace('*', "\\*").chars().collect();
     let run = |from: usize| chars[from..].iter().take_while(|c| **c == '_').count();
@@ -428,7 +441,9 @@ impl Phrasing<'_> {
                 self.whitespace(path, value, wrap, false);
             }
             Kind::Emphasis => {
-                let marker = if path.node.children.first().is_some_and(is_fake_autolink) {
+                let marker = if path.node.children.first().is_some_and(is_fake_autolink)
+                    || beside_wide_symbol(self.source, path.node)
+                {
                     self.raw(path).get(..1).unwrap_or("_").to_string()
                 } else {
                     let star = touches_word(path)

@@ -33,6 +33,7 @@ pub const JSX_ROOT: &str = "rasp-mdx-root";
 pub enum MdxCode {
     Jsx,
     CheckedJsx,
+    CheckedEsm,
     Esm,
 }
 
@@ -335,7 +336,11 @@ fn write_block(path: &Path<'_>, f: &mut Fmt<'_, '_>) {
             write_raw(value, path, f);
         }
         Kind::Import(value) | Kind::Export(value) => {
-            write_code_or_raw(value, value, Some(MdxCode::Esm), path, f);
+            let code = match f.context().markup() {
+                Markup::Formatted => MdxCode::Esm,
+                Markup::Checked | Markup::AsWritten => MdxCode::CheckedEsm,
+            };
+            write_code_or_raw(value, value, Some(code), path, f);
         }
         Kind::FrontMatter => {
             let raw = slice(source(f), node.position).unwrap_or_default();

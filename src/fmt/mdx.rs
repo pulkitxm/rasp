@@ -7,7 +7,7 @@ use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
 use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
-use oxc_formatter_markdown::mdx::{Markup, Script};
+use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced};
 
 use super::kept;
 use super::oxc::Language;
@@ -288,7 +288,13 @@ fn outline_with(source: &str, braces: Braces) -> Result<Vec<Item>, String> {
             gfm_task_list_item: true,
             ..Constructs::mdx()
         },
-        mdx_esm_parse: Some(Box::new(|code| signal(Script::Module, code))),
+        mdx_esm_parse: Some(Box::new(move |code| {
+            if braces == Braces::Balanced && !is_balanced(code) {
+                incomplete()
+            } else {
+                signal(Script::Module, code)
+            }
+        })),
         mdx_expression_parse: Some(Box::new(move |code, kind| {
             parses_expression(code, kind, braces)
         })),
@@ -297,7 +303,8 @@ fn outline_with(source: &str, braces: Braces) -> Result<Vec<Item>, String> {
     let mut outline = Outline::default();
     let body = outline.front_matter(source)?;
     outline.blank_lines = body.lines().map(is_blank_line).collect();
-    let root = markdown::to_mdast(&whole_ampersands(&body), &options)
+    outline.source = whole_ampersands(&body);
+    let root = markdown::to_mdast(&outline.source, &options)
         .map_err(|error| format!("{}: {}", place(&error), error.reason))?;
     outline.children(&root);
     Ok(outline.items)
@@ -344,6 +351,36 @@ struct Outline {
     inline: bool,
     keeps_lines: bool,
     blank_lines: Vec<bool>,
+    source: String,
+}
+
+const fn is_outside_bmp(c: char) -> bool {
+    c.len_utf16() > 1
+}
+
+fn unclear_marks(text: &str) -> Vec<String> {
+    let mut marks = Vec::new();
+    let mut before = ' ';
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if !matches!(c, '*' | '_' | '~') {
+            before = c;
+            rest = rest.get(c.len_utf8()..).unwrap_or_default();
+            continue;
+        }
+        let after = rest.trim_start_matches(c);
+        let run = rest.len() - after.len();
+        let next = after.chars().next().unwrap_or(' ');
+        if (is_outside_bmp(before) || is_outside_bmp(next))
+            && !before.is_whitespace()
+            && !next.is_whitespace()
+        {
+            marks.push(format!("{before}{c}{run}{next}"));
+        }
+        before = c;
+        rest = after;
+    }
+    marks
 }
 
 const LINE_ELEMENTS: [&str; 11] = [
@@ -647,22 +684,54 @@ impl Outline {
             .is_some_and(|blank| *blank)
     }
 
-    fn is_loose(&self, items: &[Node]) -> bool {
-        let is_parted = |nodes: &[Node]| {
-            nodes
-                .iter()
-                .skip(1)
-                .any(|node| self.follows_blank_line(node))
+    fn unclear_marks(&self, node: &Node) -> Vec<String> {
+        node.position()
+            .and_then(|position| self.source.get(position.start.offset..position.end.offset))
+            .filter(|text| text.contains(is_outside_bmp))
+            .map_or_default(unclear_marks)
+    }
+
+    fn is_parted(&self, nodes: &[Node]) -> bool {
+        nodes
+            .iter()
+            .skip(1)
+            .any(|node| self.follows_blank_line(node))
+            || nodes.iter().any(|node| self.is_parted_element(node))
+    }
+
+    fn is_parted_element(&self, node: &Node) -> bool {
+        let Node::MdxJsxFlowElement(element) = node else {
+            return false;
         };
-        is_parted(items)
-            || items
+        let above_closing_tag = element
+            .position
+            .as_ref()
+            .filter(|position| position.end.line > position.start.line)
+            .and_then(|position| self.blank_lines.get(position.end.line.checked_sub(2)?))
+            .is_some_and(|blank| *blank);
+        above_closing_tag
+            || element
+                .children
                 .iter()
-                .any(|item| item.children().is_some_and(|children| is_parted(children)))
+                .any(|child| self.follows_blank_line(child) || self.is_parted_element(child))
+    }
+
+    fn is_loose(&self, items: &[Node]) -> bool {
+        items
+            .iter()
+            .skip(1)
+            .any(|item| self.follows_blank_line(item))
+            || items.iter().any(|item| {
+                item.children()
+                    .is_some_and(|children| self.is_parted(children))
+            })
     }
 
     fn container(&self, node: &Node) -> String {
         match node {
-            Node::Heading(heading) => format!("heading {}", heading.depth),
+            Node::Heading(heading) => {
+                format!("heading {} {:?}", heading.depth, self.unclear_marks(node))
+            }
             Node::List(list) => format!("list {:?} {}", list.start, self.is_loose(&list.children)),
             Node::ListItem(item) => format!("item {:?}", item.checked),
             Node::Table(table) => {
@@ -682,12 +751,12 @@ impl Outline {
             Node::LinkReference(link) => format!("link [{}]", link.identifier),
             Node::FootnoteDefinition(footnote) => format!("footnote {}", footnote.identifier),
             Node::Blockquote(_) => "quote".to_owned(),
-            Node::Paragraph(_) => "paragraph".to_owned(),
+            Node::Paragraph(_) => format!("paragraph {:?}", self.unclear_marks(node)),
             Node::Emphasis(_) => "emphasis".to_owned(),
             Node::Strong(_) => "strong".to_owned(),
             Node::Delete(_) => "delete".to_owned(),
             Node::TableRow(_) => "row".to_owned(),
-            Node::TableCell(_) => "cell".to_owned(),
+            Node::TableCell(_) => format!("cell {:?}", self.unclear_marks(node)),
             _ => format!("other {}", node.to_string()),
         }
     }

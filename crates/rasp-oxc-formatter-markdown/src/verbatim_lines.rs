@@ -54,7 +54,6 @@ fn fence_of(line: &str) -> Option<(char, usize, &str)> {
     (length >= 3).then_some((marker, length, rest))
 }
 
-/// The lines of every fenced block, at any indention, whose code `keeps` accepts.
 fn fenced_lines(
     source: &str,
     html: &[Range<usize>],
