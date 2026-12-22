@@ -7017,3 +7017,143 @@ a & >b | d
 2189 37:5-37:7 error
 2260 37:5-37:6 error
 2189 38:1-38:3 error
+=== letters outside ASCII in names and test operators|case.sh|all
+#!/bin/bash
+é["trtype"]=
+é[1]=
+é[1]=2
+---
+=== letters outside ASCII in names and test operators 2|case.sh|all
+#!/bin/bash
+é=
+é=1
+a[é]=
+---
+2034 4:1-4:5 warning
+=== letters outside ASCII in names and test operators 3|case.sh|all
+#!/bin/bash
+aé[1]=
+é[1]=(a)
+é[1]+=
+é["a"]=b c
+é[$a]=
+é[a b]=
+---
+2154 6:3-6:5 warning
+2004 6:3-6:5 style
+=== letters outside ASCII in names and test operators 4|case.sh|all
+#!/bin/bash
+[ -sé $x ]
+[ -é $x ]
+[ -xé a ]
+[ -sab $x ]
+[[ -sé $x ]]
+[[ -sab a ]]
+[ a -éq b ]
+[ a -eé b ]
+[ $a -eé b ]
+[ $a -éq $b ]
+[ é ]
+[ ! -sé $x ]
+[ a \-eé b ]
+---
+2058 2:3-2:6 warning
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+2058 3:3-3:5 warning
+2086 3:6-3:8 info
+2058 4:3-4:6 warning
+2058 5:3-5:7 warning
+2086 5:8-5:10 info
+2058 6:4-6:7 warning
+2058 7:4-7:8 warning
+2050 8:5-8:8 warning
+2057 8:5-8:8 warning
+2050 9:5-9:8 warning
+2057 9:5-9:8 warning
+2154 10:3-10:5 warning
+2086 10:3-10:5 info
+2057 10:6-10:9 warning
+2086 11:3-11:5 info
+2057 11:6-11:9 warning
+2154 11:10-11:12 warning
+2086 11:10-11:12 info
+2078 12:3-12:4 error
+2058 13:5-13:8 warning
+2086 13:9-13:11 info
+2050 14:5-14:9 warning
+2057 14:5-14:9 warning
+=== an ampersand before an input redirect|case.sh|all
+#!/bin/bash
+a &<b | d
+a && <b | d
+a &&<b | d
+a &<b
+a &<b; c
+a &<b || c
+c | a &<b
+---
+2260 2:4-2:5 error
+2189 3:6-3:8 error
+2189 4:5-4:7 error
+=== an ampersand before an input redirect 2|case.sh|all
+#!/bin/bash
+a &<b d | e
+a & <b d | e
+a &<<<b | d
+a &<b >c | d
+---
+2260 2:4-2:5 error
+2260 4:4-4:7 error
+2261 5:4-5:5 error
+2260 5:7-5:8 error
+2261 5:7-5:8 error
+=== an ampersand before an input redirect 3|case.sh|all
+#!/bin/bash
+&<b
+---
+2188 2:1-2:4 warning
+=== an ampersand before an input redirect 4|case.sh|all
+#!/bin/bash
+&<b a
+---
+=== an ampersand before an input redirect 5|case.sh|all
+#!/bin/bash
+a &<<E
+b
+E
+a &<(b)
+---
+=== an ampersand before an input redirect 6|case.sh|all
+#!/bin/bash
+a &<$b
+a &>b
+x=1 &<b
+{ a; } &<b
+a b&<c
+a &<b &
+cat a &<b >a
+coproc [[ a ]]
+coproc M [[ a ]]
+[[ a ]]
+time [[ a ]]
+! [[ a ]]
+coproc [[
+\[[ a ]]
+b=1 [[ a ]]
+command [[ a ]]
+---
+2154 2:5-2:7 warning
+2086 2:5-2:7 info
+2034 4:1-4:2 warning
+2094 8:5-8:6 info
+2261 8:8-8:9 error
+2261 8:11-8:12 error
+2094 8:12-8:13 info
+2288 9:8-9:10 warning
+2078 11:4-11:5 error
+2078 12:9-12:10 error
+2078 13:6-13:7 error
+2288 14:8-14:10 warning
+2288 15:1-15:4 warning
+2288 16:5-16:7 warning
