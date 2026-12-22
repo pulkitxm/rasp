@@ -12,8 +12,9 @@ exclude = ["parity/", "PARITY.md"]
 
 [dependencies]
 globset = "0.4"
-libyaml-safer = "0.3.0"
+indexmap = "2"
 regex = "1.13"
+unicode-width = "0.2"
 
 [dev-dependencies]
 serde = { version = "1.0", features = ["derive"] }
