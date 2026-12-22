@@ -2019,8 +2019,16 @@ fn without_too_deep(
     invocation: python::Invocation,
     prepared: &Prepared,
     level: LogLevel,
+    others: Option<python::Others>,
 ) -> Result<(Vec<python::Invocation>, u8, PythonFiles)> {
-    let found = python::formattable(&prepared.root, &invocation.user_args, &prepared.overrides)?;
+    let found = python::formattable(
+        &prepared.root,
+        &invocation.user_args,
+        &prepared.overrides,
+        others,
+    )?;
+    let invocation = python::without_markdown(invocation, &prepared.overrides)
+        .unwrap_or_else(|error| error.exit());
     let counted = PythonFiles {
         formattable: found.files.len(),
         too_deep: found.too_deep.len(),
@@ -2231,10 +2239,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .paths
             .iter()
             .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
-    let blocks = if stdin || only_plain_files {
-        python::Blocks::default()
+    let python::Discovered { blocks, others } = if stdin || only_plain_files {
+        python::Discovered::default()
     } else {
-        python::markdown_blocks(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()
+        python::discovered(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()
     };
     let range = flags.span()?;
     let mut codes = Vec::new();
@@ -2251,14 +2259,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && let Some(invocation) = python_targets(invocation, &flags, &rest, &prepared.overrides)
     {
         native = !invocation.stdin && invocation.range.is_none();
-        let invocation = python::without_markdown(invocation, &prepared.overrides)
-            .unwrap_or_else(|error| error.exit());
         if invocation.stdin {
             codes.push(python::run(invocation)?);
         } else {
             let summarized = native && !flags.diff;
             let terse = flags.list_different || flags.level() < LogLevel::Log;
-            let (runs, code, files) = without_too_deep(invocation, &prepared, flags.level())?;
+            let (runs, code, files) =
+                without_too_deep(invocation, &prepared, flags.level(), others)?;
             codes.push(code);
             let mut worst = None;
             let mut captured = Vec::new();
