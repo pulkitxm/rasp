@@ -13,6 +13,7 @@ mod statements;
 mod structural;
 mod tokens;
 
+use std::cell::Cell;
 use std::mem;
 
 use rustc_hash::FxHashMap;
@@ -25,6 +26,7 @@ use crate::posix_regex::PosixRegex;
 use crate::style::{BraceWrappingAfterControlStatementStyle, FormatStyle, PPDirectiveIndentStyle};
 use crate::token::{Arenas, FormatToken, Tok};
 use crate::token_source::TokenSource;
+use tokens::CommentColumn;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum IfStmtKind {
@@ -104,6 +106,7 @@ pub struct UnwrappedLineParser<'a, 's> {
     macros: MacroExpander<'a>,
     macro_work: usize,
     has_repeated_tokens: bool,
+    comment_column: Cell<Option<CommentColumn<'a>>>,
 }
 
 const fn include_guard_state(style: PPDirectiveIndentStyle) -> IncludeGuardState {
@@ -162,6 +165,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             macros: MacroExpander::new(arenas, style, first_macro_offset),
             macro_work: 0,
             has_repeated_tokens: false,
+            comment_column: Cell::new(None),
         }
     }
 
@@ -195,6 +199,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
         self.reconstruct = None;
         self.macro_work = 0;
         self.has_repeated_tokens = false;
+        self.comment_column.set(None);
         self.tokens.reset();
     }
 

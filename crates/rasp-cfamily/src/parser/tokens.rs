@@ -57,6 +57,15 @@ const fn is_first_non_comment_on_line(
         || tok.is_first.get()
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct CommentColumn<'a> {
+    first: Tok<'a>,
+    last: Tok<'a>,
+    min: Tok<'a>,
+    count: usize,
+    is_settled: bool,
+}
+
 impl<'a> UnwrappedLineParser<'a, '_> {
     pub(super) fn add_unwrapped_line(&mut self) {
         self.finish_line(false);
@@ -150,7 +159,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let (Some(first), Some(last)) = (nodes.first(), nodes.last()) else {
             return false;
         };
-        if self.style.reflow_comments != ReflowCommentsStyle::Always {
+        if self.style.reflow_comments != ReflowCommentsStyle::Always
+            || !tok.is_line_comment()
+            || !last.tok.is_line_comment()
+        {
             return false;
         }
 
@@ -163,26 +175,42 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             return false;
         }
 
-        let mut min_column_token = first.tok;
-        let mut previous: Option<Tok<'a>> = None;
-        for node in nodes {
-            if let Some(l_brace) = previous
-                && l_brace.is(Kind::LBrace)
-                && node.tok.is_line_comment()
-            {
-                min_column_token = l_brace;
+        let known = self.comment_column.get().filter(|known| {
+            known.first.same(first.tok)
+                && known
+                    .count
+                    .checked_sub(1)
+                    .and_then(|index| nodes.get(index))
+                    .is_some_and(|node| node.tok.same(known.last))
+        });
+        let mut column = known.unwrap_or(CommentColumn {
+            first: first.tok,
+            last: first.tok,
+            min: first.tok,
+            count: 0,
+            is_settled: false,
+        });
+        for node in nodes.get(column.count..).unwrap_or_default() {
+            if column.is_settled {
                 break;
             }
-            previous = Some(node.tok);
+            if column.count > 0 && column.last.is(Kind::LBrace) && node.tok.is_line_comment() {
+                column.min = column.last;
+                column.is_settled = true;
+                break;
+            }
+            column.last = node.tok;
+            column.count += 1;
             if node.tok.newlines_before.get() > 0 {
-                min_column_token = node.tok;
+                column.min = node.tok;
             }
         }
-        if let Some(l_brace) = previous
-            && l_brace.is(Kind::LBrace)
-        {
-            min_column_token = l_brace;
-        }
+        self.comment_column.set(Some(column));
+        let min_column_token = if column.last.is(Kind::LBrace) {
+            column.last
+        } else {
+            column.min
+        };
 
         continues_line_comment(tok, Some(last.tok), Some(min_column_token))
     }

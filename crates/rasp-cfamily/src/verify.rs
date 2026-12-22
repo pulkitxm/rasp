@@ -1,15 +1,20 @@
+mod comments;
+mod rewrites;
+
+pub use comments::{labels_only_a_namespace, name_parts};
+
 use crate::kinds::{Kind, LangOpts};
-use crate::raw_lexer::RawLexer;
+use crate::raw_lexer::{RawLexer, RawToken};
 use crate::style::{
     EnumTrailingCommaStyle, FormatStyle, IntegerLiteralSeparatorStyle, NumericLiteralCaseStyle,
-    QualifierAlignmentStyle, RemoveParenthesesStyle, SortUsingDeclarationsOptions,
 };
+use comments::{names_only, push_comment, shown};
 use std::borrow::Cow;
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
 enum Item<'a> {
     Code(Cow<'a, str>),
-    Text(String),
+    Text(Text<'a>),
     Comment(String),
     Includes(Vec<String>, String),
     Usings(Vec<String>, String),
@@ -17,14 +22,34 @@ enum Item<'a> {
     DirectiveEnd,
 }
 
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
+struct Text<'a> {
+    prefix: Cow<'a, str>,
+    content: String,
+}
+
+const BOUNDARY: char = '\u{0}';
+
+impl<'a> Item<'a> {
+    fn is(&self, text: &str) -> bool {
+        matches!(self, Self::Code(code) if code == text)
+    }
+
+    fn code(&self) -> Option<&str> {
+        match self {
+            Self::Code(code) => Some(code),
+            _ => None,
+        }
+    }
+
+    const fn new(code: &'a str) -> Self {
+        Self::Code(Cow::Borrowed(code))
+    }
+}
+
 struct Rules<'s> {
     style: &'s FormatStyle,
     lang: LangOpts,
-    braces: bool,
-    parens: bool,
-    enum_commas: bool,
-    qualifiers: bool,
-    usings: bool,
     numbers: bool,
 }
 
@@ -33,36 +58,26 @@ pub fn first_difference(style: &FormatStyle, before: &str, after: &str) -> Optio
     let rules = Rules {
         style,
         lang: LangOpts::new(style),
-        braces: style.insert_braces || style.remove_braces_llvm,
-        parens: style.remove_parentheses != RemoveParenthesesStyle::Leave,
-        enum_commas: style.enum_trailing_comma != EnumTrailingCommaStyle::Leave,
-        qualifiers: style.qualifier_alignment != QualifierAlignmentStyle::Leave,
-        usings: style.sort_using_declarations != SortUsingDeclarationsOptions::Never,
         numbers: style.integer_literal_separator != IntegerLiteralSeparatorStyle::default()
             || style.numeric_literal_case != NumericLiteralCaseStyle::default(),
     };
-    let (left, mut left_qualifiers) = rules.items(before);
-    let (right, mut right_qualifiers) = rules.items(after);
-    left_qualifiers.sort_unstable();
-    right_qualifiers.sort_unstable();
-    if let Some((a, b)) = left.iter().zip(&right).find(|(a, b)| a != b) {
-        return Some(format!("{} became {}", describe(a), describe(b)));
+    let left = rules.scan(before);
+    let right = rules.scan(after);
+    if left == right {
+        return None;
     }
-    if left.len() != right.len() {
-        let extra = left.get(right.len()).or_else(|| right.get(left.len()));
-        return Some(format!(
-            "{} is only on one side",
-            extra.map_or_else(String::new, describe)
-        ));
-    }
-    (left_qualifiers != right_qualifiers).then(|| "the qualifiers changed".to_string())
+    rewrites::difference(style, left, right)
 }
 
 fn describe(item: &Item<'_>) -> String {
     let text = match item {
         Item::Code(text) => text.to_string(),
-        Item::Text(text) => format!("the string {text}"),
-        Item::Comment(text) => format!("the comment {text}"),
+        Item::Text(text) => format!(
+            "the string {}\"{}\"",
+            text.prefix,
+            text.content.replace(BOUNDARY, "")
+        ),
+        Item::Comment(text) => format!("the comment {}", shown(text)),
         Item::Includes(lines, _) => format!("the includes {}", lines.join(", ")),
         Item::Usings(lines, _) => format!("the using declarations {}", lines.join(", ")),
         Item::FunctionMacro => "a macro parameter list".to_string(),
@@ -94,9 +109,8 @@ fn without_escaped_newlines(text: &str) -> Cow<'_, str> {
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find('\\') {
-        out.push_str(&rest[..at]);
-        let tail = &rest[at + 1..];
+    while let Some((before, tail)) = rest.split_once('\\') {
+        out.push_str(before);
         let blank = tail.trim_start_matches([' ', '\t', '\r', '\x0b', '\x0c']);
         if let Some(next) = blank.strip_prefix('\n') {
             rest = next;
@@ -107,23 +121,6 @@ fn without_escaped_newlines(text: &str) -> Cow<'_, str> {
     }
     out.push_str(rest);
     Cow::Owned(out)
-}
-
-fn comment_text(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_whitespace() && !matches!(c, '/' | '*' | '\\' | '!' | '<' | '#'))
-        .collect()
-}
-
-fn string_text(text: &str) -> Option<&str> {
-    let start = text.find('"')? + 1;
-    text.get(start..text.len().checked_sub(1)?)
-}
-
-fn sorted_letters(text: &str) -> String {
-    let mut letters: Vec<char> = text.chars().collect();
-    letters.sort_unstable();
-    letters.into_iter().collect()
 }
 
 fn skip_blank(text: &str, mut at: usize) -> usize {
@@ -142,46 +139,209 @@ fn skip_blank(text: &str, mut at: usize) -> usize {
     at
 }
 
-fn trailing_comma(items: &[Item<'_>]) -> Option<usize> {
-    let mut at = items.len();
-    while at > 0 {
-        at -= 1;
-        match &items[at] {
-            Item::Comment(_) => {}
-            Item::DirectiveEnd => {
-                while at > 0 && items[at] != Item::Code("#".into()) {
-                    at -= 1;
-                }
-            }
-            Item::Code(code) if code == "," => return Some(at),
-            _ => return None,
+fn escape_goes_on(content: &str, next: &str) -> bool {
+    let Some(next) = next.chars().next() else {
+        return false;
+    };
+    let mut chars = content.chars();
+    let mut open = None;
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            open = open.filter(|&(radix, left)| left > 0 && c.is_digit(radix));
+            open = open.map(|(radix, left): (u32, u32)| (radix, left - 1));
+            continue;
         }
+        open = match chars.next() {
+            Some('x') => Some((16, u32::MAX)),
+            Some('0'..='7') => Some((8, 2)),
+            None => return true,
+            Some(_) => None,
+        };
     }
-    None
+    open.is_some_and(|(radix, left)| left > 0 && next.is_digit(radix))
 }
 
-fn unique(mut lines: Vec<String>) -> Vec<String> {
-    lines.sort_unstable();
-    lines.dedup();
-    lines
+fn is_import(word: &str) -> bool {
+    matches!(word, "include" | "import" | "include_next")
+}
+
+struct Namespace(Vec<String>);
+
+impl Namespace {
+    fn parts(&self) -> Vec<&str> {
+        self.0.iter().map(String::as_str).collect()
+    }
+}
+
+#[derive(Default)]
+struct Closing {
+    closes: bool,
+    namespace: Option<Namespace>,
+    goes_on: bool,
+}
+
+#[derive(Default)]
+struct Directive {
+    is_open: bool,
+    words: usize,
+    defines: bool,
+}
+
+#[derive(Default)]
+struct Scan<'a> {
+    items: Vec<Item<'a>>,
+    namespaces: Vec<Option<Vec<String>>>,
+    branches: Vec<Vec<Option<Vec<String>>>>,
+    closing: Closing,
+    directive: Directive,
+}
+
+impl<'a> Scan<'a> {
+    fn end_directive(&mut self) {
+        if !std::mem::take(&mut self.directive.is_open) {
+            return;
+        }
+        let comment = match self.items.last() {
+            Some(Item::Comment(_)) => self.items.pop(),
+            _ => None,
+        };
+        self.items.push(Item::DirectiveEnd);
+        self.items.extend(comment);
+    }
+
+    fn push_comment(&mut self, raw: &str) {
+        match self.items.last_mut() {
+            Some(Item::Includes(_, comments) | Item::Comment(comments)) => {
+                push_comment(comments, raw);
+            }
+            _ => {
+                let mut comments = String::new();
+                push_comment(&mut comments, raw);
+                self.items.push(Item::Comment(comments));
+            }
+        }
+    }
+
+    fn start_directive(&mut self) {
+        self.directive = Directive {
+            is_open: true,
+            ..Directive::default()
+        };
+        self.items.push(Item::new("#"));
+    }
+
+    fn read_directive_word(&mut self, code: &str, kind: Kind, touches: bool) {
+        let directive = &mut self.directive;
+        directive.words += 1;
+        if directive.words == 1 {
+            directive.defines = code == "define";
+            match code {
+                "if" | "ifdef" | "ifndef" => self.branches.push(self.namespaces.clone()),
+                "else" | "elif" | "elifdef" | "elifndef" => {
+                    if let Some(before) = self.branches.last() {
+                        self.namespaces.clone_from(before);
+                    }
+                }
+                "endif" => {
+                    self.branches.pop();
+                }
+                _ => {}
+            }
+        } else if directive.words == 3 && directive.defines && touches && kind == Kind::LParen {
+            self.items.push(Item::FunctionMacro);
+        }
+    }
+
+    fn push_text(&mut self, prefix: Cow<'a, str>, content: &str, suffix: &str) {
+        let mut prefix = prefix;
+        if self.items.last().is_some_and(|item| item.is("@")) {
+            self.items.pop();
+            prefix = format!("@{prefix}").into();
+        }
+        let text = match self.items.last_mut() {
+            Some(Item::Text(last)) => {
+                if last.prefix != prefix {
+                    last.content.push(BOUNDARY);
+                    last.content.push_str(&prefix);
+                    last.content.push(BOUNDARY);
+                } else if escape_goes_on(&last.content, content) {
+                    last.content.push(BOUNDARY);
+                }
+                last.content.push_str(content);
+                last
+            }
+            _ => {
+                self.items.push(Item::Text(Text {
+                    prefix,
+                    content: content.to_owned(),
+                }));
+                match self.items.last_mut() {
+                    Some(Item::Text(text)) => text,
+                    _ => return,
+                }
+            }
+        };
+        if !suffix.is_empty() {
+            text.content.push(BOUNDARY);
+            text.content.push_str(suffix);
+            text.content.push(BOUNDARY);
+        }
+    }
+
+    fn join_wide_macros(&mut self) {
+        let [
+            ..,
+            first_name,
+            first_open,
+            Item::Text(first),
+            first_close,
+            name,
+            open,
+            Item::Text(second),
+            close,
+        ] = self.items.as_mut_slice()
+        else {
+            return;
+        };
+        let is_call = |name: &Item<'_>, open: &Item<'_>, close: &Item<'_>| {
+            name.is("_T") && open.is("(") && close.is(")")
+        };
+        if !is_call(first_name, first_open, first_close)
+            || !is_call(name, open, close)
+            || first.prefix != second.prefix
+        {
+            return;
+        }
+        if escape_goes_on(&first.content, &second.content) {
+            first.content.push(BOUNDARY);
+        }
+        first.content.push_str(&second.content);
+        self.items.truncate(self.items.len() - 4);
+    }
+
+    fn closes_template(&self, count: usize) -> bool {
+        let mut open = count;
+        let mut nested = 0_usize;
+        for item in self.items.iter().rev().take(4096) {
+            match item.code() {
+                Some(")" | "]" | "}") => nested += 1,
+                Some("(" | "[" | "{") if nested > 0 => nested -= 1,
+                Some("(" | "[" | "{") => return false,
+                _ if nested > 0 => {}
+                Some(";") => return false,
+                Some(">") => open += 1,
+                Some("<") if open == 1 => return true,
+                Some("<") => open -= 1,
+                _ => {}
+            }
+        }
+        false
+    }
 }
 
 impl Rules<'_> {
-    fn is_namespace_comment(&self, text: &str) -> bool {
-        let mut rest = text;
-        for word in ["end", "of", "anonymous", "unnamed"] {
-            rest = rest.strip_prefix(word).unwrap_or(rest);
-        }
-        rest.starts_with("namespace")
-            || self
-                .style
-                .namespace_macros
-                .iter()
-                .any(|name| text.starts_with(name.as_str()) || rest.starts_with(name.as_str()))
-    }
-
-    fn opens_namespace(&self, items: &[Item<'_>]) -> Option<String> {
-        let mut words: Vec<&str> = Vec::new();
+    fn namespace_name(&self, items: &[Item<'_>]) -> Option<Vec<String>> {
+        let mut words = Vec::new();
         for item in items.iter().rev() {
             match item {
                 Item::Code(code) if matches!(code.as_ref(), ";" | "{" | "}") => break,
@@ -189,10 +349,12 @@ impl Rules<'_> {
                     if code == "namespace"
                         || self.style.namespace_macros.iter().any(|name| name == code) =>
                 {
-                    words.reverse();
-                    return Some(words.concat());
+                    return Some(words);
                 }
-                Item::Code(code) => words.push(code),
+                Item::Code(code) => words.extend(name_parts(code).into_iter().map(str::to_owned)),
+                Item::Text(text) => {
+                    words.extend(name_parts(&text.content).into_iter().map(str::to_owned));
+                }
                 Item::Comment(_) => {}
                 _ => break,
             }
@@ -200,141 +362,110 @@ impl Rules<'_> {
         None
     }
 
-    fn is_import(word: &str) -> bool {
-        matches!(word, "include" | "import" | "include_next")
-    }
-
-    fn ignores(&self, kind: Kind) -> bool {
-        match kind {
-            Kind::LBrace | Kind::RBrace => self.braces,
-            Kind::LParen | Kind::RParen => self.parens,
-            _ => false,
+    fn is_label(&self, closing: &mut Closing, raw: &str, breaks: bool) -> bool {
+        if !self.style.fix_namespace_comments {
+            return false;
         }
+        let name = closing.namespace.as_ref().map(Namespace::parts);
+        let known = name.as_deref().unwrap_or_default();
+        if breaks {
+            let goes_on = std::mem::take(&mut closing.goes_on) && names_only(raw, known);
+            closing.closes = false;
+            return goes_on;
+        }
+        if !std::mem::take(&mut closing.closes)
+            || !labels_only_a_namespace(raw, &self.style.namespace_macros, known)
+        {
+            return false;
+        }
+        let parts = name_parts(raw);
+        if name.is_none()
+            && !parts.contains(&"namespace")
+            && !self
+                .style
+                .namespace_macros
+                .iter()
+                .any(|name| parts.contains(&name.as_str()))
+        {
+            return false;
+        }
+        closing.goes_on = !known.iter().all(|part| parts.contains(part));
+        true
     }
 
-    fn items<'a>(&self, text: &'a str) -> (Vec<Item<'a>>, Vec<&'a str>) {
+    fn scan<'a>(&self, text: &'a str) -> Vec<Item<'a>> {
         let mut lexer = RawLexer::new(text, self.lang);
         lexer.set_comment_retention(true);
-        let mut items: Vec<Item<'a>> = Vec::with_capacity(text.len() / 4);
-        let mut qualifiers = Vec::new();
+        let mut scan = Scan {
+            items: Vec::with_capacity(text.len() / 4),
+            ..Scan::default()
+        };
         let mut end = 0;
         let mut line_start = true;
-        let mut directive = false;
-        let mut words = 0;
-        let mut defines = false;
-        let mut namespaces = Vec::new();
-        let mut closed: Option<String> = None;
-        let mut closes = false;
-        let mut after_brace = false;
-        let mut continues_label = false;
-        let mut branches: Vec<Vec<Option<String>>> = Vec::new();
         loop {
             let token = lexer.lex();
             let start = token.start as usize;
-            let gap = text.get(end..start).unwrap_or_default();
-            let breaks = has_line_break(gap);
-            if directive && (breaks || token.kind == Kind::Eof) {
-                match items.pop() {
-                    Some(comment @ Item::Comment(_)) => {
-                        items.push(Item::DirectiveEnd);
-                        items.push(comment);
-                    }
-                    last => {
-                        items.extend(last);
-                        items.push(Item::DirectiveEnd);
-                    }
-                }
-                directive = false;
+            let breaks = has_line_break(text.get(end..start).unwrap_or_default());
+            if breaks || token.kind == Kind::Eof {
+                scan.end_directive();
             }
             line_start |= breaks;
             if token.kind == Kind::Eof {
-                break;
+                return scan.items;
             }
-            let touching = start == end;
+            let touches = start == end;
             end = start + token.len as usize;
             let raw = text.get(start..end).unwrap_or_default();
             if token.kind == Kind::Comment {
                 line_start |= raw.ends_with('\n');
-                let comment = comment_text(raw);
-                let label_goes_on = continues_label
-                    && raw.starts_with("//")
-                    && closed
-                        .as_deref()
-                        .is_some_and(|name| !name.is_empty() && comment.ends_with(name));
-                if breaks && !label_goes_on {
-                    closes = false;
-                }
-                if self.style.fix_namespace_comments
-                    && closes
-                    && (closed.is_some() || label_goes_on || self.is_namespace_comment(&comment))
-                {
-                    continues_label = comment == "namespace";
-                    closes = continues_label;
-                    continue;
-                }
-                closes = false;
-                continues_label = false;
-                match items.last_mut() {
-                    Some(Item::Includes(_, comments)) => comments.push_str(&comment),
-                    Some(Item::Comment(last)) => last.push_str(&comment),
-                    _ => items.push(Item::Comment(comment)),
+                if !self.is_label(&mut scan.closing, raw, breaks) {
+                    scan.closing = Closing::default();
+                    scan.push_comment(raw);
                 }
                 continue;
             }
             if token.kind == Kind::Hash && line_start {
                 line_start = false;
+                scan.closing = Closing::default();
                 if let Some((line, stop)) = self.import_line(text, end) {
-                    match items.last_mut() {
+                    match scan.items.last_mut() {
                         Some(Item::Includes(lines, _)) => lines.push(line),
-                        _ => items.push(Item::Includes(vec![line], String::new())),
+                        _ => scan.items.push(Item::Includes(vec![line], String::new())),
                     }
                     lexer.seek(stop);
                     end = stop;
                     continue;
                 }
-                directive = true;
-                words = 0;
-                defines = false;
-                items.push(Item::Code("#".into()));
+                scan.start_directive();
                 continue;
             }
             line_start = false;
-            let code = without_escaped_newlines(raw);
-            if directive {
-                words += 1;
-                if words == 1 {
-                    defines = code == "define";
-                    match code.as_ref() {
-                        "if" | "ifdef" | "ifndef" => branches.push(namespaces.clone()),
-                        "else" | "elif" | "elifdef" | "elifndef" => {
-                            if let Some(before) = branches.last() {
-                                namespaces.clone_from(before);
-                            }
-                        }
-                        "endif" => {
-                            branches.pop();
-                        }
-                        _ => {}
-                    }
-                }
-                if words == 3 && defines && touching && token.kind == Kind::LParen {
-                    items.push(Item::FunctionMacro);
-                }
-            }
-            after_brace = token.kind == Kind::RBrace || (after_brace && token.kind == Kind::Semi);
-            if self.style.remove_semicolon && after_brace && token.kind == Kind::Semi {
-                continue;
-            }
-            continues_label = false;
-            closes = token.kind == Kind::RBrace || (closes && token.kind == Kind::Semi);
-            match token.kind {
-                Kind::LBrace => namespaces.push(self.opens_namespace(&items)),
-                Kind::RBrace => closed = namespaces.pop().flatten(),
-                _ => {}
-            }
-            self.push(&mut items, &mut qualifiers, token.kind, code, raw);
+            self.push_token(&mut scan, token, raw, touches);
         }
-        (self.finish(items), qualifiers)
+    }
+
+    fn push_token<'a>(&self, scan: &mut Scan<'a>, token: RawToken, raw: &'a str, touches: bool) {
+        let code = without_escaped_newlines(raw);
+        if scan.directive.is_open {
+            scan.read_directive_word(&code, token.kind, touches);
+        }
+        match token.kind {
+            Kind::LBrace => {
+                let name = self.namespace_name(&scan.items);
+                scan.namespaces.push(name);
+                scan.closing = Closing::default();
+            }
+            Kind::RBrace => {
+                scan.closing = Closing {
+                    closes: true,
+                    namespace: scan.namespaces.pop().flatten().map(Namespace),
+                    goes_on: false,
+                };
+            }
+            Kind::Semi if scan.closing.closes => {}
+            _ => scan.closing = Closing::default(),
+        }
+        self.push(scan, token.kind, code);
     }
 
     fn import_line(&self, text: &str, at: usize) -> Option<(String, usize)> {
@@ -343,7 +474,7 @@ impl Rules<'_> {
             .get(word_at..)?
             .split(|c: char| !c.is_alphanumeric() && c != '_')
             .next()?;
-        if !Self::is_import(word) {
+        if !is_import(word) {
             return None;
         }
         let path_at = skip_blank(text, word_at + word.len());
@@ -351,155 +482,177 @@ impl Rules<'_> {
         let line = path.split('\n').next()?;
         let length = match path.chars().next()? {
             '<' => path.find('>')? + 1,
-            '"' => path[1..].find('"')? + 2,
+            '"' => path.get(1..)?.find('"')? + 2,
             _ if self.style.sort_includes.enabled && line.contains(['<', '"']) => {
                 line.split(['/', ' ', '\t']).next()?.len()
             }
             _ => return None,
         };
-        let name = without_escaped_newlines(&path[..length]);
+        let name = without_escaped_newlines(path.get(..length)?);
         if name.contains('\n') {
             return None;
         }
         Some((format!("{word} {name}"), path_at + length))
     }
 
-    fn push<'a>(
-        &self,
-        items: &mut Vec<Item<'a>>,
-        qualifiers: &mut Vec<&'a str>,
-        kind: Kind,
-        code: Cow<'a, str>,
-        raw: &'a str,
-    ) {
-        if self.enum_commas
-            && kind == Kind::RBrace
-            && let Some(comma) = trailing_comma(items)
-        {
-            items.remove(comma);
+    fn holds_formatted_language(&self, items: &[Item<'_>], delimiter: &str) -> bool {
+        let formats = &self.style.raw_string_formats;
+        if formats.is_empty() {
+            return false;
         }
-        if self.ignores(kind) {
+        if formats.iter().any(|format| {
+            format.canonical_delimiter == delimiter
+                || format.delimiters.iter().any(|known| known == delimiter)
+        }) {
+            return true;
+        }
+        let mut nested = 0_usize;
+        let mut before = items.iter().rev().filter_map(Item::code);
+        while let Some(code) = before.next() {
+            match code {
+                ")" => nested += 1,
+                "(" if nested > 0 => nested -= 1,
+                "(" => {
+                    return before.next().is_some_and(|name| {
+                        formats.iter().any(|format| {
+                            format.enclosing_functions.iter().any(|known| known == name)
+                        })
+                    });
+                }
+                ";" | "{" | "}" if nested == 0 => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn push_string<'a>(&self, scan: &mut Scan<'a>, code: Cow<'a, str>) {
+        let Some((prefix, rest)) = code.split_once('"') else {
+            scan.items.push(Item::Code(code));
             return;
-        }
-        if kind.is_string_literal() {
-            let raw_string = raw
-                .split('"')
-                .next()
-                .is_some_and(|prefix| prefix.ends_with('R'));
-            if raw_string {
-                let content = raw
-                    .split_once('(')
-                    .and_then(|(_, rest)| rest.rsplit_once(')'))
-                    .map_or(raw, |(content, _)| content);
-                items.push(Item::Text(
+        };
+        if prefix.ends_with('R') {
+            let content = rest
+                .split_once('(')
+                .and_then(|(delimiter, rest)| Some((delimiter, rest.rsplit_once(')')?.0)))
+                .filter(|(delimiter, _)| self.holds_formatted_language(&scan.items, delimiter));
+            let item = match content {
+                Some((_, content)) => Item::Code(
                     content
                         .chars()
                         .filter(|c| !c.is_whitespace() && *c != '#')
-                        .collect(),
-                ));
-                return;
-            }
-            let content = string_text(&code).unwrap_or(&code).to_string();
-            if items.last() == Some(&Item::Code("@".into())) {
-                items.pop();
-            }
-            match items.last_mut() {
-                Some(Item::Text(last)) => last.push_str(&content),
-                _ => items.push(Item::Text(content)),
-            }
+                        .collect::<String>()
+                        .into(),
+                ),
+                None => Item::Code(code),
+            };
+            scan.items.push(item);
             return;
         }
-        if kind == Kind::NumericConstant {
-            let mut number = code;
-            if self.numbers && number.contains('\'') {
-                number = number.replace('\'', "").into();
-            }
-            if self.numbers && number.bytes().any(|b| b.is_ascii_uppercase()) {
-                number = number.to_ascii_lowercase().into();
-            }
-            items.push(Item::Code(number));
+        let (content, suffix) = rest.rsplit_once('"').unwrap_or((rest, ""));
+        scan.push_text(Cow::Owned(prefix.to_owned()), content, suffix);
+    }
+
+    fn push<'a>(&self, scan: &mut Scan<'a>, kind: Kind, code: Cow<'a, str>) {
+        if kind.is_string_literal() {
+            self.push_string(scan, code);
             return;
         }
-        if code.starts_with('>') && code.bytes().all(|b| b == b'>') {
-            for _ in 0..code.len() {
-                items.push(Item::Code(">".into()));
-            }
+        if kind == Kind::NumericConstant && self.numbers {
+            let number = code.replace('\'', "").to_ascii_lowercase();
+            scan.items.push(Item::Code(number.into()));
             return;
         }
-        if self.qualifiers && self.style.qualifier_order.iter().any(|q| *q == code) {
-            qualifiers.push(raw);
+        if code.len() > 1
+            && code.bytes().all(|byte| byte == b'>')
+            && scan.closes_template(code.len())
+        {
+            scan.items
+                .extend(std::iter::repeat_n(Item::new(">"), code.len()));
             return;
         }
         if kind == Kind::Unknown {
-            items.push(Item::Code(code.trim().to_string().into()));
-        } else {
-            items.push(Item::Code(code));
+            scan.items.push(Item::Code(code.trim().to_owned().into()));
+            return;
+        }
+        scan.items.push(Item::Code(code));
+        if kind == Kind::RParen {
+            scan.join_wide_macros();
         }
     }
+}
 
-    fn finish<'a>(&self, items: Vec<Item<'a>>) -> Vec<Item<'a>> {
-        let mut out: Vec<Item<'a>> = Vec::with_capacity(items.len());
-        let mut rest = items.into_iter().peekable();
-        while let Some(item) = rest.next() {
-            match item {
-                Item::Includes(lines, comments) if self.style.sort_includes.enabled => {
-                    out.push(Item::Includes(unique(lines), sorted_letters(&comments)));
-                }
-                Item::Code(ref code) if self.usings && code == "using" => {
-                    let mut line = String::new();
-                    while let Some(Item::Code(code)) = rest.peek() {
-                        let ends = code == ";";
-                        line.push_str(code);
-                        line.push(' ');
-                        rest.next();
-                        if ends {
-                            break;
-                        }
-                    }
-                    match out.last_mut() {
-                        Some(Item::Usings(lines, _)) => lines.push(line),
-                        Some(Item::Comment(comment)) => {
-                            let comment = std::mem::take(comment);
-                            out.pop();
-                            out.push(Item::Usings(vec![line], comment));
-                        }
-                        _ => out.push(Item::Usings(vec![line], String::new())),
-                    }
-                }
-                Item::Code(ref code)
-                    if !self.style.objc_property_attribute_order.is_empty()
-                        && code == "property" =>
+#[must_use]
+pub fn touches_only_comment_space(style: &FormatStyle, before: &str, after: &str) -> bool {
+    let lang = LangOpts::new(style);
+    let mut left = Pieces::new(before, lang);
+    let mut right = Pieces::new(after, lang);
+    loop {
+        match (left.next(), right.next()) {
+            (None, None) => return true,
+            (Some(a), Some(b)) if a.is_comment && b.is_comment => {
+                if !a.text.split_whitespace().eq(b.text.split_whitespace())
+                    || a.gap.matches('\n').count() != b.gap.matches('\n').count()
                 {
-                    out.push(item);
-                    let mut attributes = Vec::new();
-                    while let Some(Item::Code(code)) = rest.peek() {
-                        let ends = code == ")" || code == ";";
-                        attributes.push(code.to_string());
-                        rest.next();
-                        if ends {
-                            break;
-                        }
-                    }
-                    attributes.retain(|word| word != ",");
-                    out.extend(
-                        unique(attributes)
-                            .into_iter()
-                            .map(|word| Item::Code(word.into())),
-                    );
+                    return false;
                 }
-                Item::Comment(comment) => match out.last_mut() {
-                    Some(Item::Usings(_, comments)) => comments.push_str(&comment),
-                    _ => out.push(Item::Comment(comment)),
-                },
-                item => out.push(item),
             }
-        }
-        for item in &mut out {
-            if let Item::Usings(lines, comments) = item {
-                *lines = unique(std::mem::take(lines));
-                *comments = sorted_letters(comments);
+            (Some(a), Some(b)) if a.is_comment == b.is_comment => {
+                if a.text != b.text || a.gap != b.gap {
+                    return false;
+                }
             }
+            _ => return false,
         }
-        out
     }
+}
+
+struct Piece<'a> {
+    gap: &'a str,
+    text: &'a str,
+    is_comment: bool,
+}
+
+struct Pieces<'a> {
+    text: &'a str,
+    lexer: RawLexer<'a>,
+    end: usize,
+    is_done: bool,
+}
+
+impl<'a> Pieces<'a> {
+    fn new(text: &'a str, lang: LangOpts) -> Self {
+        let mut lexer = RawLexer::new(text, lang);
+        lexer.set_comment_retention(true);
+        Self {
+            text,
+            lexer,
+            end: 0,
+            is_done: false,
+        }
+    }
+}
+
+impl<'a> Iterator for Pieces<'a> {
+    type Item = Piece<'a>;
+
+    fn next(&mut self) -> Option<Piece<'a>> {
+        if self.is_done {
+            return None;
+        }
+        let token = self.lexer.lex();
+        let start = token.start as usize;
+        let gap = self.text.get(self.end..start).unwrap_or_default();
+        self.end = start + token.len as usize;
+        self.is_done = token.kind == Kind::Eof;
+        Some(Piece {
+            gap,
+            text: self.text.get(start..self.end).unwrap_or_default(),
+            is_comment: token.kind == Kind::Comment,
+        })
+    }
+}
+
+fn trailing_commas_may_change(style: &FormatStyle) -> bool {
+    style.enum_trailing_comma != EnumTrailingCommaStyle::Leave
 }

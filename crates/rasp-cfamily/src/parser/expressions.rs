@@ -3,6 +3,7 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, TT};
 use crate::style::RemoveParenthesesStyle;
 use crate::token::{BlockKind, OptTok, Tok};
@@ -177,6 +178,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     }
 
     pub(super) fn parse_braced_list(&mut self, is_angle_bracket: bool, is_enum: bool) -> bool {
+        if is_too_deep_to_parse() {
+            self.next_token();
+            return false;
+        }
         let mut has_error = false;
         let closer = if is_angle_bracket {
             Kind::Greater
@@ -245,6 +250,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         star_and_amp_token_type: TT,
         mut in_macro_call: bool,
     ) -> bool {
+        if is_too_deep_to_parse() {
+            self.next_token();
+            return false;
+        }
         let l_paren = self.format_tok;
         let previous = l_paren.prev();
         let mut seen_comma = false;
@@ -402,6 +411,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     }
 
     pub(super) fn parse_square(&mut self, lambda_introducer: bool) {
+        if is_too_deep_to_parse() {
+            self.next_token();
+            return;
+        }
         if !lambda_introducer && self.try_to_parse_lambda() {
             return;
         }

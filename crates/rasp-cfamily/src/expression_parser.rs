@@ -3,7 +3,7 @@ ported from `clang/lib/Format/TokenAnnotator.cpp` of LLVM 23.1.8.
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
-use crate::budget::is_spent;
+use crate::budget::{is_spent, is_too_deep_to_lay_out};
 use crate::kinds::{Kind, Prec, TT};
 use crate::line::Line;
 use crate::style::{BreakBinaryOperationsStyle, FormatStyle};
@@ -34,6 +34,10 @@ impl<'a, 's> ExpressionParser<'a, 's> {
     }
 
     pub(crate) fn parse(&mut self, precedence: i32) {
+        if is_too_deep_to_lay_out() {
+            self.current = None;
+            return;
+        }
         while let Some(current) = self.current
             && (current.is(Kind::KwReturn)
                 || (current.is(Kind::Colon)

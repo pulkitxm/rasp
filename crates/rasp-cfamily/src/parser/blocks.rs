@@ -3,6 +3,7 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use crate::budget::is_too_deep_to_parse;
 use crate::annotator::TokenAnnotator;
 use crate::kinds::{Kind, Pp, TT};
 use crate::line::{AnnotatedLine, UnwrappedLine};
@@ -50,6 +51,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         mut if_kind: Option<&mut IfStmtKind>,
         if_left_brace: Option<&mut Option<Tok<'a>>>,
     ) -> bool {
+        if is_too_deep_to_parse() {
+            self.next_token();
+            return false;
+        }
         let in_requires_expression = opening_brace.is(TT::RequiresExpressionLBrace);
         let is_preceded_by_comment_or_pp_directive =
             !self.style.remove_braces_llvm || self.preceded_by_comment_or_pp_directive();

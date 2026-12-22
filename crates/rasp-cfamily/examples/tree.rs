@@ -55,6 +55,10 @@ fn main() {
                                 if expected.is_ok_and(|expected| expected == text) {
                                     same.fetch_add(1, Ordering::Relaxed);
                                 } else {
+                                    if let Some(dir) = std::env::var_os("KEEP") {
+                                        let kept = Path::new(&dir).join(file.replace('/', "%"));
+                                        let _ = std::fs::write(kept, &text);
+                                    }
                                     println!("DIFFERS {file}");
                                 }
                             }

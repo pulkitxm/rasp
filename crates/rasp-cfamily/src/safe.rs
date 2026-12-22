@@ -1,13 +1,12 @@
 use crate::budget::{self, Limits, Spent};
 use crate::style::FormatStyle;
 use crate::tool::{Outcome, format_with_style, resolve};
-use crate::verify::first_difference;
+use crate::verify::{first_difference, touches_only_comment_space};
 use std::fmt;
 use std::path::Path;
 use std::thread;
 
-const STACK: usize = 256 << 20;
-const PASSES: usize = 16;
+const PASSES: usize = 48;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
@@ -27,7 +26,7 @@ impl fmt::Display for Failure {
 pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failure> {
     thread::scope(|scope| {
         thread::Builder::new()
-            .stack_size(STACK)
+            .stack_size(budget::STACK)
             .spawn_scoped(scope, || {
                 budget::start(limits);
                 let result = settle(path, code);
@@ -80,6 +79,7 @@ fn settle(path: &Path, code: &str) -> Result<Outcome, String> {
 fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, String> {
     let mut seen: Vec<String> = Vec::new();
     let mut current = code.to_owned();
+    let mut drifts_from = None;
     loop {
         let next = format_with_style(style, &current, name)?;
         if next == current {
@@ -88,10 +88,21 @@ fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, Strin
         if let Some(at) = seen.iter().position(|text| *text == next) {
             return Ok(seen.drain(at..).min().unwrap_or(next));
         }
-        if seen.len() == PASSES {
-            return Err("the layout does not settle, the file is left as it is".to_owned());
+        if !touches_only_comment_space(style, &current, &next) {
+            drifts_from = None;
+        } else if drifts_from.is_none() {
+            drifts_from = Some(seen.len());
         }
-        seen.push(next.clone());
+        seen.push(current);
         current = next;
+        match drifts_from {
+            Some(from) if seen.len() - from >= PASSES => {
+                return Ok(seen.swap_remove(from));
+            }
+            None if seen.len() >= PASSES => {
+                return Err("the layout does not settle, the file is left as it is".to_owned());
+            }
+            _ => {}
+        }
     }
 }

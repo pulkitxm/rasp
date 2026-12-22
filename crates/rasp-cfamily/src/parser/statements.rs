@@ -3,6 +3,7 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, Kw, ObjC, TT};
 use crate::line::UnwrappedLine;
 use crate::style::{
@@ -203,6 +204,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if_kind: Option<&mut IfStmtKind>,
         keep_braces: bool,
     ) -> Option<Tok<'a>> {
+        if is_too_deep_to_parse() {
+            self.next_token();
+            return None;
+        }
         let remove_braces = self.style.remove_braces_llvm;
         self.next_token();
 

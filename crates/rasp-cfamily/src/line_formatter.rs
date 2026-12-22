@@ -8,7 +8,7 @@ mod solver;
 
 use rustc_hash::FxHashMap;
 
-use crate::budget::is_spent;
+use crate::budget::{is_spent, is_too_deep_to_lay_out};
 use crate::indenter::ContinuationIndenter;
 use crate::kinds::{Kind, Pp, TT};
 use crate::line::{Line, LineType};
@@ -287,6 +287,9 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
         dry_run: bool,
         penalty: &mut u32,
     ) -> bool {
+        if is_too_deep_to_lay_out() {
+            return true;
+        }
         let Some(next) = state.next_token else {
             return true;
         };

@@ -13,6 +13,7 @@ use crate::posix_regex::PosixRegex;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::FormatStyle;
 use crate::token::{OptTok, Tok};
+use crate::verify::{labels_only_a_namespace, name_parts};
 
 static NAMESPACE_COMMENT: LazyLock<PosixRegex> = LazyLock::new(|| {
     PosixRegex::new(
@@ -235,6 +236,14 @@ fn is_valid_end_comment(comment: Tok<'_>, namespace_name: &str, namespace_tok: T
         .is_some_and(|groups| groups.get(2).copied().unwrap_or("") == namespace_name)
 }
 
+fn may_change(comment: Tok<'_>, style: &FormatStyle, namespace_name: &str) -> bool {
+    labels_only_a_namespace(
+        comment.text.get(),
+        &style.namespace_macros,
+        &name_parts(namespace_name),
+    )
+}
+
 fn update_end_comment(comment: Tok<'_>, text: String, fixes: &mut Replacements) {
     let _ = fixes.add(Replacement::range(
         comment.start_of_non_whitespace(),
@@ -330,7 +339,9 @@ impl Analyzer for NamespaceEndCommentsFixer {
                         == opening_line_index(next_line)
                     && !next_line.first.finalized.get()
                 {
-                    if let Some(comment) = end_comment(before_comment) {
+                    if let Some(comment) = end_comment(before_comment)
+                        && may_change(comment, style, &namespace_name)
+                    {
                         update_end_comment(comment, String::new(), &mut fixes);
                     }
                     compacted_namespaces += 1;
@@ -362,7 +373,9 @@ impl Analyzer for NamespaceEndCommentsFixer {
                 style.spaces_in_line_comment_prefix.minimum,
             );
             if let Some(comment) = end_comment(before_comment) {
-                if !is_valid_end_comment(comment, &namespace_name, namespace_tok) {
+                if !is_valid_end_comment(comment, &namespace_name, namespace_tok)
+                    && may_change(comment, style, &namespace_name)
+                {
                     update_end_comment(comment, end_comment_text, &mut fixes);
                 }
             } else {

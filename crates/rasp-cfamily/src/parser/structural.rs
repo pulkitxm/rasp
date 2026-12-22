@@ -2,6 +2,7 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, Kw, ObjC, TT};
 use crate::style::{BraceWrappingAfterControlStatementStyle, IndentExternBlockStyle, LanguageKind};
 use crate::token::{BlockKind, FormatToken, OptTok, Tok};
@@ -93,6 +94,10 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         has_do_while: Option<&mut bool>,
         has_label: Option<&mut bool>,
     ) {
+        if is_too_deep_to_parse() {
+            self.next_token();
+            return;
+        }
         if self.is_cpp {
             while self.format_tok.is(Kind::LSquare) && self.handle_cpp_attributes() {}
         }
