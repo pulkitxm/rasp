@@ -618,6 +618,9 @@ pub(crate) fn run(
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
+    let (configs, files): (Files, Files) = files
+        .into_iter()
+        .partition(|(path, _, _)| discover::read_by_formatters(path));
     let results = (mode.range.is_none())
         .then(|| {
             crate::cache::ResultCache::open(
@@ -627,6 +630,20 @@ pub(crate) fn run(
             )
         })
         .filter(crate::cache::ResultCache::enabled);
+    let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
+        let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+        if count.is_multiple_of(64) {
+            progress(count);
+        }
+        if let Kind::External(formatter) = kind {
+            return external(&caches, *formatter, path, rel, resolver.external(), mode)
+                .map(|outcome| (outcome, None));
+        }
+        if let Some(results) = &results {
+            return cached(results, resolver, mode, path, rel, *kind);
+        }
+        uncached(resolver, mode, path, rel, *kind)
+    };
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -634,25 +651,8 @@ pub(crate) fn run(
                 scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
             })
             .collect();
-        let outcomes: Result<Outcomes> = on_large_stacks(|| {
-            files
-                .par_iter()
-                .filter_map(|(path, rel, kind)| {
-                    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if count.is_multiple_of(64) {
-                        progress(count);
-                    }
-                    if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), mode)
-                            .map(|outcome| (outcome, None));
-                    }
-                    if let Some(results) = &results {
-                        return cached(results, resolver, mode, path, rel, *kind);
-                    }
-                    uncached(resolver, mode, path, rel, *kind)
-                })
-                .collect()
-        });
+        let outcomes: Result<Outcomes> =
+            on_large_stacks(|| files.par_iter().filter_map(format_one).collect());
         let batched: Outcomes = handles
             .into_iter()
             .flat_map(|handle| {
@@ -663,6 +663,7 @@ pub(crate) fn run(
             .collect();
         (outcomes, batched)
     });
+    let configs = on_large_stacks(|| configs.iter().filter_map(format_one).collect::<Outcomes>())?;
     let outcomes = outcomes?;
     progress(total);
     let mut report = Report {
@@ -671,7 +672,7 @@ pub(crate) fn run(
     };
     report.notes.extend(crate::tools::take_notes());
     let mut broken = BTreeSet::new();
-    for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
+    for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes).chain(configs) {
         report.sources.extend(trace);
         match outcome {
             FileOutcome::Skipped => continue,

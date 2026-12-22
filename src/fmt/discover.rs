@@ -63,6 +63,38 @@ const MKDOCS_FILES: &[&str] = &["mkdocs.yml", "mkdocs.yaml"];
 
 const BIOME_FILES: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
+const TOOL_FILES: &[&str] = &[
+    ".clang-format",
+    ".rubocop.yml",
+    ".rubocop_todo.yml",
+    ".ruff.toml",
+    ".rustfmt.toml",
+    ".swift-format",
+    "Cargo.toml",
+    "Gemfile",
+    "analysis_options.yaml",
+    "buf.work.yaml",
+    "buf.yaml",
+    "composer.json",
+    "gems.rb",
+    "mago.toml",
+    "pubspec.yaml",
+    "pyproject.toml",
+    "ruff.toml",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+];
+
+pub(super) fn read_by_formatters(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            [PRETTIER_FILES, BIOME_FILES, MKDOCS_FILES, TOOL_FILES]
+                .iter()
+                .any(|names| names.contains(&name))
+        })
+}
+
 pub(crate) fn is_formatter_config(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
