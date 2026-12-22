@@ -2,6 +2,7 @@ mod deps;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result, ensure};
 use rayon::prelude::*;
@@ -899,11 +900,13 @@ fn read_source(path: &Path) -> Option<String> {
 }
 
 fn decode(bytes: &[u8]) -> Result<String> {
-    let declared = Regex::new(r"^(?:[ \t\f]*(?:#.*)?\r?\n)?[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)")?;
+    static DECLARED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"^(?:[ \t\f]*(?:#.*)?\r?\n)?[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)").ok()
+    });
     let start = String::from_utf8_lossy(bytes.get(..bytes.len().min(1024)).unwrap_or(bytes));
-    let name = declared
-        .captures(&start)
-        .and_then(|captures| captures.get(1))
+    let name = DECLARED
+        .as_ref()
+        .and_then(|declared| declared.captures(&start)?.get(1))
         .map_or("utf-8", |name| name.as_str());
     let label = name.to_lowercase().replace('_', "-");
     let encoding = match label.strip_suffix("-unix").unwrap_or(&label) {
