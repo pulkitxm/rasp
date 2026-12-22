@@ -18,6 +18,10 @@ fn header(kind: &str) -> String {
     format!("-----BEGIN {kind}PRIVATE KEY-----")
 }
 
+fn body_start(chars: usize) -> String {
+    body().chars().take(chars).collect()
+}
+
 fn body() -> String {
     (0..8)
         .map(|line| {
@@ -39,7 +43,7 @@ fn a_report_never_shows_the_body_of_a_private_key() {
     );
     let account = format!("{{\n  \"private_key\": \"{key}\", \"id\": \"left alone\"\n}}\n");
     std::fs::write(dir.path().join("account.json"), account).unwrap();
-    let start = &body()[..12];
+    let start = body_start(12);
     for format in [
         "pretty", "compact", "json", "sarif", "github", "junit", "gitlab",
     ] {
@@ -48,7 +52,7 @@ fn a_report_never_shows_the_body_of_a_private_key() {
             report.contains("possible private key committed"),
             "{format}: {report}"
         );
-        assert!(!report.contains(start), "{format}: {report}");
+        assert!(!report.contains(&start), "{format}: {report}");
     }
 }
 
@@ -70,7 +74,7 @@ fn every_way_to_write_a_key_is_found() {
             format!(
                 "KEY = (\n    \"{}\\n\"\n    \"{}\\n\"\n)\n",
                 header("EC "),
-                &body()[..64]
+                body_start(64)
             ),
         ),
         (
@@ -81,7 +85,7 @@ fn every_way_to_write_a_key_is_found() {
         ),
         (
             "e.yaml",
-            format!("key: |\n  {}\n  {}\n", header(""), &body()[..64]),
+            format!("key: |\n  {}\n  {}\n", header(""), body_start(64)),
         ),
     ];
     for (file, text) in &files {
@@ -114,7 +118,7 @@ fn a_header_without_a_key_is_no_secret() {
             format!(
                 "KEY = \"{}\\nabc\\n-----END PRIVATE KEY-----\"\nHASH = \"{}\"\n",
                 header(""),
-                &body()[..64]
+                body_start(64)
             ),
         ),
     ];
