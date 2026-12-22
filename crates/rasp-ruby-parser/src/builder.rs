@@ -4250,12 +4250,7 @@ impl Builder {
         if self.version >= version {
             return Ok(());
         }
-        self.error(
-            DiagnosticMessage::UnexpectedToken {
-                token_name: format!("syntax of Ruby {}.{}", version / 10, version % 10),
-            },
-            loc,
-        );
+        self.diagnostics.reject(loc.begin);
         Err(())
     }
 

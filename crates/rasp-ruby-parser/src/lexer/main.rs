@@ -1339,6 +1339,26 @@ impl Lexer {
     }
 
     pub(crate) fn yyerror1(&mut self, message: DiagnosticMessage, loc: Loc) {
+        if self.version < 33
+            && matches!(
+                message,
+                DiagnosticMessage::UnterminatedList {}
+                    | DiagnosticMessage::UnterminatedRegexp {}
+                    | DiagnosticMessage::UnterminatedString {}
+                    | DiagnosticMessage::UnterminatedQuotedString {}
+                    | DiagnosticMessage::UnterminatedHeredoc { .. }
+                    | DiagnosticMessage::InvalidUnicodeEscape {}
+                    | DiagnosticMessage::InvalidEscapeCharacter {}
+                    | DiagnosticMessage::InvalidHexEscape {}
+                    | DiagnosticMessage::EmbeddedDocumentMeetsEof {}
+                    | DiagnosticMessage::InvalidChar { .. }
+                    | DiagnosticMessage::GvarWithoutId {}
+                    | DiagnosticMessage::IvarWithoutId {}
+                    | DiagnosticMessage::CvarWithoutId {}
+            )
+        {
+            self.diagnostics.stop();
+        }
         let diagnostic = Diagnostic {
             level: ErrorLevel::Error,
             message,

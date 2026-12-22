@@ -152,6 +152,7 @@ impl SyntaxError {
             Message::DuplicateKeyName {} => {
                 format!("duplicate hash pattern key {}", text.trim_end_matches(':'))
             }
+            Message::RegexError { error } => error.clone(),
             Message::VoidValueExpression {} => "unexpected void value expression".to_owned(),
             Message::SingletonLiteral {} => {
                 "cannot define a singleton method for a literal".to_owned()

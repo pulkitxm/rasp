@@ -118,6 +118,8 @@ impl Lexer {
             }
         } else if self.lex_state.is(EXPR_FNAME) {
             self.lex_state.set(EXPR_ENDFN)
+        } else if self.version < 33 {
+            self.lex_state.set(EXPR_ARG)
         } else {
             self.lex_state.set(EXPR_END)
         }

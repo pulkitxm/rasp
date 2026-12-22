@@ -97,3 +97,26 @@ fn errors_match_rubocop() {
         );
     }
 }
+
+#[test]
+fn error_lists_match_rubocop_for_each_version() {
+    let mut count = 0;
+    for case in include_str!("errors.txt").split("@@ ").skip(1) {
+        let mut parts = case.split("\n== ");
+        let text = String::from_utf8(unescape(parts.next().unwrap())).unwrap();
+        for part in parts {
+            let (versions, expected) = part.split_once('\n').unwrap();
+            for version in versions.split(' ') {
+                count += 1;
+                let source = Source::new("a.rb", text.clone());
+                let mut actual = String::new();
+                for error in parse(&source, version.parse().unwrap()).errors {
+                    let message = error.message.replace('\\', "\\\\").replace('\n', "\\n");
+                    actual += &format!("{} {} {message}\n", error.begin, error.end);
+                }
+                assert_eq!(actual.trim_end(), expected.trim_end(), "{version} {text}");
+            }
+        }
+    }
+    assert!(count >= 90);
+}

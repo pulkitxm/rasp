@@ -40,6 +40,11 @@
     context: ParserContext,
     last_token_type: i32,
     body_clause: Option<Loc>,
+    rejected: Vec<usize>,
+    next_rejected: usize,
+    last_shifted: i32,
+    open_string: Option<i32>,
+    check_regexp: Option<CheckRegexp>,
     max_numparam_stack: MaxNumparamStack,
     pattern_variables: VariablesStack,
     pattern_hash_keys: VariablesStack,
@@ -51,7 +56,7 @@
 
 %code use {
 
-use crate::{ParserOptions, ParserResult};
+use crate::{CheckRegexp, ParserOptions, ParserResult};
 use crate::{Token};
 use crate::{Lexer, Builder, CurrentArgStack, StaticEnvironment, MaxNumparamStack, VariablesStack};
 use crate::lex_states::*;
@@ -314,7 +319,7 @@ use crate::Loc;
  */
 
 %nonassoc tLOWEST
-%nonassoc tRPAREN
+%nonassoc tRPAREN error
 %nonassoc tLBRACE_ARG
 
 %nonassoc  kIF_MOD kUNLESS_MOD kWHILE_MOD kUNTIL_MOD kIN
@@ -356,8 +361,10 @@ use crate::Loc;
                         self.result = top_compstmt.map(Box::new);
                         $$ = Value::None;
 
-                        self.current_arg_stack.pop();
-                        self.max_numparam_stack.pop();
+                        if self.version >= 27 {
+                            self.current_arg_stack.pop();
+                            self.max_numparam_stack.pop();
+                        }
                     }
                 ;
 
@@ -486,9 +493,9 @@ use crate::Loc;
                         nodes.push( $<Node>3 );
                         $$ = Value::NodeList(nodes);
                     }
-                | error
+                | error stmt
                     {
-                        $$ = Value::NodeList( Box::default() );
+                        $$ = Value::NodeList( Box::new(vec![ $<Node>2 ]) );
                     }
                 ;
 
@@ -5797,14 +5804,20 @@ opt_block_args_tail:
                     {
                         let regexp_end = $<Token>3;
                         let opts = self.builder.regexp_options(regexp_end.clone());
-                        $$ = Value::Node(
-                            self.builder.regexp_compose(
-                                $<Token>1,
-                                $<NodeList>2,
-                                regexp_end,
-                                opts
-                            )
+                        let regexp = self.builder.regexp_compose(
+                            $<Token>1,
+                            $<NodeList>2,
+                            regexp_end,
+                            opts
                         );
+                        if let (Some(check), Node::Regexp(regexp)) = (self.check_regexp, &*regexp) {
+                            let source = &self.yylexer.buffer.input.decoded.bytes;
+                            if let Some(error) = check(source, regexp, self.version) {
+                                let loc = regexp.begin_l.join(&regexp.end_l);
+                                return self.yyerror(&loc, DiagnosticMessage::RegexError { error });
+                            }
+                        }
+                        $$ = Value::Node(regexp);
                     }
                 ;
 
@@ -6263,11 +6276,16 @@ keyword_variable: kNIL
                             Superclass { lt_t, value }
                         );
                     }
-                | /* none */
+                | /* none */ %prec tLOWEST
                     {
                         if self.version < 23 && !self.yylexer.is_before_term(@$.end) {
                             self.builder.since(23, &@$)?;
                         }
+                        $$ = Value::new_superclass(Superclass { lt_t: None, value: None });
+                    }
+                | error term
+                    {
+                        self.yyerrstatus_ = 0;
                         $$ = Value::new_superclass(Superclass { lt_t: None, value: None });
                     }
                 ;
@@ -7124,6 +7142,7 @@ f_opt_paren_args: f_paren_args
 
             term: tSEMI
                     {
+                        self.yyerrstatus_ = 0;
                         $$ = $1;
                     }
                 | tNL
@@ -7167,6 +7186,7 @@ impl Parser {
             buffer_name,
             record_tokens,
             version,
+            check_regexp,
         } = options;
 
         let context = ParserContext::new();
@@ -7218,6 +7238,11 @@ impl Parser {
             tokens: vec![],
             diagnostics,
             yylexer: lexer,
+            check_regexp,
+            rejected: vec![],
+            next_rejected: 0,
+            last_shifted: 0,
+            open_string: None,
             record_tokens,
             version,
         }
@@ -7231,6 +7256,10 @@ impl Parser {
     /// 4. comments
     pub fn do_parse(mut self) -> ParserResult  {
         self.parse();
+        while let Some(begin) = self.diagnostics.rejects() {
+            self = self.rejecting(begin);
+            self.parse();
+        }
 
         ParserResult {
             ast: self.result,
@@ -7267,6 +7296,88 @@ impl Parser {
 
     fn yylex(&mut self) -> Box<Token> {
         self.yylexer.yylex()
+    }
+
+    fn rejecting(self, begin: usize) -> Self {
+        let input = self.yylexer.buffer.input.decoded;
+        let options = ParserOptions {
+            buffer_name: input.name,
+            record_tokens: self.record_tokens,
+            version: self.version,
+            check_regexp: self.check_regexp,
+        };
+        let mut rejected = self.rejected;
+        rejected.insert(rejected.partition_point(|other| *other <= begin), begin);
+        Self { rejected, ..Self::new(input.bytes, options) }
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.diagnostics.is_stopped()
+    }
+
+    fn is_rejected(&self, loc: &Loc) -> bool {
+        self.rejected
+            .get(self.next_rejected)
+            .is_some_and(|begin| *begin <= loc.begin)
+    }
+
+    fn lookahead(&self, token_type: i32, loc: &Loc) -> i32 {
+        if token_type == Lexer::tEQL && self.is_rejected(loc) {
+            Lexer::tNL
+        } else {
+            token_type
+        }
+    }
+
+    fn is_open_block(&self, reduced: i32, token_type: i32) -> bool {
+        self.version < 24
+            && (reduced == SymbolKind::S_do_body && token_type != Lexer::kEND
+                || reduced == SymbolKind::S_brace_body && token_type != Lexer::tRCURLY)
+    }
+
+    fn is_superclass_error(&self, last: i32, previous: impl FnOnce() -> i32) -> bool {
+        self.version >= 23 && last == SymbolKind::S_cpath && previous() == SymbolKind::S_k_class
+    }
+
+    fn is_known_rejection(&self) -> bool {
+        let begin = self.rejected.get(self.next_rejected).copied();
+        begin.is_some() && self.diagnostics.take_rejection(begin)
+    }
+
+    fn count_shifted(&mut self, token_type: i32, loc: &Loc) -> i32 {
+        let bytes = &self.yylexer.buffer.input.decoded.bytes;
+        let text = bytes.get(loc.begin..loc.end).unwrap_or_default();
+        let last = std::mem::replace(&mut self.last_shifted, token_type);
+        if self.version >= 33 {
+            return 1;
+        }
+        let count = match token_type {
+            Lexer::tSTRING_BEG if text.len() == 1 => {
+                self.open_string = Some(1);
+                return 0;
+            }
+            Lexer::tSTRING_CONTENT => text.split_inclusive(|byte| *byte == b'\n').count() as i32,
+            Lexer::tSTRING_END if self.open_string.is_some_and(|count| count <= 2) => {
+                self.open_string = None;
+                1
+            }
+            Lexer::tSYMBEG if text.len() == 1 => 0,
+            Lexer::tSPACE if last != Lexer::tSTRING_CONTENT => 0,
+            Lexer::tREGEXP_END => 2,
+            Lexer::tINTEGER | Lexer::tFLOAT | Lexer::tRATIONAL | Lexer::tIMAGINARY
+                if text.starts_with(b"-") || text.starts_with(b"+") =>
+            {
+                2
+            }
+            _ => 1,
+        };
+        match &mut self.open_string {
+            Some(pending) if token_type == Lexer::tSTRING_CONTENT => {
+                *pending += count;
+                0
+            }
+            pending => pending.take().unwrap_or(0) + count,
+        }
     }
 
     fn next_token(&mut self) -> Box<Token> {

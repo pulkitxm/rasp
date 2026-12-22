@@ -2,7 +2,7 @@ use crate::loc_ext::LocExt;
 use crate::source::DecodedInput;
 use crate::Loc;
 use crate::{DiagnosticMessage, ErrorLevel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// Diagnostic message that comes from the parser when there's an error or warning
@@ -79,17 +79,43 @@ impl Diagnostic {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Diagnostics {
     list: Rc<RefCell<Vec<Diagnostic>>>,
+    is_stopped: Rc<Cell<bool>>,
+    rejects: Rc<Cell<Option<usize>>>,
 }
 
 impl Diagnostics {
     pub(crate) fn new() -> Self {
-        Self {
-            list: Rc::new(RefCell::new(vec![])),
-        }
+        Self::default()
     }
 
     pub(crate) fn emit(&self, diagnostic: Diagnostic) {
         self.list.borrow_mut().push(diagnostic)
+    }
+
+    pub(crate) fn stop(&self) {
+        self.is_stopped.set(true);
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.is_stopped.get()
+    }
+
+    pub(crate) fn reject(&self, begin: usize) {
+        self.rejects.set(Some(begin));
+        self.stop();
+    }
+
+    pub(crate) fn take_rejection(&self, begin: Option<usize>) -> bool {
+        let is_same = self.rejects.get() == begin;
+        if is_same {
+            self.rejects.set(None);
+            self.is_stopped.set(false);
+        }
+        is_same
+    }
+
+    pub(crate) fn rejects(&self) -> Option<usize> {
+        self.rejects.get()
     }
 
     pub(crate) fn take_inner(self) -> Vec<Diagnostic> {

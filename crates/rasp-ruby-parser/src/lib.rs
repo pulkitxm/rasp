@@ -40,7 +40,7 @@ pub use static_environment::StaticEnvironment;
 pub(crate) mod parse_value;
 
 mod parser_options;
-pub use parser_options::ParserOptions;
+pub use parser_options::{CheckRegexp, ParserOptions};
 
 mod parser_result;
 pub use parser_result::ParserResult;

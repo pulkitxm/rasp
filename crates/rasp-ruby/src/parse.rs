@@ -3,7 +3,10 @@ use std::{mem, slice};
 
 use lib_ruby_parser::nodes;
 use lib_ruby_parser::source::CommentType;
-use lib_ruby_parser::{DiagnosticMessage, Loc, Node as Ast, Parser, ParserOptions};
+use lib_ruby_parser::{
+    CheckRegexp, Diagnostic, DiagnosticMessage, Loc, Node as Ast, Parser, ParserOptions,
+    ParserResult,
+};
 
 use crate::ast::{LocKey as L, NO_PARENT, NodeData, Slot, Tree};
 use crate::encoding;
@@ -51,44 +54,28 @@ struct Convert<'s> {
     is_binary: bool,
 }
 
+fn run(src: &Source, version: u16, check_regexp: Option<CheckRegexp>) -> ParserResult {
+    let options = ParserOptions {
+        buffer_name: src.path.clone(),
+        record_tokens: true,
+        version,
+        check_regexp,
+    };
+    Parser::new(src.text.as_bytes().to_vec(), options).do_parse()
+}
+
+fn regexp_problem(text: &[u8], regexp: &nodes::Regexp, version: u16) -> Option<String> {
+    let src = Source::new("", String::from_utf8_lossy(text).into_owned());
+    let mut convert = Convert::new(&src, version);
+    let parts = convert.parts(&regexp.parts, Some(&regexp.begin_l), Some(&regexp.end_l));
+    convert.check_regexp(regexp, &parts);
+    convert.error.map(|error| error.message)
+}
+
 #[must_use]
 pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
-    let result = Parser::new(
-        src.text.as_bytes().to_vec(),
-        ParserOptions {
-            buffer_name: src.path.clone(),
-            record_tokens: true,
-            version,
-        },
-    )
-    .do_parse();
-    let map = (!src.text.is_ascii()).then(|| {
-        let mut map = vec![0; src.text.len() + 1];
-        let mut index = 0;
-        for (at, ch) in src.text.char_indices() {
-            for slot in &mut map[at..at + ch.len_utf8()] {
-                *slot = index;
-            }
-            index += 1;
-        }
-        map[src.text.len()] = index;
-        map
-    });
-    let mut convert = Convert {
-        src,
-        map,
-        nodes: Vec::new(),
-        slots: Vec::new(),
-        locs: Vec::new(),
-        words: false,
-        heredocs: Vec::new(),
-        version,
-        inherited_then: None,
-        error: None,
-        nesting: 0,
-        is_too_deep: false,
-        is_binary: encoding::is_binary(src.raw.as_bytes()),
-    };
+    let mut result = run(src, version, None);
+    let mut convert = Convert::new(src, version);
     let is_accepted = !result.diagnostics.iter().any(|d| d.is_error());
     let mut root = if is_accepted {
         result.ast.as_ref().map(|ast| convert.node(ast))
@@ -114,20 +101,18 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
             }
         })
         .collect::<Vec<_>>();
-    let raw = result
-        .tokens
-        .iter()
-        .map(|t| {
-            let (begin, end) = convert.span(&t.loc);
-            Token {
-                kind: t.token_name(),
-                begin,
-                end,
-            }
-        })
-        .collect::<Vec<_>>();
+    let mut raw = convert.tokens(&result);
     if version < 33 && is_accepted && error.is_none() {
         error = misplaced_label(&raw, version);
+    }
+    if version < 33 && (error.is_some() || !is_accepted) {
+        let recovered = run(src, version, Some(regexp_problem));
+        if recovered.diagnostics.iter().any(Diagnostic::is_error) {
+            error = None;
+            raw = convert.tokens(&recovered);
+            result.diagnostics = recovered.diagnostics;
+        }
+        mem::forget(recovered.ast);
     }
     let tokens = tokens::normalize(src, &raw, &comments, version);
     let last = convert.pos(src.text.len());
@@ -252,7 +237,49 @@ fn misplaced_label(tokens: &[Token], version: u16) -> Option<SyntaxError> {
     })
 }
 
-impl Convert<'_> {
+impl<'s> Convert<'s> {
+    fn tokens(&self, result: &ParserResult) -> Vec<Token> {
+        let tokens = result.tokens.iter().map(|token| {
+            let (begin, end) = self.span(&token.loc);
+            Token {
+                kind: token.token_name(),
+                begin,
+                end,
+            }
+        });
+        tokens.collect()
+    }
+
+    fn new(src: &'s Source, version: u16) -> Self {
+        let map = (!src.text.is_ascii()).then(|| {
+            let mut map = vec![0; src.text.len() + 1];
+            let mut index = 0;
+            for (at, ch) in src.text.char_indices() {
+                for slot in &mut map[at..at + ch.len_utf8()] {
+                    *slot = index;
+                }
+                index += 1;
+            }
+            map[src.text.len()] = index;
+            map
+        });
+        Convert {
+            src,
+            map,
+            nodes: Vec::new(),
+            slots: Vec::new(),
+            locs: Vec::new(),
+            words: false,
+            heredocs: Vec::new(),
+            version,
+            inherited_then: None,
+            error: None,
+            nesting: 0,
+            is_too_deep: false,
+            is_binary: encoding::is_binary(src.raw.as_bytes()),
+        }
+    }
+
     fn pos(&self, byte: usize) -> u32 {
         self.map.as_ref().map_or_else(
             || to_u32(byte.min(self.src.text.len())),
