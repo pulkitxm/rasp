@@ -24,6 +24,10 @@ pub fn line_breaks(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
+fn strip_line_terminator(text: &str) -> Option<&str> {
+    text.strip_prefix("\r\n").or_else(|| text.strip_prefix(is_line_terminator))
+}
+
 /// JS/TS-specific source scanning, layered on the core mechanical [`SourceText`].
 pub trait SourceTextExt {
     /// Check if span contains line terminators.
@@ -57,6 +61,11 @@ pub trait SourceTextExt {
     /// `first_unprinted_comment` is the span of the first not-yet-printed comment, or `None`.
     /// When that comment ends before `span.start`, its leading trivia is included in the count.
     fn get_lines_before(&self, span: Span, first_unprinted_comment: Option<Span>) -> usize;
+
+    /// Is the line after the one that ends at `end` empty? Separators, block comments and one line comment are skipped.
+    ///
+    /// Matches Prettier's `isNextLineEmptyAfterIndex`.
+    fn is_next_line_empty(&self, end: u32) -> bool;
 
     /// Is there a line terminator immediately before `position` (skipping only horizontal whitespace, space / tab)?
     ///
@@ -181,6 +190,24 @@ impl SourceTextExt for SourceText<'_> {
         }
 
         0
+    }
+
+    fn is_next_line_empty(&self, end: u32) -> bool {
+        let text: &str = self;
+        let mut rest = &text[end as usize..];
+        loop {
+            rest = rest.trim_start_matches([',', ';', ' ', '\t']);
+            let Some(comment) = rest.strip_prefix("/*") else { break };
+            let Some(comment_end) = comment.find("*/") else { break };
+            rest = &comment[comment_end + 2..];
+        }
+        if rest.starts_with("//") {
+            rest = &rest[rest.find(is_line_terminator).unwrap_or(rest.len())..];
+        }
+        if let Some(next_line) = strip_line_terminator(rest) {
+            rest = next_line;
+        }
+        rest.trim_start_matches([' ', '\t']).starts_with(is_line_terminator)
     }
 
     fn has_line_terminator_before(&self, position: u32) -> bool {

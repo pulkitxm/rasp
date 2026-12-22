@@ -1,4 +1,4 @@
-use oxc_span::{GetSpan, SPAN, Span};
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     ast_nodes::AstNode,
@@ -34,7 +34,6 @@ pub fn write_array_node<'b, 'a, T>(
     // regardless of the formatting since this makes a semantic difference.
 
     let mut join = f.join_nodes_with_soft_line().fits_with_blank_lines();
-    let mut has_seen_elision = false;
     let mut array_iter = array.into_iter().peekable();
 
     while let Some(element) = array_iter.next() {
@@ -42,31 +41,28 @@ pub fn write_array_node<'b, 'a, T>(
         let span = element.span();
         let next_start = array_iter.peek().map(|next| next.span().start);
 
-        // Use fake span to avoid add any empty line between elision and expression element
-        let entry_span = if has_seen_elision { SPAN } else { span };
-
-        let is_hole = is_elision(&element);
-        join.entry(
-            entry_span,
-            &format_once(|f| {
-                if is_hole {
-                    write_unclaimed_comments(span.start, f);
-                    write!(f, ",");
-                    // After the last hole: see the unclaimed comments below
-                    if let Some(next_start) = next_start {
-                        write!(f, format_trailing_comments(range, span, next_start));
-                    }
-                } else {
+        if is_elision(&element) {
+            join.hole(&format_once(|f| {
+                write_unclaimed_comments(span.start, f);
+                write!(f, ",");
+                // After the last hole: see the unclaimed comments below
+                if let Some(next_start) = next_start {
+                    write!(f, format_trailing_comments(range, span, next_start));
+                }
+            }));
+        } else {
+            join.entry(
+                span,
+                &format_once(|f| {
                     write!(f, group(&element));
                     if next_start.is_none() && !has_rest {
                         write!(f, FormatTrailingCommas::ES5);
                     } else {
                         ",".fmt(f);
                     }
-                }
-            }),
-        );
-        has_seen_elision |= is_hole;
+                }),
+            );
+        }
     }
 
     if !has_rest {

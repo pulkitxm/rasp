@@ -26,7 +26,7 @@ use crate::{
         function::FormatFunction,
         parameters::has_only_simple_parameters,
     },
-    source_text::line_breaks,
+    source_text::SourceTextExt as _,
     utils::{
         call_expression::is_test_call_expression,
         expression::as_call_expression_without_chain_wrappers, is_long_curried_call,
@@ -130,16 +130,11 @@ impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
             );
         }
 
-        // Check if there's an empty line (2+ newlines) between any consecutive arguments.
+        // Check if there's an empty line after any argument but the last one.
         // This is used to preserve intentional blank lines in the original source.
-        let has_empty_line = arguments.windows(2).any(|window| {
-            let (cur_arg, next_arg) = (&window[0], &window[1]);
-
-            // Check if there are at least two line breaks between arguments
-            line_breaks(f.source_text().slice_range(cur_arg.span().end, next_arg.span().start))
-                .nth(1)
-                .is_some()
-        });
+        let has_empty_line = arguments
+            .split_last()
+            .is_some_and(|(_, args)| args.iter().any(|arg| is_followed_by_empty_line(arg, f)));
 
         if has_empty_line
             || (!matches!(self.grand_parent(), AstNodes::Decorator(_))
@@ -248,9 +243,13 @@ pub fn is_function_composition_args(args: &[Argument<'_>]) -> bool {
     false
 }
 
+fn is_followed_by_empty_line(argument: &Argument<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    f.source_text().is_next_line_empty(argument.span().end)
+}
+
 fn format_all_elements_broken_out<'a>(
     node: &AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>>,
-    elements: impl Iterator<Item = (Option<FormatElement<'a>>, usize)>,
+    elements: impl Iterator<Item = Option<FormatElement<'a>>>,
     expand: bool,
     f: &mut JsFormatter<'_, 'a>,
 ) {
@@ -259,13 +258,10 @@ fn format_all_elements_broken_out<'a>(
         [group(&format_args!(
             "(",
             soft_block_indent(&format_once(move |f| {
-                for (index, (element, lines_before)) in elements.into_iter().enumerate() {
+                for (index, element) in elements.enumerate() {
                     if let Some(element) = element {
                         if index > 0 {
-                            match lines_before {
-                                0 | 1 => write!(f, [soft_line_break_or_space()]),
-                                _ => write!(f, [empty_line()]),
-                            }
+                            write!(f, [soft_line_break_or_space()]);
                         }
 
                         f.write_element(element);
@@ -295,13 +291,14 @@ fn format_all_args_broken_out<'a>(
         [group(&format_args!(
             "(",
             soft_block_indent(&format_with(move |f| {
+                let mut follows_empty_line = false;
                 for (index, argument) in node.iter().enumerate() {
-                    if index > 0 {
-                        match f.lines_before(argument.span()) {
-                            0 | 1 => write!(f, [soft_line_break_or_space()]),
-                            _ => write!(f, [empty_line()]),
-                        }
+                    if follows_empty_line {
+                        write!(f, [empty_line()]);
+                    } else if index > 0 {
+                        write!(f, [soft_line_break_or_space()]);
                     }
+                    follows_empty_line = is_followed_by_empty_line(argument.as_ref(), f);
 
                     write!(f, [argument, (index != last_index).then_some(",")]);
                 }
@@ -663,10 +660,6 @@ fn write_grouped_arguments<'a>(
             let is_grouped_argument = (group_layout.is_grouped_first() && index == 0)
                 || (group_layout.is_grouped_last() && index == last_index);
 
-            // We have to get the lines before the argument has been formatted, because it relies on
-            // the comments before the argument. After formatting, the comments might marked as printed,
-            // which would lead to a wrong line count.
-            let lines_before = f.lines_before(argument.span());
             let comma = (last_index != index).then_some(",");
 
             let interned = f.intern(&format_once(|f| {
@@ -707,7 +700,7 @@ fn write_grouped_arguments<'a>(
 
             *break_type = *break_type || interned.as_ref().is_some_and(FormatElement::will_break);
 
-            (interned, lines_before)
+            interned
         })
         .collect::<Vec<_>>();
 
@@ -733,10 +726,10 @@ fn write_grouped_arguments<'a>(
     if has_cached {
         let (argument, grouped_element) = match group_layout {
             GroupedCallArgumentLayout::GroupedFirstArgument => {
-                (node.first().unwrap(), &mut grouped.first_mut().unwrap().0)
+                (node.first().unwrap(), grouped.first_mut().unwrap())
             }
             GroupedCallArgumentLayout::GroupedLastArgument => {
-                (node.last().unwrap(), &mut grouped.last_mut().unwrap().0)
+                (node.last().unwrap(), grouped.last_mut().unwrap())
             }
         };
 
@@ -807,7 +800,7 @@ fn write_grouped_arguments<'a>(
                 format_with(|f| {
                     let mut joiner = f.join_with(soft_line_break_or_space());
 
-                    for (i, (element, _)) in grouped.iter().enumerate() {
+                    for (i, element) in grouped.iter().enumerate() {
                         if (group_layout.is_grouped_first() && i == 0)
                             || (group_layout.is_grouped_last() && i == last_index)
                         {
@@ -847,7 +840,7 @@ fn write_grouped_arguments<'a>(
                     "(",
                     format_once(|f| {
                         f.join_with(soft_line_break_or_space()).entries(grouped.into_iter().map(
-                            |(element, _)| {
+                            |element| {
                                 format_once(move |f| {
                                     if let Some(element) = element {
                                         f.write_element(element);
