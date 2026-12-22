@@ -15,8 +15,10 @@ mod tsconfig;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
+use ignore::gitignore::Gitignore;
 use oxc_resolver::{ResolveError, ResolveOptions, Resolver, TsconfigDiscovery};
 use rayon::prelude::*;
 use serde_json::Value as Json;
@@ -388,6 +390,7 @@ struct Used {
 }
 
 struct Graph<'r> {
+    gitignores: Mutex<HashMap<PathBuf, Arc<Gitignore>>>,
     root: PathBuf,
     resolvers: [&'r Resolver; 2],
     mappings: Vec<alias::Mapping>,
@@ -438,7 +441,75 @@ fn is_script(path: &Path) -> bool {
         .is_some_and(|e| parse::SCRIPT_EXTENSIONS.contains(&e))
 }
 
+const ASSET_EXTENSIONS: &[&str] = &[
+    "avif", "css", "eot", "gif", "html", "ico", "jpeg", "jpg", "json", "less", "mp3", "otf", "png",
+    "sass", "scss", "sh", "styl", "stylus", "svg", "ttf", "webp", "woff", "woff2", "yaml", "yml",
+];
+
+fn sanitize(specifier: &str) -> &str {
+    if specifier.starts_with('/') {
+        return specifier;
+    }
+    let start = specifier.trim_start_matches(['!', '-']);
+    let skip = usize::from(start.starts_with('#'));
+    let end = start
+        .char_indices()
+        .skip(skip)
+        .find(|(_, c)| matches!(c, '!' | '?' | '#'))
+        .map_or(start.len(), |(at, _)| at);
+    start
+        .get(..end)
+        .filter(|clean| !clean.is_empty())
+        .unwrap_or(specifier)
+}
+
 impl Graph<'_> {
+    fn gitignore(&self, dir: &Path) -> Arc<Gitignore> {
+        let mut known = self
+            .gitignores
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(rules) = known.get(dir) {
+            return Arc::clone(rules);
+        }
+        let rules = Arc::new(Gitignore::new(dir.join(".gitignore")).0);
+        drop(known.insert(dir.to_path_buf(), Arc::clone(&rules)));
+        rules
+    }
+
+    fn is_gitignored(&self, path: &Path) -> bool {
+        path.ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(&self.root))
+            .find_map(|dir| {
+                let rules = self.gitignore(dir);
+                let found = rules.matched_path_or_any_parents(path, false);
+                (!found.is_none()).then(|| found.is_ignore())
+            })
+            .unwrap_or(false)
+    }
+
+    fn expected_missing(&self, from: &Path, specifier: &str) -> bool {
+        let ext = Path::new(specifier).extension().and_then(|e| e.to_str());
+        if ext.is_some_and(|ext| ASSET_EXTENSIONS.contains(&ext)) {
+            return true;
+        }
+        let dir = from.parent().unwrap_or(&self.root);
+        let path = absolute(dir, specifier);
+        let path = Path::new(&path);
+        let twins = match ext {
+            Some("js") => ["js", "ts", "tsx"].as_slice(),
+            Some("jsx") => &["jsx", "tsx"],
+            Some("mjs") => &["mjs", "mts"],
+            Some("cjs") => &["cjs", "cts"],
+            _ => &[],
+        };
+        self.is_gitignored(path)
+            || twins
+                .iter()
+                .any(|ext| self.is_gitignored(&path.with_extension(ext)))
+    }
+
     fn owner(&self, path: &Path) -> Option<usize> {
         self.workspace_dirs
             .iter()
@@ -447,8 +518,7 @@ impl Graph<'_> {
     }
 
     fn resolve(&self, from: &Path, specifier: &str) -> Result<PathBuf, bool> {
-        let clean = specifier.split(['?', '#']).next().unwrap_or(specifier);
-        let clean = if clean.is_empty() { specifier } else { clean };
+        let clean = sanitize(specifier);
         let mut builtin = false;
         for resolver in self.resolvers {
             match resolver.resolve_file(from, clean) {
@@ -515,6 +585,7 @@ impl Graph<'_> {
         {
             return (Target::Skip, None);
         }
+        let specifier = sanitize(specifier);
         match self.resolve(from, specifier) {
             Ok(path) => {
                 let in_modules = path.components().any(|c| c.as_os_str() == "node_modules");
@@ -551,6 +622,19 @@ impl Graph<'_> {
                             None,
                         )
                     }
+                    None if specifier
+                        .strip_prefix('@')
+                        .is_some_and(|rest| rest.starts_with(char::is_alphanumeric)) =>
+                    {
+                        (
+                            Target::External {
+                                package: specifier.to_owned(),
+                                resolved: false,
+                            },
+                            None,
+                        )
+                    }
+                    _ if self.expected_missing(from, specifier) => (Target::Skip, None),
                     _ => (Target::Unresolved, None),
                 }
             }
@@ -2154,6 +2238,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         .map(|(i, w)| (w.name.clone(), i))
         .collect();
     let mut graph = Graph {
+        gitignores: Mutex::default(),
         root: root.to_path_buf(),
         resolvers: [&primary, &fallback],
         mappings,
