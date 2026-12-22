@@ -1,4 +1,4 @@
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -514,9 +514,16 @@ fn python_fixes_made_before_the_crash_are_still_counted() {
         .collect();
     files.push(("z.py", "import os\n"));
     let project = Project::new(&files);
-    let output = project.rasp(&["lint", "--fix", "."], "ruff=z.py");
+    let output = project.rasp(
+        &["lint", "--fix", "--output-format", "full", "."],
+        "ruff=z.py",
+    );
     assert_left_out(&output, "ruff", "z.py");
-    assert!(stdout(&output).contains("30 fixed"), "{}", text(&output));
+    assert!(
+        stdout(&output).contains("Found 30 errors (30 fixed, 0 remaining)."),
+        "{}",
+        text(&output)
+    );
     assert_eq!(project.read("z.py"), "import os\n");
     assert_eq!(project.read("n7.py"), "");
 }
@@ -587,8 +594,7 @@ fn a_server_and_a_run_that_reads_its_input_end_when_they_crash() {
             } },
         }),
     ]
-    .map(message)
-    .concat();
+    .map(message);
     let mut child = project
         .command(&["lint", "--lsp"])
         .env("RASP_CRASH_ON", "oxlint=a.js")
@@ -598,7 +604,15 @@ fn a_server_and_a_run_that_reads_its_input_end_when_they_crash() {
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(messages.as_bytes()).unwrap();
+    stdin.write_all(messages[0].as_bytes()).unwrap();
+    let mut answer = [0; 16];
+    child
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut answer)
+        .unwrap();
+    stdin.write_all(messages[1..].concat().as_bytes()).unwrap();
     let output = child.wait_with_output().unwrap();
     drop(stdin);
     assert_left_out(&output, "oxlint", "a.js");
