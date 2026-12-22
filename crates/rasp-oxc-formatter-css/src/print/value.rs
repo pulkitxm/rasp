@@ -3074,6 +3074,8 @@ pub(super) fn write_function<'a>(
         g.len() == 1 && matches!(g[0], ComponentValue::SassKeywordArgument(_))
     };
     let first_arg_is_kw = groups.first().is_some_and(|(g, _)| is_kw_arg(g));
+    let is_map_item = first_arg_is_kw && ctx.decl_prop == Some("$") && name_text != "if";
+    let adds_trailing_comma = is_map_item && f.options().allow_trailing_comma();
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         let source = f.context().source_text();
         write!(f, soft_line_break());
@@ -3109,6 +3111,8 @@ pub(super) fn write_function<'a>(
             // `has_trailing_comma`: the kept `var(--x /* c */,)` comma counts too
             if i + 1 < groups_ref.len() || has_trailing_comma {
                 write_group_comma(comma, f);
+            } else if adds_trailing_comma {
+                write!(f, ",");
             }
         }
         // Block comments between the last argument and `)` wrap as fill items;
@@ -3141,6 +3145,7 @@ pub(super) fn write_function<'a>(
             write!(f, soft_line_break());
             write!(f, ")");
         }))
+        .should_expand(is_map_item)
     );
 }
 
