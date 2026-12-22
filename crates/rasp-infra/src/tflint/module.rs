@@ -12,6 +12,7 @@ use super::types;
 use super::value::{Type, Value, convert, type_of};
 use crate::hcl::ast::{Attribute, Block, Expr, ExprKind, Item, Part};
 use crate::hcl::{lexer, parser};
+use crate::limit;
 use crate::text::Span;
 
 const MAX_CALLS: usize = 10;
@@ -803,6 +804,9 @@ impl Calls<'_> {
         scope: &Scope<'m, 'a>,
         findings: &mut Vec<Finding>,
     ) -> Result<(), Vec<Finding>> {
+        if limit::look() {
+            return Ok(());
+        }
         let sources = sources(self.root, &dir)?;
         let files = parse(&sources)?;
         let module = Module::new(&files);

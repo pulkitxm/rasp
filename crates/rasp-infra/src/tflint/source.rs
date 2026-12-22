@@ -9,6 +9,7 @@ use super::{Finding, Severity};
 use crate::hcl::ast::{Body, Expr, Item};
 use crate::hcl::lexer::Kind;
 use crate::hcl::{lexer, parser};
+use crate::limit;
 use crate::text::Span;
 
 #[derive(Debug)]
@@ -132,6 +133,7 @@ impl Source {
     }
 
     pub(super) fn parse(&self) -> Result<Tree<'_>, Vec<Finding>> {
+        limit::at(&self.path);
         if self.is_json() {
             return self.parse_json(json::terraform);
         }

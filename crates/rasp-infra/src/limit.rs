@@ -1,0 +1,120 @@
+use std::cell::{Cell, RefCell};
+use std::fmt;
+use std::time::{Duration, Instant};
+
+const STEPS_PER_LOOK: u32 = 256;
+
+thread_local! {
+    static CLOCK: Cell<Clock> = const { Cell::new(Clock::OFF) };
+    static PLACE: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Clock {
+    end: Option<Instant>,
+    steps: u32,
+    over: bool,
+}
+
+impl Clock {
+    const OFF: Self = Self {
+        end: None,
+        steps: 0,
+        over: false,
+    };
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exceeded {
+    pub path: String,
+}
+
+impl fmt::Display for Exceeded {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.path.is_empty() {
+            formatter.write_str("the time limit is over")
+        } else {
+            write!(formatter, "the time limit is over in {}", self.path)
+        }
+    }
+}
+
+impl std::error::Error for Exceeded {}
+
+pub fn within<T>(time: Option<Duration>, work: impl FnOnce() -> T) -> Result<T, Exceeded> {
+    let outer = CLOCK.replace(Clock {
+        end: time.and_then(|time| Instant::now().checked_add(time)),
+        ..Clock::OFF
+    });
+    let place = PLACE.replace(String::new());
+    let output = work();
+    let over = CLOCK.replace(outer).over;
+    let path = PLACE.replace(place);
+    if over {
+        Err(Exceeded { path })
+    } else {
+        Ok(output)
+    }
+}
+
+pub(crate) fn at(path: &str) {
+    if CLOCK.get().end.is_some() && !CLOCK.get().over {
+        PLACE.with_borrow_mut(|place| path.clone_into(place));
+    }
+}
+
+pub(crate) fn step() -> bool {
+    let mut clock = CLOCK.get();
+    let Some(end) = clock.end.filter(|_| !clock.over) else {
+        return clock.over;
+    };
+    clock.steps += 1;
+    if clock.steps >= STEPS_PER_LOOK {
+        clock.steps = 0;
+        clock.over = Instant::now() >= end;
+    }
+    CLOCK.set(clock);
+    clock.over
+}
+
+pub(crate) fn look() -> bool {
+    let mut clock = CLOCK.get();
+    if let Some(end) = clock.end.filter(|_| !clock.over) {
+        clock.steps = 0;
+        clock.over = Instant::now() >= end;
+        CLOCK.set(clock);
+    }
+    clock.over
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_without_a_limit_ends_by_itself() {
+        assert_eq!(within(None, || (0..1000).any(|_| step())), Ok(false));
+        assert!(!step() && !look());
+    }
+
+    #[test]
+    fn work_over_the_limit_names_its_file() {
+        let result = within(Some(Duration::ZERO), || {
+            at("a/slow.tf");
+            while !step() {}
+            at("b/other.tf");
+        });
+        let path = "a/slow.tf".to_owned();
+        assert_eq!(result, Err(Exceeded { path }));
+        assert!(!step());
+    }
+
+    #[test]
+    fn an_inner_limit_ends_before_the_outer_one() {
+        let outer = within(Some(Duration::from_mins(1)), || {
+            let inner = within(Some(Duration::ZERO), || look());
+            (inner.is_err(), look())
+        });
+        assert_eq!(outer, Ok((true, false)));
+    }
+}

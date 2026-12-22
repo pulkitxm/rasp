@@ -2,6 +2,7 @@ use std::fmt;
 
 pub mod buf;
 pub mod hcl;
+pub mod limit;
 pub mod proto;
 pub mod text;
 pub mod tflint;

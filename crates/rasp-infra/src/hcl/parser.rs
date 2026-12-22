@@ -6,10 +6,12 @@ use super::ast::{
 };
 use super::lexer::{Kind, Token, escapes, first};
 use crate::Error;
+use crate::limit;
 use crate::text::{Fault, Span};
 
 const MAX_DEPTH: usize = 128;
 const MAX_OPERATORS: usize = 1000;
+const OUT_OF_TIME: &str = "the time limit is over";
 
 struct Failed;
 
@@ -512,6 +514,9 @@ impl<'a, 't> Parser<'a, 't> {
 
     fn binary(&mut self, lowest: u8) -> Result<Expr<'a>> {
         let mut left = self.checked(Self::unary)?;
+        if limit::step() {
+            return Err(self.fail(left.span, OUT_OF_TIME));
+        }
         let mut operators = 0;
         while let Some((precedence, operator)) = operator(self.peek().kind) {
             if precedence < lowest {
