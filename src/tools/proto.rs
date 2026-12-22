@@ -94,7 +94,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut linted = Linted::default();
     for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
-        lint_module(root, &module, &wanted)
+        Ok::<_, anyhow::Error>(lint_module(root, &module, &wanted))
     }) {
         let (run, notices) = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))??;
         super::notes(&notices);
@@ -104,15 +104,28 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-fn lint_module(
-    root: &Path,
-    module: &Module,
-    wanted: &BTreeSet<String>,
-) -> Result<(Linted, Vec<String>)> {
+fn lint_module(root: &Path, module: &Module, wanted: &BTreeSet<String>) -> (Linted, Vec<String>) {
     let folder = crate::engine::relative(root, &module.dir);
-    let input = if folder.is_empty() { "." } else { &folder };
-    let report =
-        buf::lint(&buf::Disk::new(root), input).map_err(|error| anyhow!("{input}: {error}"))?;
+    let (input, folder) = if folder.is_empty() {
+        (".", "the project")
+    } else {
+        (folder.as_str(), folder.as_str())
+    };
+    let report = match buf::lint(&buf::Disk::new(root), input) {
+        Ok(report) => report,
+        Err(reason) => {
+            let failure = FileFailure {
+                tool: "buf",
+                path: folder.to_owned(),
+                reason,
+            };
+            let linted = Linted {
+                failed: vec![failure],
+                ..Linted::default()
+            };
+            return (linted, Vec::new());
+        }
+    };
     let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
     for finding in &report.findings {
         if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
@@ -151,11 +164,6 @@ fn lint_module(
             });
         }
     }
-    let folder = if folder.is_empty() {
-        "the project"
-    } else {
-        &folder
-    };
     linted.failed.extend(
         unresolved
             .into_iter()
@@ -166,5 +174,5 @@ fn lint_module(
                 reason: format!("line {line} imports a file that is not in {folder}"),
             }),
     );
-    Ok((linted, notices))
+    (linted, notices)
 }
