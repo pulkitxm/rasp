@@ -578,6 +578,7 @@ pub(crate) struct Mode {
 
 enum FileOutcome {
     Clean,
+    Kept,
     Skipped,
     Changed(Changed),
     Failed(Failed),
@@ -807,7 +808,7 @@ pub(crate) fn run(
                 report.notes.push(stable::unsettled(&path));
                 continue;
             }
-            FileOutcome::Clean => {}
+            FileOutcome::Clean | FileOutcome::Kept => {}
             FileOutcome::Changed(changed) => report.changed.push(changed),
             FileOutcome::Failed(failed) => report.failed.push(failed),
             FileOutcome::Config(config) => {
@@ -1152,7 +1153,7 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
 
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
     if crate::keep::leaves_alone(path, text, crate::keep::Change::Layout) {
-        return FileOutcome::Clean;
+        return FileOutcome::Kept;
     }
     let (added, removed) = line_changes(text, formatted);
     if mode.write

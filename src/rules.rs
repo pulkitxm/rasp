@@ -390,33 +390,39 @@ impl Places {
     }
 }
 
-fn opens_yaml_block(line: &str) -> bool {
+fn block_header(line: &str) -> Option<&str> {
     let code = line.split(" #").next().unwrap_or(line);
-    let last = code.split_whitespace().next_back().unwrap_or("");
-    !code.trim_start().starts_with('#')
+    let last = code.split_whitespace().next_back()?;
+    let is_header = !code.trim_start().starts_with('#')
         && last.starts_with(['|', '>'])
         && last
             .chars()
             .skip(1)
-            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-'))
+            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-'));
+    is_header.then_some(last)
 }
 
 pub(crate) fn yaml_blocks(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut blocks = Vec::new();
-    let mut open: Option<(usize, usize)> = None;
+    let mut open: Option<(usize, Option<usize>)> = None;
     let mut offset = 0;
+    let mut above = 0;
     for line in text.split_inclusive('\n') {
         let mut rest = line.trim_start_matches(' ');
         let indent = line.len() - rest.len();
+        let blank = line.trim().is_empty();
         if let Some((start, parent)) = open
-            && !line.trim().is_empty()
-            && indent <= parent
+            && !blank
+            && parent.map_or_else(
+                || line.starts_with("---") || line.starts_with("..."),
+                |parent| indent <= parent,
+            )
         {
             blocks.push(start..offset);
             open = None;
         }
         offset += line.len();
-        if open.is_none() && opens_yaml_block(line) {
+        if open.is_none() && block_header(line).is_some() {
             let mut parent = indent;
             while let Some(item) = rest.strip_prefix("- ").map(str::trim_start)
                 && !item.starts_with(['|', '>'])
@@ -424,7 +430,18 @@ pub(crate) fn yaml_blocks(text: &str) -> Vec<std::ops::Range<usize>> {
                 parent += rest.len() - item.len();
                 rest = item;
             }
+            let keyless = rest.starts_with(['!', '&', '|', '>']);
+            let parent = if line.starts_with("--- ") || keyless && indent == 0 {
+                None
+            } else if keyless && above < indent {
+                Some(above)
+            } else {
+                Some(parent)
+            };
             open = Some((offset, parent));
+        }
+        if !blank && open.is_none() {
+            above = indent;
         }
     }
     blocks.extend(open.map(|(start, _)| start..text.len()));
@@ -904,29 +921,31 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let chomping = || chomping_of_last_yaml_block(ctx);
-    let (finding, replacement, is_value) = if text.ends_with('\n') {
-        let trimmed = text.trim_end_matches(['\n', '\r']);
-        let newline = if text.ends_with("\r\n") { "\r\n" } else { "\n" };
-        if has_extension(ctx, PATCHES)
-            || trimmed.is_empty()
-            || text.len() - trimmed.len() <= newline.len()
-        {
+    let blank = |c: char| matches!(c, '\n' | '\r' | ' ' | '\t');
+    let last_line = text.rfind('\n').map_or(0, |at| at + 1);
+    let ends_blank = last_line > 0 && text.get(last_line..).unwrap_or("").trim().is_empty();
+    let (finding, replacement, is_value) = if ends_blank {
+        let trimmed = text.trim_end_matches(blank);
+        let tail = text.get(trimmed.len()..).unwrap_or("");
+        let newline = if tail.contains("\r\n") { "\r\n" } else { "\n" };
+        let lines = memchr::memchr_iter(b'\n', tail.as_bytes()).count();
+        let ends = text.ends_with('\n');
+        if has_extension(ctx, PATCHES) || trimmed.is_empty() || ends && lines <= 1 {
             return;
         }
-        let finding = Finding::new(
-            trimmed.len(),
-            text.len(),
-            "extra blank lines at end of file",
-        );
+        let start = trimmed.len() + tail.find(['\r', '\n']).unwrap_or(0);
+        let message = if ends {
+            "extra blank lines at end of file"
+        } else {
+            "missing final newline"
+        };
+        let finding = Finding::new(start, text.len(), message);
         (finding, newline, chomping() == Some("+"))
     } else {
         let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let finding = Finding::new(text.len(), text.len(), "missing final newline");
-        (
-            finding,
-            newline,
-            chomping().is_some_and(|chomping| chomping != "-"),
-        )
+        let is_value = chomping().is_some_and(|chomping| chomping != "-");
+        (finding, newline, is_value)
     };
     let literals = Literals::find(ctx.path, text);
     out.push(if is_value {

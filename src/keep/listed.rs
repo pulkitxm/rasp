@@ -50,7 +50,7 @@ static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new("(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{64}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=)(?:$|[^0-9A-Za-z])").ok()
+    Regex::new("(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{64}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=|sha256=[0-9A-Za-z_-]{43})(?:$|[^0-9A-Za-z])").ok()
 });
 
 pub(super) fn is_list(name: &str) -> bool {
@@ -154,6 +154,9 @@ fn folder(dir: &Path) -> Listed {
             if may_list_files(&name) {
                 found.lists.extend(list(&entry.path()));
             }
+            if name.ends_with(".dist-info") {
+                found.lists.extend(list(&entry.path().join("RECORD")));
+            }
             found.top |= name == ".git";
             _ = found.names.insert(name);
         }
@@ -191,8 +194,11 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
     for dir in path.ancestors().skip(1).take(depth) {
         let folder = folder(dir);
         if !folder.lists.is_empty() {
-            let rel = crate::engine::relative(dir, &path);
-            if folder.lists.iter().any(|list| list.contains(&rel)) {
+            let named = dir.ancestors().take(DEPTH_WITHOUT_GIT).any(|dir| {
+                let rel = crate::engine::relative(dir, &path);
+                folder.lists.iter().any(|list| list.contains(&rel))
+            });
+            if named {
                 return Some(Keep::Listed);
             }
         }

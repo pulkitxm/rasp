@@ -394,3 +394,64 @@ fn the_server_sees_a_checksum_file_that_appears() {
         "{answer}"
     );
 }
+
+#[test]
+fn a_cached_answer_of_fmt_follows_the_checksum_file() {
+    let sums = format!("{HEX}  a.js\n");
+    let dir = project(&[("a.js", "const a   = 1\n"), ("SHA256SUMS", &sums)]);
+    let check = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check"])
+            .current_dir(dir.path())
+            .env("RASP_CACHE_DIR", dir.path().join(".git/cache"))
+            .output()
+            .unwrap();
+        (output.status.code(), text(&output))
+    };
+    for _ in 0..2 {
+        let (code, said) = check();
+        assert_eq!(code, Some(0), "{said}");
+        assert!(said.contains("listed in a checksum file: a.js"), "{said}");
+    }
+    std::fs::remove_file(dir.path().join("SHA256SUMS")).unwrap();
+    let (code, said) = check();
+    assert_eq!(code, Some(1), "{said}");
+}
+
+#[test]
+fn blank_lines_at_the_end_go_in_one_run() {
+    let ends = [
+        "int a;\n\t\n",
+        "int a;\n\t",
+        "int a;\n \n\n  ",
+        "int a;  \n",
+    ];
+    for source in ends {
+        let dir = project(&[("a.c", source)]);
+        let output = rasp(dir.path(), &["check", "--fix"]);
+        assert_eq!(read(dir.path(), "a.c"), "int a;\n", "{source:?}");
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    }
+}
+
+#[test]
+fn python_from_stdin_is_kept_like_the_file() {
+    use std::io::Write;
+
+    let dir = project(&[]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filepath", "tests/golden/a.py"])
+        .current_dir(dir.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"a   =  1\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "a   =  1\n");
+}

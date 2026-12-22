@@ -130,7 +130,17 @@ fn format_source_code(
     };
 
     // Format the source.
-    let formatted = format_source(&source_kind, path, settings, range)?;
+    let formatted = match format_source(&source_kind, path, settings, range)? {
+        FormattedSource::Formatted(_)
+            if path.is_some_and(|path| {
+                let layout = rasp_write::Change::Layout;
+                rasp_write::is_kept(path, source_kind.source_code(), layout)
+            }) =>
+        {
+            FormattedSource::Unchanged
+        }
+        formatted => formatted,
+    };
 
     match &formatted {
         FormattedSource::Formatted(formatted) => match mode {

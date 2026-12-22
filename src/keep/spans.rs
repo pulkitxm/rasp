@@ -88,11 +88,8 @@ fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usi
             from = start + open.len();
             let rest = text.get(start..).unwrap_or("");
             if let Some(after) = rest.strip_prefix(SIGNED) {
-                let Some(at) = find_from(text, from, SIGNED_END) else {
-                    from = start + SIGNED.len();
-                    continue;
-                };
-                if after.starts_with(['\n', '\r']) {
+                let end = find_from(text, from, SIGNED_END);
+                if let Some(at) = end.filter(|_| after.starts_with(['\n', '\r'])) {
                     signed.push(start..at + SIGNED_END.len());
                 }
                 continue;

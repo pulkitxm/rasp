@@ -955,8 +955,14 @@ pub(crate) fn fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fi
     }
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
+    let end = found
+        .iter()
+        .find(|(rule, _, _)| rule == "final-newline")
+        .and_then(|(_, _, finding)| finding.fix.as_ref())
+        .map_or(usize::MAX, |fix| fix.start);
     found
         .iter()
+        .filter(|(rule, _, finding)| finding.start < end || rule == "final-newline")
         .filter(|(rule, _, finding)| {
             let (line, _) = index.position(text, finding.start);
             !is_suppressed(&suppressed, line, rule)

@@ -1,7 +1,9 @@
 mod listed;
 mod literals;
+mod scanner;
 mod spans;
 
+use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -123,11 +125,15 @@ pub(crate) fn guard(rel: &str, text: &str, found: &mut [&mut Finding]) {
 }
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
+static ABOVE: OnceLock<String> = OnceLock::new();
 static HUSHED: AtomicBool = AtomicBool::new(false);
 static LEFT: Mutex<BTreeSet<(Keep, String)>> = Mutex::new(BTreeSet::new());
 
 pub(crate) fn start(root: &Path) {
-    drop(ROOT.set(root.to_path_buf()));
+    if ROOT.set(root.to_path_buf()).is_ok() {
+        let top = root.ancestors().find(|dir| dir.join(".git").exists());
+        drop(ABOVE.set(top.map_or_default(|top| relative(top, root))));
+    }
     rasp_write::keep_with(leaves_alone);
 }
 
@@ -301,7 +307,11 @@ fn named(rel: &str) -> Option<Keep> {
     {
         return Some(Keep::Recorded);
     }
-    is_licence(&name, ext).then_some(Keep::Licence)
+    let loud = rel
+        .rsplit('/')
+        .next()
+        .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
+    is_licence(&name, ext, loud).then_some(Keep::Licence)
 }
 
 fn is_dotenv(name: &str) -> bool {
@@ -314,7 +324,7 @@ fn is_dotenv(name: &str) -> bool {
     })
 }
 
-fn is_licence(name: &str, ext: &str) -> bool {
+fn is_licence(name: &str, ext: &str, loud: bool) -> bool {
     const NAMES: &[&str] = &[
         "license",
         "licenses",
@@ -331,11 +341,11 @@ fn is_licence(name: &str, ext: &str) -> bool {
     ];
     let stem = name.strip_suffix(ext).unwrap_or(name).trim_end_matches('.');
     let known = NAMES.iter().any(|known| {
-        name.strip_prefix(known)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-', '_']))
-            || stem
-                .strip_suffix(known)
-                .is_some_and(|rest| rest.ends_with(['.', '-', '_']))
+        name.strip_prefix(known).is_some_and(|rest| {
+            rest.is_empty() || rest.starts_with('.') || loud && rest.starts_with(['-', '_'])
+        }) || stem
+            .strip_suffix(known)
+            .is_some_and(|rest| rest.ends_with(['.', '-', '_']))
     });
     known && (Lang::detect(name) == Lang::Text || matches!(ext, "md" | "markdown" | "html" | "htm"))
 }
@@ -357,7 +367,11 @@ fn inside_project(rel: &str) -> &str {
 }
 
 fn placed(rel: &str) -> Option<Keep> {
-    let rel = inside_project(rel);
+    let above = ABOVE.get().map_or("", String::as_str);
+    let rel = match inside_project(rel) {
+        inside if above.is_empty() || Path::new(rel).is_absolute() => Cow::Borrowed(inside),
+        inside => Cow::Owned(format!("{above}/{inside}")),
+    };
     let (folders, name) = rel.rsplit_once('/')?;
     let folders: Vec<&str> = folders.split('/').collect();
     let within = |names: &[&str]| {
@@ -444,7 +458,11 @@ fn holds(text: &str, needle: &str) -> bool {
 
 fn marked(rel: &str, text: &str) -> Option<Keep> {
     let start = text.trim_start_matches(['\u{feff}', '\n', '\r', ' ']);
-    if start.starts_with("$ANSIBLE_VAULT;")
+    let first = start
+        .lines()
+        .find(|line| !matches!(line.trim(), "" | "---") && !line.starts_with('#'))
+        .unwrap_or("");
+    if first.starts_with("$ANSIBLE_VAULT;")
         || start.starts_with("age-encryption.org/")
         || start.starts_with("-----BEGIN AGE ENCRYPTED FILE-----")
         || start.starts_with("-----BEGIN PGP MESSAGE-----")

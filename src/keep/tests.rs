@@ -104,6 +104,11 @@ fn content_says_what_a_file_is() {
         ),
         ("a.bin.txt", "age-encryption.org/v1\n", Keep::Encrypted),
         (
+            "a.yml",
+            "---\n# note\n$ANSIBLE_VAULT;1.1;AES256\n6162\n",
+            Keep::Encrypted,
+        ),
+        (
             "a.psd1",
             "version https://git-lfs.github.com/spec/v1\noid sha256:a\n",
             Keep::Pointer,
@@ -295,6 +300,38 @@ fn blanks_that_are_part_of_a_value_are_kept() {
         ("Makefile.am", "SUBDIRS += tests~\n"),
         ("a.zig", "const a =\n  \\\\ b~\n;\n"),
         ("a.lua", "x = [[a~\n]]\n"),
+        ("a.cs", "s = @\"select \"\"N\"\"~\nfrom\";\n"),
+        ("a.sql", "COPY t (a, b) FROM stdin;\n2~\n\\.\n"),
+        ("a.sql", "create function f() as $body$ a~\n$body$;\n"),
+        ("a.go", "var a = `\\`\nvar b = `one~\ntwo`\n"),
+        ("a.yml", "a:\n  !Sub |\n  one~\n  two\n"),
+        ("a.yml", "--- |\none~\ntwo\n"),
+        ("a.rb", "x = %(a~\nb)\n"),
+        ("a.rb", "x = %q{a {b}~\nb}\n"),
+        ("a.rb", "x = /'/\ny = 'a~\nb'\n"),
+        ("a.pl", "s/'//g;\nmy $x = q{a~\nb};\n"),
+        (
+            "a.sh",
+            "IFS=$'\\n'\nT=$'\\t'\nx='one~\ntwo'\n# don't stop\n",
+        ),
+        ("a.sh", "printf %s \"$(printf \"one~\ntwo\")\"\n"),
+        ("a.sh", "x=\"$(cat <<EOF\na~\nb\nEOF\n)\"\n"),
+        ("a.sh", "cat <<'---'\na~\n---\n"),
+        ("a.sh", "cat <<-EOF\n  EOF\n\ta~\n\tEOF\n"),
+        ("script/build", "#!/usr/bin/env bash\nx='a~\nb'\n"),
+        ("Jenkinsfile", "sh '''a~\nb'''\n"),
+        (
+            "a.gradle",
+            "exclude 'META-INF/*.txt'\nx = '''one~\ntwo'''\n",
+        ),
+        ("a.inc", "<?php\n$x = 'one~\ntwo';\n"),
+        ("a.html", "<script>\nlet a = `b~\n`;\n</script>\n"),
+        ("a.cpp", "x = R\"(\")\";\ny = R\"x(a~\nb)x\";\n"),
+        ("a.toml", "a = '''\\'''\nb = '''c~\nd'''\n"),
+        ("a.nix", "a = ''b ''${c}~\nd'';\n"),
+        ("a.ps1", "$a = \"`\"b~\nc\"\n"),
+        ("a.ex", "a = \"b~\nc\"\n"),
+        ("a.xsl", "<xsl:text>~\n</xsl:text>\n"),
         ("a.clj", "(def a \"b~\nc\")\n"),
         ("a.html", "<pre>\na~\n</pre>\n"),
         ("a.vue", "<template>\n<pre>\na~\n</pre>\n</template>\n"),
@@ -317,6 +354,14 @@ fn blanks_that_mean_nothing_are_not_kept() {
         ("a.js", "x = `a${b~\n}`;\n"),
         ("a.sh", "cat <<EOF\na\nEOF\necho~\n"),
         ("a.sh", "# don't~\necho\n"),
+        ("a.sh", "IFS=$'\\n'\necho~\n"),
+        ("a.sh", "grep x <<< \"hello\"\necho~\n"),
+        ("a.sh", "x=$((1 << N))\necho~\n"),
+        ("a.sh", "x=\"$(cat <<EOF\na\nEOF\n)\"\necho~\n"),
+        ("a.pl", "for (@a) { s/'//g; }\ngo();~\n"),
+        ("a.pl", "=pod\n\ndon't\n\n=cut\n\ngo();~\n"),
+        ("a.pl", "$x{q} = $#y;\ngo();~\n"),
+        ("a.rb", "a = b % (c)\nd = 'e'~\n"),
         ("a.sh", "echo $#~\n"),
         ("a.rb", "x << y~\n"),
         ("a.rb", "x << \"y\"~\nz\n"),
@@ -337,6 +382,54 @@ fn blanks_that_mean_nothing_are_not_kept() {
     ] {
         assert!(!keeps(rel, text), "{rel}: {text}");
     }
+}
+
+#[test]
+fn a_file_may_end_right_after_a_string() {
+    let keeps_end = |rel: &str, text: &str| Literals::find(rel, text).keeps_end(text);
+    for (rel, text) in [
+        ("a.sh", "echo \"done\""),
+        ("a.rb", "puts 'x'"),
+        ("a.js", "import 'a'"),
+        ("a.c", "#include \"a.h\""),
+        ("a.sql", "select 'a'"),
+        ("Makefile", "X = 1"),
+        ("a.xml", "<a>b</a>"),
+        ("a.sh", "cat <<EOF\na\nEOF"),
+    ] {
+        assert!(!keeps_end(rel, text), "{rel}: {text}");
+    }
+    for (rel, text) in [
+        ("a.php", "<?php a(); ?>\n<p>b</p>"),
+        ("a.rb", "a\n__END__\nb"),
+        ("a.sh", "cat <<EOF\na"),
+        ("a.unknown", "a"),
+    ] {
+        assert!(keeps_end(rel, text), "{rel}: {text}");
+    }
+}
+
+#[test]
+fn large_files_are_read_once() {
+    let many = |part: &str, times: usize| part.repeat(times);
+    let started = std::time::Instant::now();
+    for (rel, text) in [
+        ("a.xml", format!("<a>\n{}</a>\n", many("  \n", 50_000))),
+        ("a.rb", many("out << foo\n", 50_000)),
+        ("a.txt", many("-----BEGIN one\n", 50_000)),
+        ("a.txt", many("-----BEGIN A-----\n", 50_000)),
+        ("a.txt", many("begin 644 one\n", 50_000)),
+        ("a.html", many("<pre <![CDATA[x]]>  \n", 20_000)),
+        ("a.js", many("`${", 50_000)),
+        ("a.sh", many("\"$(", 50_000)),
+    ] {
+        let literals = Literals::find(rel, &text);
+        for at in memchr::memchr_iter(b'\n', text.as_bytes()) {
+            _ = literals.keeps_blank(&text, at);
+        }
+        _ = Spans::find(&text).opaque(0, 1);
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
 }
 
 #[test]

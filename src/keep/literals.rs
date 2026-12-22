@@ -1,26 +1,32 @@
-use std::cell::OnceCell;
-use std::collections::HashSet;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::scanner::scan;
 use crate::comments;
 use crate::lang::Lang;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Inside {
+    Escapes,
+    Doubled,
+    Nothing,
+}
+
 #[derive(Debug, Clone, Copy)]
-struct Quote {
-    open: &'static str,
-    close: &'static str,
-    escapes: bool,
+pub(super) struct Quote {
+    pub(super) open: &'static str,
+    pub(super) close: &'static str,
+    pub(super) inside: Inside,
 }
 
 const fn quote(mark: &'static str) -> Quote {
     Quote {
         open: mark,
         close: mark,
-        escapes: true,
+        inside: Inside::Escapes,
     }
 }
 
@@ -28,41 +34,58 @@ const fn raw(open: &'static str, close: &'static str) -> Quote {
     Quote {
         open,
         close,
-        escapes: false,
+        inside: Inside::Nothing,
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent per-language syntax switches"
-)]
-struct Grammar {
-    line_comments: &'static [&'static str],
-    block_comments: &'static [(&'static str, &'static str)],
-    long: &'static [Quote],
-    short: &'static [u8],
-    chars: bool,
-    spaced_hash: bool,
-    heredocs: bool,
-    shifts: bool,
-    inline_html: bool,
+const fn verbatim(open: &'static str) -> Quote {
+    Quote {
+        open,
+        close: "\"",
+        inside: Inside::Doubled,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Dialect {
+    Plain,
+    Shell,
+    Ruby,
+    Perl,
+    Php,
+    Sql,
+    Cpp,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Grammar {
+    pub(super) line_comments: &'static [&'static str],
+    pub(super) block_comments: &'static [(&'static str, &'static str)],
+    pub(super) long: &'static [Quote],
+    pub(super) short: &'static [u8],
+    pub(super) escape: u8,
+    pub(super) chars: bool,
+    pub(super) spaced_hash: bool,
+    pub(super) heredocs: bool,
+    pub(super) dialect: Dialect,
 }
 
 const SLASHES: &[(&str, &str)] = &[("/*", "*/")];
 const DOUBLE_TRIPLE: &[Quote] = &[quote("\"\"\"")];
+const RAW_TRIPLE: &[Quote] = &[raw("\"\"\"", "\"\"\"")];
 const TRIPLES: &[Quote] = &[quote("\"\"\""), quote("'''")];
+const TRIPLES_AND_DOUBLE: &[Quote] = &[quote("\"\"\""), quote("'''"), quote("\"")];
 
 const BRACED: Grammar = Grammar {
     line_comments: &["//"],
     block_comments: SLASHES,
     long: DOUBLE_TRIPLE,
     short: b"\"",
+    escape: b'\\',
     chars: true,
     spaced_hash: false,
     heredocs: false,
-    shifts: false,
-    inline_html: false,
+    dialect: Dialect::Plain,
 };
 const PYTHON: Grammar = Grammar {
     line_comments: &["#"],
@@ -70,32 +93,53 @@ const PYTHON: Grammar = Grammar {
     long: TRIPLES,
     short: b"\"'",
     chars: false,
-    spaced_hash: false,
-    heredocs: false,
-    shifts: false,
-    inline_html: false,
+    ..BRACED
+};
+const SCRIPTED: Grammar = Grammar {
+    long: TRIPLES_AND_DOUBLE,
+    short: b"'",
+    ..PYTHON
+};
+const GROOVY: Grammar = Grammar {
+    long: TRIPLES,
+    short: b"\"'",
+    chars: false,
+    ..BRACED
 };
 const SHELL: Grammar = Grammar {
-    line_comments: &["#"],
-    block_comments: &[],
-    long: &[quote("$'"), raw("'", "'"), quote("\"")],
+    long: &[
+        Quote {
+            open: "$'",
+            close: "'",
+            inside: Inside::Escapes,
+        },
+        raw("'", "'"),
+        quote("\""),
+    ],
     short: b"",
-    chars: false,
     spaced_hash: true,
     heredocs: true,
-    shifts: false,
-    inline_html: false,
+    dialect: Dialect::Shell,
+    ..PYTHON
 };
 const RUBY: Grammar = Grammar {
-    line_comments: &["#"],
     block_comments: &[("\n=begin", "\n=end")],
     long: &[quote("'"), quote("\""), quote("`")],
-    short: b"",
-    chars: false,
-    spaced_hash: true,
-    heredocs: true,
-    shifts: true,
-    inline_html: false,
+    dialect: Dialect::Ruby,
+    ..SHELL
+};
+const PERL: Grammar = Grammar {
+    block_comments: &[
+        ("\n=pod", "\n=cut"),
+        ("\n=head", "\n=cut"),
+        ("\n=over", "\n=cut"),
+        ("\n=item", "\n=cut"),
+        ("\n=begin", "\n=cut"),
+        ("\n=for", "\n=cut"),
+        ("\n=encoding", "\n=cut"),
+    ],
+    dialect: Dialect::Perl,
+    ..RUBY
 };
 const LISP: Grammar = Grammar {
     line_comments: &[";"],
@@ -103,27 +147,28 @@ const LISP: Grammar = Grammar {
     long: &[quote("\"")],
     short: b"",
     chars: false,
-    spaced_hash: false,
-    heredocs: false,
-    shifts: false,
-    inline_html: false,
+    ..BRACED
 };
 
 fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
     Some(match lang {
-        Lang::Java | Lang::Kotlin | Lang::Swift => BRACED,
+        Lang::Java | Lang::Swift => BRACED,
+        Lang::Kotlin => Grammar {
+            long: RAW_TRIPLE,
+            ..BRACED
+        },
         Lang::C | Lang::Cpp => Grammar {
-            long: const { &[quote("\"")] },
-            short: b"",
+            long: &[],
+            dialect: Dialect::Cpp,
             ..BRACED
         },
         Lang::CSharp => Grammar {
             long: const {
                 &[
-                    quote("\"\"\""),
-                    raw("@$\"", "\""),
-                    raw("$@\"", "\""),
-                    raw("@\"", "\""),
+                    raw("\"\"\"", "\"\"\""),
+                    verbatim("@$\""),
+                    verbatim("$@\""),
+                    verbatim("@\""),
                 ]
             },
             ..BRACED
@@ -131,9 +176,8 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
         Lang::Php => Grammar {
             line_comments: &["//", "#"],
             block_comments: SLASHES,
-            chars: false,
             spaced_hash: false,
-            inline_html: true,
+            dialect: Dialect::Php,
             ..RUBY
         },
         Lang::Ruby => RUBY,
@@ -142,12 +186,14 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
             block_comments: &[("<#", "#>")],
             long: const {
                 &[
-                    raw("@\"", "\"@"),
-                    raw("@'", "'@"),
-                    raw("\"", "\""),
+                    raw("@\"", "\n\"@"),
+                    raw("@'", "\n'@"),
+                    quote("\""),
                     raw("'", "'"),
                 ]
             },
+            short: b"",
+            escape: b'`',
             ..PYTHON
         },
         Lang::Terraform => Grammar {
@@ -164,24 +210,22 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
             short: b"",
             ..PYTHON
         },
-        Lang::Toml | Lang::Python => PYTHON,
+        Lang::Toml => Grammar {
+            long: const { &[quote("\"\"\""), raw("'''", "'''")] },
+            ..PYTHON
+        },
+        Lang::Python => PYTHON,
         Lang::Sql => Grammar {
             line_comments: &["--"],
-            block_comments: SLASHES,
-            long: const {
-                &[
-                    raw("$$", "$$"),
-                    raw("'", "'"),
-                    raw("\"", "\""),
-                    raw("`", "`"),
-                ]
-            },
+            long: const { &[raw("'", "'"), raw("\"", "\""), raw("`", "`")] },
             short: b"",
+            chars: false,
+            dialect: Dialect::Sql,
             ..BRACED
         },
         Lang::Dockerfile => Grammar {
             long: &[],
-            short: b"",
+            spaced_hash: true,
             heredocs: true,
             ..PYTHON
         },
@@ -192,14 +236,27 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
 
 fn other(ext: &str) -> Option<Grammar> {
     Some(match ext {
-        "scala" | "sc" | "sbt" | "groovy" | "gradle" | "dart" | "fs" | "fsx" | "cr" => Grammar {
-            long: TRIPLES,
+        "groovy" | "gradle" | "dart" => GROOVY,
+        "fs" | "fsx" | "cr" => Grammar {
+            long: TRIPLES_AND_DOUBLE,
+            short: b"",
             ..BRACED
         },
-        "ex" | "exs" | "jl" | "nim" | "coffee" | "bzl" | "bazel" | "star" | "pyx" | "pxd"
-        | "pyw" | "gd" => PYTHON,
-        "mm" | "m" | "cu" | "cuh" | "inc" | "inl" | "ino" | "ixx" | "hxx" | "d" => Grammar {
-            long: const { &[quote("\"")] },
+        "scala" | "sc" | "sbt" => Grammar {
+            long: RAW_TRIPLE,
+            ..BRACED
+        },
+        "ex" | "exs" | "jl" | "coffee" | "gd" => SCRIPTED,
+        "nim" | "bzl" | "bazel" | "star" | "pyx" | "pxd" | "pyw" | "graphql" | "gql" | "just" => {
+            PYTHON
+        }
+        "mm" | "m" | "cu" | "cuh" | "inl" | "ino" | "ixx" | "hxx" => Grammar {
+            long: &[],
+            dialect: Dialect::Cpp,
+            ..BRACED
+        },
+        "inc" | "d" => Grammar {
+            long: const { &[quote("\""), raw("`", "`")] },
             short: b"",
             ..BRACED
         },
@@ -211,19 +268,33 @@ fn other(ext: &str) -> Option<Grammar> {
                     raw("[=[", "]=]"),
                     raw("[==[", "]==]"),
                     raw("[===[", "]===]"),
+                    raw("[====[", "]====]"),
                 ]
             },
             ..PYTHON
         },
         "cmake" => Grammar {
-            long: const { &[raw("[[", "]]"), raw("[=[", "]=]"), quote("\"")] },
+            long: const {
+                &[
+                    raw("[[", "]]"),
+                    raw("[=[", "]=]"),
+                    raw("[==[", "]==]"),
+                    raw("[===[", "]===]"),
+                    raw("[====[", "]====]"),
+                    quote("\""),
+                ]
+            },
             short: b"",
             ..PYTHON
         },
         "clj" | "cljs" | "cljc" | "edn" | "el" | "lisp" | "cl" | "scm" | "ss" | "rkt" => LISP,
-        "r" | "pl" | "pm" | "t" | "tcl" | "cgi" | "gemspec" | "podspec" | "ru" | "thor"
-        | "jbuilder" | "rbw" => RUBY,
+        "r" | "pl" | "pm" | "t" | "tcl" | "cgi" => PERL,
+        "gemspec" | "podspec" | "ru" | "thor" | "jbuilder" | "rbw" => RUBY,
         "awk" | "jq" | "bats" | "ksh" | "csh" | "tcsh" => SHELL,
+        "vb" | "gv" | "dot" => Grammar {
+            line_comments: &[],
+            ..LISP
+        },
         "ml" | "mli" | "hs" => Grammar {
             line_comments: &[],
             block_comments: &[("(*", "*)"), ("{-", "-}")],
@@ -452,7 +523,14 @@ fn language(rel: &str, text: &str) -> (Lang, String) {
         .rsplit_once('.')
         .map_or_default(|(_, ext)| ext.to_owned());
     let detected = Lang::detect(rel);
-    let lang = if detected == Lang::Text {
+    if name == "jenkinsfile" {
+        return (Lang::Text, "groovy".to_owned());
+    }
+    let lang = if ext == "inc" && text.contains("<?php") {
+        Lang::Php
+    } else if let Some(lang) = shebang(text).filter(|_| ext.is_empty()) {
+        lang
+    } else if detected == Lang::Text {
         match name.as_str() {
             "gemfile" | "rakefile" | "podfile" | "fastfile" | "vagrantfile" | "brewfile"
             | "guardfile" | "capfile" | "dangerfile" | "appfile" | "berksfile" | "thorfile"
@@ -460,7 +538,6 @@ fn language(rel: &str, text: &str) -> (Lang, String) {
             "sconstruct" | "sconscript" | "build" | "workspace" | "tiltfile" | "snakefile" => {
                 Lang::Python
             }
-            "jenkinsfile" => Lang::Java,
             "pipfile" => Lang::Toml,
             _ if matches!(ext.as_str(), "mk" | "mak" | "make" | "am") => Lang::Makefile,
             _ => shebang(text).unwrap_or(detected),
@@ -549,6 +626,17 @@ impl Literals {
         if rule == Rule::Xml {
             ranges.extend(xml_content(text));
         }
+        if lang == Lang::Html {
+            ranges.extend(
+                comments::lex(text, Lang::Vue)
+                    .strings
+                    .iter()
+                    .map(|&(start, end)| start..end),
+            );
+        }
+        if lang == Lang::Sql {
+            ranges.extend(copied_rows(text));
+        }
         if matches!(lang, Lang::Ruby) || matches!(ext, "pl" | "pm" | "t") {
             ranges.extend(data_section(text));
         }
@@ -596,7 +684,7 @@ impl Literals {
     pub(crate) fn keeps_end(&self, text: &str) -> bool {
         self.lost
             || self.rule == Rule::Never
-            || self.rule != Rule::Xml && self.ranges.iter().any(|range| range.end >= text.len())
+            || self.rule != Rule::Xml && self.ranges.iter().any(|range| range.end > text.len())
     }
 
     pub(crate) fn keeps_carriage_returns(&self, rel: &str, text: &str) -> bool {
@@ -658,7 +746,7 @@ fn data_section(text: &str) -> Option<Range<usize>> {
 }
 
 static KEPT_ELEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?is)<pre\b.*?(?:</pre\s*>|\z)|<textarea\b.*?(?:</textarea\s*>|\z)|<!\[CDATA\[.*?(?:\]\]>|\z)|<(?:\w+:)?\w+\b[^<>]*\bxml:space\s*=\s*.preserve[^<>]*>[^<]*<").ok()
+    Regex::new(r"(?is)<pre\b.*?(?:</pre\s*>|\z)|<textarea\b.*?(?:</textarea\s*>|\z)|<!\[CDATA\[.*?(?:\]\]>|\z)|<xsl:text\b.*?(?:</xsl:text\s*>|\z)|<(?:\w+:)?\w+\b[^<>]*\bxml:space\s*=\s*.preserve[^<>]*>[^<]*<").ok()
 });
 
 fn kept_elements(text: &str) -> Vec<Range<usize>> {
@@ -689,6 +777,18 @@ fn xml_content(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+static COPIED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?im)^copy\b[^;]*\bfrom\s+stdin\b[^;]*;[ \t]*\r?\n(?s:.*?)(?:^\\\.\r?$|\z)").ok()
+});
+
+fn copied_rows(text: &str) -> Vec<Range<usize>> {
+    COPIED
+        .iter()
+        .flat_map(|re| re.find_iter(text))
+        .map(|found| found.range())
+        .collect()
+}
+
 static MAKE_ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?m)^ *(?:(?:export|override|private) +)*[^\s:#=]+ *(?:\+|\?|::?:?|!)?= *[^\n]*$|^[^\t\n#][^\n:=]*:[^\n=]*[?+:]?=[^\n]*$|^ *define\b(?s:.*?)(?:^ *endef\b|\z)")
         .ok()
@@ -698,9 +798,7 @@ fn make_values(text: &str) -> Vec<Range<usize>> {
     MAKE_ASSIGNMENT
         .iter()
         .flat_map(|re| re.find_iter(text))
-        .map(|found| {
-            found.start()..found.end() + usize::from(!found.as_str().ends_with(char::is_whitespace))
-        })
+        .map(|found| found.range())
         .collect()
 }
 
@@ -712,10 +810,14 @@ fn yaml_blocks(text: &str) -> Vec<Range<usize>> {
             .lines()
             .find(|line| !line.trim().is_empty())
             .map_or(0, |line| line.len() - line.trim_start_matches(' ').len());
+        let header = text.get(..block.start).unwrap_or("").lines().next_back();
+        let sized = header
+            .and_then(|line| line.rsplit(['|', '>']).next())
+            .is_some_and(|size| size.contains(|c: char| c.is_ascii_digit()));
         let mut at = block.start;
         for line in body.split_inclusive('\n') {
             let content = line.trim_end_matches(['\n', '\r']);
-            if content.len() > indent || !content.trim().is_empty() {
+            if sized || content.len() > indent || !content.trim().is_empty() {
                 kept.push(at..at + line.len());
             }
             at += line.len();
@@ -724,275 +826,7 @@ fn yaml_blocks(text: &str) -> Vec<Range<usize>> {
     kept
 }
 
-fn starts(bytes: &[u8], at: usize, mark: &str) -> bool {
-    bytes
-        .get(at..)
-        .is_some_and(|rest| rest.starts_with(mark.as_bytes()))
-}
-
-#[derive(Debug)]
-struct Heredoc {
-    word: String,
-    indented: bool,
-    maybe: bool,
-}
-
-struct Scanner<'a> {
-    text: &'a str,
-    bytes: &'a [u8],
-    grammar: Grammar,
-    found: Vec<Range<usize>>,
-    waiting: Vec<Heredoc>,
-    lines: OnceCell<HashSet<&'a str>>,
-    lost: bool,
-}
-
-fn scan(text: &str, grammar: Grammar) -> (Vec<Range<usize>>, bool) {
-    let mut scanner = Scanner {
-        text,
-        bytes: text.as_bytes(),
-        grammar,
-        found: Vec::new(),
-        waiting: Vec::new(),
-        lines: OnceCell::new(),
-        lost: false,
-    };
-    scanner.run();
-    (scanner.found, scanner.lost)
-}
-
-impl Scanner<'_> {
-    fn run(&mut self) {
-        let mut at = if self.grammar.inline_html {
-            self.inline_html(0)
-        } else {
-            0
-        };
-        while let Some(&byte) = self.bytes.get(at) {
-            at = if byte == b'\n' && !self.waiting.is_empty() {
-                self.heredoc_bodies(at + 1)
-            } else {
-                self.step(at, byte)
-            };
-        }
-    }
-
-    fn step(&mut self, at: usize, byte: u8) -> usize {
-        let grammar = self.grammar;
-        if byte == b'\\' {
-            return at + 2;
-        }
-        if grammar.inline_html && starts(self.bytes, at, "?>") {
-            return self.inline_html(at + 2);
-        }
-        if let Some(end) = self.comment(at, byte) {
-            return end;
-        }
-        if grammar.heredocs && starts(self.bytes, at, "<<") {
-            return self.heredoc(at);
-        }
-        for quote in grammar.long {
-            if starts(self.bytes, at, quote.open) {
-                return self.long(at, *quote);
-            }
-        }
-        if grammar.short.contains(&byte) {
-            return self.short(at, byte);
-        }
-        if grammar.chars && byte == b'\'' {
-            return self.character(at);
-        }
-        at + 1
-    }
-
-    fn comment(&self, at: usize, byte: u8) -> Option<usize> {
-        for (open, close) in self.grammar.block_comments {
-            if starts(self.bytes, at, open) {
-                let from = at + open.len();
-                return Some(
-                    self.bytes
-                        .get(from..)
-                        .and_then(|rest| memchr::memmem::find(rest, close.as_bytes()))
-                        .map_or(self.bytes.len(), |end| from + end + close.len()),
-                );
-            }
-        }
-        let marker = self
-            .grammar
-            .line_comments
-            .iter()
-            .any(|mark| starts(self.bytes, at, mark));
-        let alone = at == 0
-            || self
-                .bytes
-                .get(at - 1)
-                .is_some_and(|before| before.is_ascii_whitespace() || *before == b';');
-        (marker && !(self.grammar.spaced_hash && byte == b'#' && !alone)).then(|| {
-            let end = self.line_end(at);
-            let comment = self.bytes.get(at..end).unwrap_or(&[]);
-            memchr::memmem::find(comment, b"?>")
-                .filter(|_| self.grammar.inline_html)
-                .map_or(end, |close| at + close)
-        })
-    }
-
-    fn inline_html(&mut self, at: usize) -> usize {
-        let rest = self.bytes.get(at..).unwrap_or(&[]);
-        let eaten = if rest.starts_with(b"\r\n") {
-            2
-        } else {
-            usize::from(rest.starts_with(b"\n"))
-        };
-        let end = memchr::memmem::find(rest, b"<?").map_or(self.bytes.len(), |open| at + open);
-        if at > 0 && at + eaten < end {
-            self.found.push(at + eaten..end);
-        } else if at == 0 && end > 0 {
-            self.found.push(0..end);
-        }
-        end + 2
-    }
-
-    fn line_end(&self, at: usize) -> usize {
-        self.bytes
-            .get(at..)
-            .and_then(|rest| memchr::memchr(b'\n', rest))
-            .map_or(self.bytes.len(), |end| at + end)
-    }
-
-    fn long(&mut self, at: usize, quote: Quote) -> usize {
-        let mut i = at + quote.open.len();
-        while let Some(&byte) = self.bytes.get(i) {
-            if quote.escapes && byte == b'\\' {
-                i += 2;
-            } else if starts(self.bytes, i, quote.close) {
-                let end = i + quote.close.len();
-                self.found.push(at..end);
-                return end;
-            } else {
-                i += 1;
-            }
-        }
-        self.lost = true;
-        self.bytes.len()
-    }
-
-    fn short(&self, at: usize, mark: u8) -> usize {
-        let mut i = at + 1;
-        while let Some(&byte) = self.bytes.get(i) {
-            match byte {
-                b'\\' => i += 2,
-                b'\n' => return i,
-                _ if byte == mark => return i + 1,
-                _ => i += 1,
-            }
-        }
-        i
-    }
-
-    fn character(&self, at: usize) -> usize {
-        let end = if self.bytes.get(at + 1) == Some(&b'\\') {
-            at + 3
-        } else {
-            at + 2
-        };
-        if self.bytes.get(end) == Some(&b'\'') {
-            end + 1
-        } else {
-            at + 1
-        }
-    }
-
-    fn heredoc(&mut self, at: usize) -> usize {
-        let mut i = at + 2;
-        let mut indented = false;
-        while matches!(self.bytes.get(i), Some(b'<' | b'-' | b'~')) && i < at + 4 {
-            indented = true;
-            i += 1;
-        }
-        let spaced = self.bytes.get(i) == Some(&b' ');
-        while self.bytes.get(i) == Some(&b' ') {
-            i += 1;
-        }
-        let quoted = self
-            .bytes
-            .get(i)
-            .copied()
-            .filter(|byte| matches!(byte, b'\'' | b'"' | b'`' | b'\\'));
-        if quoted.is_some() {
-            i += 1;
-        }
-        let word: String = self
-            .text
-            .get(i..)
-            .unwrap_or("")
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '!' | '%' | '+'))
-            .collect();
-        let starts_word = word
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphabetic() || matches!(c, '_' | '!' | '%' | '+'));
-        if !starts_word {
-            return at + 2;
-        }
-        i += word.len();
-        if quoted.is_some_and(|mark| mark != b'\\' && self.bytes.get(i) == Some(&mark)) {
-            i += 1;
-        }
-        let maybe = spaced && self.grammar.shifts;
-        let text = self.text;
-        let lines = || text.lines().map(str::trim_start).collect();
-        if maybe && !self.lines.get_or_init(lines).contains(word.as_str()) {
-            return at + 2;
-        }
-        self.waiting.push(Heredoc {
-            word,
-            indented,
-            maybe,
-        });
-        i
-    }
-
-    fn heredoc_bodies(&mut self, from: usize) -> usize {
-        let mut at = from;
-        let inline_html = self.grammar.inline_html;
-        for heredoc in std::mem::take(&mut self.waiting) {
-            let start = at;
-            let mut closed = false;
-            while at < self.bytes.len() {
-                let end = self.line_end(at);
-                let line = self.text.get(at..end).unwrap_or("");
-                let line = if heredoc.indented {
-                    line.trim_start()
-                } else {
-                    line
-                };
-                let ends = line
-                    .strip_prefix(heredoc.word.as_str())
-                    .is_some_and(|rest| {
-                        matches!(rest, "" | "\r")
-                            || inline_html
-                                && !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
-                    });
-                if ends {
-                    closed = true;
-                    break;
-                }
-                at = end + 1;
-            }
-            if !closed && heredoc.maybe {
-                at = start;
-                continue;
-            }
-            self.found.push(start..at.min(self.bytes.len()));
-            self.lost |= !closed;
-            at = self.line_end(at.min(self.bytes.len()));
-        }
-        at
-    }
-}
-
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {
-    KEPT_ELEMENT.is_some() && MAKE_ASSIGNMENT.is_some()
+    KEPT_ELEMENT.is_some() && MAKE_ASSIGNMENT.is_some() && COPIED.is_some()
 }

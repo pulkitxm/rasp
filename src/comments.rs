@@ -67,6 +67,8 @@ impl Lexed {
     }
 }
 
+const DEEPEST_TEMPLATE: usize = 200;
+
 const CLIKE: Syntax = Syntax {
     line: &["//"],
     block_open: "/*",
@@ -223,6 +225,7 @@ fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
         found: Lexed::default(),
         end: 0,
         last: None,
+        depth: 0,
     };
     lexer.code(0, false);
     lexer.found
@@ -236,6 +239,7 @@ struct Lexer<'a> {
     found: Lexed,
     end: usize,
     last: Option<usize>,
+    depth: usize,
 }
 
 impl Lexer<'_> {
@@ -326,10 +330,12 @@ impl Lexer<'_> {
                     self.found.strings.push((segment, i + 1));
                     return i + 1;
                 }
-                b'$' if bytes.get(i + 1) == Some(&b'{') => {
+                b'$' if bytes.get(i + 1) == Some(&b'{') && self.depth < DEEPEST_TEMPLATE => {
                     self.found.strings.push((segment, i + 2));
                     self.last = Some(i + 1);
+                    self.depth += 1;
                     self.code(i + 2, true);
+                    self.depth -= 1;
                     i = self.end;
                     segment = i.saturating_sub(1);
                 }
@@ -378,7 +384,7 @@ fn is_identifier_before(bytes: &[u8], i: usize) -> bool {
 fn skip_quoted(bytes: &[u8], start: usize, quote: u8, multiline: bool) -> usize {
     let mut i = start + 1;
     while let Some(&byte) = bytes.get(i) {
-        if byte == b'\\' {
+        if byte == b'\\' && quote != b'`' {
             i += 2;
             continue;
         }
