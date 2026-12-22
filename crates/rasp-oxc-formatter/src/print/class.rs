@@ -369,19 +369,25 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                 let format_super = format_with(|f| {
                     let type_arguments = super_type_arguments;
 
+                    let leading = f.context().comments().comments_before(extends.span().start);
+                    let has_parentheses = is_assigned
+                        && !is_cast_target(extends.span(), f)
+                        && !leading.iter().any(|comment| {
+                            f.comments().is_suppression_comment(comment)
+                                || f.comments().is_type_cast_comment(comment)
+                        });
                     let format_extends = format_with(|f| {
-                        if type_arguments.is_none() && implements.is_empty() {
+                        if has_parentheses || (type_arguments.is_none() && implements.is_empty()) {
                             FormatNodeWithoutTrailingComments(&extends).fmt(f);
                         } else {
                             extends.fmt(f);
                         }
                     });
-                    if is_assigned && !is_cast_target(extends.span(), f) {
-                        let comments = f.context().comments().comments_before(extends.span().start);
+                    if has_parentheses {
                         write!(
                             f,
                             [
-                                FormatLeadingComments::Comments(comments),
+                                FormatLeadingComments::Comments(leading),
                                 group(&format_args!(
                                     if_group_breaks(&token("(")),
                                     soft_block_indent(&format_extends),
@@ -389,6 +395,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                                 ))
                             ]
                         );
+                        if type_arguments.is_some() || !implements.is_empty() {
+                            format_trailing_comments(
+                                self.span,
+                                extends.span(),
+                                extends.following_span_start(),
+                            )
+                            .fmt(f);
+                        }
                     } else {
                         format_extends.fmt(f);
                     }

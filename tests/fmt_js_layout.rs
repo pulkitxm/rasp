@@ -395,3 +395,8 @@ fn a_comment_in_a_computed_key_goes_above_the_property() {
 fn a_comment_behind_type_parameters_of_a_last_argument_stays() {
     matches_prettier("comment-behind-type-parameters.ts");
 }
+
+#[test]
+fn comments_and_ignored_code_behind_extends_of_an_assigned_class_stay() {
+    matches_prettier("assigned-class-comments.ts");
+}
