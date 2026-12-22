@@ -346,3 +346,8 @@ fn type_parameters_and_return_type_of_a_last_argument() {
 fn parentheses_around_jsx_in_keys_and_instantiations() {
     matches_prettier("jsx-parentheses-keys.tsx");
 }
+
+#[test]
+fn comments_beside_types_labels_and_properties() {
+    matches_prettier("comment-corners.ts");
+}
