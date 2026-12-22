@@ -29,8 +29,8 @@ use oxc_css_parser::{
 use oxc_formatter_core::{
     Format, SourceText, arena_cow_str,
     builders::{
-        dedent, empty_line, group, hard_line_break, if_group_breaks, indent, soft_block_indent,
-        soft_line_break, soft_line_break_or_space, space, text, token,
+        FillBuilder, dedent, empty_line, group, hard_line_break, if_group_breaks, indent,
+        soft_block_indent, soft_line_break, soft_line_break_or_space, space, text, token,
     },
     format_args,
     spec::{format_trimmed_number, normalize_string},
@@ -1325,6 +1325,7 @@ fn write_led_comma_group<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
+    let scss = matches!(f.options().variant, CssVariant::Scss);
     let upper_bound = values[values.len() - 1].span().end;
     // Grid values that break across source lines start on their own line
     // (Prettier's `didBreak` + `parts.unshift(hardline)`),
@@ -1423,6 +1424,25 @@ fn write_led_comma_group<'a>(
             let start = values[i].span().start;
             let run_end_pos = values[run_end - 1].span().end;
             let is_last_run = run_end == values.len();
+            if let [ComponentValue::SassBinaryExpression(binary)] = run
+                && values.len() > 1
+                && (i > 0 || lead.is_empty())
+                && !matches!(sep, Separator::Space)
+                && !pending.iter().any(|c| {
+                    c.span.end <= values.get(run_end).map_or(run_end_pos, |v| v.span().start)
+                        && c.span.start >= if i == 0 { start } else { values[i - 1].span().end }
+                })
+            {
+                let separator = format_with(move |f: &mut CssFormatter<'_, 'a>| match sep {
+                    Separator::Hard => write!(f, hard_line_break()),
+                    _ if ctx.no_break => write!(f, space()),
+                    _ => write!(f, soft_line_break_or_space()),
+                });
+                let head = head.filter(|_| i == 0);
+                fill_sass_binary(&mut filler, Some(&separator), head, binary, ctx, source, scss);
+                i = run_end;
+                continue;
+            }
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 if run_start == 0
                     && let Some(head) = head
@@ -2257,6 +2277,23 @@ fn write_sass_binary<'a>(
 ) {
     let source = f.context().source_text();
     let scss = matches!(f.options().variant, CssVariant::Scss);
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        let mut filler = f.fill();
+        fill_sass_binary(&mut filler, None, head, binary, ctx, source, scss);
+        filler.finish();
+    });
+    write!(f, group(&indent(&body)));
+}
+
+fn fill_sass_binary<'a>(
+    filler: &mut FillBuilder<'_, '_, 'a, CssFormatContext<'a>>,
+    lead: Option<&dyn Format<'a, CssFormatContext<'a>>>,
+    head: Option<PairHead<'_, 'a>>,
+    binary: &SassBinaryExpression<'a>,
+    ctx: ValueContext<'a>,
+    source: SourceText<'a>,
+    scss: bool,
+) {
     let mut parts = Vec::new();
     flatten_sass_binary(&binary.left, &mut parts);
     if let Some(last) = parts.last_mut() {
@@ -2264,165 +2301,163 @@ fn write_sass_binary<'a>(
     }
     flatten_sass_binary(&binary.right, &mut parts);
 
-    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        let mut filler = f.fill();
-        let mut i = 0;
-        while i < parts.len() {
-            // Merge a run while operators are tight to the next operand.
-            // `*` never merges: Prettier excludes multiplication from the tight rules (`$m*100` → `$m * 100`).
-            // Word-like operands force spaces on BOTH sides even when glued (`$a+"str"` → `$a + "str"`),
-            // so they end the run too.
-            let mut run_end = i;
-            while let Some(op) = parts[run_end].1 {
-                if matches!(op.kind, SassBinaryOperatorKind::Multiply) {
-                    break;
-                }
-                let op_span = to_span(op.span);
-                let next = &parts[run_end + 1].0;
-                let operand = &parts[run_end].0;
-                // A glued `/` stays in this run, a spaced one ends it (spaced both sides below)
-                if matches!(op.kind, SassBinaryOperatorKind::Division) {
-                    if is_slash_spaced(operand.span(), op.span, next.span()) {
-                        break;
-                    }
-                    run_end += 1;
-                    continue;
-                }
-                let next_start = next.span().start;
-                // A `+` / `-` glued after a comment, an operator, ends the run: the fill's separator
-                // is the space after it (`1 /* c */ - 2`, never the sign `1 /* c */ -2`)
-                if is_sign_glued_after_comment(operand.span().end, op_span, source) {
-                    break;
-                }
-                if matches!(op.kind, SassBinaryOperatorKind::Minus)
-                    && minus_hugs_call(op.span, next, scss)
-                {
-                    run_end += 1;
-                    continue;
-                }
-                if source.text_for(&op_span) == "+"
-                    && (is_plus_spaced(operand, next)
-                        || matches!(next, ComponentValue::SassParenthesizedExpression(_)))
-                {
-                    break;
-                }
-                if source.text_for(&op_span) == "-"
-                    && operand.span().end == op_span.start
-                    && op_span.end == next_start
-                {
-                    run_end += 1;
-                    continue;
-                }
-                if source.text_for(&op_span) == "-"
-                    && (is_word_like(operand)
-                        || is_func_like(operand)
-                        || is_word_like(next)
-                        || is_func_like(next))
-                {
-                    // An asymmetric `+`/`-` (whitespace BEFORE, glued AFTER) is a signed operand in postcss-values lexing,
-                    // Prettier keeps it glued (`$a -$b` stays `$a -$b`, NOT `$a - $b`).
-                    // It matters for the ambiguous Sass `margin: -$a -$b` list/subtraction case (dart-sass deprecates the binary reading).
-                    // Merge it into this run so no fill space lands after the operator.
-                    if operand.span().end != op_span.start && op_span.end == next_start {
-                        run_end += 1;
-                        continue;
-                    }
-                    break;
-                }
-                if op_span.end == next_start && !(is_comparison(&op.kind) && is_string(next)) {
-                    run_end += 1;
-                } else {
-                    break;
-                }
+    let mut i = 0;
+    while i < parts.len() {
+        // Merge a run while operators are tight to the next operand.
+        // `*` never merges: Prettier excludes multiplication from the tight rules (`$m*100` → `$m * 100`).
+        // Word-like operands force spaces on BOTH sides even when glued (`$a+"str"` → `$a + "str"`),
+        // so they end the run too.
+        let mut run_end = i;
+        while let Some(op) = parts[run_end].1 {
+            if matches!(op.kind, SassBinaryOperatorKind::Multiply) {
+                break;
             }
-            let run = &parts[i..=run_end];
-            let (run_start, parts_ref) = (i, &parts);
-            let logical_op = run[run.len() - 1].1.filter(|op| {
-                matches!(op.kind, SassBinaryOperatorKind::And | SassBinaryOperatorKind::Or)
-            });
-            let is_first = i == 0;
-            let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                if is_first && let Some(head) = head {
-                    write!(f, head);
+            let op_span = to_span(op.span);
+            let next = &parts[run_end + 1].0;
+            let operand = &parts[run_end].0;
+            // A glued `/` stays in this run, a spaced one ends it (spaced both sides below)
+            if matches!(op.kind, SassBinaryOperatorKind::Division) {
+                if is_slash_spaced(operand.span(), op.span, next.span()) {
+                    break;
                 }
-                for (j, (operand, op)) in run.iter().enumerate() {
-                    // A comment between the operands and operators stays there
-                    flush_value_comments(operand.span().start, f);
-                    write_component_value(operand, ctx, f);
-                    if let Some(op) = op.filter(|_| j + 1 < run.len() || logical_op.is_none()) {
-                        let op_span = to_span(op.span);
-                        let operand_end = operand.span().end;
-                        let next_start = run.get(j + 1).map(|(next, _)| next.span().start);
-                        // `op(paren)` fuses like a postcss function token,
-                        // which always gets a space before it;
-                        // word-like operands force spaces (`$a + $b` even when glued).
-                        let fuses_paren = next_start == Some(op_span.end);
-                        let op_text = source.text_for(&op_span);
-                        let wordish = match op_text {
-                            "+" => parts_ref
-                                .get(run_start + j + 1)
-                                .is_some_and(|(next, _)| is_plus_spaced(operand, next)),
-                            "-" => {
-                                !fuses_paren
-                                    && (is_word_like(operand)
-                                        || is_func_like(operand)
-                                        || run.get(j + 1).is_some_and(|(next, _)| {
-                                            is_word_like(next) || is_func_like(next)
-                                        }))
-                            }
-                            _ => is_comparison(&op.kind) && ends_word(operand),
-                        };
-                        // Only a spaced `/` ends a run (see the run-merge rule above)
-                        let division_spaces = op_text == "/" && j + 1 == run.len();
-                        if operand_end != op_span.start
-                            || wordish
-                            || division_spaces
-                            // `*` always spaces (it also ends its run above), except in a wildcard (`--text-*`)
-                            || (op_text == "*" && !is_wildcard(operand, op.span.end, source))
-                            // A glued `/` stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
-                            || (fuses_paren
-                                && !matches!(op_text, "/" | "-")
-                                && run.get(j + 1).is_some_and(|(next, _)| {
-                                    matches!(next, ComponentValue::SassParenthesizedExpression(_))
-                                }))
-                        {
-                            write!(f, " ");
-                        }
-                        write_text_with_leading_comments(op_span, f);
-                        if matches!(op.kind, SassBinaryOperatorKind::Minus)
-                            && run
-                                .get(j + 1)
-                                .is_some_and(|(next, _)| minus_hugs_call(op.span, next, scss))
-                        {
-                            write!(f, " ");
-                        }
-                    }
-                }
-            });
-            // Media feature values (`ValueContext::no_break`) are flat text and never break
-            // (Prettier's `media-value`).
-            let separator = format_with(|f: &mut CssFormatter<'_, 'a>| {
-                if ctx.no_break {
-                    write!(f, text(" "));
-                } else {
-                    write!(f, soft_line_break_or_space());
-                }
-            });
-            filler.entry(&separator, &content);
-            if let Some(op) = logical_op {
-                let op_span = to_span(op.span);
-                filler.entry(
-                    &separator,
-                    &format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                        write_text_with_leading_comments(op_span, f);
-                    }),
-                );
+                run_end += 1;
+                continue;
             }
-            i = run_end + 1;
+            let next_start = next.span().start;
+            // A `+` / `-` glued after a comment, an operator, ends the run: the fill's separator
+            // is the space after it (`1 /* c */ - 2`, never the sign `1 /* c */ -2`)
+            if is_sign_glued_after_comment(operand.span().end, op_span, source) {
+                break;
+            }
+            if matches!(op.kind, SassBinaryOperatorKind::Minus)
+                && minus_hugs_call(op.span, next, scss)
+            {
+                run_end += 1;
+                continue;
+            }
+            if source.text_for(&op_span) == "+"
+                && (is_plus_spaced(operand, next)
+                    || matches!(next, ComponentValue::SassParenthesizedExpression(_)))
+            {
+                break;
+            }
+            if source.text_for(&op_span) == "-"
+                && operand.span().end == op_span.start
+                && op_span.end == next_start
+            {
+                run_end += 1;
+                continue;
+            }
+            if source.text_for(&op_span) == "-"
+                && (is_word_like(operand)
+                    || is_func_like(operand)
+                    || is_word_like(next)
+                    || is_func_like(next))
+            {
+                // An asymmetric `+`/`-` (whitespace BEFORE, glued AFTER) is a signed operand in postcss-values lexing,
+                // Prettier keeps it glued (`$a -$b` stays `$a -$b`, NOT `$a - $b`).
+                // It matters for the ambiguous Sass `margin: -$a -$b` list/subtraction case (dart-sass deprecates the binary reading).
+                // Merge it into this run so no fill space lands after the operator.
+                if operand.span().end != op_span.start && op_span.end == next_start {
+                    run_end += 1;
+                    continue;
+                }
+                break;
+            }
+            if op_span.end == next_start && !(is_comparison(&op.kind) && is_string(next)) {
+                run_end += 1;
+            } else {
+                break;
+            }
         }
-        filler.finish();
-    });
-    write!(f, group(&indent(&body)));
+        let run = &parts[i..=run_end];
+        let (run_start, parts_ref) = (i, &parts);
+        let logical_op = run[run.len() - 1].1.filter(|op| {
+            matches!(op.kind, SassBinaryOperatorKind::And | SassBinaryOperatorKind::Or)
+        });
+        let is_first = i == 0;
+        let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            if is_first && let Some(head) = head {
+                write!(f, head);
+            }
+            for (j, (operand, op)) in run.iter().enumerate() {
+                // A comment between the operands and operators stays there
+                flush_value_comments(operand.span().start, f);
+                write_component_value(operand, ctx, f);
+                if let Some(op) = op.filter(|_| j + 1 < run.len() || logical_op.is_none()) {
+                    let op_span = to_span(op.span);
+                    let operand_end = operand.span().end;
+                    let next_start = run.get(j + 1).map(|(next, _)| next.span().start);
+                    // `op(paren)` fuses like a postcss function token,
+                    // which always gets a space before it;
+                    // word-like operands force spaces (`$a + $b` even when glued).
+                    let fuses_paren = next_start == Some(op_span.end);
+                    let op_text = source.text_for(&op_span);
+                    let wordish = match op_text {
+                        "+" => parts_ref
+                            .get(run_start + j + 1)
+                            .is_some_and(|(next, _)| is_plus_spaced(operand, next)),
+                        "-" => {
+                            !fuses_paren
+                                && (is_word_like(operand)
+                                    || is_func_like(operand)
+                                    || run.get(j + 1).is_some_and(|(next, _)| {
+                                        is_word_like(next) || is_func_like(next)
+                                    }))
+                        }
+                        _ => is_comparison(&op.kind) && ends_word(operand),
+                    };
+                    // Only a spaced `/` ends a run (see the run-merge rule above)
+                    let division_spaces = op_text == "/" && j + 1 == run.len();
+                    if operand_end != op_span.start
+                        || wordish
+                        || division_spaces
+                        // `*` always spaces (it also ends its run above), except in a wildcard (`--text-*`)
+                        || (op_text == "*" && !is_wildcard(operand, op.span.end, source))
+                        // A glued `/` stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
+                        || (fuses_paren
+                            && !matches!(op_text, "/" | "-")
+                            && run.get(j + 1).is_some_and(|(next, _)| {
+                                matches!(next, ComponentValue::SassParenthesizedExpression(_))
+                            }))
+                    {
+                        write!(f, " ");
+                    }
+                    write_text_with_leading_comments(op_span, f);
+                    if matches!(op.kind, SassBinaryOperatorKind::Minus)
+                        && run
+                            .get(j + 1)
+                            .is_some_and(|(next, _)| minus_hugs_call(op.span, next, scss))
+                    {
+                        write!(f, " ");
+                    }
+                }
+            }
+        });
+        // Media feature values (`ValueContext::no_break`) are flat text and never break
+        // (Prettier's `media-value`).
+        let separator = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            if ctx.no_break {
+                write!(f, text(" "));
+            } else {
+                write!(f, soft_line_break_or_space());
+            }
+        });
+        match lead {
+            Some(lead) if is_first => filler.entry(lead, &content),
+            _ => filler.entry(&separator, &content),
+        };
+        if let Some(op) = logical_op {
+            let op_span = to_span(op.span);
+            filler.entry(
+                &separator,
+                &format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    write_text_with_leading_comments(op_span, f);
+                }),
+            );
+        }
+        i = run_end + 1;
+    }
 }
 
 fn minus_hugs_call(
