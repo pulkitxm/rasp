@@ -307,11 +307,17 @@ fn prepared(root: &Path, options: &JavaLint) -> Result<Prepared> {
 
 const GOOGLE: &str = "/google_checks.xml";
 const SUN: &str = "/sun_checks.xml";
-const SUPPRESSIONS: [&str; 2] = [
+const GOOGLE_SUPPRESSIONS: [&str; 2] = [
     "checkstyle-suppressions.xml",
     "checkstyle-xpath-suppressions.xml",
 ];
 const QUICKSTART: &str = "rulesets/java/quickstart.xml";
+
+fn google_suppressions(root: &Path) -> Option<&'static str> {
+    GOOGLE_SUPPRESSIONS
+        .into_iter()
+        .find(|name| root.join(name).is_file())
+}
 
 enum Rules {
     Google,
@@ -331,11 +337,7 @@ enum Choice {
 fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
     let prepared = prepared(root, options)?;
     let rules = match (options.engine, prepared.config.as_str()) {
-        (Engine::Checkstyle, GOOGLE)
-            if SUPPRESSIONS.iter().any(|name| root.join(name).is_file()) =>
-        {
-            Err(vec!["SuppressionFilter with the Google style".to_owned()])
-        }
+        (Engine::Checkstyle, GOOGLE) if google_suppressions(root).is_some() => Err(Vec::new()),
         (Engine::Checkstyle, GOOGLE) => Ok(Rules::Google),
         (Engine::Pmd, QUICKSTART) => Ok(Rules::Quickstart),
         (Engine::Checkstyle, _) => checkstyle_rules(root, &prepared).map(Rules::Checkstyle),
@@ -394,7 +396,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     if super::kotlin::java().is_none() {
         return Ok(Linted::default());
     }
-    let name = crate::engine::relative(root, &rules.source);
+    let name = if rules.config == GOOGLE {
+        google_suppressions(root).unwrap_or(GOOGLE).to_owned()
+    } else {
+        crate::engine::relative(root, &rules.source)
+    };
     super::java_rules::note(options.engine, &name, &missing);
     let chunks: Vec<Vec<String>> = files
         .chunks(256)

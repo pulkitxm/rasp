@@ -592,6 +592,33 @@ const OLD_RULES: &str = r#"<?xml version="1.0"?>
 "#;
 
 #[test]
+fn suppression_files_of_the_google_style_count() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
+        return;
+    };
+    let (_dir, root) = demo(None);
+    let files: Vec<String> = FILES.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let all = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
+    let xpath = r#"<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC "-//Checkstyle//DTD SuppressionXpathFilter Experimental Configuration 1.2//EN" "https://checkstyle.org/dtds/suppressions_1_2_xpath_experimental.dtd">
+<suppressions>
+  <suppress-xpath checks="Indentation" files="Box\.java" query="//*"/>
+</suppressions>
+"#;
+    let plain = NAMED_SUPPRESSIONS.replace("MemberName", "Indentation");
+    for (name, text) in [
+        ("checkstyle-suppressions.xml", plain.as_str()),
+        ("checkstyle-xpath-suppressions.xml", xpath),
+    ] {
+        write(&root, &[(name, text)]);
+        let want = checkstyle(&official, &root, "/google_checks.xml", &files);
+        assert!(want.len() < all.len(), "{name}");
+        assert_same(&rasp_findings(&root, &official.java, "checkstyle/"), &want);
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+}
+
+#[test]
 fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
@@ -737,20 +764,4 @@ fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
             "checkstyle/EmptyBlock".to_owned()
         )])
     );
-}
-
-#[test]
-fn the_google_style_reads_the_suppressions_of_the_project() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
-        return;
-    };
-    let (_dir, root) = demo(None);
-    let all = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
-    let quiet = NAMED_SUPPRESSIONS.replace("MemberName", ".*");
-    write(&root, &[("checkstyle-suppressions.xml", &quiet)]);
-    let rest = rasp_findings(&root, &java, "checkstyle/");
-    let (hidden, shown): (Vec<Key>, Vec<Key>) =
-        all.into_iter().partition(|key| key.0.ends_with("Box.java"));
-    assert!(!hidden.is_empty() && !shown.is_empty());
-    assert_eq!(rest, shown.into_iter().collect());
 }
