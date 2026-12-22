@@ -1,4 +1,5 @@
 use super::checker::{Checker, Parent, Place, Task, merged};
+use super::expressions::mark;
 use super::levels::{Levels, STEP, WRAP};
 use crate::ast::{Data, Id};
 use crate::token::{Keyword, TokenKind};
@@ -596,7 +597,7 @@ impl Checker<'_, '_> {
                 self.exact(at, &inner.plus(shift));
             }
         }
-        if self.line(self.mark(expr)) != self.line(start) {
+        if self.line(mark(self.file, expr)) != self.line(start) {
             self.nominal_after(Some(at), expr, wrap);
         }
         let parent = self.rule_parent(start, levels, &inner);

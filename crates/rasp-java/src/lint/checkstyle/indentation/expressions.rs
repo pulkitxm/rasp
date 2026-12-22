@@ -1,6 +1,7 @@
 use super::checker::{Checker, Parent, Place, Task, is_skipped, merged};
 use super::levels::{Levels, STEP, WRAP};
 use crate::ast::{Data, Id};
+use crate::lint::File;
 use crate::token::{Keyword, TokenKind};
 use std::rc::Rc;
 
@@ -462,7 +463,7 @@ impl Checker<'_, '_> {
                 self.file.data(*first),
                 Data::NewClass { .. } | Data::NewArray { .. } | Data::SwitchExpression { .. }
             )
-            && self.is_first(self.mark(*first))
+            && self.is_first(mark(self.file, *first))
         {
             for arg in args {
                 self.nominal(*arg, levels.min() + WRAP);
@@ -489,31 +490,6 @@ impl Checker<'_, '_> {
                 all.plus(STEP)
             };
             self.members(&class.members, &inner);
-        }
-    }
-
-    pub fn mark(&self, id: Id) -> u32 {
-        let after = |id: Id| {
-            self.file
-                .next(self.end(id))
-                .map_or(self.start(id), |token| token.start)
-        };
-        match self.file.data(id) {
-            Data::Binary { left, .. } => after(*left),
-            Data::Assignment { target, .. } | Data::CompoundAssignment { target, .. } => {
-                after(*target)
-            }
-            Data::Conditional { condition, .. } => after(*condition),
-            Data::Unary { expr, .. } if self.start(*expr) == self.start(id) => after(*expr),
-            Data::MemberSelect { expr, .. }
-            | Data::MemberReference { expr, .. }
-            | Data::InstanceOf { expr, .. }
-            | Data::ArrayAccess { expr, .. } => after(*expr),
-            Data::MethodInvocation { select, .. } => after(*select),
-            Data::Lambda { params, .. } => {
-                params.last().map_or(self.start(id), |last| after(*last))
-            }
-            _ => self.start(id),
         }
     }
 
@@ -656,5 +632,26 @@ impl Checker<'_, '_> {
                 self.nested(item, &parent, Place::Plain);
             }
         }
+    }
+}
+
+pub(super) fn mark(file: &File<'_>, id: Id) -> u32 {
+    let start = |id: Id| file.ast[id].start;
+    let after = |id: Id| {
+        file.next(file.ast[id].end)
+            .map_or(start(id), |token| token.start)
+    };
+    match file.data(id) {
+        Data::Binary { left, .. } => after(*left),
+        Data::Assignment { target, .. } | Data::CompoundAssignment { target, .. } => after(*target),
+        Data::Conditional { condition, .. } => after(*condition),
+        Data::Unary { expr, .. } if start(*expr) == start(id) => after(*expr),
+        Data::MemberSelect { expr, .. }
+        | Data::MemberReference { expr, .. }
+        | Data::InstanceOf { expr, .. }
+        | Data::ArrayAccess { expr, .. } => after(*expr),
+        Data::MethodInvocation { select, .. } => after(*select),
+        Data::Lambda { params, .. } => params.last().map_or(start(id), |last| after(*last)),
+        _ => start(id),
     }
 }
