@@ -6941,3 +6941,79 @@ export ]] >b
 2274 28:1-28:14 error
 2274 29:1-29:15 error
 2274 30:1-30:16 error
+=== signs before a line continuation|case.sh|all
+#!/bin/bash
+useradmin =\
+
+a =\
+
+a =\
+b
+a =\
+ b
+a ==\
+
+a = \
+
+a =b\
+
+a =b\
+c
+a +=\
+
+echo $(($a +1))
+echo $(($a +1)) "$b"
+f() { a+=(b $1); }
+g $(($a +1))
+f() { a+=(b $1); }
+g $(($a_b +1))
+g $(($a +1))
+x= the d
+# Check that a=b c= the d
+a=(b c); echo $(($a +1))
+a+=(b); echo $(($a +1))
+c=`a < "$b" | sed -e '[ s'`
+]e=""
+c=`a | sed '[ s'`
+]e=""
+a & <b | d
+a &> b | c
+a & >b | d
+<b | d
+---
+2283 2:11-3:1 error
+2283 4:3-5:1 error
+2283 6:3-7:2 error
+2283 8:3-9:1 error
+2284 10:1-11:1 error
+2283 12:3-12:4 error
+2283 14:3-15:1 error
+2283 16:3-17:2 error
+2285 18:1-19:1 error
+2004 20:9-20:11 style
+2004 21:9-21:11 style
+2154 21:18-21:20 warning
+2329 22:1-22:19 info
+2206 22:13-22:15 warning
+2128 23:6-23:8 warning
+2004 23:6-23:8 style
+2206 24:13-24:15 warning
+2154 25:6-25:10 warning
+2004 25:6-25:10 style
+2128 26:6-26:8 warning
+2004 26:6-26:8 style
+1007 27:3-27:4 warning
+2128 29:18-29:20 warning
+2004 29:18-29:20 style
+2128 30:17-30:19 warning
+2004 30:17-30:19 style
+2006 31:3-31:28 style
+2276 32:1-32:6 error
+2034 33:1-33:2 warning
+2006 33:3-33:18 style
+2276 34:1-34:6 error
+2189 35:5-35:7 error
+2260 36:4-36:5 error
+2189 37:5-37:7 error
+2260 37:5-37:6 error
+2189 38:1-38:3 error

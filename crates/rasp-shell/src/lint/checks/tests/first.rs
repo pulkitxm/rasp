@@ -180,7 +180,7 @@ fn operator(lint: &mut Lint<'_, '_>, call: Id, id: Id) {
         lint.span(
             2283,
             Severity::Error,
-            (from, from + end),
+            (from, lint.tree.joined(from + end)),
             "This runs a command. Remove the spaces to assign, or use `[ ]` to compare.",
         );
     } else if raw.starts_with("+=") || raw.starts_with("\\+=") {
@@ -401,7 +401,8 @@ fn literal_target(
             word,
             "The name of a variable cannot start with a digit.",
         );
-    } else if (joined(text) && !target.append && !is_name(text)) || (target.append && is_name(text))
+    } else if (joined(text) && !target.append && !is_name(text))
+        || (target.append && is_name(text) && !lint.tree.text(word).contains("\\+="))
     {
         indirect(lint, word);
     } else {
