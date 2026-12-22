@@ -48,6 +48,26 @@ rasp prints:
 replicas: {{ .Values.replicas }}
 ```
 
+## YAML: an escaped space at the end of a line stays
+
+In a double-quoted text, `\ ` at the end of a line is a space that belongs to the value. Prettier 3.10.3 removes the space and leaves the backslash, which then joins the two lines, so the value changes.
+
+With the following source, whose value is `one  two` (`␠` stands for a space):
+
+```text
+a: "one\␠
+  two"
+```
+
+Prettier prints the following, whose value is `onetwo`:
+
+```text
+a: "one\
+  two"
+```
+
+rasp prints the source. This is also true for an escaped tab, and with `proseWrap` set to `always` no line ends at an escaped space.
+
 ## YAML: a text in front matter keeps its number of blank lines
 
 In YAML, the lines after `|+` or `>+` keep every blank line below them as part of the value. When such a text is the last entry of the front matter, or of a YAML block in a Vue file, Prettier 3.10.3 always prints exactly one blank line after it. A text without a blank line gains one, and a text with several loses all but one, so the value changes. rasp prints as many blank lines as the source has.
@@ -541,6 +561,12 @@ into this, where the first comment has swallowed `#ifndef OP`:
 
 rasp formats none of these files.
 
+## Spelling: encrypted files are left alone
+
+typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rails app. The encrypted text can hold letters that look like a typo, and a corrected letter makes the file unreadable for good. For example, `typos --write-changes` puts an `a` in front of the letters `n` and `d` when they stand alone between two signs, because it reads them as the word `and`.
+
+`rasp spell` and `rasp check` do not read files that end in `.enc`, `.encrypted`, `.gpg`, `.pgp` or `.age`.
+
 ## Notebooks: integers keep every digit
 
 ruff 0.17.7 writes a notebook again from numbers of 64 bits, so an integer in a saved output or in the metadata that does not fit is rounded. rasp puts the digits back.
@@ -690,6 +716,20 @@ mago 1.66.3 calls some fixes safe that change what a program does. rasp reports 
 | `no-protected-in-final`                                        | makes a property private that a trait declares as protected, which PHP refuses                                                                       |
 
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
+
+## Shell: `lint --fix` leaves out fixes that can change the script
+
+ShellCheck 0.12.0 offers fixes for a person to review, and most of them change what a script does. rasp reports these findings, and `lint --fix` leaves the script as it is:
+
+```sh
+files="a b"
+rm -f $files
+
+# with the fix of SC2086, which removes one file named "a b"
+rm -f "$files"
+```
+
+`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#` and no `case` and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
 
 ## Rust: files that rustfmt would damage are left alone
 
