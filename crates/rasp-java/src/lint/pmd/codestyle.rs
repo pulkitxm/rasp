@@ -2,6 +2,7 @@ mod catches;
 mod declarations;
 mod imports;
 mod inlining;
+mod lambdas;
 mod naming;
 mod parentheses;
 mod qualifiers;
@@ -22,6 +23,7 @@ pub(super) const RULES: &[Rule] = &[
     declarations::useless_qualified_this,
     imports::unnecessary,
     inlining::variables,
+    lambdas::method_references,
     naming::classes,
     naming::dollar_signs,
     naming::methods,

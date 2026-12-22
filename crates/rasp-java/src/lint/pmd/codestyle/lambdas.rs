@@ -1,0 +1,147 @@
+use super::super::printing::print;
+use super::super::report::{Kind, report};
+use super::super::tree;
+use super::super::types::{MethodId, access};
+use super::super::{File, Violation};
+use crate::ast::{Data, Id};
+
+const RULE: Kind = ("LambdaCanBeMethodReference", 3);
+
+pub fn method_references(file: &File<'_>, found: &mut Vec<Violation>) {
+    for (id, node) in file.nodes() {
+        let Data::Lambda { params, body } = &node.data else {
+            continue;
+        };
+        let Some(call) = called_only(file, *body) else {
+            continue;
+        };
+        let Some((receiver, name, args)) = tree::called(file, call) else {
+            continue;
+        };
+        if matches!(name, "this" | "super")
+            || params.iter().any(|param| is_annotated(file, *param))
+            || !passes_on(file, params, receiver, args)
+            || !is_movable(file, receiver)
+        {
+            continue;
+        }
+        let types = file.types();
+        let invocation = types.call(call);
+        if invocation.is_failed || !types.accepts_reference(id, call) {
+            continue;
+        }
+        let has_receiver = args.len() != params.len();
+        let shown = left_side(file, call, receiver, invocation.sig.sym, has_receiver);
+        let message =
+            format!("Lambda expression could be written as a method reference: `{shown}::{name}`");
+        report(file, found, RULE, tree::span(file, id), message);
+    }
+}
+
+fn called_only(file: &File<'_>, body: Id) -> Option<Id> {
+    let expr = match file.data(body) {
+        Data::Block { statements, .. } => {
+            let [only] = statements.as_slice() else {
+                return None;
+            };
+            let Data::Return { expr } = file.data(*only) else {
+                return None;
+            };
+            (*expr)?
+        }
+        _ => body,
+    };
+    let call = tree::strip(file, expr);
+    matches!(file.data(call), Data::MethodInvocation { .. }).then_some(call)
+}
+
+fn is_annotated(file: &File<'_>, param: Id) -> bool {
+    tree::variable(file, param)
+        .is_some_and(|param| !tree::annotations(file, param.modifiers).is_empty())
+}
+
+fn passes_on(file: &File<'_>, params: &[Id], receiver: Option<Id>, args: &[Id]) -> bool {
+    let is_reference = |expr: Id, param: Id| {
+        let expr = tree::strip(file, expr);
+        matches!(file.data(expr), Data::Identifier { .. })
+            && file.types().declaration(expr) == Some(param)
+    };
+    let rest = match params.split_first() {
+        Some((first, rest)) if params.len() == args.len() + 1 => {
+            if !receiver.is_some_and(|receiver| is_reference(receiver, *first)) {
+                return false;
+            }
+            rest
+        }
+        _ => params,
+    };
+    rest.len() == args.len()
+        && args
+            .iter()
+            .zip(rest)
+            .all(|(arg, param)| is_reference(*arg, *param))
+}
+
+fn is_movable(file: &File<'_>, receiver: Option<Id>) -> bool {
+    let Some(receiver) = receiver else {
+        return true;
+    };
+    let mut receiver = tree::strip(file, receiver);
+    while let Data::TypeCast { expr, .. } = file.data(receiver) {
+        receiver = tree::strip(file, *expr);
+    }
+    !matches!(file.data(receiver), Data::MethodInvocation { .. })
+        && !tree::descendants(file, receiver, false)
+            .into_iter()
+            .chain([receiver])
+            .any(|id| matches!(file.data(id), Data::NewClass { .. }))
+}
+
+fn left_side(
+    file: &File<'_>,
+    call: Id,
+    receiver: Option<Id>,
+    method: MethodId,
+    has_receiver: bool,
+) -> String {
+    let types = file.types();
+    let method = types.method(method);
+    let is_static = method.flags & access::STATIC != 0;
+    match receiver {
+        Some(receiver) if !has_receiver => {
+            let receiver = tree::strip(file, receiver);
+            let shown = print(file, receiver, usize::MAX);
+            if is_primary(file, receiver) {
+                shown
+            } else {
+                format!("({shown})")
+            }
+        }
+        None if !has_receiver && !is_static => {
+            let enclosing =
+                tree::enclosing_class(file, call).and_then(|class| types.declared_class(class));
+            let holder = enclosing
+                .and_then(|enclosing| types.receiver_class(enclosing, method.owner))
+                .filter(|holder| Some(*holder) != enclosing);
+            holder.map_or_else(
+                || "this".to_owned(),
+                |holder| format!("{}.this", types.class(holder).simple),
+            )
+        }
+        _ => types.class(method.owner).simple,
+    }
+}
+
+fn is_primary(file: &File<'_>, expr: Id) -> bool {
+    matches!(
+        file.data(expr),
+        Data::Identifier { .. }
+            | Data::MemberSelect { .. }
+            | Data::Literal { .. }
+            | Data::MethodInvocation { .. }
+            | Data::NewClass { .. }
+            | Data::NewArray { .. }
+            | Data::ArrayAccess { .. }
+            | Data::MemberReference { .. }
+    )
+}
