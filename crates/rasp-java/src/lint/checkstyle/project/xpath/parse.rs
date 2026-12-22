@@ -137,6 +137,18 @@ impl Expr {
 }
 
 impl Step {
+    fn is_known(&self) -> bool {
+        let is_counted = matches!(
+            self.axis,
+            Axis::Descendant | Axis::DescendantOrSelf | Axis::Following | Axis::Preceding
+        );
+        let may_reach_root = matches!(
+            self.axis,
+            Axis::Ancestor | Axis::AncestorOrSelf | Axis::Preceding
+        );
+        !(is_counted && self.is_placed() || may_reach_root && matches!(self.test, Test::Anything))
+    }
+
     const fn new(axis: Axis, test: Test) -> Self {
         Self {
             axis,
@@ -424,7 +436,7 @@ impl Parser {
                 return None;
             }
         }
-        if step.axis == Axis::Preceding && step.is_placed() {
+        if !step.is_known() {
             return None;
         }
         steps.push(step);
