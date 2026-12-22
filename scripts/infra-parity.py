@@ -23,6 +23,15 @@ KEEP = {
 }
 BUF_CONFIGS = ("buf.yaml", "buf.work.yaml", "buf.mod")
 MAX_FILE = 16 * 1024 * 1024
+SETTINGS = """[files]
+vendored = true
+
+[lint.terraform]
+skip_plugins = true
+
+[lint.protobuf]
+skip_plugins = true
+"""
 
 
 def run(args, cwd, seconds, **env):
@@ -206,7 +215,7 @@ def tflint_row(place, rule, message):
 
 def rasp_lint(kind, root, tools):
     settings = root / "rasp.toml"
-    settings.write_text("[lint.terraform]\nskip_plugins = true\n\n[lint.protobuf]\nskip_plugins = true\n")
+    settings.write_text(SETTINGS)
     start = time.monotonic()
     got = run(
         [tools["rasp"], "lint", "--output-format", "json", "."],
@@ -240,6 +249,7 @@ def rasp_format(kind, folder, tools):
     paths = [folder_path for folder_path in files_of(got_folder, pattern)]
     if not paths:
         return got_folder, {"rejected": [], "seconds": 0.0, "unstable": []}
+    (got_folder / "rasp.toml").write_text(SETTINGS)
     command = [tools["rasp"], "fmt", "--no-cache", "."]
     env = {"RASP_OFFLINE": "1", "RASP_CACHE_DIR": tools["cache"]}
     start = time.monotonic()
@@ -296,7 +306,8 @@ def compare_lint(kind, folder, tools, report):
             differences.append(["official tool stops", place, official["reason"]])
             continue
         exact = kind == "protobuf"
-        silent = {row[0][1:] for row in official["rows"] if row[0].startswith("?")}
+        silent = {row[0][1:].removeprefix(".") for row in official["rows"] if row[0].startswith("?")}
+        uncompiled = any(row[3] == "COMPILE" for row in official["rows"])
         total["folders the official tool stops in"] += len(silent)
 
         def keys(rows):
@@ -311,9 +322,10 @@ def compare_lint(kind, folder, tools, report):
         want, got = keys(official["rows"]), keys(rasp["rows"])
         total["identical"] += len(want.keys() & got.keys())
         total["only official"] += len(want.keys() - got.keys())
-        total["only rasp"] += len(got.keys() - want.keys())
+        more = "only rasp, where buf stops at a compile error" if uncompiled else "only rasp"
+        total[more] += len(got.keys() - want.keys())
         differences += [["only official", place, *key[:4], want[key]] for key in sorted(want.keys() - got.keys())]
-        differences += [["only rasp", place, *key[:4], got[key]] for key in sorted(got.keys() - want.keys())]
+        differences += [[more, place, *key[:4], got[key]] for key in sorted(got.keys() - want.keys())]
         if rasp["failed"]:
             total["rasp could not check"] += len(rasp["failed"])
             differences += [["rasp could not check", place, message] for message in rasp["failed"]]
