@@ -1,6 +1,8 @@
 mod after;
 mod around;
 mod before;
+mod gaps;
+mod layout;
 mod no_after;
 mod operators;
 mod pads;
@@ -11,9 +13,12 @@ use crate::lint::checkstyle::project::Build;
 use crate::lint::checkstyle::project::options::Options;
 
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
+    ("CommentsIndentation", layout::comments_indentation),
     ("EmptyForInitializerPad", pads::empty_for_initializer_pad),
     ("EmptyForIteratorPad", pads::empty_for_iterator_pad),
+    ("EmptyLineSeparator", layout::empty_line_separator),
     ("GenericWhitespace", separators::generic_whitespace),
+    ("Indentation", layout::indentation),
     ("MethodParamPad", pads::method_param_pad),
     ("NoLineWrap", wrap::no_line_wrap),
     ("NoWhitespaceAfter", no_after::no_whitespace_after),

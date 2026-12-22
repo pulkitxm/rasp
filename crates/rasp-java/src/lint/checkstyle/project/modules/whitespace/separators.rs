@@ -1,6 +1,6 @@
 use crate::lint::checkstyle::project::Check;
 use crate::lint::checkstyle::project::options::Options;
-use crate::lint::checkstyle::project::source::Source;
+use crate::lint::checkstyle::project::source::{Found, Source};
 use crate::lint::checkstyle::tree::{Kind, Ref};
 use crate::lint::checkstyle::whitespace::{generic_spaces, single_spaces};
 
@@ -28,8 +28,46 @@ fn is_second_on_line(source: &Source<'_, '_>, at: u32) -> bool {
 }
 
 pub fn single_space_separator(options: &mut Options<'_>) -> Check {
-    if options.flag("validateComments", false) {
-        options.refuse("validateComments");
+    let checks_comments = options.flag("validateComments", false);
+    Box::new(move |source, found| {
+        found.run(single_spaces);
+        if checks_comments {
+            comment_gaps(source, found);
+        }
+    })
+}
+
+fn comment_gaps(source: &Source<'_, '_>, found: &mut Found<'_>) {
+    let text = source.file.source.as_bytes();
+    let mut comments = source.file.lexed.comments.iter().peekable();
+    while let Some(comment) = comments.next() {
+        if is_wide_gap(source, comment.start) {
+            found.token(comment.start, "Use one space here");
+        }
+        let rest = text.get(comment.end as usize..).unwrap_or_default();
+        let gap = rest.iter().take_while(|byte| is_blank(**byte));
+        let at = gap.fold(comment.end, |at, _| at + 1);
+        let is_comment = comments.peek().is_some_and(|next| next.start == at);
+        let after = text.get(at as usize);
+        if !is_comment
+            && after.is_some_and(|byte| !matches!(byte, b'\n' | b'\r'))
+            && is_wide_gap(source, at)
+        {
+            found.token(at, "Use one space here");
+        }
     }
-    Box::new(|_, found| found.run(single_spaces))
+}
+
+fn is_wide_gap(source: &Source<'_, '_>, at: u32) -> bool {
+    let line = source.file.line_start(source.file.line_index(at));
+    let before = source.file.source.as_bytes().get(line..at as usize);
+    let before = before.unwrap_or_default();
+    let width = before.iter().rev().take_while(|byte| is_blank(**byte));
+    let width = width.count();
+    let is_wide = width > 1 || before.last() != Some(&b' ') && before.len() > 2;
+    width > 0 && width < before.len() && is_wide
+}
+
+const fn is_blank(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | 0x0b | 0x0c)
 }

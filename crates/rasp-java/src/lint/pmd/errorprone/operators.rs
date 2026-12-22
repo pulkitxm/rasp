@@ -1,4 +1,6 @@
 use crate::ast::{Data, Id};
+use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
 use crate::lint::pmd::{File, Violation};
@@ -6,22 +8,68 @@ use crate::lint::pmd::{File, Violation};
 const ASSIGNMENT: Kind = ("AssignmentInOperand", 3);
 const UNARY: Kind = ("AvoidMultipleUnaryOperators", 2);
 
+#[derive(Debug, Clone, Copy, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one property of the rule"
+)]
+struct Allowed {
+    in_if: bool,
+    in_for: bool,
+    in_while: bool,
+    in_do_while: bool,
+    in_switch: bool,
+    steps: bool,
+}
+
+impl Allowed {
+    fn condition(self, data: &Data<'_>, id: Id) -> bool {
+        match data {
+            Data::While { condition, .. } => self.in_while && *condition == id,
+            Data::DoWhile { condition, .. } => self.in_do_while && *condition == id,
+            Data::If { condition, .. } => self.in_if && *condition == id,
+            Data::Switch { selector, .. } => self.in_switch && *selector == id,
+            Data::For { condition, .. } => self.in_for && *condition == Some(id),
+            _ => false,
+        }
+    }
+}
+
 pub fn assignment_in_operand(file: &File<'_>, found: &mut Vec<Violation>) {
-    let mut in_while = vec![false; file.ast.len()];
+    let allowed = Allowed {
+        in_while: true,
+        ..Allowed::default()
+    };
+    assignments(file, allowed, found);
+}
+
+pub fn assignments_in_operands(options: &mut Options<'_>) -> Check {
+    let allowed = Allowed {
+        in_if: options.flag("allowIf", false),
+        in_for: options.flag("allowFor", false),
+        in_while: options.flag("allowWhile", false),
+        in_do_while: options.flag("allowDoWhile", false),
+        in_switch: options.flag("allowSwitch", false),
+        steps: options.flag("allowIncrementDecrement", false),
+    };
+    Box::new(move |file, found| assignments(file, allowed, found))
+}
+
+fn assignments(file: &File<'_>, allowed: Allowed, found: &mut Vec<Violation>) {
+    let mut in_condition = vec![false; file.ast.len()];
     for (id, node) in file.nodes() {
-        let is_allowed = file.parent(id).is_some_and(|above| match file.data(above) {
-            Data::While { condition, .. } => *condition == id,
-            Data::Lambda { .. } => false,
-            data => {
-                data.is_expression() && in_while.get(above.0 as usize).copied().unwrap_or(false)
-            }
+        let is_allowed = file.parent(id).is_some_and(|above| {
+            let data = file.data(above);
+            let is_inside = !matches!(data, Data::Lambda { .. }) && data.is_expression();
+            allowed.condition(data, id)
+                || is_inside && in_condition.get(above.0 as usize).copied().unwrap_or(false)
         });
-        if let Some(slot) = in_while.get_mut(id.0 as usize) {
+        if let Some(slot) = in_condition.get_mut(id.0 as usize) {
             *slot = is_allowed;
         }
         let target = match node.data {
             Data::Assignment { target, .. } | Data::CompoundAssignment { target, .. } => target,
-            Data::Unary { op, expr } if tree::writes(op) => expr,
+            Data::Unary { op, expr } if tree::writes(op) && !allowed.steps => expr,
             _ => continue,
         };
         if is_allowed || is_statement(file, id) {

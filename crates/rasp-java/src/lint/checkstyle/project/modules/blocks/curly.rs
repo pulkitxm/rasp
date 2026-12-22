@@ -286,7 +286,8 @@ fn right_message(source: &Source<'_, '_>, close: &Close, policy: Right) -> Optio
             if !is_on_line(close.chained) {
                 return Some("Put `}` on the line of the next part of the statement");
             }
-            !is_first && !is_single
+            let before = source.file.previous(source.start(close.close));
+            !is_single && before.is_some_and(|before| source.file.line(before.end) == line)
         }
         Right::Alone => {
             let next = close.chained.or_else(|| following(source, close.whole));
@@ -300,9 +301,20 @@ fn right_message(source: &Source<'_, '_>, close: &Close, policy: Right) -> Optio
 
 fn is_double_brace(source: &Source<'_, '_>, block: Ref) -> bool {
     let body = source.parent(block);
-    source.kind(block) == Kind::InstanceInit
-        && source.is(source.next(block), Kind::Rcurly)
-        && body.and_then(|body| source.parent_kind(body)) == Some(Kind::LiteralNew)
+    let is_only = source.kind(block) == Kind::InstanceInit
+        && body.and_then(|body| source.parent_kind(body)) == Some(Kind::LiteralNew);
+    let Some(brace) = source.next(block).filter(|_| is_only) else {
+        return false;
+    };
+    let after = source.file.next(source.end(brace)).map(|after| after.start);
+    let after = following(source, brace).filter(|at| after == Some(source.start(*at)));
+    let Some(semicolon) = after.filter(|after| source.kind(*after) == Kind::Semi) else {
+        return false;
+    };
+    let line = source.line(source.deep_last(block));
+    let rest = source.file.next(source.end(semicolon));
+    source.kind(brace) == Kind::Rcurly
+        && rest.is_none_or(|rest| source.file.line(rest.start) > line)
 }
 
 fn following(source: &Source<'_, '_>, at: Ref) -> Option<Ref> {
