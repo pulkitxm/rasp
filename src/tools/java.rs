@@ -306,6 +306,11 @@ fn prepared(root: &Path, options: &JavaLint) -> Result<Prepared> {
 }
 
 const GOOGLE: &str = "/google_checks.xml";
+const SUN: &str = "/sun_checks.xml";
+const SUPPRESSIONS: [&str; 2] = [
+    "checkstyle-suppressions.xml",
+    "checkstyle-xpath-suppressions.xml",
+];
 const QUICKSTART: &str = "rulesets/java/quickstart.xml";
 
 enum Rules {
@@ -326,6 +331,11 @@ enum Choice {
 fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
     let prepared = prepared(root, options)?;
     let rules = match (options.engine, prepared.config.as_str()) {
+        (Engine::Checkstyle, GOOGLE)
+            if SUPPRESSIONS.iter().any(|name| root.join(name).is_file()) =>
+        {
+            Err(vec!["SuppressionFilter with the Google style".to_owned()])
+        }
         (Engine::Checkstyle, GOOGLE) => Ok(Rules::Google),
         (Engine::Pmd, QUICKSTART) => Ok(Rules::Quickstart),
         (Engine::Checkstyle, _) => checkstyle_rules(root, &prepared).map(Rules::Checkstyle),
@@ -364,7 +374,11 @@ fn checkstyle_rules(
             .iter()
             .find_map(|place| std::fs::read_to_string(place).ok())
     };
-    let rules = checkstyle::project::Module::parse_with(&text, &value).ok_or_else(Vec::new)?;
+    let rules = match prepared.config.as_str() {
+        SUN => Some(checkstyle::project::Module::sun()),
+        _ => checkstyle::project::Module::parse_with(&text, &value),
+    };
+    let rules = rules.ok_or_else(Vec::new)?;
     checkstyle::project::Config::with_files(&rules, &read)
 }
 

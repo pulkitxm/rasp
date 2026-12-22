@@ -4,6 +4,7 @@ mod modules;
 mod options;
 mod pattern;
 mod source;
+mod sun;
 mod xml;
 
 use super::super::File;

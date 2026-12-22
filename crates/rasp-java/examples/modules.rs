@@ -12,7 +12,11 @@ fn main() {
     let folder = Path::new(rules).parent().unwrap_or(Path::new(""));
     let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
     let text = std::fs::read_to_string(rules).unwrap_or_default();
-    let config = match Module::parse(&text)
+    let rules = match rules.as_str() {
+        "sun" => Some(Module::sun()),
+        _ => Module::parse(&text),
+    };
+    let config = match rules
         .ok_or_else(Vec::new)
         .and_then(|rules| Config::with_files(&rules, &read))
     {
