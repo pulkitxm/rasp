@@ -171,15 +171,19 @@ impl Configs {
             None
         };
         let base = base.unwrap_or(&self.root);
-        let mut stores = self.stores.lock().unwrap_or_else(PoisonError::into_inner);
-        let store = stores.entry(base.to_path_buf()).or_insert_with(|| {
-            let options = ConfigOptions {
-                beside_files: self.beside_files,
-                ..ConfigOptions::default()
-            };
-            Arc::new(ConfigStore::new(base, options, Environment::from_process()))
-        });
-        Arc::clone(store)
+        Arc::clone(
+            self.stores
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(base.to_path_buf())
+                .or_insert_with(|| {
+                    let options = ConfigOptions {
+                        beside_files: self.beside_files,
+                        ..ConfigOptions::default()
+                    };
+                    Arc::new(ConfigStore::new(base, options, Environment::from_process()))
+                }),
+        )
     }
 
     fn locked_version(&self, dir: &Path) -> Option<String> {
@@ -367,8 +371,8 @@ fn unreadable_on_purpose(path: &Path, text: &str, config: &Config) -> Option<Str
     (version < NEWEST_RUBY && parse(&source, NEWEST_RUBY).is_valid()).then(|| {
         format!(
             "{name} needs a newer Ruby than {}.{}, the version RuboCop finds for it, so it was left unformatted; set TargetRubyVersion in .rubocop.yml",
-            version / 10,
-            version % 10
+            version.div_euclid(10),
+            version.rem_euclid(10)
         )
     })
 }

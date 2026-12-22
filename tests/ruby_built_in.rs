@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -466,9 +467,10 @@ fn a_locked_version_that_is_not_used_is_named() {
 #[test]
 fn plugins_change_the_settings_of_the_built_in_cops() {
     let signature = "# typed: true\n# frozen_string_literal: true\n\n#: (String) -> void\ndef foo(name)\n  puts name\nend\n";
-    let lets: String = (0..30)
-        .map(|at| format!("  let(:a{at}) {{ {at} }}\n"))
-        .collect();
+    let mut lets = String::new();
+    for at in 0..30 {
+        writeln!(lets, "  let(:a{at}) {{ {at} }}").unwrap();
+    }
     let spec = format!("# frozen_string_literal: true\n\nRSpec.describe Foo do\n{lets}end\n");
     let project = Project::new(&[
         (

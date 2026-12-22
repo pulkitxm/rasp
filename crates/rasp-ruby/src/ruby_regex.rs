@@ -56,14 +56,21 @@ fn applied(names: &str, mode: Mode) -> (String, Mode) {
     (format!("{set}{dash}{unset}"), mode)
 }
 
-fn property(rest: &str) -> Option<(bool, &str, usize)> {
+fn property(rest: &str, is_outside: bool) -> Option<(String, usize)> {
     let inner = rest.strip_prefix('{')?;
     let end = inner.find('}')?;
     let name = &inner[..end];
     let (negated, name) = name
         .strip_prefix('^')
         .map_or((false, name), |name| (true, name));
-    Some((negated, name, end + 2))
+    let is_outside = is_outside != negated;
+    let text = match (property_class(name), is_outside) {
+        (Some(class), true) => format!("[^{class}]"),
+        (Some(class), false) => format!("[{class}]"),
+        (None, true) => format!("\\P{{{name}}}"),
+        (None, false) => format!("\\p{{{name}}}"),
+    };
+    Some((text, end + 2))
 }
 
 fn property_class(name: &str) -> Option<&'static str> {
@@ -101,20 +108,8 @@ fn translate(text: &str, extended: bool, out: &mut String) {
                 };
                 if matches!(next, 'p' | 'P') {
                     let rest: String = chars.clone().take(64).collect();
-                    if let Some((negated, name, length)) = property(&rest) {
-                        let negated = negated != (next == 'P');
-                        match property_class(name) {
-                            Some(class) => {
-                                out.push_str(if negated { "[^" } else { "[" });
-                                out.push_str(class);
-                                out.push(']');
-                            }
-                            None => {
-                                out.push_str(if negated { "\\P{" } else { "\\p{" });
-                                out.push_str(name);
-                                out.push('}');
-                            }
-                        }
+                    if let Some((class, length)) = property(&rest, next == 'P') {
+                        out.push_str(&class);
                         for _ in 0..length {
                             _ = chars.next();
                         }

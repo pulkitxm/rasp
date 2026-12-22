@@ -146,7 +146,7 @@ fn describe(store: &ConfigStore, config: &Config, out: &mut String) -> Result<()
 
 fn kind(error: &ConfigError) -> &'static str {
     match error {
-        ConfigError::NotFound(_) => "not-found",
+        ConfigError::NotFound(_) | ConfigError::MissingGem(_) => "not-found",
         ConfigError::Syntax(_) => "syntax",
         ConfigError::Invalid(_) => "invalid",
         ConfigError::Unsupported(_) => "unsupported",
