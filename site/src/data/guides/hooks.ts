@@ -202,7 +202,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp hooks` replaces husky, lefthook, pre-commit, simple-git-hooks and lint-staged. It covers the parts of each that projects use day to day: per-hook command lists, globs, parallel runs, staged-file placeholders, partial staging like lint-staged, restaging fixed files, and skip conditions. It does not download hook repositories the way pre-commit does. Remote pre-commit hooks that rasp cannot map stay as `pre-commit run <id>` commands, so they still need pre-commit installed.",
+        "`rasp hooks` replaces husky, lefthook, pre-commit, simple-git-hooks and lint-staged. It covers the parts of each that projects use day to day: per-hook command lists, globs, parallel runs, staged-file placeholders, partial staging like lint-staged, restaging fixed files, and skip conditions. It does not download hook repositories the way pre-commit does. Pre-commit hooks that rasp cannot run in the same way stay as `pre-commit run <id>` commands, so they still need pre-commit installed: hooks rasp does not know, known hooks with arguments, file types or patterns it has no match for (such as `black --line-length 100`), and local hooks that need an environment or are a pattern.",
         "Behavior is covered by the integration tests in `tests/hooks.rs`, including worktrees, `core.hooksPath` and every migration source.",
       ],
     },
