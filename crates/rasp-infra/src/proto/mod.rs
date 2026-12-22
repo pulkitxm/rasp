@@ -47,7 +47,12 @@ fn settle(file: &File<'_>) -> Result<String, Diagnostic> {
     if current == file.tokens.source() {
         return Ok(current);
     }
-    for _ in 0..MAX_PASSES {
+    let passes = if file.errors.is_empty() {
+        MAX_PASSES
+    } else {
+        1
+    };
+    for _ in 0..passes {
         let printed = parse(&current).map_err(|_| unsettled())?;
         compare(file, &printed)?;
         let next = printer::print(&printed);

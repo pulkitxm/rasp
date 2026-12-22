@@ -144,8 +144,24 @@ fn refuses_files_that_would_lose_code() {
         6,
         "expected exactly two type arguments, got 1",
     );
+    reject(
+        "message A {\n  // int32 a\n  = 3 [deprecated = true];\n}\n",
+        3,
+        3,
+        "formatting would change code here",
+    );
     assert!(rejected("message A {} $ message B {}\n").is_some());
     assert!(rejected("message A {}\0\n").is_some());
+}
+
+#[test]
+fn refuses_syntax_errors_with_an_unstable_layout() {
+    reject(
+        "message A {{B=4/=12;\n\n  C}}\n",
+        1,
+        12,
+        "unexpected definition body in message definition",
+    );
 }
 
 #[test]
