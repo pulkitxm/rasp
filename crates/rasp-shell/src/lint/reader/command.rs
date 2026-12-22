@@ -389,6 +389,14 @@ impl Reader {
                 if !self.starts_statement() {
                     return self.within(start, |reader| Err(reader.fail()));
                 }
+            } else if self.peek() == Some('-') {
+                let flag = self.at;
+                _ = self.attempt(Self::word);
+                _ = self.space();
+                if self.done() || self.peek() == Some('\n') || !self.starts_statement() {
+                    return self.within(start, |reader| Err(reader.fail()));
+                }
+                self.at = flag;
             }
             if self.sees_directive() {
                 return self.within(start, |reader| Err(reader.misplaced_directive(true)));

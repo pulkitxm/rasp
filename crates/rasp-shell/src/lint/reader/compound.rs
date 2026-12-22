@@ -536,6 +536,7 @@ impl Reader {
         }
         self.all_space()?;
         self.leading_operator();
+        self.separated = true;
         let filled = self.sees_directive() || self.starts_statement();
         if filled {
             self.list()?;

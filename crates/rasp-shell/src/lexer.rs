@@ -940,10 +940,12 @@ impl Parser<'_> {
         let mut rbrace = Pos::NONE;
         let mut saw_brack = false;
         let mut r = first;
+        let split = self.quote == quote::TEST_EXPR && !self.plain.is_empty();
         self.new_lit(r);
         while r != EOF {
             match r {
                 ' ' | '\t' | '\n' | '\r' | '&' | '|' | ';' | ')' | '(' => break,
+                _ if split && self.lit.len() > r.len_utf8() && self.plain_here() => break,
                 '\\' => _ = self.rune(),
                 '<' if self.lang == Lang::Zsh && self.zsh_num_range() => {
                     while !matches!(self.rune(), '>' | EOF) {}
@@ -963,9 +965,7 @@ impl Parser<'_> {
                     break;
                 }
                 '"' | '\'' | '$' => {
-                    if self.quote != quote::TEST_EXPR || !self.plain_here() {
-                        tok = Token::Lit;
-                    }
+                    tok = Token::Lit;
                     break;
                 }
                 '{' if self.loose && self.plain_here() => break,
@@ -974,10 +974,6 @@ impl Parser<'_> {
                         tok = Token::Lit;
                         break;
                     }
-                }
-                '=' | '~' if self.quote == quote::TEST_EXPR && self.next_plain() => {
-                    _ = self.rune();
-                    break;
                 }
                 '=' => {
                     if self.eql_offs.is_none() {
@@ -1014,7 +1010,11 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
-            r = self.rune_after(plain_word);
+            r = if split {
+                self.rune()
+            } else {
+                self.rune_after(plain_word)
+            };
         }
         let mut val = self.end_lit();
         if tok == Token::LitWord && rbrace_end == Some(val.len()) && self.r != '(' {

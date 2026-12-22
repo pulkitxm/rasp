@@ -16,16 +16,31 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     }
 }
 
+fn is_timed(tree: &Tree<'_>, id: Id) -> bool {
+    let mut stmt = tree.parent(id);
+    while let Some(inner) = stmt
+        && let Some(outer) = tree.parent(inner)
+    {
+        match tree.node(outer) {
+            Node::Command(Command::Time(_)) => return true,
+            Node::Command(Command::Binary(cmd))
+                if matches!(cmd.op, Token::Or | Token::OrAnd)
+                    && tree.children(outer).next() == Some(inner) =>
+            {
+                stmt = tree.parent(outer);
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
 pub(in super::super) fn name_index(tree: &Tree<'_>, id: Id, call: &CallExpr) -> usize {
     let first = |word: &Word| match word.parts.first() {
         Some(WordPart::Lit(lit)) => Some(lit.value.clone()),
         _ => None,
     };
-    let mut timed = call.assigns.is_empty()
-        && tree
-            .parent(id)
-            .and_then(|stmt| tree.parent(stmt))
-            .is_some_and(|id| matches!(tree.node(id), Node::Command(Command::Time(_))));
+    let mut timed = call.assigns.is_empty() && is_timed(tree, id);
     let mut options = true;
     for (at, word) in call.args.iter().enumerate() {
         let text = first(word).unwrap_or_default();
