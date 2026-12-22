@@ -1,3 +1,4 @@
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -369,7 +370,7 @@ fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
     let runs: Vec<std::thread::Result<Result<Vec<Found>>>> = crate::fmt::on_large_stacks(|| {
         files
             .par_iter()
-            .map(|file| std::panic::catch_unwind(|| check(root, file, rules)))
+            .map(|file| catch_unwind(AssertUnwindSafe(|| check(root, file, rules))))
             .collect()
     })?;
     let mut linted = Linted::from(Vec::new());
