@@ -239,8 +239,6 @@ fn supervise(
 ) -> std::io::Result<Result<ExitStatus, Reason>> {
     let started = Instant::now();
     let watched = limits.memory.is_some() || budget().is_some();
-    let mut system = watched.then(sysinfo::System::new);
-    let pid = sysinfo::Pid::from_u32(child.id());
     let mut measured = started;
     loop {
         if let Some(status) = child.try_wait()? {
@@ -249,16 +247,9 @@ fn supervise(
         if let Some(limit) = limits.time.filter(|limit| started.elapsed() >= *limit) {
             return Ok(Err(Reason::Time(limit)));
         }
-        if let Some(system) = system.as_mut()
-            && measured.elapsed() >= MEMORY_EVERY
-        {
+        if watched && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
-            _ = system.refresh_processes_specifics(
-                sysinfo::ProcessesToUpdate::Some(&[pid]),
-                true,
-                sysinfo::ProcessRefreshKind::nothing().with_memory(),
-            );
-            let rss = system.process(pid).map_or(0, sysinfo::Process::memory);
+            let rss = group_memory(child.id());
             record(slot, tool, rss);
             if let Some(limit) = limits
                 .memory
@@ -269,6 +260,70 @@ fn supervise(
         }
         thread::sleep(Duration::from_millis(10));
     }
+}
+
+fn group_memory(leader: u32) -> u64 {
+    static SAMPLE: Mutex<Option<(Instant, sysinfo::System)>> = Mutex::new(None);
+    let mut sample = SAMPLE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut system = match sample.take() {
+        Some((taken, system)) if taken.elapsed() < MEMORY_EVERY => {
+            let total = group_total(&system, leader);
+            *sample = Some((taken, system));
+            return total;
+        }
+        Some((_, system)) => system,
+        None => sysinfo::System::new(),
+    };
+    _ = system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_memory(),
+    );
+    let total = group_total(&system, leader);
+    *sample = Some((Instant::now(), system));
+    total
+}
+
+#[cfg(unix)]
+fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+    let Ok(leader) = i32::try_from(leader).map(nix::unistd::Pid::from_raw) else {
+        return 0;
+    };
+    system
+        .processes()
+        .iter()
+        .filter(|(pid, _)| {
+            i32::try_from(pid.as_u32()).is_ok_and(|pid| {
+                nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(pid))) == Ok(leader)
+            })
+        })
+        .map(|(_, process)| process.memory())
+        .fold(0, u64::saturating_add)
+}
+
+#[cfg(windows)]
+fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+    let mut family = std::collections::BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
+    loop {
+        let known = family.len();
+        let children: Vec<sysinfo::Pid> = system
+            .processes()
+            .iter()
+            .filter(|(_, process)| process.parent().is_some_and(|pid| family.contains(&pid)))
+            .map(|(pid, _)| *pid)
+            .collect();
+        family.extend(children);
+        if family.len() == known {
+            break;
+        }
+    }
+    family
+        .iter()
+        .filter_map(|pid| system.process(*pid))
+        .map(sysinfo::Process::memory)
+        .fold(0, u64::saturating_add)
 }
 
 fn budget() -> Option<u64> {
