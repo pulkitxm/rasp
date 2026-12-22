@@ -45,6 +45,8 @@ pub struct MarkdownFormatContext<'a> {
     containers: RefCell<Vec<(usize, Container)>>,
     child_offset: Cell<usize>,
     outside_lines: &'a [(usize, usize)],
+    failure: Cell<Option<&'static str>>,
+    markup: crate::mdx::Markup,
 }
 
 #[derive(Clone, Copy)]
@@ -98,6 +100,8 @@ impl<'a> MarkdownFormatContext<'a> {
             containers: RefCell::new(Vec::new()),
             child_offset: Cell::new(0),
             outside_lines: &[],
+            failure: Cell::new(None),
+            markup: crate::mdx::Markup::Formatted,
         }
     }
 
@@ -189,6 +193,23 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn in_js_template(&self) -> bool {
         self.in_js_template
+    }
+
+    #[must_use]
+    pub fn with_markup(self, markup: crate::mdx::Markup) -> Self {
+        Self { markup, ..self }
+    }
+
+    pub fn markup(&self) -> crate::mdx::Markup {
+        self.markup
+    }
+
+    pub fn fail(&self, reason: &'static str) {
+        self.failure.set(self.failure.get().or(Some(reason)));
+    }
+
+    pub fn failure(&self) -> Option<&'static str> {
+        self.failure.get()
     }
 
     pub fn lazy_closing_fence(&self) -> &Cell<Option<(u32, Span)>> {

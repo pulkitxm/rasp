@@ -42,6 +42,11 @@ fn has_html_tags(text: &str, fluid: bool) -> bool {
         .any(|(at, _)| tag_end(text, at, braces).is_some())
 }
 
+pub(super) fn has_erb(text: &str) -> bool {
+    text.split_once("<%")
+        .is_some_and(|(_, rest)| rest.contains("%>"))
+}
+
 pub(super) fn breaks_html<E>(text: &str, format: impl Fn(&str) -> Result<String, E>) -> bool {
     has_html_tags(text, is_fluid("", text))
         && format(text).is_ok_and(|plain| {

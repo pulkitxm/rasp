@@ -6,9 +6,10 @@ use oxc_formatter_core::{
     spec::{FrontMatter, blank_front_matter, parse_page_front_matter},
     write, write_front_matter,
 };
-use oxc_markdown_parser::{Parser, Span, ast::Root};
+use oxc_markdown_parser::{Parser, ParserReturn, Span, ast::Root};
 
 use crate::{
+    attribute_lines::{as_liquid, attribute_lines, liquid_starts},
     context::MarkdownFormatContext,
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
@@ -157,6 +158,24 @@ pub fn format_to_ir<'a>(
     Ok(EmbeddedIr { ir: buffer.into_vec() })
 }
 
+fn parse_with_attributes<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
+    let mut attributes = attribute_lines(source);
+    loop {
+        let masked: &'a str = if attributes.is_empty() {
+            source
+        } else {
+            allocator.alloc_str(&as_liquid(source, &attributes))
+        };
+        let ret = Parser::new(allocator, masked).parse();
+        let liquid = liquid_starts(&ret.root, masked);
+        let found = attributes.len();
+        attributes.retain(|start| liquid.binary_search(start).is_ok());
+        if attributes.len() == found {
+            return ret;
+        }
+    }
+}
+
 /// Parse the source into the AST, bailing out on any diagnostic.
 ///
 /// Entries own the BOM strip; this layer assumes BOM-free input (see [`oxc_formatter_core::spec::split_bom`]).
@@ -184,16 +203,16 @@ fn parse_root<'a>(
         None => unblanked,
     };
 
-    let mut ret = Parser::new(allocator, source).parse();
+    let mut ret = parse_with_attributes(allocator, source);
     if parts_python_blocks && let Some(parted) = part_python_blocks(&ret.root, source) {
         source = allocator.alloc_str(&parted);
-        ret = Parser::new(allocator, source).parse();
+        ret = parse_with_attributes(allocator, source);
     }
     let mut outside_tags = Vec::new();
     while let Some((joined, tags)) = join_tag_lines(&ret.root, source, &outside_tags) {
         outside_tags = tags;
         source = allocator.alloc_str(&joined);
-        ret = Parser::new(allocator, source).parse();
+        ret = parse_with_attributes(allocator, source);
     }
     if let Some(diagnostic) = ret.diagnostics.first() {
         return Err(OxcDiagnostic::error(format!("Syntax error: {diagnostic}"))

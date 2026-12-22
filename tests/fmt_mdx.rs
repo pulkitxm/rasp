@@ -1,0 +1,315 @@
+#![cfg(feature = "js")]
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fmt-mdx");
+
+const OPTIONS: &[&str] = &[
+    "{}",
+    r#"{"singleQuote":true,"semi":false,"proseWrap":"always","printWidth":40}"#,
+    r#"{"tabWidth":4,"useTabs":true,"proseWrap":"never"}"#,
+];
+
+fn prettier() -> PathBuf {
+    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
+        return PathBuf::from(path);
+    }
+    let names: &[&str] = if cfg!(windows) {
+        &["prettier.cmd", "prettier.exe"]
+    } else {
+        &["prettier"]
+    };
+    std::env::var_os("PATH")
+        .map_or_default(|paths| {
+            std::env::split_paths(&paths)
+                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+                .collect::<Vec<_>>()
+        })
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
+}
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    dir
+}
+
+fn rasp(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("fmt")
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+fn rasp_stdin(dir: &Path, args: &[&str], text: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("fmt")
+        .args(args)
+        .args(["--stdin-filepath", "page.mdx"])
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn both(output: &Output) -> String {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    format!("{stdout}{stderr}")
+}
+
+fn formatted_with(config: &str, text: &str) -> String {
+    let dir = project(&[(".prettierrc", config), ("page.mdx", text)]);
+    let output = rasp(dir.path(), &["page.mdx"]);
+    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+    assert!(
+        !both(&output).contains("left unformatted"),
+        "{}",
+        both(&output)
+    );
+    let once = std::fs::read_to_string(dir.path().join("page.mdx")).unwrap();
+    let again = rasp(dir.path(), &["--no-cache", "--check", "page.mdx"]);
+    assert_eq!(again.status.code(), Some(0), "second run: {once}");
+    once
+}
+
+fn formatted(text: &str) -> String {
+    formatted_with("{}", text)
+}
+
+fn assert_kept(text: &str, reason: &str) {
+    let dir = project(&[("page.mdx", text)]);
+    for args in [
+        &["page.mdx"][..],
+        &["--no-cache", "page.mdx"],
+        &["--check", "page.mdx"],
+    ] {
+        let output = rasp(dir.path(), args);
+        let shown = both(&output);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {shown}");
+        assert!(
+            shown.contains("page.mdx was left unformatted:") && shown.contains(reason),
+            "{args:?}: {shown}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("page.mdx")).unwrap(),
+            text,
+            "{args:?}"
+        );
+    }
+}
+
+fn mdx_fixtures() -> Vec<(String, String)> {
+    let mut files: Vec<(String, String)> = std::fs::read_dir(FIXTURES)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            (
+                entry.file_name().into_string().unwrap(),
+                std::fs::read_to_string(entry.path())
+                    .unwrap()
+                    .replace("\r\n", "\n"),
+            )
+        })
+        .collect();
+    files.sort();
+    assert!(files.len() > 10, "the fixtures are missing");
+    files
+}
+
+#[test]
+fn every_construct_is_formatted_like_prettier() {
+    let fixtures = mdx_fixtures();
+    for options in OPTIONS {
+        let mut files: Vec<(&str, &str)> = fixtures
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()))
+            .collect();
+        files.push((".prettierrc", options));
+        let expected = project(&files);
+        let output = Command::new(prettier())
+            .args(["--write", "."])
+            .current_dir(expected.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "prettier: {}", both(&output));
+        let found = project(&files);
+        let output = rasp(found.path(), &[]);
+        assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+        for (name, source) in &fixtures {
+            let read = |dir: &Path| std::fs::read_to_string(dir.join(name)).unwrap();
+            let prettier = read(expected.path());
+            assert_ne!(&prettier, source, "{name} should change");
+            assert_eq!(read(found.path()), prettier, "{name} with {options}");
+        }
+        let again = rasp(found.path(), &["--no-cache", "--check"]);
+        assert_eq!(again.status.code(), Some(0), "second run: {}", both(&again));
+    }
+}
+
+#[test]
+fn check_reports_an_unformatted_mdx_file() {
+    let dir = project(&[("page.mdx", "#   Title\n\n* one\n* two\n")]);
+    let output = rasp(dir.path(), &["--check"]);
+    assert_eq!(output.status.code(), Some(1), "{}", both(&output));
+    assert!(both(&output).contains("page.mdx"), "{}", both(&output));
+}
+
+#[test]
+fn jsx_that_reads_differently_once_formatted_stays_as_written() {
+    assert_eq!(
+        formatted(
+            "<Trans>Hello <Name/>, you have {count} new messages, and some more words to wrap.</Trans>\n\n<Card   title='One'/>\n\n*  item\n"
+        ),
+        "<Trans>Hello <Name/>, you have {count} new messages, and some more words to wrap.</Trans>\n\n<Card title=\"One\" />\n\n- item\n"
+    );
+}
+
+#[test]
+fn an_explicit_space_between_elements_is_kept() {
+    assert_eq!(
+        formatted("<kbd>Ctrl</kbd>{\" \"}\n<kbd>C</kbd>\n"),
+        "<kbd>Ctrl</kbd>{\" \"}<kbd>C</kbd>\n"
+    );
+}
+
+#[test]
+fn a_comment_over_several_lines_is_kept() {
+    let text = "#  Title\n\n{/*\n  first *line*\n  second_line_\n*/}\n\ntext\n";
+    for wrap in ["always", "never", "preserve"] {
+        assert_eq!(
+            formatted_with(&format!("{{\"proseWrap\":\"{wrap}\"}}"), text),
+            text.replace("#  Title", "# Title")
+        );
+    }
+}
+
+#[test]
+fn a_file_that_would_read_differently_is_left_alone() {
+    let reason = "formatting it would change what MDX reads";
+    assert_kept(
+        "#   Title\n\n<Note>\n  ```js\n  a\n\n  b\n  ```\n</Note>\n",
+        reason,
+    );
+    assert_kept("#   Title\n\n{a * b * c}\n", "page.mdx");
+}
+
+#[test]
+fn a_file_mdx_cannot_read_is_left_alone() {
+    assert_kept(
+        "#   Title\n\n<Note>\n\ntext\n",
+        "MDX cannot read it: line 5",
+    );
+    assert_kept(
+        "---\ntitle: x\n\n#   Title\n",
+        "its front matter does not end",
+    );
+}
+
+#[test]
+fn a_file_that_crashes_the_mdx_parser_is_left_alone() {
+    let text = "* ```\n1. a\n";
+    assert_kept(text, "the MDX parser failed on it");
+    let dir = project(&[("page.mdx", text), ("other.mdx", "*  a\n")]);
+    let output = rasp(dir.path(), &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+    assert!(!both(&output).contains("panicked"), "{}", both(&output));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("other.mdx")).unwrap(),
+        "- a\n"
+    );
+}
+
+#[test]
+fn stdin_prints_a_kept_file_unchanged() {
+    let dir = project(&[]);
+    let output = rasp_stdin(dir.path(), &[], "#   Title\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "# Title\n");
+    let text = "#   Title\n\n<Note>\n\ntext\n";
+    let output = rasp_stdin(dir.path(), &[], text);
+    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), text);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("page.mdx was left unformatted"),
+        "{}",
+        both(&output)
+    );
+}
+
+#[test]
+fn a_range_that_would_split_a_list_is_left_alone() {
+    let dir = project(&[("page.mdx", "#   Title\n\n* a\n* b\n")]);
+    let output = rasp(dir.path(), &["--range", "1-1", "page.mdx"]);
+    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+    let read = || std::fs::read_to_string(dir.path().join("page.mdx")).unwrap();
+    assert_eq!(read(), "# Title\n\n* a\n* b\n");
+    let output = rasp(dir.path(), &["--range", "3-3", "page.mdx"]);
+    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+    assert_eq!(read(), "# Title\n\n* a\n* b\n");
+    assert!(
+        both(&output).contains("left unformatted"),
+        "{}",
+        both(&output)
+    );
+}
+
+#[test]
+fn require_pragma_reads_both_comment_styles() {
+    let config = r#"{"requirePragma":true}"#;
+    for head in [
+        "{/* @format */}",
+        "<!-- @prettier -->",
+        "---\ntitle: x\n---\n\n{/* @prettier */}",
+    ] {
+        assert_eq!(
+            formatted_with(config, &format!("{head}\n\n*  a\n")),
+            format!("{head}\n\n- a\n")
+        );
+    }
+    for text in ["*  a\n", "{/* format */}\n\n*  a\n"] {
+        assert_eq!(formatted_with(config, text), text);
+    }
+}
+
+#[test]
+fn a_list_stays_as_tight_or_loose_as_mdx_reads_it() {
+    for (source, expected) in [
+        ("* a\n  \n* b\n", "- a\n\n- b\n"),
+        (
+            "* a\n\n    * b\n    \n    * c\n\n* d\n",
+            "- a\n\n  - b\n\n  - c\n\n- d\n",
+        ),
+        ("* a\n  * b\n\n    c\n* d\n", "- a\n  - b\n\n    c\n- d\n"),
+        (
+            "* a\n  ```sh\n  x\n\n  y\n  ```\n* b\n",
+            "- a\n  ```sh\n  x\n\n  y\n  ```\n- b\n",
+        ),
+        ("* a\n* b\n\n  c\n* d\n", "- a\n- b\n\n  c\n\n- d\n"),
+        ("* a\n* b\n\n* c\n", "- a\n- b\n\n- c\n"),
+        ("> * a\n>\n> * b\n", "> - a\n>\n> - b\n"),
+        ("* a\n* b\n\n\ntext\n", "- a\n- b\n\ntext\n"),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}

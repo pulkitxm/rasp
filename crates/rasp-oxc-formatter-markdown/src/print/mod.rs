@@ -19,7 +19,7 @@ mod line_shape;
 mod link;
 mod list;
 mod pairing;
-pub use code::XxxInMarkdownCodeBlock;
+pub use code::{XxxInMarkdownCodeBlock, format_embedded};
 pub use pairing::Mark;
 mod parts;
 pub mod python_block;
