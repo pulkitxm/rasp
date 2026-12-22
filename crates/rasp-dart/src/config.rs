@@ -10,6 +10,7 @@ use crate::lint::settings::{Excluded, Rules, shipped};
 use crate::options::{Options, TrailingCommas, Version};
 
 const MAX_INCLUDE_DEPTH: usize = 64;
+const PACKAGE_CONFIG: &str = ".dart_tool/package_config.json";
 
 #[derive(Debug)]
 struct Package {
@@ -90,10 +91,14 @@ impl ConfigCache {
 
     fn load(&self, file: &Path, directory: &Path) -> Result<Settings, String> {
         let packages = self.packages(directory)?;
-        let language_version = packages
-            .as_ref()
-            .and_then(|packages| packages.containing(file)?.version)
-            .unwrap_or(Version::LATEST);
+        let language_version = match &packages {
+            Some(packages) => packages
+                .containing(file)
+                .and_then(|package| package.version),
+            None if nearest(directory, PACKAGE_CONFIG)?.is_none() => pubspec_version(directory)?,
+            None => None,
+        }
+        .unwrap_or(Version::LATEST);
         let formatter = match find_options(directory, packages.as_deref()) {
             Ok(options) => options,
             Err(OptionsError::Unresolved) => Mapping::new(),
@@ -120,7 +125,7 @@ impl ConfigCache {
 
     fn packages(&self, directory: &Path) -> Result<Option<Arc<Packages>>, String> {
         cached(&self.packages, directory, || {
-            let nearest = nearest(directory, ".dart_tool/package_config.json")?;
+            let nearest = nearest(directory, PACKAGE_CONFIG)?;
             Ok(nearest
                 .and_then(|(file, content)| read_packages(&file, &content))
                 .map(Arc::new))
@@ -227,6 +232,30 @@ fn parse_version(text: &str) -> Option<Version> {
     };
     let (major, minor) = text.split_once('.')?;
     Some(Version::new(number(major)?, number(minor)?))
+}
+
+fn pubspec_version(directory: &Path) -> Result<Option<Version>, String> {
+    Ok(
+        nearest(directory, "pubspec.yaml")?.and_then(|(_, content)| {
+            let pubspec: Value = serde_yaml_ng::from_slice(&content).ok()?;
+            lower_bound(pubspec.get("environment")?.get("sdk")?.as_str()?)
+        }),
+    )
+}
+
+fn lower_bound(constraint: &str) -> Option<Version> {
+    let version = constraint.split_whitespace().find_map(|part| {
+        part.strip_prefix(">=")
+            .or_else(|| part.strip_prefix(['^', '>']))
+            .or_else(|| {
+                part.starts_with(|c: char| c.is_ascii_digit())
+                    .then_some(part)
+            })
+    })?;
+    let mut numbers = version.split('.');
+    let major = numbers.next()?.parse().ok()?;
+    let minor = numbers.next()?.parse().ok()?;
+    Some(Version::new(major, minor))
 }
 
 #[derive(Clone, Copy)]
@@ -413,6 +442,52 @@ mod tests {
         assert_eq!(settings.options.page_width, 100);
         assert_eq!(settings.options.trailing_commas, TrailingCommas::Preserve);
         assert_eq!(settings.rules.enabled(), BTreeSet::from(["a".to_owned()]));
+    }
+
+    #[test]
+    fn the_language_version_is_the_lower_bound_of_the_sdk_constraint() {
+        for (constraint, version) in [
+            ("^3.5.0", Some((3, 5))),
+            (">=2.12.0 <4.0.0", Some((2, 12))),
+            ("<4.0.0 >=2.17.6", Some((2, 17))),
+            (">=3.0.0-0 <4.0.0", Some((3, 0))),
+            (">3.1.0", Some((3, 1))),
+            ("3.2.1", Some((3, 2))),
+            ("<4.0.0", None),
+            ("any", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                lower_bound(constraint),
+                version.map(|(major, minor)| Version::new(major, minor)),
+                "{constraint}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_pubspec_gives_the_version_until_packages_are_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[("pubspec.yaml", "name: app\nenvironment:\n  sdk: ^3.5.0\n")],
+        );
+        let version = || {
+            ConfigCache::default()
+                .settings(&dir.path().join("lib/main.dart"))
+                .unwrap()
+                .options
+                .language_version
+        };
+        assert_eq!(version(), Version::new(3, 5));
+        write(
+            dir.path(),
+            &[(
+                ".dart_tool/package_config.json",
+                r#"{"configVersion":2,"packages":[{"name":"app","rootUri":"../","languageVersion":"3.0"}]}"#,
+            )],
+        );
+        assert_eq!(version(), Version::new(3, 0));
     }
 
     #[test]

@@ -59,6 +59,8 @@ const PRETTIER_FILES: &[&str] = &[
     ".prettierrc.toml",
 ];
 
+const MKDOCS_FILES: &[&str] = &["mkdocs.yml", "mkdocs.yaml"];
+
 const BIOME_FILES: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
 pub(crate) fn is_formatter_config(path: &Path) -> bool {
@@ -254,6 +256,7 @@ pub(crate) struct Resolver {
     cache: Mutex<HashMap<PathBuf, Found>>,
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
     editorconfig_dirs: Mutex<HashMap<PathBuf, bool>>,
+    python_sites: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     external: FmtConfig,
@@ -300,6 +303,7 @@ impl Resolver {
             cache: Mutex::new(HashMap::new()),
             prettier_cache: Mutex::new(HashMap::new()),
             editorconfig_dirs: Mutex::new(HashMap::new()),
+            python_sites: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(notes.into_iter().collect()),
             external: fmt.clone(),
@@ -333,6 +337,13 @@ impl Resolver {
                 more.into_iter()
                     .map(|note| format!("{}: {note}", origin.display())),
             );
+    }
+
+    pub(crate) fn warn(&self, note: String) {
+        self.notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend([note]);
     }
 
     pub(crate) fn ignored(&self, path: &Path) -> bool {
@@ -429,6 +440,29 @@ impl Resolver {
         found
     }
 
+    fn python_site_pages(&self, dir: &Path) -> Option<PathBuf> {
+        if let Some(found) = self
+            .python_sites
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(dir)
+        {
+            return found.clone();
+        }
+        let found = MKDOCS_FILES
+            .iter()
+            .find_map(|name| std::fs::read_to_string(dir.join(name)).ok())
+            .map(|config| dir.join(docs_dir(&config)))
+            .or_else(|| self.python_site_pages(dir.parent()?));
+        drop(
+            self.python_sites
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(dir.to_path_buf(), found.clone()),
+        );
+        found
+    }
+
     pub(crate) const fn external(&self) -> &FmtConfig {
         &self.external
     }
@@ -472,12 +506,12 @@ impl Resolver {
             match pinned {
                 Some(file) => {
                     if file.is_file() {
-                        options.layer(&editorconfig_options(path, Some(&file)));
+                        options.layer(&editorconfig_options(path, Some(&file), group));
                     }
                 }
                 None => {
                     if self.has_editorconfig(dir) {
-                        options.layer(&editorconfig_options(path, None));
+                        options.layer(&editorconfig_options(path, None, group));
                     }
                 }
             }
@@ -506,6 +540,10 @@ impl Resolver {
                 }
             }
         }
+        options.python_markdown = group == Group::Markdown
+            && self
+                .python_site_pages(dir)
+                .is_some_and(|pages| path.starts_with(pages));
         Ok(Resolved {
             options,
             skip,
@@ -513,6 +551,17 @@ impl Resolver {
             source,
         })
     }
+}
+
+fn docs_dir(config: &str) -> PathBuf {
+    #[derive(serde::Deserialize)]
+    struct Site {
+        docs_dir: Option<PathBuf>,
+    }
+    serde_yaml_ng::from_str::<Site>(config)
+        .ok()
+        .and_then(|site| site.docs_dir)
+        .unwrap_or_else(|| PathBuf::from("docs"))
 }
 
 const fn biome_formats(group: Group) -> bool {
@@ -558,7 +607,7 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
     })
 }
 
-fn editorconfig_options(path: &Path, file: Option<&Path>) -> Options {
+fn editorconfig_options(path: &Path, file: Option<&Path>, group: Group) -> Options {
     let mut options = Options::default();
     let Ok(mut props) = ec4rs::properties_from_config_of(path, file) else {
         return options;
@@ -583,7 +632,11 @@ fn editorconfig_options(path: &Path, file: Option<&Path>) -> Options {
     } else {
         indent_size.or(tab_width)
     };
-    options.print_width = raw("max_line_length").and_then(|v| v.parse().ok());
+    options.print_width = match raw("max_line_length").as_deref() {
+        Some("off") if file.is_none() && group != Group::Python => Some(u16::MAX),
+        Some(width) => width.parse().ok().filter(|width| *width > 0),
+        None => None,
+    };
     options.end_of_line = match raw("end_of_line").as_deref() {
         Some("lf") => Some(EndOfLine::Lf),
         Some("crlf") => Some(EndOfLine::Crlf),

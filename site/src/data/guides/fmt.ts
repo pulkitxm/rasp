@@ -48,7 +48,8 @@ const guide: CommandGuide = {
           },
         },
         "SQL is also compiled in: `.sql` files are rewritten with the layout and keyword case rules of sqruff 0.44.0 that your config enables. Its other fixes can change what a query does, so only `rasp lint --fix` applies them.",
-        "`.dart` files are formatted by rasp's own Dart engine, with the output of `dart format` from Dart 3.14. The language version comes from `.dart_tool/package_config.json`, so packages below 3.7 keep the older style, and `page_width` and `trailing_commas` come from `analysis_options.yaml`. No Dart SDK is needed. A file with a syntax error is reported with its line and left as it was.",
+        "Go is compiled in too: `.go` files are formatted by a port of gofmt from Go 1.27.5 that gives the same bytes as gofmt, so no Go toolchain is needed.",
+        "`.dart` files are formatted by rasp's own Dart engine, with the output of `dart format` from Dart 3.14. The language version comes from `.dart_tool/package_config.json`, or from the SDK constraint in `pubspec.yaml` before `dart pub get`, so packages below 3.7 keep the older style, and `page_width` and `trailing_commas` come from `analysis_options.yaml`. No Dart SDK is needed. A file with a syntax error is reported with its line and left as it was.",
         { h3: "Official tools" },
         "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig`, `rustfmt.toml` or `.clang-format`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
         {
@@ -61,7 +62,6 @@ const guide: CommandGuide = {
                 "shfmt 3.15.0",
                 "managed",
               ],
-              ["Go", "`.go`", "gofmt from Go 1.27.5", "managed"],
               [
                 "Terraform",
                 "`.tf`, `.tfvars`, `.tftest.hcl`",
@@ -252,7 +252,7 @@ const guide: CommandGuide = {
             ["`[fmt.go]`", "`simplify = true` runs `gofmt -s`."],
             [
               "`[fmt.java]`",
-              '`style` is `google` or `aosp`. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` default to `true`; set one to `false` to skip that step. `runtime = "jvm"` runs the jar on your JDK instead of the native build.',
+              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` default to `true`; set one to `false` to skip that step. `runtime = "jvm"` runs the jar on your JDK instead of the native build.',
             ],
           ],
         },
@@ -376,7 +376,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. The Dart engine is written for rasp and checked against `dart format`. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt, and the Dart engine is written for rasp and checked against `dart format`. CI checks each of them against the real tool on Linux, macOS and Windows.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {
@@ -402,11 +402,13 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "One `rasp fmt` gives each file what one run of its reference formatter gives, byte for byte, so where that formatter changes its own output when run again, rasp does too: `rasp fmt` then `rasp fmt --check` reports the file as `would reformat`. Running `rasp fmt` again settles it. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass (331 TypeScript files in microsoft/vscode), google-java-format 2.0.0 re-indents the continuation of a long string it split (3 files in spring-projects/spring-boot, such as `NoSuchMethodFailureAnalyzer.java`), and clang-format 23.1.8 moves comments inside multi-line macros (`atomic-counter.c` and `hooked-functions-unix.c` in apple/swift-nio). Each is stable from the second pass on.",
+            "A second `rasp fmt` changes nothing. When a file changes, rasp formats the result again until the text settles and writes the settled text, so `rasp fmt --check` passes right after `rasp fmt`. A file that is already formatted takes one pass. Python files and notebooks always take one pass, written by Ruff's own formatter. This matters where the reference formatter changes its own output when run again: rasp then gives what repeated runs of that formatter end at, not what its first run gives. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass, google-java-format 2.0.0 re-indents the continuation of a long string it split, and clang-format 23.1.8 moves comments inside multi-line macros.",
+            "When a formatter alternates between several texts, rasp always writes the same one, the shortest. A file that still changes after 16 passes, or whose formatted text its own formatter rejects, is left as it was and reported.",
             "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped and its file is reported as `skipped` without failing the run. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true`.",
             "Django and Jinja tags in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",
             "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning.",
             'Prettier configs written in JavaScript are read without running them when they are built from object and array literals, local constants, `require()` and `import` of other config files or of a shared config package in `node_modules`, spreads, destructuring (`const { plugins, ...config } = require("../.prettierrc.js")`), `export default` of a constant, `export { default } from`, member access, `??` and `||`, `String.raw`, and TypeScript `satisfies` and `as`. Plugins given as objects are noted and ignored, like plugin names.',
+            'In Markdown, MkDocs admonitions, collapsible blocks and content tabs (`!!! note`, `??? tip`, `=== "Tab"`) keep their indented text as written. Pages under the `docs_dir` of a `mkdocs.yml` indent the content of list items by four spaces, which is what MkDocs needs to nest it.',
             "A config that computes its options, such as one that calls a function, is evaluated with `node` the way Prettier loads it, once per config file per run. Without `node` on `PATH`, rasp reports that config once, with a hint, and exits 2.",
             "rasp points ruff's own cache at the `ruff` folder of its cache directory, so nothing is written to `.ruff_cache` in the project. `rasp cache stats` shows its size and `rasp cache clean` removes it.",
             "The first run that meets a managed language downloads its formatter, so it is slower. Downloads are retried, and files whose tool cannot be downloaded fail with exit `2` while the rest are formatted; [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains both, and `RASP_OFFLINE=1`. Set `RASP_TOOLS_DIR` to cache tools somewhere you can save between CI runs.",
