@@ -68,6 +68,18 @@ fn values_a_program_reads_are_reported_and_kept() {
 }
 
 #[test]
+fn text_in_a_yaml_block_is_a_value() {
+    let text = "a:\n  - run: |\n      # one \u{2014} two\n\n      log(`#${n}: a \u{2014} b`)\n    b: >- # c\n      x # one \u{2014} two\n";
+    let (after, out) = fixed("a.yml", text);
+    assert_eq!(after, text, "{out}");
+    let (after, _) = fixed(
+        "a.yml",
+        "a: |\n  x\n# one \u{2014} two\nb: 1 # c \u{2014} d\n",
+    );
+    assert_eq!(after, "a: |\n  x\n# one, two\nb: 1 # c, d\n");
+}
+
+#[test]
 fn code_links_and_lone_dashes_in_prose_are_kept() {
     for text in [
         "| a | \u{2014} | b |\n",
