@@ -20,6 +20,9 @@ const MODULES: &str = r#"@forward "@example/theme-core/scss/components/overlay/v
 );
 @use "é/@example/theme-core/scss/components/overlay/variables-of-the-é.scss" with ($a: b);
 @use "a" with ($a: b);
+@use "@example/theme-core/scss/components/overlay/variables-of-it-and.scss" as *;
+@use "@example/theme-core/scss/components/overlay/variables-of-it-and.scss" as a;
+@use "@example/theme-core/scss/components/overlay/variables-of-it.scss" as * with ($a: b);
 "#;
 
 #[test]

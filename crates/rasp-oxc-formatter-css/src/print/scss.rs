@@ -1177,18 +1177,19 @@ pub(super) fn write_sass_use<'a>(sass_use: &SassUse<'a>, f: &mut CssFormatter<'_
             let as_kw = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 value::flush_value_comments(namespace.as_span.start, f);
                 write!(f, "as");
-            });
-            filler.entry(&soft_line_break_or_space(), &as_kw);
-            let name = format_with(move |f: &mut CssFormatter<'_, 'a>| match &namespace.kind {
-                SassUseNamespaceKind::Named(ident) => {
-                    value::write_text_with_leading_comments(to_span(ident.span()), f);
-                }
-                SassUseNamespaceKind::Unnamed(star) => {
+                if let SassUseNamespaceKind::Unnamed(star) = &namespace.kind {
+                    write!(f, " ");
                     value::flush_value_comments(star.span.start, f);
                     write!(f, "*");
                 }
             });
-            filler.entry(&soft_line_break_or_space(), &name);
+            filler.entry(&soft_line_break_or_space(), &as_kw);
+            if let SassUseNamespaceKind::Named(ident) = &namespace.kind {
+                let name = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    value::write_text_with_leading_comments(to_span(ident.span()), f);
+                });
+                filler.entry(&soft_line_break_or_space(), &name);
+            }
         }
         fill_sass_module_config(sass_use.config.as_ref(), &mut filler);
         filler.finish();
