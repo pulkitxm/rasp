@@ -281,6 +281,70 @@ fn prettier_overrides_and_ignore_apply() {
 
 #[test]
 #[cfg(feature = "js")]
+fn editorconfig_sections_match_as_in_prettier() {
+    let source = "function f(){return 1}\n";
+    for (pattern, matching, other) in [
+        ("{js/**,docs/**}", &["js/a.js", "docs/a.js"][..], "a.js"),
+        ("{js/*.js,a.js}", &["js/b.js", "a.js"], "docs/a.js"),
+        ("[jd]*/**", &["js/a.js", "docs/a.js"], "a.js"),
+        ("js/**.js", &["js/a.js", "js/deep/a.js"], "docs/a.js"),
+        ("*.{js,ts}", &["a.js", "js/a.js"], "a.cjs"),
+        ("js/**/a.js", &["js/a.js", "js/deep/er/a.js"], "js/b.js"),
+        ("/js/*.js", &["js/a.js"], "docs/js/a.js"),
+        ("js/", &[], "js/a.js"),
+    ] {
+        let config = format!("root = true\n[*]\nindent_size = 2\n[{pattern}]\nindent_size = 7\n");
+        let project = Project::new(&[(".editorconfig", &config)]);
+        let resolver = project.resolver("");
+        for path in matching {
+            assert_eq!(
+                project.format(&resolver, path, source).as_deref(),
+                Some("function f() {\n       return 1;\n}\n"),
+                "[{pattern}] matches {path}"
+            );
+        }
+        assert_eq!(
+            project.format(&resolver, other, source).as_deref(),
+            Some("function f() {\n  return 1;\n}\n"),
+            "[{pattern}] does not match {other}"
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn nested_editorconfigs_layer_up_to_the_root() {
+    let project = Project::new(&[
+        (
+            ".editorconfig",
+            "root = true\n[*]\nindent_style = tab\nindent_size = 3\n",
+        ),
+        ("spaces/.editorconfig", "[*.js]\nindent_style = space\n"),
+        (
+            "plain/.editorconfig",
+            "[*]\nindent_style = unset\nindent_size = unset\n",
+        ),
+        ("own/.editorconfig", "root = true\n[*]\nindent_size = 5\n"),
+    ]);
+    let resolver = project.resolver("");
+    let source = "function f(){return 1}\n";
+    for (path, indent) in [
+        ("a.js", "\t"),
+        ("spaces/a.js", "   "),
+        ("spaces/deep/a.js", "   "),
+        ("plain/a.js", "  "),
+        ("own/a.js", "     "),
+    ] {
+        assert_eq!(
+            project.format(&resolver, path, source).as_deref(),
+            Some(format!("function f() {{\n{indent}return 1;\n}}\n").as_str()),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn editorconfig_applies_and_prettierrc_wins() {
     let project = Project::new(&[
         (

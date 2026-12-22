@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, Result, anyhow, bail};
+use editorconfig_parser::{
+    EditorConfig, EditorConfigProperty, IndentStyle, MaxLineLength, QuoteType,
+};
 use globset::{GlobBuilder, GlobMatcher};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Map, Value};
@@ -255,8 +258,8 @@ pub(crate) struct Resolver {
     rasp: Option<RaspLayers>,
     cache: Mutex<HashMap<PathBuf, Found>>,
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
-    editorconfig_dirs: Mutex<HashMap<PathBuf, bool>>,
     python_sites: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
+    editorconfigs: Mutex<HashMap<PathBuf, Arc<[EditorConfig]>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     external: FmtConfig,
@@ -302,8 +305,8 @@ impl Resolver {
             rasp,
             cache: Mutex::new(HashMap::new()),
             prettier_cache: Mutex::new(HashMap::new()),
-            editorconfig_dirs: Mutex::new(HashMap::new()),
             python_sites: Mutex::new(HashMap::new()),
+            editorconfigs: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(notes.into_iter().collect()),
             external: fmt.clone(),
@@ -412,24 +415,30 @@ impl Resolver {
         found
     }
 
-    fn has_editorconfig(&self, dir: &Path) -> bool {
-        if let Some(&found) = self
-            .editorconfig_dirs
+    fn editorconfigs(&self, dir: &Path) -> Arc<[EditorConfig]> {
+        if let Some(found) = self
+            .editorconfigs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(dir)
         {
-            return found;
+            return Arc::clone(found);
         }
-        let found = dir.join(".editorconfig").is_file()
-            || dir
-                .parent()
-                .is_some_and(|parent| self.has_editorconfig(parent));
-        _ = self
-            .editorconfig_dirs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(dir.to_path_buf(), found);
+        let own = read_editorconfig(&dir.join(".editorconfig"));
+        let above = dir
+            .parent()
+            .filter(|_| !own.as_ref().is_some_and(EditorConfig::root))
+            .map_or_default(|parent| self.editorconfigs(parent));
+        let found = match own {
+            Some(own) => above.iter().cloned().chain([own]).collect(),
+            None => above,
+        };
+        drop(
+            self.editorconfigs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(dir.to_path_buf(), Arc::clone(&found)),
+        );
         found
     }
 
@@ -496,18 +505,11 @@ impl Resolver {
             .filter(|e| e.origin == Origin::Biome)
             .map(|e| e.path.with_file_name(".editorconfig"));
         if editorconfig {
-            match pinned {
-                Some(file) => {
-                    if file.is_file() {
-                        options.layer(&editorconfig_options(path, Some(&file)));
-                    }
-                }
-                None => {
-                    if self.has_editorconfig(dir) {
-                        options.layer(&editorconfig_options(path, None));
-                    }
-                }
-            }
+            let configs = pinned.map_or_else(
+                || self.editorconfigs(dir),
+                |file| read_editorconfig(&file).into_iter().collect(),
+            );
+            options.layer(&editorconfig_options(path, &configs));
         }
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
             if external.origin == Origin::Biome && !biome_formats(group) {
@@ -600,44 +602,67 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
     })
 }
 
-fn editorconfig_options(path: &Path, file: Option<&Path>) -> Options {
-    let mut options = Options::default();
-    let Ok(mut props) = ec4rs::properties_from_config_of(path, file) else {
-        return options;
-    };
-    props.use_fallbacks();
-    let raw = |key: &str| {
-        props
-            .get_raw_for_key(key)
-            .into_option()
-            .map(str::to_ascii_lowercase)
-    };
-    let style = raw("indent_style");
-    match style.as_deref() {
-        Some("tab") => options.use_tabs = Some(true),
-        Some("space") => options.use_tabs = Some(false),
-        _ => {}
+fn read_editorconfig(file: &Path) -> Option<EditorConfig> {
+    let text = crate::engine::read_text(file).ok()?;
+    Some(EditorConfig::parse(&text).with_cwd(file.parent()?))
+}
+
+const fn merge<T: Copy>(into: &mut Option<T>, from: &EditorConfigProperty<T>) {
+    match from {
+        EditorConfigProperty::Value(value) => *into = Some(*value),
+        EditorConfigProperty::Unset => *into = None,
+        EditorConfigProperty::None => {}
     }
-    let tab_width = raw("tab_width").and_then(|v| v.parse().ok());
-    let indent_size = raw("indent_size").and_then(|v| v.parse().ok());
-    options.tab_width = if style.as_deref() == Some("tab") {
+}
+
+fn editorconfig_options(path: &Path, configs: &[EditorConfig]) -> Options {
+    let (mut style, mut indent_size, mut tab_width) = (None, None, None);
+    let (mut line_length, mut end_of_line, mut quotes) = (None, None, None);
+    let sections = configs.iter().flat_map(|config| {
+        let relative = config
+            .cwd()
+            .and_then(|dir| path.strip_prefix(dir).ok())
+            .unwrap_or(path);
+        config.sections().iter().filter(move |section| {
+            section
+                .matcher
+                .as_ref()
+                .is_some_and(|matcher| matcher.is_match(relative))
+        })
+    });
+    for section in sections {
+        let found = &section.properties;
+        merge(&mut style, &found.indent_style);
+        merge(&mut indent_size, &found.indent_size);
+        merge(&mut tab_width, &found.tab_width);
+        merge(&mut line_length, &found.max_line_length);
+        merge(&mut end_of_line, &found.end_of_line);
+        merge(&mut quotes, &found.quote_type);
+    }
+    let width = if style == Some(IndentStyle::Tab) {
         tab_width.or(indent_size)
     } else {
         indent_size.or(tab_width)
     };
-    options.print_width = raw("max_line_length").and_then(|v| v.parse().ok());
-    options.end_of_line = match raw("end_of_line").as_deref() {
-        Some("lf") => Some(EndOfLine::Lf),
-        Some("crlf") => Some(EndOfLine::Crlf),
-        Some("cr") => Some(EndOfLine::Cr),
-        _ => None,
-    };
-    options.single_quote = match raw("quote_type").as_deref() {
-        Some("single") => Some(true),
-        Some("double") => Some(false),
-        _ => None,
-    };
-    options
+    Options {
+        use_tabs: style.map(|style| style == IndentStyle::Tab),
+        tab_width: width.and_then(|width| width.try_into().ok()),
+        print_width: match line_length {
+            Some(MaxLineLength::Number(length)) => length.try_into().ok(),
+            Some(MaxLineLength::Off) | None => None,
+        },
+        end_of_line: end_of_line.map(|end| match end {
+            editorconfig_parser::EndOfLine::Lf => EndOfLine::Lf,
+            editorconfig_parser::EndOfLine::Crlf => EndOfLine::Crlf,
+            editorconfig_parser::EndOfLine::Cr => EndOfLine::Cr,
+        }),
+        single_quote: match quotes {
+            Some(QuoteType::Single) => Some(true),
+            Some(QuoteType::Double) => Some(false),
+            Some(QuoteType::Auto) | None => None,
+        },
+        ..Options::default()
+    }
 }
 
 fn load(path: &Path, notes: &mut Vec<String>) -> Result<Option<External>> {
