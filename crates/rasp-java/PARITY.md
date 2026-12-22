@@ -14,8 +14,8 @@ The formatter is a port of google-java-format 2.0.0. The judge is the official
 ## What is compared
 
 `.java` files from 112 release source jars of open source projects on Maven Central.
-`tests/corpus.txt` pins each jar by version and SHA-256. The formatter and PMD were compared on the
-first 59 jars, checkstyle on the different files of all of them. Every file is compared byte by byte in
+`tests/corpus.txt` pins each jar by version and SHA-256. That is 79,720 different files. PMD and the
+"Settled output" below were compared on the first 59 jars, 55,411 files. Every file is compared byte by byte in
 both styles. Release source jars are used in place of git checkouts, because the machine that runs
 the comparison can reach only this repository on GitHub. The jars do not hold the lint
 configuration files of the projects.
@@ -24,12 +24,12 @@ configuration files of the projects.
 
 | Style  |  Files | Identical | Both reject | The official tool crashes | Different |
 | ------ | -----: | --------: | ----------: | ------------------------: | --------: |
-| Google | 55,411 |    55,392 |          17 |                         2 |         0 |
-| AOSP   | 55,411 |    55,392 |          17 |                         2 |         0 |
+| Google | 79,720 |    79,657 |          61 |                         2 |         0 |
+| AOSP   | 79,720 |    79,657 |          61 |                         2 |         0 |
 
 This compares one run of each tool.
 
-- "Both reject" are 12 files with a comment or a line break inside an import, 2 files with a
+- "Both reject" are 12 files with a comment or a line break inside an import, 46 files with a
   comment between two groups of imports, and 3 files that call a method named `yield` without a
   qualifier. Both tools leave them as they are.
 - The official tool dies with a `StackOverflowError` in `RemoveUnusedImports` on two files of
@@ -40,7 +40,7 @@ This compares one run of each tool.
 ### Where the official tool is not stable
 
 rasp repeats the formatting until nothing changes, so a second run never changes a file.
-The official tool is not stable on 593 files in Google style and on 4,295 files in AOSP style.
+The official tool is not stable on 819 files in Google style and on 6,446 files in AOSP style.
 On those files the output of rasp differs from one run of the official tool. Causes:
 
 - A long string that is split gets a continuation indent that the next run corrects. In AOSP style
@@ -120,11 +120,11 @@ rasp mostly prints one line for such a place.
 
 |  Files | Rules that occur | Places, the same | Missing | Extra |
 | -----: | ---------------: | ---------------: | ------: | ----: |
-| 78,432 |               83 |        8,772,105 |       0 |     0 |
+| 79,720 |               83 |        9,004,467 |       0 |     0 |
 
 `@SuppressWarnings` and `CHECKSTYLE.OFF` comments are included. The largest rules: Indentation
-4,930,278, FileTabCharacter 1,499,895, LineLength 572,259, CustomImportOrder 203,534,
-MissingJavadocMethod 188,904.
+4,978,458, FileTabCharacter 1,499,897, LineLength 584,673, MissingJavadocMethod 198,309, ParenPad
+188,381.
 
 `tests/checkstyle` holds 36 synthetic files with the findings of the official binary, and the other
 `tests/checkstyle_*.rs` files hold small cases for each group of rules. `tests/token_columns.txt`,
@@ -163,10 +163,10 @@ rasp is not exact yet:
 
 Measured 2026-12-22 on 9,236 files of the corpus, every sixth one. Work in progress.
 
-| Tool       | Rules with their properties                  | The same  | Missing | Extra |
-| ---------- | -------------------------------------------- | --------: | ------: | ----: |
-| Checkstyle | 318 of 335 configured modules of real files  | 3,166,431 |      12 |     1 |
-| PMD        | 218 rules                                    |   500,238 |       0 |     0 |
+| Tool       | Rules with their properties                 |  The same | Missing | Extra |
+| ---------- | ------------------------------------------- | --------: | ------: | ----: |
+| Checkstyle | 318 of 335 configured modules of real files | 3,166,431 |      12 |     1 |
+| PMD        | 218 rules                                   |   500,238 |       0 |     0 |
 
 The 335 modules are the distinct ones, with their properties, of 25 `checkstyle.xml` files that public
 projects publish on Maven Central, plus every module with its defaults. The Checkstyle differences:
@@ -233,8 +233,9 @@ parse is named in a warning and the others are still checked.
 
 ## Size
 
-A thin LTO build of rasp with the formatter is 109,086,544 bytes, the build of the main branch it
-starts from 108,519,696 bytes: 566,848 bytes more.
+A thin LTO build of rasp with the formatter and the two default rule sets is 111,668,184 bytes, the
+build of the main branch it starts from 108,763,800 bytes: 2,904,384 bytes more. The rules files of
+projects are not in this number.
 
 ## Next
 
