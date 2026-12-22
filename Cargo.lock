@@ -4520,6 +4520,7 @@ dependencies = [
  "jsonschema",
  "log",
  "lscolors",
+ "markdown",
  "memchr",
  "mimalloc",
  "nix 0.32.0",

@@ -219,6 +219,14 @@ impl<'a> Tree<'a> {
         Some(attribute.value.map_or("", |value| value.span.slice(self.source)))
     }
 
+    pub fn holds_markdown(&self, id: NodeId) -> bool {
+        self.rules.names_ignore_case
+            && self[id].last_child.is_some()
+            && self
+                .attribute_value(id, "markdown")
+                .is_some_and(|value| matches!(value, "" | "1" | "block" | "span" | "true"))
+    }
+
     /// The language a Vue file's template expressions are in: TS when one of its `<script>` blocks is,
     /// TSX for `lang="tsx"` (`apps/oxfmt/DIVERGENCES.md#tsx-in-vue-template-expressions`).
     pub fn vue_script_language(&self) -> &'static str {

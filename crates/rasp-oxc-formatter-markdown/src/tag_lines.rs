@@ -61,7 +61,7 @@ pub fn join_tag_lines(
     (joined != source).then_some((joined, moved))
 }
 
-fn visit<'b, 'a>(
+pub fn visit<'b, 'a>(
     blocks: &'b [Block<'a>],
     outermost: Option<&'b Block<'a>>,
     on_block: &mut impl FnMut(&'b Block<'a>, Option<&'b Block<'a>>),

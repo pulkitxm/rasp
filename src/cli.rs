@@ -2482,6 +2482,12 @@ fn format_stdin(
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
             Ok(formatted) => formatted,
+            Err(error) if let Some(note) = fmt::kept_note(&rel, &error) => {
+                if level >= LogLevel::Warn {
+                    writeln!(std::io::stderr().lock(), "warning: {note}")?;
+                }
+                None
+            }
             Err(error) => {
                 if level >= LogLevel::Error {
                     writeln!(
