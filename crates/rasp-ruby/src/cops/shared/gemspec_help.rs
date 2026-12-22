@@ -55,22 +55,24 @@ pub fn assignment_method_declarations<'a>(cx: &Cx<'a>) -> Vec<Node<'a>> {
 }
 
 #[must_use]
-pub fn indexed_assignment_declarations<'a>(cx: &Cx<'a>) -> Vec<(Node<'a>, &'a str, Node<'a>)> {
+pub fn indexed_assignment_declarations<'a>(cx: &Cx<'a>) -> Vec<Node<'a>> {
     let variable = block_variable(cx);
+    let is_attribute = |attribute: Node<'_>| {
+        attribute.is(Kind::Send)
+            && attribute.child_count() == 2
+            && attribute
+                .receiver()
+                .is_some_and(|receiver| is_specification_variable(receiver, variable))
+    };
     cx.root
         .into_iter()
         .flat_map(Node::each_node)
-        .filter(|node| node.is(Kind::Send) && node.is_method("[]=") && node.child_count() == 4)
-        .filter_map(|node| {
-            let attribute = node.receiver().filter(|attribute| {
-                attribute.is(Kind::Send)
-                    && attribute.child_count() == 2
-                    && attribute
-                        .receiver()
-                        .is_some_and(|receiver| is_specification_variable(receiver, variable))
-            })?;
-            let key = node.node(2).filter(|key| key.is_literal())?;
-            Some((node, attribute.method_name(), key))
+        .filter(|node| {
+            node.is(Kind::Send)
+                && node.is_method("[]=")
+                && node.child_count() == 4
+                && node.receiver().is_some_and(is_attribute)
+                && node.first_argument().is_some_and(Node::is_literal)
         })
         .collect()
 }
