@@ -244,7 +244,14 @@ pub fn is_function_composition_args(args: &[Argument<'_>]) -> bool {
 }
 
 fn is_followed_by_empty_line(argument: &Argument<'_>, f: &JsFormatter<'_, '_>) -> bool {
-    f.source_text().is_next_line_empty(argument.span().end)
+    let span = argument.span();
+    // The kept parentheses of a type cast end behind the argument
+    let end = if is_cast_target(span, f) {
+        f.comments().end_including_source_parens(span.end, f.source_text().next_comma(span.end))
+    } else {
+        span.end
+    };
+    f.source_text().is_next_line_empty(end)
 }
 
 fn format_all_elements_broken_out<'a>(
@@ -427,9 +434,10 @@ fn should_group_last_argument_impl(
         f.comments().comments_in_range(penultimate.span().end, last_span.start).last().is_some_and(
             |c| {
                 // Exclude end-of-line comments (treated as previous node's comment)
-                // and comments followed by a comma
-                (c.preceded_by_newline() || !c.followed_by_newline())
-                    && !f.source_text().next_non_whitespace_byte_is(c.span.end, b',')
+                // and comments followed by a comma, but for one on a line of its own
+                c.preceded_by_newline()
+                    || !c.followed_by_newline()
+                        && !f.source_text().next_non_whitespace_byte_is(c.span.end, b',')
             },
         )
     } else {
