@@ -141,6 +141,57 @@ fn fmt_matches_shfmt_with_editorconfig() {
     );
 }
 
+#[test]
+fn fmt_leaves_files_editorconfig_tells_shfmt_to_ignore() {
+    let Some(shfmt) = official("RASP_PARITY_SHFMT", "shfmt") else {
+        return;
+    };
+    let text = "if true; then\n      echo a\nfi\n";
+    for (config, flags) in [("", &[][..]), ("[fmt.shell]\nindent = 4\n", &["-i=4"][..])] {
+        let dir = project();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("rasp.toml"), config).unwrap();
+        std::fs::write(
+            root.join(".editorconfig"),
+            "root = true\n[*.sh]\nindent_style = space\nindent_size = 2\n[generated/**]\nignore = true\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("generated")).unwrap();
+        for rel in ["run.sh", "generated/run.sh"] {
+            std::fs::write(root.join(rel), text).unwrap();
+        }
+        let listed = Command::new(&shfmt)
+            .args(flags)
+            .args(["-l", "."])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&listed.stdout).trim(),
+            "run.sh",
+            "shfmt skips the ignored script"
+        );
+        for target in [".", "generated/run.sh"] {
+            let output = rasp(&root, &["fmt", target]);
+            assert!(
+                output.status.success(),
+                "rasp fmt failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("generated/run.sh")).unwrap(),
+                text,
+                "the ignored script is left as it was"
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(root.join("run.sh")).unwrap(),
+            shfmt_output(&shfmt, &root, "run.sh", text, flags),
+            "the other script is formatted"
+        );
+    }
+}
+
 type Key = (String, u64, u64, u64, u64, String);
 
 fn shellcheck_findings(shellcheck: &Path, root: &Path) -> BTreeSet<Key> {

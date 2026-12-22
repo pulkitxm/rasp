@@ -202,6 +202,7 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
         return Ok(text.to_owned());
     }
     let mut args = shfmt_args(options);
+    args.push("--apply-ignore".to_owned());
     args.push(format!("--filename={}", path.display()));
     let output = run_tool(
         &SHFMT,
@@ -212,6 +213,9 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
     )?;
     if !output.status.success() {
         bail!("{}", super::reason(&output));
+    }
+    if output.stdout.is_empty() {
+        return Ok(text.to_owned());
     }
     Ok(String::from_utf8(output.stdout)?)
 }
