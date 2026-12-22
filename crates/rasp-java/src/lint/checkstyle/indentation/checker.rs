@@ -282,12 +282,20 @@ impl<'a, 's> Checker<'a, 's> {
         }
     }
 
-    pub fn aligned(&mut self, at: u32, levels: &Levels) {
+    pub fn fits(&self, column: i32, levels: &Levels) -> bool {
         if self.by.strict {
-            self.exact_first(at, levels);
+            levels.has(column)
         } else {
-            self.at_least(at, levels.min());
+            column >= levels.min()
         }
+    }
+
+    pub fn aligned(&mut self, at: u32, levels: &Levels) -> bool {
+        let fits = !self.is_first(at) || self.fits(self.line_column(at), levels);
+        if !fits {
+            self.report(at, &levels.describe());
+        }
+        fits
     }
 
     pub fn at_least(&mut self, at: u32, level: i32) {

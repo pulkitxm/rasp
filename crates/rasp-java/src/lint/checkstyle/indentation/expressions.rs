@@ -303,13 +303,13 @@ impl Checker<'_, '_> {
         self.wrapped(start, close, &skip, self.by.wrap);
         for arg in args {
             if self.is_handled(*arg) {
-                self.at_least(self.start(*arg), own.min() + self.by.basic);
+                self.at_least(mark(self.file, *arg), own.min() + self.by.basic);
             } else {
                 self.nominal(*arg, own.min() + self.by.basic);
             }
         }
         if is_constructor || is_qualified {
-            self.at_least(close, base);
+            self.aligned(close, &Levels::one(base));
         }
         if is_qualified {
             self.exact_first(close, &own.with(self.column(dot)));
@@ -455,9 +455,6 @@ impl Checker<'_, '_> {
     }
 
     fn receiver_levels(&self, root: Id, select: Id, parent: &Parent, place: Place) -> Levels {
-        if self.is_constructor_call(select) {
-            return Levels::one(self.line_column(self.start(select)));
-        }
         let pick = |line: usize| {
             if line == parent.line || !parent.is_call {
                 parent.call.clone()
@@ -597,25 +594,24 @@ impl Checker<'_, '_> {
         } else {
             parent.lambda.clone()
         };
-        self.aligned(start, &levels);
+        let mut fits = self.aligned(start, &levels);
         let arrow = self
             .file
             .previous(self.start(body))
             .filter(|token| token.kind == TokenKind::Arrow);
         if let Some(arrow) = arrow {
-            self.at_least(arrow.start, levels.min() + self.by.wrap);
+            fits &= self.aligned(arrow.start, &Levels::one(levels.min() + self.by.wrap));
         }
         if let Data::Block { .. } = self.file.data(body) {
-            let open = self.start(body);
-            let close = self.right_brace(body);
-            if self.is_first(open) || self.line(open) == self.line(start) {
-                self.braced_block(body, &levels);
-            } else {
-                let levels = levels.with(self.line_column(open));
-                self.braces(open, close, &levels);
-                self.block_children(body, open, close, &levels.body(self.by), true);
-            }
+            let levels = match arrow {
+                Some(arrow) if fits && self.line(arrow.start) != self.line(start) => {
+                    levels.with(self.line_column(arrow.start))
+                }
+                _ => levels,
+            };
+            self.braced_block(body, &levels);
         } else {
+            self.returned_body(id, body, &levels);
             let inner = Rc::new(Parent {
                 same: levels.clone(),
                 ..self
@@ -624,6 +620,19 @@ impl Checker<'_, '_> {
                     .clone()
             });
             self.nested(body, &inner, Place::Plain);
+        }
+    }
+
+    fn returned_body(&mut self, id: Id, body: Id, levels: &Levels) {
+        let owner = self.file.parent(id).map(|owner| self.file.data(owner));
+        let sign = self.line(mark(self.file, body));
+        if !matches!(owner, Some(Data::Return { .. })) || sign == self.line(mark(self.file, id)) {
+            return;
+        }
+        let at = self.start(body);
+        let wrapped = levels.plus(self.by.wrap);
+        if !self.fits(self.column(at), &wrapped) {
+            self.report(at, &wrapped.describe());
         }
     }
 
