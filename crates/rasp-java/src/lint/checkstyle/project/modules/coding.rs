@@ -8,6 +8,7 @@ mod exceptions;
 mod finals;
 mod hidden;
 mod methods;
+mod nesting;
 mod numbers;
 mod overloads;
 mod parentheses;
@@ -24,6 +25,11 @@ use super::super::source::{Found, Source};
 use super::super::{Build, Check};
 
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
+    ("AvoidInlineConditionals", nesting::inline_conditionals),
+    ("NestedForDepth", nesting::nested_for_depth),
+    ("NestedIfDepth", nesting::nested_if_depth),
+    ("NestedTryDepth", nesting::nested_try_depth),
+    ("ReturnCount", nesting::return_count),
     (
         "UnnecessarySemicolonAfterOuterTypeDeclaration",
         semicolons::after_outer_type,
