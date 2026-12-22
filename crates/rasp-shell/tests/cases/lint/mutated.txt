@@ -4007,7 +4007,7 @@ printf "%-$x" 1
 === commands and pipes 228|case.sh|all|fix
 #!/bin/bash
 # shellcheck enable=all
-printf "a%" 
+printf "a%"␠
 ---
 === commands and pipes 229|case.sh|all|fix
 #!/bin/bash
@@ -5122,7 +5122,7 @@ a | cp a $(b)
 === commands again 37|case.sh|all|fix
 #!/bin/bash
 # shellcheck enable=all
-a | cp a - 
+a | cp a -␠
 ---
 2312 3:1-3:2 info
 2225 3:5-3:11 error
@@ -6174,7 +6174,7 @@ let "$x + $y" ;a
 === commands again 190|case.sh|all|fix
 #!/bin/bash
 # shellcheck enable=all
-let "$x" 
+let "$x"␠
 ---
 2219 3:1-3:10 style
 2154 3:6-3:8 warning
@@ -7884,3 +7884,385 @@ x=1 time -v a && b
 ---
 2023 3:2-3:6 info
 2312 3:13-3:14 info
+=== fallbacks and counts 1|case.sh|all|fix
+#!/bin/bash
+a&&c||command  echo
+---
+=== fallbacks and counts 2|case.sh|all|fix
+#!/bin/bash
+a && b || command echo c
+---
+=== fallbacks and counts 3|case.sh|all|fix
+#!/bin/bash
+a && b || command c
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 4|case.sh|all|fix
+#!/bin/bash
+a && b || builtin echo c
+---
+=== fallbacks and counts 5|case.sh|all|fix
+#!/bin/bash
+a && b || exec c
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 6|case.sh|all|fix
+#!/bin/bash
+a && command echo b || c
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 7|case.sh|all|fix
+#!/bin/bash
+a && b || command -v echo
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 8|case.sh|all|fix
+#!/bin/bash
+a && b || command -p echo c
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 9|case.sh|all|fix
+#!/bin/bash
+a && b || \echo c
+---
+=== fallbacks and counts 10|case.sh|all|fix
+#!/bin/bash
+a && b || /bin/echo c
+---
+=== fallbacks and counts 11|case.sh|all|fix
+#!/bin/bash
+a && b || command printf c
+---
+=== fallbacks and counts 12|case.sh|all|fix
+#!/bin/bash
+a && b || command true
+---
+=== fallbacks and counts 13|case.sh|all|fix
+#!/bin/bash
+a && b || command exit 1
+---
+=== fallbacks and counts 14|case.sh|all|fix
+#!/bin/bash
+a && b || sudo echo c
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 15|case.sh|all|fix
+#!/bin/bash
+a && b || env echo c
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 16|case.sh|all|fix
+#!/bin/bash
+a && b || time echo c
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 17|case.sh|all|fix
+#!/bin/bash
+a && b || echo c
+---
+=== fallbacks and counts 18|case.sh|all|fix
+#!/bin/bash
+grep | wc -
+---
+=== fallbacks and counts 19|case.sh|all|fix
+#!/bin/bash
+grep a b | wc -
+---
+=== fallbacks and counts 20|case.sh|all|fix
+#!/bin/bash
+grep a b | wc - -l
+---
+2126 2:1-2:9 style
+=== fallbacks and counts 21|case.sh|all|fix
+#!/bin/bash
+grep a b | wc -l
+---
+2126 2:1-2:9 style
+=== fallbacks and counts 22|case.sh|all|fix
+#!/bin/bash
+grep a b | wc -l -
+---
+2126 2:1-2:9 style
+=== fallbacks and counts 23|case.sh|all|fix
+#!/bin/bash
+grep a b | wc -l c
+---
+2126 2:1-2:9 style
+=== fallbacks and counts 24|case.sh|all|fix
+#!/bin/bash
+grep a b | wc
+---
+=== fallbacks and counts 25|case.sh|all|fix
+#!/bin/bash
+grep a b | wc -c
+---
+=== fallbacks and counts 26|case.sh|all|fix
+#!/bin/bash
+time X=1 a
+---
+=== fallbacks and counts 27|case.sh|all|fix
+#!/bin/bash
+`for i in \`ls\`; do a; done`
+---
+2092 2:1-2:30 warning
+2006 2:1-2:30 style 7@2:1-2:2>"$(" 7@2:29-2:30<")"
+2034 2:2-2:5 warning
+2045 2:11-2:15 error
+2006 2:11-2:15 style 12@2:11-2:12>"$(" 12@2:14-2:15<")"
+=== fallbacks and counts 28|case.sh|all|fix
+#!/bin/bash
+x=`for i in \`ls\`; do echo $i; done`
+---
+2034 2:1-2:2 warning
+2006 2:3-2:38 style 8@2:3-2:4>"$(" 8@2:37-2:38<")"
+2045 2:13-2:17 error
+2006 2:13-2:17 style 13@2:13-2:14>"$(" 13@2:16-2:17<")"
+2086 2:27-2:29 info 16@2:27-2:27>"\"" 16@2:29-2:29<"\""
+=== fallbacks and counts 29|case.sh|all|fix
+#!/bin/bash
+x=`for i in \`cat a\`; do echo $i; done`
+---
+2034 2:1-2:2 warning
+2006 2:3-2:41 style 8@2:3-2:4>"$(" 8@2:40-2:41<")"
+2013 2:13-2:20 info
+2006 2:13-2:20 style 13@2:13-2:14>"$(" 13@2:19-2:20<")"
+2086 2:30-2:32 info 16@2:30-2:30>"\"" 16@2:32-2:32<"\""
+=== fallbacks and counts 30|case.sh|all|fix
+#!/bin/bash
+x=`for i in \`find .\`; do echo $i; done`
+---
+2034 2:1-2:2 warning
+2006 2:3-2:42 style 8@2:3-2:4>"$(" 8@2:41-2:42<")"
+2044 2:13-2:21 warning
+2006 2:13-2:21 style 13@2:13-2:14>"$(" 13@2:20-2:21<")"
+2086 2:31-2:33 info 16@2:31-2:31>"\"" 16@2:33-2:33<"\""
+=== fallbacks and counts 31|case.sh|all|fix
+#!/bin/bash
+x=`echo \`ls | grep a\``
+---
+2034 2:1-2:2 warning
+2006 2:3-2:25 style 8@2:3-2:4>"$(" 8@2:24-2:25<")"
+2046 2:9-2:22 warning
+2005 2:9-2:22 style
+2006 2:9-2:22 style 13@2:9-2:10>"$(" 13@2:21-2:22<")"
+2010 2:10-2:12 warning
+=== fallbacks and counts 32|case.sh|all|fix
+#!/bin/bash
+x=`a \`echo $y\``
+---
+2034 2:1-2:2 warning
+2006 2:3-2:18 style 8@2:3-2:4>"$(" 8@2:17-2:18<")"
+2046 2:6-2:15 warning
+2006 2:6-2:15 style 13@2:6-2:7>"$(" 13@2:14-2:15<")"
+2116 2:6-2:15 style
+2154 2:12-2:14 warning
+2086 2:12-2:14 info 18@2:12-2:12>"\"" 18@2:14-2:14<"\""
+=== fallbacks and counts 33|case.sh|all|fix
+#!/bin/bash
+x=`a "\`echo $y\`"`
+---
+2034 2:1-2:2 warning
+2006 2:3-2:20 style 8@2:3-2:4>"$(" 8@2:19-2:20<")"
+2006 2:7-2:16 style 14@2:7-2:8>"$(" 14@2:15-2:16<")"
+2116 2:7-2:16 style
+2154 2:13-2:15 warning
+2086 2:13-2:15 info 19@2:13-2:13>"\"" 19@2:15-2:15<"\""
+=== fallbacks and counts 34|case.sh|all|fix
+#!/bin/bash
+x=`ls \`ls\``
+---
+2034 2:1-2:2 warning
+2006 2:3-2:14 style 8@2:3-2:4>"$(" 8@2:13-2:14<")"
+2046 2:7-2:11 warning
+2006 2:7-2:11 style 13@2:7-2:8>"$(" 13@2:10-2:11<")"
+=== fallbacks and counts 35|case.sh|all|fix
+#!/bin/bash
+x=$(for i in `ls`; do echo $i; done)
+---
+2034 2:1-2:2 warning
+2045 2:14-2:18 error
+2006 2:14-2:18 style 13@2:14-2:15>"$(" 13@2:17-2:18<")"
+2086 2:28-2:30 info 16@2:28-2:28>"\"" 16@2:30-2:30<"\""
+=== fallbacks and counts 36|case.sh|all|fix
+#!/bin/bash
+`for i in $(ls); do a; done`
+---
+2092 2:1-2:29 warning
+2006 2:1-2:29 style 7@2:1-2:2>"$(" 7@2:28-2:29<")"
+2034 2:2-2:5 warning
+2045 2:11-2:16 error
+=== fallbacks and counts 37|case.sh|all|fix
+#!/bin/bash
+$(a) > a
+---
+2091 2:1-2:5 warning
+2094 2:3-2:4 info
+2094 2:8-2:9 info
+=== fallbacks and counts 38|case.sh|all|fix
+#!/bin/bash
+"$a/b" > a/b
+---
+2154 2:2-2:4 warning
+=== fallbacks and counts 39|case.sh|all|fix
+#!/bin/bash
+a && b || command -v true
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 40|case.sh|all|fix
+#!/bin/bash
+a && b || command -p echo
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 41|case.sh|all|fix
+#!/bin/bash
+a && b || command
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 42|case.sh|all|fix
+#!/bin/bash
+a && b || "echo" c
+---
+=== fallbacks and counts 43|case.sh|all|fix
+#!/bin/bash
+a && b || command "echo" c
+---
+=== fallbacks and counts 44|case.sh|all|fix
+#!/bin/bash
+a && b || busybox echo c
+---
+=== fallbacks and counts 45|case.sh|all|fix
+#!/bin/bash
+a && b || sudo -n echo c
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 46|case.sh|all|fix
+#!/bin/bash
+a && b || nohup echo c
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 47|case.sh|all|fix
+#!/bin/bash
+a && b || exec echo c
+---
+=== fallbacks and counts 48|case.sh|all|fix
+#!/bin/bash
+a && b || builtin true
+---
+=== fallbacks and counts 49|case.sh|all|fix
+#!/bin/bash
+a && b || /bin/true
+---
+=== fallbacks and counts 50|case.sh|all|fix
+#!/bin/bash
+a && b || command command echo
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 51|case.sh|all|fix
+#!/bin/bash
+a && b || x=1 echo
+---
+=== fallbacks and counts 52|case.sh|all|fix
+#!/bin/bash
+a && b || command return
+---
+=== fallbacks and counts 53|case.sh|all|fix
+#!/bin/bash
+a && builtin echo c || d
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 54|case.sh|all|fix
+#!/bin/bash
+a && command echo c || d
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 55|case.sh|all|fix
+#!/bin/bash
+a && x=1 || d
+---
+2015 2:3-2:5 info
+2034 2:6-2:7 warning
+=== fallbacks and counts 56|case.sh|all|fix
+#!/bin/bash
+a && echo || d
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 57|case.sh|all|fix
+#!/bin/bash
+a && exit || d
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 58|case.sh|all|fix
+#!/bin/bash
+a && command exit || d
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 59|case.sh|all|fix
+#!/bin/bash
+a && /bin/echo || d
+---
+2015 2:3-2:5 info
+=== fallbacks and counts 60|case.sh|all|fix
+#!/bin/bash
+grep a | wc -
+---
+=== fallbacks and counts 61|case.sh|all|fix
+#!/bin/bash
+grep a | wc - -l
+---
+2126 2:1-2:7 style
+=== fallbacks and counts 62|case.sh|all|fix
+#!/bin/bash
+grep a | wc -l -
+---
+2126 2:1-2:7 style
+=== fallbacks and counts 63|case.sh|all|fix
+#!/bin/bash
+grep a | wc b
+---
+2126 2:1-2:7 style
+=== fallbacks and counts 64|case.sh|all|fix
+#!/bin/bash
+grep a | wc --␠
+---
+2126 2:1-2:7 style
+=== fallbacks and counts 65|case.sh|all|fix
+#!/bin/bash
+grep a | wc -l -- b
+---
+2126 2:1-2:7 style
+=== fallbacks and counts 66|case.sh|all|fix
+#!/bin/bash
+grep a | wc ""
+---
+2126 2:1-2:7 style
+=== fallbacks and counts 67|case.sh|all|fix
+#!/bin/bash
+grep a | wc -x
+---
+2126 2:1-2:7 style
+=== fallbacks and counts 68|case.sh|all|fix
+#!/bin/bash
+grep a | wc $x
+---
+2126 2:1-2:7 style
+2154 2:13-2:15 warning
+2086 2:13-2:15 info 7@2:13-2:13>"\"" 7@2:15-2:15<"\""
+=== fallbacks and counts 69|case.sh|all|fix
+#!/bin/bash
+grep a | wc -c -
+---
+=== fallbacks and counts 70|case.sh|all|fix
+#!/bin/bash
+grep a | wc - b
+---
+2126 2:1-2:7 style
+=== fallbacks and counts 71|case.sh|all|fix
+#!/bin/bash
+grep a | wc --
+---
+2126 2:1-2:7 style
+=== fallbacks and counts 72|case.sh|all|fix
+#!/bin/bash
+grep a | wc --lines
+---
+2126 2:1-2:7 style

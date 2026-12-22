@@ -242,7 +242,7 @@ fn last_quoted(tree: &Tree<'_>, id: Id) -> bool {
         .parent(id)
         .filter(|parent| matches!(tree.node(*parent), Node::Command(Command::Let(_))));
     source(tree, id).starts_with(['"', '\''])
-        && list.and_then(|list| tree.children(list).last()) == Some(id)
+        && list.is_some_and(|list| tree.after(list) == tree.after(id))
 }
 
 fn loose_decimal(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {

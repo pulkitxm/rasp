@@ -5521,8 +5521,8 @@ f() { local a=1; [ $a > b ]; }; f
 f() { local a=1; [ $a > b ]; }
 f() { [ $a > b ]; }; a=1; f; a=x; f
 f() { [ $a > b ]; }; a=x; f; a=1; f
-f() { [ $a > b ]; }; a=1; f; f 
-f() { [ $a > b ]; }; a=1; f; b=1; f 
+f() { [ $a > b ]; }; a=1; f; f␠
+f() { [ $a > b ]; }; a=1; f; b=1; f␠
 if x; then a=1; fi; [ $a > b ]
 if x; then a=1; else a=y; fi; [ $a > b ]
 if x; then a=y; else a=1; fi; [ $a > b ]
@@ -5997,7 +5997,7 @@ expr a '*'
 expr a b* c
 expr a * c
 expr a *
-expr a* 
+expr a*␠
 expr * b
 expr a b c* d
 expr a b c*
@@ -6108,21 +6108,21 @@ a=()b ]
 h=$[]
 function "$x"
 h=$[]
-function[  main {time [ 
+function[  main {time [␠
 b
-function[  main {time [ 
+function[  main {time [␠
 a=( a ==\! b)
 h=$[]}]
 h=$[]]
 c
-x [ 
+x [␠
 h=}]
 h=]
 c
-a b [ 
+a b [␠
 h=$[]]
 c
-a b [ 
+a b [␠
 h=$[]
 c ]
 a
