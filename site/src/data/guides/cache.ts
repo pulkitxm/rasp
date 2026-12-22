@@ -28,7 +28,7 @@ const guide: CommandGuide = {
               [
                 "Holds",
                 "Each run's log, findings and output files, under its cache key",
-                "One folder per tool, such as `check`, with the results for each file rasp has seen split into up to 256 shard files",
+                "One folder per tool, such as `check`, with a `results.bin` that holds the result for each file rasp has seen and a small `recent.bin` for the few that changed since",
               ],
               [
                 "Pruned",
