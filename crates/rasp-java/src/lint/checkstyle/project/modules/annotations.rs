@@ -2,7 +2,18 @@ use super::super::super::tree::Kind;
 use super::super::options::Options;
 use super::super::{Build, Check};
 
-pub(in super::super) const CHECKS: &[(&str, Build)] = &[("PackageAnnotation", package_annotation)];
+mod location;
+mod overriding;
+mod style;
+mod warnings;
+
+pub(in super::super) const CHECKS: &[(&str, Build)] = &[
+    ("AnnotationLocation", location::annotation_location),
+    ("AnnotationUseStyle", style::annotation_use_style),
+    ("MissingOverride", overriding::missing_override),
+    ("PackageAnnotation", package_annotation),
+    ("SuppressWarnings", warnings::suppress_warnings),
+];
 
 fn package_annotation(_: &mut Options<'_>) -> Check {
     Box::new(|source, found| {
