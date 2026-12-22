@@ -385,8 +385,7 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
     if !output.status.success() {
         bail!(
             "{}",
-            String::from_utf8_lossy(&output.stderr)
-                .trim()
+            super::message::message(&String::from_utf8_lossy(&output.stderr))
                 .replace("<stdin>", &path.display().to_string())
         );
     }
@@ -449,9 +448,10 @@ fn format_range(
         .iter()
         .enumerate()
         .map(|(at, target)| {
-            errors
-                .remove(&at)
-                .map_or_else(|| mirror.read(target), |message| Err(anyhow!("{message}")))
+            errors.remove(&at).map_or_else(
+                || mirror.read(target),
+                |text| Err(anyhow!("{}", super::message::message(&text))),
+            )
         })
         .collect())
 }
