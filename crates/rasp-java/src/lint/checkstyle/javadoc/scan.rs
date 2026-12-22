@@ -802,7 +802,7 @@ impl<'s> Scanner<'s> {
 
     fn parameters(&mut self) -> Scan {
         self.at += 1;
-        let (mut some, mut comma, mut open) = (false, false, false);
+        let (mut some, mut comma) = (false, false);
         while let Some(c) = self.peek() {
             if self.blank(Event::NameNewline) {
                 continue;
@@ -815,12 +815,10 @@ impl<'s> Scanner<'s> {
                 }
                 ',' if !some => return Err(self.at),
                 ',' => (some, comma) = (false, true),
-                '<' | '>' => (some, open) = (true, c == '<'),
-                '?' => some = true,
+                '<' | '>' | '?' => some = true,
                 '[' | ']' if some => {}
                 c if is_word(c) => some = true,
                 '[' | ']' => return Err(self.at),
-                '}' => return Err(if open { self.at } else { self.end }),
                 _ => self.dropped = Some(self.at),
             }
             self.at += c.len_utf8();
@@ -840,11 +838,14 @@ impl<'s> Scanner<'s> {
             return Err(self.end);
         }
         let from = self.take(is_name);
-        if !takes_argument(&self.source[from..self.at]) {
-            self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
-        }
         let name = &self.source[from..self.at];
         self.push(Event::Block, start);
+        if !takes_argument(name) {
+            let glued = self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
+            if glued < self.at {
+                self.push(Event::Text, glued);
+            }
+        }
         match name {
             "param" => {
                 self.name_start(|c| {

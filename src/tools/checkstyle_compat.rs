@@ -10,7 +10,7 @@ use rasp_java::lint::checkstyle::project::{self, Known};
 use regex::Regex;
 
 const MAX_STEPS: usize = 64;
-const MAX_STEPS_WITHOUT_JAVA: usize = 4096;
+const MAX_STEPS_WITHOUT_JAVA: usize = 1024;
 
 pub(crate) struct LeftOut {
     pub(crate) line: usize,
