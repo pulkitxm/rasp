@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::support::{call_on, is_concatenation, is_string, literal_kind, method_name};
+use super::support::{call_on, is_builder, is_concatenation, is_string, literal_kind, method_name};
 use crate::ast::{Data, Id, LiteralKind};
 use crate::lint::pmd::expressions::{constructor_call, variable_access};
 use crate::lint::pmd::report::{Kind, report};
@@ -210,12 +210,8 @@ fn size(file: &File<'_>, arg: Option<Id>) -> Result<i64, Broken> {
 }
 
 pub fn insufficient(file: &File<'_>, found: &mut Vec<Violation>) {
-    let types = file.types();
     for (id, variable) in tree::variables(file) {
-        let is_builder = !variable.enum_constant
-            && (types.is_a(id, "java.lang.StringBuilder")
-                || types.is_a(id, "java.lang.StringBuffer"));
-        if is_builder {
+        if !variable.enum_constant && is_builder(file, id) {
             _ = check(file, id, variable.init, found);
         }
     }

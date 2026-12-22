@@ -7,7 +7,7 @@ use crate::lint::pmd::{File, tree};
 pub const STRING: &str = "java.lang.String";
 
 pub fn is_string(file: &File<'_>, id: Id) -> bool {
-    file.types().is_a(id, STRING)
+    is_exactly(file, id, STRING)
 }
 
 pub fn is_concatenation(file: &File<'_>, id: Id) -> bool {
