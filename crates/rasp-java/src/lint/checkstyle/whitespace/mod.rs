@@ -35,3 +35,18 @@ fn whitespace(file: &File<'_>, found: &mut Vec<Finding>) {
         check(&sheet, found);
     }
 }
+
+pub(super) fn generic_spaces(file: &File<'_>, found: &mut Vec<Finding>) {
+    generics::check(&Sheet::new(file), found);
+}
+
+pub(super) fn single_spaces(file: &File<'_>, found: &mut Vec<Finding>) {
+    single::check(&Sheet::new(file), found);
+}
+
+pub(super) fn case_colon(file: &File<'_>, found: &mut Vec<Finding>) {
+    let mut all = Vec::new();
+    before::check(&Sheet::new(file), &mut all);
+    all.retain(|finding| finding.rule == "NoWhitespaceBeforeCaseDefaultColon");
+    found.append(&mut all);
+}
