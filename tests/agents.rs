@@ -361,7 +361,7 @@ fn every_agent_post_tool_fixture_reports_in_its_format() {
         }),
         ("codex", |o| {
             let v: Value = serde_json::from_slice(&o.stdout).unwrap();
-            assert_eq!(v["decision"], "block", "{v}");
+            assert!(v.get("decision").is_none(), "{v}");
             v["hookSpecificOutput"]["additionalContext"]
                 .as_str()
                 .unwrap()

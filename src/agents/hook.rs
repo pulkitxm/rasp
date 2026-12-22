@@ -239,8 +239,6 @@ pub(crate) fn respond(agent: Agent, event: Event, findings: Option<&str>) -> Rep
         (Agent::Claude | Agent::Windsurf, Event::SessionStart)
         | (Agent::Windsurf, Event::PostTool | Event::Stop) => ok(text.to_owned()),
         (Agent::Codex, Event::PostTool) => ok(json_line(&json!({
-            "decision": "block",
-            "reason": text,
             "hookSpecificOutput": { "hookEventName": "PostToolUse", "additionalContext": text }
         }))),
         (Agent::Codex | Agent::Gemini, Event::SessionStart) => ok(json_line(&json!({
