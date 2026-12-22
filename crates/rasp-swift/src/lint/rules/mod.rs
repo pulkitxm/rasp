@@ -1,6 +1,7 @@
 mod comma;
 mod duplicate_imports;
 mod empty_enum_arguments;
+mod empty_parameters;
 mod empty_parentheses_with_trailing_closure;
 mod ids;
 mod implicit_optional_initialization;
@@ -74,6 +75,7 @@ pub static RULES: &[Rule] = &[
     comma::RULE,
     duplicate_imports::RULE,
     empty_enum_arguments::RULE,
+    empty_parameters::RULE,
     empty_parentheses_with_trailing_closure::RULE,
     implicit_optional_initialization::RULE,
     legacy_cggeometry_functions::RULE,
