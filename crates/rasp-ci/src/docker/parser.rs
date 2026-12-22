@@ -155,7 +155,11 @@ fn comment_end(cursor: &Cursor<'_>, start: usize) -> Parsed<usize> {
         {
             Ok(end)
         }
-        Some(_) if cursor.raw(value + 1).is_none_or(is_space) => Ok(value + 1),
+        Some(_)
+            if cursor.raw(value + 1).is_none_or(is_space) || cursor.at(value + 1).continues() =>
+        {
+            Ok(value + 1)
+        }
         Some(_) => Err(Stop(value + 1)),
     }
 }
@@ -324,7 +328,7 @@ fn run(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
 }
 
 fn arguments(cursor: &mut Cursor<'_>) -> Parsed<Arguments> {
-    if let Some(words) = json::array(cursor) {
+    if let Some(words) = json::array(cursor, json::Newlines::Refused) {
         finish_line(cursor)?;
         return Ok(Arguments::List(words));
     }
@@ -542,7 +546,7 @@ fn transfer_flag<'k>(
 }
 
 fn transfer(cursor: &mut Cursor<'_>, from: Option<String>, heredocs: bool) -> Parsed<Transfer> {
-    if let Some(words) = json::array(cursor) {
+    if let Some(words) = json::array(cursor, json::Newlines::InsideStrings) {
         if words.len() < 2 {
             return cursor.stop();
         }
@@ -550,7 +554,7 @@ fn transfer(cursor: &mut Cursor<'_>, from: Option<String>, heredocs: bool) -> Pa
         return Ok(transfer_of(from, words));
     }
     let line = cursor.position;
-    if heredocs && let Some(words) = transfer_heredocs(cursor) {
+    if heredocs && let Some(words) = transfer_heredocs(cursor)? {
         return Ok(transfer_of(from, words));
     }
     cursor.position = line;
@@ -573,18 +577,35 @@ fn transfer_words(cursor: &mut Cursor<'_>) -> Vec<String> {
     }
 }
 
-fn transfer_heredocs(cursor: &mut Cursor<'_>) -> Option<Vec<String>> {
+fn transfer_heredocs(cursor: &mut Cursor<'_>) -> Parsed<Option<Vec<String>>> {
     let mut last = None;
     let mut words = Vec::new();
+    let mut separated = false;
     while cursor.eat_text("<<") {
         words.push(String::from("<<"));
-        last = Some(delimiter(cursor).filter(|name| !name.is_empty())?);
-        let _ = cursor.skip_blanks();
+        last = delimiter(cursor).filter(|name| !name.is_empty());
+        if last.is_none() {
+            return Ok(None);
+        }
+        separated = cursor.skip_blanks();
     }
-    let last = last?;
-    words.push(transfer_words(cursor).join(" "));
-    let _ = heredoc_body(cursor, &last)?;
-    Some(words)
+    let Some(last) = last else {
+        return Ok(None);
+    };
+    let below = !separated && cursor.raw(cursor.position) == Some('\n');
+    if below {
+        cursor.position += 1;
+    }
+    let target = transfer_words(cursor).join(" ");
+    if target.is_empty() {
+        return if below { cursor.stop() } else { Ok(None) };
+    }
+    words.push(target);
+    match heredoc_body(cursor, &last) {
+        Some(_) => Ok(Some(words)),
+        None if below => cursor.stop(),
+        None => Ok(None),
+    }
 }
 
 fn transfer_of(from: Option<String>, mut words: Vec<String>) -> Transfer {

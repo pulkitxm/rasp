@@ -1,15 +1,21 @@
 use super::cursor::{Cursor, is_blank};
 
-pub(super) fn array(cursor: &mut Cursor<'_>) -> Option<Vec<String>> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Newlines {
+    Refused,
+    InsideStrings,
+}
+
+pub(super) fn array(cursor: &mut Cursor<'_>, newlines: Newlines) -> Option<Vec<String>> {
     let start = cursor.position;
-    let words = array_words(cursor);
+    let words = array_words(cursor, newlines);
     if words.is_none() {
         cursor.position = start;
     }
     words
 }
 
-fn array_words(cursor: &mut Cursor<'_>) -> Option<Vec<String>> {
+fn array_words(cursor: &mut Cursor<'_>, newlines: Newlines) -> Option<Vec<String>> {
     if !cursor.eat('[') {
         return None;
     }
@@ -20,7 +26,7 @@ fn array_words(cursor: &mut Cursor<'_>) -> Option<Vec<String>> {
     }
     loop {
         skip(cursor);
-        words.push(string(cursor)?);
+        words.push(string(cursor, newlines)?);
         skip(cursor);
         if cursor.eat(']') {
             return Some(words);
@@ -37,7 +43,7 @@ fn skip(cursor: &mut Cursor<'_>) {
     }
 }
 
-fn string(cursor: &mut Cursor<'_>) -> Option<String> {
+fn string(cursor: &mut Cursor<'_>, newlines: Newlines) -> Option<String> {
     if !cursor.eat('"') {
         return None;
     }
@@ -45,7 +51,7 @@ fn string(cursor: &mut Cursor<'_>) -> Option<String> {
     loop {
         match cursor.next()? {
             '"' => return Some(text),
-            '\n' => return None,
+            '\n' if newlines == Newlines::Refused => return None,
             '\\' => {
                 if closes_after_run(cursor) {
                     return None;

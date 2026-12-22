@@ -154,13 +154,8 @@ fn switch(cursor: &mut Cursor<'_>) -> String {
 }
 
 fn text(cursor: &mut Cursor<'_>) -> Parsed<String> {
-    let start = cursor.position;
-    if cursor.eat('"') {
-        let value = cursor.take_while(|character| character != '"' && character != '\n');
-        if cursor.eat('"') {
-            return Ok(value);
-        }
-        cursor.position = start;
+    if cursor.eat_raw("\"") {
+        return quoted(cursor);
     }
     let value = cursor.take_folded(|character| !is_space(character) && character != ',');
     if value.is_empty() {
@@ -168,4 +163,30 @@ fn text(cursor: &mut Cursor<'_>) -> Parsed<String> {
     } else {
         Ok(value)
     }
+}
+
+fn quoted(cursor: &mut Cursor<'_>) -> Parsed<String> {
+    let mut value = String::new();
+    loop {
+        let end = value_end(cursor);
+        value.push_str(&cursor.raw_text(cursor.position, end));
+        cursor.position = end;
+        if cursor.eat_raw("\"") {
+            return Ok(value);
+        }
+        let escaped = cursor
+            .raw(cursor.position + 1)
+            .filter(|character| character.is_ascii_digit() || "\"\\'abfnrtv".contains(*character));
+        let Some(escaped) = escaped else {
+            return Err(Stop(cursor.position));
+        };
+        value.push(escaped);
+        cursor.position += 2;
+    }
+}
+
+fn value_end(cursor: &Cursor<'_>) -> usize {
+    (cursor.position..cursor.end())
+        .find(|&position| matches!(cursor.raw(position), Some('"' | '\\')))
+        .unwrap_or_else(|| cursor.end())
 }
