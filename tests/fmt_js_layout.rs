@@ -240,3 +240,8 @@ fn cast_callees_of_new_break_inside_their_parentheses() {
 fn a_function_passed_to_new_breaks_its_parameters() {
     matches_prettier("new-function-argument.js");
 }
+
+#[test]
+fn members_after_a_non_null_assertion_break_one_by_one() {
+    matches_prettier("non-null-member-chain.ts");
+}

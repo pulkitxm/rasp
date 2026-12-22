@@ -52,6 +52,7 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
         let start = f.elements().len();
         write!(f, [object]);
         f.elements()[start..].has_label(LabelId::of(JsLabels::MemberChain))
+            && !has_non_null_assertion(&object)
     };
     let property_start = property.span().start;
     // The member expression itself
@@ -87,6 +88,18 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
             );
         }
     }
+}
+
+fn has_non_null_assertion(object: &Expression<'_>) -> bool {
+    let member = match object {
+        Expression::TSNonNullExpression(_) => return true,
+        Expression::ChainExpression(chain) => match &chain.expression {
+            ChainElement::TSNonNullExpression(_) => return true,
+            element => element.as_member_expression(),
+        },
+        _ => object.as_member_expression(),
+    };
+    member.is_some_and(|member| has_non_null_assertion(member.object()))
 }
 
 #[derive(Debug, Copy, Clone)]
