@@ -87,7 +87,7 @@ fn tokenize(source: &str) -> Option<Tokens> {
                     )
                 }),
             ),
-            b'\\' | b'|' | b';' | b'!' | b']' => return None,
+            b'\\' | b'|' | b';' | b']' => return None,
             _ => (
                 Token::Word,
                 scan(start + 1, |byte| {

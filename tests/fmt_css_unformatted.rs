@@ -419,3 +419,16 @@ fn a_line_break_in_a_function_of_a_grid_breaks_after_the_function() {
 ",
     );
 }
+
+#[test]
+fn an_extended_selector_with_an_interpolation_breaks_like_the_selector_of_a_rule() {
+    check(
+        "a.scss",
+        "a {
+  @extend #{\"%shared-placeholder-of-the-\" + $name-of-the-component + $suffix-of-the-placeholder} !optional;
+  @extend .#{b(\"a\" ,'b')};
+  @extend .a-#{$b},.c   !optional;
+}
+",
+    );
+}

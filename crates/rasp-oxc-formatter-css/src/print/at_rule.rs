@@ -30,7 +30,9 @@ use crate::{
     context::CssFormatContext,
     format::to_span,
     print::{
-        CssFormatter, format_with, is_glued, scss, selector, statement,
+        CssFormatter, format_with, is_glued, scss,
+        selector::{self, SelectorListStyle},
+        selector_text, statement,
         value::{self, ValueContext},
         value_tree::{self, AtRuleScope},
         write_maybe_lowercase,
@@ -124,6 +126,21 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
     {
         write!(f, ";");
         return;
+    }
+
+    if name_raw == "extend"
+        && at_rule.block.is_none()
+        && !has_params_comments
+        && f.context().template_placeholder().is_none()
+    {
+        let selector = source.slice_range(name_span.end, region_end).trim();
+        if selector_text::is_selector_list(selector) {
+            let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
+                selector_text::write_parsed_list(selector, SelectorListStyle::Line, f);
+            });
+            write!(f, [space(), indent(&body), ";"]);
+            return;
+        }
     }
 
     if let Some(prelude) = &at_rule.prelude {
