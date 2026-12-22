@@ -185,6 +185,11 @@ fn reports_and_fixes_unused_rust_dependencies() {
 }
 
 #[test]
+fn matches_knip_on_component_props() {
+    knip_parity("js-svelte-props");
+}
+
+#[test]
 fn fixes_unused_js_exports_and_dependencies() {
     let dir = fixture("js-basic");
     let fixed = run(
