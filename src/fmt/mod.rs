@@ -15,6 +15,8 @@ mod python;
 mod static_config;
 #[cfg(feature = "js")]
 mod template;
+#[cfg(feature = "js")]
+mod yaml_quotes;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -340,6 +342,9 @@ pub(crate) fn format_text(
     if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
         return Ok(text.to_owned());
     }
+    if is_qt_translation(path, text) {
+        return Ok(text.to_owned());
+    }
     if depth_syntax(kind, path)
         .is_some_and(|syntax| depth::nesting(text, syntax) > depth::MAX_NESTING)
     {
@@ -378,6 +383,13 @@ pub(crate) fn format_text(
             markup::format_svelte(text, options, &|ext, code| embedded(options, ext, code))
         }
     }
+}
+
+fn is_qt_translation(path: &Path, text: &str) -> bool {
+    path.extension().is_some_and(|ext| ext == "ts")
+        && ["<?xml", "<!DOCTYPE TS"]
+            .iter()
+            .any(|start| text.starts_with(start))
 }
 
 #[cfg(feature = "js")]
@@ -1025,7 +1037,7 @@ fn finish(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> F
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
     let (added, removed) = line_changes(text, formatted);
     if mode.write
-        && let Err(error) = std::fs::write(path, formatted)
+        && let Err(error) = crate::write::replace(path, formatted)
     {
         return FileOutcome::Failed(Failed {
             path: rel.to_owned(),
