@@ -37,3 +37,45 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 ```
 
 Checked with `astro build` on Astro 7.4.14.
+
+## Markdown: a code span line that would open a block stays indented
+
+Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
+
+With the source:
+
+```text
+- a `b(
+      - c)` d
+```
+
+which renders one item, Prettier prints the following on its second run, which renders a list inside the item:
+
+```text
+- a `b(
+  - c)` d
+```
+
+rasp prints the source as it is.
+
+## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
+
+Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
+
+Prettier turns this C include:
+
+```text
+// Opcodes.
+#ifndef OP
+#define OP(name)
+#endif
+OP(ADD)
+```
+
+into this, where the first comment has swallowed `#ifndef OP`:
+
+```text
+// Opcodes. #ifndef OP #define OP(name) #endif OP(ADD)
+```
+
+rasp formats none of these files.
