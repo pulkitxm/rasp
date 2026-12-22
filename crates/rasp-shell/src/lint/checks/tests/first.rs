@@ -28,6 +28,14 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                         && compares(assign)
                     {
                         compared(lint, tree.span(id));
+                        if assign.index.is_some() {
+                            lint.span(
+                                2211,
+                                Severity::Warning,
+                                tree.span(id),
+                                "The shell expands this pattern and runs the first file that matches.",
+                            );
+                        }
                     }
                 }
                 let mut words = tree.words(id).skip(name_index(tree, id, call));

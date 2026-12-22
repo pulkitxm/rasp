@@ -71,7 +71,13 @@ fn streams(redir: &Redirect) -> Vec<String> {
         }
         _ => &["1"],
     };
-    redir.fd.as_ref().map_or_else(
+    let fd = redir.fd.as_ref().filter(|fd| fd.value != "&");
+    let default = if redir.fd.is_some() {
+        &["1", "2"]
+    } else {
+        default
+    };
+    fd.map_or_else(
         || default.iter().map(|&name| name.to_owned()).collect(),
         |fd| vec![fd.value.clone()],
     )
@@ -134,7 +140,8 @@ fn last_of(stmt: &Stmt, stream: &str, input: bool) -> Option<Span> {
                 target.redir.op,
                 Token::RdrIn | Token::Hdoc | Token::DashHdoc | Token::WordHdoc
             );
-            reads == input && target.streams.iter().any(|name| name == stream)
+            let both = target.redir.fd.as_ref().is_some_and(|fd| fd.value == "&");
+            (reads && !both) == input && target.streams.iter().any(|name| name == stream)
         })
         .collect();
     found.last().map(|target| target.span)
