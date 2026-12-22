@@ -37,13 +37,16 @@ pub(super) fn format_markdown<E>(
 }
 
 fn blocks(text: &str) -> Vec<Range<usize>> {
-    let (Some(open), Some(close)) = (OPEN.as_ref(), CLOSE.as_ref()) else {
-        return Vec::new();
-    };
     let mut blocks = Vec::new();
-    if !open.is_match(text) {
+    if !["{%", "{{<", "{{%"].iter().any(|tag| text.contains(tag)) {
         return blocks;
     }
+    let Some(open) = OPEN.as_ref().filter(|open| open.is_match(text)) else {
+        return blocks;
+    };
+    let Some(close) = CLOSE.as_ref() else {
+        return blocks;
+    };
     let mut fence: Option<&str> = None;
     let mut start = 0;
     while let Some(rest) = text.get(start..).filter(|rest| !rest.is_empty()) {
