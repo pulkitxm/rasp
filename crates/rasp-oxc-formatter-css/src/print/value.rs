@@ -517,7 +517,13 @@ pub(super) fn splits_glued_slash(
 ) -> bool {
     let right = first_operand(right);
     let ends_in_dot = source.text_for(&to_span(left.span())).ends_with('.');
-    if ends_in_dot || is_interpolated(left) || is_interpolated(right) || swallows_slash(left) {
+    let is_negated = matches!(right, ComponentValue::LessNegativeValue(_));
+    if ends_in_dot
+        || is_negated
+        || is_interpolated(left)
+        || is_interpolated(right)
+        || swallows_slash(left)
+    {
         return false;
     }
     if ctx.decl_prop.is_some_and(|prop| prop == "font" || prop.starts_with("--"))
@@ -669,7 +675,10 @@ fn is_func_like(value: &ComponentValue<'_>) -> bool {
 }
 
 pub(super) fn is_plus_spaced(left: &ComponentValue<'_>, right: &ComponentValue<'_>) -> bool {
-    [left, right].into_iter().any(|side| is_word_like(side) || is_func_like(side))
+    [left, right].into_iter().any(|side| match side {
+        ComponentValue::SassUnaryExpression(unary) => is_word_like(&unary.expr),
+        _ => is_word_like(side) || is_func_like(side),
+    })
 }
 
 pub(super) const fn is_comparison(kind: &SassBinaryOperatorKind) -> bool {
@@ -1263,7 +1272,7 @@ pub(super) use comments::comment_is_own_line;
 /// Comments between the last element and its closing `)`: `a /* c */)`.
 /// A `//` ends its line and forces the group open, so `)` lands on the next one.
 /// `after_content == false` (`[ /* c */ ]`): the comments ARE the body, nothing to space them off.
-fn write_paren_tail_comments(
+pub(super) fn write_paren_tail_comments(
     tail: &[comments::CssComment],
     after_content: bool,
     f: &mut CssFormatter<'_, '_>,

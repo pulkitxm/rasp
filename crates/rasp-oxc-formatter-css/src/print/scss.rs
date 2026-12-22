@@ -361,6 +361,15 @@ pub(super) fn write_sass_map<'a>(
             }
             let r_paren = map.span().end.saturating_sub(1);
             let last_comma = map.comma_spans.get(map.items.len() - 1).map_or(r_paren, |c| c.start);
+            let is_lone_item = map.items.len() == 1 && !is_keyed && !ctx.in_args;
+            if is_lone_item && !adds_trailing_comma && last_comma < r_paren {
+                let tail = f.context().comments().take_before(r_paren);
+                let (before, after) = tail.split_at(tail.iter().take_while(|c| !c.inline).count());
+                value::write_paren_tail_comments(before, true, f);
+                write!(f, ",");
+                value::write_paren_tail_comments(after, true, f);
+                return;
+            }
             let has_comment_after_comma = !adds_trailing_comma && {
                 let mut after_comma = f
                     .context()
@@ -418,50 +427,67 @@ pub(super) fn write_sass_map<'a>(
             // Comments between items:
             // block comments join the item when the pair fits on one line (Prettier's fill);
             // `//` comments and pairs that don't fit keep their own line.
-            let item_start = item.span().start;
-            let item_width = item.span().end - item_start;
-            for &comment in f.context().comments().take_before(item_start) {
-                let comment_width = comment.span.end - comment.span.start;
-                let fits = !value_is_block
-                    && u32::from(f.options().indent_width.value()) + comment_width + 2 + item_width
-                        <= u32::from(f.options().line_width.value());
-                let block_after =
-                    if fits { BlockCommentAfter::Space } else { BlockCommentAfter::HardLine };
-                write!(f, FormatCommentBeforeContent::new(comment, block_after));
-            }
-            let key_is_block = is_paren_block(&item.key);
-            let value_leads_with_block = !key_is_block && leads_with_paren_block(&item.value);
-            // Block keys never break before their value (`): "v",`), nor do block values
-            if key_is_block || value_is_block || value_leads_with_block {
-                value::write_component_value(&item.key, key_ctx, f);
-                value::write_colon(item.colon_span.start, f);
-                write!(f, space());
-            }
-            if value_leads_with_block {
-                let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    write_top_level_list_element(&item.value, val_ctx, f);
+            let comments = f.context().comments().take_before(item.span().start);
+            let joined = comments.iter().rev().take_while(|c| !c.inline && !value_is_block).count();
+            let (own_line, joined) = comments.split_at(comments.len() - joined);
+            for (i, &comment) in own_line.iter().enumerate() {
+                let is_next_on_line = own_line.get(i + 1).is_some_and(|next| {
+                    comments::classify_gap(source.bytes_range(comment.span.end, next.span.start))
+                        == comments::Gap::None
                 });
-                write!(f, dedent(&body));
-            } else if key_is_block && !value_is_block {
-                write_top_level_list_element(&item.value, val_ctx, f);
-            } else if value_is_block {
-                let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    write_top_level_list_element(&item.value, val_ctx, f);
-                });
-                // Prettier's dedent applies only when the pair doc is a plain `group(indent(fill))`;
-                // a paren/map KEY changes that shape, so it keeps the pair's indent on the value.
-                // NOTE: one more dedent skip is deliberately NOT matched here (a known divergence):
-                // - LEADING COMMENT (also changes the doc shape; trivia must not change layout)
-                if key_is_block || indents_block_value(&item.key, f) {
-                    write!(f, indent(&body));
+                let after = if is_next_on_line {
+                    BlockCommentAfter::Space
                 } else {
-                    write!(f, body);
-                }
-            } else {
-                let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    BlockCommentAfter::HardLine
+                };
+                write!(f, FormatCommentBeforeContent::new(comment, after));
+            }
+            let pair = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                let key_is_block = is_paren_block(&item.key);
+                let value_leads_with_block = !key_is_block && leads_with_paren_block(&item.value);
+                // Block keys never break before their value (`): "v",`), nor do block values
+                if key_is_block || value_is_block || value_leads_with_block {
                     value::write_component_value(&item.key, key_ctx, f);
-                });
-                value::write_key_value(&key, item.colon_span.start, &item.value, val_ctx, f);
+                    value::write_colon(item.colon_span.start, f);
+                    write!(f, space());
+                }
+                if value_leads_with_block {
+                    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                        write_top_level_list_element(&item.value, val_ctx, f);
+                    });
+                    write!(f, dedent(&body));
+                } else if key_is_block && !value_is_block {
+                    write_top_level_list_element(&item.value, val_ctx, f);
+                } else if value_is_block {
+                    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                        write_top_level_list_element(&item.value, val_ctx, f);
+                    });
+                    // Prettier's dedent applies only when the pair doc is a plain `group(indent(fill))`;
+                    // a paren/map KEY changes that shape, so it keeps the pair's indent on the value.
+                    // NOTE: one more dedent skip is deliberately NOT matched here (a known divergence):
+                    // - LEADING COMMENT (also changes the doc shape; trivia must not change layout)
+                    if key_is_block || indents_block_value(&item.key, f) {
+                        write!(f, indent(&body));
+                    } else {
+                        write!(f, body);
+                    }
+                } else {
+                    let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                        value::write_component_value(&item.key, key_ctx, f);
+                    });
+                    value::write_key_value(&key, item.colon_span.start, &item.value, val_ctx, f);
+                }
+            });
+            if joined.is_empty() {
+                write!(f, pair);
+            } else {
+                let mut filler = f.fill();
+                for &comment in joined {
+                    let comment = FormatCommentBeforeContent::new(comment, BlockCommentAfter::None);
+                    filler.entry(&soft_line_break_or_space(), &comment);
+                }
+                filler.entry(&soft_line_break_or_space(), &pair);
+                filler.finish();
             }
         }
         let comma = map.comma_spans.get(map.items.len() - 1).map(|sp| sp.start);
@@ -1095,6 +1121,10 @@ fn write_condition_parts<'a>(
                     source,
                 ) =>
             {
+                glued[i + 1] = false;
+            }
+            CondPart::Op(span, _) if source.text_for(&to_span(span)) == "*" => {
+                glued[i] = false;
                 glued[i + 1] = false;
             }
             CondPart::Op(span, _) if source.text_for(&to_span(span)) == "+" => {
