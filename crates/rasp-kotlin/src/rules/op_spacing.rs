@@ -15,11 +15,14 @@ const OPERATORS: KindSet = KindSet::new(&[
 #[derive(Default)]
 pub struct SpacingAroundOperatorsRule;
 
+fn is_operation(tree: &Tree, node: Node) -> bool {
+    tree.is_kind(tree.parent(node), OPERATION_REFERENCE)
+}
+
 fn is_operator(tree: &Tree, node: Node) -> bool {
     let kind = tree.kind(node);
-    let in_operation = tree.is_kind(tree.parent(node), OPERATION_REFERENCE);
     match kind {
-        LT | GT | MUL | IDENTIFIER => in_operation,
+        LT | GT | MUL | IDENTIFIER => is_operation(tree, node),
         _ => OPERATORS.contains(kind),
     }
 }
@@ -37,7 +40,8 @@ impl Rule for SpacingAroundOperatorsRule {
         }
         let before = tree.is_white_space(tree.prev_leaf(node));
         let after = tree.is_white_space(tree.next_leaf(node));
-        if before && after || tree.is_part_of(node, IMPORT_DIRECTIVE) {
+        if before && after || (!is_operation(tree, node) && tree.is_part_of(node, IMPORT_DIRECTIVE))
+        {
             return Ok(());
         }
         let (offset, position) = match (before, after) {

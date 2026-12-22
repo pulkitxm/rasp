@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::string_template_indent::{
@@ -102,6 +103,7 @@ pub struct IndentationRule {
     indent_arrow_on_new_line: bool,
     indent_explicit_constructor: bool,
     contexts: Vec<Context>,
+    conditions: HashMap<Node, bool>,
 }
 
 impl Rule for IndentationRule {
@@ -144,8 +146,7 @@ impl Rule for IndentationRule {
     fn after_visit(&mut self, tree: &mut Tree, node: Node, _: &mut Emitter) -> Flow {
         let leaf = tree.is_leaf(node);
         while let Some(context) = self.contexts.last() {
-            let ends = context.to == node
-                || (!leaf && tree.parents(context.to).any(|parent| parent == node));
+            let ends = context.to == node || (!leaf && tree.is_inside(context.to, node));
             if !ends {
                 break;
             }
@@ -501,9 +502,20 @@ impl IndentationRule {
         self.open(Span::between(node, to).flat())
     }
 
+    fn is_wrapped_in_condition(&mut self, tree: &Tree, node: Node) -> bool {
+        let is_wrapped = match tree.parent(node) {
+            Some(parent) if tree.kind(parent) == BINARY_EXPRESSION => {
+                self.conditions.get(&parent).copied().unwrap_or_default()
+            }
+            parent => tree.is_kind(parent, CONDITION),
+        };
+        _ = self.conditions.insert(node, is_wrapped);
+        is_wrapped
+    }
+
     fn visit_binary_expression(&mut self, tree: &Tree, node: Node) -> Flow {
         let operation = tree.find_child(node, OPERATION_REFERENCE);
-        if is_wrapped_in_condition(tree, node) {
+        if self.is_wrapped_in_condition(tree, node) {
             let condition = self
                 .contexts
                 .iter()
@@ -859,14 +871,6 @@ fn is_elvis(tree: &Tree, node: Option<Node>) -> bool {
     node.is_some_and(|node| {
         tree.kind(node) == OPERATION_REFERENCE && tree.is_kind(tree.first(node), ELVIS)
     })
-}
-
-fn is_wrapped_in_condition(tree: &Tree, node: Node) -> bool {
-    let outermost = tree
-        .parents(node)
-        .take_while(|parent| matches!(tree.kind(*parent), BINARY_EXPRESSION | CONDITION))
-        .last();
-    tree.is_kind(outermost, CONDITION)
 }
 
 fn skip_annotations_and_comments(tree: &Tree, node: Node) -> Node {

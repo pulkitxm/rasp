@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use crate::config::{Config, Defaults};
 use crate::kind::{
@@ -35,7 +36,7 @@ const MAPPED: &[(&str, &[&str])] = &[
     ("UnusedImport", &["standard:no-unused-imports"]),
 ];
 
-type Rules = BTreeSet<String>;
+type Rules = Rc<BTreeSet<String>>;
 
 fn applies(rules: &Rules, rule: &str) -> bool {
     rules.is_empty() || rules.contains(rule)
@@ -176,7 +177,7 @@ impl Suppressions {
             for leaf in [after, before].into_iter().flatten() {
                 for owner in std::iter::once(leaf).chain(tree.parents(leaf)) {
                     if let Some(entries) = self.annotated.get(&owner) {
-                        found.extend(entries.values().cloned());
+                        found.extend(entries.values().map(Rc::clone));
                     }
                 }
             }
@@ -188,7 +189,7 @@ impl Suppressions {
                 self.ranges
                     .iter()
                     .filter(covering)
-                    .map(|range| range.rules.clone()),
+                    .map(|range| Rc::clone(&range.rules)),
             );
         }
         found
@@ -204,7 +205,7 @@ impl Suppressions {
         let first = parts.next()?;
         let start = first == off;
         (start || first == on).then(|| Comment {
-            rules: parts.map(str::to_owned).collect(),
+            rules: Rc::new(parts.map(str::to_owned).collect()),
             start,
         })
     }
@@ -229,7 +230,7 @@ fn ranges(tree: &Tree, comments: &HashMap<Node, Comment>) -> Vec<Range> {
             ranges.extend(offset.checked_sub(1).map(|last| Range {
                 first,
                 last,
-                rules: comment.rules.clone(),
+                rules: Rc::clone(&comment.rules),
             }));
         }
     }
@@ -245,7 +246,7 @@ fn ranges(tree: &Tree, comments: &HashMap<Node, Comment>) -> Vec<Range> {
         ranges.extend(last.map(|last| Range {
             first,
             last,
-            rules: comment.rules.clone(),
+            rules: Rc::clone(&comment.rules),
         }));
     }
     ranges
@@ -288,5 +289,8 @@ fn annotation(tree: &Tree, node: Node) -> Option<(Node, Rules)> {
     let annotated = tree
         .parents(node)
         .find(|parent| KT_ANNOTATED.contains(tree.kind(*parent)))?;
-    Some((annotated, if all { BTreeSet::new() } else { rules }))
+    Some((
+        annotated,
+        Rc::new(if all { BTreeSet::new() } else { rules }),
+    ))
 }

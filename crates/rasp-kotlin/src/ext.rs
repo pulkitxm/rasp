@@ -202,6 +202,15 @@ impl Tree {
     }
 
     #[must_use]
+    pub fn is_inside(&self, leaf: Node, node: Node) -> bool {
+        if self.is_leaf(leaf) && !self.is_empty(leaf) {
+            self.start(node) <= self.start(leaf) && self.end(leaf) <= self.end(node)
+        } else {
+            self.parents(leaf).any(|parent| parent == node)
+        }
+    }
+
+    #[must_use]
     pub fn is_part_of(&self, node: Node, kind: Kind) -> bool {
         self.kind(node) == kind || self.find_parent(node, kind).is_some()
     }
