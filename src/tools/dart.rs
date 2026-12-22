@@ -75,6 +75,11 @@ struct Pubspec {
 }
 
 fn lower_bound(constraint: &str) -> Option<String> {
+    let constraint = ['<', '>', '=', '^']
+        .iter()
+        .fold(constraint.to_owned(), |text, sign| {
+            text.replace(&format!("{sign} "), &sign.to_string())
+        });
     let version = constraint.split_whitespace().find_map(|part| {
         part.strip_prefix(">=")
             .or_else(|| part.strip_prefix(['^', '>']))
@@ -95,14 +100,15 @@ fn language_version(path: &Path) -> Option<String> {
     if path.ancestors().skip(1).any(resolved) {
         return None;
     }
-    let pubspec = path
-        .ancestors()
+    path.ancestors()
         .skip(1)
         .map(|dir| dir.join("pubspec.yaml"))
-        .find(|pubspec| pubspec.is_file())?;
-    let text = crate::engine::read_text(pubspec).ok()?;
-    let pubspec: Pubspec = serde_yaml_ng::from_str(&text).ok()?;
-    lower_bound(pubspec.environment.get("sdk")?.as_deref()?)
+        .filter(|pubspec| pubspec.is_file())
+        .find_map(|pubspec| {
+            let text = crate::engine::read_text(pubspec).ok()?;
+            let pubspec: Pubspec = serde_yaml_ng::from_str(&text).ok()?;
+            lower_bound(pubspec.environment.get("sdk")?.as_deref()?)
+        })
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
@@ -132,25 +138,42 @@ fn package(file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+fn fixed(args: &[&str], package: &Path, limits: crate::child::Limits) -> Result<String> {
+    let output = run(args, None, package, limits)?;
+    if !output.status.success() {
+        bail!(
+            "dart fix failed in {}: {}",
+            package.display(),
+            super::reason(&output)
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
     if !available() {
         return Ok(0);
     }
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
+    let wanted: BTreeSet<&PathBuf> = files.iter().collect();
+    let limits = crate::child::Limits::per_file(files.len());
     let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
     for package in packages {
-        let output = run(
-            &["fix", "--apply"],
-            None,
-            &package,
-            crate::child::Limits::per_file(files.len()),
-        )?;
-        if !output.status.success() {
-            bail!(
-                "dart fix failed in {}: {}",
-                package.display(),
-                super::reason(&output)
-            );
+        let proposed: Vec<PathBuf> = fixed(&["fix", "--dry-run"], &package, limits)?
+            .lines()
+            .filter(|line| !line.starts_with(' ') && is_dart(line))
+            .map(|line| package.join(line))
+            .collect();
+        if !proposed.is_empty() && proposed.iter().all(|file| wanted.contains(file)) {
+            drop(fixed(&["fix", "--apply"], &package, limits)?);
+            continue;
+        }
+        for file in proposed.iter().filter(|file| wanted.contains(file)) {
+            drop(fixed(
+                &["fix", "--apply", &file.display().to_string()],
+                &package,
+                limits,
+            )?);
         }
     }
     Ok(files
@@ -270,6 +293,8 @@ mod tests {
             ("<4.0.0 >=2.17.6", Some("2.17")),
             (">=3.0.0-0 <4.0.0", Some("3.0")),
             (">3.1.0", Some("3.1")),
+            (">= 3.0.0", Some("3.0")),
+            ("< 4.0.0 >= 2.17.6", Some("2.17")),
             ("3.2.1", Some("3.2")),
             ("<4.0.0", None),
             ("any", None),

@@ -356,7 +356,9 @@ todo-comments = "error"`}</code></pre>
       <code>vendor</code>, <code>Vendor</code>, <code>third_party</code>,{" "}
       <code>third-party</code> or <code>external</code>, at any depth. It
       defaults to <code>false</code>, so they are skipped, as GitHub's linguist
-      does. A path you pass on the command line is still checked.
+      does. A path you pass on the command line is still checked, and so is a
+      folder whose Java or Kotlin files declare it as their package, such as{" "}
+      <code>org/acme/external</code>.
     </dd>
   </dl>
   <table>
@@ -466,7 +468,8 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       under this budget, counting at least 600 MiB for each, or 2300 MiB for a
       Java process. When running formatters outgrow the budget together, the
       newest one is stopped and its file is formatted later. Default half of the
-      machine's memory; <code>0</code> turns the budget off.
+      machine's memory, or of the container's memory limit when that is lower;
+      <code>0</code> turns the budget off.
     </dd>
   </dl>
   <pre><code>{`[limits]

@@ -38,9 +38,16 @@ use crate::{
 
 /// `@` and an at-rule name, lowercased except in SCSS (DIVERGENCES.md#scss-at-rule-name-case).
 pub(super) fn write_at_rule_name(span: oxc_span::Span, f: &mut CssFormatter<'_, '_>) {
-    let name = f.context().source_text().text_for(&span);
+    let source = f.context().source_text();
+    let name = source.text_for(&span);
+    let is_variable = source.next_non_whitespace_byte(span.end) == Some(b':')
+        && !name.eq_ignore_ascii_case("page");
     write!(f, "@");
-    if matches!(f.options().variant, crate::options::CssVariant::Scss) {
+    if is_variable
+        || source.bytes_contain(span.end, span.end + 1, b'(')
+            && source.next_non_whitespace_byte(span.end + 1) == Some(b')')
+        || matches!(f.options().variant, crate::options::CssVariant::Scss)
+    {
         write!(f, text(name));
     } else {
         write_maybe_lowercase(name, f);
@@ -320,10 +327,15 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
     let source = f.context().source_text();
     let raw = source.slice_range(name_end, region_end).trim();
     let _ = f.context().comments().take_before(region_end);
-    if !raw.is_empty() {
+    if let Some(value) = raw.strip_prefix(':')
+        && name_end == prelude_start
+        && value.starts_with(|c: char| c.is_ascii_whitespace() || "\"#'()/[\\]".contains(c))
+    {
+        write!(f, [":", space(), text(value.trim_start())]);
+    } else if !raw.is_empty() {
         // postcss keeps a no-gap prelude fused to the NAME (`@a:b` stays tight),
         // but a leading `(` still gets the printer's space.
-        if name_end != prelude_start || raw.starts_with('(') {
+        if name_end != prelude_start || raw.starts_with('(') && !raw.starts_with("()") {
             write!(f, space());
         }
         write!(f, text(raw));
@@ -504,7 +516,7 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
                 // Prints a raw token sequence,
                 // collapsing whitespace runs to a single breakable space and keeping tight tokens tight
                 // (mirrors how Prettier's `parseValue` + comma-group printing treats unknown at-rule params).
-                write_token_value(seq.tokens, true, f);
+                write_token_value(&join_template_strings(seq.tokens), true, f);
             }
         },
         // Sass/Less and not-yet-ported preludes: verbatim
@@ -535,27 +547,17 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
         let all: Vec<comments::CssComment> =
             f.context().comments().iter_before(last_end).copied().collect();
         let n = paths.len();
-        // A `//` on a path's comma line stays there (`"a", // c`, `value::flush_line_comment_after_comma`):
-        // `trailing[i]` is that comma, `leads[i + 1]` starts past the run.
-        let mut trailing: Vec<Option<u32>> = vec![None; n];
         let mut leads: Vec<Vec<comments::CssComment>> = Vec::with_capacity(n);
         for (i, path) in paths.iter().enumerate() {
             let path_start = path.span.start;
             let prev = (i > 0).then(|| &paths[i - 1]);
-            let prev_end = prev.map(|prev| prev.span.end);
-            let mut lead: Vec<comments::CssComment> = all
+            let prev_end = prev.map(|prev| prev.comma_start.unwrap_or(prev.span.end));
+            let lead: Vec<comments::CssComment> = all
                 .iter()
                 .filter(|c| c.span.end <= path_start)
                 .filter(|c| prev_end.is_none_or(|prev_end| c.span.start >= prev_end))
                 .copied()
                 .collect();
-            if let Some(comma) = prev.and_then(|prev| prev.comma_start)
-                && let Some(run_end) =
-                    value::line_comment_run_end(comma + 1, lead.iter().copied(), source)
-            {
-                lead.retain(|c| c.span.end > run_end);
-                trailing[i - 1] = Some(comma);
-            }
             leads.push(lead);
         }
         // Prettier fill: separator stays flat only when
@@ -565,7 +567,10 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
         let chunk_w: Vec<u32> = paths
             .iter()
             .enumerate()
-            .map(|(i, p)| p.span.end - p.span.start + u32::from(i + 1 < n))
+            .map(|(i, p)| {
+                let end = p.comma_start.unwrap_or(p.span.end);
+                end - p.span.start + u32::from(i + 1 < n)
+            })
             .collect();
         let mut breaks_before = vec![false; n];
         let mut x = 8; // after `@import `
@@ -573,7 +578,7 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
             if i + 1 == n {
                 break;
             }
-            let hard = leads[i].iter().any(|c| c.inline) || trailing[i].is_some();
+            let hard = leads[i].iter().any(|c| c.inline);
             let next_hard = leads[i + 1].iter().any(|c| c.inline);
             let fits2 = !hard && !next_hard && x + chunk_w[i] + 1 + chunk_w[i + 1] <= width;
             if fits2 {
@@ -598,10 +603,7 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
                 }
                 value::write_str_raw(source.text_for(&to_span(path.span)), f);
                 if i + 1 < n {
-                    write!(f, ",");
-                    if let Some(comma) = trailing[i] {
-                        value::flush_line_comment_after_comma(comma, f);
-                    }
+                    value::write_group_comma(path.comma_start, f);
                 }
             }
         });
@@ -980,7 +982,10 @@ fn write_token_run<'a>(
                 write!(f, text(arena_cow_str(&value::print_css_number(pct.value.raw), f)));
                 write!(f, "%");
             }
-            _ => write!(f, text(source.text_for(&span))),
+            _ => {
+                write!(f, text(source.text_for(&span)));
+                let _ = f.context().comments().take_before(tok.span.end);
+            }
         }
         j += 1;
     }
@@ -1796,6 +1801,27 @@ fn write_general_enclosed<'a>(seq: &TokenSeq<'a>, close: u32, f: &mut CssFormatt
     write!(f, ")");
 }
 
+fn join_template_strings<'a, 'b>(
+    tokens: impl IntoIterator<Item = &'b TokenWithSpan<'a>>,
+) -> Vec<TokenWithSpan<'a>>
+where
+    'a: 'b,
+{
+    let mut joined: Vec<TokenWithSpan<'a>> = Vec::new();
+    let mut open = 0u32;
+    for tok in tokens {
+        match joined.last_mut().filter(|_| open > 0) {
+            Some(template) => template.span.end = tok.span.end,
+            None => joined.push(*tok),
+        }
+        if let Token::StrTemplate(template) = &tok.token {
+            open += u32::from(template.head);
+            open -= u32::from(template.tail).min(open);
+        }
+    }
+    joined
+}
+
 /// The `<general-enclosed>` tokens without the surrounding parens,
 /// a comment between two of them kept there (trailing the one before a `)` / `]` / `,` / `;`).
 fn write_tokens_normalized<'a, 'b>(
@@ -1806,7 +1832,7 @@ fn write_tokens_normalized<'a, 'b>(
 {
     let source = f.context().source_text();
     let mut prev: Option<&TokenWithSpan<'a>> = None;
-    for tok in tokens {
+    for tok in &join_template_strings(tokens) {
         let closes = matches!(
             tok.token,
             Token::RParen(_) | Token::RBracket(_) | Token::Comma(_) | Token::Semicolon(_)
@@ -1822,6 +1848,7 @@ fn write_tokens_normalized<'a, 'b>(
                 write!(f, space());
             }
             value::write_text_with_leading_comments(to_span(tok.span), f);
+            let _ = f.context().comments().take_before(tok.span.end);
         }
         prev = Some(tok);
     }

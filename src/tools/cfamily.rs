@@ -18,7 +18,7 @@ pub(crate) struct CppLint {
     compile_commands: Option<String>,
     checks: Option<String>,
 }
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Diagnostic, Severity};
 
 pub(crate) static CLANG_FORMAT: Tool = Tool {
     name: "clang-format",
@@ -144,10 +144,49 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
     Ok(builds.into_iter().next())
 }
 
+pub(crate) fn missing_headers(
+    root: &Path,
+    options: &CppLint,
+    found: &[Diagnostic],
+) -> Option<String> {
+    let files: BTreeSet<&str> = found
+        .iter()
+        .filter(|item| {
+            item.rule == "clang-tidy/clang-diagnostic-error"
+                && item.message.ends_with("file not found")
+        })
+        .map(|item| item.path.as_str())
+        .collect();
+    if files.is_empty() || !matches!(compile_commands(root, options), Ok(None)) {
+        return None;
+    }
+    let files = crate::style::plural(files.len(), "file");
+    Some(format!(
+        "clang-tidy could not find headers included in {files}, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does"
+    ))
+}
+
 fn has_config(folder: &Path) -> bool {
     folder
         .ancestors()
         .any(|dir| dir.join(".clang-tidy").is_file() || dir.join("_clang-tidy").is_file())
+}
+
+fn config_without_removed_key(folder: &Path) -> Option<String> {
+    let config = folder
+        .ancestors()
+        .map(|dir| dir.join(".clang-tidy"))
+        .find(|config| config.is_file())?;
+    let text = std::fs::read_to_string(config).ok()?;
+    let kept: String = text
+        .split_inclusive('\n')
+        .filter(|line| !line.starts_with("AnalyzeTemporaryDtors:"))
+        .collect();
+    let inherits = kept
+        .lines()
+        .filter_map(|line| line.strip_prefix("InheritParentConfig:"))
+        .any(|value| value.trim_start().starts_with("true"));
+    (kept.len() < text.len() && !kept.trim().is_empty() && !inherits).then_some(kept)
 }
 
 pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, bool)> {
@@ -425,6 +464,9 @@ struct Run {
 
 fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
     let mut args = base.to_vec();
+    if let Some(config) = root.join(rel).parent().and_then(config_without_removed_key) {
+        args.push(format!("--config={config}"));
+    }
     let has_checks = args.iter().any(|arg| arg.starts_with("--checks="))
         || root.join(rel).parent().is_some_and(has_config);
     if !has_checks {

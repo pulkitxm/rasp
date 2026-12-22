@@ -1,9 +1,11 @@
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context as _, Result, bail};
+use regex::Regex;
 use serde::Deserialize;
 
 use super::Found;
@@ -101,7 +103,27 @@ pub(crate) fn available() -> bool {
     java().is_some()
 }
 
-pub(crate) const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
+const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
+
+pub(crate) fn jvm(java: &Path) -> Command {
+    let mut command = Command::new(java);
+    _ = command.args(JVM_LOGS_TO_STDERR);
+    if cfg!(target_os = "linux") && !utf8_locale() {
+        _ = command.env("LC_ALL", "C.UTF-8");
+    }
+    command
+}
+
+fn utf8_locale() -> bool {
+    ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .find(|value| !value.is_empty())
+        .is_some_and(|value| {
+            let name = value.to_string_lossy().to_ascii_lowercase();
+            name.contains("utf-8") || name.contains("utf8")
+        })
+}
 
 fn ktlint(
     args: &[String],
@@ -111,13 +133,8 @@ fn ktlint(
 ) -> Result<Output> {
     let java = java().context("ktlint needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let jar = KTLINT.binary()?;
-    let mut command = Command::new(java);
-    _ = command
-        .args(JVM_LOGS_TO_STDERR)
-        .arg("-jar")
-        .arg(&jar)
-        .args(args)
-        .current_dir(dir);
+    let mut command = jvm(java);
+    _ = command.arg("-jar").arg(&jar).args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", java.display()))
 }
@@ -150,7 +167,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if output.stdout.is_empty() && !output.status.success() {
         bail!("ktlint failed on {}: {}", path.display(), failure(&output));
     }
-    let formatted = String::from_utf8(output.stdout)?;
+    let formatted = without_split_semicolons(path, text, &String::from_utf8(output.stdout)?)?;
     if keeps_bars(text, &formatted) {
         return Ok(formatted);
     }
@@ -161,6 +178,57 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 fn keeps_bars(before: &str, after: &str) -> bool {
     before.matches('|').count() == after.matches('|').count()
+}
+
+static SPLIT_ACCESSOR: LazyLock<Regex> = LazyLock::new(|| {
+    #[expect(
+        clippy::expect_used,
+        reason = "the pattern is a constant exercised by the tests"
+    )]
+    Regex::new(
+        r"(?x)
+        [\t\ ]* ; [\t\ ]* \r?\n
+        (?: [\t\ ]* // [^\n]* \n )*
+        [\t\ ]*
+        (?: (?: @ [\w.:]+ (?: \( [^()\n]* \) )? | private | protected | internal | public
+              | inline | external | final | open | override | abstract ) \s+ )*
+        (?: get | set ) \b",
+    )
+    .expect("the accessor pattern compiles")
+});
+
+fn split_accessors(text: &str) -> impl Iterator<Item = (Range<usize>, String)> {
+    SPLIT_ACCESSOR.find_iter(text).map(|found| {
+        let line = text
+            .get(..found.start())
+            .and_then(|before| before.rfind('\n'))
+            .map_or(0, |at| at + 1);
+        let words = text.get(line..found.end()).unwrap_or_default();
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        (found.range(), words)
+    })
+}
+
+fn without_split_semicolons(path: &Path, before: &str, after: &str) -> Result<String> {
+    let quoted: Vec<_> = split_accessors(before).map(|(_, words)| words).collect();
+    let split: Vec<_> = split_accessors(after).collect();
+    let mut kept = String::with_capacity(after.len());
+    let mut copied = 0;
+    for (range, words) in &split {
+        let in_quotes = quoted.iter().filter(|quoted| *quoted == words).count();
+        if in_quotes > 0 {
+            if split.iter().filter(|(_, other)| other == words).count() > in_quotes {
+                bail!("ktlint would break `{words}` in {}", path.display());
+            }
+            continue;
+        }
+        let accessor = after.get(range.clone()).unwrap_or_default();
+        kept.push_str(after.get(copied..range.start).unwrap_or_default());
+        kept.push_str(accessor.trim_start_matches([' ', '\t', ';']));
+        copied = range.end;
+    }
+    kept.push_str(after.get(copied..).unwrap_or_default());
+    Ok(kept)
 }
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
@@ -269,7 +337,7 @@ fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Re
     Ok(files
         .iter()
         .zip(&mirror.targets)
-        .map(|((path, _), target)| {
+        .map(|((path, text), target)| {
             if let Some(error) = invalid.get(target) {
                 bail!(
                     "ktlint failed on {}: {}:{}: {}",
@@ -279,7 +347,7 @@ fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Re
                     error.message
                 );
             }
-            mirror.read(target)
+            without_split_semicolons(path, text, &mirror.read(target)?)
         })
         .collect())
 }
@@ -360,7 +428,7 @@ pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Result<usize> {
         if let Ok(formatted) = result
             && formatted != *text
         {
-            std::fs::write(file, formatted)?;
+            crate::write::replace(file, formatted)?;
             fixed += 1;
         }
     }

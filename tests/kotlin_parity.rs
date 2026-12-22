@@ -414,6 +414,51 @@ fn cached_kotlin_fmt_matches_an_uncached_run() {
     );
 }
 
+#[test]
+fn paths_with_non_ascii_names_are_linted_and_formatted_without_a_utf8_locale() {
+    let Some((java, jar)) = official() else {
+        return;
+    };
+    let source = FILES[1].1;
+    let named = "src/main/kotlin/Caf\u{e9}.kt";
+    let bracketed = "src/main/kotlin/[id].kt";
+    let plain = [("LC_ALL", "C"), ("RASP_NO_CACHE", "1")];
+    let (_dir, root) = project(&[(named, source), (bracketed, source)]);
+    let found = findings(&rasp_with(
+        &root,
+        &java,
+        &["lint", "--output-format", "json", "."],
+        &plain,
+    ));
+    let rules = |path: &str| -> BTreeSet<(u64, u64, String)> {
+        found
+            .iter()
+            .filter(|key| key.0 == path)
+            .map(|key| (key.1, key.2, key.3.clone()))
+            .filter(|key| key.2 != "ktlint/standard/filename")
+            .collect()
+    };
+    let want = rules("src/main/kotlin/Model.kt");
+    assert!(!want.is_empty(), "ktlint reports the ASCII path");
+    assert_eq!(rules(named), want);
+    assert_eq!(rules(bracketed), want);
+    let (_expected_dir, expected) = project(&[]);
+    drop(ktlint(
+        &java,
+        &jar,
+        &expected,
+        &["--format", "--log-level=error"],
+    ));
+    drop(rasp_with(&root, &java, &["fmt", "."], &plain));
+    for path in ["src/main/kotlin/Model.kt", named, bracketed] {
+        assert_eq!(
+            std::fs::read_to_string(root.join(path)).unwrap(),
+            std::fs::read_to_string(expected.join("src/main/kotlin/Model.kt")).unwrap(),
+            "{path}"
+        );
+    }
+}
+
 const TABLE_IN_WHEN: &str = r#"fun table(kind: Int) =
     when (kind) {
         1 -> """
@@ -515,4 +560,95 @@ fn stdin_keeps_a_leading_bar_in_a_when_branch() {
         String::from_utf8(output.stdout).unwrap(),
         OPERATOR_FORMATTED
     );
+}
+
+const ACCESSORS_AFTER_SEMICOLONS: &str = r#"class Counter {
+    var count = 1; private set
+    var total by lazy { 1 }; @Synchronized internal set // note
+    var size: Int = 1; get() = field; set(value) { field = value }
+    var last = 2; /* kept */ private set; val next = 3
+
+    fun update(): Int {
+        val local = 1; set(local)
+        return local
+    }
+
+    fun set(value: Int) = value
+
+    val sample = """
+        var count = 1; private set
+        var quoted = 1;
+            private set
+    """
+}
+
+var top = 1; private set
+"#;
+
+const ACCESSORS_FORMATTED: &str = r#"class Counter {
+    var count = 1
+        private set
+    var total by lazy { 1 }
+        @Synchronized internal set // note
+    var size: Int = 1
+        get() = field
+        set(value) {
+            field = value
+        }
+    var last = 2
+        // kept
+        private set
+    val next = 3
+
+    fun update(): Int {
+        val local = 1
+        set(local)
+        return local
+    }
+
+    fun set(value: Int) = value
+
+    val sample = """
+        var count = 1; private set
+        var quoted = 1;
+            private set
+    """
+}
+
+var top = 1
+    private set
+"#;
+
+#[test]
+fn an_accessor_after_a_semicolon_stays_valid_kotlin() {
+    let Some((java, _)) = official() else {
+        return;
+    };
+    let name = "src/main/kotlin/Counter.kt";
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
+        let (_dir, root) = project(&[(name, ACCESSORS_AFTER_SEMICOLONS)]);
+        for run in 1..=2 {
+            drop(rasp(&root, &java, args));
+            assert_eq!(
+                std::fs::read_to_string(root.join(name)).unwrap(),
+                ACCESSORS_FORMATTED,
+                "run {run} of rasp {args:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_file_with_broken_accessor_code_in_a_string_too_stays_as_written() {
+    let Some((java, _)) = official() else {
+        return;
+    };
+    let name = "src/main/kotlin/Twice.kt";
+    let source = "class Twice {\n    var a = 1; private set\n\n    val b = \"\"\"\n        var a = 1;\n            private set\n    \"\"\"\n}\n";
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
+        let (_dir, root) = project(&[(name, source)]);
+        drop(rasp(&root, &java, args));
+        let found = std::fs::read_to_string(root.join(name)).unwrap();
+        assert_eq!(found, source, "rasp {args:?}");
+    }
 }

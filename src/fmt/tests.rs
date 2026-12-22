@@ -282,6 +282,70 @@ fn prettier_overrides_and_ignore_apply() {
 
 #[test]
 #[cfg(feature = "js")]
+fn editorconfig_sections_match_as_in_prettier() {
+    let source = "function f(){return 1}\n";
+    for (pattern, matching, other) in [
+        ("{js/**,docs/**}", &["js/a.js", "docs/a.js"][..], "a.js"),
+        ("{js/*.js,a.js}", &["js/b.js", "a.js"], "docs/a.js"),
+        ("[jd]*/**", &["js/a.js", "docs/a.js"], "a.js"),
+        ("js/**.js", &["js/a.js", "js/deep/a.js"], "docs/a.js"),
+        ("*.{js,ts}", &["a.js", "js/a.js"], "a.cjs"),
+        ("js/**/a.js", &["js/a.js", "js/deep/er/a.js"], "js/b.js"),
+        ("/js/*.js", &["js/a.js"], "docs/js/a.js"),
+        ("js/", &[], "js/a.js"),
+    ] {
+        let config = format!("root = true\n[*]\nindent_size = 2\n[{pattern}]\nindent_size = 7\n");
+        let project = Project::new(&[(".editorconfig", &config)]);
+        let resolver = project.resolver("");
+        for path in matching {
+            assert_eq!(
+                project.format(&resolver, path, source).as_deref(),
+                Some("function f() {\n       return 1;\n}\n"),
+                "[{pattern}] matches {path}"
+            );
+        }
+        assert_eq!(
+            project.format(&resolver, other, source).as_deref(),
+            Some("function f() {\n  return 1;\n}\n"),
+            "[{pattern}] does not match {other}"
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn nested_editorconfigs_layer_up_to_the_root() {
+    let project = Project::new(&[
+        (
+            ".editorconfig",
+            "root = true\n[*]\nindent_style = tab\nindent_size = 3\n",
+        ),
+        ("spaces/.editorconfig", "[*.js]\nindent_style = space\n"),
+        (
+            "plain/.editorconfig",
+            "[*]\nindent_style = unset\nindent_size = unset\n",
+        ),
+        ("own/.editorconfig", "root = true\n[*]\nindent_size = 5\n"),
+    ]);
+    let resolver = project.resolver("");
+    let source = "function f(){return 1}\n";
+    for (path, indent) in [
+        ("a.js", "\t"),
+        ("spaces/a.js", "   "),
+        ("spaces/deep/a.js", "   "),
+        ("plain/a.js", "  "),
+        ("own/a.js", "     "),
+    ] {
+        assert_eq!(
+            project.format(&resolver, path, source).as_deref(),
+            Some(format!("function f() {{\n{indent}return 1;\n}}\n").as_str()),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn editorconfig_applies_and_prettierrc_wins() {
     let project = Project::new(&[
         (
@@ -589,6 +653,61 @@ fn svelte_keeps_identifiers_attributes_and_comments_that_end_in_multibyte_charac
     assert!(out.contains("class=\"\u{3b1}\u{3b2}\""), "{out}");
     assert!(out.contains("// \u{65e5}\u{672c}"), "{out}");
     assert_eq!(format_default("multibyte.svelte", &out), out);
+}
+
+#[test]
+#[cfg(all(feature = "markup", feature = "js"))]
+fn svelte_attribute_expressions_break_when_the_attribute_passes_the_print_width() {
+    let flat = include_str!("../../tests/fixtures/svelte-attribute-width/input.svelte");
+    let expected = include_str!("../../tests/fixtures/svelte-attribute-width/prettier.svelte");
+    for semi in [true, false] {
+        let options = Options {
+            semi: Some(semi),
+            single_quote: Some(true),
+            ..Options::default()
+        };
+        let formatted = format_text(Path::new("a.svelte"), Kind::Svelte, flat, &options)
+            .unwrap_or_else(|e| panic!("{e:#}"));
+        let expected = if semi {
+            expected.to_owned()
+        } else {
+            expected
+                .replace("let a = 1;", "let a = 1")
+                .replace("submitEverything(event);", "submitEverything(event)")
+        };
+        assert_eq!(formatted, expected, "semi {semi}");
+        let again = format_text(Path::new("a.svelte"), Kind::Svelte, &formatted, &options)
+            .unwrap_or_else(|e| panic!("{e:#}"));
+        assert_eq!(again, expected, "second pass, semi {semi}");
+    }
+}
+
+#[test]
+#[cfg(all(feature = "markup", feature = "js"))]
+fn svelte_template_literals_keep_the_column_their_text_sets() {
+    let input = include_str!("../../tests/fixtures/svelte-attribute-width/template-input.svelte");
+    let expected =
+        include_str!("../../tests/fixtures/svelte-attribute-width/template-prettier.svelte");
+    let options = Options {
+        use_tabs: Some(true),
+        single_quote: Some(true),
+        ..Options::default()
+    };
+    for text in [input, expected] {
+        let formatted = format_text(Path::new("a.svelte"), Kind::Svelte, text, &options)
+            .unwrap_or_else(|e| panic!("{e:#}"));
+        assert_eq!(formatted, expected);
+    }
+}
+
+#[test]
+#[cfg(feature = "markup")]
+fn svelte_empty_elements_close_right_after_broken_attributes() {
+    let text = "<div class=\"aaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbb\" id=\"cccccccccccccccccccccc\" title=\"ddd\"></div>\n<div class=\"a\"></div>\n";
+    assert_eq!(
+        format_default("a.svelte", text),
+        "<div\n  class=\"aaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbb\"\n  id=\"cccccccccccccccccccccc\"\n  title=\"ddd\"\n></div>\n<div class=\"a\"></div>\n"
+    );
 }
 
 #[cfg(feature = "js")]

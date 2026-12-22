@@ -1,5 +1,7 @@
 mod actions;
 pub(crate) mod cfamily;
+mod checkstyle_compat;
+mod checkstyle_config;
 pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
@@ -29,13 +31,15 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
+use rayon::prelude::*;
+use twox_hash::XxHash3_128;
 
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
@@ -266,7 +270,11 @@ fn format_groups<K: Ord + Copy>(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
+pub(crate) const BATCHED: [Formatter; 3] = [
+    Formatter::Ktlint,
+    Formatter::GoogleJavaFormat,
+    Formatter::Rubocop,
+];
 
 pub(crate) fn format_all(
     formatter: Formatter,
@@ -276,6 +284,7 @@ pub(crate) fn format_all(
     let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
+        Formatter::Rubocop => Ok(ruby::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -608,7 +617,7 @@ fn run_linter(
         Linter::Swiftlint => swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
@@ -616,7 +625,7 @@ fn run_linter(
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => java::lint(root, files, &config.lint.java),
+        Linter::Java => return java::lint(root, files, &config.lint.java),
         Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
@@ -714,6 +723,17 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
+    files
+        .par_iter()
+        .filter(|file| linter(file).is_some())
+        .filter_map(|file| {
+            let bytes = std::fs::read(file).ok()?;
+            Some((file.clone(), XxHash3_128::oneshot(&bytes)))
+        })
+        .collect()
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -765,6 +785,7 @@ pub(crate) fn lint(
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     );
     let mut failures = Vec::new();
+    let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
         let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
@@ -777,6 +798,10 @@ pub(crate) fn lint(
         for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
             let absolute = root.join(&path);
             let text = std::fs::read_to_string(&absolute)?;
+            let now = XxHash3_128::oneshot(text.as_bytes());
+            if before.get(&absolute).is_some_and(|digest| *digest != now) {
+                continue;
+            }
             let count = fixes.len();
             if let Some(updated) = engine::apply_fixes(&text, fixes)
                 && updated != text
@@ -832,6 +857,11 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     let mut warnings = missing_runtimes(files);
+    warnings.extend(cfamily::missing_headers(
+        root,
+        &config.lint.cpp,
+        &outcome.diagnostics,
+    ));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }
@@ -940,7 +970,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                 && (vendored
                     || entry.depth() == 0
                     || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                    || !engine::VENDORED.contains(&entry.file_name().to_string_lossy().as_ref()))
+                    || !engine::is_vendored(entry.path()))
         });
     })
 }

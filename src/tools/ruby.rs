@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::Found;
@@ -86,6 +88,107 @@ fn undo_text_mode(piped: String) -> String {
     }
 }
 
+const BATCH: usize = 32;
+
+const DRIVER: &str = include_str!("rubocop_batch.rb");
+
+const PROJECT: [&str; 9] = [
+    ".rubocop.yml",
+    ".config/.rubocop.yml",
+    ".config/rubocop/config.yml",
+    ".ruby-version",
+    ".tool-versions",
+    "mise.toml",
+    ".mise.toml",
+    "Gemfile",
+    "gems.rb",
+];
+
+type Source<'a> = (&'a Path, &'a str);
+
+fn project_dir(path: &Path) -> Option<&Path> {
+    path.ancestors()
+        .skip(1)
+        .find(|dir| PROJECT.iter().any(|name| dir.join(name).is_file()))
+}
+
+pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
+    let mut groups: BTreeMap<Option<&Path>, Vec<usize>> = BTreeMap::new();
+    for (index, (path, _)) in files.iter().enumerate() {
+        groups.entry(project_dir(path)).or_default().push(index);
+    }
+    let chunks: Vec<&[usize]> = groups
+        .values()
+        .flat_map(|group| {
+            let share = group.len().div_ceil(rayon::current_num_threads());
+            group.chunks(share.clamp(1, BATCH))
+        })
+        .collect();
+    let formatted: Vec<_> = chunks
+        .into_par_iter()
+        .flat_map_iter(|chunk| {
+            let sources: Vec<Source<'_>> = chunk
+                .iter()
+                .filter_map(|index| files.get(*index).copied())
+                .collect();
+            chunk.iter().copied().zip(format_chunk(&sources))
+        })
+        .collect();
+    let mut results: Vec<_> = files
+        .iter()
+        .map(|_| Err(anyhow!("the formatter returned no result")))
+        .collect();
+    for (index, result) in formatted {
+        if let Some(slot) = results.get_mut(index) {
+            *slot = result;
+        }
+    }
+    results
+}
+
+fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
+    if let [(path, text)] = files {
+        return vec![format(path, text)];
+    }
+    if let Some(results) = together(files) {
+        return results
+            .into_iter()
+            .zip(files)
+            .map(|(result, (path, text))| {
+                result.map_or_else(|| format(path, text), |printed| Ok(undo_text_mode(printed)))
+            })
+            .collect();
+    }
+    let (left, right) = files.split_at(files.len().div_euclid(2));
+    let (mut results, rest) = rayon::join(|| format_chunk(left), || format_chunk(right));
+    results.extend(rest);
+    results
+}
+
+fn together(files: &[Source<'_>]) -> Option<Vec<Option<String>>> {
+    let sources: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| Some((path.to_str()?, *text)))
+        .collect::<Option<_>>()?;
+    let input = serde_json::to_string(&sources).ok()?;
+    let (first, _) = files.first()?;
+    let dir = tempfile::tempdir().ok()?;
+    let driver = dir.path().join("batch.rb");
+    std::fs::write(&driver, DRIVER).ok()?;
+    let args = [
+        "--require".to_owned(),
+        driver.to_str()?.to_owned(),
+        "--version".to_owned(),
+    ];
+    let limits = crate::child::Limits::per_file(1);
+    let output = run_correction(&args, Some(&input), first.parent()?, limits).ok()?;
+    let results: Vec<Option<String>> = output
+        .stdout
+        .split(|byte| *byte == b'\n')
+        .find_map(|line| serde_json::from_slice(line).ok())?;
+    (results.len() == files.len()).then_some(results)
+}
+
 const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
 
 fn run_correction(
@@ -138,7 +241,7 @@ fn restore_line_endings(file: &Path, before: Option<&[u8]>) -> Result<()> {
         return Ok(());
     }
     if let Ok(text) = String::from_utf8(after) {
-        std::fs::write(file, undo_text_mode(text))?;
+        crate::write::replace(file, undo_text_mode(text))?;
     }
     Ok(())
 }
@@ -217,4 +320,78 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         }
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use rayon::prelude::*;
+
+    use super::{available, format, format_all, together};
+
+    const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
+
+    fn write(root: &Path, name: &str, text: &str) {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_batch_prints_what_each_file_prints_alone() {
+        if !available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(
+            root,
+            ".rubocop.yml",
+            "AllCops:\n  SuggestExtensions: false\n",
+        );
+        write(
+            root,
+            "wide/.rubocop.yml",
+            "inherit_from: ../shared.yml\nrequire: ./cop.rb\n",
+        );
+        write(root, "shared.yml", "Layout/IndentationWidth:\n  Width: 6\n");
+        write(root, "wide/cop.rb", "WIDE = true\n");
+        write(root, "bad/.rubocop.yml", "Layout: [\n");
+        let sources = [
+            ("a.rb", GOOD),
+            ("broken.rb", "def {{{\n"),
+            ("empty.rb", ""),
+            ("wide/b c.rb", GOOD),
+            ("wide/deep/c.rb", GOOD),
+            ("bad/d.rb", GOOD),
+            ("bad/e.rb", GOOD),
+            ("unicode.rb", "x  = \"\u{e9}\u{1f600}\"\n"),
+            ("crlf.rb", "x  = 1\r\ny =  2\r\n"),
+            ("Rakefile", GOOD),
+        ];
+        let paths: Vec<PathBuf> = sources.iter().map(|(name, _)| root.join(name)).collect();
+        for path in &paths {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        }
+        let files: Vec<(&Path, &str)> = paths
+            .iter()
+            .zip(sources)
+            .map(|(path, (_, text))| (path.as_path(), text))
+            .collect();
+        let batched: Vec<Result<String, String>> = format_all(&files)
+            .into_iter()
+            .map(|result| result.map_err(|error| error.to_string()))
+            .collect();
+        let alone: Vec<Result<String, String>> = files
+            .par_iter()
+            .map(|(path, text)| format(path, text).map_err(|error| error.to_string()))
+            .collect();
+        assert_eq!(batched, alone);
+        let lines = |index: usize| batched[index].as_ref().unwrap().replace("\r\n", "\n");
+        assert_eq!(lines(0), "def f\n  x = 1\n  x\nend\n");
+        assert_eq!(lines(3), "def f\n      x = 1\n      x\nend\n");
+        assert!(together(&files[..3]).is_some());
+        assert_eq!(together(&files[5..7]), Some(vec![None, None]));
+    }
 }
