@@ -91,6 +91,7 @@ The codes that differ, and the largest ones:
 Flaws of the official tool found on the way:
 
 - After `{ a; } # shellcheck disable=SC2086` (any compound command with such a comment on its last line) it stops reading and says nothing about the rest of the file.
+- `$a > a` runs the command named in `a` and writes the file `a`. The official tool reports SC2094 (the same file is read and written) because the names are equal. rasp does not. No file of the projects has this.
 
 The counts leave out 35 files, mostly large `configure` scripts, where the official binary needs more than 5 GB of memory or 40 seconds. Files with a syntax error are compared too, with the errors both tools report.
 
@@ -98,7 +99,7 @@ Files given together: when a script sources another file of the same call, the o
 
 The 12 optional checks (`enable=`, off by default) are written too. With all of them on, 14,163 of 14,168 files are the same, and 8 of 687,752 findings differ (5 missing, 3 extra).
 
-Large inputs: 124 odd shapes (long lists, deep nesting, unclosed quotes and brackets) with 16,000 repeats each take less than a second. 57,544 damaged pieces of the files, read as sh, bash, ksh, mksh, bats and zsh, gave no crash, no slow case and no formatting that changes on a second run.
+Large inputs: 124 odd shapes (long lists, deep nesting, unclosed quotes and brackets) with 16,000 repeats each take less than a second. More than 2,000,000 damaged pieces of the files, read as sh, bash, ksh, mksh, bats and zsh, gave no crash, no slow case and no formatting that changes on a second run.
 
 Speed: in an earlier run on an idle machine all files took 4.9 s with four threads. This is not measured again with the current code.
 

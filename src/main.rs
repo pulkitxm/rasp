@@ -80,6 +80,9 @@ fn main() -> ExitCode {
     if args.nth(1).is_some_and(|command| command == "grep") {
         return cli::grep(args.collect());
     }
+    if cfg!(windows) {
+        enter_real_folder();
+    }
     let result = if std::env::var_os(tools::shell::SERVE).is_some() {
         tools::shell::serve(std::env::args().skip(1))
     } else {
@@ -96,6 +99,18 @@ fn main() -> ExitCode {
             drop(writeln!(err, "rasp: {error:#}"));
             ExitCode::from(2)
         }
+    }
+}
+
+fn enter_real_folder() {
+    let Ok(cwd) = std::env::current_dir() else {
+        return;
+    };
+    if let Ok(real) = dunce::canonicalize(&cwd)
+        && real != cwd
+        && !real.to_string_lossy().starts_with(r"\\")
+    {
+        drop(std::env::set_current_dir(real));
     }
 }
 
