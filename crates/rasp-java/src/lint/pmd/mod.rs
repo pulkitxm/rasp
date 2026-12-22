@@ -8,6 +8,7 @@ Project Agency (DARPA). See LICENSE-pmd.
 mod bestpractices;
 mod codestyle;
 mod comments;
+pub mod dataflow;
 mod design;
 mod documentation;
 mod errorprone;

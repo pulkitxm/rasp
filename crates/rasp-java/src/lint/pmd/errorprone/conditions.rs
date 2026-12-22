@@ -141,12 +141,10 @@ pub fn unconditional_if(file: &File<'_>, found: &mut Vec<Violation>) {
         let Some(name) = tree::accessed(file, tested) else {
             continue;
         };
-        if !is_set_before(file, id, name) {
-            continue;
-        }
         let counts = counts.get_or_insert_with(|| accesses(file));
         let block = tree::lookup(&counts.0, tested);
-        if block.is_some_and(|block| counts.1.get(&(block, name)) == Some(&1)) {
+        let is_only = block.is_some_and(|block| counts.1.get(&(block, name)) == Some(&1));
+        if is_only && is_set_before(file, id, name) {
             let span = tree::location(file, tested);
             report(file, found, UNCONDITIONAL, span, message);
         }

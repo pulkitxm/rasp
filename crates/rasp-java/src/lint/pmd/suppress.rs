@@ -73,7 +73,6 @@ fn covers(warning: &str, rule: &str) -> bool {
     match warning {
         "PMD" | "all" => true,
         "unused" => UNUSED.contains(&rule),
-        "fallthrough" => rule == "ImplicitSwitchFallThrough",
         _ => warning.strip_prefix("PMD.") == Some(rule),
     }
 }
