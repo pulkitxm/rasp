@@ -195,6 +195,16 @@ fn an_explicit_space_between_elements_is_kept() {
 }
 
 #[test]
+fn formatting_adds_no_space_at_the_edge_of_an_element() {
+    let source = "<div>\n    <div class=\"placeholder\"> <img nozoom=\"\" src=\"https://example.com/a.png\" /> </div>\n    <p>text</p>\n</div>\n";
+    assert!(!formatted(source).contains("{\" \"}"));
+    let source = "<center>\n    **[<Icon/> text](https://example.com)**\n</center>\n";
+    assert!(!formatted(source).contains("[\n"));
+    let source = "a <b>c</b> [ d](https://example.com)\n";
+    assert_eq!(formatted(source), source);
+}
+
+#[test]
 fn a_comment_over_several_lines_is_kept() {
     let text = "#  Title\n\n{/*\n  first *line*\n  second_line_\n*/}\n\ntext\n";
     for wrap in ["always", "never", "preserve"] {

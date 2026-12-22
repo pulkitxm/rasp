@@ -57,13 +57,8 @@ fn the_section_name_after_the_front_matter_of_a_draft_stays_on_its_line() {
 }
 
 #[test]
-fn text_directly_after_the_dashes_starts_the_body() {
-    assert_eq!(
-        format("---\na:   b\n---x\nText.\n"),
-        "---\na: b\n---\n\nx\nText.\n"
-    );
-    assert_eq!(
-        format("---\na:   b\n---  \nText.\n"),
-        "---\na: b\n---\n\nText.\n"
-    );
+fn another_word_after_the_dashes_ends_no_front_matter() {
+    let text = "***\n\ntext\n--- other\nmore\n";
+    assert_eq!(format("---\ntext\n--- other\nmore\n"), text);
+    assert_eq!(format(text), text);
 }

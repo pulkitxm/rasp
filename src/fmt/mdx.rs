@@ -355,7 +355,7 @@ fn keeps_lines(name: Option<&str>, attributes: &[AttributeContent]) -> bool {
     let name = name.unwrap_or_default();
     let is_component = name.contains(|c: char| c.is_ascii_uppercase());
     let name = name.to_ascii_lowercase();
-    matches!(name.as_str(), "pre" | "textarea")
+    matches!(name.as_str(), "code" | "pre" | "textarea")
         || is_component && LINE_ELEMENTS.iter().any(|element| name.contains(element))
         || attributes.iter().any(|attribute| {
             let value = match attribute {
@@ -417,6 +417,10 @@ const fn is_block(node: &Node) -> bool {
             | Node::Definition(_)
             | Node::Paragraph(_)
     )
+}
+
+fn is_space(expression: &str) -> bool {
+    matches!(expression.trim(), "\" \"" | "' '")
 }
 
 fn is_blank_text(node: &Node) -> bool {
@@ -484,6 +488,12 @@ impl Outline {
         }
     }
 
+    fn explicit_space(&mut self) {
+        self.inline = true;
+        self.space = true;
+        self.flush();
+    }
+
     const fn edge(&mut self) {
         self.space = false;
         self.inline = false;
@@ -524,13 +534,16 @@ impl Outline {
     }
 
     fn open(&mut self, node: &Node, opening: Item, block: bool) {
-        self.items.push(opening);
         if block {
+            self.items.push(opening);
             self.edge();
-        }
-        self.children(node);
-        if block {
+            self.children(node);
             self.edge();
+        } else {
+            self.flush();
+            self.items.push(opening);
+            self.children(node);
+            self.flush();
         }
         self.items.push(Item::Close);
     }
@@ -542,10 +555,15 @@ impl Outline {
         }
         if stands_alone(node) {
             for child in node.children().into_iter().flatten() {
-                if !is_blank_text(child) {
-                    self.node(child);
+                match child {
+                    Node::MdxTextExpression(expression) if is_space(&expression.value) => {
+                        self.explicit_space();
+                    }
+                    child if is_blank_text(child) => {}
+                    child => self.node(child),
                 }
             }
+            self.edge();
             return;
         }
         match node {
@@ -566,9 +584,12 @@ impl Outline {
                 self.items
                     .push(Item::Code(Code::Module, module.value.clone()));
             }
+            Node::MdxFlowExpression(expression) if is_space(&expression.value) => {
+                self.explicit_space();
+            }
             Node::MdxFlowExpression(markdown::mdast::MdxFlowExpression { value, .. })
             | Node::MdxTextExpression(markdown::mdast::MdxTextExpression { value, .. }) => {
-                if matches!(value.trim(), "\" \"" | "' '") {
+                if is_space(value) {
                     self.space = true;
                 } else {
                     self.flush();
