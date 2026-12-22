@@ -15,6 +15,7 @@ mod prefer_type_checking;
 mod private_unit_test;
 mod reduce_boolean;
 mod redundant_objc_attribute;
+mod redundant_sendable;
 mod trailing_whitespace;
 mod unneeded_override;
 mod unused_control_flow_label;
@@ -88,6 +89,7 @@ pub static RULES: &[Rule] = &[
     private_unit_test::RULE,
     reduce_boolean::RULE,
     redundant_objc_attribute::RULE,
+    redundant_sendable::RULE,
     trailing_whitespace::RULE,
     unneeded_override::RULE,
     unused_control_flow_label::RULE,
