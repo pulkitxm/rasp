@@ -1906,16 +1906,27 @@ fn write_media_feature_name<'a>(name: &MediaFeatureName<'a>, f: &mut CssFormatte
     value::claim_comments_in(span, f);
 }
 
-/// ` <= ` between two range operands, the comments around it in place (`next` starts the operand after it)
+/// `<=` between two range operands, each side spaced or glued as in the source,
+/// the comments around it in place (`next` starts the operand after it)
 fn write_media_comparison(
     comparison: &oxc_css_parser::ast::MediaFeatureComparison,
     next: u32,
     f: &mut CssFormatter<'_, '_>,
 ) {
+    let source = f.context().source_text();
+    let is_spaced = |at: u32| {
+        source.bytes_range(at, at + 1).iter().any(|b| b.is_ascii_whitespace() || *b == b'/')
+    };
+    let (before, after) =
+        (is_spaced(comparison.span.start.saturating_sub(1)), is_spaced(comparison.span.end));
     value::flush_trailing_value_comments(comparison.span.start, f);
-    write!(f, space());
+    if before {
+        write!(f, space());
+    }
     write_comparison(&comparison.kind, f);
-    write!(f, space());
+    if after {
+        write!(f, space());
+    }
     value::flush_value_comments(next, f);
 }
 
