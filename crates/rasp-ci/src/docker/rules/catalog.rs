@@ -274,7 +274,7 @@ const CATALOG: [Entry; 74] = [
         Severity::Warning,
         "pin the versions of the Go packages",
     ),
-    ("DL3063", Severity::Error, "this stage name is reserved"),
+    ("DL3063", Severity::Warning, "this stage name is reserved"),
     (
         "DL3064",
         Severity::Warning,
