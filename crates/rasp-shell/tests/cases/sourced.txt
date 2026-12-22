@@ -1,0 +1,2004 @@
+=== files 1: b.sh
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 2: ./b.sh
+%% a.sh
+#!/bin/bash
+. ./b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 3: d/b.sh
+%% a.sh
+#!/bin/bash
+. d/b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 4: ../b.sh
+%% a.sh
+#!/bin/bash
+. ../b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+1091 a.sh:2:3
+2154 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 5: $x/b.sh
+%% a.sh
+#!/bin/bash
+. $x/b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2086 a.sh:2:3
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 6: $(dirname "$0")/b.sh
+%% a.sh
+#!/bin/bash
+. $(dirname "$0")/b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2046 a.sh:2:3
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 7: "${BASH_SOURCE%/*}/b.sh"
+%% a.sh
+#!/bin/bash
+. "${BASH_SOURCE%/*}/b.sh"
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 8: "$D/b.sh"
+%% a.sh
+#!/bin/bash
+. "$D/b.sh"
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 9: "$D"/d/b.sh
+%% a.sh
+#!/bin/bash
+. "$D"/d/b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 10: ~/b.sh
+%% a.sh
+#!/bin/bash
+. ~/b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+1090 a.sh:2:3
+2154 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 11: /b.sh
+%% a.sh
+#!/bin/bash
+. /b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 12: "b.sh"
+%% a.sh
+#!/bin/bash
+. "b.sh"
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 13: 'b.sh'
+%% a.sh
+#!/bin/bash
+. 'b.sh'
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 14: d//b.sh
+%% a.sh
+#!/bin/bash
+. d//b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 15: d/../b.sh
+%% a.sh
+#!/bin/bash
+. d/../b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 16: ${x}b.sh
+%% a.sh
+#!/bin/bash
+. ${x}b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+1090 a.sh:2:3
+2154 a.sh:2:3
+2086 a.sh:2:3
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 17: `pwd`/b.sh
+%% a.sh
+#!/bin/bash
+. `pwd`/b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2046 a.sh:2:3
+2006 a.sh:2:3
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 18: $D/$E/b.sh
+%% a.sh
+#!/bin/bash
+. $D/$E/b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+1090 a.sh:2:3
+2086 a.sh:2:3
+2086 a.sh:2:6
+2154 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 19: $D/b$E.sh
+%% a.sh
+#!/bin/bash
+. $D/b$E.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+1090 a.sh:2:3
+2086 a.sh:2:3
+2086 a.sh:2:7
+2154 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 20: $D/./b.sh
+%% a.sh
+#!/bin/bash
+. $D/./b.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+2086 a.sh:2:3
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 21: b*.sh
+%% a.sh
+#!/bin/bash
+. b*.sh
+echo "$x"
+%% b.sh
+x=1
+%% d/b.sh
+x=1
+---
+1090 a.sh:2:3
+2154 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 22: script in d, source b.sh
+%% d/a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+y=1
+%% d/b.sh
+x=1
+---
+2154 d/a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 23: exists but not given
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+---
+1091 a.sh:2:3
+2154 a.sh:3:7
+=== files 24: directive source=
+%% a.sh
+#!/bin/bash
+# shellcheck source=b.sh
+. "$x"
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 25: directive source=/dev/null
+%% a.sh
+#!/bin/bash
+# shellcheck source=/dev/null
+. "$x"
+echo "$x"
+%% b.sh
+x=1
+---
+2154 a.sh:3:4
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 26: directive source-path=SCRIPTDIR
+%% d/a.sh
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+. b.sh
+echo "$x"
+%% d/b.sh
+x=1
+---
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 27: directive source-path=d
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=d
+. b.sh
+echo "$x"
+%% d/b.sh
+x=1
+---
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 28: directive source-path=d top; $D/b.sh
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=d
+D=x
+. "$D/b.sh"
+echo "$x"
+%% d/b.sh
+x=1
+---
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 29: external-sources=true directive
+%% a.sh
+#!/bin/bash
+# shellcheck external-sources=true
+. b.sh
+echo "$x"
+---
+1144 a.sh:2:31
+1091 a.sh:3:3
+2154 a.sh:4:7
+=== files 30: self
+%% a.sh
+#!/bin/bash
+. a.sh
+echo "$x"
+---
+
+=== files 31: cycle
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+. a.sh
+. b.sh
+x=1
+---
+2148 b.sh:1:1
+=== files 32: broken
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+x=1
+if a; then
+---
+1094 a.sh:2:3
+2154 a.sh:3:7
+1009 b.sh:2:1
+1073 b.sh:2:7
+1072 b.sh:3:1
+=== files 33: twice
+%% a.sh
+#!/bin/bash
+. b.sh
+. b.sh
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 34: nested
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+. c.sh
+%% c.sh
+x=1
+---
+2148 b.sh:1:1
+2148 c.sh:1:1
+2034 c.sh:1:1
+=== files 35: nested in dir
+%% a.sh
+#!/bin/bash
+. d/b.sh
+echo "$x"
+%% d/b.sh
+. d/c.sh
+%% d/c.sh
+x=1
+---
+2148 d/b.sh:1:1
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 36: order
+%% b.sh
+x=1
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 37: source -- args
+%% a.sh
+#!/bin/bash
+. b.sh a b
+source b.sh
+source -- b.sh
+. -- b.sh
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 38: no source
+%% a.sh
+#!/bin/bash
+command . b.sh
+builtin source b.sh
+echo "$x"
+%% b.sh
+x=1
+---
+2154 a.sh:4:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 39: source path
+%% a.sh
+#!/bin/bash
+. b
+echo "$x"
+%% b
+x=1
+---
+2148 b:1:1
+2034 b:1:1
+=== files 40: source in sub
+%% a.sh
+#!/bin/bash
+(. b.sh)
+echo "$x"
+%% b.sh
+x=1
+---
+2031 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 41: source in fn
+%% a.sh
+#!/bin/bash
+f() { . b.sh; }
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 42: used in b
+%% a.sh
+#!/bin/bash
+x=1
+. b.sh
+%% b.sh
+echo "$x"
+---
+2148 b.sh:1:1
+2154 b.sh:1:7
+=== files 43: fn in b
+%% a.sh
+#!/bin/bash
+. b.sh
+f
+exit
+%% b.sh
+f() { echo "$1"; }
+---
+2119 a.sh:3:1
+2148 b.sh:1:1
+=== files 44: exit in b
+%% a.sh
+#!/bin/bash
+. b.sh
+ls
+%% b.sh
+exit 1
+---
+2317 a.sh:3:1
+2148 b.sh:1:1
+=== files 45: disable in b
+%% a.sh
+#!/bin/bash
+. b.sh
+echo $y
+%% b.sh
+# shellcheck disable=SC2086,SC2154
+
+x=1
+---
+2154 a.sh:3:6
+2086 a.sh:3:6
+2148 b.sh:1:1
+2034 b.sh:3:1
+=== files 46: set -e in b
+%% a.sh
+#!/bin/bash
+. b.sh
+cd a
+%% b.sh
+set -e
+---
+2148 b.sh:1:1
+=== files 47: shebang differs
+%% a.sh
+#!/bin/sh
+. b.sh
+echo "$x"
+%% b.sh
+#!/bin/bash
+x=(1)
+[[ a ]]
+---
+2128 a.sh:3:7
+2034 b.sh:2:1
+2078 b.sh:3:4
+=== files 48: stopped }
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+x=1
+}
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+1089 b.sh:2:1
+=== files 49: python
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+#!/usr/bin/python
+x=1
+---
+2154 a.sh:3:7
+1071 b.sh:1:1
+=== files 50: python broken
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+#!/usr/bin/python
+if x:
+  a(
+---
+2154 a.sh:3:7
+1071 b.sh:1:1
+=== files 52: shell=sh in b
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+# shellcheck shell=sh
+x=1
+---
+2034 b.sh:2:1
+=== files 53: both paths, source-path=d
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=d
+. b.sh
+echo "$x" $y
+%% b.sh
+y=1
+%% d/b.sh
+x=1
+---
+2154 a.sh:4:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 54: nested SCRIPTDIR
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+. d/b.sh
+echo "$x" $y
+%% c.sh
+y=1
+%% d/b.sh
+. c.sh
+%% d/c.sh
+x=1
+---
+2154 a.sh:4:7
+2148 c.sh:1:1
+2034 c.sh:1:1
+2148 d/b.sh:1:1
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 55: nested SCRIPTDIR in b
+%% a.sh
+#!/bin/bash
+. d/b.sh
+echo "$x" $y
+%% c.sh
+y=1
+%% d/b.sh
+# shellcheck source-path=SCRIPTDIR
+. c.sh
+%% d/c.sh
+x=1
+---
+2154 a.sh:3:7
+2148 c.sh:1:1
+2034 c.sh:1:1
+2148 d/b.sh:1:1
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 56: two source-paths
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=e source-path=d
+. b.sh
+echo "$x"
+%% d/b.sh
+x=1
+---
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 57: source=x with source-path
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=d
+true
+# shellcheck source=b.sh
+. "$q"
+echo "$x"
+%% d/b.sh
+x=1
+---
+2154 a.sh:5:4
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 58: source=./ missing
+%% a.sh
+#!/bin/bash
+# shellcheck source=c.sh
+. "$q"
+echo "$x"
+%% d/b.sh
+x=1
+---
+1091 a.sh:3:3
+2154 a.sh:3:4
+2154 a.sh:4:7
+2148 d/b.sh:1:1
+2034 d/b.sh:1:1
+=== files 59: disable=1091
+%% a.sh
+#!/bin/bash
+# shellcheck disable=SC1091
+. b.sh
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 60: disable=1090
+%% a.sh
+#!/bin/bash
+# shellcheck disable=SC1090
+. b.sh
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 61: disable all before
+%% a.sh
+#!/bin/bash
+# shellcheck disable=all
+. b.sh
+# shellcheck enable=all
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 62: dev null given
+%% a.sh
+#!/bin/bash
+. /dev/null
+echo "$x"
+---
+2154 a.sh:3:7
+=== files 62
+%% a.sh
+#!/bin/bash
+. b.sh | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 63
+%% a.sh
+#!/bin/bash
+. b.sh
+. b.sh | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 64
+%% a.sh
+#!/bin/bash
+ls | . b.sh
+echo "$x"
+%% b.sh
+x=1
+---
+2012 a.sh:2:1
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 65
+%% a.sh
+#!/bin/bash
+{ x=1; } | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2030 a.sh:2:3
+2031 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 66
+%% a.sh
+#!/bin/bash
+x=1
+{ x=1; } | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2030 a.sh:3:3
+2031 a.sh:4:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 67
+%% a.sh
+#!/bin/bash
+x=1 | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2036 a.sh:2:1
+2030 a.sh:2:1
+2031 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 68
+%% a.sh
+#!/bin/bash
+x=1
+. b.sh | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 69
+%% a.sh
+#!/bin/bash
+. b.sh > c | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 70
+%% a.sh
+#!/bin/bash
+(. b.sh)
+echo "$x"
+%% b.sh
+x=1
+---
+2031 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 71
+%% a.sh
+#!/bin/bash
+. b.sh &
+echo "$x"
+%% b.sh
+x=1
+---
+2031 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 72
+%% a.sh
+#!/bin/bash
+{ . b.sh; } | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2031 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 73
+%% a.sh
+#!/bin/bash
+f() { . b.sh; }
+f | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 74
+%% a.sh
+#!/bin/bash
+. a.sh
+echo "$x"
+---
+
+=== files 75
+%% a.sh
+#!/bin/bash
+echo "$x"
+. a.sh
+---
+2154 a.sh:2:7
+=== files 76
+%% a.sh
+#!/bin/bash
+. a.sh
+echo "$x" $y
+f() { local z; }
+q=1
+---
+2086 a.sh:3:11
+2034 a.sh:4:13
+2034 a.sh:5:1
+=== files 77
+%% a.sh
+#!/bin/bash
+f() { . a.sh; }
+echo "$x"
+cd a
+f
+---
+2164 a.sh:4:1
+=== files 78
+%% a.sh
+#!/bin/bash
+. ./a.sh
+. ./a.sh
+echo "$x"
+---
+
+=== files 79
+%% a.sh
+#!/bin/bash
+if a; then . a.sh; fi
+echo $x
+y=1; echo $y
+z=1
+---
+2086 a.sh:3:6
+2034 a.sh:5:1
+=== files 80
+%% a.sh
+#!/bin/bash
+false && . a.sh
+f() { echo "$1"; }
+f
+---
+2120 a.sh:3:1
+2119 a.sh:4:1
+=== files 81
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+. a.sh
+---
+2148 b.sh:1:1
+=== files 82
+%% a.sh
+#!/bin/bash
+. b.sh
+echo "$x"
+%% b.sh
+. c.sh
+%% c.sh
+. b.sh
+echo $y
+---
+2154 a.sh:3:7
+2148 b.sh:1:1
+2148 c.sh:1:1
+2086 c.sh:2:6
+=== files 83
+%% a.sh
+#!/bin/bash
+. b.sh
+popd
+%% b.sh
+function popd() {
+  command popd "$@" > /dev/null
+}
+---
+2164 a.sh:3:1
+2119 a.sh:3:1
+2148 b.sh:1:1
+=== files 84
+%% a.sh
+#!/bin/bash
+. b.sh
+popd
+%% b.sh
+popd() { ls "$@"; }
+---
+2164 a.sh:3:1
+2119 a.sh:3:1
+2148 b.sh:1:1
+=== files 85
+%% a.sh
+#!/bin/bash
+. b.sh
+popd
+%% b.sh
+# shellcheck disable=SC2120
+popd() { ls "$@"; }
+---
+2164 a.sh:3:1
+2148 b.sh:1:1
+=== files 86
+%% a.sh
+#!/bin/bash
+. b.sh
+popd
+%% b.sh
+# shellcheck disable=SC2120
+
+popd() { ls "$@"; }
+---
+2164 a.sh:3:1
+2148 b.sh:1:1
+=== files 87
+%% a.sh
+#!/bin/bash
+. b.sh
+popd
+%% b.sh
+x=1
+# shellcheck disable=SC2120
+popd() { ls "$@"; }
+---
+2164 a.sh:3:1
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 88
+%% a.sh
+#!/bin/bash
+. b.sh
+popd
+%% b.sh
+# shellcheck disable=SC2119
+popd() { ls "$@"; }
+---
+2164 a.sh:3:1
+2119 a.sh:3:1
+2148 b.sh:1:1
+=== files 89
+%% a.sh
+#!/bin/bash
+. b.sh
+popd
+%% b.sh
+popd() { ls "$@"; }
+popd 1
+---
+2164 a.sh:3:1
+2148 b.sh:1:1
+2164 b.sh:2:1
+=== files 90
+%% a.sh
+#!/bin/bash
+. b.sh
+popd
+%% b.sh
+popd() { ls "$@"; }
+f() { popd 1; }
+---
+2164 a.sh:3:1
+2148 b.sh:1:1
+=== files 91
+%% a.sh
+#!/bin/bash
+# shellcheck disable=SC2120
+. b.sh
+popd
+%% b.sh
+popd() { ls "$@"; }
+---
+2164 a.sh:4:1
+2148 b.sh:1:1
+=== files 92
+%% a.sh
+#!/bin/bash
+# shellcheck disable=SC2120
+
+. b.sh
+popd
+%% b.sh
+popd() { ls "$@"; }
+---
+2164 a.sh:5:1
+2148 b.sh:1:1
+=== files 93
+%% a.sh
+#!/bin/bash
+. b.sh
+f() {
+echo $y
+}
+%% b.sh
+# shellcheck disable=SC2154
+q=$y
+---
+2086 a.sh:4:6
+2148 b.sh:1:1
+2034 b.sh:2:1
+=== files 94
+%% a.sh
+#!/bin/bash
+. b.sh
+f() {
+echo "$y"
+}
+%% b.sh
+# shellcheck disable=SC2154
+
+q=$y
+---
+2148 b.sh:1:1
+2034 b.sh:3:1
+=== files 95
+%% a.sh
+#!/bin/bash
+. b.sh
+f() {
+echo "$y"
+}
+%% b.sh
+q=$y
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+2154 b.sh:1:3
+=== files 96
+%% a.sh
+#!/bin/bash
+cat | . b.sh < c
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 97
+%% a.sh
+#!/bin/bash
+. b.sh | grep x
+. b.sh > c | cat
+. b.sh 2> c | cat
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 98
+%% a.sh
+#!/bin/bash
+x=$(. b.sh | cat)
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 99
+%% a.sh
+#!/bin/bash
+while true; do . b.sh; done | cat
+echo "$x"
+%% b.sh
+x=1
+---
+2031 a.sh:3:7
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 100
+%% a.sh
+#!/bin/bash
+. b.sh && ls | cat
+echo "$x"
+%% b.sh
+x=1
+exit
+---
+2012 a.sh:2:11
+2317 a.sh:2:11
+2317 a.sh:3:1
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 101
+%% a.sh
+#!/bin/bash
+f() { . b.sh; }
+f
+ls
+%% b.sh
+exit 1
+---
+2317 a.sh:4:1
+2148 b.sh:1:1
+=== files 102
+%% a.sh
+#!/bin/bash
+if ! . b.sh; then ls; fi
+cd a
+%% b.sh
+set -e
+---
+2148 b.sh:1:1
+=== files 103
+%% a.sh
+#!/bin/bash
+. b.sh || exit
+cd a
+rm $q
+%% b.sh
+set -e
+q=1
+---
+2148 b.sh:1:1
+2034 b.sh:2:1
+=== files 104
+%% a.sh
+#!/bin/bash
+. b.sh
+echo $? && [ $? = 1 ]
+%% b.sh
+ls
+---
+2320 a.sh:3:14
+2148 b.sh:1:1
+=== files 105
+%% a.sh
+#!/bin/bash
+ls
+. b.sh
+echo $x
+%% b.sh
+[ $? = 1 ] && x=1
+---
+2086 a.sh:4:6
+2148 b.sh:1:1
+2034 b.sh:1:15
+=== files 106
+%% a.sh
+#!/bin/bash
+. b.sh
+g a
+%% b.sh
+g() { echo "$1"; }
+h() { return 1; }
+---
+2148 b.sh:1:1
+=== files 107
+%% a.sh
+#!/bin/bash
+x=1
+x=2
+. b.sh
+x=3
+%% b.sh
+echo "$x"
+---
+2148 b.sh:1:1
+2154 b.sh:1:7
+=== files 108
+%% a.sh
+#!/bin/bash
+. b.sh
+local y=1
+return 1
+%% b.sh
+local z
+---
+2168 a.sh:3:1
+2034 a.sh:3:7
+2148 b.sh:1:1
+2168 b.sh:1:1
+2034 b.sh:1:7
+=== files 109
+%% a.sh
+#!/bin/bash
+alias l=ls
+. b.sh
+l
+m
+%% b.sh
+alias m=ls
+m
+---
+2148 b.sh:1:1
+=== files 110
+%% a.sh
+#!/bin/bash
+. b.sh
+x+=(1)
+echo $x
+x=2
+%% b.sh
+x=(1 2)
+---
+2128 a.sh:4:6
+2086 a.sh:4:6
+2178 a.sh:5:1
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 111
+%% a.sh
+#!/bin/bash
+. b.sh
+echo $x
+%% b.sh
+declare -A x
+typeset -i y
+---
+2128 a.sh:3:6
+2086 a.sh:3:6
+2148 b.sh:1:1
+2034 b.sh:1:12
+2034 b.sh:2:12
+=== files 112
+%% a.sh
+#!/bin/bash
+. b.sh
+echo $y $z
+%% b.sh
+declare -i y
+z=$((1+1))
+---
+2148 b.sh:1:1
+2034 b.sh:1:12
+2034 b.sh:2:1
+=== files 113
+%% a.sh
+#!/bin/bash
+. b.sh $x
+echo $1
+%% b.sh
+shift
+set -- 1
+---
+2154 a.sh:2:8
+2086 a.sh:2:8
+2086 a.sh:3:6
+2148 b.sh:1:1
+=== files 114
+%% a.sh
+#!/bin/bash
+. "$DIR/b.sh"
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 115
+%% a.sh
+#!/bin/bash
+. b.sh
+exit $x
+ls
+%% b.sh
+x=1
+---
+2317 a.sh:4:1
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 116
+%% a.sh
+#!/bin/bash
+for i in 1 2; do . b.sh; echo $i $x; done
+%% b.sh
+x="a $x"
+i=1
+---
+2086 a.sh:2:34
+2148 b.sh:1:1
+2034 b.sh:2:1
+=== files 117
+%% a.sh
+#!/bin/bash
+. b.sh
+f() { echo $x; }
+%% b.sh
+f
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:2:1
+=== files 118
+%% a.sh
+#!/bin/bash
+trap "f" EXIT
+. b.sh
+%% b.sh
+f() { ls; }
+g() { ls; }
+---
+2148 b.sh:1:1
+=== files 119
+%% a.sh
+#!/bin/bash
+g() { ls; }
+. b.sh
+%% b.sh
+g
+---
+2148 b.sh:1:1
+=== files 120
+%% a.sh
+#!/bin/bash
+g() { ls; }
+. b.sh
+exit
+%% b.sh
+ls
+---
+2329 a.sh:2:1
+2148 b.sh:1:1
+=== files 121
+%% a.sh
+#!/bin/bash
+. b.sh
+echo $x
+%% b.sh
+shopt -s lastpipe
+read x
+---
+2086 a.sh:3:6
+2148 b.sh:1:1
+2162 b.sh:2:1
+2034 b.sh:2:6
+=== files 122
+%% a.sh
+#!/bin/bash
+echo a | read x
+. b.sh
+echo $x
+%% b.sh
+shopt -s lastpipe
+---
+2162 a.sh:2:10
+2086 a.sh:4:6
+2148 b.sh:1:1
+=== files 123
+%% a.sh
+#!/bin/bash
+. b.sh 2>&1 >c
+. b.sh >&2 | cat
+sudo . b.sh > /etc/c
+%% b.sh
+x=1
+---
+2069 a.sh:2:8
+2024 a.sh:4:13
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 124
+%% a.sh
+#!/bin/bash
+[ -f b.sh ] && . b.sh || ls
+! . b.sh
+%% b.sh
+x=1
+---
+2015 a.sh:2:13
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 125
+%% a.sh
+#!/bin/bash
+cat <<E | . b.sh
+$x
+E
+echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 126
+%% a.sh
+#!/bin/bash
+. b.sh
+
+f() {
+  local y; y=$(ls)
+}
+%% b.sh
+{ ls; }; x=
+---
+2034 a.sh:5:12
+2148 b.sh:1:1
+2034 b.sh:1:10
+=== files 127
+%% a.sh
+#!/bin/bash
+. b.sh
+echo $x
+%% b.sh
+#!/bin/sh
+x=$RANDOM
+function f { ls; }
+---
+2034 b.sh:2:1
+3028 b.sh:2:3
+2113 b.sh:3:1
+=== files 128
+%% a.sh
+#!/bin/bash
+echo "$(. b.sh | cat)" `. b.sh`
+%% b.sh
+x=1
+---
+2046 a.sh:2:24
+2006 a.sh:2:24
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 129
+%% a.sh
+#!/bin/bash
+y=$(. b.sh; echo "$x")
+%% b.sh
+x=1
+---
+2034 a.sh:2:1
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 130
+%% a.sh
+#!/bin/bash
+echo "$(. b.sh; echo "$x")"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 131
+%% a.sh
+#!/bin/bash
+echo $(. b.sh)
+%% b.sh
+x=1
+---
+2046 a.sh:2:6
+2005 a.sh:2:6
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 132
+%% a.sh
+#!/bin/bash
+echo $(. b.sh && echo "$x")
+%% b.sh
+x=1
+---
+2046 a.sh:2:6
+2005 a.sh:2:6
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 133
+%% a.sh
+#!/bin/bash
+(. b.sh; echo "$x")
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 134
+%% a.sh
+#!/bin/bash
+echo "$(
+. b.sh
+echo "$x")"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 135
+%% a.sh
+#!/bin/bash
+echo `. b.sh`
+%% b.sh
+x=1
+---
+2046 a.sh:2:6
+2005 a.sh:2:6
+2006 a.sh:2:6
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 136
+%% a.sh
+#!/bin/bash
+echo <(. b.sh; echo "$x")
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 137
+%% a.sh
+#!/bin/bash
+cat <<E
+$(. b.sh; echo "$x")
+E
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 138
+%% a.sh
+#!/bin/bash
+echo ${y:-$(. b.sh)}
+%% b.sh
+x=1
+---
+2086 a.sh:2:6
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 139
+%% a.sh
+#!/bin/bash
+f() { echo $(. b.sh); }
+%% b.sh
+x=1
+---
+2046 a.sh:2:12
+2005 a.sh:2:12
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 140
+%% a.sh
+#!/bin/bash
+echo $(source b.sh)
+%% b.sh
+x=1
+---
+2046 a.sh:2:6
+2005 a.sh:2:6
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 141
+%% a.sh
+#!/bin/bash
+echo $(. "b.sh")
+%% b.sh
+x=1
+---
+2046 a.sh:2:6
+2005 a.sh:2:6
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 142
+%% a.sh
+#!/bin/bash
+echo $(. ./b.sh)
+%% b.sh
+x=1
+---
+2046 a.sh:2:6
+2005 a.sh:2:6
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 143
+%% a.sh
+#!/bin/bash
+. b.sh; echo $(. b.sh)
+%% b.sh
+x=1
+---
+2046 a.sh:2:14
+2005 a.sh:2:14
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 144
+%% a.sh
+#!/bin/bash
+echo $(. b.sh; . b.sh)
+%% b.sh
+x=1
+---
+2046 a.sh:2:6
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 145
+%% a.sh
+#!/bin/bash
+echo $((1+$(. b.sh)))
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 146
+%% a.sh
+#!/bin/bash
+[ $(. b.sh) ]
+%% b.sh
+x=1
+---
+2046 a.sh:2:3
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 147
+%% a.sh
+#!/bin/bash
+if . b.sh; then :; fi; echo "$x"
+%% b.sh
+x=1
+---
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 148
+%% a.sh
+#!/bin/bash
+for i in $(. b.sh); do :; done
+%% b.sh
+x=1
+---
+2034 a.sh:2:1
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 149
+%% a.sh
+#!/bin/bash
+. c.sh; echo $(. b.sh)
+%% b.sh
+x=1
+---
+1091 a.sh:2:3
+2046 a.sh:2:14
+2005 a.sh:2:14
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 150
+%% a.sh
+#!/bin/bash
+cat <<< $(. b.sh)
+%% b.sh
+x=1
+---
+2046 a.sh:2:9
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 151
+%% a.sh
+#!/bin/bash
+a=($(. b.sh))
+%% b.sh
+x=1
+---
+2034 a.sh:2:1
+2207 a.sh:2:4
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 152
+%% a.sh
+#!/bin/bash
+echo $(# shellcheck source=b.sh
+. "$q")
+%% b.sh
+x=1
+---
+2046 a.sh:2:6
+2005 a.sh:2:6
+2154 a.sh:3:4
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 153
+%% a.sh
+#!/bin/bash
+# shellcheck source=b.sh
+echo $(. "$q")
+%% b.sh
+x=1
+---
+2046 a.sh:3:6
+2005 a.sh:3:6
+2154 a.sh:3:11
+2148 b.sh:1:1
+2034 b.sh:1:1
+=== files 154
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+. d/b.sh
+echo "$x"
+%% d/b.sh
+. c.sh
+%% d/c.sh
+x=1
+---
+2154 a.sh:4:7
+2148 d/b.sh:1:1
+1091 d/b.sh:1:3
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 155
+%% a.sh
+#!/bin/bash
+. d/b.sh
+echo "$x"
+%% d/b.sh
+# shellcheck source-path=SCRIPTDIR
+. c.sh
+%% d/c.sh
+x=1
+---
+2154 a.sh:3:7
+2148 d/b.sh:1:1
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 156
+%% a.sh
+#!/bin/bash
+. d/b.sh
+echo "$x"
+%% d/b.sh
+# shellcheck source-path=d
+. c.sh
+%% d/c.sh
+x=1
+---
+2148 d/b.sh:1:1
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 157
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=d
+. b.sh
+echo "$x"
+%% d/b.sh
+. c.sh
+%% d/c.sh
+x=1
+---
+2148 d/b.sh:1:1
+1091 d/b.sh:1:3
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 158
+%% e/a.sh
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR/../d
+. c.sh
+echo "$x"
+%% d/c.sh
+x=1
+---
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 159
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR/d
+. c.sh
+echo "$x"
+%% d/c.sh
+x=1
+---
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 160
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=e:d
+. c.sh
+echo "$x"
+%% d/c.sh
+x=1
+---
+1091 a.sh:3:3
+2154 a.sh:4:7
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 161
+%% a.sh
+#!/bin/bash
+true
+# shellcheck source-path=d
+. c.sh
+. c.sh
+echo "$x"
+%% d/c.sh
+x=1
+---
+1091 a.sh:5:3
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 162
+%% a.sh
+#!/bin/bash
+true
+# shellcheck source-path=d
+{ . c.sh; }
+echo "$x"
+%% d/c.sh
+x=1
+---
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 163
+%% a.sh
+#!/bin/bash
+. x/y/c.sh
+echo "$x"
+%% d/c.sh
+x=1
+---
+1091 a.sh:2:3
+2154 a.sh:3:7
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 164
+%% d/a.sh
+#!/bin/bash
+# shellcheck source=SCRIPTDIR/c.sh
+. c.sh
+echo "$x"
+%% d/c.sh
+x=1
+---
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 165
+%% d/a.sh
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+. "$D/c.sh"
+echo "$x"
+%% d/c.sh
+x=1
+---
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 166
+%% d/a.sh
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+. /c.sh
+echo "$x"
+%% d/c.sh
+x=1
+---
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 167
+%% a.sh
+#!/bin/bash
+. /d/c.sh
+echo "$x"
+%% d/c.sh
+x=1
+---
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1
+=== files 168
+%% a.sh
+#!/bin/bash
+# shellcheck source-path=/d
+. c.sh
+echo "$x"
+%% d/c.sh
+x=1
+---
+1091 a.sh:3:3
+2154 a.sh:4:7
+2148 d/c.sh:1:1
+2034 d/c.sh:1:1

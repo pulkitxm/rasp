@@ -58,8 +58,7 @@ fn lint(root: &Path, cache: Option<&Path>) -> String {
         .args(["lint", "."])
         .current_dir(root)
         .env("NO_COLOR", "1")
-        .env_remove("GITHUB_ACTIONS")
-        .env_remove("RASP_SHELLCHECK");
+        .env_remove("GITHUB_ACTIONS");
     _ = match cache {
         Some(dir) => command
             .env("RASP_CACHE_DIR", dir)
@@ -114,14 +113,10 @@ fn cached_external_lint_matches_an_uncached_run() {
     assert_eq!(lint(root, Some(cache.path())), uncached, "cold cached run");
     assert_eq!(lint(root, Some(cache.path())), uncached, "warm cached run");
     let listed = stats(root, cache.path());
-    for tool in [
-        "lint-shellcheck",
-        "lint-hadolint",
-        "lint-actionlint",
-        "lint-lychee",
-    ] {
-        assert!(listed.contains(tool), "{tool} cached: {listed}");
-    }
+    assert!(
+        listed.contains("lint-lychee"),
+        "link findings are cached: {listed}"
+    );
 
     write(root, "scripts/build.sh", "#!/bin/bash\necho \"$1\"\n");
     write(
@@ -164,4 +159,23 @@ fn cached_external_lint_matches_an_uncached_run() {
         configured,
         "after a config change"
     );
+}
+
+#[test]
+fn a_changed_script_reaches_the_workflow_that_sources_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    write(
+        root,
+        ".github/workflows/ci.yml",
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          source ./env.sh\n          echo $count\n",
+    );
+    write(root, "env.sh", "#!/bin/bash\nexport count=5\n");
+    let clean = lint(root, Some(cache.path()));
+    assert!(!clean.contains("SC2086"), "{clean}");
+    write(root, "env.sh", "#!/bin/bash\ncount=$(ls)\n");
+    let changed = lint(root, Some(cache.path()));
+    assert!(changed.contains("SC2086"), "{changed}");
 }

@@ -1,0 +1,10 @@
+=== functions called without the arguments they read|case.sh|2119,2120
+#!/bin/bash
+f() { echo "$1" ${2:-a}; }; f; ! x=1 f   >a
+g() { echo ${1:-a}; set +e; }; g
+h() { set -- a; echo $1; }; h; i() { g $#; }; i; "i" x
+j() { trap 'echo $@' EXIT; } > $1; j   # last
+---
+2120 2:1-2:27 warning
+2119 2:29-2:30 info
+2119 2:34-2:44 info

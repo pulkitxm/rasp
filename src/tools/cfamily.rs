@@ -237,10 +237,8 @@ fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]
     if let Ok(Some(dir)) = compile_commands(root, options) {
         key.file(dir.join("compile_commands.json"));
     }
-    key.finish("lint-clang-tidy", |_, _| false)
-        .map_or_else(ResultCache::off, |namespace| {
-            ResultCache::open(root, "lint-clang-tidy", namespace)
-        })
+    let namespace = key.finish("lint-clang-tidy");
+    ResultCache::open(root, "lint-clang-tidy", namespace)
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

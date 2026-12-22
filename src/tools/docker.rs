@@ -6,14 +6,14 @@ use rasp_ci::shell::Script;
 
 use super::Found;
 use super::lint_cache::Linted;
-use super::shell_scripts::Shellcheck;
+use super::shell_scripts;
 use crate::diagnostic::Severity;
 use crate::lang::Lang;
 pub(crate) fn is_dockerfile(name: &str) -> bool {
     Lang::detect(name) == Lang::Dockerfile
 }
 
-pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
+fn config_file(root: &Path) -> Option<PathBuf> {
     let config_home = if cfg!(windows) {
         "LOCALAPPDATA"
     } else {
@@ -61,18 +61,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         })
         .collect::<Result<Vec<Analysis>>>()?;
     let scripts: Vec<&[Script]> = analyses.iter().map(Analysis::scripts).collect();
-    let shellcheck = Shellcheck {
-        linter: "hadolint",
-        root,
-        follow_sources: false,
-    };
     let paths: Vec<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let checked = shellcheck.check_files(&paths, &scripts);
+    let (issues, failed) = shell_scripts::check(&paths, &scripts, None);
     let mut found = Vec::new();
-    for ((path, analysis), issues) in paths.iter().zip(analyses).zip(checked.issues) {
+    for ((path, analysis), issues) in paths.iter().zip(analyses).zip(issues) {
         found.extend(analysis.finish(&issues).into_iter().map(|finding| Found {
             rule: format!("hadolint/{}", finding.rule),
             severity: match finding.severity {
@@ -90,8 +85,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     }
     Ok(Linted {
         found,
-        failed: checked.failed,
-        unchecked: checked.unchecked,
+        failed,
         ..Linted::default()
     })
 }

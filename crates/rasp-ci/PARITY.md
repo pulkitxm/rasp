@@ -47,9 +47,9 @@ The comparison reruns actionlint on such a file up to 40 times. It accepts the f
 ### Choices
 
 - `pyflakes` is not run on `shell: python` steps. actionlint runs it only when it happens to be installed, so its findings depend on the machine, and rasp never installed it.
-- Shell code goes through the `ShellLinter` trait in `src/shell.rs`, so that the shell linter can be plugged in later. The comparison uses the official shellcheck behind that trait.
+- Shell code goes through the `ShellLinter` trait in `src/shell.rs`. rasp plugs in its own shell linter from `crates/rasp-shell`. The comparison uses the official shellcheck behind that trait.
 - `libyaml-safer` was tried first as the YAML parser and dropped. It panics when a block scalar ends the file without a line break, which 73 of the workflows do. The scanner and parser that actionlint itself uses are ported instead.
-- actionlint is no longer an external tool, so rasp has no `RASP_ACTIONLINT` variable. shellcheck stays a managed download until the shell linter is ready, and rasp gives it all scripts of a run in batches.
+- actionlint is no longer an external tool, so rasp has no `RASP_ACTIONLINT` variable. The messages of `shellcheck/` findings are worded by rasp's own shell linter, with the same codes at the same places.
 - YAML nested more than 1,000 levels deep is refused with an error.
 
 ### Run it
@@ -78,7 +78,7 @@ The first run on the 700 new files had one difference, a wrong count of `-q` in 
 
 The repositories use their real hadolint config files. `rasp lint` itself was compared on the same 7,699 files: 7,687 are identical, one crashes hadolint, and 11 are Go and Markdown files with names such as `dockerfile.go`, which rasp does not treat as Dockerfiles. `tests/docker_parity.rs` compares three written Dockerfiles that trigger more than 50 rules, and every version of them with one line removed or two lines swapped.
 
-hadolint contains a ShellCheck of its own. rasp gives the scripts to the shellcheck 0.12.0 binary instead. No difference on the real files comes from that.
+hadolint contains a ShellCheck of its own. rasp gives the scripts to its own shell linter instead, which reports the findings of shellcheck 0.12.0. No difference on the real files comes from that.
 
 ### Open differences
 
@@ -121,4 +121,3 @@ hadolint stops with an error and reports nothing for any file of the run. rasp-c
 ## Next
 
 1. The open differences above.
-2. Replace the managed shellcheck with the built-in shell linter when it is ready. The interface is `src/shell.rs`.

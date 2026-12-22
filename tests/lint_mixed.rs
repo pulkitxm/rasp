@@ -41,22 +41,22 @@ fn a_failing_engine_does_not_hide_the_others() {
         .status()
         .unwrap();
     std::fs::write(root.join("app.py"), "import os\n").unwrap();
-    std::fs::write(root.join("deploy.sh"), "echo hi\n").unwrap();
-    let broken = root.join("broken-shellcheck");
+    std::fs::write(root.join("main.php"), "<?php\n").unwrap();
+    let broken = root.join("broken-mago");
     std::fs::write(&broken, "#!/bin/sh\necho 'config is invalid' >&2\nexit 2\n").unwrap();
     std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "."])
         .current_dir(&root)
         .env_remove("GITHUB_ACTIONS")
-        .env("RASP_SHELLCHECK", &broken)
+        .env("RASP_MAGO", &broken)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stdout.contains("F401"), "ruff still ran: {stdout}{stderr}");
     assert!(
-        stderr.contains("shellcheck failed: config is invalid"),
+        stderr.contains("mago lint failed: config is invalid"),
         "{stderr}"
     );
     assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
@@ -171,15 +171,15 @@ fn external_engines_and_oxlint_run_in_one_process() {
         .status()
         .unwrap();
     std::fs::write(root.join("index.js"), "debugger;\n").unwrap();
-    std::fs::write(root.join("deploy.sh"), "echo hi\n").unwrap();
-    let clean = root.join("clean-shellcheck");
-    std::fs::write(&clean, "#!/bin/sh\necho '{\"comments\":[]}'\n").unwrap();
+    std::fs::write(root.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+    let clean = root.join("clean-tidy");
+    std::fs::write(&clean, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&clean, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "."])
         .current_dir(&root)
         .env_remove("GITHUB_ACTIONS")
-        .env("RASP_SHELLCHECK", &clean)
+        .env("RASP_CLANG_TIDY", &clean)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -204,15 +204,17 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         .unwrap();
     std::fs::write(root.join("app.py"), "import os\n").unwrap();
     std::fs::write(root.join("index.js"), "debugger;\n").unwrap();
-    std::fs::write(root.join("Dockerfile"), "FROM alpine\nRUN echo hi\n").unwrap();
-    std::fs::write(root.join("run.sh"), "#!/bin/sh\necho hi\n").unwrap();
+    std::fs::write(root.join("Dockerfile"), "FROM alpine\nRUN echo $HOME\n").unwrap();
+    std::fs::write(root.join("run.sh"), "#!/bin/sh\necho $1\n").unwrap();
+    std::fs::write(root.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+    std::fs::write(root.join("main.php"), "<?php\n").unwrap();
     std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
     std::fs::write(
         root.join(".github/workflows/ci.yml"),
-        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n",
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo $HOME\n",
     )
     .unwrap();
-    let broken = root.join("broken-shellcheck");
+    let broken = root.join("broken");
     std::fs::write(&broken, "#!/bin/sh\necho 'it is broken' >&2\nexit 2\n").unwrap();
     std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
     let lint = |jobs: &str| {
@@ -221,7 +223,8 @@ fn engine_results_do_not_depend_on_lint_jobs() {
             .args(["lint", "."])
             .current_dir(&root)
             .env_remove("GITHUB_ACTIONS")
-            .env("RASP_SHELLCHECK", &broken)
+            .env("RASP_CLANG_TIDY", &broken)
+            .env("RASP_MAGO", &broken)
             .env("RASP_LINT_JOBS", jobs);
         let output = command.output().unwrap();
         (
@@ -238,15 +241,15 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         stdout.contains("no-debugger"),
         "oxlint ran: {stdout}{stderr}"
     );
-    assert!(
-        stdout.contains("hadolint/DL3006"),
-        "the Dockerfile linter ran: {stdout}{stderr}"
-    );
-    for warning in [
-        "shellcheck could not run",
-        "shellcheck could not check the scripts that hadolint found",
-        "shellcheck could not check the scripts that actionlint found",
+    for rule in [
+        "hadolint/DL3006",
+        "hadolint/SC2086",
+        "actionlint/shellcheck",
+        "shellcheck/SC2086",
     ] {
+        assert!(stdout.contains(rule), "{rule}: {stdout}{stderr}");
+    }
+    for warning in ["clang-tidy could not lint main.c", "mago could not run"] {
         assert!(
             stderr.contains(&format!("warning: {warning}")),
             "{warning}: {stderr}"
@@ -306,22 +309,19 @@ fn a_tool_killed_by_a_signal_says_so() {
         .current_dir(&root)
         .status()
         .unwrap();
-    std::fs::write(root.join("run.sh"), "#!/bin/sh\necho hi\n").unwrap();
-    let killed = root.join("killed-shellcheck");
+    std::fs::write(root.join("main.php"), "<?php\n").unwrap();
+    let killed = root.join("killed-mago");
     std::fs::write(&killed, "#!/bin/sh\nkill -9 $$\n").unwrap();
     std::fs::set_permissions(&killed, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "."])
         .current_dir(&root)
         .env_remove("GITHUB_ACTIONS")
-        .env("RASP_SHELLCHECK", &killed)
+        .env("RASP_MAGO", &killed)
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("shellcheck failed: killed by signal 9"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("killed by signal 9"), "{stderr}");
     assert_eq!(output.status.code(), Some(0), "{stderr}");
 }
 

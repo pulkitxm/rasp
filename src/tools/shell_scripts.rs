@@ -1,215 +1,72 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use anyhow::{Context as _, Result, bail};
 use rasp_ci::Severity;
 use rasp_ci::shell::{Dialect, Issue, Script};
-use serde::Deserialize;
+use rasp_shell::{Config, LintOptions, Severity as Level};
+use rayon::prelude::*;
 
-use super::managed::NotInstalled;
-use super::shell::SHELLCHECK;
-use super::{FileFailure, ScriptsUnchecked, cores, run_bounded, run_tool};
-use crate::child::Stopped;
+use super::{FileFailure, shell};
 
-const SCRIPTS_PER_RUN: usize = 64;
+type Checked = (Vec<Vec<Vec<Issue>>>, Vec<FileFailure>);
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Task<'a> {
-    dialect: Option<&'static str>,
-    excluded: &'a [u32],
-    text: &'a str,
-}
-
-impl<'a> From<&'a Script> for Task<'a> {
-    fn from(script: &'a Script) -> Self {
-        Self {
-            dialect: script.dialect.map(dialect),
-            excluded: &script.excluded,
-            text: &script.text,
-        }
-    }
-}
-
-pub(super) struct Shellcheck<'a> {
-    pub(super) linter: &'static str,
-    pub(super) root: &'a Path,
-    pub(super) follow_sources: bool,
-}
-
-#[derive(Deserialize)]
-struct Comment {
-    file: PathBuf,
-    line: usize,
-    column: usize,
-    level: String,
-    code: u32,
-    message: String,
-}
-
-pub(super) struct Checked {
-    pub(super) issues: Vec<Vec<Vec<Issue>>>,
-    pub(super) failed: Vec<FileFailure>,
-    pub(super) unchecked: Option<anyhow::Error>,
-}
-
-impl Shellcheck<'_> {
-    pub(super) fn check_files(&self, paths: &[String], files: &[&[Script]]) -> Checked {
-        let scripts = files.concat();
-        let mut results: Vec<Result<Vec<Issue>, String>> = vec![Ok(Vec::new()); scripts.len()];
-        let unchecked = self.check(&scripts, &mut results).err().map(|error| {
-            if error.is::<NotInstalled>() {
-                return error;
-            }
-            error.context(ScriptsUnchecked {
-                tool: SHELLCHECK.name,
-                linter: self.linter,
-            })
-        });
-        let mut results = results.into_iter();
-        let mut issues = Vec::new();
-        let mut failed = Vec::new();
-        for (path, scripts) in paths.iter().zip(files) {
-            let mut stopped = None;
-            issues.push(
-                results
-                    .by_ref()
-                    .take(scripts.len())
-                    .map(|result| {
-                        result.unwrap_or_else(|reason| {
-                            stopped = Some(reason);
-                            Vec::new()
-                        })
-                    })
-                    .collect(),
-            );
-            failed.extend(stopped.map(|reason| FileFailure {
-                tool: SHELLCHECK.name,
+pub(super) fn check(paths: &[String], files: &[&[Script]], sources_from: Option<&Path>) -> Checked {
+    let results: Vec<Result<Vec<Vec<Issue>>, String>> = files
+        .par_iter()
+        .map(|scripts| {
+            scripts
+                .iter()
+                .map(|script| check_one(script, sources_from))
+                .collect()
+        })
+        .collect();
+    let mut issues = Vec::new();
+    let mut failed = Vec::new();
+    for ((path, scripts), result) in paths.iter().zip(files).zip(results) {
+        issues.push(result.unwrap_or_else(|reason| {
+            failed.push(FileFailure {
+                tool: shell::LINTER,
                 path: path.clone(),
                 reason,
-            }));
-        }
-        Checked {
-            issues,
-            failed,
-            unchecked,
-        }
+            });
+            vec![Vec::new(); scripts.len()]
+        }));
     }
-
-    fn check(&self, scripts: &[Script], checked: &mut [Result<Vec<Issue>, String>]) -> Result<()> {
-        if scripts.is_empty() {
-            return Ok(());
-        }
-        let mut uses: BTreeMap<Task<'_>, Vec<usize>> = BTreeMap::new();
-        for (index, script) in scripts.iter().enumerate() {
-            uses.entry(Task::from(script)).or_default().push(index);
-        }
-        let dir = tempfile::tempdir().context("cannot create a directory for the scripts")?;
-        let mut tasks = Vec::new();
-        for (index, task) in uses.keys().enumerate() {
-            let path = dir.path().join(index.to_string());
-            std::fs::write(&path, task.text)
-                .with_context(|| format!("cannot write {}", path.display()))?;
-            tasks.push((*task, path));
-        }
-        let runs = tasks
-            .chunk_by(|(a, _), (b, _)| (a.dialect, a.excluded) == (b.dialect, b.excluded))
-            .flat_map(|same| same.chunks(SCRIPTS_PER_RUN))
-            .collect();
-        let mut results = Vec::new();
-        for result in run_bounded(runs, cores(), |run| self.run_apart(run)) {
-            results.extend(result.map_err(|_| anyhow::anyhow!("shellcheck panicked"))?);
-        }
-        let mut outcome = Ok(());
-        for (indexes, result) in uses.values().zip(results) {
-            let result = match result {
-                Ok(found) => Ok(found),
-                Err(error) => match error.downcast::<Stopped>() {
-                    Ok(stopped) => Err(stopped.to_string()),
-                    Err(error) => {
-                        outcome = outcome.and(Err(error));
-                        continue;
-                    }
-                },
-            };
-            for index in indexes {
-                if let Some(slot) = checked.get_mut(*index) {
-                    slot.clone_from(&result);
-                }
-            }
-        }
-        outcome
-    }
-
-    fn run_apart(&self, tasks: &[(Task<'_>, PathBuf)]) -> Vec<Result<Vec<Issue>>> {
-        match self.run(tasks) {
-            Ok(issues) => issues.into_iter().map(Ok).collect(),
-            Err(error) if error.is::<Stopped>() && tasks.len() > 1 => {
-                let (first, second) = tasks.split_at(tasks.len().div_euclid(2));
-                let mut results = self.run_apart(first);
-                results.extend(self.run_apart(second));
-                results
-            }
-            Err(error) => std::iter::once(Err(error))
-                .chain(tasks.iter().skip(1).map(|_| Ok(Vec::new())))
-                .collect(),
-        }
-    }
-
-    fn run(&self, tasks: &[(Task<'_>, PathBuf)]) -> Result<Vec<Vec<Issue>>> {
-        let Some((first, _)) = tasks.first() else {
-            return Ok(Vec::new());
-        };
-        let excluded: Vec<String> = first.excluded.iter().map(u32::to_string).collect();
-        let mut args = ["--norc", "-f", "json"].map(str::to_owned).to_vec();
-        args.push(format!("--exclude={}", excluded.join(",")));
-        args.extend(first.dialect.map(|dialect| format!("--shell={dialect}")));
-        if self.follow_sources {
-            args.push("-x".to_owned());
-        }
-        args.extend(tasks.iter().map(|(_, path)| path.display().to_string()));
-        let output = run_tool(
-            &SHELLCHECK,
-            &args,
-            None,
-            Some(self.root),
-            crate::child::Limits::per_file(tasks.len()),
-        )?;
-        if output.status.code().is_none_or(|code| code > 1) {
-            bail!("shellcheck failed: {}", super::reason(&output));
-        }
-        let comments: Vec<Comment> =
-            serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
-        let mut issues = vec![Vec::new(); tasks.len()];
-        for comment in comments {
-            let own = tasks.iter().position(|(_, path)| *path == comment.file);
-            if let Some(slot) = own.and_then(|index| issues.get_mut(index)) {
-                slot.push(Issue {
-                    code: comment.code,
-                    severity: severity(&comment.level),
-                    line: comment.line,
-                    column: comment.column,
-                    message: comment.message,
-                });
-            }
-        }
-        Ok(issues)
-    }
+    (issues, failed)
 }
 
-const fn dialect(dialect: Dialect) -> &'static str {
+fn check_one(script: &Script, sources_from: Option<&Path>) -> Result<Vec<Issue>, String> {
+    let excluded: Vec<String> = script.excluded.iter().map(u32::to_string).collect();
+    let config = (!excluded.is_empty())
+        .then(|| Config::read(&format!("disable=SC{}\n", excluded.join(",SC"))));
+    let source = |path: &Path| shell::read(&sources_from?.join(path));
+    let options = LintOptions {
+        config: config.as_ref(),
+        source: Some(&source),
+        shell: script.dialect.map(name),
+    };
+    let findings = rasp_shell::lint(Path::new("-"), &script.text, options)?;
+    Ok(findings
+        .into_iter()
+        .map(|finding| Issue {
+            code: finding.code.into(),
+            severity: match finding.severity {
+                Level::Error => Severity::Error,
+                Level::Warning => Severity::Warning,
+                Level::Info => Severity::Info,
+                Level::Style => Severity::Style,
+            },
+            line: finding.line,
+            column: finding.column,
+            message: finding.message,
+        })
+        .collect())
+}
+
+const fn name(dialect: Dialect) -> &'static str {
     match dialect {
         Dialect::Sh => "sh",
         Dialect::Bash => "bash",
         Dialect::Dash => "dash",
         Dialect::Ksh => "ksh",
-    }
-}
-
-fn severity(level: &str) -> Severity {
-    match level {
-        "error" => Severity::Error,
-        "warning" => Severity::Warning,
-        "info" => Severity::Info,
-        _ => Severity::Style,
     }
 }

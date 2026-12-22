@@ -104,12 +104,12 @@ Measured the cache in 3ms`;
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, SwiftLint or ktlint, several at a time: a quarter of the CPU
-    cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
-    change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
-    laptop. A value that is not a whole number above 0 prints one warning and
-    the default is used. The output is the same either way, and if one tool
-    crashes, the others still report their findings.
+    clang-tidy, Mago or lychee, several at a time: a quarter of the CPU cores,
+    at least one and at most four. Set <code>RASP_LINT_JOBS</code> to change the
+    limit, for example <code>RASP_LINT_JOBS=1</code> on a busy laptop. A value
+    that is not a whole number above 0 prints one warning and the default is
+    used. The output is the same either way, and if one tool crashes, the others
+    still report their findings.
   </p>
   <p>The fastest file is one rasp never reads. Scope runs whenever you can:</p>
   <pre><code>{`rasp check --staged
@@ -144,14 +144,14 @@ rasp check src/payments`}</code></pre>
     <li>
       <code>rasp fmt</code>: whether each file is already formatted, for the
       languages rasp formats in process, and for files formatted by a downloaded
-      or toolchain tool such as shfmt, and for Rust, their formatted text too,
+      or toolchain tool such as Mago, and for Rust, their formatted text too,
       keyed by the tool's version, its config files and the environment
       variables it reads. Python, SQL, Go and Ruby files and runs with{" "}
       <code>--range</code> are not cached yet.
     </li>
     <li>
-      <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
-      actionlint and lychee for each file, except online link checks. See{" "}
+      <code>rasp lint</code>: the findings of ktlint and lychee for each file,
+      except online link checks. See{" "}
       <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a> for
       what each result depends on.
     </li>
@@ -212,11 +212,11 @@ rasp check src/payments`}</code></pre>
     macOS and Linux. Each project gets a folder named after a hash of its root
     path, with one folder per command, <code>check</code>, <code>spell</code>,{" "}
     <code>fmt</code> and <code>i18n</code>, one per cached linter, such as{" "}
-    <code>lint-shellcheck</code>, and a <code>root</code> file naming the
-    project. Each command's results are split into up to 256 shard files by a
-    hash of the file path, so a run on a few files reads and rewrites only their
-    shards, not the results for the whole project. Nothing is written into your
-    project. This is the ripgrep repository after one run of each command:
+    <code>lint-ktlint</code>, and a <code>root</code> file naming the project.
+    Each command's results are split into up to 256 shard files by a hash of the
+    file path, so a run on a few files reads and rewrites only their shards, not
+    the results for the whole project. Nothing is written into your project.
+    This is the ripgrep repository after one run of each command:
   </p>
   <pre><code>{stats}</code></pre>
   <p>
@@ -329,8 +329,8 @@ rasp check src/payments`}</code></pre>
     more than finding its stored result. <code>rasp check</code> is already
     fast, so the cache mostly saves reading files. The <code>rasp fmt</code> and{" "}
     <code>rasp lint</code> numbers were measured before rasp cached the results
-    of external formatters such as shfmt and swift-format and of linters such as
-    shellcheck and hadolint, as{" "}
+    of external formatters such as Mago and of linters such as ktlint and
+    lychee, as{" "}
     <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
     explains; a repeat run now skips those too. oxlint, ruff and clippy still
     run every time, but in Rust projects rasp keeps clippy's build directory

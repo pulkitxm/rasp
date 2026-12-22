@@ -51,13 +51,11 @@ struct Run {
 
 fn lint(root: &Path, paths: &[&str], fakes: &Path) -> Run {
     let tidy = fake(fakes, "clang-tidy", "");
-    let shellcheck = fake(fakes, "shellcheck", "{\"comments\":[]}");
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json"])
         .args(paths)
         .current_dir(root)
         .env("RASP_CLANG_TIDY", &tidy)
-        .env("RASP_SHELLCHECK", &shellcheck)
         .env("RASP_NO_CACHE", "1")
         .env_remove("GITHUB_ACTIONS")
         .output()
@@ -69,20 +67,11 @@ fn lint(root: &Path, paths: &[&str], fakes: &Path) -> Run {
             String::from_utf8_lossy(&output.stderr)
         )
     });
-    let mut handed: Vec<String> = ["clang-tidy", "shellcheck"]
-        .iter()
-        .flat_map(|name| {
-            std::fs::read_to_string(fakes.join(format!("{name}.log")))
-                .unwrap_or_default()
-                .lines()
-                .filter(|arg| {
-                    Path::new(arg)
-                        .extension()
-                        .is_some_and(|ext| ext == "c" || ext == "sh")
-                })
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        })
+    let mut handed: Vec<String> = std::fs::read_to_string(fakes.join("clang-tidy.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|arg| Path::new(arg).extension().is_some_and(|ext| ext == "c"))
+        .map(str::to_owned)
         .collect();
     handed.sort();
     let mut found: Vec<String> = value["diagnostics"]
@@ -103,15 +92,15 @@ fn fakes() -> tempfile::TempDir {
 }
 
 #[test]
-fn clang_tidy_and_shellcheck_are_not_handed_vendored_files() {
+fn clang_tidy_is_not_handed_vendored_files() {
     let dir = project(None);
     let tools = fakes();
     let run = lint(dir.path(), &[], tools.path());
-    assert_eq!(run.handed, ["src/a.c", "src/x.sh"]);
+    assert_eq!(run.handed, ["src/a.c"]);
 }
 
 #[test]
-fn shellcheck_is_handed_scripts_in_a_java_package_named_external() {
+fn scripts_in_a_java_package_named_external_are_linted() {
     let dir = project(None);
     let package = dir.path().join("src/org/acme/external");
     std::fs::create_dir_all(&package).unwrap_or_else(|error| panic!("{error}"));
@@ -124,17 +113,17 @@ fn shellcheck_is_handed_scripts_in_a_java_package_named_external() {
     let tools = fakes();
     let run = lint(dir.path(), &["src"], tools.path());
     assert_eq!(
-        run.handed,
-        ["src/a.c", "src/org/acme/external/run.sh", "src/x.sh"]
+        run.found,
+        ["src/org/acme/external/run.sh", "src/x.js", "src/x.sh"]
     );
 }
 
 #[test]
-fn oxlint_skips_vendored_folders() {
+fn compiled_in_linters_skip_vendored_folders() {
     let dir = project(None);
     let tools = fakes();
     let run = lint(dir.path(), &[], tools.path());
-    assert_eq!(run.found, ["src/x.js"]);
+    assert_eq!(run.found, ["src/x.js", "src/x.sh"]);
 }
 
 #[test]
@@ -144,18 +133,18 @@ fn the_vendored_switch_lints_every_engine_in_vendored_folders() {
     let run = lint(dir.path(), &[], tools.path());
     assert_eq!(
         run.handed,
-        [
-            "src/a.c",
-            "src/x.sh",
-            "third_party/zlib/a.c",
-            "third_party/zlib/x.sh",
-            "vendor/lib/a.c",
-            "vendor/lib/x.sh"
-        ]
+        ["src/a.c", "third_party/zlib/a.c", "vendor/lib/a.c"]
     );
     assert_eq!(
         run.found,
-        ["src/x.js", "third_party/zlib/x.js", "vendor/lib/x.js"]
+        [
+            "src/x.js",
+            "src/x.sh",
+            "third_party/zlib/x.js",
+            "third_party/zlib/x.sh",
+            "vendor/lib/x.js",
+            "vendor/lib/x.sh"
+        ]
     );
 }
 
@@ -164,8 +153,8 @@ fn a_vendored_folder_or_file_named_on_the_command_line_is_linted() {
     let dir = project(None);
     let tools = fakes();
     let run = lint(dir.path(), &["vendor/lib"], tools.path());
-    assert_eq!(run.handed, ["vendor/lib/a.c", "vendor/lib/x.sh"]);
-    assert_eq!(run.found, ["vendor/lib/x.js"]);
+    assert_eq!(run.handed, ["vendor/lib/a.c"]);
+    assert_eq!(run.found, ["vendor/lib/x.js", "vendor/lib/x.sh"]);
     let tools = fakes();
     let run = lint(dir.path(), &["third_party/zlib/x.js"], tools.path());
     assert_eq!(run.found, ["third_party/zlib/x.js"]);

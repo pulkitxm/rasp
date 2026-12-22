@@ -4,8 +4,8 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 const TOOL_ENV: [&str; 5] = [
-    "RASP_SHELLCHECK",
-    "RASP_SHFMT",
+    "RASP_CLANG_TIDY",
+    "RASP_MAGO",
     "RASP_OFFLINE",
     "GITHUB_ACTIONS",
     "GITHUB_STEP_SUMMARY",
@@ -25,10 +25,10 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     dir
 }
 
-fn scripts() -> tempfile::TempDir {
+fn sources() -> tempfile::TempDir {
     project(&[
-        ("deploy.sh", "if [ -n \"$1\" ]; then\necho   \"hi\"\nfi\n"),
-        ("Dockerfile", "FROM ubuntu:24.04\nRUN echo hi\n"),
+        ("main.c", "int main(void) { return 0; }\n"),
+        ("main.php", "<?php\n\n$a   = 1;\n"),
     ])
 }
 
@@ -57,15 +57,15 @@ fn offline(root: &Path, args: &[&str]) -> (String, String) {
     (stdout, stderr)
 }
 
-const MISSING: &str = "shellcheck could not be installed";
+const MISSING: &str = "clang-tidy and mago could not be installed";
 
 #[test]
 fn lint_says_it_is_incomplete_instead_of_no_problems() {
-    let dir = scripts();
+    let dir = sources();
     for args in [
         &["lint"][..],
         &["lint", "-q"],
-        &["lint", "deploy.sh", "Dockerfile"],
+        &["lint", "main.c", "main.php"],
     ] {
         let (stdout, stderr) = offline(dir.path(), args);
         assert!(
@@ -74,7 +74,7 @@ fn lint_says_it_is_incomplete_instead_of_no_problems() {
         );
         assert!(!stdout.contains('✓'), "{args:?}: {stdout}");
         assert!(
-            stderr.contains("shellcheck 0.12.0 could not be installed: shellcheck 0.12.0 is not installed and RASP_OFFLINE is set"),
+            stderr.contains("mago 1.66.3 could not be installed: mago 1.66.3 is not installed and RASP_OFFLINE is set"),
             "{stderr}"
         );
     }
@@ -82,16 +82,20 @@ fn lint_says_it_is_incomplete_instead_of_no_problems() {
 
 #[test]
 fn lint_json_carries_the_failed_tools() {
-    let dir = scripts();
+    let dir = sources();
     let (stdout, _) = offline(dir.path(), &["lint", "--output-format", "json"]);
     let report: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(report["summary"]["complete"], false, "{report}");
     let failed = report["failed"].as_array().unwrap();
-    let tools: Vec<(&str, &str)> = failed
+    let mut tools: Vec<(&str, &str)> = failed
         .iter()
         .map(|f| (f["tool"].as_str().unwrap(), f["problem"].as_str().unwrap()))
         .collect();
-    assert_eq!(tools, [("shellcheck", "notInstalled")]);
+    tools.sort_unstable();
+    assert_eq!(
+        tools,
+        [("clang-tidy", "notInstalled"), ("mago", "notInstalled")]
+    );
     assert!(
         failed
             .iter()
@@ -102,7 +106,7 @@ fn lint_json_carries_the_failed_tools() {
 
 #[test]
 fn every_lint_format_reports_the_failed_tools() {
-    let dir = scripts();
+    let dir = sources();
     let (compact, _) = offline(dir.path(), &["lint", "--output-format", "concise"]);
     assert!(
         compact
@@ -111,10 +115,14 @@ fn every_lint_format_reports_the_failed_tools() {
         "{compact}"
     );
     let (github, _) = offline(dir.path(), &["lint", "--output-format", "github"]);
-    assert!(
-        github.contains("::error title=rasp shellcheck could not be installed::shellcheck "),
-        "{github}"
-    );
+    for tool in ["clang-tidy", "mago"] {
+        assert!(
+            github.contains(&format!(
+                "::error title=rasp {tool} could not be installed::{tool} "
+            )),
+            "{github}"
+        );
+    }
     assert!(
         github.contains(&format!("✗ incomplete: {MISSING}")),
         "{github}"
@@ -128,31 +136,32 @@ fn every_lint_format_reports_the_failed_tools() {
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
     let (junit, _) = offline(dir.path(), &["lint", "--output-format", "junit"]);
-    assert!(junit.contains(r#"errors="1""#), "{junit}");
+    assert!(junit.contains(r#"errors="2""#), "{junit}");
     assert!(
-        junit.contains(r#"<error message="shellcheck could not be installed" type="rasp">"#),
+        junit.contains(r#"<error message="mago could not be installed" type="rasp">"#),
         "{junit}"
     );
 }
 
 #[test]
-fn embedded_scripts_without_shellcheck_keep_the_other_findings() {
+fn embedded_scripts_are_checked_offline() {
     let dir = project(&[(
         "Dockerfile",
         "FROM ubuntu\nMAINTAINER someone\nRUN echo $HOME\n",
     )]);
-    let (stdout, stderr) = offline(dir.path(), &["lint"]);
+    let output = rasp(dir.path(), &["lint"], &[("RASP_OFFLINE", "1")]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
     assert!(stdout.contains("hadolint/DL4000"), "{stdout}");
-    assert!(stdout.contains(MISSING), "{stdout}");
-    assert_eq!(stderr.matches("rasp: ").count(), 1, "{stderr}");
+    assert!(stdout.contains("hadolint/SC2086"), "{stdout}");
 }
 
 #[test]
 fn a_tool_that_crashes_could_not_run() {
-    let dir = project(&[("Dockerfile", "FROM ubuntu:24.04\nRUN echo hi\n")]);
+    let dir = project(&[("main.php", "<?php\n")]);
     let broken = dir.path().join(if cfg!(windows) {
         "broken.cmd"
     } else {
@@ -171,27 +180,27 @@ fn a_tool_that_crashes_could_not_run() {
     let output = rasp(
         dir.path(),
         &["lint", "--output-format", "json"],
-        &[("RASP_SHELLCHECK", broken.to_str().unwrap())],
+        &[("RASP_MAGO", broken.to_str().unwrap())],
     );
     assert_eq!(output.status.code(), Some(0));
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["failed"][0]["tool"], "shellcheck", "{report}");
+    assert_eq!(report["failed"][0]["tool"], "mago", "{report}");
     assert_eq!(report["failed"][0]["problem"], "failed", "{report}");
     let pretty = rasp(
         dir.path(),
         &["lint"],
-        &[("RASP_SHELLCHECK", broken.to_str().unwrap())],
+        &[("RASP_MAGO", broken.to_str().unwrap())],
     );
     let stdout = String::from_utf8(pretty.stdout).unwrap();
     assert!(
-        stdout.starts_with("✗ incomplete: shellcheck could not run\n"),
+        stdout.starts_with("✗ incomplete: mago could not run\n"),
         "{stdout}"
     );
 }
 
 #[test]
 fn lint_ends_with_the_incomplete_line_after_other_engines() {
-    let dir = scripts();
+    let dir = sources();
     std::fs::write(dir.path().join("index.js"), "export const x = 1;\n").unwrap();
     let (stdout, _) = offline(dir.path(), &["lint"]);
     let lines: Vec<&str> = stdout.trim_end().lines().collect();
@@ -208,18 +217,18 @@ fn lint_ends_with_the_incomplete_line_after_other_engines() {
 
 #[test]
 fn fmt_names_the_formatter_that_could_not_be_installed() {
-    let dir = scripts();
-    let (stdout, _) = offline(dir.path(), &["fmt", "--check", "deploy.sh"]);
+    let dir = sources();
+    let (stdout, _) = offline(dir.path(), &["fmt", "--check", "main.php"]);
     assert!(
         stdout.contains(
-            "✗ 0 files need formatting, 1 file could not be formatted because shfmt could not be installed"
+            "✗ 0 files need formatting, 1 file could not be formatted because mago could not be installed"
         ),
         "{stdout}"
     );
-    let (stdout, _) = offline(dir.path(), &["fmt", "deploy.sh"]);
+    let (stdout, _) = offline(dir.path(), &["fmt", "main.php"]);
     assert!(
         stdout.contains(
-            "✗ formatted 0 files, 1 file could not be formatted because shfmt could not be installed"
+            "✗ formatted 0 files, 1 file could not be formatted because mago could not be installed"
         ),
         "{stdout}"
     );
@@ -227,13 +236,13 @@ fn fmt_names_the_formatter_that_could_not_be_installed() {
 
 #[test]
 fn an_unwritable_tools_dir_points_at_rasp_tools_dir_before_downloading() {
-    let dir = scripts();
+    let dir = sources();
     let blocker = dir.path().join("not-a-dir");
     std::fs::write(&blocker, "").unwrap();
     let tools = blocker.join("tools");
     let output = rasp(
         dir.path(),
-        &["lint", "Dockerfile"],
+        &["lint", "main.php"],
         &[
             ("RASP_TOOLS_DIR", tools.to_str().unwrap()),
             ("HTTPS_PROXY", "http://127.0.0.1:9"),
@@ -243,7 +252,7 @@ fn an_unwritable_tools_dir_points_at_rasp_tools_dir_before_downloading() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
     assert!(
-        stdout.starts_with("✗ incomplete: shellcheck could not be installed\n"),
+        stdout.starts_with("✗ incomplete: mago could not be installed\n"),
         "{stdout}"
     );
     assert!(
@@ -255,7 +264,7 @@ fn an_unwritable_tools_dir_points_at_rasp_tools_dir_before_downloading() {
 
 #[test]
 fn ci_marks_lint_incomplete_and_reports_the_failed_tools() {
-    let dir = scripts();
+    let dir = sources();
     let report = dir.path().join("report.json");
     let output = rasp(
         dir.path(),
@@ -283,7 +292,7 @@ fn ci_marks_lint_incomplete_and_reports_the_failed_tools() {
         .map(|f| f["tool"].as_str().unwrap())
         .collect();
     tools.sort_unstable();
-    assert_eq!(tools, ["shellcheck"]);
+    assert_eq!(tools, ["clang-tidy", "mago"]);
 }
 
 #[test]
@@ -316,7 +325,7 @@ fn ci_keeps_the_findings_of_the_dockerfile_linter() {
 
 #[test]
 fn a_complete_check_says_so_in_json() {
-    let dir = scripts();
+    let dir = project(&[("Dockerfile", "FROM ubuntu:24.04\nRUN echo hi\n")]);
     let output = rasp(dir.path(), &["check", "--format", "json"], &[]);
     assert_eq!(output.status.code(), Some(0));
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();

@@ -1,0 +1,3378 @@
+=== mixed 1|case.sh|all
+#!/bin/bash
+for c in 1; do a[/$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 2|case.sh|all
+#!/bin/bash
+for c in 1; do a[%$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 3|case.sh|all
+#!/bin/bash
+for c in 1; do a[:$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 4|case.sh|all
+#!/bin/bash
+for c in 1; do a[.$c]=1; done
+---
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 5|case.sh|all
+#!/bin/bash
+for c in 1; do a[,$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 6|case.sh|all
+#!/bin/bash
+for c in 1; do a[=$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 7|case.sh|all
+#!/bin/bash
+for c in 1; do a[<$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 8|case.sh|all
+#!/bin/bash
+for c in 1; do a[>$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 9|case.sh|all
+#!/bin/bash
+for c in 1; do a[&$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 10|case.sh|all
+#!/bin/bash
+for c in 1; do a[|$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 11|case.sh|all
+#!/bin/bash
+for c in 1; do a[^$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 12|case.sh|all
+#!/bin/bash
+for c in 1; do a[~$c]=1; done
+---
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+2004 2:19-2:21 style
+=== mixed 13|case.sh|all
+#!/bin/bash
+for c in 1; do a[?$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 14|case.sh|all
+#!/bin/bash
+for c in 1; do a[*$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 15|case.sh|all
+#!/bin/bash
+for c in 1; do a[@$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 16|case.sh|all
+#!/bin/bash
+for c in 1; do a[}$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 17|case.sh|all
+#!/bin/bash
+for c in 1; do a[)$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 18|case.sh|all
+#!/bin/bash
+for c in 1; do a[+$c]=1; done
+---
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+2004 2:19-2:21 style
+=== mixed 19|case.sh|all
+#!/bin/bash
+for c in 1; do a[-$c]=1; done
+---
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+2004 2:19-2:21 style
+=== mixed 20|case.sh|all
+#!/bin/bash
+for c in 1; do a[!$c]=1; done
+---
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+2004 2:19-2:21 style
+=== mixed 21|case.sh|all
+#!/bin/bash
+for c in 1; do a[#$c]=1; done
+---
+2043 2:10-2:11 warning
+2034 2:16-2:22 warning
+=== mixed 22|case.sh|all
+#!/bin/bash
+for c in 1; do a[\b$c]=1; done
+---
+2043 2:10-2:11 warning
+2034 2:16-2:23 warning
+1001 2:18-2:18 info
+=== mixed 23|case.sh|all
+#!/bin/bash
+for c in 1; do a[== $c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:24 warning
+=== mixed 24|case.sh|all
+#!/bin/bash
+for c in 1; do a[/ $c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:23 warning
+=== mixed 25|case.sh|all
+#!/bin/bash
+for c in 1; do a[b $c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:23 warning
+2154 2:18-2:19 warning
+=== mixed 26|case.sh|all
+#!/bin/bash
+for c in 1; do a[b.$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:23 warning
+2154 2:18-2:19 warning
+=== mixed 27|case.sh|all
+#!/bin/bash
+for c in 1; do a[1 $c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:23 warning
+=== mixed 28|case.sh|all
+#!/bin/bash
+for c in 1; do a[ /$c]=1; done
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+2034 2:16-2:23 warning
+=== mixed 29|case.sh|all
+#!/bin/bash
+su | a; b
+---
+=== mixed 30|case.sh|all
+#!/bin/bash
+! su; a
+---
+2117 2:3-2:5 info
+=== mixed 31|case.sh|all
+#!/bin/bash
+su b & c; time su; su b > c; su c 2>&1; x=1 su; su x=1
+---
+2117 2:1-2:5 info
+2117 2:16-2:18 info
+2117 2:41-2:47 info
+2117 2:49-2:55 info
+=== mixed 32|case.sh|all
+#!/bin/bash
+find . -exec a \; $(b); find . -exec a {} + $(b); find . -exec a \; -name "$(b)" -o $(c); find $(a) . -exec b $(c); find . -exec a \; -execdir b $(c) \;
+---
+2046 2:19-2:23 warning
+2046 2:45-2:49 warning
+2046 2:85-2:89 warning
+2046 2:96-2:100 warning
+2067 2:111-2:115 error
+2046 2:111-2:115 warning
+2014 2:111-2:115 info
+2046 2:146-2:150 warning
+2014 2:146-2:150 info
+=== mixed 33|case.sh|all
+#!/bin/bash
+command find . -exec a $(b) \;; /usr/bin/find . -exec a $(b) \;; find . "-exec" a $(b) \;; find . -"exec" a $(b) \;; gfind . -exec a $(b) \;
+---
+2046 2:24-2:28 warning
+2014 2:24-2:28 info
+2046 2:57-2:61 warning
+2014 2:57-2:61 info
+2046 2:83-2:87 warning
+2014 2:83-2:87 info
+2046 2:109-2:113 warning
+2014 2:109-2:113 info
+2046 2:134-2:138 warning
+=== mixed 34|case.sh|all
+#!/bin/bash
+find . -exec a $(b)$(c) \;; find . -exec a "$(b)"$(c) \;; find . -exec a $(<b) \;; find . -exec a $( ) \;
+---
+2046 2:16-2:20 warning
+2014 2:16-2:20 info
+2046 2:20-2:24 warning
+2014 2:20-2:24 info
+2046 2:50-2:54 warning
+2014 2:50-2:54 info
+2046 2:74-2:79 warning
+2014 2:74-2:79 info
+2014 2:99-2:103 info
+=== mixed 35|case.sh|all
+#!/bin/bash
+find . -exec sh -c "echo {} $a" \;; find . -exec sh -c "echo {}" \;; find . -exec sh -c 'echo {}' \;; find . -exec sh -c "a"' {}' \;; find . -exec sh -c "$(a) {}" \;; find . -exec sh -c a{} \;; find . -exec sh -c "echo \$a {}" \;
+---
+2156 2:20-2:32 warning
+2154 2:29-2:31 warning
+2156 2:56-2:65 warning
+2156 2:89-2:98 warning
+2156 2:122-2:130 warning
+2156 2:154-2:163 warning
+2156 2:187-2:190 warning
+2156 2:214-2:227 warning
+=== mixed 36|case.sh|all
+#!/bin/bash
+[[ a =< b ]]
+---
+1073 2:1-2:1 error
+1027 2:6-2:6 error
+1035 2:7-2:7 error
+1072 2:8-2:8 error
+=== mixed 37|case.sh|all
+#!/bin/bash
+[[ a => b ]]
+---
+1073 2:1-2:1 error
+1027 2:6-2:6 error
+1035 2:7-2:7 error
+1072 2:8-2:8 error
+=== mixed 38|case.sh|all
+#!/bin/bash
+[[ a > = b ]]
+---
+1073 2:1-2:1 error
+1072 2:10-2:10 error
+=== mixed 39|case.sh|all
+#!/bin/bash
+[ $a => b ]; [ a =< b ]
+---
+1073 2:1-2:1 error
+1027 2:6-2:6 error
+1035 2:7-2:7 error
+1072 2:8-2:8 error
+=== mixed 40|case.sh|all
+#!/bin/bash
+./ foo; ./; "./" a; ./ > a; ./ a > b; x=1 ./ a; sudo ./ a; ../ a; .// a; a/./ b; ././ c; ./ | a; ./ -a; .\/ a; ./"" a
+---
+2083 2:1-2:7 error
+2287 2:1-2:3 error
+2083 2:9-2:11 error
+2287 2:9-2:11 error
+2083 2:13-2:19 error
+2287 2:13-2:17 error
+2083 2:21-2:27 error
+2287 2:21-2:23 error
+2083 2:29-2:37 error
+2287 2:29-2:31 error
+2083 2:39-2:47 error
+2287 2:43-2:45 error
+2287 2:60-2:63 error
+2287 2:67-2:70 error
+2287 2:74-2:78 error
+2287 2:82-2:86 error
+2083 2:90-2:92 error
+2287 2:90-2:92 error
+2083 2:98-2:103 error
+2287 2:98-2:100 error
+2083 2:105-2:110 error
+2287 2:105-2:108 error
+1001 2:106-2:106 info
+2083 2:112-2:118 error
+2287 2:112-2:116 error
+=== mixed 41|case.sh|all
+#!/bin/bash
+cp a; cp -r a; cp -t a b; cp -t a; cp --target-directory=b a; cp --target-directory b a; cp $a; cp "$a"; cp "$@"; cp *; cp -a; cp a -r; cp -- a; cp a*; cp {a,b}; cp a > b; sudo cp a; cp ~; cp $(a); cp "a b"; cp --parents a; /bin/cp a; cp -tb a; cp -vtb a; cp ${a[@]}; cp ${a[0]}; cp "${a[*]}"
+---
+2225 2:1-2:5 error
+2225 2:7-2:14 error
+2336 2:10-2:12 warning
+2154 2:93-2:95 warning
+2086 2:93-2:95 info
+2225 2:97-2:104 error
+2035 2:118-2:119 info
+2225 2:128-2:135 error
+2336 2:133-2:135 warning
+2225 2:163-2:171 error
+2225 2:184-2:188 error
+2225 2:190-2:197 error
+2046 2:193-2:197 warning
+2225 2:199-2:207 error
+2225 2:209-2:223 error
+2225 2:225-2:234 error
+2068 2:260-2:267 error
+2086 2:272-2:279 info
+2225 2:281-2:293 error
+=== mixed 42|case.sh|all
+#!/bin/bash
+ssh foo << E
+a
+E
+ssh foo << E
+\$a
+E
+ssh foo << "E"
+$a
+E
+ssh foo <<- E
+	$a
+	E
+ssh foo <<< $a
+ssh foo a << E
+$(b)
+E
+---
+2087 11:13-11:14 warning
+2154 12:2-12:4 warning
+2086 14:13-14:15 info
+2087 15:14-15:15 warning
+=== mixed 43|case.sh|all
+#!/bin/bash
+ssh foo << E
+`b`
+E
+ssh foo << E
+$((1+1))
+E
+ssh foo << E
+${x:-a}
+E
+/usr/bin/ssh foo << E
+$b
+E
+ssh << E
+$b
+E
+sudo ssh foo << E
+$b
+E
+---
+2087 2:12-2:13 warning
+2006 3:1-3:4 style
+2087 5:12-5:13 warning
+2087 8:12-8:13 warning
+2087 11:21-11:22 warning
+2154 12:1-12:3 warning
+2087 14:8-14:9 warning
+=== mixed 44|case.sh|all
+#!/bin/bash
+a | ssh foo << E | b
+$b
+E
+ssh -t foo bar b << E > c
+$b
+E
+ssh foo "a" << E
+$b
+E
+ssh foo << E a
+$b
+E
+ssh -T foo << E
+$b
+E
+<< E ssh foo
+$b
+E
+---
+2259 2:16-2:17 error
+2087 2:16-2:17 warning
+2154 3:1-3:3 warning
+2087 5:21-5:22 warning
+2087 8:16-8:17 warning
+2087 11:12-11:13 warning
+2087 14:15-14:16 warning
+2087 17:4-17:5 warning
+=== mixed 45|case.sh|all
+#!/bin/bash
+ssh foo bash << E
+$b
+E
+ssh foo -p 1 << E
+$b
+E
+ssh "$a" << E
+$b
+E
+ssh foo << E; c
+$b
+E
+rsh foo << E
+$b
+E
+ssh foo << E << F
+$a
+E
+$b
+F
+if ssh foo << E
+$b
+E
+then c; fi
+---
+2087 2:17-2:18 warning
+2154 3:1-3:3 warning
+2087 5:17-5:18 warning
+2154 8:6-8:8 warning
+2087 8:13-8:14 warning
+2087 11:12-11:13 warning
+2261 17:12-17:13 error
+2087 17:12-17:13 warning
+2261 17:17-17:18 error
+2087 17:17-17:18 warning
+2087 22:15-22:16 warning
+=== mixed 46|case.sh|all
+#!/bin/bash
+ssh foo << E
+\$a $
+E
+ssh foo cat << E
+$b
+E
+ssh foo sudo su << E
+$b
+E
+ssh foo 'cat > a' << E
+$b
+E
+ssh foo mysql << E
+$b
+E
+---
+2087 5:16-5:17 warning
+2154 6:1-6:3 warning
+2087 8:20-8:21 warning
+2087 11:22-11:23 warning
+2087 14:18-14:19 warning
+=== mixed 47|case.sh|all
+#!/bin/bash
+for x in a,b,c; do :; done; for x in a,b; do :; done; for x in a,; do :; done; for x in ,a; do :; done; for x in a, b; do :; done; for x in a,b c; do :; done
+---
+2042 2:10-2:15 warning
+2042 2:38-2:41 warning
+2042 2:64-2:66 warning
+2042 2:89-2:91 warning
+2258 2:114-2:116 warning
+2034 2:132-2:135 warning
+=== mixed 48|case.sh|all
+#!/bin/bash
+for x in a, b, c; do :; done; for x in a , b; do :; done; for x in "a,b"; do :; done; for x in $a,b; do :; done; for x in a,b,$c; do :; done; for x in ,; do :; done
+---
+2258 2:10-2:12 warning
+2258 2:13-2:15 warning
+2258 2:42-2:43 warning
+2043 2:68-2:73 warning
+2154 2:96-2:98 warning
+2154 2:127-2:129 warning
+2034 2:143-2:146 warning
+2042 2:152-2:153 warning
+=== mixed 49|case.sh|all
+#!/bin/bash
+for x in {a,b}; do :; done; for x in a,*; do :; done; for x in 'a',b; do :; done; for x in a\,b; do :; done; for x in {a,b},c; do :; done; for x in a:b; do :; done; select x in a,b; do :; done
+---
+2043 2:64-2:69 warning
+2042 2:92-2:96 warning
+2043 2:149-2:152 warning
+2034 2:166-2:172 warning
+=== mixed 50|case.sh|all
+#!/bin/bash
+for x in 1,2; do :; done; for x in a,b.c; do :; done; for x in /a,b; do :; done; for x in a,b $c; do :; done
+---
+2042 2:10-2:13 warning
+2042 2:36-2:41 warning
+2042 2:64-2:68 warning
+2034 2:82-2:85 warning
+2154 2:95-2:97 warning
+=== mixed 51|case.sh|all
+#!/bin/bash
+rm /*; rm -f /*; rm /*/a; rm /; rm /usr; rm -r /*; rm -rf /usr/*; rm /usr/*; rm -r "/"*; rm -r /usr/share/*; rm -r /{a,b}; rm -r /{usr,bin}; rm -r //; rm -r /$x/*; rm -r /*$x; rmdir /*; sudo rm /*
+---
+2114 2:4-2:6 warning
+2114 2:14-2:16 warning
+2114 2:48-2:50 warning
+2114 2:59-2:65 warning
+2114 2:70-2:76 warning
+2114 2:84-2:88 warning
+2114 2:96-2:108 warning
+2114 2:130-2:140 warning
+2114 2:148-2:150 warning
+2115 2:158-2:163 warning
+2154 2:159-2:161 warning
+2086 2:159-2:161 info
+2115 2:171-2:175 warning
+2086 2:173-2:175 info
+=== mixed 52|case.sh|all
+#!/bin/bash
+rm -r $x/*; rm $x/*; rm -r "$x"/*; rm -r "$x/"*; rm -r ${x}/bin; rm $x/bin; rm -rf "$x"/usr/bin; rm -r "${x:?}/"*; rm -r /home/*; rm -r /home/$x; rm --recursive /usr; rm -fr -- /usr; rm -r /lib64; rm -r /etc/; rm -r /mnt /opt /srv /var /boot /dev /proc /root /run /sbin /sys /tmp
+---
+2115 2:7-2:11 warning
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+2115 2:16-2:20 warning
+2086 2:16-2:18 info
+2115 2:28-2:34 warning
+2115 2:42-2:48 warning
+2115 2:56-2:64 warning
+2086 2:56-2:60 info
+2086 2:69-2:71 info
+2115 2:84-2:96 warning
+2114 2:122-2:129 warning
+2115 2:137-2:145 warning
+2086 2:143-2:145 info
+2114 2:162-2:166 warning
+2114 2:178-2:182 warning
+2114 2:190-2:196 warning
+2114 2:204-2:209 warning
+2114 2:217-2:221 warning
+2114 2:222-2:226 warning
+2114 2:227-2:231 warning
+2114 2:232-2:236 warning
+2114 2:237-2:242 warning
+2114 2:243-2:247 warning
+2114 2:248-2:253 warning
+2114 2:254-2:259 warning
+2114 2:260-2:264 warning
+2114 2:265-2:270 warning
+2114 2:271-2:275 warning
+=== mixed 53|case.sh|all
+#!/bin/bash
+for $x in a; do echo $x; done; b $y
+---
+1086 2:5-2:5 error
+2043 2:11-2:12 warning
+2154 2:34-2:36 warning
+2086 2:34-2:36 info
+=== mixed 54|case.sh|all
+#!/bin/bash
+for ${x} in a b; do echo $x; done; b $y
+---
+1073 2:1-2:1 error
+1086 2:5-2:5 error
+1072 2:6-2:6 error
+=== mixed 55|case.sh|all
+#!/bin/bash
+for "$x" in a; do :; done; b $y
+---
+1073 2:1-2:1 error
+1072 2:5-2:5 error
+=== mixed 56|case.sh|all
+#!/bin/bash
+select $x in a; do :; done; b $y
+---
+1073 2:1-2:1 error
+1072 2:8-2:8 error
+=== mixed 57|case.sh|all
+#!/bin/bash
+for $x; do :; done; b $y
+---
+2034 2:1-2:4 warning
+1086 2:5-2:5 error
+2154 2:23-2:25 warning
+2086 2:23-2:25 info
+=== mixed 58|case.sh|all
+#!/bin/bash
+for $x
+in a; do :; done; b $y
+---
+2034 2:1-2:4 warning
+1086 2:5-2:5 error
+2043 3:4-3:5 warning
+2154 3:21-3:23 warning
+2086 3:21-3:23 info
+=== mixed 59|case.sh|all
+#!/bin/bash
+for $1 in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1086 2:5-2:5 error
+1072 2:6-2:6 error
+=== mixed 60|case.sh|all
+#!/bin/bash
+for x$y in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1058 2:6-2:6 error
+1072 2:6-2:6 error
+=== mixed 61|case.sh|all
+#!/bin/bash
+for $((i=0;i<3;i++)); do c; done; b $y
+---
+1073 2:1-2:1 error
+1086 2:5-2:5 error
+1072 2:6-2:6 error
+=== mixed 62|case.sh|all
+#!/bin/bash
+for `a` in b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1072 2:5-2:5 error
+=== mixed 63|case.sh|all
+#!/bin/bash
+for x.y in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1058 2:6-2:6 error
+1072 2:6-2:6 error
+=== mixed 64|case.sh|all
+#!/bin/bash
+for 1x in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1072 2:5-2:5 error
+=== mixed 65|case.sh|all
+#!/bin/bash
+for x-y in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1058 2:6-2:6 error
+1072 2:6-2:6 error
+=== mixed 66|case.sh|all
+#!/bin/bash
+for x[1] in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1058 2:6-2:6 error
+1072 2:6-2:6 error
+=== mixed 67|case.sh|all
+#!/bin/bash
+for x= in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1058 2:6-2:6 error
+1072 2:6-2:6 error
+=== mixed 68|case.sh|all
+#!/bin/bash
+for 'x' in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1072 2:5-2:5 error
+=== mixed 69|case.sh|all
+#!/bin/bash
+for x,y in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1058 2:6-2:6 error
+1072 2:6-2:6 error
+=== mixed 70|case.sh|all
+#!/bin/bash
+for x y in a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1058 2:7-2:7 error
+1072 2:7-2:7 error
+=== mixed 71|case.sh|all
+#!/bin/bash
+for x of a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1058 2:7-2:7 error
+1072 2:7-2:7 error
+=== mixed 72|case.sh|all
+#!/bin/bash
+for x i a b; do c; done; b $y
+---
+1073 2:1-2:1 error
+1058 2:7-2:7 error
+1072 2:8-2:8 error
+=== mixed 73|case.sh|all
+#!/bin/bash
+export $x=1; export $x; export $x=$y; export a$x=1; readonly $x=1; declare $x=1; local $x=1; typeset $x=1; export "$x"=1; export ${x}=1; export $x-y; export ${x}y=2
+---
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+2163 2:21-2:23 warning
+2086 2:21-2:23 info
+2086 2:32-2:34 info
+2154 2:35-2:37 warning
+2086 2:35-2:37 info
+2086 2:47-2:49 info
+2086 2:62-2:64 info
+2086 2:76-2:78 info
+2168 2:82-2:87 error
+2086 2:88-2:90 info
+2086 2:102-2:104 info
+2086 2:130-2:134 info
+2086 2:145-2:147 info
+2086 2:158-2:162 info
+=== mixed 74|case.sh|all
+#!/bin/bash
+declare +x a; declare +x b=1; export +x c; declare +r d; declare -x e; declare +i f; declare -- g; typeset +x h; declare +xg i; declare - j; declare -xr k; declare +a l; declare -p m; declare -f n; declare +p o; declare +f q; readonly -p r; local +x s
+---
+2034 2:12-2:13 warning
+2034 2:26-2:27 warning
+2034 2:55-2:56 warning
+2034 2:83-2:84 warning
+2034 2:97-2:98 warning
+2034 2:111-2:112 warning
+2034 2:126-2:127 warning
+2034 2:139-2:140 warning
+2034 2:168-2:169 warning
+2154 2:182-2:183 warning
+2034 2:210-2:211 warning
+2034 2:224-2:225 warning
+2168 2:242-2:247 error
+2034 2:251-2:252 warning
+=== mixed 75|case.sh|all
+#!/bin/bash
+echo ${$x} ${$} "${$x}" ${$x:1} ${$x%a} ${$(a)} ${$1}
+---
+2082 2:6-2:11 error
+2082 2:18-2:23 error
+2298 2:27-2:29 error
+2298 2:35-2:37 error
+2082 2:41-2:48 error
+2082 2:49-2:54 error
+=== mixed 76|case.sh|all
+#!/bin/bash
+let a < 1; let a = $b; let $a = 1; command let a = 1; let a[1] = 2; let 1 = 1; let a ++; let ++ a; let a, b = 2
+---
+2219 2:1-2:10 style
+2210 2:7-2:10 warning
+2219 2:12-2:22 style
+2290 2:18-2:19 error
+2154 2:20-2:22 warning
+2219 2:24-2:34 style
+2290 2:31-2:32 error
+2219 2:55-2:67 style
+2290 2:64-2:65 error
+2219 2:69-2:78 style
+2290 2:75-2:76 error
+2219 2:80-2:88 style
+2219 2:90-2:98 style
+2219 2:100-2:112 style
+2290 2:109-2:110 error
+=== mixed 77|case.sh|all
+#!/bin/bash
+export x = 1; export $x=1
+---
+2290 2:10-2:11 error
+2086 2:22-2:24 info
+=== mixed 78|case.sh|all
+#!/bin/bash
+export x; echo $x
+---
+2086 2:16-2:18 info
+=== mixed 79|case.sh|all
+#!/bin/bash
+export x; a $x; x=1; a $x
+---
+2086 2:13-2:15 info
+=== mixed 80|case.sh|all
+#!/bin/bash
+declare x; a $x
+---
+2086 2:14-2:16 info
+=== mixed 81|case.sh|all
+#!/bin/bash
+export x =; a $x
+---
+2290 2:10-2:11 error
+2086 2:15-2:17 info
+=== mixed 82|case.sh|all
+#!/bin/bash
+export x y=1; a $x $y
+---
+2086 2:17-2:19 info
+=== mixed 83|case.sh|all
+#!/bin/bash
+export a-b; declare +x a
+---
+=== mixed 84|case.sh|all
+#!/bin/bash
+declare -A m=([a]=1); declare +x a
+---
+2034 2:12-2:13 warning
+2034 2:34-2:35 warning
+=== mixed 85|case.sh|all
+#!/bin/bash
+declare +x a; declare -f f
+---
+2034 2:12-2:13 warning
+=== mixed 86|case.sh|all
+#!/bin/bash
+declare +x a; declare -p
+---
+2034 2:12-2:13 warning
+=== mixed 87|case.sh|all
+#!/bin/bash
+export -n x; export x=$y; export x="a b"c; export 'a b'=1; declare +x a
+---
+2154 2:23-2:25 warning
+2034 2:71-2:72 warning
+=== mixed 88|case.sh|all
+#!/bin/bash
+export x=a b; declare +x a
+---
+2034 2:26-2:27 warning
+=== mixed 89|case.sh|all
+#!/bin/bash
+export 'a b'=1; declare +x a
+---
+2034 2:28-2:29 warning
+=== mixed 90|case.sh|all
+#!/bin/bash
+export x="a b"c; declare +x a
+---
+2034 2:29-2:30 warning
+=== mixed 91|case.sh|all
+#!/bin/bash
+a=1; export 'a b'=1
+---
+2034 2:1-2:2 warning
+=== mixed 92|case.sh|all
+#!/bin/bash
+a=1; export "a"
+---
+2034 2:13-2:16 warning
+=== mixed 93|case.sh|all
+#!/bin/bash
+a=1; export a-b; b=2; export c.b; c=3; export c:a
+---
+2034 2:18-2:19 warning
+=== mixed 94|case.sh|all
+#!/bin/bash
+readonly -p r; readonly -f s; export -p t; export -f u; declare -p v; local -p w; readonly -a x; readonly -A y; readonly -x z
+---
+2154 2:68-2:69 warning
+2168 2:71-2:76 error
+2034 2:80-2:81 warning
+2034 2:95-2:96 warning
+2034 2:110-2:111 warning
+2034 2:125-2:126 warning
+=== mixed 95|case.sh|all
+#!/bin/bash
+export -fn a; export -nf b; export -pf c; export -np d; export -x e; export -- f; typeset -f g; typeset -F h; declare -F i; declare -pf j
+---
+=== mixed 96|case.sh|all
+#!/bin/bash
+export y=1 x = 1; a $x $y
+---
+2290 2:14-2:15 error
+2086 2:21-2:23 info
+=== mixed 97|case.sh|all
+#!/bin/bash
+export x = 1; export $x=1; b $x
+---
+2290 2:10-2:11 error
+2086 2:22-2:24 info
+2086 2:30-2:32 info
+=== mixed 98|case.sh|all
+#!/bin/bash
+a=1; export a,b; b=1; export b~c; c=1; export c^d; d=1; export "d"-e; e=1; export e-$f; export 'g'
+---
+2034 2:52-2:53 warning
+2034 2:71-2:72 warning
+2154 2:85-2:87 warning
+2086 2:85-2:87 info
+2034 2:96-2:99 warning
+=== mixed 99|case.sh|all
+#!/bin/bash
+x=1 | y=1
+---
+2034 2:1-2:2 warning
+2036 2:1-2:2 warning
+2034 2:7-2:8 warning
+=== mixed 100|case.sh|all
+#!/bin/bash
+x=ls | wc
+---
+2034 2:1-2:2 warning
+2036 2:1-2:2 warning
+2209 2:1-2:2 warning
+=== mixed 101|case.sh|all
+#!/bin/bash
+x=ls && wc
+---
+2034 2:1-2:2 warning
+2209 2:1-2:2 warning
+=== mixed 102|case.sh|all
+#!/bin/bash
+x=$(ls) | wc
+---
+2034 2:1-2:2 warning
+2036 2:1-2:2 warning
+=== mixed 103|case.sh|all
+#!/bin/bash
+x=ls y | wc
+---
+2209 2:1-2:7 warning
+=== mixed 104|case.sh|all
+#!/bin/bash
+[ -e a* ]
+---
+2144 2:6-2:8 error
+=== mixed 105|case.sh|all
+#!/bin/bash
+[[ -e a* ]]
+---
+2144 2:7-2:9 error
+=== mixed 106|case.sh|all
+#!/bin/bash
+echo ~/"a"; x="~/b"; $x
+---
+2088 2:16-2:19 warning
+=== mixed 107|case.sh|all
+#!/bin/bash
+alias x='echo $1'; alias y="echo $1"; alias z="a $PWD"
+---
+2142 2:7-2:18 error
+2139 2:34-2:36 warning
+2139 2:50-2:54 warning
+=== mixed 108|case.sh|all
+#!/bin/bash
+#!/bin/sh
+sort <(ls); x=(1); echo ${x[1]}; read -a y; echo a{b,c}; [[ a ]]
+---
+2086 3:25-3:32 info
+2162 3:34-3:38 info
+2034 3:42-3:43 warning
+2078 3:61-3:62 error
+=== mixed 109|case.sh|all
+#!/bin/bash
+[ 0.5 -gt 1 ]; [ $a -gt 0.5 ]; (( 1.5 > 2 )); [[ a -gt 1.5 ]]
+---
+2072 2:3-2:6 error
+2050 2:7-2:10 warning
+2154 2:18-2:20 warning
+2086 2:18-2:20 info
+2072 2:25-2:28 error
+2079 2:35-2:38 error
+2309 2:50-2:51 warning
+2072 2:56-2:59 error
+=== mixed 110|case.sh|all
+#!/bin/bash
+[ ( a ) ]
+---
+1028 2:3-2:3 error
+2078 2:5-2:6 error
+1028 2:7-2:7 error
+=== mixed 111|case.sh|all
+#!/bin/bash
+su; whoami
+---
+2117 2:1-2:3 info
+=== mixed 112|case.sh|all
+#!/bin/bash
+sudo su; su foo; a
+---
+2117 2:10-2:16 info
+=== mixed 113|case.sh|all
+#!/bin/bash
+IFS="\t"; IFS='\n'; IFS="\\t"
+---
+2141 2:5-2:9 warning
+2141 2:15-2:19 warning
+2141 2:25-2:30 warning
+=== mixed 114|case.sh|all
+#!/bin/bash
+foo --help; foo $a; foo() { echo "$1"; }
+---
+2218 2:1-2:11 error
+2218 2:13-2:19 error
+2154 2:17-2:19 warning
+2086 2:17-2:19 info
+=== mixed 115|case.sh|all
+#!/bin/bash
+if [ "$?" -ne 0 ]; then :; fi; unset $a; unset a[1]; unset $a[1]
+---
+2181 2:6-2:10 style
+2154 2:38-2:40 warning
+2086 2:38-2:40 info
+2184 2:48-2:52 warning
+1087 2:60-2:60 error
+2184 2:60-2:65 warning
+2086 2:60-2:62 info
+=== mixed 116|case.sh|all
+#!/bin/bash
+[[ $a -eq 2 -o b ]]; [ a = b -a c ]; [ -n $a ]; [ ! a = b ]; [ ! -n "$a" ]
+---
+2110 2:13-2:15 error
+2078 2:16-2:17 error
+2050 2:26-2:27 warning
+2166 2:30-2:32 warning
+2078 2:33-2:34 error
+2070 2:43-2:45 error
+2086 2:43-2:45 info
+2050 2:55-2:56 warning
+=== mixed 117|case.sh|all
+#!/bin/bash
+A="x" B=$A cmd; PATH=a; PATH=$PATH:~/b; PATH="$PATH:~/b"
+---
+2097 2:1-2:2 warning
+2098 2:9-2:11 warning
+2123 2:17-2:21 warning
+2147 2:41-2:45 warning
+=== mixed 118|case.sh|all
+#!/bin/bash
+echo a >&1 >b 2>&1; a 2>&1 >b; a > b < b; a | tee b < b
+---
+2069 2:23-2:27 warning
+2094 2:36-2:37 info
+2094 2:40-2:41 info
+2094 2:51-2:52 info
+2259 2:53-2:54 error
+2094 2:55-2:56 info
+=== mixed 119|case.sh|all
+#!/bin/bash
+[ $# -gt 0 -a "$1" ]; [ $1 ]; ((x=$1)); [ "$a" -eq "$b" ]; [ a -le ]; [ -z ]; [ a -gt b ]
+---
+1073 2:60-2:60 error
+1027 2:64-2:64 error
+1072 2:69-2:69 error
+=== mixed 120|case.sh|all
+#!/bin/bash
+rm -r /$a/; rm -rf "$a/"*; rm -rf /usr/$a; rm -rf ~/$b
+---
+2115 2:7-2:11 warning
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+2115 2:20-2:26 warning
+2115 2:35-2:42 warning
+2086 2:40-2:42 info
+2154 2:53-2:55 warning
+2086 2:53-2:55 info
+=== mixed 121|case.sh|all
+#!/bin/bash
+printf "$a"; printf %s; printf "%s %s" a; printf '%d' a b
+---
+2059 2:8-2:12 info
+2154 2:9-2:11 warning
+2183 2:21-2:23 warning
+2183 2:32-2:39 warning
+=== mixed 122|case.sh|all
+#!/bin/bash
+ls | echo a; echo a < b; ls | echo; ls | printf a; ls | echo $(cat); ls | rm a; cat a | kill 1
+---
+2012 2:1-2:3 info
+2216 2:6-2:12 warning
+2217 2:14-2:24 warning
+2012 2:26-2:28 info
+2216 2:31-2:35 warning
+2012 2:37-2:39 info
+2216 2:42-2:50 warning
+2012 2:52-2:54 info
+2046 2:62-2:68 warning
+2005 2:62-2:68 style
+2012 2:70-2:72 info
+2216 2:75-2:79 warning
+2216 2:89-2:95 warning
+=== mixed 123|case.sh|all
+#!/bin/bash
+find . -exec echo `basename {}` \;; find . -exec echo $(basename {}) \;; find . -exec sh -c "echo $(a {})" \;
+---
+2046 2:19-2:32 warning
+2014 2:19-2:32 info
+2006 2:19-2:32 style
+2046 2:55-2:69 warning
+2014 2:55-2:69 info
+=== mixed 124|case.sh|all
+#!/bin/bash
+x=foo -l; x=foo bar; x=$y -l; x="a b" -l; x=$(a) -l; PAGER=cat git log; x=1 -a; x=-l
+---
+2037 2:1-2:9 error
+2037 2:22-2:29 error
+2154 2:24-2:26 warning
+2037 2:31-2:41 error
+2037 2:43-2:52 error
+2209 2:54-2:71 warning
+2037 2:73-2:79 error
+2034 2:81-2:82 warning
+=== mixed 125|case.sh|all
+#!/bin/bash
+[ 1 >= 2 ]; [ 1 <= 2 ]
+---
+2071 2:5-2:7 error
+2050 2:5-2:7 warning
+2071 2:17-2:19 error
+2050 2:17-2:19 warning
+=== mixed 126|case.sh|all
+#!/bin/bash
+[ a >= 2 ]
+---
+2071 2:5-2:7 error
+2050 2:5-2:7 warning
+=== mixed 127|case.sh|all
+#!/bin/bash
+[ 1 \>= 2 ]
+---
+2071 2:5-2:8 error
+2050 2:5-2:8 warning
+=== mixed 128|case.sh|all
+#!/bin/bash
+ssh foo << E
+$x
+E
+ssh foo sh << E
+$x $(b) `c`
+E
+ssh foo << 'E'
+$x
+E
+---
+2087 2:12-2:13 warning
+2154 3:1-3:3 warning
+2087 5:15-5:16 warning
+2006 6:9-6:12 style
+=== mixed 129|case.sh|all
+#!/bin/bash
+./ foo; /bin/ ls; ~/ x; ../ y; $x/ y; /; ./
+---
+2083 2:1-2:7 error
+2287 2:1-2:3 error
+2287 2:9-2:14 error
+2287 2:19-2:21 error
+2287 2:25-2:28 error
+2287 2:32-2:35 error
+2154 2:32-2:34 warning
+2086 2:32-2:34 info
+2287 2:39-2:40 error
+2083 2:42-2:44 error
+2287 2:42-2:44 error
+=== mixed 130|case.sh|all
+#!/bin/bash
+[ ]; [[ ]]; test; [ ""]
+---
+1073 2:19-2:19 error
+1020 2:24-2:24 error
+1072 2:24-2:24 error
+=== mixed 131|case.sh|all
+#!/bin/bash
+cp a; mv a; ln a; cp -r a; cp a b; mv -f a; install a; cp; mv; ln
+---
+2225 2:1-2:5 error
+2224 2:7-2:11 error
+2226 2:13-2:17 warning
+2225 2:19-2:26 error
+2336 2:22-2:24 warning
+2224 2:36-2:43 error
+=== mixed 132|case.sh|all
+#!/bin/bash
+[ ! -z a ]; [ ! -n "$a" ]; [[ ! -z $a ]]; if [ ! -z "$a" ]; then :; fi; test ! -z "$a"
+---
+2157 2:8-2:9 error
+=== mixed 133|case.sh|all
+#!/bin/bash
+#!/bin/sh
+f() { local x; }; source a; [[ a == b ]]; echo $RANDOM; let x=1; echo ${x/a/b}; time a; select x in a; do b; done; echo -e a; read; function g { :; }
+---
+1091 3:26-3:27 info
+2050 3:34-3:36 warning
+2219 3:57-3:64 style
+2162 3:127-3:131 info
+=== mixed 134|case.sh|all
+#!/bin/bash
+#!/bin/ksh
+set -A a b; set -A x -- $y
+---
+2154 3:25-3:27 warning
+2086 3:25-3:27 info
+=== mixed 135|case.sh|all
+#!/bin/bash
+a in then; a then; if then; fi
+---
+1010 2:6-2:6 warning
+1010 2:14-2:14 warning
+1073 2:20-2:20 error
+1072 2:27-2:27 error
+=== mixed 136|case.sh|all
+#!/bin/bash
+[ $x = *.txt ]; [ $x == a* ]; [[ $x = "a*" ]]; [ $x != *b ]; case $x in "a*") ;; esac
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2081 2:8-2:13 error
+2086 2:19-2:21 info
+2081 2:25-2:27 error
+2086 2:50-2:52 info
+2081 2:56-2:58 error
+=== mixed 137|case.sh|all
+#!/bin/bash
+#!/bin/dash
+echo -n a; echo -e b; [ a == b ]; trap x ERR; ulimit -a
+---
+2050 3:27-3:29 warning
+=== mixed 138|case.sh|all
+#!/bin/bash
+find . -name *.x; find . -type f | xargs a; find -a; find . -type d,f; find . -exec a {}; find . -delete -name a
+---
+2061 2:14-2:17 warning
+2035 2:14-2:15 info
+2038 2:19-2:33 warning
+2185 2:45-2:49 info
+2067 2:87-2:89 error
+=== mixed 139|case.sh|all
+#!/bin/bash
+declare -a x=$y; export $x; readonly $x; declare $x; export "$x"; local x=1
+---
+2154 2:14-2:16 warning
+2128 2:25-2:27 warning
+2163 2:25-2:27 warning
+2086 2:25-2:27 info
+2128 2:38-2:40 warning
+2086 2:38-2:40 info
+2128 2:50-2:52 warning
+2086 2:50-2:52 info
+2163 2:61-2:65 warning
+2128 2:62-2:64 warning
+2168 2:67-2:72 error
+2178 2:73-2:74 warning
+=== mixed 140|case.sh|all
+#!/bin/bash
+a=(1 2); $a[1]; echo $a[1]; x=$a; a=3; echo ${#a}; echo ${a[*]}; for x in $a; do :; done; [ $a ]
+---
+1087 2:10-2:10 error
+2128 2:10-2:12 warning
+2211 2:10-2:15 warning
+2086 2:10-2:12 info
+1087 2:22-2:22 error
+2128 2:22-2:24 warning
+2086 2:22-2:24 info
+2128 2:31-2:33 warning
+2178 2:35-2:36 warning
+2048 2:57-2:64 warning
+2034 2:66-2:69 warning
+2128 2:75-2:77 warning
+2128 2:93-2:95 warning
+=== mixed 141|case.sh|all
+#!/bin/bash
+exec foo; exit; a
+---
+2093 2:1-2:9 warning
+2317 2:17-2:18 info
+=== mixed 142|case.sh|all
+#!/bin/bash
+while read x; do ssh a; done < b; while :; do ffmpeg -i a; done
+---
+2095 2:1-2:30 info
+2162 2:7-2:11 info
+2034 2:12-2:13 warning
+2095 2:18-2:23 warning
+=== mixed 143|case.sh|all
+#!/bin/bash
+x=`a`; $(a); $(a b) c; `d`; "$(a)"
+---
+2034 2:1-2:2 warning
+2006 2:3-2:6 style
+2091 2:8-2:12 warning
+2092 2:24-2:27 warning
+2006 2:24-2:27 style
+=== mixed 144|case.sh|all
+#!/bin/bash
+expr 1 + 1; let "x=1+1"; echo $[1+1]; echo $(expr 1 + 2)
+---
+2003 2:1-2:5 style
+2219 2:13-2:23 style
+2034 2:19-2:20 warning
+2007 2:31-2:37 style
+2046 2:44-2:57 warning
+2005 2:44-2:57 style
+2003 2:46-2:50 style
+=== mixed 145|case.sh|all
+#!/bin/bash
+echo 'a'b'c'; echo "a"b"c"; echo "a" b" c"; echo 'it's; echo "foo $"a" b"
+---
+1011 2:8-2:8 warning
+2026 2:9-2:10 info
+2140 2:23-2:24 warning
+1011 2:53-2:53 warning
+2026 2:54-2:55 info
+1135 2:67-2:68 style
+2140 2:69-2:70 warning
+=== mixed 146|case.sh|all
+#!/bin/bash
+trap "echo $x" EXIT; trap 'a' KILL; trap a SIGINT; trap a STOP; trap a 9
+---
+2064 2:12-2:14 warning
+2154 2:12-2:14 warning
+2173 2:31-2:35 error
+2173 2:59-2:63 error
+2173 2:72-2:73 error
+=== mixed 147|case.sh|all
+#!/bin/bash
+#!/bin/sh
+x=(1); echo $((2**3)); echo $'a'; echo "$"a""; a &> b; a |& b; a <<< b; for ((;;)); do :; done; echo ${!a}; echo ${a:1:2}; echo ${a^^}; exec 3<>/dev/tcp/a/1; ((1)); a[1]=2; x+=1; coproc a; echo ${a@Q}; [ a -nt b ]; [ -v a ]; a=1 && ((a++)); echo {1..2}; type a; a >&b; cd -; kill -l; printf -v a b; wait -n; test a == b; pushd a; [[ a =~ b ]]; until a; do b; done; disown; umask -S; hash -r; echo ${a[0]}; typeset x; shopt -s a; caller; : ${#a[@]}; exec -a a b; dirs; popd; enable a; let x; read -p a b; mapfile x; ulimit -n; export -f a; logout; suspend; bind a; builtin c; compgen; complete; history; fc; jobs -x; times -a; unalias -a
+---
+1135 3:41-3:42 style
+2140 3:43-3:44 warning
+2086 3:102-3:107 info
+2086 3:114-3:122 info
+2086 3:129-3:135 info
+2179 3:174-3:175 warning
+2324 3:174-3:175 warning
+2086 3:195-3:201 info
+2164 3:270-3:274 warning
+2164 3:322-3:329 warning
+2050 3:336-3:338 warning
+2086 3:398-3:405 info
+2093 3:450-3:461 warning
+2164 3:469-3:473 warning
+2219 3:485-3:490 style
+2162 3:492-3:496 info
+2034 3:502-3:503 warning
+=== mixed 148|case.sh|all
+#!/bin/bash
+x=1 y=2 | a; x=1 | a | b; a | x=1; a | x=1 | b; x+=1 | a; x[1]=2 | a; x= | a; x=(1) | a; { x=1; } | a; ! x=1 | a; x=1 |& a; x=1 > f | a; export x=1 | a; if x=1 | a; then b; fi; (x=1 | a); y=$(x=1 | a)
+---
+2036 2:1-2:6 warning
+2036 2:14-2:15 warning
+2030 2:40-2:41 info
+2036 2:49-2:50 warning
+2324 2:49-2:50 warning
+2031 2:49-2:50 info
+2036 2:59-2:63 warning
+2036 2:71-2:72 warning
+2178 2:71-2:72 warning
+2036 2:79-2:80 warning
+2178 2:92-2:93 warning
+2036 2:106-2:107 warning
+2178 2:106-2:107 warning
+2036 2:115-2:116 warning
+2178 2:115-2:116 warning
+2036 2:125-2:132 warning
+2178 2:125-2:126 warning
+2260 2:129-2:130 error
+2178 2:145-2:146 warning
+2036 2:157-2:158 warning
+2178 2:157-2:158 warning
+2036 2:179-2:180 warning
+2178 2:179-2:180 warning
+2034 2:189-2:190 warning
+2036 2:193-2:194 warning
+2178 2:193-2:194 warning
+=== mixed 149|case.sh|all
+#!/bin/bash
+su; su; a
+---
+2117 2:1-2:3 info
+2117 2:5-2:7 info
+=== mixed 150|case.sh|all
+#!/bin/bash
+su -; a
+---
+2117 2:1-2:5 info
+=== mixed 151|case.sh|all
+#!/bin/bash
+su - b; a
+---
+=== mixed 152|case.sh|all
+#!/bin/bash
+su b
+---
+2117 2:1-2:5 info
+=== mixed 153|case.sh|all
+#!/bin/bash
+su; exit
+---
+2117 2:1-2:3 info
+=== mixed 154|case.sh|all
+#!/bin/bash
+su -c b; a
+---
+=== mixed 155|case.sh|all
+#!/bin/bash
+su b -c d; a
+---
+=== mixed 156|case.sh|all
+#!/bin/bash
+su b d; a
+---
+=== mixed 157|case.sh|all
+#!/bin/bash
+su && a
+---
+2117 2:1-2:3 info
+=== mixed 158|case.sh|all
+#!/bin/bash
+if a; then su; b; fi
+---
+2117 2:12-2:14 info
+=== mixed 159|case.sh|all
+#!/bin/bash
+if a; then su; fi; b
+---
+2117 2:12-2:14 info
+=== mixed 160|case.sh|all
+#!/bin/bash
+f() { su; }; f; a
+---
+2117 2:7-2:9 info
+=== mixed 161|case.sh|all
+#!/bin/bash
+sudo su -; a
+---
+=== mixed 162|case.sh|all
+#!/bin/bash
+sudo -u x su; a
+---
+=== mixed 163|case.sh|all
+#!/bin/bash
+su > x; a
+---
+=== mixed 164|case.sh|all
+#!/bin/bash
+su < x; a
+---
+=== mixed 165|case.sh|all
+#!/bin/bash
+echo a | su; b
+---
+=== mixed 166|case.sh|all
+#!/bin/bash
+su "$a"; a
+---
+2117 2:1-2:8 info
+2154 2:5-2:7 warning
+=== mixed 167|case.sh|all
+#!/bin/bash
+su -s /bin/sh; a
+---
+=== mixed 168|case.sh|all
+#!/bin/bash
+su --login b; a
+---
+=== mixed 169|case.sh|all
+#!/bin/bash
+su -l b; a
+---
+=== mixed 170|case.sh|all
+#!/bin/bash
+su - b -c c; a
+---
+=== mixed 171|case.sh|all
+#!/bin/bash
+su &
+a
+---
+2117 2:1-2:3 info
+=== mixed 172|case.sh|all
+#!/bin/bash
+sudo -s; a
+---
+=== mixed 173|case.sh|all
+#!/bin/bash
+sudo -i; a
+---
+=== mixed 174|case.sh|all
+#!/bin/bash
+sudo; a
+---
+=== mixed 175|case.sh|all
+#!/bin/bash
+bash; a
+---
+=== mixed 176|case.sh|all
+#!/bin/bash
+bash -; a
+---
+=== mixed 177|case.sh|all
+#!/bin/bash
+sudo bash; a
+---
+=== mixed 178|case.sh|all
+#!/bin/bash
+zsh; a
+---
+=== mixed 179|case.sh|all
+#!/bin/bash
+ssh a; b
+---
+=== mixed 180|case.sh|all
+#!/bin/bash
+chroot a; b
+---
+=== mixed 181|case.sh|all
+#!/bin/bash
+a; su
+---
+2117 2:4-2:6 info
+=== mixed 182|case.sh|all
+#!/bin/bash
+su
+echo b
+---
+2117 2:1-2:3 info
+=== mixed 183|case.sh|all
+#!/bin/bash
+(su; a)
+---
+2117 2:2-2:4 info
+=== mixed 184|case.sh|all
+#!/bin/bash
+{ su; }; a
+---
+2117 2:3-2:5 info
+=== mixed 185|case.sh|all
+#!/bin/bash
+su || a; b
+---
+2117 2:1-2:3 info
+=== mixed 186|case.sh|all
+#!/bin/bash
+x=$(su; a)
+---
+2034 2:1-2:2 warning
+2117 2:5-2:7 info
+=== mixed 187|case.sh|all
+#!/bin/bash
+sudo -u; a
+---
+=== mixed 188|case.sh|all
+#!/bin/bash
+sudo su foo -; a
+---
+=== mixed 189|case.sh|all
+#!/bin/bash
+sudo -E su; a
+---
+=== mixed 190|case.sh|all
+#!/bin/bash
+sudo su root; a
+---
+=== mixed 191|case.sh|all
+#!/bin/bash
+command su; a
+---
+=== mixed 192|case.sh|all
+#!/bin/bash
+su <<< a; b
+---
+=== mixed 193|case.sh|all
+#!/bin/bash
+while a; do su; b; done
+---
+2117 2:13-2:15 info
+=== mixed 194|case.sh|all
+#!/bin/bash
+su; # a
+---
+2117 2:1-2:3 info
+=== mixed 195|case.sh|all
+#!/bin/bash
+su -p; a
+---
+2117 2:1-2:6 info
+=== mixed 196|case.sh|all
+#!/bin/bash
+su -m b; a
+---
+=== mixed 197|case.sh|all
+#!/bin/bash
+su -; su; a
+---
+2117 2:1-2:5 info
+2117 2:7-2:9 info
+=== mixed 198|case.sh|all
+#!/bin/bash
+/bin/su; a
+---
+2117 2:1-2:8 info
+=== mixed 199|case.sh|all
+#!/bin/bash
+doas su; a
+---
+=== mixed 200|case.sh|all
+#!/bin/bash
+x=a -l -m; x=a y=b -l; x=a y; x= -l; x=$y$z -l; x='a' -l; x=a- -l; x=a --long; x=a -; x=a "-l"; x=a $l; x=a -$l; x+=a -l; x[1]=a -l; x=(a) -l; x=1 y; x=/bin/a -l; x=a -l | b; x=a -l > f; x=a 1; x=a-b c; x=a.b -l; x=a:b -l; x=a=b -l; y=$x z; x=$a b; x="$a" b; x="$a" -b; x=~ -b; x=* -b; x=\a -b
+---
+2037 2:1-2:10 error
+2037 2:31-2:36 error
+1007 2:33-2:34 warning
+2037 2:38-2:47 error
+2154 2:40-2:42 warning
+2154 2:42-2:44 warning
+2037 2:49-2:57 error
+2037 2:59-2:66 error
+2037 2:68-2:78 error
+2037 2:80-2:85 error
+2099 2:84-2:85 warning
+2154 2:101-2:103 warning
+2037 2:105-2:112 error
+2086 2:110-2:112 info
+2037 2:114-2:121 error
+2154 2:114-2:115 warning
+2037 2:123-2:132 error
+2037 2:134-2:142 error
+2037 2:151-2:162 error
+2037 2:164-2:170 error
+2037 2:176-2:186 error
+2037 2:204-2:212 error
+2037 2:214-2:222 error
+2037 2:224-2:232 error
+2154 2:244-2:246 warning
+2037 2:260-2:269 error
+2037 2:271-2:277 error
+2037 2:279-2:285 error
+2125 2:281-2:282 warning
+2037 2:287-2:294 error
+1001 2:289-2:289 info
+=== mixed 201|case.sh|all
+#!/bin/bash
+X=a -l; EDITOR=vi -l; FOO=a -l; x=a l -l; x=a +l; x=a -1; x=a -l=b; x=a -"l"; x=a -\l; x=$(b) -l; x=`b` -l; x=${a} -l; x=$((1)) -l; x=1.2 -l; x=a /b; x=a ./b; x=a ./-b
+---
+2037 2:1-2:7 error
+2037 2:9-2:21 error
+2037 2:23-2:31 error
+2037 2:51-2:57 error
+2037 2:59-2:67 error
+2037 2:69-2:77 error
+2037 2:79-2:86 error
+1001 2:84-2:84 info
+2037 2:88-2:97 error
+2037 2:99-2:107 error
+2006 2:101-2:104 style
+2037 2:109-2:118 error
+2154 2:111-2:115 warning
+2037 2:120-2:131 error
+2037 2:133-2:141 error
+=== mixed 202|case.sh|all
+#!/bin/bash
+if x=a -l; then b; fi; ! x=a -l; (x=a -l); export x=a -l; env x=a -l; sudo x=a -l
+---
+2037 2:4-2:10 error
+2037 2:26-2:32 error
+2037 2:35-2:41 error
+=== mixed 203|case.sh|all
+#!/bin/bash
+IFS=, -l; PATH=a -l; LC_ALL=C -l
+---
+2037 2:1-2:9 error
+2037 2:11-2:20 error
+2037 2:22-2:33 error
+=== mixed 204|case.sh|all
+#!/bin/bash
+find . -exec a $(b {}) \;
+---
+2046 2:16-2:23 warning
+2014 2:16-2:23 info
+=== mixed 205|case.sh|all
+#!/bin/bash
+find . -exec a "$(b {})" \;
+---
+=== mixed 206|case.sh|all
+#!/bin/bash
+find . -exec a `b "{}"` \;
+---
+2046 2:16-2:24 warning
+2014 2:16-2:24 info
+2006 2:16-2:24 style
+=== mixed 207|case.sh|all
+#!/bin/bash
+find . -exec a $(b '{}') +
+---
+2046 2:16-2:25 warning
+2014 2:16-2:25 info
+=== mixed 208|case.sh|all
+#!/bin/bash
+find . -exec a $(b {}.x) \;
+---
+2046 2:16-2:25 warning
+2014 2:16-2:25 info
+=== mixed 209|case.sh|all
+#!/bin/bash
+find . -exec a $(b x{}y) \;
+---
+2046 2:16-2:25 warning
+2014 2:16-2:25 info
+=== mixed 210|case.sh|all
+#!/bin/bash
+find . -exec a $(b | c {}) \;
+---
+2046 2:16-2:27 warning
+2014 2:16-2:27 info
+=== mixed 211|case.sh|all
+#!/bin/bash
+find . -exec a x$(b {})y \;
+---
+2046 2:17-2:24 warning
+2014 2:17-2:24 info
+=== mixed 212|case.sh|all
+#!/bin/bash
+find . -exec a "x$(b {})" \;
+---
+=== mixed 213|case.sh|all
+#!/bin/bash
+find . -execdir a $(b {}) \;
+---
+2046 2:19-2:26 warning
+2014 2:19-2:26 info
+=== mixed 214|case.sh|all
+#!/bin/bash
+find . -ok a $(b {}) \;
+---
+2046 2:14-2:21 warning
+2014 2:14-2:21 info
+=== mixed 215|case.sh|all
+#!/bin/bash
+find . -okdir a $(b {}) \;
+---
+2046 2:17-2:24 warning
+2014 2:17-2:24 info
+=== mixed 216|case.sh|all
+#!/bin/bash
+find . $(b {}) \;
+---
+2046 2:8-2:15 warning
+=== mixed 217|case.sh|all
+#!/bin/bash
+find $(b {}) -exec a \;
+---
+2046 2:6-2:13 warning
+=== mixed 218|case.sh|all
+#!/bin/bash
+find . -name a -exec a {} $(b) \;
+---
+2046 2:27-2:31 warning
+2014 2:27-2:31 info
+=== mixed 219|case.sh|all
+#!/bin/bash
+find . -exec a $(b {}) $(c {}) \;
+---
+2046 2:16-2:23 warning
+2014 2:16-2:23 info
+2046 2:24-2:31 warning
+2014 2:24-2:31 info
+=== mixed 220|case.sh|all
+#!/bin/bash
+find . -exec a $((1 + 1)) $(b {}) \; -exec c $(d {}) \;
+---
+2046 2:27-2:34 warning
+2014 2:27-2:34 info
+2046 2:46-2:53 warning
+2014 2:46-2:53 info
+=== mixed 221|case.sh|all
+#!/bin/bash
+xargs -I{} a $(b {})
+---
+2046 2:14-2:21 warning
+=== mixed 222|case.sh|all
+#!/bin/bash
+a | xargs -I{} a $(b {}) ; parallel a $(b {})
+---
+2046 2:18-2:25 warning
+2046 2:39-2:46 warning
+=== mixed 223|case.sh|all
+#!/bin/bash
+find . -exec a $(b $(c {})) \;
+---
+2046 2:16-2:28 warning
+2014 2:16-2:28 info
+2046 2:20-2:27 warning
+=== mixed 224|case.sh|all
+#!/bin/bash
+find . -exec a $(b "$x{}") \;
+---
+2046 2:16-2:27 warning
+2014 2:16-2:27 info
+2154 2:21-2:23 warning
+=== mixed 225|case.sh|all
+#!/bin/bash
+find . -exec a $(b; c {}) \;
+---
+2046 2:16-2:26 warning
+2014 2:16-2:26 info
+=== mixed 226|case.sh|all
+#!/bin/bash
+find . -exec a $(b > {}) \;
+---
+2046 2:16-2:25 warning
+2327 2:16-2:25 warning
+2014 2:16-2:25 info
+2328 2:20-2:24 error
+=== mixed 227|case.sh|all
+#!/bin/bash
+find . -exec $(b {}) \;
+---
+2150 2:8-2:13 warning
+2046 2:14-2:21 warning
+2014 2:14-2:21 info
+=== mixed 228|case.sh|all
+#!/bin/bash
+sudo find . -exec a $(b {}) \;
+---
+2046 2:21-2:28 warning
+=== mixed 229|case.sh|all
+#!/bin/bash
+find . -exec a $(b {}
+---
+1009 2:1-2:1 info
+1073 2:16-2:16 error
+1072 3:1-3:1 error
+=== mixed 230|case.sh|all
+#!/bin/bash
+find . -exec a ${x:-$(b {})} \;
+---
+2086 2:16-2:29 info
+=== mixed 231|case.sh|all
+#!/bin/bash
+find . -exec a <(b {}) \;
+---
+=== mixed 232|case.sh|all
+#!/bin/bash
+find . -print -a -exec bash -c "$(b {})" \;
+---
+=== mixed 233|case.sh|all
+#!/bin/bash
+find . -exec sh -c "echo $(a {})" \;
+---
+=== mixed 234|case.sh|all
+#!/bin/bash
+find . -exec sh -c 'echo $(a {})' \;
+---
+2156 2:20-2:34 warning
+=== mixed 235|case.sh|all
+#!/bin/bash
+find . -exec bash -c "echo $a" \;
+---
+2154 2:28-2:30 warning
+=== mixed 236|case.sh|all
+#!/bin/bash
+find . -exec bash -c "echo `a {}`" \;
+---
+2006 2:28-2:34 style
+=== mixed 237|case.sh|all
+#!/bin/bash
+find . -exec bash -c "$(a)" \;
+---
+=== mixed 238|case.sh|all
+#!/bin/bash
+find . -exec sh -c "$a" _ $(a {}) \;
+---
+2154 2:21-2:23 warning
+2046 2:27-2:34 warning
+2014 2:27-2:34 info
+=== mixed 239|case.sh|all
+#!/bin/bash
+a > b.sh c; echo $((a[$i])); case $1 in a) ;; a) ;; *) ;; b) ;; esac; case a in b) ;; esac
+---
+2154 2:21-2:26 warning
+2154 2:23-2:25 warning
+2004 2:23-2:25 style
+2221 2:41-2:42 warning
+2222 2:47-2:48 warning
+2221 2:53-2:54 warning
+2222 2:59-2:60 warning
+2194 2:76-2:77 warning
+=== mixed 240|case.sh|all
+#!/bin/bash
+[ in then ]; for a in in; do :; done; for in in a; do :; done; for ((i=0; i<3; i++)) do :; done; for i in (a b); do :; done
+---
+1073 2:1-2:1 error
+1072 2:6-2:6 error
+=== mixed 241|case.sh|all
+#!/bin/bash
+for x in $(ls); do :; done; for x in `find .`; do :; done; for $x in a; do :; done; for x in "$@" ; do :; done; for x in {1..$n}; do :; done; for x in a,b,c; do :; done; for x in "a b"; do :; done; for x in "$(a)"; do :; done; for f in *.x; do cat $f; done; for f in $(cat a); do :; done
+---
+2045 2:10-2:15 error
+2044 2:38-2:46 warning
+2006 2:38-2:46 style
+1086 2:64-2:64 error
+2043 2:70-2:71 warning
+2051 2:122-2:129 warning
+2154 2:126-2:128 warning
+2042 2:152-2:157 warning
+2043 2:180-2:185 warning
+2034 2:199-2:202 warning
+2066 2:208-2:214 error
+2086 2:249-2:251 info
+2013 2:268-2:276 info
+=== mixed 242|case.sh|all
+#!/bin/bash
+foo=bar; foo =bar; foo= bar; foo = bar; $foo=bar; 1a=b; a-b=c; a.b=c; ${a}=b; a$b=c; a==b; a+b=c; $a+=b; "a"=b; a[1] =2; a[1]= 2; a:=b; +a=b
+---
+2283 2:14-2:18 error
+1007 2:24-2:25 warning
+2283 2:34-2:35 error
+2281 2:41-2:45 error
+2282 2:51-2:55 error
+2276 2:57-2:62 error
+2276 2:64-2:69 error
+2281 2:71-2:75 error
+2271 2:79-2:84 error
+2154 2:80-2:82 warning
+2086 2:80-2:82 info
+1097 2:88-2:88 error
+2271 2:92-2:97 error
+2281 2:99-2:101 error
+2276 2:106-2:111 error
+2211 2:113-2:117 warning
+2283 2:118-2:120 error
+1007 2:127-2:128 warning
+2276 2:131-2:135 error
+2276 2:137-2:141 error
+=== mixed 243|case.sh|all
+#!/bin/bash
+function a; function a() { b; }; a() b; function { a; }; a b() { c; }; a( b ) { c; }
+---
+1073 2:1-2:1 error
+1064 2:11-2:11 error
+1072 2:11-2:11 error
+=== mixed 244|case.sh|all
+#!/bin/bash
+echo ${a}b[1]; echo $a_b; echo "$a[1]"; echo $10; echo $@; echo "$*"; echo "a$@"; echo a$*; x=$@; x="$@"; [ "$@" ]; [ -n "$*" ]; [[ $@ = a ]]; "$@"; for x in $*; do :; done; a="$@"; cat << E
+$@ $*
+E
+---
+2086 2:6-2:10 info
+2154 2:21-2:25 warning
+2086 2:21-2:25 info
+1087 2:33-2:33 error
+1037 2:46-2:46 error
+2086 2:46-2:48 info
+2068 2:56-2:58 error
+2145 2:78-2:80 error
+2086 2:89-2:91 info
+2124 2:95-2:97 warning
+2124 2:101-2:105 warning
+2199 2:133-2:135 error
+2034 2:150-2:153 warning
+2048 2:159-2:161 warning
+2124 2:177-2:181 warning
+=== mixed 245|case.sh|all
+#!/bin/bash
+rm -rf /usr /etc; rm -rf "$x/"; rm /*; rm -r /home; rm -rf / ; rm -rf ./*; rm -rf /usr/share/$x
+---
+2114 2:8-2:12 warning
+2114 2:13-2:17 warning
+2115 2:26-2:31 warning
+2154 2:27-2:29 warning
+2114 2:36-2:38 warning
+2114 2:46-2:51 warning
+2114 2:60-2:61 warning
+2115 2:83-2:96 warning
+2086 2:94-2:96 info
+=== mixed 246|case.sh|all
+#!/bin/bash
+read; read $x; read -r $x; read "$x"; read -r x y; read -a x; read -p a; read -t 1 x; read -n1; IFS= read -r x
+---
+2162 2:1-2:5 info
+2162 2:7-2:11 info
+2229 2:12-2:14 warning
+2086 2:12-2:14 info
+2229 2:24-2:26 warning
+2086 2:24-2:26 info
+2162 2:28-2:32 info
+2229 2:33-2:37 warning
+2034 2:49-2:50 warning
+2162 2:52-2:56 info
+2162 2:63-2:67 info
+2162 2:74-2:78 info
+2162 2:87-2:91 info
+=== mixed 247|case.sh|all
+#!/bin/bash
+grep -v a | wc -l; grep a | wc -l; ls | grep a; ls | xargs a; ps | grep a; ps aux | grep -v b; ls -l | awk 1; cat a | grep b; cat a b | c; cat $a | b; cat | a; echo a | sed s/a/b/; grep *a b; grep a* b; grep '*a' b; sed -i a; tr '[a-z]' '[A-Z]'; tr a-z A-Z; tr [a] b; tr 'abca' x; tr 'hello' 'world'
+---
+2126 2:1-2:10 style
+2126 2:20-2:26 style
+2010 2:36-2:38 warning
+2011 2:49-2:51 warning
+2009 2:63-2:65 info
+2009 2:76-2:82 info
+2012 2:96-2:101 info
+2154 2:144-2:146 warning
+2086 2:144-2:146 info
+2062 2:187-2:189 warning
+2063 2:187-2:189 warning
+2035 2:187-2:188 info
+2062 2:198-2:200 warning
+2063 2:198-2:200 warning
+2063 2:209-2:213 warning
+2021 2:230-2:237 info
+2021 2:238-2:245 info
+2018 2:250-2:253 info
+2019 2:254-2:257 info
+2060 2:262-2:265 warning
+2020 2:272-2:278 info
+2020 2:285-2:292 info
+=== mixed 248|case.sh|all
+#!/bin/bash
+mkdir -p -m 1 a/b; mkdir -m 1 -p a; chmod 0777 a; chmod 777 a; chmod 1 b; umask 777; ls *; ls -- *; rm *; cp * a; rm -- *; which a; egrep a; tempfile; mktemp; whoami; seq 1 2; $(seq 1 2); id -u; hash a
+---
+2174 2:10-2:12 warning
+2035 2:89-2:90 info
+2035 2:104-2:105 info
+2035 2:110-2:111 info
+2196 2:133-2:138 info
+2186 2:142-2:150 warning
+2091 2:177-2:187 warning
+=== mixed 249|case.sh|all
+#!/bin/bash
+a="$(b)" ; a=`b`; local a=$(b); readonly a=$(b); declare a=$(b) c; export a="$(b)"; export a=`b`; x=$(a) y=$(b)
+---
+2006 2:14-2:17 style
+2168 2:19-2:24 error
+2155 2:25-2:26 warning
+2155 2:42-2:43 warning
+2155 2:58-2:59 warning
+2034 2:65-2:66 warning
+2155 2:75-2:76 warning
+2155 2:92-2:93 warning
+2006 2:94-2:97 style
+2034 2:99-2:100 warning
+2034 2:106-2:107 warning
+=== mixed 250|case.sh|all
+#!/bin/bash
+echo "a" > $b; echo a > "$b"; a 2>1; a > 1; a >&2 > b; a 1>&2 2>&1; a 2>&1 > b | c; cat < $a; cat <$(b); a < b c; a >$b$c; a > *; a > {a,b}; a >b >c; a &>b 2>&1
+---
+2154 2:12-2:14 warning
+2086 2:12-2:14 info
+2210 2:34-2:36 warning
+2210 2:40-2:43 warning
+2154 2:91-2:93 warning
+2086 2:91-2:93 info
+2046 2:100-2:104 warning
+2086 2:118-2:120 info
+2154 2:120-2:122 warning
+2086 2:120-2:122 info
+2261 2:144-2:145 error
+2261 2:147-2:148 error
+=== mixed 251|case.sh|all
+#!/bin/bash
+[ $x == y ] || a; [ $? == 0 ]; [ "$x" = "y" -o a ]; [[ -z $x || a ]]; [ -z "$x" ] && a || b; a && b || c; ! a && b || c; [ x"$a" = xb ]; [ "x$a" == "x" ]; [ "$a" = "" ]; [ -f "$a" -a -f b ]; [ $(a) ]; [ "$(a)" ]; [ "$(a | grep b)" ]; [ -n "$(a | grep b)" ]; [ `a` = b ]; [ -z $(grep a b) ]; [ $((1)) -eq 1 ]; [ -e "$a" ]␠
+---
+2086 2:3-2:5 info
+2181 2:21-2:23 style
+2166 2:45-2:47 warning
+2078 2:48-2:49 error
+2078 2:65-2:66 error
+2015 2:83-2:85 info
+2015 2:96-2:98 info
+2015 2:111-2:113 info
+2268 2:124-2:129 style
+2154 2:126-2:128 warning
+2268 2:140-2:145 style
+2166 2:181-2:183 warning
+2046 2:194-2:198 warning
+2143 2:216-2:232 style
+2143 2:237-2:239 style
+2046 2:261-2:264 warning
+2006 2:261-2:264 style
+2143 2:274-2:276 style
+2046 2:277-2:288 warning
+=== mixed 252|case.sh|all
+#!/bin/bash
+if [ 1 = 1 ]; then a; else b; fi; if true; then :; fi; while true; do a; done; while [ 1 ]; do a; done; until false; do a; done; while :; do a; done; if a then b; fi
+---
+1049 2:151-2:151 error
+1073 2:151-2:151 error
+1010 2:156-2:156 warning
+1050 2:164-2:164 error
+1072 2:166-2:166 error
+=== mixed 253|case.sh|all
+#!/bin/bash
+if a; then b; fi; if a; then; b; fi
+---
+1051 2:29-2:29 error
+=== mixed 254|case.sh|all
+#!/bin/bash
+if a; then b; else if c; then d; fi; fi; if a; then b; elif c; fi
+---
+1075 2:15-2:15 error
+1009 2:42-2:42 info
+1049 2:56-2:56 error
+1073 2:56-2:56 error
+1072 2:66-2:66 error
+=== mixed 255|case.sh|all
+#!/bin/bash
+echo "a
+b" c"; echo 'a
+b'; echo "${a"
+---
+1078 3:5-3:5 warning
+1079 4:10-4:10 info
+1009 4:11-4:11 info
+1073 4:14-4:14 error
+1072 5:1-5:1 error
+=== mixed 256|case.sh|all
+#!/bin/bash
+$(a); `a`; ${a}; $a; "$a"; 'a'; "a b"; a/b; $a/b; ${a[0]}; "${a[@]}"; -a; =a; [a]; [a; a]; {a}; {a; }; }; ); (a); ((a)); (( a ) ); ( (a) ); [[a]]
+---
+1035 2:79-2:80 error
+1073 2:79-2:79 error
+1020 2:82-2:82 error
+1072 2:82-2:82 error
+=== mixed 257|case.sh|all
+#!/bin/bash
+echo a & b; a &; b; a && ; b
+---
+1045 2:16-2:16 error
+1072 2:26-2:26 error
+=== mixed 258|case.sh|all
+#!/bin/bash
+echo \a \b "\a" '\a' \
+ b; echo a \␠
+b; echo "a\
+b"; echo a\'b; echo "\$a \\ \d \"" ; echo \$a
+---
+1001 2:6-2:6 info
+1001 2:9-2:9 info
+2028 2:12-2:16 info
+2028 2:17-2:21 info
+1101 3:12-3:12 error
+=== mixed 259|case.sh|all
+#!/bin/bash
+cat <<E > a
+b
+ E
+E
+cat << 'E' | c
+$(a)
+E
+cat <<-E
+	b
+	E
+cat <<E; a
+E
+cat <<E
+b
+E ; a
+E
+---
+1039 4:1-4:1 error
+1121 16:3-16:3 error
+=== mixed 260|case.sh|all
+#!/bin/bash
+rename x; $x 'a b'; echo $x | a; x="a b"; $x; x="-a 'b c'"; ls $x; x='a "b"'; eval $x; x=(a b); ls $x
+---
+2086 2:26-2:28 info
+2089 2:50-2:58 warning
+2090 2:64-2:66 warning
+2086 2:64-2:66 info
+2089 2:70-2:77 warning
+2086 2:84-2:86 info
+2090 2:100-2:102 warning
+2128 2:100-2:102 warning
+2086 2:100-2:102 info
+=== mixed 261|case.sh|all
+#!/bin/bash
+echo "$(echo "$x")"; echo `echo \`a\``; echo $(cat a); echo "$(<a)"; a $(echo b); a=$(echo $b); x=$(echo "a" | b); echo "a: $(echo b)"
+---
+2005 2:6-2:20 style
+2116 2:7-2:19 style
+2046 2:27-2:39 warning
+2005 2:27-2:39 style
+2006 2:27-2:39 style
+2046 2:33-2:36 warning
+2005 2:33-2:36 style
+2006 2:33-2:36 style
+2046 2:46-2:54 warning
+2005 2:46-2:54 style
+2046 2:72-2:81 warning
+2116 2:72-2:81 style
+2034 2:83-2:84 warning
+2116 2:85-2:95 style
+2154 2:92-2:94 warning
+2086 2:92-2:94 info
+2116 2:125-2:134 style
+=== mixed 262|case.sh|all
+#!/bin/bash
+source $x; . ~/.a; . "$x/a"; . ./a; source a.sh b; source; . $(a); . /etc/profile
+---
+1090 2:8-2:10 warning
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+1090 2:14-2:18 warning
+1091 2:22-2:28 info
+1091 2:32-2:35 info
+1091 2:44-2:48 info
+1090 2:52-2:58 warning
+1090 2:62-2:66 warning
+2046 2:62-2:66 warning
+1091 2:70-2:82 info
+=== mixed 263|case.sh|all
+#!/bin/bash
+echo "\n"; echo -e "\n"; echo 'a\tb'; echo -n "\r"; echo "a\\nb"; printf "a\n" b; printf '%s\n' "$x" "$y"; printf "%s"; printf "$x\n" a; printf '%z' a; printf "%-10s|%5d" a; printf '%(%F)T' -1; printf -- "%s" ; printf "%*s" 1; printf "a" b; printf "%s %s\n" "$@"; printf "%d\n" ${a[@]}
+---
+2028 2:6-2:10 info
+2028 2:31-2:37 info
+2028 2:47-2:51 info
+2028 2:58-2:65 info
+2182 2:74-2:79 error
+2154 2:98-2:100 warning
+2154 2:103-2:105 warning
+2183 2:115-2:119 warning
+2059 2:128-2:134 info
+2183 2:160-2:171 warning
+2183 2:205-2:209 warning
+2183 2:219-2:224 warning
+2182 2:235-2:238 error
+2068 2:279-2:286 error
+2154 2:279-2:286 warning
+=== mixed 264|case.sh|all
+#!/bin/bash
+let a=1 b=2; let "a = 1"; let a = 1; let i++; ((a=b=1)); $((a+1)); $(( a + 1 )) ; echo $((08+1)); echo $((a.b)); echo $((1.5)); a=1+1; a=$a+1; declare -i x; x=1+1; a=$((a+1)); (( a == 08 )); echo $((16#ff)); let a=$b+1; a=$b*2
+---
+2219 2:1-2:12 style
+2219 2:14-2:24 style
+2219 2:27-2:36 style
+2290 2:33-2:34 error
+2219 2:38-2:45 style
+2084 2:58-2:66 error
+2084 2:68-2:80 error
+2080 2:91-2:93 error
+1102 2:104-2:104 error
+2046 2:104-2:112 warning
+2005 2:104-2:112 style
+2079 2:122-2:125 error
+2034 2:158-2:159 warning
+2080 2:185-2:187 error
+2219 2:209-2:219 style
+2125 2:223-2:227 warning
+=== mixed 265|case.sh|all
+#!/bin/bash
+[[ $a =~ "b" ]]; [[ $a =~ ^a.*$ ]]; [[ $a =~ 'x'y ]]; [[ $a =~ *b ]]; [[ a =~ $b ]]; [[ $a == $b ]]; [[ $a == "$b" ]]; [[ $a != b* ]]; [[ "$a" == *"b"* ]]; [[ $a =~ (a|b) ]]; [[ $a =~ \.x$ ]]; [ "$a" =~ b ]; [[ $a =~ a\ b ]]; [[ $a =~ [0-9]+ ]]; [ "$a" == "b*" ]; [ $a = b* ]
+---
+2154 2:4-2:6 warning
+1011 2:48-2:48 warning
+2026 2:49-2:50 info
+2049 2:64-2:66 warning
+2154 2:79-2:81 warning
+2053 2:95-2:97 warning
+2074 2:201-2:203 error
+2086 2:267-2:269 info
+2081 2:272-2:274 error
+=== mixed 266|case.sh|all
+#!/bin/bash
+if grep -q a b; then :; fi; if [ grep a b ]; then :; fi; if [ -n `a` ]; then :; fi; if $(a); then :; fi; if ! a; then :; fi; if [[ $(a) ]]; then :; fi; if `a`; then :; fi; if "$(a)" = b; then :; fi; if [ $(a) = b ]; then :; fi; if test $(a) = b; then :; fi; if a = b; then :; fi; if (a = b); then :; fi; if ((a = b)); then :; fi; if [a = b]; then :; fi; if [ a=b ]; then :; fi; if [ $a=b ]; then :; fi; if [[ a=b ]]; then :; fi
+---
+1009 2:29-2:29 info
+1073 2:32-2:32 error
+1014 2:34-2:34 warning
+1072 2:39-2:39 error
+=== mixed 267|case.sh|all
+#!/bin/bash
+cd a; ls; cd ..; cd - ; cd a || exit; cd a && b; (cd a; b); pushd a; popd; cd "$x"; cd; cd ~; cd /; if cd a; then :; fi; set -e; cd b; cd
+---
+2154 2:80-2:82 warning
+=== mixed 268|case.sh|all
+#!/bin/bash
+set -e; a=$(b); local x; f() { local y=$(b); return $?; }; return 1; return 300; exit 256; exit -1; exit a; return a b; exit $x; exit "$x"; f() { return -1; }; f() { return $x; exit 1 2; }
+---
+2034 2:9-2:10 warning
+2168 2:17-2:22 error
+2034 2:38-2:39 warning
+2155 2:38-2:39 warning
+2317 2:70-2:80 info
+2341 2:77-2:80 warning
+2317 2:82-2:90 info
+2340 2:87-2:90 warning
+2317 2:92-2:99 info
+2340 2:97-2:99 warning
+2317 2:101-2:107 info
+2242 2:106-2:107 error
+2317 2:109-2:119 info
+2151 2:116-2:117 error
+2317 2:121-2:128 info
+2086 2:126-2:128 info
+2317 2:130-2:139 info
+2317 2:141-2:159 info
+2329 2:141-2:159 info
+2341 2:154-2:156 warning
+2317 2:161-2:189 info
+2329 2:161-2:189 info
+2086 2:174-2:176 info
+2241 2:183-2:184 error
+=== mixed 269|case.sh|all
+#!/bin/bash
+exit 1; a; f() { exit; b; }; f; c
+---
+2317 2:9-2:10 info
+2317 2:12-2:28 info
+2329 2:12-2:28 info
+2317 2:30-2:31 info
+2317 2:33-2:34 info
+=== mixed 270|case.sh|all
+#!/bin/bash
+x=1; f() { x=2; echo $x; }; (x=3); echo $x; a | while read y; do x=4; done; echo $x $y; a | read z; echo $z; x=5 | b; echo $x; $(x=6); echo "$x"; { x=7; } | b; echo $x
+---
+2030 2:30-2:31 info
+2031 2:41-2:43 info
+2162 2:55-2:59 info
+2030 2:60-2:61 info
+2030 2:66-2:67 info
+2031 2:82-2:84 info
+2031 2:85-2:87 info
+2086 2:85-2:87 info
+2162 2:93-2:97 info
+2030 2:98-2:99 info
+2031 2:106-2:108 info
+2086 2:106-2:108 info
+2036 2:110-2:111 warning
+2030 2:110-2:111 info
+2031 2:124-2:126 info
+2091 2:128-2:134 warning
+2030 2:130-2:131 info
+2031 2:142-2:144 info
+2030 2:149-2:150 info
+2031 2:166-2:168 info
+=== mixed 271|case.sh|all
+#!/bin/bash
+a=(1, 2, 3); a=([0]=1 [1]=2); a=( 1 2 ); a = (1 2); a+=3; a=(1 2); a+=(4); a+=5; a="x"; a[0]+=b; a=($b); a=($(c)); a=("$b"); a=(*); a=("${b[@]}"); a=(${b[@]}); a=(`c`); a=(b=c); a=([a]=b c); a=(a=(b))
+---
+2054 2:3-2:12 warning
+2034 2:31-2:32 warning
+2283 2:44-2:45 error
+1036 2:46-2:46 error
+1088 2:46-2:46 error
+=== mixed 272|case.sh|all
+#!/bin/bash
+echo ${a[@]}; echo "${a[*]}"; for i in ${a[*]}; do :; done; for i in "${a[*]}"; do :; done; b=${a[@]}; b="${a[@]}"; echo "x${a[@]}"; [ ${a[@]} ]; [[ ${a[@]} == b ]]; "${a[@]}"; ${#a}; echo ${#a[@]}; echo ${!a[@]}; echo "${a[@]:1}"; echo $a; echo ${a}; echo ${a[0]}
+---
+2068 2:6-2:13 error
+2048 2:40-2:47 warning
+2034 2:61-2:64 warning
+2066 2:70-2:79 error
+2124 2:95-2:102 warning
+2034 2:104-2:105 warning
+2124 2:106-2:115 warning
+2145 2:124-2:131 error
+2068 2:136-2:143 error
+2199 2:150-2:157 error
+2068 2:205-2:213 error
+2086 2:238-2:240 info
+2086 2:247-2:251 info
+2086 2:258-2:265 info
+=== mixed 273|case.sh|all
+#!/bin/bash
+echo ${x/a/b} ${x%.*} ${x##*/} ${x:-$y} ${x:="a b"} ${x:?} ${x+a} ${x:1} "${x%"$y"}" "${x%$y}" "${x/$y/z}" "${x//"$y"/z}" "${x:-"a"}" ${x:-a b} "${x:-'a'}" ${x-*} ${x: -1} ${x:-1} ${$x} ${x[$y]} ${x }
+---
+2086 2:6-2:14 info
+2086 2:15-2:22 info
+2086 2:23-2:31 info
+2086 2:32-2:40 info
+2086 2:41-2:52 info
+2086 2:53-2:59 info
+2086 2:67-2:73 info
+2295 2:91-2:93 info
+2086 2:135-2:144 info
+2086 2:157-2:163 info
+2086 2:164-2:172 info
+2086 2:173-2:180 info
+2082 2:181-2:186 error
+2086 2:187-2:195 info
+2086 2:196-2:201 info
+=== mixed 274|case.sh|all
+#!/bin/bash
+while read -r l; do echo $l; done < <(a); while a; do read x; done < b; for x in $(cat b); do :; done; cat b | while read l; do c; done; while IFS= read -r l || [ -n "$l" ]; do :; done < "$f"; while true; do break 2; done; continue; break; for a in b; do (break); done; until [ $x ]; do shift; done
+---
+2086 2:26-2:28 info
+2162 2:55-2:59 info
+2013 2:82-2:90 info
+2162 2:118-2:122 info
+2154 2:189-2:191 warning
+2105 2:224-2:232 error
+2105 2:234-2:239 error
+2034 2:241-2:244 warning
+2043 2:250-2:251 warning
+2106 2:257-2:262 warning
+2086 2:279-2:281 info
+=== mixed 275|case.sh|all
+#!/bin/bash
+case $1 in -h|--help) a;; -*) b;; *) c; esac; case "$x" in a) b;; esac; case x in y) :;; esac; case $x in *) a;; b) c;; esac; case $x in "$y") :;; $z) :;; esac; case $x in [a-z]) :;; [a) :;; esac; case $x in a|b|a) :;; esac; case $x in a?) :;; ab) :;; esac; while getopts "a:bc" o; do case $o in a) :;; d) :;; esac; done
+---
+2154 2:53-2:55 warning
+2194 2:78-2:79 warning
+2221 2:107-2:108 warning
+2222 2:114-2:115 warning
+2317 2:117-2:118 info
+2154 2:139-2:141 warning
+2154 2:148-2:150 warning
+2254 2:148-2:150 warning
+2221 2:209-2:210 warning
+2222 2:213-2:214 warning
+2221 2:237-2:239 warning
+2222 2:245-2:247 warning
+2213 2:286-2:315 warning
+2213 2:286-2:315 warning
+2220 2:286-2:315 warning
+2214 2:304-2:305 warning
+=== mixed 276|case.sh|all
+#!/bin/bash
+#!/bin/bash -e -u
+a
+---
+=== mixed 277|case.sh|all
+#!/bin/bash
+#!/usr/bin/env bash -x
+a
+---
+=== mixed 278|case.sh|all
+#!/bin/bash
+#!/bin/zsh
+a
+---
+=== mixed 279|case.sh|all
+#!/bin/bash
+#!bash
+a
+---
+=== mixed 280|case.sh|all
+#!/bin/bash
+#!/usr/bin/python
+a
+---
+=== mixed 281|case.sh|all
+#!/bin/bash
+#!/bin/sh -e
+
+local x=1; x=${1:-a}; echo -n $x; a() { return; }; [ -z "$x" -a $y ]; test -n $x; echo "$((x+1))"; printf '%q' a; shift 2; set -- a b; set -o pipefail; set -euo pipefail; set -x; . a.sh; type -p a; command -v a; [ a \> b ]; kill -SIGTERM 1; trap a SIGTERM; read -s x; read -n 1 y; echo ~a; x="${x//a/b}"; echo "${!x}"; [ $x -eq 1 ] ; [ $x == 1 ]; $'a'; >&2 a; a &>/dev/null; function b { a; }
+---
+2168 4:1-4:6 error
+2086 4:31-4:33 info
+2166 4:62-4:64 warning
+2086 4:65-4:67 info
+2086 4:79-4:81 info
+1091 4:182-4:186 info
+2050 4:217-4:219 warning
+2162 4:258-4:262 info
+2162 4:269-4:273 info
+2086 4:322-4:324 info
+2086 4:337-4:339 info
+=== mixed 282|case.sh|all
+#!/bin/bash
+a | sed 's/a/b/' | sed 's/c/d/'; echo "$x" | sed 's/a/b/'; echo $x | sed "s/$a/b/"; x=$(echo $y | sed 's/a//g'); x=$(echo "$y" | cut -d: -f1); echo $x | wc -c; echo "$x" | tr a b; echo ${#x} | bc; echo "1+2" | bc; x=$(echo $x | awk '{print $1}'); awk "{print $1}"; awk '{print '$x'}'; sed 's/$x/b/'; grep '$x' a; perl -e '$x'; ssh h 'echo $x'; echo '$x'; bash -c 'echo $1' _ a; PS1='$x'; eval 'echo $x'; trap 'echo $x' EXIT; alias a='echo $x'; echo '`a`' '$(b)' '${c}'
+---
+2001 2:34-2:58 style
+2001 2:60-2:83 style
+2086 2:65-2:67 info
+2154 2:77-2:79 warning
+2001 2:89-2:111 style
+2154 2:94-2:96 warning
+2086 2:94-2:96 info
+2000 2:144-2:159 style
+2086 2:149-2:151 info
+2086 2:224-2:226 info
+2086 2:279-2:281 info
+2016 2:306-2:310 info
+2016 2:350-2:354 info
+2016 2:450-2:455 info
+2016 2:456-2:462 info
+2016 2:463-2:469 info
+=== mixed 283|case.sh|all
+#!/bin/bash
+x="$1"; if [ -z $x ]; then echo "a" && exit; fi; [ -d $x ] && rm -rf $x; test -f $x; [ $x ]; [[ $x ]]; [[ -f $x ]]; [ -f *.x ]; [ -f "$x"* ]; [ -n "$x"a ]; [ $# = 0 ]; [ $# -eq 0 ]; [ $? -ne 0 ]; [ "$#" == 1 ]; [ -t 1 ]; [ -t ]; [ ! $x ]; [ ! "$x" ]; [ "$x" ] && [ "$y" ] || a; [ 1 -eq $x ]; [ $x -eq "a" ]; [ "$x" -gt 1a ]; [ $x -ne $y ]; [ -v x ]; [ -v $x ]; [ -R x ]; [ -o a ]; [ a -ef b ]; [ -S a ]; [ -Z a ]
+---
+1073 2:222-2:222 error
+1019 2:227-2:227 error
+1072 2:228-2:228 error
+=== mixed 284|case.sh|all
+#!/bin/bash
+ls -l | grep x; ls | wc -l; ls $x | while read a; do b; done; for i in $(ls *.x); do a; done; x=$(ls); x=`ls -t | head -1`; ls | sort; ls -1 | xargs rm; find . | xargs rm; find . -print0 | xargs -0 rm; find . | while read f; do a; done; find . -name "*.x" | xargs -n 1 a; ps ax | grep [a]b; ps aux | grep a | awk '{print $2}'; pgrep a; kill `pidof a`; ps -ef | grep "$x" | grep -v grep
+---
+2010 2:1-2:3 warning
+2012 2:17-2:19 info
+2012 2:29-2:34 info
+2086 2:32-2:34 info
+2162 2:43-2:47 info
+2034 2:48-2:49 warning
+2034 2:63-2:66 warning
+2045 2:72-2:81 error
+2035 2:77-2:78 info
+2006 2:106-2:123 style
+2012 2:107-2:112 info
+2012 2:125-2:127 info
+2011 2:136-2:138 warning
+2038 2:154-2:160 warning
+2162 2:218-2:222 info
+2034 2:223-2:224 warning
+2038 2:238-2:256 warning
+2009 2:273-2:278 info
+2062 2:286-2:290 warning
+2009 2:292-2:298 info
+2046 2:342-2:351 warning
+2006 2:342-2:351 style
+2009 2:353-2:359 info
+=== mixed 285|case.sh|all
+#!/bin/bash
+[ -v a[1] ]
+---
+2208 2:6-2:10 error
+=== mixed 286|case.sh|all
+#!/bin/bash
+[ -v a[$i] ]
+---
+2208 2:6-2:11 error
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+=== mixed 287|case.sh|all
+#!/bin/bash
+[ -v a[@] ]
+---
+2208 2:6-2:10 error
+=== mixed 288|case.sh|all
+#!/bin/bash
+[ -v a ]
+---
+=== mixed 289|case.sh|all
+#!/bin/bash
+[ -v a* ]
+---
+2208 2:6-2:8 error
+=== mixed 290|case.sh|all
+#!/bin/bash
+[ -v a? ]
+---
+2208 2:6-2:8 error
+=== mixed 291|case.sh|all
+#!/bin/bash
+[ -v {a,b} ]
+---
+2200 2:6-2:11 warning
+=== mixed 292|case.sh|all
+#!/bin/bash
+[ -v "a[1]" ]
+---
+=== mixed 293|case.sh|all
+#!/bin/bash
+[ -v a"[1]" ]
+---
+=== mixed 294|case.sh|all
+#!/bin/bash
+[ ! -v a[1] ]
+---
+2208 2:8-2:12 error
+=== mixed 295|case.sh|all
+#!/bin/bash
+[ x = y -a -v a[1] ]
+---
+2050 2:5-2:6 warning
+2166 2:9-2:11 warning
+2208 2:15-2:19 error
+=== mixed 296|case.sh|all
+#!/bin/bash
+test -v a[1]
+---
+=== mixed 297|case.sh|all
+#!/bin/bash
+[[ -v a[1] ]]
+---
+=== mixed 298|case.sh|all
+#!/bin/bash
+[ -v 'a'[1] ]
+---
+2208 2:6-2:12 error
+=== mixed 299|case.sh|all
+#!/bin/bash
+[ -n a[1] ]
+---
+2070 2:6-2:10 error
+2144 2:6-2:10 error
+2157 2:6-2:7 error
+=== mixed 300|case.sh|all
+#!/bin/bash
+[ -v a[1 ]
+---
+=== mixed 301|case.sh|all
+#!/bin/bash
+[ -v a\[1\] ]
+---
+=== mixed 302|case.sh|all
+#!/bin/bash
+[ -v $a ]
+---
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+=== mixed 303|case.sh|all
+#!/bin/bash
+[ -v a[$i]b ]
+---
+2208 2:6-2:12 error
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+=== mixed 304|case.sh|all
+#!/bin/bash
+[ -v ${a}[1] ]
+---
+2208 2:6-2:13 error
+2154 2:6-2:10 warning
+2086 2:6-2:10 info
+=== mixed 305|case.sh|all
+#!/bin/bash
+if [ -v 'x' -o -v b[2] ]; then a; fi
+---
+2166 2:13-2:15 warning
+2208 2:19-2:23 error
+=== mixed 306|case.sh|all
+#!/bin/bash
+[ -v a[1] -a b ]
+---
+2208 2:6-2:10 error
+2166 2:11-2:13 warning
+2078 2:14-2:15 error
+=== mixed 307|case.sh|all
+#!/bin/bash
+[ -v `x`[1] ]
+---
+2208 2:6-2:12 error
+2046 2:6-2:9 warning
+2006 2:6-2:9 style
+=== mixed 308|case.sh|all
+#!/bin/bash
+[ -v [1] ]
+---
+2208 2:6-2:9 error
+=== mixed 309|case.sh|all
+#!/bin/bash
+[ -v a[i+1] ]
+---
+2208 2:6-2:12 error
+=== mixed 310|case.sh|all
+#!/bin/bash
+[ -v a[foo] ]
+---
+2208 2:6-2:12 error
+=== mixed 311|case.sh|all
+#!/bin/bash
+[ -v a[ ] ]
+---
+1070 2:11-2:11 error
+1140 2:11-2:11 error
+=== mixed 312|case.sh|all
+#!/bin/bash
+[ -v a[x y] ]
+---
+1073 2:1-2:1 error
+1072 2:10-2:10 error
+=== mixed 313|case.sh|all
+#!/bin/bash
+[ -v "a[$i]" ]
+---
+2154 2:9-2:11 warning
+=== mixed 314|case.sh|all
+#!/bin/bash
+[ -v a*[foo] ]
+---
+2208 2:6-2:13 error
+=== mixed 315|case.sh|all
+#!/bin/bash
+[ -n a[foo] ]
+---
+2070 2:6-2:12 error
+2144 2:6-2:12 error
+2157 2:6-2:7 error
+2102 2:7-2:12 info
+=== mixed 316|case.sh|all
+#!/bin/bash
+[ -v [foo] ]
+---
+2208 2:6-2:11 error
+=== mixed 317|case.sh|all
+#!/bin/bash
+[ -v b -a -v a[foo] ]
+---
+2166 2:8-2:10 warning
+2208 2:14-2:20 error
+=== mixed 318|case.sh|all
+#!/bin/bash
+[ ! -v a[foo] ]
+---
+2208 2:8-2:14 error
+=== mixed 319|case.sh|all
+#!/bin/bash
+[[ -v a[foo] ]]
+---
+=== mixed 320|case.sh|all
+#!/bin/bash
+[[ -v a[$i] ]]
+---
+2154 2:9-2:11 warning
+=== mixed 321|case.sh|all
+#!/bin/bash
+test -v a[$i]
+---
+2154 2:11-2:13 warning
+2086 2:11-2:13 info
+=== mixed 322|case.sh|all
+#!/bin/bash
+test -v a[foo]
+---
+2102 2:10-2:15 info
+=== mixed 323|case.sh|all
+#!/bin/bash
+[ -v x$j ]
+---
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+=== mixed 324|case.sh|all
+#!/bin/bash
+[ -v $k ]
+---
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+=== mixed 325|case.sh|all
+#!/bin/bash
+[ -v ${k}[1] ]
+---
+2208 2:6-2:13 error
+2154 2:6-2:10 warning
+2086 2:6-2:10 info
+=== mixed 326|case.sh|all
+#!/bin/bash
+[ -v a[$i] ]; echo "${a[1]}"
+---
+2208 2:6-2:11 error
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+=== mixed 327|case.sh|all
+#!/bin/bash
+[ -v a[1] ] && echo "$a"
+---
+2208 2:6-2:10 error
+=== mixed 328|case.sh|all
+#!/bin/bash
+[ -v a[]] ]
+---
+2208 2:6-2:10 error
+=== mixed 329|case.sh|all
+#!/bin/bash
+[ -v a[!] ]
+---
+2208 2:6-2:10 error
+=== mixed 330|case.sh|all
+#!/bin/bash
+[ -v a[$i$k] ]
+---
+2208 2:6-2:13 error
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+2154 2:10-2:12 warning
+2086 2:10-2:12 info
+=== mixed 331|case.sh|all
+#!/bin/bash
+[ -v a["$i"] ]
+---
+2208 2:6-2:13 error
+2154 2:9-2:11 warning
+=== mixed 332|case.sh|all
+#!/bin/bash
+[ -v a[$((i+1))] ]
+---
+2208 2:6-2:17 error
+2154 2:11-2:12 warning
+=== mixed 333|case.sh|all
+#!/bin/bash
+[ -v a[${i}] ]
+---
+2208 2:6-2:13 error
+2154 2:8-2:12 warning
+2086 2:8-2:12 info
+=== mixed 334|case.sh|all
+#!/bin/bash
+[ -v a[$(x)] ]
+---
+2208 2:6-2:13 error
+2046 2:8-2:12 warning
+=== mixed 335|case.sh|all
+#!/bin/bash
+[ -v $a[$i] ]
+---
+1087 2:6-2:6 error
+2208 2:6-2:12 error
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+=== mixed 336|case.sh|all
+#!/bin/bash
+a=1; [ -v a[$i] ]
+---
+2208 2:11-2:16 error
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== mixed 337|case.sh|all
+#!/bin/bash
+a=1; [ -v "a"[1] ]
+---
+2208 2:11-2:17 error
+=== mixed 338|case.sh|all
+#!/bin/bash
+[ -v a"b"[$i] ]
+---
+2208 2:6-2:14 error
+2154 2:11-2:13 warning
+2086 2:11-2:13 info
+=== mixed 339|case.sh|all
+#!/bin/bash
+[[ -v a[$i] ]] && echo "$a"
+---
+2154 2:9-2:11 warning
+=== mixed 340|case.sh|all
+#!/bin/bash
+[ -v "$x" ] && echo "$x"
+---
+2154 2:7-2:9 warning
+=== mixed 341|case.sh|all
+#!/bin/bash
+test -v "$x" && echo "$x"
+---
+2154 2:10-2:12 warning
+=== mixed 342|case.sh|all
+#!/bin/bash
+[[ -v $x ]] && echo "$x"
+---
+2154 2:7-2:9 warning
+=== mixed 343|case.sh|all
+#!/bin/bash
+[[ -v "$x" && -n "$x" ]]
+---
+=== mixed 344|case.sh|all
+#!/bin/bash
+printf -v a[foo] x
+---
+2102 2:12-2:17 info
+=== mixed 345|case.sh|all
+#!/bin/bash
+[ -v a$x[1] ]; echo "$a"
+---
+2208 2:6-2:12 error
+1087 2:7-2:7 error
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+2154 2:22-2:24 warning
+=== mixed 346|case.sh|all
+#!/bin/bash
+[ -v a${x}[1] ]; a=1
+---
+2208 2:6-2:14 error
+2154 2:7-2:11 warning
+2086 2:7-2:11 info
+2034 2:18-2:19 warning
+=== mixed 347|case.sh|all
+#!/bin/bash
+#!/bin/sh
+[ -v a[1] ]
+---
+2208 3:6-3:10 error
+=== mixed 348|case.sh|all
+#!/bin/bash
+[ -v ab[$i] ]; echo "$ab"
+---
+2208 2:6-2:12 error
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+=== mixed 349|case.sh|all
+#!/bin/bash
+[ -v a[1] -o -v "b[1]" ]
+---
+2208 2:6-2:10 error
+2166 2:11-2:13 warning
+=== mixed 350|case.sh|all
+#!/bin/bash
+[ -v a? ]; echo $a
+---
+2208 2:6-2:8 error
+2154 2:17-2:19 warning
+2086 2:17-2:19 info
+=== mixed 351|case.sh|all
+#!/bin/bash
+a=1; [ -v "a[1]" ]
+---
+=== mixed 352|case.sh|all
+#!/bin/bash
+a=1; [ -v "a[$x]" ]
+---
+2154 2:14-2:16 warning
+=== mixed 353|case.sh|all
+#!/bin/bash
+a=1; [ -v "a["$x"]" ]
+---
+2027 2:15-2:17 warning
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+=== mixed 354|case.sh|all
+#!/bin/bash
+a=1; [ -v 'a'[$x] ]
+---
+2208 2:11-2:18 error
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+=== mixed 355|case.sh|all
+#!/bin/bash
+ab=1; [ -v a"b"[$x] ]
+---
+2208 2:12-2:20 error
+2154 2:17-2:19 warning
+2086 2:17-2:19 info
+=== mixed 356|case.sh|all
+#!/bin/bash
+ab=1; [ -v "ab" ]
+---
+=== mixed 357|case.sh|all
+#!/bin/bash
+ab=1; [ -v 'ab' ]
+---
+=== mixed 358|case.sh|all
+#!/bin/bash
+ab=1; [ -v a'b' ]
+---
+=== mixed 359|case.sh|all
+#!/bin/bash
+ab=1; [ -v "a"'b'[2] ]
+---
+2208 2:12-2:21 error
+=== mixed 360|case.sh|all
+#!/bin/bash
+ab=1; [[ -v "a"'b'[2] ]]
+---
+=== mixed 361|case.sh|all
+#!/bin/bash
+ab=1; [[ -v "ab[$x]" ]]
+---
+2154 2:17-2:19 warning
+=== mixed 362|case.sh|all
+#!/bin/bash
+ab=1; [ -v \ab ]
+---
+1001 2:12-2:12 info
+=== mixed 363|case.sh|all
+#!/bin/bash
+ab=1; [ -v \ab[$x] ]
+---
+2208 2:12-2:19 error
+1001 2:12-2:12 info
+2154 2:16-2:18 warning
+2086 2:16-2:18 info
+=== mixed 364|case.sh|all
+#!/bin/bash
+ab=1; [ -v ab$x ]
+---
+2034 2:1-2:3 warning
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== mixed 365|case.sh|all
+#!/bin/bash
+ab=1; [ -v ab$x[1] ]
+---
+2034 2:1-2:3 warning
+2208 2:12-2:19 error
+1087 2:14-2:14 error
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== mixed 366|case.sh|all
+#!/bin/bash
+run ls; [ $status -eq 0 ]
+---
+2086 2:11-2:18 info
+=== mixed 367|case.sh|all
+#!/bin/bash
+#!/bin/sh
+run ls; [ $status -eq 0 ]
+---
+2086 3:11-3:18 info
+=== mixed 368|case.sh|all
+#!/bin/bash
+#!/usr/bin/env bats
+run ls; [ $status -eq 0 ]
+---
+2086 3:11-3:18 info
+=== mixed 369|case.sh|all
+#!/bin/bash
+run ls; echo $output
+---
+2086 2:14-2:21 info
+=== mixed 370|case.sh|all
+#!/bin/bash
+run ls; echo $lines
+---
+2128 2:14-2:20 warning
+2086 2:14-2:20 info
+=== mixed 371|case.sh|all
+#!/bin/bash
+f() { run ls; }; echo $status
+---
+2086 2:23-2:30 info
+=== mixed 372|case.sh|all
+#!/bin/bash
+run ls
+echo $status
+---
+2086 3:6-3:13 info
+=== mixed 373|case.sh|all
+#!/bin/bash
+echo $status
+---
+2154 2:6-2:13 warning
+2086 2:6-2:13 info
+=== mixed 374|case.sh|all
+#!/bin/bash
+@test "a" {
+run ls
+echo $status
+}
+---
+=== mixed 375|case.sh|all
+#!/bin/bash
+@test "a" {
+run ls
+}
+echo $status
+---
+2030 2:1-4:2 info
+2031 5:6-5:13 info
+=== mixed 376|case.sh|all
+#!/bin/bash
+@test "a" { echo $status; }
+---
+=== mixed 377|case.sh|all
+#!/bin/bash
+@test "a" { run ls; status=$x; echo $status; }
+---
+2154 2:28-2:30 warning
+2086 2:37-2:44 info
+=== mixed 378|case.sh|all
+#!/bin/bash
+@test "a" { run ls; echo $output ${lines[0]}; }
+---
+2086 2:26-2:33 info
+2086 2:34-2:45 info
+=== mixed 379|case.sh|all
+#!/bin/bash
+#!/usr/bin/env bats
+echo $status
+---
+2154 3:6-3:13 warning
+2086 3:6-3:13 info
+=== mixed 380|case.sh|all
+#!/bin/bash
+#!/usr/bin/env bats
+f() { run ls; echo $status; }
+---
+2086 3:20-3:27 info
+=== mixed 381|case.sh|all
+#!/bin/bash
+#!/usr/bin/env bats
+@test "a" { echo $status; }
+f() { echo $status; }
+---
+=== mixed 382|case.sh|all
+#!/bin/bash
+#!/usr/bin/env bats
+@test "a" { echo $status; }
+echo $status
+---
+2030 3:1-3:28 info
+2031 4:6-4:13 info
+=== mixed 383|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+echo "$status"
+---
+2030 2:1-2:17 info
+2031 3:7-3:14 info
+=== mixed 384|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+echo "$output"
+---
+2030 2:1-2:17 info
+2031 3:7-3:14 info
+=== mixed 385|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+echo "$lines"
+---
+2030 2:1-2:17 info
+2128 3:7-3:13 warning
+2031 3:7-3:13 info
+=== mixed 386|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+echo "${lines[1]}"
+---
+2030 2:1-2:17 info
+2031 3:7-3:18 info
+=== mixed 387|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+echo "$stderr"
+---
+2030 2:1-2:17 info
+2031 3:7-3:14 info
+=== mixed 388|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+echo "$stderr_lines"
+---
+2030 2:1-2:17 info
+2128 3:7-3:20 warning
+2031 3:7-3:20 info
+=== mixed 389|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+@test "b" { y; }
+echo "$status"
+---
+2030 3:1-3:17 info
+2031 4:7-4:14 info
+=== mixed 390|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+f() { echo "$status"; }
+---
+=== mixed 391|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+f() { run x; echo "$status"; }
+---
+=== mixed 392|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+run ls
+echo "$status"
+---
+=== mixed 393|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+( echo "$status" )
+---
+2030 2:1-2:17 info
+2031 3:9-3:16 info
+=== mixed 394|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+status=1
+echo "$status"
+---
+=== mixed 395|case.sh|all
+#!/bin/bash
+echo "$status"
+@test "a" { x; }
+---
+=== mixed 396|case.sh|all
+#!/bin/bash
+@test "a" { status=1; }
+echo "$status"
+---
+2030 2:1-2:24 info
+2031 3:7-3:14 info
+=== mixed 397|case.sh|all
+#!/bin/bash
+@test "a" { run x; }
+echo "$status"
+---
+2030 2:1-2:21 info
+2031 3:7-3:14 info
+=== mixed 398|case.sh|all
+#!/bin/bash
+@test "a" { x; }
+echo "$BATS_TEST_NAME"
+---
+=== mixed 399|case.sh|all
+#!/bin/bash
+@test "a" { v=1; }
+echo "$v"
+---
+2030 2:13-2:14 info
+2031 3:7-3:9 info
+=== mixed 400|case.sh|all
+#!/bin/bash
+( run ls ); echo "$status"
+---
+2030 2:3-2:9 info
+2031 2:19-2:26 info
+=== mixed 401|case.sh|all
+#!/bin/bash
+( run ls ); echo "$output"
+---
+2030 2:3-2:9 info
+2031 2:19-2:26 info
+=== mixed 402|case.sh|all
+#!/bin/bash
+( run ls ); echo "$lines"
+---
+2030 2:3-2:9 info
+2128 2:19-2:25 warning
+2031 2:19-2:25 info
+=== mixed 403|case.sh|all
+#!/bin/bash
+( run ls ); echo "$stderr"
+---
+2154 2:19-2:26 warning
+=== mixed 404|case.sh|all
+#!/bin/bash
+( run --separate-stderr ls ); echo "$stderr_lines"
+---
+2030 2:3-2:27 info
+2128 2:37-2:50 warning
+2031 2:37-2:50 info
+=== mixed 405|case.sh|all
+#!/bin/bash
+run --separate-stderr ls; echo "$stderr_lines"
+---
+2128 2:33-2:46 warning
+=== mixed 406|case.sh|all
+#!/bin/bash
+run ls | cat; echo "$status"
+---
+2030 2:1-2:7 info
+2031 2:21-2:28 info
+=== mixed 407|case.sh|all
+#!/bin/bash
+@test "a" { ( run ls ); echo "$status"; }
+---
+2030 2:15-2:21 info
+2031 2:31-2:38 info
+=== mixed 408|case.sh|all
+#!/bin/bash
+@test "a" { run ls | cat; echo "$status"; }
+---
+2030 2:13-2:19 info
+2031 2:33-2:40 info
+=== mixed 409|case.sh|all
+#!/bin/bash
+@test "a" { run ls; ( run x ); echo "$status"; }
+---
+2030 2:23-2:28 info
+2031 2:38-2:45 info
+=== mixed 410|case.sh|all
+#!/bin/bash
+( command run ls ); echo "$status"
+---
+2154 2:27-2:34 warning
+=== mixed 411|case.sh|all
+#!/bin/bash
+@test "a" { ( status=1 ); echo "$status"; }
+---
+2030 2:15-2:21 info
+2031 2:33-2:40 info
+=== mixed 412|case.sh|all
+#!/bin/bash
+status=1; ( run ls ); echo "$status"
+---
+2030 2:13-2:19 info
+2031 2:29-2:36 info
+=== mixed 413|case.sh|all
+#!/bin/bash
+( run ); echo "$status"
+---
+2030 2:3-2:6 info
+2031 2:16-2:23 info
+=== mixed 414|case.sh|all
+#!/bin/bash
+[ -R a ]
+---
+2154 2:6-2:7 warning
+=== mixed 415|case.sh|all
+#!/bin/bash
+[ -R a[1] ]
+---
+2144 2:6-2:10 error
+2154 2:6-2:10 warning
+=== mixed 416|case.sh|all
+#!/bin/bash
+[ -R "a" ]
+---
+2154 2:6-2:9 warning
+=== mixed 417|case.sh|all
+#!/bin/bash
+[ -R $a ]
+---
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+=== mixed 418|case.sh|all
+#!/bin/bash
+[ -R "$a" ]
+---
+2154 2:7-2:9 warning
+=== mixed 419|case.sh|all
+#!/bin/bash
+[[ -R a ]]
+---
+2154 2:7-2:8 warning
+=== mixed 420|case.sh|all
+#!/bin/bash
+[[ -R a[1] ]]
+---
+2144 2:7-2:11 error
+2154 2:7-2:11 warning
+=== mixed 421|case.sh|all
+#!/bin/bash
+[[ -R "$a" ]]
+---
+2154 2:8-2:10 warning
+=== mixed 422|case.sh|all
+#!/bin/bash
+a=1; [ -R a ]
+---
+=== mixed 423|case.sh|all
+#!/bin/bash
+a=1; [[ -R a ]]
+---
+=== mixed 424|case.sh|all
+#!/bin/bash
+[ ! -R a ]
+---
+2154 2:8-2:9 warning
+=== mixed 425|case.sh|all
+#!/bin/bash
+[ -R a ] && echo "$a"
+---
+2154 2:6-2:7 warning
+=== mixed 426|case.sh|all
+#!/bin/bash
+test -R a
+---
+=== mixed 427|case.sh|all
+#!/bin/bash
+[ -R a.b ]
+---
+=== mixed 428|case.sh|all
+#!/bin/bash
+[ -v +(a) ]
+---
+2208 2:6-2:10 error
+=== mixed 429|case.sh|all
+#!/bin/bash
+[ -v a@(b) ]
+---
+2208 2:6-2:11 error
+=== mixed 430|case.sh|all
+#!/bin/bash
+[ -v !(a) ]
+---
+2208 2:6-2:10 error
+=== mixed 431|case.sh|all
+#!/bin/bash
+[ -R a* ]
+---
+2144 2:6-2:8 error

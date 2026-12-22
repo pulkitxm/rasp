@@ -4598,6 +4598,7 @@ dependencies = [
  "rasp-oxlint",
  "rasp-ruby",
  "rasp-rustfmt",
+ "rasp-shell",
  "rasp-swift",
  "rasp-write",
  "rayon",
@@ -5020,6 +5021,15 @@ dependencies = [
  "unicode-properties",
  "unicode-segmentation",
  "unicode-width 0.1.14",
+]
+
+[[package]]
+name = "rasp-shell"
+version = "0.1.5"
+dependencies = [
+ "regex",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

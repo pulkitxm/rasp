@@ -8,7 +8,7 @@ use rasp_ci::shell::{Issue, Script};
 
 use super::Found;
 use super::lint_cache::Linted;
-use super::shell_scripts::Shellcheck;
+use super::shell_scripts;
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_workflow(path: &Path) -> bool {
@@ -43,24 +43,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .iter()
         .map(|workflow| workflow.analysis.scripts())
         .collect();
-    let shellcheck = Shellcheck {
-        linter: "actionlint",
-        root,
-        follow_sources: true,
-    };
     let paths: Vec<String> = workflows
         .iter()
         .map(|workflow| workflow.path.clone())
         .collect();
-    let checked = shellcheck.check_files(&paths, &scripts);
+    let (issues, failed) = shell_scripts::check(&paths, &scripts, Some(root));
     Ok(Linted {
         found: workflows
             .into_iter()
-            .zip(checked.issues)
+            .zip(issues)
             .flat_map(|(workflow, issues)| found(workflow, &issues))
             .collect(),
-        failed: checked.failed,
-        unchecked: checked.unchecked,
+        failed,
         ..Linted::default()
     })
 }

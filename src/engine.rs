@@ -119,11 +119,9 @@ pub(crate) struct ToolFailure {
 impl ToolFailure {
     pub(crate) fn new(tool: &str, error: &anyhow::Error) -> Self {
         let missing = error.downcast_ref::<crate::tools::managed::NotInstalled>();
-        let helper = error.downcast_ref::<crate::tools::ScriptsUnchecked>();
         Self {
             tool: missing
                 .map(|missing| missing.tool)
-                .or_else(|| helper.map(|helper| helper.tool))
                 .unwrap_or(tool)
                 .to_owned(),
             problem: if missing.is_some() {

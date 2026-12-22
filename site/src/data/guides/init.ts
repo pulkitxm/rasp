@@ -84,7 +84,7 @@ const guide: CommandGuide = {
               "Never download. A tool that is not installed yet fails with an error that names it.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK` and the other `RASP_<TOOL>` variables",
+              "`RASP_MAGO`, `RASP_LYCHEE` and the other `RASP_<TOOL>` variables",
               "Use this local binary instead of the managed one. rasp also tells you to set it when a tool has no official build for your platform.",
             ],
           ],
@@ -97,7 +97,7 @@ const guide: CommandGuide = {
         "Plain init in a repository with a shell script, a SQL file and a README prints one line per tool:",
         {
           lang: "output",
-          code: "sql: uses sqruff, compiled into rasp\nshell: shfmt 3.15.0 at ~/.cache/rasp/tools/shfmt-3.15.0/shfmt\nshell: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: lychee 0.24.2 at ~/.cache/rasp/tools/lychee-0.24.2/lychee",
+          code: "sql: uses sqruff, compiled into rasp\nshell: uses a shell formatter and linter built into rasp\nmarkdown: lychee 0.24.2 at ~/.cache/rasp/tools/lychee-0.24.2/lychee",
         },
         "In a project with nothing that needs a tool it prints:",
         {

@@ -1,60 +1,31 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, docker, links, shell};
+use super::{Found, Linter, links};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
     tools: Vec<&'static Tool>,
     configs: &'static [&'static str],
-    home_configs: &'static [&'static str],
     env_prefixes: &'static [&'static str],
-    whole_run: bool,
 }
 
 fn policy(linter: Linter) -> Option<Policy> {
     match linter {
-        Linter::Shellcheck => Some(Policy {
-            tools: vec![&shell::SHELLCHECK],
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
-            env_prefixes: &["SHELLCHECK_"],
-            whole_run: true,
-        }),
-        Linter::Hadolint => Some(Policy {
-            tools: vec![&shell::SHELLCHECK],
-            configs: &[],
-            home_configs: &[],
-            env_prefixes: &["HADOLINT_", "SHELLCHECK_"],
-            whole_run: false,
-        }),
         Linter::Ktlint => Some(Policy {
             tools: Vec::new(),
             configs: &[".editorconfig"],
-            home_configs: &[],
             env_prefixes: &[],
-            whole_run: false,
-        }),
-        Linter::Actionlint => Some(Policy {
-            tools: vec![&shell::SHELLCHECK],
-            configs: &[],
-            home_configs: &[],
-            env_prefixes: &["SHELLCHECK_"],
-            whole_run: true,
         }),
         Linter::Lychee => Some(Policy {
             tools: vec![&links::LYCHEE],
             configs: &["lychee.toml", ".lycheeignore"],
-            home_configs: &[],
             env_prefixes: &["LYCHEE_"],
-            whole_run: false,
         }),
         _ => None,
     }
@@ -102,7 +73,6 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
-    pub(crate) unchecked: Option<anyhow::Error>,
 }
 
 impl From<Vec<Found>> for Linted {
@@ -190,7 +160,7 @@ pub(crate) fn prepare(
     let Some(policy) = policy(linter) else {
         return Prepared::uncached(files);
     };
-    let Some(namespace) = namespace(root, linter, &policy, &files, settings) else {
+    let Some(namespace) = namespace(linter, &policy, &files, settings) else {
         return Prepared::uncached(files);
     };
     let results = ResultCache::open(root, &format!("lint-{}", linter.tool()), namespace);
@@ -216,10 +186,6 @@ pub(crate) fn prepare(
             Lookup::Miss(None) => misses.push(file.clone()),
         }
     }
-    if policy.whole_run && !misses.is_empty() {
-        hits.clear();
-        misses = files;
-    }
     Prepared {
         hits,
         misses,
@@ -229,71 +195,12 @@ pub(crate) fn prepare(
     }
 }
 
-fn namespace(
-    root: &Path,
-    linter: Linter,
-    policy: &Policy,
-    files: &[PathBuf],
-    settings: &str,
-) -> Option<u128> {
+fn namespace(linter: Linter, policy: &Policy, files: &[PathBuf], settings: &str) -> Option<u128> {
     let mut key = Key::new(settings.to_owned());
     for tool in &policy.tools {
         key.tool(tool)?;
     }
     key.ancestors(files, policy.configs)?;
-    key.home(policy.home_configs);
-    if policy.whole_run {
-        key.files(files.iter().cloned());
-    }
-    if linter == Linter::Actionlint {
-        key.files(local_references(root, files));
-        key.files(
-            ["actionlint.yaml", "actionlint.yml"]
-                .iter()
-                .map(|name| root.join(".github").join(name)),
-        );
-    }
-    if linter == Linter::Hadolint {
-        key.files(docker::config_file(root));
-    }
     key.env(policy.env_prefixes);
-    key.finish(&format!("lint-{}", linter.tool()), reads_outside_inputs)
-}
-
-fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with("shellcheckrc"))
-        && String::from_utf8_lossy(bytes).contains("external-sources")
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
-fn uses_pattern() -> Regex {
-    Regex::new(r##"uses:\s*['"]?(\./[^\s'"#]+)"##).expect("uses pattern compiles")
-}
-
-fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    static USES: LazyLock<Regex> = LazyLock::new(uses_pattern);
-    let mut found = Vec::new();
-    for file in files {
-        let Ok(text) = std::fs::read_to_string(file) else {
-            continue;
-        };
-        for capture in USES.captures_iter(&text) {
-            let Some(target) = capture.get(1) else {
-                continue;
-            };
-            let target = root.join(target.as_str());
-            found.extend(
-                ["action.yml", "action.yaml"]
-                    .iter()
-                    .map(|name| target.join(name)),
-            );
-            found.push(target);
-        }
-    }
-    found
+    Some(key.finish(&format!("lint-{}", linter.tool())))
 }

@@ -1,0 +1,1374 @@
+=== dotted names and let words 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let sz$d=$1+1
+---
+2034 2:5-2:14 warning
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+2086 2:10-2:12 info
+=== dotted names and let words 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let a$d=1 b=$x
+---
+2034 2:5-2:10 warning
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+2034 2:12-2:13 warning
+2154 2:13-2:15 warning
+=== dotted names and let words 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x=$1; let x+=$1; let $1; let "x=$1"; let x=a$1b
+---
+2086 2:49-2:51 info
+=== dotted names and let words 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+${.sh.version}; echo ${.sh.foo} ${bar.y} ${.x.y} ${a.b.c}
+---
+2086 2:22-2:32 info
+2154 2:33-2:41 warning
+2086 2:33-2:41 info
+2086 2:42-2:49 info
+2154 2:50-2:58 warning
+2086 2:50-2:58 info
+=== dotted names and let words 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+((.sh.version >= 1)); ((a.b > 1)); echo $((a.b)) $((.a))
+---
+=== dotted names and let words 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${foo@bar} ${foo@Q}
+---
+2154 2:6-2:16 warning
+2086 2:6-2:16 info
+2086 2:17-2:25 info
+=== dotted names and let words 7|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+for i in "${!s.h[@]}" "${n.x[@]}" "${d.l1["$a"]}" "${d.n}"; do :; done
+---
+2034 2:1-2:4 warning
+2154 2:11-2:21 warning
+2154 2:24-2:33 warning
+2154 2:36-2:49 warning
+=== dotted names and let words 8|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+: ${.foo:=B} ${a.b:=C}
+---
+2086 2:3-2:13 info
+2154 2:14-2:23 warning
+2086 2:14-2:23 info
+=== dotted names and let words 9|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x=1$a
+---
+2034 2:6-2:7 warning
+2154 2:8-2:10 warning
+=== dotted names and let words 10|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x=$a+$b c$d
+---
+2034 2:6-2:7 warning
+2154 2:7-2:9 warning
+2154 2:10-2:12 warning
+2034 2:13-2:16 warning
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== dotted names and let words 11|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x=a.b+$c
+---
+2034 2:5-2:13 warning
+2154 2:11-2:13 warning
+2086 2:11-2:13 info
+=== dotted names and let words 12|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let $a=$b $c+=1 ${d}e=1
+---
+2154 2:5-2:7 warning
+2154 2:8-2:10 warning
+2154 2:11-2:13 warning
+2154 2:17-2:21 warning
+=== dotted names and let words 13|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x=f$a y=1 z=$b
+---
+2034 2:5-2:10 warning
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+2034 2:12-2:13 warning
+2034 2:16-2:17 warning
+2154 2:17-2:19 warning
+=== dotted names and let words 14|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "x=$a$b" 'y=1' "z$c=1"
+---
+2034 2:5-2:14 warning
+2154 2:8-2:10 warning
+2154 2:10-2:12 warning
+2034 2:14-2:20 warning
+2034 2:20-2:27 warning
+2154 2:22-2:24 warning
+=== dotted names and let words 15|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 1=$b; let x==$c; let x=1.5; let =$d; let -x=$e; let x-$f
+---
+2154 2:7-2:9 warning
+2154 2:18-2:20 warning
+2154 2:38-2:40 warning
+2086 2:38-2:40 info
+2154 2:49-2:51 warning
+2154 2:59-2:61 warning
+=== dotted names and let words 16|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; echo ${x.y}; y.z=1; echo $y
+---
+2154 2:31-2:33 warning
+2086 2:31-2:33 info
+=== dotted names and let words 17|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x.y=1; echo ${x.y} ${x}
+---
+2154 2:13-2:19 warning
+2086 2:13-2:19 info
+2086 2:20-2:24 info
+=== dotted names and let words 18|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${x[1].y} "${x.y[1]}" ${#x.y} ${x.y:-1} ${x.y#a} ${!x.y}
+---
+2154 2:6-2:15 warning
+2086 2:6-2:15 info
+2086 2:36-2:45 info
+2086 2:46-2:54 info
+2086 2:55-2:62 info
+=== dotted names and let words 19|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+local a-b=1; local c.d=1; local e+f=1; local g:h; local i/j=1; local k=1
+---
+2034 2:70-2:71 warning
+=== dotted names and let words 20|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+f() { local no-rm=false; local a-b; local a-b=$1; }
+---
+2086 2:47-2:49 info
+=== dotted names and let words 21|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${foo@a} ${foo@Qx} ${foo@}
+---
+2154 2:6-2:14 warning
+2086 2:6-2:14 info
+2086 2:15-2:24 info
+2086 2:25-2:32 info
+=== dotted names and let words 22|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+: ${.foo:=B} ${a.b:=C} ${a[1]:=2} ${a.b=1} ${a-b} ${a:=1}
+---
+2086 2:3-2:13 info
+2086 2:14-2:23 info
+2086 2:24-2:34 info
+2086 2:35-2:43 info
+2086 2:44-2:50 info
+2223 2:51-2:58 info
+=== dotted names and let words 23|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x=a5$b
+---
+2034 2:5-2:11 warning
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+=== dotted names and let words 24|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x=a$(b)$c; let x=a$((1))$c
+---
+2154 2:12-2:14 warning
+2086 2:12-2:14 info
+2034 2:20-2:31 warning
+2086 2:29-2:31 info
+=== dotted names and let words 25|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x=a[1]$b; let x=a[b$c]; let x=a[b.c]$d; let x[a$b]=1
+---
+2154 2:11-2:13 warning
+2086 2:11-2:13 info
+2154 2:24-2:26 warning
+2086 2:24-2:26 info
+2154 2:41-2:43 warning
+2086 2:41-2:43 info
+2034 2:49-2:57 warning
+2086 2:52-2:54 info
+=== typeset options 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -Z2 m; m=1
+---
+2034 2:16-2:17 warning
+=== typeset options 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -Z2 m
+---
+2034 2:13-2:14 warning
+=== typeset options 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -Z 2 m
+---
+2034 2:14-2:15 warning
+=== typeset options 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -L70 VAR=var
+---
+2034 2:14-2:17 warning
+=== typeset options 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -L-5 buf="A"
+---
+2034 2:14-2:17 warning
+=== typeset options 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+(typeset -L-5 buf="A" 2>/dev/null)
+---
+2034 2:15-2:18 warning
+=== typeset options 7|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -T Pt_t=( a=1 )
+---
+2034 2:12-2:16 warning
+=== typeset options 8|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -T Pt_t=(
+	float -h 'x' x=1
+	len() { print -r $((_.x)); }
+)
+---
+=== typeset options 9|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset groupDB="" userDB=""; typeset -l -L1 DBPick=""
+---
+2034 2:9-2:16 warning
+2034 2:20-2:26 warning
+2034 2:46-2:52 warning
+=== typeset options 10|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+fred[66]=88
+---
+2034 2:1-2:9 warning
+=== typeset options 11|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+r=readonly u=Uppercase l=Lowercase i=22 i8=10 L=abc L5=def uL5=abcdef xi=20
+x=export t=tagged H=hostname LZ5=026 RZ5=026 Z5=123 lR5=ABcdef R5=def n=l
+for option in u l i i8 L L5 LZ5 RZ5 Z5 r x H t R5 uL5 lR5 xi n
+do typeset -$option $option; done
+(r=newval) 2> /dev/null && err_exit readonly attribute fails
+---
+2034 2:12-2:13 warning
+2034 2:24-2:25 warning
+2034 2:36-2:37 warning
+2034 2:41-2:43 warning
+2034 2:47-2:48 warning
+2034 2:53-2:55 warning
+2034 2:60-2:63 warning
+2034 2:71-2:73 warning
+2034 3:1-3:2 warning
+2034 3:10-3:11 warning
+2034 3:19-3:20 warning
+2034 3:30-3:33 warning
+2034 3:38-3:41 warning
+2034 3:46-3:48 warning
+2034 3:53-3:56 warning
+2034 3:64-3:66 warning
+2034 3:71-3:72 warning
+2034 6:2-6:3 warning
+=== typeset options 12|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+for o in u l; do typeset -$o $o; done; u=1; l=2
+---
+2034 2:40-2:41 warning
+2034 2:45-2:46 warning
+=== typeset options 13|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+u=1; typeset -$o $o
+---
+2034 2:1-2:2 warning
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+2086 2:18-2:20 info
+=== typeset options 14|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+u=1; typeset $o
+---
+2034 2:1-2:2 warning
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== typeset options 15|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+u=1; typeset -x $o
+---
+2034 2:1-2:2 warning
+2154 2:17-2:19 warning
+2086 2:17-2:19 info
+=== typeset options 16|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+u=1; export $o
+---
+2034 2:1-2:2 warning
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== typeset options 17|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+u=1; unset $o
+---
+2034 2:1-2:2 warning
+2154 2:12-2:14 warning
+2086 2:12-2:14 info
+=== typeset options 18|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+u=1; eval $o
+---
+2034 2:1-2:2 warning
+2154 2:11-2:13 warning
+2086 2:11-2:13 info
+=== typeset options 19|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+u=1; read $o
+---
+2034 2:1-2:2 warning
+2154 2:11-2:13 warning
+2086 2:11-2:13 info
+=== typeset options 20|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+printf '%..*s\n' : abc def; printf '%.*s\n' : abc def; printf '%..*s %s\n' : abc def
+---
+=== quoted let words 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z$c=1"
+---
+2034 2:5-2:12 warning
+2154 2:7-2:9 warning
+=== quoted let words 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z$c=1"␠
+---
+2034 2:5-2:13 warning
+2154 2:7-2:9 warning
+=== quoted let words 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z$c=1"; a
+---
+2034 2:5-2:12 warning
+2154 2:7-2:9 warning
+=== quoted let words 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z=$c"
+---
+2034 2:7-2:8 warning
+2154 2:8-2:10 warning
+=== quoted let words 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z = $c"
+---
+2034 2:8-2:9 warning
+2154 2:10-2:12 warning
+=== quoted let words 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z=1$c"
+---
+2034 2:7-2:8 warning
+2154 2:9-2:11 warning
+=== quoted let words 7|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z+=$c"
+---
+2154 2:9-2:11 warning
+=== quoted let words 8|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z=$c+y"
+---
+2034 2:7-2:8 warning
+2154 2:8-2:10 warning
+2154 2:11-2:12 warning
+=== quoted let words 9|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z=y+$c"
+---
+2034 2:7-2:8 warning
+2154 2:8-2:9 warning
+2154 2:10-2:12 warning
+=== quoted let words 10|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z=y"
+---
+2034 2:7-2:8 warning
+2154 2:8-2:9 warning
+=== quoted let words 11|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z=y+x"
+---
+2034 2:7-2:8 warning
+2154 2:8-2:9 warning
+2154 2:10-2:11 warning
+=== quoted let words 12|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "$c=1"
+---
+2154 2:6-2:8 warning
+=== quoted let words 13|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "$c+=z"
+---
+2154 2:6-2:8 warning
+2154 2:10-2:11 warning
+=== quoted let words 14|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z$c+=1"
+---
+2034 2:5-2:13 warning
+2154 2:7-2:9 warning
+=== quoted let words 15|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z=y$c"
+---
+2034 2:5-2:12 warning
+2154 2:9-2:11 warning
+=== quoted let words 16|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z$c"
+---
+2034 2:5-2:10 warning
+2154 2:7-2:9 warning
+=== quoted let words 17|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z$c++"
+---
+2034 2:5-2:12 warning
+2154 2:7-2:9 warning
+=== quoted let words 18|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "z++$c"
+---
+2034 2:5-2:12 warning
+2154 2:9-2:11 warning
+=== quoted let words 19|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "a=1,b=$c"
+---
+2034 2:7-2:8 warning
+2034 2:11-2:12 warning
+2154 2:12-2:14 warning
+=== quoted let words 20|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "a=1,b=2"
+---
+2034 2:7-2:8 warning
+2034 2:11-2:12 warning
+=== quoted let words 21|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 'a=1,b=2' 'z=y'
+---
+2034 2:5-2:15 warning
+2034 2:17-2:18 warning
+2154 2:18-2:19 warning
+=== quoted let words 22|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "x=$a$b" "z$c=1"
+---
+2034 2:5-2:14 warning
+2154 2:8-2:10 warning
+2154 2:10-2:12 warning
+2034 2:14-2:21 warning
+2154 2:16-2:18 warning
+=== quoted let words 23|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "x"="y"
+---
+2034 2:5-2:12 warning
+=== quoted let words 24|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "x"=y
+---
+2154 2:9-2:10 warning
+=== quoted let words 25|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 'x=$y'
+---
+2034 2:7-2:8 warning
+2154 2:8-2:10 warning
+=== quoted let words 26|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 'x=${y}+${z[1]}'
+---
+2034 2:7-2:8 warning
+2154 2:8-2:12 warning
+2154 2:13-2:20 warning
+=== quoted let words 27|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 'x=$1'
+---
+2034 2:7-2:8 warning
+=== quoted let words 28|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 'x+=1 , y=x++'
+---
+2034 2:14-2:15 warning
+=== quoted let words 29|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "x=y[1]"␠
+---
+2034 2:5-2:14 warning
+=== quoted let words 30|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 'x[1]=y[2]'
+---
+2034 2:10-2:11 warning
+2154 2:11-2:15 warning
+=== let and expansion operators 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${a.b:-C} "${a.c}"
+---
+2154 2:6-2:15 warning
+2086 2:6-2:15 info
+=== let and expansion operators 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${a.b:+C}
+---
+2154 2:6-2:15 warning
+2086 2:6-2:15 info
+=== let and expansion operators 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${a.b:=C} $a
+---
+2154 2:6-2:15 warning
+2086 2:6-2:15 info
+2086 2:16-2:18 info
+=== let and expansion operators 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${a.b=C} $a
+---
+2154 2:6-2:14 warning
+2086 2:6-2:14 info
+2086 2:15-2:17 info
+=== let and expansion operators 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${foo@a}
+---
+2154 2:6-2:14 warning
+2086 2:6-2:14 info
+=== let and expansion operators 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${foo@}
+---
+2154 2:6-2:13 warning
+2086 2:6-2:13 info
+=== let and expansion operators 7|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${foo@Qx}
+---
+2154 2:6-2:15 warning
+2086 2:6-2:15 info
+=== let and expansion operators 8|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+foo=1; echo ${foo@a} ${foo@A} ${foo@E} ${foo@K} ${foo@P} ${foo@Q} ${foo@L} ${foo@U} ${foo@u} ${foo@k}
+---
+=== let and expansion operators 9|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let -x=$e
+---
+2154 2:6-2:7 warning
+2154 2:8-2:10 warning
+=== let and expansion operators 10|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let -x+$e
+---
+2154 2:6-2:7 warning
+2154 2:8-2:10 warning
+=== let and expansion operators 11|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "x"+="$y"
+---
+2034 2:5-2:14 warning
+2154 2:11-2:13 warning
+=== let and expansion operators 12|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "x"=$y; let "x"+$y
+---
+2154 2:9-2:11 warning
+=== let and expansion operators 13|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 'x'$y
+---
+2034 2:5-2:10 warning
+2154 2:8-2:10 warning
+=== let and expansion operators 14|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+local e+f=1; local g=2
+---
+2034 2:20-2:21 warning
+=== let and expansion operators 15|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+local e+=1; local g+=$2
+---
+=== dotted defaults 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+echo ${a.b:+$x} ${a.b:+"$x"} "${a.b:-$x}" ${a.b:-${x}} ${a.b#$x} ${#a.b}
+---
+2154 2:6-2:16 warning
+2086 2:6-2:16 info
+2086 2:17-2:29 info
+2086 2:43-2:55 info
+2086 2:56-2:65 info
+=== dotted defaults 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; echo ${x:-1} ${x.y:-1} ${x.y+1} ${x[1]:+1} ${x[1].y:+2}
+---
+=== dotted defaults 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+local x=1; x.y=2; echo ${x.y+1}
+---
+=== dotted defaults 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "x"=1 y=2
+---
+2034 2:12-2:13 warning
+=== dotted defaults 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let "x"=1
+echo $x
+---
+2154 3:6-3:8 warning
+2086 3:6-3:8 info
+=== dotted defaults 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 'x'=1 'y'+=$z
+---
+2154 2:16-2:18 warning
+=== let words with dots 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x=1.5; let x=$b
+---
+2034 2:17-2:18 warning
+2154 2:18-2:20 warning
+=== let words with dots 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let 1=$b; let x=$c
+---
+2154 2:7-2:9 warning
+2034 2:16-2:17 warning
+2154 2:17-2:19 warning
+=== let words with dots 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x==$c; let x=$c
+---
+2154 2:8-2:10 warning
+=== let words with dots 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let =$d; let x=$e
+---
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+2034 2:15-2:16 warning
+2154 2:16-2:18 warning
+=== let words with dots 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let -x=$e; let x=$e
+---
+2154 2:8-2:10 warning
+=== let words with dots 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+let x-$f; let x=$e
+---
+2154 2:7-2:9 warning
+2154 2:17-2:19 warning
+=== prefixes and namerefs 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -Z2 m; x=1
+typeset -p m x
+---
+=== prefixes and namerefs 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; m=2; a=3; b=4; c=5
+typeset -pa; export; [[ $(typeset + a1[$i]) == '' ]]; typeset +p b; typeset -p "$c"
+---
+2034 2:1-2:2 warning
+2034 2:6-2:7 warning
+2034 2:11-2:12 warning
+2154 3:40-3:42 warning
+2086 3:40-3:42 info
+2034 3:66-3:67 warning
+=== prefixes and namerefs 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; echo "${!x*}"
+---
+2034 2:1-2:2 warning
+=== prefixes and namerefs 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; unset ${!x*}
+---
+2034 2:1-2:2 warning
+2086 2:12-2:18 info
+=== prefixes and namerefs 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; echo ${x//$'\t'}
+---
+=== prefixes and namerefs 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; . ./foo
+---
+2034 2:1-2:2 warning
+=== prefixes and namerefs 7|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; . "$foo"
+---
+2034 2:1-2:2 warning
+2154 2:9-2:13 warning
+=== prefixes and namerefs 8|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; . "${A:-${0%/*}/_common}"
+---
+2034 2:1-2:2 warning
+=== prefixes and namerefs 9|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; eval "$foo"
+---
+2034 2:1-2:2 warning
+2154 2:12-2:16 warning
+=== prefixes and namerefs 10|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; readonly $a=foo
+---
+2034 2:1-2:2 warning
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+=== prefixes and namerefs 11|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; typeset -n $a=x
+---
+2034 2:1-2:2 warning
+2154 2:17-2:19 warning
+2086 2:17-2:19 info
+=== prefixes and namerefs 12|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+a=x; x=1; typeset -n n=x; echo "$n"
+---
+2034 2:1-2:2 warning
+2034 2:6-2:7 warning
+=== prefixes and namerefs 13|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; typeset -n n=x
+---
+2034 2:1-2:2 warning
+2034 2:17-2:18 warning
+=== prefixes and namerefs 14|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; nameref n=x; echo "$n"
+---
+2034 2:1-2:2 warning
+2154 2:25-2:27 warning
+=== prefixes and namerefs 15|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; nameref $a
+---
+2034 2:1-2:2 warning
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== prefixes and namerefs 16|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(a=1 b=2); y=1; x.b=3
+---
+2034 2:1-2:2 warning
+2034 2:14-2:15 warning
+=== prefixes and namerefs 17|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+z=1; typeset -T Pt_t=( float x=1 y=2; ); Pt_t z
+---
+=== declared elements 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+nameref n=x; echo "$n"
+---
+2154 2:20-2:22 warning
+=== declared elements 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+nameref n=x
+---
+=== declared elements 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+nameref n; n=1
+---
+2034 2:12-2:13 warning
+=== declared elements 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+integer n=x; echo "$n"
+---
+2154 2:20-2:22 warning
+=== declared elements 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+float n=1; echo "$n"
+---
+2154 2:18-2:20 warning
+=== declared elements 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+integer n
+---
+=== declared elements 7|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+compound n=(a=1); echo "$n"
+---
+=== declared elements 8|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset + a[1]; typeset + a; typeset + b=1; typeset - c=1
+---
+2034 2:27-2:28 warning
+2034 2:40-2:41 warning
+2034 2:55-2:56 warning
+=== declared elements 9|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset + a[$i]; typeset -x a[$i]; typeset a[$i]=1; typeset -Z2 -- a[$i]
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2086 2:31-2:33 info
+2034 2:44-2:49 warning
+2086 2:70-2:72 info
+=== declared elements 10|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset a[$i]
+---
+2154 2:11-2:13 warning
+2086 2:11-2:13 info
+=== declared elements 11|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+unset ${!x*} ${!y@} ${!z}; echo ${!w*} ${!w@}
+---
+2086 2:7-2:13 info
+2086 2:14-2:20 info
+2154 2:21-2:26 warning
+2086 2:21-2:26 info
+2086 2:33-2:39 info
+2086 2:40-2:46 info
+=== declared elements 12|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; unset ${!x*}
+---
+2034 2:1-2:2 warning
+2086 2:12-2:18 info
+=== compound values 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(
+	a=1
+	b=$c
+	typeset d=2
+	d=3
+)
+---
+2034 2:1-2:2 warning
+2154 4:4-4:6 warning
+=== compound values 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=( a=1 b=(c=2 e=$f) )
+---
+2034 2:1-2:2 warning
+2154 2:18-2:20 warning
+=== compound values 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(
+	typeset -a a=(1 2)
+	integer i=3
+	float f=4
+	read z
+	echo $a $z
+)
+---
+2034 2:1-2:2 warning
+2154 7:7-7:9 warning
+2154 7:10-7:12 warning
+=== compound values 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset x=(
+	a=$q; b=$a
+)
+echo "$x"
+---
+=== compound values 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -C x=(a=1 b=$a c=$b)
+---
+2034 2:12-2:13 warning
+2154 2:21-2:23 warning
+2154 2:26-2:28 warning
+=== compound values 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+typeset -C x=(a=1; b=$a)
+---
+=== compound values 7|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(typeset a=1)
+---
+2034 2:1-2:2 warning
+=== compound values 8|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(typeset -i a=1; integer b=2)
+---
+=== compound values 9|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(
+	a=1
+	c="$a"
+	if true; then echo $c; fi
+)
+---
+=== compound values 10|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(
+	[a]=1
+	[b]=$c
+)
+---
+2034 2:1-2:2 warning
+2154 3:3-3:4 warning
+2154 4:3-4:4 warning
+2154 4:6-4:8 warning
+=== compound values 11|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(
+	[a]=(a=1 b=2)
+	[b]=(
+		typeset z=$c
+		y=1
+	)
+)
+---
+2034 2:1-2:2 warning
+2154 3:3-3:4 warning
+2154 4:3-4:4 warning
+2154 5:13-5:15 warning
+=== compound values 12|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x+=(
+	a=1
+	b=$c
+)
+---
+2154 4:4-4:6 warning
+=== compound values 13|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(	a=b
+)
+echo $a
+---
+2034 2:1-2:2 warning
+2154 4:6-4:8 warning
+2086 4:6-4:8 info
+=== compound values 14|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(
+	a
+	b=$c
+)
+---
+2034 2:1-2:2 warning
+2154 4:4-4:6 warning
+=== compound values 15|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=(
+	unset y
+	b=$c
+)
+---
+2034 2:1-2:2 warning
+2154 4:4-4:6 warning
+=== compound values 16|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+printf 'a' x=(a=$b)
+---
+=== exported settings 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+set -a; x=1
+---
+=== exported settings 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -a
+---
+=== exported settings 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -o allexport; y=2; z() { local w=1; }
+---
+=== exported settings 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set +a
+---
+2034 2:1-2:2 warning
+=== exported settings 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set +o allexport
+---
+2034 2:1-2:2 warning
+=== exported settings 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -ea
+---
+=== exported settings 7|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -e -a
+---
+=== exported settings 8|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -e -o allexport
+---
+=== exported settings 9|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -eo allexport
+---
+=== exported settings 10|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -- -a
+---
+2034 2:1-2:2 warning
+=== exported settings 11|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set a -a
+---
+=== exported settings 12|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -oallexport
+---
+=== exported settings 13|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; if a; then (set -a); fi
+---
+=== exported settings 14|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; f() { set -a; }
+---
+=== exported settings 15|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set "-a"
+---
+=== exported settings 16|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set $y -a
+---
+2154 2:10-2:12 warning
+2086 2:10-2:12 info
+=== exported settings 17|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -allexport
+---
+=== exported settings 18|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -o errexit -a
+---
+=== exported settings 19|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -o errexit -o allexport
+---
+=== exported settings 20|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; command set -a
+---
+=== exported settings 21|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; builtin set -a
+---
+=== exported settings 22|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; typeset -a a; for i in a b; do :; done; set -a
+---
+=== exported settings 23|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -A foo a
+---
+2034 2:1-2:2 warning
+=== exported settings 24|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -o allexport foo
+---
+=== exported settings 25|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set foo -o allexport
+---
+=== exported settings 26|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -euxo pipefail -a
+---
+=== exported settings 27|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -o pipefail allexport
+---
+=== exported settings 28|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -o
+---
+2034 2:1-2:2 warning
+=== exported settings 29|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+baz=1; baz+=foo true
+---
+=== exported settings 30|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+baz=1; baz+=foo
+---
+=== exported settings 31|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+baz+=foo true
+---
+2154 2:1-2:4 warning
+=== exported settings 32|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+baz=foo true; baz=1
+---
+2034 2:15-2:18 warning
+=== exported settings 33|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+baz=1; baz=$baz true
+---
+=== exported settings 34|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+baz=1; baz=2 true
+---
+2034 2:1-2:4 warning
+=== exported settings 35|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+baz=(1); baz+=(2) true
+---
+=== exported settings 36|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+baz=1; exec "$SHELL" "$0"; x=$baz
+---
+2034 2:28-2:29 warning
+=== exported settings 37|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set "allexport"
+---
+2034 2:1-2:2 warning
+=== exported settings 38|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -- allexport
+---
+2034 2:1-2:2 warning
+=== exported settings 39|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set +a -o allexport
+---
+=== exported settings 40|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -o "$y" -a
+---
+2154 2:14-2:16 warning
+=== exported settings 41|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set --all
+---
+2034 2:1-2:2 warning
+=== exported settings 42|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -"a"; sudo set -a
+---
+=== exported settings 43|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -"$y"a
+---
+2154 2:12-2:14 warning
+=== exported settings 44|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set +o -a
+---
+=== exported settings 45|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+x=1; set -x -- "-a"
+---
+2034 2:1-2:2 warning
+=== builtin and command 1|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command read x; command read y; echo $y
+---
+2154 2:38-2:40 warning
+2086 2:38-2:40 info
+=== builtin and command 2|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command read -r x y; echo $y $z
+---
+2154 2:27-2:29 warning
+2086 2:27-2:29 info
+2154 2:30-2:32 warning
+2086 2:30-2:32 info
+=== builtin and command 3|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+builtin read x
+---
+2034 2:14-2:15 warning
+=== builtin and command 4|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+builtin printf -v x y; command printf -v z a
+---
+2034 2:19-2:20 warning
+=== builtin and command 5|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+builtin mapfile x; command getopts ab z; command wait -p zz
+---
+2034 2:17-2:18 warning
+=== builtin and command 6|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command export x; x=1; command eval 'echo $y'; y=1
+---
+2034 2:19-2:20 warning
+2034 2:48-2:49 warning
+=== builtin and command 7|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command trap 'echo $x' EXIT; x=1
+---
+2034 2:30-2:31 warning
+=== builtin and command 8|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command alias foo='echo $x'; x=1
+---
+2034 2:30-2:31 warning
+=== builtin and command 9|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command declare x=1; builtin declare y=1; command local z=1; echo $q; command readonly q=1
+---
+2034 2:38-2:39 warning
+2154 2:67-2:69 warning
+2086 2:67-2:69 info
+=== builtin and command 10|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command unset x; x=1
+---
+2034 2:18-2:19 warning
+=== builtin and command 11|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command -p read x
+---
+=== builtin and command 12|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command -- read x
+---
+=== builtin and command 13|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+builtin declare -i x; command typeset -x z=1; command let v=1
+---
+2034 2:20-2:21 warning
+=== builtin and command 14|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+builtin local x=1 y; echo $y
+---
+2034 2:15-2:16 warning
+2086 2:27-2:29 info
+=== builtin and command 15|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+command export x=1 y; command export -p; command export "z=1"; echo $z
+---
+2154 2:69-2:71 warning
+2086 2:69-2:71 info
+=== builtin and command 16|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+exec read x; sudo read y; env read z
+---
+=== builtin and command 17|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+builtin declare "x=1" x$y
+---
+2154 2:24-2:26 warning
+2086 2:24-2:26 info
+=== builtin and command 18|case.ksh|2034,2086,2154,2223
+#!/bin/ksh
+builtin eval 'echo $x'; x=1; builtin trap 'echo $y' EXIT; y=1; builtin unset x
+---
+2034 2:25-2:26 warning
+2034 2:59-2:60 warning
+=== nested arrays and quoted sums 1|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+(x=0; a | while read e; do let "x += e"; done; y=$x)
+---
+2034 2:48-2:49 warning
+=== nested arrays and quoted sums 2|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+x=0; (let "x += e"); echo $x
+---
+2030 2:14-2:16 info
+2154 2:17-2:18 warning
+2031 2:27-2:29 info
+=== nested arrays and quoted sums 3|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+x=0; (let "x+=1"); echo $x
+---
+2030 2:13-2:15 info
+2031 2:25-2:27 info
+=== nested arrays and quoted sums 4|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+x=0; (let "x += 1" ); echo $x
+---
+2030 2:11-2:20 info
+2031 2:28-2:30 info
+=== nested arrays and quoted sums 5|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+x=0; (let x+=1); echo $x
+---
+2030 2:12-2:14 info
+2031 2:23-2:25 info
+=== nested arrays and quoted sums 6|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+x=0; (let x+=1 ); echo $x
+---
+2030 2:12-2:14 info
+2031 2:24-2:26 info
+=== nested arrays and quoted sums 7|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+(x=0); let "x += e"
+---
+2030 2:2-2:3 info
+2031 2:13-2:14 info
+2154 2:18-2:19 warning
+=== nested arrays and quoted sums 8|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+(x=0); let "x += e" y
+---
+2034 2:12-2:21 warning
+2154 2:21-2:22 warning
+=== nested arrays and quoted sums 9|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+typeset x=(
+	typeset -A h=(
+		[abcd]=( a=1 )
+	)
+)
+---
+2034 2:9-2:10 warning
+=== nested arrays and quoted sums 10|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+typeset -C x=(
+	typeset -A h=(
+		[abcd]=( a=1 )
+		[ab]=2
+	)
+)
+---
+2034 2:12-2:13 warning
+=== nested arrays and quoted sums 11|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+typeset -A h=( [abcd]=( [x]=1 ) [y]=2 )
+---
+2034 2:12-2:13 warning
+=== nested arrays and quoted sums 12|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+h=( [abcd]=( [x]=1 ) [y]=2 )
+---
+2034 2:1-2:2 warning
+2154 2:6-2:10 warning
+2154 2:23-2:24 warning
+=== nested arrays and quoted sums 13|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+x=( h=( [abcd]=1 ); typeset -A k=( [z]=1 ) )
+---
+=== nested arrays and quoted sums 14|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+h=( [abcd]=( [x+1]=1 [$y]=2 [z[1]]=3 [w++]=1 ) )
+---
+2034 2:1-2:2 warning
+2154 2:6-2:10 warning
+=== nested arrays and quoted sums 15|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+h=( [a]=1 ( [x]=1 ) [y]=2 )
+---
+2034 2:1-2:2 warning
+2154 2:6-2:7 warning
+2154 2:22-2:23 warning
+=== nested arrays and quoted sums 16|case.ksh|2030,2031,2034,2154,2190,2086,2178
+#!/bin/ksh
+typeset x=( h=( [abcd]=1 ) [z]=2 )
+---
+2034 2:9-2:10 warning
+2154 2:29-2:30 warning

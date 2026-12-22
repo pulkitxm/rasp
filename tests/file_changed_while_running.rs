@@ -35,18 +35,15 @@ fn text(output: &Output) -> String {
 fn fmt_leaves_a_file_saved_while_it_was_being_formatted() {
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
-    let path = project.path().join("a.sh");
-    std::fs::write(&path, "echo   a\n").unwrap();
-    let shfmt = tool(
+    let path = project.path().join("a.php");
+    std::fs::write(&path, "<?php\n\n$a   = 1;\n").unwrap();
+    let mago = tool(
         tools.path(),
-        "shfmt",
-        "cat > /dev/null\nprintf 'echo   a\\necho saved\\n' > a.sh\nprintf 'echo a\\n'",
+        "mago",
+        "cat > /dev/null\nprintf 'saved\\n' > a.php\nprintf 'formatted\\n'",
     );
-    let output = rasp(project.path(), &["fmt"], "RASP_SHFMT", &shfmt);
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
-        "echo   a\necho saved\n"
-    );
+    let output = rasp(project.path(), &["fmt"], "RASP_MAGO", &mago);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "saved\n");
     assert_eq!(output.status.code(), Some(2), "{}", text(&output));
     assert!(
         text(&output).contains("the file changed while rasp was running"),
@@ -59,28 +56,22 @@ fn fmt_leaves_a_file_saved_while_it_was_being_formatted() {
 fn lint_fix_leaves_a_file_saved_while_it_was_being_linted() {
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("main.c"),
+        "int main(void) { return 0; }\n",
+    )
+    .unwrap();
     let path = project.path().join("a.sh");
-    let source = "#!/bin/sh\necho $1\n";
-    let report = r#"{"comments":[{"file":"a.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"info","code":2086,"message":"quote","fix":{"replacements":[{"line":2,"column":6,"endLine":2,"endColumn":6,"replacement":"\""},{"line":2,"column":8,"endLine":2,"endColumn":8,"replacement":"\""}]}}]}"#;
     for (save, expected) in [
         ("", "#!/bin/sh\necho \"$1\"\n"),
         (
-            "[ -e \"$0.ran\" ] || printf '#!/bin/sh\\nset -eu\\necho $1\\n' > a.sh\n: > \"$0.ran\"\n",
-            "#!/bin/sh\nset -eu\necho $1\n",
+            "[ -e \"$0.ran\" ] || printf '#!/bin/sh\\necho $1 saved\\n' > a.sh\n: > \"$0.ran\"\n",
+            "#!/bin/sh\necho $1 saved\n",
         ),
     ] {
-        std::fs::write(&path, source).unwrap();
-        let shellcheck = tool(
-            tools.path(),
-            "shellcheck",
-            &format!("{save}cat <<'REPORT'\n{report}\nREPORT\nexit 1"),
-        );
-        let output = rasp(
-            project.path(),
-            &["lint", "--fix"],
-            "RASP_SHELLCHECK",
-            &shellcheck,
-        );
+        std::fs::write(&path, "#!/bin/sh\necho $1\n").unwrap();
+        let tidy = tool(tools.path(), "clang-tidy", save);
+        let output = rasp(project.path(), &["lint", "--fix"], "RASP_CLANG_TIDY", &tidy);
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             expected,

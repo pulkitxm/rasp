@@ -91,11 +91,9 @@ fn namespace(
 ) -> Option<u128> {
     let mut key = Key::new(format!("{formatter:?}\n{config:?}"));
     match formatter {
-        Formatter::Shfmt => {
-            key.tool(&tools::shell::SHFMT)?;
-            key.ancestors(files, &[".editorconfig"])?;
+        Formatter::Shfmt | Formatter::Gofmt | Formatter::Terraform | Formatter::Buf => {
+            return None;
         }
-        Formatter::Gofmt | Formatter::Terraform | Formatter::Buf => return None,
         Formatter::ClangFormat => {
             key.ancestors(
                 files,
@@ -158,5 +156,5 @@ fn namespace(
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
     }
-    key.finish(&name(formatter), |_, _| false)
+    Some(key.finish(&name(formatter)))
 }

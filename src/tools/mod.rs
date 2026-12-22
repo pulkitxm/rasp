@@ -130,24 +130,6 @@ impl std::fmt::Display for FileFailure {
 
 impl std::error::Error for FileFailure {}
 
-#[derive(Debug)]
-pub(crate) struct ScriptsUnchecked {
-    pub(crate) tool: &'static str,
-    linter: &'static str,
-}
-
-impl std::fmt::Display for ScriptsUnchecked {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} could not check the scripts that {} found",
-            self.tool, self.linter
-        )
-    }
-}
-
-impl std::error::Error for ScriptsUnchecked {}
-
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
     pub(crate) rule: String,
@@ -374,9 +356,7 @@ fn collect(
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
             Ok(Ok(linted)) => {
-                if let Some(ready) = prepared.remove(&linter)
-                    && linted.unchecked.is_none()
-                {
+                if let Some(ready) = prepared.remove(&linter) {
                     ready.finish(&linted);
                 }
                 found.extend(linted.found);
@@ -386,7 +366,6 @@ fn collect(
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
                 );
-                failures.extend(linted.unchecked.map(|error| (linter, error)));
             }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
@@ -458,10 +437,6 @@ fn lint_jobs(value: Option<&str>, cores: usize) -> (usize, Option<String>) {
     }
 }
 
-fn cores() -> usize {
-    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
-}
-
 fn run_bounded<T, R, F>(items: Vec<T>, jobs: usize, work: F) -> Vec<std::thread::Result<R>>
 where
     T: Send,
@@ -496,53 +471,6 @@ where
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     done.sort_unstable_by_key(|(index, _)| *index);
     done.into_iter().map(|(_, result)| result).collect()
-}
-
-fn lint_batches(
-    tool: &'static str,
-    root: &Path,
-    files: &[PathBuf],
-    check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
-) -> Result<lint_cache::Linted> {
-    let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let reason = error.downcast::<crate::child::Stopped>()?.to_string();
-        Ok(FileFailure {
-            tool,
-            path: rel.clone(),
-            reason,
-        })
-    };
-    let mut linted = lint_cache::Linted::from(Vec::new());
-    for chunk in files.chunks(256) {
-        let rels: Vec<String> = chunk
-            .iter()
-            .map(|file| engine::relative(root, file))
-            .collect();
-        let error = match check(&rels) {
-            Ok(found) => {
-                linted.found.extend(found);
-                continue;
-            }
-            Err(error) => error,
-        };
-        if let [rel] = rels.as_slice() {
-            linted.failed.push(failure(rel, error)?);
-            continue;
-        }
-        if !error.is::<crate::child::Stopped>() {
-            return Err(error);
-        }
-        let alone = run_bounded(rels.iter().collect(), cores().div_ceil(2), |rel| {
-            check(std::slice::from_ref(rel))
-        });
-        for (rel, result) in rels.iter().zip(alone) {
-            match result.map_err(|_| anyhow::anyhow!("{tool} panicked"))? {
-                Ok(found) => linted.found.extend(found),
-                Err(error) => linted.failed.push(failure(rel, error)?),
-            }
-        }
-    }
-    Ok(linted)
 }
 
 fn lint_settings(linter: Linter, config: &Config) -> String {
@@ -718,6 +646,46 @@ fn run_fixers(root: &Path, files: &[PathBuf], online: bool) -> Result<(usize, Ve
     Ok((fixed, refused))
 }
 
+fn write_fixes(
+    root: &Path,
+    found: &mut [Found],
+    before: &HashMap<PathBuf, u128>,
+    outcome: &mut Outcome,
+) -> Result<Vec<String>> {
+    let mut refused = Vec::new();
+    let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
+    for item in found {
+        edits
+            .entry(item.path.clone())
+            .or_default()
+            .append(&mut item.fixes);
+    }
+    for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
+        let absolute = root.join(&path);
+        let text = std::fs::read_to_string(&absolute)?;
+        let now = XxHash3_128::oneshot(text.as_bytes());
+        if before.get(&absolute).is_some_and(|digest| *digest != now) {
+            continue;
+        }
+        let count = fixes.len();
+        if let Some(updated) = engine::apply_fixes(&text, fixes)
+            && updated != text
+        {
+            if linter(&absolute) == Some(Linter::Shellcheck)
+                && shell::parses(&absolute, &text)
+                && !shell::parses(&absolute, &updated)
+            {
+                refused.push(path);
+                continue;
+            }
+            crate::write::replace(&absolute, updated)?;
+            outcome.files_fixed += 1;
+            outcome.fixes_applied += count;
+        }
+    }
+    Ok(refused)
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -740,33 +708,19 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
-        for item in &mut found {
-            edits
-                .entry(item.path.clone())
-                .or_default()
-                .append(&mut item.fixes);
-        }
-        for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
-            let absolute = root.join(&path);
-            let text = std::fs::read_to_string(&absolute)?;
-            let now = XxHash3_128::oneshot(text.as_bytes());
-            if before.get(&absolute).is_some_and(|digest| *digest != now) {
-                continue;
-            }
-            let count = fixes.len();
-            if let Some(updated) = engine::apply_fixes(&text, fixes)
-                && updated != text
-            {
-                crate::write::replace(&absolute, updated)?;
-                outcome.files_fixed += 1;
-                outcome.fixes_applied += count;
-            }
-        }
+        let broken = write_fixes(root, &mut found, &before, &mut outcome)?;
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
         }
+        failures.extend(broken.into_iter().map(|path| {
+            let failure = FileFailure {
+                tool: Linter::Shellcheck.tool(),
+                path,
+                reason: "its fixes would break the script, so the file is unchanged".to_owned(),
+            };
+            (Linter::Shellcheck, anyhow::Error::new(failure))
+        }));
     }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
@@ -838,14 +792,6 @@ struct Ecosystem {
 
 const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
-        name: "shell",
-        tools: &[&shell::SHFMT, &shell::SHELLCHECK],
-    },
-    Ecosystem {
-        name: "dockerfile",
-        tools: &[&shell::SHELLCHECK],
-    },
-    Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_TIDY],
     },
@@ -856,10 +802,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "markdown",
         tools: &[&links::LYCHEE],
-    },
-    Ecosystem {
-        name: "github-actions",
-        tools: &[&shell::SHELLCHECK],
     },
 ];
 
@@ -886,6 +828,15 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
 }
 
 const TOOLCHAINS: &[(&str, &str)] = &[
+    ("shell", "a shell formatter and linter built into rasp"),
+    (
+        "dockerfile",
+        "a Dockerfile linter and a shell linter for its scripts, built into rasp",
+    ),
+    (
+        "github-actions",
+        "a workflow linter and a shell linter for its scripts, built into rasp",
+    ),
     (
         "go",
         "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",
@@ -1005,6 +956,44 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fixes_that_break_a_script_leave_it_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let script = "a `b`\n";
+        let found = |path: &str, replacement: &str| super::Found {
+            path: path.to_owned(),
+            line: 1,
+            column: 3,
+            end_line: 1,
+            end_column: 6,
+            rule: "shellcheck/SC2006".to_owned(),
+            message: String::new(),
+            severity: super::Severity::Warn,
+            fixes: vec![super::Fix {
+                start: 2,
+                end: 5,
+                replacement: replacement.to_owned(),
+            }],
+        };
+        for name in ["good.sh", "bad.sh"] {
+            std::fs::write(folder.path().join(name), script).unwrap();
+        }
+        let mut all = [found("good.sh", "$(b)"), found("bad.sh", "$((b)")];
+        let mut outcome = super::Outcome::default();
+        let refused = super::write_fixes(
+            folder.path(),
+            &mut all,
+            &super::HashMap::new(),
+            &mut outcome,
+        )
+        .unwrap();
+        let read = |name: &str| std::fs::read_to_string(folder.path().join(name)).unwrap();
+        assert_eq!(refused, ["bad.sh"]);
+        assert_eq!(read("bad.sh"), script);
+        assert_eq!(read("good.sh"), "a $(b)\n");
+        assert_eq!((outcome.files_fixed, outcome.fixes_applied), (1, 1));
+    }
+
     #[test]
     fn bounded_runs_keep_order_cap_concurrency_and_keep_going_after_a_panic() {
         use std::sync::atomic::{AtomicUsize, Ordering};

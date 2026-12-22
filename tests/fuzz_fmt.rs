@@ -463,6 +463,7 @@ languages! {
     notebook "ipynb" ("" "") ("[" "]");
     sql "sql" ("/* " " */") ("(" ")");
     java "java" ("/* " " */") ("{" "}");
+    shell "sh" (" # " "\n") ("{ " "\n}\n");
 }
 
 #[test]

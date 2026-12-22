@@ -5,16 +5,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const FAKE_SHELLCHECK: &str = r#"#!/bin/sh
-for file; do
-  case "$file" in -*|json) continue ;; esac
-  if grep -q BIG "$file"; then
-    python3 -c 'import time; held = b"x" * (600 * 1024 * 1024); time.sleep(30)' &
-    echo $! > "$HELPER_PID"
-    wait
-  fi
-done
-echo '[]'
+const FAKE_MAGO: &str = r#"#!/bin/sh
+text=$(cat)
+case "$text" in *BIG*)
+  python3 -c 'import time; held = b"x" * (600 * 1024 * 1024); time.sleep(30)' &
+  echo $! > "$HELPER_PID"
+  wait
+esac
+echo "<?php small"
 "#;
 
 fn script(path: PathBuf, text: &str) -> PathBuf {
@@ -31,61 +29,43 @@ fn is_running(pid: &Path) -> bool {
 }
 
 #[test]
-fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findings() {
+fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
-    let workflows = root.join(".github/workflows");
-    std::fs::create_dir_all(&workflows).unwrap_or_else(|error| panic!("{error}"));
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
-    std::fs::write(root.join("rasp.toml"), "[limits]\nmemory = 200\n")
-        .unwrap_or_else(|error| panic!("{error}"));
-    for (name, script) in [("big.yml", "echo BIG"), ("small.yml", "echo small")] {
-        let text = format!(
-            "on: push\njobs:\n  a:\n    runs-on: nowhere\n    steps:\n      - run: {script}\n"
-        );
-        std::fs::write(workflows.join(name), text).unwrap_or_else(|error| panic!("{error}"));
+    for (name, text) in [
+        ("rasp.toml", "[limits]\nmemory = 200\n"),
+        ("big.php", "<?php BIG\n"),
+        ("small.php", "<?php   small\n"),
+    ] {
+        std::fs::write(root.join(name), text).unwrap_or_else(|error| panic!("{error}"));
     }
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let shellcheck = script(tools.path().join("shellcheck"), FAKE_SHELLCHECK);
+    let mago = script(tools.path().join("mago"), FAKE_MAGO);
     let helper = tools.path().join("helper.pid");
     let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--output-format", "json", "."])
+        .args(["fmt", "."])
         .current_dir(root)
-        .env("RASP_SHELLCHECK", &shellcheck)
+        .env("RASP_MAGO", &mago)
         .env("RASP_NO_CACHE", "1")
+        .env("NO_COLOR", "1")
         .env("HELPER_PID", &helper)
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
     assert!(started.elapsed() < Duration::from_secs(20));
-    let report: serde_json::Value =
-        serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
-    let files: Vec<&str> = report["diagnostics"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|found| found["rule"] == "actionlint/runner-label")
-        .filter_map(|found| found["path"].as_str())
-        .collect();
-    assert_eq!(
-        files,
-        [".github/workflows/big.yml", ".github/workflows/small.yml"],
-        "{report}"
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(
+        shown.contains("skipped: big.php (mago used more than 200 MiB of memory)"),
+        "{shown}"
     );
-    let failed: Vec<&str> = report["failed"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|failure| failure["message"].as_str())
-        .collect();
-    assert_eq!(
-        failed,
-        [
-            "shellcheck could not lint .github/workflows/big.yml: shellcheck used more than 200 MiB of memory"
-        ],
-        "{report}"
-    );
+    for (name, text) in [("big.php", "<?php BIG\n"), ("small.php", "<?php small\n")] {
+        let now =
+            std::fs::read_to_string(root.join(name)).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(now, text, "{shown}");
+    }
     let stopped = Instant::now();
     while is_running(&helper) {
         assert!(stopped.elapsed() < Duration::from_secs(10));

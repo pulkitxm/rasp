@@ -55,39 +55,39 @@ fn lint(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, Stri
 
 #[test]
 fn an_engine_that_cannot_run_on_a_discovered_file_is_a_warning() {
-    let (_dir, root) = project(&[("app.py", "import os\n"), ("deploy.sh", "echo hi\n")]);
+    let (_dir, root) = project(&[("app.py", "import os\n"), ("main.php", "<?php\n")]);
     let broken = script(
         &root,
-        "broken-shellcheck",
+        "broken-mago",
         "echo 'config is invalid' >&2\nexit 2\n",
     );
-    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_SHELLCHECK", &broken)]);
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_MAGO", &broken)]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "{stdout}");
     assert!(
         stderr.contains(
-            "warning: shellcheck could not run, so its files were not linted: shellcheck failed: config is invalid"
+            "warning: mago could not run, so its files were not linted: mago lint failed: config is invalid"
         ),
         "{stderr}"
     );
-    assert!(!stderr.contains("rasp: shellcheck"), "{stderr}");
+    assert!(!stderr.contains("rasp: mago"), "{stderr}");
 }
 
 #[test]
 fn an_engine_that_cannot_run_on_a_file_named_on_the_command_line_fails_the_run() {
-    let (_dir, root) = project(&[("deploy.sh", "echo hi\n")]);
+    let (_dir, root) = project(&[("main.php", "<?php\n")]);
     let broken = script(
         &root,
-        "broken-shellcheck",
+        "broken-mago",
         "echo 'config is invalid' >&2\nexit 2\n",
     );
-    let (code, _, stderr) = lint(&root, &["deploy.sh"], &[("RASP_SHELLCHECK", &broken)]);
+    let (code, _, stderr) = lint(&root, &["main.php"], &[("RASP_MAGO", &broken)]);
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
-        stderr.contains("rasp: shellcheck failed: config is invalid"),
+        stderr.contains("rasp: mago lint failed: config is invalid"),
         "{stderr}"
     );
-    let (code, _, stderr) = lint(&root, &[], &[("RASP_SHELLCHECK", &broken)]);
+    let (code, _, stderr) = lint(&root, &[], &[("RASP_MAGO", &broken)]);
     assert_eq!(code, Some(0), "{stderr}");
 }
 

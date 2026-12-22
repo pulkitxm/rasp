@@ -670,9 +670,18 @@ fn a_polyglot_monorepo_moves_from_lefthook() {
     ]);
 
     let init = mono.rasp(&["init"], 0);
-    assert!(init.contains("shell: shellcheck"), "{init}");
-    assert!(init.contains("dockerfile: shellcheck"), "{init}");
-    assert!(init.contains("github-actions: shellcheck"), "{init}");
+    assert!(
+        init.contains("shell: uses a shell formatter and linter built into rasp"),
+        "{init}"
+    );
+    assert!(
+        init.contains("dockerfile: uses a Dockerfile linter"),
+        "{init}"
+    );
+    assert!(
+        init.contains("github-actions: uses a workflow linter"),
+        "{init}"
+    );
 
     let workspaces = mono.rasp(&["workspaces"], 0);
     assert!(workspaces.contains("packages/web"), "{workspaces}");
@@ -1009,7 +1018,7 @@ fn a_python_service_moves_from_black_isort_and_flake8_in_setup_cfg() {
 }
 
 #[test]
-fn a_repo_with_shell_scripts_and_a_dockerfile_lints_from_the_cache() {
+fn a_repo_with_shell_scripts_and_a_dockerfile_lints_the_same_with_a_cache() {
     let cache = tempfile::tempdir().unwrap();
     let repo = Journey::cached(
         &[
@@ -1026,9 +1035,6 @@ fn a_repo_with_shell_scripts_and_a_dockerfile_lints_from_the_cache() {
         cache.path(),
     );
     let first = repo.command(RASP, &["lint"]);
-    if first.out.contains("could not be installed") || first.out.contains("is not installed") {
-        return;
-    }
     assert_eq!(first.code, Some(1), "{}", first.out);
     assert!(first.out.contains("hadolint/DL3008"), "{}", first.out);
     assert!(!first.out.contains("shellcheck/"), "{}", first.out);
@@ -1045,22 +1051,12 @@ fn a_repo_with_shell_scripts_and_a_dockerfile_lints_from_the_cache() {
         steady(&first.out),
         "the cache changed the findings"
     );
-    let stats = repo.rasp(&["cache", "stats"], 0);
-    assert!(
-        stat(&stats, "lint-hadolint").starts_with("1 file, "),
-        "{stats}"
-    );
-    assert!(
-        stat(&stats, "lint-shellcheck").starts_with("2 files, "),
-        "{stats}"
-    );
 
     repo.write("lib/env.sh", "#!/bin/bash\nexport REGION=eu-west-1\n");
     let edited = repo.rasp(&["lint"], 1);
     assert!(
-        edited.contains("region is referenced but not assigned"),
+        edited.contains("shellcheck/SC2154"),
         "editing the sourced file did not reach deploy.sh:\n{edited}"
     );
-    assert!(edited.contains("shellcheck/SC2154"), "{edited}");
     assert!(edited.contains("hadolint/DL3008"), "{edited}");
 }

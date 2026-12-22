@@ -26,7 +26,7 @@ impl Project {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join("repo/.git")).unwrap();
-        let tool = root.join("shfmt");
+        let tool = root.join("mago");
         std::fs::write(
             &tool,
             format!(
@@ -46,7 +46,7 @@ impl Project {
             .args(args)
             .current_dir(self.dir.path().join("repo"))
             .env("NO_COLOR", "1")
-            .env("RASP_SHFMT", self.dir.path().join("shfmt"))
+            .env("RASP_MAGO", self.dir.path().join("mago"))
             .env("RASP_CACHE_DIR", self.dir.path().join("cache"))
             .env_remove("RASP_NO_CACHE")
             .env_remove("GITHUB_ACTIONS");
@@ -65,7 +65,7 @@ impl Project {
 
     fn stdin(&self, text: &str) -> (String, String) {
         let mut child = self
-            .command(&["--stdin-filepath", "a.sh"])
+            .command(&["--stdin-filepath", "a.php"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -93,7 +93,7 @@ impl Project {
     }
 
     fn file(&self) -> std::path::PathBuf {
-        Path::new(self.dir.path()).join("repo/a.sh")
+        Path::new(self.dir.path()).join("repo/a.php")
     }
 
     fn runs(&self) -> usize {
@@ -167,11 +167,14 @@ fn a_file_that_never_settles_is_left_alone_with_a_warning() {
         for args in [&["--check", "."][..], &["."], &["."]] {
             let (code, text) = project.fmt(args);
             assert_eq!(code, Some(0), "{args:?}: {text}");
-            assert!(text.contains("a.sh was left as it was"), "{args:?}: {text}");
+            assert!(
+                text.contains("a.php was left as it was"),
+                "{args:?}: {text}"
+            );
             assert_eq!(project.read(), "x\n");
         }
         let (out, err) = project.stdin("x\n");
         assert_eq!(out, "x\n");
-        assert!(err.contains("a.sh was left as it was"), "{err}");
+        assert!(err.contains("a.php was left as it was"), "{err}");
     }
 }

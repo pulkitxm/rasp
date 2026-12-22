@@ -6,10 +6,7 @@ fn project(config: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
-    for (rel, text) in [
-        ("rasp.toml", config),
-        ("deploy.sh", "if [ -n \"$1\" ]; then\necho   \"hi\"\nfi\n"),
-    ] {
+    for (rel, text) in [("rasp.toml", config), ("main.php", "<?php\n\n$a   = 1;\n")] {
         std::fs::write(root.join(rel), text).unwrap_or_else(|error| panic!("{error}"));
     }
     dir
@@ -33,14 +30,14 @@ fn fake(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
-fn rasp(root: &Path, shfmt: &Path) -> Command {
+fn rasp(root: &Path, mago: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(["fmt", "--check", "."])
         .current_dir(root)
         .env("NO_COLOR", "1")
         .env("RASP_NO_CACHE", "1")
-        .env("RASP_SHFMT", shfmt)
+        .env("RASP_MAGO", mago)
         .env_remove("GITHUB_ACTIONS");
     command
 }
@@ -73,7 +70,7 @@ fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (slow timed out after 1s)"),
+        text.contains("skipped: main.php (slow timed out after 1s)"),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(0), "{text}");
@@ -99,7 +96,7 @@ fn a_formatter_past_the_memory_limit_is_skipped() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (hungry used more than 100 MiB of memory)"),
+        text.contains("skipped: main.php (hungry used more than 100 MiB of memory)"),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(0), "{text}");

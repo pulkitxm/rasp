@@ -1,0 +1,151 @@
+=== plain expansions|case.sh|2086
+#!/bin/bash
+rm $1 $x "$x" ${x} a$x/b ${x%.c} ${x:-1} ${!x} ${x+a} ${#x}
+---
+2086 2:4-2:6 info
+2086 2:7-2:9 info
+2086 2:15-2:19 info
+2086 2:21-2:23 info
+2086 2:26-2:33 info
+2086 2:34-2:41 info
+2086 2:42-2:47 info
+=== known values|case.sh|2086
+#!/bin/bash
+x=1; echo $x
+x='a b'; echo $x
+x=; echo $x
+x=$1; echo $x
+x=$?; echo $x $? $# $$
+if [ "$1" ]; then x=1; else x=$2; fi; echo $x
+x=2
+---
+2086 3:15-3:17 info
+2086 4:10-4:12 info
+2086 5:12-5:14 info
+2086 7:44-7:46 info
+=== contexts that never split|case.sh|2086
+#!/bin/bash
+x=$1 y=$2
+[[ $x == a ]] && case $x in a) ;; esac
+for i in $x; do a=($x); done
+cat <<< $x > $y
+$x; exec $x; $x/a
+---
+2086 5:9-5:11 info
+2086 5:14-5:16 info
+2086 6:14-6:16 info
+=== functions and local variables|case.sh|2086
+#!/bin/bash
+f() { local x=$1; g; echo $x; }
+g() { x=1; }
+x=2
+f
+echo $x
+h() { return; echo $x; }
+---
+2086 2:27-2:29 info
+2086 7:20-7:22 info
+=== end of the script|case.sh|2086
+#!/bin/bash
+f() { x=1; echo $x; }
+exit
+---
+2086 2:17-2:19 info
+=== backquotes|case.sh|2086
+#!/bin/bash
+	x=`expr $u + 22 \
+	  - $u % 100 \`echo \\$v $w\` "\"" $z` $y
+---
+2086 2:10-2:12 info
+2086 2:30-2:32 info
+2086 2:45-2:47 info
+2086 2:48-2:50 info
+2086 2:58-2:60 info
+=== directives|case.sh|2086
+#!/bin/bash
+# shellcheck disable=SC2086
+echo $a
+echo $b
+# shellcheck disable=SC2000-SC2100
+f() {
+  echo $c
+}
+---
+=== a value is unknown when a variable is global in one call and local in another|case.sh|2086
+#!/bin/bash
+f() { echo $x; }
+g() { local x=1; f; }
+x=1
+f
+g
+---
+2086 2:12-2:14 info
+=== a value given in front of a call lives only in that call|case.sh|2086
+#!/bin/bash
+f() { echo $x; }
+x=0
+x=1 f
+f
+---
+2086 2:12-2:14 info
+=== a function that is replaced before it runs has unknown values|case.sh|2086
+#!/bin/bash
+f() { local x=1; echo $x; }
+f() { local x=1; echo $x; }
+---
+2086 2:23-2:25 info
+=== the redirect of a function is read where it is defined|case.sh|2086
+#!/bin/bash
+f() { a; } >&$x
+x=1
+f
+---
+2086 2:14-2:16 info
+=== a quoted loop word keeps what is known about it|case.sh|2086
+#!/bin/bash
+x=1
+y=$1
+for i in "$x"; do echo $i; done
+for i in "$x" "$y"; do echo $i; done
+---
+2086 5:29-5:31 info
+=== a quoted sum makes a number|case.sh|2086
+#!/bin/bash
+let "x++"
+echo $x
+let "y=1"
+echo $y
+---
+=== a name built from a variable is an assignment|case.sh|2086
+#!/bin/bash
+$FOO=bar
+$FOO=bar a
+---
+=== a value read only in dead code|case.sh|2086
+#!/bin/bash
+x=0
+a | while b; do
+  [ $x -eq 1 ]
+  exit
+done
+---
+=== what a function reads is forgotten when it was seen before|case.sh|2086
+#!/bin/bash
+f() { echo $x; }
+g() { f; }
+x=1
+f
+g
+x=$a
+g
+---
+=== a call with another value is looked at again|case.sh|2086
+#!/bin/bash
+f() { echo $x; }
+g() { f; }
+x=1
+g
+x=$a
+g
+---
+2086 2:12-2:14 info
