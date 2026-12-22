@@ -184,6 +184,7 @@ impl Reader<'_> {
         else {
             return Ok(false);
         };
+        let start = self.position;
         self.advance(operator.len());
         self.skip_blanks();
         if self
@@ -192,6 +193,10 @@ impl Reader<'_> {
             || self.peek() == Some('<') && !self.starts_with("<(")
             || self.peek() == Some('>') && !self.starts_with(">(")
         {
+            if operator == "&>" && self.peek() == Some('&') {
+                self.position = start;
+                return Ok(false);
+            }
             return Err(Halt::Fatal);
         }
         if operator.starts_with("<<") && operator != "<<<" {

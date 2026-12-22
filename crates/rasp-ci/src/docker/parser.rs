@@ -205,10 +205,9 @@ fn platform(cursor: &mut Cursor<'_>) -> Parsed<Option<String>> {
         return Err(Stop(start));
     }
     let value = cursor.take_while(|character| !is_space(character));
-    if value.is_empty() {
+    if value.is_empty() || !cursor.skip_blanks() {
         return Err(Stop(start));
     }
-    cursor.blanks()?;
     Ok(Some(value))
 }
 
@@ -391,9 +390,9 @@ fn nameless_heredoc(cursor: &mut Cursor<'_>) -> Option<String> {
         ' ' | '\t' => {
             let end = cursor.line_end(start);
             let rest = cursor.raw_text(start, end);
-            if rest.trim().is_empty() {
+            if shell_words(&rest) == Some("") {
                 cursor.position = end;
-                return Some(rest);
+                return Some(String::new());
             }
             if cursor.raw(end) != Some('\n') || cursor.line_end(end + 1) != end + 1 {
                 return None;
