@@ -67,7 +67,7 @@ fn unused<'s>(source: &Source<'_, 's>, owner: Kind) -> Vec<(Ref, &'s str)> {
     unused
 }
 
-fn parameters<'s>(source: &Source<'_, 's>, owner: Ref) -> Vec<(Ref, &'s str)> {
+pub(super) fn parameters<'s>(source: &Source<'_, 's>, owner: Ref) -> Vec<(Ref, &'s str)> {
     let list = source.child(owner, Kind::Parameters).unwrap_or(owner);
     let mut parameters: Vec<_> = source
         .children(list)
