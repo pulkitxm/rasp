@@ -14,6 +14,10 @@ pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
 }
 
+pub(crate) fn is_dart_config(name: &str) -> bool {
+    matches!(name, "pubspec.yaml" | "analysis_options.yaml")
+}
+
 fn dart() -> Option<&'static PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND

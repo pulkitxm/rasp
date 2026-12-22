@@ -266,6 +266,33 @@ fn rasp_findings(root: &Path, dart: &Path) -> BTreeSet<Key> {
 }
 
 #[test]
+fn lint_reports_what_is_wrong_in_the_pubspec_and_the_analysis_options() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "pubspec.yaml",
+            "name: demo\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  other:\n    path: ../missing\n",
+        ),
+        (
+            "analysis_options.yaml",
+            "analyzer:\n  nonsense: true\nlinter:\n  rules:\n    - no_such_rule\n",
+        ),
+        ("lib/main.dart", "void main() {}\n"),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let want = analyze_findings(&dart, &root);
+    assert_eq!(want.len(), 3, "{want:?}");
+    assert_eq!(rasp_findings(&root, &dart), want);
+}
+
+#[test]
 fn lint_matches_dart_analyze() {
     let Some(dart) = official() else {
         return;
