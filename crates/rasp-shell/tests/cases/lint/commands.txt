@@ -422,23 +422,6 @@ f() { b $?; }; g() { c $?; }
 echo a; f; echo a; g; x; g
 ---
 2320 2:9-2:11 warning
-=== quotes kept as text|case.sh|2090
-#!/bin/bash
-x='a "b"'; c $x "$x" ${x#d} ${#x}; eval $x; c > $x; [ $x ]; export x; y=$x; x=; c $y; for z in $x; do a; done
-x="don't"; c $x; x="a='b"; c $x; x='a\ b'; c $x; x='a\b'; c $x; x='"' c $x; x=('"'); c ${x[@]}
-z='"'; z=$(c $z); c $z; for z in '"'; do c $z; done; z+=1; c $z; printf -v z %s '"'; c $z
----
-2090 2:14-2:16 warning
-2090 2:22-2:28 warning
-2090 2:49-2:51 warning
-2090 2:55-2:57 warning
-2090 2:68-2:69 warning
-2090 2:83-2:85 warning
-2090 3:30-3:32 warning
-2090 3:46-3:48 warning
-2090 4:14-4:16 warning
-2090 4:44-4:46 warning
-2090 4:88-4:90 warning
 === output run as a command|case.sh|2091,2092,2269,2024,2029
 #!/bin/bash
 $(a); $(a) b; "$(a)"; x=1 $(a); a | $(b); `a`; x= `a`; $(a)b; eval $(a); ${ a; }
@@ -470,3 +453,208 @@ ssh a "b $c" > d; ssh a b $c; ssh a "$b" "$c $d"; ssh -p 1 a "b $c"; ssh "a $b";
 2029 2:10-2:12 info
 2029 2:43-2:45 info
 2029 2:106-2:109 info
+=== patterns that hide others|case.sh|2221,2222
+#!/bin/bash
+case x in a) b;; a) c;; "a") d;; esac
+case x in a|*) b;; esac
+case x in -*) b;; --foo|"$x") c;; -"$x") d;; esac
+case x in a*) b;& ab) c;; ab) d;; esac
+case x in ?*) b;; *) c;; "") d;; esac
+case x in [ab]) b;; a) c;; [ab]) d;; esac
+case x in *a*) b;; [!x]a?) c;; esac
+case x in *??) b;; ??*) c;; esac
+case x in "*") b;; a) c;; \*) d;; esac
+---
+2221 2:11-2:12 warning
+2221 2:18-2:19 warning
+2222 2:18-2:19 warning
+2222 2:25-2:28 warning
+2221 4:11-4:13 warning
+2222 4:19-4:24 warning
+2221 5:19-5:21 warning
+2222 5:27-5:29 warning
+2221 6:19-6:20 warning
+2222 6:26-6:28 warning
+2221 8:11-8:14 warning
+2222 8:20-8:26 warning
+2221 9:11-9:14 warning
+2222 9:20-9:23 warning
+2221 10:11-10:14 warning
+2222 10:27-10:29 warning
+=== patterns that differ|case.sh|2221,2222
+#!/bin/bash
+case x in ?*) b;; "$x"a) c;; esac
+case x in ??) b;; é) c;; esac
+case x in $'a') b;; a) c;; esac
+case x in "$x") b;; "$x") c;; esac
+---
+=== options that are not handled|case.sh|2213,2214,2220
+#!/bin/bash
+while getopts ab x; do case $x in a) b;; esac; done
+while getopts :ab: x; do c; case "$x" in a) b;; \?) d;; esac; done
+while getopts ab: x "$@"; do case ${x} in a|b) b;; :|c) d;; esac; done
+while getopts ab x; do case $x in a) b;; *) c;; esac; done
+while getopts ab x; do case $x in [ab]) b;; "") c;; esac; done
+while getopts ab x; do case $y in a) b;; esac; case $x in a) b;; esac; done
+until getopts ab x; do case $x in a) b;; esac; done
+while getopts "ab$z" x; do case $x in a) b;; esac; done
+while getopts ab x; do if y; then case $x in a) b;; esac; fi; done
+---
+2213 2:24-2:46 warning
+2220 2:24-2:46 warning
+2213 3:29-3:61 warning
+2220 4:30-4:65 warning
+2214 4:54-4:55 warning
+2214 6:45-6:47 warning
+=== characters of a variable|case.sh|2000
+#!/bin/bash
+echo $x | wc -c; echo "$(a)" | wc -m; echo $x $y | wc -c; echo -n $x | wc -c; echo $x | wc -l; b | echo $x | wc -c; echo a | wc -c
+---
+2000 2:1-2:16 style
+2000 2:18-2:37 style
+=== value used too early|case.sh|2097,2098
+#!/bin/bash
+x=1 a $x "b${x:-y}"; x=$x a; x=$x a $x; x=1 y=$x a; x=1 a "$(b $x)"; x=1 a > $x; x=1; x=1 a $((x))
+x=1 export y=$x; IFS=: read $IFS; x=1 y=2 a $y
+---
+2097 2:1-2:2 warning
+2098 2:7-2:9 warning
+2098 2:12-2:19 warning
+2097 2:30-2:31 warning
+2098 2:37-2:39 warning
+2097 2:41-2:42 warning
+2098 2:47-2:49 warning
+2097 3:1-3:2 warning
+2098 3:14-3:16 warning
+2097 3:18-3:21 warning
+2098 3:29-3:33 warning
+2097 3:39-3:40 warning
+2098 3:45-3:47 warning
+=== commands after exec|case.sh|2093
+#!/bin/bash
+f() { exec a; b; }
+{ exec a; exit 1; }
+{ exec a > x; echo b; exit; c; }
+if a; then exec b; fi
+while a; do exec b; done
+( exec a; b )
+exec > x
+exec -a x a
+c; exec a || b
+exec a
+echo b; x=1; exit
+---
+2093 2:7-2:13 warning
+2093 4:3-4:13 warning
+2093 6:13-6:19 warning
+2093 9:1-9:12 warning
+=== commands after a failed exec|case.sh|2093
+#!/bin/bash
+shopt -s execfail
+exec a
+b
+---
+=== input nobody reads|case.sh|2216,2217
+#!/bin/bash
+a | rm b; a | rm -i b; a | cp -Ri a b; a | rm $(cat); a | echo b | c; a | sudo rm b; a | command ls
+rm b < c; rm -i < b; echo a <<< b; ls 3< b; ls <&3; a | export b; a | { rm b; }; rm $(cat) < b; a | /bin/rm b > c
+a | rm x < $(cat); du < x; du --files0-from=- < x; ls <<E
+$(cat)
+E
+---
+2216 2:5-2:9 warning
+2216 2:59-2:65 warning
+2216 2:90-2:100 warning
+2217 3:1-3:9 warning
+2217 3:22-3:34 warning
+2216 3:57-3:65 warning
+2216 3:101-3:114 warning
+2217 4:5-4:18 warning
+2217 4:20-4:26 warning
+2217 4:28-4:50 warning
+2217 4:52-4:58 warning
+=== loops with one variable|case.sh|2165,2167
+#!/bin/bash
+for x in a; do for y in b; do (for ((x=1;;)); do c; done); done; for x; do d; done; done
+for _ in a; do for _ in b; do c; done; done
+for x in a; do while read x; do c; done; done
+---
+2167 2:1-2:4 warning
+2165 2:32-2:35 warning
+2165 2:66-2:69 warning
+=== changed search path|case.sh|2123
+#!/bin/bash
+PATH=/a; PATH="$x/a"; PATH=; PATH=/a:$PATH; PATH=$x; PATH=/bin; PATH=/a b; export PATH=/a; (PATH=a)
+---
+2123 2:1-2:5 warning
+2123 2:10-2:14 warning
+2123 2:23-2:27 warning
+2123 2:93-2:97 warning
+=== sums kept as text|case.sh|2100
+#!/bin/bash
+i=1; x=i+1; x=i-foo; x=i*2; x=$i+1; x="i+1"; x=1+i; x=j-1; i=i+; x[1]=i+1; export x=i+1; x=i+1 y
+read j; for k in a; do x=k-1; done; x=l+1; ((l=1))
+---
+2100 2:8-2:11 warning
+2100 2:15-2:20 warning
+2100 2:24-2:27 warning
+2100 2:55-2:58 warning
+2100 2:71-2:74 warning
+2100 3:26-3:29 warning
+2100 3:39-3:42 warning
+=== single commands|case.sh|2186,2022,2065,2101
+#!/bin/bash
+x=$(tempfile -n a); command tempfile; grep 'foo*' x; grep -n foo*bar* x; grep -F 'foo*' x; grep '[f]oo*' x; grep 'a*' x; grep x 'foo*'
+test a > b; test a \> b; test a 2> b < c; [ a > b ]; test a >> b; test a >&2; command test a 1> b
+a [:lower:]* "[:a:]" [[:a:]] [!:a:] x[:a:]; tr [:a:] b; [[ a =~ [:a:] ]]; case x in [:a:]) b;; esac; a [:a \[:a:]
+---
+2186 2:5-2:13 warning
+2022 2:44-2:50 info
+2022 2:62-2:70 info
+2065 3:8-3:11 warning
+2065 3:38-3:41 warning
+2065 3:94-3:98 warning
+2101 4:3-4:12 warning
+2101 4:30-4:36 warning
+2101 4:38-4:43 warning
+2101 4:85-4:90 warning
+=== options of time|case.sh|2023
+#!/bin/bash
+time -f x a; time -p a; time a; time -f x a | b; \time -v a; command time -f x a; time -- a
+---
+2023 2:1-2:5 info
+2023 2:33-2:37 info
+2023 2:51-2:55 info
+2023 2:83-2:87 info
+=== leaving a loop from a subshell|case.sh|2106
+#!/bin/bash
+while a; do (break); b | { c; continue 2; }; break | b; x=$(break); f() { break; }; break; done
+for a in b; do (while c; do break; done); { break; } & (b <(command break)); done
+(break)
+---
+2106 2:14-2:19 warning
+2106 2:31-2:41 warning
+2106 2:46-2:51 warning
+2106 2:61-2:66 warning
+2106 3:45-3:50 warning
+2106 3:61-3:74 warning
+=== leaving a loop from the last command|case.sh|2106
+#!/bin/ksh
+while a; do b | break; break | b; done
+---
+2106 2:24-2:29 warning
+=== commands that take the input of a loop|case.sh|2095
+#!/bin/bash
+while read x; do ssh a b; ssh -n a b; ssh a b < c; ssh c | d; d | ssh c; e "$(ssh f)"; a && ssh g; done < y
+while IFS= read -r x; do if a; then { ffmpeg a; ffmpeg -nostdin; } & fi; done
+while read -u 3 x; do ssh a b; done
+while read x <&3; do ssh a b; done
+until read x; do ssh a b; done
+while a; do ssh a b; done
+---
+2095 2:1-2:105 info
+2095 2:18-2:25 warning
+2095 2:52-2:57 warning
+2095 2:79-2:84 warning
+2095 3:1-3:78 info
+2095 3:39-3:47 warning

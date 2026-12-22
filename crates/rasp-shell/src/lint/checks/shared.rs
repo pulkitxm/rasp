@@ -28,14 +28,25 @@ const fn writes(op: Token) -> bool {
     )
 }
 
-fn redirects<'a>(tree: &Tree<'a>, id: Id) -> &'a [Redirect] {
-    match tree.node(id) {
-        Node::Stmt(stmt) => match &stmt.cmd {
-            Some(Command::Func(func)) => &func.body.redirs,
-            _ => &stmt.redirs,
-        },
-        _ => &[],
-    }
+fn redirects<'a>(tree: &Tree<'a>, stage: Id) -> Vec<(Id, &'a Redirect)> {
+    let body = tree
+        .children(stage)
+        .find(|id| matches!(tree.node(*id), Node::Command(Command::Func(_))))
+        .and_then(|id| {
+            tree.children(id)
+                .find(|id| matches!(tree.node(*id), Node::Stmt(_)))
+        });
+    tree.children(body.unwrap_or(stage))
+        .filter_map(|id| match tree.node(id) {
+            Node::Redirect(redir) => {
+                let word = tree
+                    .children(id)
+                    .find(|id| matches!(tree.node(*id), Node::Word(_)))?;
+                Some((word, redir))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 fn order(lint: &mut Lint<'_, '_>, id: Id, stmt: &Stmt) {
@@ -111,6 +122,7 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
     let inner = tree.parent(root).is_some_and(|id| {
         matches!(tree.node(id), Node::Command(Command::Binary(binary))
             if matches!(binary.op, Token::Or | Token::OrAnd))
+            || matches!(tree.node(id), Node::Command(Command::Coproc(_)))
     });
     if inner {
         return;
@@ -119,12 +131,12 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
         .children(root)
         .find_map(|id| pipeline(tree, id))
         .unwrap_or_else(|| vec![root]);
-    let targets: Vec<(Id, &Redirect, String)> = stages
+    let targets: Vec<(Id, Token, String)> = stages
         .iter()
-        .flat_map(|stage| redirects(tree, *stage).iter().map(|redir| (*stage, redir)))
+        .filter(|stage| !harmless(tree, **stage))
+        .flat_map(|stage| redirects(tree, *stage))
         .filter(|(_, redir)| is_file(redir.op))
-        .filter_map(|(stage, redir)| Some((stage, redir, key(tree, &redir.word)?)))
-        .filter(|(stage, _, _)| !harmless(tree, *stage))
+        .filter_map(|(id, redir)| Some((id, redir.op, key(tree, &redir.word)?)))
         .collect();
     if targets.is_empty() {
         return;
@@ -134,22 +146,15 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
         let Node::Word(word) = tree.node(id) else {
             continue;
         };
-        let mut keys = targets
-            .iter()
-            .filter(|(_, redir, _)| redir.word.pos().offset() != word.pos().offset())
-            .peekable();
-        if keys.peek().is_none() {
+        if targets.iter().all(|(target, _, _)| *target == id) {
             continue;
         }
         let Some(text) = key(tree, word) else {
             continue;
         };
-        for (_, redir, target) in keys {
-            if *target == text && opposed(tree, id, redir) {
-                found.push(id);
-                found.extend(tree.within(root).find(
-                    |id| matches!(tree.node(*id), Node::Word(word) if word.pos().offset() == redir.word.pos().offset()),
-                ));
+        for (target, op, name) in &targets {
+            if *target != id && *name == text && opposed(tree, id, *op) {
+                found.extend([id, *target]);
             }
         }
     }
@@ -165,10 +170,10 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
     }
 }
 
-fn opposed(tree: &Tree<'_>, id: Id, redir: &Redirect) -> bool {
+fn opposed(tree: &Tree<'_>, id: Id, op: Token) -> bool {
     let placed = tree.parent(id).is_some_and(|parent| match tree.node(parent) {
-        Node::Redirect(other) if other.op == Token::RdrIn => writes(redir.op),
-        Node::Redirect(other) if writes(other.op) => redir.op == Token::RdrIn,
+        Node::Redirect(other) if other.op == Token::RdrIn => writes(op),
+        Node::Redirect(other) if writes(other.op) => op == Token::RdrIn,
         Node::Command(_) | Node::Redirect(_) | Node::List("in") | Node::Test(_) | Node::CaseItem(_) => true,
         Node::Elem(_) => tree.ancestors(id).any(|id| {
             matches!(tree.node(id), Node::Command(Command::Decl(_)))

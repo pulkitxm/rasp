@@ -229,11 +229,19 @@ impl Status<'_, '_> {
         let Some(name) = cmd.name else {
             return OTHER;
         };
-        for body in self.bodies.get(name.as_str()).into_iter().flatten() {
-            let entered = self.entered.entry(*body).or_default();
-            if *entered | state != *entered {
-                *entered |= state;
-                self.pending.push(*body);
+        if let Some(bodies) = self.bodies.get(name.as_str()) {
+            let before = bodies.iter().rev().find(|body| **body < id);
+            let inside = self
+                .tree
+                .ancestors(id)
+                .any(|id| matches!(self.tree.node(id), Node::Command(Command::Func(_))));
+            let after = bodies.first().filter(|_| inside);
+            if let Some(body) = before.or(after) {
+                let entered = self.entered.entry(*body).or_default();
+                if *entered | state != *entered {
+                    *entered |= state;
+                    self.pending.push(*body);
+                }
             }
         }
         match name.rsplit('/').next().unwrap_or_default() {
