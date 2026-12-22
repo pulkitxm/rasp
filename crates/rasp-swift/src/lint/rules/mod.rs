@@ -2,6 +2,7 @@ mod comma;
 mod ids;
 mod implicit_optional_initialization;
 mod line_length;
+mod private_over_fileprivate;
 mod syntactic_sugar;
 mod trailing_whitespace;
 mod unneeded_synthesized_initializer;
@@ -61,6 +62,7 @@ pub static RULES: &[Rule] = &[
     comma::RULE,
     implicit_optional_initialization::RULE,
     line_length::RULE,
+    private_over_fileprivate::RULE,
     syntactic_sugar::RULE,
     trailing_whitespace::RULE,
     unneeded_synthesized_initializer::RULE,
