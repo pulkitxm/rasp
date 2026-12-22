@@ -9,6 +9,14 @@ use serde_json::Value;
 mod hash;
 
 const SOURCE: &str = "data/languages.json";
+const DROP_UNWIND_TABLES: &str = "SECTIONS
+{
+  /DISCARD/ : {
+    *(EXCLUDE_FILE(*crtbegin*.o *crtend*.o) .eh_frame .gcc_except_table .gcc_except_table.*)
+  }
+}
+INSERT BEFORE .text;
+";
 
 fn strings(def: &Value, key: &str) -> Vec<String> {
     def.get(key)
@@ -178,6 +186,17 @@ fn write_dictionary(out: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn drop_unwind_tables(out: &Path) -> Result<(), Box<dyn Error>> {
+    let is = |key: &str, value: &str| std::env::var(key).is_ok_and(|found| found == value);
+    if is("CARGO_CFG_TARGET_ENV", "musl") && is("PROFILE", "release") {
+        let script = out.join("drop-unwind-tables.ld");
+        std::fs::write(&script, DROP_UNWIND_TABLES)?;
+        println!("cargo:rustc-link-arg-bins=-Wl,-T,{}", script.display());
+        println!("cargo:rustc-link-arg-bins=-Wl,--no-eh-frame-hdr");
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed={SOURCE}");
     println!("cargo:rerun-if-changed=src/spell/hash.rs");
@@ -199,5 +218,5 @@ fn main() -> Result<(), Box<dyn Error>> {
     std::fs::write(target.join("languages.rs"), out)?;
     #[cfg(feature = "spell")]
     write_dictionary(&target)?;
-    Ok(())
+    drop_unwind_tables(&target)
 }
