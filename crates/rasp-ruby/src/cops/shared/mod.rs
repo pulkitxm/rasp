@@ -16,5 +16,7 @@ pub mod multiline_element;
 pub mod multiline_expression;
 pub mod preceding_following_alignment;
 pub mod punctuation;
+pub mod reparse;
+pub mod single_line;
 pub mod surrounding_space;
 pub mod uri;

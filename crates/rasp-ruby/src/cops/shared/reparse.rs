@@ -1,0 +1,131 @@
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use crate::ast::{Child, Node};
+use crate::cop::Cx;
+use crate::kind::Kind;
+use crate::parse::{Parsed, parse};
+use crate::rewriter::Corrector;
+use crate::source::{Range, RubyStr, Source};
+
+#[derive(Debug, PartialEq)]
+pub enum Tree<'t> {
+    Node(Kind, Vec<Self>),
+    Str(Cow<'t, [u8]>),
+    Leaf(Child<'t>),
+}
+
+pub type Normalize = for<'t> fn(Kind, Vec<Tree<'t>>) -> Tree<'t>;
+
+#[derive(Debug)]
+pub struct Reparse<'a> {
+    preprocess: fn(&str) -> String,
+    normalize: Normalize,
+    originals: HashMap<Option<u32>, Tree<'a>>,
+}
+
+impl<'a> Reparse<'a> {
+    #[must_use]
+    pub fn new(preprocess: fn(&str) -> String, normalize: Normalize) -> Self {
+        Self {
+            preprocess,
+            normalize,
+            originals: HashMap::new(),
+        }
+    }
+
+    fn tree<'t>(&self, node: Node<'t>) -> Tree<'t> {
+        let children = node
+            .children()
+            .map(|child| match child {
+                Child::Node(node) => self.tree(node),
+                Child::Str(bytes) => Tree::Str(Cow::Borrowed(bytes)),
+                leaf => Tree::Leaf(leaf),
+            })
+            .collect();
+        (self.normalize)(node.kind(), children)
+    }
+
+    fn parsed_tree<'t>(&self, parsed: &'t Parsed<'t>) -> Option<Tree<'t>> {
+        parsed.tree.root().map(|root| self.tree(root))
+    }
+
+    pub fn is_equivalent(
+        &mut self,
+        cx: &Cx<'a>,
+        range: Range<'a>,
+        fix: impl FnOnce(&mut Corrector<'a>),
+    ) -> bool {
+        let Some(root) = cx.root else {
+            return false;
+        };
+        let mut corrector = Corrector::new(cx.src);
+        fix(&mut corrector);
+        if corrector.error().is_some() {
+            return false;
+        }
+        let corrected = corrector.process();
+        let scope = innermost_scope(root, range);
+        let (original, corrected) = match scope {
+            Some(scope) => (
+                scope.source(),
+                corrected_fragment(cx.src, scope.range(), &corrected),
+            ),
+            None => (cx.src.raw.as_str(), corrected),
+        };
+        let corrected = Source::new(cx.path(), (self.preprocess)(&corrected));
+        let corrected = parse(&corrected);
+        if corrected.error.is_some() {
+            return false;
+        }
+        let Some(corrected) = self.parsed_tree(&corrected) else {
+            return false;
+        };
+        let preprocessed = (self.preprocess)(original);
+        if preprocessed != original || original.contains("__LINE__") {
+            let source = Source::new(cx.path(), preprocessed);
+            let parsed = parse(&source);
+            return self.parsed_tree(&parsed) == Some(corrected);
+        }
+        let id = scope.map(Node::id);
+        if !self.originals.contains_key(&id) {
+            let tree = self.tree(scope.unwrap_or(root));
+            self.originals.insert(id, tree);
+        }
+        self.originals.get(&id) == Some(&corrected)
+    }
+}
+
+fn corrected_fragment(src: &Source, scope: Range<'_>, corrected: &str) -> String {
+    let end = (scope.end_pos() + corrected.char_len()).saturating_sub(src.raw.char_len());
+    corrected
+        .chars()
+        .take(end)
+        .skip(scope.begin_pos())
+        .collect()
+}
+
+fn encloses(outer: Range<'_>, inner: Range<'_>) -> bool {
+    let (begin, end) = (
+        inner.begin_pos().cmp(&outer.begin_pos()) as i32,
+        outer.end_pos().cmp(&inner.end_pos()) as i32,
+    );
+    begin + end >= if inner.is_empty() { 2 } else { 1 }
+}
+
+fn innermost_scope<'a>(root: Node<'a>, range: Range<'a>) -> Option<Node<'a>> {
+    std::iter::successors(Some(root), |node| {
+        node.child_nodes()
+            .find(|child| child.expr().is_some_and(|expr| encloses(expr, range)))
+    })
+    .filter(|node| {
+        node.is_any(&[
+            Kind::Def,
+            Kind::Defs,
+            Kind::Class,
+            Kind::Module,
+            Kind::Sclass,
+        ])
+    })
+    .last()
+}
