@@ -4,6 +4,7 @@ mod directive;
 mod flow;
 mod shell;
 mod tree;
+mod vars;
 mod words;
 
 use std::path::Path;

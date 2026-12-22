@@ -1,0 +1,69 @@
+=== set and never read|case.sh|2034,2153,2154
+#!/bin/bash
+x=1; y=2; echo "$y"; _z=3; PATH=/bin
+x=3; x[1]=2; rest=1
+for i in 1 2; do read -r line other; done
+declare -r a=1; export b=2; readonly c
+---
+2034 3:6-3:10 warning
+2034 4:1-4:4 warning
+2034 4:26-4:30 warning
+2034 4:31-4:36 warning
+2034 5:12-5:13 warning
+2034 5:38-5:39 warning
+=== indirect reads|case.sh|2034,2153,2154
+#!/bin/bash
+x=1; trap 'echo $x' EXIT; y=1; eval 'echo $y'
+z=1; [[ z -eq 1 ]]; w=1; w+=2; ((v=1)); ((u++))
+declare -A map; k=1; map[k]=1; echo "${map[@]}"
+---
+2034 2:27-2:28 warning
+2034 3:35-3:36 warning
+2034 4:17-4:18 warning
+=== read and never set|case.sh|2034,2153,2154
+#!/bin/bash
+echo "$x" "$x" $HOME $FOO "$(echo $y)" ${z:-1} ${w%$v}
+[ -n "$u" ] && echo $u; test -n "$t"
+echo ${a[i]} ; b[j]=1; echo "${b[@]}"
+{ echo $s; } < $r > $s
+---
+2154 2:7-2:9 warning
+2154 2:35-2:37 warning
+2154 2:48-2:55 warning
+2154 3:34-3:36 warning
+2154 4:6-4:13 warning
+2154 4:18-4:19 warning
+2154 5:16-5:18 warning
+2154 5:21-5:23 warning
+=== names given to commands|case.sh|2034,2153,2154
+#!/bin/bash
+read -r -a one; mapfile -t two; printf -v three x; getopts ab four
+exec {five}>/dev/null; let 'six = 1' seven=2; DEFINE_string eight '' x
+echo $one $two $three $four $five $six $seven $FLAGS_eight
+---
+=== misspelled names|case.sh|2034,2153,2154
+#!/bin/bash
+IMAGE_NAME=1; echo "$IMAGENAME" "$IMAGE_NAMES" "$IMAGES"; [ -n "$OTHER" ]; echo "$OTHERS"
+---
+2034 2:1-2:11 warning
+2153 2:21-2:31 info
+2153 2:34-2:46 info
+2153 2:82-2:89 info
+=== unused in the arithmetic|case.sh|2034,2153,2154
+#!/bin/bash
+let "x = 1"; let y+=1; echo $((z = 1, y))
+for ((n = 0; ; )); do break; done
+---
+2034 2:8-2:9 warning
+2034 2:34-2:35 warning
+2034 3:9-3:10 warning
+=== tests in bats|case.bats|2034,2154
+@test "a $x" {
+  run foo
+  [ $status -eq 0 ]
+  echo $output $other
+  y=1
+}
+---
+2154 4:16-4:22 warning
+2034 5:3-5:4 warning
