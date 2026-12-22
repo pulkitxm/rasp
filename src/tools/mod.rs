@@ -18,6 +18,8 @@ pub(crate) mod rust;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
+#[cfg(feature = "sql")]
+mod sql_rules;
 pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod tool_key;
