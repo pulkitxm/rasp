@@ -4,8 +4,8 @@
 use oxc_css_parser::ast::{
     ComponentValue, InterpolableIdent, InterpolableStr, SassBinaryOperatorKind, SassEach, SassFor,
     SassForBoundaryKind, SassForward, SassForwardVisibilityModifierKind, SassFunction,
-    SassIfAtRule, SassInclude, SassList, SassMap, SassMixin, SassModuleConfig, SassParameters,
-    SassUnaryOperatorKind, SassUse, SassUseNamespaceKind, SassVariableDeclaration,
+    SassIfAtRule, SassInclude, SassList, SassMap, SassMapItem, SassMixin, SassModuleConfig,
+    SassParameters, SassUnaryOperatorKind, SassUse, SassUseNamespaceKind, SassVariableDeclaration,
 };
 use oxc_formatter_core::{
     builders::{
@@ -194,6 +194,25 @@ fn is_computed_key(key: &ComponentValue<'_>) -> bool {
     )
 }
 
+fn write_inline_map_item<'a>(
+    item: &SassMapItem<'a>,
+    ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    value::flush_value_comments(item.key.span().start, f);
+    let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        value::write_component_value(&item.key, ctx, f);
+    });
+    if is_paren_block(&item.value) {
+        write!(f, key);
+        value::write_colon(item.colon_span.start, f);
+        write!(f, space());
+        value::write_list_element(&item.value, ctx, f);
+    } else {
+        value::write_key_value(&key, item.colon_span.start, &item.value, ctx, f);
+    }
+}
+
 /// `(key: value, ...)`: SCSS maps in map-item positions always break,
 /// one item per line, with a trailing comma per the `trailingComma` option.
 pub(super) fn write_sass_map<'a>(
@@ -255,22 +274,7 @@ pub(super) fn write_sass_map<'a>(
                         write!(f, soft_line_break_or_space());
                     }
                 }
-                value::flush_value_comments(item.span().start, f);
-                // `key: value` may break after the colon when too long
-                let pair = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    let mut filler = f.fill();
-                    let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                        value::write_list_element(&item.key, ctx, f);
-                        value::write_colon(item.colon_span.start, f);
-                    });
-                    let val = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                        value::write_list_element(&item.value, ctx, f);
-                    });
-                    filler.entry(&soft_line_break_or_space(), &key);
-                    filler.entry(&soft_line_break_or_space(), &val);
-                    filler.finish();
-                });
-                write!(f, group(&indent(&pair)));
+                write_inline_map_item(item, ctx, f);
             }
             // Outside map-item positions (e.g. `@each ... in (k: v)`),
             // `isSCSSMapItemNode` is false → no trailing comma.
@@ -364,32 +368,10 @@ pub(super) fn write_sass_map<'a>(
                     write!(f, body);
                 }
             } else {
-                // `key: value` breaks after the colon when too long
-                let pair = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    let mut filler = f.fill();
-                    let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                        // Paren/map keys cancel the pair indent (Prettier's `isKey` → dedent)
-                        if key_is_block {
-                            let inner = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                                value::write_component_value(&item.key, key_ctx, f);
-                            });
-                            write!(f, dedent(&inner));
-                        } else {
-                            value::write_component_value(&item.key, key_ctx, f);
-                        }
-                        value::write_colon(item.colon_span.start, f);
-                    });
-                    let val = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                        let value = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                            write_top_level_list_element(&item.value, val_ctx, f);
-                        });
-                        value::write_after_colon(item.value.span().start, &value, f);
-                    });
-                    filler.entry(&soft_line_break_or_space(), &key);
-                    filler.entry(&soft_line_break_or_space(), &val);
-                    filler.finish();
+                let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    value::write_component_value(&item.key, key_ctx, f);
                 });
-                write!(f, group(&indent(&pair)));
+                value::write_key_value(&key, item.colon_span.start, &item.value, val_ctx, f);
             }
         }
         let comma = map.comma_spans.get(map.items.len() - 1).map(|sp| sp.start);
@@ -623,11 +605,26 @@ fn write_sass_parameters<'a>(parameters: &SassParameters<'a>, f: &mut CssFormatt
                 value::write_group_comma(comma_start(i - 1), f);
                 write!(f, soft_line_break_or_space());
             }
-            value::write_text_with_leading_comments(to_span(param.name.span()), f);
-            if let Some(default) = &param.default_value {
-                value::write_colon(default.colon_span.start, f);
-                write!(f, space());
-                value::write_list_element(&default.value, ValueContext::default(), f);
+            let name_span = to_span(param.name.span());
+            value::flush_value_comments(name_span.start, f);
+            let name = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                value::write_verbatim(name_span, f);
+            });
+            match &param.default_value {
+                Some(default) if !is_paren_block(&default.value) => value::write_key_value(
+                    &name,
+                    default.colon_span.start,
+                    &default.value,
+                    ValueContext::default(),
+                    f,
+                ),
+                Some(default) => {
+                    write!(f, name);
+                    value::write_colon(default.colon_span.start, f);
+                    write!(f, space());
+                    value::write_list_element(&default.value, ValueContext::default(), f);
+                }
+                None => write!(f, name),
             }
         }
         if let Some(arbitrary) = &parameters.arbitrary_param {
@@ -1103,14 +1100,25 @@ fn write_sass_module_config<'a>(config: &SassModuleConfig<'a>, f: &mut CssFormat
             // Leading comments: `//` on its own line, block glued inline
             value::flush_value_comments(item_span.start, f);
             let span = to_span(item.variable.span());
-            write!(f, text(source.text_for(&span)));
-            value::write_colon(item.colon_span.start, f);
-            write!(f, space());
+            let name = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                write!(f, text(f.context().source_text().text_for(&span)));
+            });
             // No first-argument gate here (cf. `write_function`):
             // config items are structurally always `$var: value` pairs, so the gate holds by construction.
             let item_ctx =
                 ValueContext { paren_break: true, map_break: true, ..ValueContext::default() };
-            write_top_level_list_element(&item.value, item_ctx, f);
+            let has_comma_list = matches!(
+                &item.value,
+                ComponentValue::SassList(list) if list.comma_spans.is_some()
+            );
+            if is_paren_block(&item.value) || has_comma_list {
+                write!(f, name);
+                value::write_colon(item.colon_span.start, f);
+                write!(f, space());
+                write_top_level_list_element(&item.value, item_ctx, f);
+            } else {
+                value::write_key_value(&name, item.colon_span.start, &item.value, item_ctx, f);
+            }
             for flag in item.flags {
                 let span = to_span(flag.span());
                 value::flush_trailing_value_comments(span.start, f);

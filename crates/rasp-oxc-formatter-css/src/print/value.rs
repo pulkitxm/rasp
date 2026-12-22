@@ -961,7 +961,7 @@ pub(super) fn write_value_groups<'a>(
                     }
                     write_comma_group(group_values, gctx, f);
                 } else {
-                    write_led_comma_group(lead, group_values, gctx, f);
+                    write_led_comma_group(lead, None, group_values, gctx, f);
                 }
                 if !is_last || keep_trailing_comma {
                     write_group_comma(comma, f);
@@ -1244,7 +1244,7 @@ pub(super) fn write_comma_group<'a>(
     if ctx.in_args || ctx.is_custom_property() {
         let lead = f.context().comments().take_before(values[0].span().start);
         if !lead.is_empty() {
-            write_led_comma_group(lead, values, ctx, f);
+            write_led_comma_group(lead, None, values, ctx, f);
             return;
         }
     }
@@ -1269,11 +1269,57 @@ pub(super) fn write_comma_group<'a>(
     }
     // A single value WITH a tail bound routes through the fill below
     // so its trailing comments wrap.
-    write_led_comma_group(&[], values, ctx, f);
+    write_led_comma_group(&[], None, values, ctx, f);
+}
+
+type PairHead<'h, 'a> = &'h dyn Format<'a, CssFormatContext<'a>>;
+
+pub(super) fn write_key_value<'a>(
+    key: PairHead<'_, 'a>,
+    colon_start: u32,
+    value: &ComponentValue<'a>,
+    ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    if f.context().comments().iter_before(value.span().start).any(|c| c.inline) {
+        let pair = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            let mut filler = f.fill();
+            let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                write!(f, key);
+                write_colon(colon_start, f);
+            });
+            let value = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                let element = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    write_list_element(value, ctx, f);
+                });
+                write_after_colon(value.span().start, &element, f);
+            });
+            filler.entry(&soft_line_break_or_space(), &key);
+            filler.entry(&soft_line_break_or_space(), &value);
+            filler.finish();
+        });
+        write!(f, group(&indent(&pair)));
+        return;
+    }
+    let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        write!(f, key);
+        flush_trailing_value_comments(colon_start, f);
+        write!(f, group(&format_args!(":", soft_line_break_or_space())));
+    });
+    match value {
+        ComponentValue::SassList(list) if list.comma_spans.is_none() => {
+            write_led_comma_group(&[], Some(&head), list.elements, ctx, f);
+        }
+        ComponentValue::SassBinaryExpression(binary) => {
+            write_sass_binary(Some(&head), binary, ctx, f);
+        }
+        _ => write_led_comma_group(&[], Some(&head), std::slice::from_ref(value), ctx, f),
+    }
 }
 
 fn write_led_comma_group<'a>(
     lead: &'a [comments::CssComment],
+    head: Option<PairHead<'_, 'a>>,
     values: &[ComponentValue<'a>],
     ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
@@ -1378,6 +1424,11 @@ fn write_led_comma_group<'a>(
             let run_end_pos = values[run_end - 1].span().end;
             let is_last_run = run_end == values.len();
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                if run_start == 0
+                    && let Some(head) = head
+                {
+                    write!(f, head);
+                }
                 flush_value_comments(start, f);
                 for (j, v) in run.iter().enumerate() {
                     let sep =
@@ -2097,7 +2148,7 @@ pub(super) fn write_component_value<'a>(
                 write_component_value(&unary.expr, ctx, f);
             }
         }
-        ComponentValue::SassBinaryExpression(binary) => write_sass_binary(binary, ctx, f),
+        ComponentValue::SassBinaryExpression(binary) => write_sass_binary(None, binary, ctx, f),
         ComponentValue::SassKeywordArgument(kw) => {
             // Block values (maps/parens) hug the colon without pair indent
             if matches!(
@@ -2128,25 +2179,11 @@ pub(super) fn write_component_value<'a>(
             // Only a value that IS the paren group is a map item;
             // a paren nested in a math expression (`$foo: 2 * ($bar + $baz)`) never breaks (Prettier #18530).
             let ctx = ValueContext { paren_break: false, ..ctx };
-            // `$name: value` may break after the colon when too long
-            let pair = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                let mut filler = f.fill();
-                let name_span = to_span(kw.name.span());
-                let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    write!(f, text(f.context().source_text().text_for(&name_span)));
-                    write_colon(kw.colon_span.start, f);
-                });
-                let val = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    let value = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                        write_list_element(&kw.value, ctx, f);
-                    });
-                    write_after_colon(kw.value.span().start, &value, f);
-                });
-                filler.entry(&soft_line_break_or_space(), &key);
-                filler.entry(&soft_line_break_or_space(), &val);
-                filler.finish();
+            let name_span = to_span(kw.name.span());
+            let name = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                write!(f, text(f.context().source_text().text_for(&name_span)));
             });
-            write!(f, group(&indent(&pair)));
+            write_key_value(&name, kw.colon_span.start, &kw.value, ctx, f);
         }
         ComponentValue::SassNestingDeclaration(nesting) => {
             statement::write_block(&nesting.block, f);
@@ -2213,6 +2250,7 @@ fn flatten_sass_binary<'b, 'a>(
 /// SCSS binary expression: a flat fill of `operand op` entries;
 /// spaces follow the source around each operator, breaking after operators.
 fn write_sass_binary<'a>(
+    head: Option<PairHead<'_, 'a>>,
     binary: &SassBinaryExpression<'a>,
     ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
@@ -2302,7 +2340,11 @@ fn write_sass_binary<'a>(
             let logical_op = run[run.len() - 1].1.filter(|op| {
                 matches!(op.kind, SassBinaryOperatorKind::And | SassBinaryOperatorKind::Or)
             });
+            let is_first = i == 0;
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                if is_first && let Some(head) = head {
+                    write!(f, head);
+                }
                 for (j, (operand, op)) in run.iter().enumerate() {
                     // A comment between the operands and operators stays there
                     flush_value_comments(operand.span().start, f);
