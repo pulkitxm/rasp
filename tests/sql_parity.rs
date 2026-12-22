@@ -290,3 +290,23 @@ fn a_bracketed_query_after_with_is_read() {
         spaced
     );
 }
+
+#[test]
+fn function_calls_in_the_oracle_dialect_are_read() {
+    let (_dir, root) = project(Some("[sqruff]\ndialect = oracle\n"));
+    let path = root.join("queries/q.sql");
+    for (source, formatted) in [
+        ("SELECT MAX(a)   FROM t;\n", "SELECT MAX(a) FROM t;\n"),
+        (
+            "SELECT * FROM JSON_TABLE (b, '$' COLUMNS (c NUMBER PATH '$.c'))   j;\n",
+            "SELECT * FROM JSON_TABLE (b, '$' COLUMNS (c NUMBER PATH '$.c')) j;\n",
+        ),
+    ] {
+        std::fs::write(&path, source).unwrap();
+        let output = rasp(&root, &["lint", "--no-cache", "queries/q.sql"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let output = rasp(&root, &["fmt", "--no-cache", "queries/q.sql"]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), formatted);
+    }
+}
