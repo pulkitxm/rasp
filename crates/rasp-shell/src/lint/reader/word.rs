@@ -85,7 +85,8 @@ impl Reader {
         if c == '\n' {
             return;
         }
-        if c == ' ' && self.peek().is_none_or(|next| matches!(next, '\n' | '\r')) {
+        let mut rest = self.rest().iter().skip_while(|c| matches!(c, ' ' | '\t'));
+        if c == ' ' && rest.next().is_none_or(|next| matches!(next, '\n' | '\r')) {
             self.note_at(1101, start);
         } else if LETTERS.contains(c) {
             self.note_at(1012, start);
@@ -336,6 +337,7 @@ impl Reader {
                     self.fill(stop - 1, stop, ']');
                 }
             }
+            '\n' if !open.is_empty() => self.fill(at, at + 1, ' '),
             _ if !open.is_empty() || is_name(c) => {}
             '.' => self.fill(at, at + 1, MASK),
             '@' if self.look(1).is_some_and(is_name) && self.look(2).is_some_and(is_name) => {

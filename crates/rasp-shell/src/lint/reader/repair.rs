@@ -105,6 +105,12 @@ impl Reader {
         self.mask_with(start, stop, ' ');
     }
 
+    pub(super) fn blank_line(&mut self, start: usize) {
+        let rest = self.slice(start, self.end_at()).iter();
+        let length = rest.take_while(|c| !matches!(c, '\n' | '\r')).count();
+        self.blank(start, start + length);
+    }
+
     pub(super) fn mask_with(&mut self, start: usize, stop: usize, fill: char) {
         for at in start..stop {
             if self.char_at(at) != Some('\n') {

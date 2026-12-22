@@ -246,7 +246,9 @@ fn last_letter(lint: &mut Lint<'_, '_>, (id, word): (Id, &Word), bare: bool) {
             | '\\'
             | ' '
     );
-    let plain = matches!(word.parts.as_slice(), [WordPart::Lit(_)]) && bare && text == "["
+    let plain = matches!(word.parts.as_slice(), [WordPart::Lit(_)])
+        && bare
+        && matches!(text.as_str(), "[" | "[[")
         || matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value == "\\ ");
     if odd && !plain && !matches!(text.as_str(), "." | "\\." | " " | "[.") {
         mark(

@@ -422,18 +422,22 @@ impl Parser<'_> {
                     self.check_lang(self.pos, NOT_POSIX, "`[[ ]]` tests")?;
                 }
             }
-            "[[" => self.test_clause(stmt)?,
+            "[[" if !self.empty_test() => self.test_clause(stmt)?,
             "]]" if !self.wide => return Err(self.cur_err("`]]` can only be used to close a test")),
             "let" if !posix && !self.plain_let() => self.let_clause(stmt)?,
             "function" if posix => return Ok(Some("`function` declarations")),
-            "function" => self.keyword_func(stmt)?,
+            "function" if !(self.loose && self.plain_token()) => self.keyword_func(stmt)?,
             "declare" | "local" | "export" | "readonly" | "typeset" | "nameref" => {
                 if self.is_decl_keyword() {
                     self.decl_clause(stmt, Vec::new())?;
                 }
             }
-            "time" if !posix => self.time_clause(stmt)?,
-            "coproc" if self.lang.is_bash() => self.coproc_clause(stmt)?,
+            "time" if !posix && (!self.loose || stmt.redirs.is_empty()) => {
+                self.time_clause(stmt)?;
+            }
+            "coproc" if self.lang.is_bash() && !(self.loose && self.plain_token()) => {
+                self.coproc_clause(stmt)?;
+            }
             "@test" if self.lang == Lang::Bats && !self.plain_token() => self.test_decl(stmt)?,
             _ => {}
         }
@@ -500,6 +504,7 @@ impl Parser<'_> {
                     return Err(self.unexpected_in_call(&args));
                 }
                 _ if self.stop_token() => break,
+                Token::LitWord if self.loose && self.plain_token() && self.val != "[" => break,
                 Token::LitWord => {
                     let mut word = Word {
                         parts: vec![WordPart::Lit(self.cur_lit()?)],

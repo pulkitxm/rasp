@@ -139,6 +139,10 @@ impl Parser<'_> {
         })))
     }
 
+    pub(super) fn empty_test(&self) -> bool {
+        self.loose && self.rest().trim_start_matches([' ', '\t']).starts_with(']')
+    }
+
     pub(super) fn plain_let(&self) -> bool {
         let rest = self.rest().trim_start_matches([' ', '\t']);
         self.loose && (rest.is_empty() || rest.starts_with(['=', '\n', ';', '&', '|', ')', '#']))

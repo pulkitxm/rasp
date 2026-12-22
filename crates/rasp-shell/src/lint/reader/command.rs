@@ -171,6 +171,11 @@ impl Reader {
         if matches!(code, 1129 | 1130) {
             return false;
         }
+        match code {
+            1099 => self.blank_line(after),
+            1069 => self.plain_mark(after),
+            _ => {}
+        }
         self.at = after;
         true
     }
@@ -199,7 +204,15 @@ impl Reader {
                 self.at
             }
             Some(';') if self.sees(";;") || self.sees(";&") => {
-                self.at += if self.sees(";;&") { 3 } else { 2 };
+                let first = if self.sees(";&") { 0 } else { 2 };
+                let whole = if self.sees(";;&") { 3 } else { 2 };
+                let before = self.slice(0, self.at).iter().rev();
+                let last = before.copied().find(|c| !is_space(*c));
+                let opens = self.separated && !matches!(last, Some('}' | ')'));
+                if opens && first == 0 {
+                    return self.fail_at(self.at);
+                }
+                self.at += if opens { first } else { whole };
                 _ = self.space();
                 _ = self.comment();
                 self.at
@@ -489,6 +502,8 @@ impl Reader {
             self.note_at(1010, start);
             if start > 0 && self.char_at(start - 1) == Some(' ') {
                 self.fill(start - 1, start, ';');
+            } else {
+                self.plain_mark(start);
             }
         } else if let Some(word) = ["-a", "-o", "and", "or"]
             .iter()
@@ -504,6 +519,7 @@ impl Reader {
     }
 
     pub(super) fn simple(&mut self) -> Res<()> {
+        let start = self.at;
         loop {
             if !self.redirect()? && !self.assignment()? {
                 self.plain_index();
@@ -516,11 +532,14 @@ impl Reader {
             }
             _ = self.comment();
         }
+        if self.at > start && self.timed() {
+            return self.pipeline();
+        }
         let Some(name) = self.command_name()? else {
             return Ok(());
         };
         let text = self.text_of(name).replace("\\\n", "");
-        if text == "@test" {
+        if matches!(text.as_str(), "@test" | "function" | "coproc") {
             self.plain_mark(name.start);
         }
         if text == "//" || text.starts_with("/*") {
@@ -570,6 +589,20 @@ impl Reader {
         }
     }
 
+    fn timed(&mut self) -> bool {
+        let start = self.at;
+        if !self.sees_keyword("time") {
+            return false;
+        }
+        self.at += 4;
+        _ = self.space();
+        let found = !matches!(self.peek(), Some('\n' | '#' | '-')) && self.starts_statement();
+        if !found {
+            self.at = start;
+        }
+        found
+    }
+
     fn command_name(&mut self) -> Res<Option<Word>> {
         if self.peek() == Some('\\')
             && self
@@ -589,7 +622,9 @@ impl Reader {
             .take_while(|c| c.is_ascii_alphabetic())
             .count();
         if matches!(self.look(length), Some('!' | ':'))
-            && let Some(word) = CLOSING.into_iter().find(|word| self.sees(word))
+            && let Some(word) = CLOSING
+                .into_iter()
+                .find(|word| word.len() == length && self.sees(word))
         {
             _ = self.keyword(word);
         }
@@ -631,12 +666,28 @@ impl Reader {
     }
 
     pub(super) fn keyword_as_word(&mut self, words: &[&str]) {
-        if words.iter().any(|word| {
-            let skipped = self.after_continuations(word.len());
-            self.sees(word) && self.look(word.len() + skipped).is_none_or(ends_word)
-        }) {
+        let read = self.unescaped(6);
+        if words.iter().any(|word| *word == read) {
             self.note_at(1010, self.at);
         }
+    }
+
+    fn unescaped(&self, limit: usize) -> String {
+        let mut read = String::new();
+        let mut chars = self.rest().iter().copied();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                read.extend(chars.next().filter(|c| *c != '\n'));
+            } else if ends_word(c) {
+                break;
+            } else {
+                read.push(c);
+            }
+            if read.len() >= limit {
+                break;
+            }
+        }
+        read
     }
 
     pub(super) fn redirect(&mut self) -> Res<bool> {
@@ -740,8 +791,10 @@ impl Reader {
         if self.eat(")") {
             return true;
         }
-        self.note_at(1065, self.at);
+        let start = self.at;
+        self.note_at(1065, start);
         _ = self.eat_while(|c| !matches!(c, ')' | '\n' | '{'));
+        self.blank(start, self.at);
         self.eat(")")
     }
 
@@ -935,7 +988,9 @@ impl Reader {
             }
             self.at = start;
             self.repairs.truncate(repairs);
-            if self
+            if !read {
+                self.fill(start, start + 1, MASK);
+            } else if self
                 .look(1)
                 .is_none_or(|c| is_space(c) || matches!(c, ')' | '\n'))
             {

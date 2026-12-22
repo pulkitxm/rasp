@@ -523,6 +523,7 @@ pub(super) fn constant(word: &Word) -> Option<String> {
                 }
             }
             WordPart::Single(single) if single.dollar => return None,
+            WordPart::Double(double) if double.dollar => return None,
             _ => out.push_str(&part_literal(part, false)?),
         }
     }

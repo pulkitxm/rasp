@@ -76,6 +76,10 @@ pub(crate) const fn is_name_start(byte: u8) -> bool {
 }
 
 pub(crate) const MASK: char = '\u{1}';
+const GLUED: [&str; 14] = [
+    "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "select", "case",
+    "in", "esac",
+];
 
 pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
@@ -519,16 +523,10 @@ impl Parser<'_> {
                 if double { "[[" } else { "[" }.clone_into(&mut self.val);
                 self.eql_offs = None;
             }
-            '{' if self.plain_here() => {
+            '!' | '{' if self.plain_here() => {
                 _ = self.rune();
                 self.tok = Token::LitWord;
-                "{".clone_into(&mut self.val);
-                self.eql_offs = None;
-            }
-            '!' if self.plain_here() => {
-                _ = self.rune();
-                self.tok = Token::LitWord;
-                "!".clone_into(&mut self.val);
+                self.val = r.to_string();
                 self.eql_offs = None;
             }
             '?' | '*' | '+' | '@' | '!' if self.extended_glob() => {
@@ -1005,6 +1003,7 @@ impl Parser<'_> {
                     tok = Token::Lit;
                     break;
                 }
+                '{' if self.loose && self.plain_here() => break,
                 '?' | '*' | '+' | '@' | '!' => {
                     if self.extended_glob() {
                         tok = Token::Lit;
@@ -1015,6 +1014,10 @@ impl Parser<'_> {
                     if self.eql_offs.is_none() {
                         self.eql_offs = Some(self.lit.len().saturating_sub(1));
                     }
+                }
+                ']' | '}' if self.ends_glued() => {
+                    _ = self.rune();
+                    break;
                 }
                 '}' => {
                     if self.quote == quote::SUB_CMD_BRACES && self.lit.len() == 1 {
@@ -1032,6 +1035,7 @@ impl Parser<'_> {
                     }
                 }
                 '{' if self.zsh_braces() => self.zsh_brace_depth += 1,
+                '[' if self.plain_here() && self.glued_keyword() => break,
                 '[' => {
                     if !saw_brack && self.splits_index() {
                         tok = Token::Lit;
@@ -1049,6 +1053,20 @@ impl Parser<'_> {
         }
         self.tok = tok;
         self.val = val;
+    }
+
+    fn next_plain(&self) -> bool {
+        self.plain.binary_search(&(self.bsp, 0)).is_ok()
+    }
+
+    fn ends_glued(&self) -> bool {
+        matches!(self.lit.as_str(), "]" | "]]" | "}") && self.next_plain()
+    }
+
+    fn glued_keyword(&self) -> bool {
+        self.lit
+            .strip_suffix('[')
+            .is_some_and(|word| GLUED.contains(&word))
     }
 
     fn splits_index(&self) -> bool {

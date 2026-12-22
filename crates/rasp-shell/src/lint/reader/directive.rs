@@ -168,7 +168,7 @@ impl Reader {
             self.at = body;
         }
         if self.eat_while(is_space) == 0 {
-            return Err(self.fail());
+            return Err(self.fail_at(self.at));
         }
         self.settings(marks, whole_file)
     }

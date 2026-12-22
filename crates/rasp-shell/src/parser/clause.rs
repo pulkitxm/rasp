@@ -38,8 +38,14 @@ impl Parser<'_> {
         let mut args = Vec::new();
         self.naked_index = true;
         self.next()?;
-        while !self.stop_token() && !self.peek_redir() {
-            args.push(self.decl_arg(&variant)?);
+        while !self.stop_token() {
+            if !self.peek_redir() {
+                args.push(self.decl_arg(&variant)?);
+            } else if self.loose {
+                self.do_redirect(stmt)?;
+            } else {
+                break;
+            }
         }
         self.naked_index = false;
         stmt.cmd = Some(Command::Decl(Box::new(DeclClause {
