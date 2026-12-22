@@ -406,3 +406,16 @@ fn a_media_feature_keeps_the_spaces_of_its_value() {
 ",
     );
 }
+
+#[test]
+fn a_line_break_in_a_function_of_a_grid_breaks_after_the_function() {
+    check(
+        "a.css",
+        "a { grid-template-columns: max-content minmax(0,
+    1fr) max-content;
+  grid: auto-flow / repeat(2,
+    1fr) auto;
+  grid-template-rows: a minmax(0,1fr) b; }
+",
+    );
+}

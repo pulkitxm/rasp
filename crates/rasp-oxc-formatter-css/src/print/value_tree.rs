@@ -864,6 +864,14 @@ fn divides_a_number(node: Option<&Node<'_>>) -> bool {
     }
 }
 
+fn has_broken_lines(node: &Node<'_>, root: ValueRoot<'_>) -> bool {
+    let written = root.source.get(node.start as usize..node.end as usize).unwrap_or("");
+    node.is_function()
+        && written.split_once('(').is_some_and(|(_, arguments)| {
+            arguments.contains('\n') && !arguments.trim_start_matches([' ', '\t']).starts_with('\n')
+        })
+}
+
 fn breaks_lines(source: &str, from: u32, to: u32) -> bool {
     source.as_bytes().get(from as usize..to as usize).is_some_and(|gap| gap.contains(&b'\n'))
 }
@@ -1456,7 +1464,7 @@ fn arrange<'a>(
             continue;
         }
         if is_grid {
-            if breaks_lines(root.source, node.end, next.start) {
+            if breaks_lines(root.source, node.end, next.start) || has_broken_lines(node, root) {
                 breaks_grid = true;
                 entries.separate(Separator::Hard);
             } else {
