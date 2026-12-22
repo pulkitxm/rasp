@@ -1,14 +1,17 @@
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::process::{Command, Output};
+use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use etcetera::BaseStrategy as _;
 use regex::Regex;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{FileFailure, Found, run_tool};
+use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 
 pub(crate) static BUF: Tool = Tool {
@@ -58,19 +61,64 @@ pub(crate) fn is_proto(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "proto")
 }
 
+fn run(args: &[String], stdin: Option<&str>, dir: Option<&Path>, files: usize) -> Result<Output> {
+    static SETTINGS: OnceLock<Vec<(&str, OsString)>> = OnceLock::new();
+    let binary = BUF.binary()?;
+    let mut command = Command::new(&binary);
+    _ = command
+        .args(args)
+        .envs(SETTINGS.get_or_init(|| settings(&binary)).iter().cloned());
+    if let Some(dir) = dir.filter(|dir| !dir.as_os_str().is_empty()) {
+        _ = command.current_dir(dir);
+    }
+    crate::child::output(&mut command, stdin, crate::child::Limits::per_file(files))
+        .with_context(|| format!("cannot run {}", binary.display()))
+}
+
+fn settings(binary: &Path) -> Vec<(&'static str, OsString)> {
+    let Some(own) = BUF
+        .installed_path()
+        .ok()
+        .and_then(|path| Some(path.parent()?.to_owned()))
+    else {
+        return Vec::new();
+    };
+    let mut settings = Vec::new();
+    let stand_in = own.join("path");
+    let diff = stand_in.join(format!("diff{}", std::env::consts::EXE_SUFFIX));
+    if !diff.is_file() {
+        drop(std::fs::create_dir_all(&stand_in).and_then(|()| std::fs::hard_link(binary, &diff)));
+    }
+    if diff.is_file() {
+        let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
+            .iter()
+            .flat_map(std::env::split_paths)
+            .collect();
+        folders.push(stand_in);
+        settings.extend(
+            std::env::join_paths(folders)
+                .ok()
+                .map(|path| ("PATH", path)),
+        );
+    }
+    if std::env::var_os("BUF_CACHE_DIR").is_none() {
+        let cache = etcetera::choose_base_strategy()
+            .ok()
+            .map(|base| base.cache_dir().join("buf"))
+            .filter(|dir| std::fs::create_dir_all(dir).is_ok())
+            .unwrap_or_else(|| own.join("cache"));
+        settings.push(("BUF_CACHE_DIR", cache.into_os_string()));
+    }
+    settings
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let name = path.file_name().context("proto file has no name")?;
     let args = [
         "format".to_owned(),
         format!("--stdin-filepath={}", name.to_string_lossy()),
     ];
-    let output = run_tool(
-        &BUF,
-        &args,
-        Some(text),
-        path.parent(),
-        crate::child::Limits::per_file(1),
-    )?;
+    let output = run(&args, Some(text), path.parent(), 1)?;
     if !output.status.success() {
         bail!("{}", super::reason(&output));
     }
@@ -202,13 +250,7 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
     } = module;
     let mut linted = Linted::default();
     let args = ["lint".to_owned(), "--error-format=json".to_owned()];
-    let output = run_tool(
-        &BUF,
-        &args,
-        None,
-        Some(dir),
-        crate::child::Limits::per_file(wanted.len()),
-    )?;
+    let output = run(&args, None, Some(dir), wanted.len())?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() && stdout.trim().is_empty() {
         bail!(
