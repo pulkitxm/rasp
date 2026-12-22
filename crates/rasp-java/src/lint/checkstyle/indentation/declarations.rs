@@ -239,8 +239,8 @@ impl Checker<'_, '_> {
             .filter(|token| token.kind == TokenKind::RightParen)
         {
             skip.push((close.start, close.end));
-            if self.column(close.start) < self.line_column(start) {
-                self.at_least(close.start, self.line_column(start));
+            if !self.is_joined(end) {
+                self.aligned(close.start, &Levels::one(self.line_column(start)));
             }
         }
         for token in self.first_tokens(start, end) {
@@ -459,6 +459,7 @@ impl Checker<'_, '_> {
         loop {
             id = match self.file.data(id) {
                 Data::ArrayType { element } => *element,
+                Data::AnnotatedType { ty, .. } => *ty,
                 Data::ParameterizedType { ty, .. } => *ty,
                 Data::MemberSelect { .. } => return true,
                 _ => return false,

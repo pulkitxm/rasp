@@ -289,7 +289,11 @@ impl Checker<'_, '_> {
             level += self.by.wrap;
         }
         if annotated {
-            level = levels.min();
+            level = if self.is_first(at) {
+                inner.min()
+            } else {
+                levels.min()
+            };
         }
         for token in self.first_tokens(at, self.end(param)) {
             self.at_least(token.start, level);
@@ -393,10 +397,14 @@ impl Checker<'_, '_> {
                 if let Some(first) = resources.first()
                     && let Some(open) = self.file.previous(self.start(*first))
                 {
-                    self.at_least(open.start, levels.min());
+                    let wrapped = levels.min() + self.by.wrap;
+                    self.aligned(open.start, &levels.clone().with(wrapped));
                 }
                 for id in resources {
                     self.resource(*id, levels);
+                }
+                if let Some(last) = resources.last() {
+                    self.resources_end(self.end(*last), levels);
                 }
                 self.try_block(*block, levels);
                 for id in catches {
@@ -509,16 +517,38 @@ impl Checker<'_, '_> {
         }
     }
 
+    fn resources_end(&mut self, end: u32, levels: &Levels) {
+        let after = self.file.next(end);
+        let close = match after {
+            Some(token) if token.kind == TokenKind::Semicolon => self.file.next(token.end),
+            _ => after,
+        };
+        if let Some(close) = close {
+            let wrapped = levels.min() + self.by.wrap;
+            self.aligned(close.start, &levels.clone().with(wrapped));
+        }
+    }
+
     fn resource(&mut self, id: Id, levels: &Levels) {
         let start = self.start(id);
-        self.at_least(start, levels.min() + self.by.wrap);
+        let inner = levels.min() + self.by.wrap;
+        let first = match self.file.data(id) {
+            Data::Variable(_) => start,
+            _ => mark(self.file, id),
+        };
+        self.aligned(first, &Levels::one(inner));
         let skip = self.exclusions(id);
         let end = self.end(id);
         let tokens = match self.file.data(id) {
             Data::Variable(variable) => self.wrap_tokens(id, variable.modifiers, end),
             _ => self.first_tokens(start, end),
         };
-        self.wrapped_tokens(self.line_column(start), &tokens, &skip, self.by.wrap);
+        let base = if self.is_first(start) {
+            inner
+        } else {
+            self.line_column(start)
+        };
+        self.wrapped_tokens(base, &tokens, &skip, self.by.wrap);
         let parent = Rc::new(Parent {
             same: levels.plus(self.by.basic),
             ..self.parent(start, levels).as_ref().clone()
