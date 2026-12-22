@@ -352,6 +352,11 @@ fn timed_out() -> anyhow::Error {
 }
 
 fn refusal(config: PathBuf, reason: String) -> ConfigError {
+    let config = if cfg!(windows) {
+        PathBuf::from(config.to_string_lossy().replace('/', "\\"))
+    } else {
+        config
+    };
     let reason = match config.parent().and_then(bundle_hint) {
         Some(hint) => format!("{hint}\n{reason}"),
         None => reason,
