@@ -2,7 +2,7 @@ use super::{Halt, Reader, Step, Word};
 
 impl Reader<'_> {
     pub(super) fn compound(&mut self) -> Step<bool> {
-        if self.starts_with("((") && self.arithmetic_command()? {
+        if self.starts_with("((") && self.arithmetic()? {
             return Ok(true);
         }
         if self.eat("(") {
@@ -36,17 +36,6 @@ impl Reader<'_> {
             return Ok(false);
         }
         Ok(true)
-    }
-
-    fn arithmetic_command(&mut self) -> Step<bool> {
-        let start = self.position;
-        let known = self.commands.len();
-        self.advance(1);
-        if self.nested(|reader| reader.balanced('(', ')')).is_ok() && self.eat(")") {
-            return Ok(true);
-        }
-        self.retry_from(start, known)?;
-        Ok(false)
     }
 
     fn group(&mut self, close: &str) -> Step<()> {

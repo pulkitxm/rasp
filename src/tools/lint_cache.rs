@@ -1,8 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
@@ -49,10 +47,10 @@ fn policy(linter: Linter) -> Option<Policy> {
         Linter::Actionlint => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
             java: false,
-            configs: &[],
+            configs: &[".github/actionlint.yaml", ".github/actionlint.yml"],
             home_configs: &[],
             env_prefixes: &["SHELLCHECK_"],
-            whole_run: true,
+            whole_run: false,
         }),
         Linter::Lychee => Some(Policy {
             tools: vec![&links::LYCHEE],
@@ -254,14 +252,6 @@ fn namespace(
     if policy.whole_run {
         key.files(files.iter().cloned());
     }
-    if linter == Linter::Actionlint {
-        key.files(local_references(root, files));
-        key.files(
-            ["actionlint.yaml", "actionlint.yml"]
-                .iter()
-                .map(|name| root.join(".github").join(name)),
-        );
-    }
     if linter == Linter::Hadolint {
         key.files(docker::config_file(root));
     }
@@ -274,35 +264,4 @@ fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.ends_with("shellcheckrc"))
         && String::from_utf8_lossy(bytes).contains("external-sources")
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
-fn uses_pattern() -> Regex {
-    Regex::new(r##"uses:\s*['"]?(\./[^\s'"#]+)"##).expect("uses pattern compiles")
-}
-
-fn local_references(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    static USES: LazyLock<Regex> = LazyLock::new(uses_pattern);
-    let mut found = Vec::new();
-    for file in files {
-        let Ok(text) = std::fs::read_to_string(file) else {
-            continue;
-        };
-        for capture in USES.captures_iter(&text) {
-            let Some(target) = capture.get(1) else {
-                continue;
-            };
-            let target = root.join(target.as_str());
-            found.extend(
-                ["action.yml", "action.yaml"]
-                    .iter()
-                    .map(|name| target.join(name)),
-            );
-            found.push(target);
-        }
-    }
-    found
 }

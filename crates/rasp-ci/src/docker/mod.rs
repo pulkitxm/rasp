@@ -21,6 +21,8 @@ use pragma::Pragma;
 use rules::catalog;
 use std::collections::BTreeMap;
 
+const UNREAD_COMMANDS: &str = "the commands of this RUN are nested too deeply to be checked";
+
 #[derive(Debug, Clone)]
 pub struct Analysis {
     findings: Vec<Finding>,
@@ -83,6 +85,18 @@ fn analyse_file(file: &Dockerfile, config: &Config) -> Analysis {
         .into_iter()
         .filter_map(|(rule, line)| filter.known(rule, line))
         .collect();
+    findings.extend(
+        runs.iter()
+            .filter(|run| run.commands.unread)
+            .filter_map(|run| {
+                filter.finding(
+                    catalog::SYNTAX,
+                    Severity::Warning,
+                    run.line,
+                    UNREAD_COMMANDS,
+                )
+            }),
+    );
     findings.sort_by(|left, right| (left.line, &left.rule).cmp(&(right.line, &right.rule)));
     let (lines, scripts) = scripts::scripts(&sources).into_iter().unzip();
     Analysis {

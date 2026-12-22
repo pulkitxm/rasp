@@ -296,9 +296,16 @@ fn parse_action(source: &[u8]) -> Result<LocalAction, DecodeError> {
     decoder.finish(action)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Input {
+    Content(PathBuf),
+    Existence(PathBuf),
+}
+
 #[derive(Debug)]
 pub(crate) struct Actions<'a> {
     root: Option<&'a Path>,
+    pub(crate) inputs: Vec<Input>,
     cache: HashMap<String, Option<Rc<LocalAction>>>,
 }
 
@@ -306,6 +313,7 @@ impl<'a> Actions<'a> {
     pub(crate) fn new(root: Option<&'a Path>) -> Self {
         Self {
             root,
+            inputs: Vec::new(),
             cache: HashMap::new(),
         }
     }
@@ -320,9 +328,10 @@ impl<'a> Actions<'a> {
         _ = self.cache.insert(spec.to_owned(), None);
         let dir = clean(&root.join(spec));
         let found = ["action.yaml", "action.yml"].iter().find_map(|name| {
-            std::fs::read(dir.join(name))
-                .ok()
-                .map(|source| (name, source))
+            let file = dir.join(name);
+            let source = std::fs::read(&file).ok();
+            self.inputs.push(Input::Content(file));
+            source.map(|source| (name, source))
         });
         let Some((name, source)) = found else {
             return Ok(None);
@@ -482,6 +491,7 @@ fn parse_workflow(source: &[u8]) -> Result<ReusableWorkflow, String> {
 #[derive(Debug)]
 pub(crate) struct Workflows<'a> {
     root: Option<&'a Path>,
+    pub(crate) inputs: Vec<Input>,
     cache: HashMap<String, Option<Rc<ReusableWorkflow>>>,
 }
 
@@ -489,6 +499,7 @@ impl<'a> Workflows<'a> {
     pub(crate) fn new(root: Option<&'a Path>) -> Self {
         Self {
             root,
+            inputs: Vec::new(),
             cache: HashMap::new(),
         }
     }
@@ -509,6 +520,7 @@ impl<'a> Workflows<'a> {
         }
         self.forget(spec);
         let path = clean(&root.join(spec));
+        self.inputs.push(Input::Content(path.clone()));
         let source = std::fs::read(&path).map_err(|error| {
             format!(
                 "could not read reusable workflow file for {}: {}",

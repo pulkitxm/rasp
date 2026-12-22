@@ -1507,6 +1507,46 @@ fn deep_nesting_is_read_quickly() {
     quickly(&format!("FROM a:1\nCMD {}\n", "[".repeat(DEPTH)));
 }
 
+fn nested(depth: usize, open: &str, close: &str) -> String {
+    (0..depth).fold(String::from("$(sudo b)"), |inner, level| {
+        let name = format!("A{level}");
+        format!(
+            "{}{inner}{}",
+            open.replace('A', &name),
+            close.replace('A', &name)
+        )
+    })
+}
+
+#[test]
+fn commands_that_look_like_arithmetic_are_read_once() {
+    let pairs = [
+        ("echo $(($(cat <<A\n", "\nA\n) ) )"),
+        ("(($(cat <<A\n", "\nA\n) ) )"),
+        ("echo $(( $(", ") ) )"),
+        ("((", ") )"),
+    ];
+    for (open, close) in pairs {
+        for depth in [1, 6, 9] {
+            let text = format!("FROM a:1\nRUN <<EOF\n{}\nEOF\n", nested(depth, open, close));
+            quickly(&text);
+            assert_eq!(findings("", &text), ["DL3004 2:1 error"], "{text}");
+        }
+        for depth in [15, 25, 59, 400] {
+            quickly(&format!(
+                "FROM a:1\nRUN <<EOF\n{}\nEOF\n",
+                nested(depth, open, close)
+            ));
+        }
+    }
+}
+
+#[test]
+fn commands_too_deep_to_read_are_reported() {
+    let text = format!("FROM a:1\nRUN {}b{}\n", "$(".repeat(200), ")".repeat(200));
+    assert_eq!(findings("", &text), ["DL1000 2:1 warning"]);
+}
+
 #[test]
 fn long_inputs_are_read_quickly() {
     const COUNT: usize = 50_000;

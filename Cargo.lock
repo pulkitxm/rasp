@@ -4473,6 +4473,7 @@ dependencies = [
 name = "rasp-ci"
 version = "0.1.6"
 dependencies = [
+ "dunce",
  "globset",
  "indexmap",
  "regex",

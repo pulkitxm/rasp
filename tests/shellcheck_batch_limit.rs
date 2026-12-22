@@ -171,8 +171,9 @@ fn a_stopped_embedded_script_keeps_the_findings_of_the_others() {
     failed.sort_unstable();
     assert_eq!(
         failed,
-        [".github/workflows/ci.yml", "Dockerfile"]
-            .map(|file| format!("shellcheck could not lint {file}: shellcheck timed out after 1s")),
+        [(".github/workflows/ci.yml", 6), ("Dockerfile", 2)].map(|(file, line)| format!(
+            "shellcheck could not lint {file}: shellcheck timed out after 1s on the script at line {line}"
+        )),
         "{value}"
     );
 }

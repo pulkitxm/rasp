@@ -50,7 +50,7 @@ const CATALOG: [Entry; 74] = [
     (
         "DL3009",
         Severity::Info,
-        "remove /var/lib/apt/lists after installing with apt",
+        "the package lists of apt stay in the image; remove /var/lib/apt/lists/* in the same RUN",
     ),
     (
         "DL3010",
@@ -112,11 +112,7 @@ const CATALOG: [Entry; 74] = [
         Severity::Warning,
         "COPY --from names no earlier stage",
     ),
-    (
-        "DL3023",
-        Severity::Error,
-        "COPY --from cannot read from its own stage",
-    ),
+    ("DL3023", Severity::Error, "a stage cannot copy from itself"),
     ("DL3024", Severity::Error, "two stages share this name"),
     (
         "DL3025",
@@ -308,7 +304,7 @@ const CATALOG: [Entry; 74] = [
     (
         "DL4000",
         Severity::Error,
-        "MAINTAINER is deprecated; use a label",
+        "name the maintainer in a label; the MAINTAINER instruction is out of use",
     ),
     (
         "DL4001",

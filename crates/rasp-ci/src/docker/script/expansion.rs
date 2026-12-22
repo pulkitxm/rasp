@@ -103,14 +103,11 @@ impl Reader<'_> {
     }
 
     fn arithmetic_or_command(&mut self, word: &mut Word) -> Step<()> {
-        let start = self.position;
-        let known = self.commands.len();
-        self.advance(1);
-        if self.nested(|reader| reader.balanced('(', ')')).is_ok() && self.eat(")") {
+        if self.arithmetic()? {
             word.text.push_str(BACKTICK_TEXT);
             return Ok(());
         }
-        self.retry_from(start + 1, known)?;
+        self.advance(1);
         let words = self.command_substitution()?;
         word.text.extend(["${", &words, "}"]);
         Ok(())
@@ -188,6 +185,7 @@ impl Reader<'_> {
     }
 
     fn backticks(&mut self) -> Step<()> {
+        let start = self.position;
         self.advance(1);
         let mut inner = Vec::new();
         loop {
@@ -210,10 +208,6 @@ impl Reader<'_> {
             }
         }
         self.advance(1);
-        let mut reader = Reader::new(&inner, self.depth);
-        let result = reader.script();
-        self.commands.append(&mut reader.commands);
-        self.piped |= reader.piped;
-        result
+        self.embedded((start, self.position), &inner, Reader::script)
     }
 }

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -8,7 +8,7 @@ use super::branding::{is_color, is_icon};
 use super::{Context, Rule};
 use crate::actions::ast::{Exec, ExecAction, Pos, Step};
 use crate::actions::go::{from, quote, sorted_quotes, sub};
-use crate::actions::metadata::{Interface, LocalAction, Popular, Runs, popular_action};
+use crate::actions::metadata::{Input, Interface, LocalAction, Popular, Runs, popular_action};
 use crate::actions::project::clean;
 use crate::actions::report::Reports;
 
@@ -176,6 +176,7 @@ struct RunsCheck<'a> {
     dir: &'a Path,
     shown_dir: String,
     pos: Pos,
+    inputs: &'a mut Vec<Input>,
     out: &'a mut Reports,
 }
 
@@ -213,9 +214,10 @@ impl RunsCheck<'_> {
         if file.is_empty() {
             return;
         }
-        let path = clean(&PathBuf::from(format!("{}/{file}", self.dir.display())));
-        let missing = std::fs::metadata(path)
+        let path = clean(&self.dir.join(file.trim_start_matches('/')));
+        let missing = std::fs::metadata(&path)
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+        self.inputs.push(Input::Existence(path));
         if missing {
             self.add(format!(
                 "file {} does not exist in {}. it is specified at \"{key}\" key in \"runs\" section in {} action",
@@ -328,7 +330,7 @@ impl RunsCheck<'_> {
     }
 }
 
-fn check_metadata(action: &LocalAction, pos: Pos, out: &mut Reports) {
+fn check_metadata(action: &LocalAction, pos: Pos, inputs: &mut Vec<Input>, out: &mut Reports) {
     let name = quote(&action.name);
     let file = quote(&action.file.display().to_string());
     if action.name.is_empty() {
@@ -375,6 +377,7 @@ fn check_metadata(action: &LocalAction, pos: Pos, out: &mut Reports) {
         dir: &action.dir,
         shown_dir: quote(&action.dir.display().to_string()),
         pos,
+        inputs,
         out,
     }
     .run();
@@ -400,7 +403,7 @@ impl<'a> Rule<'a> for Action {
                 Ok(None) => {}
                 Ok(Some((action, cached))) => {
                     if !cached {
-                        check_metadata(&action, pos, out);
+                        check_metadata(&action, pos, &mut cx.actions.inputs, out);
                     }
                     let described = format!("{} defined at {}", quote(&action.name), quote(spec));
                     check_inputs(&action.interface, exec, pos, &described, out);

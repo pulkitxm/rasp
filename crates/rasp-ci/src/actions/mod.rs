@@ -18,6 +18,7 @@ use std::path::Path;
 
 use unicode_width::UnicodeWidthChar;
 
+pub use metadata::Input;
 pub use project::Project;
 
 use crate::shell::{Issue, PythonIssue, PythonScript, Script, ShellLinter};
@@ -32,6 +33,7 @@ pub struct Analysis {
     reports: Vec<Report>,
     embedded: Scripts,
     ignored: Vec<regex::Regex>,
+    inputs: Vec<Input>,
 }
 
 fn yaml_report(error: &YamlError) -> Report {
@@ -55,19 +57,17 @@ pub fn analyze(
         .into_iter()
         .cloned()
         .collect();
+    let path = dunce::simplified(path);
     let mut embedded = Scripts::default();
     let budget = Budget::new(source.len());
+    let mut inputs = Vec::new();
     let checked = yaml::load(source)
         .and_then(|document| parse::parse(document, &budget))
         .map(|parsed| {
             let mut reports = parsed.reports;
-            reports.extend(rules::run(
-                &parsed.workflow,
-                path,
-                project,
-                &mut embedded,
-                &budget,
-            ));
+            let outcome = rules::run(&parsed.workflow, path, project, &mut embedded, &budget);
+            reports.extend(outcome.reports);
+            inputs = outcome.inputs;
             reports
         });
     let mut reports = checked.unwrap_or_else(|error| vec![yaml_report(&error)]);
@@ -83,6 +83,7 @@ pub fn analyze(
         reports,
         embedded,
         ignored,
+        inputs,
     }
 }
 
@@ -103,6 +104,11 @@ fn end_column(line: Option<&str>, column: usize) -> usize {
 }
 
 impl Analysis {
+    #[must_use]
+    pub fn inputs(&self) -> &[Input] {
+        &self.inputs
+    }
+
     #[must_use]
     pub fn scripts(&self) -> &[Script] {
         &self.embedded.shell.scripts

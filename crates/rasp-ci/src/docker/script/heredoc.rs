@@ -73,11 +73,8 @@ impl Reader<'_> {
         if pending.quoted {
             return Ok(());
         }
-        let body = self.chars.get(start..end).unwrap_or_default();
-        let mut inner = Reader::new(body, self.depth);
-        inner.expansions()?;
-        self.commands.extend(inner.commands);
-        self.piped |= inner.piped;
-        Ok(())
+        let chars = self.chars;
+        let body = chars.get(start..end).unwrap_or_default();
+        self.embedded((start, end), body, Reader::expansions)
     }
 }

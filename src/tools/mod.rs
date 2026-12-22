@@ -26,6 +26,7 @@ pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod shell;
 mod shell_scripts;
+mod shell_sources;
 #[cfg(feature = "sql")]
 mod sql;
 pub(crate) mod swift;

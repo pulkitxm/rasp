@@ -228,3 +228,65 @@ fn a_local_action_without_its_script_is_checked_again() {
         "{stdout}{stderr}"
     );
 }
+
+#[test]
+fn a_script_with_a_changed_sourced_file_is_checked_again() {
+    let (_dir, root) = project(&[
+        (
+            ".github/workflows/a.yml",
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: . lib/a.sh\n",
+        ),
+        ("lib/a.sh", ". lib/b.sh\n"),
+        ("lib/b.sh", "good\n"),
+    ]);
+    let checker = shellcheck(
+        &root,
+        r#"for file; do :; done
+if grep -q bad lib/b.sh; then
+  echo "[{\"file\":\"$file\",\"line\":1,\"column\":1,\"level\":\"error\",\"code\":1000,\"message\":\"bad\"}]"
+else
+  echo "[]"
+fi
+"#,
+    );
+    let checker = {
+        let own = root.join(".git/tools/follows");
+        std::fs::rename(checker, &own).unwrap();
+        own
+    };
+    let cache = root.join(".git/cache");
+    let env = [
+        ("RASP_CACHE_DIR", cache.to_str().unwrap()),
+        ("RASP_SHELLCHECK", checker.to_str().unwrap()),
+    ];
+    let (stdout, stderr) = lint(&root, &env);
+    assert!(!stdout.contains("SC1000"), "{stdout}{stderr}");
+    std::fs::write(root.join("lib/b.sh"), "bad\n").unwrap();
+    let (stdout, stderr) = lint(&root, &env);
+    assert!(stdout.contains("SC1000"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_changed_reusable_workflow_is_seen_by_its_callers() {
+    let caller =
+        "on: push\njobs:\n  a:\n    uses: ./.github/workflows/b.yml\n    with:\n      name: x\n";
+    let called = "on:\n  workflow_call:\n    inputs:\n      name: {type: string}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n";
+    let (_dir, root) = project(&[
+        (".github/workflows/a.yml", caller),
+        (".github/workflows/b.yml", called),
+    ]);
+    let cache = root.join(".git/cache");
+    let env = [("RASP_CACHE_DIR", cache.to_str().unwrap())];
+    let (stdout, stderr) = lint(&root, &env);
+    assert!(!stdout.contains("not defined"), "{stdout}{stderr}");
+    std::fs::write(
+        root.join(".github/workflows/b.yml"),
+        called.replace("name:", "other:"),
+    )
+    .unwrap();
+    let (stdout, stderr) = lint(&root, &env);
+    assert!(
+        stdout.contains("a.yml") && stdout.contains("not defined"),
+        "{stdout}{stderr}"
+    );
+}

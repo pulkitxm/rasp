@@ -2,7 +2,7 @@ use std::path::Path;
 
 use super::ast::{Job, Step, Workflow};
 use super::budget::Budget;
-use super::metadata::{Actions, Workflows};
+use super::metadata::{Actions, Input, Workflows};
 use super::project::{Config, Project};
 use super::report::{Report, Reports};
 
@@ -40,6 +40,11 @@ pub(crate) struct Scripts {
     pub(crate) python: python_steps::PythonSteps,
 }
 
+pub(crate) struct Outcome {
+    pub(crate) reports: Vec<Report>,
+    pub(crate) inputs: Vec<Input>,
+}
+
 pub(crate) trait Rule<'a> {
     fn workflow_pre(&mut self, _cx: &mut Context<'a>, _out: &mut Reports) {}
     fn job_pre(&mut self, _cx: &mut Context<'a>, _job: &'a Job, _out: &mut Reports) {}
@@ -54,7 +59,7 @@ pub(crate) fn run<'a>(
     project: Option<&'a Project>,
     scripts: &mut Scripts,
     budget: &'a Budget,
-) -> Vec<Report> {
+) -> Outcome {
     let root = project.map(Project::root);
     let mut cx = Context {
         workflow,
@@ -123,5 +128,8 @@ pub(crate) fn run<'a>(
     for (rule, out) in &mut rules {
         rule.workflow_post(cx, out);
     }
-    rules.into_iter().flat_map(|(_, out)| out.items).collect()
+    let reports = rules.into_iter().flat_map(|(_, out)| out.items).collect();
+    let mut inputs = std::mem::take(&mut cx.actions.inputs);
+    inputs.append(&mut cx.workflows.inputs);
+    Outcome { reports, inputs }
 }

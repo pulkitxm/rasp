@@ -4,11 +4,13 @@ mod expansion;
 mod heredoc;
 mod word;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 pub(super) use command::Command;
 
 const MAX_DEPTH: usize = 60;
 const NO_BREAK_SPACE: char = '\u{a0}';
-const MAX_RETRIES: usize = 100;
+const MAX_RETRIED_CHARS: usize = 10_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Halt {
@@ -22,6 +24,7 @@ type Step<T> = Result<T, Halt>;
 pub(super) struct Commands {
     pub(super) list: Vec<Command>,
     pub(super) piped: bool,
+    pub(super) unread: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -40,23 +43,45 @@ struct Reader<'a> {
     commands: Vec<Command>,
     piped: bool,
     heredocs: Vec<heredoc::Pending>,
-    retries: usize,
+    retried: usize,
+    limited: bool,
+    not_arithmetic: BTreeSet<usize>,
+    embedded: BTreeMap<(usize, usize), Embedded>,
+}
+
+#[derive(Debug, Clone)]
+struct Embedded {
+    commands: Vec<Command>,
+    piped: bool,
+    result: Step<()>,
+}
+
+#[derive(Debug)]
+struct Mark {
+    position: usize,
+    commands: usize,
+    piped: bool,
+    heredocs: Vec<heredoc::Pending>,
 }
 
 pub(super) fn commands(text: &str) -> Commands {
     let chars: Vec<char> = text.chars().collect();
     let mut reader = Reader::new(&chars, 0);
     if reader.script() == Err(Halt::Fatal) {
-        return Commands::default();
+        return Commands {
+            unread: reader.limited,
+            ..Commands::default()
+        };
     }
     Commands {
         list: reader.commands,
         piped: reader.piped,
+        unread: false,
     }
 }
 
 impl<'a> Reader<'a> {
-    const fn new(chars: &'a [char], depth: usize) -> Self {
+    fn new(chars: &'a [char], depth: usize) -> Self {
         Self {
             chars,
             position: 0,
@@ -64,7 +89,10 @@ impl<'a> Reader<'a> {
             commands: Vec::new(),
             piped: false,
             heredocs: Vec::new(),
-            retries: 0,
+            retried: 0,
+            limited: false,
+            not_arithmetic: BTreeSet::new(),
+            embedded: BTreeMap::new(),
         }
     }
 
@@ -104,19 +132,67 @@ impl<'a> Reader<'a> {
         found
     }
 
-    fn retry_from(&mut self, position: usize, known: usize) -> Step<()> {
-        self.position = position;
-        self.commands.truncate(known);
-        self.retries += 1;
-        if self.retries > MAX_RETRIES {
-            Err(Halt::Fatal)
-        } else {
-            Ok(())
+    fn mark(&self) -> Mark {
+        Mark {
+            position: self.position,
+            commands: self.commands.len(),
+            piped: self.piped,
+            heredocs: self.heredocs.clone(),
         }
+    }
+
+    fn arithmetic(&mut self) -> Step<bool> {
+        if self.not_arithmetic.contains(&self.position) {
+            return Ok(false);
+        }
+        let mark = self.mark();
+        self.advance(1);
+        if self.nested(|reader| reader.balanced('(', ')')).is_ok() && self.eat(")") {
+            return Ok(true);
+        }
+        self.retried += self.position.saturating_sub(mark.position);
+        self.position = mark.position;
+        self.commands.truncate(mark.commands);
+        self.piped = mark.piped;
+        self.heredocs = mark.heredocs;
+        let _ = self.not_arithmetic.insert(self.position);
+        if self.retried > MAX_RETRIED_CHARS {
+            self.limited = true;
+            return Err(Halt::Fatal);
+        }
+        Ok(false)
+    }
+
+    fn embedded<'i>(
+        &mut self,
+        range: (usize, usize),
+        chars: &'i [char],
+        read: impl FnOnce(&mut Reader<'i>) -> Step<()>,
+    ) -> Step<()> {
+        let known = if let Some(known) = self.embedded.get(&range) {
+            known.clone()
+        } else {
+            let mut inner = Reader::new(chars, self.depth);
+            inner.retried = self.retried;
+            let result = read(&mut inner);
+            self.retried = inner.retried;
+            self.limited |= inner.limited;
+            let known = Embedded {
+                commands: inner.commands,
+                piped: inner.piped,
+                result,
+            };
+            let _ = self.embedded.insert(range, known.clone());
+            known
+        };
+        self.commands.extend(known.commands);
+        self.piped |= known.piped;
+        known.result
     }
 
     fn nested<T>(&mut self, read: impl FnOnce(&mut Self) -> Step<T>) -> Step<T> {
         if self.depth >= MAX_DEPTH {
+            self.limited = true;
             return Err(Halt::Fatal);
         }
         self.depth += 1;

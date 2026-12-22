@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use rasp_ci::shell::{PythonIssue, PythonScript};
+use ruff_linter::RuleSelector;
 use ruff_linter::linter::{ParseSource, lint_only};
 use ruff_linter::registry::Linter as Origin;
 use ruff_linter::settings::LinterSettings;
@@ -12,7 +13,7 @@ use ruff_python_ast::PySourceType;
 use crate::diagnostic::LineIndex;
 
 static SETTINGS: LazyLock<LinterSettings> = LazyLock::new(|| LinterSettings {
-    rules: Origin::Pyflakes.rules().collect(),
+    rules: RuleSelector::Linter(Origin::Pyflakes).all_rules().collect(),
     ..LinterSettings::default()
 });
 

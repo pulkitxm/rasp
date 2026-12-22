@@ -182,7 +182,7 @@ impl Config {
 impl Project {
     pub fn find(path: &Path) -> Result<Option<Self>, String> {
         let path = std::path::absolute(path).map_err(|e| e.to_string())?;
-        let path = clean(&path);
+        let path = clean(dunce::simplified(&path));
         let root = path.ancestors().find(|dir| {
             dir.join(".github").join("workflows").is_dir() && dir.join(".git").exists()
         });
@@ -190,6 +190,7 @@ impl Project {
     }
 
     pub fn open(root: PathBuf) -> Result<Self, String> {
+        let root = dunce::simplified(&root).to_owned();
         for name in ["actionlint.yaml", "actionlint.yml"] {
             let path = root.join(".github").join(name);
             let shown = quote(&path.display().to_string());

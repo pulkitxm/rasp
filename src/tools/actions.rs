@@ -1,12 +1,13 @@
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use rasp_ci::actions::{Analysis, Project, analyze};
+use rasp_ci::actions::{Analysis, Input, Project, analyze};
 use rasp_ci::shell::Issue;
 
-use super::lint_cache::Linted;
+use super::lint_cache::{Dependency, Linted};
 use super::shell_scripts::{Embedded, Shellcheck};
+use super::shell_sources::sourced;
 use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 
@@ -22,6 +23,7 @@ struct Workflow {
     path: String,
     source: Vec<u8>,
     analysis: Analysis,
+    inputs: Vec<(PathBuf, bool)>,
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
@@ -32,8 +34,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
         let path = crate::engine::relative(root, file);
         let checked = project_of(&mut projects, file).and_then(|project| {
             let source = std::fs::read(file).map_err(|error| error.to_string())?;
+            let analysis = analyze(&source, file, &path, project);
             Ok(Workflow {
-                analysis: analyze(&source, file, &path, project),
+                inputs: inputs(root, file, project, &analysis),
+                analysis,
                 path: path.clone(),
                 source,
             })
@@ -62,7 +66,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
         .collect();
     let checked = shellcheck.check_files(&scripts);
     failed.extend(checked.failed);
+    let mut seen = HashMap::new();
+    let deps = workflows
+        .iter()
+        .map(|workflow| (workflow.path.clone(), observe(&mut seen, &workflow.inputs)))
+        .collect();
     Linted {
+        deps,
         found: workflows
             .into_iter()
             .zip(checked.issues)
@@ -70,8 +80,48 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
             .collect(),
         failed,
         unchecked: checked.unchecked,
-        ..Linted::default()
     }
+}
+
+fn inputs(
+    root: &Path,
+    file: &Path,
+    project: Option<&Project>,
+    analysis: &Analysis,
+) -> Vec<(PathBuf, bool)> {
+    let top = project.map(Project::root);
+    let above = top
+        .and_then(Path::parent)
+        .map_or(0, |dir| dir.ancestors().count());
+    let dirs = file.ancestors().skip(1);
+    let looked_at = dirs
+        .take(file.ancestors().count().saturating_sub(above + 1))
+        .flat_map(|dir| {
+            [
+                (dir.join(".github/workflows"), false),
+                (dir.join(".git"), false),
+            ]
+        });
+    let read = analysis.inputs().iter().map(|input| match input {
+        Input::Content(path) => (path.clone(), true),
+        Input::Existence(path) => (path.clone(), false),
+    });
+    let sourced = sourced(root, analysis.scripts()).into_iter();
+    looked_at
+        .chain(read)
+        .chain(sourced.map(|path| (path, true)))
+        .collect()
+}
+
+fn observe(
+    seen: &mut HashMap<(PathBuf, bool), Dependency>,
+    inputs: &[(PathBuf, bool)],
+) -> Vec<Dependency> {
+    let look = |(path, content): &(PathBuf, bool)| Dependency::observe(path.clone(), *content);
+    inputs
+        .iter()
+        .map(|input| seen.entry(input.clone()).or_insert_with_key(look).clone())
+        .collect()
 }
 
 fn project_of<'a, 'f>(
@@ -89,6 +139,7 @@ fn found(workflow: Workflow, issues: &[Vec<Issue>]) -> Vec<Found> {
         path,
         source,
         analysis,
+        ..
     } = workflow;
     let python = super::python_steps::check(analysis.python_scripts());
     analysis
