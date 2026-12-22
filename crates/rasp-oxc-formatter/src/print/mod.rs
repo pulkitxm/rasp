@@ -222,11 +222,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Object
     }
 }
 
-fn write_comments_leading_property<'a>(
+fn write_comments_leading_property(
     span: Span,
     key: Span,
     value: Span,
-    f: &mut JsFormatter<'_, 'a>,
+    f: &mut JsFormatter<'_, '_>,
 ) {
     let comments = f.context().comments().comments_leading_property(span, key, value);
     write!(f, FormatLeadingComments::Comments(comments));
@@ -1533,8 +1533,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeOperator<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let element_type = self.element_type();
-        if matches!(element_type.as_ref(), TSType::TSUnionType(_)) {
-            write!(f, element_type);
+        if let AstNodeKind::TSUnionType(union) = element_type.as_kind()
+            && union.needs_parentheses(f)
+        {
+            // The union prints the comments in front of its `)`
+            let end = f
+                .comments()
+                .end_including_source_parens(self.element_type.span().end, self.span.end);
+            format_content_without_comments_after(&element_type, end, f);
         } else {
             write!(f, FormatNodeWithoutTrailingComments(&element_type));
         }
@@ -1547,8 +1553,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
             .any(Comment::is_multiline_block)
         {
             write!(f, "[");
-            for comment in comments {
-                write!(f, FormatCommentBeforeContent::new(comment));
+            for (index, comment) in comments.iter().enumerate() {
+                let follows_block = index > 0 && comments[index - 1].is_block();
+                write!(f, [maybe_space(follows_block), FormatCommentBeforeContent::new(comment)]);
             }
             write!(f, "]");
         } else {

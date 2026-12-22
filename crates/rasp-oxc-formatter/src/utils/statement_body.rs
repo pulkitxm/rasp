@@ -1,6 +1,6 @@
 use oxc_ast::{
     Comment,
-    ast::{CallExpression, Statement},
+    ast::{CallExpression, NewExpression, Statement},
 };
 use oxc_formatter_core::Format;
 use oxc_span::GetSpan;
@@ -17,7 +17,7 @@ use crate::{
     },
     print::semicolon::write_suppressed_statement,
     utils::{
-        call_expression::comments_kept_by_callee,
+        call_expression::{comments_kept_by_callee, comments_kept_by_constructor},
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
     },
     write,
@@ -149,6 +149,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCallee<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
         write_comments_kept_by_callee(self.0, f);
+    }
+}
+
+pub struct FormatConstructor<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>);
+
+impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
+    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
+        write_comments_between_blocks(comments_kept_by_constructor(self.0, f), f);
     }
 }
 

@@ -1004,7 +1004,7 @@ fn is_commonjs_or_amd_call(
                 || f.comments().comments_in_range(first_end, next_start).iter().any(|comment| {
                     comment.followed_by_newline()
                         || arguments.len() == 1
-                        || comment.span.end < f.source_text().next_comma(first_end)
+                        || comment.span.end <= f.source_text().next_comma(first_end)
                 })
             {
                 return false;

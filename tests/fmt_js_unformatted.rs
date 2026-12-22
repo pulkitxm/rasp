@@ -253,6 +253,10 @@ new Error // g
 ('x');
 new Error( // h
  );
+new Foo /* a */ (b);
+new Foo.Bar /* a */ (b);
+new (foo()) /* a */ (b);
+require('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' /* d */, b);
 new Error( // i
  'x', // é
  function() { a });
@@ -289,6 +293,38 @@ type C = (A | B // c
 )[];
 type D = (() => a // c
 )[];
+type E = (A | B /* é */)[];
+type F = (A | B /* a */)['a'];
+type G = (A | B /* a */ /* b */)[];
+type H = (A | B /* a */) & C;
+type I = (A | B) /* a
+ */ [];
+";
+
+const COMMENTS_OF_SEVERAL_LINES_IN_UNIONS: &str = "type A = (
+  | A
+  | B /* two
+   */
+)[];
+interface I {
+  a: (
+    | A
+    | B /* é
+     */
+  )[];
+}
+";
+
+const SUPPRESSION_BEHIND_KEYS: &str = "a = {
+  b: // prettier-ignore
+    [1,2,   3],
+  c,
+};
+({
+  b: // prettier-ignore
+    [a,   c],
+  c,
+} = d);
 ";
 
 const COMMENTS_BEHIND_A_MOVED_SEMICOLON: &str = "foo() // a
@@ -492,6 +528,17 @@ fn comments_on_both_sides_of_a_bracket_stay_on_their_side() {
         COMMENTS_ON_BOTH_SIDES_OF_A_BRACKET,
         COMMENTS_ON_BOTH_SIDES_OF_A_BRACKET,
     );
+}
+
+#[test]
+fn a_comment_of_several_lines_stays_in_the_parentheses_of_a_union() {
+    let text = COMMENTS_OF_SEVERAL_LINES_IN_UNIONS;
+    assert_formats_to("lines.ts", text, text);
+}
+
+#[test]
+fn a_suppression_behind_a_key_keeps_the_value() {
+    assert_formats_to("keys.js", SUPPRESSION_BEHIND_KEYS, SUPPRESSION_BEHIND_KEYS);
 }
 
 fn assert_formats_to(name: &str, text: &str, expected: &str) {
