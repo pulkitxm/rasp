@@ -1,4 +1,6 @@
 use crate::ast::{Data, Id};
+use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
 use crate::lint::pmd::typing::is_exactly;
@@ -160,11 +162,22 @@ pub fn return_from_finally(file: &File<'_>, found: &mut Vec<Violation>) {
 }
 
 pub fn caught_generic(file: &File<'_>, found: &mut Vec<Violation>) {
-    let is_generic = |ty: Id| {
-        ["java.lang.Throwable", "java.lang.Error"]
-            .iter()
-            .any(|name| is_exactly(file, ty, name))
-    };
+    caught(file, &["java.lang.Throwable", "java.lang.Error"], found);
+}
+
+pub fn generic_catches(options: &mut Options<'_>) -> Check {
+    let names = options.words(
+        "typesThatShouldNotBeCaught",
+        "java.lang.NullPointerException,java.lang.Exception,java.lang.RuntimeException,java.lang.Throwable,java.lang.Error",
+    );
+    Box::new(move |file, found| {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        caught(file, &names, found);
+    })
+}
+
+fn caught(file: &File<'_>, names: &[&str], found: &mut Vec<Violation>) {
+    let is_generic = |ty: Id| names.iter().any(|name| is_exactly(file, ty, name));
     for (_, node) in file.nodes() {
         let Data::Catch { param, .. } = node.data else {
             continue;

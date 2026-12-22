@@ -7,7 +7,8 @@ mod xml;
 use super::super::File;
 use crate::token::SyntaxError;
 use modules::GROUPS;
-use options::Options;
+pub use options::Options;
+pub use pattern::Pattern;
 use source::{Found, Source};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
