@@ -800,7 +800,10 @@ impl Reader {
 
     fn nested_array(&mut self) -> Res<()> {
         let start = self.at;
-        self.array()?;
+        self.nested += 1;
+        let read = self.array();
+        self.nested -= 1;
+        read?;
         self.fill(start, start + 1, ' ');
         self.fill(self.at - 1, self.at, ' ');
         Ok(())
@@ -815,7 +818,11 @@ impl Reader {
             let read = self.attempt(Self::subscript).is_ok();
             let close = self.at;
             if read && (self.eat("=") || self.eat("+=")) {
-                self.mask_index(start + 1, close - 1);
+                if self.nested > 0 {
+                    self.mask_with(start + 1, close - 1, '0');
+                } else {
+                    self.mask_index(start + 1, close - 1);
+                }
                 if self.peek() == Some('(') {
                     return self.nested_array();
                 }
