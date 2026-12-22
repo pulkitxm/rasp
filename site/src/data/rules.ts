@@ -34,6 +34,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: [
       "`rasp --fix` replaces each em-dash with a comma and a space, and removes the spaces that surrounded it. `Fast <U+2014> and small.` becomes `Fast, and small.` and `End<U+2014>here.` becomes `End, here.` Read the result: a colon or a new sentence is sometimes the better choice.",
+      "Only prose is changed: comments, Markdown, and `.txt`, `.rst` and `.adoc` files. An em-dash in a string, in JSON, YAML, TOML, CSV or HTML, in a Markdown code block or link target, or alone in a table cell or at the edge of a line is reported and left for you, since a program may depend on it.",
     ],
     notes: [
       "The en-dash (U+2013) and the hyphen are not flagged.",
@@ -126,7 +127,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       legend: "`<U+202E>` and `<U+200B>` stand for the invisible characters.",
     },
     fix: [
-      "`rasp --fix` deletes the characters. A byte order mark at the very start of a file is left alone, and so are the joiners and zero-width spaces named above.",
+      "`rasp --fix` deletes the characters. A byte order mark at the very start of a file is left alone, and so are the joiners and zero-width spaces named above. A character inside a string, or in JSON, YAML, TOML and other data files, is reported and left for you, since it is part of a value.",
     ],
   },
   "debug-leftovers": {
@@ -162,7 +163,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "trailing-whitespace": {
     flags: [
-      "Spaces and tabs at the end of a line. Markdown files are skipped, because two trailing spaces are a hard line break there.",
+      "Spaces and tabs at the end of a line. Markdown files are skipped, because two trailing spaces are a hard line break there. So are patches (`.patch`, `.diff`), where they belong to the changed lines, and tables (`.csv`, `.tsv`, `.tab`), where they belong to the last column.",
     ],
     example: {
       path: "src/cart.py",
@@ -183,14 +184,15 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: [
       "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style.",
+      "When a YAML file ends in a `|` or `>` block, its last line breaks are part of the value. A fix that would change the value is left for you.",
     ],
     notes: [
-      "A file with blank lines at the end is reported as `extra blank lines at end of file`.",
+      "A file with blank lines at the end is reported as `extra blank lines at end of file`. In a patch (`.patch`, `.diff`) such a line belongs to the change, so it is not reported.",
     ],
   },
   "no-crlf": {
     flags: [
-      "Windows CRLF line endings. Each one is reported. It is off in the recommended preset.",
+      "Windows CRLF line endings. Each one is reported, except in patches (`.patch`, `.diff`), where they belong to the changed lines. It is off in the recommended preset.",
     ],
     example: {
       path: "src/a.ts",
@@ -323,7 +325,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
         "src/a.ts:1:11: warning [no-smart-quotes] curly quote in code\nsrc/a.ts:1:17: warning [no-smart-quotes] curly quote in code",
     },
     fix: [
-      "`rasp --fix` replaces single curly quotes with `'` and double curly quotes with `\"`.",
+      "`rasp --fix` replaces single curly quotes with `'` and double curly quotes with `\"`. Curly quotes inside a string are reported and left for you.",
     ],
     notes: [
       "The `recommended` preset turns this rule off, so the example shows the `strict` preset. `rasp check --rule no-smart-quotes` runs it at its strict level whatever the preset.",
