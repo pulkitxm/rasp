@@ -1,8 +1,10 @@
 mod comma;
+mod duplicate_conditions;
 mod ids;
 mod is_disjoint;
 mod legacy_hashing;
 mod line_length;
+mod prefer_type_checking;
 mod reduce_boolean;
 mod redundant_objc_attribute;
 mod trailing_whitespace;
@@ -62,9 +64,11 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     comma::RULE,
+    duplicate_conditions::RULE,
     is_disjoint::RULE,
     legacy_hashing::RULE,
     line_length::RULE,
+    prefer_type_checking::RULE,
     reduce_boolean::RULE,
     redundant_objc_attribute::RULE,
     trailing_whitespace::RULE,
