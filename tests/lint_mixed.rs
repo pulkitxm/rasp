@@ -187,7 +187,6 @@ fn engine_results_do_not_depend_on_lint_jobs() {
     let engines = [
         ("RASP_HADOLINT", broken("hadolint")),
         ("RASP_SHELLCHECK", broken("shellcheck")),
-        ("RASP_ACTIONLINT", broken("actionlint")),
     ];
     let lint = |jobs: &str| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));

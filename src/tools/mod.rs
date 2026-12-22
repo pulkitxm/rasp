@@ -795,7 +795,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "github-actions",
-        tools: &[&actions::ACTIONLINT, &shell::SHELLCHECK],
+        tools: &[&shell::SHELLCHECK],
     },
 ];
 
