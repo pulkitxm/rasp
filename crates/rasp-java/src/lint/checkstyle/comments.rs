@@ -146,9 +146,14 @@ impl<'f, 's> Owners<'f, 's> {
         };
         for (id, node) in file.nodes() {
             match &node.data {
+                Data::Module { .. } => {
+                    let last = file.previous(node.end);
+                    owners
+                        .braces
+                        .push((last.map_or(node.end, |last| last.end), id));
+                }
                 Data::Block { .. }
                 | Data::Class(_)
-                | Data::Module { .. }
                 | Data::Switch { .. }
                 | Data::SwitchExpression { .. }
                 | Data::NewArray {
