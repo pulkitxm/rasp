@@ -80,26 +80,34 @@ The real `go vet` was run where everything resolves:
 
 ### Missing findings, by cause
 
-| Cause                                                                                                                                          | On the corpus |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `tests`: an example for an identifier that no direct import defines, or a member of a type that is not declared in full in the package. Most come from the unresolved imports | 128 |
-| `tests`: the arguments of a fuzz target                                                                                                        | 16            |
-| `unusedresult`: the methods `Error` and `String`, whose receiver type is not known, and functions from a dot import                            | 11            |
-| `stdmethods`: the method set or parameter type comes from another package. Most come from the unresolved imports                                | 8             |
-| `assign`: an index expression such as `s[0] = s[0]`. go vet skips maps, and the text does not tell a map from a slice                           | 7             |
-| `bools`: a conversion to a type parameter or generic type, which looks like a call                                                              | 2             |
-| `nilfunc`: a method value                                                                                                                      | 2             |
+| Cause                                                                                                                                                                         | On the corpus |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `tests`: an example for an identifier that no direct import defines, or a member of a type that is not declared in full in the package. Most come from the unresolved imports | 128           |
+| `tests`: the arguments of a fuzz target                                                                                                                                       | 16            |
+| `unusedresult`: the methods `Error` and `String`, whose receiver type is not known, and functions from a dot import                                                           | 11            |
+| `stdmethods`: the method set or parameter type comes from another package. Most come from the unresolved imports                                                              | 8             |
+| `assign`: an index expression such as `s[0] = s[0]`. go vet skips maps, and the text does not tell a map from a slice                                                         | 7             |
+| `bools`: a conversion to a type parameter or generic type, which looks like a call                                                                                            | 2             |
+| `nilfunc`: a method value                                                                                                                                                     | 2             |
 
 ### Changed input
 
 - 900 packages of the corpus with planted mistakes, shadowed names, build lines and struct tags, over four seeds: 16,324 findings the same, 237 missing, 2 extra. Both extra findings are `defers` in a planted call that does not type-check, which is code the compiler rejects.
-- 137,000 runs on files with random edits: no crash, and no file that took more than a second.
+- 265,000 runs on files with random edits: no crash, and no file that took more than a second.
 
 ### Behavior that is chosen, not copied
 
 - Files are selected as `go build` does for the machine rasp runs on: file name suffixes, `//go:build` and `// +build` lines and the default experiments of Go 1.27.
 - A package with a file that does not parse or cannot be read gives no findings. go vet stops there too.
 - Only packages under a `go.mod` are checked, without `testdata`, `vendor` and directories that start with `_` or `.`, as for `./...`. The `ignore` lines of `go.mod` are not read, and files other than `.go` are not checked.
+
+### Speed
+
+`cmd/...` of Go 1.27.5, 1,449 files, 4 cores, the same 13 analyzers: `go vet` 14.8 s with a warm build cache, this crate 0.9 s including file reads. go vet type-checks every package first, so it does more work. The 5,869 files of Kubernetes take this crate 0.8 s.
+
+### Size
+
+183 KB added to a stripped release binary with fat LTO.
 
 ### Use in rasp
 
