@@ -149,6 +149,17 @@ fn sort_cpp_includes(
     }
 }
 
+pub fn is_header(file_name: &str) -> bool {
+    let name = file_name.trim_matches(['"', '<', '>']);
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    name.rsplit_once('.').is_none_or(|(_, extension)| {
+        matches!(
+            extension.to_ascii_lowercase().as_str(),
+            "h" | "hh" | "hpp" | "hxx" | "h++" | "cuh"
+        )
+    })
+}
+
 fn sort_block(
     style: &FormatStyle,
     includes: &[IncludeDirective<'_>],
@@ -191,6 +202,7 @@ fn sort_block(
 
     indices.dedup_by(|&mut current, &mut kept| {
         trim(includes[current].text) == trim(includes[kept].text)
+            && is_header(includes[current].file_name)
     });
 
     if indices.len() == includes.len()

@@ -82,12 +82,17 @@ pub fn is_spent() -> bool {
         }
         let ticks = budget.ticks.get().wrapping_add(1);
         budget.ticks.set(ticks);
-        ticks.is_multiple_of(TICKS_PER_CLOCK) && is_late(budget)
+        ticks.is_multiple_of(TICKS_PER_CLOCK) && passed(budget)
     })
 }
 
+#[must_use]
+pub fn is_late() -> bool {
+    BUDGET.with(|budget| budget.spent.get().is_some() || passed(budget))
+}
+
 #[cold]
-fn is_late(budget: &Budget) -> bool {
+fn passed(budget: &Budget) -> bool {
     let Some(limit) = budget.limits.get().time else {
         return false;
     };

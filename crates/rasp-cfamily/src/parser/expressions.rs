@@ -6,7 +6,7 @@ Translated to Rust and changed for rasp. */
 use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, TT};
 use crate::style::RemoveParenthesesStyle;
-use crate::token::{BlockKind, OptTok, Tok};
+use crate::token::{BlockKind, OptTok, Tok, names_a_macro};
 
 use super::UnwrappedLineParser;
 
@@ -262,7 +262,12 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let mut excess_less = 0u32;
         self.next_token();
         let might_be_stmt_expr = self.format_tok.is(Kind::LBrace);
-        if !in_macro_call && previous.is(TT::FunctionLikeMacro) {
+        if !in_macro_call
+            && previous.is_some_and(|name| {
+                name.is(TT::FunctionLikeMacro)
+                    || name.is(Kind::Identifier) && names_a_macro(name.text.get())
+            })
+        {
             in_macro_call = true;
         }
         loop {

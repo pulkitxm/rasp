@@ -72,7 +72,16 @@ fn labels_a_macro(comment: &str, macros: &[String]) -> bool {
         text.strip_prefix(name.as_str())
             .and_then(|rest| rest.strip_prefix('('))
             .and_then(|rest| rest.strip_suffix(')'))
-            .is_some_and(|argument| !argument.contains(')'))
+            .is_some_and(|argument| {
+                let is_quoted = argument.len() > 1
+                    && argument.starts_with('"')
+                    && argument.ends_with('"')
+                    && argument.matches('"').count() == 2;
+                is_quoted
+                    || argument
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':'))
+            })
     })
 }
 
@@ -89,7 +98,7 @@ fn line_prefix(comment: &str) -> &'static str {
 }
 
 fn push_words(out: &mut String, text: &str) {
-    for word in text.split_whitespace() {
+    for word in text.split_whitespace().filter(|word| *word != "\\") {
         out.push_str(word);
         out.push(' ');
     }
@@ -129,8 +138,32 @@ pub fn push_comment(out: &mut String, raw: &str) {
         let line = line.trim();
         let line = line.strip_suffix('\\').unwrap_or(line);
         for word in line.split_whitespace() {
-            push_words(out, word.trim_start_matches('*'));
+            let text = word.trim_start_matches('*');
+            let is_marked = word.len() - text.len() > 1;
+            push_words(
+                out,
+                if is_marked && !text.is_empty() {
+                    word
+                } else {
+                    text
+                },
+            );
         }
+    }
+}
+
+pub fn append(out: &mut String, comment: &str) {
+    let last_prefix = out
+        .rsplit_once(MARK)
+        .and_then(|(_, rest)| rest.split(' ').next());
+    let prefix = comment
+        .strip_prefix(MARK)
+        .and_then(|rest| rest.split(' ').next());
+    if last_prefix.is_some() && last_prefix == prefix {
+        let words = comment.split_once(' ').map_or("", |(_, words)| words);
+        out.push_str(words);
+    } else {
+        out.push_str(comment);
     }
 }
 
@@ -202,6 +235,7 @@ mod tests {
             "// namespace a?",
             "// ends the größe part",
             "// SUITE(a) runs (twice)",
+            "// SUITE(do not remove, see the list)",
         ] {
             assert!(!label(comment), "{comment}");
         }

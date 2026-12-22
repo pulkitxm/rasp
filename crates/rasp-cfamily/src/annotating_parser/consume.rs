@@ -10,6 +10,7 @@ use super::{
 };
 use crate::budget::is_too_deep_to_lay_out;
 use crate::kinds::{Kind, Kw, Pp, TT};
+use crate::line::Line;
 use crate::line::{LineType, ScopeType};
 use crate::style::LanguageKind;
 use crate::token::{FormatToken, OptTok, Tok};
@@ -539,7 +540,7 @@ impl<'a> AnnotatingParser<'a, '_> {
             return LineType::ImportStatement;
         }
 
-        if first.is(Kind::Less) && line.last().is(Kind::Greater) {
+        if first.is(Kind::Less) && ends_with_greater(line) {
             self.parse_include_directive();
             return LineType::ImportStatement;
         }
@@ -596,4 +597,14 @@ impl<'a> AnnotatingParser<'a, '_> {
 
         LineType::Other
     }
+}
+
+fn ends_with_greater(line: Line<'_>) -> bool {
+    let last = line.last();
+    let code = if last.is(Kind::Comment) {
+        last.previous_non_comment()
+    } else {
+        Some(last)
+    };
+    code.is(Kind::Greater)
 }

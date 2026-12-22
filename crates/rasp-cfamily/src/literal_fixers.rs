@@ -190,9 +190,9 @@ pub fn fix_integer_literal_separators(env: &Env<'_>, style: &FormatStyle) -> Rep
             return;
         }
         let suffixes: &[u8] = if base == Base::Hex {
-            b"_himnsuy"
+            b"_himnsuyI"
         } else {
-            b"_himnsuyd"
+            b"_himnsuydI"
         };
         if let Some(position) = find_any(text, suffixes, 0) {
             text = &text[..position];

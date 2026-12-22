@@ -3,10 +3,12 @@ mod rewrites;
 
 pub use comments::{labels_only_a_namespace, name_parts};
 
+use crate::budget::is_spent;
 use crate::kinds::{Kind, LangOpts};
 use crate::raw_lexer::{RawLexer, RawToken};
 use crate::style::{
-    EnumTrailingCommaStyle, FormatStyle, IntegerLiteralSeparatorStyle, NumericLiteralCaseStyle,
+    EnumTrailingCommaStyle, FormatStyle, IntegerLiteralSeparatorStyle, LanguageKind,
+    NumericLiteralCaseStyle,
 };
 use comments::{names_only, push_comment, shown};
 use std::borrow::Cow;
@@ -20,6 +22,7 @@ enum Item<'a> {
     Usings(Vec<String>, String),
     FunctionMacro,
     DirectiveEnd,
+    LineEnd,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -39,6 +42,22 @@ impl<'a> Item<'a> {
         match self {
             Self::Code(code) => Some(code),
             _ => None,
+        }
+    }
+
+    fn into_owned<'b>(self) -> Item<'b> {
+        match self {
+            Self::Code(code) => Item::Code(Cow::Owned(code.into_owned())),
+            Self::Text(text) => Item::Text(Text {
+                prefix: Cow::Owned(text.prefix.into_owned()),
+                content: text.content,
+            }),
+            Self::Comment(text) => Item::Comment(text),
+            Self::Includes(lines, comments) => Item::Includes(lines, comments),
+            Self::Usings(lines, comments) => Item::Usings(lines, comments),
+            Self::FunctionMacro => Item::FunctionMacro,
+            Self::DirectiveEnd => Item::DirectiveEnd,
+            Self::LineEnd => Item::LineEnd,
         }
     }
 
@@ -82,6 +101,7 @@ fn describe(item: &Item<'_>) -> String {
         Item::Usings(lines, _) => format!("the using declarations {}", lines.join(", ")),
         Item::FunctionMacro => "a macro parameter list".to_string(),
         Item::DirectiveEnd => "the end of a directive".to_string(),
+        Item::LineEnd => "the end of a line of assembly".to_string(),
     };
     if text.chars().count() > 80 {
         text.chars().take(80).chain("...".chars()).collect()
@@ -173,6 +193,19 @@ fn escape_goes_on(content: &str, next: &str) -> bool {
     open.is_some_and(|(radix, left)| left > 0 && next.is_digit(radix))
 }
 
+fn number_without_layout(code: &str) -> String {
+    let lower = code.to_ascii_lowercase();
+    let digits = lower.replace('\'', "");
+    let Some((before, after)) = lower.split_once("'i") else {
+        return digits;
+    };
+    if before.ends_with(|c: char| c.is_ascii_hexdigit()) && after.starts_with(['8', '1', '3', '6'])
+    {
+        return lower;
+    }
+    digits
+}
+
 fn is_import(word: &str) -> bool {
     matches!(word, "include" | "import" | "include_next")
 }
@@ -197,6 +230,23 @@ struct Directive {
     is_open: bool,
     words: usize,
     defines: bool,
+    names_files: bool,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Assembly {
+    #[default]
+    None,
+    Keyword,
+    Line,
+    Block(usize),
+}
+
+fn path_in_angles(text: &str) -> Option<usize> {
+    let end = text
+        .find(|c: char| !matches!(c, '<' | '/' | '.' | '-' | '+' | '_') && !c.is_alphanumeric())?;
+    let is_path = end > 1 && text.get(end..)?.starts_with('>') && !text.get(1..end)?.contains('<');
+    is_path.then_some(end + 1)
 }
 
 #[derive(Default)]
@@ -205,7 +255,11 @@ struct Scan<'a> {
     namespaces: Vec<Option<Vec<String>>>,
     branches: Vec<Vec<Option<Vec<String>>>>,
     closing: Closing,
+    closed_names: Vec<String>,
     directive: Directive,
+    assembly: Assembly,
+    last_piece: usize,
+    wide_piece: usize,
 }
 
 impl<'a> Scan<'a> {
@@ -247,6 +301,7 @@ impl<'a> Scan<'a> {
         directive.words += 1;
         if directive.words == 1 {
             directive.defines = code == "define";
+            directive.names_files = is_import(code) || code == "embed";
             match code {
                 "if" | "ifdef" | "ifndef" => self.branches.push(self.namespaces.clone()),
                 "else" | "elif" | "elifdef" | "elifndef" => {
@@ -261,7 +316,82 @@ impl<'a> Scan<'a> {
             }
         } else if directive.words == 3 && directive.defines && touches && kind == Kind::LParen {
             self.items.push(Item::FunctionMacro);
+        } else if directive.words == 2 && code == "include_alias" {
+            directive.names_files = true;
         }
+        if directive.names_files && directive.words > 2 && !touches {
+            let is_separator = |code: &str| matches!(code, "/" | "-" | ".");
+            if is_separator(code)
+                || self
+                    .items
+                    .last()
+                    .and_then(Item::code)
+                    .is_some_and(is_separator)
+            {
+                self.items.push(Item::new(" "));
+            }
+        }
+    }
+
+    fn starts_macro_body(&self) -> bool {
+        if !self.directive.is_open || !self.directive.defines {
+            return false;
+        }
+        if self.directive.words == 2 {
+            return true;
+        }
+        self.items.last().is_some_and(|item| item.is(")"))
+            && self
+                .items
+                .iter()
+                .rev()
+                .skip(1)
+                .find(|item| item.is("(") || item.is(")") || item.is("#"))
+                .is_some_and(|item| item.is("("))
+            && self
+                .items
+                .iter()
+                .rposition(|item| item.is("("))
+                .and_then(|open| self.items.get(open.checked_sub(1)?))
+                == Some(&Item::FunctionMacro)
+    }
+
+    fn read_assembly(&mut self, code: &str, breaks: bool) {
+        let is_word = code
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_');
+        if matches!(self.assembly, Assembly::Line | Assembly::Block(_)) && breaks {
+            let last = self
+                .items
+                .iter()
+                .rev()
+                .find(|item| !matches!(item, Item::Comment(_)));
+            let is_marked = code == "}"
+                || last.is_some_and(|last| last.is(";") || last.is("{") || *last == Item::LineEnd);
+            if !is_marked {
+                self.items.push(Item::LineEnd);
+            }
+            if self.assembly == Assembly::Line {
+                self.assembly = Assembly::None;
+            }
+        }
+        self.assembly = match (self.assembly, code) {
+            (Assembly::None, "asm" | "_asm" | "__asm" | "__asm__") if !self.directive.is_open => {
+                Assembly::Keyword
+            }
+            (
+                Assembly::Keyword,
+                "volatile" | "__volatile" | "__volatile__" | "inline" | "__inline" | "__inline__"
+                | "goto",
+            ) => Assembly::Keyword,
+            (Assembly::Keyword | Assembly::Line, "{") => Assembly::Block(1),
+            (Assembly::Keyword, _) if is_word => Assembly::Line,
+            (Assembly::Keyword, _) | (Assembly::Line | Assembly::Block(1), "}") => Assembly::None,
+            (Assembly::Block(depth), "{") => Assembly::Block(depth + 1),
+            (Assembly::Block(depth), "}") => Assembly::Block(depth - 1),
+            (state, _) => state,
+        };
     }
 
     fn push_text(&mut self, prefix: Cow<'a, str>, content: &str, suffix: &str) {
@@ -270,15 +400,28 @@ impl<'a> Scan<'a> {
             self.items.pop();
             prefix = format!("@{prefix}").into();
         }
+        let is_pragma = matches!(
+            self.items.as_slice(),
+            [.., name, open, Item::Text(_)] if name.is("_Pragma") && open.is("(")
+        );
+        let last_piece = self.last_piece;
+        self.last_piece = 0;
         let text = match self.items.last_mut() {
             Some(Item::Text(last)) => {
                 if last.prefix != prefix {
                     last.content.push(BOUNDARY);
                     last.content.push_str(&prefix);
                     last.content.push(BOUNDARY);
-                } else if escape_goes_on(&last.content, content) {
+                } else if is_pragma
+                    || escape_goes_on(last.content.get(last_piece..).unwrap_or_default(), content)
+                {
                     last.content.push(BOUNDARY);
                 }
+                self.last_piece = if content.is_empty() {
+                    last_piece
+                } else {
+                    last.content.len()
+                };
                 last.content.push_str(content);
                 last
             }
@@ -301,6 +444,7 @@ impl<'a> Scan<'a> {
     }
 
     fn join_wide_macros(&mut self) {
+        let first_piece = std::mem::replace(&mut self.wide_piece, self.last_piece);
         let [
             ..,
             first_name,
@@ -324,9 +468,17 @@ impl<'a> Scan<'a> {
         {
             return;
         }
-        if escape_goes_on(&first.content, &second.content) {
+        if escape_goes_on(
+            first.content.get(first_piece..).unwrap_or_default(),
+            &second.content,
+        ) {
             first.content.push(BOUNDARY);
         }
+        self.wide_piece = if second.content.is_empty() {
+            first_piece
+        } else {
+            first.content.len() + self.last_piece
+        };
         first.content.push_str(&second.content);
         self.items.truncate(self.items.len() - 4);
     }
@@ -422,7 +574,7 @@ impl Rules<'_> {
                 scan.end_directive();
             }
             line_start |= breaks;
-            if token.kind == Kind::Eof {
+            if token.kind == Kind::Eof || is_spent() {
                 return scan.items;
             }
             let touches = start == end;
@@ -452,6 +604,18 @@ impl Rules<'_> {
                 continue;
             }
             line_start = false;
+            if token.kind == Kind::Less
+                && scan.starts_macro_body()
+                && let Some(length) = text.get(start..).and_then(path_in_angles)
+            {
+                end = start + length;
+                scan.directive.words += 1;
+                scan.items
+                    .push(Item::new(text.get(start..end).unwrap_or_default()));
+                lexer.seek(end);
+                continue;
+            }
+            scan.read_assembly(raw, breaks);
             self.push_token(&mut scan, token, raw, touches);
         }
     }
@@ -461,6 +625,9 @@ impl Rules<'_> {
         if scan.directive.is_open {
             scan.read_directive_word(&code, token.kind, touches);
         }
+        if token.kind != Kind::RBrace {
+            scan.closed_names.clear();
+        }
         match token.kind {
             Kind::LBrace => {
                 let name = self.namespace_name(&scan.items);
@@ -468,16 +635,25 @@ impl Rules<'_> {
                 scan.closing = Closing::default();
             }
             Kind::RBrace => {
+                let mut name = scan.namespaces.pop().flatten();
+                if self.style.compact_namespaces {
+                    if let Some(name) = &mut name {
+                        scan.closed_names.extend(name.iter().cloned());
+                        name.clone_from(&scan.closed_names);
+                    } else {
+                        scan.closed_names.clear();
+                    }
+                }
                 scan.closing = Closing {
                     closes: true,
-                    namespace: scan.namespaces.pop().flatten().map(Namespace),
+                    namespace: name.map(Namespace),
                     goes_on: false,
                 };
             }
             Kind::Semi if scan.closing.closes => {}
             _ => scan.closing = Closing::default(),
         }
-        self.push(scan, token.kind, code);
+        self.push(scan, token.kind, code, touches);
     }
 
     fn import_line(&self, text: &str, at: usize) -> Option<(String, usize)> {
@@ -496,7 +672,11 @@ impl Rules<'_> {
             '<' => path.find('>')? + 1,
             '"' => path.get(1..)?.find('"')? + 2,
             _ if self.style.sort_includes.enabled && line.contains(['<', '"']) => {
-                line.split(['/', ' ', '\t']).next()?.len()
+                let length = line.split(['/', ' ', '\t']).next()?.len();
+                if length == 0 {
+                    return None;
+                }
+                length
             }
             _ => return None,
         };
@@ -507,16 +687,16 @@ impl Rules<'_> {
         Some((format!("{word} {name}"), path_at + length))
     }
 
-    fn holds_formatted_language(&self, items: &[Item<'_>], delimiter: &str) -> bool {
+    fn formatted_language(&self, items: &[Item<'_>], delimiter: &str) -> Option<LanguageKind> {
         let formats = &self.style.raw_string_formats;
         if formats.is_empty() {
-            return false;
+            return None;
         }
-        if formats.iter().any(|format| {
+        if let Some(format) = formats.iter().find(|format| {
             format.canonical_delimiter == delimiter
                 || format.delimiters.iter().any(|known| known == delimiter)
         }) {
-            return true;
+            return Some(format.language);
         }
         let mut nested = 0_usize;
         let mut before = items.iter().rev().filter_map(Item::code);
@@ -525,17 +705,17 @@ impl Rules<'_> {
                 ")" => nested += 1,
                 "(" if nested > 0 => nested -= 1,
                 "(" => {
-                    return before.next().is_some_and(|name| {
-                        formats.iter().any(|format| {
-                            format.enclosing_functions.iter().any(|known| known == name)
-                        })
-                    });
+                    let name = before.next()?;
+                    return formats
+                        .iter()
+                        .find(|format| format.enclosing_functions.iter().any(|known| known == name))
+                        .map(|format| format.language);
                 }
-                ";" | "{" | "}" if nested == 0 => return false,
+                ";" | "{" | "}" if nested == 0 => return None,
                 _ => {}
             }
         }
-        false
+        None
     }
 
     fn push_string<'a>(&self, scan: &mut Scan<'a>, code: Cow<'a, str>) {
@@ -547,8 +727,16 @@ impl Rules<'_> {
             let content = rest
                 .split_once('(')
                 .and_then(|(delimiter, rest)| Some((delimiter, rest.rsplit_once(')')?.0)))
-                .filter(|(delimiter, _)| self.holds_formatted_language(&scan.items, delimiter));
+                .and_then(|(delimiter, content)| {
+                    Some((self.formatted_language(&scan.items, delimiter)?, content))
+                });
             let item = match content {
+                Some((LanguageKind::Cpp | LanguageKind::C, content)) => {
+                    let inner = self.scan(content).into_iter().map(Item::into_owned);
+                    scan.items.push(Item::new("R\"("));
+                    scan.items.extend(inner);
+                    Item::new(")\"")
+                }
                 Some((_, content)) => Item::Code(
                     content
                         .chars()
@@ -565,13 +753,21 @@ impl Rules<'_> {
         scan.push_text(Cow::Owned(prefix.to_owned()), content, suffix);
     }
 
-    fn push<'a>(&self, scan: &mut Scan<'a>, kind: Kind, code: Cow<'a, str>) {
+    fn push<'a>(&self, scan: &mut Scan<'a>, kind: Kind, code: Cow<'a, str>, touches: bool) {
+        if code == "?"
+            && touches
+            && let Some(Item::Code(last)) = scan.items.last_mut()
+            && last == "?"
+        {
+            *last = Cow::Borrowed("??");
+            return;
+        }
         if kind.is_string_literal() {
             self.push_string(scan, code);
             return;
         }
         if kind == Kind::NumericConstant && self.numbers {
-            let number = code.replace('\'', "").to_ascii_lowercase();
+            let number = number_without_layout(&code);
             scan.items.push(Item::Code(number.into()));
             return;
         }

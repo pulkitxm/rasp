@@ -478,7 +478,8 @@ impl<'q> LeftRightQualifierAlignmentFixer<'q> {
                 previous = type_token.previous_non_comment();
             }
 
-            if previous.is_none_or_not((Kind::KwStruct, Kind::KwClass)) {
+            if previous.is_none_or_not((Kind::KwStruct, Kind::KwClass, Kind::KwEnum, Kind::KwUnion))
+            {
                 insert_qualifier_before(fixes, type_token, qualifier_text(self.qualifier));
                 remove_token(fixes, tok);
             }

@@ -326,6 +326,17 @@ const CPP_NON_KEYWORD_TYPES: [&str; 14] = [
     "uintptr_t",
 ];
 
+pub fn names_a_macro(name: &str) -> bool {
+    let mut has_letter = false;
+    for byte in name.bytes() {
+        if byte.is_ascii_lowercase() {
+            return false;
+        }
+        has_letter |= byte.is_ascii_uppercase();
+    }
+    has_letter
+}
+
 impl<'a> FormatToken<'a> {
     pub fn is(&self, what: impl Match) -> bool {
         what.hit(self)

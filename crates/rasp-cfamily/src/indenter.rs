@@ -9,6 +9,7 @@ use crate::breakable_token::{
     BreakableBlockComment, BreakableLineCommentSection, BreakableStringLiteral, BreakableToken,
     matches_comment_pragma, switches_formatting,
 };
+use crate::budget::is_late;
 use crate::comma_list::starts_next_parameter;
 use crate::encoding::column_width_with_tabs;
 use crate::kinds::{Kind, Kw, Pp, Prec, TT};
@@ -2492,6 +2493,7 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
                 || line.is(LineType::PreprocessorDirective)
                 || current.is_unterminated_literal.get()
                 || state.top().is_inside_objc_array_literal
+                || is_pragma_argument(current)
             {
                 return None;
             }
@@ -2631,6 +2633,9 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
             let mut new_break_before = false;
             let mut try_reflow = reflow;
             while content_start_column.wrapping_add(remaining_token_columns) > column_limit {
+                if is_late() {
+                    return None;
+                }
                 let Some(split) = token.split(
                     line_index,
                     tail_offset,
@@ -2826,4 +2831,13 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
                 .wrapping_add(current.unbreakable_tail_length.get())
                 > style.column_limit
     }
+}
+
+fn is_pragma_argument(literal: Tok<'_>) -> bool {
+    literal.prev().is_some_and(|paren| {
+        paren.is(Kind::LParen)
+            && paren
+                .prev()
+                .is_some_and(|name| name.text.get() == "_Pragma")
+    })
 }

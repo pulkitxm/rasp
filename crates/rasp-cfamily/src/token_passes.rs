@@ -9,7 +9,7 @@ use crate::kinds::{Kind, Kw, ObjC, TT};
 use crate::line::Line;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{EnumTrailingCommaStyle, FormatStyle};
-use crate::token::{OptTok, Tok};
+use crate::token::{FormatToken, OptTok, Tok};
 
 const FOUNDATION_IDENTIFIERS: [&str; 75] = [
     "CGFloat",
@@ -274,6 +274,29 @@ impl Analyzer for EnumTrailingCommaEditor {
     }
 }
 
+fn calls_a_list_macro(last: Tok<'_>) -> bool {
+    let mut depth = 0_usize;
+    let mut at = Some(last);
+    while let Some(tok) = at {
+        if tok.is(Kind::RParen) {
+            depth += 1;
+        } else if tok.is(Kind::LParen) {
+            depth = depth.saturating_sub(1);
+        }
+        if depth == 0 {
+            break;
+        }
+        at = tok.prev();
+    }
+    let name = at
+        .filter(|open| open.is(Kind::LParen))
+        .and_then(FormatToken::previous_non_comment);
+    name.is(Kind::Identifier)
+        && name
+            .and_then(FormatToken::previous_non_comment)
+            .is_none_or(|before| before.is((Kind::Comma, Kind::LBrace)))
+}
+
 fn edit_enum_trailing_comma(
     style: EnumTrailingCommaStyle,
     lines: &[Line<'_>],
@@ -302,7 +325,7 @@ fn edit_enum_trailing_comma(
                 if style == EnumTrailingCommaStyle::Remove {
                     replace_token(before, before.nxt(), result, "");
                 }
-            } else if style == EnumTrailingCommaStyle::Insert {
+            } else if style == EnumTrailingCommaStyle::Insert && !calls_a_list_macro(before) {
                 let _ = result.add(Replacement::new(before.end_loc(), 0, ","));
             }
             before.has_enum_trailing_comma_handled.set(true);
