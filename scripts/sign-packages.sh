@@ -21,6 +21,7 @@ while read -r triple debian rpm apk; do
   mkdir -p "$stage"
   install -m 755 "$work/$triple/rasp" "$stage/rasp"
   install -m 644 "$root/LICENSE" "$stage/LICENSE"
+  install -m 644 "$work/$triple/THIRD-PARTY-NOTICES.txt" "$stage/THIRD-PARTY-NOTICES.txt"
   for target in "deb:rasp_${version}-1_${debian}.deb" "rpm:rasp-${version}-1.${rpm}.rpm" "apk:rasp-${version}-r1.${apk}.apk"; do
     (cd "$stage" && RASP_ARCH="$debian" RASP_VERSION="$version" \
       nfpm package --config "$root/packaging/nfpm.yaml" --packager "${target%%:*}" \

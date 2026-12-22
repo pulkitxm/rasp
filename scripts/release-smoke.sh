@@ -54,6 +54,10 @@ esac
   echo "release-smoke: $archive does not contain $(basename "$binary")" >&2
   exit 1
 }
+[ -s "$work/bin/THIRD-PARTY-NOTICES.txt" ] || {
+  echo "release-smoke: $archive does not contain THIRD-PARTY-NOTICES.txt" >&2
+  exit 1
+}
 
 cp -R "$fixture/." "$work/project/"
 cd "$work/project" || exit 2
