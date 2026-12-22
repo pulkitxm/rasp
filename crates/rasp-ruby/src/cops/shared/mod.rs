@@ -14,6 +14,7 @@ pub mod endless_method;
 pub mod first_element_line_break;
 pub mod flow;
 pub mod for_to_each;
+pub mod format_string;
 pub mod frozen_string_literal;
 pub mod hash_alignment_styles;
 pub mod heredoc;
