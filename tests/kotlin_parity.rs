@@ -395,12 +395,7 @@ fn paths_with_non_ascii_names_are_linted_and_formatted() {
     assert_eq!(rules(named), want);
     assert_eq!(rules(bracketed), want);
     let (_expected_dir, expected) = project(&[]);
-    drop(ktlint(
-        &java,
-        &jar,
-        &expected,
-        &["--format", "--log-level=error"],
-    ));
+    ktlint(&java, &jar, &expected, &["--format", "--log-level=error"]);
     drop(rasp(&root, &["fmt", "."]));
     for path in ["src/main/kotlin/Model.kt", named, bracketed] {
         assert_eq!(
