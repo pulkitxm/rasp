@@ -633,7 +633,7 @@ mod tests {
             ("\"#{", Lang::Ruby),
             ("''${", Lang::Nix),
         ] {
-            assert!(!strings(&open.repeat(100_000), lang).is_empty());
+            assert!(strings(&open.repeat(100_000), lang).len() > 100);
         }
     }
 

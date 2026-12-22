@@ -668,10 +668,15 @@ fn run_halves(
 ) -> Result<Linted> {
     let reason = match run(sources) {
         Ok(linted) => return Ok(linted),
-        Err(error) if error.is::<crate::child::Stopped>() || error.is::<Crashed>() => {
-            error.to_string()
+        Err(error) => {
+            let stopped = error.downcast_ref::<crate::child::Stopped>();
+            let crashed = error.downcast_ref::<Crashed>();
+            match (stopped, crashed) {
+                (Some(stopped), _) => stopped.to_string(),
+                (_, Some(crashed)) => crashed.to_string(),
+                _ => return Err(error),
+            }
         }
-        Err(error) => return Err(error),
     };
     let mut linted = Linted::default();
     if let [path] = sources {
