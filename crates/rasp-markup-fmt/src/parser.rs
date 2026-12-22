@@ -36,6 +36,8 @@ pub struct Parser<'s> {
     source: &'s str,
     language: Language,
     chars: Peekable<CharIndices<'s>>,
+    /// Names of the elements around the current position, with an empty name at the start of a Svelte block.
+    open_elements: Vec<&'s str>,
 }
 
 impl<'s> Parser<'s> {
@@ -44,6 +46,7 @@ impl<'s> Parser<'s> {
             source,
             language,
             chars: source.char_indices().peekable(),
+            open_elements: vec![],
         }
     }
 
@@ -52,9 +55,11 @@ impl<'s> Parser<'s> {
         F: FnOnce(&mut Self) -> PResult<R>,
     {
         let chars = self.chars.clone();
+        let depth = self.open_elements.len();
         let result = f(self);
         if result.is_err() {
             self.chars = chars;
+            self.open_elements.truncate(depth);
         }
         result
     }
@@ -1066,6 +1071,7 @@ impl<'s> Parser<'s> {
             }
         }
 
+        self.open_elements.push(tag_name);
         let mut children = vec![];
         let should_parse_raw = self.language != Language::Xml
             && ["script", "style", "pre", "textarea"]
@@ -1085,6 +1091,9 @@ impl<'s> Parser<'s> {
         loop {
             match self.chars.peek() {
                 Some((_, '<')) => {
+                    if self.is_closed_by_next_tag() {
+                        break;
+                    }
                     if let Some((pos, _)) = self.try_consume_str("</") {
                         let close_tag_name = self.parse_tag_name()?;
                         if !close_tag_name.eq_ignore_ascii_case(tag_name) {
@@ -1137,6 +1146,7 @@ impl<'s> Parser<'s> {
             }
         }
 
+        self.open_elements.pop();
         Ok(Element {
             tag_name,
             attrs,
@@ -1145,6 +1155,36 @@ impl<'s> Parser<'s> {
             self_closing: false,
             void_element,
         })
+    }
+
+    /// Whether Svelte ends the innermost open element before the tag at the current position.
+    fn is_closed_by_next_tag(&mut self) -> bool {
+        let rest = self.rest();
+        let Some((&current, ancestors)) = self.open_elements.split_last() else {
+            return false;
+        };
+        if self.language != Language::Svelte || !helpers::is_svelte_regular_element(current) {
+            return false;
+        }
+        let name = |rest: &'s str| {
+            let end = rest.find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>'));
+            &rest[..end.unwrap_or(rest.len())]
+        };
+        let Some(closed) = rest.strip_prefix("</").map(name) else {
+            return rest
+                .strip_prefix('<')
+                .is_some_and(|rest| helpers::closes_svelte_element(current, name(rest)));
+        };
+        current != closed
+            && ancestors
+                .iter()
+                .rev()
+                .find(|&&ancestor| {
+                    ancestor == closed
+                        || ancestor.is_empty()
+                        || !helpers::is_svelte_regular_element(ancestor)
+                })
+                .is_some_and(|&ancestor| ancestor == closed)
     }
 
     fn parse_front_matter(&mut self) -> PResult<FrontMatter<'s>> {
@@ -1788,6 +1828,9 @@ impl<'s> Parser<'s> {
     pub fn parse_root(&mut self) -> PResult<Root<'s>> {
         let mut children = vec![];
         while self.chars.peek().is_some() {
+            if self.language == Language::Svelte && self.rest().starts_with("</") {
+                return Err(self.emit_error(SyntaxErrorKind::ExpectElement));
+            }
             children.push(self.parse_node()?);
         }
 
@@ -2020,6 +2063,7 @@ impl<'s> Parser<'s> {
     }
 
     fn parse_svelte_block_children(&mut self) -> PResult<Vec<Node<'s>>> {
+        self.open_elements.push("");
         let mut children = vec![];
         loop {
             match self.chars.peek() {
@@ -2035,6 +2079,7 @@ impl<'s> Parser<'s> {
                 None => return Err(self.emit_error(SyntaxErrorKind::ExpectSvelteBlockEnd)),
             }
         }
+        self.open_elements.pop();
         Ok(children)
     }
 

@@ -156,6 +156,29 @@ static VOID_ELEMENTS: [&str; 14] = [
     "wbr", "param",
 ];
 
+/// Based on `closing_tag_omitted` in Svelte's `html-tree-validation.js`.
+pub(crate) fn closes_svelte_element(current: &str, next: &str) -> bool {
+    match current {
+        "li" => next == "li",
+        "dt" | "dd" => matches!(next, "dt" | "dd"),
+        "p" => {
+            SVELTE_BLOCK_ELEMENTS.contains(&next)
+                && !matches!(
+                    next,
+                    "dd" | "details" | "dialog" | "dt" | "figcaption" | "figure" | "li"
+                )
+        }
+        "rt" | "rp" => matches!(next, "rt" | "rp"),
+        "optgroup" => next == "optgroup",
+        "option" => matches!(next, "option" | "optgroup"),
+        "thead" | "tbody" => matches!(next, "tbody" | "tfoot"),
+        "tfoot" => next == "tbody",
+        "tr" => matches!(next, "tr" | "tbody"),
+        "td" | "th" => matches!(next, "td" | "th" | "tr"),
+        _ => false,
+    }
+}
+
 pub(crate) fn is_void_element(name: &str, language: Language) -> bool {
     match language {
         Language::Html | Language::Jinja | Language::Vento | Language::Mustache => VOID_ELEMENTS
