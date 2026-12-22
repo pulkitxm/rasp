@@ -1782,14 +1782,6 @@ fn base_separator(
     Separator::Line
 }
 
-fn starts_with_glued_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
-    source.text_for(&to_span(value.span())).starts_with(['-', '+'])
-}
-
-fn ends_with_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
-    source.text_for(&to_span(value.span())).ends_with('-')
-}
-
 fn is_plain_word(value: &ComponentValue<'_>) -> bool {
     is_number_ish(value)
         || matches!(
@@ -1834,6 +1826,14 @@ fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool 
                 ComponentValue::SassParenthesizedExpression(_)
                     | ComponentValue::LessParenthesizedOperation(_)
             ))
+}
+
+fn starts_with_glued_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    source.text_for(&to_span(value.span())).starts_with(['-', '+'])
+}
+
+fn ends_with_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    source.text_for(&to_span(value.span())).ends_with('-')
 }
 
 /// Dispatch a single component value.
