@@ -90,7 +90,9 @@ pub(super) fn format_css_doc<'a>(
                 scanner.advance(raw);
                 raw = &raw[source.len()..];
                 statement_tails.push(StatementTail { source, follows_name });
-                follows_name = !raw.trim_ascii().is_empty();
+                if !raw.is_empty() {
+                    follows_name = !raw.trim_ascii().is_empty();
+                }
             } else {
                 scanner.advance(raw);
             }

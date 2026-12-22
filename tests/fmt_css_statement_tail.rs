@@ -114,6 +114,7 @@ fn placeholders_in_strings_comments_and_ignored_code_keep_their_spaces() {
     .y { ${a}   b; }
   }
   ${a}   f(a,  b) c;
+  ${a}${b}   c   d;
 `;
 ",
     );

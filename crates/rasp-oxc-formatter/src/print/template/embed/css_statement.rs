@@ -35,7 +35,9 @@ impl StatementScanner {
                 scanner.advance(tail);
                 scanner.is_between_groups()
             })
-            .filter(|tail| !tail.trim_ascii().is_empty() && !tail.contains([':', '{', '}', '/']))
+            .filter(|tail| {
+                !tail.trim_ascii().is_empty() && !tail.contains([':', '{', '}', '/', '\\'])
+            })
             .unwrap_or_default()
     }
 
@@ -137,7 +139,9 @@ mod tests {
         ] {
             assert_eq!(tail(before, " b;"), "", "{before}");
         }
-        for after in ["", ";", " ;", "\n b;", " b", ": c;", " { a: b; }", " \"b;", " a/b;"] {
+        for after in
+            ["", ";", " ;", "\n b;", " b", ": c;", " { a: b; }", " \"b;", " a/b;", " b\\ ;"]
+        {
             assert_eq!(tail("", after), "", "{after}");
         }
     }
