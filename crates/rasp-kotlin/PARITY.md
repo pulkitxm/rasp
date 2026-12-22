@@ -1,26 +1,26 @@
 # Kotlin parity with ktlint 2.0.0
 
-Date: 2026-12-22 05:48 UTC
+Date: 2026-12-22 06:11 UTC
 
 ## State
 
-Not wired into rasp. The parser is finished, first versions of all 107 rules exist and are being compared one by one.
+Not wired into rasp yet. The parser, the config reader, the rule engine and all 107 rules exist.
 
-| Part                                                         | State                                                                                                                       |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| Lexer, parser and KDoc parser                                | same tree as the official parser for all 33,590 files, and for 31,000 truncated or mutated files                            |
-| `.editorconfig` reader                                       | same properties as the official reader for all 23,650 corpus files; 7,190 of 7,200 lookups in random files, see Differences |
-| Rule engine, `@Suppress` handling, `ktlint-suppression` rule | same on 7 synthetic files with two configs                                                                                  |
-| 107 standard rules                                           | first versions, comparison running                                                                                          |
-| Check that the meaning of the code is unchanged              | written, not measured                                                                                                       |
+| Part                                                                        | State                                                                                                                       |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Lexer, parser and KDoc parser                                               | same tree as the official parser for all 33,590 files, and for 31,000 truncated or mutated files                            |
+| `.editorconfig` reader                                                      | same properties as the official reader for all 23,650 corpus files; 7,190 of 7,200 lookups in random files, see Differences |
+| All rules together, official command line with the config of each project   | 9,210 files of 70 projects: lint and format identical. The other projects are running                                       |
+| All rules together, `ktlint_official`, `intellij_idea` and default settings | 600 files each: identical                                                                                                   |
+| Stable result and unchanged meaning                                         | 3,000 files: 2,998 pass, 2 are refused, see Differences                                                                     |
 
-| Measure              | Value        |
-| -------------------- | ------------ |
-| Files compared       | 0            |
-| Identical            | 0            |
-| Different            | 0            |
-| Speed against ktlint | not measured |
-| Added binary size    | not measured |
+| Measure                                       | Value        |
+| --------------------------------------------- | ------------ |
+| Files compared with the official command line | 9,210        |
+| Identical (lint and format)                   | 9,210        |
+| Different                                     | 0            |
+| Speed against ktlint                          | not measured |
+| Added binary size                             | not measured |
 
 ## How it is compared
 
@@ -118,13 +118,20 @@ The corpus is the Kotlin projects on GitLab with the most stars, because the wor
 
 ## Differences
 
-1. A bug of the official tool: after a syntax error in one `.editorconfig` its reader keeps a stale flag, and the next `.editorconfig` it reads loses its first `root = true` line. The built-in reader has no such state.
+These are bugs of the official tool. The numbers above compare one run of both tools; the points below are what `rasp` does on top to keep files safe.
+
+1. After a syntax error in one `.editorconfig` the official reader keeps a stale flag, and the next `.editorconfig` it reads loses its first `root = true` line. The built-in reader has no such state.
+2. `annotation-ordering` deletes an annotation: `@[Z("x")Y]` becomes `@[Z("x")]`. The built-in formatter leaves the file as it was, with a message.
+3. `no-unused-imports` joins two tokens: `import b.C;class X` after `import b.B` becomes `import b.Bclass X`. The built-in formatter leaves the file as it was, with a message.
+4. Two rules undo each other, so every official run changes the file again. Example with `max_line_length = 55`: `items.forEach { (name: String, second: List<Pair<Long, Long>>) ->` inside a function. The built-in formatter gives the text of the first official run and does not change it again.
+5. Files that need more than one official run to settle, 11 of 9,210. The built-in formatter gives the settled text at once.
 
 ## Next
 
-1. Rules: same findings and same text for each rule alone, then for all rules together.
-2. Files the official tool does not format the same way twice.
-3. Wiring, tests, documentation.
+1. The rest of the corpus, then the files from the source jars.
+2. Every file with the check for a stable result and unchanged meaning.
+3. Speed and binary size.
+4. Wiring, tests, documentation.
 
 ## To check by a maintainer
 

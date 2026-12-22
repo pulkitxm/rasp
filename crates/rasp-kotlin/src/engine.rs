@@ -467,25 +467,31 @@ fn broken(message: &str) -> Failure {
 }
 
 fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    let mut seen = vec![source.to_owned()];
     let mut text = format_once(source, path, config)?;
-    if text == source {
-        return Ok(text);
-    }
-    for _ in 0..MAX_SETTLE_RUNS {
-        let next = format_once(&text, path, config)?;
-        if next == text {
-            let script = is_script(path);
-            let before = parse(&normalize(source), script);
-            let after = parse(&normalize(&text), script);
-            return if same(&before, &after) {
-                Ok(text)
-            } else {
-                Err(broken("Formatting would change the meaning of the code"))
-            };
+    let settled = loop {
+        if let Some(first) = seen.iter().position(|earlier| *earlier == text) {
+            break seen.swap_remove(first);
         }
+        if seen.len() > MAX_SETTLE_RUNS {
+            return Err(broken("Formatting does not settle on one result"));
+        }
+        let next = format_once(&text, path, config)
+            .map_err(|_| broken("Formatting would give code that cannot be formatted again"))?;
+        seen.push(text);
         text = next;
+    };
+    if settled == source {
+        return Ok(settled);
     }
-    Err(broken("Formatting does not settle on one result"))
+    let script = is_script(path);
+    let before = parse(&normalize(source), script);
+    let after = parse(&normalize(&settled), script);
+    if same(&before, &after) {
+        Ok(settled)
+    } else {
+        Err(broken("Formatting would change the meaning of the code"))
+    }
 }
 
 fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
