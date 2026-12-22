@@ -203,14 +203,7 @@ pub(super) fn analyse<'a>(tree: &Tree<'a>, bats: bool) -> Flow<'a> {
         memo: HashMap::new(),
         steps: 0,
         guessing: false,
-        flow: Flow {
-            values: HashMap::new(),
-            dead_values: HashMap::new(),
-            reached: HashSet::new(),
-            skipped: HashSet::new(),
-            called: HashSet::new(),
-            names: HashMap::new(),
-        },
+        flow: Flow::unknown(),
     };
     engine.run();
     let mut flow = engine.flow;
@@ -219,6 +212,30 @@ pub(super) fn analyse<'a>(tree: &Tree<'a>, bats: bool) -> Flow<'a> {
 }
 
 impl Flow<'_> {
+    fn unknown() -> Self {
+        Self {
+            values: HashMap::new(),
+            dead_values: HashMap::new(),
+            reached: HashSet::new(),
+            skipped: HashSet::new(),
+            called: HashSet::new(),
+            names: HashMap::new(),
+        }
+    }
+
+    pub(super) fn without_analysis(tree: &Tree<'_>) -> Self {
+        let special = NUMERIC.get(..ALWAYS_NUMERIC).unwrap_or_default();
+        let mut flow = Self::unknown();
+        for id in 0..tree.len() {
+            if let Node::Part(WordPart::Param(param)) = tree.node(id)
+                && param_name(param).is_some_and(|name| special.contains(&name))
+            {
+                _ = flow.values.insert(id, CLEAN);
+            }
+        }
+        flow
+    }
+
     pub(super) fn value(&self, id: Id) -> u8 {
         let seen = self.values.get(&id).or_else(|| self.dead_values.get(&id));
         match seen {
@@ -874,19 +891,30 @@ impl<'a> Engine<'_, 'a> {
             return;
         };
         let name = super::words::command_name(cmd);
-        let mut before = Vec::new();
-        if !call.args.is_empty() {
-            for name in call.assigns.iter().filter_map(assign_name) {
-                if let Some(at) = self.names.get(name) {
-                    before.push((*at, state.slot(*at).get(*at)));
-                }
-            }
-        }
-        self.children(id, state);
         let mut inside = BTreeMap::new();
-        for (at, old) in before {
-            let value = state.slot(at).replace(at, old);
-            _ = inside.insert(at, value.unwrap_or(DIRTY));
+        if call.args.is_empty() {
+            self.children(id, state);
+        } else {
+            let tree = self.tree;
+            let assigns = |child: &Id| matches!(tree.node(*child), Node::Assign(_));
+            let targets = call.assigns.iter().filter_map(assign_name);
+            let targets: Vec<usize> = targets
+                .filter_map(|name| self.names.get(name).copied())
+                .collect();
+            let before: Vec<_> = targets
+                .iter()
+                .map(|at| (*at, state.slot(*at).get(*at)))
+                .collect();
+            for child in tree.children(id).filter(assigns) {
+                self.visit(child, state);
+            }
+            for (at, old) in before {
+                let value = state.slot(at).replace(at, old);
+                _ = inside.insert(at, value.unwrap_or(DIRTY));
+            }
+            for child in tree.children(id).filter(|child| !assigns(child)) {
+                self.visit(child, state);
+            }
         }
         if let Some(name) = name {
             let set = invoked(&call.args)
@@ -934,7 +962,7 @@ impl<'a> Engine<'_, 'a> {
                 }
                 self.assigning(name, args, state);
             }
-            "read" | "mapfile" | "readarray" | "getopts" | "printf" | "wait" => {
+            "read" | "mapfile" | "readarray" | "printf" | "wait" => {
                 self.assigning(name, args, state);
             }
             _ => {}
@@ -950,7 +978,6 @@ impl<'a> Engine<'_, 'a> {
                     targets.push(*target);
                 }
             }
-            "getopts" => targets.extend(words.get(1).copied().flatten()),
             _ => targets.extend(words.iter().flatten().filter(|word| is_name(word)).copied()),
         }
         let value = if name == "unset" { EMPTY } else { DIRTY };

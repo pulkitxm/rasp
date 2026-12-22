@@ -4,7 +4,7 @@ use super::super::flow::func_names;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, param_name};
 use super::commands::Cmd;
-use super::turns::Turns;
+use super::settled::changes;
 use super::{Lint, Severity};
 use crate::ast::{Command, WordPart};
 use crate::token::Token;
@@ -20,7 +20,7 @@ struct Status<'t, 'a> {
     pending: Vec<Id>,
     uses: HashMap<Id, u8>,
     quiet: usize,
-    turns: Option<Turns<'t, 'a>>,
+    repeats: HashMap<Id, bool>,
     passes: HashMap<(Id, u8), u8>,
 }
 
@@ -39,7 +39,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         pending: Vec::new(),
         uses: HashMap::new(),
         quiet: 0,
-        turns: None,
+        repeats: HashMap::new(),
         passes: HashMap::new(),
     };
     for id in 0..tree.len() {
@@ -222,8 +222,9 @@ impl Status<'_, '_> {
         }
         let mut after = self.pass(id, state);
         if state | after != state {
-            let turns = self.turns.get_or_insert_with(|| Turns::new(self.tree));
-            if turns.changes(id, &self.bodies) {
+            let (tree, bodies) = (self.tree, &self.bodies);
+            let repeats = self.repeats.entry(id);
+            if *repeats.or_insert_with(|| changes(tree, bodies, id)) {
                 after |= self.pass(id, state | after);
             }
         }

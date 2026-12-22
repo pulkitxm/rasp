@@ -1,3 +1,4 @@
+use super::Lint;
 use super::checks::operand_depths;
 use super::directive::Directives;
 use super::tree::{Id, Tree};
@@ -6,6 +7,7 @@ use crate::ast::{ArithmExpr, CallExpr, Command, Stmt, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
+const OPTIONS: usize = 16;
 const TOP: usize = 2;
 
 #[derive(Clone, Copy, Default)]
@@ -51,6 +53,14 @@ impl Depths {
     }
 }
 
+impl Lint<'_, '_> {
+    pub(super) fn mark(&self, id: Id) -> usize {
+        let joined = matches!(self.tree.node(id), Node::Stmt(stmt)
+            if operator(stmt.cmd.as_ref()).is_some());
+        self.depth(id) - if joined { 0 } else { 2 }
+    }
+}
+
 impl Builder<'_, '_> {
     fn level(&self, id: Id) -> Level {
         let Some(parent) = self.tree.parent(id) else {
@@ -78,6 +88,9 @@ impl Builder<'_, '_> {
             Node::Elem(elem) => usize::from(elem.index.is_some()),
             Node::Command(Command::Call(call)) if times(call) => 4,
             Node::Redirect(_) if self.is_body(parent) => 0,
+            Node::Assign(_) if matches!(around, Node::Command(Command::Decl(cmd)) if cmd.variant.value == "nameref") => {
+                0
+            }
             Node::Command(_)
             | Node::Redirect(_)
             | Node::Heredoc(_)
@@ -90,9 +103,30 @@ impl Builder<'_, '_> {
         };
         let extra = self.extra.get(id).copied().unwrap_or_default();
         Level {
-            depth: above.depth + step + extra,
+            depth: above.depth + step + extra - if self.times_option(id) { 3 } else { 0 },
             flat,
         }
+    }
+
+    fn times_option(&self, id: Id) -> bool {
+        let tree = self.tree;
+        let dashed = |id: Id| {
+            matches!(tree.node(id), Node::Word(_)) && tree.text(tree.span(id)).starts_with('-')
+        };
+        let Some(call) = tree.parent(id).filter(|_| dashed(id)) else {
+            return false;
+        };
+        let timed = tree
+            .parent(call)
+            .and_then(|stmt| tree.parent(stmt))
+            .is_some_and(|id| matches!(tree.node(id), Node::Command(Command::Time(_))));
+        timed
+            && matches!(tree.node(call), Node::Command(Command::Call(_)))
+            && tree
+                .children(call)
+                .take(OPTIONS)
+                .take_while(|child| dashed(*child))
+                .any(|child| child == id)
     }
 
     fn is_body(&self, id: Id) -> bool {

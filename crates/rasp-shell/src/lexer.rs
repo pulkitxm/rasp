@@ -240,10 +240,17 @@ impl Parser<'_> {
         (self.peek(), self.byte(self.bsp + 1).unwrap_or(NO_BYTE))
     }
 
-    pub(crate) fn plain_here(&self) -> bool {
+    pub(crate) fn plain_token(&self) -> bool {
+        self.is_plain(self.pos)
+    }
+
+    fn plain_here(&self) -> bool {
+        self.is_plain(self.next_pos())
+    }
+
+    fn is_plain(&self, pos: Pos) -> bool {
         !self.plain.is_empty()
-            && usize::try_from(self.next_pos().offset())
-                .is_ok_and(|at| self.plain.binary_search(&at).is_ok())
+            && usize::try_from(pos.offset()).is_ok_and(|at| self.plain.binary_search(&at).is_ok())
     }
 
     pub(crate) fn next_pos(&self) -> Pos {
@@ -1012,6 +1019,7 @@ impl Parser<'_> {
                 .get(..self.lit.len().saturating_sub(1))
                 .is_some_and(valid_name)
             && (self.naked_index || self.index_assign())
+            && !self.plain_here()
             && (!self.loose || self.index_ends())
     }
 
@@ -1052,19 +1060,54 @@ impl Parser<'_> {
         false
     }
 
+    fn index_target(&self) -> bool {
+        let rest = self.src.as_bytes().get(self.bsp..).unwrap_or_default();
+        let mut closers = vec![b']'];
+        let mut bytes = rest.iter().take(PEEK_LIMIT).copied().peekable();
+        while let Some(byte) = bytes.next() {
+            let quote = closers
+                .last()
+                .copied()
+                .filter(|b| matches!(b, b'"' | b'\''));
+            match byte {
+                b'\\' if quote != Some(b'\'') => _ = bytes.next(),
+                _ if closers.last() == Some(&byte) => {
+                    _ = closers.pop();
+                    if closers.is_empty() {
+                        match bytes.next() {
+                            Some(b'[') => closers.push(b']'),
+                            Some(b'+') => return bytes.next() == Some(b'='),
+                            next => return next == Some(b'='),
+                        }
+                    }
+                }
+                _ if quote == Some(b'\'') => {}
+                b'$' => match bytes.peek() {
+                    Some(b'(') => closers.push(b')'),
+                    Some(b'{') => closers.push(b'}'),
+                    _ => continue,
+                },
+                b'"' => closers.push(byte),
+                _ if quote.is_some() => {}
+                b'\'' | b'`' => closers.push(byte),
+                b'(' if closers.len() > 1 => closers.push(b')'),
+                b'[' => closers.push(b']'),
+                _ => {}
+            }
+            if byte == b'$' {
+                _ = bytes.next();
+            }
+        }
+        false
+    }
+
     fn index_assign(&self) -> bool {
+        if self.wide {
+            return self.index_target();
+        }
         let mut at = 0;
-        let mut again = false;
         loop {
             match self.peek_at(at) {
-                Peeked::Byte(b']')
-                    if self.wide && matches!(self.peek_at(at + 1), Peeked::Byte(b'[')) =>
-                {
-                    at += 2;
-                    again = true;
-                }
-                Peeked::End | Peeked::Byte(b' ' | b'\t' | b'\r' | b'\n') if again => return false,
-                Peeked::Byte(b) if again && b != b']' => at += 1,
                 Peeked::Byte(b']') => break,
                 Peeked::End
                 | Peeked::Full

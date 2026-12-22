@@ -72,24 +72,41 @@ enum Class {
 fn class(units: &[Unit], start: usize) -> Class {
     let mut units = units.iter().enumerate().skip(start).peekable();
     _ = units.next_if(|(_, unit)| matches!(unit, Unit::Char('!' | '^')));
-    if let Some((_, Unit::Char(_) | Unit::Escaped(_) | Unit::Brace)) = units.peek() {
-        _ = units.next_if(|(_, unit)| !matches!(unit, Unit::Char('$')));
-    }
-    let mut inner = false;
+    let mut first = true;
+    let mut retry = usize::MAX;
     while let Some((at, unit)) = units.next() {
         let next = units.peek().map(|(_, unit)| **unit);
         match unit {
-            Unit::Char('[') if next == Some(Unit::Char(':')) => inner = true,
-            Unit::Char(':') if inner && next == Some(Unit::Char(']')) => {
-                inner = false;
+            Unit::Char('[') if next == Some(Unit::Char(':')) => {
                 _ = units.next();
+                while units
+                    .next_if(|(_, unit)| matches!(unit, Unit::Char(c) if in_class_name(*c)))
+                    .is_some()
+                {}
+                let ends = units
+                    .next()
+                    .is_some_and(|(_, unit)| *unit == Unit::Char(':'))
+                    && units
+                        .next()
+                        .is_some_and(|(_, unit)| *unit == Unit::Char(']'));
+                retry = retry.min(at);
+                if !ends {
+                    return Class::Broken(retry);
+                }
             }
-            Unit::Char(']') => return Class::Closed(at),
-            Unit::Part(_) | Unit::Char('$') => return Class::Broken(at),
+            Unit::Char(']') if !first => return Class::Closed(at),
+            Unit::Part(_) | Unit::Char('$' | '“' | '”' | '‘' | '’') => {
+                return Class::Broken(at);
+            }
             _ => {}
         }
+        first = false;
     }
-    Class::Broken(usize::MAX)
+    Class::Broken(retry)
+}
+
+pub(super) const fn in_class_name(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '-')
 }
 
 pub(super) fn expands_to_files(word: &Word) -> bool {
@@ -152,7 +169,7 @@ pub(super) struct Piece {
     pub(super) text: String,
 }
 
-fn continued(tree: &Tree<'_>, mut stop: usize) -> usize {
+pub(super) fn continued(tree: &Tree<'_>, mut stop: usize) -> usize {
     while tree.text((stop, stop + 2)) == "\\\n" {
         stop += 2;
     }

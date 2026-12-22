@@ -6,7 +6,7 @@ use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{assign_name, is_name, param_name, unescape};
 use super::array::{Braces, brace_parts};
 use super::tool::{Step, command_of, steps, utility};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Command, DeclClause, ParamExp, ParamPrefix, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
@@ -70,7 +70,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         );
     }
     for id in used {
-        lint.at(
+        mark(
+            lint,
             2090,
             Severity::Warning,
             id,

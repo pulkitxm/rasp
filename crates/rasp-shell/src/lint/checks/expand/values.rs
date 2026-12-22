@@ -1,9 +1,9 @@
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::{assign_name, literal, part_literal, unescape};
+use super::super::super::words::{assign_name, element_depths, literal, part_literal, unescape};
 use super::command::ansi;
 use super::tool::invoked;
 use super::unindexed::{flag_word, has_letter};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Assign, Command, Word, WordPart};
 use crate::walk::Node;
 use std::collections::HashSet;
@@ -18,7 +18,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         let Some(name) = assign_name(assign) else {
             continue;
         };
-        if assign.array.is_some() && keyed.contains(name) {
+        if assign.array.is_some() && assign.index.is_none() && keyed.contains(name) {
             unkeyed(lint, id);
         }
         let Some((value_id, value)) = tree.words(id).last().filter(|_| assign.value.is_some())
@@ -26,7 +26,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             continue;
         };
         if name == "IFS" && assign.index.is_none() && separates_letters(value) {
-            lint.at(
+            mark(
+                lint,
                 2141,
                 Severity::Warning,
                 value_id,
@@ -34,7 +35,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             );
         }
         if name == "PS1" && open_escape(value) {
-            lint.at(
+            mark(
+                lint,
                 2025,
                 Severity::Info,
                 value_id,
@@ -134,16 +136,20 @@ fn declared_name(assign: &Assign) -> Option<String> {
 
 fn unkeyed(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
-    let elements = tree
+    let Some(array) = tree
         .children(id)
-        .filter(|id| matches!(tree.node(*id), Node::Array(_)))
-        .flat_map(|array| tree.children(array));
-    for element in elements {
-        if matches!(tree.node(element), Node::Elem(elem) if elem.index.is_none())
+        .find(|id| matches!(tree.node(*id), Node::Array(_)))
+    else {
+        return;
+    };
+    for (element, _, depth) in element_depths(tree, array) {
+        if depth == 0
+            && matches!(tree.node(element), Node::Elem(elem) if elem.index.is_none())
             && let Some((word_id, word)) = tree.words(element).next()
             && !spaced_equals(word)
         {
-            lint.at(
+            mark(
+                lint,
                 2190,
                 Severity::Warning,
                 word_id,

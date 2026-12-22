@@ -1,6 +1,4 @@
-use std::collections::HashSet;
-
-use crate::ast::{BinaryTest, Command, Redirect, TestExpr, Word, WordPart};
+use crate::ast::{BinaryTest, CallExpr, Command, Redirect, TestExpr, Word, WordPart};
 use crate::lexer::is_number;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{part_literal, unescape};
@@ -92,29 +90,19 @@ impl<'a> Chain<'a> {
 }
 
 pub(super) fn tests<'a>(tree: &Tree<'a>) -> Vec<Test<'a>> {
-    let split = split_calls(tree).into_iter().filter_map(|calls| {
-        Some(Test {
-            id: *calls.first()?,
-            double: false,
-            cond: single(tree, &calls)?,
-        })
-    });
-    let mut tests: Vec<Test<'a>> = (0..tree.len())
+    (0..tree.len())
         .filter_map(|id| {
             let (double, cond) = match tree.node(id) {
                 Node::Command(Command::Test(test)) => {
                     let child = tree.children(id).next()?;
                     (true, double_chain(tree, child, &test.x)?.build())
                 }
-                Node::Command(Command::Call(_)) => (false, single(tree, &[id])?),
+                Node::Command(Command::Call(cmd)) => (false, single(tree, id, cmd)?),
                 _ => return None,
             };
             Some(Test { id, double, cond })
         })
-        .chain(split)
-        .collect();
-    tests.sort_by_key(|test| test.id);
-    tests
+        .collect()
 }
 
 fn double_chain<'a>(tree: &Tree<'a>, id: Id, expr: &'a TestExpr) -> Option<Chain<'a>> {
@@ -238,26 +226,11 @@ pub(super) fn source<'a>(tree: &Tree<'a>, id: Id) -> &'a str {
     tree.src.get(start..stop).unwrap_or_default()
 }
 
-fn single<'a>(tree: &Tree<'a>, calls: &[Id]) -> Option<Cond<'a>> {
-    let mut words: Vec<Id> = Vec::new();
-    let mut signs: Vec<(usize, Item<'a>)> = Vec::new();
-    for call in calls {
-        let Node::Command(Command::Call(cmd)) = tree.node(*call) else {
-            return None;
-        };
-        if !cmd.assigns.is_empty() {
-            return None;
-        }
-        if let Some(last) = words.last() {
-            let from = tree.span(*last).1;
-            let between = tree.text((from, tree.span(*call).0));
-            if let Some(at) = between.find(['&', '|']) {
-                let sign = between.get(at..at + 2)?;
-                signs.push((from + at, Item::Op(op(sign, from + at))));
-            }
-        }
-        words.extend(tree.words(*call).map(|(id, _)| id));
+fn single<'a>(tree: &Tree<'a>, id: Id, call: &CallExpr) -> Option<Cond<'a>> {
+    if !call.assigns.is_empty() {
+        return None;
     }
+    let words: Vec<Id> = tree.words(id).map(|(id, _)| id).collect();
     let (first, words) = words.split_first()?;
     if source(tree, *first) != "[" {
         return None;
@@ -266,7 +239,7 @@ fn single<'a>(tree: &Tree<'a>, calls: &[Id]) -> Option<Cond<'a>> {
     if !matches!(source(tree, *last), "]" | "]]") {
         return None;
     }
-    let mut items = signs;
+    let mut items: Vec<(usize, Item<'a>)> = Vec::new();
     for id in words {
         let (raw, start) = (source(tree, *id), tree.span(*id).0);
         let item = Item::Word(operand(tree, *id)?, raw);
@@ -289,14 +262,12 @@ fn single<'a>(tree: &Tree<'a>, calls: &[Id]) -> Option<Cond<'a>> {
         }
     }
     let close = tree.span(*last).0;
-    for call in calls {
-        let owner = tree.parent(*call)?;
-        for id in tree.children(owner) {
-            if let Node::Redirect(redir) = tree.node(id)
-                && tree.span(id).0 < close
-            {
-                redirect(tree, id, redir, &mut items)?;
-            }
+    let owner = tree.parent(id)?;
+    for id in tree.children(owner) {
+        if let Node::Redirect(redir) = tree.node(id)
+            && tree.span(id).0 < close
+        {
+            redirect(tree, id, redir, &mut items)?;
         }
     }
     items.sort_by_key(|(start, _)| *start);
@@ -418,7 +389,7 @@ impl<'a> Reader<'a> {
     fn chain(&mut self) -> Option<Cond<'a>> {
         let first = self.term()?;
         let mut rest = Vec::new();
-        while matches!(self.raw(0), Some("-a" | "-o")) || self.joins() {
+        while matches!(self.raw(0), Some("-a" | "-o" | "&&" | "||")) {
             let op = self.operator()?;
             rest.push((op, self.term()?));
         }
@@ -436,10 +407,10 @@ impl<'a> Reader<'a> {
             self.at += 1;
             return Some(Cond::Not(start, Box::new(self.term()?)));
         }
-        if matches!(raw, "\\(" | "\"(\"" | "'('") && more {
+        if matches!(raw, "(" | "\\(" | "\"(\"" | "'('") && more {
             self.at += 1;
             let inner = self.chain()?;
-            if !matches!(self.raw(0), Some("\\)" | "\")\"" | "')'")) {
+            if !matches!(self.raw(0), Some(")" | "\\)" | "\")\"" | "')'")) {
                 return None;
             }
             self.at += 1;
@@ -622,49 +593,4 @@ pub(super) const fn only_part(word: &Word) -> Option<&WordPart> {
         [part] => Some(part),
         _ => None,
     }
-}
-
-pub(super) fn split_tests(tree: &Tree<'_>) -> HashSet<Id> {
-    split_calls(tree)
-        .into_iter()
-        .flat_map(|calls| calls.into_iter().skip(1))
-        .collect()
-}
-
-fn split_calls(tree: &Tree<'_>) -> Vec<Vec<Id>> {
-    let mut found = Vec::new();
-    let mut open: Vec<Id> = Vec::new();
-    let mut last = 0;
-    for id in 0..tree.len() {
-        if !matches!(tree.node(id), Node::Command(Command::Call(_))) {
-            continue;
-        }
-        let mut words = tree.words(id).map(|(id, _)| source(tree, id));
-        let first = words.next();
-        let closed = matches!(words.last().or(first), Some("]" | "]]"));
-        let (start, stop) = tree.span(id);
-        if !open.is_empty() && start < last {
-            continue;
-        }
-        if first.is_some_and(|text| text.starts_with('[')) {
-            open.clear();
-            if !closed {
-                open.push(id);
-            }
-        } else if !open.is_empty() {
-            let between = tree.src.get(last..start).unwrap_or_default();
-            let joined = matches!(
-                between.trim_matches(|c: char| c.is_whitespace() || c == '('),
-                "&&" | "||"
-            );
-            open.push(id);
-            if closed && (joined || first == Some("]") && between.trim().is_empty()) {
-                found.push(std::mem::take(&mut open));
-            } else if !joined {
-                open.clear();
-            }
-        }
-        last = stop;
-    }
-    found
 }

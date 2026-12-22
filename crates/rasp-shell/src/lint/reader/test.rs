@@ -1,6 +1,7 @@
 use super::command::SWALLOWED;
 use super::word::{Word, ends_word};
 use super::{Reader, Res, is_name, is_name_start, is_space};
+use crate::lexer::MASK;
 
 const COMMANDS: [&str; 168] = [
     "admin",
@@ -188,7 +189,7 @@ impl Reader {
         let spaced = self.test_space(double)?;
         if !spaced {
             self.note(1035, start, after);
-            self.plain_sign(start);
+            self.plain_mark(start);
         }
         if self.peek() == Some(']') {
             if !spaced {
@@ -237,11 +238,19 @@ impl Reader {
         let mut first = !double;
         loop {
             _ = self.space();
+            let at = self.at;
             if self.comment() {
+                if !double {
+                    self.blank(at, self.at);
+                }
                 continue;
             }
             if self.peek() != Some('\n') {
                 return Ok(());
+            }
+            if !double {
+                self.repairs.force();
+                self.fill(at, at + 1, ' ');
             }
             if first {
                 self.note_at(1080, start.unwrap_or(self.at));
@@ -255,8 +264,19 @@ impl Reader {
         loop {
             self.negated(double)?;
             self.space_after_operand(double)?;
-            let joined = self.eat("&&") || self.eat("||") || self.joins();
-            if !joined {
+            let start = self.at;
+            let split = if self.eat("&&") {
+                Some(2107)
+            } else if self.eat("||") {
+                Some(2109)
+            } else {
+                None
+            };
+            if let Some(code) = split.filter(|_| !double) {
+                self.note(code, start, self.at);
+                self.join_test(start, code == 2107);
+            }
+            if split.is_none() && !self.joins() {
                 self.sum_in_test();
                 return Ok(());
             }
@@ -282,7 +302,7 @@ impl Reader {
             self.at += 1;
             if !self.test_space(double)? {
                 self.note_at(1035, self.at);
-                self.plain_sign(start);
+                self.plain_mark(start);
             }
         }
         self.primary(double)
@@ -306,8 +326,11 @@ impl Reader {
         let before = self.at;
         _ = self.space();
         if self.newline_ahead() {
+            let start = self.at;
             if !self.comment() {
                 self.at = before;
+            } else if !double {
+                self.blank(start, self.at);
             }
             return Ok(());
         }
@@ -331,18 +354,21 @@ impl Reader {
         let plain = chars
             .iter()
             .rev()
-            .take_while(|c| !"$\"'`)}{*!?@+".contains(**c))
-            .count();
-        let tail = word.stop - plain;
-        let expansion = plain < chars.len() && self.char_at(tail - 1) == Some('$');
-        if !expansion {
+            .take_while(|c| !"$\"'`)}{*!?@+[".contains(**c));
+        let tail = word.stop - plain.count();
+        let closed = self.slice(tail, word.stop).iter().position(|c| *c == ']');
+        if let Some(length) = closed.filter(|_| self.char_at(tail - 1) == Some('[')) {
+            return tail + length + 1;
+        }
+        let before = self.slice(word.start, tail).iter().rev();
+        if before.take_while(|c| **c == '$').count() % 2 == 0 {
             return tail;
         }
-        let name = chars.iter().skip(chars.len() - plain);
-        if self.char_at(tail).is_some_and(is_name_start) {
-            tail + name.take_while(|c| is_name(**c)).count()
-        } else {
-            tail + 1
+        let named = self.slice(tail, word.stop).iter();
+        match self.char_at(tail) {
+            Some(c) if is_name_start(c) => tail + named.take_while(|c| is_name(**c)).count(),
+            Some(c) if c.is_ascii_digit() || matches!(c, '#' | '-' | '@') => tail + 1,
+            _ => tail,
         }
     }
 
@@ -371,18 +397,8 @@ impl Reader {
         if signs == 0 {
             return;
         }
-        let plain = word
-            .iter()
-            .rev()
-            .take_while(|c| !matches!(c, '$' | '"' | '\'' | '`' | '}' | '*' | '!' | '?' | ']'))
-            .count();
-        let expansion = word
-            .len()
-            .checked_sub(plain + 1)
-            .and_then(|at| word.get(at))
-            .is_some_and(|c| *c == '$');
-        let width = if expansion { signs } else { plain };
-        self.note(1108, left.stop - width, left.stop);
+        let tail = self.literal_tail(left);
+        self.note(1108, tail, left.stop);
     }
 
     fn newline_ahead(&self) -> bool {
@@ -396,14 +412,28 @@ impl Reader {
         }
         self.at += 1;
         _ = self.eat_while(|c| c.is_ascii_alphabetic());
-        if self.at > start + 2 && self.peek().is_some_and(|c| !ends_word(c) && c != '"') {
+        if self.at > start + 2
+            && self
+                .peek()
+                .is_some_and(|c| !ends_word(c) && !matches!(c, '"' | ']'))
+        {
+            self.note_at(1035, self.at);
             self.at = start;
             return self.operand_word(double).map(|_| ());
+        }
+        if self.peek() == Some(']') {
+            self.note_at(1035, self.at);
+            self.note_at(1019, self.at);
+            return Err(self.fail_at(self.at + 1));
         }
         if !self.test_space(double)? {
             self.note_at(1035, self.at);
         }
         let operand = self.at;
+        if self.peek() == Some(']') {
+            self.note_at(1019, operand);
+            return Err(self.fail_at(operand + 1));
+        }
         let read = self.operand_word(double);
         if read.is_err() {
             self.note_at(1019, operand);
@@ -414,12 +444,17 @@ impl Reader {
     }
 
     fn parentheses(&mut self, double: bool, escaped: bool) -> Res<()> {
+        let open = self.at;
+        let bare = !escaped && !double;
         self.bracket(double, escaped);
-        if !self.test_space(double)? && !double {
+        let mut apart = self.test_space(double)?;
+        if !apart && !double {
             self.note_at(1035, self.at);
         }
         self.alternatives(double)?;
         self.space_after_operand(double)?;
+        apart &= self.char_at(self.at - 1).is_some_and(is_space);
+        let close = self.at;
         let escaped = self.sees("\\)");
         if !escaped && self.peek() != Some(')') {
             return Err(self.fail());
@@ -429,6 +464,11 @@ impl Reader {
         self.space_after_operand(double)?;
         if self.at == after && !double {
             self.note_at(1035, self.at);
+        }
+        if bare && !escaped {
+            let fill = if apart { MASK } else { ' ' };
+            self.fill(open, open + 1, fill);
+            self.fill(close, close + 1, fill);
         }
         Ok(())
     }
@@ -450,9 +490,11 @@ impl Reader {
         let regex = self.sees("=~");
         if !self.comparison() {
             self.sum_in_test();
-            let ahead = matches!(self.peek(), Some('-' | '"' | '\'')) && !self.sees_join();
+            let ahead = matches!(self.peek(), Some('-' | '"' | '\'' | '\\'))
+                && !self.sees_join()
+                && !self.sees("\\)");
             return if ahead {
-                Err(self.fail_at(op + 1))
+                Err(self.fail_at(op + 1 + self.quoted_operator(op + 1)))
             } else {
                 Ok(())
             };
@@ -512,22 +554,11 @@ impl Reader {
             return false;
         };
         let from = self.at + 1;
-        let letters = self
-            .slice(from + 1, self.end_at())
-            .iter()
-            .take_while(|c| c.is_ascii_alphabetic())
-            .count();
-        let named = self.char_at(from) == Some('-')
-            && letters > 0
-            && !(letters == 1 && matches!(self.char_at(from + 1), Some('a' | 'o')));
-        let sign = || OPERATORS.iter().find(|op| self.sees_at(from, op));
-        let Some(len) = (if named {
-            Some(letters + 1)
-        } else {
-            sign().map(|op| op.len())
-        }) else {
+        let len = self.quoted_operator(from);
+        let joins = len == 2 && matches!(self.slice(from, from + len), ['-', 'a' | 'o']);
+        if len == 0 || joins || self.slice(from, from + len) == ['-'] {
             return false;
-        };
+        }
         if mark == '\\' {
             self.at = from + len;
             return true;
@@ -537,6 +568,18 @@ impl Reader {
             self.at = from + len + 1;
         }
         closed
+    }
+
+    fn quoted_operator(&self, from: usize) -> usize {
+        if self.char_at(from) == Some('-') {
+            let letters = self.slice(from + 1, self.end_at()).iter();
+            return 1 + letters.take_while(|c| c.is_ascii_alphabetic()).count();
+        }
+        let sign = OPERATORS.iter().find(|op| {
+            let text = self.slice(from, from + op.len());
+            text.iter().copied().eq(op.chars())
+        });
+        sign.map_or(0, |op| op.len())
     }
 
     fn regex(&mut self) -> Res<()> {

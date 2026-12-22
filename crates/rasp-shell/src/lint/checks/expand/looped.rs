@@ -2,7 +2,7 @@ use super::super::super::tree::{Id, Tree};
 use super::super::super::words::part_literal;
 use super::array::every_element;
 use super::flat::{Unit, expands_to_files, flat};
-use super::{Lint, Severity};
+use super::{Lint, Severity, continues, mark};
 use crate::ast::{Command, Loop, ParamPrefix, Word, WordPart};
 use crate::walk::Node;
 
@@ -35,7 +35,7 @@ fn only_word(tree: &Tree<'_>, id: Id) -> Option<Id> {
 }
 
 fn one_item(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
-    let (code, severity, message) = match item(word) {
+    let (code, severity, message) = match item(lint.tree, id, word) {
         Item::Single => (
             2041,
             Severity::Warning,
@@ -53,12 +53,12 @@ fn one_item(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
         ),
         Item::Many => return,
     };
-    lint.at(code, severity, id, message);
+    mark(lint, code, severity, id, message);
 }
 
-fn item(word: &Word) -> Item {
+fn item(tree: &Tree<'_>, id: Id, word: &Word) -> Item {
     let parts = word.parts.as_slice();
-    if parts.iter().any(several) || expands_to_files(word) {
+    if parts.iter().any(|part| several(tree, part)) || expands_to_files(word) {
         return Item::Many;
     }
     let units = flat(word);
@@ -68,6 +68,9 @@ fn item(word: &Word) -> Item {
     let text = parts.iter().all(|part| matches!(part, WordPart::Lit(_)));
     if comma && text {
         return Item::Many;
+    }
+    if continues(tree, id) {
+        return Item::Once;
     }
     match parts {
         [WordPart::Single(single)] if !single.dollar => Item::Single,
@@ -93,14 +96,14 @@ const fn expansion(part: &WordPart) -> bool {
     matches!(part, WordPart::Param(_) | WordPart::Cmd(_))
 }
 
-pub(super) fn several(part: &WordPart) -> bool {
+pub(super) fn several(tree: &Tree<'_>, part: &WordPart) -> bool {
     match part {
         WordPart::Param(_) | WordPart::Cmd(_) => true,
         WordPart::Double(double) if !double.dollar => double.parts.iter().any(|part| {
             matches!(
                 part,
                 WordPart::Param(param)
-                    if every_element(param) || param.names.is_some() || param.prefix == ParamPrefix::Excl
+                    if every_element(tree, param) || param.names.is_some() || param.prefix == ParamPrefix::Excl
             )
         }),
         _ => false,

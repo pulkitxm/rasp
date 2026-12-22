@@ -2,7 +2,6 @@ use super::{Parser, quote};
 use crate::ast::{ArithmExpr, BinaryArithm, DblQuoted, Lit, ParamExp, Stmt, Word, WordPart};
 use crate::error::Res;
 use crate::lexer::{is_number, is_single_param, valid_name};
-use crate::pos::Pos;
 use crate::token::Token;
 
 const TRANSFORMS: &str = "akuAEKLPUQ#";
@@ -109,26 +108,14 @@ impl Parser<'_> {
         Ok(self.get_word()?.unwrap_or_default())
     }
 
-    pub(super) fn key_index(&mut self, left: Pos) -> Res<ArithmExpr> {
-        let old = std::mem::replace(&mut self.quote, quote::ZSH_SUBSCRIPT);
-        let depth = std::mem::replace(&mut self.zsh_sub_depth, 0);
-        self.next()?;
-        let word = self.get_word()?.unwrap_or_default();
-        self.quote = old;
-        self.zsh_sub_depth = depth;
-        self.matched_arithm(left, Token::LeftBrack, Token::RightBrack)?;
-        Ok(ArithmExpr::Word(word))
-    }
-
     pub(super) fn more_index(&mut self, first: ArithmExpr) -> Res<ArithmExpr> {
         if !self.wide || self.tok != Token::RightBrack || self.r != '[' {
             return Ok(first);
         }
         let left = self.next_pos();
         _ = self.rune();
-        self.next()?;
         self.enter_node()?;
-        let second = self.follow_arithm(Token::LeftBrack, left)?;
+        let second = self.index_expr(left)?;
         let y = self.more_index(second)?;
         self.leave_node();
         Ok(ArithmExpr::Binary(Box::new(BinaryArithm {
@@ -147,29 +134,5 @@ impl Parser<'_> {
             stmt.negated = true;
         }
         Ok(())
-    }
-
-    pub(super) fn loose_paren(&mut self, args: &mut Vec<Word>) -> Res<bool> {
-        let text = match self.tok {
-            Token::LeftParen => "(",
-            Token::RightParen => ")",
-            _ => return Ok(false),
-        };
-        let bracket = args
-            .first()
-            .and_then(Word::lit)
-            .is_some_and(|name| name == "[");
-        if !self.loose || !bracket {
-            return Ok(false);
-        }
-        args.push(Word {
-            parts: vec![WordPart::Lit(Lit {
-                pos: self.pos,
-                end: self.pos.add_len(1),
-                value: text.to_owned(),
-            })],
-        });
-        self.next()?;
-        Ok(true)
     }
 }

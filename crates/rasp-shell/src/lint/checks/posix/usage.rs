@@ -5,6 +5,7 @@ use super::super::{Lint, Severity};
 use super::commands::{base_name, let_span};
 use super::{Arg, Simple, UNKNOWN, loops, printf};
 use crate::ast::{ArithmExpr, Command, Loop, Stmt, Word, WordPart};
+use crate::lint::fix::Edit;
 use crate::walk::Node;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -34,18 +35,15 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 if let Loop::Words(iter) = &cmd.header
                     && !cmd.select
                 {
-                    loop_words(lint, &iter.items);
+                    loop_words(lint, id, &iter.items);
                 }
             }
             Node::Part(WordPart::Double(double)) if double.dollar => {
                 let first = double.parts.first();
                 if matches!(first, Some(WordPart::Lit(lit)) if lit.value.starts_with(['(', '{'])) {
-                    lint.at(
-                        2247,
-                        Severity::Warning,
-                        id,
-                        "`$\"` marks text to translate. Put the `$` inside the quotes to expand it.",
-                    );
+                    let fix = vec![Edit::head(tree.span(id).0, 2, "\"$", lint.depth(id))];
+                    lint.fixable(2247, Severity::Warning, lint.tree.span(id),
+                        "`$\"` marks text to translate. Put the `$` inside the quotes to expand it.", fix);
                 }
             }
             _ => {}
@@ -267,17 +265,24 @@ fn in_function(lint: &Lint<'_, '_>, id: Id) -> bool {
     false
 }
 
-fn loop_words(lint: &mut Lint<'_, '_>, words: &[Word]) {
+fn loop_words(lint: &mut Lint<'_, '_>, id: Id, words: &[Word]) {
     if words.len() < 2 {
         return;
     }
     for word in words {
         if matches!(word.parts.last(), Some(WordPart::Lit(lit)) if lit.value.ends_with(',')) {
-            lint.span(
+            let fix = vec![Edit::tail(
+                word.end().offset() as usize,
+                1,
+                "",
+                lint.depth(id) + 2,
+            )];
+            lint.fixable(
                 2258,
                 Severity::Warning,
                 (word.pos().offset() as usize, word.end().offset() as usize),
                 "Blanks separate the words of a loop, so this comma is part of the value.",
+                fix,
             );
         }
     }

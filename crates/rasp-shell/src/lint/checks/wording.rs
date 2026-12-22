@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::super::flow::func_names;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, param_name};
@@ -10,6 +8,7 @@ use super::pipes::{call_of, is_pipe, pipeline};
 use super::status::function_body;
 use super::{Lint, Severity};
 use crate::ast::{Command, Word, WordPart};
+use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -200,16 +199,22 @@ pub(super) fn background(lint: &mut Lint<'_, '_>, id: Id) {
     };
     if stmt.background && last_leaf(tree, id).is_some_and(|id| is_test(tree, id)) {
         let start = stmt.semicolon.offset() as usize;
-        lint.span(
+        let rest = tree.src.get(start + 1..).unwrap_or_default();
+        let after = rest.trim_start_matches([' ', '\t']);
+        let ended = after.starts_with(';') && !after.starts_with(";;");
+        let stop = tree.src.len() - if ended { after.len() - 1 } else { rest.len() };
+        let fix = vec![Edit::tail(stop, 0, "&", lint.mark(id))];
+        lint.fixable(
             2265,
             Severity::Error,
-            (start, start + 1),
+            (start, stop),
             "`&` runs the test in the background. Use `&&`.",
+            fix,
         );
     }
 }
 
-pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled, split: &HashSet<usize>) {
+pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled) {
     let tree = lint.tree;
     let Node::Command(Command::Binary(binary)) = tree.node(id) else {
         return;
@@ -219,14 +224,17 @@ pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled, split: &
             .children(id + 1)
             .find(|id| matches!(tree.node(*id), Node::Command(cmd) if is_pipe(cmd)))
             .map_or(id + 1, |id| tree.after(id + 1));
-        let closes = split.contains(&tree.span(left).0);
-        if closes || is_test(tree, left) || is_test(tree, tree.after(id + 1)) {
+        let right = tree.after(id + 1);
+        let negated = matches!(tree.node(right), Node::Stmt(stmt) if stmt.negated);
+        if is_test(tree, left) || (!negated && is_test(tree, right)) {
             let start = binary.op_pos.offset() as usize;
-            lint.span(
+            let fix = vec![Edit::tail(start + 1, 0, "|", lint.depth(id) + 1)];
+            lint.fixable(
                 2266,
                 Severity::Warning,
                 (start, start + 1),
                 "A test neither reads nor writes a pipe. Use `||`.",
+                fix,
             );
         }
     }
@@ -307,11 +315,14 @@ pub(super) fn endless(lint: &mut Lint<'_, '_>, id: Id) {
                     .src
                     .get(start..)
                     .is_some_and(|text| text.starts_with('\\'));
-                lint.span(
+                let start = start + usize::from(escaped);
+                let fix = vec![Edit::head(start, 0, "command ", lint.depth(*id))];
+                lint.fixable(
                     2264,
                     Severity::Error,
-                    (start + usize::from(escaped), stop),
+                    (start, stop),
                     "This function calls itself without end. Use `command` to run the program.",
+                    fix,
                 );
             }
         }
@@ -332,11 +343,13 @@ pub(super) fn translated(lint: &mut Lint<'_, '_>) {
                 .get_or_insert_with(|| super::shapes::assigned(tree))
                 .contains(lit.value.as_str())
         {
-            lint.at(
+            let fix = vec![Edit::head(tree.span(id).0, 2, "\"$", lint.depth(id))];
+            lint.fixable(
                 2256,
                 Severity::Warning,
-                id,
+                lint.tree.span(id),
                 "This is the name of a variable, not its value. Use `\"$name\"`.",
+                fix,
             );
         }
     }

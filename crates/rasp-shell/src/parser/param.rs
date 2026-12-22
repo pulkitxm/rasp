@@ -426,20 +426,21 @@ impl Parser<'_> {
         if self.lang == Lang::Zsh {
             return self.zsh_subscript(lpos);
         }
-        if self.plain_here() {
-            return self.key_index(lpos);
-        }
         let old = std::mem::replace(&mut self.quote, quote::PARAM_EXP_ARITHM);
+        let expr = self.index_expr(lpos)?;
+        let expr = self.more_index(expr)?;
+        self.quote = old;
+        self.matched_arithm(lpos, Token::LeftBrack, Token::RightBrack)?;
+        Ok(expr)
+    }
+
+    pub(super) fn index_expr(&mut self, lpos: Pos) -> Res<ArithmExpr> {
         self.next()?;
         if matches!(self.tok, Token::Star | Token::At) {
             self.tok.text().clone_into(&mut self.val);
             self.tok = Token::LitWord;
         }
-        let expr = self.follow_arithm(Token::LeftBrack, lpos)?;
-        let expr = self.more_index(expr)?;
-        self.quote = old;
-        self.matched_arithm(lpos, Token::LeftBrack, Token::RightBrack)?;
-        Ok(expr)
+        self.follow_arithm(Token::LeftBrack, lpos)
     }
 
     fn zsh_subscript(&mut self, lpos: Pos) -> Res<ArithmExpr> {

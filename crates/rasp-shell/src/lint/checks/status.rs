@@ -1,10 +1,9 @@
-use std::collections::HashSet;
-
 use super::super::tree::{Id, Tree};
 use super::super::words::literal;
 use super::commands::{Arg, Cmd, only_param, options, simple_name, stmt_span};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, BinaryCmd, Command, Stmt, TestExpr, Word};
+use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -52,12 +51,12 @@ fn change(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
         return;
     }
     let span = stmt_span(lint.tree, cmd.id);
-    lint.span(
+    let fix = vec![Edit::tail(span.1, 0, " || exit", lint.depth(cmd.id))];
+    lint.fixable(
         2164,
         Severity::Warning,
         span,
-        "Add `|| exit` or `|| return`. The commands after this one run in the wrong directory when it fails.",
-    );
+        "Add `|| exit` or `|| return`. The commands after this one run in the wrong directory when it fails.", fix);
 }
 
 fn last_stmt(tree: &Tree<'_>, list: Id) -> Option<Id> {
@@ -141,19 +140,32 @@ fn ends_function(tree: &Tree<'_>, id: Id) -> bool {
 }
 
 pub(super) fn stops_on_error(tree: &Tree<'_>) -> bool {
+    turns_on(tree, 'e', "errexit")
+}
+
+pub(super) fn takes_globs_literally(tree: &Tree<'_>) -> bool {
+    turns_on(tree, 'f', "noglob")
+}
+
+fn turns_on(tree: &Tree<'_>, letter: char, option: &str) -> bool {
     let line = tree.src.lines().next().unwrap_or_default();
     if line.starts_with("#!")
         && line
             .match_indices([' ', '\t'])
             .filter_map(|(at, _)| line.get(at + 1..)?.strip_prefix('-')?.split('-').next())
-            .any(|flags| flags.contains('e'))
+            .any(|flags| flags.contains(letter))
     {
         return true;
     }
-    has_option(tree, "errexit")
+    has_option(tree, option)
 }
 
 pub(super) fn has_option(tree: &Tree<'_>, option: &str) -> bool {
+    let short = match option {
+        "errexit" => Some("e"),
+        "noglob" => Some("f"),
+        _ => None,
+    };
     (0..tree.len()).any(|id| {
         matches!(tree.node(id), Node::Command(Command::Call(_))) && {
             let cmd = Cmd::new(tree, id);
@@ -162,7 +174,7 @@ pub(super) fn has_option(tree: &Tree<'_>, option: &str) -> bool {
                 Some("shopt") => "s",
                 _ => return false,
             };
-            (long == "o" && option == "errexit" && cmd.has_flag("e"))
+            (long == "o" && short.is_some_and(|flag| cmd.has_flag(flag)))
                 || (cmd.has_flag(long)
                     && cmd
                         .args()
@@ -172,7 +184,7 @@ pub(super) fn has_option(tree: &Tree<'_>, option: &str) -> bool {
     })
 }
 
-pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id, split: &HashSet<usize>) {
+pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
     let Node::Command(Command::Binary(binary)) = tree.node(id) else {
         return;
@@ -184,9 +196,6 @@ pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id, split: &HashSet<usize>) 
         return;
     }
     let start = inner.op_pos.offset() as usize;
-    if split.contains(&start) {
-        return;
-    }
     lint.span(
         2015,
         Severity::Info,

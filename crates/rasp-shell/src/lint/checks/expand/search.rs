@@ -2,7 +2,7 @@ use super::super::super::tree::Id;
 use super::super::super::words::literal;
 use super::flat::{has_glob, searched_text};
 use super::tool::{base, utility};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Command, Word};
 use crate::walk::Node;
 
@@ -51,7 +51,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
 fn translated(lint: &mut Lint<'_, '_>, id: Id) {
     for (word_id, word) in lint.tree.words(id).skip(1) {
         if has_glob(word) {
-            lint.at(
+            mark(
+                lint,
                 2060,
                 Severity::Warning,
                 word_id,
@@ -66,7 +67,8 @@ fn found(lint: &mut Lint<'_, '_>, id: Id) {
     let mut pattern = false;
     for (word_id, word) in tree.words(id).skip(1) {
         if pattern && has_glob(word) {
-            lint.at(
+            mark(
+                lint,
                 2061,
                 Severity::Warning,
                 word_id,
@@ -89,7 +91,8 @@ fn unfinished(lint: &mut Lint<'_, '_>, id: Id) {
         last = word_id;
     }
     if running {
-        lint.at(
+        mark(
+            lint,
             2067,
             Severity::Error,
             last,
@@ -114,7 +117,8 @@ fn searched(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
         return;
     };
     if has_glob(word) {
-        lint.at(
+        mark(
+            lint,
             2062,
             Severity::Warning,
             word_id,
@@ -126,7 +130,8 @@ fn searched(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
         .take_while(|text| *text != "--")
         .any(|text| plain_search(text));
     if looks_like_glob(text) && !plain {
-        lint.at(
+        mark(
+            lint,
             2063,
             Severity::Warning,
             word_id,

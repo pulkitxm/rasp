@@ -53,8 +53,9 @@ impl Edit {
         ]
     }
 
-    pub(super) fn place(&self, tree: &Tree<'_>) -> Replacement {
-        let (line, column) = tree.position(self.at);
+    pub(super) fn place(&self, tree: &Tree<'_>, returns: Option<usize>) -> Replacement {
+        let at = self.at - usize::from(returns == Some(self.at));
+        let (line, column) = tree.position(at);
         let (column, end_column) = match self.insertion {
             Insertion::AfterEnd => (column, column + self.width),
             Insertion::BeforeStart => (column.saturating_sub(self.width), column),
