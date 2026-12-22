@@ -96,7 +96,6 @@ fn namespace(
         Formatter::Gofmt => key.tool(&tools::golang::GOFMT)?,
         Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
         Formatter::ClangFormat => {
-            key.tool(&tools::cfamily::CLANG_FORMAT)?;
             key.ancestors(
                 files,
                 &[".clang-format", "_clang-format", ".clang-format-ignore"],

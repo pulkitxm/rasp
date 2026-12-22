@@ -775,7 +775,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "c-family",
-        tools: &[&cfamily::CLANG_FORMAT, &cfamily::CLANG_TIDY],
+        tools: &[&cfamily::CLANG_TIDY],
     },
     Ecosystem {
         name: "java",

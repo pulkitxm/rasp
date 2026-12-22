@@ -1,3 +1,4 @@
+use rasp_cfamily::budget::Spent;
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write as _};
 use std::path::PathBuf;
@@ -100,8 +101,8 @@ fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
-    time: Option<Duration>,
-    memory: Option<u64>,
+    pub(crate) time: Option<Duration>,
+    pub(crate) memory: Option<u64>,
 }
 
 static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
@@ -154,6 +155,18 @@ pub(crate) struct Stopped {
 enum Reason {
     Time(Duration),
     Memory(u64),
+}
+
+impl Stopped {
+    pub(crate) fn new(tool: &str, spent: Spent) -> Self {
+        Self {
+            tool: tool.to_owned(),
+            reason: match spent {
+                Spent::Time(limit) => Reason::Time(limit),
+                Spent::Memory(limit) => Reason::Memory(limit),
+            },
+        }
+    }
 }
 
 impl std::fmt::Display for Stopped {

@@ -49,7 +49,7 @@ const guide: CommandGuide = {
         },
         "SQL is also compiled in: `.sql` files are rewritten with sqruff 0.44.0, the same as `sqruff fix`.",
         { h3: "Official tools" },
-        "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig`, `rustfmt.toml` or `.clang-format`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
+        "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig` or `rustfmt.toml`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
         {
           table: {
             head: ["Language", "Files", "Formatter", "Source"],
@@ -65,12 +65,6 @@ const guide: CommandGuide = {
                 "Terraform",
                 "`.tf`, `.tfvars`, `.tftest.hcl`",
                 "terraform fmt 1.17.3",
-                "managed",
-              ],
-              [
-                "C, C++, CUDA, Objective-C++",
-                "`.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.mm`, `.cu`, `.cuh` and more",
-                "clang-format 23.1.8",
                 "managed",
               ],
               [
@@ -377,6 +371,7 @@ const guide: CommandGuide = {
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
         "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "C, C++, CUDA and Objective-C++ go through a Rust port of clang-format 23.1.8 compiled into rasp. It reads `.clang-format`, `_clang-format` and `.clang-format-ignore` and supports every predefined style and option. Its output is compared byte for byte with clang-format on files of well-known projects, listed in the [parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-cfamily/PARITY.md).",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {
@@ -402,8 +397,9 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "One `rasp fmt` gives each file what one run of its reference formatter gives, byte for byte, so where that formatter changes its own output when run again, rasp does too: `rasp fmt` then `rasp fmt --check` reports the file as `would reformat`. Running `rasp fmt` again settles it. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass (331 TypeScript files in microsoft/vscode), google-java-format 2.0.0 re-indents the continuation of a long string it split (3 files in spring-projects/spring-boot, such as `NoSuchMethodFailureAnalyzer.java`), and clang-format 23.1.8 moves comments inside multi-line macros (`atomic-counter.c` and `hooked-functions-unix.c` in apple/swift-nio). Each is stable from the second pass on.",
+            "One `rasp fmt` gives each file what one run of its reference formatter gives, byte for byte, so where that formatter changes its own output when run again, rasp does too: `rasp fmt` then `rasp fmt --check` reports the file as `would reformat`. Running `rasp fmt` again settles it. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass (331 TypeScript files in microsoft/vscode), and google-java-format 2.0.0 re-indents the continuation of a long string it split (3 files in spring-projects/spring-boot, such as `NoSuchMethodFailureAnalyzer.java`). Each is stable from the second pass on.",
             "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped and its file is reported as `skipped` without failing the run. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true`.",
+            "C family files are formatted until the layout settles, so a second run changes nothing, also where clang-format needs several runs: about 1 file in 140 of the projects in the parity report. Before a file is written, rasp compares its code before and after. In the rare case that clang-format's layout would change the code, such as `a <<< b` becoming `a < < < b`, the file is reported with `formatting would change the code, the file is left as it is` and the run exits `2`.",
             "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning.",
             'Prettier configs written in JavaScript are read without running them when they are built from object and array literals, local constants, `require()` and `import` of other config files or of a shared config package in `node_modules`, spreads, destructuring (`const { plugins, ...config } = require("../.prettierrc.js")`), `export default` of a constant, `export { default } from`, member access, `??` and `||`, `String.raw`, and TypeScript `satisfies` and `as`. Plugins given as objects are noted and ignored, like plugin names.',
             "A config that computes its options, such as one that calls a function, is evaluated with `node` the way Prettier loads it, once per config file per run. Without `node` on `PATH`, rasp reports that config once, with a hint, and exits 2.",
