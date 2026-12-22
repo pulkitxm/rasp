@@ -21,3 +21,13 @@ $a: ('a': '"#{$a}"', "b": f('"#{$a}"'));
 @media screen and (min-width: #{ $a + 1 }) and (max-width:#{$b}) { a { b: c } }
 @media screen and (min-width:$a) and (max-width:$b) { a { b: c } }
 @media #{"screen"} and (MIN-width: #{ $a + 1 }) and (max-width:#{$b}) { a { b: c } }
+
+.strings {
+  grid-area: "#{$a}"/"#{$b}";
+  font: "A","#{$b}";
+  content: "#{$i}"/"alt";
+  quotes: "#{$a}""#{$b}";
+  g: '#{$a}'/"#{$b}";
+  h: "#{"a" + "b"}x#{$c}";
+  i: "#{f("a")}"+"#{f("b")}";
+}

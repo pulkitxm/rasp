@@ -412,6 +412,44 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
     }
 }
 
+/// Whether the quote that opens `raw` closes at its end (`"#{"a"}"`, not `"#{$a}"/"#{$b}"`)
+/// with an interpolation in between.
+pub(super) fn is_one_interpolated_string(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if !matches!(bytes.first(), Some(b'"' | b'\'')) {
+        return false;
+    }
+    // The open strings (their quote) and interpolations (`{`), innermost last
+    let mut open = vec![bytes[0]];
+    let mut interpolates = false;
+    let mut i = 1;
+    while i < bytes.len() {
+        let innermost = open[open.len() - 1];
+        match bytes[i] {
+            b'\\' => i += 1,
+            b'#' if bytes.get(i + 1) == Some(&b'{') => {
+                interpolates = true;
+                open.push(b'{');
+                i += 1;
+            }
+            b'{' if innermost == b'{' => open.push(b'{'),
+            b'}' if innermost == b'{' => {
+                open.pop();
+            }
+            quote @ (b'"' | b'\'') if innermost == quote => {
+                open.pop();
+                if open.is_empty() {
+                    return interpolates && i + 1 == bytes.len();
+                }
+            }
+            quote @ (b'"' | b'\'') if innermost == b'{' => open.push(quote),
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
 fn interpolation_holds_quotes(content: &str) -> bool {
     let bytes = content.as_bytes();
     let mut depth = 0usize;

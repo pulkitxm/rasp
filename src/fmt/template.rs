@@ -119,8 +119,9 @@ pub(super) fn format_html<E>(
 }
 
 fn has_html_tags(text: &str) -> bool {
+    let mut tags = Tags::default();
     text.match_indices('{')
-        .any(|(at, _)| tag_end(text, at, true).is_some())
+        .any(|(at, _)| tags.end(text, at, true).is_some())
 }
 
 pub(super) fn breaks_html<E>(text: &str, format: impl Fn(&str) -> Result<String, E>) -> bool {
@@ -134,21 +135,47 @@ pub(super) fn breaks_html<E>(text: &str, format: impl Fn(&str) -> Result<String,
             })
 }
 
-fn tag_end(text: &str, start: usize, braces: bool) -> Option<usize> {
-    let rest = text.get(start..)?;
-    let close = if rest.starts_with("{%") {
-        "%}"
-    } else if rest.starts_with("{#") {
-        "#}"
-    } else if braces && rest.starts_with("{{{") {
-        "}}}"
-    } else if braces && rest.starts_with("{{") {
-        "}}"
-    } else {
-        return None;
-    };
-    let inside = rest.get(close.len()..)?;
-    Some(start + close.len() + inside.find(close)? + close.len())
+const CLOSINGS: [&str; 4] = ["%}", "#}", "}}}", "}}"];
+
+#[derive(Debug, Default)]
+struct Tags {
+    next: [Option<(usize, Option<usize>)>; CLOSINGS.len()],
+}
+
+impl Tags {
+    fn end(&mut self, text: &str, start: usize, braces: bool) -> Option<usize> {
+        let rest = text.get(start..)?;
+        let kind = if rest.starts_with("{%") {
+            0
+        } else if rest.starts_with("{#") {
+            1
+        } else if braces && rest.starts_with("{{{") {
+            2
+        } else if braces && rest.starts_with("{{") {
+            3
+        } else {
+            return None;
+        };
+        let closing = CLOSINGS.get(kind)?;
+        Some(self.closing(text, kind, start + closing.len())? + closing.len())
+    }
+
+    fn closing(&mut self, text: &str, kind: usize, from: usize) -> Option<usize> {
+        let next = self.next.get_mut(kind)?;
+        if let Some((searched, found)) = *next
+            && searched <= from
+            && found.is_none_or(|at| from <= at)
+        {
+            return found;
+        }
+        let rest = text.get(from..)?;
+        let found = CLOSINGS
+            .get(kind)
+            .and_then(|closing| rest.find(closing))
+            .map(|at| from + at);
+        *next = Some((from, found));
+        found
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -241,6 +268,8 @@ struct Html<'a> {
     opening: Range<usize>,
     script_quote: Option<char>,
     raw_end: usize,
+    tags: Tags,
+    backslashes: usize,
 }
 
 impl<'a> Html<'a> {
@@ -254,6 +283,8 @@ impl<'a> Html<'a> {
             opening: 0..0,
             script_quote: None,
             raw_end: source.len(),
+            tags: Tags::default(),
+            backslashes: 0,
         }
     }
 
@@ -261,13 +292,20 @@ impl<'a> Html<'a> {
         let mut at = 0;
         while let Some(next) = self.source.get(at..)?.chars().next() {
             let braces = self.state != State::Raw || !self.in_jsx();
-            if let Some(end) = tag_end(self.source.get(..self.raw_end)?, at, braces) {
+            let end = self.tags.end(self.source, at, braces);
+            if let Some(end) = end.filter(|end| *end <= self.raw_end) {
                 self.tag(at..end)?;
                 at = end;
+                self.backslashes = 0;
                 continue;
             }
             let quoted = matches!(self.state, State::Quoted { .. });
             self.step(at, next);
+            self.backslashes = if next == '\\' {
+                self.backslashes + 1
+            } else {
+                0
+            };
             self.hidden.text.push(next);
             at += next.len_utf8();
             if !quoted && let Some(value) = self.templated_style(at) {
@@ -311,7 +349,7 @@ impl<'a> Html<'a> {
         Some(())
     }
 
-    fn templated_style(&self, start: usize) -> Option<Range<usize>> {
+    fn templated_style(&mut self, start: usize) -> Option<Range<usize>> {
         let State::Quoted { single } = self.state else {
             return None;
         };
@@ -322,7 +360,7 @@ impl<'a> Html<'a> {
         let mut at = start;
         let mut templated = false;
         while let Some(next) = self.source.get(at..)?.chars().next() {
-            if let Some(end) = tag_end(self.source, at, true) {
+            if let Some(end) = self.tags.end(self.source, at, true) {
                 templated = true;
                 at = end;
             } else if next == quote {
@@ -377,7 +415,7 @@ impl<'a> Html<'a> {
                 State::Name
             }
             State::Raw => {
-                self.script_quote = quote_after(self.script_quote, next, self.escaped(at));
+                self.script_quote = quote_after(self.script_quote, next, self.backslashes % 2 == 1);
                 State::Raw
             }
             state => state,
@@ -423,17 +461,6 @@ impl<'a> Html<'a> {
                 .source
                 .get(self.opening.clone())
                 .is_some_and(|tag| JSX_TYPES.iter().any(|kind| tag.contains(kind)))
-    }
-
-    fn escaped(&self, at: usize) -> bool {
-        let before = self.source.as_bytes().get(..at).unwrap_or_default();
-        before
-            .iter()
-            .rev()
-            .take_while(|byte| **byte == b'\\')
-            .count()
-            % 2
-            == 1
     }
 }
 

@@ -196,8 +196,10 @@ impl<'t> Reader<'t> {
                 return None;
             }
         }
+        let ends_in_hole = elements.last().is_some_and(|last| last == " ");
         let joined = elements.join(",");
-        Some(format!(" [{}]", joined.get(1..).unwrap_or_default()))
+        let end = if is_value && ends_in_hole { ",]" } else { "]" };
+        Some(format!(" [{}{end}", joined.get(1..).unwrap_or_default()))
     }
 
     fn object(&mut self, is_value: bool) -> Option<String> {

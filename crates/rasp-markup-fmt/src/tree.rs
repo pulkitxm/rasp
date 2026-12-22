@@ -202,6 +202,18 @@ pub(crate) fn language<'a>(attributes: &[Attribute<'a>]) -> Option<&'a str> {
     Some(value.strip_prefix("text/").unwrap_or(value))
 }
 
+pub(crate) fn holds_code(attributes: &[Attribute<'_>]) -> bool {
+    let Some(kind) = attribute_text(attributes, "type") else {
+        return true;
+    };
+    let kind = kind.trim().to_ascii_lowercase();
+    kind.is_empty()
+        || ["module", "importmap"].contains(&kind.as_str())
+        || ["babel", "jsx", "json", "script", "ts"]
+            .iter()
+            .any(|end| kind.ends_with(end))
+}
+
 pub(crate) fn is_space(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\x0c' | '\r' | ' ')
 }

@@ -1,0 +1,115 @@
+#![allow(clippy::unwrap_used, reason = "tests")]
+
+#[path = "support/svelte.rs"]
+mod svelte;
+
+use std::process::Command;
+
+use svelte::{check, check_with_prettier};
+
+const SAME_LINE: &str = r#"{ "bracketSameLine": true }"#;
+
+#[test]
+fn a_comment_on_its_own_line_stays_inside_the_braces() {
+    for source in [
+        "{#if a\n/* c */\n}\n  <p>x</p>\n{/if}\n",
+        "{x\n/* c */\n}\n",
+        "{@html x\n/* c */\n}\n",
+        "{@render x()\n/* c */\n}\n",
+        "{#each a\n/* c */\n as b}{b}{/each}\n",
+        "{#each a as b (b\n/* k */\n)}{b}{/each}\n",
+    ] {
+        check("{}", source, source);
+    }
+    check(
+        "{}",
+        "<p a={b\n/* c */\n}>x</p>\n",
+        "<p\n  a={b\n  /* c */\n  }\n>\n  x\n</p>\n",
+    );
+}
+
+#[test]
+fn a_comment_after_the_last_attribute_stays_in_the_tag() {
+    check(
+        SAME_LINE,
+        "<b class=\"a\"\n/* c */\n>x</b>\n",
+        "<b\n  class=\"a\"\n  /* c */\n>\n  x\n</b>\n",
+    );
+    check(
+        SAME_LINE,
+        "<C a={b}\n/* e */\n/><i>x</i>\n",
+        "<C\n  a={b}\n  /* e */\n/><i>x</i>\n",
+    );
+    for config in ["{}", SAME_LINE] {
+        check(
+            config,
+            "<pre>a <div a={b}\n/* c */\n></div> b</pre>\n",
+            "<pre>a <div\n    a={b}\n    /* c */\n  ></div> b</pre>\n",
+        );
+    }
+}
+
+#[test]
+fn an_unfinished_closing_tag_takes_nothing_with_it() {
+    for source in [
+        "<script>\nlet a\n</script\n\n<Widget name=\"x\" />\n<p   >text</p>\n",
+        "<p   >text</p>\n<style>\na{b:c}\n</style\n<!-- a long note -->\n",
+        "<textarea>a</textarea\n<Widget   name=\"x\" />\n",
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let file = project.path().join("a.svelte");
+        std::fs::write(&file, source).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--no-cache", "."])
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{source}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("is not closed"),
+            "{output:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
+    }
+    check(
+        "{}",
+        "<style>\na{b:c}\n</style  \n>\n",
+        "<style>\n  a {\n    b: c;\n  }\n</style>\n",
+    );
+}
+
+#[test]
+fn a_typed_constant_stays_as_written() {
+    let source = "<script lang=\"ts\">\n  let b = 1;\n</script>\n\n{#if b}\n  {@const x: number = b*2}\n{/if}\n";
+    check_with_prettier("{}", source, source);
+}
+
+#[test]
+fn holes_in_the_default_of_a_pattern_are_counted() {
+    check(
+        "{}",
+        "{#each a as [b = [1,,]]}{b.length}{/each}\n",
+        "{#each a as [b = [1, ,]]}{b.length}{/each}\n",
+    );
+    check(
+        "{}",
+        "{#each a as [b = [,]]}{b.length}{/each}\n",
+        "{#each a as [b = [,]]}{b.length}{/each}\n",
+    );
+}
+
+#[test]
+fn text_that_is_not_code_stays_as_written() {
+    for source in [
+        "<div>\n  <script type=\"text/template\">\n<div>hi</div>\n  </script>\n</div>\n",
+        "<pre>\n\n\n</pre>\n",
+        "<textarea>  </textarea>\n",
+    ] {
+        check("{}", source, source);
+    }
+    check_with_prettier(
+        "{}",
+        "<div>\n  <script type=\"text/javascript\">\na( )\n  </script>\n</div>\n",
+        "<div>\n  <script type=\"text/javascript\">\n    a();\n  </script>\n</div>\n",
+    );
+}

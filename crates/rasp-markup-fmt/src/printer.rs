@@ -7,8 +7,8 @@ use crate::pattern;
 use crate::scan::scan_all;
 use crate::tree::{
     Attribute, AttributeKind, Await, BLOCK_ELEMENTS, Chunk, Each, Element, ElementType, If, Kind,
-    Node, Part, Root, TagComment, TagName, This, VOID_ELEMENTS, Value, is_blank, is_space,
-    language, starts_with_line_breaks,
+    Node, Part, Root, TagComment, TagName, This, VOID_ELEMENTS, Value, holds_code, is_blank,
+    is_space, language, starts_with_line_breaks,
 };
 use crate::{Code, Embed, Section, Sensitivity, SvelteOptions};
 
@@ -46,6 +46,10 @@ fn block_breaks(text: &str) -> Vec<Doc<'_>> {
         parts.push(Doc::Text(line));
     }
     parts
+}
+
+fn has_comment(code: &str) -> bool {
+    code.contains("//") || code.contains("/*")
 }
 
 fn as_written(code: &str) -> Doc<'_> {
@@ -146,7 +150,7 @@ impl<'a> Printer<'a, '_> {
 
     fn formatted(&self, code: Code<'_>, text: &'a str) -> Option<Vec<FormatElement<'a>>> {
         let mut elements = (self.embed)(code, text)?;
-        if matches!(code, Code::Expression { .. }) && text.contains("//") {
+        if matches!(code, Code::Expression { .. }) && has_comment(text) {
             elements.push(FormatElement::LineSuffixBoundary);
         }
         Some(elements)
@@ -197,8 +201,8 @@ impl<'a> Printer<'a, '_> {
             .formatted(function, self.text(&format!("({text}) => 0")))
             .and_then(|elements| {
                 let mut elements = code::single_line(&elements);
-                let has_comment = elements.iter().any(code::is_line_comment);
-                (!has_comment && code::strip_arrow(&mut elements)).then_some(Doc::Code(elements))
+                let has_suffix = elements.iter().any(code::is_line_comment);
+                (!has_suffix && code::strip_arrow(&mut elements)).then_some(Doc::Code(elements))
             });
         if pattern.is_some()
             && annotated
@@ -383,7 +387,8 @@ impl<'a> Printer<'a, '_> {
     ) -> Doc<'a> {
         let lang = language(attributes);
         let unsupported = lang
-            .is_some_and(|l| matches!(l, "coffee" | "coffeescript" | "styl" | "stylus" | "sass"));
+            .is_some_and(|l| matches!(l, "coffee" | "coffeescript" | "styl" | "stylus" | "sass"))
+            || (name == "script" && !holds_code(attributes));
         let body = if unsupported || ignored {
             Self::raw_body(content)
         } else if content.is_empty() {
@@ -761,6 +766,16 @@ impl<'a> Printer<'a, '_> {
     }
 
     fn constant(&self, code: &'a str) -> Doc<'a> {
+        if pattern::is_annotated(code) {
+            let typescript = self.typescript;
+            let statement = self.text(&format!("const {code}"));
+            _ = self.formatted(Code::Script { typescript }, statement);
+            return Doc::List(vec![
+                Doc::Text("{@const "),
+                as_written(code),
+                Doc::Text("}"),
+            ]);
+        }
         let kind = Code::Expression {
             typescript: self.typescript,
             single_quote: false,
@@ -929,7 +944,9 @@ impl<'a> Printer<'a, '_> {
                     "coffee" | "coffeescript" | "styl" | "stylus" | "sass" | "pug"
                 )
             }));
-        let is_empty = element.children.iter().all(Node::is_blank_text);
+        let is_empty = element.children.iter().all(|node| {
+            node.is_blank_text() && (!pre || matches!(node.kind, Kind::Text("" | "\n")))
+        });
         let doctype = name.eq_ignore_ascii_case("!doctype");
         let source = self.text.as_bytes();
         let self_closed = end >= 2 && source.get(end - 2) == Some(&b'/');
@@ -952,6 +969,7 @@ impl<'a> Printer<'a, '_> {
         let has_attributes = !element.attributes.is_empty() || !element.comments.is_empty();
         let mut comments = element.comments.iter().peekable();
         let mut ends_in_line_comment = false;
+        let mut suffixed = false;
         let last = element.attributes.len().saturating_sub(1);
         for (index, attribute) in element.attributes.iter().enumerate() {
             attributes.push(line());
@@ -960,7 +978,6 @@ impl<'a> Printer<'a, '_> {
             }
             attributes.push(self.attribute(attribute, regular));
             if index == last {
-                let mut suffixed = false;
                 for comment in comments.by_ref() {
                     suffixed = self.trailing_comment(comment, suffixed, &mut attributes);
                     ends_in_line_comment = comment.is_line;
@@ -978,15 +995,23 @@ impl<'a> Printer<'a, '_> {
         if ends_in_line_comment {
             attributes.push(dedent(Doc::Hardline));
         }
+        let flush = || {
+            if suffixed {
+                Doc::Code(vec![FormatElement::LineSuffixBoundary])
+            } else {
+                EMPTY
+            }
+        };
         if self_closing {
             if !(same_line || doctype || ends_in_line_comment) {
                 attributes.push(dedent(Doc::Line));
             }
-            let space = same_line && !doctype && !ends_in_line_comment;
+            let space = same_line && !doctype && !suffixed && !ends_in_line_comment;
             return group(Doc::List(vec![
                 Doc::Text("<"),
                 Doc::Text(name),
                 indent(group(Doc::List(attributes))),
+                flush(),
                 Doc::Text(if space { " " } else { "" }),
                 Doc::Text(if doctype { ">" } else { "/>" }),
             ]));
@@ -1062,6 +1087,7 @@ impl<'a> Printer<'a, '_> {
             let mut body = vec![Doc::Literalline];
             body.extend(block_breaks(raw));
             body.push(Doc::Hardline);
+            opening.push(flush());
             opening.push(Doc::Text(">"));
             opening.push(group(Doc::List(body)));
             opening.push(Doc::Text(close(">")));
@@ -1071,7 +1097,7 @@ impl<'a> Printer<'a, '_> {
         let empty_body = || {
             if is_inline && first_starts_with_space {
                 Doc::Line
-            } else if same_line {
+            } else if same_line && !pre {
                 Doc::Softline
             } else {
                 EMPTY
@@ -1089,7 +1115,12 @@ impl<'a> Printer<'a, '_> {
                 } else {
                     Doc::Softline
                 },
-                group(Doc::List(vec![Doc::Text(">"), body, Doc::Text(close(""))])),
+                group(Doc::List(vec![
+                    flush(),
+                    Doc::Text(">"),
+                    body,
+                    Doc::Text(close("")),
+                ])),
             ]);
             opening.push(if is_empty {
                 group(hugged)
@@ -1136,12 +1167,13 @@ impl<'a> Printer<'a, '_> {
                 } else {
                     Doc::Softline
                 },
-                group(Doc::List(vec![Doc::Text(">"), body])),
+                group(Doc::List(vec![flush(), Doc::Text(">"), body])),
             ])));
             opening.push(after);
             opening.push(Doc::Text(close(">")));
             return group(Doc::List(opening));
         }
+        opening.push(flush());
         opening.push(Doc::Text(">"));
         if hug_end {
             let body = self.body(children, inner, is_block);

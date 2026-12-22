@@ -786,7 +786,7 @@ In CSS and Less, Prettier 3.10.3 prints a space after the sign of a percentage t
 
 ## Svelte: a comment after an expression is kept
 
-prettier-plugin-svelte 4.2.0 removes a comment that follows the last token of an expression. rasp keeps it. After a `//` comment it also keeps the line break, as the closing `}` would otherwise be part of the comment.
+prettier-plugin-svelte 4.2.0 removes a comment that follows the last token of an expression. rasp keeps it. After a `//` comment it also keeps the line break, as the closing `}` would otherwise be part of the comment. A comment after the last attribute stays inside the tag, where Prettier can move it into the text of the page.
 
 With the source:
 
@@ -827,6 +827,10 @@ Prettier prints the following, and rasp prints the source:
 
 {/if}
 ```
+
+## Svelte: content that is not code stays as written
+
+prettier-plugin-svelte 4.2.0 formats a nested `<script type="text/template">` as JavaScript, so `<div>hi</div>` becomes `<div>hi</div>;` and the page shows the semicolon. It empties a `<pre>` or `<textarea>` that holds only blank lines or spaces, and it drops an empty place at the end of an array: `{#each a as [b = [1,,]]}` gives a list of one item instead of two. rasp keeps the script, the text and the length of the array.
 
 ## Svelte: a chain of calls in a block header stays on one line
 

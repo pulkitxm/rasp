@@ -855,8 +855,10 @@ fn closing_tag_of(text: &str, name: &str) -> Option<(usize, usize)> {
             && let Some(rest) = after.get(name.len()..)
             && rest.starts_with(|c: char| is_js_space(c) || c == '>')
         {
-            let close = rest.find('>')?;
-            return Some((at, 2 + name.len() + close + 1));
+            let close = rest.trim_start_matches(is_js_space);
+            if close.starts_with('>') {
+                return Some((at, 2 + name.len() + rest.len() - close.len() + 1));
+            }
         }
         from = at + 2;
     }
