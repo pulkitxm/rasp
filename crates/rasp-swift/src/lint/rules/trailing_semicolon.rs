@@ -2,6 +2,7 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::{has_comment, has_newline};
 use crate::syntax::{Keyword, TokenKind, TokenSyntax};
 
 pub const RULE: Rule = Rule::warning("trailing_semicolon", check);
@@ -13,18 +14,13 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let [previous, semicolon, next] = triple else {
             continue;
         };
-        let is_last_of_line = next.leading_trivia().iter().any(|piece| piece.is_newline());
-        if semicolon.token_kind() != TokenKind::Semicolon || !is_last_of_line {
+        if semicolon.token_kind() != TokenKind::Semicolon || !has_newline(next.leading_trivia()) {
             continue;
         }
         let position = semicolon.start_position();
         report.at(position, REASON);
         if !would_join(*previous, *next) {
-            let has_comment = semicolon
-                .leading_trivia()
-                .iter()
-                .any(|piece| piece.is_comment());
-            let start = if has_comment {
+            let start = if has_comment(semicolon.leading_trivia()) {
                 position
             } else {
                 semicolon.position()

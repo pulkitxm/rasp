@@ -2,6 +2,7 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::{edit_unless_commented, has_newline};
 use crate::syntax::{Syntax, SyntaxKind, TokenKind, TokenSyntax, Trivia, TriviaPiece};
 
 pub const RULE: Rule = Rule::warning("return_arrow_whitespace", check);
@@ -32,9 +33,8 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let after = if ends_line { "" } else { " " };
         let end = arrow.end_position();
         report.at(start, REASON);
-        if file.comments_between(start, end).is_empty() {
-            report.edit(start, start..end, format!("{before}->{after}"));
-        }
+        let text = format!("{before}->{after}");
+        edit_unless_commented(file, report, start, start..end, &text);
     }
 }
 
@@ -46,10 +46,6 @@ fn is_checked(arrow: TokenSyntax<'_>) -> bool {
         )
     };
     arrow.ancestors().nth(1).as_ref().is_some_and(is_type)
-}
-
-fn has_newline(trivia: Trivia<'_>) -> bool {
-    trivia.iter().any(|piece| piece.is_newline())
 }
 
 const fn is_one_space(trivia: Trivia<'_>) -> bool {

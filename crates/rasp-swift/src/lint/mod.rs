@@ -6,6 +6,7 @@ pub mod report;
 pub mod rules;
 #[cfg(test)]
 mod testing;
+mod trivia;
 
 use std::borrow::Cow;
 use std::path::Path;

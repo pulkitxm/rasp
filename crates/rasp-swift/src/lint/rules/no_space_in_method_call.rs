@@ -2,6 +2,7 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::edit_unless_commented;
 use crate::syntax::{FunctionCallExprSyntax, SyntaxKind};
 
 pub const RULE: Rule = Rule::warning("no_space_in_method_call", check);
@@ -17,9 +18,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             continue;
         }
         report.at(start, REASON);
-        if file.comments_between(start, end).is_empty() {
-            report.edit(start, start..end, "");
-        }
+        edit_unless_commented(file, report, start, start..end, "");
     }
 }
 

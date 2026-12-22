@@ -2,6 +2,7 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::edit_unless_commented;
 use crate::syntax::{AttributeSyntax, DeclModifierSyntax, Syntax};
 
 pub const RULE: Rule = Rule::error("attribute_name_spacing", check);
@@ -38,9 +39,7 @@ fn check_space_after(file: &File<'_>, name: Syntax<'_>, reason: &str, report: &m
         return;
     }
     report.at(end, reason);
-    if file.comments_between(start, end).is_empty() {
-        report.edit(end, start..end, "");
-    }
+    edit_unless_commented(file, report, end, start..end, "");
 }
 
 #[cfg(test)]

@@ -1,9 +1,8 @@
-use std::ops::Range;
-
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::{edit_unless_commented, has_block_comment, has_newline};
 use crate::syntax::{SyntaxKind, TokenKind, TokenSyntax, Trivia, TriviaPiece};
 
 pub const RULE: Rule = Rule::warning("colon", check);
@@ -29,14 +28,14 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         if has_space_before(*previous) {
             let start = previous.end_position_before_trailing_trivia();
             report.at(start, REASON);
-            correct(file, report, start, start..colon.end_position(), ": ");
+            edit_unless_commented(file, report, start, start..colon.end_position(), ": ");
         } else if is_badly_followed(*colon, *next, is_flexible || is_case_label(parent))
             && !is_empty_dictionary(*previous, *colon, *next)
         {
             let start = colon.end_position_before_trailing_trivia();
             let end = start + leading_spaces(colon.trailing_trivia());
             report.at(colon.position(), REASON);
-            correct(file, report, colon.position(), start..end, " ");
+            edit_unless_commented(file, report, colon.position(), start..end, " ");
         }
     }
 }
@@ -61,19 +60,12 @@ fn is_case_label(parent: SyntaxKind) -> bool {
 
 fn has_space_before(previous: TokenSyntax<'_>) -> bool {
     let trivia = previous.trailing_trivia();
-    !trivia.is_empty()
-        && !trivia.iter().any(|piece| {
-            matches!(
-                piece,
-                TriviaPiece::BlockComment(_) | TriviaPiece::DocBlockComment(_)
-            )
-        })
+    !trivia.is_empty() && !has_block_comment(trivia)
 }
 
 fn is_badly_followed(colon: TokenSyntax<'_>, next: TokenSyntax<'_>, is_flexible: bool) -> bool {
     let trivia = colon.trailing_trivia();
-    let is_on_same_line = !next.leading_trivia().iter().any(|piece| piece.is_newline());
-    is_on_same_line
+    !has_newline(next.leading_trivia())
         && !matches!(trivia, [TriviaPiece::Spaces(1), ..])
         && !(is_flexible && !trivia.is_empty())
 }
@@ -93,18 +85,6 @@ fn leading_spaces(trivia: Trivia<'_>) -> usize {
     match trivia {
         [TriviaPiece::Spaces(count), ..] => *count,
         _ => 0,
-    }
-}
-
-fn correct(
-    file: &File<'_>,
-    report: &mut Report<'_, '_>,
-    position: usize,
-    range: Range<usize>,
-    text: &str,
-) {
-    if file.comments_between(range.start, range.end).is_empty() {
-        report.edit(position, range, text);
     }
 }
 

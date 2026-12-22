@@ -42,7 +42,7 @@ const fn newlines(piece: TriviaPiece<'_>) -> Option<usize> {
 
 struct Gap {
     is_at_start: bool,
-    empty_lines: usize,
+    newlines: usize,
     allowed_end: Option<usize>,
     first_excess: Option<usize>,
     end: usize,
@@ -52,7 +52,7 @@ impl Gap {
     const fn new(is_at_start: bool) -> Self {
         Self {
             is_at_start,
-            empty_lines: 0,
+            newlines: 0,
             allowed_end: None,
             first_excess: None,
             end: 0,
@@ -61,23 +61,23 @@ impl Gap {
 
     fn push(&mut self, range: Range<usize>, count: usize, limit: usize) {
         let width = range.len() / count.max(1);
-        let after = |lines: usize| {
-            (self.empty_lines <= lines && lines < self.empty_lines + count)
-                .then(|| range.start + (lines - self.empty_lines) * width)
+        let newline = |index: usize| {
+            (self.newlines <= index && index < self.newlines + count)
+                .then(|| range.start + (index - self.newlines) * width)
         };
-        let excess = after(limit.saturating_add(1));
-        let allowed = after(limit).map(|position| position + width);
+        let excess = newline(limit.saturating_add(1));
+        let allowed = newline(limit).map(|position| position + width);
         self.first_excess = self.first_excess.or(excess);
         self.allowed_end = self.allowed_end.or(allowed);
-        self.empty_lines += count;
+        self.newlines += count;
         self.end = range.end;
     }
 
     fn close(&self, limit: usize, report: &mut Report<'_, '_>) {
         let empty_lines = if self.is_at_start {
-            self.empty_lines
+            self.newlines
         } else {
-            self.empty_lines.saturating_sub(1)
+            self.newlines.saturating_sub(1)
         };
         let position = if self.is_at_start {
             self.allowed_end

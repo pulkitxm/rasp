@@ -2,6 +2,7 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::edit_unless_commented;
 use crate::syntax::TokenKind;
 
 pub const RULE: Rule = Rule::warning("closing_brace", check);
@@ -25,9 +26,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let start = brace.end_position_before_trailing_trivia();
         let end = parenthesis.start_position();
         report.at(position, REASON);
-        if file.comments_between(start, end).is_empty() {
-            report.edit(position, start..end, "");
-        }
+        edit_unless_commented(file, report, position, start..end, "");
     }
 }
 

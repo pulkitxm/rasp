@@ -2,11 +2,12 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::{has_block_comment, has_comment};
 use crate::syntax::{
     ActorDeclSyntax, ClassDeclSyntax, EnumDeclSyntax, ExtensionDeclSyntax, ForStmtSyntax,
     FunctionCallExprSyntax, FunctionDeclSyntax, IfExprSyntax, InitializerDeclSyntax,
     MultipleTrailingClosureElementSyntax, ProtocolDeclSyntax, StructDeclSyntax, Syntax, SyntaxKind,
-    TokenKind, TokenSyntax, Trivia, TriviaPiece, WhileStmtSyntax, trivia_len, trivia_text,
+    TokenKind, TokenSyntax, TriviaPiece, WhileStmtSyntax, trivia_len, trivia_text,
 };
 
 pub const RULE: Rule = Rule::warning("opening_brace", check);
@@ -24,10 +25,11 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let [previous, brace] = pair else {
             continue;
         };
-        if brace.token_kind() == TokenKind::LeftBrace
-            && brace.parent().is_some_and(is_checked)
-            && !ignored.contains(file, *previous, *brace)
-        {
+        if brace.token_kind() != TokenKind::LeftBrace {
+            continue;
+        }
+        let is_relevant = |block| is_checked(block) && !ignored.contains(file, block);
+        if brace.parent().is_some_and(is_relevant) {
             check_brace(file, *previous, *brace, report);
         }
     }
@@ -64,15 +66,24 @@ struct Ignored {
 }
 
 impl Ignored {
-    fn contains(&self, file: &File<'_>, previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> bool {
-        let line = |position| file.line_number(position);
-        let end = line(previous.end_position_before_trailing_trivia());
-        brace
-            .parent()
-            .and_then(Syntax::parent)
-            .and_then(|owner| self.keyword(owner))
-            .is_some_and(|keyword| line(keyword.start_position()) != end)
-            && end != line(brace.start_position())
+    fn contains(&self, file: &File<'_>, block: Syntax<'_>) -> bool {
+        let Some(owner) = block.parent() else {
+            return false;
+        };
+        let Some(keyword) = self.keyword(owner) else {
+            return false;
+        };
+        let body = if owner.kind() == SyntaxKind::IfExpr {
+            owner.child(IfExprSyntax::BODY).unwrap_or(block)
+        } else {
+            block
+        };
+        let Some(previous) = body.previous_token() else {
+            return false;
+        };
+        let end = file.line_number(previous.end_position_before_trailing_trivia());
+        file.line_number(keyword.start_position()) != end
+            && file.line_number(body.start_position()) != end
     }
 
     fn keyword<'a>(&self, owner: Syntax<'a>) -> Option<TokenSyntax<'a>> {
@@ -144,13 +155,7 @@ fn ends_line(brace: TokenSyntax<'_>) -> bool {
             .first()
             .is_some_and(|piece| piece.is_newline())
     });
-    is_last
-        && !brace.trailing_trivia().iter().any(|piece| {
-            matches!(
-                piece,
-                TriviaPiece::BlockComment(_) | TriviaPiece::DocBlockComment(_)
-            )
-        })
+    is_last && !has_block_comment(brace.trailing_trivia())
 }
 
 fn comments_before(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<usize> {
@@ -159,10 +164,6 @@ fn comments_before(previous: TokenSyntax<'_>, brace: TokenSyntax<'_>) -> Option<
         return Some(0);
     };
     (trivia.last() != Some(&TriviaPiece::Spaces(1))).then(|| trivia_len(&trivia[..=last]))
-}
-
-fn has_comment(trivia: Trivia<'_>) -> bool {
-    trivia.iter().any(|piece| piece.is_comment())
 }
 
 #[cfg(test)]
@@ -194,7 +195,7 @@ mod tests {
 
     #[test]
     fn headers_over_several_lines_can_be_ignored() {
-        let source = "struct A:\n  B\n{\n}\nif a,\n  b\n{\n}\nfunc c(\n)\n{\n}\nstruct D\n{\n}\n";
+        let source = "struct A:\n  B\n{\n}\nif a,\n  b\n{\n} else\n{}\nif c {} else\n{}\nfunc c(\n)\n{\n}\nstruct D\n{\n}\n";
         let lines = |option: &str| -> Vec<_> {
             positions(
                 "opening_brace",
@@ -205,8 +206,14 @@ mod tests {
             .map(|(line, _)| line)
             .collect()
         };
-        assert_eq!(lines("ignore_multiline_type_headers"), [7, 11, 14]);
-        assert_eq!(lines("ignore_multiline_statement_conditions"), [3, 11, 14]);
-        assert_eq!(lines("ignore_multiline_function_signatures"), [3, 7, 14]);
+        assert_eq!(lines("ignore_multiline_type_headers"), [7, 9, 11, 14, 17]);
+        assert_eq!(
+            lines("ignore_multiline_statement_conditions"),
+            [3, 11, 14, 17]
+        );
+        assert_eq!(
+            lines("ignore_multiline_function_signatures"),
+            [3, 7, 9, 11, 17]
+        );
     }
 }
