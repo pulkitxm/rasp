@@ -76,6 +76,10 @@ impl Syntax {
         )
     }
 
+    pub(super) const fn clickhouse(self) -> bool {
+        matches!(self.dialect, DialectKind::Clickhouse)
+    }
+
     const fn ansi(self) -> bool {
         matches!(self.dialect, DialectKind::Ansi)
     }
@@ -85,7 +89,15 @@ impl Syntax {
     }
 
     pub(super) const fn calls_need_brackets(self) -> bool {
-        self.mysql()
+        matches!(self.dialect, DialectKind::Mysql | DialectKind::Mariadb)
+    }
+
+    fn escapes_after(self, prefix: &str) -> bool {
+        let raw = matches!(
+            self.dialect,
+            DialectKind::Sparksql | DialectKind::Databricks
+        ) && prefix.starts_with('r');
+        !raw && (self.escapes || prefix == "e")
     }
 
     const fn nests_comments(self) -> bool {
@@ -131,7 +143,9 @@ const PREFIXES: &[&str] = &[
     "e", "n", "b", "x", "r", "br", "rb", "u&", "q", "nq", "_utf8",
 ];
 
-const NESTED_TYPES: &[&str] = &[
+const END_OF_ROWS: &str = "\\.";
+
+pub(super) const NESTED_TYPES: &[&str] = &[
     "array",
     "map",
     "row",
@@ -141,11 +155,32 @@ const NESTED_TYPES: &[&str] = &[
     "nullable",
 ];
 
+const BEFORE_A_TABLE: &[&str] = &[
+    "exists", "from", "into", "join", "schema", "table", "update", "view",
+];
+
 const LINE_COMMANDS: &[&str] = &[
     "accept", "break", "btitle", "clear", "col", "column", "connect", "conn", "def", "define",
-    "host", "pause", "prompt", "rem", "remark", "set", "show", "spool", "start", "ttitle",
-    "undefine", "whenever",
+    "exec", "execute", "exit", "host", "pause", "print", "prompt", "quit", "rem", "remark", "set",
+    "show", "spool", "start", "ttitle", "undefine", "var", "variable", "whenever",
 ];
+
+fn copies_rows(command: &str) -> bool {
+    let command = command.trim_end_matches(';').to_ascii_lowercase();
+    command.starts_with("\\copy ") && command.split_whitespace().any(|word| word == "stdin")
+}
+
+fn is_sqlplus_command(word: &str, rest: &str) -> bool {
+    let next = rest.split_whitespace().next().unwrap_or("");
+    let is = |name: &str| word.eq_ignore_ascii_case(name);
+    let before = |names: &[&str]| names.iter().any(|name| next.eq_ignore_ascii_case(name));
+    let statement = (is("set") && before(&["transaction", "role", "constraint", "constraints"]))
+        || (is("execute") && before(&["immediate"]))
+        || (is("exit") && before(&["when"]));
+    LINE_COMMANDS.iter().any(|name| is(name))
+        && !statement
+        && rest.bytes().next().is_none_or(|byte| byte <= b' ')
+}
 
 pub(super) struct Lexer<'a> {
     text: &'a str,
@@ -156,6 +191,8 @@ pub(super) struct Lexer<'a> {
     angles: usize,
     head: Head,
     previous: Previous,
+    never_closed: Vec<&'static str>,
+    plain_until: usize,
 }
 
 struct Place {
@@ -171,6 +208,9 @@ enum Head {
     CopyFrom,
     CopyInput,
     CopiedRows,
+    Insert,
+    InsertFormat,
+    InsertedRows,
     Setting,
     Create,
     Script,
@@ -182,13 +222,14 @@ enum Previous {
     Start,
     Operand,
     Type,
+    Table,
     Dot,
     Other,
 }
 
 impl Previous {
     const fn is_free(self) -> bool {
-        !matches!(self, Self::Operand | Self::Type)
+        !matches!(self, Self::Operand | Self::Type | Self::Table)
     }
 }
 
@@ -232,6 +273,8 @@ impl<'a> Lexer<'a> {
             angles: 0,
             head: Head::None,
             previous: Previous::Start,
+            never_closed: Vec::new(),
+            plain_until: 0,
         }
     }
 
@@ -272,6 +315,18 @@ impl<'a> Lexer<'a> {
     fn after(&self, at: usize, found: &str) -> usize {
         memchr::memmem::find(self.rest(at).as_bytes(), found.as_bytes())
             .map_or(usize::MAX, |place| at + place + found.len())
+    }
+
+    fn closed_after(&mut self, at: usize, close: &'static str) -> Option<usize> {
+        if self.never_closed.contains(&close) {
+            return None;
+        }
+        let end = self.after(at, close);
+        if end == usize::MAX {
+            self.never_closed.push(close);
+            return None;
+        }
+        Some(end)
     }
 
     fn quoted_end(&self, open: usize, escapes: bool) -> usize {
@@ -371,7 +426,9 @@ impl<'a> Lexer<'a> {
         let at = self.at;
         let next = self.byte(at + 1);
         match self.byte(at) {
-            b'-' if next == b'-' => !self.syntax.mysql() || matches!(self.byte(at + 2), 0..=b' '),
+            b'-' if next == b'-' => {
+                !self.syntax.calls_need_brackets() || matches!(self.byte(at + 2), 0..=b' ')
+            }
             b'#' => match self.syntax.dialect {
                 DialectKind::Mysql
                 | DialectKind::Mariadb
@@ -395,63 +452,47 @@ impl<'a> Lexer<'a> {
 
     fn whole_line(&self) -> Option<usize> {
         let at = self.at;
-        let end = self.line_end(at);
         let first = self.byte(at);
         if first == b'\\' && !(self.syntax.mysql() && self.byte(at + 1) == b'N') {
-            return Some(end);
+            return Some(self.line_end(at));
         }
         if !self.place.line {
             return None;
         }
+        let end = self.line_end(at);
         let dialect = self.syntax.dialect;
-        if first == b'/'
-            && matches!(
-                dialect,
-                DialectKind::Oracle | DialectKind::Exasol | DialectKind::Ansi
-            )
-            && self.line_is("/")
-        {
-            return Some(end);
-        }
         let word = self.text.get(at..self.word_end(at)).unwrap_or("");
-        if matches!(dialect, DialectKind::Tsql | DialectKind::Ansi)
-            && word.eq_ignore_ascii_case("go")
-        {
-            let count = self.text.get(at + 2..end).unwrap_or("").trim();
-            if count.bytes().all(|byte| byte.is_ascii_digit()) {
-                return Some(end);
+        let is = |name: &str| word.eq_ignore_ascii_case(name);
+        let rest = self.text.get(at + word.len()..end).unwrap_or("");
+        let name_follows = self.byte(at + 1).is_ascii_alphabetic();
+        let alone = match dialect {
+            DialectKind::Exasol => first == b'/' && self.line_is("/"),
+            DialectKind::Tsql => first == b':' && name_follows,
+            DialectKind::Sqlite | DialectKind::Duckdb => {
+                self.place.statement && first == b'.' && name_follows
             }
-        }
-        if dialect == DialectKind::Tsql && first == b':' && self.byte(at + 1).is_ascii_alphabetic()
-        {
+            DialectKind::Snowflake => self.place.statement && first == b'!' && name_follows,
+            DialectKind::Oracle => {
+                (first == b'/' && self.line_is("/"))
+                    || (self.place.statement
+                        && self.depth == 0
+                        && (first == b'@' || is_sqlplus_command(word, rest)))
+            }
+            DialectKind::Ansi => first == b'/' && self.line_is("/"),
+            _ => false,
+        };
+        if alone {
             return Some(end);
         }
-        if (self.syntax.mysql() || self.syntax.ansi())
-            && word.eq_ignore_ascii_case("delimiter")
-            && self.byte(at + word.len()) == b' '
-        {
-            return Some(end);
-        }
-        if dialect == DialectKind::Oracle && self.place.statement && self.depth == 0 {
-            let next = self
-                .text
-                .get(at + word.len()..end)
-                .unwrap_or("")
-                .split_whitespace()
-                .next()
-                .unwrap_or("");
-            let statement = word.eq_ignore_ascii_case("set")
-                && ["transaction", "role", "constraint", "constraints"]
-                    .iter()
-                    .any(|name| next.eq_ignore_ascii_case(name));
-            let command = first == b'@'
-                || LINE_COMMANDS
-                    .iter()
-                    .any(|name| word.eq_ignore_ascii_case(name));
-            let separate = matches!(self.byte(at + word.len()), 0..=b' ') || first == b'@';
-            if command && separate && !statement {
-                return Some(end);
+        if matches!(dialect, DialectKind::Tsql | DialectKind::Ansi) && is("go") {
+            let code = rest.split_once("--").map_or(rest, |(code, _)| code);
+            if code.trim().bytes().all(|byte| byte.is_ascii_digit()) {
+                return Some(at + word.len() + code.len());
             }
+        }
+        let client = is("delimiter") || (self.place.statement && is("source"));
+        if (self.syntax.mysql() || self.syntax.ansi()) && client && rest.starts_with(' ') {
+            return Some(end);
         }
         None
     }
@@ -485,6 +526,21 @@ impl<'a> Lexer<'a> {
         self.token(Kind::Raw, end)
     }
 
+    fn resource_end(&self) -> Option<usize> {
+        if !(self.syntax.hive() && self.place.statement && self.starts(self.at, "add")) {
+            return None;
+        }
+        let rest = self.rest(self.at + 3);
+        let kind = rest.split_whitespace().next()?;
+        let resource = ["jar", "jars", "file", "files", "archive", "archives"]
+            .iter()
+            .any(|name| kind.eq_ignore_ascii_case(name));
+        (resource && rest.starts_with(char::is_whitespace)).then(|| {
+            memchr::memchr(b';', rest.as_bytes())
+                .map_or(self.text.len(), |found| self.at + 3 + found)
+        })
+    }
+
     fn setting(&mut self) -> Option<Token<'a>> {
         let end = memchr::memchr(b';', self.rest(self.at).as_bytes())
             .map_or(self.text.len(), |found| self.at + found);
@@ -515,8 +571,14 @@ impl<'a> Lexer<'a> {
             _ if opening && is("create") && self.syntax.dialect == DialectKind::Exasol => {
                 Head::Create
             }
+            _ if opening && is("insert") && self.syntax.clickhouse() => Head::Insert,
+            Head::Insert if is("format") => Head::InsertFormat,
+            Head::Insert if is("select") => Head::None,
+            Head::InsertFormat if is("values") => Head::None,
+            Head::InsertFormat => Head::InsertedRows,
             Head::Copy if is("from") => Head::CopyFrom,
             Head::CopyFrom if is("stdin") => Head::CopyInput,
+            Head::CopyFrom if is("local") => Head::CopyFrom,
             Head::CopyFrom => Head::Copy,
             Head::Create if is("script") => Head::Script,
             Head::Script if is("as") => Head::ScriptBody,
@@ -540,25 +602,22 @@ impl<'a> Lexer<'a> {
 
     fn script_body(&mut self) -> Token<'a> {
         self.head = Head::None;
-        let mut end = self.at;
-        loop {
-            let stop = self.line_end(end);
-            if stop >= self.text.len()
-                || self
-                    .rest(stop)
-                    .trim_start()
-                    .lines()
-                    .next()
-                    .is_some_and(|line| line.trim() == "/")
-            {
-                return self.trimmed(stop);
+        let mut line = self.line_end(self.at);
+        while line < self.text.len() {
+            let start = line + 1;
+            line = self.line_end(start);
+            if self.text.get(start..line).unwrap_or("").trim() == "/" {
+                return self.trimmed(start);
             }
-            end = stop + 1;
         }
+        self.trimmed(line)
     }
 
     fn copied_rows(&mut self) -> Option<Token<'a>> {
         self.head = Head::None;
+        if self.never_closed.contains(&END_OF_ROWS) {
+            return None;
+        }
         let start = self.line_end(self.at);
         let mut end = start;
         while end < self.text.len() {
@@ -567,17 +626,21 @@ impl<'a> Lexer<'a> {
                 .map_or(self.text.len(), |found| end + found);
             let line = self.text.get(end..stop).unwrap_or("");
             end = stop;
-            if line.trim_end() == "\\." {
+            if line.trim_end() == END_OF_ROWS {
                 self.at = start;
                 return Some(self.token(Kind::Raw, end));
             }
         }
+        self.never_closed.push(END_OF_ROWS);
         None
     }
 
-    fn operator_end(&self) -> usize {
+    fn operator_end(&mut self) -> usize {
         let at = self.at;
-        if self.syntax.postgres() {
+        if self.syntax.postgres() && is_operator(self.byte(at)) {
+            if at < self.plain_until {
+                return at + 1;
+            }
             let mut end = at;
             while is_operator(self.byte(end))
                 && !(end > at && (self.starts(end, "--") || self.starts(end, "/*")))
@@ -585,15 +648,14 @@ impl<'a> Lexer<'a> {
                 end += 1;
             }
             let text = self.text.as_bytes().get(at..end).unwrap_or_default();
-            let special = text.iter().any(|byte| b"~!@#%^&|?".contains(byte));
-            if !special {
+            if !text.iter().any(|byte| b"~!@#%^&|?".contains(byte)) {
+                let run = end;
                 while end > at + 1 && matches!(self.byte(end - 1), b'+' | b'-') {
                     end -= 1;
                 }
+                self.plain_until = run;
             }
-            if end > at {
-                return end;
-            }
+            return end;
         }
         SYMBOLS
             .iter()
@@ -624,21 +686,16 @@ impl<'a> Lexer<'a> {
         self.word_end(at)
     }
 
-    fn placeholder_end(&self) -> Option<usize> {
+    fn placeholder_end(&mut self) -> Option<usize> {
         let at = self.at;
         let next = self.byte(at + 1);
         let free = self.previous.is_free() || self.place.spaced;
-        let closed = |open: &str, close: &str| {
-            self.starts(at, open)
-                .then(|| self.after(at, close))
-                .filter(|end| *end != usize::MAX)
-        };
         match self.byte(at) {
-            b'{' => closed("{{", "}}")
-                .or_else(|| closed("{%", "%}"))
-                .or_else(|| closed("{#", "#}")),
-            b'$' if next == b'{' => closed("${", "}"),
-            b'$' if next == b'(' => closed("$(", ")"),
+            b'{' if next == b'{' => self.closed_after(at, "}}"),
+            b'{' if next == b'%' => self.closed_after(at, "%}"),
+            b'{' if next == b'#' => self.closed_after(at, "#}"),
+            b'$' if next == b'{' => self.closed_after(at, "}"),
+            b'$' if next == b'(' => self.closed_after(at, ")"),
             b':' if matches!(next, b'\'' | b'"') && self.syntax.postgres() && free => {
                 Some(self.quoted_end(at + 1, false)).filter(|end| *end != usize::MAX)
             }
@@ -649,7 +706,8 @@ impl<'a> Lexer<'a> {
                 Some(self.word_end(at + 1))
             }
             b'%' if free && next == b'(' => {
-                Some(self.word_end(self.after(at, ")"))).filter(|end| *end < self.text.len())
+                let close = self.closed_after(at, ")")?;
+                Some(self.word_end(close)).filter(|end| *end < self.text.len())
             }
             b'%' if free && matches!(next, b's' | b'd') && self.word_end(at + 1) == at + 2 => {
                 Some(at + 2)
@@ -688,6 +746,12 @@ impl<'a> Lexer<'a> {
             end = self.word_end(end + 1);
             return self.token(Kind::Quoted, end);
         }
+        while self.previous == Previous::Table
+            && self.byte(end) == b'-'
+            && is_word(self.byte(end + 1))
+        {
+            end = self.word_end(end + 1);
+        }
         let quote = self.byte(end);
         if matches!(quote, b'\'' | b'"')
             || (quote == b'&' && matches!(self.byte(end + 1), b'\'' | b'"'))
@@ -700,7 +764,7 @@ impl<'a> Lexer<'a> {
                     let close = if oracle {
                         self.oracle_quote_end(end)
                     } else {
-                        self.string_end(end, self.syntax.escapes || prefix == "e")
+                        self.string_end(end, self.syntax.escapes_after(&prefix))
                     };
                     return self.token(Kind::Quoted, close);
                 }
@@ -734,16 +798,15 @@ impl<'a> Lexer<'a> {
         self.token(Kind::Quoted, end)
     }
 
-    fn bracketed_name(&self) -> Option<usize> {
-        if !matches!(self.syntax.dialect, DialectKind::Tsql | DialectKind::Sqlite) {
+    fn bracketed_name(&mut self) -> Option<usize> {
+        if self.byte(self.at) != b'['
+            || !matches!(self.syntax.dialect, DialectKind::Tsql | DialectKind::Sqlite)
+        {
             return None;
         }
         let mut at = self.at + 1;
         loop {
-            let end = self.after(at, "]");
-            if end == usize::MAX {
-                return None;
-            }
+            let end = self.closed_after(at, "]")?;
             if self.byte(end) != b']' {
                 return Some(end);
             }
@@ -791,6 +854,15 @@ impl<'a> Iterator for Lexer<'a> {
         if self.at >= self.text.len() {
             return None;
         }
+        if self.head == Head::InsertedRows && self.byte(self.at) != b';' {
+            self.head = Head::None;
+            let end = memchr::memmem::find(self.rest(self.at).as_bytes(), b"\n\n")
+                .map_or(self.text.len(), |found| self.at + found);
+            let token = self.trimmed(end);
+            self.place.statement = true;
+            self.previous = Previous::Start;
+            return Some(token);
+        }
         if self.head == Head::ScriptBody {
             let token = self.script_body();
             self.previous = Previous::Other;
@@ -801,8 +873,16 @@ impl<'a> Iterator for Lexer<'a> {
         }
         if let Some(end) = self.whole_line() {
             let token = self.trimmed(end);
+            if copies_rows(token.text) || (self.head == Head::CopyInput && token.text == "\\g") {
+                self.head = Head::CopiedRows;
+            }
             self.place.statement = true;
             self.previous = Previous::Start;
+            return Some(token);
+        }
+        if let Some(end) = self.resource_end() {
+            let token = self.trimmed(end);
+            self.previous = Previous::Operand;
             return Some(token);
         }
         if self.head == Head::Setting
@@ -853,15 +933,16 @@ impl<'a> Lexer<'a> {
             self.previous = Previous::Operand;
             return token;
         }
+        if let Some(end) = self.bracketed_name() {
+            let token = self.token(Kind::Quoted, end);
+            self.previous = Previous::Operand;
+            return token;
+        }
         let decimal = byte == b'.'
             && self.byte(at + 1).is_ascii_digit()
             && (self.previous.is_free() || self.place.spaced);
         let token = match byte {
             b'\'' | b'"' | b'`' => self.quoted_token(),
-            b'[' if self.bracketed_name().is_some() => {
-                let end = self.bracketed_name().unwrap_or(at + 1);
-                self.token(Kind::Quoted, end)
-            }
             _ if decimal => {
                 let end = self.number_end();
                 self.token(Kind::Word, end)
@@ -913,6 +994,14 @@ impl<'a> Lexer<'a> {
                     .any(|name| text.eq_ignore_ascii_case(name)) =>
             {
                 Previous::Type
+            }
+            (Kind::Word, text)
+                if self.syntax.dialect == DialectKind::Bigquery
+                    && BEFORE_A_TABLE
+                        .iter()
+                        .any(|name| text.eq_ignore_ascii_case(name)) =>
+            {
+                Previous::Table
             }
             _ => Previous::Operand,
         };

@@ -5,13 +5,15 @@ use anyhow::{Context as _, Result, anyhow};
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
 
-use self::fixed::{Fixed, Setup, Use, settings};
+use self::config::settings;
+use self::fixed::{Fixed, Setup, Use};
 use self::limits::Limits;
 use super::lint_cache::Linted;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::fmt::Left;
 
+mod config;
 mod fixed;
 mod guard;
 mod lexer;
@@ -136,27 +138,30 @@ fn fix_files(files: &[PathBuf]) -> Result<usize> {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
-        let settings = settings(file)?;
-        if Limits::new(&settings)?.require(&text).is_err() {
-            continue;
-        }
-        let updated = match Setup::of(settings, &text, Use::Fix)?.fix(file, &text)? {
-            Fixed::Text(updated) => updated,
-            Fixed::Unparsed(reason) => {
+        match fix_file(file, &text) {
+            Ok(Fixed::Text(updated)) if updated != text => {
+                crate::engine::overwrite(file, &text, &updated)?;
+                fixed += 1;
+            }
+            Ok(Fixed::Text(_)) => {}
+            Ok(Fixed::Unparsed(reason)) => {
                 crate::skipped::report(file, &format!("it {reason}"));
-                continue;
             }
-            Fixed::Refused(difference) => {
+            Ok(Fixed::Refused(difference)) => {
                 crate::skipped::report(file, &refused(&difference));
-                continue;
             }
-        };
-        if updated != text {
-            crate::engine::overwrite(file, &text, &updated)?;
-            fixed += 1;
+            Err(error) => crate::skipped::report(file, &format!("{error:#}")),
         }
     }
     Ok(fixed)
+}
+
+fn fix_file(file: &Path, text: &str) -> Result<Fixed> {
+    let settings = settings(file)?;
+    if Limits::new(&settings)?.require(text).is_err() {
+        return Ok(Fixed::Text(text.to_owned()));
+    }
+    Setup::of(settings, text, Use::Fix)?.fix(file, text)
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -205,10 +210,12 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     }
     let setup = Setup::of(settings, &text, Use::Lint)?;
     let result = setup.lint(file, &text)?;
-    if result.has_parse_or_templating_errors()
-        && let Some(reason) = setup.unparsed(&result)
-    {
-        crate::skipped::report_part(file, &format!("it {reason}"));
+    if result.has_parse_or_templating_errors() {
+        linted.failed.push(FileFailure {
+            tool: "sqruff",
+            path: rel.to_owned(),
+            reason: format!("it {}", setup.unparsed(&result)),
+        });
     }
     linted.found.extend(
         result

@@ -42,7 +42,7 @@ fn record(code: &str, dialect: DialectKind, results: &[LintResult]) {
     RECORDING.with_borrow_mut(|recording| {
         let Some(recording) = recording
             .as_mut()
-            .filter(|recording| !(recording.only_moves_text)(code))
+            .filter(|recording| !((recording.only_moves_text)(code) || code.starts_with("CP")))
         else {
             return;
         };
@@ -143,6 +143,7 @@ impl Rule for Guarded {
     fn eval(&self, context: &RuleContext<'_>) -> Vec<LintResult> {
         let mut results = match self.code() {
             "CP01" if is_clickhouse_name(context) => Vec::new(),
+            code if code.starts_with("AL") && is_join_word(&context.segment) => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT07" => misplaced_brackets(context),
             "LT08" => self.0.eval(&RuleContext::new(
@@ -155,10 +156,32 @@ impl Rule for Guarded {
         };
         match self.code() {
             "LT05" => keep_comments_of_statements(&mut results, &context.segment),
-            "LT09" if has_comment(&context.segment) => {
+            "LT09" if is_one_column_with_a_comment(&context.segment) => {
                 for result in &mut results {
                     result.fixes.clear();
                 }
+            }
+            "AL05" => keep_used_aliases(&mut results, &context.segment),
+            "RF06" if is_part_of_an_account(context) => results.clear(),
+            "RF06" => results.retain(|result| {
+                !result
+                    .fixes
+                    .iter()
+                    .any(|fix| fix.anchor().raw().starts_with('\''))
+            }),
+            "CV06" => results.retain(|result| {
+                !result
+                    .fixes
+                    .iter()
+                    .any(|fix| ends_a_client_command(fix, context))
+            }),
+            code if must_keep_case(code, context.dialect.name()) => {
+                for result in &mut results {
+                    result.fixes.clear();
+                }
+            }
+            "CP03" if context.dialect.name() == DialectKind::Bigquery => {
+                keep_names_of_own_functions(&mut results, context);
             }
             _ => {}
         }
@@ -190,13 +213,149 @@ impl Rule for Guarded {
     }
 }
 
-fn has_comment(clause: &ErasedSegment) -> bool {
-    const COMMENTS: SyntaxSet = SyntaxSet::new(&[
-        SyntaxKind::Comment,
-        SyntaxKind::InlineComment,
-        SyntaxKind::BlockComment,
-    ]);
-    clause.descendant_type_set().intersects(&COMMENTS)
+pub(super) fn must_keep_case(code: &str, dialect: DialectKind) -> bool {
+    match code {
+        "CP02" => matches!(
+            dialect,
+            DialectKind::Clickhouse
+                | DialectKind::Flink
+                | DialectKind::Bigquery
+                | DialectKind::Mysql
+                | DialectKind::Mariadb
+                | DialectKind::Doris
+                | DialectKind::Starrocks
+        ),
+        "CP03" | "CP05" => dialect == DialectKind::Clickhouse,
+        _ => false,
+    }
+}
+
+const JOIN_WORDS: &[&str] = &[
+    "ALL",
+    "ANTI",
+    "ANY",
+    "ASOF",
+    "GLOBAL",
+    "LOCAL",
+    "PASTE",
+    "POSITIONAL",
+    "SEMI",
+];
+
+fn is_join_word(alias: &ErasedSegment) -> bool {
+    alias.is_type(SyntaxKind::AliasExpression)
+        && JOIN_WORDS
+            .iter()
+            .any(|word| alias.raw().trim().eq_ignore_ascii_case(word))
+}
+
+fn keep_used_aliases(results: &mut Vec<LintResult>, select: &ErasedSegment) {
+    if results.is_empty() {
+        return;
+    }
+    let tokens: Vec<_> = select
+        .get_raw_segments()
+        .into_iter()
+        .filter(|token| !token.is_meta() && !token.raw().trim().is_empty())
+        .map(|token| token.raw().to_uppercase())
+        .collect();
+    let follows = |words: &[&str]| {
+        tokens
+            .windows(words.len())
+            .any(|window| window.iter().zip(words).all(|(token, word)| token == word))
+    };
+    if follows(&["FOR", "XML"]) || follows(&["FOR", "JSON"]) {
+        results.clear();
+        return;
+    }
+    let used: HashSet<_> = tokens
+        .windows(2)
+        .filter(|pair| pair.last().is_some_and(|dot| dot == "."))
+        .filter_map(|pair| pair.first())
+        .collect();
+    results.retain(|result| {
+        !result.fixes.iter().any(|fix| {
+            matches!(fix, LintFix::Delete { anchor }
+                if is_join_word(anchor)
+                    || anchor
+                        .raw()
+                        .split_whitespace()
+                        .last()
+                        .is_some_and(|name| used.contains(&name.to_uppercase())))
+        })
+    });
+}
+
+fn is_part_of_an_account(context: &RuleContext<'_>) -> bool {
+    context.parent_stack.last().is_some_and(|parent| {
+        parent.segments().windows(2).any(|pair| match pair {
+            [left, right] => {
+                (left.id() == context.segment.id() && right.raw().starts_with('@'))
+                    || (right.id() == context.segment.id() && left.raw().ends_with('@'))
+            }
+            _ => false,
+        })
+    })
+}
+
+fn ends_a_client_command(fix: &LintFix, context: &RuleContext<'_>) -> bool {
+    if !matches!(
+        context.dialect.name(),
+        DialectKind::Mysql | DialectKind::Mariadb | DialectKind::Doris | DialectKind::Starrocks
+    ) {
+        return false;
+    }
+    let root = context.parent_stack.first().unwrap_or(&context.segment);
+    let id = fix.anchor().id();
+    let tokens = root.get_raw_segments();
+    let Some(place) = tokens.iter().position(|token| token.id() == id) else {
+        return false;
+    };
+    tokens
+        .iter()
+        .take(place + 1)
+        .rev()
+        .take_while(|token| !token.is_type(SyntaxKind::Newline))
+        .any(|token| token.raw().eq_ignore_ascii_case("delimiter"))
+}
+
+fn keep_names_of_own_functions(results: &mut Vec<LintResult>, context: &RuleContext<'_>) {
+    if results.is_empty() {
+        return;
+    }
+    let qualified = context
+        .parent_stack
+        .iter()
+        .rev()
+        .find(|parent| parent.is_type(SyntaxKind::FunctionName))
+        .is_some_and(|name| name.raw().contains('.'));
+    let root = context.parent_stack.first().unwrap_or(&context.segment);
+    let own = || {
+        let mut names = root
+            .get_raw_segments()
+            .into_iter()
+            .filter(|token| !token.is_meta() && !token.raw().trim().is_empty())
+            .skip_while(|token| !token.raw().eq_ignore_ascii_case("function"));
+        names.any(|token| token.raw().eq_ignore_ascii_case(context.segment.raw()))
+    };
+    if qualified || own() {
+        results.clear();
+    }
+}
+
+fn is_one_column_with_a_comment(clause: &ErasedSegment) -> bool {
+    let count = |kinds: &[SyntaxKind]| {
+        let parts = clause.segments().iter();
+        parts
+            .filter(|part| kinds.contains(&part.get_type()))
+            .count()
+    };
+    count(&[SyntaxKind::SelectClauseElement]) == 1
+        && count(&[
+            SyntaxKind::Comment,
+            SyntaxKind::InlineComment,
+            SyntaxKind::BlockComment,
+        ]) > 0
 }
 
 fn keep_comments_of_statements(results: &mut [LintResult], root: &ErasedSegment) {
@@ -392,9 +551,22 @@ const OPERATOR: &str = "~!@#%^&|?+-*/<>=:";
 
 fn is_clickhouse_name(context: &RuleContext<'_>) -> bool {
     context.dialect.name() == DialectKind::Clickhouse
-        && context.parent_stack.last().is_some_and(|parent| {
-            parent.is_type(SyntaxKind::EngineFunction) || parent.is_type(SyntaxKind::StructType)
-        })
+        && (super::guard::is_clickhouse_name(context.segment.raw(), is_called(context))
+            || context.parent_stack.last().is_some_and(|parent| {
+                parent.is_type(SyntaxKind::EngineFunction) || parent.is_type(SyntaxKind::StructType)
+            }))
+}
+
+fn is_called(context: &RuleContext<'_>) -> bool {
+    context.parent_stack.last().is_some_and(|parent| {
+        parent
+            .segments()
+            .iter()
+            .skip_while(|part| part.id() != context.segment.id())
+            .skip(1)
+            .find(|part| !part.is_meta() && !part.raw().trim().is_empty())
+            .is_some_and(|part| part.raw().starts_with('('))
+    })
 }
 
 fn is_plain_call(call: &ErasedSegment) -> bool {

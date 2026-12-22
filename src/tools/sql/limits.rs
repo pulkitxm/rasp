@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::{Result, anyhow, bail};
 use sqruff_lib::core::config::Value;
 
-use super::fixed::{Settings, core};
+use super::config::{Settings, core};
 
 const BYTE_LIMIT: &str = "large_file_skip_byte_limit";
 const DEFAULT_BYTES: i32 = 20_000;

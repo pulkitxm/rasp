@@ -1,15 +1,14 @@
 use std::path::Path;
-use std::str::FromStr as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use anyhow::{Result, anyhow, bail};
-use hashbrown::HashMap;
-use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
+use anyhow::{Result, anyhow};
+use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::guard::{self, Allowed, Difference};
+use super::config::{self, Settings};
+use super::guard::{self, Allowed, Case, Difference};
 use super::rules;
 
 const BYTE_ORDER_MARK: char = '\u{feff}';
@@ -23,12 +22,23 @@ pub(super) enum Fixed {
 pub(super) struct Setup {
     linter: Linter,
     config: FluffConfig,
-    any_case: bool,
+    case: Case,
     comments_leave_statements: bool,
 }
 
 fn only_moves_text(code: &str) -> bool {
     code.starts_with("LT") || matches!(code, "CP01" | "CP04" | "JJ01")
+}
+
+fn allowed_case(codes: &[&str], dialect: DialectKind) -> Case {
+    let has = |code: &str| codes.contains(&code) && !rules::must_keep_case(code, dialect);
+    if has("CP02") {
+        Case::Any
+    } else if has("CP03") || has("CP05") {
+        Case::Calls
+    } else {
+        Case::Keywords
+    }
 }
 
 fn with_rules(config: &FluffConfig) -> Result<Linter> {
@@ -46,30 +56,6 @@ fn codes(linter: &Linter) -> Result<Vec<&'static str>> {
         .iter()
         .map(|rule| rule.code())
         .collect())
-}
-
-pub(super) type Settings = HashMap<String, Value>;
-
-pub(super) fn settings(path: &Path) -> Result<Settings> {
-    let settings = ConfigLoader
-        .try_load_config_up_to_path(path, None, false)
-        .map_err(|error| anyhow!("{}", error.value))?;
-    if let Some(Value::String(dialect)) = core(&settings, "dialect")
-        && DialectKind::from_str(dialect).is_err()
-    {
-        bail!("the config of sqruff names the unknown dialect {dialect:?}");
-    }
-    Ok(settings)
-}
-
-pub(super) fn core<'a>(settings: &'a Settings, key: &str) -> Option<&'a Value> {
-    settings.get("core")?.as_map()?.get(key)
-}
-
-fn has_inline_config(text: &str) -> bool {
-    ["-- sqlfluff:", "-- sqruff:"]
-        .iter()
-        .any(|start| memchr::memmem::find(text.as_bytes(), start.as_bytes()).is_some())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,12 +76,8 @@ const MOST_KNOWN: usize = 64;
 
 impl Setup {
     pub(super) fn of(settings: Settings, text: &str, used_for: Use) -> Result<Arc<Self>> {
-        if has_inline_config(text) {
-            let mut config = FluffConfig::new(settings, None, None);
-            config
-                .process_raw_file_for_config(text)
-                .map_err(|error| anyhow!("{}", error.value))?;
-            return Self::new(config, used_for).map(Arc::new);
+        if config::has_inline(text) {
+            return Self::new(config::with_inline(settings, text)?, used_for).map(Arc::new);
         }
         if let Some(setup) = Self::known(&settings, used_for) {
             return Ok(setup);
@@ -137,25 +119,24 @@ impl Setup {
             config.set_core_override("rule_allowlist", Value::Array(allowed));
             linter = with_rules(&config)?;
         }
-        let has = |names: &[&str]| codes.iter().any(|code| names.contains(code));
         Ok(Self {
-            any_case: has(&["CP02", "CP03", "CP05"]),
-            comments_leave_statements: has(&["CV06"]),
+            case: allowed_case(&codes, config.dialect_kind()),
+            comments_leave_statements: codes.contains(&"CV06"),
             linter,
             config,
         })
     }
 
-    pub(super) fn unparsed(&self, file: &LintedFile) -> Option<String> {
-        let problem = file
+    pub(super) fn unparsed(&self, file: &LintedFile) -> String {
+        let dialect = self.config.dialect_kind();
+        let line = file
             .violations()
             .iter()
-            .find(|violation| violation.rule.is_none())?;
-        Some(format!(
-            "could not be parsed as {} SQL at line {}",
-            self.config.dialect_kind().as_ref(),
-            problem.line_no.max(1)
-        ))
+            .find(|violation| violation.rule.is_none())
+            .map_or_else(String::new, |found| {
+                format!(" at line {}", found.line_no.max(1))
+            });
+        format!("could not be parsed as {} SQL{line}", dialect.as_ref())
     }
 
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
@@ -182,9 +163,7 @@ impl Setup {
             .as_bool()
             .unwrap_or(false);
         if file.has_parse_or_templating_errors() && !unparsable_ok {
-            return Ok(Fixed::Unparsed(self.unparsed(&file).unwrap_or_else(|| {
-                "has a template that could not be rendered".to_owned()
-            })));
+            return Ok(Fixed::Unparsed(self.unparsed(&file)));
         }
         let ending = line_ending(text);
         let mut fixed = String::with_capacity(source.len());
@@ -206,7 +185,7 @@ impl Setup {
         }
         let allowed = Allowed {
             dialect: self.config.get_dialect(),
-            any_case: self.any_case,
+            case: self.case,
             comments_leave_statements: self.comments_leave_statements,
             changes,
         };

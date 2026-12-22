@@ -150,8 +150,11 @@ fn a_file_that_cannot_be_parsed_is_named() {
 fn lint_names_a_file_that_it_could_not_read_in_full() {
     let dir = project(&[("a.sql", "SELECT a FROM t\nSELECT b FROM u\n")]);
     let output = rasp(dir.path(), &["lint", "."]);
-    let message = "checked only a part of a.sql: it could not be parsed as ansi SQL at line 2";
+    let message = "a.sql: it could not be parsed as ansi SQL at line 2";
     assert!(stderr(&output).contains(message), "{output:?}");
+    let output = rasp(dir.path(), &["lint", "--output-format", "json", "."]);
+    let json = String::from_utf8_lossy(&output.stdout);
+    assert!(json.contains("\"complete\": false"), "{json}");
 }
 
 #[test]
@@ -365,6 +368,132 @@ fn a_backslash_at_the_end_of_a_string_keeps_the_next_string() {
     let text = "SELECT 'C:\\', 'as  x, ' FROM t -- it's\n";
     let dir = project(&[("a.sql", text)]);
     let output = rasp(dir.path(), &["fmt", "."]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert_eq!(read(dir.path(), "a.sql"), text);
-    assert!(stderr(&output).contains("a.sql"), "{}", stderr(&output));
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        shown.contains("a.sql  formatting would damage line 1"),
+        "{shown}"
+    );
+}
+
+fn fixed(dialect: &str, rules: &str, text: &str) -> String {
+    let dir = project(&[(".sqruff", &config(dialect, rules)), ("a.sql", text)]);
+    let output = rasp(dir.path(), &["lint", "--fix", "."]);
+    assert!(matches!(output.status.code(), Some(0 | 1)), "{output:?}");
+    read(dir.path(), "a.sql")
+}
+
+#[test]
+fn names_keep_their_case_where_it_counts() {
+    for (dialect, text) in [
+        ("clickhouse", "SELECT toDate(d), lower(y) FROM hits;\n"),
+        (
+            "clickhouse",
+            "CREATE TABLE t (a UInt64, UserID String) ENGINE = MergeTree() ORDER BY tuple();\n",
+        ),
+        (
+            "bigquery",
+            "SELECT a FROM d.Orders;\nSELECT b FROM d.users;\n",
+        ),
+        ("mysql", "SELECT a FROM Users;\nSELECT b FROM orders;\n"),
+    ] {
+        let result = fixed(dialect, "", text);
+        assert_eq!(
+            squeezed(&result).replace([' ', ';'], ""),
+            squeezed(text).replace([' ', ';'], ""),
+            "{dialect}"
+        );
+    }
+}
+
+#[test]
+fn an_alias_that_is_used_is_not_removed() {
+    for (dialect, text, kept) in [
+        ("oracle", "SELECT c.col.a1 FROM demo_tab2 c;\n", "demo_tab2"),
+        ("tsql", "SELECT x FROM a t FOR XML AUTO;\n", "FOR XML AUTO"),
+        (
+            "clickhouse",
+            "SELECT a.x FROM a GLOBAL JOIN b ON a.x = b.x;\n",
+            "GLOBAL JOIN",
+        ),
+    ] {
+        let result = squeezed(&fixed(dialect, "", text));
+        assert!(result.contains(kept), "{dialect}: {result}");
+        assert!(!result.contains("demo_tab2;"), "{result}");
+        assert!(!result.contains("a FOR XML"), "{result}");
+        assert!(!result.contains("AS GLOBAL"), "{result}");
+    }
+}
+
+#[test]
+fn a_string_stays_a_string_with_all_rules() {
+    let result = fixed("clickhouse", "all", "CREATE DATABASE db COMMENT 'Hello';\n");
+    assert!(result.contains("'Hello'"), "{result}");
+}
+
+#[test]
+fn a_config_that_sqruff_cannot_use_is_an_error_and_no_crash() {
+    for (settings, message) in [
+        ("max_line_length = 80.5\n", "max_line_length"),
+        ("runaway_limit = nope\n", "runaway_limit"),
+        ("[sqruff:indentation]\nindent_unit = nope\n", "indent_unit"),
+        (
+            "[sqruff:layout:type:comma]\nline_position = natural\n",
+            "line_position",
+        ),
+        (
+            "[sqruff:layout:type:nope]\nspacing_before = touch\n",
+            "nope",
+        ),
+    ] {
+        let dir = project(&[
+            (".sqruff", &format!("[sqruff]\n{settings}")),
+            ("a.sql", "SELECT  a FROM t;\n"),
+        ]);
+        let output = rasp(dir.path(), &["fmt", "."]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            stderr(&output)
+        );
+        assert!(
+            shown.contains(message) && !shown.contains("panicked"),
+            "{shown}"
+        );
+    }
+    let text = "-- sqlfluff:core:rules:LT01:x\nSELECT  a FROM t;\n";
+    let dir = project(&[("a.sql", text)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(!stderr(&output).contains("panicked"), "{output:?}");
+}
+
+#[test]
+fn a_bad_config_of_one_folder_does_not_stop_the_others() {
+    let messy = "SELECT  a FROM t;\n";
+    let dir = project(&[
+        ("a.sql", messy),
+        ("b/.sqruff", "[sqruff]\ndialect = nope\n"),
+        ("b/b.sql", messy),
+        ("c/c.sql", messy),
+    ]);
+    let output = rasp(dir.path(), &["lint", "--fix", "."]);
+    assert!(stderr(&output).contains("b/b.sql"), "{}", stderr(&output));
+    assert_eq!(read(dir.path(), "a.sql"), "SELECT a FROM t;\n");
+    assert_eq!(read(dir.path(), "b/b.sql"), messy);
+    assert_eq!(read(dir.path(), "c/c.sql"), "SELECT a FROM t;\n");
+}
+
+#[test]
+fn columns_with_a_comment_between_them_are_still_split() {
+    for text in [
+        "SELECT a, /* x */ b, c FROM t;\n",
+        "SELECT x, (SELECT 1 /* in */ AS one) AS y, z FROM t;\n",
+    ] {
+        for result in formatted("ansi", "layout", text) {
+            assert!(result.lines().count() > 3, "{result}");
+        }
+    }
 }

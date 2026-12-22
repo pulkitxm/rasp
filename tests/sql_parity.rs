@@ -453,8 +453,11 @@ fn fmt_and_fix_keep_text_that_a_space_would_change() {
                 ] {
                     std::fs::write(&path, source).unwrap();
                     let output = rasp(&root, args);
+                    let unread = String::from_utf8_lossy(&output.stderr)
+                        .contains(&format!("could not be parsed as {dialect} SQL"));
                     assert!(
-                        matches!(output.status.code(), Some(0 | 1)),
+                        matches!(output.status.code(), Some(0 | 1))
+                            || (unread && output.status.code() == Some(2)),
                         "{dialect} {output:?}"
                     );
                     let kept = std::fs::read_to_string(&path).unwrap();

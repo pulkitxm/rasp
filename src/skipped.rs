@@ -10,15 +10,6 @@ pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
-    warn_once("skipped", path, reason);
-}
-
-#[cfg(feature = "sql")]
-pub(crate) fn report_part(path: &Path, reason: &dyn std::fmt::Display) {
-    warn_once("checked only a part of", path, reason);
-}
-
-fn warn_once(what: &str, path: &Path, reason: &dyn std::fmt::Display) {
     let first = REPORTED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -26,7 +17,7 @@ fn warn_once(what: &str, path: &Path, reason: &dyn std::fmt::Display) {
     if first {
         drop(writeln!(
             std::io::stderr().lock(),
-            "warning: {what} {}: {reason}",
+            "warning: skipped {}: {reason}",
             shown(path)
         ));
     }

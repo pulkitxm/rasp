@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use sqruff_lib::core::config::FluffConfig;
 use sqruff_lib_core::dialects::init::DialectKind;
 
-use super::{Allowed, Changes, compare};
+use super::{Allowed, Case, Changes, compare};
 
 fn config(dialect: DialectKind) -> Arc<FluffConfig> {
     static KNOWN: Mutex<Vec<(DialectKind, Arc<FluffConfig>)>> = Mutex::new(Vec::new());
@@ -29,7 +29,7 @@ fn check_with(
     let config = config(dialect);
     let allowed = Allowed {
         dialect: config.get_dialect(),
-        any_case: false,
+        case: Case::Keywords,
         comments_leave_statements: false,
         changes,
     };
@@ -37,6 +37,22 @@ fn check_with(
 }
 
 const SAME: &[(DialectKind, &str, &str)] = &[
+    (
+        DialectKind::Ansi,
+        "SELECT 'it\\'s' AS a,  'b\\'s' AS b",
+        "SELECT 'it\\'s' AS a, 'b\\'s' AS b",
+    ),
+    (DialectKind::Mysql, "select N'x'", "select n'x'"),
+    (
+        DialectKind::Clickhouse,
+        "select a from t where b in (1)",
+        "SELECT a FROM t WHERE b IN (1)",
+    ),
+    (
+        DialectKind::Bigquery,
+        "select a-b from t",
+        "select a - b from t",
+    ),
     (
         DialectKind::Ansi,
         "select a,b from t",
@@ -92,6 +108,83 @@ const HINTS: &[(DialectKind, &str, &str)] = &[(
 )];
 
 const DIFFERENT: &[(DialectKind, &str, &str)] = &[
+    (
+        DialectKind::Ansi,
+        "select 'C:\\', 'as  x, ' from t -- it's",
+        "select 'C:\\', ' as x, ' from t -- it' s",
+    ),
+    (
+        DialectKind::Athena,
+        "select 'C:\\', 'as  x, ' from t -- it's",
+        "select 'C:\\', ' as x, ' from t -- it' s",
+    ),
+    (
+        DialectKind::Databricks,
+        "select r'C:\\', 'as  x, ' from t -- it's",
+        "select r'C:\\', ' as x, ' from t -- it' s",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "select a order by tuple()",
+        "select a order by TUPLE()",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "create table t (a String)",
+        "create table t (a STRING)",
+    ),
+    (
+        DialectKind::Clickhouse,
+        "insert into t format CSV\n1,2",
+        "insert into t format CSV\n1, 2",
+    ),
+    (DialectKind::Postgres, "select E'a'\n'b'", "select E'a' 'b'"),
+    (
+        DialectKind::Postgres,
+        "\\copy t from stdin\n1  2\n\\.\n",
+        "\\copy t from stdin\n1 2\n\\.\n",
+    ),
+    (
+        DialectKind::Tsql,
+        "select 1\nGO -- c\nselect 2",
+        "select 1 GO -- c\nselect 2",
+    ),
+    (
+        DialectKind::Oracle,
+        "exec foo(1)\nselect 1;",
+        "exec foo(1) select 1;",
+    ),
+    (
+        DialectKind::Sqlite,
+        ".mode csv\nselect 1;",
+        ".mode csv select 1;",
+    ),
+    (
+        DialectKind::Snowflake,
+        "!set x=true\nselect 1;",
+        "!set x=true select 1;",
+    ),
+    (
+        DialectKind::Hive,
+        "ADD JAR /tmp/my-lib.jar;",
+        "ADD JAR /tmp/my - lib.jar;",
+    ),
+    (
+        DialectKind::Bigquery,
+        "select a from my-proj.d.t",
+        "select a from my - proj.d.t",
+    ),
+    (
+        DialectKind::Mysql,
+        "create table count (a int)",
+        "create table count(a int)",
+    ),
+    (DialectKind::Ansi, "{%- if x -%}", "{% - if x -%}"),
+    (
+        DialectKind::Doris,
+        "select a --b\nfrom t",
+        "select a - -b\nfrom t",
+    ),
     (
         DialectKind::Ansi,
         "select -- c\n a\nfrom t",
@@ -235,6 +328,54 @@ fn a_rule_may_change_what_it_recorded_and_nothing_else() {
     assert_eq!(check(before), Ok(()));
     assert!(check("select a as b from t as c").is_err());
     assert!(check("select a as from t c").is_err());
+}
+
+#[test]
+fn a_recorded_change_does_not_free_the_same_word_elsewhere() {
+    let mut changes = Changes::default();
+    changes.remove(DialectKind::Ansi, "a");
+    let check = |before, after| check_with(DialectKind::Ansi, before, after, changes.clone());
+    assert_eq!(check("select b, c from t a", "select b, c from t"), Ok(()));
+    assert!(check("select a, b from t a", "select b, a from t").is_err());
+    assert!(check("select a - b, a from t", "select b - a, a from t").is_err());
+}
+
+#[test]
+fn a_string_does_not_become_a_name() {
+    let mut changes = Changes::default();
+    changes.remove(DialectKind::Clickhouse, "'Hello'");
+    changes.add(DialectKind::Clickhouse, "hello");
+    changes.add(DialectKind::Clickhouse, "\"Hello\"");
+    let check = |after| {
+        check_with(
+            DialectKind::Clickhouse,
+            "select 'Hello'",
+            after,
+            changes.clone(),
+        )
+    };
+    assert!(check("select hello").is_err());
+    assert_eq!(check("select \"Hello\""), Ok(()));
+}
+
+#[test]
+fn long_lines_are_compared_in_linear_time() {
+    let texts = [
+        (DialectKind::Ansi, "(1, 'a'), ".repeat(100_000)),
+        (DialectKind::Tsql, "[a ".repeat(100_000)),
+        (DialectKind::Ansi, "{{ ${ $( ".repeat(50_000)),
+        (DialectKind::Postgres, "+".repeat(300_000)),
+        (DialectKind::Postgres, "COPY t FROM stdin;\n".repeat(30_000)),
+        (
+            DialectKind::Exasol,
+            format!("CREATE SCRIPT s AS\n{}", "\n".repeat(300_000)),
+        ),
+    ];
+    for (dialect, text) in texts {
+        let started = std::time::Instant::now();
+        assert_eq!(check(dialect, &text, &text), Ok(()));
+        assert!(started.elapsed().as_secs() < 20, "{dialect:?}");
+    }
 }
 
 #[test]
