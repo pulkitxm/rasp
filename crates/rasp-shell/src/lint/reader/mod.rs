@@ -63,6 +63,7 @@ struct Reader {
     at: usize,
     depth: usize,
     nested: usize,
+    maps: HashSet<String>,
     separated: bool,
     open: Vec<usize>,
     notes: Vec<Raw>,
@@ -126,6 +127,26 @@ pub(super) fn is_sum(text: &str) -> bool {
     reader.arithmetic_sequence().is_ok() && reader.done()
 }
 
+fn maps(text: &str) -> HashSet<String> {
+    let mut found = HashSet::new();
+    for command in text.split(['\n', ';', '&', '|', '(', ')', '{', '}']) {
+        let mut words = command.split_ascii_whitespace();
+        if !words.any(|word| matches!(word, "declare" | "typeset" | "local" | "readonly")) {
+            continue;
+        }
+        let mut keyed = false;
+        for word in words {
+            if let Some(flags) = word.strip_prefix('-') {
+                keyed |= flags.contains('A');
+            } else if keyed {
+                let name = word.split(['=', '+']).next().unwrap_or(word);
+                _ = found.insert(name.to_owned());
+            }
+        }
+    }
+    found
+}
+
 const fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t')
 }
@@ -157,6 +178,7 @@ impl Reader {
             at: 0,
             depth: 0,
             nested: 0,
+            maps: maps(text),
             separated: true,
             open: Vec::new(),
             notes: Vec::new(),

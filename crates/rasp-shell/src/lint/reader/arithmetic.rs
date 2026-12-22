@@ -1,5 +1,5 @@
 use super::word::Word;
-use super::{Reader, Res, Text, is_name, is_name_start};
+use super::{Fail, Reader, Res, Text, is_name, is_name_start};
 use crate::lexer::MASK;
 
 const OPERATORS: [&str; 27] = [
@@ -102,29 +102,13 @@ impl Reader {
     }
 
     pub(super) fn sum_word(&mut self, word: Word) {
-        let mut plain = Vec::new();
-        let outer = self.at;
-        _ = self.attempt(|reader| {
-            reader.at = word.start;
-            while reader.at < word.stop
-                && let Some(c) = reader.peek()
-            {
-                if matches!(c, '\'' | '"' | '`' | '$' | '\\') {
-                    _ = reader.part(c)?;
-                } else {
-                    plain.push(reader.at);
-                    reader.at += 1;
-                }
-            }
-            Err::<(), _>(reader.fail())
-        });
+        let plain = self.bare(word.start, word.stop);
         let quoted = matches!(
             self.slice(word.start, word.stop),
             ['"', .., '"'] | ['\'', .., '\'']
         );
         let dotted = plain.iter().any(|at| self.char_at(*at) == Some('.'));
         let sum = self.is_sum(word) && !dotted && (plain.is_empty() || !quoted);
-        self.at = outer;
         if !sum {
             self.repairs.force();
             for at in plain {
@@ -153,6 +137,73 @@ impl Reader {
             }
             self.fill(at, at + 1, if shift == 0 { '+' } else { '~' });
         }
+    }
+
+    pub(super) fn key(&mut self, name: &str, start: usize, stop: usize) -> Res<()> {
+        if self.maps.contains(name) {
+            if !self.is_sum(Word { start, stop }) {
+                self.repairs.force();
+                self.mask_bare(start, stop);
+            }
+            return Ok(());
+        }
+        let after = std::mem::replace(&mut self.at, start);
+        let gap = self.rest().iter().take_while(|c| c.is_whitespace()).count();
+        let read = self.within(start, |reader| {
+            reader.attempt(|reader| {
+                reader.arithmetic_sequence()?;
+                Ok(reader.at)
+            })
+        });
+        self.at = after;
+        match read {
+            Err(fail) if fail.at > self.offset(start + gap) => Err(Fail {
+                outer: None,
+                ..fail
+            }),
+            Ok(read) if read < stop => {
+                self.repairs.force();
+                self.blank(read, stop);
+                Ok(())
+            }
+            Err(_) if !matches!(self.slice(start, stop), ['*' | '@' | '-']) => {
+                self.repairs.force();
+                self.mask_bare(start, stop);
+                Ok(())
+            }
+            _ => {
+                self.mask_index(start, stop);
+                Ok(())
+            }
+        }
+    }
+
+    fn mask_bare(&mut self, start: usize, stop: usize) {
+        for at in self.bare(start, stop) {
+            if self.char_at(at) != Some('\n') {
+                self.fill(at, at + 1, MASK);
+            }
+        }
+    }
+
+    fn bare(&mut self, start: usize, stop: usize) -> Vec<usize> {
+        let mut bare = Vec::new();
+        let outer = std::mem::replace(&mut self.at, start);
+        _ = self.attempt(|reader| {
+            while reader.at < stop
+                && let Some(c) = reader.peek()
+            {
+                if matches!(c, '\'' | '"' | '`' | '$' | '\\') {
+                    _ = reader.part(c)?;
+                } else {
+                    bare.push(reader.at);
+                    reader.at += 1;
+                }
+            }
+            Err::<(), _>(reader.fail())
+        });
+        self.at = outer;
+        bare
     }
 
     fn is_sum(&mut self, word: Word) -> bool {
