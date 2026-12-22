@@ -329,7 +329,7 @@ impl<'a> Actions<'a> {
         let dir = clean(&root.join(spec));
         let found = ["action.yaml", "action.yml"].iter().find_map(|name| {
             let file = dir.join(name);
-            let source = std::fs::read(&file).ok();
+            let source = super::read(&file).ok();
             self.inputs.push(Input::Content(file));
             source.map(|source| (name, source))
         });
@@ -521,7 +521,7 @@ impl<'a> Workflows<'a> {
         self.forget(spec);
         let path = clean(&root.join(spec));
         self.inputs.push(Input::Content(path.clone()));
-        let source = std::fs::read(&path).map_err(|error| {
+        let source = super::read(&path).map_err(|error| {
             format!(
                 "could not read reusable workflow file for {}: {}",
                 quote(spec),

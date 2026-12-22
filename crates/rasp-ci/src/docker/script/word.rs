@@ -76,7 +76,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn single_quoted(&mut self, word: &mut Word) -> Step<()> {
+    pub(super) fn single_quoted(&mut self, word: &mut Word) -> Step<()> {
         word.plain = false;
         self.advance(1);
         while let Some(character) = self.peek() {
@@ -89,7 +89,7 @@ impl Reader<'_> {
         Err(Halt::Fatal)
     }
 
-    fn double_quoted(&mut self, word: &mut Word) -> Step<()> {
+    pub(super) fn double_quoted(&mut self, word: &mut Word) -> Step<()> {
         word.plain = false;
         self.advance(1);
         while let Some(character) = self.peek() {

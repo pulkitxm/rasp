@@ -21,7 +21,10 @@ pub(crate) struct Shellcheck {
     texts: HashMap<(*const u8, Dialect), Arc<str>>,
 }
 
-pub(super) fn mask_expressions(source: &str) -> String {
+pub(super) fn replace_expressions<'a>(
+    source: &'a str,
+    mut mask: impl FnMut(&'a str) -> String,
+) -> String {
     let mut out = String::with_capacity(source.len());
     let mut rest = source;
     while let Some(start) = rest.find("${{") {
@@ -29,11 +32,15 @@ pub(super) fn mask_expressions(source: &str) -> String {
             break;
         };
         out.push_str(sub(rest, 0, start));
-        out.extend(std::iter::repeat_n('_', length));
+        out.push_str(&mask(sub(rest, start, start + length)));
         rest = from(rest, start + length);
     }
     out.push_str(rest);
     out
+}
+
+fn mask_expressions(source: &str) -> String {
+    replace_expressions(source, |expression| "_".repeat(expression.len()))
 }
 
 impl Shellcheck {

@@ -1,13 +1,14 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use rasp_ci::actions::{Analysis, Input, Project, analyze};
-use rasp_ci::shell::Issue;
+use rasp_ci::shell::{Issue, PythonIssue, Script};
+use regex::Regex;
 
 use super::lint_cache::{Dependency, Linted};
 use super::shell_scripts::{Embedded, Shellcheck};
-use super::shell_sources::sourced;
 use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 
@@ -23,20 +24,21 @@ struct Workflow {
     path: String,
     source: Vec<u8>,
     analysis: Analysis,
-    inputs: Vec<(PathBuf, bool)>,
+    deps: Vec<Dependency>,
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
     let mut projects: BTreeMap<Option<&Path>, Option<Project>> = BTreeMap::new();
     let mut failed = Vec::new();
     let mut workflows = Vec::new();
+    let mut seen = HashMap::new();
     for file in files {
         let path = crate::engine::relative(root, file);
         let checked = project_of(&mut projects, file).and_then(|project| {
             let source = std::fs::read(file).map_err(|error| error.to_string())?;
             let analysis = analyze(&source, file, &path, project);
             Ok(Workflow {
-                inputs: inputs(root, file, project, &analysis),
+                deps: observe(&mut seen, &inputs(file, project, &analysis)),
                 analysis,
                 path: path.clone(),
                 source,
@@ -66,29 +68,76 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
         .collect();
     let checked = shellcheck.check_files(&scripts);
     failed.extend(checked.failed);
-    let mut seen = HashMap::new();
-    let deps = workflows
-        .iter()
-        .map(|workflow| (workflow.path.clone(), observe(&mut seen, &workflow.inputs)))
-        .collect();
+    let python = check_python(&workflows, &mut failed);
     Linted {
-        deps,
+        deps: workflows
+            .iter()
+            .map(|workflow| (workflow.path.clone(), workflow.deps.clone()))
+            .collect(),
+        uncacheable: workflows
+            .iter()
+            .filter(|workflow| sources_files(workflow.analysis.scripts()))
+            .map(|workflow| workflow.path.clone())
+            .collect(),
         found: workflows
             .into_iter()
             .zip(checked.issues)
-            .flat_map(|(workflow, issues)| found(workflow, &issues))
+            .zip(python)
+            .flat_map(|((workflow, issues), python)| found(workflow, &issues, &python))
             .collect(),
         failed,
         unchecked: checked.unchecked,
     }
 }
 
-fn inputs(
-    root: &Path,
-    file: &Path,
-    project: Option<&Project>,
-    analysis: &Analysis,
-) -> Vec<(PathBuf, bool)> {
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static SOURCING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"\bsource\b|(?:^|[\n;&|(){}`!"']|\b(?:then|do|else|if|while|until|elif|time|command|builtin)\b|=\S*[ \t])[ \t]*\\?["']?\.["']?(?:\\|[ \t]+[^\s;&|)#]|[ \t]+\\)"#,
+    )
+    .expect("the pattern compiles")
+});
+
+fn sources_files(scripts: &[Script]) -> bool {
+    scripts.iter().any(|script| SOURCING.is_match(&script.text))
+}
+
+fn check_python(
+    workflows: &[Workflow],
+    failed: &mut Vec<FileFailure>,
+) -> Vec<Vec<Vec<PythonIssue>>> {
+    let scripts: Vec<_> = workflows
+        .iter()
+        .flat_map(|workflow| workflow.analysis.python_scripts())
+        .collect();
+    let mut results = super::python_steps::check(&scripts).into_iter();
+    workflows
+        .iter()
+        .map(|workflow| {
+            let lines = workflow.analysis.python_script_lines();
+            lines
+                .zip(results.by_ref())
+                .map(|(line, result)| {
+                    result.unwrap_or_else(|reason| {
+                        failed.push(FileFailure {
+                            tool: Linter::Actionlint.tool(),
+                            path: workflow.path.clone(),
+                            reason: format!(
+                                "the Python script at line {line} was not checked: {reason}"
+                            ),
+                        });
+                        Vec::new()
+                    })
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn inputs(file: &Path, project: Option<&Project>, analysis: &Analysis) -> Vec<(PathBuf, bool)> {
     let top = project.map(Project::root);
     let above = top
         .and_then(Path::parent)
@@ -106,11 +155,7 @@ fn inputs(
         Input::Content(path) => (path.clone(), true),
         Input::Existence(path) => (path.clone(), false),
     });
-    let sourced = sourced(root, analysis.scripts()).into_iter();
-    looked_at
-        .chain(read)
-        .chain(sourced.map(|path| (path, true)))
-        .collect()
+    looked_at.chain(read).collect()
 }
 
 fn observe(
@@ -134,16 +179,15 @@ fn project_of<'a, 'f>(
     }
 }
 
-fn found(workflow: Workflow, issues: &[Vec<Issue>]) -> Vec<Found> {
+fn found(workflow: Workflow, issues: &[Vec<Issue>], python: &[Vec<PythonIssue>]) -> Vec<Found> {
     let Workflow {
         path,
         source,
         analysis,
         ..
     } = workflow;
-    let python = super::python_steps::check(analysis.python_scripts());
     analysis
-        .finish(&source, issues, &python)
+        .finish(&source, issues, python)
         .into_iter()
         .map(|finding| Found {
             rule: format!("actionlint/{}", finding.rule),

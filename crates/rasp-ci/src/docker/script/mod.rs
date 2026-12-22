@@ -1,3 +1,4 @@
+mod arithmetic;
 mod command;
 mod compound;
 mod expansion;
@@ -172,15 +173,6 @@ impl<'a> Reader<'a> {
             piped: self.piped,
             heredocs: Rc::clone(&self.heredocs),
         }
-    }
-
-    fn arithmetic(&mut self) -> Step<bool> {
-        let read = self.attempt(|reader| {
-            reader.advance(1);
-            reader.nested(|reader| reader.balanced('(', ')'))?;
-            Ok(reader.eat(")").then_some(()))
-        })?;
-        Ok(read.is_some())
     }
 
     fn attempt<T>(&mut self, read: impl FnOnce(&mut Self) -> Step<Option<T>>) -> Step<Option<T>> {

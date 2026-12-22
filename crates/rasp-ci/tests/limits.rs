@@ -78,12 +78,12 @@ fn a_chain_of_anchors_counts_as_nesting() {
 #[test]
 fn a_chain_of_anchors_below_the_limit_is_checked() {
     let mut chain = String::from("x:\n  - &a0 [1]\n");
-    for level in 1..=300 {
+    for level in 1..=150 {
         writeln!(chain, "  - &a{level} [*a{}]", level - 1).unwrap();
     }
     let found = messages(&format!(
         "{chain}{}",
-        matrix("        v: [*a300, *a300]\n        exclude: [{v: *a299}]\n")
+        matrix("        v: [*a150, *a150]\n        exclude: [{v: *a149}]\n")
     ));
     for expected in ["duplicate value [[", "does not match in matrix"] {
         assert!(

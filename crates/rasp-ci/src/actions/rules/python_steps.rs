@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::shellcheck::mask_expressions;
 use super::{Context, Rule};
 use crate::actions::ast::{Exec, Job, Pos, Step, Text};
 use crate::actions::report::{Report, Reports};
+use crate::actions::rules::shellcheck::replace_expressions;
 use crate::shell::{PythonIssue, PythonScript};
 
 #[derive(Debug, Default)]
@@ -20,6 +20,23 @@ pub(crate) struct PythonSteps {
 fn is_python(shell: Option<&Text>) -> Option<bool> {
     let shell = &shell?.value;
     Some(**shell == *"python" || shell.starts_with("python "))
+}
+
+fn masked(source: &str) -> PythonScript {
+    let mut masks: Vec<(&str, String)> = Vec::new();
+    let text = replace_expressions(source, |expression| {
+        if let Some((_, mask)) = masks.iter().find(|(known, _)| *known == expression) {
+            return mask.clone();
+        }
+        let width = expression.len().saturating_sub(2);
+        let mask = format!("_{:_>width$}_", masks.len());
+        masks.push((expression, mask.clone()));
+        mask
+    });
+    PythonScript {
+        text: Arc::from(text),
+        masks: masks.into_iter().map(|(_, mask)| mask).collect(),
+    }
 }
 
 impl PythonSteps {
@@ -64,10 +81,7 @@ impl<'a> Rule<'a> for PythonSteps {
         let script = self
             .texts
             .entry(source.value.as_ptr())
-            .or_insert_with(|| PythonScript {
-                text: Arc::from(mask_expressions(&source.value)),
-                masked: source.contains_expression(),
-            });
+            .or_insert_with(|| masked(&source.value));
         self.positions.push(run.run_pos);
         self.scripts.push(script.clone());
     }

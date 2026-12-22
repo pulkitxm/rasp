@@ -29,7 +29,7 @@ pub struct Issue {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PythonScript {
     pub text: Arc<str>,
-    pub masked: bool,
+    pub masks: Arc<[String]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

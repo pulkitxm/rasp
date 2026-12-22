@@ -49,7 +49,7 @@ impl<'a> Values<'a> {
         }
         self.items
             .iter()
-            .take_while(|_| budget.spend(1))
+            .take_while(|value| budget.spend(value.weight.min(wanted.weight)))
             .any(|value| covers(value, wanted))
     }
 }

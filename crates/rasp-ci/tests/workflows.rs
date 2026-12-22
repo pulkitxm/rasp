@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use rasp_ci::actions::lint;
+use rasp_ci::actions::{Project, lint};
 use rasp_ci::shell::NoShellLinter;
 
 const WORKFLOW: &str = r"name: 'CI'
@@ -110,4 +110,81 @@ fn nested_aliases_do_not_multiply_the_work() {
         .collect();
     let source = format!("a0: &a0 [x, x]\n{}", levels.concat());
     assert_ne!(findings(&source), []);
+}
+
+#[test]
+fn collections_are_read_down_to_the_limit() {
+    for (open, close) in [("[", "]"), ("{a: ", "}")] {
+        let matrix = |depth: usize| {
+            format!(
+                "on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        v: [{}x{}]\n    runs-on: ubuntu-latest\n    steps: [{{run: 'echo ${{{{ toJSON(matrix.v) }}}}'}}]\n",
+                open.repeat(depth),
+                close.repeat(depth)
+            )
+        };
+        assert_eq!(findings(&matrix(190)), [], "{open}");
+        assert_ne!(findings(&matrix(200)), [], "{open}");
+    }
+}
+
+fn messages(config: &str, source: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".github")).unwrap();
+    std::fs::write(dir.path().join(".github/actionlint.yaml"), config).unwrap();
+    let project = Project::open(dir.path()).unwrap();
+    let path = dir.path().join(".github/workflows/ci.yml");
+    lint(
+        source.as_bytes(),
+        &path,
+        "ci.yml",
+        Some(&project),
+        &NoShellLinter,
+    )
+    .unwrap()
+    .into_iter()
+    .map(|finding| finding.message)
+    .collect()
+}
+
+fn wide_matrix(rows: usize, excludes: usize) -> String {
+    let shared = ["x"; 1_000].join(",");
+    let items: Vec<String> = (0..rows)
+        .map(|index| format!("{{a: *b, i: {index}, z: 0}}"))
+        .collect();
+    let excluded: Vec<String> = (0..excludes)
+        .map(|index| format!("{{v: {{a: *b, i: {rows}, z: '${{{{ github.sha }}}}{index}'}}}}"))
+        .collect();
+    format!(
+        "env:\n  B: &b [{shared}]\non: push\njobs:\n  a:\n    strategy:\n      matrix:\n        v: [{}]\n        exclude: [{}]\n    runs-on: ubuntu-latest\n    steps: [{{run: make}}]\n",
+        items.join(","),
+        excluded.join(",")
+    )
+}
+
+#[test]
+fn an_incomplete_check_is_always_reported() {
+    let started = std::time::Instant::now();
+    let source = wide_matrix(1_000, 1_000);
+    for config in ["", "paths: {'**': {ignore: ['.*']}}\n"] {
+        let found = messages(config, &source);
+        assert!(
+            found
+                .iter()
+                .any(|message| message.contains("too large to check completely")),
+            "{config}: {}",
+            found.len()
+        );
+    }
+    let labels: Vec<String> = (0..20_000).map(|index| format!("l{index}")).collect();
+    let uses = ["'${{ matrix.v }}'"; 20_000].join(",");
+    let source = format!(
+        "on: push\njobs:\n  a:\n    strategy: {{matrix: {{v: [{}]}}}}\n    runs-on: [{uses}]\n    steps: [{{run: make}}]\n",
+        labels.join(",")
+    );
+    assert!(
+        messages("self-hosted-runner: {labels: ['l*']}\n", &source)
+            .iter()
+            .any(|message| message.contains("too large to check completely"))
+    );
+    assert!(started.elapsed().as_secs() < 60);
 }

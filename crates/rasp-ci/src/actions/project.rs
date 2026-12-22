@@ -198,7 +198,7 @@ impl Project {
         for name in ["actionlint.yaml", "actionlint.yml"] {
             let path = root.join(".github").join(name);
             let shown = quote(&path.display().to_string());
-            match std::fs::read(&path) {
+            match super::read(&path) {
                 Ok(source) => {
                     let config = Config::parse(&source).map_err(|reason| {
                         format!(

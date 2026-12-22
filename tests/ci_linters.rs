@@ -57,14 +57,17 @@ fn a_file_that_cannot_be_read_does_not_hide_the_others() {
         std::fs::set_permissions(root.join(file), std::fs::Permissions::from_mode(0o000)).unwrap();
     }
     if std::fs::read(root.join("a/Dockerfile")).is_ok() {
-        for file in [".github/workflows/bad.yml", "a/Dockerfile"] {
-            std::fs::remove_file(root.join(file)).unwrap();
-            std::os::unix::fs::symlink("/proc/self/mem", root.join(file)).unwrap();
-        }
+        return;
     }
     let (stdout, stderr) = lint(&root, &[]);
     assert!(stdout.contains("no-such-label"), "{stdout}{stderr}");
     assert!(stdout.contains("DL3006"), "{stdout}{stderr}");
+    for unread in [
+        "actionlint could not lint .github/workflows/bad.yml",
+        "hadolint could not lint a/Dockerfile",
+    ] {
+        assert!(stderr.contains(unread), "{stdout}{stderr}");
+    }
 }
 
 #[test]
@@ -227,41 +230,172 @@ fn a_local_action_without_its_script_is_checked_again() {
     );
 }
 
+fn run_steps(shell: &str, scripts: &[&str]) -> String {
+    let steps = scripts.iter().map(|script| {
+        let script = script.replace('\n', "\n          ");
+        format!("      - shell: {shell}\n        run: |\n          {script}\n")
+    });
+    std::iter::once("on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n".to_owned())
+        .chain(steps)
+        .collect()
+}
+
+fn own_shellcheck(root: &Path, body: &str) -> PathBuf {
+    let own = root.join(".git/tools/own");
+    std::fs::rename(shellcheck(root, body), &own).unwrap();
+    own
+}
+
 #[test]
 fn a_script_with_a_changed_sourced_file_is_checked_again() {
-    let (_dir, root) = project(&[
-        (
-            ".github/workflows/a.yml",
-            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: . lib/a.sh\n",
-        ),
-        ("lib/a.sh", ". lib/b.sh\n"),
-        ("lib/b.sh", "good\n"),
-    ]);
-    let checker = shellcheck(
-        &root,
-        r#"for file; do :; done
-if grep -q bad lib/b.sh; then
+    for script in [
+        ". lib/a.sh",
+        "source 'lib/a.sh'",
+        "cd x && . \"my lib/a.sh\"",
+        ". ./my\\ a.sh",
+        "# shellcheck source-path=lib\n. a.sh",
+        "if . ./a\"b\".sh; then :; fi",
+        ". \\\n  './a&b.sh'",
+        "A=1 . ./lib/a=b.sh",
+        "\\. lib/a.sh",
+        "( . lib/a.sh )",
+    ] {
+        let (_dir, root) = project(&[
+            (".github/workflows/a.yml", &run_steps("bash", &[script])),
+            ("state", "good\n"),
+        ]);
+        let checker = own_shellcheck(
+            &root,
+            r#"for file; do :; done
+if grep -q bad state; then
   echo "[{\"file\":\"$file\",\"line\":1,\"column\":1,\"level\":\"error\",\"code\":1000,\"message\":\"bad\"}]"
 else
   echo "[]"
 fi
 "#,
-    );
-    let checker = {
-        let own = root.join(".git/tools/follows");
-        std::fs::rename(checker, &own).unwrap();
-        own
-    };
+        );
+        let cache = root.join(".git/cache");
+        let env = [
+            ("RASP_CACHE_DIR", cache.to_str().unwrap()),
+            ("RASP_SHELLCHECK", checker.to_str().unwrap()),
+        ];
+        let (stdout, stderr) = lint(&root, &env);
+        assert!(!stdout.contains("SC1000"), "{script}: {stdout}{stderr}");
+        std::fs::write(root.join("state"), "bad\n").unwrap();
+        let (stdout, stderr) = lint(&root, &env);
+        assert!(stdout.contains("SC1000"), "{script}: {stdout}{stderr}");
+    }
+}
+
+#[test]
+fn a_script_that_sources_nothing_is_checked_once() {
+    let scripts = ["docker build .\nfind . -name x\necho a. b", "cp a . && ls"];
+    let (_dir, root) = project(&[(".github/workflows/a.yml", &run_steps("bash", &scripts))]);
+    let checker = own_shellcheck(&root, "echo run >> runs\necho '[]'\n");
+    let cache = root.join(".git/cache");
+    let env = [
+        ("RASP_CACHE_DIR", cache.to_str().unwrap()),
+        ("RASP_SHELLCHECK", checker.to_str().unwrap()),
+    ];
+    drop(lint(&root, &env));
+    drop(lint(&root, &env));
+    let runs = std::fs::read_to_string(root.join("runs")).unwrap();
+    assert_eq!(runs.lines().count(), 1);
+}
+
+#[test]
+fn a_file_changed_while_the_scripts_are_checked_is_looked_at_again() {
+    let workflow = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./act\n      - run: make\n";
+    let (_dir, root) = project(&[
+        (".github/workflows/a.yml", workflow),
+        (
+            "act/action.yml",
+            "name: a\ndescription: b\nruns: {using: composite, steps: []}\n",
+        ),
+    ]);
+    let checker = own_shellcheck(&root, "echo '[' > act/action.yml\necho '[]'\n");
     let cache = root.join(".git/cache");
     let env = [
         ("RASP_CACHE_DIR", cache.to_str().unwrap()),
         ("RASP_SHELLCHECK", checker.to_str().unwrap()),
     ];
     let (stdout, stderr) = lint(&root, &env);
-    assert!(!stdout.contains("SC1000"), "{stdout}{stderr}");
-    std::fs::write(root.join("lib/b.sh"), "bad\n").unwrap();
+    assert!(!stdout.contains("could not parse"), "{stdout}{stderr}");
     let (stdout, stderr) = lint(&root, &env);
-    assert!(stdout.contains("SC1000"), "{stdout}{stderr}");
+    assert!(stdout.contains("could not parse"), "{stdout}{stderr}");
+}
+
+#[test]
+fn a_script_that_crashes_shellcheck_does_not_hide_the_others() {
+    let workflow = run_steps("bash", &["make", "CRASH", "ls"]);
+    for end in ["kill -9 $$", "exit 3"] {
+        let (_dir, root) = project(&[(".github/workflows/a.yml", &workflow)]);
+        let checker = own_shellcheck(
+            &root,
+            &format!(
+                r#"found=
+for file; do
+  case "$file" in /*)
+    if grep -q CRASH "$file"; then {end}; fi
+    found="$found,{{\"file\":\"$file\",\"line\":1,\"column\":1,\"level\":\"error\",\"code\":1000,\"message\":\"bad\"}}" ;;
+  esac
+done
+echo "[${{found#,}}]"
+"#
+            ),
+        );
+        let env = [("RASP_SHELLCHECK", checker.to_str().unwrap())];
+        let (stdout, stderr) = lint(&root, &env);
+        assert_eq!(stdout.matches("SC1000").count(), 2, "{stdout}{stderr}");
+        assert!(
+            stderr.contains("shellcheck could not lint .github/workflows/a.yml")
+                && stderr.contains("on the script at line 10"),
+            "{stdout}{stderr}"
+        );
+    }
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn python_steps_may_be_deep_or_long() {
+    let long = format!("x={}", ["1"; 9_000].join("+"));
+    let deep = format!("{}{}", "[".repeat(3_000), "]".repeat(3_000));
+    let (_dir, root) = project(&[(
+        ".github/workflows/a.yml",
+        &run_steps("python", &[&long, &deep, "import os"]),
+    )]);
+    let (stdout, stderr) = lint(&root, &[]);
+    assert!(stdout.contains("F401"), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("the Python script at line 10 was not checked: it is nested too deeply"),
+        "{stdout}{stderr}"
+    );
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn expressions_in_python_steps_are_not_judged() {
+    let (_dir, root) = project(&[(
+        ".github/workflows/a.yml",
+        &run_steps(
+            "python",
+            &[
+                "d = {\"${{ matrix.a }}\": 1, \"${{ matrix.b }}\": 2}\nprint(d)",
+                "def test_${{ matrix.a }}(): pass\ndef test_${{ matrix.b }}(): pass",
+                "x${{ matrix.a }} = 1\nprint(x1)",
+                "${{ env.SETUP }}\nprint(y)",
+                "print(\"${{ env.F }}\" % (1, 2), \"${{ env.F }}\".format(1))",
+                "a = ${{ matrix.a }}\nprint(b)",
+            ],
+        ),
+    )]);
+    let (stdout, stderr) = lint(&root, &[]);
+    assert_eq!(
+        stdout.matches("this Python script has a problem").count(),
+        1,
+        "{stdout}{stderr}"
+    );
+    assert!(stdout.contains("undefined name `b`") || stdout.contains("Undefined name `b`"));
 }
 
 #[test]

@@ -122,6 +122,10 @@ fn matrix_labels<'a>(label: &Text, matrix: Option<&'a Matrix>) -> Vec<Label<'a>>
 }
 
 fn verify(cx: &Context<'_>, label: &Label<'_>, out: &mut Reports) -> u32 {
+    let configured = cx.config.map_or(&[][..], |config| &config.labels);
+    if !cx.budget.spend(HOSTED.len() + configured.len()) {
+        return 0;
+    }
     let lower = label.value.to_lowercase();
     if let Some((_, systems)) = HOSTED
         .iter()
@@ -133,7 +137,6 @@ fn verify(cx: &Context<'_>, label: &Label<'_>, out: &mut Reports) -> u32 {
     if SELF_HOSTED.contains(&lower.as_str()) {
         return 0;
     }
-    let configured = cx.config.map_or(&[][..], |config| &config.labels);
     for pattern in configured {
         match match_label(pattern, label.value) {
             Some(true) => return 0,
@@ -208,7 +211,7 @@ impl<'a> Rule<'a> for RunnerLabel<'a> {
         self.seen.clear();
         for label in runner.labels_expression.iter().chain(&runner.labels) {
             let labels = if label.contains_expression() {
-                matrix_labels(label, matrix)
+                matrix_labels(label, matrix.filter(|_| !cx.budget.is_spent()))
             } else {
                 vec![Label {
                     value: &label.value,

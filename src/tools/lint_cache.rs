@@ -84,9 +84,10 @@ impl Dependency {
         let state = match std::fs::metadata(&path) {
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
-            Ok(_) if content => std::fs::read(&path).map_or(State::Missing, |bytes| {
-                State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
-            }),
+            Ok(meta) if content && meta.is_file() => std::fs::read(&path)
+                .map_or(State::Missing, |bytes| {
+                    State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
+                }),
             Ok(_) => State::File,
         };
         Self {
@@ -106,6 +107,7 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
+    pub(crate) uncacheable: BTreeSet<String>,
     pub(crate) unchecked: Option<anyhow::Error>,
 }
 
@@ -171,7 +173,8 @@ impl Prepared {
             }
         }
         for (rel, pending) in self.pending {
-            if fresh.failed.iter().any(|failure| failure.path == rel) {
+            let failed = fresh.failed.iter().any(|failure| failure.path == rel);
+            if failed || fresh.uncacheable.contains(&rel) {
                 continue;
             }
             let found = by_path.remove(&rel).unwrap_or_default();

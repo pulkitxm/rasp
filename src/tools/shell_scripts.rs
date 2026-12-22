@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use super::managed::NotInstalled;
 use super::shell::SHELLCHECK;
-use super::{FileFailure, ScriptsUnchecked, cores, run_bounded, run_tool};
+use super::{Crashed, FileFailure, ScriptsUnchecked, cores, run_bounded, run_tool};
 use crate::child::Stopped;
 
 const SCRIPTS_PER_RUN: usize = 64;
@@ -56,6 +56,11 @@ pub(super) struct Checked {
     pub(super) issues: Vec<Vec<Vec<Issue>>>,
     pub(super) failed: Vec<FileFailure>,
     pub(super) unchecked: Option<anyhow::Error>,
+}
+
+fn stop_of(error: &anyhow::Error) -> Option<String> {
+    let stopped = error.downcast_ref::<Stopped>().map(ToString::to_string);
+    stopped.or_else(|| error.downcast_ref::<Crashed>().map(ToString::to_string))
 }
 
 impl Shellcheck<'_> {
@@ -123,13 +128,13 @@ impl Shellcheck<'_> {
         for (indexes, result) in uses.values().zip(results) {
             let result = match result {
                 Ok(found) => Ok(found),
-                Err(error) => match error.downcast::<Stopped>() {
-                    Ok(stopped) => Err(stopped.to_string()),
-                    Err(error) => {
+                Err(error) => {
+                    let Some(reason) = stop_of(&error) else {
                         outcome = outcome.and(Err(error));
                         continue;
-                    }
-                },
+                    };
+                    Err(reason)
+                }
             };
             for index in indexes {
                 if let Some(slot) = checked.get_mut(*index) {
@@ -143,7 +148,7 @@ impl Shellcheck<'_> {
     fn run_apart(&self, tasks: &[(Task<'_>, PathBuf)]) -> Vec<Result<Vec<Issue>>> {
         match self.run(tasks) {
             Ok(issues) => issues.into_iter().map(Ok).collect(),
-            Err(error) if error.is::<Stopped>() && tasks.len() > 1 => {
+            Err(error) if stop_of(&error).is_some() && tasks.len() > 1 => {
                 let alone = tasks.iter().map(std::slice::from_ref).collect();
                 run_bounded(alone, cores().div_ceil(2), |task| self.run(task))
                     .into_iter()
@@ -180,7 +185,10 @@ impl Shellcheck<'_> {
             crate::child::Limits::per_batch(tasks.len()),
         )?;
         if output.status.code().is_none_or(|code| code > 1) {
-            bail!("shellcheck failed: {}", super::reason(&output));
+            bail!(Crashed(format!(
+                "shellcheck failed: {}",
+                super::reason(&output)
+            )));
         }
         let comments: Vec<Comment> =
             serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;

@@ -380,6 +380,7 @@ pub(crate) fn lint(
     Ok(Linted {
         found,
         deps,
+        uncacheable: BTreeSet::new(),
         failed: Vec::new(),
         unchecked: None,
     })

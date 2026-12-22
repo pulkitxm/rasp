@@ -13,7 +13,7 @@ use super::go;
 use events::{Data, Event, Events, Properties};
 use tokens::{Fault, Mark, Stage, Style};
 
-pub(crate) const MAX_DEPTH: usize = 1_000;
+pub(crate) const MAX_DEPTH: usize = 200;
 const LONG_TAG_PREFIX: &str = "tag:yaml.org,2002:";
 
 pub(crate) type NodeId = usize;

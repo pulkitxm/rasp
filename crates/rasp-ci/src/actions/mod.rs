@@ -34,6 +34,7 @@ pub struct Analysis {
     embedded: Scripts,
     ignored: Vec<regex::Regex>,
     inputs: Vec<Input>,
+    incomplete: bool,
 }
 
 fn yaml_report(error: &YamlError) -> Report {
@@ -71,21 +72,21 @@ pub fn analyze(
             inputs = outcome.inputs;
             reports
         });
-    let mut reports = checked.unwrap_or_else(|error| vec![yaml_report(&error)]);
-    if budget.is_spent() {
-        reports.push(Report {
-            line: 1,
-            column: 1,
-            message: EXHAUSTED.to_owned(),
-            rule: "syntax-check",
-        });
-    }
     Analysis {
-        reports,
+        reports: checked.unwrap_or_else(|error| vec![yaml_report(&error)]),
+        incomplete: budget.is_spent(),
         embedded,
         ignored,
         inputs,
     }
+}
+
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    let kind = std::fs::metadata(path)?.file_type();
+    if !kind.is_file() && !kind.is_dir() {
+        return Err(std::io::Error::other("it is not a regular file"));
+    }
+    std::fs::read(path)
 }
 
 fn end_column(line: Option<&str>, column: usize) -> usize {
@@ -124,6 +125,10 @@ impl Analysis {
         &self.embedded.python.scripts
     }
 
+    pub fn python_script_lines(&self) -> impl Iterator<Item = usize> {
+        self.embedded.python.positions.iter().map(|pos| pos.line)
+    }
+
     #[must_use]
     pub fn finish(
         mut self,
@@ -135,6 +140,14 @@ impl Analysis {
         self.reports.extend(self.embedded.python.reports(python));
         self.reports
             .retain(|report| !self.ignored.iter().any(|re| re.is_match(&report.message)));
+        if self.incomplete {
+            self.reports.push(Report {
+                line: 1,
+                column: 1,
+                message: EXHAUSTED.to_owned(),
+                rule: "syntax-check",
+            });
+        }
         self.reports
             .sort_by(|a, b| (a.line, a.column, &a.message).cmp(&(b.line, b.column, &b.message)));
         self.reports

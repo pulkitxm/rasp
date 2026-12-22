@@ -53,24 +53,23 @@ struct Repeat {
     valid: bool,
 }
 
-fn repeat_count(digits: &str) -> Option<Option<u32>> {
+fn repeat_count(digits: &str) -> Option<u32> {
     let valid = !digits.is_empty()
         && digits.bytes().all(|b| b.is_ascii_digit())
         && (digits == "0" || !digits.starts_with('0'));
-    valid.then(|| digits.parse().ok().filter(|count| *count <= MAX_REPEAT))
+    valid.then(|| digits.parse().unwrap_or(u32::MAX))
 }
 
 fn counted_repeat(rest: &str) -> Option<Repeat> {
     let (body, _) = rest.strip_prefix('{')?.split_once('}')?;
     let (least, most) = body.split_once(',').unwrap_or((body, body));
     let least = repeat_count(least)?;
-    let valid = if most.is_empty() {
-        least.is_some()
+    let most = if most.is_empty() {
+        least
     } else {
         repeat_count(most)?
-            .zip(least)
-            .is_some_and(|(most, least)| least <= most)
     };
+    let valid = least <= most && most <= MAX_REPEAT;
     Some(Repeat {
         length: body.len() + 2,
         valid,
@@ -217,7 +216,9 @@ impl<'a> Translator<'a> {
             self.open.push(opened);
             return;
         };
-        let name = special.strip_prefix("P<").or(special.strip_prefix('<'));
+        let name = special
+            .strip_prefix("P<")
+            .or_else(|| special.strip_prefix('<'));
         if let Some((name, rest)) = name.and_then(|name| name.split_once('>')) {
             self.rest = rest;
             self.open.push(opened);
