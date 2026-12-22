@@ -354,9 +354,9 @@ fn every_word_of_the_dictionary_gets_the_corrections_typos_gives() {
     let mut config = "[default.extend-words]\ncolor = \"hue\"\n".to_owned();
     let mut files = vec![("words.txt".to_owned(), words.concat())];
     for (number, locale) in locales.into_iter().enumerate() {
-        config.push_str(&format!(
+        config.extend([format!(
             "\n[type.{locale}]\nextend-glob = [\"*.{locale}\"]\nlocale = \"{locale}\"\n\n[type.{locale}.extend-words]\ncenter = \"middle\"\n"
-        ));
+        )]);
         let share = words.iter().skip(number).step_by(locales.len());
         files.push((format!("notes/words.{locale}"), share.cloned().collect()));
     }
