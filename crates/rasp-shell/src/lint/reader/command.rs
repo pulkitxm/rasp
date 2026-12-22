@@ -904,6 +904,10 @@ impl Reader {
     }
 
     fn value(&mut self) -> Res<()> {
+        let skipped = self.after_continuations(0);
+        if self.look(skipped) == Some('(') {
+            self.at += skipped;
+        }
         if self.peek() == Some('(') {
             return self.array();
         }
