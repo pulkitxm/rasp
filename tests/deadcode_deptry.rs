@@ -1,21 +1,25 @@
 #![cfg(feature = "python")]
 
-use std::process::Command;
+use std::process::{Command, Output};
 
-fn findings(files: &[(&str, &str)]) -> Vec<String> {
+fn run(files: &[(&str, &str)]) -> Output {
     let dir = tempfile::tempdir().unwrap();
     for (rel, text) in files {
         let path = dir.path().join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["deadcode", "--lang", "python", "--reporter", "json"])
         .current_dir(dir.path())
         .env("RASP_NO_CACHE", "1")
         .env_remove("VIRTUAL_ENV")
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn findings(files: &[(&str, &str)]) -> Vec<String> {
+    let output = run(files);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let mut found: Vec<String> = report["python"]
         .as_array()
@@ -130,7 +134,7 @@ fn requirements_files_are_read_with_their_includes_and_urls() {
         findings(&[
             (
                 "requirements.txt",
-                "-r requirements/base.txt\n--index-url https://example.com/simple\n-e .\ngit+https://example.com/team/tool.git@v1\nhttps://example.com/x.zip#egg=egged\nnamed @ https://example.com/named.zip\nrich>=13 # styles\n",
+                "-r requirements/base.txt\n--index-url https://example.com/simple\n-e .\ngit+https://example.com/team/tool.git@v1\nhttps://example.com/x.zip#egg=egged\nnamed @ https://example.com/named.zip\nrich>=13 # styles\nunused\n",
             ),
             ("requirements/base.txt", "flask\nunused==1\n"),
             ("requirements-dev.txt", "pytest\n"),
@@ -140,6 +144,7 @@ fn requirements_files_are_read_with_their_includes_and_urls() {
             ),
         ]),
         [
+            "DEP002 unused requirements.txt:8",
             "DEP002 unused requirements/base.txt:2",
             "DEP004 pytest app.py:2"
         ]
@@ -153,6 +158,7 @@ fn dependencies_of_setuptools_come_from_the_files_it_names() {
             "[build-system]\nbuild-backend = \"setuptools.build_meta\"\n\n[project]\nname = \"demo\"\ndynamic = [\"dependencies\"]\n{dependencies}"
         )
     };
+    let hatch = dynamic("").replace("setuptools.build_meta", "hatchling.build");
     let from_file =
         dynamic("\n[tool.setuptools.dynamic]\ndependencies = { file = [\"deps.txt\"] }\n");
     let app = ("app.py", "import flask\nimport missing\n");
@@ -164,10 +170,15 @@ fn dependencies_of_setuptools_come_from_the_files_it_names() {
         ]),
         ["DEP001 missing app.py:2", "DEP002 unused deps.txt:2"]
     );
-    assert_eq!(
-        findings(&[("pyproject.toml", &dynamic("")), app]),
-        Vec::<String>::new()
-    );
+    for unknown in [&dynamic(""), &hatch] {
+        let files = [("pyproject.toml", unknown.as_str()), app];
+        assert_eq!(findings(&files), Vec::<String>::new());
+        let warnings = String::from_utf8(run(&files).stderr).unwrap();
+        assert!(
+            warnings.contains("pyproject.toml: its dependencies are dynamic"),
+            "{warnings}"
+        );
+    }
 }
 
 #[test]
@@ -176,7 +187,7 @@ fn poetry_dependencies_add_nothing_to_the_ones_of_the_project() {
         findings(&[
             (
                 "pyproject.toml",
-                "[project]\nname = \"demo\"\ndependencies = [\"flask\"]\n\n[tool.poetry.dependencies]\npython = \"^3.12\"\nextra = { version = \"1\", source = \"x\" }\n\n[tool.poetry.group.dev.dependencies]\npytest = \"*\"\n",
+                "[project]\nname = \"demo\"\ndependencies = [\"flask\"]\n\n[tool.poetry.dependencies]\npython = \"^3.12\"\nextra = { version = \"1\", source = \"x\" }\n\n[tool.poetry.group.dev.dependencies]\npytest = \"*\"\n\n[tool.poetry.group.test.dependencies]\npytest = \"*\"\n",
             ),
             ("app.py", "import flask\nimport pytest\n"),
         ]),
