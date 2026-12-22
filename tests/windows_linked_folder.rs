@@ -64,10 +64,10 @@ fn python_excludes_hold_behind_a_junction() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let (real, link) = (dir.path().join("real"), dir.path().join("link"));
     project(&real);
-    _ = run(Command::new("cmd")
+    drop(run(Command::new("cmd")
         .args(["/d", "/c", "mklink", "/J"])
         .arg(&link)
-        .arg(&real));
+        .arg(&real)));
     only_the_app_is_formatted(&real, &link);
 }
 
