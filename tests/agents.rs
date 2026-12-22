@@ -168,13 +168,13 @@ fn init_agents_merges_and_is_idempotent() {
     let first = rasp(dir.path(), &["init", "--agents"], "");
     assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
     let printed = text(&first.stdout);
-    assert_eq!(printed.lines().count(), 6, "{printed}");
+    assert_eq!(printed.lines().count(), 8, "{printed}");
     assert!(
         printed
             .lines()
             .last()
             .unwrap()
-            .starts_with("Wrote 5 agent settings in "),
+            .starts_with("Wrote 7 agent settings in "),
         "{printed}"
     );
     assert!(
@@ -600,6 +600,13 @@ fn init_agents_all_writes_every_agent_config() {
             0o111,
             "executable"
         );
+    }
+    for folder in [".agents", ".claude", ".cline", ".opencode", ".qwen"] {
+        for skill in ["rasp", "rasp-config", "rasp-setup"] {
+            let file = format!("{folder}/skills/{skill}/SKILL.md");
+            assert!(dir.path().join(&file).is_file(), "{file}");
+            assert_eq!(text(&output.stdout).matches(&file).count(), 1, "{file}");
+        }
     }
     let zed = read(".zed/settings.json");
     assert_eq!(zed["theme"], "One Dark", "kept zed key");

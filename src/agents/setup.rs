@@ -88,6 +88,10 @@ struct Plan {
 }
 
 impl Plan {
+    fn has(&self, file: &str) -> bool {
+        self.edits.iter().any(|edit| edit.file == file)
+    }
+
     fn add(&mut self, root: &Path, part: Part) -> Result<()> {
         match part {
             Part::Json(mut settings) => {
@@ -113,7 +117,7 @@ impl Plan {
                 content,
                 executable,
             } => {
-                if root.join(&file).exists() {
+                if self.has(&file) || root.join(&file).exists() {
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: created"));
@@ -144,13 +148,16 @@ impl Plan {
                 self.edit(root, file, &text, edited)
             }
             Part::Owned { file, content, .. } => {
-                if !root.join(&file).exists() {
+                if self.has(&file) || !root.join(&file).exists() {
                     return Ok(());
                 }
                 if read_text(root, &file)?.replace("\r\n", "\n") != content {
-                    self.kept.push(format!(
+                    let kept = format!(
                         "{file}: kept, because it is not the file this version of rasp writes; delete it if you no longer want it"
-                    ));
+                    );
+                    if !self.kept.contains(&kept) {
+                        self.kept.push(kept);
+                    }
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: removed"));

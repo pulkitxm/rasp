@@ -6,6 +6,17 @@ use serde_json::{Value, json};
 use super::setup::Target;
 
 pub(super) const SKILL: &str = include_str!("../../plugin/skills/rasp/SKILL.md");
+const SKILLS: [(&str, &str); 3] = [
+    ("rasp", SKILL),
+    (
+        "rasp-config",
+        include_str!("../../plugin/skills/rasp-config/SKILL.md"),
+    ),
+    (
+        "rasp-setup",
+        include_str!("../../plugin/skills/rasp-setup/SKILL.md"),
+    ),
+];
 
 pub(super) enum Part {
     Json(Settings),
@@ -224,11 +235,15 @@ impl Hook {
     }
 }
 
+pub(super) fn of(target: Target) -> Vec<Part> {
+    settings(target).into_iter().chain(skills(target)).collect()
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one table lists what every agent gets"
 )]
-pub(super) fn of(target: Target) -> Vec<Part> {
+fn settings(target: Target) -> Vec<Part> {
     let grouped = |events: &[(&'static str, Option<&str>, &str)], agent: &str| {
         events
             .iter()
@@ -253,7 +268,6 @@ pub(super) fn of(target: Target) -> Vec<Part> {
                 ),
             )),
             Part::Json(Settings::server(".mcp.json", "mcpServers", server())),
-            skill(".claude"),
         ],
         Target::Codex => vec![
             Part::Json(Settings::hooks(
@@ -309,39 +323,33 @@ pub(super) fn of(target: Target) -> Vec<Part> {
                 ),
             )
         })],
-        Target::Qwen => vec![
-            Part::Json(Settings {
-                server: Some(("mcpServers", server())),
-                ..Settings::hooks(
-                    ".qwen/settings.json",
-                    false,
-                    grouped(
-                        &[
-                            ("PostToolUse", Some("write_file|edit"), "post-tool"),
-                            ("Stop", None, "stop"),
-                            ("SessionStart", None, "session-start"),
-                        ],
-                        "qwen",
-                    ),
-                )
-            }),
-            skill(".qwen"),
-        ],
-        Target::Opencode => vec![
-            Part::Json(Settings {
-                alternatives: &[
-                    "opencode.jsonc",
-                    ".opencode/opencode.json",
-                    ".opencode/opencode.jsonc",
-                ],
-                ..Settings::server(
-                    "opencode.json",
-                    "mcp",
-                    json!({ "type": "local", "command": ["rasp", "mcp"] }),
-                )
-            }),
-            skill(".opencode"),
-        ],
+        Target::Qwen => vec![Part::Json(Settings {
+            server: Some(("mcpServers", server())),
+            ..Settings::hooks(
+                ".qwen/settings.json",
+                false,
+                grouped(
+                    &[
+                        ("PostToolUse", Some("write_file|edit"), "post-tool"),
+                        ("Stop", None, "stop"),
+                        ("SessionStart", None, "session-start"),
+                    ],
+                    "qwen",
+                ),
+            )
+        })],
+        Target::Opencode => vec![Part::Json(Settings {
+            alternatives: &[
+                "opencode.jsonc",
+                ".opencode/opencode.json",
+                ".opencode/opencode.jsonc",
+            ],
+            ..Settings::server(
+                "opencode.json",
+                "mcp",
+                json!({ "type": "local", "command": ["rasp", "mcp"] }),
+            )
+        })],
         Target::Windsurf => vec![Part::Json(Settings::hooks(
             ".windsurf/hooks.json",
             false,
@@ -400,12 +408,24 @@ pub(super) fn of(target: Target) -> Vec<Part> {
     }
 }
 
-fn skill(folder: &str) -> Part {
-    Part::Owned {
-        file: format!("{folder}/skills/rasp/SKILL.md"),
-        content: SKILL.to_owned(),
-        executable: false,
-    }
+fn skills(target: Target) -> impl Iterator<Item = Part> {
+    let folder = match target {
+        Target::Claude => Some(".claude"),
+        Target::Codex | Target::Copilot | Target::Cursor | Target::Gemini | Target::Zed => {
+            Some(".agents")
+        }
+        Target::Cline => Some(".cline"),
+        Target::Opencode => Some(".opencode"),
+        Target::Qwen => Some(".qwen"),
+        Target::Windsurf | Target::All => None,
+    };
+    folder.into_iter().flat_map(|folder| {
+        SKILLS.map(|(name, content)| Part::Owned {
+            file: format!("{folder}/skills/{name}/SKILL.md"),
+            content: content.to_owned(),
+            executable: false,
+        })
+    })
 }
 
 pub(super) fn add_codex_server(
