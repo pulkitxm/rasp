@@ -6,7 +6,9 @@ use anyhow::{Context as _, Result, anyhow};
 use rasp_swift::format::config::{Configuration as FormatConfiguration, config_path};
 use rasp_swift::format::ignore::is_ignored;
 use rasp_swift::lint;
+use rasp_swift::lint::LintError;
 use rasp_swift::lint::config::Configuration;
+use rasp_swift::lint::config_file::CONFIG_FILE_NAME;
 use rasp_swift::lint::options::Severity as RuleSeverity;
 use rasp_swift::lint::project::Project;
 use rayon::prelude::*;
@@ -16,7 +18,7 @@ use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::engine::Unsaved;
 
-pub(crate) const SWIFTLINT_VERSION: &str = "0.65.1";
+pub(crate) use rasp_swift::lint::config::SWIFTLINT_VERSION;
 
 pub(crate) fn is_swift(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "swift")
@@ -108,7 +110,7 @@ fn for_each<T: Send>(
     root: &Path,
     project: &Project,
     files: &[PathBuf],
-    work: impl Fn(&Path, &str, &str, &Configuration) -> Result<T> + Sync,
+    work: impl Fn(&Path, &str, &str, &Configuration) -> Result<Read<T>> + Sync,
 ) -> Result<(Vec<T>, Vec<FileFailure>)> {
     let read = |file: &PathBuf| -> Result<Read<T>> {
         let relative = crate::engine::relative(root, file);
@@ -121,10 +123,10 @@ fn for_each<T: Send>(
         note_problems(&configuration);
         let text = match std::fs::read(file).map(String::from_utf8) {
             Ok(Ok(text)) => text,
-            Ok(Err(_)) => return Ok(failed(relative, "it is not valid UTF-8".to_owned())),
-            Err(error) => return Ok(failed(relative, error.to_string())),
+            Ok(Err(_)) => return Ok(failed_file(relative, "it is not valid UTF-8".to_owned())),
+            Err(error) => return Ok(failed_file(relative, error.to_string())),
         };
-        work(file, &relative, &text, &configuration).map(Read::Done)
+        work(file, &relative, &text, &configuration)
     };
     let results: Vec<Result<Read<T>>> =
         crate::fmt::on_large_stacks(|| files.par_iter().map(read).collect())?;
@@ -140,7 +142,7 @@ fn for_each<T: Send>(
     Ok((done, failures))
 }
 
-fn failed<T>(path: String, reason: String) -> Read<T> {
+fn failed_file<T>(path: String, reason: String) -> Read<T> {
     Read::Failed(FileFailure {
         tool: "swiftlint",
         path,
@@ -162,15 +164,15 @@ fn note_problems(configuration: &Configuration) {
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let (changed, _) = for_each(root, &open(root)?, files, |file, _, text, configuration| {
         let Ok(fixed) = lint::fix(file, text, configuration) else {
-            return Ok(false);
+            return Ok(Read::Skipped);
         };
         if fixed == text {
-            return Ok(false);
+            return Ok(Read::Skipped);
         }
         crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
-        Ok(true)
+        Ok(Read::Done(()))
     })?;
-    Ok(changed.into_iter().filter(|changed| *changed).count())
+    Ok(changed.len())
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
@@ -190,8 +192,27 @@ fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Lin
         project,
         files,
         |file, relative, text, configuration| {
-            Ok(match lint::lint(file, text, configuration) {
-                Ok(violations) => violations
+            let violations = match lint::lint(file, text, configuration) {
+                Ok(violations) => violations,
+                Err(LintError::InvalidSyntax(error)) => {
+                    return Ok(Read::Done(vec![finding(
+                        relative,
+                        "syntax_error",
+                        Severity::Error,
+                        (error.line, error.column),
+                        format!("this file was not linted: {}", error.message),
+                    )]));
+                }
+                Err(LintError::Unfinished(reason)) => {
+                    return Ok(failed_file(relative.to_owned(), reason));
+                }
+            };
+            let violations = match configuration.baseline() {
+                Some(baseline) => baseline.without_known(relative, text, violations),
+                None => violations,
+            };
+            Ok(Read::Done(
+                violations
                     .into_iter()
                     .map(|violation| {
                         finding(
@@ -210,19 +231,31 @@ fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Lin
                         )
                     })
                     .collect(),
-                Err(error) => vec![finding(
-                    relative,
-                    "syntax_error",
-                    Severity::Error,
-                    (error.line, error.column),
-                    format!("this file was not linted: {}", error.message),
-                )],
-            })
+            ))
         },
     )?;
-    let mut linted = Linted::from(found.into_iter().flatten().collect::<Vec<_>>());
+    let mut found: Vec<Found> = found.into_iter().flatten().collect();
+    found.extend(exceeded_threshold(project, &found));
+    let mut linted = Linted::from(found);
     linted.failed = failed;
     Ok(linted)
+}
+
+fn exceeded_threshold(project: &Project, found: &[Found]) -> Option<Found> {
+    let threshold = project.root_configuration().warning_threshold?;
+    let warnings = found
+        .iter()
+        .filter(|found| found.severity == Severity::Warn)
+        .count();
+    (warnings >= threshold).then(|| {
+        finding(
+            CONFIG_FILE_NAME,
+            "warning_threshold",
+            Severity::Error,
+            (1, 1),
+            format!("Number of warnings exceeded threshold of {threshold}."),
+        )
+    })
 }
 
 fn finding(

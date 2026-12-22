@@ -14,7 +14,7 @@ use crate::syntax::{
     TuplePatternSyntax, VariableDeclSyntax,
 };
 
-pub const RULE: Rule = Rule::warning("identifier_name", check);
+pub const RULE: Rule = Rule::warning("identifier_name", check).with_aliases(&["variable_name"]);
 
 const LIMITS: Limits = Limits {
     min: Levels {

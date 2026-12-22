@@ -3,6 +3,7 @@ use serde_yaml_ng::Value;
 
 use super::file::File;
 use super::kinds::{Kind, KindRange, kind_ranges};
+use super::loose::loose;
 use super::options::{Options, Severity};
 use super::report::Violation;
 
@@ -12,6 +13,7 @@ pub const CUSTOM_RULES: &str = "custom_rules";
 pub struct CustomRule {
     pub id: String,
     pattern: Regex,
+    loose: Option<regex::Regex>,
     capture_group: usize,
     message: String,
     severity: Severity,
@@ -44,8 +46,9 @@ impl CustomRule {
         let pattern = options
             .string("regex")
             .ok_or_else(|| format!("the custom rule {id} has no regex"))?;
+        let with_flags = |pattern: &str| format!("(?ms){pattern}");
         let compile = |pattern: &str| {
-            Regex::new(&format!("(?ms){pattern}"))
+            Regex::new(&with_flags(pattern))
                 .map_err(|error| format!("the custom rule {id} has an invalid regex: {error}"))
         };
         let list = |key: &str| -> Result<Vec<Regex>, String> {
@@ -71,6 +74,7 @@ impl CustomRule {
         Ok(Self {
             id: id.to_owned(),
             pattern: compile(pattern)?,
+            loose: loose(&with_flags(pattern)),
             capture_group: options.usize("capture_group").unwrap_or(0),
             message: options
                 .string("message")
@@ -96,23 +100,31 @@ impl CustomRule {
         !matches(&self.excluded) && (self.included.is_empty() || matches(&self.included))
     }
 
-    fn check(&self, file: &File<'_>, ranges: &[KindRange]) -> Vec<Violation> {
-        self.pattern
-            .captures_iter(file.source)
-            .map_while(Result::ok)
-            .filter_map(|captures| {
-                let whole = captures.get(0)?;
-                let group = captures.get(self.capture_group)?;
-                self.kinds
-                    .accept(ranges, whole.start(), whole.end())
-                    .then(|| Violation {
-                        rule: self.id.clone().into(),
-                        severity: self.severity,
-                        location: file.location(group.start()),
-                        reason: self.message.clone(),
-                    })
-            })
-            .collect()
+    fn check(&self, file: &File<'_>, ranges: &[KindRange]) -> Result<Vec<Violation>, String> {
+        let mut violations = Vec::new();
+        for captures in self.pattern.captures_iter(file.source) {
+            let captures = captures.map_err(|error| {
+                format!("the custom rule {} could not finish: {error}", self.id)
+            })?;
+            if let Some(whole) = captures.get(0)
+                && let Some(group) = captures.get(self.capture_group)
+                && self.kinds.accept(ranges, whole.start(), whole.end())
+            {
+                violations.push(Violation {
+                    rule: self.id.clone().into(),
+                    severity: self.severity,
+                    location: file.location(group.start()),
+                    reason: self.message.clone(),
+                });
+            }
+        }
+        Ok(violations)
+    }
+
+    fn may_match(&self, source: &str) -> bool {
+        self.loose
+            .as_ref()
+            .is_none_or(|loose| loose.is_match(source))
     }
 }
 
@@ -134,15 +146,19 @@ impl KindFilter {
 pub fn check<'r>(
     file: &File<'_>,
     rules: impl Iterator<Item = &'r CustomRule>,
-) -> Vec<(&'r CustomRule, Vec<Violation>)> {
+) -> Result<Vec<(&'r CustomRule, Vec<Violation>)>, String> {
     let path = file.path.to_string_lossy();
-    let rules: Vec<_> = rules.filter(|rule| rule.applies_to(&path)).collect();
-    if rules.is_empty() {
-        return Vec::new();
+    let (matching, silent): (Vec<_>, Vec<_>) = rules
+        .filter(|rule| rule.applies_to(&path))
+        .partition(|rule| rule.may_match(file.source));
+    let silent = silent.into_iter().map(|rule| Ok((rule, Vec::new())));
+    if matching.is_empty() {
+        return silent.collect();
     }
     let ranges = kind_ranges(file);
-    rules
+    matching
         .into_iter()
-        .map(|rule| (rule, rule.check(file, &ranges)))
+        .map(|rule| Ok((rule, rule.check(file, &ranges)?)))
+        .chain(silent)
         .collect()
 }

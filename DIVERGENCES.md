@@ -194,7 +194,7 @@ rasp prints the source. Real at-rules such as `@Media` still get small letters.
 
 ## Swift: case patterns keep their labels
 
-Two cases of an enum may have the same name and differ only in their labels. swift-format 6.4.4 has the rule `NoLabelsInCasePatterns`, which removes a label that repeats the name of its variable. Without the label the pattern matches the first case of that name. The Swift compiler accepts the result with a warning, and the program takes the wrong branch or stops.
+Two cases of an enum may have the same name and differ only in their labels. swift-format 6.4.4 has the rule `NoLabelsInCasePatterns`, which removes a label that repeats the name of its variable. Without the label the pattern matches the first case of that name. The Swift compiler accepts the result with a warning, and the program takes the wrong branch.
 
 With the source:
 
@@ -212,7 +212,7 @@ func name(_ shape: Shape) -> String {
 }
 ```
 
-swift-format prints `case .box(let x)` and `case .box(let y)`, and `name(.box(y: 1))` then ends the program with "unexpected enum case". For `case let .box(x: x)` it writes `case .box(x: let x)` on the first run and loses the label on the second.
+swift-format prints `case .box(let x)` and `case .box(let y)`, and `name(.box(y: 1))` then returns `x 1` instead of `y 1`. For `case let .box(x: x)` it writes `case .box(x: let x)` on the first run and loses the label on the second.
 
 rasp keeps every label, so one run is enough and the program stays the same.
 

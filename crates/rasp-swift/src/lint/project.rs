@@ -17,7 +17,9 @@ pub struct Project {
 
 impl Project {
     pub fn open(root: &Path) -> Result<Self, String> {
-        Self::new(root, root_configuration(root)?, true)
+        let mut configuration = root_configuration(root)?;
+        configuration.read_baseline(root);
+        Self::new(root, configuration, true)
     }
 
     pub fn with_configuration(root: &Path, configuration: Configuration) -> Result<Self, String> {

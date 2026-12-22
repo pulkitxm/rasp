@@ -8,7 +8,7 @@ mod doc_comment;
 mod dump;
 pub mod ignore;
 mod indentation;
-mod json5;
+pub mod json5;
 mod lengths;
 mod mask;
 mod printer;

@@ -1,6 +1,7 @@
 pub mod access;
 mod accessors;
 pub mod attributes;
+mod baseline;
 pub mod braces;
 pub mod calls;
 pub mod code_lines;
@@ -18,6 +19,7 @@ mod kinds;
 pub mod layout;
 #[cfg(test)]
 pub mod layout_testing;
+mod loose;
 #[cfg(test)]
 mod marked;
 pub mod modifiers;
@@ -54,11 +56,23 @@ use options::{Options, Reads, Severity};
 use report::{Edit, Report, Violation};
 use rules::{Rule, SUPERFLUOUS_DISABLE_COMMAND};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LintError {
+    InvalidSyntax(SyntaxError),
+    Unfinished(String),
+}
+
+impl From<SyntaxError> for LintError {
+    fn from(error: SyntaxError) -> Self {
+        Self::InvalidSyntax(error)
+    }
+}
+
 pub fn lint(
     path: &Path,
     source: &str,
     config: &Configuration,
-) -> Result<Vec<Violation>, SyntaxError> {
+) -> Result<Vec<Violation>, LintError> {
     let source = with_line_feeds(source);
     let mut found = Vec::new();
     with_file(path, &source, |file| {
@@ -82,14 +96,16 @@ pub fn lint(
             violations.retain(|violation| can_be_reported(&source, violation));
             keep(&rule.identifiers(), violations);
         }
-        for (rule, mut violations) in custom_rules::check(file, config.enabled_custom_rules()) {
+        for (rule, mut violations) in custom_rules::check(file, config.enabled_custom_rules())? {
             violations.retain(|violation| can_be_reported(&source, violation));
             keep(&[&rule.id, CUSTOM_RULES], violations);
         }
         if let Some(severity) = superfluous {
             found.extend(commands.unknown_rules(&config.custom_rule_ids(), severity));
         }
-    })?;
+        Ok(())
+    })?
+    .map_err(LintError::Unfinished)?;
     for violation in &mut found {
         violation.severity = config.reported_severity(violation.severity);
     }

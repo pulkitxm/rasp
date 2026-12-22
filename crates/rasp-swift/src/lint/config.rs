@@ -1,12 +1,25 @@
 use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
 
 use serde_yaml_ng::Value;
 
+use super::baseline::Baseline;
 use super::commands::ALL;
 use super::custom_rules::{CUSTOM_RULES, CustomRule};
 use super::options::{Options, Severity, strings};
 use super::reads_of;
 use super::rules::{RULE_IDS, RULES, Rule, is_known};
+
+pub const SWIFTLINT_VERSION: &str = "0.65.1";
+
+fn version_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Debug)]
 enum Selection {
@@ -29,6 +42,9 @@ pub struct Configuration {
     pub excluded: Vec<String>,
     pub parent_config: Option<String>,
     pub child_config: Option<String>,
+    pub warning_threshold: Option<usize>,
+    baseline_path: Option<String>,
+    baseline: Option<Arc<Baseline>>,
 }
 
 impl Default for Configuration {
@@ -47,6 +63,9 @@ impl Default for Configuration {
             excluded: Vec::new(),
             parent_config: None,
             child_config: None,
+            warning_threshold: None,
+            baseline_path: None,
+            baseline: None,
         }
     }
 }
@@ -85,6 +104,13 @@ impl Configuration {
             _ => return Err("the configuration is not a mapping".to_owned()),
         };
         let root = Options::new(value.clone());
+        if let Some(version) = mapping.get("swiftlint_version").and_then(version_text)
+            && version != SWIFTLINT_VERSION
+        {
+            return Err(format!(
+                "rasp follows SwiftLint {SWIFTLINT_VERSION} but configuration specified version {version}"
+            ));
+        }
         let list = |key: &str| root.strings(key).unwrap_or_default();
         let selection = match mapping.get("only_rules") {
             Some(only) => Selection::Only(strings(only).unwrap_or_default()),
@@ -113,6 +139,9 @@ impl Configuration {
             excluded: list("excluded"),
             parent_config: root.string("parent_config").map(str::to_owned),
             child_config: root.string("child_config").map(str::to_owned),
+            warning_threshold: root.usize("warning_threshold"),
+            baseline_path: root.string("baseline").map(str::to_owned),
+            baseline: None,
         })
     }
 
@@ -133,7 +162,26 @@ impl Configuration {
             excluded: self.excluded.clone(),
             parent_config: None,
             child_config: None,
+            warning_threshold: child.warning_threshold.or(self.warning_threshold),
+            baseline_path: child.baseline_path.or_else(|| self.baseline_path.clone()),
+            baseline: self.baseline.clone(),
         }
+    }
+
+    pub fn read_baseline(&mut self, root: &Path) {
+        let Some(path) = &self.baseline_path else {
+            return;
+        };
+        match Baseline::read(&root.join(path)) {
+            Ok(baseline) => self.baseline = Some(Arc::new(baseline)),
+            Err(error) => self.warnings.push(format!(
+                "cannot read the SwiftLint baseline {path}, so every finding is reported: {error}"
+            )),
+        }
+    }
+
+    pub fn baseline(&self) -> Option<&Baseline> {
+        self.baseline.as_deref()
     }
 
     pub fn enabled_rules(&self) -> impl Iterator<Item = &'static Rule> {

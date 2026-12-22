@@ -123,9 +123,9 @@ impl<'a> Command<'a> {
 
     fn end_of_previous_region(&self) -> Location {
         match self.range {
-            Some((start, _)) => Location {
+            Some((_, end)) => Location {
                 line: self.line,
-                character: (start > 0).then(|| start - 1),
+                character: Some(end - 1),
             },
             None => Location {
                 line: self.line.saturating_sub(1),

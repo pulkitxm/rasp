@@ -25,6 +25,8 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         }
         return;
     };
+    let header = format!("{header}\n");
+    let header = header.as_str();
     if let Some(Ok(Some(found))) = forbidden.map(|pattern| pattern.find(header)) {
         report.at(start + found.start(), REASON);
     }
@@ -84,6 +86,15 @@ mod tests {
         assert_marked(RULE, options, "\n↓// acb\n/* d */ c()");
         assert_marked(RULE, options, "// swiftlint:disable a.b\n↓// c\n");
         assert_marked(RULE, options, "/* d */ // a.b\nc()");
+    }
+
+    #[test]
+    fn a_header_ends_with_a_line_break() {
+        let options = "required_string: |\n  // a\n  // b\n";
+        assert_marked(RULE, options, "// a\n// b\nc()");
+        assert_marked(RULE, options, "// a\n// b");
+        assert_marked(RULE, options, "↓// a\n\n// b\nc()");
+        assert_marked(RULE, r"{required_pattern: '^/\* a \*/\n\z'}", "/* a */ c()");
     }
 
     #[test]

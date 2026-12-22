@@ -29,7 +29,7 @@ fn check_pattern<'a>(file: &File<'a>, pattern: PatternSyntax<'a>, report: &mut R
     let Some(call) = pattern
         .as_::<ExpressionPatternSyntax<'_>>()
         .and_then(|pattern| pattern.expression().as_::<FunctionCallExprSyntax<'_>>())
-        .filter(|call| has_empty_arguments(*call))
+        .filter(|call| is_implicit_member(*call) && has_empty_arguments(*call))
     else {
         return;
     };
@@ -50,12 +50,16 @@ fn check_pattern<'a>(file: &File<'a>, pattern: PatternSyntax<'a>, report: &mut R
     }
 }
 
+fn is_implicit_member(call: FunctionCallExprSyntax<'_>) -> bool {
+    call.called_expression()
+        .as_::<MemberAccessExprSyntax<'_>>()
+        .is_some_and(|member| member.base().is_none())
+}
+
 fn has_empty_arguments(call: FunctionCallExprSyntax<'_>) -> bool {
     call.called_expression()
         .as_::<MemberAccessExprSyntax<'_>>()
-        .is_some_and(|member| {
-            member.base().is_none() && member.decl_name().base_name().text() != "init"
-        })
+        .is_some_and(|member| member.decl_name().base_name().text() != "init")
         && call
             .arguments()
             .iter()
@@ -90,6 +94,16 @@ mod tests {
         let source = "if case .a(.b(_), .c (_, _), _) = x {}";
         assert_eq!(positions(RULE, "", source), [(1, Some(14))]);
         assert_eq!(fixed(RULE, "", source), "if case .a(.b, .c, _) = x {}");
+    }
+
+    #[test]
+    fn only_the_outer_case_has_to_leave_out_its_type() {
+        let source = "if case .a(B.c(_)) = x {}\nif case A.a(B.c(_)) = x {}";
+        assert_eq!(positions(RULE, "", source), [(1, Some(15))]);
+        assert_eq!(
+            fixed(RULE, "", source),
+            "if case .a(B.c) = x {}\nif case A.a(B.c(_)) = x {}"
+        );
     }
 
     #[test]
