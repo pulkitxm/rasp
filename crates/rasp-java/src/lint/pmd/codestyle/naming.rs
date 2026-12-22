@@ -1,6 +1,7 @@
 use crate::ast::{ClassKind, Data, Flags, Id, Variable};
 use crate::lint::pmd::report::{Kind, Span, report};
 use crate::lint::pmd::tree::{self, Role};
+use crate::lint::pmd::typing::declared_nodes;
 use crate::lint::pmd::utility::is_utility;
 use crate::lint::pmd::{File, Violation, testing};
 use crate::token::TokenKind;
@@ -58,6 +59,7 @@ fn check(
 }
 
 pub fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
+    let mut nodes = None;
     for (id, class) in tree::classes(file) {
         if class.name.is_empty() {
             continue;
@@ -74,7 +76,10 @@ pub fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
             if is_utility(file, id, class) {
                 kind = "utility class";
             }
-            if !tree::is_nested(file, id) && testing::is_test_class(file, id, class) {
+            if !tree::is_nested(file, id) && {
+                let nodes = nodes.get_or_insert_with(|| declared_nodes(file));
+                testing::is_test_class(file, nodes, id, class)
+            } {
                 pattern = TEST_CLASS;
             }
         }

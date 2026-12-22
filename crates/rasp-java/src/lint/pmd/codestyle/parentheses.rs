@@ -57,13 +57,16 @@ pub fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
 
 fn shortened(text: &str) -> String {
     let mut left = LONGEST - DOTS.len();
-    text.chars()
-        .take_while(|c| {
-            let fits = c.len_utf16() <= left;
-            left = if fits { left - c.len_utf16() } else { 0 };
-            fits
-        })
-        .collect()
+    let mut short = String::new();
+    for c in text.chars() {
+        if c.len_utf16() > left {
+            short.extend((left > 0).then_some('?'));
+            break;
+        }
+        left -= c.len_utf16();
+        short.push(c);
+    }
+    short
 }
 
 pub fn depth(file: &File<'_>, inner: Id) -> usize {

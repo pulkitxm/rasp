@@ -1,5 +1,6 @@
 use super::File;
 use super::tree::{self, Visibility};
+use super::types::ClassId;
 use super::typing::is_annotated;
 use crate::ast::{Class, Data, Flags, Id, Method};
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,7 +41,12 @@ fn is_junit3(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
         && class.extends.is_some_and(|ty| file.types().is_a(ty, CASE))
 }
 
-pub fn is_test_class(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
+pub fn is_test_class(
+    file: &File<'_>,
+    nodes: &BTreeMap<ClassId, Id>,
+    id: Id,
+    class: &Class<'_>,
+) -> bool {
     if is_junit3(file, id, class) {
         return true;
     }
@@ -49,7 +55,7 @@ pub fn is_test_class(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
     is_free
         && tree::is_regular_class(class)
         && !tree::explicit(file, id, Flags::ABSTRACT)
-        && lineage(file, id).into_iter().any(|class| {
+        && lineage(file, nodes, id).into_iter().any(|class| {
             class.members.iter().any(|member| match file.data(*member) {
                 Data::Method(method) => {
                     !method.constructor
@@ -63,11 +69,12 @@ pub fn is_test_class(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
         })
 }
 
-fn lineage<'f, 's>(file: &'f File<'s>, id: Id) -> Vec<&'f Class<'s>> {
+fn lineage<'f, 's>(
+    file: &'f File<'s>,
+    nodes: &BTreeMap<ClassId, Id>,
+    id: Id,
+) -> Vec<&'f Class<'s>> {
     let types = file.types();
-    let declared: BTreeMap<_, _> = tree::classes(file)
-        .filter_map(|(id, _)| Some((types.declared_class(id)?, id)))
-        .collect();
     let mut seen = BTreeSet::new();
     let mut found = Vec::new();
     let mut pending = vec![id];
@@ -77,7 +84,7 @@ fn lineage<'f, 's>(file: &'f File<'s>, id: Id) -> Vec<&'f Class<'s>> {
             let above = class.extends.iter().chain(&class.implements);
             pending.extend(above.filter_map(|ty| {
                 let class = types.class_of(types.type_of(*ty))?;
-                declared.get(&class).copied()
+                nodes.get(&class).copied()
             }));
         }
     }
