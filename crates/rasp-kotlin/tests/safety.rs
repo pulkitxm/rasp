@@ -67,16 +67,19 @@ fn an_invalid_indent_size_is_refused() {
 }
 
 #[test]
-fn a_changed_operator_and_a_changed_string_are_refused() {
-    let experimental = [("ktlint_experimental", "enabled")];
-    refused(
+fn an_operator_and_a_margin_at_the_start_of_a_line_are_kept() {
+    let config = config(&[("ktlint_experimental", "enabled")]);
+    for source in [
         "fun f(x: Int) =\n    when (x) {\n        1 -> a\n            || b\n        2 -> {\n            true\n        }\n        else -> false\n    }\n",
-        &experimental,
-    );
-    refused(
         "fun f(x: Int) =\n    when (x) {\n        1 -> \"\"\"\n            |line\n            \"\"\".trimIndent()\n        2 -> {\n            \"a\"\n        }\n        else -> \"b\"\n    }\n",
-        &experimental,
-    );
+    ] {
+        let bars = |text: &str| text.matches('|').count();
+        let once = format_once(source, "A.kt", &config).unwrap();
+        assert!(bars(&once) < bars(source), "{once}");
+        let kept = format(source, "A.kt", &config).unwrap();
+        assert_eq!(bars(&kept), bars(source), "{kept}");
+        assert_eq!(format(&kept, "A.kt", &config).unwrap(), kept);
+    }
 }
 
 #[test]

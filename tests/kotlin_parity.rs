@@ -483,7 +483,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
     let mut refused = 0;
     let mut settled = 0;
     let mut kept_bars = 0;
-    let bars = |text: &[u8]| text.iter().filter(|byte| **byte == b'|').count();
+    let bars = |text: &[u8]| String::from_utf8_lossy(text).matches('|').count();
     let mut wrong = Vec::new();
     for (index, rel) in files.iter().enumerate() {
         assert_eq!(read(&root, rel), got[index], "a second run changed {rel}");
@@ -502,7 +502,7 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
         }
     }
     assert!(wrong.is_empty(), "{} files differ: {wrong:#?}", wrong.len());
-    assert_eq!((refused, settled, kept_bars), (173, 81, 12), "{printed}");
+    assert_eq!((refused, settled, kept_bars), (176, 81, 12), "{printed}");
 }
 
 const TABLE_IN_WHEN: &str = r#"fun table(kind: Int) =
