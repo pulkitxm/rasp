@@ -40,6 +40,7 @@ pub mod literal_brace_layout;
 pub mod magic_comment;
 pub mod map_conversion;
 pub mod method_complexity;
+pub mod method_preference;
 pub mod min_branches_count;
 pub mod multiline_element;
 pub mod multiline_expression;

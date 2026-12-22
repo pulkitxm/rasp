@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use crate::ast::Node;
-use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::method_preference::preferred_methods;
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
@@ -16,7 +16,7 @@ pub static COP: CopDef = CopDef {
     autocorrect: true,
     make: |cx| {
         Box::new(CollectionMethods {
-            preferred: preferred_methods(cx),
+            preferred: preferred_methods(cx, DEFAULTS),
             accepting_symbol: cx.config.strings("MethodsAcceptingSymbol"),
         })
     },
@@ -30,25 +30,6 @@ const DEFAULTS: &[&str] = &[
 struct CollectionMethods {
     preferred: HashMap<String, String>,
     accepting_symbol: Vec<String>,
-}
-
-fn preferred_methods(cx: &Cx<'_>) -> HashMap<String, String> {
-    let pairs: Vec<_> = cx
-        .config
-        .map("PreferredMethods")
-        .into_iter()
-        .flat_map(|map| map.iter())
-        .filter(|(_, value)| value.truthy())
-        .map(|(key, value): (_, &Value)| (key.clone(), value.to_string()))
-        .collect();
-    let is_override = |name: &String| {
-        !DEFAULTS.contains(&name.as_str()) && pairs.iter().any(|(_, preferred)| preferred == name)
-    };
-    pairs
-        .iter()
-        .filter(|(name, _)| !is_override(name))
-        .cloned()
-        .collect()
 }
 
 impl CollectionMethods {
