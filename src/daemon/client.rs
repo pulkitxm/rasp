@@ -88,8 +88,9 @@ fn ask(request: &Request<'_>, top: &Path, stream: &UnixStream) -> Result<Reply<O
     wire::receive(stream, patience)
 }
 
-const INHERITED: [&str; 8] = [
+const INHERITED: [&str; 9] = [
     "HOME",
+    "LLVM_PROFILE_FILE",
     "PATH",
     "RASP_CACHE_DIR",
     "RASP_CACHE_MAX_SIZE",
@@ -175,24 +176,24 @@ fn query<T>(
 }
 
 pub(crate) fn stop(root: &Path) -> Stopped {
-    let mut stopped = Stopped::NoneRan;
-    for socket in place::top(root).map_or_else(Default::default, Place::every) {
-        if matches!(wire::connect(&socket), Line::Dead) {
-            continue;
+    let mut sockets = place::top(root).map_or_else(Default::default, Place::every);
+    sockets.retain(|socket| !matches!(wire::connect(socket), Line::Dead));
+    if sockets.is_empty() {
+        return Stopped::NoneRan;
+    }
+    std::thread::scope(|scope| {
+        for socket in &sockets {
+            drop(scope.spawn(|| query(socket, &Ask::Stop, |_| Some(()))));
         }
-        let deadline = Instant::now() + STOPPING;
-        _ = query(&socket, &Ask::Stop, |reply| {
-            matches!(reply, Reply::Stopping).then_some(())
-        });
-        while socket.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        if socket.exists() {
+    });
+    let deadline = Instant::now() + STOPPING;
+    while sockets.iter().any(|socket| socket.exists()) {
+        if Instant::now() >= deadline {
             return Stopped::StillRuns;
         }
-        stopped = Stopped::Ended;
+        std::thread::sleep(Duration::from_millis(5));
     }
-    stopped
+    Stopped::Ended
 }
 
 pub(super) fn status(json: bool) -> Result<ExitCode> {

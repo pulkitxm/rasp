@@ -1,5 +1,5 @@
 use std::ffi::OsStr;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -81,6 +81,10 @@ fn view() -> Option<impl std::fmt::Debug> {
 }
 
 #[cfg(not(target_os = "linux"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the Linux lookup, which can fail"
+)]
 fn view() -> Option<impl std::fmt::Debug> {
     Some((nix::unistd::getuid(), nix::unistd::getegid()))
 }
@@ -100,25 +104,20 @@ impl Place {
         })
     }
 
-    pub(super) fn holds(&self, lock: &File) -> bool {
-        let path = std::fs::symlink_metadata(&self.lock);
-        lock.metadata().is_ok_and(|held| {
-            path.is_ok_and(|path| (path.dev(), path.ino()) == (held.dev(), held.ino()))
-        })
-    }
-
     pub(super) fn sweep(&self, top: &Path) -> usize {
         let project = project(top);
         let mut alive = 0;
         for lock in entries("lock").filter(|path| *path != self.lock) {
-            let Ok(file) = File::open(&lock) else {
+            let Ok(file) = File::options().write(true).open(&lock) else {
                 continue;
             };
-            if file.try_lock().is_ok() {
-                drop(std::fs::remove_file(lock.with_extension("sock")));
-                drop(std::fs::remove_file(&lock));
-            } else if belongs(&lock, &project) {
-                alive += 1;
+            match file.try_lock() {
+                Ok(()) if same(&lock, &file) => {
+                    drop(std::fs::remove_file(lock.with_extension("sock")));
+                    drop(std::fs::remove_file(&lock));
+                }
+                Err(TryLockError::WouldBlock) if belongs(&lock, &project) => alive += 1,
+                Ok(()) | Err(_) => {}
             }
         }
         alive
@@ -140,6 +139,13 @@ fn entries(extension: &'static str) -> impl Iterator<Item = PathBuf> {
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(move |path| path.extension() == Some(OsStr::new(extension)))
+}
+
+pub(super) fn same(path: &Path, file: &File) -> bool {
+    let named = std::fs::symlink_metadata(path);
+    file.metadata().is_ok_and(|held| {
+        named.is_ok_and(|named| (named.dev(), named.ino()) == (held.dev(), held.ino()))
+    })
 }
 
 fn belongs(path: &Path, project: &str) -> bool {

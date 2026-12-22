@@ -65,7 +65,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "rasp daemon status",
-              text: "Print whether a daemon runs for this project, how many files it watches and how many runs it answered. Exits `0` when it runs and `1` when it does not.",
+              text: "Print whether a daemon runs for this project, how many files it watches and how many runs it answered. Exits `0` when it runs and `1` when it does not. Only a daemon that this command would use counts, so it says `not running` in a sandbox that sets `no_new_privs`.",
             },
             {
               flag: "rasp daemon status --json",

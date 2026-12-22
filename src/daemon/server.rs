@@ -198,9 +198,8 @@ impl Server {
             Ask::Status => wire::send(stream, &Reply::<()>::Status(self.status())),
             Ask::Stop => {
                 self.stopping.store(true, Ordering::SeqCst);
-                wire::send(stream, &Reply::<()>::Stopping)?;
                 self.tell(Event::Quit);
-                Ok(())
+                wire::send(stream, &Reply::<()>::Stopping)
             }
             Ask::Check {
                 job,
@@ -625,7 +624,7 @@ pub(super) fn serve() -> Result<ExitCode> {
         bail!("the project is on a file system without dependable times");
     }
     let lock = File::create(&place.lock)?;
-    if lock.try_lock().is_err() || !place.holds(&lock) {
+    if lock.try_lock().is_err() || !place::same(&place.lock, &lock) {
         return Ok(ExitCode::SUCCESS);
     }
     if place.sweep(&top) >= MOST_DAEMONS {

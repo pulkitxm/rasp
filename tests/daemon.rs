@@ -572,22 +572,27 @@ fn stop_says_when_a_daemon_does_not_react() {
 #[test]
 fn stop_does_not_wait_for_a_run_in_the_background() {
     let project = Project::new();
-    project.write("big.txt", &"some words here\n".repeat(600_000));
-    for name in 0..12 {
-        drop(std::fs::copy(
-            project.path("big.txt"),
-            project.path(&format!("big{name}.txt")),
-        ));
+    for name in 0..40 {
+        project.write(
+            &format!("big{name}.ts"),
+            &"export const a = 1;\n".repeat(45_000),
+        );
     }
+    let begun = Instant::now();
+    drop(project.cold(&["check"]));
+    let whole = begun.elapsed();
     drop(project.warm(&["check"]));
-    project.wait_for("it did not start", |status| !status.is_null());
+    project.wait_for("nothing was compared yet", |status| {
+        status["files"].as_u64().is_some_and(|files| files > 0)
+    });
+    assert_eq!(project.status()["answers"], 0);
     let begun = Instant::now();
     let stopped = project.warm(&["daemon", "stop"]);
     assert_eq!(
         stopped.stdout,
         "stopped the daemon of this project\nAsked the daemon in TIME\n"
     );
-    assert!(begun.elapsed() < Duration::from_secs(4));
+    assert!(begun.elapsed() < whole / 2, "{:?}", begun.elapsed());
     assert!(project.status().is_null());
 }
 
