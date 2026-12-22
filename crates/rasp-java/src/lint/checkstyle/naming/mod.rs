@@ -5,6 +5,7 @@ mod modifiers;
 mod names;
 mod units;
 
+pub(super) use distance::{Limits, distant_uses};
 pub(super) use members::overloads;
 
 use super::Rule;

@@ -2,6 +2,30 @@
 
 Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders.
 
+## YAML: indented front matter stays as written
+
+Prettier 3.10.3 removes the indent of the first line of the front matter, but not of the lines below it. A list whose items are indented then changes: the second item becomes part of the first one. rasp keeps front matter of several lines as written when its first line is indented.
+
+With the source:
+
+```text
+---
+ - first
+ - second
+---
+```
+
+Prettier prints the following, which is a list with the single item `first - second`:
+
+```text
+---
+- first
+  - second
+---
+```
+
+rasp prints the source.
+
 ## YAML: template values in double braces stay together
 
 Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
@@ -23,6 +47,31 @@ rasp prints:
 ```text
 replicas: {{ .Values.replicas }}
 ```
+
+## YAML: a text in front matter keeps its number of blank lines
+
+In YAML, the lines after `|+` or `>+` keep every blank line below them as part of the value. When such a text is the last entry of the front matter, or of a YAML block in a Vue file, Prettier 3.10.3 always prints exactly one blank line after it. A text without a blank line gains one, and a text with several loses all but one, so the value changes. rasp prints as many blank lines as the source has.
+
+With the source:
+
+```text
+---
+text: |+
+  a
+---
+```
+
+Prettier prints:
+
+```text
+---
+text: |+
+  a
+
+---
+```
+
+rasp prints the source as it is.
 
 ## Swift: the line after a shebang stays on its own line
 
@@ -414,6 +463,18 @@ into this, where the first comment has swallowed `#ifndef OP`:
 ```
 
 rasp formats none of these files.
+
+## Notebooks: integers keep every digit
+
+ruff 0.17.7 writes a notebook again from numbers of 64 bits, so an integer in a saved output or in the metadata that does not fit is rounded. rasp puts the digits back.
+
+With the source:
+
+```json
+{ "id": 123456789012345678901234567890 }
+```
+
+ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
 
 ## Markdown: an HTML block below a list stays outside of it
 

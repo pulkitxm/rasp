@@ -4,7 +4,11 @@ use crate::lint::{File, Finding};
 use crate::token::TokenKind;
 use std::collections::HashMap;
 
-const ALLOWED: usize = 3;
+pub struct Limits<'a> {
+    pub allowed: usize,
+    pub takes_final: bool,
+    pub ignores: &'a dyn Fn(&str) -> bool,
+}
 
 fn is_counted(file: &File<'_>, id: Id) -> bool {
     !matches!(file.data(id), Data::Variable(_) | Data::EmptyStatement)
@@ -136,6 +140,15 @@ impl<'f, 's> Statements<'f, 's> {
 }
 
 pub(super) fn usage_distance(file: &File<'_>, found: &mut Vec<Finding>) {
+    let limits = Limits {
+        allowed: 3,
+        takes_final: false,
+        ignores: &|_| false,
+    };
+    distant_uses(file, &limits, found);
+}
+
+pub fn distant_uses(file: &File<'_>, limits: &Limits<'_>, found: &mut Vec<Finding>) {
     let mut uses: HashMap<&str, Vec<u32>> = HashMap::new();
     for token in &file.lexed.tokens {
         if matches!(token.kind, TokenKind::Identifier | TokenKind::Underscore) {
@@ -147,7 +160,7 @@ pub(super) fn usage_distance(file: &File<'_>, found: &mut Vec<Finding>) {
         let (Data::Block { statements, .. } | Data::Case { statements, .. }) = &node.data else {
             continue;
         };
-        if statements.len() <= ALLOWED + 1 {
+        if statements.len() <= limits.allowed + 1 {
             continue;
         }
         let mut all = Statements::new(file, statements);
@@ -170,9 +183,10 @@ pub(super) fn usage_distance(file: &File<'_>, found: &mut Vec<Finding>) {
             let redeclared = matches!(file.data(*user_id),
                 Data::Variable(other) if file.offset_of(other.name) == Some(place));
             if redeclared
-                || all.counted[user] - all.counted[own] < ALLOWED
+                || all.counted[user] - all.counted[own] < limits.allowed
                 || opens_scope(file, *user_id)
-                || is_final(file, variable)
+                || (is_final(file, variable) && !limits.takes_final)
+                || (limits.ignores)(variable.name)
                 || all.sets_up_one_object(own, user)
             {
                 continue;

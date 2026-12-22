@@ -23,7 +23,7 @@ pub(crate) struct Declared {
 pub(crate) struct Prepared {
     pub(crate) config: String,
     pub(crate) source: PathBuf,
-    pub(crate) properties: Vec<(&'static str, String)>,
+    pub(crate) properties: Vec<String>,
     _dir: Option<tempfile::TempDir>,
 }
 
@@ -35,21 +35,6 @@ impl Prepared {
             properties: Vec::new(),
             _dir: None,
         }
-    }
-
-    pub(crate) fn known(&self) -> Vec<(&'static str, String)> {
-        let mut known = self.properties.clone();
-        if let Some(folder) = self.source.parent().filter(|_| self.source.is_file()) {
-            known.push(("config_loc", folder.display().to_string()));
-        }
-        known
-    }
-
-    pub(crate) fn expand(&self, text: String) -> String {
-        self.known().into_iter().fold(text, |text, (name, value)| {
-            let value = quick_xml::escape::escape(&value);
-            text.replace(&format!("${{{name}}}"), &value)
-        })
     }
 }
 
@@ -95,8 +80,8 @@ impl Declared {
     }
 }
 
-fn property(name: &'static str, value: &Path) -> (&'static str, String) {
-    (name, value.display().to_string())
+fn property(name: &str, value: &Path) -> String {
+    format!("-D{name}={}", value.display())
 }
 
 fn with_suppressions(config: &str, suppressions: &Path) -> Option<String> {
@@ -396,18 +381,7 @@ fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
 mod tests {
     use std::path::Path;
 
-    use super::{Prepared, from_root};
-
-    #[test]
-    fn known_properties_are_filled_in() {
-        let mut rules = Prepared::plain("no/rules.xml".to_owned());
-        rules.properties = vec![("checkstyle.header.file", "a&b/header.txt".to_owned())];
-        let text = "<a value=\"${checkstyle.header.file}\" default=\"c\"/> ${other}";
-        assert_eq!(
-            rules.expand(text.to_owned()),
-            "<a value=\"a&amp;b/header.txt\" default=\"c\"/> ${other}"
-        );
-    }
+    use super::from_root;
 
     #[test]
     fn a_path_written_after_the_root_is_joined_part_by_part() {

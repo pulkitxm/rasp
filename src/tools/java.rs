@@ -273,16 +273,7 @@ static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
         .expect("valid checkstyle pattern")
 });
 
-const GOOGLE: &str = "/google_checks.xml";
-
-const GOOGLE_SUPPRESSIONS: [&str; 2] = [
-    "checkstyle-suppressions.xml",
-    "checkstyle-xpath-suppressions.xml",
-];
-
-const QUICKSTART: &str = "rulesets/java/quickstart.xml";
-
-fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
+fn prepared(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let engine = options.engine;
     let (candidates, fallback): (&[&str], &str) = match engine {
         Engine::Checkstyle => (
@@ -314,30 +305,17 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     Ok(Prepared::plain(config))
 }
 
+const GOOGLE: &str = "/google_checks.xml";
+const GOOGLE_SUPPRESSIONS: [&str; 2] = [
+    "checkstyle-suppressions.xml",
+    "checkstyle-xpath-suppressions.xml",
+];
+const QUICKSTART: &str = "rulesets/java/quickstart.xml";
+
 fn google_suppressions(root: &Path) -> Option<&'static str> {
     GOOGLE_SUPPRESSIONS
         .into_iter()
         .find(|name| root.join(name).is_file())
-}
-
-fn is_built_in(root: &Path, engine: Engine, rules: &Prepared) -> bool {
-    match engine {
-        Engine::Checkstyle => {
-            rules.config == GOOGLE
-                && rules.properties.is_empty()
-                && google_suppressions(root).is_none()
-        }
-        Engine::Pmd => rules.config == QUICKSTART,
-    }
-}
-
-fn note(root: &Path, engine: Engine, rules: &Prepared, missing: &[String]) {
-    let name = if rules.config == GOOGLE {
-        google_suppressions(root).unwrap_or(GOOGLE).to_owned()
-    } else {
-        crate::engine::relative(root, &rules.source)
-    };
-    super::java_rules::note(engine, &name, missing);
 }
 
 enum Rules {
@@ -349,47 +327,76 @@ enum Rules {
 
 enum Choice {
     BuiltIn(Rules),
-    Official(Vec<String>),
+    Official {
+        prepared: Prepared,
+        missing: Vec<String>,
+    },
 }
 
-fn choose(root: &Path, engine: Engine, prepared: &Prepared) -> Choice {
-    if is_built_in(root, engine, prepared) {
-        return Choice::BuiltIn(match engine {
-            Engine::Checkstyle => Rules::Google,
-            Engine::Pmd => Rules::Quickstart,
-        });
-    }
-    let text = std::fs::read_to_string(&prepared.config).unwrap_or_default();
-    let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
-    let rules = match engine {
-        Engine::Checkstyle => checkstyle::project::Module::parse(&prepared.expand(text))
-            .ok_or_else(Vec::new)
-            .and_then(|rules| checkstyle::project::Config::with_files(&rules, &read))
-            .map(Rules::Checkstyle),
-        Engine::Pmd => pmd::project::Ruleset::parse(&text)
+fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
+    let prepared = prepared(root, options)?;
+    let rules = match (options.engine, prepared.config.as_str()) {
+        (Engine::Checkstyle, GOOGLE) if google_suppressions(root).is_some() => Err(Vec::new()),
+        (Engine::Checkstyle, GOOGLE) => Ok(Rules::Google),
+        (Engine::Pmd, QUICKSTART) => Ok(Rules::Quickstart),
+        (Engine::Checkstyle, _) => checkstyle_rules(root, &prepared).map(Rules::Checkstyle),
+        (Engine::Pmd, config) => std::fs::read_to_string(config)
+            .ok()
+            .and_then(|text| pmd::project::Ruleset::parse(&text))
             .ok_or_else(Vec::new)
             .and_then(|rules| pmd::project::Config::new(&rules))
             .map(Rules::Pmd),
     };
-    rules.map_or_else(Choice::Official, Choice::BuiltIn)
-}
-
-pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
-    rules(root, options).map_or(true, |rules| {
-        matches!(choose(root, options.engine, &rules), Choice::Official(_))
+    Ok(match rules {
+        Ok(rules) => Choice::BuiltIn(rules),
+        Err(missing) => Choice::Official { prepared, missing },
     })
 }
 
+fn checkstyle_rules(
+    root: &Path,
+    prepared: &Prepared,
+) -> Result<checkstyle::project::Config, Vec<String>> {
+    let folder = prepared.source.parent().unwrap_or(root);
+    let text = std::fs::read_to_string(&prepared.config).unwrap_or_default();
+    let value = |name: &str| {
+        if name == "config_loc" {
+            return Some(folder.to_string_lossy().into_owned());
+        }
+        let mut properties = prepared.properties.iter();
+        properties.find_map(|property| {
+            let (known, value) = property.strip_prefix("-D")?.split_once('=')?;
+            (known == name).then(|| value.to_owned())
+        })
+    };
+    let read = |name: &str| {
+        let places = [root.join(name), folder.join(name)];
+        places
+            .iter()
+            .find_map(|place| std::fs::read_to_string(place).ok())
+    };
+    let rules = checkstyle::project::Module::parse_with(&text, &value).ok_or_else(Vec::new)?;
+    checkstyle::project::Config::with_files(&rules, &read)
+}
+
+pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
+    !matches!(choose(root, options), Ok(Choice::BuiltIn(_)))
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
-    let rules = rules(root, options)?;
-    let missing = match choose(root, options.engine, &rules) {
+    let (rules, missing) = match choose(root, options)? {
         Choice::BuiltIn(rules) => return built_in(root, files, &rules),
-        Choice::Official(missing) => missing,
+        Choice::Official { prepared, missing } => (prepared, missing),
     };
     if super::kotlin::java().is_none() {
         return Ok(Linted::default());
     }
-    note(root, options.engine, &rules, &missing);
+    let name = if rules.config == GOOGLE {
+        google_suppressions(root).unwrap_or(GOOGLE).to_owned()
+    } else {
+        crate::engine::relative(root, &rules.source)
+    };
+    super::java_rules::note(options.engine, &name, &missing);
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
         .map(|chunk| {
@@ -402,9 +409,78 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     match options.engine {
         Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
         Engine::Pmd => run_chunks(&chunks, |sources| {
-            run_pmd(root, sources, &rules.config).map(Linted::from)
+            pmd(root, sources, &rules.config).map(Linted::from)
         }),
     }
+}
+
+fn run_chunks(
+    chunks: &[Vec<String>],
+    run: impl Fn(&[String]) -> Result<Linted> + Sync,
+) -> Result<Linted> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| run(sources));
+    let mut linted = Linted::default();
+    for run in runs {
+        let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
+        linted.found.extend(run.found);
+        linted.failed.extend(run.failed);
+    }
+    Ok(linted)
+}
+
+fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
+    let failed = match run_chunks(chunks, |sources| checkstyle(root, sources, &rules)) {
+        Ok(linted) => return Ok(linted),
+        Err(error) => error,
+    };
+    let config = PathBuf::from(&rules.config);
+    if !config.is_file() {
+        return Err(failed);
+    }
+    let folder = rules.source.parent().unwrap_or(root);
+    let adapted =
+        checkstyle_compat::adapt(&config, folder, |config| load_error(root, config, &rules))?;
+    let Some(adapted) = adapted else {
+        return Err(failed);
+    };
+    rules.config = adapted.config.to_string_lossy().into_owned();
+    let path = crate::engine::relative(root, &rules.source);
+    let mut linted = run_chunks(chunks, |sources| checkstyle(root, sources, &rules))?;
+    linted.found.extend(
+        adapted
+            .left_out
+            .iter()
+            .map(|left_out| left_out_finding(&path, left_out)),
+    );
+    Ok(linted)
+}
+
+fn left_out_finding(path: &str, left_out: &LeftOut) -> Found {
+    Found {
+        rule: "checkstyle/config".to_owned(),
+        severity: Severity::Warn,
+        path: path.to_owned(),
+        line: left_out.line,
+        column: 1,
+        end_line: left_out.line,
+        end_column: 1,
+        message: left_out.message.clone(),
+        fixes: Vec::new(),
+    }
+}
+
+fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<String>> {
+    let dir = tempfile::tempdir()?;
+    let probe = dir.path().join("Probe.java");
+    std::fs::write(&probe, "class Probe {}\n")?;
+    let output = run_checkstyle(root, &[probe.to_string_lossy().into_owned()], config, rules)?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if stdout.contains("Audit done.") {
+        return Ok(None);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Ok(Some(format!("{stdout}\n{stderr}")))
 }
 
 fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
@@ -422,7 +498,7 @@ fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
             })
             .collect()
     })?;
-    let mut linted = Linted::default();
+    let mut linted = Linted::from(Vec::new());
     for (file, run) in files.iter().zip(runs) {
         let reason = match run {
             Ok(Ok(found)) => {
@@ -537,76 +613,7 @@ const fn pmd_severity(priority: u8) -> Severity {
     }
 }
 
-fn run_chunks(
-    chunks: &[Vec<String>],
-    run: impl Fn(&[String]) -> Result<Linted> + Sync,
-) -> Result<Linted> {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| run(sources));
-    let mut linted = Linted::default();
-    for run in runs {
-        let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
-        linted.found.extend(run.found);
-        linted.failed.extend(run.failed);
-    }
-    Ok(linted)
-}
-
-fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
-    let failed = match run_chunks(chunks, |sources| checkstyle_files(root, sources, &rules)) {
-        Ok(linted) => return Ok(linted),
-        Err(error) => error,
-    };
-    let config = PathBuf::from(&rules.config);
-    if !config.is_file() {
-        return Err(failed);
-    }
-    let folder = rules.source.parent().unwrap_or(root);
-    let adapted =
-        checkstyle_compat::adapt(&config, folder, |config| load_error(root, config, &rules))?;
-    let Some(adapted) = adapted else {
-        return Err(failed);
-    };
-    rules.config = adapted.config.to_string_lossy().into_owned();
-    let path = crate::engine::relative(root, &rules.source);
-    let mut linted = run_chunks(chunks, |sources| checkstyle_files(root, sources, &rules))?;
-    linted.found.extend(
-        adapted
-            .left_out
-            .iter()
-            .map(|left_out| left_out_finding(&path, left_out)),
-    );
-    Ok(linted)
-}
-
-fn left_out_finding(path: &str, left_out: &LeftOut) -> Found {
-    Found {
-        rule: "checkstyle/config".to_owned(),
-        severity: Severity::Warn,
-        path: path.to_owned(),
-        line: left_out.line,
-        column: 1,
-        end_line: left_out.line,
-        end_column: 1,
-        message: left_out.message.clone(),
-        fixes: Vec::new(),
-    }
-}
-
-fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<String>> {
-    let dir = tempfile::tempdir()?;
-    let probe = dir.path().join("Probe.java");
-    std::fs::write(&probe, "class Probe {}\n")?;
-    let output = run_checkstyle(root, &[probe.to_string_lossy().into_owned()], config, rules)?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if stdout.contains("Audit done.") {
-        return Ok(None);
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    Ok(Some(format!("{stdout}\n{stderr}")))
-}
-
-fn checkstyle_files(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linted> {
+fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linted> {
     let mut linted = Linted::default();
     let mut rest = sources;
     loop {
@@ -657,10 +664,10 @@ fn run_checkstyle(
     config: &Path,
     rules: &Prepared,
 ) -> Result<Output> {
-    let properties = rules.known().into_iter();
-    let mut args: Vec<String> = properties
-        .map(|(name, value)| format!("-D{name}={value}"))
-        .collect();
+    let mut args = rules.properties.clone();
+    if let Some(folder) = rules.source.parent().filter(|_| rules.source.is_file()) {
+        args.push(format!("-Dconfig_loc={}", folder.display()));
+    }
     args.extend([
         "-jar".to_owned(),
         CHECKSTYLE.binary()?.to_string_lossy().into_owned(),
@@ -722,7 +729,7 @@ fn checkstyle_until_stopped(
     Ok((found, stopped))
 }
 
-fn run_pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
+fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
     let lib = PMD
         .binary()?
         .parent()
