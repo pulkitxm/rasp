@@ -1,7 +1,7 @@
 use super::checker::{Checker, Parent, Place, Task, is_skipped, merged};
 use super::levels::{Levels, STEP, WRAP};
 use crate::ast::{Class, ClassKind, Data, Id, Method};
-use crate::token::{Keyword, TokenKind};
+use crate::token::{Keyword, Token, TokenKind};
 use std::rc::Rc;
 
 impl Checker<'_, '_> {
@@ -69,13 +69,14 @@ impl Checker<'_, '_> {
         if let Some(body) = body
             && let Data::Class(class) = self.file.data(*body)
         {
-            let mut inner = levels.plus(STEP);
-            if self
+            let own_line = self
                 .left_brace(*body)
-                .is_some_and(|open| self.is_first(open))
-            {
-                inner = inner.union(&levels.plus(WRAP));
-            }
+                .is_some_and(|open| self.is_first(open));
+            let inner = if own_line {
+                Levels::one(levels.min() + STEP).with(levels.min() + WRAP)
+            } else {
+                levels.plus(STEP)
+            };
             self.members(&class.members, &inner);
         }
     }
@@ -111,18 +112,26 @@ impl Checker<'_, '_> {
             .collect()
     }
 
-    pub fn wrap_start(&self, id: Id, modifiers: Id) -> u32 {
+    pub fn wrap_tokens(&self, id: Id, modifiers: Id, to: u32) -> Vec<Token> {
         let start = self.start(id);
         let from = self.after_annotations(id, modifiers);
-        let end = self.end(modifiers);
-        if from != start && from < end {
-            self.file.previous(end).map_or(from, |token| token.start)
-        } else {
-            from
+        let Data::Modifiers { annotations, .. } = self.file.data(modifiers) else {
+            return Vec::new();
+        };
+        if from == start {
+            return self.first_tokens(start, to);
         }
+        let end = self.end(modifiers);
+        let mixed = annotations.iter().any(|id| self.start(*id) > from);
+        let last = self.file.previous(from).map_or(start, |token| token.start);
+        self.first_tokens(last, to)
+            .into_iter()
+            .skip(1)
+            .filter(|token| !mixed || token.start >= end)
+            .collect()
     }
 
-    fn next_token(&self, at: u32) -> u32 {
+    pub fn next_token(&self, at: u32) -> u32 {
         self.file.next(at).map_or(at, |token| token.start)
     }
 
@@ -224,19 +233,21 @@ impl Checker<'_, '_> {
         let Some(open) = self.left_brace(id) else {
             return;
         };
-        let mut from = self.after_annotations(id, class.modifiers);
+        let from = self.after_annotations(id, class.modifiers);
         let modifiers = self.end(class.modifiers);
         if from != start && from < modifiers {
             self.exact_first(from, levels);
             for token in self.modifier_lines(from, class.modifiers) {
                 self.exact(token, levels);
             }
-            from = self
-                .file
-                .previous(modifiers)
-                .map_or(from, |token| token.start);
         }
-        self.wrapped_from(self.line_column(start), from, open, &[], WRAP);
+        let close = self.record_paren(class, from, open);
+        if let Some((open, close)) = close {
+            self.close_paren(open, close, levels);
+        }
+        let skip: Vec<(u32, u32)> = close.iter().map(|(_, at)| (*at, at + 1)).collect();
+        let tokens = self.wrap_tokens(id, class.modifiers, open);
+        self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
         self.body(id, class, open, levels);
     }
 
@@ -320,8 +331,8 @@ impl Checker<'_, '_> {
         };
         let close = open.and_then(|open| self.matching(open, end));
         let header = close.unwrap_or(end);
-        let head = self.wrap_start(id, method.modifiers);
-        self.wrapped_from(base, head, header, &self.brace_marks(from, header), WRAP);
+        let tokens = self.wrap_tokens(id, method.modifiers, header);
+        self.wrapped_tokens(base, &tokens, &self.brace_marks(from, header), WRAP);
         if let (Some(open), Some(close), Some(_)) = (open, close, method.body) {
             self.close_paren(open, close, levels);
         }
@@ -345,6 +356,14 @@ impl Checker<'_, '_> {
             let inner = self.braces(open, close, levels);
             self.block_children(body, open, close, &inner, false);
         }
+    }
+
+    fn record_paren(&self, class: &Class<'_>, from: u32, to: u32) -> Option<(u32, u32)> {
+        if class.kind != ClassKind::Record {
+            return None;
+        }
+        let open = self.parameters_start(from, to)?;
+        Some((open, self.matching(open, to)?))
     }
 
     fn brace_marks(&self, from: u32, end: u32) -> Vec<(u32, u32)> {
@@ -415,12 +434,9 @@ impl Checker<'_, '_> {
         let name = self.variable_name(id);
         let previous = self.file.previous(name);
         let later = previous.filter(|token| token.kind == TokenKind::Comma && token.start > start);
-        let from = if let Some(comma) = later {
-            comma.start
-        } else {
+        if later.is_none() {
             self.annotations(variable.modifiers, Some(WRAP));
-            self.wrap_start(id, variable.modifiers)
-        };
+        }
         let skip = variable.init.map_or_else(Vec::new, |init| {
             if let Data::NewArray { .. } = self.file.data(init) {
                 let mut skip = self.array_ranges(init);
@@ -435,7 +451,11 @@ impl Checker<'_, '_> {
             .previous(self.end(id))
             .filter(|token| token.kind == TokenKind::Semicolon)
             .map_or(self.end(id), |token| token.start);
-        self.wrapped_from(self.line_column(start), from, end, &skip, WRAP);
+        let tokens = match later {
+            Some(comma) => self.first_tokens(comma.start, end),
+            None => self.wrap_tokens(id, variable.modifiers, end),
+        };
+        self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
         if let Some(init) = variable.init {
             let parent = self.parent(name, levels);
             self.nested(init, &parent, Place::Result { switches: true });
