@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use super::lint_cache::{Dependency, Linted};
 use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::{Found, run_tool_with};
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub(crate) enum Setting {
@@ -288,9 +288,17 @@ pub(crate) fn lint(
     if track {
         base.push("--verbose".to_owned());
     }
+    let roots = crate::schema::fetch::root_file()?;
+    let settings: Vec<_> = roots
+        .iter()
+        .map(|file| ("SSL_CERT_FILE", file.path()))
+        .collect();
     let mut found = Vec::new();
     let mut headings = HashMap::new();
     let mut targets: BTreeMap<String, BTreeSet<(PathBuf, bool)>> = BTreeMap::new();
+    let reports = tempfile::tempdir()?;
+    let written = reports.path().join("report.json");
+    base.push(format!("--output={}", written.display()));
     for chunk in files.chunks(256) {
         let mut args = base.clone();
         args.extend(
@@ -298,16 +306,21 @@ pub(crate) fn lint(
                 .iter()
                 .map(|p| globset::escape(&crate::engine::relative(root, p))),
         );
-        let output = run_tool(
+        let output = run_tool_with(
             &LYCHEE,
             &args,
+            &settings,
             None,
             Some(root),
             crate::child::Limits::per_file(chunk.len()),
         )?;
-        let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
+        let report = std::fs::read(&written)
+            .ok()
+            .and_then(|json| serde_json::from_slice::<Report>(&json).ok());
+        let Some(report) = report else {
             bail!("lychee failed: {}", super::reason(&output));
         };
+        std::fs::remove_file(&written)?;
         for (input, entries) in report.success_map.iter().chain(&report.error_map) {
             let checked = targets
                 .entry(crate::engine::relative(root, &root.join(input)))
