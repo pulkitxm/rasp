@@ -1224,6 +1224,7 @@ Berlin
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
 
+
 ## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
 
 actionlint 1.7.12 gives these steps to pyflakes when it is installed and skips them otherwise, so its findings depend on the machine. rasp always checks them, with the Pyflakes rules that `rasp lint` uses for `.py` files. The finding names the rule and the place in the script:
