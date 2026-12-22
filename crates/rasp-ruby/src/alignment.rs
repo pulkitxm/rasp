@@ -1,7 +1,9 @@
+use std::borrow::Cow;
+
 use crate::ast::{LocKey, Node};
 use crate::cop::Cx;
 use crate::rewriter::{Corrector, Ranged};
-use crate::source::{Range, RubyStr};
+use crate::source::{Range, RubyStr, is_space};
 use crate::util::{display_column, is_blank, is_within, signed, spaces};
 
 #[derive(Clone, Copy, Debug)]
@@ -47,6 +49,11 @@ impl<'a> Cx<'a> {
     }
 
     #[must_use]
+    pub fn is_fixed_indentation(&self, cop: &str) -> bool {
+        self.all.for_enabled_cop(cop).str("EnforcedStyle") == Some("with_fixed_indentation")
+    }
+
+    #[must_use]
     pub fn indentation(&self, node: Node<'a>) -> String {
         spaces(node.column() + self.indentation_width())
     }
@@ -61,6 +68,18 @@ impl<'a> Cx<'a> {
                 .unwrap_or(120)
         })
     }
+}
+
+#[must_use]
+pub fn line_prefix(range: Range<'_>) -> Range<'_> {
+    range
+        .src
+        .range(range.src.line_start(range.line()), range.begin_pos())
+}
+
+#[must_use]
+pub fn leading_whitespace(line: &str) -> &str {
+    &line[..line.len() - line.trim_start_matches(is_space).len()]
 }
 
 pub fn bad_alignments<'a, T: Ranged<'a> + Copy>(
@@ -100,7 +119,7 @@ pub fn check_alignment<'a>(cx: &Cx<'a>, items: &[Node<'a>], base: Base, message:
     });
 }
 
-fn string_ranges<'a>(node: Node<'a>) -> Vec<Range<'a>> {
+pub(crate) fn string_ranges<'a>(node: Node<'a>) -> Vec<Range<'a>> {
     node.each_node()
         .filter(|n| n.is_any_str())
         .filter_map(|n| {
@@ -130,8 +149,8 @@ pub fn correct_with_tabs<'a>(
     tab_indentation: bool,
 ) {
     let (range, taboo) = match target.into() {
-        Target::Node(node) => (node.range(), string_ranges(node)),
-        Target::Range(range) => (range, cx.root.map(string_ranges).unwrap_or_default()),
+        Target::Node(node) => (node.range(), Cow::Owned(string_ranges(node))),
+        Target::Range(range) => (range, Cow::Borrowed(cx.string_ranges())),
     };
     if cx
         .comments
@@ -226,9 +245,7 @@ pub fn align_end<'a>(
     let Some(end) = node.loc_end() else {
         return;
     };
-    let whitespace = end
-        .src
-        .range(end.begin_pos() - end.column(), end.begin_pos());
+    let whitespace = line_prefix(end);
     let column = align_to.map_or(0, Range::column);
     let indentation = if cx.is_using_tabs() { "\t" } else { " " }.repeat(column);
     if whitespace.source().strip_ws().is_empty() {

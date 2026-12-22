@@ -1,6 +1,7 @@
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
+use crate::alignment::string_ranges;
 use crate::ast::{Node, Tree};
 use crate::kind::Kind;
 use crate::rewriter::Ranged;
@@ -129,6 +130,7 @@ pub struct SourceFile<'a> {
     associated: OnceCell<HashMap<u32, Vec<usize>>>,
     lexed: OnceCell<Vec<Token>>,
     variables: OnceCell<Variables<'a>>,
+    string_ranges: OnceCell<Vec<Range<'a>>>,
 }
 
 crate::regexes! {
@@ -175,6 +177,7 @@ impl<'a> SourceFile<'a> {
             associated: OnceCell::new(),
             lexed: OnceCell::new(),
             variables: OnceCell::new(),
+            string_ranges: OnceCell::new(),
         }
     }
 
@@ -234,6 +237,11 @@ impl<'a> SourceFile<'a> {
     #[must_use]
     pub fn line_indentation(&self, line: usize) -> usize {
         self.line(line).indentation()
+    }
+
+    pub(crate) fn string_ranges(&self) -> &[Range<'a>] {
+        self.string_ranges
+            .get_or_init(|| self.root.map(string_ranges).unwrap_or_default())
     }
 
     fn first_token_index(&self, range: Range<'a>) -> usize {

@@ -1,7 +1,7 @@
 use crate::alignment::{Base, check_alignment};
 use crate::ast::Node;
-use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::hash_alignment_styles::is_separator_enforced;
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
@@ -12,15 +12,6 @@ pub static COP: CopDef = CopDef {
 };
 
 struct ArgumentAlignment;
-
-fn is_separator_enforced(cx: &Cx<'_>) -> bool {
-    let config = cx.all.for_enabled_cop("Layout/HashAlignment");
-    ["EnforcedColonStyle", "EnforcedHashRocketStyle"]
-        .iter()
-        .filter_map(|key| config.get(key))
-        .flat_map(Value::strings)
-        .any(|style| style == "separator")
-}
 
 fn is_braceless_hash(node: Node<'_>) -> bool {
     node.is(Kind::Hash) && !node.is_braces()

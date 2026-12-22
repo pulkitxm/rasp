@@ -1,4 +1,5 @@
 use std::fmt;
+use std::hash::{Hash, Hasher};
 
 use crate::kind::Kind;
 use crate::source::{Range, Source};
@@ -216,6 +217,22 @@ impl PartialEq for Node<'_> {
                     .children()
                     .zip(other.children())
                     .all(|(left, right)| left == right))
+    }
+}
+
+impl Eq for Node<'_> {}
+
+impl Hash for Node<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.kind().hash(state);
+        for child in self.children() {
+            match child {
+                Child::Node(node) => node.hash(state),
+                Child::Sym(text) => text.hash(state),
+                Child::Str(bytes) => bytes.hash(state),
+                Child::Int(_) | Child::Float(_) | Child::None => {}
+            }
+        }
     }
 }
 

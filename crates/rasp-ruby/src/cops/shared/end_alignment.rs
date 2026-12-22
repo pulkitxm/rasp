@@ -2,7 +2,7 @@ use crate::ast::Node;
 use crate::cop::Cx;
 use crate::rewriter::Corrector;
 use crate::source::{Range, RubyStr, is_space};
-use crate::util::column_offset_between;
+use crate::util::{column_offset_between, extract_rhs};
 
 #[must_use]
 pub fn start_line_range(node: Node<'_>) -> Range<'_> {
@@ -44,4 +44,20 @@ pub fn check_end_kw_alignment<'a>(
         range.column()
     );
     cx.add(end, message, |corrector| fix(corrector, style));
+}
+
+#[must_use]
+pub fn assignment_base<'a>(cx: &Cx<'a>, node: Node<'a>) -> Option<(Node<'a>, Node<'a>)> {
+    let rhs = extract_rhs(node)?.first_part_of_call_chain()?;
+    let style = cx
+        .all
+        .for_cop("Layout/EndAlignment")
+        .str("EnforcedStyleAlignWith")
+        .unwrap_or("keyword");
+    let base = if is_variable_alignment(node.range(), rhs, style) {
+        node
+    } else {
+        rhs
+    };
+    Some((rhs, base))
 }
