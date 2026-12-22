@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::ast::{Kind, NO_OFFSET, Node, Point, Position};
 
@@ -7,7 +7,7 @@ pub const MAX_DEPTH: usize = 64;
 pub struct Parser<'s> {
     pub source: &'s str,
     line_starts: Vec<usize>,
-    pub offsets: HashMap<usize, usize>,
+    pub offsets: BTreeMap<usize, usize>,
     pub in_block: bool,
     pub in_link: bool,
     pub at_start: bool,
@@ -30,7 +30,7 @@ impl<'s> Parser<'s> {
         Self {
             source,
             line_starts,
-            offsets: HashMap::new(),
+            offsets: BTreeMap::new(),
             in_block: false,
             in_link: false,
             at_start: true,

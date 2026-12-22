@@ -6,6 +6,7 @@ use crate::options::{MarkdownFormatOptions, ProseWrap};
 
 use super::{
     ast::{Kind, Node, ReferenceKind, WordKind},
+    blocks::ignores_next,
     chars::at,
     entity::decode_escaped,
     path::Path,
@@ -152,10 +153,8 @@ fn escape_word(value: &str) -> String {
             after
         } else if is_punctuation(c) && run(index + 1) > 0 {
             1 + run(index + 1)
-        } else if c == '_' && chars.get(index + 1).is_none_or(|next| is_punctuation(*next)) {
-            1
         } else {
-            0
+            usize::from(c == '_' && chars.get(index + 1).is_none_or(|next| is_punctuation(*next)))
         };
         for c in &chars[index..index + len.max(1)] {
             if len > 0 && *c == '_' {
@@ -286,7 +285,7 @@ fn backticks(code: &str) -> usize {
             run = 0;
         }
     }
-    (1..).find(|size| !runs.contains(size)).unwrap_or(1)
+    (1..=runs.len() + 1).find(|size| !runs.contains(size)).unwrap_or(1)
 }
 
 fn image_alt<'n>(alt: &'n str, raw: &'n str) -> &'n str {
@@ -333,7 +332,12 @@ impl Phrasing<'_> {
 
     pub fn children(&mut self, path: &Path<'_>) {
         for child in path.children() {
-            self.node(&child);
+            if child.previous().is_some_and(ignores_next) {
+                let raw = self.raw(&child).to_string();
+                self.lines(&raw, &Piece::Literal);
+            } else {
+                self.node(&child);
+            }
         }
     }
 
@@ -517,7 +521,14 @@ impl Phrasing<'_> {
                 }
             }
             Kind::Liquid(value) => self.lines(value, &Piece::Break),
-            Kind::EsComment(value) => self.text(&format!("{{/* {value} */}}")),
+            Kind::EsComment(value) => {
+                let raw = self.raw(path).to_string();
+                if raw.contains('\n') {
+                    self.lines(&raw, &Piece::Literal);
+                } else {
+                    self.text(&format!("{{/* {value} */}}"));
+                }
+            }
             Kind::InlineMath(_) => {
                 let raw = self.raw(path).to_string();
                 self.text(&raw);

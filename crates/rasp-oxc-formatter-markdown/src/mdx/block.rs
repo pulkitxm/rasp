@@ -172,7 +172,7 @@ fn math(value: &str) -> Option<(usize, String)> {
 }
 
 struct Heading {
-    depth: u8,
+    depth: usize,
     start: usize,
     content_end: usize,
     len: usize,
@@ -193,7 +193,7 @@ fn atx_heading(value: &str) -> Option<Heading> {
     let line = &value[start..end];
     let text = line.trim_end_matches([' ', '\t', '#']).len();
     let content_end = if text == 0 { start } else { start + skip_byte(line, text, b'#') };
-    Some(Heading { depth: depth as u8, start, content_end, len: end })
+    Some(Heading { depth, start, content_end, len: end })
 }
 
 fn setext_heading(value: &str) -> Option<Heading> {
@@ -219,9 +219,9 @@ fn thematic_break(value: &str) -> Option<usize> {
         return None;
     }
     let end = line_end(value, start);
-    let line = value[start..end].as_bytes();
+    let line = &value.as_bytes()[start..end];
     (line.iter().all(|&b| b == marker || b == b' ')
-        && line.iter().filter(|&&b| b == marker).count() >= 3)
+        && memchr::memchr_iter(marker, line).count() >= 3)
         .then_some(end)
 }
 
@@ -1058,7 +1058,7 @@ impl Parser<'_> {
                     let mut len = content.len();
                     if start.is_some() || !ended {
                         if gap > 1 {
-                            let kept = if ended { 0 } else { 1 };
+                            let kept = usize::from(!ended);
                             len += gap - kept;
                             gap = kept;
                         }

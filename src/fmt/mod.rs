@@ -340,7 +340,10 @@ pub(crate) fn format_text(
     text: &str,
     options: &Options,
 ) -> Result<String> {
-    if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
+    if options.require_pragma == Some(true)
+        && !ignores_require_pragma(kind)
+        && !has_pragma(kind, text)
+    {
         return Ok(text.to_owned());
     }
     if depth_syntax(kind, path)
@@ -405,7 +408,13 @@ fn embedded(options: &Options, ext: &str, code: &str) -> Option<String> {
     }
 }
 
-fn has_pragma(text: &str) -> bool {
+fn has_pragma(kind: Kind, text: &str) -> bool {
+    #[cfg(feature = "js")]
+    if matches!(kind, Kind::Oxc(oxc::Language::Mdx)) {
+        return mdx::has_pragma(text);
+    }
+    #[cfg(not(feature = "js"))]
+    let _ = kind;
     let head = text.trim_start();
     let end = head
         .find("*/")
@@ -530,15 +539,14 @@ enum FileOutcome {
     Config(ConfigError),
     NotText(String),
     Unparsed(String, Parser),
-    Kept(String, String),
+    Kept(String),
     Stopped(String, String),
 }
 
 impl FileOutcome {
     fn format_error(rel: &str, error: &anyhow::Error) -> Self {
-        #[cfg(feature = "js")]
-        if let Some(kept) = error.downcast_ref::<mdx::Kept>() {
-            return Self::Kept(rel.to_owned(), kept.to_string());
+        if let Some(note) = kept_note(rel, error) {
+            return Self::Kept(note);
         }
         Self::Failed(Failed {
             path: rel.to_owned(),
@@ -573,6 +581,35 @@ pub(crate) fn unified_diff(rel: &str, before: &str, after: &str) -> String {
         .to_string()
 }
 
+pub(crate) fn kept_note(rel: &str, error: &anyhow::Error) -> Option<String> {
+    #[cfg(feature = "js")]
+    {
+        error
+            .downcast_ref::<mdx::Kept>()
+            .map(|kept| format!("{rel} was left unformatted: {kept}"))
+    }
+    #[cfg(not(feature = "js"))]
+    {
+        let _ = (rel, error);
+        None
+    }
+}
+
+fn check_range(
+    kind: Kind,
+    options: &Options,
+    text: &str,
+    formatted: &str,
+    span: Option<Span>,
+) -> Result<()> {
+    #[cfg(feature = "js")]
+    if let (Kind::Oxc(oxc::Language::Mdx), Some(span)) = (kind, span) {
+        return oxc::check_mdx(options, text, &splice_range(text, formatted, span));
+    }
+    let _ = (kind, options, text, formatted, span);
+    Ok(())
+}
+
 pub(crate) fn format_file(
     resolver: &Resolver,
     path: &Path,
@@ -597,7 +634,11 @@ pub(crate) fn format_file(
     let Ok(kind) = kind.with_parser(settings.options.parser) else {
         return Ok(None);
     };
-    let formatted = on_large_stack(|| format_text(path, kind, text, &settings.options))??;
+    let formatted = on_large_stack(|| {
+        let formatted = format_text(path, kind, text, &settings.options)?;
+        check_range(kind, &settings.options, text, &formatted, range)?;
+        anyhow::Ok(formatted)
+    })??;
     Ok(Some(match range {
         Some(span) => splice_range(text, &formatted, span),
         None => formatted,
@@ -693,10 +734,8 @@ pub(crate) fn run(
                 }
                 continue;
             }
-            FileOutcome::Kept(path, reason) => {
-                report
-                    .notes
-                    .push(format!("{path} was left unformatted: {reason}"));
+            FileOutcome::Kept(note) => {
+                report.notes.push(note);
                 continue;
             }
             FileOutcome::Stopped(path, reason) => {
@@ -871,6 +910,7 @@ fn format_with_blocks(
     mode: &Mode,
 ) -> Result<String> {
     let formatted = format_text(path, kind, text, options)?;
+    check_range(kind, options, text, &formatted, mode.range)?;
     if !matches!(kind.group(), Group::Markdown) {
         return Ok(formatted);
     }

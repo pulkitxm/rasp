@@ -225,7 +225,7 @@ fn resource(value: &str, open: usize) -> Option<Resource<'_>> {
     index = skip_whitespace(value, content_end + 2);
     let url;
     if at(value, index) == b'<' {
-        let end = index + 1 + memchr::memchr2(b'>', b'\n', value[index + 1..].as_bytes())?;
+        let end = index + 1 + memchr::memchr2(b'>', b'\n', &value.as_bytes()[index + 1..])?;
         if at(value, end) != b'>' {
             return None;
         }
@@ -464,15 +464,9 @@ fn es_comment(value: &str) -> Option<(usize, &str)> {
         return None;
     }
     let start = open + 2;
-    let mut end = super::chars::line_end(value, start);
-    while let Some(found) = value[start..end].rfind("*/") {
-        let close = skip_whitespace(value, start + found + 2);
-        if at(value, close) == b'}' {
-            return Some((close + 1, trim(&value[start..start + found])));
-        }
-        end = start + found + 1;
-    }
-    None
+    let end = start + value[start..].find("*/")?;
+    let close = skip_whitespace(value, end + 2);
+    (at(value, close) == b'}').then(|| (close + 1, trim(&value[start..end])))
 }
 
 fn liquid(value: &str) -> Option<usize> {

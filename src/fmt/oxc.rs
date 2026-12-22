@@ -148,13 +148,48 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
     format_once(options, language, text, mdx::Markup::Formatted)
 }
 
+pub(crate) fn check_mdx(options: &Options, before: &str, after: &str) -> Result<()> {
+    super::mdx::check(before, after, &|language, code| {
+        format(options, language, code).ok()
+    })
+}
+
 fn format_once(
     options: &Options,
     language: Language,
     text: &str,
     markup: mdx::Markup,
 ) -> Result<String> {
-    let settings = &Arc::new(Settings::new(options, text));
+    format_with(
+        &Arc::new(Settings::new(options, text)),
+        language,
+        text,
+        markup,
+    )
+}
+
+fn keeps_meaning(settings: &Arc<Settings>, jsx: &str) -> bool {
+    let format =
+        |language, text: &str| format_with(settings, language, text, mdx::Markup::Formatted);
+    jsx.strip_prefix(&format!("<{}>", mdx::JSX_ROOT))
+        .and_then(|jsx| jsx.strip_suffix(&format!("</{}>", mdx::JSX_ROOT)))
+        .is_some_and(|jsx| {
+            format(Language::Mdx, jsx)
+                .and_then(|formatted| {
+                    super::mdx::check(jsx, &formatted, &|language, code| {
+                        format(language, code).ok()
+                    })
+                })
+                .is_ok()
+        })
+}
+
+fn format_with(
+    settings: &Arc<Settings>,
+    language: Language,
+    text: &str,
+    markup: mdx::Markup,
+) -> Result<String> {
     if text.trim().is_empty() {
         return Ok(String::new());
     }
@@ -295,7 +330,7 @@ fn dispatcher(settings: Arc<Settings>) -> FormatDispatcher {
 }
 
 fn dispatch<'a>(
-    settings: &Settings,
+    settings: &Arc<Settings>,
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
@@ -303,6 +338,11 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
+    if request.parent_context_as::<mdx::MdxCode>() == Some(&mdx::MdxCode::CheckedJsx)
+        && !keeps_meaning(settings, text)
+    {
+        return DispatchResponse::PreserveOriginal;
+    }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
         Language::Js(source_type) => {
             let (root, embedded_in) = js_root_of(request);
@@ -445,7 +485,10 @@ fn js_root_of(request: &DispatchRequest<'_, '_>) -> (JsRoot, JsEmbeddedIn) {
             },
         );
     }
-    if request.parent_context_as::<mdx::MdxCode>() == Some(&mdx::MdxCode::Jsx) {
+    if matches!(
+        request.parent_context_as::<mdx::MdxCode>(),
+        Some(mdx::MdxCode::Jsx | mdx::MdxCode::CheckedJsx)
+    ) {
         let markup = JsxMarkup {
             children: mdx::JSX_ROOT,
             in_markdown: true,

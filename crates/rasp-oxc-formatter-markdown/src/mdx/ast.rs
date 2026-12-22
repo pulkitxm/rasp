@@ -39,7 +39,7 @@ pub enum WordKind {
 pub enum Kind {
     Root,
     Paragraph,
-    Heading(u8),
+    Heading(usize),
     ThematicBreak,
     Blockquote,
     List { ordered: bool, start: u64, aligned: bool, indented_code: bool },

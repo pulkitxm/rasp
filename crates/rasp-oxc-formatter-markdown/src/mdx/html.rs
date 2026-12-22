@@ -1,20 +1,17 @@
+use cow_utils::CowUtils;
 use oxc_markdown_parser::unicode::is_whitespace;
 
 use super::chars::{at, line_end, skip_whitespace, whitespace_len};
 
 fn attribute_value(value: &str, index: usize) -> Option<usize> {
-    match at(value, index) {
-        quote @ (b'"' | b'\'') => {
-            super::chars::find(value, index + 1, quote).map(|close| close + 1)
-        }
-        _ => {
-            let len = value[index..]
-                .bytes()
-                .take_while(|b| *b > b' ' && !matches!(b, b'"' | b'\'' | b'=' | b'<' | b'>' | b'`'))
-                .count();
-            (len > 0).then_some(index + len)
-        }
+    if let quote @ (b'"' | b'\'') = at(value, index) {
+        return super::chars::find(value, index + 1, quote).map(|close| close + 1);
     }
+    let len = value[index..]
+        .bytes()
+        .take_while(|b| *b > b' ' && !matches!(b, b'"' | b'\'' | b'=' | b'<' | b'>' | b'`'))
+        .count();
+    (len > 0).then_some(index + len)
 }
 
 pub fn open_close_tag(value: &str) -> Option<usize> {
@@ -114,7 +111,7 @@ impl BlockClose {
     pub fn test(self, line: &str) -> bool {
         match self {
             Self::RawText => {
-                let line = line.to_ascii_lowercase();
+                let line = line.cow_to_ascii_lowercase();
                 ["</script>", "</pre>", "</style>"].iter().any(|close| line.contains(close))
             }
             Self::Comment => line.contains("-->"),
@@ -127,7 +124,7 @@ impl BlockClose {
 }
 
 fn is_raw_text(line: &str) -> bool {
-    let lower = line.to_ascii_lowercase();
+    let lower = line.cow_to_ascii_lowercase();
     ["<script", "<pre", "<style"].iter().any(|open| {
         lower
             .strip_prefix(open)

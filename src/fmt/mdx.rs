@@ -32,12 +32,22 @@ pub(crate) fn format(
     pass: &dyn Fn(&str, Markup) -> Result<String>,
     format_code: FormatCode<'_>,
 ) -> Result<String> {
-    let settled = |text: &str, markup| settled(text, &|text| pass(text, markup), format_code);
-    let formatted = |text: &str| settled(text, Markup::Formatted);
-    formatted(text).or_else(|_| {
-        let kept = settled(text, Markup::AsWritten)?;
-        Ok(formatted(&kept).unwrap_or(kept))
-    })
+    let attempt = |markup| settled(text, &|text| pass(text, markup), format_code);
+    for markup in [Markup::Formatted, Markup::Checked] {
+        match attempt(markup) {
+            Ok(formatted) if formatted == text || markup == Markup::Formatted => {
+                return Ok(formatted);
+            }
+            Ok(formatted) => return format(&formatted, pass, format_code),
+            Err(_) => {}
+        }
+    }
+    let formatted = attempt(Markup::AsWritten)?;
+    if formatted == text {
+        Ok(formatted)
+    } else {
+        format(&formatted, pass, format_code)
+    }
 }
 
 fn settled(
@@ -49,7 +59,7 @@ fn settled(
     for _ in 0..PASSES {
         let again = pass(&formatted)?;
         if again == formatted {
-            same_meaning(text, &formatted, format_code).map_err(kept)?;
+            check(text, &formatted, format_code)?;
             return Ok(formatted);
         }
         formatted = again;
@@ -57,8 +67,31 @@ fn settled(
     Err(kept("formatting it again keeps changing it"))
 }
 
+pub(crate) fn check(before: &str, after: &str, format_code: FormatCode<'_>) -> Result<()> {
+    same_meaning(before, after, format_code).map_err(kept)
+}
+
 pub(crate) fn kept(reason: impl Into<String>) -> anyhow::Error {
     anyhow!(Kept(reason.into()))
+}
+
+pub(crate) fn has_pragma(text: &str) -> bool {
+    let body = parse_front_matter(text).map_or(Some(text), |matter| text.get(matter.raw.len()..));
+    let head = body.unwrap_or_default().trim_start();
+    let html = head
+        .strip_prefix("<!--")
+        .and_then(|rest| rest.split_once("-->"));
+    let expression = head
+        .strip_prefix('{')
+        .and_then(|rest| rest.trim_start().strip_prefix("/*"))
+        .and_then(|rest| rest.split_once("*/"))
+        .filter(|(_, rest)| rest.trim_start().starts_with('}'));
+    let comment = html.or(expression).map(|(comment, _)| comment);
+    comment.is_some_and(|comment| {
+        comment
+            .lines()
+            .any(|line| matches!(line.trim(), "@format" | "@prettier"))
+    })
 }
 
 type FormatCode<'f> = &'f dyn Fn(Language, &str) -> Option<String>;
@@ -97,6 +130,12 @@ thread_local! {
 
 static HOOK: Once = Once::new();
 
+fn stop_thread() -> ! {
+    loop {
+        std::thread::park();
+    }
+}
+
 fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     HOOK.call_once(|| {
         let previous = std::panic::take_hook();
@@ -105,9 +144,7 @@ fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Op
                 return previous(info);
             };
             report();
-            loop {
-                std::thread::park();
-            }
+            stop_thread();
         }));
     });
     let (sender, receiver) = channel();
@@ -424,7 +461,7 @@ impl Outline {
         }
     }
 
-    fn edge(&mut self) {
+    const fn edge(&mut self) {
         self.space = false;
         self.inline = false;
     }
@@ -582,7 +619,7 @@ fn container(node: &Node) -> String {
         }
         Node::Link(link) => format!("link {} {:?}", link.url, link.title.as_deref().map(words)),
         Node::LinkReference(link) => format!("link [{}]", link.identifier),
-        Node::FootnoteDefinition(note) => format!("footnote {}", note.identifier),
+        Node::FootnoteDefinition(footnote) => format!("footnote {}", footnote.identifier),
         Node::Blockquote(_) => "quote".to_owned(),
         Node::Paragraph(_) => "paragraph".to_owned(),
         Node::Emphasis(_) => "emphasis".to_owned(),

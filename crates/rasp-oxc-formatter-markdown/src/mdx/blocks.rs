@@ -31,6 +31,7 @@ pub const JSX_ROOT: &str = "rasp-mdx-root";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MdxCode {
     Jsx,
+    CheckedJsx,
     Esm,
 }
 
@@ -38,6 +39,7 @@ pub enum MdxCode {
 pub enum Markup {
     #[default]
     Formatted,
+    Checked,
     AsWritten,
 }
 
@@ -69,6 +71,10 @@ fn ignore_comment(node: &Node) -> Option<Ignore> {
         "end" if is_suppression_marker(comment) => Some(Ignore::End),
         _ => None,
     }
+}
+
+pub fn ignores_next(node: &Node) -> bool {
+    ignore_comment(node) == Some(Ignore::Next)
 }
 
 fn source<'a>(f: &Fmt<'_, 'a>) -> &'a str {
@@ -134,7 +140,7 @@ fn write_children<'a>(
     }
 }
 
-pub fn write_root<'a>(root: &Node, f: &mut Fmt<'_, 'a>) {
+pub fn write_root(root: &Node, f: &mut Fmt<'_, '_>) {
     let path = Path::root(root);
     let children = &root.children;
     let mut index = 0;
@@ -163,7 +169,7 @@ pub fn write_root<'a>(root: &Node, f: &mut Fmt<'_, 'a>) {
     }
 }
 
-fn phrasing<'a>(path: &Path<'_>, f: &Fmt<'_, 'a>) -> Vec<Piece> {
+fn phrasing(path: &Path<'_>, f: &Fmt<'_, '_>) -> Vec<Piece> {
     let mut phrasing =
         Phrasing { source: source(f), options: *f.options(), pieces: Vec::new(), failure: None };
     phrasing.children(path);
@@ -238,29 +244,38 @@ fn write_raw<'a>(value: &'a str, path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
     }
 }
 
-fn write_code_or_raw<'a>(value: &str, code: MdxCode, path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
-    let source = match code {
-        MdxCode::Jsx => arena(&format!("<{JSX_ROOT}>{value}</{JSX_ROOT}>"), f),
-        MdxCode::Esm => arena(value, f),
+fn write_jsx(value: &str, path: &Path<'_>, f: &mut Fmt<'_, '_>) {
+    let code = match f.context().markup() {
+        Markup::Formatted => Some(MdxCode::Jsx),
+        Markup::Checked => Some(MdxCode::CheckedJsx),
+        Markup::AsWritten => None,
     };
-    let kept = code == MdxCode::Jsx
-        && (f.context().markup() == Markup::AsWritten || value.contains(JSX_ROOT));
-    let readable = f.session().formats_embedded_languages() && !kept;
-    let embedded = readable
-        .then(|| {
-            dispatch_ir(
-                f,
-                DispatchRequest {
-                    language: "jsx",
-                    text: source,
-                    input_kind: InputKind::Fragment,
-                    parent_context: Some(&code),
-                    preformatted: None,
-                    host_language: false,
-                },
-            )
-        })
-        .flatten();
+    let code = code.filter(|_| !value.contains(JSX_ROOT));
+    write_code_or_raw(value, &format!("<{JSX_ROOT}>{value}</{JSX_ROOT}>"), code, path, f);
+}
+
+fn write_code_or_raw(
+    value: &str,
+    source: &str,
+    code: Option<MdxCode>,
+    path: &Path<'_>,
+    f: &mut Fmt<'_, '_>,
+) {
+    let source = arena(source, f);
+    let code = code.filter(|_| f.session().formats_embedded_languages());
+    let embedded = code.and_then(|code| {
+        dispatch_ir(
+            f,
+            DispatchRequest {
+                language: "jsx",
+                text: source,
+                input_kind: InputKind::Fragment,
+                parent_context: Some(&code),
+                preformatted: None,
+                host_language: false,
+            },
+        )
+    });
     if let Some(ir) = embedded {
         f.write_elements(ir);
     } else {
@@ -269,10 +284,9 @@ fn write_code_or_raw<'a>(value: &str, code: MdxCode, path: &Path<'_>, f: &mut Fm
     }
 }
 
-fn write_block<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
+fn write_block(path: &Path<'_>, f: &mut Fmt<'_, '_>) {
     let node = path.node;
-    let ignored =
-        path.previous().is_some_and(|previous| ignore_comment(previous) == Some(Ignore::Next));
+    let ignored = path.previous().is_some_and(ignores_next);
     if ignored {
         match slice(source(f), node.position) {
             Ok(raw) => write!(f, text(raw)),
@@ -283,7 +297,7 @@ fn write_block<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
     match &node.kind {
         Kind::Paragraph => write_fill(&phrasing(path, f), f),
         Kind::Heading(depth) => {
-            write!(f, token(&"######"[..usize::from(*depth)]));
+            write!(f, token(&"######"[..*depth]));
             let pieces = phrasing(path, f);
             if !pieces.is_empty() {
                 write!(f, token(" "));
@@ -317,9 +331,9 @@ fn write_block<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
                 write_raw(value, path, f);
             }
         }
-        Kind::Jsx(value) => write_code_or_raw(value, MdxCode::Jsx, path, f),
+        Kind::Jsx(value) => write_jsx(value, path, f),
         Kind::Import(value) | Kind::Export(value) => {
-            write_code_or_raw(value, MdxCode::Esm, path, f);
+            write_code_or_raw(value, value, Some(MdxCode::Esm), path, f);
         }
         Kind::FrontMatter => {
             let raw = slice(source(f), node.position).unwrap_or_default();
@@ -369,7 +383,7 @@ fn write_block<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
     }
 }
 
-fn write_footnote<'a>(path: &Path<'_>, label: &str, f: &mut Fmt<'_, 'a>) {
+fn write_footnote(path: &Path<'_>, label: &str, f: &mut Fmt<'_, '_>) {
     let label = arena(&format!("[^{label}]:"), f);
     write!(f, text(label));
     let children = &path.node.children;
@@ -508,12 +522,12 @@ fn write_list<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
     });
 }
 
-fn write_item<'a>(
+fn write_item(
     path: &Path<'_>,
     checkbox: &'static str,
     prefix: usize,
     tab_width: usize,
-    f: &mut Fmt<'_, 'a>,
+    f: &mut Fmt<'_, '_>,
 ) {
     write!(f, token(checkbox));
     let alignment = tab_width.saturating_sub(prefix).min(3);

@@ -21,9 +21,9 @@ use oxc_formatter_core::{
 
 use crate::{context::MarkdownFormatContext, options::MarkdownFormatOptions};
 
-pub use self::{ast::*, parser::Parser};
 pub use blocks::{JSX_ROOT, Markup, MdxCode};
 
+#[expect(clippy::missing_errors_doc)]
 pub fn format_with_session<'a>(
     session: &FormatSession<'a>,
     source_text: &'a str,
