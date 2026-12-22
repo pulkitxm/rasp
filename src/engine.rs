@@ -967,18 +967,18 @@ pub(crate) fn to_diagnostics(
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
     let mut diagnostics = Vec::with_capacity(found.len());
+    let mut shown = (0, String::new());
+    let mut positions = index.positions(text);
     for (rule, severity, finding) in found {
-        let (line, column) = index.position(text, finding.start);
-        let (end_line, end_column) = index.position(text, finding.end);
+        let (line, column) = positions.at(finding.start);
+        let (end_line, end_column) = positions.at(finding.end);
         if is_suppressed(&suppressed, line, &rule) {
             continue;
         }
-        let source = Some(
-            rules::mask_secrets(index.line_text(text, line))
-                .chars()
-                .take(240)
-                .collect::<String>(),
-        );
+        if shown.0 != line {
+            let source = rules::mask_secrets(index.line_text(text, line));
+            shown = (line, source.chars().take(240).collect());
+        }
         diagnostics.push(Diagnostic {
             fixable: finding.fix.is_some(),
             rule,
@@ -989,7 +989,7 @@ pub(crate) fn to_diagnostics(
             end_line,
             end_column,
             message: finding.message,
-            source,
+            source: Some(shown.1.clone()),
         });
     }
     diagnostics
@@ -1231,6 +1231,28 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 #[cfg(test)]
 mod tests {
     use super::{apply_fixes, collect_files};
+
+    #[test]
+    fn many_findings_on_one_long_line_take_little_time() {
+        let text = "let word = 1; ".repeat(60_000);
+        let found = (0..50_000)
+            .map(|at| {
+                (
+                    "typos".to_owned(),
+                    crate::diagnostic::Severity::Error,
+                    crate::diagnostic::Finding::new(16 * at, 16 * at + 3, String::new()),
+                )
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let diagnostics = super::to_diagnostics("a.js", &text, found);
+        assert_eq!(diagnostics.len(), 50_000);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+    }
 
     #[cfg(windows)]
     #[test]
