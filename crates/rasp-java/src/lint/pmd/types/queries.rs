@@ -31,6 +31,10 @@ impl Types<'_, '_> {
         })
     }
 
+    pub fn is_declared_a(self, ty: Ty, name: &str) -> bool {
+        self.with(|engine| engine.is_declared_a(ty, name))
+    }
+
     pub fn is_class_a(self, class: Id, name: &str) -> bool {
         self.with(|engine| {
             let class = engine.class_of_node(class);

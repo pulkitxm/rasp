@@ -69,7 +69,7 @@ fn compared(file: &File<'_>, by_reference: &[&str], has_strings: bool, found: &m
             types.is_subtype_of(*ty, "java.lang.Object")
                 && !by_reference
                     .iter()
-                    .any(|name| types.is_subtype_of(*ty, name))
+                    .any(|name| types.is_declared_a(*ty, name))
         };
         let is_constant =
             |side: &Id| accessed(file, *side).is_some_and(|name| name.to_uppercase() == name);
