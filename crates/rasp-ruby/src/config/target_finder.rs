@@ -191,13 +191,13 @@ impl ConfigStore {
         if !extension.is_empty() {
             return Ok(false);
         }
-        let Some(line) = first_line(file) else {
+        let Some(line) = first_line(file).filter(|line| !line.is_empty()) else {
             return Ok(false);
         };
+        let config = self.for_file(Path::new(file))?;
         if !line.windows(2).any(|pair| pair == b"#!") || std::str::from_utf8(&line).is_err() {
             return Ok(false);
         }
-        let config = self.for_file(Path::new(file))?;
         let interpreters = config
             .all_cops()
             .get("RubyInterpreters")
