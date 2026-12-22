@@ -49,9 +49,14 @@ pub(super) fn write_at_rule_name(span: oxc_span::Span, f: &mut CssFormatter<'_, 
 
 /// Mirrors Prettier's `css-atrule`.
 pub(super) fn write_at_rule<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let name = f.context().source_text().text_for(&to_span(at_rule.name.span()));
+    let is_control = matches!(f.options().variant, crate::options::CssVariant::Scss)
+        && matches!(name, "if" | "else" | "for" | "each" | "while");
+    let was_control = f.context().in_control_directive().replace(is_control);
     let was = f.context().in_at_rule().replace(true);
     write_at_rule_contents(at_rule, f);
     f.context().in_at_rule().set(was);
+    f.context().in_control_directive().set(was_control);
 }
 
 fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>) {

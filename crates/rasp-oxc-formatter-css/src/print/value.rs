@@ -29,8 +29,8 @@ use oxc_css_parser::{
 use oxc_formatter_core::{
     Format, SourceText, arena_cow_str,
     builders::{
-        dedent, empty_line, group, hard_line_break, if_group_breaks, indent, soft_block_indent,
-        soft_line_break, soft_line_break_or_space, space, text, token,
+        FillBuilder, dedent, empty_line, group, hard_line_break, if_group_breaks, indent,
+        soft_block_indent, soft_line_break, soft_line_break_or_space, space, text, token,
     },
     format_args,
     spec::{format_trimmed_number, normalize_string},
@@ -1238,6 +1238,45 @@ pub(super) fn write_list_element<'a>(
     write_component_value(el, ctx, f);
 }
 
+enum Items<'fmt, 'buf, 'a> {
+    Fill(FillBuilder<'fmt, 'buf, 'a, CssFormatContext<'a>>),
+    Lines { f: &'fmt mut CssFormatter<'buf, 'a>, empty: bool },
+}
+
+impl<'fmt, 'buf, 'a> Items<'fmt, 'buf, 'a> {
+    fn new(f: &'fmt mut CssFormatter<'buf, 'a>) -> Self {
+        if f.context().in_control_directive().get() {
+            Self::Lines { f, empty: true }
+        } else {
+            Self::Fill(f.fill())
+        }
+    }
+
+    fn entry(
+        &mut self,
+        separator: &dyn Format<'a, CssFormatContext<'a>>,
+        item: &dyn Format<'a, CssFormatContext<'a>>,
+    ) {
+        match self {
+            Self::Fill(fill) => {
+                fill.entry(separator, item);
+            }
+            Self::Lines { f, empty } => {
+                if !std::mem::take(empty) {
+                    separator.fmt(f);
+                }
+                item.fmt(f);
+            }
+        }
+    }
+
+    fn finish(self) {
+        if let Self::Fill(mut fill) = self {
+            fill.finish();
+        }
+    }
+}
+
 /// Mirrors Prettier's `printCommaSeparatedValueGroup`.
 /// Joins components with `line`, except for pairs that must stay tight.
 pub(super) fn write_comma_group<'a>(
@@ -1335,7 +1374,7 @@ fn write_led_comma_group<'a>(
                 |next| next.span.end - next.span.start,
             ),
         };
-        let mut filler = f.fill();
+        let mut filler = Items::new(f);
         for (position, &comment) in lead.iter().enumerate() {
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 comments::write_comment_text(comment, f);
@@ -1997,6 +2036,9 @@ pub(super) fn write_component_value<'a>(
                 flush_value_comments(expr_start, f);
                 write_component_value(&unary.expr, ctx, f);
             }
+        }
+        ComponentValue::SassBinaryExpression(_) if f.context().in_control_directive().get() => {
+            scss::write_condition_chain(None, value, false, f);
         }
         ComponentValue::SassBinaryExpression(binary) => write_sass_binary(binary, ctx, f),
         ComponentValue::SassKeywordArgument(kw) => {

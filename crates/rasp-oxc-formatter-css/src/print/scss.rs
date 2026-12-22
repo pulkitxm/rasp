@@ -703,6 +703,7 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
 /// `@if cond { } @else if cond { } @else { }`
 pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssFormatter<'_, 'a>) {
     let was = f.context().in_at_rule().replace(true);
+    let was_control = f.context().in_control_directive().replace(true);
     write!(f, ["@if", space()]);
     write_control_condition(&if_rule.if_clause.condition, f);
     write_block_after(if_rule.if_clause.condition.span().end, &if_rule.if_clause.block, f);
@@ -713,7 +714,7 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
             write!(f, ["if", space()]);
             write_control_condition(&clause.condition, f);
         } else {
-            write_condition_chain(Some("if"), &clause.condition, f);
+            write_condition_chain(Some("if"), &clause.condition, true, f);
         }
         write_block_after(clause.condition.span().end, &clause.block, f);
     }
@@ -725,6 +726,7 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
         write_block_after(else_span.end, else_block, f);
     }
     f.context().in_at_rule().set(was);
+    f.context().in_control_directive().set(was_control);
 }
 
 /// A clause's block, with the comments between its head (ending at `head_end`)
@@ -769,7 +771,7 @@ pub(super) fn write_control_condition<'a>(
         return;
     }
     if matches!(condition, ComponentValue::SassBinaryExpression(_)) {
-        write_condition_chain(None, condition, f);
+        write_condition_chain(None, condition, true, f);
         return;
     }
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
@@ -830,9 +832,10 @@ fn flatten_condition<'b, 'a>(cond: &'b ComponentValue<'a>, out: &mut Vec<CondPar
 /// a breakable line after it — breaking is all-or-nothing.
 /// With a logical keyword (`and` / `or` / `not`) in the chain, a comparison stays on one line
 /// and the chain breaks at the keywords only (`$a == $b and⏎$c == $d`).
-fn write_condition_chain<'a>(
+pub(super) fn write_condition_chain<'a>(
     prefix: Option<&'static str>,
     condition: &ComponentValue<'a>,
+    before_block: bool,
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let mut parts = Vec::new();
@@ -870,6 +873,16 @@ fn write_condition_chain<'a>(
             _ => {}
         }
     }
+    for i in 1..parts.len() {
+        if matches!(parts[i], CondPart::Op(_, OpClass::Comparison))
+            && matches!(
+                parts[i - 1],
+                CondPart::Value(ComponentValue::SassParenthesizedExpression(_))
+            )
+        {
+            glued[i] = false;
+        }
+    }
     let parts_ref = &parts;
     let inner = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         if let Some(word) = prefix {
@@ -904,7 +917,9 @@ fn write_condition_chain<'a>(
         f,
         group(&format_with(move |f: &mut CssFormatter<'_, 'a>| {
             write!(f, indent(&inner));
-            write!(f, soft_line_break_or_space());
+            if before_block {
+                write!(f, soft_line_break_or_space());
+            }
         }))
     );
 }
