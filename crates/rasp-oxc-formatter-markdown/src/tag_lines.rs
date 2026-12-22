@@ -41,7 +41,7 @@ pub fn join_tag_lines(root: &Root<'_>, source: &str) -> Option<String> {
     (copied > 0 && joined != source).then_some(joined)
 }
 
-fn visit<'b, 'a>(blocks: &'b [Block<'a>], on_block: &mut impl FnMut(&'b Block<'a>)) {
+pub fn visit<'b, 'a>(blocks: &'b [Block<'a>], on_block: &mut impl FnMut(&'b Block<'a>)) {
     for block in blocks {
         on_block(block);
         match block {
