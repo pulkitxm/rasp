@@ -155,7 +155,7 @@ pub fn write_end_comments(
         });
         if blank {
             write!(f, empty_line());
-        } else {
+        } else if prev_end.is_some() {
             write!(f, hard_line_break());
         }
         write_comment_text(span, f);
