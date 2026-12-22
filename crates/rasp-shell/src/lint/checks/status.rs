@@ -199,7 +199,8 @@ pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id) {
     let Some((inner, last)) = and_or(binary) else {
         return;
     };
-    if is_test(&inner.y) || harmless(last) || last.negated || guarded(tree, id) {
+    if is_test(&inner.y) || harmless(tree, tree.after(id + 1)) || last.negated || guarded(tree, id)
+    {
         return;
     }
     let start = inner.op_pos.offset() as usize;
@@ -232,10 +233,16 @@ fn is_test(stmt: &Stmt) -> bool {
         || matches!(first_word(stmt).as_deref(), Some("[" | "test"))
 }
 
-fn harmless(stmt: &Stmt) -> bool {
-    matches!(&stmt.cmd, Some(Command::Call(call)) if call.args.is_empty())
+fn harmless(tree: &Tree<'_>, stmt: Id) -> bool {
+    let call = |id: &Id| matches!(tree.node(*id), Node::Command(Command::Call(_)));
+    let Some(id) = tree.children(stmt).find(call) else {
+        return false;
+    };
+    let cmd = Cmd::new(tree, id);
+    let name = cmd.name.as_deref().and_then(|name| name.rsplit('/').next());
+    cmd.words.is_empty()
         || matches!(
-            first_word(stmt).as_deref(),
+            name,
             Some("echo" | "exit" | "return" | "printf" | "true" | ":")
         )
 }

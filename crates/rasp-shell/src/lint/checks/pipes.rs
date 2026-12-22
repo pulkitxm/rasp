@@ -237,7 +237,8 @@ fn splits_on_null(word: &Word) -> bool {
 }
 
 fn counts_lines(args: &[Arg<'_>]) -> bool {
-    !args.is_empty() && !flagged(args, OTHER_COUNTS)
+    let input = matches!(args, [(_, word)] if literal(word).as_deref() == Some("-"));
+    !args.is_empty() && !input && !flagged(args, OTHER_COUNTS)
 }
 
 fn expansion(word: &Word) -> bool {
