@@ -1,9 +1,10 @@
 {
   "fixes": [
     {
-      "prs": [310],
-      "before": "rasp lint ran checkstyle or PMD over a large Java repo one 256-file batch at a time",
-      "after": "the batches run side by side within the tool memory budget, with the same findings: apache/dubbo takes 100 s instead of 117 s and dbeaver/dbeaver 210 s instead of 282 s on a 4 vCPU runner"
+      "prs": [335],
+      "open": true,
+      "before": "an unquoted attribute selector value holding an escaped quote, such as gatsby's input[type=\\\"submit\\\"], was wrapped in quotes, and a second rasp fmt re-quoted it again",
+      "after": "the value stays as written, as Prettier's quoteAttributeValue leaves it, and the file is stable on the first pass"
     },
     {
       "prs": [295],
