@@ -1,8 +1,3 @@
 use crate::cop::CopDef;
-use crate::kind::Kind;
 
-pub static COP: CopDef = CopDef {
-    ported: false,
-    kinds: &[Kind::Super],
-    ..CopDef::new("Lint/SuperArgumentMismatch")
-};
+pub static COP: CopDef = CopDef::new("Lint/SuperArgumentMismatch");
