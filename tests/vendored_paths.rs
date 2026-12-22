@@ -86,7 +86,7 @@ fn a_vendored_path_given_on_the_command_line_is_checked() {
 }
 
 #[test]
-fn a_build_folder_with_rust_source_is_checked() {
+fn an_output_folder_with_rust_swift_or_dart_source_is_checked() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     let manifest = "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
@@ -96,7 +96,15 @@ fn a_build_folder_with_rust_source_is_checked() {
         ("app/build/data.json", UNFORMATTED_JSON),
         ("build/tool/Cargo.toml", manifest),
         ("build/tool/data.json", UNFORMATTED_JSON),
+        ("tests/coverage/data.json", UNFORMATTED_JSON),
+        ("tests/coverage/case.swift", ""),
+        ("lib/target/data.json", UNFORMATTED_JSON),
+        ("lib/target/target.dart", ""),
+        ("xtask/coverage/Cargo.toml", manifest),
+        ("xtask/coverage/data.json", UNFORMATTED_JSON),
         ("site/build/data.json", UNFORMATTED_JSON),
+        ("site/coverage/data.json", UNFORMATTED_JSON),
+        ("target/debug/data.json", UNFORMATTED_JSON),
     ] {
         let path = root.join(rel);
         if let Some(parent) = path.parent() {
@@ -105,7 +113,19 @@ fn a_build_folder_with_rust_source_is_checked() {
         std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
     }
     let text = check(root, &["."]);
-    assert!(text.contains("app/build/data.json"), "{text}");
-    assert!(text.contains("build/tool/data.json"), "{text}");
-    assert!(!text.contains("site/build"), "{text}");
+    for source in [
+        "app/build",
+        "build/tool",
+        "tests/coverage",
+        "lib/target",
+        "xtask/coverage",
+    ] {
+        assert!(
+            text.contains(&format!("{source}/data.json")),
+            "{source}: {text}"
+        );
+    }
+    for output in ["site/build", "site/coverage", "target/debug"] {
+        assert!(!text.contains(output), "{output}: {text}");
+    }
 }
