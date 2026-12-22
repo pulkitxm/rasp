@@ -248,10 +248,8 @@ fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
     assert_same(&rasp_findings(&root, &java, "checkstyle/"), &want);
 }
 
-#[test]
-fn a_pmd_file_of_the_project_runs_pmd() {
-    let mut files = cases("pmd");
-    files.push((
+fn own_pmd_rules() -> (String, Vec<u8>) {
+    (
         "pmd.xml".to_owned(),
         concat!(
             "<?xml version=\"1.0\"?>\n",
@@ -262,7 +260,13 @@ fn a_pmd_file_of_the_project_runs_pmd() {
         )
         .as_bytes()
         .to_vec(),
-    ));
+    )
+}
+
+#[test]
+fn a_pmd_file_of_the_project_runs_pmd() {
+    let mut files = cases("pmd");
+    files.push(own_pmd_rules());
     let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
     let sources: Vec<String> = names(&files)
         .into_iter()
@@ -274,4 +278,29 @@ fn a_pmd_file_of_the_project_runs_pmd() {
     assert!(want.len() >= 10, "{}", want.len());
     let java = parity("RASP_PARITY_JAVA").unwrap();
     assert_same(&rasp_findings(&root, &java, "pmd/"), &want);
+}
+
+#[test]
+fn pmd_reads_a_path_with_a_comma() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let named = "src/main/java/demo/a,b/Box.java";
+    let files = [
+        (FILES[1].0.to_owned(), FILES[1].1.as_bytes().to_vec()),
+        (named.to_owned(), FILES[1].1.as_bytes().to_vec()),
+        own_pmd_rules(),
+    ];
+    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
+    let found = rasp_findings(&root, &java, "pmd/");
+    let at = |path: &str| -> BTreeSet<(u64, u64, String)> {
+        found
+            .iter()
+            .filter(|key| key.0 == path)
+            .map(|key| (key.1, key.2, key.3.clone()))
+            .collect()
+    };
+    let want = at("src/main/java/demo/Box.java");
+    assert!(!want.is_empty(), "PMD reports the plain path");
+    assert_eq!(at(named), want);
 }

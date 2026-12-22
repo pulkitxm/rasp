@@ -144,6 +144,61 @@ fn matches_google_java_format_with_every_switch() {
 }
 
 #[test]
+fn follows_the_google_java_format_style_of_the_build() {
+    let Some(program) = official() else { return };
+    let source = "package demo;\npublic class App{void go( ){int x=1;}}\n";
+    let builds = [
+        (
+            "gradle/build.gradle",
+            "spotless {\n  java {\n    googleJavaFormat('1.22.0')\n      .aosp()\n  }\n}\n",
+            "--aosp",
+        ),
+        (
+            "maven/pom.xml",
+            "<project><artifactId>spotless-maven-plugin</artifactId><googleJavaFormat>\n<version>1.7</version>\n<style>AOSP</style>\n</googleJavaFormat></project>\n",
+            "--aosp",
+        ),
+        (
+            "custom/build.gradle.kts",
+            "spotless {\n  java {\n    custom(\"google-java-format\") { Formatter(JavaFormatterOptions.builder().style(JavaFormatterOptions.Style.AOSP).build()) }\n  }\n}\n",
+            "--aosp",
+        ),
+        (
+            "google/build.gradle",
+            "spotless {\n  java {\n    googleJavaFormat()\n  }\n}\n",
+            "",
+        ),
+        (
+            "mentions/build.gradle",
+            "// spotless { java { palantirJavaFormat() } }\ndependencies {\n  implementation(libs.palantirJavaFormat)\n}\n",
+            "",
+        ),
+    ];
+    let (_dir, root) = project(&[], "");
+    let mut args = vec!["fmt".to_owned()];
+    for (build, text, _) in builds {
+        let build = root.join(build);
+        std::fs::create_dir_all(build.parent().unwrap()).unwrap();
+        std::fs::write(&build, text).unwrap();
+        let file = build.with_file_name("App.java");
+        std::fs::write(&file, source).unwrap();
+        args.push(file.to_string_lossy().into_owned());
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let output = rasp(&root, &args);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    for (build, _, flag) in builds {
+        let flags: &[&str] = if flag.is_empty() { &[] } else { &[flag] };
+        assert_eq!(
+            std::fs::read_to_string(root.join(build).with_file_name("App.java")).unwrap(),
+            settled(&program, flags, source),
+            "{build}\n{stderr}"
+        );
+    }
+}
+
+#[test]
 fn a_broken_file_is_left_as_it_is() {
     let broken = "package demo;\nclass Broken {\n  int x = ;\n}\n";
     let files = [

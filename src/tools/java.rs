@@ -8,7 +8,19 @@ use serde::Deserialize;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{FileFailure, Found};
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Style {
     #[default]
@@ -23,7 +35,7 @@ pub(crate) enum Style {
     reason = "each bool is one formatter switch read from rasp.toml"
 )]
 pub(crate) struct JavaFormat {
-    style: Style,
+    style: Option<Style>,
     sort_imports: bool,
     remove_unused_imports: bool,
     reflow_long_strings: bool,
@@ -33,7 +45,7 @@ pub(crate) struct JavaFormat {
 impl Default for JavaFormat {
     fn default() -> Self {
         Self {
-            style: Style::Google,
+            style: None,
             sort_imports: true,
             remove_unused_imports: true,
             reflow_long_strings: true,
@@ -167,9 +179,9 @@ pub(crate) fn is_java(name: &str) -> bool {
 }
 
 impl JavaFormat {
-    const fn options(&self) -> rasp_java::Options {
+    const fn with(&self, style: Style) -> rasp_java::Options {
         rasp_java::Options {
-            style: match self.style {
+            style: match style {
                 Style::Google => rasp_java::Style::Google,
                 Style::Aosp => rasp_java::Style::Aosp,
             },
@@ -182,7 +194,11 @@ impl JavaFormat {
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    let formatted = crate::fmt::on_large_stacks(|| rasp_java::format(text, &options.options()))?;
+    let Some(style) = super::project_formatter::java_style(path, options.style) else {
+        return Ok(text.to_owned());
+    };
+    let options = options.with(style);
+    let formatted = crate::fmt::on_large_stacks(|| rasp_java::format(text, &options))?;
     formatted.map_err(|error| place(path, text, &error))
 }
 
@@ -439,7 +455,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         .join("lib");
     let separator = if cfg!(windows) { ";" } else { ":" };
     let classpath = format!("{}{separator}{}", lib.join("*").display(), lib.display());
-    let args = vec![
+    let mut args = vec![
         "-cp".to_owned(),
         classpath,
         "net.sourceforge.pmd.cli.PmdCli".to_owned(),
@@ -450,9 +466,9 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         "json".to_owned(),
         "-R".to_owned(),
         ruleset.to_owned(),
-        "-d".to_owned(),
-        sources.join(","),
+        "--".to_owned(),
     ];
+    args.extend(sources.iter().cloned());
     let output = run_java(
         &args,
         None,
@@ -501,7 +517,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, format};
+    use super::{JavaFormat, Path, Style, format};
 
     #[test]
     fn defaults_keep_every_pass_on() {
@@ -509,15 +525,15 @@ mod tests {
         let empty: JavaFormat = toml::from_str("").unwrap();
         let config = crate::config::Config::parse("", Path::new("rasp.toml")).unwrap();
         for options in [&JavaFormat::default(), &empty, &config.fmt.java] {
-            assert_eq!(options.options(), all);
+            assert_eq!(options.with(Style::Google), all);
         }
-        let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
+        let set: JavaFormat = toml::from_str("sort_imports = false\n").unwrap();
         let expected = rasp_java::Options {
             style: rasp_java::Style::Aosp,
             sort_imports: false,
             ..all
         };
-        assert_eq!(set.options(), expected);
+        assert_eq!(set.with(Style::Aosp), expected);
     }
 
     #[test]
