@@ -111,16 +111,22 @@ pub fn asterisks(options: &mut Options<'_>) -> Check {
 }
 
 pub fn paragraphs(options: &mut Options<'_>) -> Check {
-    let allows_line = options.flag("allowNewlineParagraph", true);
+    let style = content::Paragraphs {
+        allows_line: options.flag("allowNewlineParagraph", true),
+        reports_all: true,
+    };
     each(options, move |file, doc, found| {
-        content::paragraphs(file, doc, allows_line, found);
+        content::paragraphs(file, doc, style, found);
     })
 }
 
 pub fn continuation(options: &mut Options<'_>) -> Check {
-    let offset = options.number("offset", 4);
+    let style = content::Continuations {
+        offset: options.number("offset", 4),
+        skips_first: true,
+    };
     each(options, move |file, doc, found| {
-        content::continuations(file, doc, offset, found);
+        content::continuations(file, doc, style, found);
     })
 }
 
@@ -149,7 +155,9 @@ pub fn descriptions(options: &mut Options<'_>) -> Check {
 }
 
 pub fn spacing(options: &mut Options<'_>) -> Check {
-    each(options, content::spacing)
+    each(options, |file, doc, found| {
+        content::spacing(file, doc, true, found);
+    })
 }
 
 pub fn single(options: &mut Options<'_>) -> Check {
@@ -170,6 +178,7 @@ pub fn summary(options: &mut Options<'_>) -> Check {
         let forbidden = summaries::Forbidden {
             is_forbidden: &|text| pattern.finds(text),
             longest: LONGEST,
+            reads_sentence: true,
         };
         summaries::check(file, doc, &forbidden, found);
     })

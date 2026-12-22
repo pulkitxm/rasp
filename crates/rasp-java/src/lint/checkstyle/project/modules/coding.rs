@@ -1,14 +1,22 @@
+mod arrays;
 mod assignments;
 mod booleans;
 mod constants;
 mod declarations;
+mod equals_null;
 mod exceptions;
+mod finals;
 mod hidden;
 mod methods;
+mod nesting;
 mod numbers;
+mod overloads;
 mod parentheses;
+mod semicolons;
+mod strings;
 mod switches;
 mod types;
+mod unused;
 
 use super::super::super::blocks;
 use super::super::super::tree::{Kind, Ref};
@@ -17,13 +25,37 @@ use super::super::source::{Found, Source};
 use super::super::{Build, Check};
 
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
+    ("AvoidInlineConditionals", nesting::inline_conditionals),
+    ("NestedForDepth", nesting::nested_for_depth),
+    ("NestedIfDepth", nesting::nested_if_depth),
+    ("NestedTryDepth", nesting::nested_try_depth),
+    ("ReturnCount", nesting::return_count),
+    (
+        "UnnecessarySemicolonAfterOuterTypeDeclaration",
+        semicolons::after_outer_type,
+    ),
+    (
+        "UnnecessarySemicolonAfterTypeMemberDeclaration",
+        semicolons::after_member,
+    ),
+    (
+        "UnnecessarySemicolonInEnumeration",
+        semicolons::in_enumeration,
+    ),
+    (
+        "UnnecessarySemicolonInTryWithResources",
+        semicolons::in_resources,
+    ),
+    ("ArrayTrailingComma", arrays::array_trailing_comma),
     ("ArrayTypeStyle", declarations::array_type_style),
     ("CovariantEquals", methods::covariant_equals),
     ("DefaultComesLast", switches::default_comes_last),
     ("EmptyStatement", empty_statement),
+    ("EqualsAvoidNull", equals_null::equals_avoid_null),
     ("EqualsHashCode", methods::equals_hash_code),
     ("ExplicitInitialization", numbers::explicit_initialization),
     ("FallThrough", switches::fall_through),
+    ("FinalLocalVariable", finals::final_local_variable),
     ("HiddenField", hidden::hidden_field),
     ("IllegalCatch", exceptions::illegal_catch),
     ("IllegalInstantiation", declarations::illegal_instantiation),
@@ -36,7 +68,10 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
         "MultipleVariableDeclarations",
         declarations::multiple_variables,
     ),
+    ("MultipleStringLiterals", strings::multiple_string_literals),
+    ("NoArrayTrailingComma", arrays::no_array_trailing_comma),
     ("NoClone", methods::no_clone),
+    ("NoEnumTrailingComma", arrays::no_enum_trailing_comma),
     ("NoFinalizer", methods::no_finalizer),
     ("OneStatementPerLine", one_statement_per_line),
     (
@@ -44,6 +79,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
         booleans::simplify_boolean_expression,
     ),
     ("SimplifyBooleanReturn", booleans::simplify_boolean_return),
+    ("OverloadMethodsDeclarationOrder", overloads::overloads),
     ("ParameterAssignment", assignments::parameter_assignment),
     ("StringLiteralEquality", constants::string_literal_equality),
     ("SuperClone", methods::super_clone),
@@ -52,6 +88,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
         "UnnecessaryParentheses",
         parentheses::unnecessary_parentheses,
     ),
+    ("UnusedLocalVariable", unused::unused_local_variable),
     ("UpperEll", upper_ell),
 ];
 

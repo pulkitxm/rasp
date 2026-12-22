@@ -196,14 +196,14 @@ fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut V
     match doc {
         Ok(doc) => {
             summary::check(file, doc, &summary::GOOGLE, found);
-            content::paragraphs(file, doc, false, found);
-            content::spacing(file, doc, found);
+            content::paragraphs(file, doc, PARAGRAPHS, found);
+            content::spacing(file, doc, false, found);
             content::single(file, doc, &[], false, found);
             content::descriptions(file, doc, &content::DESCRIBED, found);
             if is_ordered(file, id) {
                 content::order(file, doc, &ORDER, found);
             }
-            content::continuations(file, doc, 4, found);
+            content::continuations(file, doc, CONTINUATIONS, found);
             content::alignment(file, doc, &doc.nodes, 1, found);
             content::asterisks(file, doc, found);
             if let Some(method) = method {
@@ -218,6 +218,16 @@ fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut V
         }
     }
 }
+
+const CONTINUATIONS: content::Continuations = content::Continuations {
+    offset: 4,
+    skips_first: false,
+};
+
+const PARAGRAPHS: content::Paragraphs = content::Paragraphs {
+    allows_line: false,
+    reports_all: false,
+};
 
 const ORDER: [&str; 4] = ["param", "return", "throws", "deprecated"];
 
