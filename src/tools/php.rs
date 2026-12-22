@@ -15,18 +15,32 @@ pub(crate) static MAGO: Tool = Tool {
     env: "RASP_MAGO",
     assets: &[
         Asset {
-            target: "linux-x86_64",
+            target: "linux-gnu-x86_64",
             url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-x86_64-unknown-linux-gnu.tar.gz",
             sha256: "47cb86b2f31a8503580bd0228b409aee09c269378019a0979fab2987225033c8",
             archive: Archive::TarGz,
             member: "mago-1.66.3-x86_64-unknown-linux-gnu/mago",
         },
         Asset {
-            target: "linux-aarch64",
+            target: "linux-gnu-aarch64",
             url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-aarch64-unknown-linux-gnu.tar.gz",
             sha256: "94361da0f3e572a487ed59964168b9131d1c3028e6bfaa915b632655c71a0c2f",
             archive: Archive::TarGz,
             member: "mago-1.66.3-aarch64-unknown-linux-gnu/mago",
+        },
+        Asset {
+            target: "linux-musl-x86_64",
+            url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-x86_64-unknown-linux-musl.tar.gz",
+            sha256: "c70669d844e53373ced08bcfac72a029c630c7beaa9a851bb528c943adc75552",
+            archive: Archive::TarGz,
+            member: "mago-1.66.3-x86_64-unknown-linux-musl/mago",
+        },
+        Asset {
+            target: "linux-musl-aarch64",
+            url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-aarch64-unknown-linux-musl.tar.gz",
+            sha256: "addd585ecb47770f9922485638484752b7fc783cf43d6688b3a781d41b0d13c1",
+            archive: Archive::TarGz,
+            member: "mago-1.66.3-aarch64-unknown-linux-musl/mago",
         },
         Asset {
             target: "macos-x86_64",
@@ -200,13 +214,70 @@ fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
     groups
 }
 
+#[derive(Deserialize)]
+struct Rule {
+    code: String,
+}
+
+const SAFE_FIXES: [&str; 20] = [
+    "array-style",
+    "braced-string-interpolation",
+    "combine-consecutive-issets",
+    "deprecated-cast",
+    "deprecated-switch-semicolon",
+    "explicit-nullable-param",
+    "explicit-octal",
+    "lowercase-type-hint",
+    "no-hash-emoji",
+    "no-noop",
+    "no-redundant-binary-string-prefix",
+    "no-redundant-final",
+    "no-redundant-isset",
+    "no-redundant-parentheses",
+    "no-redundant-readonly",
+    "no-redundant-use",
+    "no-self-assignment",
+    "no-trailing-space",
+    "readable-literal",
+    "sensitive-parameter",
+];
+
+fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
+    let mut args = version.to_vec();
+    args.extend(["lint", "--list-rules", "--json"].map(str::to_owned));
+    let output = run_tool(
+        &MAGO,
+        &args,
+        None,
+        Some(dir),
+        crate::child::Limits::per_file(1),
+    )?;
+    let Ok(rules) = serde_json::from_slice::<Vec<Rule>>(&output.stdout) else {
+        bail!("mago lint --list-rules failed: {}", super::reason(&output));
+    };
+    Ok(rules
+        .into_iter()
+        .map(|rule| rule.code)
+        .filter(|code| SAFE_FIXES.contains(&code.as_str()))
+        .collect())
+}
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     for (dir, paths) in grouped(root, files) {
         let version = version_args(&std::path::absolute(&dir)?, Some(OLDEST_PHP));
+        let rules = fixed_rules(&dir, &version)?;
+        if rules.is_empty() {
+            continue;
+        }
         for chunk in paths.chunks(256) {
             let mut args = version.clone();
-            args.extend(["lint".to_owned(), "--fix".to_owned()]);
+            args.extend([
+                "lint".to_owned(),
+                "--fix".to_owned(),
+                "--only".to_owned(),
+                rules.join(","),
+            ]);
             args.extend(chunk.iter().cloned());
             let output = run_tool(
                 &MAGO,

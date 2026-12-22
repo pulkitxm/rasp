@@ -26,6 +26,34 @@ Prettier prints the following, which is a list with the single item `first - sec
 
 rasp prints the source.
 
+## Markdown: front matter without a closing line stays as written
+
+A Markdown file can hold nothing but front matter, and the line that should close it is sometimes missing. gray-matter 4.0.3, which Eleventy, Gatsby and Docusaurus use, then reads the whole file as front matter. Prettier 3.10.3 formats it as Markdown and the data is lost.
+
+With the source:
+
+```text
+---
+name: One
+options:
+  - first
+  - second
+```
+
+Prettier prints:
+
+```text
+***
+
+name: One
+options:
+
+- first
+- second
+```
+
+rasp prints the source. It does so when the first line after `---` is a key with a colon and every other line is a key, a list item, a comment, indented or blank.
+
 ## YAML: template values in double braces stay together
 
 Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
@@ -46,6 +74,46 @@ rasp prints:
 
 ```text
 replicas: {{ .Values.replicas }}
+```
+
+## YAML: an escaped space at the end of a line stays
+
+In a double-quoted text, `\ ` at the end of a line is a space that belongs to the value. Prettier 3.10.3 removes the space and leaves the backslash, which then joins the two lines, so the value changes.
+
+With the following source, whose value is `one  two` (`␠` stands for a space):
+
+```text
+a: "one\␠
+  two"
+```
+
+Prettier prints the following, whose value is `onetwo`:
+
+```text
+a: "one\
+  two"
+```
+
+rasp prints the source. This is also true for an escaped tab, and with `proseWrap` set to `always` no line ends at an escaped space.
+
+## YAML: a comment below a block text in a list stays a comment
+
+```text
+script:
+  - |
+      make test
+    # make lint
+  - make build
+```
+
+Prettier 3.10.3 gives the comment the indentation of the text, and `# make lint` becomes a line of the script. rasp puts the comment below the dash of its item:
+
+```yaml
+script:
+  - |
+    make test
+  # make lint
+  - make build
 ```
 
 ## YAML: a text in front matter keeps its number of blank lines
@@ -126,7 +194,7 @@ rasp prints the source. Real at-rules such as `@Media` still get small letters.
 
 ## Markdown: MkDocs pages keep what their renderer reads
 
-MkDocs renders pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
+MkDocs and Zensical render pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
 
 With the source `docs/page.md`, next to a `mkdocs.yml`:
 
@@ -151,7 +219,8 @@ Prettier prints the following, which renders one paragraph without a box and one
 rasp prints the source.
 
 - A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
-- In the pages of a MkDocs site, the files under `docs_dir` of the nearest `mkdocs.yml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them.
+- When such a block starts on the line right below a list item or a quote, outside of its indent, it gets a blank line before it. Prettier reads that line as more text of the item and moves the block into it.
+- In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
@@ -190,6 +259,19 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 ```
 
 Checked with `astro build` on Astro 7.4.14.
+
+## JavaScript: `lint --fix` keeps a regex test on a value that may not be a string
+
+oxlint 1.98.0 rewrites `/^touch/.test(event.type)` (`unicorn/prefer-string-starts-ends-with`). The regex returns `false` for `undefined`, `null` and numbers, and `startsWith` throws an error for them:
+
+```js
+/^touch/.test(event.type);
+
+// oxlint --fix
+event.type.startsWith("touch");
+```
+
+rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
 
 ## PHP: the project's oldest PHP version decides the syntax
 
@@ -332,6 +414,27 @@ SELECT x FROM a
 rasp reports all of them, here on lines 2 and 5. `rasp fmt` and
 `rasp lint --fix` correct all of them, as sqruff does.
 
+## Ruby: `lint --fix` leaves out corrections that change the program
+
+Some corrections that RuboCop 1.93.0 calls safe delete code or change what it does. rasp reports these findings and leaves the code as written.
+
+The specification below loses its assertion, and the settings file for Compass, which reads the local variables, loses its settings:
+
+```ruby
+result.should == 2
+css_dir = "public/stylesheets"
+
+# rubocop --autocorrect
+result.should
+"public/stylesheets"
+```
+
+- rasp applies no correction of a cop with `AutoCorrect: contextual`, such as `Lint/Void`, `Lint/UselessAssignment` or `Lint/UselessAccessModifier`. RuboCop itself holds these back in editors. The last one removes a whole line, and so empties the file `class A; private; X = 1; end`.
+- `Style/EvalWithLocation` replaces the file name and the line that the code passes to `eval`. `Style/FormatString` turns `'%s %s' % %w[a b]` into a call with the variables `a` and `b`. `Lint/RedundantSplatExpansion` turns `1, *[2, 3]` into `1, [2, 3]`. `Style/ParallelAssignment` assigns the whole list to `a` in `(a,), b = [1, 2], 3`. rasp applies none of these.
+- `Style/NilComparison` and `Style/NonNilCheck` turn `result.should == nil` into `result.should.nil?`, which checks nothing. rasp keeps a comparison after `should`, `should_not` and `be`.
+- `Style/RedundantRegexpEscape` turns `/[^#\{b}]/` into `/[^#{b}]/`, where `#{` starts an interpolation. rasp keeps that backslash.
+- When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.
@@ -383,6 +486,19 @@ A `style` attribute that contains a tag stays as written, and so does a page who
 
 An HTML code block in a Markdown file stays as written when formatting it would change a tag.
 
+## HTML: `white-space` and `display` in a `style` attribute count
+
+Whether white space in a page can be seen depends on the styles of an element. Prettier 3.10.3 uses the browser defaults for each tag and does not read the `style` attribute. It writes this address on one line, and the line breaks disappear from the page:
+
+```html
+<p style="white-space: pre-line">
+  1 High Street
+  Springfield
+</p>
+```
+
+In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line` or `break-spaces`. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
+
 ## HTML: pages with server code stay as written
 
 Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
@@ -407,6 +523,26 @@ Prettier prints the following, and rasp prints the source:
   <li>${item.name}</li>
   % endif % endfor
 </ul>
+```
+
+## HTML: pages of October CMS and Winter CMS stay as written
+
+A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`.
+
+With the source:
+
+```html
+title = "Blog post"
+url = "/blog/:slug"
+==
+<h1>{{ post.title }}</h1>
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```html
+title = "Blog post" url = "/blog/:slug" ==
+<h1>{{ post.title }}</h1>
 ```
 
 ## Markdown: a code span line that would open a block stays indented
@@ -450,6 +586,34 @@ a {
 ```
 
 rasp prints the source.
+
+## Markdown: a pipe in a link of a table cell stays escaped
+
+A `|` inside a table cell needs a backslash, also in the address or the title of a link. Prettier 3.10.3 drops that backslash, so the next reader of the file ends the cell in the middle of the link.
+
+With the source:
+
+```md
+| Type                            | Required |
+| ------------------------------- | -------- |
+| [a\|b](/types/a\|b.html "c\|d") | yes      |
+```
+
+Prettier prints the following, where the link is gone and the row has four cells:
+
+```text
+| Type                          | Required |
+| ----------------------------- | -------- |
+| [a\|b](/types/a|b.html "c|d") | yes      |
+```
+
+rasp prints:
+
+```md
+| Type                            | Required |
+| ------------------------------- | -------- |
+| [a\|b](/types/a\|b.html "c\|d") | yes      |
+```
 
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
@@ -497,6 +661,86 @@ Prettier prints the following, which includes neither file:
 
 rasp prints the source as it is.
 
+## Markdown: code between highlight tags stays as written
+
+Jekyll shows the text between `{% highlight ruby %}` and `{% endhighlight %}` as code, and Hugo does the same with `{{< highlight go >}}`. Prettier 3.10.3 reads the lines between the tags as text: it removes their indentation and joins some of them. rasp keeps everything between the tags `highlight`, `codeblock`, `code` and `mermaid` and formats the text around them.
+
+With the source:
+
+```text
+{% highlight python %}
+def run():
+    if ready:
+        # start here
+        start()
+{% endhighlight %}
+```
+
+Prettier prints the following, which does not run as Python any more:
+
+```text
+{% highlight python %}
+def run():
+if ready: # start here
+start()
+{% endhighlight %}
+```
+
+rasp keeps the source.
+
+## Markdown: the blocks inside a definition stay there
+
+Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.
+
+## Markdown: front matter ends only at a line of its own
+
+A page can start with a `---` line that is a rule, not front matter. Prettier 3.10.3 ends the front matter at the next line that starts with `---`, even when more follows on that line, such as the underline of a heading or the second row of a table. It then cuts that line in two. rasp ends the front matter only at a line that holds nothing but the delimiter, as Jekyll, Hugo and GitHub do.
+
+With the source:
+
+```text
+term
+: def
+
+  second paragraph
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+term
+: def
+
+second paragraph
+
+---
+
+a | b
+---|---
+c | d
+```
+
+Prettier prints:
+
+```text
+---
+a | b
+---
+
+|---
+c | d
+```
+
+rasp prints:
+
+```text
+***
+
+| a   | b   |
+| --- | --- |
+| c   | d   |
+```
+
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
 Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
@@ -518,6 +762,12 @@ into this, where the first comment has swallowed `#ifndef OP`:
 ```
 
 rasp formats none of these files.
+
+## Spelling: encrypted files are left alone
+
+typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rails app. The encrypted text can hold letters that look like a typo, and a corrected letter makes the file unreadable for good. For example, `typos --write-changes` puts an `a` in front of the letters `n` and `d` when they stand alone between two signs, because it reads them as the word `and`.
+
+`rasp spell` and `rasp check` do not read files that end in `.enc`, `.encrypted`, `.gpg`, `.pgp` or `.age`.
 
 ## Notebooks: integers keep every digit
 
@@ -608,3 +858,261 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 ## PHP: an empty file stays empty
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
+
+## Python: no dependency findings when the dependencies are dynamic
+
+`dynamic = ["dependencies"]` leaves the list to the build backend, for example
+to a Hatch plugin or to `setup.py`. deptry 0.25.1 then sees a project with no
+dependencies and reports every import as missing. rasp reads the files that
+`[tool.setuptools.dynamic]` names, and in the other cases it prints a warning
+and leaves the dependency checks out. Test: `tests/deadcode_deptry.rs`.
+
+deptry also skips notebook cells whose `source` is one string instead of a list
+of lines. rasp reads both forms.
+
+## Markdown: a pipe after two backslashes stays in its cell
+
+GitHub and markdown-it read a `|` after any backslash as part of the cell. Prettier counts the backslashes, so it splits the cell at `\\|` and puts spaces there. On GitHub the text then moves to the next column and the last cell of the row is cut off.
+
+With the source:
+
+```text
+| x        | y |
+| -------- | - |
+| `a\\|b` | c |
+```
+
+Prettier 3.10.3 prints:
+
+```text
+| x    | y   |
+| ---- | --- |
+| `a\\ | b`  | c   |
+```
+
+rasp prints:
+
+```text
+| x        | y   |
+| -------- | --- |
+| `a\\|b` | c   |
+```
+
+## PHP: `lint --fix` leaves out fixes that can change the program
+
+mago 1.66.3 calls some fixes safe that change what a program does. rasp reports these findings, and `lint --fix` leaves the code as it is:
+
+| Rule                                                           | What the fix does                                                                                                                                    |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inline-variable-return`                                       | removes the assignment in `$cache = load(); return $cache;`, also when `$cache` is static, global or a reference, so the value is lost               |
+| `prefer-static-closure`                                        | adds `static` to closures that are bound to an object later, such as Laravel macros, or that call `self::method()`, and PHP then stops with an error |
+| `lowercase-keyword`                                            | writes the constant `SELF`, which every CodeIgniter 3 project defines, as `self`                                                                     |
+| `no-short-opening-tag`                                         | writes `<?if` as `<?phpif`                                                                                                                           |
+| `no-redundant-string-concat`                                   | writes `"$" . "name"` as `"$name"`, a variable                                                                                                       |
+| `no-empty-comment`                                             | writes `return/**/1` as `return1`                                                                                                                    |
+| `no-redundant-yield-from`                                      | changes the keys of `yield from [1]; yield from [2];`                                                                                                |
+| `constant-condition`                                           | removes `if (false) { yield 1; }`, which makes the function a generator                                                                              |
+| `prefer-early-continue`                                        | turns `if ($a < $b)` into `if ($a >= $b) { continue; }`, which differs for `NAN` and for arrays with different keys                                  |
+| `use-compound-assignment`, `prefer-null-coalescing-assignment` | call a function in `$list[f()] = $list[f()] + 1` once and not twice                                                                                  |
+| `no-redundant-nullsafe`                                        | writes `$user?->{$user->key()} ?? 1` with `->`, and the call on `null` is then an error                                                              |
+| `no-protected-in-final`                                        | makes a property private that a trait declares as protected, which PHP refuses                                                                       |
+
+rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
+
+## Shell: `lint --fix` leaves out fixes that can change the script
+
+ShellCheck 0.12.0 offers fixes for a person to review, and most of them change what a script does. rasp reports these findings, and `lint --fix` leaves the script as it is:
+
+```sh
+files="a b"
+rm -f $files
+
+# with the fix of SC2086, which removes one file named "a b"
+rm -f "$files"
+```
+
+`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#` and no `case` and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
+
+## Markdown: the label of a link stays as written
+
+A reference such as `[a\_b]` finds its definition by the label as it is written, with its backslashes. Prettier 3.10.3 removes the backslash from the definition but not from the text, and doubles a backslash that escapes nothing, so the link is gone from the page.
+
+With the source:
+
+```md
+See [a\_b] and [c\d].
+
+[a\_b]: /b
+[c\d]: /d
+```
+
+Prettier prints:
+
+```text
+See [a\_b] and [c\d].
+
+[a_b]: /b
+[c\\d]: /d
+```
+
+rasp prints the source.
+
+## Markdown: a long rule on the first line is no front matter
+
+Front matter opens with exactly three dashes. Prettier 3.10.3 also takes a first line of four or more dashes for its start. The end is then the first three dashes of the next such line, and the rest of that line becomes a list item without text.
+
+With the source:
+
+```text
+----
+
+text
+
+----
+
+more
+```
+
+Prettier prints:
+
+```text
+----
+
+text
+
+---
+
+-
+
+more
+```
+
+rasp prints:
+
+```text
+***
+
+text
+
+---
+
+more
+```
+
+## Markdown: a nested list keeps the blank line above it
+
+A numbered list that starts with another number than 1 needs a blank line above it, or it is text. Inside a list item, Prettier 3.10.3 removes the blank line between a template tag, a formula or a link definition and the list below it.
+
+With the source:
+
+```md
+- a
+
+  {% endraw %}
+
+  4. b
+```
+
+Prettier prints the following, where the number is part of a paragraph:
+
+```text
+- a
+
+  {% endraw %}
+  4. b
+```
+
+rasp prints the source.
+
+## Markdown: content of a list item below a template tag stays there
+
+Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none.
+
+With the source:
+
+```text
+- a
+{% if b %}
+  - c
+{% endif %}
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+- a
+{% if b %}
+- c
+{% endif %}
+```
+
+## GraphQL: a text value keeps the spaces at its ends
+
+In a `"""` string, GraphQL drops the common indentation and the blank lines at both ends. Other spaces at the start and at the end of a line are part of the value. Prettier 3.10.3 removes them, which changes what a query or a default value sends.
+
+With the source:
+
+```text
+{
+  search(prefix: """  a""")
+}
+```
+
+Prettier prints:
+
+```text
+{
+  search(
+    prefix: """
+    a
+    """
+  )
+}
+```
+
+rasp prints such a value as it is written. In a description these spaces mean nothing, so rasp removes them as Prettier does.
+
+## Shader headers named `.sh` are left alone
+
+bgfx projects name the shared part of their shaders `.sh`. shfmt 3.15.0 reads this header as a shell script:
+
+```text
+uniform vec4 u_params[2];
+
+#define u_time u_params[0].x
+```
+
+and removes the semicolon, after which the shader no longer compiles:
+
+```text
+uniform vec4 u_params[2]
+
+#define u_time u_params[0].x
+```
+
+rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any here-document.
+
+## HTML: expressions of a Fluid template stay as written
+
+TYPO3 templates are HTML files with `<f:if>` elements and expressions such as `{f:translate(key: 'title')}`. Prettier 3.10.3 refuses a page with an expression between the attributes of an element, reads an expression in a `style` attribute as CSS and breaks others over several lines. rasp writes every expression back exactly as it was and lays out the page around it. It does so for files named `*.fluid.html` and for HTML files that use the `f:` namespace. In a `<script>`, a pair of braces with only a name or a call of a namespace in it counts as an expression.
+
+With the source:
+
+```html
+<f:section name="Main">
+<input name="{name}"{f:if(condition: value, then: ' checked="checked"')} />
+<iframe src="{url}" style="{f:if(condition: '{mode} == \'slider\'', then: 'height: 0px;')}"></iframe>
+</f:section>
+```
+
+Prettier refuses the page because of the second line. rasp prints:
+
+```html
+<f:section name="Main">
+  <input name="{name}" {f:if(condition: value, then: ' checked="checked"')} />
+  <iframe
+    src="{url}"
+    style="{f:if(condition: '{mode} == \'slider\'', then: 'height: 0px;')}"
+  ></iframe>
+</f:section>
+```

@@ -4,6 +4,8 @@ pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
 mod external_cache;
+#[cfg(feature = "js")]
+mod liquid_code;
 #[cfg(feature = "markup")]
 mod markup;
 mod node_config;
@@ -379,8 +381,9 @@ pub(crate) fn format_text(
             let format = |text: &str| oxc::format(options, language, text);
             match language {
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
-                    template::format_html(text, format)
+                    template::format_html(&name, text, format)
                 }
+                oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 _ => format(text),
             }
         }
@@ -397,9 +400,15 @@ pub(crate) fn format_text(
 
 fn is_qt_translation(path: &Path, text: &str) -> bool {
     path.extension().is_some_and(|ext| ext == "ts")
-        && ["<?xml", "<!DOCTYPE TS"]
-            .iter()
-            .any(|start| text.starts_with(start))
+        && [
+            "<?xml",
+            "<!DOCTYPE TS",
+            "<TS version=",
+            "<TS language=",
+            "<TS sourcelanguage=",
+        ]
+        .iter()
+        .any(|start| text.starts_with(start))
 }
 
 #[cfg(feature = "js")]

@@ -81,8 +81,16 @@ fn canonical_unit(lowercased: &str) -> Option<&'static str> {
 }
 
 pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
-    let printed = print_css_number(f.context().source_text().text_for(&to_span(number.span)));
+    let source = f.context().source_text();
+    let raw = source.text_for(&to_span(number.span));
+    let printed = print_css_number(raw);
     write!(f, text(arena_cow_str(&printed, f)));
+    let is_dot_division = matches!(f.options().variant, CssVariant::Less)
+        && raw.ends_with('.')
+        && source.bytes_contain(number.span.end, number.span.end + 1, b'/');
+    if is_dot_division {
+        write!(f, ".");
+    }
 }
 
 fn write_dimension<'a>(dimension: &Dimension<'a>, f: &mut CssFormatter<'_, 'a>) {
@@ -482,6 +490,32 @@ fn is_word_like(value: &ComponentValue<'_>) -> bool {
 
 fn is_func_like(value: &ComponentValue<'_>) -> bool {
     matches!(value, ComponentValue::Function(_) | ComponentValue::Url(_))
+}
+
+pub(super) fn is_plus_spaced(left: &ComponentValue<'_>, right: &ComponentValue<'_>) -> bool {
+    [left, right].into_iter().any(|side| is_word_like(side) || is_func_like(side))
+}
+
+pub(super) const fn is_comparison(kind: &SassBinaryOperatorKind) -> bool {
+    matches!(
+        kind,
+        SassBinaryOperatorKind::EqualsEquals
+            | SassBinaryOperatorKind::ExclamationEquals
+            | SassBinaryOperatorKind::GreaterThan
+            | SassBinaryOperatorKind::GreaterThanOrEqual
+            | SassBinaryOperatorKind::LessThan
+            | SassBinaryOperatorKind::LessThanOrEqual
+    )
+}
+
+pub(super) const fn is_string(value: &ComponentValue<'_>) -> bool {
+    matches!(value, ComponentValue::InterpolableStr(_))
+}
+
+pub(super) fn ends_word(value: &ComponentValue<'_>) -> bool {
+    is_string(value)
+        || is_func_like(value)
+        || matches!(value, ComponentValue::SassParenthesizedExpression(_))
 }
 
 /// `sandstone.10` / `theme(spacing.2.5)` / `1+1+1+1` / `calc(100%+2px)`:
@@ -1715,6 +1749,13 @@ fn base_separator(
         return Separator::Word;
     }
 
+    if gap_empty && ends_with_minus(prev, source) {
+        return Separator::Word;
+    }
+    if gap_empty && starts_with_glued_sign(curr, source) {
+        return Separator::Tight;
+    }
+
     // postcss-values lexes `1#{$var}` as ONE word:
     // a neighbor glued to an interpolated ident stays glued.
     {
@@ -1785,6 +1826,14 @@ fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool 
                 ComponentValue::SassParenthesizedExpression(_)
                     | ComponentValue::LessParenthesizedOperation(_)
             ))
+}
+
+fn starts_with_glued_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    source.text_for(&to_span(value.span())).starts_with(['-', '+'])
+}
+
+fn ends_with_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    source.text_for(&to_span(value.span())).ends_with('-')
 }
 
 /// Dispatch a single component value.
@@ -1934,6 +1983,10 @@ pub(super) fn write_component_value<'a>(
                     }
                 });
                 write!(f, ["(", indent(&body), hard_line_break(), ")"]);
+                return;
+            }
+            if ctx.no_break && comma_list.is_none() {
+                write_parenthesized(&paren.expr, r_paren, inner_ctx, f);
                 return;
             }
             let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
@@ -2170,7 +2223,20 @@ fn write_sass_binary<'a>(
                     run_end += 1;
                     continue;
                 }
-                if matches!(source.text_for(&op_span), "+" | "-")
+                if source.text_for(&op_span) == "+"
+                    && (is_plus_spaced(operand, next)
+                        || matches!(next, ComponentValue::SassParenthesizedExpression(_)))
+                {
+                    break;
+                }
+                if source.text_for(&op_span) == "-"
+                    && operand.span().end == op_span.start
+                    && op_span.end == next_start
+                {
+                    run_end += 1;
+                    continue;
+                }
+                if source.text_for(&op_span) == "-"
                     && (is_word_like(operand)
                         || is_func_like(operand)
                         || is_word_like(next)
@@ -2186,13 +2252,14 @@ fn write_sass_binary<'a>(
                     }
                     break;
                 }
-                if op_span.end == next_start {
+                if op_span.end == next_start && !(is_comparison(&op.kind) && is_string(next)) {
                     run_end += 1;
                 } else {
                     break;
                 }
             }
             let run = &parts[i..=run_end];
+            let (run_start, parts_ref) = (i, &parts);
             let logical_op = run[run.len() - 1].1.filter(|op| {
                 matches!(op.kind, SassBinaryOperatorKind::And | SassBinaryOperatorKind::Or)
             });
@@ -2210,12 +2277,20 @@ fn write_sass_binary<'a>(
                         // word-like operands force spaces (`$a + $b` even when glued).
                         let fuses_paren = next_start == Some(op_span.end);
                         let op_text = source.text_for(&op_span);
-                        let wordish = matches!(op_text, "+" | "-")
-                            && (is_word_like(operand)
-                                || is_func_like(operand)
-                                || run.get(j + 1).is_some_and(|(next, _)| {
-                                    is_word_like(next) || is_func_like(next)
-                                }));
+                        let wordish = match op_text {
+                            "+" => parts_ref
+                                .get(run_start + j + 1)
+                                .is_some_and(|(next, _)| is_plus_spaced(operand, next)),
+                            "-" => {
+                                !fuses_paren
+                                    && (is_word_like(operand)
+                                        || is_func_like(operand)
+                                        || run.get(j + 1).is_some_and(|(next, _)| {
+                                            is_word_like(next) || is_func_like(next)
+                                        }))
+                            }
+                            _ => is_comparison(&op.kind) && ends_word(operand),
+                        };
                         // Only a spaced `/` ends a run (see the run-merge rule above)
                         let division_spaces = op_text == "/" && j + 1 == run.len();
                         if operand_end != op_span.start
@@ -2225,7 +2300,7 @@ fn write_sass_binary<'a>(
                             || op_text == "*"
                             // A glued `/` stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
                             || (fuses_paren
-                                && op_text != "/"
+                                && !matches!(op_text, "/" | "-")
                                 && run.get(j + 1).is_some_and(|(next, _)| {
                                     matches!(next, ComponentValue::SassParenthesizedExpression(_))
                                 }))
@@ -2469,7 +2544,7 @@ fn write_calc<'a>(calc: &Calc<'a>, ctx: ValueContext<'a>, f: &mut CssFormatter<'
 ///
 /// Operator spacing mirrors Prettier's Less word lexing (postcss-values-parser) plus its math-operator rules:
 /// - `+`/`-` keep the source glue (`10px+20px`, `@a+1`: a glued sign folds into the next word),
-///   except after a CALL (`fade(@c, 4%)-1` → `fade(@c, 4%) - 1`, a sign the parser split off)
+///   except a `+` after a CALL (`fade(@c, 4%)+1` → `fade(@c, 4%) + 1`)
 /// - `*` is always spaced (`2em*1em` → `2em * 1em`), unless an `@word` on its left swallowed it
 ///   (an atword only ends at whitespace / `(` / `)` / `,` / `/` / quotes: `@base*2` stays glued)
 /// - `/` keeps the source's choice, made symmetric (DIVERGENCES.md#slash-spacing): `@w/2` stays, `@w/ 2` → `@w / 2`;
@@ -2501,10 +2576,8 @@ fn write_less_binary_operation<'a>(
             LessOperationOperatorKind::Division => {
                 is_slash_spaced(op.left.span(), op.op.span, op.right.span())
             }
-            LessOperationOperatorKind::DotDivision => false,
-            LessOperationOperatorKind::Plus | LessOperationOperatorKind::Minus => {
-                left_operand.is_some_and(is_func_like)
-            }
+            LessOperationOperatorKind::DotDivision | LessOperationOperatorKind::Minus => false,
+            LessOperationOperatorKind::Plus => left_operand.is_some_and(is_func_like),
         };
         // A `+` / `-` glued after a comment, an operator, takes a space after it (`1 /* c */ - 2`)
         let after = forced
