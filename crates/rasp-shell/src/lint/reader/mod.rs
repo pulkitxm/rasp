@@ -5,10 +5,12 @@ mod directive;
 mod heredoc;
 mod notes;
 mod quotes;
+mod repair;
 mod sourced;
 mod test;
 mod word;
 
+use repair::Repairs;
 use std::collections::{HashMap, HashSet};
 
 use super::directive::Directives;
@@ -30,6 +32,7 @@ pub(super) struct Reading {
     pub(super) end: End,
     pub(super) backquotes: Vec<(usize, usize, bool)>,
     pub(super) shebang: Option<String>,
+    pub(super) repairs: Repairs,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +66,7 @@ struct Reader {
     literal_braces: HashSet<usize>,
     expansions: HashMap<usize, usize>,
     sources: Vec<String>,
+    repairs: Repairs,
 }
 
 pub(super) fn read(text: &str) -> Reading {
@@ -86,6 +90,7 @@ pub(super) fn read(text: &str) -> Reading {
         literal_braces: HashSet::new(),
         expansions: HashMap::new(),
         sources: Vec::new(),
+        repairs: Repairs::default(),
     };
     let end = reader.file();
     Reading {
@@ -94,6 +99,7 @@ pub(super) fn read(text: &str) -> Reading {
         end,
         backquotes: reader.backquotes,
         shebang: reader.shebang,
+        repairs: reader.repairs,
     }
 }
 
@@ -148,6 +154,12 @@ impl Reader {
     fn sees(&self, text: &str) -> bool {
         let mut chars = self.rest().iter();
         text.chars().all(|c| chars.next() == Some(&c))
+    }
+
+    fn sees_at(&self, at: usize, text: &str) -> bool {
+        text.chars()
+            .enumerate()
+            .all(|(ahead, c)| self.char_at(at + ahead) == Some(c))
     }
 
     fn eat(&mut self, text: &str) -> bool {
@@ -247,9 +259,11 @@ impl Reader {
             self.backquotes.len(),
         );
         let open = self.open.len();
+        let repairs = self.repairs.lengths();
         let read = read(self);
         if read.is_err() {
             self.open.truncate(open);
+            self.repairs.truncate(repairs);
             self.at = at;
             let tail = self.notes.split_off(notes.min(self.notes.len()));
             self.notes

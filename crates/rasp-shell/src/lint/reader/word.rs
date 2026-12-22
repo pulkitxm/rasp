@@ -275,10 +275,52 @@ impl Reader {
         }
     }
 
+    fn parameter_name(&mut self, start: usize, open: &mut usize, c: char) -> bool {
+        let at = self.at;
+        match c {
+            '[' => {
+                *open += 1;
+                if self.look(1) == Some('-') && self.look(2) == Some(']') {
+                    self.fill(at + 1, at + 2, '0');
+                }
+            }
+            ']' => {
+                *open = open.saturating_sub(1);
+                if *open == 0 && self.look(1) == Some('[') {
+                    self.fill(at, at + 2, '_');
+                } else if *open == 0 && self.look(1) == Some('.') {
+                    self.at += 1;
+                    let stop = at + 1 + self.eat_while(|c| is_name(c) || c == '.');
+                    self.at = at;
+                    self.fill(at, stop - 1, '_');
+                    self.fill(stop - 1, stop, ']');
+                }
+            }
+            _ if *open > 0 || is_name(c) => {}
+            '.' => self.fill(at, at + 1, '_'),
+            '@' if self.look(1).is_some_and(is_name) && self.look(2).is_some_and(is_name) => {
+                self.fill(at, at + 1, '_');
+            }
+            '!' | '#' if at == start => {}
+            _ => return false,
+        }
+        true
+    }
+
     fn parameter(&mut self) -> Res<()> {
+        let start = self.at;
+        let flagged = matches!(self.peek(), Some('(' | '=' | '^' | '~'));
+        let mut head = !flagged;
+        let mut open = 0_usize;
         while let Some(c) = self.peek() {
+            if head {
+                head = self.parameter_name(start, &mut open, c);
+            }
             match c {
                 '}' => {
+                    if flagged {
+                        self.fill(start, self.at, '_');
+                    }
                     self.at += 1;
                     return Ok(());
                 }

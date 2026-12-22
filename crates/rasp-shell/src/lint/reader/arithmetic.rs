@@ -65,6 +65,7 @@ impl Reader {
             return Err(fail);
         }
         self.open.push(offset);
+        self.plain_parentheses(start + skip - 2);
         self.note_at(code, start);
         Ok(())
     }
@@ -203,6 +204,7 @@ impl Reader {
         if self.at == start {
             return Err(self.fail());
         }
+        self.mask(start, self.at, |c| c == '.');
         Ok(())
     }
 }

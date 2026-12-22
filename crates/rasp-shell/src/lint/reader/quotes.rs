@@ -145,7 +145,9 @@ impl Reader {
         self.backquotes
             .push((self.offset(start + 1), self.offset(at), quoted));
         self.within(start, |reader| {
-            _ = reader.inner_script(inner);
+            if reader.inner_script(inner) == End::Broken {
+                reader.blank(start + 1, at);
+            }
             Ok(())
         })?;
         self.at = at + 1;

@@ -173,7 +173,10 @@ fn run(path: &Path, text: &str) -> Vec<Finding> {
         End::Stopped(at) => text.get(..at).unwrap_or(text),
         End::Broken => "",
     };
-    let file = parse(readable, lang, header.shell);
+    let file = parse(readable, lang, header.shell, &reading.repairs.negations()).or_else(|_| {
+        let repaired = reading.repairs.apply(readable);
+        parse(&repaired, lang, header.shell, &reading.repairs.plain())
+    });
     let checked = reading.end != End::Broken && file.is_ok();
     let file = file.unwrap_or_default();
     let mut tree = Tree::new(text, &file);
@@ -209,10 +212,15 @@ fn run(path: &Path, text: &str) -> Vec<Finding> {
     found
 }
 
-fn parse(text: &str, lang: Lang, shell: Option<Shell>) -> Result<File, ParseError> {
-    parser::parse(text, lang, parser::MAX_NESTING).or_else(|error| {
+fn parse(
+    text: &str,
+    lang: Lang,
+    shell: Option<Shell>,
+    plain: &[usize],
+) -> Result<File, ParseError> {
+    parser::parse_plain(text, lang, parser::MAX_NESTING, plain).or_else(|error| {
         if shell == Some(Shell::Ksh) {
-            parser::parse(text, Lang::Mksh, parser::MAX_NESTING)
+            parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, plain)
         } else {
             Err(error)
         }

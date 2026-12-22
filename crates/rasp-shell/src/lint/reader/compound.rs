@@ -53,6 +53,7 @@ impl Reader {
             _ = self.space();
             return Err(self.fail());
         };
+        self.fill(self.at + 1, self.at + brace - 1, '_');
         self.at += brace;
         let start = self.at;
         self.within(start, Self::group_of_commands)

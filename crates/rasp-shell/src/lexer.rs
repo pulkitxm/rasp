@@ -226,6 +226,12 @@ impl Parser<'_> {
         (self.peek(), self.byte(self.bsp + 1).unwrap_or(NO_BYTE))
     }
 
+    fn plain_here(&self) -> bool {
+        !self.plain.is_empty()
+            && usize::try_from(self.next_pos().offset())
+                .is_ok_and(|at| self.plain.binary_search(&at).is_ok())
+    }
+
     pub(crate) fn next_pos(&self) -> Pos {
         Pos::new(offset(self.bsp).saturating_sub(self.w), self.line, self.col)
     }
@@ -441,6 +447,12 @@ impl Parser<'_> {
                 _ = self.rune();
                 self.tok = Token::Assgn;
             }
+            '!' if self.plain_here() => {
+                _ = self.rune();
+                self.tok = Token::LitWord;
+                "!".clone_into(&mut self.val);
+                self.eql_offs = None;
+            }
             '?' | '*' | '+' | '@' | '!' if self.extended_glob() => {
                 self.tok = match r {
                     '?' => Token::GlobQuest,
@@ -505,7 +517,11 @@ impl Parser<'_> {
             },
             '$' => self.dollar_token(),
             '(' => {
-                if self.rune() == '(' && self.lang != Lang::Posix && self.quote != quote::TEST_EXPR
+                let plain = self.plain_here();
+                if self.rune() == '('
+                    && !plain
+                    && self.lang != Lang::Posix
+                    && self.quote != quote::TEST_EXPR
                 {
                     return self.take(Token::DblLeftParen);
                 }
@@ -551,7 +567,8 @@ impl Parser<'_> {
             '{' => self.take(Token::DollBrace),
             '[' if self.lang.is_bash() => self.take(Token::DollBrack),
             '(' => {
-                if self.rune() == '(' {
+                let plain = self.plain_here();
+                if self.rune() == '(' && !plain {
                     return self.take(Token::DollDblParen);
                 }
                 Token::DollParen

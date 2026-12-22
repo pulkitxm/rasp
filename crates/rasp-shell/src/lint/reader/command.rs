@@ -310,6 +310,9 @@ impl Reader {
 
     fn negation(&mut self) -> Res<()> {
         while self.peek() == Some('!') {
+            if self.look(1) == Some('(') {
+                self.plain_negation(self.at);
+            }
             self.at += 1;
             self.separated = false;
             if !self.space() && self.peek() != Some('#') {
@@ -450,7 +453,12 @@ impl Reader {
             Sourcing::Off
         };
         loop {
+            _ = self.space();
+            let comment = self.at;
             self.space_and_comment()?;
+            if text == "let" && self.at > comment {
+                self.fill(comment, self.at, ' ');
+            }
             if self.redirect()? || (declares && self.assignment()?) {
                 last = None;
                 continue;
@@ -467,6 +475,9 @@ impl Reader {
             };
             sourcing = self.sourcing(&sourcing, word);
             last = Some(word);
+            if declares || text == "let" {
+                self.mask_assigned(word);
+            }
             if traps {
                 self.trap(word);
                 traps = false;
@@ -658,6 +669,10 @@ impl Reader {
             self.note_at(1097, self.at);
         }
         for (start, stop) in subscripts {
+            if self.sees_at(stop, "][") {
+                self.fill(stop, stop + 2, '_');
+            }
+            self.mask_index(start, stop);
             self.arithmetic_notes(start, stop);
         }
         let value = self.at;
@@ -736,13 +751,27 @@ impl Reader {
         })
     }
 
+    fn nested_array(&mut self) -> Res<()> {
+        let start = self.at;
+        self.array()?;
+        self.fill(start, start + 1, ' ');
+        self.fill(self.at - 1, self.at, ' ');
+        Ok(())
+    }
+
     fn element(&mut self) -> Res<()> {
+        let start = self.at;
         if self.peek() == Some('(') {
-            return self.array();
+            return self.nested_array();
         }
         if self.peek() == Some('[') {
-            let start = self.at;
-            if self.attempt(Self::subscript).is_ok() && (self.eat("=") || self.eat("+=")) {
+            let read = self.attempt(Self::subscript).is_ok();
+            let close = self.at;
+            if read && (self.eat("=") || self.eat("+=")) {
+                self.mask_index(start + 1, close - 1);
+                if self.peek() == Some('(') {
+                    return self.nested_array();
+                }
                 return self.value();
             }
             self.at = start;
