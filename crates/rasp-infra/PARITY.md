@@ -168,7 +168,7 @@ These have no notice:
 - The text of an error in the YAML syntax of a configuration is our own, also for an unknown key: `lint: field foo not found` without the line. When `except` removes every rule, buf reports a bug in itself, and rasp says that no rules are left.
 - With an import cycle buf reports the cycle from a file that changes from run to run. rasp always starts at the first path.
 - The code is a port of buf and protocompile, which are under the Apache License 2.0. Where a rule of `PROTOVALIDATE` checks a pattern, the texts are those of the Go package `regexp/syntax`.
-- Size added to the binary: 1.2 MB on top of the formatter, without `regex` and `serde_yaml_ng`, which rasp already has.
+- Size added to the binary: 1.5 MB on top of the formatter, without `regex` and `serde_yaml_ng`, which rasp already has.
 - Limits: 64 MB for a file, 40 nested directories, 200000 directories, 64 nested levels in option values.
 
 ## Terraform lint
@@ -254,7 +254,7 @@ All small and generated cases together have 14959 identical positions of errors.
 
 - The 10306 directories without configuration: 3.3 to 6.1 s for rasp-infra on one thread, which includes reading the expected findings. The runs of tflint for the same directories took 2366 s in total, on a machine with other work.
 - One after the other on a quiet machine: cloudposse/terraform-aws-components 36.8 s for tflint and 0.24 s for rasp-infra, brikis98/terraform-up-and-running-code 7.5 s and 0.03 s, Azure/terraform-azurerm-aks 1.2 s and 0.05 s.
-- Size added to the binary: about 600 kB on top of the formatter, measured on a small program with the release settings of rasp.
+- Size added to the binary: 625 kB on top of the formatter, measured on a small program with the release settings of rasp. The four parts together add 2.4 MB.
 
 ### What is covered
 
