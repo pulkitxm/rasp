@@ -255,3 +255,37 @@ fn the_parameters_of_a_module_rule_are_printed_like_a_value() {
 ",
     );
 }
+
+#[test]
+fn an_empty_line_is_read_from_the_end_of_the_comment_before_it() {
+    check(
+        "a.css",
+        "a { b: c }/*
+ d
+
+ e
+*/
+f { g: h } /* i */
+
+j { k: l } /* m
+
+*/ n { o: p }
+",
+    );
+    check(
+        "a.scss",
+        "@if a { b: c }
+
+// d
+@else if e { f: g }
+// h
+
+
+// i
+
+@else if j { k: l } // m
+
+@else { n: o }
+",
+    );
+}

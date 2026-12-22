@@ -737,8 +737,10 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
         write_control_condition(&if_rule.if_clause.condition, block.span.start, f);
     }
     statement::write_block(block, f);
+    let mut block_end = block.span.end;
     for (clause, else_span) in if_rule.else_if_clauses.iter().zip(if_rule.else_spans) {
-        write_else_join(else_span.start, f);
+        write_else_join(block_end, else_span.start, f);
+        block_end = clause.block.span.end;
         let condition = Span::new(else_span.end, clause.block.span.start);
         if value_tree::write_at_rule_value(condition, f) {
             statement::write_block(&clause.block, f);
@@ -767,7 +769,7 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
         let block_start = else_block.span.start;
         let else_span =
             if_rule.else_spans.last().map_or(Span::empty(block_start), |&sp| to_span(sp));
-        write_else_join(else_span.start, f);
+        write_else_join(block_end, else_span.start, f);
         value::write_comments_before_block(else_span.end, block_start, f);
         write!(f, space());
         statement::write_block(else_block, f);
@@ -780,21 +782,21 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
 /// (`} /* c */` stays on the brace line, an own-line comment stays own-line).
 /// `else_start` (the keyword) bounds the take, so a comment after it leads the condition
 /// (`@else if /* c */ $b`) instead.
-fn write_else_join(else_start: u32, f: &mut CssFormatter<'_, '_>) {
+fn write_else_join(block_end: u32, else_start: u32, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let between = f.context().comments().take_before(else_start);
+    let mut end = block_end;
     for &comment in between {
-        if value::comment_is_own_line(comment, source) {
-            write!(f, hard_line_break());
-        } else {
-            write!(f, space());
-        }
+        comments::write_gap(source.bytes_range(end, comment.span.start), f);
         write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
+        end = comment.span.end;
     }
     if between.is_empty() {
         write!(f, [space(), "@else"]);
     } else {
-        write!(f, [hard_line_break(), "@else"]);
+        let gap = comments::classify_gap(source.bytes_range(end, else_start));
+        comments::write_statement_separator(gap, false, f);
+        write!(f, "@else");
     }
 }
 

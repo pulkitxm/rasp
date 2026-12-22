@@ -170,13 +170,13 @@ pub fn write_trailing_same_line_comments(
     mut prev_end: u32,
     upper: u32,
     f: &mut CssFormatter<'_, '_>,
-) {
+) -> u32 {
     let source = f.context().source_text();
     while let Some(comment) = f.context().comments().peek() {
         if comment.span.end > upper
             || classify_gap(source.bytes_range(prev_end, comment.span.start)) != Gap::None
         {
-            return;
+            return prev_end;
         }
 
         f.context().comments().take_before(comment.span.end);
@@ -185,12 +185,13 @@ pub fn write_trailing_same_line_comments(
             write!(f, space());
             write_comment_text(comment, f);
             write!(f, expand_parent());
-            return;
+            return comment.span.end;
         }
 
         write!(f, [space(), FormatCommentBeforeContent::new(comment, BlockCommentAfter::None)]);
         prev_end = comment.span.end;
     }
+    prev_end
 }
 
 /// Emit comments that sit between the last child of a container and its closing delimiter.

@@ -101,7 +101,7 @@ pub(super) fn write_statement_sequence_bounded<'a>(
             let prev_end = stmt_end(&statements[i - 1], f);
             // Trailing comment on the same line as the previous statement
             // (but not one that sits after the NEXT statement on that line).
-            write_trailing_same_line_comments(prev_end, upper.min(start), f);
+            let prev_end = write_trailing_same_line_comments(prev_end, upper.min(start), f);
             // The gap considered is from the end of the previous statement to the
             // next printed position (comment or stmt).
             let next_start =
