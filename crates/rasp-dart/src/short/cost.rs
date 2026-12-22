@@ -1,0 +1,10 @@
+pub(super) const ARROW: u32 = 0;
+pub(super) const NORMAL: u32 = 1;
+pub(super) const ASSIGN: u32 = 1;
+pub(super) const ASSIGN_BLOCK: u32 = 2;
+pub(super) const POSITIONAL_ARGUMENTS: u32 = 2;
+pub(super) const SPLIT_BLOCKS: u32 = 2;
+pub(super) const CONSTRUCTOR_NAME: u32 = 4;
+pub(super) const INDEX: u32 = 4;
+pub(super) const TYPE_ARGUMENT: u32 = 4;
+pub(super) const PARAMETER_TYPE: u32 = 4;
