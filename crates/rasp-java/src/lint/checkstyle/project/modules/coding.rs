@@ -6,6 +6,7 @@ mod exceptions;
 mod hidden;
 mod methods;
 mod numbers;
+mod parentheses;
 mod switches;
 mod types;
 
@@ -47,6 +48,10 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("StringLiteralEquality", constants::string_literal_equality),
     ("SuperClone", methods::super_clone),
     ("SuperFinalize", methods::super_finalize),
+    (
+        "UnnecessaryParentheses",
+        parentheses::unnecessary_parentheses,
+    ),
     ("UpperEll", upper_ell),
 ];
 
@@ -124,6 +129,7 @@ fn resources_per_line(source: &Source<'_, '_>, found: &mut Found<'_>) {
         let mut previous = None;
         for resource in source.children(resources) {
             if source.kind(resource) != Kind::Resource {
+                previous = Some(source.line(resource));
                 continue;
             }
             let start = source.leftmost(resource);
@@ -131,7 +137,6 @@ fn resources_per_line(source: &Source<'_, '_>, found: &mut Found<'_>) {
             if source.has(resource, Kind::Assign) && previous == Some(line) {
                 found.token(start, "Put each resource on its own line");
             }
-            previous = Some(source.file.line(source.end(resource)));
         }
     }
 }

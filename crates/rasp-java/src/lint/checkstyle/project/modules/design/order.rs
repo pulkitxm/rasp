@@ -81,6 +81,13 @@ pub(super) fn declaration_order(options: &mut Options<'_>) -> Check {
     })
 }
 
+fn is_body(source: &Source<'_, '_>, at: Ref) -> bool {
+    matches!(
+        source.kind(at),
+        Kind::Objblock | Kind::CompilationUnit | Kind::CompactCompilationUnit
+    )
+}
+
 fn access(source: &Source<'_, '_>, field: Ref) -> Access {
     let owner = source.parent(field).and_then(|body| source.parent(body));
     let is_implicit = source.is(owner, Kind::InterfaceDef) || source.is(owner, Kind::AnnotationDef);
@@ -106,6 +113,8 @@ fn mentions(source: &Source<'_, '_>, field: Ref, names: &BTreeSet<&str>) -> bool
     false
 }
 
+const INNER_TYPES: [Kind; 3] = [Kind::ClassDef, Kind::InterfaceDef, Kind::RecordDef];
+
 const BLOCKS: [Kind; 6] = [
     Kind::MethodDef,
     Kind::CtorDef,
@@ -118,13 +127,12 @@ const BLOCKS: [Kind; 6] = [
 pub(super) fn inner_type_last(_: &mut Options<'_>) -> Check {
     Box::new(|source, found| {
         for body in source.tree.walk() {
-            let is_body = matches!(source.kind(body), Kind::Objblock | Kind::CompilationUnit);
-            if !is_body || source.above(body, &BLOCKS).is_some() {
+            if !is_body(source, body) || source.above(body, &BLOCKS).is_some() {
                 continue;
             }
             let after = source
                 .children(body)
-                .skip_while(|at| !matches!(source.kind(*at), Kind::ClassDef | Kind::InterfaceDef));
+                .skip_while(|at| !INNER_TYPES.contains(&source.kind(*at)));
             for at in after {
                 let kind = source.kind(at);
                 let is_member = BLOCKS.contains(&kind) || kind == Kind::VariableDef;

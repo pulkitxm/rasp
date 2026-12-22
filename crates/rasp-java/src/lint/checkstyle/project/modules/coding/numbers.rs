@@ -63,7 +63,13 @@ impl Numbers {
         };
         let is_negative = source.is(source.parent(at), Kind::UnaryMinus);
         let value = if is_negative { -value } else { value };
-        !self.ignored.contains(&value) && !self.is_exempt(source, at) && !self.is_named(source, at)
+        !self.is_ignored(value) && !self.is_exempt(source, at) && !self.is_named(source, at)
+    }
+
+    fn is_ignored(&self, value: f64) -> bool {
+        self.ignored
+            .iter()
+            .any(|ignored| ignored.to_bits() == value.to_bits())
     }
 
     fn is_exempt(&self, source: &Source<'_, '_>, at: Ref) -> bool {
