@@ -557,6 +557,10 @@ fn is_number_ish(value: &ComponentValue<'_>) -> bool {
     )
 }
 
+fn is_negative_number(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    is_number_ish(value) && source.text_for(&to_span(value.span())).starts_with('-')
+}
+
 pub(super) fn function_name_text<'a>(func: &Function<'a>, source: SourceText<'a>) -> &'a str {
     match &func.name {
         FunctionName::Ident(InterpolableIdent::Literal(ident)) => {
@@ -1753,7 +1757,7 @@ fn base_separator(
     // Math operators with surrounding spaces:
     // `a + b` keeps the space before the operator non-breaking and breaks after it
     // (Prettier's `isNextMathOperator` merge).
-    if math_op_token(curr) {
+    if math_op_token(curr) || is_negative_number(curr, source) {
         return Separator::Space;
     }
 
