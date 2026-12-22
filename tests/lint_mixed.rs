@@ -208,7 +208,7 @@ fn engine_results_do_not_depend_on_lint_jobs() {
     };
     let serial = lint("1");
     let (code, stdout, stderr) = &serial;
-    assert_eq!(*code, Some(1), "{stdout}{stderr}");
+    assert_eq!(*code, Some(2), "{stdout}{stderr}");
     assert!(stdout.contains("F401"), "ruff ran: {stdout}{stderr}");
     assert!(
         stdout.contains("no-debugger"),
@@ -216,7 +216,7 @@ fn engine_results_do_not_depend_on_lint_jobs() {
     );
     for name in ["hadolint", "shellcheck", "actionlint"] {
         assert!(
-            stderr.contains(&format!("warning: {name} could not run")),
+            stderr.contains(&format!("rasp: {name} failed: ")),
             "{name}: {stderr}"
         );
     }

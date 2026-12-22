@@ -171,7 +171,8 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
         let reason = if file.said {
             "named in a warning"
         } else {
-            file.reason.as_str()
+            let reason = file.reason.strip_prefix("is ").unwrap_or(&file.reason);
+            reason.split_once(" (").map_or(reason, |(kind, _)| kind)
         };
         *counts.entry(reason).or_default() += 1;
     }

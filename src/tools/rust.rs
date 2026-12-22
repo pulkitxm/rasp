@@ -7,9 +7,11 @@ use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
-use super::Found;
+use super::lint_cache::Linted;
 use super::tool_key::Key;
+use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 pub(crate) fn is_rust(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "rs")
@@ -357,6 +359,8 @@ struct Suggested {
 struct Fixes {
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
+    failure: Option<String>,
+    not_downloaded: bool,
 }
 
 #[derive(Deserialize)]
@@ -564,12 +568,12 @@ fn clippy(
             fixes: Vec::new(),
         });
     }
-    if !output.status.success() && found.is_empty() {
-        bail!(
-            "cargo clippy failed in {}: {}",
-            workspace.display(),
-            super::reason(&output)
-        );
+    let unexplained = !found.iter().any(|item| item.severity == Severity::Error);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let build_script = stderr.contains("failed to run custom build command");
+    if !output.status.success() && (unexplained || build_script) {
+        fixes.failure = Some(super::reason(&output));
+        fixes.not_downloaded = !online && stderr.contains("without `--offline`");
     }
     Ok(found)
 }
@@ -678,23 +682,62 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
     Ok(edits)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
+    let mut linted = Linted::default();
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
-        return Ok(Vec::new());
+        return Ok(linted);
     };
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut found = Vec::new();
+    linted.skipped.extend(
+        files
+            .iter()
+            .filter(|file| manifest(file).is_none())
+            .map(|file| {
+                Skipped::new(
+                    &crate::engine::relative(root, file),
+                    "outside a cargo package, so not linted",
+                )
+            }),
+    );
     for workspace in workspaces(files) {
-        found.extend(
-            clippy(&cargo, root, &workspace, online, &mut Fixes::default())?
+        let mut run = Fixes::default();
+        let found = clippy(&cargo, root, &workspace, online, &mut run)?;
+        linted.found.extend(
+            found
                 .into_iter()
                 .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
         );
+        let Some(reason) = run.failure else {
+            continue;
+        };
+        let manifest = crate::engine::relative(root, &workspace.join("Cargo.toml"));
+        if run.not_downloaded {
+            super::note(format!(
+                "cargo clippy could not load the crates that {manifest} needs, so its Rust files were not fully linted; rasp lint runs cargo offline, so run `cargo fetch` first or pass --online"
+            ));
+            linted.skipped.extend(
+                files
+                    .iter()
+                    .filter(|file| file.starts_with(&workspace))
+                    .map(|file| {
+                        Skipped::new(
+                            &crate::engine::relative(root, file),
+                            "waiting for `cargo fetch`",
+                        )
+                    }),
+            );
+            continue;
+        }
+        linted.failed.push(FileFailure {
+            tool: "clippy",
+            path: manifest,
+            reason,
+        });
     }
-    Ok(found)
+    Ok(linted)
 }
 
 #[cfg(test)]

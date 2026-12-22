@@ -37,6 +37,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
@@ -46,6 +47,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::skipped::Skipped;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -511,13 +513,9 @@ fn collect(
     options: LintOptions,
     jobs: usize,
     failures: &mut Vec<(Linter, anyhow::Error)>,
+    skipped: &mut Vec<Skipped>,
 ) -> Vec<Found> {
-    let mut by_linter: BTreeMap<Linter, Vec<PathBuf>> = BTreeMap::new();
-    for file in files {
-        if let Some(linter) = linter(file) {
-            by_linter.entry(linter).or_default().push(file.clone());
-        }
-    }
+    let by_linter = selected(root, files, skipped);
     let mut found = Vec::new();
     let mut prepared = BTreeMap::new();
     let mut work = Vec::new();
@@ -546,6 +544,7 @@ fn collect(
                     ready.finish(&linted);
                 }
                 found.extend(linted.found);
+                skipped.extend(linted.skipped);
                 failures.extend(
                     linted
                         .failed
@@ -565,6 +564,87 @@ fn collect(
         }
     }
     found
+}
+
+const TEXT_ONLY: &[Linter] = &[
+    Linter::Swiftlint,
+    Linter::Mago,
+    Linter::Lychee,
+    #[cfg(feature = "sql")]
+    Linter::Sqruff,
+];
+
+fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
+    let is_text = if TEXT_ONLY.contains(&linter) {
+        std::fs::read(file).map(|bytes| std::str::from_utf8(&bytes).is_ok())
+    } else {
+        std::fs::File::open(file).map(|_| true)
+    };
+    let reason = match is_text {
+        Ok(true) => return None,
+        Ok(false) => "not UTF-8 text",
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            "removed while rasp was running"
+        }
+        Err(error) => {
+            crate::skipped::unread(file, &error);
+            UNREAD
+        }
+    };
+    Some(Skipped::new(&engine::relative(root, file), reason))
+}
+
+const UNREAD: &str = "unread";
+
+fn selected(
+    root: &Path,
+    files: &[PathBuf],
+    skipped: &mut Vec<Skipped>,
+) -> BTreeMap<Linter, Vec<PathBuf>> {
+    let mut by_linter: BTreeMap<Linter, Vec<PathBuf>> = BTreeMap::new();
+    for file in files {
+        if let Some(linter) = linter(file) {
+            by_linter.entry(linter).or_default().push(file.clone());
+        }
+    }
+    by_linter.retain(|linter, files| {
+        if requirement(*linter).is_some_and(|(needed, _)| !needed.is_met()) {
+            skipped.extend(files.iter().map(|file| {
+                Skipped::new(
+                    &engine::relative(root, file),
+                    "not linted without its runtime",
+                )
+            }));
+            return false;
+        }
+        let left_out: Vec<Option<Skipped>> = files
+            .par_iter()
+            .map(|file| unusable(root, *linter, file))
+            .collect();
+        let mut usable = left_out.iter().map(Option::is_none);
+        files.retain(|_| usable.next().unwrap_or(true));
+        skipped.extend(
+            left_out
+                .into_iter()
+                .flatten()
+                .filter(|file| file.reason != UNREAD),
+        );
+        !files.is_empty()
+    });
+    by_linter
+}
+
+static LINT_NOTES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn note(text: String) {
+    _ = LINT_NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(text);
+}
+
+fn take_lint_notes() -> BTreeSet<String> {
+    std::mem::take(&mut *LINT_NOTES.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
@@ -633,31 +713,26 @@ where
     F: Fn(T) -> R + Sync,
 {
     let workers = jobs.clamp(1, items.len().max(1));
-    let queue = std::sync::Mutex::new(items.into_iter().enumerate());
-    let done = std::sync::Mutex::new(Vec::new());
+    let queue = Mutex::new(items.into_iter().enumerate());
+    let done = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for _ in 0..workers {
             drop(scope.spawn(|| {
                 loop {
-                    let next = queue
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .next();
+                    let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
                     let Some((index, item)) = next else {
                         break;
                     };
                     let result =
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(item)));
                     done.lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .unwrap_or_else(PoisonError::into_inner)
                         .push((index, result));
                 }
             }));
         }
     });
-    let mut done = done
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
     done.sort_unstable_by_key(|(index, _)| *index);
     done.into_iter().map(|(_, result)| result).collect()
 }
@@ -735,11 +810,11 @@ fn run_linter(
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
-        Linter::Govet => golang::lint(root, files, options.online),
+        Linter::Govet => return golang::lint(root, files, options.online),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Clippy => return rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
@@ -948,12 +1023,30 @@ pub(crate) fn lint(
     );
     let mut failures = Vec::new();
     let before = if fix { digests(files) } else { HashMap::new() };
-    let mut found = collect(root, config, files, options, jobs, &mut failures);
+    let mut skipped = Vec::new();
+    let mut found = collect(
+        root,
+        config,
+        files,
+        options,
+        jobs,
+        &mut failures,
+        &mut skipped,
+    );
     if fix {
         write_fixes(root, &mut found, &before, &mut outcome)?;
         if outcome.files_fixed > 0 {
             failures.clear();
-            found = collect(root, config, files, options, jobs, &mut failures);
+            skipped.clear();
+            found = collect(
+                root,
+                config,
+                files,
+                options,
+                jobs,
+                &mut failures,
+                &mut skipped,
+            );
         }
     }
     for (linter, error) in unfixed {
@@ -1005,6 +1098,9 @@ pub(crate) fn lint(
         .filter_map(|file| linter(file))
         .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
         .count();
+    skipped.sort();
+    skipped.dedup_by(|left, right| left.path == right.path);
+    outcome.skipped = skipped;
     outcome.duration = started.elapsed();
     outcome.failed = failures
         .iter()
@@ -1013,6 +1109,7 @@ pub(crate) fn lint(
     let mut warnings = missing_runtimes(files);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
+    warnings.extend(take_lint_notes());
     Ok((outcome, failures, warnings))
 }
 

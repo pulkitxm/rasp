@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -1586,9 +1586,10 @@ fn merged_lint(
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked,
+        files_checked: scan.checked.saturating_sub(found.skipped.len()),
         duration: started.elapsed(),
         failed: found.failed,
+        skipped: found.skipped,
         ..engine::Outcome::default()
     };
     let format = lint_format(&setup.extras.rest);
@@ -1671,9 +1672,10 @@ fn lint_to_file(
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan.checked,
+        files_checked: scan.checked.saturating_sub(found.skipped.len()),
         duration: started.elapsed(),
         failed: found.failed,
+        skipped: found.skipped,
         ..engine::Outcome::default()
     };
     let target = setup.cwd.join(path);
@@ -1757,43 +1759,23 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
 
 impl External {
     fn settle(&self, setup: &Setup) -> Result<u8> {
-        let requested: BTreeSet<tools::Linter> = lint_targets(setup)
-            .iter()
-            .filter(|target| target.is_file())
-            .filter_map(|target| tools::linter(target))
-            .collect();
-        let (fatal, skipped): (Vec<_>, Vec<_>) =
-            self.failures.iter().partition(|(linter, error)| {
-                requested.contains(linter)
-                    || error.is::<engine::Unsaved>()
-                    || error
-                        .downcast_ref::<tools::managed::NotInstalled>()
-                        .is_some()
-            });
         let mut err = std::io::stderr().lock();
         for warning in &self.warnings {
             writeln!(err, "warning: {warning}")?;
         }
-        for (linter, failure) in &skipped {
-            if let Some(file) = failure.downcast_ref::<tools::FileFailure>() {
-                writeln!(err, "warning: {}", first_line(&file.to_string()))?;
-                continue;
+        for (linter, failure) in &self.failures {
+            let said = first_line(&format!("{failure:#}"));
+            let named = failure.is::<tools::FileFailure>()
+                || failure.is::<tools::FixFailure>()
+                || failure.is::<engine::Unsaved>()
+                || said.starts_with(linter.tool());
+            if named {
+                writeln!(err, "rasp: {said}")?;
+            } else {
+                writeln!(err, "rasp: {}: {said}", linter.tool())?;
             }
-            if let Some(fixer) = failure.downcast_ref::<tools::FixFailure>() {
-                writeln!(err, "warning: {}", first_line(&fixer.to_string()))?;
-                continue;
-            }
-            writeln!(
-                err,
-                "warning: {} could not run, so its files were not linted: {}",
-                linter.tool(),
-                first_line(&format!("{failure:#}"))
-            )?;
         }
-        for (_, failure) in &fatal {
-            writeln!(err, "rasp: {failure:#}")?;
-        }
-        if !fatal.is_empty() {
+        if !self.failures.is_empty() {
             return Ok(2);
         }
         let failing = self.outcome.count(Severity::Error) > 0

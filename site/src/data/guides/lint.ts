@@ -190,7 +190,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--exit-zero",
-              text: "Exit `0` even when a linter finds problems. It never hides a wrong config, a path that does not exist, or a folder that rasp cannot read: those still exit `2`.",
+              text: "Exit `0` even when a linter finds problems. It never hides a wrong config or a path that does not exist: those still exit `2`.",
             },
             {
               flag: "--deny-warnings",
@@ -311,7 +311,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a folder rasp cannot read, a managed tool that could not be installed, an oxlint config that could not be loaded, or a tool that could not run on a file named on the command line. A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
+                "A usage error, a file or folder rasp could not read, a managed tool that could not be installed, a config that could not be loaded, or a tool that ran and failed, for example `cargo clippy` when a build script fails. rasp names the tool and its first error line, and still prints the findings of the other tools. With `--fix` the other tools still fix their files. A missing Java, Dart SDK, RuboCop or `cargo`, and Go modules or crates that are not downloaded yet, only skip those files: rasp warns, counts them and leaves the exit code to the other files. Without `go`, rasp runs the checks of go vet that need no types and says so in a warning.",
               ],
             ],
           },
@@ -389,8 +389,9 @@ const guide: CommandGuide = {
             "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
             "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
             "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
-            "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
-            "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
+            "`go vet` runs per module and a package that does not compile is a `govet/compile` finding at its position, next to the findings of the other packages. A `go.mod` without packages has nothing to vet. Go files outside a module get the checks of go vet that need no types, and files left out by their build constraints are counted as skipped. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
+            "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are analyzed on their own. `cargo clippy` needs a package, so Rust files outside one are counted as skipped.",
+            "Files that lint selects but no tool read are counted: `Skipped 2 files: 1 not UTF-8 text, 1 left out by its Go build constraints` in the text output, and one entry with `path` and `reason` for each in the `skipped` list of `--output-format json`. The summary `Linted N files` leaves them out.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",
           ],
         },

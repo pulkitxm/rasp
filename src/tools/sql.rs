@@ -5,11 +5,13 @@ use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
+use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::ignore::IgnoreFile;
 
 use super::lint_cache::Linted;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 mod brackets;
 mod rules;
@@ -51,6 +53,20 @@ struct Unparsed {
     reason: String,
 }
 
+const UNPARSED: [&str; 4] = ["????", "PRS", "LXR", "TMP"];
+
+fn first_error(file: &LintedFile) -> Option<Unparsed> {
+    file.violations()
+        .iter()
+        .filter(|found| UNPARSED.contains(&found.rule_code()))
+        .min_by_key(|found| (found.line_no, found.line_pos))
+        .map(|error| Unparsed {
+            line: error.line_no.max(1),
+            column: error.line_pos.max(1),
+            reason: error.description.trim_end_matches('.').to_owned(),
+        })
+}
+
 fn fix_text(
     linter: &Linter,
     config: &FluffConfig,
@@ -66,19 +82,11 @@ fn fix_text(
         .as_bool()
         .unwrap_or(false);
     if file.has_parse_or_templating_errors() && !unparsable_ok {
-        let error = file
-            .violations()
-            .iter()
-            .filter(|found| matches!(found.rule_code(), "????" | "PRS" | "LXR" | "TMP"))
-            .min_by_key(|found| (found.line_no, found.line_pos));
-        return Ok(Err(Unparsed {
-            line: error.map_or(1, |error| error.line_no.max(1)),
-            column: error.map_or(1, |error| error.line_pos.max(1)),
-            reason: error.map_or_else(
-                || "Unparsable section".to_owned(),
-                |error| error.description.trim_end_matches('.').to_owned(),
-            ),
-        }));
+        return Ok(Err(first_error(&file).unwrap_or_else(|| Unparsed {
+            line: 1,
+            column: 1,
+            reason: "Unparsable section".to_owned(),
+        })));
     }
     if !file.has_fixes() {
         return Ok(Ok(text.to_owned()));
@@ -243,12 +251,25 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 }
 
 fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let (linter, _) = linter(root, false)?;
+    let (linter, config) = linter(root, true)?;
     let mut linted = Linted::default();
     for file in files {
         let path = crate::engine::relative(root, file);
         match lint_file(&linter, file, &path) {
-            Ok(found) => linted.found.extend(found),
+            Ok((found, None)) => linted.found.extend(found),
+            Ok((found, Some((text, error)))) => {
+                linted.found.extend(found);
+                let error = unparsed(&config, &text, &error);
+                if error.is::<crate::fmt::LeftAlone>() {
+                    linted.skipped.push(Skipped::new(&path, error.to_string()));
+                } else {
+                    linted.failed.push(FileFailure {
+                        tool: "sqruff",
+                        path,
+                        reason: format!("{error:#}"),
+                    });
+                }
+            }
             Err(error) => linted.failed.push(FileFailure {
                 tool: "sqruff",
                 path,
@@ -256,10 +277,20 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             }),
         }
     }
+    if let Some(first) = linted.skipped.first() {
+        let count = linted.skipped.len();
+        let files = crate::style::plural(count, "SQL file");
+        super::note(format!(
+            "sqruff read only a part of {files}, for example {} {}",
+            first.path, first.reason
+        ));
+    }
     Ok(linted)
 }
 
-fn lint_file(linter: &Linter, file: &Path, rel: &str) -> Result<Vec<Found>> {
+type Parsed = (Vec<Found>, Option<(String, Unparsed)>);
+
+fn lint_file(linter: &Linter, file: &Path, rel: &str) -> Result<Parsed> {
     let text = std::fs::read_to_string(file)?;
     let linted = linter
         .lint_string(
@@ -268,9 +299,11 @@ fn lint_file(linter: &Linter, file: &Path, rel: &str) -> Result<Vec<Found>> {
             false,
         )
         .map_err(|error| anyhow!("{}", error.value))?;
-    Ok(linted
+    let error = first_error(&linted);
+    let found = linted
         .violations()
         .iter()
+        .filter(|violation| !UNPARSED.contains(&violation.rule_code()))
         .map(|violation| Found {
             rule: format!("sqruff/{}", violation.rule_code()),
             severity: if violation.warning {
@@ -286,5 +319,7 @@ fn lint_file(linter: &Linter, file: &Path, rel: &str) -> Result<Vec<Found>> {
             message: violation.description.clone(),
             fixes: Vec::new(),
         })
-        .collect())
+        .collect();
+    let error = error.map(|error| (text.trim_start_matches(BOM).to_owned(), error));
+    Ok((found, error))
 }
