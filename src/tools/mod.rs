@@ -901,6 +901,7 @@ fn write_fixes(
         let count = fixes.len();
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
+            && !crate::keep::refuses(&absolute, &text, &updated, crate::keep::Change::Content)
         {
             crate::write::replace(&absolute, updated)?;
             outcome.files_fixed += 1;

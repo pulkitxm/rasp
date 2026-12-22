@@ -410,6 +410,7 @@ pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolE
 
 fn tool_check(args: &Value) -> ToolResult {
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget_folders();
     let (root, config) = project()?;
     let paths = path_args(args, &root)?;
     let only = if bool_arg(args, "changed")? {
@@ -443,10 +444,10 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
     crate::keep::start(&root);
-    crate::keep::forget();
     let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?;
     let files = engine::collect_files(&root, &paths, &config).map_err(|e| fail(&e))?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
     let mut changed = Vec::new();
     let mut left = FIX_DIFF_BUDGET;
     for path in files {

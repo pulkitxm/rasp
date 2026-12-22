@@ -2679,7 +2679,7 @@ fn format_stdin(
     let formatted = formatted
         .filter(|formatted| {
             *formatted == text
-                || !crate::keep::leaves_alone(&absolute, &text, crate::keep::Change::Layout)
+                || !crate::keep::refuses(&absolute, &text, formatted, crate::keep::Change::Layout)
         })
         .unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {

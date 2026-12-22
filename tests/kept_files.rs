@@ -471,3 +471,92 @@ fn invisible_characters_in_a_page_are_reported_and_kept() {
         text(&output)
     );
 }
+
+const SIGNED: &str = "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n  a   \n-----BEGIN PGP SIGNATURE-----\n\niQEzBAEBCAAdFiEEabcdefghijklmnopqrstuv0123456789\n-----END PGP SIGNATURE-----";
+
+#[test]
+fn a_signed_text_inside_another_file_survives_every_fix() {
+    let python =
+        format!("import os\n\n\ndef f():\n    \"\"\"\n{SIGNED}\n    \"\"\"\n    return   1\n");
+    let script = format!("/*\n{SIGNED}\n*/\nif (/^a/.test(b)) {{ debugger }}\n");
+    let page = format!("# a\n\n*  b\n\n{SIGNED}\n");
+    let dir = project(&[
+        ("a.py", python.as_str()),
+        ("a.js", script.as_str()),
+        ("a.md", page.as_str()),
+    ]);
+    for arguments in [
+        &["fmt"][..],
+        &["fmt"],
+        &["lint", "--fix"],
+        &["check", "--fix"],
+        &["spell", "--fix"],
+    ] {
+        drop(rasp(dir.path(), arguments));
+        for name in ["a.py", "a.js", "a.md"] {
+            let now = read(dir.path(), name);
+            assert!(now.contains(SIGNED), "{arguments:?} {name}: {now}");
+        }
+    }
+    let written = rasp(dir.path(), &["fmt"]);
+    let checked = rasp(dir.path(), &["fmt", "--check"]);
+    assert_eq!(written.status.code(), Some(0), "{}", text(&written));
+    assert_eq!(checked.status.code(), Some(0), "{}", text(&checked));
+    assert!(
+        text(&checked).contains("they are signed: a.md, a.py"),
+        "{}",
+        text(&checked)
+    );
+}
+
+#[test]
+fn only_names_beside_a_checksum_are_listed() {
+    let digest = format!("sha256-{}=", "a1".repeat(21) + "b");
+    let sums = format!("{HEX}  named.txt\nBuilt from notes.txt\n");
+    let build = format!(
+        "source=(\"local.txt\")\nsha256sums=('{HEX}')\npackage() {{\n  install notes.txt\n}}\n"
+    );
+    let dir = project(&[
+        ("a/release-checksums.txt", sums.as_str()),
+        ("a/named.txt", "a\n\n\n"),
+        ("a/notes.txt", "a\n\n\n"),
+        ("b/PKGBUILD", build.as_str()),
+        ("b/local.txt", "a\n\n\n"),
+        ("b/notes.txt", "a\n\n\n"),
+        ("c/checksums.txt", &format!("named.txt {digest}\n")),
+        ("c/named.txt", "a\n\n\n"),
+        ("d/a.txt", "a\n\n\n"),
+        ("d/a.txt.sha384", "x\n"),
+        ("d/b.txt", "a\n\n\n"),
+        ("d/b.txt.DIGESTS", "x\n"),
+        ("d/c.txt", "a\n\n\n"),
+        ("d/c.txt.b2", "x\n"),
+    ]);
+    let output = rasp(dir.path(), &["check", "--fix"]);
+    for name in [
+        "a/named.txt",
+        "b/local.txt",
+        "c/named.txt",
+        "d/a.txt",
+        "d/b.txt",
+        "d/c.txt",
+    ] {
+        assert_eq!(
+            read(dir.path(), name),
+            "a\n\n\n",
+            "{name}: {}",
+            text(&output)
+        );
+    }
+    for name in ["a/notes.txt", "b/notes.txt"] {
+        assert_eq!(read(dir.path(), name), "a\n", "{name}: {}", text(&output));
+    }
+}
+
+#[test]
+fn a_word_between_dollar_signs_is_still_checked() {
+    let line = format!("Use $1${}_the_address_now_please ok\n", misspelled());
+    let dir = project(&[("a.txt", line.as_str())]);
+    let output = rasp(dir.path(), &["spell"]);
+    assert!(text(&output).contains(&misspelled()), "{}", text(&output));
+}

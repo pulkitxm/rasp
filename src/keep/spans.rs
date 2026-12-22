@@ -3,6 +3,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::Keep;
+
 #[derive(Debug, Default)]
 pub(crate) struct Spans {
     signed: Vec<Range<usize>>,
@@ -21,7 +23,10 @@ static SEALED: LazyLock<Option<Regex>> = LazyLock::new(|| {
         ENC\[[A-Za-z0-9_-]+,[^\]\n]*\]
         | \$ANSIBLE_VAULT;[^\n]*(?:\r?\n[\ \t]*[0-9a-f]{2,})+
         | \beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*
-        | \$(?:2[abxy]|argon2(?:id?|d)|scrypt|pbkdf2[a-z0-9-]*|y|1|5|6|apr1)\$[^\s\x22'`<>]{20,}
+        | \$(?:1|5|6|apr1)\$(?:rounds=\d+\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{22,86}
+        | \$2[abxy]\$\d\d\$[./0-9A-Za-z]{53}
+        | \$y\$[./0-9A-Za-z]+\$[./0-9A-Za-z]{0,86}\$[./0-9A-Za-z]{43}
+        | \$(?:argon2(?:id?|d)|scrypt|pbkdf2[a-z0-9-]*)\$[A-Za-z0-9+/=,._-]+\$[A-Za-z0-9+/=,.$_-]{20,}
         ",
     )
     .ok()
@@ -60,6 +65,30 @@ fn find_from(text: &str, from: usize, needle: &str) -> Option<usize> {
     memchr::memmem::find(rest, needle.as_bytes()).map(|at| from + at)
 }
 
+struct Next {
+    needle: &'static str,
+    at: Option<usize>,
+    gone: bool,
+}
+
+impl Next {
+    const fn new(needle: &'static str) -> Self {
+        Self {
+            needle,
+            at: None,
+            gone: false,
+        }
+    }
+
+    fn after(&mut self, text: &str, from: usize) -> Option<usize> {
+        if !self.gone && self.at.is_none_or(|at| at < from) {
+            self.at = find_from(text, from, self.needle);
+            self.gone = self.at.is_none();
+        }
+        self.at
+    }
+}
+
 fn is_armoured(body: &str) -> bool {
     let mut encoded = 0;
     for line in body.split('\n').flat_map(|line| line.split("\\n")) {
@@ -82,13 +111,14 @@ fn is_armoured(body: &str) -> bool {
 }
 
 fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usize>>) {
+    let mut signature = Next::new(SIGNED_END);
     for (open, close, dashes) in ARMOUR {
         let mut from = 0;
         while let Some(start) = find_from(text, from, open) {
             from = start + open.len();
             let rest = text.get(start..).unwrap_or("");
             if let Some(after) = rest.strip_prefix(SIGNED) {
-                let end = find_from(text, from, SIGNED_END);
+                let end = signature.after(text, from);
                 if let Some(at) = end.filter(|_| after.starts_with(['\n', '\r'])) {
                     signed.push(start..at + SIGNED_END.len());
                 }
@@ -118,15 +148,14 @@ fn uuencoded(text: &str, found: &mut Vec<Range<usize>>) {
         return;
     }
     let mut from = 0;
+    let mut ends = [("\nend", 4), ("\n====", 5)].map(|(close, length)| (Next::new(close), length));
     for header in UUENCODED.iter().flat_map(|re| re.find_iter(text)) {
         if header.start() < from {
             continue;
         }
-        let end = [("\nend", 4), ("\n====", 5)]
-            .iter()
-            .filter_map(|(close, length)| {
-                find_from(text, header.end(), close).map(|at| at + length)
-            })
+        let end = ends
+            .iter_mut()
+            .filter_map(|(close, length)| close.after(text, header.end()).map(|at| at + *length))
             .min();
         let Some(end) = end else { break };
         let body = text.get(header.end()..end).unwrap_or("");
@@ -281,25 +310,40 @@ fn next_line_start(bytes: &[u8], at: usize) -> Option<usize> {
     Some(line + indent)
 }
 
-fn packed(text: &str) -> Vec<String> {
+fn packed(text: &str) -> (Vec<String>, Vec<&str>) {
     let (sealed, signed) = sealed(text);
     let sealed = sealed.into_iter().filter_map(|span| text.get(span));
-    let mut found: Vec<String> = sealed
+    let mut sealed: Vec<String> = sealed
         .map(|span| {
             span.chars()
                 .filter(|c| c.is_alphanumeric() || matches!(c, '+' | '/' | '=' | '.'))
                 .collect()
         })
         .collect();
-    let signed = signed.into_iter().filter_map(|span| text.get(span));
-    found.extend(signed.map(str::to_owned));
-    found.sort_unstable();
-    found
+    sealed.sort_unstable();
+    let mut signed: Vec<&str> = signed
+        .into_iter()
+        .filter_map(|span| text.get(span))
+        .collect();
+    signed.sort_unstable();
+    (sealed, signed)
 }
 
-pub(crate) fn damaged(before: &str, after: &str) -> bool {
-    let old = packed(before);
-    !old.is_empty() && old != packed(after)
+pub(crate) fn damaged(before: &str, after: &str) -> Option<Keep> {
+    let (sealed, signed) = packed(before);
+    if sealed.is_empty() && signed.is_empty() {
+        return None;
+    }
+    let now = packed(after);
+    if signed == now.1 {
+        (sealed != now.0).then_some(Keep::Encrypted)
+    } else {
+        Some(Keep::Signed)
+    }
+}
+
+pub(super) fn holds_signed(text: &str) -> Option<Keep> {
+    (text.contains(SIGNED) && !sealed(text).1.is_empty()).then_some(Keep::Signed)
 }
 
 #[cfg(test)]

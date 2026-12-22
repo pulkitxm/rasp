@@ -791,7 +791,7 @@ pub(crate) fn overwrite(
     }
     let (read, updated) = (read.as_ref(), updated.as_ref());
     if let (Ok(before), Ok(after)) = (std::str::from_utf8(read), std::str::from_utf8(updated))
-        && crate::keep::damaged(before, after)
+        && crate::keep::damaged(before, after).is_some()
     {
         return Err(std::io::Error::other(
             "the fix would change encrypted or signed text in it, so it was left alone",

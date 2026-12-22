@@ -5,6 +5,7 @@ use std::ops::Range;
 use super::literals::{Dialect, Grammar, Inside, Quote};
 
 const DEEPEST: usize = 100;
+const LONGEST_LOOK_BACK: usize = 200;
 
 #[derive(Debug)]
 struct Heredoc {
@@ -90,9 +91,19 @@ impl Scanner<'_> {
     fn next(&mut self, at: usize) -> usize {
         match self.bytes.get(at) {
             Some(b'\n') if !self.waiting.is_empty() => self.heredoc_bodies(at + 1),
+            Some(b'_') if self.ends_code(at) => self.bytes.len(),
             Some(&byte) => self.step(at, byte),
             None => at,
         }
+    }
+
+    fn ends_code(&self, at: usize) -> bool {
+        matches!(self.grammar.dialect, Dialect::Ruby | Dialect::Perl)
+            && self.before(at).is_none_or(|byte| byte == b'\n')
+            && ["__END__", "__DATA__"].iter().any(|mark| {
+                let after = self.bytes.get(at + mark.len());
+                self.starts(at, mark) && after.is_none_or(|byte| matches!(byte, b'\r' | b'\n'))
+            })
     }
 
     fn step(&mut self, at: usize, byte: u8) -> usize {
@@ -103,7 +114,7 @@ impl Scanner<'_> {
         if let Some(end) = self.comment(at, byte) {
             return end;
         }
-        if byte == grammar.escape {
+        if byte == grammar.escape && !self.is(Dialect::Perl) {
             return at + 2;
         }
         if grammar.heredocs && self.starts(at, "<<") {
@@ -129,13 +140,100 @@ impl Scanner<'_> {
     fn special(&mut self, at: usize, byte: u8) -> Option<usize> {
         match self.grammar.dialect {
             Dialect::Ruby if byte == b'%' => self.percent(at),
-            Dialect::Ruby | Dialect::Perl if byte == b'/' => self.pattern(at),
+            Dialect::Ruby | Dialect::Elixir if byte == b'?' => self.character_mark(at),
+            Dialect::Ruby | Dialect::Perl | Dialect::Awk if byte == b'/' => self.pattern(at),
             Dialect::Perl if byte.is_ascii_lowercase() => self.perl_quote(at),
             Dialect::Perl if byte == b'$' => Some(at + 2),
             Dialect::Sql if byte == b'$' => self.dollar_quote(at),
             Dialect::Cpp if byte == b'R' => self.raw_string(at),
+            Dialect::Erlang if byte == b'$' => {
+                let escaped = self.bytes.get(at + 1) == Some(&b'\\');
+                Some(at + 2 + usize::from(escaped))
+            }
+            Dialect::Haskell if byte == b'[' => self.named(at, "|]"),
+            Dialect::Ocaml if byte == b'{' => {
+                let name = self.name(at + 1);
+                self.named(at, &format!("|{name}}}"))
+            }
+            Dialect::Elixir if byte == b'~' => self.sigil(at),
+            Dialect::Brackets if byte == b'[' => self.brackets(at),
+            Dialect::Racket if self.starts(at, "#<<") => {
+                let end = self.line_end(at);
+                let word = self.text.get(at + 3..end)?.trim_end_matches('\r');
+                let word = word.to_owned();
+                self.waiting.push(Heredoc { word, trims: &[] });
+                Some(end)
+            }
             _ => None,
         }
+    }
+
+    fn character_mark(&self, at: usize) -> Option<usize> {
+        let quoted = self
+            .bytes
+            .get(at + 1)
+            .is_some_and(|byte| matches!(byte, b'"' | b'\'' | b'`' | b'/' | b'#'));
+        let operand = self
+            .before(at)
+            .is_some_and(|byte| is_word(byte) || matches!(byte, b')' | b']' | b'}'));
+        let ends = self
+            .bytes
+            .get(at + 2)
+            .is_none_or(|byte| !is_word(*byte) && *byte != b'"');
+        (quoted && !operand && ends).then_some(at + 2)
+    }
+
+    fn name(&self, at: usize) -> &str {
+        let rest = self.bytes.get(at..).unwrap_or(&[]);
+        let length = rest
+            .iter()
+            .position(|byte| !is_word(*byte))
+            .unwrap_or(rest.len());
+        self.text.get(at..at + length).unwrap_or("")
+    }
+
+    fn named(&mut self, at: usize, close: &str) -> Option<usize> {
+        let open = at + 1 + self.name(at + 1).len();
+        if self.bytes.get(open) != Some(&b'|') || close == "|]" && open == at + 1 {
+            return None;
+        }
+        Some(self.until(at, open + 1, close))
+    }
+
+    fn until(&mut self, at: usize, from: usize, close: &str) -> usize {
+        let Some(end) = self.find(from, close) else {
+            self.lost = true;
+            return self.bytes.len();
+        };
+        let end = end + close.len();
+        self.found.push(at..end);
+        end
+    }
+
+    fn sigil(&mut self, at: usize) -> Option<usize> {
+        let open = at + 1 + self.name(at + 1).len();
+        let mark = *self.bytes.get(open)?;
+        if open == at + 1 || !b"([{<|/\"'".contains(&mark) {
+            return None;
+        }
+        let triple = self.starts(open, "\"\"\"") || self.starts(open, "'''");
+        Some(if triple {
+            open
+        } else {
+            self.delimited(at, open)
+        })
+    }
+
+    fn bracket(&self, at: usize) -> Option<(usize, String)> {
+        let rest = self.bytes.get(at + 1..)?;
+        let level = rest.iter().position(|byte| *byte != b'=')?;
+        let opens = self.bytes.get(at) == Some(&b'[') && rest.get(level) == Some(&b'[');
+        opens.then(|| (at + level + 2, format!("]{}]", "=".repeat(level))))
+    }
+
+    fn brackets(&mut self, at: usize) -> Option<usize> {
+        let (from, close) = self.bracket(at)?;
+        Some(self.until(at, from, &close))
     }
 
     fn percent(&mut self, at: usize) -> Option<usize> {
@@ -219,13 +317,12 @@ impl Scanner<'_> {
         self.bytes.len()
     }
 
-    fn pattern(&self, at: usize) -> Option<usize> {
-        let line_start = self
-            .bytes
-            .get(..at)
-            .and_then(|before| memchr::memrchr(b'\n', before))
-            .map_or(0, |newline| newline + 1);
-        let before = self.text.get(line_start..at)?.trim_end();
+    fn pattern(&mut self, at: usize) -> Option<usize> {
+        let start = (at.saturating_sub(LONGEST_LOOK_BACK)..=at)
+            .find(|start| self.text.is_char_boundary(*start))?;
+        let before = self.text.get(start..at)?;
+        let line = before.rsplit('\n').next().unwrap_or("");
+        let before = line.trim_end();
         let word = before
             .rsplit(|c: char| !c.is_alphanumeric())
             .next()
@@ -236,11 +333,28 @@ impl Scanner<'_> {
                 word,
                 "if" | "unless" | "and" | "or" | "not" | "when" | "split" | "return" | "while"
             );
-        if !expects_value {
+        let next = self.bytes.get(at + 1).copied().unwrap_or(b' ');
+        let argument = before.len() < line.len()
+            && word.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+            && !next.is_ascii_whitespace()
+            && next != b'=';
+        if !expects_value && !argument {
             return None;
         }
         let end = self.short(at, b'/');
-        (self.before(end) == Some(b'/')).then_some(end)
+        if end > at + 1 && self.before(end) == Some(b'/') {
+            return Some(end);
+        }
+        if !expects_value || !self.is(Dialect::Ruby) || next == b' ' {
+            return None;
+        }
+        let (lost, count) = (self.lost, self.found.len());
+        let end = self.delimited(at, at);
+        if self.found.len() == count {
+            self.lost = lost;
+            return None;
+        }
+        Some(end)
     }
 
     fn dollar_quote(&mut self, at: usize) -> Option<usize> {
@@ -260,14 +374,25 @@ impl Scanner<'_> {
     }
 
     fn raw_string(&mut self, at: usize) -> Option<usize> {
-        if self.bytes.get(at + 1) != Some(&b'"') {
+        let begins = self.before(at).is_none_or(|byte| !is_word(byte))
+            || ["u8", "u", "U", "L"].iter().any(|prefix| {
+                at.checked_sub(prefix.len()).is_some_and(|start| {
+                    self.starts(start, prefix)
+                        && self.before(start).is_none_or(|byte| !is_word(byte))
+                })
+            });
+        if !begins || self.bytes.get(at + 1) != Some(&b'"') {
             return None;
         }
         let rest = self.bytes.get(at + 2..)?;
         let length = rest.iter().take(17).position(|byte| *byte == b'(')?;
         let name = self.text.get(at + 2..at + 2 + length)?;
         let mark = format!("){name}\"");
-        let end = self.find(at + 3 + length, &mark)? + mark.len();
+        let Some(close) = self.find(at + 3 + length, &mark) else {
+            self.lost = true;
+            return Some(self.bytes.len());
+        };
+        let end = close + mark.len();
         self.found.push(at..end);
         Some(end)
     }
@@ -290,6 +415,13 @@ impl Scanner<'_> {
             .line_comments
             .iter()
             .any(|mark| self.starts(at, mark));
+        if marker && self.is(Dialect::Brackets) {
+            let inner = at + if byte == b'-' { 2 } else { 1 };
+            if let Some((from, close)) = self.bracket(inner) {
+                let end = self.find(from, &close);
+                return Some(end.map_or(self.bytes.len(), |end| end + close.len()));
+            }
+        }
         let alone = self
             .before(at)
             .is_none_or(|before| before.is_ascii_whitespace() || matches!(before, b';' | b'('));
@@ -329,10 +461,10 @@ impl Scanner<'_> {
                 && matches!(self.bytes.get(i + 2), Some(b'$' | b'\'' | b'\\'));
             if nix {
                 i += 3;
-            } else if quote.inside == Inside::Escapes && byte == self.grammar.escape {
+            } else if self.escapes(i, byte, quote) {
                 i += 2;
-            } else if self.is(Dialect::Shell) && quote.open == "\"" && self.starts(i, "$(") {
-                i = self.substitution(i + 2);
+            } else if let Some(end) = self.inner_code(i, byte, quote) {
+                i = end;
             } else if self.starts(i, quote.close) {
                 let end = i + quote.close.len();
                 if quote.inside == Inside::Doubled && self.starts(end, quote.close) {
@@ -349,21 +481,65 @@ impl Scanner<'_> {
         self.bytes.len()
     }
 
-    fn substitution(&mut self, from: usize) -> usize {
+    fn escapes(&self, at: usize, byte: u8, quote: Quote) -> bool {
+        if self.is(Dialect::Sql) {
+            let after = self.bytes.get(at + 2);
+            return byte == b'\\'
+                && self.starts(at + 1, quote.close)
+                && after.is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'\'');
+        }
+        quote.inside == Inside::Escapes && byte == self.grammar.escape
+    }
+
+    fn inner_code(&mut self, at: usize, byte: u8, quote: Quote) -> Option<usize> {
+        let double = quote.open == "\"";
+        match self.grammar.dialect {
+            Dialect::Shell | Dialect::PowerShell if double && self.starts(at, "$(") => {
+                Some(self.substitution(at + 2, b'(', b')'))
+            }
+            Dialect::Shell if double && byte == b'`' => Some(self.backticks(at + 1)),
+            Dialect::Nix if self.starts(at, "${") => Some(self.substitution(at + 2, b'{', b'}')),
+            Dialect::Ruby if quote.open != "'" && self.starts(at, "#{") => {
+                Some(self.substitution(at + 2, b'{', b'}'))
+            }
+            _ => None,
+        }
+    }
+
+    fn backticks(&self, from: usize) -> usize {
+        let mut at = from;
+        while let Some(&byte) = self.bytes.get(at) {
+            match byte {
+                b'\\' => at += 2,
+                b'`' => return at + 1,
+                _ => at += 1,
+            }
+        }
+        from
+    }
+
+    fn substitution(&mut self, from: usize, opens: u8, closes: u8) -> usize {
         if self.depth >= DEEPEST {
             self.lost = true;
             return self.bytes.len();
         }
         self.depth += 1;
         let mut open = 1_usize;
+        let mut cases: Vec<usize> = Vec::new();
         let mut at = from;
         while let Some(&byte) = self.bytes.get(at) {
-            open = match byte {
-                b'(' => open + 1,
-                b')' => open - 1,
-                _ => open,
-            };
-            at = if matches!(byte, b'(' | b')') {
+            let shell = self.is(Dialect::Shell);
+            if shell && byte == b'c' && self.is_command(from, at, "case") {
+                cases.push(open);
+            } else if shell && byte == b'e' && self.is_command(from, at, "esac") {
+                _ = cases.pop();
+            }
+            if byte == opens {
+                open += 1;
+            } else if byte == closes && cases.last() != Some(&open) {
+                open -= 1;
+            }
+            at = if byte == opens || byte == closes {
                 at + 1
             } else {
                 self.next(at)
@@ -374,6 +550,41 @@ impl Scanner<'_> {
         }
         self.depth -= 1;
         at
+    }
+
+    fn is_command(&self, from: usize, at: usize, word: &str) -> bool {
+        let after = self.bytes.get(at + word.len());
+        if !self.starts(at, word) || after.is_some_and(|byte| is_word(*byte) || *byte == b'=') {
+            return false;
+        }
+        let start = from.max(at.saturating_sub(LONGEST_LOOK_BACK));
+        let before = self.bytes.get(start..at).unwrap_or(&[]);
+        let blanks = before
+            .iter()
+            .rev()
+            .take_while(|byte| matches!(byte, b' ' | b'\t'))
+            .count();
+        let before = before.get(..before.len() - blanks).unwrap_or(&[]);
+        let follows = |word: &&[u8]| {
+            before
+                .strip_suffix(*word)
+                .is_some_and(|rest| blanks > 0 && rest.last().is_none_or(|byte| !is_word(*byte)))
+        };
+        before
+            .last()
+            .is_none_or(|byte| b"(;|&\n\r{!)`".contains(byte))
+            || [
+                &b"do"[..],
+                b"then",
+                b"else",
+                b"in",
+                b"if",
+                b"while",
+                b"until",
+                b"time",
+            ]
+            .iter()
+            .any(follows)
     }
 
     fn short(&self, at: usize, mark: u8) -> usize {
@@ -415,11 +626,12 @@ impl Scanner<'_> {
         }
         let trims: &'static [char] = match self.bytes.get(i) {
             Some(b'-') if self.is(Dialect::Shell) => &['\t'],
+            _ if self.is(Dialect::Terraform) => &[' ', '\t'],
             Some(b'-' | b'~') => &[' ', '\t'],
             _ if php => &[' ', '\t'],
             _ => &[],
         };
-        i += usize::from(!php && !trims.is_empty());
+        i += usize::from(matches!(self.bytes.get(i), Some(b'-' | b'~')));
         let spaced = self.bytes.get(i) == Some(&b' ');
         while self.bytes.get(i) == Some(&b' ') {
             i += 1;
@@ -445,8 +657,9 @@ impl Scanner<'_> {
         if word.is_empty() || quoted.is_none() && !word.starts_with(names) {
             return at + 2;
         }
-        let shifts = !matches!(self.grammar.dialect, Dialect::Shell | Dialect::Plain);
-        if (spaced && shifts || self.in_arithmetic(at)) && !self.has_line(word) {
+        let shifts = matches!(self.grammar.dialect, Dialect::Ruby | Dialect::Perl);
+        let closes = || self.has_line(word);
+        if shifts && spaced && quoted.is_none() || (shifts || self.in_arithmetic(at)) && !closes() {
             return at + 2;
         }
         i += word.len() + usize::from(quoted.is_some());
@@ -456,7 +669,7 @@ impl Scanner<'_> {
     }
 
     fn in_arithmetic(&self, at: usize) -> bool {
-        let start = at.saturating_sub(200);
+        let start = at.saturating_sub(LONGEST_LOOK_BACK);
         let before = self.bytes.get(start..at).unwrap_or(&[]);
         let line = memchr::memrchr(b'\n', before).map_or(0, |newline| newline + 1);
         before

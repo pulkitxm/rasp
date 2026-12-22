@@ -134,11 +134,20 @@ pub(crate) fn start(root: &Path) {
         let top = root.ancestors().find(|dir| dir.join(".git").exists());
         drop(ABOVE.set(top.map_or_default(|top| relative(top, root))));
     }
-    rasp_write::keep_with(leaves_alone);
+    rasp_write::keep_with(|path, before, after, change| {
+        after.map_or_else(
+            || leaves_alone(path, before, change) || note_if(path, spans::holds_signed(before)),
+            |after| refuses(path, before, after, change),
+        )
+    });
 }
 
 pub(crate) fn hush() {
     HUSHED.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn forget_folders() {
+    listed::forget();
 }
 
 pub(crate) fn forget() {
@@ -146,30 +155,40 @@ pub(crate) fn forget() {
     drop(take_notes());
 }
 
-fn found(path: &Path, text: &str, change: Change) -> Option<(Keep, String)> {
-    let path = std::path::absolute(path).ok()?;
-    let rel = ROOT.get().map_or_else(
+fn shown(path: &Path) -> String {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    ROOT.get().map_or_else(
         || crate::skipped::shown(&path),
         |root| relative(root, &path),
-    );
-    whole(&path, &rel, text)
-        .filter(|keep| change == Change::Content || !keep.allows_layout())
-        .map(|keep| (keep, rel))
+    )
 }
 
 pub(crate) fn of(path: &Path, text: &str, change: Change) -> Option<Keep> {
-    found(path, text, change).map(|(keep, _)| keep)
+    let path = std::path::absolute(path).ok()?;
+    whole(&path, &shown(&path), text)
+        .filter(|keep| change == Change::Content || !keep.allows_layout())
 }
 
-pub(crate) fn leaves_alone(path: &Path, text: &str, change: Change) -> bool {
-    let Some(kept) = found(path, text, change) else {
-        return false;
-    };
+fn note(keep: Keep, rel: String) {
     _ = LEFT
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(kept);
-    true
+        .insert((keep, rel));
+}
+
+fn note_if(path: &Path, keep: Option<Keep>) -> bool {
+    if let Some(keep) = keep {
+        note(keep, shown(path));
+    }
+    keep.is_some()
+}
+
+pub(crate) fn leaves_alone(path: &Path, text: &str, change: Change) -> bool {
+    note_if(path, of(path, text, change))
+}
+
+pub(crate) fn refuses(path: &Path, before: &str, after: &str, change: Change) -> bool {
+    leaves_alone(path, before, change) || note_if(path, damaged(before, after))
 }
 
 pub(crate) fn refuse(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -201,23 +220,6 @@ const KEY_EXTENSIONS: &[&str] = &[
     "pem", "crt", "cer", "csr", "crl", "key", "pub", "ppk", "asc", "p7b", "p7m", "p8", "ovpn",
 ];
 const SIGNATURE_EXTENSIONS: &[&str] = &["sig", "sign", "minisig", "p7s", "sigstore", "prov", "sf"];
-const CHECKSUM_EXTENSIONS: &[&str] = &[
-    "md5",
-    "md5sum",
-    "sha1",
-    "sha1sum",
-    "sha224",
-    "sha256",
-    "sha256sum",
-    "sha384",
-    "sha512",
-    "sha512sum",
-    "b2sum",
-    "b3sum",
-    "blake3",
-    "sum",
-    "hash",
-];
 const RECORDED_EXTENSIONS: &[&str] = &[
     "golden", "approved", "received", "verified", "expected", "expect", "stdout", "stderr", "snap",
     "ambr", "har", "cassette", "saz",
@@ -282,7 +284,7 @@ fn named(rel: &str) -> Option<Keep> {
     {
         return Some(Keep::Key);
     }
-    if CHECKSUM_EXTENSIONS.contains(&ext) || listed::is_list(&name) {
+    if listed::DIGESTS.contains(&ext) || listed::is_list(&name) {
         return Some(Keep::Checksums);
     }
     if ext == "lock" || ext == "lockfile" || LOCK_NAMES.contains(&name.as_str()) {

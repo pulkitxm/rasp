@@ -240,7 +240,9 @@ pub(crate) fn lint_path(
                     fixed,
                 }) = fixes(fix_mode)
                     .then(|| lint_fix_toml(path, &contents, settings, source_type, unsafe_fixes))
-                    .filter(|result| result.fixed.is_empty() || !is_kept(path, &contents))
+                    .filter(|result| {
+                        result.fixed.is_empty() || !is_kept(path, &contents, &result.transformed)
+                    })
                 {
                     if !fixed.is_empty() {
                         match fix_mode {
@@ -337,8 +339,12 @@ pub(crate) fn lint_path(
             .ok()
         })
         .flatten()
-        .filter(|result| result.fixed.is_empty() || !is_kept(path, source_kind.source_code()))
-    {
+        .filter(|result| {
+            result.fixed.is_empty() || {
+                let after = result.transformed.source_code();
+                !is_kept(path, source_kind.source_code(), after)
+            }
+        }) {
         if !fixed.is_empty() {
             match fix_mode {
                 flags::FixMode::Apply => {
@@ -410,8 +416,8 @@ fn fixes(mode: flags::FixMode) -> bool {
     matches!(mode, flags::FixMode::Apply | flags::FixMode::Diff)
 }
 
-fn is_kept(path: &Path, text: &str) -> bool {
-    rasp_write::is_kept(path, text, rasp_write::Change::Content)
+fn is_kept(path: &Path, before: &str, after: &str) -> bool {
+    rasp_write::is_kept(path, before, Some(after), rasp_write::Change::Content)
 }
 
 /// Generate `Diagnostic`s from source code content derived from stdin.

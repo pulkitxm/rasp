@@ -260,16 +260,13 @@ fn a_fix_that_changes_sealed_text_is_noticed() {
     let key = "-----BEGIN X KEY-----";
     let end = "-----END X KEY-----";
     let before = format!("k: |\n    {key}\n    {BASE64}abc\n    {end}\n");
-    assert!(!damaged(
-        &before,
-        &format!("k: |\n  {key}\n  {BASE64}abc\n  {end}\n")
-    ));
-    assert!(damaged(
-        &before,
-        &format!("k: |\n  {key}\n  abd\n  {end}\n")
-    ));
-    assert!(damaged(&before, "k: 1\n"));
-    assert!(!damaged("a\n", "b\n"));
+    assert_eq!(
+        damaged(&before, &format!("k: |\n  {key}\n  {BASE64}abc\n  {end}\n")),
+        None
+    );
+    assert!(damaged(&before, &format!("k: |\n  {key}\n  abd\n  {end}\n")).is_some());
+    assert!(damaged(&before, "k: 1\n").is_some());
+    assert_eq!(damaged("a\n", "b\n"), None);
 }
 
 fn keeps(rel: &str, text: &str) -> bool {
@@ -332,6 +329,13 @@ fn blanks_that_are_part_of_a_value_are_kept() {
         ("a.sh", "printf %s \"$(printf \"one~\ntwo\")\"\n"),
         ("a.sh", "x=\"$(cat <<EOF\na~\nb\nEOF\n)\"\n"),
         ("a.sh", "cat <<'---'\na~\n---\n"),
+        ("a.sh", "X=\"$(case $1 in b) printf \"k~\nz\";; esac)\"\n"),
+        (
+            "a.sh",
+            "X=\"$(case $1 in (b) case c in c) x;; esac;; esac; echo \"k~\nz\")\"\n",
+        ),
+        ("a.sh", "X=\"$(echo case esac \"k~\nz\")\"\n"),
+        ("a.sh", "X=\"`echo \"k~\nz\"`\"\n"),
         ("a.sh", "cat <<-EOF\n  EOF\n\ta~\n\tEOF\n"),
         ("script/build", "#!/usr/bin/env bash\nx='a~\nb'\n"),
         ("Jenkinsfile", "sh '''a~\nb'''\n"),
@@ -346,6 +350,25 @@ fn blanks_that_are_part_of_a_value_are_kept() {
         ("a.nix", "a = ''b ''${c}~\nd'';\n"),
         ("a.ps1", "$a = \"`\"b~\nc\"\n"),
         ("a.ex", "a = \"b~\nc\"\n"),
+        (
+            "a.nix",
+            "{ a }:\n{\n  x = ''\n    ${if a then ''\n      foo~\n    '' else \"\"}\n  '';\n}\n",
+        ),
+        ("a.rb", "q = foo(b: /# c~\n  d/)\np q\n"),
+        ("a.rb", "x = \"#{<<-\"begin;\"}\"\n  foo~\nbegin;\n"),
+        ("a.cr", "x = <<-EOS\n  foo~\n  bar\n  EOS\n"),
+        ("a.groovy", "def x = $/\nfoo~\nbar/$\n"),
+        ("a.lua", "x = [=====[\nfoo~\n]=====]\n"),
+        ("a.ml", "let x = {sql|\nfoo~\n|sql}\n"),
+        ("a.hs", "x = [r|\nfoo~\n|]\n"),
+        ("a.rkt", "(define x #<<EOF\nfoo~\nEOF\n)\n"),
+        ("a.tcl", "set x {\nfoo~\n}\n"),
+        ("configure.ac", "cat > x <<EOF\nfoo~\nEOF\n"),
+        ("a.spec", "cat > x <<EOF\nfoo~\nEOF\n"),
+        ("a.sql", "SELECT 'it\\'s~\nx';\n"),
+        ("a.r", "x <- \"a~\nb\"\n"),
+        ("a.vb", "x = \"a \"\"b~\nc\"\n"),
+        ("a.t", "Test:\n\n  $ echo a\n  a~\n"),
         ("a.xsl", "<xsl:text>~\n</xsl:text>\n"),
         ("a.clj", "(def a \"b~\nc\")\n"),
         ("a.html", "<pre>\na~\n</pre>\n"),
@@ -369,6 +392,32 @@ fn blanks_that_mean_nothing_are_not_kept() {
         ("a.js", "x = `a${b~\n}`;\n"),
         ("a.sh", "cat <<EOF\na\nEOF\necho~\n"),
         ("a.sh", "# don't~\necho\n"),
+        (
+            "a.rb",
+            "x = 1~\nclass << self\n  def b\n    self\n  end\nend\n",
+        ),
+        ("a.rb", "x = 1~\nout << item\nputs(\n  item\n)\n"),
+        ("a.rb", "x = 1~\n__END__\ndon't\n"),
+        ("a.pl", "x();~\n__END__\ndon't\n"),
+        ("a.rb", "x = 1~\ns.gsub /\"/, \"\"\n"),
+        ("a.rb", "x = 1~\nc = ?\"\n"),
+        ("a.pl", "my $x = 1;~\nmy $y = \\\"a\";\n"),
+        ("a.pl", "my $x = 1;~\nmy @a = grep /'/, @b;\n"),
+        ("a.tf", "x = 1~\ny = <<EOT\n  a\n  EOT\n"),
+        ("a.R", "x <- 1~\ny[1] <- 2\n"),
+        ("a.sql", "SELECT 1;~\nSELECT 'it\\'s';\n"),
+        ("a.sql", "SELECT 1;~\n# don't\nSELECT 'C:\\';\n"),
+        ("a.awk", "BEGIN { x = 1 }~\n/\"/ { print }\n"),
+        (
+            "a.ps1",
+            "$x = 1~\n$y = \"$($d -replace \"(\\\\|')\", \"b\")\"\n",
+        ),
+        ("a.vb", "Dim x = 1~\nDim p = \"C:\\\"\n"),
+        ("a.erl", "f() -> 1.~\ng() -> $\".\n"),
+        ("a.hs", "y = 1~\nx = [r|foo|]\n-- a 5\" disk\n"),
+        ("a.cr", "x = 1~\n# a 5\" disk\n"),
+        ("a.lua", "x = 1~\n--[[ don't\n\" ]]\ny = 'a'\n"),
+        ("a.cmake", "set(x 1)~\n#[[ a \" ]]\nset(y \"a\")\n"),
         ("a.sh", "IFS=$'\\n'\necho~\n"),
         ("a.sh", "grep x <<< \"hello\"\necho~\n"),
         ("a.sh", "x=$((1 << N))\necho~\n"),
@@ -396,6 +445,17 @@ fn blanks_that_mean_nothing_are_not_kept() {
         ("CMakeLists.txt", "set(A b)~\n"),
     ] {
         assert!(!keeps(rel, text), "{rel}: {text}");
+    }
+}
+
+#[test]
+fn an_elixir_sigil_is_a_value() {
+    for text in ["x = ~s(\nfoo  \nbar)\n", "x = ~S\"\"\"\nfoo  \n\"\"\"\n"] {
+        let at = text.find("  \n").unwrap();
+        assert!(
+            Literals::find("a.exs", text).keeps_blank(text, at),
+            "{text}"
+        );
     }
 }
 
@@ -436,6 +496,15 @@ fn large_files_are_read_once() {
         ("a.txt", many("begin 644 one\n", 50_000)),
         ("a.html", many("<pre <![CDATA[x]]>  \n", 20_000)),
         ("a.js", many("`${", 50_000)),
+        ("a.rb", many("a/b ", 120_000)),
+        ("a.txt", many("begin 644 a\nend\n", 50_000)),
+        (
+            "a.txt",
+            many("-----BEGIN PGP SIGNED MESSAGE-----\n", 50_000),
+        ),
+        ("a.cpp", many("R\"(", 250_000)),
+        ("a.sh", many("\"`", 100_000)),
+        ("a.sh", many("case ", 100_000)),
         ("a.sh", many("\"$(", 50_000)),
     ] {
         let literals = Literals::find(rel, &text);

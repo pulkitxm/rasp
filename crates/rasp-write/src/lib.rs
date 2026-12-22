@@ -13,7 +13,7 @@ pub enum Change {
     Content,
 }
 
-pub type Keeps = fn(&Path, &str, Change) -> bool;
+pub type Keeps = fn(&Path, &str, Option<&str>, Change) -> bool;
 
 static KEEPS: OnceLock<Keeps> = OnceLock::new();
 
@@ -21,8 +21,10 @@ pub fn keep_with(keeps: Keeps) {
     _ = KEEPS.set(keeps);
 }
 
-pub fn is_kept(path: &Path, text: &str, change: Change) -> bool {
-    KEEPS.get().is_some_and(|keeps| keeps(path, text, change))
+pub fn is_kept(path: &Path, before: &str, after: Option<&str>, change: Change) -> bool {
+    KEEPS
+        .get()
+        .is_some_and(|keeps| keeps(path, before, after, change))
 }
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {

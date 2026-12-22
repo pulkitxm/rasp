@@ -1152,7 +1152,7 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
 }
 
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
-    if crate::keep::leaves_alone(path, text, crate::keep::Change::Layout) {
+    if crate::keep::refuses(path, text, formatted, crate::keep::Change::Layout) {
         return FileOutcome::Kept;
     }
     let (added, removed) = line_changes(text, formatted);

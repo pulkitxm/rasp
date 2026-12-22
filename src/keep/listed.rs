@@ -6,7 +6,7 @@ use regex::Regex;
 
 use super::Keep;
 
-const LARGEST_LIST: u64 = 16 << 20;
+const LARGEST_LIST: u64 = 256 << 20;
 const DEPTH_WITHOUT_GIT: usize = 4;
 const SIGNATURES: &[&str] = &[
     "asc",
@@ -18,18 +18,32 @@ const SIGNATURES: &[&str] = &[
     "sigstore.json",
     "gpg",
 ];
-const DIGESTS: &[&str] = &[
+pub(super) const DIGESTS: &[&str] = &[
     "md5",
-    "sha1",
-    "sha256",
-    "sha512",
     "md5sum",
+    "sha1",
     "sha1sum",
+    "sha224",
+    "sha224sum",
+    "sha256",
     "sha256sum",
+    "sha384",
+    "sha384sum",
+    "sha512",
     "sha512sum",
+    "b2",
+    "b2sum",
     "b3",
+    "b3sum",
+    "blake2",
     "blake3",
+    "digests",
+    "hash",
+    "sum",
 ];
+
+static SOURCES: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*source\w*\+?=(?:\([^)]*\)|"[^"]*"|'[^']*'|\S+)"#).ok());
 
 type Listed = Arc<Folder>;
 
@@ -50,7 +64,7 @@ static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new("(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{64}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=|sha256=[0-9A-Za-z_-]{43})(?:$|[^0-9A-Za-z])").ok()
+    Regex::new("(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{64}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=|sha256[=-][0-9A-Za-z+/_-]{43}|sha384[=-][0-9A-Za-z+/_-]{64}|sha512[=-][0-9A-Za-z+/_-]{86})(?:$|[^0-9A-Za-z])").ok()
 });
 
 pub(super) fn is_list(name: &str) -> bool {
@@ -68,12 +82,9 @@ fn may_list_files(name: &str) -> bool {
             name,
             "PKGBUILD" | "APKBUILD" | "Manifest" | "atlas.sum" | ".cargo-checksum.json" | "RECORD"
         )
-        || Path::new(name).extension().is_some_and(|ext| {
-            DIGESTS
-                .iter()
-                .chain(&["hash", "sum"])
-                .any(|known| ext.eq_ignore_ascii_case(known))
-        })
+        || Path::new(name)
+            .extension()
+            .is_some_and(|ext| DIGESTS.iter().any(|known| ext.eq_ignore_ascii_case(known)))
 }
 
 pub(super) fn is_checksum_list(text: &str) -> bool {
@@ -98,9 +109,19 @@ fn list(path: &Path) -> Option<HashSet<String>> {
     }
     let bytes = std::fs::read(path).ok()?;
     let text = String::from_utf8_lossy(&bytes);
-    if !DIGEST.as_ref()?.is_match(&text) {
+    let digest = DIGEST.as_ref()?;
+    if !digest.is_match(&text) {
         return None;
     }
+    let name = path.file_name()?.to_str()?;
+    let parts: Vec<&str> = if matches!(name, "PKGBUILD" | "APKBUILD") {
+        let sources = SOURCES.as_ref()?.find_iter(&text);
+        sources.map(|found| found.as_str()).collect()
+    } else if path.extension().is_some_and(|ext| ext == "json") {
+        vec![&text]
+    } else {
+        text.lines().filter(|line| digest.is_match(line)).collect()
+    };
     let mut names = HashSet::new();
     let breaks =
         |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | ',' | '=' | '*' | ':');
@@ -109,7 +130,7 @@ fn list(path: &Path) -> Option<HashSet<String>> {
             .filter_map(named_on)
             .map(|name| name.replace('\\', "/")),
     );
-    for word in text.split(breaks) {
+    for word in parts.iter().flat_map(|part| part.split(breaks)) {
         let word = word.trim_start_matches("./");
         if !word.is_empty() {
             _ = names.insert(word.to_owned());
@@ -175,7 +196,11 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
     let path = std::path::absolute(path).ok()?;
     let name = path.file_name()?.to_str()?;
     let own = folder(path.parent()?);
-    let has = |ext: &&str| own.names.contains(&format!("{name}.{ext}"));
+    let has = |ext: &&str| {
+        let ext = [(*ext).to_owned(), ext.to_uppercase()];
+        ext.iter()
+            .any(|ext| own.names.contains(&format!("{name}.{ext}")))
+    };
     if SIGNATURES.iter().any(&has) {
         return Some(Keep::Signed);
     }
@@ -211,5 +236,5 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
 
 #[cfg(test)]
 pub(super) fn patterns_compile() -> bool {
-    LIST_NAME.is_some() && DIGEST.is_some()
+    LIST_NAME.is_some() && DIGEST.is_some() && SOURCES.is_some()
 }

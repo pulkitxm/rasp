@@ -55,6 +55,16 @@ pub(super) enum Dialect {
     Php,
     Sql,
     Cpp,
+    Nix,
+    PowerShell,
+    Awk,
+    Erlang,
+    Haskell,
+    Ocaml,
+    Elixir,
+    Brackets,
+    Racket,
+    Terraform,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -194,6 +204,7 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
             },
             short: b"",
             escape: b'`',
+            dialect: Dialect::PowerShell,
             ..PYTHON
         },
         Lang::Terraform => Grammar {
@@ -201,11 +212,13 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
             block_comments: SLASHES,
             long: &[],
             heredocs: true,
+            dialect: Dialect::Terraform,
             short: b"\"",
             ..PYTHON
         },
         Lang::Nix => Grammar {
             block_comments: SLASHES,
+            dialect: Dialect::Nix,
             long: const { &[raw("''", "''"), quote("\"")] },
             short: b"",
             ..PYTHON
@@ -216,7 +229,7 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
         },
         Lang::Python => PYTHON,
         Lang::Sql => Grammar {
-            line_comments: &["--"],
+            line_comments: &["--", "# "],
             long: const { &[raw("'", "'"), raw("\"", "\""), raw("`", "`")] },
             short: b"",
             chars: false,
@@ -227,6 +240,7 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
             long: &[],
             spaced_hash: true,
             heredocs: true,
+            dialect: Dialect::Shell,
             ..PYTHON
         },
         Lang::Text => other(ext)?,
@@ -236,8 +250,25 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
 
 fn other(ext: &str) -> Option<Grammar> {
     Some(match ext {
-        "groovy" | "gradle" | "dart" => GROOVY,
-        "fs" | "fsx" | "cr" => Grammar {
+        "groovy" | "gradle" => Grammar {
+            long: const { &[quote("\"\"\""), quote("'''"), raw("$/", "/$")] },
+            ..GROOVY
+        },
+        "dart" => GROOVY,
+        "r" => Grammar {
+            long: const {
+                &[
+                    raw("r\"(", ")\""),
+                    raw("r'(", ")'"),
+                    quote("\""),
+                    quote("'"),
+                    quote("`"),
+                ]
+            },
+            short: b"",
+            ..PYTHON
+        },
+        "fs" | "fsx" => Grammar {
             long: TRIPLES_AND_DOUBLE,
             short: b"",
             ..BRACED
@@ -246,7 +277,11 @@ fn other(ext: &str) -> Option<Grammar> {
             long: RAW_TRIPLE,
             ..BRACED
         },
-        "ex" | "exs" | "jl" | "coffee" | "gd" => SCRIPTED,
+        "ex" | "exs" => Grammar {
+            dialect: Dialect::Elixir,
+            ..SCRIPTED
+        },
+        "jl" | "coffee" | "gd" => SCRIPTED,
         "nim" | "bzl" | "bazel" | "star" | "pyx" | "pxd" | "pyw" | "graphql" | "gql" | "just" => {
             PYTHON
         }
@@ -262,48 +297,69 @@ fn other(ext: &str) -> Option<Grammar> {
         },
         "lua" => Grammar {
             line_comments: &["--"],
-            long: const {
-                &[
-                    raw("[[", "]]"),
-                    raw("[=[", "]=]"),
-                    raw("[==[", "]==]"),
-                    raw("[===[", "]===]"),
-                    raw("[====[", "]====]"),
-                ]
-            },
+            long: &[],
+            dialect: Dialect::Brackets,
             ..PYTHON
         },
         "cmake" => Grammar {
-            long: const {
-                &[
-                    raw("[[", "]]"),
-                    raw("[=[", "]=]"),
-                    raw("[==[", "]==]"),
-                    raw("[===[", "]===]"),
-                    raw("[====[", "]====]"),
-                    quote("\""),
-                ]
-            },
+            long: const { &[quote("\"")] },
+            short: b"",
+            dialect: Dialect::Brackets,
+            ..PYTHON
+        },
+        "scm" | "ss" | "rkt" => Grammar {
+            dialect: Dialect::Racket,
+            ..LISP
+        },
+        "clj" | "cljs" | "cljc" | "edn" | "el" | "lisp" | "cl" => LISP,
+        "pl" | "pm" | "t" | "cgi" => PERL,
+        "cr" | "gemspec" | "podspec" | "ru" | "thor" | "jbuilder" | "rbw" => RUBY,
+        "awk" => Grammar {
+            long: &[],
+            short: b"\"",
+            dialect: Dialect::Awk,
+            ..PYTHON
+        },
+        "jq" => Grammar {
+            long: const { &[quote("\"")] },
             short: b"",
             ..PYTHON
         },
-        "clj" | "cljs" | "cljc" | "edn" | "el" | "lisp" | "cl" | "scm" | "ss" | "rkt" => LISP,
-        "r" | "pl" | "pm" | "t" | "tcl" | "cgi" => PERL,
-        "gemspec" | "podspec" | "ru" | "thor" | "jbuilder" | "rbw" => RUBY,
-        "awk" | "jq" | "bats" | "ksh" | "csh" | "tcsh" => SHELL,
-        "vb" | "gv" | "dot" => Grammar {
-            line_comments: &[],
-            ..LISP
-        },
-        "ml" | "mli" | "hs" => Grammar {
-            line_comments: &[],
-            block_comments: &[("(*", "*)"), ("{-", "-}")],
-            long: const { &[raw("{|", "|}"), raw("|]", "|]"), quote("\"")] },
+        "bats" | "ksh" | "csh" | "tcsh" => SHELL,
+        "vb" | "vbs" | "bas" => Grammar {
+            line_comments: &["'"],
+            block_comments: &[],
+            long: const { &[verbatim("\"")] },
             short: b"",
+            escape: 0,
+            ..PYTHON
+        },
+        "gv" | "dot" => Grammar {
+            long: const { &[quote("\"")] },
+            short: b"",
+            chars: false,
+            ..BRACED
+        },
+        "ml" | "mli" => Grammar {
+            line_comments: &[],
+            block_comments: &[("(*", "*)")],
+            long: const { &[quote("\"")] },
+            short: b"",
+            dialect: Dialect::Ocaml,
+            ..BRACED
+        },
+        "hs" => Grammar {
+            line_comments: &["--"],
+            block_comments: &[("{-", "-}")],
+            long: const { &[quote("\"")] },
+            short: b"",
+            dialect: Dialect::Haskell,
             ..BRACED
         },
         "erl" | "hrl" => Grammar {
             line_comments: &["%"],
+            block_comments: &[],
+            dialect: Dialect::Erlang,
             ..LISP
         },
         _ => return None,
@@ -340,11 +396,8 @@ const PLAIN: &[&str] = &[
     "tsv",
     "tab",
     "psv",
-    "spec",
     "mk",
     "am",
-    "ac",
-    "m4",
     "gn",
     "gni",
     "bib",
@@ -569,6 +622,9 @@ fn rule(lang: Lang, rel: &str, ext: &str, text: &str) -> Rule {
     }
     if ext == "zig" {
         return Rule::ZigLines;
+    }
+    if ext == "t" && (text.starts_with("  $ ") || text.contains("\n  $ ")) {
+        return Rule::Never;
     }
     let start = text.trim_start_matches('\u{feff}');
     if start.starts_with("<?xml") || XML.contains(&ext) {
