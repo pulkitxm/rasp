@@ -620,6 +620,14 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+fn sources(files: &[PathBuf], wanted: Linter) -> Vec<PathBuf> {
+    files
+        .iter()
+        .filter(|file| linter(file) == Some(wanted))
+        .cloned()
+        .collect()
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -632,28 +640,14 @@ pub(crate) fn lint(
     let mut outcome = Outcome::default();
     #[cfg(feature = "sql")]
     if fix {
-        let queries: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(Linter::Sqruff))
-            .cloned()
-            .collect();
-        outcome.files_fixed += sql::fix(root, &queries)?;
+        outcome.files_fixed += sql::fix(root, &sources(files, Linter::Sqruff))?;
     }
     let mut refused = Vec::new();
     if fix {
-        let sources: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(Linter::Ktlint))
-            .cloned()
-            .collect();
-        let (fixed, failed) = kotlin::fix(root, &sources)?;
+        let (fixed, failed) = kotlin::fix(root, &sources(files, Linter::Ktlint))?;
         outcome.files_fixed += fixed;
         refused = failed;
-        let crates: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(Linter::Clippy))
-            .cloned()
-            .collect();
+        let crates = sources(files, Linter::Clippy);
         if !crates.is_empty() {
             outcome.files_fixed += rust::fix(root, &crates, options.online)?;
         }
@@ -664,13 +658,9 @@ pub(crate) fn lint(
             (Linter::Rubocop, ruby::fix),
         ];
         for (fixer, run) in fixers {
-            let sources: Vec<PathBuf> = files
-                .iter()
-                .filter(|file| linter(file) == Some(fixer))
-                .cloned()
-                .collect();
-            if !sources.is_empty() {
-                outcome.files_fixed += run(root, &sources)?;
+            let matching = sources(files, fixer);
+            if !matching.is_empty() {
+                outcome.files_fixed += run(root, &matching)?;
             }
         }
     }
