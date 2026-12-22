@@ -8,6 +8,7 @@ mod line_length;
 mod opening_brace;
 mod switch_case_alignment;
 mod trailing_comma;
+mod trailing_newline;
 mod trailing_semicolon;
 mod trailing_whitespace;
 mod vertical_whitespace;
@@ -73,6 +74,7 @@ pub static RULES: &[Rule] = &[
     opening_brace::RULE,
     switch_case_alignment::RULE,
     trailing_comma::RULE,
+    trailing_newline::RULE,
     trailing_semicolon::RULE,
     trailing_whitespace::RULE,
     vertical_whitespace::RULE,
