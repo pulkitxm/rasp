@@ -22,7 +22,49 @@ A formatted file counts as identical when every byte is equal. A Terraform findi
 
 ## Results
 
-@@RESULTS@@
+The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the script prints the same counts, apart from the order that tflint changes from run to run.
+
+### Formatting
+
+| Result                                                                                       | Terraform files | Protobuf files |
+| -------------------------------------------------------------------------------------------- | --------------- | -------------- |
+| Identical                                                                                    | 31609           | 19093          |
+| Identical when the file is named, because rasp skips its folder or name                      | 7               | 6              |
+| Both reject the file                                                                         | 652             | 3              |
+| `terraform fmt` deletes a label or a comment, see below                                      | 1265            |                |
+| `buf format` needs more than one run for the same result                                     |                 | 9              |
+| rasp rejects a file with a syntax error that `buf build` reports at the same place           |                 | 20             |
+| rasp rejects a file that is not UTF-8 or has more than 100 nested levels                     |                 | 5              |
+| `buf format` deletes a comment, or `k8s.min.proto`, which rasp formats only when it is named |                 | 2              |
+| Changed by a second run of rasp                                                              | 0               | 0              |
+
+### Terraform lint
+
+| Result                                                                                        | Count   |
+| --------------------------------------------------------------------------------------------- | ------- |
+| Linted files                                                                                  | 32853   |
+| Identical findings                                                                            | 51871   |
+| Only tflint or only rasp: tflint reports one of several places, which changes from run to run | 6 and 6 |
+| Folders where tflint stops                                                                    | 702     |
+| - of these, with an error that rasp reports too, 1675 places in all                           | 423     |
+| - of these, both reject the configuration                                                     | 41      |
+| - of these, tflint needs a download for its own ruleset                                       | 226     |
+| - of these, only tflint has an error, see "Not covered"                                       | 12      |
+| Repositories where tflint does not end within 300 seconds                                     | 2       |
+
+### Protobuf lint
+
+| Result                                                                 | Count  |
+| ---------------------------------------------------------------------- | ------ |
+| Linted files                                                           | 19138  |
+| Identical findings                                                     | 107263 |
+| Only buf, see "Not covered" and "Differences on purpose"               | 24     |
+| Only rasp, in a folder that compiles                                   | 0      |
+| Only rasp, in a folder where buf stops at a file that does not compile | 82420  |
+
+### Random changes
+
+620 changed files, made from the corpus with `--random 1 --count 60` and `--random 2 --count 250` for each language. Terraform formatting and lint have no difference. In Protobuf buf crashes on one file that rasp rejects, and in another it reports a type from an import instead of the broken import.
 
 ## Terraform formatting
 
@@ -109,7 +151,7 @@ These have no note:
 - A broken module does not stop the others. buf ends at the first module that does not compile, so rasp has more findings there.
 - buf names one of several unknown rules in `ignore_only` at random, and reports an import cycle from a file that changes from run to run. rasp always names the first. Cycles of more than 500 files are shortened.
 - For a field whose type does not exist, buf adds "expected message type, found message type" with an empty name when the field is `lazy`, `packed` or `DELIMITED`. rasp reports only that the type does not exist.
-- buf compares the copies of `cpp_features.proto`, `java_features.proto` and `go_features.proto` in a repository with its own and reports a number that is used twice in its own copy. rasp uses only the copy of the repository.
+- A repository with its own copy of `cpp_features.proto`, `java_features.proto` or `go_features.proto` in another folder defines the numbers in it twice. buf reports that in its embedded file, which is not in the repository. rasp names the files that need the embedded file as not checked, with the same reason.
 - buf crashes with `assigning invalid type int32` for an example value of an enum or a wrapper type inside `repeated.items` or `map.values`. rasp checks the value.
 - buf prints an example value of a message type as Go memory, with an address that changes from run to run. rasp prints the fields.
 - A folder that is reached through more than one link is read once. buf reads it again for each link, and reports the names in it as duplicates.
@@ -132,6 +174,7 @@ The findings are those of `tflint --recursive` with its bundled ruleset 0.17.0. 
 - The rules of other plugins, such as aws, azurerm and google, need tflint. Without it the run fails, unless `skip_plugins` is set.
 - Modules from a registry or a repository are not loaded, as in tflint without `terraform init`.
 - Functions whose result rasp does not compute, such as `urlencode` or `cidrsubnet`, give an unknown value: an error that depends on the result is not found. The same holds for `file` and `templatefile` with a file above 16 MB.
+- tflint stops with an error on some modules that its ruleset cannot read, 12 in the corpus: a provider source with a host name that is not valid, a module source with a wrong URL escape, and `for_each` in a `provider` block of OpenTofu. rasp runs its rules on them and does not report that error.
 - `required_version` in a `tflint` block is not checked, because no tflint runs.
 - JSON: `"source": "${x y}"` in a module is an error in tflint and not in rasp.
 - `--fix`.
@@ -143,19 +186,23 @@ The findings are those of `tflint --recursive` with its bundled ruleset 0.17.0. 
 - With an unknown rule in the configuration tflint stops. rasp reports it and runs the other rules.
 - Local modules that call each other in a circle are always an error, also when `count` would end the circle, because `terraform init` fails on them. So are calls nested more than 10 levels.
 - Two errors in one configuration: rasp stops at the first.
+- `path.cwd` is the folder of the checked module, as when Terraform runs there. `tflint --recursive` gives the project folder for all modules.
+- `terraform.tfvars` in a folder without `.tf` files is not checked, as with `tflint --recursive`. A note names it.
+- tflint wants to download its own ruleset when the configuration names a `source` or `version` for it. rasp has the rules and runs them.
 - A path that belongs to more than one module is reported for each module by tflint. rasp prints an equal finding once.
 
 ### Bugs and surprises of tflint 0.66.0
 
-| Behaviour                                                                                            | Example                                           | rasp                 |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------- |
-| `default_branches` replaces the default list. The documentation says that it is added                | `default_branches = ["dev"]` accepts `?ref=main`  | same as tflint       |
-| The same local value in two files: the finding is in a file that changes from run to run             | `locals { A-b = 1 }` in `a.tf` and `b.tf`         | always the last file |
-| `terraform_deprecated_index` misses an index, or is at another column, in a JSON string with escapes | `"\n${x.y.0}"`                                    | same as tflint       |
-| A raw tab in a JSON file counts as two columns                                                       | any finding after a tab                           | same as tflint       |
-| `output`, `moved` and `import` of a wrong shape in JSON are accepted                                 | `{"output": 1}`                                   | same as tflint       |
-| An override of a `provider` with another `alias` changes the first provider of that name             | `provider "p" { alias = "z" }` in `a_override.tf` | same as tflint       |
-| `terraform.tfvars.json` is not read                                                                  | `{"a": 1}`                                        | same as tflint       |
+| Behaviour                                                                                                                                    | Example                                           | rasp                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------- |
+| `default_branches` replaces the default list. The documentation says that it is added                                                        | `default_branches = ["dev"]` accepts `?ref=main`  | same as tflint       |
+| A provider that is missing in `required_providers` and used by functions in two files: the finding is in a file that changes from run to run | `provider::x::f()` in `a.tf` and `b.tf`           | always the last file |
+| The same local value in two files: the finding is in a file that changes from run to run                                                     | `locals { A-b = 1 }` in `a.tf` and `b.tf`         | always the last file |
+| `terraform_deprecated_index` misses an index, or is at another column, in a JSON string with escapes                                         | `"\n${x.y.0}"`                                    | same as tflint       |
+| A raw tab in a JSON file counts as two columns                                                                                               | any finding after a tab                           | same as tflint       |
+| `output`, `moved` and `import` of a wrong shape in JSON are accepted                                                                         | `{"output": 1}`                                   | same as tflint       |
+| An override of a `provider` with another `alias` changes the first provider of that name                                                     | `provider "p" { alias = "z" }` in `a_override.tf` | same as tflint       |
+| `terraform.tfvars.json` is not read                                                                                                          | `{"a": 1}`                                        | same as tflint       |
 
 ### Choices
 

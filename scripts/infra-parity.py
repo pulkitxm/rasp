@@ -252,7 +252,7 @@ def module_of(message):
     return found[1] if found else ""
 
 
-def compare_stops(official, rasp, silent, total, differences):
+def compare_stops(official, rasp, failed, total, differences):
     texts = collections.defaultdict(str)
     for row in official:
         if row[0].startswith("?"):
@@ -261,9 +261,17 @@ def compare_stops(official, rasp, silent, total, differences):
     for folder, text in sorted(texts.items()):
         here = [row for row in rasp if os.path.dirname(row[0]) == folder]
         named = {path for path in known if path in text}
-        if not named and not any(row[3] == "error" for row in here):
-            total["only official"] += 1
-            differences.append(["only official", folder, text[:300]])
+        if "Failed to initialize plugins" in text:
+            total["folders where tflint needs a download for its own rules"] += 1
+        elif "Failed to load TFLint config" in text and any(
+            ".tflint.hcl" in message for message in [*failed, *known]
+        ):
+            total["folders where both reject the configuration"] += 1
+        elif not named and not any(row[3] == "error" for row in here):
+            total["folders where only tflint has an error"] += 1
+            differences.append(
+                ["folders where only tflint has an error", folder, text[:300]]
+            )
         for row in here:
             shown = os.path.basename(row[0])
             pattern = rf"{re.escape(shown)}(?::| line ){row[1]}\b"
@@ -540,7 +548,7 @@ def compare_lint(kind, folder, tools, report):
             if row[0].startswith("?")
         }
         uncompiled = any(row[3] == "COMPILE" for row in official["rows"])
-        total["folders the official tool stops in"] += len(silent)
+        total["folders where tflint stops"] += len(silent)
         wanted = [
             [os.path.relpath(root / row[0], source).replace(os.sep, "/"), *row[1:]]
             for row in official["rows"]
@@ -549,7 +557,9 @@ def compare_lint(kind, folder, tools, report):
         ]
 
         if silent:
-            compare_stops(official["rows"], owned[root], silent, total, differences)
+            compare_stops(
+                official["rows"], owned[root], rasp["failed"], total, differences
+            )
 
         def keys(rows):
             return {

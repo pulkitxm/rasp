@@ -270,7 +270,7 @@ impl Project<'_> {
     }
 
     fn has_module(&self, folder: &str) -> bool {
-        let is_code = |name: &str| name.ends_with(".tf") || name.ends_with(".tf.json");
+        let is_code = |name: &str| [".tf", ".tf.json"].iter().any(|end| name.ends_with(end));
         let mut selected = self.selected.iter();
         selected.any(|file| folder_of(file) == folder && is_code(file))
             || std::fs::read_dir(self.root.join(folder)).map_or(true, |entries| {
