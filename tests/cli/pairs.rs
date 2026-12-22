@@ -74,7 +74,7 @@ pub(crate) fn combinations(options: &[Vec<Vec<&'static str>>]) -> Vec<Vec<Vec<&'
 
 pub(crate) fn each<T: Send + Sync>(items: &[T], work: impl Fn(&T) + Send + Sync) {
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    let threads = std::thread::available_parallelism().map_or(2, |cores| cores.get().clamp(1, 4));
     std::thread::scope(|scope| {
         for _ in 0..threads.min(items.len()) {
             drop(scope.spawn(|| {

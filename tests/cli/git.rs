@@ -173,15 +173,9 @@ fn a_hook_in_a_linked_worktree_knows_its_own_folder_from_a_submodule() {
     let tree = outer.home.join("tree");
     outer.git(&["worktree", "add", "-q", tree.to_str().unwrap()]);
     let git = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        let out = command
-            .current_dir(&tree)
-            .args(["-c", "protocol.file.allow=always"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        let mut all = vec!["-c", "protocol.file.allow=always"];
+        all.extend(args);
+        outer.git_in(&tree, &all).trim().to_owned()
     };
     drop(git(&["submodule", "update", "-q", "--init"]));
     let dir = git(&["rev-parse", "--absolute-git-dir"]);
@@ -222,6 +216,37 @@ fn a_link_that_leads_nowhere_does_not_hide_the_other_files() {
         repo.rasp(&["check", "--staged"])
             .exits(2)
             .err("b.js is staged as a file, but a link or a folder is in its place"),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_staged_file_below_a_folder_that_became_a_link_is_named() {
+    let repo = Sandbox::repo(&[("kept.md", "a\n")]);
+    repo.write("dir/a.md", BAD);
+    repo.git(&["add", "-A"]);
+    let away = repo.home.join("away");
+    std::fs::rename(repo.path("dir"), &away).unwrap();
+    std::os::unix::fs::symlink(&away, repo.path("dir")).unwrap();
+    drop(
+        repo.rasp(&["check", "--staged"])
+            .exits(2)
+            .err("a.md is staged as a file, but a link or a folder is in its place"),
+    );
+}
+
+#[test]
+fn a_missing_staged_file_is_an_error_when_git_reads_paths_literally() {
+    let repo = Sandbox::repo(&[("kept.md", "a\n"), (".gitignore", "*.log\n")]);
+    repo.write("gone.md", BAD);
+    repo.git(&["add", "-A"]);
+    std::fs::remove_file(repo.path("gone.md")).unwrap();
+    let mut command = repo.command_in(&repo.root, &["check", "--staged"]);
+    _ = command.env("GIT_LITERAL_PATHSPECS", "1");
+    drop(
+        run(&mut command)
+            .exits(2)
+            .err("gone.md is staged but not on disk"),
     );
 }
 

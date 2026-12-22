@@ -283,7 +283,7 @@ fn sarif_rule(id: &str) -> serde_json::Value {
             "id": id,
             "shortDescription": { "text": "Custom rule from rasp.toml" },
         }),
-        None => json!({ "id": id }),
+        None => json!({ "id": id, "shortDescription": { "text": id } }),
     }
 }
 
