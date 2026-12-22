@@ -50,9 +50,11 @@ pub enum JsInAngularTemplate {
     /// no attribute's value, its strings in the configured quote.
     BlockPiece,
     /// A piece of code in an attribute's value, which this module lays out:
-    /// a binding's with a pipe or a comment, a statement of `(a)`, an expression of `*a` among others.
+    /// a binding's with a pipe or a comment, an expression of `*a` among others.
     /// `tailwind_classes`: as [`Binding`](Self::Binding)'s.
     AttributePiece { tailwind_classes: bool },
+    /// A statement of `(a)`.
+    Statement,
 }
 
 impl JsInAngularTemplate {
@@ -163,7 +165,7 @@ pub fn write_action(action: Option<&AngularAction<'_>>, f: &mut HtmlishFormatter
         .statements
         .iter()
         .map(|statement| {
-            let part = JsInAngularTemplate::AttributePiece { tailwind_classes: false };
+            let part = JsInAngularTemplate::Statement;
             dispatch_piece(part, statement.span.slice(source), f)
         })
         .collect::<Option<Vec<_>>>()

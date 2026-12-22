@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
+use oxc_ast_visit::Visit;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::GetSpan;
 use oxc_syntax::{
@@ -199,9 +200,38 @@ pub(super) fn write_expression<'a>(
         }
         _ => false,
     };
-    write_in_layout(&expression, suffix, root.layout, hugs, ends_in_line_comment, f);
+    let layout = match root.layout {
+        ExpressionLayout::AngularStatement if AngularEffect::any(&expression) => {
+            ExpressionLayout::Bare
+        }
+        layout => layout,
+    };
+    write_in_layout(&expression, suffix, layout, hugs, ends_in_line_comment, f);
     if tailwind.is_some() {
         f.context_mut().pop_tailwind_context();
+    }
+}
+
+#[derive(Default)]
+struct AngularEffect {
+    found: bool,
+}
+
+impl AngularEffect {
+    fn any(expression: &Expression<'_>) -> bool {
+        let mut visitor = Self::default();
+        visitor.visit_expression(expression);
+        visitor.found
+    }
+}
+
+impl<'a> Visit<'a> for AngularEffect {
+    fn visit_call_expression(&mut self, _: &CallExpression<'a>) {
+        self.found = true;
+    }
+
+    fn visit_assignment_expression(&mut self, _: &AssignmentExpression<'a>) {
+        self.found = true;
     }
 }
 
@@ -224,6 +254,7 @@ fn write_in_layout<'a>(
     match layout {
         ExpressionLayout::Bare | ExpressionLayout::Statement => write!(f, expression),
         ExpressionLayout::OwnLines => write!(f, group(&soft_block_indent(&group(expression)))),
+        ExpressionLayout::AngularStatement => write!(f, ["(", expression, ")"]),
         _ if ends_in_line_comment => write!(f, soft_block_indent(expression)),
         ExpressionLayout::Group | ExpressionLayout::JsxSpread => write!(f, group(expression)),
         ExpressionLayout::Hug { .. } | ExpressionLayout::JsxContainer { .. } if hugs => {

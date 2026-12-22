@@ -163,6 +163,9 @@ pub enum ExpressionLayout {
     /// As a JSX spread attribute's argument, after its `...` (Astro's `{...a}`): in a group, in parens where JSX's is
     /// (a conditional, a binary, `as`: `{...(a ? b : c)}`).
     JsxSpread,
+    /// As a statement of an Angular event binding: in parens unless it calls or assigns (`(false)`, `a()`),
+    /// <https://github.com/prettier/prettier/blob/3.10.3/src/language-js/print/angular.js#L22-L31>.
+    AngularStatement,
 }
 
 /// What an embedded JS/TS part is embedded in: what its host does with the code.

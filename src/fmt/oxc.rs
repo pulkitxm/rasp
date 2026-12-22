@@ -631,6 +631,7 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
             tailwind_classes,
             ..expression(ExpressionLayout::Bare)
         },
+        JsInAngularTemplate::Statement => expression(ExpressionLayout::AngularStatement),
         JsInAngularTemplate::BlockPiece => expression(ExpressionLayout::Bare),
     };
     (
