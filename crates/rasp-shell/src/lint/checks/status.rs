@@ -143,11 +143,10 @@ fn ends_function(tree: &Tree<'_>, id: Id) -> bool {
 pub(super) fn stops_on_error(tree: &Tree<'_>) -> bool {
     let line = tree.src.lines().next().unwrap_or_default();
     if line.starts_with("#!")
-        && line.split([' ', '\t']).skip(1).any(|word| {
-            word.strip_prefix('-')
-                .is_some_and(|flags| !flags.starts_with('-') && flags.contains('e'))
-                || word == "errexit"
-        })
+        && line
+            .match_indices([' ', '\t'])
+            .filter_map(|(at, _)| line.get(at + 1..)?.strip_prefix('-')?.split('-').next())
+            .any(|flags| flags.contains('e'))
     {
         return true;
     }

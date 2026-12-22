@@ -1,6 +1,8 @@
 mod checks;
 mod context;
+mod depth;
 mod directive;
+mod fix;
 mod flow;
 mod pages;
 mod reader;
@@ -9,17 +11,23 @@ mod tree;
 mod vars;
 mod words;
 
+use std::cell::OnceCell;
 use std::path::Path;
 
 use crate::ast::File;
 use crate::error::ParseError;
 use crate::parser::{self, Lang};
+use depth::Depths;
 use directive::Directives;
+use fix::Edit;
 use flow::Flow;
 use reader::{End, Reading};
 use shell::{Program, Shell};
 use tree::{Id, Tree};
 
+pub use fix::{Insertion, Replacement};
+
+const REPEATED: u16 = 2213;
 const DEEP_STACK: usize = 1 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -39,6 +47,7 @@ pub struct Finding {
     pub end_line: usize,
     pub end_column: usize,
     pub message: String,
+    pub fix: Vec<Replacement>,
 }
 
 struct Raw {
@@ -47,6 +56,7 @@ struct Raw {
     start: usize,
     stop: usize,
     message: String,
+    fix: Vec<Edit>,
 }
 
 struct Lint<'t, 'a> {
@@ -54,6 +64,7 @@ struct Lint<'t, 'a> {
     flow: &'t Flow<'a>,
     directives: &'t Directives,
     shell: Shell,
+    depths: OnceCell<Depths>,
     found: Vec<Raw>,
 }
 
@@ -67,8 +78,25 @@ impl Lint<'_, '_> {
         &mut self,
         code: u16,
         severity: Severity,
+        span: (usize, usize),
+        message: impl Into<String>,
+    ) {
+        self.fixable(code, severity, span, message, Vec::new());
+    }
+
+    fn depth(&self, id: Id) -> usize {
+        self.depths
+            .get_or_init(|| Depths::new(self.tree, self.directives))
+            .of(id)
+    }
+
+    fn fixable(
+        &mut self,
+        code: u16,
+        severity: Severity,
         (start, stop): (usize, usize),
         message: impl Into<String>,
+        fix: Vec<Edit>,
     ) {
         self.found.push(Raw {
             code,
@@ -76,6 +104,7 @@ impl Lint<'_, '_> {
             start,
             stop,
             message: message.into(),
+            fix,
         });
     }
 }
@@ -107,6 +136,7 @@ impl Header {
             start: span.0,
             stop: span.1,
             message: message.to_owned(),
+            fix: Vec::new(),
         });
     }
 }
@@ -218,6 +248,7 @@ fn run(path: &Path, text: &str) -> Vec<Finding> {
             flow: &flow,
             directives: &reading.directives,
             shell: header.shell.unwrap_or(Shell::Bash),
+            depths: OnceCell::new(),
             found,
         };
         checks::run(&mut lint);
@@ -234,14 +265,15 @@ fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
             let stop = raw.stop
                 - usize::from(raw.code >= 2000 && ends_with_return(tree, raw.start, raw.stop));
             let (start, stop) = (tree.position(raw.start), tree.position(stop));
-            place(raw, start, stop)
+            let fix = raw.fix.iter().map(|edit| edit.place(tree)).collect();
+            place(raw, start, stop, fix)
         })
         .collect();
     found.sort_by_key(|found| {
         let start = (found.line, found.column, found.severity, found.code);
         (start, found.end_line, found.end_column)
     });
-    found.dedup();
+    found.dedup_by(|next, found| next == found && next.code != REPEATED);
     found
 }
 
@@ -263,7 +295,7 @@ fn parse(text: &str, lang: Lang, ksh: bool, plain: &[usize]) -> Result<File, Par
     })
 }
 
-fn place(raw: Raw, start: (usize, usize), stop: (usize, usize)) -> Finding {
+fn place(raw: Raw, start: (usize, usize), stop: (usize, usize), fix: Vec<Replacement>) -> Finding {
     Finding {
         code: raw.code,
         severity: raw.severity,
@@ -272,5 +304,6 @@ fn place(raw: Raw, start: (usize, usize), stop: (usize, usize)) -> Finding {
         end_line: stop.0,
         end_column: stop.1,
         message: raw.message,
+        fix,
     }
 }

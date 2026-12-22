@@ -1,5 +1,5 @@
 use super::super::tree::{Id, Tree};
-use super::super::words::unescape;
+use super::super::words::{assign_name, unescape};
 use super::commands::Cmd;
 use super::pipes::pipeline;
 use super::{Lint, Severity};
@@ -143,13 +143,16 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
     }
     let mut found = Vec::new();
     for id in tree.within(root) {
-        let Node::Word(word) = tree.node(id) else {
-            continue;
+        let text = match tree.node(id) {
+            Node::Word(word) if targets.iter().any(|(target, _, _)| *target != id) => {
+                key(tree, word)
+            }
+            Node::Assign(assign) if assign.naked && assign.index.is_none() => {
+                assign_name(assign).map(str::to_owned)
+            }
+            _ => None,
         };
-        if targets.iter().all(|(target, _, _)| *target == id) {
-            continue;
-        }
-        let Some(text) = key(tree, word) else {
+        let Some(text) = text else {
             continue;
         };
         for (target, op, name) in &targets {

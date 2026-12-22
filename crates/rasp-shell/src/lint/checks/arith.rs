@@ -3,7 +3,11 @@ use std::collections::HashSet;
 use super::super::tree::{Id, Tree};
 use super::super::words::{assign_name, literal};
 use super::{Lint, Severity};
-use crate::ast::{ArithmExpr, Command, WordPart};
+use crate::ast::{ArithmExpr, Command, SglQuoted, WordPart};
+use crate::lint::depth::Depths;
+use crate::lint::directive::Directives;
+use crate::lint::fix::Edit;
+use crate::parser::{self, Lang};
 use crate::walk::Node;
 
 pub(super) fn check(lint: &mut Lint<'_, '_>) {
@@ -24,15 +28,22 @@ fn entry(lint: &mut Lint<'_, '_>, id: Id, keyed: &HashSet<&str>) {
                 && !assign_name(assign).is_some_and(|name| keyed.contains(name))
             {
                 let span = (part.pos().offset() as usize, part.end().offset() as usize);
-                lint.span(
+                let depth = lint.depth(id) + 3;
+                let fix = vec![
+                    Edit::head(span.0, 3, "", depth),
+                    Edit::tail(span.1, 2, "", depth),
+                ];
+                lint.fixable(
                     2321,
                     Severity::Style,
                     span,
                     "An array index is already arithmetic. Remove `$((` and `))`.",
+                    fix,
                 );
             }
         }
         Node::Arithm(ArithmExpr::Paren(_)) => paren(lint, id, keyed),
+        Node::Command(Command::Let(_)) => evaluated(lint, id),
         _ => {}
     }
 }
@@ -43,27 +54,73 @@ fn paren(lint: &mut Lint<'_, '_>, id: Id, keyed: &HashSet<&str>) {
         return;
     };
     match tree.node(parent) {
-        Node::Arithm(ArithmExpr::Paren(_)) if counted(tree, id, keyed) => lint.at(
-            2322,
-            Severity::Style,
-            id,
-            "These are double parentheses. Remove one pair.",
-        ),
+        Node::Arithm(ArithmExpr::Paren(_)) if counted(tree, id, keyed) => {
+            unwrap(lint, 2322, tree.span(id), lint.depth(id));
+        }
         Node::Assign(assign) if assign_name(assign).is_some_and(|name| keyed.contains(name)) => {}
-        Node::Command(Command::Arithm(_)) | Node::List("expr") | Node::Assign(_) => whole(lint, id),
-        Node::Part(WordPart::Arithm(sum)) if !sum.bracket => whole(lint, id),
+        Node::Command(Command::Arithm(_)) | Node::List("expr") | Node::Assign(_) => {
+            unwrap(lint, 2323, tree.span(id), lint.depth(id));
+        }
+        Node::Part(WordPart::Arithm(sum)) if !sum.bracket => {
+            unwrap(lint, 2323, tree.span(id), lint.depth(id));
+        }
         _ => {}
     }
 }
 
-fn whole(lint: &mut Lint<'_, '_>, id: Id) {
-    lint.at(
-        2323,
-        Severity::Style,
-        id,
-        "The whole expression needs no parentheses. Remove them.",
+fn evaluated(lint: &mut Lint<'_, '_>, id: Id) {
+    let tree = lint.tree;
+    let last = tree.children(id).last();
+    let Some((word, parts)) = last.and_then(|id| tree.words(id).next()) else {
+        return;
+    };
+    let quoted = matches!(
+        parts.parts.as_slice(),
+        [WordPart::Single(SglQuoted { dollar: false, .. }) | WordPart::Double(_)]
     );
+    let (start, stop) = tree.span(word);
+    let text = tree.text((start + 1, stop - 1));
+    if !quoted || !text.contains('(') {
+        return;
+    }
+    let text = format!("(({text}))");
+    let Ok(file) = parser::parse_plain(&text, Lang::Bash, parser::MAX_NESTING, &[]) else {
+        return;
+    };
+    let inner = Tree::new(&text, &file);
+    let depths = Depths::new(&inner, &Directives::default());
+    let above = lint.depth(id);
+    for id in 0..inner.len() {
+        let double = matches!(inner.node(id), Node::Arithm(ArithmExpr::Paren(_)))
+            && inner
+                .parent(id)
+                .is_some_and(|id| matches!(inner.node(id), Node::Arithm(ArithmExpr::Paren(_))));
+        if double {
+            let (from, to) = inner.span(id);
+            unwrap(
+                lint,
+                2322,
+                (start + from - 1, start + to - 1),
+                above + depths.of(id) - FIRST,
+            );
+        }
+    }
 }
+
+fn unwrap(lint: &mut Lint<'_, '_>, code: u16, span: (usize, usize), depth: usize) {
+    let message = if code == 2322 {
+        "These are double parentheses. Remove one pair."
+    } else {
+        "The whole expression needs no parentheses. Remove them."
+    };
+    let fix = vec![
+        Edit::head(span.0, 1, "", depth),
+        Edit::tail(span.1, 1, "", depth),
+    ];
+    lint.fixable(code, Severity::Style, span, message, fix);
+}
+
+const FIRST: usize = 5;
 
 fn counted(tree: &Tree<'_>, id: Id, keyed: &HashSet<&str>) -> bool {
     for id in tree.ancestors(id) {

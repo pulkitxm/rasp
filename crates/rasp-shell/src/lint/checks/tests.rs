@@ -2,6 +2,7 @@ mod alias;
 mod arith;
 mod compare;
 mod cond;
+mod depth;
 mod first;
 mod flow;
 mod loops;
@@ -12,6 +13,7 @@ mod status;
 mod words;
 
 use super::{Lint, Severity};
+pub(in crate::lint) use depth::operand_depths;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     arith::run(lint);

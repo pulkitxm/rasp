@@ -1,10 +1,9 @@
-use std::collections::HashSet;
-
 use super::super::flow::plain;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, part_literal};
 use super::{Lint, Severity};
 use crate::ast::{Command, ParamExp, SubstForm, Word, WordPart};
+use crate::lint::fix::Edit;
 use crate::walk::Node;
 
 pub(super) type Arg<'a> = (Id, &'a Word);
@@ -300,17 +299,24 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let lastpipe = super::status::has_option(tree, "lastpipe");
     let survives = super::status::has_option(tree, "execfail");
     let enabled = super::wording::file(lint);
-    let mut split = HashSet::new();
+    let split = super::cond::chains(lint);
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Part(WordPart::Cmd(subst))
                 if subst.form == SubstForm::Backquotes && !subst.stmts.is_empty() =>
             {
-                lint.at(
+                let (start, stop) = tree.span(id);
+                let depth = lint.depth(id);
+                let fix = vec![
+                    Edit::head(start, 1, "$(", depth),
+                    Edit::tail(stop, 1, ")", depth),
+                ];
+                lint.fixable(
                     2006,
                     Severity::Style,
-                    id,
+                    (start, stop),
                     "Write `$(...)` in place of backquotes.",
+                    fix,
                 );
             }
             Node::Command(Command::Call(_)) => {
@@ -331,10 +337,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             Node::Command(Command::Case(_) | Command::While(_)) => super::cases::check(lint, id),
             Node::Command(Command::Binary(_)) => {
                 super::pipes::check(lint, id, pipefail.then_some(exits));
-                super::cond::chained(lint, id, &mut split);
                 super::status::fallback(lint, id, &split);
                 super::streams::piped(lint, id);
-                super::wording::piped(lint, id, &enabled);
+                super::wording::piped(lint, id, &enabled, &split);
                 super::unread::piped(lint, id);
                 super::order::length(lint, id);
             }
@@ -356,7 +361,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         super::status::code_test(lint, id);
         super::shapes::check(lint, id, lastpipe);
         super::cond::check(lint, id);
-        super::nested::check(lint, id, exits);
+        super::nested::check(lint, id, exits, &split);
         super::streams::captured(lint, id);
         super::wording::endless(lint, id);
     }

@@ -52,6 +52,7 @@ pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), nam
             stop: span.1,
             message: "Scripts for ash are checked as dash. Add a `shell` directive to confirm."
                 .to_owned(),
+            fix: Vec::new(),
         });
     }
 }
