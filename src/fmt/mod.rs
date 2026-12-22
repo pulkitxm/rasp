@@ -13,6 +13,8 @@ mod oxc;
 mod python;
 #[cfg(feature = "js")]
 mod static_config;
+#[cfg(feature = "js")]
+mod yaml_quotes;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
