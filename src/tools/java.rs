@@ -383,7 +383,8 @@ fn checkstyle_rules(
     prepared: &Prepared,
 ) -> Result<(checkstyle::project::Config, Vec<Found>), Vec<String>> {
     let folder = prepared.source.parent().unwrap_or(root);
-    let text = std::fs::read_to_string(&prepared.config).unwrap_or_default();
+    let bytes = std::fs::read(&prepared.config).unwrap_or_default();
+    let text = checkstyle_compat::decoded(&bytes);
     let value = |name: &str| {
         if name == "config_loc" {
             return Some(folder.to_string_lossy().into_owned());

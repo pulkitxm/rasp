@@ -235,6 +235,11 @@ None of these is in a real file of the comparison. They come from generated and 
   random places.
 - Checkstyle Javadoc modules: 43 of about 165,000 findings differ in broken Javadoc such as `**<p>`.
   UnusedImports differs for broken references such as `{@link X<>}`.
+- Checkstyle UnusedImports names another column when a comment stands inside the name of the import.
+- Checkstyle JavadocMethod `validateThrows`, with a comment or an annotation inside `throw new X()` or
+  inside a name of the `throws` clause.
+- Checkstyle Indentation and CommentsIndentation, where a block comment of several lines stands right
+  before `{`, `(` or `)`, or before the `package` of the file.
 - Checkstyle Indentation: an annotation whose qualified name is split over two or more lines, and a
   statement that starts with `(` and goes on too far left on the next line.
 - Checkstyle AnnotationOnSameLine and the class coupling modules, for an annotation inside a qualified
@@ -280,6 +285,10 @@ file. They are not in the table above. Examples:
 Many rules need types, overridden methods or the uses of a variable, so the crate resolves names, types
 and calls the way PMD does. PMD reads classes from the JDK and from its own libraries. The crate holds a
 table with their names and public signatures, `data/classes.bin`, 800 KB, written by `data/Classes.java`.
+
+The table is that of JDK 25. PMD on an older JDK does not know that `Inflater` can be closed or that
+`CharSequence` has `getChars`, so it reports a little less there. The classes of Groovy, which PMD
+carries with it, are not in the table: LooseCoupling misses `groovy.util.NodeList`.
 
 Known limits, none of them in the corpus: type annotations are left out of type names in messages, module
 imports are not followed, PMD does not resolve a return type like `<E> @A java.util.List<E>` and rasp

@@ -223,7 +223,7 @@ impl<'s> Doc<'s> {
             .or_else(|| text.strip_prefix('@'))
             .unwrap_or_default();
         let end = text
-            .find(|c: char| c.is_whitespace() || matches!(c, '{' | '}' | '<'))
+            .find(|c: char| !super::scan::is_name(c))
             .unwrap_or(text.len());
         &text[..end]
     }

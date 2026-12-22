@@ -67,7 +67,7 @@ const VOID: [&str; 13] = [
     "meta", "param",
 ];
 
-fn is_name(c: char) -> bool {
+pub(super) fn is_name(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')
 }
 
@@ -802,7 +802,7 @@ impl<'s> Scanner<'s> {
 
     fn parameters(&mut self) -> Scan {
         self.at += 1;
-        let (mut some, mut comma) = (false, false);
+        let (mut some, mut comma, mut open) = (false, false, false);
         while let Some(c) = self.peek() {
             if self.blank(Event::NameNewline) {
                 continue;
@@ -815,14 +815,12 @@ impl<'s> Scanner<'s> {
                 }
                 ',' if !some => return Err(self.at),
                 ',' => (some, comma) = (false, true),
-                '<' if some => {
-                    self.generics()?;
-                    continue;
-                }
+                '<' | '>' => (some, open) = (true, c == '<'),
+                '?' => some = true,
                 '[' | ']' if some => {}
                 c if is_word(c) => some = true,
                 '[' | ']' => return Err(self.at),
-                '}' => return Err(self.end),
+                '}' => return Err(if open { self.at } else { self.end }),
                 _ => self.dropped = Some(self.at),
             }
             self.at += c.len_utf8();
@@ -852,14 +850,7 @@ impl<'s> Scanner<'s> {
                 self.name_start(|c| {
                     c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '<' | '>')
                 })?;
-                if self.peek() == Some('<') {
-                    let start = self.take(|c| !is_blank(c));
-                    self.push(Event::Argument, start);
-                } else {
-                    self.argument(|c| {
-                        c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '<' | '>')
-                    });
-                }
+                self.argument(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '<' | '>'));
                 Ok(())
             }
             "throws" | "exception" => {

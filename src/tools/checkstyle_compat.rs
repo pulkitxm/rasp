@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -9,6 +10,7 @@ use rasp_java::lint::checkstyle::project::{self, Known};
 use regex::Regex;
 
 const MAX_STEPS: usize = 64;
+const MAX_STEPS_WITHOUT_JAVA: usize = 4096;
 
 pub(crate) struct LeftOut {
     pub(crate) line: usize,
@@ -31,7 +33,9 @@ pub(crate) fn adapt(
     };
     let dir = tempfile::tempdir()?;
     let adapted = dir.path().join("checkstyle.xml");
-    let text = std::fs::read_to_string(config)?;
+    let bytes = std::fs::read(config)?;
+    let is_latin = std::str::from_utf8(&bytes).is_err();
+    let text = decoded(&bytes);
     let mut text = without_mark(&text).to_owned();
     let mut left_out = Vec::new();
     for _ in 0..MAX_STEPS {
@@ -42,7 +46,7 @@ pub(crate) fn adapt(
         };
         text = next;
         left_out.extend(note);
-        std::fs::write(&adapted, &text)?;
+        std::fs::write(&adapted, encoded(&text, is_latin))?;
         match load(&adapted)? {
             Some(next) => error = next,
             None => {
@@ -55,6 +59,21 @@ pub(crate) fn adapt(
         }
     }
     Ok(None)
+}
+
+pub(crate) fn decoded(bytes: &[u8]) -> Cow<'_, str> {
+    std::str::from_utf8(bytes).map_or_else(
+        |_| bytes.iter().copied().map(char::from).collect(),
+        Cow::Borrowed,
+    )
+}
+
+fn encoded(text: &str, is_latin: bool) -> Vec<u8> {
+    let latin = text.chars().map(|c| u8::try_from(c).ok());
+    let latin: Option<Vec<u8>> = latin.take_while(|_| is_latin).collect();
+    latin
+        .filter(|_| is_latin)
+        .unwrap_or_else(|| text.as_bytes().to_vec())
 }
 
 fn without_mark(text: &str) -> &str {
@@ -348,7 +367,7 @@ pub(crate) struct Places<'v> {
 pub(crate) fn without_java(text: &str, places: &Places<'_>) -> Option<(String, Vec<LeftOut>)> {
     let mut text = without_mark(text).to_owned();
     let mut left_out = Vec::new();
-    for _ in 0..MAX_STEPS {
+    for _ in 0..MAX_STEPS_WITHOUT_JAVA {
         let Some((place, fault)) = found(&elements(&text)?, places) else {
             return Some((text, left_out));
         };
@@ -444,11 +463,17 @@ fn fault_of(all: &[Element], item: &Element, places: &Places<'_>) -> Option<Faul
         return None;
     }
     let is_optional = all.iter().any(|other| {
-        other.parent == item.parent && other.name == "optional" && other.value == "true"
+        other.parent == item.parent && other.name == "optional" && is_on(&other.value)
     });
     let file = project::expanded(&item.value, places.value)?
         .unwrap_or_else(|| item.default.clone().unwrap_or_default());
     (!is_optional && !(places.has_file)(&file)).then_some(Fault::MissingFile(file))
+}
+
+fn is_on(value: &str) -> bool {
+    ["true", "yes", "y", "on", "1"]
+        .iter()
+        .any(|on| value.eq_ignore_ascii_case(on))
 }
 
 fn parent<'a>(all: &'a [Element], item: &Element) -> Option<&'a Element> {
@@ -571,6 +596,21 @@ mod tests {
         assert!(text.contains(&good), "{text}");
         assert!(!text.contains(&bad), "{text}");
         assert_eq!(notes.len(), 1, "{notes:?}");
+    }
+
+    #[test]
+    fn a_long_list_of_outdated_rules_is_left_out() {
+        let (text, notes) = repaired(&GONE.repeat(300));
+        assert_eq!(text, "<module name=\"Checker\"></module>");
+        assert_eq!(notes.len(), 300);
+    }
+
+    #[test]
+    fn a_latin_file_keeps_its_bytes() {
+        let bytes = b"<!-- \xe9 --><module name=\"Checker\"/>";
+        let text = super::decoded(bytes);
+        assert_eq!(text, "<!-- \u{e9} --><module name=\"Checker\"/>");
+        assert_eq!(super::encoded(&text, true), bytes);
     }
 
     #[test]
