@@ -3,7 +3,7 @@ use std::ptr;
 use oxc_formatter_core::string_width;
 
 use oxc_ast::{AstKind, ast::*};
-use oxc_ast_visit::Visit;
+use oxc_ast_visit::{Visit, walk::walk_call_expression};
 use oxc_formatter_core::{Format, ScratchBuffer};
 use oxc_span::GetSpan;
 
@@ -1100,7 +1100,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             let breaks_pattern = (!operator_line_run.is_empty()
                 || printed_line_comment_before_operator)
                 && (!flushes_past_right || layout == AssignmentLikeLayout::BreakAfterOperator)
-                && self.left_is_object_pattern();
+                && self.left_is_object_pattern()
+                && !operator_line_run
+                    .iter()
+                    .any(|comment| f.comments().is_suppression_comment(comment));
             let left = format_once(move |f| {
                 f.write_elements(formatted_left.drain());
                 if breaks_pattern {
@@ -1483,13 +1486,20 @@ fn is_short_argument(
     }
 }
 
-/// Prettier breaks the line before a call or member access when a line comment is still to be printed.
 fn has_call_or_member(expression: &Expression<'_>) -> bool {
     #[derive(Default)]
     struct Finder {
         is_found: bool,
     }
     impl<'a> Visit<'a> for Finder {
+        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+            if is_simple_method(&call.callee) {
+                self.visit_arguments(&call.arguments);
+            } else {
+                walk_call_expression(self, call);
+            }
+        }
+
         fn enter_node(&mut self, kind: AstKind<'a>) {
             self.is_found |= matches!(
                 kind,
@@ -1505,6 +1515,25 @@ fn has_call_or_member(expression: &Expression<'_>) -> bool {
     let mut finder = Finder::default();
     finder.visit_expression(expression);
     finder.is_found
+}
+
+fn is_simple_method(callee: &Expression<'_>) -> bool {
+    let mut object = match callee {
+        Expression::StaticMemberExpression(member) => &member.object,
+        Expression::PrivateFieldExpression(member) => &member.object,
+        Expression::ComputedMemberExpression(member) => &member.object,
+        _ => return false,
+    };
+    loop {
+        object = match object {
+            Expression::StaticMemberExpression(member) => &member.object,
+            Expression::PrivateFieldExpression(member) => &member.object,
+            Expression::ComputedMemberExpression(member) => &member.object,
+            Expression::TSNonNullExpression(non_null) => &non_null.expression,
+            Expression::Identifier(_) | Expression::ThisExpression(_) => return true,
+            _ => return false,
+        };
+    }
 }
 
 fn utf16_length(text: &str) -> usize {

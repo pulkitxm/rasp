@@ -410,3 +410,8 @@ fn a_comment_in_the_branch_of_a_condition_leaves_the_union_alone() {
 fn blank_lines_between_the_comments_of_an_empty_body_stay() {
     matches_prettier("comments-before-body.js");
 }
+
+#[test]
+fn a_short_method_call_stays_on_the_line_of_a_comment_behind_the_operator() {
+    matches_prettier("comment-before-short-method.ts");
+}
