@@ -13,6 +13,7 @@ use oxc_formatter_core::{
     },
     write,
 };
+use oxc_span::Span;
 
 use crate::{
     comments::{BlockCommentAfter, FormatCommentBeforeContent, last_line_has_inline_comment},
@@ -22,10 +23,11 @@ use crate::{
         scss::{top_level_value_breaks_hard, write_top_level_list_element},
         selector,
         statement::{
-            end_with_semicolon, write_block, write_terminator_tail_comments,
+            end_with_semicolon, params_region_end, write_block, write_terminator_tail_comments,
             write_verbatim_prelude_rule,
         },
         value::{self, ValueContext},
+        value_tree::{self, Place},
     },
 };
 
@@ -90,6 +92,18 @@ pub(super) fn write_less_variable_declaration<'a>(
             for &comment in f.context().comments().take_before(value_start) {
                 write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::HardLine));
             }
+        }
+        let value_end = params_region_end(None, decl.span.end, f);
+        let is_written = !matches!(&decl.value, ComponentValue::LessDetachedRuleset(_))
+            && !decl.value_is_raw
+            && value_tree::write_value(
+                Span::new(value_start, value_end),
+                Place::LessVariable,
+                None,
+                f,
+            );
+        if is_written {
+            return;
         }
         if decl.value_is_raw {
             // less.js `permissiveValue` text: `@{name}` substitutes these bytes as written,

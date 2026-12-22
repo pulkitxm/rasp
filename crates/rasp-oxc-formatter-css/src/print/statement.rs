@@ -24,6 +24,7 @@ use crate::{
         CssFormatter, at_rule, block_comment_end, format_with, has_comments_between, is_glued,
         less, postcss_simple_vars, scss, selector,
         value::{self, ValueContext},
+        value_tree::{self, AtRuleScope, Place},
         write_maybe_lowercase,
     },
 };
@@ -204,9 +205,11 @@ pub(super) fn write_statement<'a>(stmt: &Statement<'a>, f: &mut CssFormatter<'_,
             }
         }
         Statement::LessVariableDeclaration(decl) => {
+            let was = f.context().at_rule_scope().replace(AtRuleScope::Other);
             if less::write_less_variable_declaration(decl, f) {
                 write!(f, ";");
             }
+            f.context().at_rule_scope().set(was);
         }
         Statement::LessMixinDefinition(def) => less::write_less_mixin_definition(def, f),
         Statement::LessConditionalQualifiedRule(rule) => {
@@ -512,6 +515,26 @@ pub(super) fn write_declaration_until<'a>(
                 let semi = end_with_semicolon(decl_end_pre, f);
                 if semi > decl_end_pre { semi - 1 } else { decl_end_pre }
             });
+            let is_nested =
+                matches!(values.last(), Some(ComponentValue::SassNestingDeclaration(_)));
+            let value_bound =
+                decl.important.as_ref().map_or(bound, |important| important.span.start);
+            if !is_nested
+                && !ctx.no_break
+                && !between_breaks
+                && value_tree::write_value(
+                    Span::new(value_start, value_bound),
+                    Place::Declaration,
+                    Some(prop_lower),
+                    f,
+                )
+            {
+                if let Some(important) = &decl.important {
+                    value::write_trailing_important(important, f);
+                }
+                write_terminator_tail_comments(decl.span().end, f);
+                return;
+            }
             // A single interpolated component is exempt,
             // its fill-chunk fit ignores the line tail (see `is_single_sass_interpolation`).
             let has_tail = decl.important.is_none()

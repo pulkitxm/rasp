@@ -19,6 +19,7 @@ pub mod scss;
 pub mod selector;
 pub mod statement;
 pub mod value;
+pub mod value_tree;
 
 pub type CssFormatter<'buf, 'a> = Formatter<'buf, 'a, CssFormatContext<'a>>;
 

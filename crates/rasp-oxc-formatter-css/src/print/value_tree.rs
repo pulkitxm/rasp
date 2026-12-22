@@ -1,0 +1,1584 @@
+use cow_utils::CowUtils;
+
+use oxc_formatter_core::{
+    arena_cow_str,
+    builders::{
+        dedent, group, hard_line_break, if_group_breaks, indent, soft_line_break,
+        soft_line_break_or_space, space, text, token,
+    },
+    write,
+};
+
+use oxc_allocator::Allocator;
+use oxc_span::Span;
+use smallvec::{SmallVec, smallvec};
+
+use crate::{
+    CssVariant,
+    print::{CssFormatter, format_with, value},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TokenKind {
+    Space,
+    Colon,
+    Comma,
+    Open,
+    Close,
+    Str,
+    AtWord,
+    Word,
+    Operator,
+    Comment,
+    Other,
+    UnicodeRange,
+}
+
+#[derive(Clone, Copy)]
+struct Token {
+    kind: TokenKind,
+    start: u32,
+    end: u32,
+}
+
+impl Token {
+    fn text(self, source: &str) -> &str {
+        &source[self.start as usize..self.end as usize]
+    }
+}
+
+const WORD_END: [bool; 256] = byte_set(b" \n\t\r(){}*:;@!&'\"+|~>,[]\\");
+const NUMBER_END: [bool; 256] = byte_set(b" \n\t\r(){}*:;@!&'\"-+|~>,[]\\/");
+const AT_WORD_END: [bool; 256] = byte_set(b" \n\t\r{()'\"\\;,/");
+
+const LINE_END: [bool; 256] = byte_set(b"\n");
+
+const fn byte_set(bytes: &[u8]) -> [bool; 256] {
+    let mut set = [false; 256];
+    let mut i = 0;
+    while i < bytes.len() {
+        set[bytes[i] as usize] = true;
+        i += 1;
+    }
+    set
+}
+
+fn offset(at: usize) -> u32 {
+    u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+fn scan(bytes: &[u8], from: usize, set: &[bool; 256]) -> usize {
+    let mut i = from;
+    while i < bytes.len() && !set[bytes[i] as usize] {
+        i += 1;
+    }
+    i
+}
+
+fn scan_word(bytes: &[u8], from: usize) -> usize {
+    let mut i = from;
+    while i < bytes.len()
+        && !WORD_END[bytes[i] as usize]
+        && !(bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*'))
+    {
+        i += 1;
+    }
+    i
+}
+
+fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> {
+    let bytes = source.as_bytes();
+    let mut tokens: SmallVec<[Token; 24]> = SmallVec::new();
+    let mut comments = [false; 2];
+    let mut depth = 0i32;
+    let mut in_url = false;
+    let mut in_string = false;
+    let mut start = 0;
+    while start < bytes.len() {
+        let byte = bytes[start];
+        let (kind, end) = match byte {
+            b' ' | b'\n' | b'\t' | b'\r' | 0x0c => {
+                let mut end = start + 1;
+                while end < bytes.len() && matches!(bytes[end], b' ' | b'\n' | b'\t' | b'\r' | 0x0c)
+                {
+                    end += 1;
+                }
+                (TokenKind::Space, end)
+            }
+            b':' => (TokenKind::Colon, start + 1),
+            b',' => (TokenKind::Comma, start + 1),
+            b'{' | b'}' => (TokenKind::Other, start + 1),
+            b'(' => {
+                depth += 1;
+                in_url = !in_url
+                    && depth == 1
+                    && tokens.last().is_some_and(|last| {
+                        last.kind == TokenKind::Word && last.text(source) == "url"
+                    });
+                (TokenKind::Open, start + 1)
+            }
+            b')' => {
+                depth -= 1;
+                in_url = in_url && depth > 0;
+                (TokenKind::Close, start + 1)
+            }
+            b'"' | b'\'' => {
+                let mut end = start + 1;
+                loop {
+                    match bytes.get(end) {
+                        None => return None,
+                        Some(b'\\') => end += 2,
+                        Some(&b) if b == byte => break,
+                        Some(_) => end += 1,
+                    }
+                }
+                (TokenKind::Str, end + 1)
+            }
+            b'@' => (TokenKind::AtWord, scan(bytes, start + 1, &AT_WORD_END)),
+            b'\\' => (TokenKind::Word, start + 1),
+            b'-' if bytes.get(start + 1) == Some(&b'-') => (TokenKind::Word, start + 2),
+            b'/' if in_url && bytes.get(start + 1) == Some(&b'*') => return None,
+            b'/' if bytes.get(start + 1) == Some(&b'*') => {
+                (TokenKind::Comment, start + 2 + source[start + 2..].find("*/")? + 2)
+            }
+            b'/' if !in_url && bytes.get(start + 1) == Some(&b'/') => {
+                if variant == CssVariant::Css {
+                    return None;
+                }
+                (TokenKind::Comment, scan(bytes, start, &LINE_END))
+            }
+            b'#' if !bytes.get(start + 1).is_some_and(u8::is_ascii_alphanumeric) => {
+                (TokenKind::Other, start + 1)
+            }
+            b'u' | b'U' if bytes.get(start + 1) == Some(&b'+') => {
+                let mut end = start + 3;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_hexdigit() || matches!(bytes[end], b'?' | b'-'))
+                {
+                    end += 1;
+                }
+                (TokenKind::UnicodeRange, end.min(bytes.len()))
+            }
+            b'+' | b'-' | b'*' | b'/' => (TokenKind::Operator, start + 1),
+            _ => {
+                let is_number = byte.is_ascii_digit();
+                let mut end = if is_number {
+                    scan(bytes, start + 1, &NUMBER_END)
+                } else {
+                    scan_word(bytes, start + 1)
+                };
+                if (is_number || byte == b'.')
+                    && bytes[end - 1].eq_ignore_ascii_case(&b'e')
+                    && matches!(bytes.get(end), Some(b'-' | b'+'))
+                    && bytes.get(end + 1).is_some_and(u8::is_ascii_digit)
+                {
+                    end = scan(bytes, end + 1, &NUMBER_END);
+                }
+                (TokenKind::Word, end)
+            }
+        };
+        if kind == TokenKind::Str {
+            in_string = opens_interpolation(source.get(start..end)?).unwrap_or(in_string);
+        }
+        if !source.is_char_boundary(end)
+            || in_string && matches!(kind, TokenKind::Space | TokenKind::Comment)
+        {
+            return None;
+        }
+        if kind == TokenKind::Comment {
+            comments[usize::from(bytes[start + 1] == b'/')] = true;
+        }
+        tokens.push(Token { kind, start: offset(start), end: offset(end) });
+        start = end;
+    }
+    if comments[1] {
+        move_line_comments_after_commas(source, &mut tokens);
+    }
+    if comments != [false; 2] && !has_only_leading_comments(source, &tokens) {
+        return None;
+    }
+    Some(tokens)
+}
+
+fn move_line_comments_after_commas(source: &str, tokens: &mut [Token]) {
+    let mut first = None;
+    for i in 0..tokens.len() {
+        match tokens[i].kind {
+            TokenKind::Space => {}
+            TokenKind::Comment => {
+                if tokens[i].text(source).starts_with("//") {
+                    first = first.or(Some(i));
+                }
+            }
+            kind => {
+                if let Some(first) = first.take()
+                    && kind == TokenKind::Comma
+                {
+                    tokens[first..=i].rotate_right(1);
+                }
+            }
+        }
+    }
+}
+
+fn has_only_leading_comments(source: &str, tokens: &[Token]) -> bool {
+    let is_blank = |token: &&Token| matches!(token.kind, TokenKind::Space | TokenKind::Comment);
+    let mut depth = 0usize;
+    for (i, token) in tokens.iter().enumerate() {
+        match token.kind {
+            TokenKind::Open => depth += 1,
+            TokenKind::Close => depth = depth.saturating_sub(1),
+            TokenKind::Comment => {
+                let before = tokens[..i].iter().rfind(|token| !is_blank(token));
+                let after = tokens[i..].iter().find(|token| !is_blank(token));
+                let comment = token.text(source);
+                if depth == 0
+                    || !before.is_some_and(|token| {
+                        matches!(token.kind, TokenKind::Open | TokenKind::Comma)
+                    })
+                    || after.is_none_or(|token| {
+                        matches!(token.kind, TokenKind::Close | TokenKind::Comma)
+                    })
+                    || comment.contains(['\\', '\n'])
+                    || comment.starts_with("/*//")
+                {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+fn opens_interpolation(string: &str) -> Option<bool> {
+    if !string.bytes().any(|byte| matches!(byte, b'{' | b'}')) {
+        return None;
+    }
+    let open = string.rfind("#{");
+    let close = string.rfind('}');
+    (open.is_some() || close.is_some()).then_some(open > close)
+}
+
+fn number_length(word: &str) -> usize {
+    let bytes = word.as_bytes();
+    let digits = |from: usize| {
+        let mut i = from;
+        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        i
+    };
+    let start = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let mut end = digits(start);
+    if bytes.get(end) == Some(&b'.') {
+        let fraction = digits(end + 1);
+        if end == start && fraction == end + 1 {
+            return 0;
+        }
+        end = fraction;
+    } else if end == start {
+        return 0;
+    }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let sign = end + 1 + usize::from(matches!(bytes.get(end + 1), Some(b'+' | b'-')));
+        let exponent = digits(sign);
+        if exponent > sign {
+            end = exponent;
+        }
+    }
+    end
+}
+
+#[derive(Clone, Copy)]
+struct Node<'a> {
+    kind: Kind<'a>,
+    text: &'a str,
+    start: u32,
+    end: u32,
+    glued: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Kind<'a> {
+    Word,
+    AtWord,
+    Number { split: u32 },
+    Operator,
+    Colon,
+    Str,
+    Comment { is_line: bool },
+    Plain,
+    Function(&'a Node<'a>),
+    Paren { is_open: bool, groups: &'a [Node<'a>] },
+    Group(&'a [Node<'a>]),
+}
+
+impl<'a> Node<'a> {
+    fn value(&self) -> &'a str {
+        match self.kind {
+            Kind::Number { split } => &self.text[..split as usize],
+            Kind::Str => &self.text[1..self.text.len() - 1],
+            Kind::Paren { .. } | Kind::Group(_) | Kind::Comment { .. } => "",
+            _ => self.text,
+        }
+    }
+
+    fn is_word(&self) -> bool {
+        matches!(self.kind, Kind::Word)
+    }
+
+    fn is_word_of(&self, words: &[&str]) -> bool {
+        self.is_word() && words.contains(&self.text)
+    }
+
+    fn is_any_word(&self) -> bool {
+        matches!(self.kind, Kind::Word | Kind::AtWord)
+    }
+
+    fn is_function(&self) -> bool {
+        matches!(self.kind, Kind::Function(_))
+    }
+
+    fn is_operator(&self, operator: &str) -> bool {
+        matches!(self.kind, Kind::Operator) && self.text == operator
+    }
+
+    fn is_math(&self) -> bool {
+        matches!(self.kind, Kind::Operator)
+    }
+
+    fn is_paren(&self) -> bool {
+        matches!(self.kind, Kind::Paren { .. })
+    }
+
+    fn is_wrapped(&self) -> bool {
+        matches!(self.kind, Kind::Paren { is_open: true, .. })
+    }
+
+    fn is_colon(&self) -> bool {
+        matches!(self.kind, Kind::Colon)
+    }
+
+    fn is_comment(&self) -> bool {
+        matches!(self.kind, Kind::Comment { .. })
+    }
+
+    fn after_comments(&self) -> &'a [Node<'a>] {
+        let children = self.children();
+        let first = children.iter().position(|child| !child.is_comment()).unwrap_or(0);
+        &children[first..]
+    }
+
+    fn is_pair(&self) -> bool {
+        matches!(self.kind, Kind::Group(_))
+            && self.after_comments().get(1).is_some_and(Node::is_colon)
+    }
+
+    fn is_map(&self) -> bool {
+        matches!(&self.kind, Kind::Paren { groups, .. } if groups.first().is_some_and(Node::is_pair))
+    }
+
+    fn children(&self) -> &'a [Node<'a>] {
+        match self.kind {
+            Kind::Paren { groups, .. } | Kind::Group(groups) => groups,
+            _ => &[],
+        }
+    }
+
+    fn is_hash(&self) -> bool {
+        self.is_word_of(&["#"])
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Call<'a> {
+    text: &'a str,
+    start: u32,
+    glued: bool,
+}
+
+struct Frame<'a> {
+    open: u32,
+    groups: usize,
+    list: usize,
+    call: Option<Call<'a>>,
+}
+
+struct Parser<'a> {
+    source: &'a str,
+    allocator: &'a Allocator,
+    tokens: SmallVec<[Token; 24]>,
+    position: usize,
+    nodes: SmallVec<[Node<'a>; 16]>,
+    frames: SmallVec<[Frame<'a>; 4]>,
+    follows_operator: bool,
+    has_space: bool,
+    variant: CssVariant,
+}
+
+impl<'a> Parser<'a> {
+    fn kind_at(&self, position: usize) -> Option<TokenKind> {
+        self.tokens.get(position).map(|token| token.kind)
+    }
+
+    fn push(&mut self, kind: Kind<'a>, text: &'a str, start: u32, end: u32) {
+        let glued = !std::mem::take(&mut self.has_space);
+        self.follows_operator = matches!(kind, Kind::Operator);
+        self.nodes.push(Node { kind, text, start, end, glued });
+    }
+
+    fn push_token(&mut self, kind: Kind<'a>) {
+        let token = self.tokens[self.position];
+        self.push(kind, token.text(self.source), token.start, token.end);
+        self.position += 1;
+    }
+
+    fn run(mut self) -> Option<Node<'a>> {
+        while let Some(kind) = self.kind_at(self.position) {
+            match kind {
+                TokenKind::Space => {
+                    let next = self.kind_at(self.position + 1);
+                    self.has_space |= !matches!(next, None | Some(TokenKind::Close));
+                    self.position += 1;
+                }
+                TokenKind::Colon => self.push_token(Kind::Colon),
+                TokenKind::Comma => {
+                    self.flatten()?;
+                    self.follows_operator = false;
+                    self.has_space = false;
+                    self.position += 1;
+                }
+                TokenKind::Str => self.push_token(Kind::Str),
+                TokenKind::Comment => {
+                    let start = self.tokens[self.position].start as usize;
+                    let is_line = self.source.as_bytes().get(start + 1) == Some(&b'/');
+                    self.push_token(Kind::Comment { is_line });
+                }
+                TokenKind::UnicodeRange => self.push_token(Kind::Plain),
+                TokenKind::Open => self.open(None),
+                TokenKind::Close => self.close()?,
+                TokenKind::Operator => self.operator()?,
+                TokenKind::AtWord | TokenKind::Word | TokenKind::Other => self.word()?,
+            }
+        }
+        if self.frames.len() != 1 {
+            return None;
+        }
+        if self.frames[0].list < self.nodes.len() {
+            self.flatten()?;
+        }
+        if self.nodes.len() == 1 {
+            return self.nodes.pop();
+        }
+        let groups = self.allocator.alloc_slice_copy(&self.nodes);
+        let (start, end) = (groups.first()?.start, groups.last()?.end);
+        Some(Node {
+            kind: Kind::Paren { is_open: false, groups },
+            text: "",
+            start,
+            end,
+            glued: false,
+        })
+    }
+
+    fn flatten(&mut self) -> Option<()> {
+        let list = self.frames.last()?.list;
+        if self.nodes.len() != list + 1 {
+            let nodes: &'a [Node<'a>] = self.allocator.alloc_slice_copy(&self.nodes[list..]);
+            self.nodes.truncate(list);
+            let start = nodes.first().map_or(0, |node| node.start);
+            let end = nodes.last().map_or(0, |node| node.end);
+            self.nodes.push(Node { kind: Kind::Group(nodes), text: "", start, end, glued: false });
+        }
+        self.frames.last_mut()?.list = self.nodes.len();
+        Some(())
+    }
+
+    fn operator(&mut self) -> Option<()> {
+        let token = self.tokens[self.position];
+        if self.follows_operator
+            && token.text(self.source) != "*"
+            && token.text(self.source) != "/"
+            && self.kind_at(self.position + 1)? == TokenKind::Word
+        {
+            self.word()
+        } else {
+            self.push_token(Kind::Operator);
+            Some(())
+        }
+    }
+
+    fn open(&mut self, call: Option<Call<'a>>) {
+        self.has_space = false;
+        self.follows_operator = false;
+        let length = self.nodes.len();
+        let open = self.tokens[self.position].start;
+        self.frames.push(Frame { open, groups: length, list: length, call });
+        self.position += 1;
+    }
+
+    fn close(&mut self) -> Option<()> {
+        let end = self.tokens[self.position].end;
+        self.position += 1;
+        self.has_space = false;
+        self.follows_operator = false;
+        if self.frames.last()?.list < self.nodes.len() {
+            self.flatten()?;
+        }
+        let frame = self.frames.pop()?;
+        if self.frames.is_empty() {
+            return None;
+        }
+        let nodes = &self.nodes[frame.groups..];
+        let is_url = frame.call.is_some_and(|call| call.text == "url");
+        let groups: &'a [Node<'a>] = if is_url && self.is_raw_url(nodes) {
+            let (start, end) = (frame.open + 1, end - 1);
+            let text = self.source[start as usize..end as usize].trim();
+            self.allocator.alloc_slice_copy(&[Node {
+                kind: Kind::Plain,
+                text,
+                start,
+                end,
+                glued: true,
+            }])
+        } else {
+            self.allocator.alloc_slice_copy(nodes)
+        };
+        self.nodes.truncate(frame.groups);
+        let paren = Node {
+            kind: Kind::Paren { is_open: true, groups },
+            text: "",
+            start: frame.open,
+            end,
+            glued: false,
+        };
+        self.nodes.push(match frame.call {
+            None => paren,
+            Some(call) => Node {
+                kind: Kind::Function(self.allocator.alloc(paren)),
+                text: call.text,
+                start: call.start,
+                end,
+                glued: call.glued,
+            },
+        });
+        Some(())
+    }
+
+    fn word(&mut self) -> Option<()> {
+        let first = self.tokens[self.position];
+        if first.kind != TokenKind::Other {
+            while self.kind_at(self.position + 1) == Some(TokenKind::Word) {
+                self.position += 1;
+            }
+        }
+        let last = self.tokens[self.position];
+        let word = &self.source[first.start as usize..last.end as usize];
+        let is_number = number_length(last.text(self.source)) > 0;
+        let is_call = !is_number && self.kind_at(self.position + 1) == Some(TokenKind::Open);
+        let mut from = 0;
+        while from < word.len() {
+            let to = word.as_bytes()[from + 1..]
+                .iter()
+                .position(|&byte| byte == b'@')
+                .map_or(word.len(), |at| from + 1 + at);
+            let piece = &word[from..to];
+            let (start, end) = (last.start + offset(from), last.start + offset(to));
+            if let Some(name) = piece.strip_prefix('@') {
+                self.push(Kind::AtWord, name, start, end);
+            } else if is_number {
+                let mut split = number_length(piece);
+                if self.variant == CssVariant::Scss
+                    && piece[split..] == *".."
+                    && piece[..split].ends_with('.')
+                {
+                    split -= 1;
+                }
+                self.push(Kind::Number { split: offset(split) }, piece, start, end);
+            } else if is_call {
+                if to < word.len() || piece == "selector" {
+                    return None;
+                }
+                let glued = !std::mem::take(&mut self.has_space);
+                self.position += 1;
+                self.open(Some(Call { text: piece, start, glued }));
+                return Some(());
+            } else {
+                let sign = match piece.as_bytes() {
+                    [b'-'] | [b'-', b'-'] => 0,
+                    [b'-', b'-', ..] => 2,
+                    [b'-', ..] => 1,
+                    _ => 0,
+                };
+                self.push(Kind::Word, piece, start - sign.min(start), end - sign);
+            }
+            from = to;
+        }
+        self.position += 1;
+        Some(())
+    }
+
+    fn is_raw_url(&self, groups: &[Node<'a>]) -> bool {
+        let mut previous: Option<&Node<'a>> = None;
+        let mut has_value = false;
+        let mut starts_with_variable = None;
+        for node in groups.iter().flat_map(|group| match group.kind {
+            Kind::Group(nodes) => nodes,
+            _ => std::slice::from_ref(group),
+        }) {
+            if node.is_word_of(&["{"])
+                && previous
+                    .is_some_and(|previous| previous.is_word() && previous.text.ends_with('#'))
+            {
+                return true;
+            }
+            has_value |=
+                matches!(node.kind, Kind::Str) || node.is_function() && !node.text.ends_with('\\');
+            starts_with_variable.get_or_insert(
+                self.variant == CssVariant::Scss && node.is_word() && node.text.starts_with('$'),
+            );
+            previous = Some(node);
+        }
+        !has_value && starts_with_variable != Some(true)
+    }
+}
+
+fn parse<'a>(source: &'a str, variant: CssVariant, allocator: &'a Allocator) -> Option<Node<'a>> {
+    let tokens = tokenize(source, variant)?;
+    if tokens.is_empty() {
+        return None;
+    }
+    let mut frames = SmallVec::new();
+    frames.push(Frame { open: 0, groups: 0, list: 0, call: None });
+    let parser = Parser {
+        source,
+        allocator,
+        tokens,
+        position: 0,
+        nodes: SmallVec::new(),
+        frames,
+        follows_operator: true,
+        has_space: false,
+        variant,
+    };
+    parser.run()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum AtRuleScope {
+    #[default]
+    None,
+    Control,
+    Forward,
+    Namespace,
+    Supports,
+    Utility,
+    Other,
+}
+
+impl AtRuleScope {
+    pub fn of(name: &str, scss: bool) -> Self {
+        match name {
+            "if" | "else" | "for" | "each" | "while" if scss => Self::Control,
+            _ if name.eq_ignore_ascii_case("forward") => Self::Forward,
+            _ if name.eq_ignore_ascii_case("namespace") => Self::Namespace,
+            _ if name.eq_ignore_ascii_case("supports") => Self::Supports,
+            _ if name.eq_ignore_ascii_case("utility") => Self::Utility,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Place {
+    Declaration,
+    LessVariable,
+    AtRule,
+}
+
+#[derive(Clone, Copy)]
+struct ValueRoot<'a> {
+    source: &'a str,
+    place: Place,
+    scope: AtRuleScope,
+    property: Option<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+struct Above<'b, 'a> {
+    node: &'b Node<'a>,
+    up: Option<&'b Above<'b, 'a>>,
+}
+
+impl<'b, 'a> Above<'b, 'a> {
+    fn grandparent(&self) -> Option<&'b Node<'a>> {
+        self.up.map(|above| above.node)
+    }
+
+    fn function_name(&self) -> Option<&'a str> {
+        let mut above = Some(self);
+        while let Some(current) = above {
+            if current.node.is_function() {
+                return Some(current.node.text);
+            }
+            above = current.up;
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Separator {
+    Line,
+    DedentedLine,
+    Hard,
+    DedentedHard,
+}
+
+#[derive(Clone, Copy)]
+enum Item {
+    Node(usize),
+    Raw(usize),
+    Space,
+}
+
+#[derive(Default)]
+struct Entries {
+    items: SmallVec<[Item; 24]>,
+    starts: SmallVec<[(usize, Option<Separator>); 12]>,
+    head: Option<usize>,
+}
+
+impl Entries {
+    fn new() -> Self {
+        Self { items: SmallVec::new(), starts: smallvec![(0, None)], head: None }
+    }
+
+    fn separate(&mut self, separator: Separator) {
+        self.starts.push((self.items.len(), Some(separator)));
+    }
+}
+
+fn is_color_function(name: &str) -> bool {
+    [
+        "red",
+        "green",
+        "blue",
+        "alpha",
+        "a",
+        "rgb",
+        "hue",
+        "h",
+        "saturation",
+        "s",
+        "lightness",
+        "l",
+        "whiteness",
+        "w",
+        "blackness",
+        "b",
+        "tint",
+        "shade",
+        "blend",
+        "blenda",
+        "contrast",
+        "hsl",
+        "hsla",
+        "hwb",
+        "hwba",
+    ]
+    .iter()
+    .any(|known| name.eq_ignore_ascii_case(known))
+}
+
+fn divides_a_number(node: Option<&Node<'_>>) -> bool {
+    let Some(node) = node else {
+        return false;
+    };
+    match node.kind {
+        Kind::Number { .. } => true,
+        Kind::Function(_) => {
+            node.text.starts_with("--")
+                || ["var", "calc", "min", "max", "clamp"]
+                    .iter()
+                    .any(|name| node.text.eq_ignore_ascii_case(name))
+        }
+        _ => false,
+    }
+}
+
+fn breaks_lines(source: &str, from: u32, to: u32) -> bool {
+    source.as_bytes().get(from as usize..to as usize).is_some_and(|gap| gap.contains(&b'\n'))
+}
+
+fn skip(bytes: &[u8], from: usize, set: &[u8]) -> usize {
+    let mut i = from;
+    while bytes.get(i).is_some_and(|byte| set.contains(byte)) {
+        i += 1;
+    }
+    i
+}
+
+fn is_next_line_empty(source: &str, from: u32) -> bool {
+    let bytes = source.as_bytes();
+    let mut line = from as usize;
+    loop {
+        line = skip(bytes, line, b",; \t");
+        match (bytes.get(line), bytes.get(line + 1)) {
+            (Some(b'/'), Some(b'*')) => {
+                let Some(length) = source[line + 2..].find("*/") else {
+                    return false;
+                };
+                line += length + 4;
+            }
+            (Some(b'/'), Some(b'/')) => {
+                line = scan(bytes, line, &LINE_END);
+                break;
+            }
+            _ => break,
+        }
+    }
+    let rest = match bytes.get(line) {
+        Some(b'\n') => line + 1,
+        Some(b'\r') if bytes.get(line + 1) == Some(&b'\n') => line + 2,
+        _ => return false,
+    };
+    matches!(bytes.get(skip(bytes, rest, b" \t")), Some(b'\n' | b'\r'))
+}
+
+fn is_followed_by_comma(source: &str, from: u32) -> bool {
+    let bytes = source.as_bytes();
+    bytes.get(skip(bytes, from as usize, b" \t\r\n")) == Some(&b',')
+}
+
+fn write_node<'a>(
+    node: &Node<'a>,
+    above: Option<&Above<'_, 'a>>,
+    root: ValueRoot<'a>,
+    is_block_pair: bool,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    match node.kind {
+        Kind::Word => write_word(node.text, f),
+        Kind::AtWord => {
+            write!(f, "@");
+            if !node.text.is_empty() {
+                write!(f, text(node.text));
+            }
+        }
+        Kind::Number { split } => {
+            let split = split as usize;
+            write_number(node.text, split, f);
+            if split > 0
+                && node.text[..split].ends_with('.')
+                && f.options().variant == CssVariant::Less
+                && root.source.as_bytes().get(node.start as usize + split) == Some(&b'/')
+            {
+                write!(f, ".");
+            }
+        }
+        Kind::Str => value::write_str_raw(node.text, f),
+        Kind::Comment { .. } => write!(f, text(node.text.trim_end())),
+        Kind::Colon => {
+            let is_tight = above.is_some_and(|above| {
+                above.function_name().is_some_and(|name| name.eq_ignore_ascii_case("url"))
+                    || above
+                        .node
+                        .children()
+                        .iter()
+                        .take_while(|sibling| !std::ptr::eq(*sibling, node))
+                        .last()
+                        .is_some_and(|previous| previous.value().ends_with('\\'))
+            });
+            if is_tight {
+                write!(f, ":");
+            } else {
+                write!(
+                    f,
+                    group(&format_with(|f: &mut CssFormatter<'_, 'a>| {
+                        write!(f, [":", soft_line_break_or_space()]);
+                    }))
+                );
+            }
+        }
+        Kind::Operator | Kind::Plain => {
+            if !node.text.is_empty() {
+                write!(f, text(node.text));
+            }
+        }
+        Kind::Function(arguments) => {
+            write!(f, text(node.text));
+            if root.scope == AtRuleScope::Supports
+                && ["not", "and", "or"].iter().any(|word| node.text.eq_ignore_ascii_case(word))
+            {
+                write!(f, space());
+            }
+            let above = Above { node, up: above };
+            write_node(arguments, Some(&above), root, false, f);
+        }
+        Kind::Group(groups) => write_group(node, groups, above, root, is_block_pair, f),
+        Kind::Paren { is_open: true, groups } => write_paren(node, groups, above, root, f),
+        Kind::Paren { groups, .. } => write_list(node, groups, root, f),
+    }
+}
+
+fn write_word<'a>(word: &'a str, f: &mut CssFormatter<'_, 'a>) {
+    let is_lowered = match word.as_bytes().first() {
+        Some(b'#') => {
+            matches!(word.len(), 4 | 5 | 7 | 9)
+                && word.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+        }
+        Some(b'i' | b'I' | b'u' | b'U' | b'r' | b'R') => is_wide_keyword(word),
+        _ => false,
+    };
+    if is_lowered && word.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        let lower = word.cow_to_ascii_lowercase();
+        write!(f, text(arena_cow_str(&lower, f)));
+    } else {
+        write!(f, text(word));
+    }
+}
+
+fn write_number<'a>(number: &'a str, split: usize, f: &mut CssFormatter<'_, 'a>) {
+    let (digits, unit) = number.split_at(split);
+    let is_whole = digits.bytes().all(|byte| byte.is_ascii_digit());
+    if is_whole && matches!(unit, "" | "%" | "px" | "em" | "rem" | "s" | "ms" | "vh" | "vw" | "fr")
+    {
+        write!(f, text(number));
+        return;
+    }
+    if is_whole {
+        if !digits.is_empty() {
+            write!(f, text(digits));
+        }
+    } else {
+        let printed = value::print_css_number(digits);
+        write!(f, text(arena_cow_str(&printed, f)));
+    }
+    if !unit.is_empty() {
+        value::print_unit(unit, f);
+    }
+}
+
+fn is_single(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    let first = match bytes {
+        [b'-', second, ..] => *second,
+        [first, ..] => *first,
+        [] => return false,
+    };
+    if first.is_ascii_digit() || first == b'.' {
+        let unit = &bytes[number_length(source)..];
+        return unit.len() < bytes.len()
+            && (unit == b"%" || unit.iter().all(u8::is_ascii_alphabetic));
+    }
+    (first.is_ascii_alphabetic()
+        || first == b'-'
+        || matches!(bytes[0], b'#' | b'$') && bytes.len() > 1)
+        && bytes[1..].iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn write_single<'a>(source: &'a str, f: &mut CssFormatter<'_, 'a>) {
+    let split = number_length(source);
+    if split > 0 {
+        write_number(source, split, f);
+    } else {
+        write_word(source, f);
+    }
+}
+
+fn has_no_comment_before(end: u32, f: &CssFormatter<'_, '_>) -> bool {
+    f.context().comments().peek().is_none_or(|comment| comment.span.end > end)
+}
+
+fn is_wide_keyword(word: &str) -> bool {
+    ["initial", "inherit", "unset", "revert"].iter().any(|known| word.eq_ignore_ascii_case(known))
+}
+
+fn write_list<'a>(
+    node: &Node<'a>,
+    groups: &[Node<'a>],
+    root: ValueRoot<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let above = Above { node, up: None };
+    let is_hard = groups.iter().any(|group| matches!(group.kind, Kind::Group(_)))
+        && match root.place {
+            Place::Declaration => !root.property.is_some_and(|name| name.starts_with("--")),
+            Place::LessVariable => true,
+            Place::AtRule => false,
+        };
+    let entry = |i: usize| {
+        let above = &above;
+        format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            write_node(&groups[i], Some(above), root, false, f);
+            if i + 1 < groups.len() {
+                write!(f, ",");
+            }
+        })
+    };
+    if is_hard {
+        let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
+            for i in 0..groups.len() {
+                write!(f, [hard_line_break(), entry(i)]);
+            }
+        });
+        write!(f, indent(&body));
+        return;
+    }
+    let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
+        if root.place == Place::Declaration {
+            write!(f, soft_line_break());
+        }
+        let mut filler = f.fill();
+        for i in 0..groups.len() {
+            filler.entry(&soft_line_break_or_space(), &entry(i));
+        }
+        filler.finish();
+    });
+    write!(f, group(&indent(&body)));
+}
+
+fn is_map_item(
+    node: &Node<'_>,
+    above: Option<&Above<'_, '_>>,
+    root: ValueRoot<'_>,
+    scss: bool,
+) -> bool {
+    if !scss {
+        return false;
+    }
+    let groups = node.children();
+    if groups.is_empty() || groups.len() == 1 && !matches!(groups[0].kind, Kind::Group(_)) {
+        return false;
+    }
+    let parent = above.map(|above| above.node);
+    if parent.is_some_and(|parent| parent.is_function() && parent.text == "if") {
+        return false;
+    }
+    let grandparent = above.and_then(Above::grandparent);
+    let in_map = grandparent.is_some_and(Node::is_map);
+    if !node.is_map() && !in_map {
+        return false;
+    }
+    if root.property.is_some_and(|name| name.starts_with('$')) {
+        return true;
+    }
+    if in_map {
+        return parent.is_some_and(|parent| {
+            !parent.is_function() && !parent.children().iter().any(Node::is_math)
+        });
+    }
+    grandparent.is_some_and(Node::is_function)
+}
+
+fn position_in(parent: &Node<'_>, node: &Node<'_>) -> Option<usize> {
+    parent.children().iter().position(|child| std::ptr::eq(child, node))
+}
+
+fn write_paren<'a>(
+    node: &Node<'a>,
+    groups: &[Node<'a>],
+    above: Option<&Above<'_, 'a>>,
+    root: ValueRoot<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let scss = f.options().variant == CssVariant::Scss;
+    let parent = above.map(|above| above.node);
+    let here = Above { node, up: above };
+    let is_url = parent
+        .is_some_and(|parent| parent.is_function() && parent.text.eq_ignore_ascii_case("url"));
+    if is_url
+        && match groups {
+            [_] => true,
+            [first, ..] => first.children().first().is_some_and(|word| {
+                matches!(first.kind, Kind::Group(_))
+                    && word.is_word()
+                    && word.text.starts_with("data:")
+            }),
+            [] => false,
+        }
+    {
+        write!(f, "(");
+        for (i, group) in groups.iter().enumerate() {
+            if i > 0 {
+                write!(f, ",");
+            }
+            write_node(group, Some(&here), root, false, f);
+        }
+        write!(f, ")");
+        return;
+    }
+
+    let position = parent
+        .filter(|parent| matches!(parent.kind, Kind::Group(_)))
+        .and_then(|parent| Some((parent, position_in(parent, node)?)));
+    let is_key = position.is_some_and(|(parent, position)| {
+        parent.is_pair() && parent.children().get(position + 1).is_some_and(Node::is_colon)
+    });
+    let is_configuration = groups.iter().all(|group| matches!(group.kind, Kind::Group(_)))
+        && position.is_some_and(|(parent, position)| {
+            position > 0 && parent.children()[position - 1].is_word_of(&["with"])
+        });
+    let is_item = is_map_item(node, above, root, scss);
+    let should_break = is_configuration || is_item && !is_key;
+    let is_dedented = is_configuration || is_key;
+    let has_one_entry =
+        groups.len() == 1 && !groups[0].is_pair() && !parent.is_some_and(Node::is_function);
+    let here = &here;
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        write!(f, soft_line_break());
+        for (i, group) in groups.iter().enumerate() {
+            if i > 0 {
+                write!(f, soft_line_break_or_space());
+            }
+            let is_block_pair = root.scope != AtRuleScope::Control
+                && group.is_pair()
+                && matches!(group.after_comments(), [key, _, value, ..] if !key.is_paren() && value.is_paren());
+            write_node(group, Some(here), root, is_block_pair, f);
+            if i + 1 < groups.len() {
+                write!(f, ",");
+                if group.children().last().is_some_and(|last| {
+                    matches!(group.kind, Kind::Group(_))
+                        && is_next_line_empty(root.source, last.end)
+                }) {
+                    write!(f, hard_line_break());
+                }
+                continue;
+            }
+            let keeps_comma = parent.is_some_and(|parent| {
+                parent.is_function() && parent.text.eq_ignore_ascii_case("var")
+            }) || scss && has_one_entry;
+            if keeps_comma && is_followed_by_comma(root.source, group.end) {
+                write!(f, ",");
+            } else if is_item && !has_one_entry && f.options().allow_trailing_comma() {
+                write!(f, if_group_breaks(&token(",")));
+            }
+        }
+    });
+    let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        write!(f, ["(", indent(&body), soft_line_break(), ")"]);
+    });
+    if is_dedented {
+        write!(f, dedent(&group(&content).should_expand(should_break)));
+    } else {
+        write!(f, group(&content).should_expand(should_break));
+    }
+}
+
+fn arrange<'a>(
+    groups: &[Node<'a>],
+    above: Option<&Above<'_, 'a>>,
+    root: ValueRoot<'a>,
+    is_block_pair: bool,
+    variant: CssVariant,
+) -> Entries {
+    let scss = variant == CssVariant::Scss;
+    let less = variant == CssVariant::Less;
+    let is_control = root.scope == AtRuleScope::Control;
+    let has_logic = is_control && groups.iter().any(|node| node.is_word_of(&["and", "or", "not"]));
+    let is_grid = above.is_none()
+        && root.property.is_some_and(|name| name == "grid" || name.starts_with("grid-template"));
+    let function = above.and_then(Above::function_name).unwrap_or("");
+    let in_url = function.eq_ignore_ascii_case("url");
+    let in_calc = function.eq_ignore_ascii_case("calc");
+    let in_type = function.eq_ignore_ascii_case("type");
+    let in_if_branch = scss
+        && above.is_some_and(|above| {
+            above.node.is_paren()
+                && above.grandparent().is_some_and(|node| node.is_function() && node.text == "if")
+        });
+    let is_color = above
+        .and_then(Above::grandparent)
+        .is_some_and(|node| node.is_function() && is_color_function(node.text));
+    let mut entries = Entries::new();
+    let mut in_string_interpolation = false;
+    let mut breaks_grid = false;
+    for (i, node) in groups.iter().enumerate() {
+        let previous = i.checked_sub(1).and_then(|i| groups.get(i));
+        entries.items.push(
+            if in_string_interpolation && matches!(node.kind, Kind::Number { .. }) {
+                Item::Raw(i)
+            } else {
+                Item::Node(i)
+            },
+        );
+        let next = groups.get(i + 1);
+        if in_url {
+            if next.is_some_and(|next| next.is_operator("+")) || node.is_operator("+") {
+                entries.items.push(Item::Space);
+            }
+            continue;
+        }
+        let Some(next) = next else {
+            continue;
+        };
+        if root.scope == AtRuleScope::Forward
+            && node.is_word()
+            && previous.is_some_and(|previous| previous.is_word_of(&["as"]))
+            && next.is_operator("*")
+            || root.scope == AtRuleScope::Utility && node.is_word() && next.is_operator("*")
+            || in_if_branch && next.is_word_of(&[";"])
+        {
+            continue;
+        }
+        if matches!(node.kind, Kind::Str) {
+            in_string_interpolation =
+                opens_interpolation(node.text).unwrap_or(in_string_interpolation);
+        }
+        if in_string_interpolation
+            || node.is_colon()
+            || next.is_colon()
+            || matches!(node.kind, Kind::AtWord)
+                && (node.text.is_empty() || node.text.ends_with('['))
+            || next.is_word() && next.text.starts_with(']')
+            || node.value() == "~"
+        {
+            continue;
+        }
+        let is_dot_division = |number: &Node<'_>| {
+            matches!(number.kind, Kind::Number { .. }) && number.text.ends_with('.')
+        };
+        if less
+            && (matches!(node.kind, Kind::AtWord) && next.is_wrapped() && node.end == next.start
+                || next.glued
+                    && (next.is_operator("/") && is_dot_division(node)
+                        || node.is_operator("/") && previous.is_some_and(is_dot_division)))
+        {
+            continue;
+        }
+        if less
+            && (next.is_word_of(&["["])
+                || node.is_word() && node.text.ends_with('[') && next.is_any_word()
+                || node.is_any_word()
+                    && node.text.ends_with("[$")
+                    && matches!(next.kind, Kind::AtWord)
+                || node.is_word_of(&["$"])
+                    && previous.is_some_and(|previous| {
+                        previous.is_any_word() && previous.text.ends_with('[')
+                    })
+                    && matches!(next.kind, Kind::AtWord))
+        {
+            continue;
+        }
+        if !matches!(node.kind, Kind::Str) && node.value().contains('\\')
+            || previous.is_some_and(|previous| {
+                let value = previous.value();
+                !value.is_empty() && value.find('\\') == Some(value.len() - 1)
+            }) && node.is_operator("/")
+            || node.is_hash()
+            || node.is_word_of(&["{"])
+            || next.is_word_of(&["}"])
+            || next.is_word_of(&["{"]) && next.glued
+            || node.is_word_of(&["}"]) && next.glued
+            || node.value() == "--" && next.is_hash()
+        {
+            continue;
+        }
+        let is_math = node.is_math();
+        let is_next_math = next.is_math();
+        if (is_math && next.is_hash() || is_next_math && node.is_word_of(&["}"])) && next.glued
+            || next.is_operator("+") && in_type && next.glued
+            || previous.is_none() && node.is_operator("/")
+            || in_calc
+                && next.glued
+                && [node, next].iter().any(|side| side.is_operator("+") || side.is_operator("-"))
+        {
+            continue;
+        }
+        if scss && node.is_operator("-") && next.is_function() && node.end != next.start {
+            entries.items.push(Item::Space);
+            continue;
+        }
+        let after_next = groups.get(i + 2);
+        let is_signed_channel = (node.is_operator("+") || node.is_operator("-"))
+            && i == 0
+            && (matches!(next.kind, Kind::Number { .. })
+                || next.is_word() && next.text.len() > 1 && next.text.starts_with('#'))
+            && is_color
+            && !next.glued;
+        let leads_to_word = after_next.is_some_and(|node| node.is_function() || node.is_any_word())
+            || node.is_function()
+            || node.is_any_word();
+        let follows_word = next.is_function()
+            || next.is_any_word()
+            || previous.is_some_and(|node| node.is_function() || node.is_any_word());
+        let is_tight =
+            !(next.is_operator("*") || node.is_operator("*") || in_calc || is_signed_channel)
+                && (next.is_operator("/") && !leads_to_word
+                    || node.is_operator("/") && !follows_word
+                    || next.is_operator("+") && !leads_to_word
+                    || node.is_operator("+") && !follows_word
+                    || next.is_operator("-")
+                    || node.is_operator("-"))
+                && (next.glued || is_math && previous.is_none_or(Node::is_math));
+        if is_tight
+            || (scss || less)
+                && node.is_operator("-")
+                && next.is_wrapped()
+                && node.end == next.start
+        {
+            continue;
+        }
+        if matches!(node.kind, Kind::Comment { is_line: true }) {
+            entries.separate(if is_block_pair { Separator::Hard } else { Separator::DedentedHard });
+            continue;
+        }
+        let is_comparison = |node: &Node<'_>| node.is_word_of(&["==", "!=", "<", ">", "<=", ">="]);
+        if is_control
+            && (is_comparison(next)
+                || has_logic && is_comparison(node)
+                || next.is_word_of(&["and", "or", "not"])
+                || node.is_word_of(&["in", "from", "through", "end"]))
+            || root.scope == AtRuleScope::Namespace
+        {
+            entries.items.push(Item::Space);
+            continue;
+        }
+        if is_grid {
+            if breaks_lines(root.source, node.end, next.start) {
+                breaks_grid = true;
+                entries.separate(Separator::Hard);
+            } else {
+                entries.items.push(Item::Space);
+            }
+            continue;
+        }
+        if root.property.is_some_and(|name| name == "font" || name.starts_with("--"))
+            && (next.is_operator("/") && next.glued && divides_a_number(Some(node))
+                || node.is_operator("/") && node.glued && divides_a_number(previous))
+        {
+            continue;
+        }
+        if is_next_math {
+            entries.items.push(Item::Space);
+            continue;
+        }
+        if next.value() == "..." {
+            continue;
+        }
+        if node.value() == "with" && next.is_wrapped() {
+            entries.items.push(Item::Space);
+            entries.head = Some(entries.items.len());
+            continue;
+        }
+        let leads_the_entry = root.scope == AtRuleScope::None
+            && !is_block_pair
+            && node.is_comment()
+            && groups[..i].iter().all(Node::is_comment);
+        entries.separate(if leads_the_entry { Separator::DedentedLine } else { Separator::Line });
+    }
+    if breaks_grid {
+        entries.starts[0].1 = Some(Separator::Hard);
+    }
+    entries
+}
+
+fn write_group<'a>(
+    node: &Node<'a>,
+    groups: &[Node<'a>],
+    above: Option<&Above<'_, 'a>>,
+    root: ValueRoot<'a>,
+    is_block_pair: bool,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let entries = arrange(groups, above, root, is_block_pair, f.options().variant);
+    let entries = &entries;
+    let here = Above { node, up: above };
+    let here = &here;
+    let write_items = move |from: usize, to: usize, f: &mut CssFormatter<'_, 'a>| {
+        for item in &entries.items[from..to] {
+            match *item {
+                Item::Node(i) => write_node(&groups[i], Some(here), root, false, f),
+                Item::Raw(i) => write!(f, text(groups[i].text)),
+                Item::Space => write!(f, space()),
+            }
+        }
+    };
+    let end_of =
+        move |i: usize| entries.starts.get(i + 1).map_or(entries.items.len(), |&(start, _)| start);
+    let write_separator =
+        |separator: Option<Separator>, f: &mut CssFormatter<'_, 'a>| match separator {
+            Some(Separator::Hard) => write!(f, hard_line_break()),
+            Some(Separator::DedentedHard) => write!(f, dedent(&hard_line_break())),
+            Some(Separator::DedentedLine) => write!(f, dedent(&soft_line_break_or_space())),
+            _ => write!(f, soft_line_break_or_space()),
+        };
+    let is_control = root.scope == AtRuleScope::Control;
+    let head = entries.head.unwrap_or(0);
+    let write_run = move |from: usize, to: usize, f: &mut CssFormatter<'_, 'a>| {
+        if is_control {
+            for (i, &(start, separator)) in entries.starts.iter().enumerate() {
+                let (start, end) = (start.max(from), end_of(i).min(to));
+                if start < end {
+                    if i > 0 && start > from {
+                        write_separator(separator, f);
+                    }
+                    write_items(start, end, f);
+                }
+            }
+            return;
+        }
+        let mut filler = f.fill();
+        for (i, &(start, separator)) in entries.starts.iter().enumerate() {
+            let (start, end) = (start.max(from), end_of(i).min(to));
+            if start >= end {
+                continue;
+            }
+            filler.entry(
+                &format_with(move |f: &mut CssFormatter<'_, 'a>| write_separator(separator, f)),
+                &format_with(move |f: &mut CssFormatter<'_, 'a>| write_items(start, end, f)),
+            );
+        }
+        filler.finish();
+    };
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        if entries.starts[0].1.is_some() {
+            write!(f, hard_line_break());
+        }
+        if head > 0 {
+            write_run(0, head, f);
+        }
+        write_run(head, entries.items.len(), f);
+    });
+    if is_block_pair {
+        let inner = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            write!(f, dedent(&group(&indent(&body))));
+        });
+        write!(f, group(&inner));
+    } else {
+        write!(f, group(&indent(&body)));
+    }
+}
+
+fn count_comments(node: &Node<'_>) -> usize {
+    match node.kind {
+        Kind::Comment { .. } => 1,
+        Kind::Function(arguments) => count_comments(arguments),
+        _ => node.children().iter().map(count_comments).sum(),
+    }
+}
+
+fn holds_all_comments(node: &Node<'_>, span: Span, f: &CssFormatter<'_, '_>) -> bool {
+    let mut pending = 0;
+    for comment in f.context().comments().iter_before(span.end) {
+        if comment.span.start < span.start {
+            return false;
+        }
+        pending += 1;
+    }
+    pending == 0 || pending == count_comments(node)
+}
+
+pub(super) fn write_value<'a>(
+    span: Span,
+    place: Place,
+    property: Option<&'a str>,
+    f: &mut CssFormatter<'_, 'a>,
+) -> bool {
+    let context = f.context();
+    if context.template_placeholder().is_some() {
+        return false;
+    }
+    let source = context.source_text().text_for(&span).trim();
+    if is_single(source) && has_no_comment_before(span.end, f) {
+        write_single(source, f);
+        return true;
+    }
+    let Some(node) = parse(source, f.options().variant, f.allocator()) else {
+        return false;
+    };
+    if !holds_all_comments(&node, span, f) {
+        return false;
+    }
+    f.context().comments().take_before(span.end);
+    let scope = f.context().at_rule_scope().get();
+    write_node(&node, None, ValueRoot { source, place, scope, property }, false, f);
+    true
+}
+
+pub(super) fn write_at_rule_value<'a>(span: Span, f: &mut CssFormatter<'_, 'a>) -> bool {
+    let context = f.context();
+    if context.template_placeholder().is_some() {
+        return false;
+    }
+    let source = context.source_text().text_for(&span).trim();
+    let is_control = context.at_rule_scope().get() == AtRuleScope::Control;
+    if !is_control && has_no_comment_before(span.end, f) && is_single(source) {
+        write!(f, space());
+        write_single(source, f);
+        return true;
+    }
+    let source: &'a str = match join_split_tokens(source) {
+        Some(joined) => f.allocator().alloc_str(&joined),
+        None => source,
+    };
+    let Some(node) = parse(source, f.options().variant, f.allocator()) else {
+        return false;
+    };
+    if !holds_all_comments(&node, span, f) {
+        return false;
+    }
+    context.comments().take_before(span.end);
+    let scope = context.at_rule_scope().get();
+    let root = ValueRoot { source, place: Place::AtRule, scope, property: None };
+    let content = format_with(|f: &mut CssFormatter<'_, 'a>| {
+        write!(f, space());
+        write_node(&node, None, root, false, f);
+        if scope == AtRuleScope::Control {
+            if node.is_wrapped() {
+                write!(f, space());
+            } else {
+                write!(f, soft_line_break_or_space());
+            }
+        }
+    });
+    write!(f, group(&content));
+    true
+}
+
+fn join_split_tokens(source: &str) -> Option<String> {
+    let mut joined = join_rest_argument(source);
+    let current = joined.as_deref().unwrap_or(source);
+    let name = current
+        .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '('))
+        .filter(|&end| end > 0 && !current.starts_with("if"))?;
+    let rest = &current[name..];
+    let arguments = rest.trim_start();
+    if arguments.len() < rest.len() && arguments.starts_with('(') {
+        let gap = &rest[..rest.len() - arguments.len()];
+        joined = Some([&current[..name], "(", gap, &arguments[1..]].concat());
+    }
+    joined
+}
+
+fn join_rest_argument(source: &str) -> Option<String> {
+    let dots = source.as_bytes().windows(3).position(|window| window == b"...")?;
+    let before = &source[..dots];
+    let trimmed = before.trim_end();
+    let word = trimmed.rfind(char::is_whitespace).map_or(trimmed, |space| &trimmed[space..]);
+    let is_variable = word.find('$').is_some_and(|dollar| dollar + 1 < word.len());
+    (is_variable && trimmed.len() < before.len())
+        .then(|| [trimmed, "...", &before[trimmed.len()..], &source[dots + 3..]].concat())
+}
+
+pub(super) fn is_value_at_rule(name: &str) -> bool {
+    matches!(
+        name,
+        "namespace"
+            | "supports"
+            | "if"
+            | "else"
+            | "for"
+            | "each"
+            | "while"
+            | "debug"
+            | "mixin"
+            | "include"
+            | "function"
+            | "return"
+            | "define-mixin"
+            | "add-mixin"
+    )
+}

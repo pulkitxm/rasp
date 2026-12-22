@@ -4,6 +4,7 @@ use crate::{
     comments::{Comments, CssComment},
     format::CssEmbeddedIn,
     options::CssFormatOptions,
+    print::value_tree::AtRuleScope,
 };
 
 /// Formatting context for CSS/SCSS/Less.
@@ -18,6 +19,7 @@ pub struct CssFormatContext<'a> {
     /// their case (Prettier's `insideIcssRuleNode`).
     in_icss_rule: std::cell::Cell<bool>,
     in_at_rule: std::cell::Cell<bool>,
+    at_rule_scope: std::cell::Cell<AtRuleScope>,
     /// What the part is embedded in (embedded entry point only);
     /// css-in-js gates the printer's placeholder handling.
     embedded_in: Option<CssEmbeddedIn>,
@@ -37,6 +39,7 @@ impl<'a> CssFormatContext<'a> {
             in_less_detached: std::cell::Cell::new(false),
             in_icss_rule: std::cell::Cell::new(false),
             in_at_rule: std::cell::Cell::new(false),
+            at_rule_scope: std::cell::Cell::new(AtRuleScope::None),
             embedded_in,
         }
     }
@@ -64,6 +67,10 @@ impl<'a> CssFormatContext<'a> {
 
     pub fn in_at_rule(&self) -> &std::cell::Cell<bool> {
         &self.in_at_rule
+    }
+
+    pub fn at_rule_scope(&self) -> &std::cell::Cell<AtRuleScope> {
+        &self.at_rule_scope
     }
 
     /// Returns the source text with the arena lifetime (vs the trait's borrow-elided `&str`).

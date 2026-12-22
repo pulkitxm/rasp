@@ -1,0 +1,169 @@
+#![cfg(feature = "js")]
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+fn prettier() -> PathBuf {
+    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
+        return PathBuf::from(path);
+    }
+    let names: &[&str] = if cfg!(windows) {
+        &["prettier.cmd", "prettier.exe"]
+    } else {
+        &["prettier"]
+    };
+    std::env::var_os("PATH")
+        .map_or_default(|paths| {
+            std::env::split_paths(&paths)
+                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+                .collect::<Vec<_>>()
+        })
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
+}
+
+fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Output {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    let mut child = Command::new(program)
+        .args(prefix)
+        .args(["--stdin-filepath", name])
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("{}: {error}", program.display()));
+    child
+        .stdin
+        .take()
+        .unwrap_or_else(|| panic!("no stdin"))
+        .write_all(text.as_bytes())
+        .unwrap_or_else(|error| panic!("{error}"));
+    child
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn check(name: &str, text: &str) {
+    let expected = format_stdin(&prettier(), &[], name, text);
+    assert_eq!(
+        expected.status.code(),
+        Some(0),
+        "prettier refused {name}: {}",
+        String::from_utf8_lossy(&expected.stderr)
+    );
+    let expected = String::from_utf8_lossy(&expected.stdout);
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    for text in [text, &expected] {
+        let actual = format_stdin(&rasp, &["fmt"], name, text);
+        assert_eq!(
+            actual.status.code(),
+            Some(0),
+            "rasp refused {name}: {}",
+            String::from_utf8_lossy(&actual.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&actual.stdout), expected);
+    }
+}
+
+#[test]
+fn a_call_after_a_key_starts_on_the_line_of_the_key() {
+    check(
+        "a.scss",
+        "@function tokens($system) {
+  @return (base: (line-height: map.get($system, body-medium-line-height-of-the-theme), size: map.get($system, body-medium-size)), color: palette($system, primary));
+}
+$map: (expansion-header-collapsed-state-height: map.get((0: 48px, -1: 44px), $density-scale), other: 1px);
+@include theme.set-tokens($header-text-line-height: map.get($system, body-medium-line-height), $size: 1px);
+",
+    );
+}
+
+#[test]
+fn a_not_before_a_parenthesis_is_a_call_in_scss() {
+    check(
+        "a.scss",
+        "@function f($a, $b) {
+  @if not ($a and $b) { @return not ($a); }
+  @return $a, not( $b ), (not ($a) or $b);
+}
+@include foo($a, not ($b));
+",
+    );
+}
+
+#[test]
+fn a_division_after_a_call_keeps_its_spaces() {
+    check(
+        "a.css",
+        "a { content: var(--a)/\"\"; content: var(--b) / \"b\"; font: 12px/var(--line) serif; grid-area: 1/2/3/4; }
+",
+    );
+}
+
+#[test]
+fn a_long_condition_breaks_like_one_list() {
+    check(
+        "a.scss",
+        "a {
+  @if $first-long-variable-name == $second-long-variable-name and $third-long-variable-name != null { b: c; }
+  @else if (map.has-key($first-long-variable-name, $key) and map.has-key($second-long-variable-name, $key)) { b: d; }
+  @each $name, $value in (first-long-name: 10px, second-long-name: 20px, third-long-name: 30px, fourth: 1px) { b: $value; }
+}
+",
+    );
+}
+
+#[test]
+fn a_declaration_in_a_loop_breaks_at_every_space() {
+    check(
+        "a.scss",
+        "a {
+  @each $name in $names {
+    padding: 0 map.get($configuration-of-the-component, padding-horizontal) 0 map.get($configuration, left);
+  }
+  padding: 0 map.get($configuration-of-the-component, padding-horizontal) 0 map.get($configuration, left);
+}
+",
+    );
+}
+
+#[test]
+fn an_interpolation_in_a_value_is_filled_like_the_list_around_it() {
+    check(
+        "a.scss",
+        "$value: #{max($first-long-variable-name, $second-long-variable-name, $third-long-variable-name)} !default;
+a { --shadow: #{shadow($first-long-variable-name, $second-long-variable-name, $third-variable)}; b: #{$a, $b $c}; }
+",
+    );
+}
+
+#[test]
+fn arithmetic_in_less_is_filled_like_a_list() {
+    check(
+        "a.less",
+        "@a: -((@first-long-variable-name * 2) + @second-long-variable-name + @third-long-variable-name + @b);
+a { margin: -@a -@b; border: 1px solid @x -
+ #555; width: @op/100; font: normal normal normal @size/@line-height FontAwesome; }
+",
+    );
+}
+
+#[test]
+fn a_comment_before_an_entry_of_a_map_is_kept() {
+    check(
+        "a.scss",
+        "@function tokens($system) {
+  @return (base: (
+    // The size of the target.
+    size: map.get($system, body-medium-line-height-of-the-theme-of-the-page),
+    color: red), other: palette($system, primary));
+}
+",
+    );
+}

@@ -22,6 +22,7 @@ use crate::{
     print::{
         CssFormatter, format_with, is_glued, statement,
         value::{self, ValueContext},
+        value_tree::{self, AtRuleScope, Place},
     },
 };
 
@@ -41,7 +42,19 @@ pub(super) fn write_sass_variable_declaration<'a>(
     let value_start = decl.value.span().start;
     statement::write_between(name_span.end, decl.colon_span.end, Some(value_start), f);
     let ctx = ValueContext { decl_prop: Some("$"), map_break: true, ..ValueContext::default() };
-    write_top_level_value(&decl.value, ctx, f);
+    let property = if decl.namespace.is_some() { "" } else { "$" };
+    let value_end = decl.flags.first().map_or_else(
+        || statement::params_region_end(None, decl.span().end, f),
+        |flag| flag.span().start,
+    );
+    if !value_tree::write_value(
+        Span::new(value_start, value_end),
+        Place::Declaration,
+        Some(property),
+        f,
+    ) {
+        write_top_level_value(&decl.value, ctx, f);
+    }
 
     for flag in decl.flags {
         let span = to_span(flag.span());
@@ -715,12 +728,22 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
 /// `@if cond { } @else if cond { } @else { }`
 pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssFormatter<'_, 'a>) {
     let was = f.context().in_at_rule().replace(true);
-    write!(f, ["@if", space()]);
+    let was_scope = f.context().at_rule_scope().replace(AtRuleScope::Control);
+    write!(f, "@if");
     let block = &if_rule.if_clause.block;
-    write_control_condition(&if_rule.if_clause.condition, block.span.start, f);
+    let condition = Span::new(if_rule.span().start + 3, block.span.start);
+    if !value_tree::write_at_rule_value(condition, f) {
+        write!(f, space());
+        write_control_condition(&if_rule.if_clause.condition, block.span.start, f);
+    }
     statement::write_block(block, f);
     for (clause, else_span) in if_rule.else_if_clauses.iter().zip(if_rule.else_spans) {
         write_else_join(else_span.start, f);
+        let condition = Span::new(else_span.end, clause.block.span.start);
+        if value_tree::write_at_rule_value(condition, f) {
+            statement::write_block(&clause.block, f);
+            continue;
+        }
         write!(f, space());
         let source = f.context().source_text();
         let mut if_start = else_span.end;
@@ -750,6 +773,7 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
         statement::write_block(else_block, f);
     }
     f.context().in_at_rule().set(was);
+    f.context().at_rule_scope().set(was_scope);
 }
 
 /// `} @else`: comments between them break the join; each keeps its line

@@ -32,6 +32,7 @@ use crate::{
     print::{
         CssFormatter, format_with, is_glued, scss, selector, statement,
         value::{self, ValueContext},
+        value_tree::{self, AtRuleScope},
         write_maybe_lowercase,
     },
 };
@@ -61,9 +62,13 @@ fn sets_variable(rest: &str) -> bool {
 
 /// Mirrors Prettier's `css-atrule`.
 pub(super) fn write_at_rule<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let name = f.context().source_text().text_for(&to_span(at_rule.name.span()));
+    let scope = AtRuleScope::of(name, f.options().variant == crate::options::CssVariant::Scss);
     let was = f.context().in_at_rule().replace(true);
+    let was_scope = f.context().at_rule_scope().replace(scope);
     write_at_rule_contents(at_rule, f);
     f.context().in_at_rule().set(was);
+    f.context().at_rule_scope().set(was_scope);
 }
 
 fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>) {
@@ -97,6 +102,21 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
             write!(f, ";");
             return;
         }
+    }
+
+    if at_rule.prelude.is_some()
+        && value_tree::is_value_at_rule(name_raw)
+        && value_tree::write_at_rule_value(oxc_span::Span::new(name_span.end, region_end), f)
+    {
+        if let Some(block) = &at_rule.block {
+            if f.context().at_rule_scope().get() != AtRuleScope::Control {
+                write!(f, space());
+            }
+            statement::write_block(block, f);
+        } else {
+            write!(f, ";");
+        }
+        return;
     }
 
     if let Some(prelude) = &at_rule.prelude {

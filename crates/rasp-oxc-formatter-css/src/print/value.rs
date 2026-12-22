@@ -99,7 +99,7 @@ fn write_dimension<'a>(dimension: &Dimension<'a>, f: &mut CssFormatter<'_, 'a>) 
 }
 
 /// Prettier's `printUnit`.
-fn print_unit<'a>(raw_unit: &'a str, f: &mut CssFormatter<'_, 'a>) {
+pub(super) fn print_unit<'a>(raw_unit: &'a str, f: &mut CssFormatter<'_, 'a>) {
     let lowered = raw_unit.cow_to_ascii_lowercase();
     if let Some(canonical) = canonical_unit(&lowered) {
         write!(f, token(canonical));
