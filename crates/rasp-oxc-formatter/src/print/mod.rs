@@ -1769,6 +1769,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceDeclaration<'a>> {
         // 1. If there are multiple `extends`, we always use group mode.
         // 2. If there is a single `extends` that is a member expression without type arguments, we use group mode.
         // 3. If there are comments between the `id` and the `extends`, we use group mode.
+        // 4. If a comment after `extends` starts or ends its line, we use group mode.
         let group_mode = extends.len() > 1
             || extends.as_ref().first().is_some_and(|first| {
                 (first.type_name.is_qualified_name() && first.type_arguments.is_none()) || {

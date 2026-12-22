@@ -558,9 +558,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     //     (c) =>
                     //       0
                     // Because the chain is printed as a flat list, each entry needs to set
-                    // its own indention. This ensures that the first item keeps the same
-                    // level as the surrounding content, and then each subsequent item has
-                    // one additional level, as shown above.
+                    // its own indention. The first item keeps the level of the surrounding content
+                    // unless `indents_first_signature`.
                     let is_indented = !has_initial_indent && (!is_first || indents_first_signature);
                     is_first_in_chain = false;
                     if is_indented {
