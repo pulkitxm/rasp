@@ -908,9 +908,9 @@ fn tree(root: &Path) -> std::collections::BTreeMap<String, String> {
                 .replace('\\', "/");
             if path.is_dir() {
                 folders.push(path);
-                found.insert(name, "folder".to_owned());
+                drop(found.insert(name, "folder".to_owned()));
             } else {
-                found.insert(name, std::fs::read_to_string(path).unwrap());
+                drop(found.insert(name, std::fs::read_to_string(path).unwrap()));
             }
         }
     }
@@ -927,9 +927,9 @@ fn init(root: &Path, args: &[&str]) -> String {
 fn undo_leaves_an_empty_project_empty() {
     for agent in AGENTS {
         let dir = git_repo();
-        _ = init(dir.path(), &[agent]);
+        drop(init(dir.path(), &[agent]));
         assert!(!tree(dir.path()).is_empty(), "{agent}");
-        _ = init(dir.path(), &[agent, "--undo"]);
+        drop(init(dir.path(), &[agent, "--undo"]));
         assert_eq!(
             tree(dir.path()),
             std::collections::BTreeMap::new(),
@@ -945,21 +945,21 @@ fn undo_restores_existing_settings() {
     let dir = git_repo();
     write_all(dir.path(), &EXISTING);
     let before = tree(dir.path());
-    _ = init(dir.path(), &["all"]);
+    drop(init(dir.path(), &["all"]));
     let during = tree(dir.path());
     for (file, content) in EXISTING {
         assert_ne!(during[file], content, "{file}");
     }
     let again = init(dir.path(), &["all"]);
     assert!(again.contains("already configured"), "{again}");
-    _ = init(dir.path(), &["--undo"]);
+    drop(init(dir.path(), &["--undo"]));
     assert_eq!(tree(dir.path()), before);
 }
 
 #[test]
 fn undo_keeps_hooks_and_servers_the_user_changed() {
     let dir = git_repo();
-    _ = init(dir.path(), &["claude"]);
+    drop(init(dir.path(), &["claude"]));
     let settings = dir.path().join(".claude/settings.json");
     let hooks = std::fs::read_to_string(&settings).unwrap().replacen(
         "\"hooks\": [",

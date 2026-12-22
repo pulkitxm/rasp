@@ -37,7 +37,7 @@ pub(super) enum Edited {
 }
 
 impl Settings {
-    fn hooks(file: &'static str, versioned: bool, hooks: Vec<Hook>) -> Self {
+    const fn hooks(file: &'static str, versioned: bool, hooks: Vec<Hook>) -> Self {
         Self {
             file,
             versioned,
@@ -46,7 +46,7 @@ impl Settings {
         }
     }
 
-    fn server(file: &'static str, key: &'static str, server: Value) -> Self {
+    const fn server(file: &'static str, key: &'static str, server: Value) -> Self {
         Self {
             file,
             versioned: false,
@@ -221,6 +221,10 @@ impl Hook {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table lists what every agent gets"
+)]
 pub(super) fn of(target: Target) -> Vec<Part> {
     let grouped = |events: &[(&'static str, Option<&str>, &str)], agent: &str| {
         events
