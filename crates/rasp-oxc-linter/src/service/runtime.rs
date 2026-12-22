@@ -1300,12 +1300,11 @@ impl Runtime {
         if SourceType::from_path(Path::new(path))
             .as_ref()
             .is_err_and(|_| !LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext))
-            || rasp_crash::left_out(ENGINE, Path::new(path)).is_some()
         {
             return None;
         }
 
-        let _working = rasp_crash::working(ENGINE, Path::new(path));
+        let _working = rasp_crash::working(ENGINE, Path::new(path))?;
         let allocator_guard = self.allocator_pool.get();
 
         if paths.contains(path) {

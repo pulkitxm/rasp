@@ -776,10 +776,9 @@ pub(crate) fn run(
                     if count.is_multiple_of(64) {
                         progress(count);
                     }
-                    if let Some(failed) = left_out(*kind, path, rel) {
-                        return Some((failed, None));
-                    }
-                    let _working = rasp_crash::working(kind.engine(), path);
+                    let Some(_working) = rasp_crash::working(kind.engine(), path) else {
+                        return Some((left_out(kind.engine(), path, rel), None));
+                    };
                     if let Kind::External(formatter) = kind {
                         return external(&caches, *formatter, path, rel, resolver.external(), mode)
                             .map(|outcome| (outcome, None));
@@ -854,14 +853,13 @@ pub(crate) fn run(
     Ok(report)
 }
 
-fn left_out(kind: Kind, path: &Path, rel: &str) -> Option<FileOutcome> {
-    let message = rasp_crash::left_out(kind.engine(), path)?;
-    rasp_crash::tell(kind.engine(), path);
-    Some(FileOutcome::Failed(Failed {
+fn left_out(engine: &str, path: &Path, rel: &str) -> FileOutcome {
+    rasp_crash::tell(engine, path);
+    FileOutcome::Failed(Failed {
         path: rel.to_owned(),
-        message,
+        message: rasp_crash::left_out(engine, path).unwrap_or_default(),
         missing: None,
-    }))
+    })
 }
 
 fn uncached(
@@ -1110,7 +1108,10 @@ fn format_batch(
     let mut outcomes = Vec::new();
     let mut active = Vec::with_capacity(files.len());
     for (path, rel, _) in files {
-        let _working = rasp_crash::working(tool.name(), path);
+        let Some(_working) = rasp_crash::working(tool.name(), path) else {
+            outcomes.push((left_out(tool.name(), path, rel), None));
+            continue;
+        };
         let pending = match caches.lookup(tool, path, rel) {
             external_cache::Cached::Known(Settled::Clean) => {
                 outcomes.push((clean(path, rel, mode), None));

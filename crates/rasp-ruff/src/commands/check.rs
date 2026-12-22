@@ -206,10 +206,9 @@ fn lint_path(
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
-    if rasp_crash::left_out(crate::diagnostics::ENGINE, path).is_some() {
+    let Some(_working) = rasp_crash::working(crate::diagnostics::ENGINE, path) else {
         return Ok(Diagnostics::default());
-    }
-    let _working = rasp_crash::working(crate::diagnostics::ENGINE, path);
+    };
     let diagnostics = crate::diagnostics::lint_path(
         path,
         package,

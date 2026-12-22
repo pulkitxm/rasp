@@ -171,10 +171,9 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let (linter, config) = linter(root, true)?;
     let mut fixed = 0;
     for file in files {
-        if rasp_crash::left_out(ENGINE, file).is_some() {
+        let Some(_working) = rasp_crash::working(ENGINE, file) else {
             continue;
-        }
-        let _working = rasp_crash::working(ENGINE, file);
+        };
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };

@@ -220,14 +220,14 @@ impl Visitor<'_> {
             return;
         }
         let _ = self.found.inaccurate.entry(lang).or_default();
-        if rasp_crash::left_out(ENGINE, path).is_some() {
-            _ = self.found.inaccurate.insert(lang, true);
-            return;
-        }
-        let _working = if self.plan.streaming.is_some() {
-            rasp_crash::reading(ENGINE, path)
+        let working = if self.plan.streaming.is_some() {
+            Some(rasp_crash::reading(ENGINE, path))
         } else {
             rasp_crash::working(ENGINE, path)
+        };
+        let Some(_working) = working else {
+            _ = self.found.inaccurate.insert(lang, true);
+            return;
         };
         match std::fs::read(path) {
             Ok(bytes) => {

@@ -876,10 +876,10 @@ fn cached_check(
     plan: &Plan,
     fix: bool,
 ) -> Option<FileResult> {
-    if skip_by_name(rel) || rasp_crash::left_out(ENGINE, path).is_some() {
+    if skip_by_name(rel) {
         return None;
     }
-    let _working = rasp_crash::working(ENGINE, path);
+    let _working = rasp_crash::working(ENGINE, path)?;
     let state = state
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;

@@ -71,8 +71,10 @@ fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
     Working(())
 }
 
-pub fn working(engine: &'static str, path: &Path) -> Working {
-    start(engine, path, true)
+pub fn working(engine: &'static str, path: &Path) -> Option<Working> {
+    left_out(engine, path)
+        .is_none()
+        .then(|| start(engine, path, true))
 }
 
 pub fn reading(engine: &'static str, path: &Path) -> Working {
@@ -228,7 +230,7 @@ mod tests {
     #[test]
     fn the_innermost_work_is_the_current_one() {
         assert_eq!(current(), None);
-        let outer = working("fmt", Path::new("a.md"));
+        let outer = working("fmt", Path::new("a.md")).unwrap();
         {
             let _inner = reading("ruff", Path::new("b.py"));
             let work = current().unwrap();

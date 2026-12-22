@@ -903,6 +903,7 @@ fn scan(
     ignore_decorators: &[Regex],
     is_test: bool,
 ) -> Result<FileResult> {
+    let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
     let parsed = ruff_python_parser::parse_module(source)?;
     let module = parsed.syntax();
     let mut scanner = Scanner {
@@ -1095,7 +1096,6 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         .par_iter()
         .enumerate()
         .filter_map(|(index, path)| {
-            let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
             let result = scan(
                 index,
                 path,

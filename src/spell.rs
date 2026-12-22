@@ -386,6 +386,10 @@ mod checker {
 
     const ENGINE: &str = "spell";
 
+    fn fixed_before(path: &Path) -> Option<usize> {
+        rasp_crash::kept(ENGINE, path)?.parse().ok()
+    }
+
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
@@ -405,12 +409,10 @@ mod checker {
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
-                if rasp_crash::left_out(ENGINE, path).is_some() {
+                let Some(_working) = rasp_crash::working(ENGINE, path) else {
                     return Vec::new();
-                }
-                let _working = rasp_crash::working(ENGINE, path);
-                let before: Option<usize> =
-                    rasp_crash::kept(ENGINE, path).and_then(|fixes| fixes.parse().ok());
+                };
+                let before = fixed_before(path);
                 if let Some(before) = before {
                     _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                     _ = fixes_applied.fetch_add(before, Ordering::Relaxed);

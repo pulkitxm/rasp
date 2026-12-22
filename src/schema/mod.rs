@@ -687,10 +687,9 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
             if matchers.exclude.is_match(&relative) {
                 return (false, Vec::new());
             }
-            if rasp_crash::left_out(ENGINE, path).is_some() {
+            let Some(_working) = rasp_crash::working(ENGINE, path) else {
                 return (false, Vec::new());
-            }
-            let _working = rasp_crash::working(ENGINE, path);
+            };
             check_file(
                 path,
                 &relative,
