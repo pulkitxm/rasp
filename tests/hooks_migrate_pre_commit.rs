@@ -235,3 +235,31 @@ fn an_entry_that_a_shell_reads_the_same_way_is_migrated() {
         assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
     }
 }
+
+#[test]
+fn a_script_is_run_from_the_root_of_the_repository() {
+    for (language, entry, run) in [
+        ("script", "run.sh --a", "./run.sh --a {files}"),
+        ("script", "tools/run.sh", "tools/run.sh {files}"),
+        ("system", "run --a", "run --a {files}"),
+    ] {
+        let hook =
+            format!("id: t\n        name: t\n        language: {language}\n        entry: {entry}");
+        let (commands, text) = migrated(&local(&hook));
+        assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
+    }
+}
+
+#[test]
+fn prettier_with_a_plugin_stays_with_pre_commit() {
+    for (dependencies, stays) in [
+        ("[prettier@3]", false),
+        ("[prettier@3, prettier-plugin-svelte]", true),
+        ("['@prettier/plugin-xml@3']", true),
+    ] {
+        let hook = format!("id: prettier\n        additional_dependencies: {dependencies}");
+        let (commands, text) = migrated(&remote(&hook));
+        let run = commands[0]["run"].as_str().unwrap();
+        assert_eq!(run.starts_with("pre-commit run"), stays, "{text}");
+    }
+}

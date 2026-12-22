@@ -648,7 +648,10 @@ const CRASHES: &[&str] = &[
     "java.lang.OutOfMemoryError",
     "java.lang.StackOverflowError",
 ];
-const FATAL: &str = "A fatal error has been detected by the Java Runtime Environment";
+const FATAL: &[&str] = &[
+    "A fatal error has been detected by the Java Runtime Environment",
+    "There is insufficient memory for the Java Runtime Environment",
+];
 
 fn crash(output: &Output) -> Option<Crashed> {
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -658,7 +661,9 @@ fn crash(output: &Output) -> Option<Crashed> {
         .find(|line| CRASHES.iter().any(|crash| line.contains(crash)))
         .or_else(|| {
             let mut lines = stderr.lines().chain(stdout.lines());
-            lines.find(|line| line.starts_with('#') && line.contains(FATAL))
+            lines.find(|line| {
+                line.starts_with('#') && FATAL.iter().any(|fatal| line.contains(fatal))
+            })
         })
         .map(|line| line.trim_start_matches(['#', ' ']).to_owned());
     if line.is_none() && output.status.code().is_some() {

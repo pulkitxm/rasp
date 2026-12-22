@@ -992,7 +992,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
 }
 
 fn runs_something_else(spec: &Yaml, id: &str) -> bool {
-    let has_plugins = matches!(id, "flake8" | "eslint")
+    let has_plugins = matches!(id, "flake8" | "eslint" | "prettier")
         && yaml_list(spec, "additional_dependencies")
             .iter()
             .any(|dependency| dependency.split(['@', '=', '<', '>', '~']).next() != Some(id));
@@ -1034,6 +1034,10 @@ fn local_entry(spec: &Yaml, id: &str, args: &[String], with_files: bool) -> Opti
     let mut run = yaml_str(spec, "entry").unwrap_or_else(|| id.to_owned());
     if !means_the_same_in_a_shell(&run) {
         return None;
+    }
+    let is_script = matches!(language.as_str(), "script" | "unsupported_script");
+    if is_script && !run.split_whitespace().next()?.contains('/') {
+        run.insert_str(0, "./");
     }
     for arg in args {
         run.push(' ');
