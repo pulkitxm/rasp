@@ -45,6 +45,10 @@ impl Types<'_, '_> {
         })
     }
 
+    pub fn is_type_a(self, ty: Ty, above: Ty) -> bool {
+        self.with(|engine| engine.is_kind_of(above, ty, 0))
+    }
+
     pub fn overloads(self, call: Id) -> Vec<Rc<Sig>> {
         self.resolved(|engine| match engine.file.data(call) {
             Data::NewClass { ty, .. } => {
