@@ -163,7 +163,7 @@ pub fn internal_api(file: &File<'_>, found: &mut Vec<Violation>) {
 
 pub fn sun_imports(file: &File<'_>, found: &mut Vec<Violation>) {
     for id in imports(file, &["sun."]) {
-        let message = "Avoid importing anything from the 'sun.*' packages";
+        let message = "Avoid importing anything from the sun.* packages";
         report(file, found, SUN, tree::span(file, id), message);
     }
 }

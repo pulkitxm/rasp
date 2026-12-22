@@ -36,7 +36,7 @@ impl Types<'_, '_> {
             let class = engine.class_of_node(class);
             class.is_some_and(|class| {
                 let own = engine.declaration(class);
-                engine.is_a(own, name)
+                engine.is_declared_a(own, name)
             })
         })
     }

@@ -229,7 +229,7 @@ pub fn suites(file: &File<'_>, found: &mut Vec<Violation>) {
         if tree::visibility(file, method) != Visibility::Public
             || !tree::effective(file, method).contains(Flags::STATIC)
         {
-            let message = "You have a suite() method that is not both public and static, so JUnit won't call it to get your TestSuite.  Is that what you wanted to do?";
+            let message = "You have a suite() method that is not both public and static, so JUnit wont call it to get your TestSuite.  Is that what you wanted to do?";
             report(file, found, SUITE, tree::name_span(file, method), message);
         }
     }

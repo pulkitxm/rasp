@@ -1,7 +1,7 @@
 use crate::ast::{Data, Id};
 use crate::lint::pmd::report::{Kind, Span, report};
 use crate::lint::pmd::tree;
-use crate::lint::pmd::{File, Violation};
+use crate::lint::pmd::{File, Violation, literal};
 
 const IDENTICAL: Kind = ("IdenticalConditionalBranches", 3);
 
@@ -54,6 +54,8 @@ fn is_same_text(file: &File<'_>, one: Span, two: Span) -> bool {
     let (one, two) = (file.tokens(one.0, one.1), file.tokens(two.0, two.1));
     one.len() == two.len()
         && one.iter().zip(two).all(|(one, two)| {
-            one.kind == two.kind && file.token_text(*one) == file.token_text(*two)
+            one.kind == two.kind
+                && literal::unicode(file.token_text(*one))
+                    == literal::unicode(file.token_text(*two))
         })
 }
