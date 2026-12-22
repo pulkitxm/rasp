@@ -391,7 +391,7 @@ fn unset(item: &Element, places: &Places<'_>) -> Option<Fault> {
     let value = |name: &str| {
         let value = (places.value)(name);
         if value.is_none() {
-            missing.replace(Some(name.to_owned()));
+            *missing.borrow_mut() = Some(name.to_owned());
         }
         value
     };

@@ -196,28 +196,29 @@ The styles that come with Checkstyle, on 500 files:
 | copies of 9.3 and 8.45, each                                |   56,547 |       0 |     0 |
 | built-in Google style with two suppression files, 300 files |   23,437 |       0 |     0 |
 
-Checkstyle 14.5.0 refuses the Google copies of 8.29 and 8.12 and the Sun copies of older versions, so
-these go to the official tool.
-
-Properties that 14.5.0 no longer knows were taken out of the Checkstyle files first, because the
-official tool stops at them. Four more published PMD rulesets are for PMD 5, and PMD 7.30.0 cannot load
+Checkstyle 14.5.0 refuses the Google copies of 8.29 and 8.12 and the Sun copies of older versions. It
+stops at a rule, a property or a token that it no longer has, at a rule in the wrong
+place, at a missing file and at a `${name}` that nothing sets. rasp takes these out of its copy of the
+file, names each in a `checkstyle/config` warning and runs the rest without Java. The official tool ran
+with the same adapted copy. Four more published PMD rulesets are for PMD 5, and PMD 7.30.0 cannot load
 them.
 
 A file goes to the official tool, with a note, when it has something that is not in rasp:
 
-- a Checkstyle module or property that 14.5.0 does not have; rasp takes it out, runs the official tool
-  with the rest and names it in a finding
 - custom Checkstyle modules, PMD rule classes of the project, and PMD's XPath rules
 - Checkstyle modules that rasp does not have: UnusedPrivateField and about 40 newer ones, such as the
   OpenJDK style modules. None of the 25 published files uses one
 - VariableDeclarationUsageDistance `validateBetweenScopes`, JavadocRegexp `ignoreMarkup`, an
-  ImportControl file with `module`, and filters by message text
+  ImportControl file with `module`, InnerAssignment `tokens`, and filters by message text
+- PMD ConfusingMethodName, OneDeclarationPerLine `strictMode`, UseUtilityClass `ignoredAnnotations`, and a
+  `violationSuppressXPath` outside of the common forms: `//X[..]`, `ancestor::X[..]`,
+  `ancestor-or-self::X[..]` on classes, methods and constructors, compared by name, `@Arity` or `public`
 - Checkstyle path queries outside the grammar that rasp reads, and suppressions by the `id` of a module
   of the built-in Google style
 - a file where rasp cannot tell if a path query covers a finding; this is known only after the run, and
   the official tool then runs for all files
 - a Checkstyle file without a published document type, which the official tool refuses too
-- JavadocMethod `validateThrows`, `violateExecutionOnNonTightHtml`, SummaryJavadoc with another `period`
+- `violateExecutionOnNonTightHtml`, SummaryJavadoc with another `period`
 - regular expressions with syntax that only Java has, and values that are out of range
 - PMD properties that made a difference in a probe: UseExplicitTypes `allowLongTypeNames`,
   VariableDeclarationUsageDistance `maxDistance` 0

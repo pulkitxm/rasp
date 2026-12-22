@@ -1,0 +1,223 @@
+accumulo https://archive.apache.org/dist/accumulo/4.0.0-alpha-1/accumulo-4.0.0-alpha-1-src.tar.gz ed2aa9fb5eebf9bc59d937cf244fe2ae31acee40e0119abf31dedd2e9eab1ab9
+activemq https://archive.apache.org/dist/activemq/6.4.0/activemq-parent-6.4.0-source-release.zip b8bb67e554f5ab5ea654a69da082785541ec098a3e9b2fa6fd8fe05f66567b27
+ant https://archive.apache.org/dist/ant/source/apache-ant-1.10.18-src.tar.gz a615c40df1812ddc2d7ab864b04aff4a02703a4c2da65b92fbf40b940129db33
+arrow https://archive.apache.org/dist/arrow/apache-arrow-java-18.3.0/apache-arrow-java-18.3.0.tar.gz d210555a59845f6b70623b8ebb4f50e47ea1caea19aa26aff6eb0370c948a3ff dev/checkstyle/checkstyle.xml
+atlas https://archive.apache.org/dist/atlas/2.5.0/apache-atlas-2.5.0-sources.tar.gz 7604ffff39b88fd88254969a089d1bb974f29e86975eb82362249706efc676a0 dev-support/checkstyle.xml
+avro https://archive.apache.org/dist/avro/avro-1.12.2/avro-src-1.12.2.tar.gz 449722c442ec9514d8e6933f9c7ccf2e0544cb75c951c25b804ea1d8e73d12bb lang/java/checkstyle.xml
+beam https://archive.apache.org/dist/beam/2.78.0/apache-beam-2.78.0-source-release.zip f9c8d39a8ca10d240dd8c72a4eb983f53c8f34bc3c8bff531e8db99c0bb99a4f sdks/java/build-tools/src/main/resources/beam/checkstyle/checkstyle.xml
+bookkeeper https://archive.apache.org/dist/bookkeeper/bookkeeper-4.18.2/bookkeeper-4.18.2-src.tar.gz 8f37ce48581a6a9f8b4b16836a80e30156040b17e3d04d57d77804b4809486ca buildtools/src/main/resources/bookkeeper/checkstyle.xml
+calcite https://archive.apache.org/dist/calcite/apache-calcite-1.40.0/apache-calcite-1.40.0-src.tar.gz d709eb6a5ebd2343c1b803565b45092562d18a6964aa3df1d9c893fcaba1b15b
+camel https://repo1.maven.org/maven2/org/apache/camel/camel/4.10.3/camel-4.10.3-source-release.zip 743ee6ea6d135a5614ad5c9881deda356a9f44acd96f3c87eb41bbe2b112eaaf buildingtools/src/main/resources/camel-pmd-ruleset.xml
+cassandra https://archive.apache.org/dist/cassandra/6.0-alpha2/apache-cassandra-6.0-alpha2-src.tar.gz 7ca3fde527a9014ff4751de9c554ff2a3f003e33e605a9702f5803f06e75f224 .build/checkstyle.xml .build/checkstyle_test.xml
+cayenne https://archive.apache.org/dist/cayenne/cayenne-3.1M3-src.tar.gz dbc6becc93217b99d995067f0a071680cd4fbc578b391bb95e8bd9b203dfec66
+commons_bcel https://archive.apache.org/dist/commons/bcel/source/bcel-6.14.1-src.tar.gz b4fdefa78951372388d379f156bb32d804abbaf389387105c948de86b55683b7 src/conf/pmd-ruleset.xml src/conf/checkstyle/checkstyle.xml
+commons_beanutils https://archive.apache.org/dist/commons/beanutils/source/commons-beanutils2-2.0.0-M2-src.tar.gz 89b32a6fce4bc60dc2469d54b1add2bd048bdde8bce78e27736d8b1e06e4f86b src/conf/checkstyle.xml
+commons_cli https://archive.apache.org/dist/commons/cli/source/commons-cli-1.11.0-src.tar.gz b2bb70c9e1103590e4371319bd404e96f74f5b14bd8c4b023498326608d2e96e src/conf/checkstyle.xml
+commons_codec https://archive.apache.org/dist/commons/codec/source/commons-codec-1.23.0-src.tar.gz 24283dd892485465d6988a2e8ff5d6ea36ea8d35bff4afa07dfef20b8557939c src/conf/checkstyle.xml src/conf/pmd.xml
+commons_collections https://archive.apache.org/dist/commons/collections/source/commons-collections4-4.6.0-src.tar.gz d17c300a83dce3033ad6e75bed12f9f6397374e72422a4fa09e244ecd593640f src/conf/checkstyle.xml
+commons_compress https://archive.apache.org/dist/commons/compress/source/commons-compress-1.28.0-src.tar.gz 5c870fa454221b24c81d10a28031a9183d55f2baab92c160ecc985e51a387662 src/conf/pmd-ruleset.xml src/conf/checkstyle/checkstyle.xml
+commons_configuration https://archive.apache.org/dist/commons/configuration/source/commons-configuration-2.12.0-src.tar.gz 3471a5283d0750168ebea062e905ab805783a549142834fb5810298786039aff src/conf/checkstyle.xml
+commons_csv https://archive.apache.org/dist/commons/csv/source/commons-csv-1.14.1-src.tar.gz 90afc4a79229c04189bf38eefc1f36722802fecc78dade27271fb04fecf6194e src/conf/checkstyle/checkstyle.xml src/site/resources/pmd/pmd-ruleset.xml
+commons_dbcp https://archive.apache.org/dist/commons/dbcp/source/commons-dbcp2-2.14.0-src.tar.gz cbbb31c5c556ee8383b08da5330e10e051dd95ab0b30fad18d2470f4a580dfb6 src/conf/checkstyle.xml
+commons_digester https://archive.apache.org/dist/commons/digester/source/commons-digester3-3.2-src.tar.gz 73fa7a8d3f0e39fbffae46cbd47cbf788c0a573e510a601928aa16ea1a0a6c0e
+commons_email https://archive.apache.org/dist/commons/email/source/commons-email2-2.0.0-M1-src.tar.gz b8cefcb2a9cdfeb59fc085e09ee33afc92378825f24ae85a22a771a341c385e3 src/conf/checkstyle.xml
+commons_exec https://archive.apache.org/dist/commons/exec/source/commons-exec-1.6.0-src.tar.gz e9d64341f1f3dec8d7a9626d64a89e9c7e07eb173d842daba363929966a068b8 pmd.xml src/conf/checkstyle.xml src/conf/pmd-ruleset.xml
+commons_fileupload https://archive.apache.org/dist/commons/fileupload/source/commons-fileupload2-2.0.0-M5-src.tar.gz 9824301bbf91a9ad877dd1cde61f7db37ad739a22e7efe536fe93fb7c5bbe70f src/checkstyle/fileupload_checks.xml src/conf/pmd-ruleset.xml
+commons_geometry https://archive.apache.org/dist/commons/geometry/source/commons-geometry-1.0-beta1-src.tar.gz 702ce6eec257c8710e9c669ec38c941295e95cc3dd1016cd7e51f82e853680ac src/main/resources/checkstyle/checkstyle.xml src/main/resources/pmd/pmd-ruleset.xml
+commons_imaging https://archive.apache.org/dist/commons/imaging/source/commons-imaging-1.0-alpha3-src.tar.gz 3c480d91bec5a77b18c092d40e3cae311356634442f733493580cceb48949369 checkstyle.xml src/conf/pmd-ruleset.xml
+commons_io https://archive.apache.org/dist/commons/io/source/commons-io-2.22.0-src.tar.gz 9a8e6d731e06edb10a35e2221aeea7f539b3ff4d5b90538bf119726e72644ff4 src/conf/checkstyle.xml src/conf/maven-pmd-plugin.xml
+commons_jexl https://archive.apache.org/dist/commons/jexl/source/commons-jexl-3.7.1-src.tar.gz 4da6f8cd9d458ce913aa26fd48eae80d56f91f8c4a5b234c487d8ab81ca572ef src/main/config/checkstyle.xml src/main/config/pmd.xml
+commons_lang https://archive.apache.org/dist/commons/lang/source/commons-lang3-3.22.0-src.tar.gz 691d7bb779ff7d5fb240fba94b4987170d46f492dcc93c54518e293ceb82e1af src/conf/pmd-ruleset.xml src/site/resources/checkstyle/checkstyle.xml
+commons_math https://archive.apache.org/dist/commons/math/source/commons-math4-4.0-beta1-src.tar.gz e5c73bfe04d62615b0eee7c859cee05b0fa2c0bdd91a27337c087c74e9d2821b pom.xml src/main/resources/checkstyle/checkstyle-legacy.xml src/main/resources/checkstyle/checkstyle.xml src/main/resources/pmd/pmd-ruleset.xml
+commons_net https://archive.apache.org/dist/commons/net/source/commons-net-3.13.0-src.tar.gz 9dd1e9ae1dc236ee8ad92754cb7666be9ad333335717d75a46a4b2f71155fdef src/conf/checkstyle.xml src/conf/pmd-ruleset.xml
+commons_numbers https://archive.apache.org/dist/commons/numbers/source/commons-numbers-1.3-src.tar.gz 38fc63a0c9e0fbce0b95efe897ec290f0e443ffed90ec12b907f7ce8acdfe2b0 src/conf/checkstyle/checkstyle.xml src/conf/pmd/pmd-ruleset.xml
+commons_pool https://archive.apache.org/dist/commons/pool/source/commons-pool2-2.13.1-src.tar.gz 2b88f1b47d233b0b5a8a20ec798e5324540506c8cc1767a4c8f2318b16918cd1 src/conf/checkstyle-java8.xml src/conf/checkstyle.xml src/conf/pmd-ruleset.xml
+commons_rng https://archive.apache.org/dist/commons/rng/source/commons-rng-1.7-src.tar.gz 82387f56aceab5ace65a76cf9ffc40e9cfbf3d2fc8dd0a562a813fe747ff1fab src/conf/checkstyle/checkstyle.xml src/conf/pmd/pmd-ruleset.xml
+commons_statistics https://archive.apache.org/dist/commons/statistics/source/commons-statistics-1.3-src.tar.gz 4b962a9626697bd196e9ebb95ce32cadc8b9c28401db7b819a293264f7900b5d src/conf/checkstyle/checkstyle.xml src/conf/pmd/pmd-ruleset.xml
+commons_text https://archive.apache.org/dist/commons/text/source/commons-text-1.15.0-src.tar.gz 88cd253b6695b3d6e14d5ced7753fdf4a9e6d322d1c5f08122a8fefce61d1e4c src/conf/checkstyle.xml
+commons_validator https://archive.apache.org/dist/commons/validator/source/commons-validator-1.11.0-src.tar.gz a9396cc16e1e2096e9cab6bbe07ee64c5bfa0f5eed101ee12985bca7c3e71445 src/conf/checkstyle/checkstyle.xml
+commons_vfs https://archive.apache.org/dist/commons/vfs/source/commons-vfs-2.10.0-src.tar.gz c539f1a419b01772670d903ec0511722bf23a126a3b64df06767192f678a35e3 checkstyle.xml src/conf/pmd-ruleset.xml
+curator https://archive.apache.org/dist/curator/5.9.0/apache-curator-5.9.0-source-release.zip 22326874259ce6897124ff6b7fba43c5780d141471b146931d5012e0916322ed
+cxf https://archive.apache.org/dist/cxf/4.2.5/apache-cxf-4.2.5-src.tar.gz c9d9a319153a9c190eb5a139569e01db1d1066f0bb9cb9cc014d0fa8d48e541e
+db_derby https://archive.apache.org/dist/db/derby/db-derby-10.17.1.0/db-derby-10.17.1.0-src.tar.gz 7f8581d16b8815f6e2799620e7f109abd5a44e4979558a033ee3ba1280ec8739
+deltaspike https://archive.apache.org/dist/deltaspike/2.0.1/deltaspike-2.0.1-source-release.zip 8d6071182643a81e39abd5d9ef9d02ad7ee31812aead89c980c1108effe2f949
+directory_apacheds https://archive.apache.org/dist/directory/apacheds/apacheds-parent-2.0.0-M9-source-release.zip 9795d651752d40000634ec3830f76828400088ad770ff50cfe4923e66542a251
+dolphinscheduler https://archive.apache.org/dist/dolphinscheduler/3.4.3/apache-dolphinscheduler-3.4.3-src.tar.gz d72833e14123c48a13d91bccd2f0137d5c4b9c011a7cea579a45959aec842231
+drill https://archive.apache.org/dist/drill/1.22.0/apache-drill-1.22.0-src.tar.gz 665f7229b4418f0a1067d6a02b16ca4e9093ad2967c8f4e33e1349097330fe70 src/main/resources/checkstyle-config.xml
+druid https://archive.apache.org/dist/druid/39.0.0/apache-druid-39.0.0-src.tar.gz c6419c166df1f7eb8e2ef57bcb3d470bb503e85920fa9c5ba944a0000b90a0f6 codestyle/checkstyle.xml codestyle/pmd-ruleset.xml
+dubbo https://archive.apache.org/dist/dubbo/apache-dubbo-3.3.8-src.zip 12f9bd5e569a9006f2f3f702c8539075ae63cef8181c121e30df7fcdaf901f8d codestyle/checkstyle.xml codestyle/checkstyle_unix.xml
+eventmesh https://archive.apache.org/dist/eventmesh/1.12.0/apache-eventmesh-1.12.0-source.tar.gz fc9c9d2706f26802fe28fe638bbde223626f899b3ae9cde8e32b30e75597a6e0 style/checkStyle.xml
+felix https://archive.apache.org/dist/felix/org.apache.felix.dependencymanager-r16-src.zip 9bfc100f1cbbfab9eba712b27b588d3ad54c6ecdb748eafb11105c41ae45c960
+fineract https://archive.apache.org/dist/fineract/apache-fineract-src-1.16.0.tar.gz c2c639b2a7f9e8ab5a74878f19291b78cf0dc50f56b1770632aada7073fb2755 config/checkstyle/checkstyle.xml
+flink https://archive.apache.org/dist/flink/flink-2.0.0/flink-2.0.0-src.tgz 05f715626de232fc83f50198e40ee22dbcb3b07cfa3a110f32d2b91931bf0bb0 tools/maven/checkstyle.xml
+flume https://archive.apache.org/dist/flume/1.11.0/apache-flume-1.11.0-src.tar.gz 5585f136a690d21226146b4b7a7be16d860050326b32c915ee90a903058cab0f build-support/src/main/resources/config/checkstyle/checkstyle.xml
+fluss https://archive.apache.org/dist/fluss/fluss-1.0.0/fluss-1.0.0-src.tgz 23e8b230985e290eeaf89807d66af7345655dd3b83289d1eb409556396b2be9d tools/maven/checkstyle.xml
+fory https://archive.apache.org/dist/fory/apache-fory-1.7.8-src.tar.gz d93f0935b64c6c5b943454dfbad5899e355a8dd0ae1d01beae819885dd9a4923 java/checkstyle.xml
+freemarker_engine https://archive.apache.org/dist/freemarker/engine/2.3.35/source/apache-freemarker-src-2.3.35.tgz ac7cdd506383b39046f7589ef3000a1ed60aac6347ecffa8c30c8f66a761205c
+geode https://archive.apache.org/dist/geode/1.15.1/apache-geode-1.15.1-src.tgz f391e421c90ac95463373101c8c06fecc3d10db0f38de4138877774e03110048 static-analysis/pmd-rules/src/main/resources/geodepmd.xml static-analysis/pmd-rules/src/main/resources/org/apache/geode/pmd/staticfinal.xml
+giraph https://archive.apache.org/dist/giraph/giraph-1.3.0/giraph-dist-1.3.0-hadoop2-src.tar.gz 9d83fbc2cfecbc738a09a8bfaec157a06b03b74f058f517c5294109f8d534447 checkstyle-relaxed-8.xml checkstyle-relaxed.xml
+gl_2009scape_2009scape https://gitlab.com/2009scape/2009scape/-/archive/2b05f081f3f71025faf9b4e9a04bfcdb4f2c9b47/a.tar.gz 11cbdc698fc0761c4ee7bfa675bf4d4dec52e87d63744b7149614235b05acb32
+gl_AuroraOSS_AppWarden https://gitlab.com/AuroraOSS/AppWarden/-/archive/f9b81991ef504eb585db48e56f97be3aaabaf6c3/a.tar.gz df3caf72ee595e61d105bb69d6e5c4587c81f16e3a7e43953271114db0841fe4
+gl_AuroraOSS_AuroraWallpapers https://gitlab.com/AuroraOSS/AuroraWallpapers/-/archive/a3d49d7f316cf1ad7bad36257fa3f6eee9cb4a33/a.tar.gz decb1285e57bae8978d698b82a851bbcae5a3098f57844af412ad2ef4d4fff14
+gl_AwaisKing_instagrabber https://gitlab.com/AwaisKing/instagrabber/-/archive/9e1a43f9802e205249b23ac2ec2465ef61544b24/a.tar.gz 729b318ea81a20778cae55f5f429f42cda0d9204ec35b1f68b5956eef045015a
+gl_BlockStack_ArtMap https://gitlab.com/BlockStack/ArtMap/-/archive/372e0a79b5b00e96240ce446c0211e6d79b2485b/a.tar.gz 66a00e2cfabf2cf820c26c1e9adb2183f2724c8c3531bcd0a577a32a1c600109
+gl_Bubu_pushclient https://gitlab.com/Bubu/pushclient/-/archive/692dbcbae0664310cb0513ca1e163a62e3d34708/a.tar.gz c77a731a11f9aafa8619a108420e3fe5aaf8dd9810eaaeb9c2e528defb38fa0e
+gl_CDAGaming_CraftPresence https://gitlab.com/CDAGaming/CraftPresence/-/archive/2ea64c73786025a634b8d4badd70654ee6d62135/a.tar.gz 19ac8e5cbe7926ebe611526d0b3332c9e335e457563abf154c6482d5813f88fb
+gl_Costello1329_hse-java-2022 https://gitlab.com/Costello1329/hse-java-2022/-/archive/40f687d8fa25672ee93e8d677abdf1a24a47e2bf/a.tar.gz 70a308de312f87a063075f1f39c2acdd87567912661db0818704e473d1dd5de6
+gl_DDP2-CSUI_assignment https://gitlab.com/DDP2-CSUI/assignment/-/archive/80adb44c0ff7aec3449143d028c2fd84f17d5eef/a.tar.gz 80a1ebf29bb6e733becbca1dcae8148c4090343d426a6845c0a924973d9d0d43
+gl_DDP2-CSUI_ddp-lab https://gitlab.com/DDP2-CSUI/ddp-lab/-/archive/521b5b0f5e25d2b8e734397d5c4e8daf41d8ca54/a.tar.gz 4dd3984b2f3657f69ccbee3f33d25526bb34e000c56dd7bf0f9dd358cd57dab4
+gl_MobiusDevelopment_L2J_Mobius https://gitlab.com/MobiusDevelopment/L2J_Mobius/-/archive/6009430d8162e61e6e30eb2263b0841c992b4fcd/a.tar.gz 8e623bce7c729a58b71f9ea19ff737154d56de02da6d78119ef96972ae46ab75
+gl_Monsterovich_lanemu https://gitlab.com/Monsterovich/lanemu/-/archive/6531ff8ccf9890b9c6c8fe115754c4139b905e00/a.tar.gz 32f2a845bc5e7d9b50ebde88f9fdcf326dc7ec0f94567f5e7b0ae21311408553
+gl_Paresh-Maheshwari_paresh-patches https://gitlab.com/Paresh-Maheshwari/paresh-patches/-/archive/b6cbfa41e5772285d9d9d42692f44fc44ae4fce3/a.tar.gz d7b270414357ed5e382d0153c3ec02d2077157fd3bf1c314e8fcae682c774823
+gl_Petschko_Java-RPG-Maker-MV-Decrypter https://gitlab.com/Petschko/Java-RPG-Maker-MV-Decrypter/-/archive/f88d02e3b545e29829e0dfa553128c0bc3bfc491/a.tar.gz 961b1ffc56f0da5cfcb37a4bb41a720e3a1ff6525356ba9251129096e20b25f1
+gl_ReVanced_revanced-patches https://gitlab.com/ReVanced/revanced-patches/-/archive/015fe10a23ea5b919a3fda6e7da2c176517ae75d/a.tar.gz fad1fd81e04034f3f7079e29b1f291fec0205d70391dfa11a5cbc93414f3bfa7
+gl_alelec_fossil_smartwatches_alelec_android https://gitlab.com/alelec/fossil_smartwatches_alelec_android/-/archive/b58d7ee9a9b9cc668a8ba973e14bb92add9f6d9b/a.tar.gz ff562f263ed1075ab252bba574eda6d6045c5089a8c1a31c576779350372a5d3
+gl_android_translation_layer_android_translation_layer https://gitlab.com/android_translation_layer/android_translation_layer/-/archive/2db81583224fa23503ef38ada9dcc25340a5652a/a.tar.gz f6545f2807726971bff6e6c64bad014f0b4236c822dbc01c90db541a858f1162
+gl_ar-_apple-flinger https://gitlab.com/ar-/apple-flinger/-/archive/c43de4276447958303b74bda87aeef33a74b257f/a.tar.gz 61edba7e3600dea2b71f127af9feec7b10da7712a0f7648aba39474f9ce9a6cd
+gl_axet_android-audio-recorder https://gitlab.com/axet/android-audio-recorder/-/archive/be447f1a78c5dff0f78e1bf57f3e25ae73cadb53/a.tar.gz 0310f6c385e12186474e16545ce430e4ea95e9ffdc3d50121cc79d158e64c43c
+gl_axet_android-binaural-beats https://gitlab.com/axet/android-binaural-beats/-/archive/569f06beee9a1beec7edc18da6bdc7f2bedc312e/a.tar.gz b0965209462fe3b20b83e4cd85de8f447f20fdf2219be9e28a66f087f2885380
+gl_axet_android-book-reader https://gitlab.com/axet/android-book-reader/-/archive/864d6fa2a567464a374ebb3a7f7d1a64aff1b2a0/a.tar.gz 40cfa2124fb9345ad6ddc2fb5b89893e1ab0870d75c62164715d6ec9fd8e697e
+gl_axet_android-call-recorder https://gitlab.com/axet/android-call-recorder/-/archive/b5e046e9e3d6592c4ca38b6ff054b7d2b1973b00/a.tar.gz ba3a446f6f1171076c9eadb051e7c248292d510ced17a8960016df14f90d5469
+gl_axet_android-file-manager https://gitlab.com/axet/android-file-manager/-/archive/e0ca375ed059be0b40e45e9a741841da0ba1ee48/a.tar.gz fd20779d913e072f35411091d00179fd3e6a2030fc25f3aa62eec1971237cb84
+gl_barfuin_gradle-jacoco-log https://gitlab.com/barfuin/gradle-jacoco-log/-/archive/92c3fbbc4359c0afd0d06279f6159661663bd38a/a.tar.gz 83c628344fdfdb0ab4a1a728a9184979c5344aeeb4e8d39e9705bb793de4cbd1
+gl_barfuin_gradle-taskinfo https://gitlab.com/barfuin/gradle-taskinfo/-/archive/b47874161675dfd81b1f9e5e805f125cdc333099/a.tar.gz c7d3fde8e3797b25f788aedbdae610fc6eb170c86c29b78bf4b776be78a6de25 config/checkstyle/checkstyle.xml
+gl_beyondxscratch_hexagonal-architecture-java-springboot https://gitlab.com/beyondxscratch/hexagonal-architecture-java-springboot/-/archive/fa1ea991e04490d8988197090fe8843a8ff27474/a.tar.gz 98046cb0f77d04bc26a62eb367fae50a2fda2938f272a04a0f3ccaa8e042d0f7
+gl_bisada_OCBookmarks https://gitlab.com/bisada/OCBookmarks/-/archive/a8623c4d1077d8ef746952e5a8f2b58f00376918/a.tar.gz 0e7b11830f287b599224f383c57ea94aecb8fa9679abbf12f27d449dabc05b5a
+gl_bitcoin-wallet_bitcoin-wallet https://gitlab.com/bitcoin-wallet/bitcoin-wallet/-/archive/edf0ff1c5026609d992be05c6f62fa6c98aae874/a.tar.gz ebfa7cf9c54a5edd8dd230937bbfd316025e2b097ac609e29fe18ebe45c89dac
+gl_bitfireAT_NoPhoneSpam https://gitlab.com/bitfireAT/NoPhoneSpam/-/archive/59b57e0eb83e4313435eab2cd5f3dc930ddf3f0b/a.tar.gz 55a5af6914616ff032d9a0a724236910bcacbb51a79d9d4523c2d65c1720796a
+gl_cuynu_VancedxMicroG https://gitlab.com/cuynu/VancedxMicroG/-/archive/843497509c41e6541782bc68095785e41a32cf62/a.tar.gz 1a3d79571ecb12b6ef88c6f1fe10b2919fb133ad805870e4153895a202c5309d
+gl_distant-horizons-team_distant-horizons-server-plugin https://gitlab.com/distant-horizons-team/distant-horizons-server-plugin/-/archive/21ce33a52b94647f75a3f3bbec939b9d592b31ca/a.tar.gz 25e8744e06f5898ace7864bd2aaad08106e1c628c3d5372f0f42a96759a0d6a7
+gl_divested-mobile_extirpater https://gitlab.com/divested-mobile/extirpater/-/archive/b7a91a479364287aea19693127bdc34eea1fefca/a.tar.gz 6f2f14d1972975a1451390982552172fe1a9bff9ea7d3f0d8402de25b57240fd
+gl_divested-mobile_hypatia https://gitlab.com/divested-mobile/hypatia/-/archive/3757df7b44c056b89b535fa0d04618748fc1dc05/a.tar.gz 475005a63912bbf1c14503f27e6915407e875d0c1a8e293fab18004e85fa76fa
+gl_divested-mobile_maps https://gitlab.com/divested-mobile/maps/-/archive/28f02d23eb9a29da5a2cb618bc225c1f58ee908a/a.tar.gz cddca898f3b47ff355ed6035c3356b9a8c1e3af0fe1a4be7324c8c9fae7dffb1
+gl_eneiluj_moneybuster https://gitlab.com/eneiluj/moneybuster/-/archive/fc5baeb334d0202f1b289c530cf9d30ed0d5585e/a.tar.gz 90bca452b28e47b09dcb30e2fe064fe5fdb2e0e250f033805638837c7a7619fa
+gl_eneiluj_phonetrack-android https://gitlab.com/eneiluj/phonetrack-android/-/archive/8845e7c8109e544cfdf5445658f57a87c308b8f5/a.tar.gz 2d8b56a0e4ef9598963cf93067748835efe139c4ec2231b6fa8ffb6f03666306
+gl_fdroid_privileged-extension https://gitlab.com/fdroid/privileged-extension/-/archive/12b00f0bf00bbca60384e8ac66681b637605df79/a.tar.gz 122fc4e6fcec211331f81a3897981797980ef56c928973a820a313df4e94c46d config/checkstyle/checkstyle.xml
+gl_gaiasky_gaiasky https://gitlab.com/gaiasky/gaiasky/-/archive/344e588bc6031053f4c5dfd3d148c8374429c146/a.tar.gz 8a58e8514375270f954c40a5d29d6218881c2e905e69b3afb6c9af7d4f052253
+gl_gateship-one_malp https://gitlab.com/gateship-one/malp/-/archive/7a150d43c1a3409491a034adc9ec8bbb36a0d337/a.tar.gz 67c08ccccccbb7b6d7c6345696ceb0a4da3b5c60ba426d9f07c612f2dfb0171d
+gl_gdroid_gdroidclient https://gitlab.com/gdroid/gdroidclient/-/archive/0e3ad6f61cf8297705debda02febcdace2d29f8c/a.tar.gz 076f325f1c22e6fc6e87b66355c4b91ff720d838f663d39a90484688039d33f0
+gl_gitlab-org_project-templates_spring https://gitlab.com/gitlab-org/project-templates/spring/-/archive/e47673376be71a847da9eb9019022cfa6e563deb/a.tar.gz a907372e14f9dfac73d35f289f4caed59df4f1d67dbf261575f41fcefe438623
+gl_gitterHQ_gitter-android-app https://gitlab.com/gitterHQ/gitter-android-app/-/archive/fadaaf90c96fa95ead54ab862ec76653363f6c84/a.tar.gz 75c03b1a8c1b859cc7fd1acd3656bb27a73d7841416bb926303298d1ca97b3ac
+gl_guardianproject_tormobile_torservices https://gitlab.com/guardianproject/tormobile/torservices/-/archive/7f144637b7c223e9c35c784b8ffa26a458868689/a.tar.gz 00f0eb89e9e55968a7cd85ee0a043f35d366b56fb434d3638969d75820ec710e
+gl_i2pplus_I2P.Plus https://gitlab.com/i2pplus/I2P.Plus/-/archive/0c47b7ea1369d661ea08f7109d153c7df51e5c52/a.tar.gz e81047368731ff0e58e2ac9a85c882e9274cfe05eb60372449901d84b8661576
+gl_indicproject_indic-keyboard https://gitlab.com/indicproject/indic-keyboard/-/archive/65b513adb05e890e5234b619415e97a1429bb1f5/a.tar.gz 6251397b9acc4a290e85dfbf7fff05e11c65da133cb61d4df332c969c48a2430
+gl_kalilinux_nethunter_apps_kali-nethunter-app https://gitlab.com/kalilinux/nethunter/apps/kali-nethunter-app/-/archive/fa11f2f582126c7cdbfe285cd8969e35b2bbd5ef/a.tar.gz c159a543849fcca5d80509cc3f7f9181538bb3e776097d94440f2ed51ecec5c1
+gl_kalilinux_nethunter_apps_kali-nethunter-kex https://gitlab.com/kalilinux/nethunter/apps/kali-nethunter-kex/-/archive/1b692e768e06326f038a185be4697aeb46001923/a.tar.gz b21fd0a0c636e6804ed636707d3d3c36247cbb0c1b2c8f3f5d3106fce109a223
+gl_kalilinux_nethunter_apps_kali-nethunter-store-client https://gitlab.com/kalilinux/nethunter/apps/kali-nethunter-store-client/-/archive/3cf4983f2e9273d17ccbf91bbd836931030a8b4b/a.tar.gz e32c1e10aa2230cd358b12711a136cabf54b2cc53d979b9e8e0a5812897a06f4 config/checkstyle/checkstyle.xml config/pmd/rules-main.xml config/pmd/rules-test.xml
+gl_kalilinux_nethunter_apps_kali-nethunter-term https://gitlab.com/kalilinux/nethunter/apps/kali-nethunter-term/-/archive/8f9ff0793d303b4a93ee1d0bacd35c18e3d94728/a.tar.gz 057f10135eac4874e3d1da14ab469d9708448c13b2974beab45d092e75d40a68
+gl_kalilinux_packages_armitage https://gitlab.com/kalilinux/packages/armitage/-/archive/f8bbd952dbfb723a2efbf8b22fe4d189796586c6/a.tar.gz 94c3afe396df9291f0e101600e5225f3e2cf555e250f4345b048d4445f64d430
+gl_kashell_Kawa https://gitlab.com/kashell/Kawa/-/archive/841afeb95f41e8d89f6bac7786a6340bd138a611/a.tar.gz f9eafedd1e0b36c33b8eed9a8a8ad31caa6a808d6e1fae250aa1fa029e8f70f3
+gl_kunzisoft_Android-KeyboardSwitcher https://gitlab.com/kunzisoft/Android-KeyboardSwitcher/-/archive/bc8414d96aa5ad494067065d0e0e55addd60dcb5/a.tar.gz 6116e4798066290206189107741d6360ee7e1a1f82d735e4edde66d2ee231638
+gl_las2mile_scrcpy-android https://gitlab.com/las2mile/scrcpy-android/-/archive/b288eb7db7a674904b0bc2bb905b23723bf9e889/a.tar.gz 45b1704e7a5dd70f4f661ba3ddc284e2872d740ab7cfa519068594187bc9802d config/checkstyle/checkstyle.xml
+gl_m210_BuildGDX https://gitlab.com/m210/BuildGDX/-/archive/f196295065b80995931d5bce4e02de1024b7dcb5/a.tar.gz 6d6bc9f5a03fa2636afef9c7f744803f60ec8f590f2a5196a04fb2eb588af99f
+gl_mmarif4u_gitnex https://gitlab.com/mmarif4u/gitnex/-/archive/e696174dc5d3b83096dc791e6b0569a0e759cc0c/a.tar.gz 3c6c3876f76d09a23f3f5cd1ef12eced5f56b8568581a85285c036d2ad4fc333
+gl_muntashir_AppManager https://gitlab.com/muntashir/AppManager/-/archive/b23bdad8ba42d2c5457d75748cb712848723873e/a.tar.gz 47ed5f5d84e2d4208977a723bfef65fc8b3b19ca4fa0493ca3d251b864c2d421
+gl_mvglasow_satstat https://gitlab.com/mvglasow/satstat/-/archive/8d5fe7bf0808aebee57b7e5bd94bf19ec809c8b3/a.tar.gz ce72c4a0a869812ceb887591f516d4a1f9263fbc092f1a8e4919edcff5f682f2
+gl_ongresinc_stackgres https://gitlab.com/ongresinc/stackgres/-/archive/d3957d5def9f49e5fd50da5d20bac560767083be/a.tar.gz f24861c6b8c622609806b9a5eb8df546791db62852ac0926b7d308c052bfbe06 stackgres-k8s/src/checks/src/main/resources/checks/checkstyle.xml stackgres-k8s/src/checks/src/main/resources/checks/pmd-ruleset.xml
+gl_openconnect_ics-openconnect https://gitlab.com/openconnect/ics-openconnect/-/archive/38925d3c79a25a765ac76a3a9157559246b2e74b/a.tar.gz e2a8e368fc87c88bb0440187a0a9c33d9d412515a4f0a012f6844147fa5f18e7
+gl_openid_conformance-suite https://gitlab.com/openid/conformance-suite/-/archive/20a8e959e9502c3a48a04c895b06f17afcf9c02e/a.tar.gz f5fce666e724db2f5eefd01aef8ac3c6c534aaa6b0a77b13219e668f32ae445a .checkstyle.xml .pmd.ruleset.xml
+gl_pdftk-java_pdftk https://gitlab.com/pdftk-java/pdftk/-/archive/d0d4a0b403bc6dceca5f2557f8b643574260e376/a.tar.gz 1173d8fd5e29d0c3e9789d840e97d650665d5090a429e70a2a8edff5720c58e2
+gl_quite_mumla https://gitlab.com/quite/mumla/-/archive/b352860188f2e0a7c0f2cc6d331c95aa782282cb/a.tar.gz 08a2d7b3e2af907a03f653e1bc2121e4c091d74780eacd017f1961ba030422fd
+gl_rafalense_plus-messenger https://gitlab.com/rafalense/plus-messenger/-/archive/b418c867fbc17cea92b89b60123d02e17369b38c/a.tar.gz 8c7b64d1ad2fea446c5c25f07b67cabb0e465bea5788f66d0bc110ffd7765a22
+gl_raidiam-conformance_open-finance_certification https://gitlab.com/raidiam-conformance/open-finance/certification/-/archive/605a9604832fcc11ef241180dc864f42b86c8533/a.tar.gz 9a123a56ebcd464e6c31ce345ae3b90cf09ca49b59b4de4039b1c31ea08eb375 .checkstyle.xml .pmd.ruleset.xml
+gl_secure-system_Insular https://gitlab.com/secure-system/Insular/-/archive/2114d511355075347682effebb09e2f8104fd11d/a.tar.gz 2670c60f57d651ab73282e6f07c8a89bbdb70379888bc9fa4586c3da71cb7a6c
+gl_sheepitrenderfarm_client https://gitlab.com/sheepitrenderfarm/client/-/archive/1f16ccaa612f59c69640c000665e2d78abfe899c/a.tar.gz ff40534aa4680403e8ba3cb201f2a8ca3423d54c52e2164e4f66f53c04168001
+gl_shrayansh8_interviewcodingpractise https://gitlab.com/shrayansh8/interviewcodingpractise/-/archive/4c5cefb3ec99c2b13922993245e515e0829fcc0d/a.tar.gz ba565a1f3600b1928dd573b6d945297033992fbb3b6891350718aaac88cb6f8d
+gl_signald_signald https://gitlab.com/signald/signald/-/archive/5fde3b677adb2169fc548ee36d87118fdc276a47/a.tar.gz 2e34db2beb562dbab4a75ae49c78346d7e7ca7ed1b4a4e9988071c9e42d158f2
+gl_sosy-lab_software_cpachecker https://gitlab.com/sosy-lab/software/cpachecker/-/archive/b2c809cbc76022a66b5a685d244c45f4054fb71d/a.tar.gz 8aa66badc3d2088e588bf66d69db1335fb433753ad9298b0091c97a434cfa80c build/checkstyle.test.xml build/checkstyle.xml
+gl_sunilpaulmathew_ashell https://gitlab.com/sunilpaulmathew/ashell/-/archive/50d9426ae3f1fc52351f6b96f8f340840184f2c6/a.tar.gz a7c4e29aa32f8f6761ba57ce1df2b88d0fd8431c1f7e619445cdc5d9c13f30b5
+gl_swordiemen_swordie-232 https://gitlab.com/swordiemen/swordie-232/-/archive/e6f8950d836a2f4e5e67532ec82ebdc4ae2e8619/a.tar.gz 4c0ae525908792adb672439b6f823a8427ab5b6bdaa73cdd919a1ba98ec64488
+gl_termapps_termoneplus https://gitlab.com/termapps/termoneplus/-/archive/a50cdad5b24d9304b819f5a93e8236bc9f919279/a.tar.gz 7e42508fdee3c402cf48384ad7b79f9580934ccb579756b3154f792cbfde75dc
+gl_tinyMediaManager_tinyMediaManager https://gitlab.com/tinyMediaManager/tinyMediaManager/-/archive/36a40b73bedfe9c465936b9f663a023b2f309bc3/a.tar.gz 2d55a78794d6dcc8c91e7faf3f424f999a243afbabd5fc8480dca69e5adf78c4
+gl_tmendes_BirthDayDroid https://gitlab.com/tmendes/BirthDayDroid/-/archive/26cf2fdb9d68b84028da9aec107f08db4c8adb54/a.tar.gz 55b376542020567f7922045c524adacbd660824c336338d34a4fcd195ef5bf71
+gl_vijai_screenrecorder https://gitlab.com/vijai/screenrecorder/-/archive/efa3a29c5bc35f5648576a1ce1eb8a7405685fc5/a.tar.gz df7adda83b52ae875a9a9ae6ad8b7d63c0b30c0477f3975645123f658da85dea
+gl_xphnx_ameixa https://gitlab.com/xphnx/ameixa/-/archive/d6312ef5057dd1718304e657d1c5e4db19f2a583/a.tar.gz 90b42aae7a5802851406985d3a228a7e782e039f6dabcee55a82261901ed309e
+gl_xynngh_YetAnotherCallBlocker https://gitlab.com/xynngh/YetAnotherCallBlocker/-/archive/4bdc8be733d6bd44c1e06158a176ca769a4d819b/a.tar.gz bebfc540eab8f004e1557f85cb68f147ae2616942c7bb4c11dd6e60c9eb61a1a
+gobblin https://archive.apache.org/dist/gobblin/apache-gobblin-0.17.0/apache-gobblin-sources-0.17.0.tgz fb1d880ab681cbd61fe05fb672226e46a61e560dabfea52a42f9024b042ea36a config/checkstyle/checkstyle.xml
+gravitino https://archive.apache.org/dist/gravitino/2.0.0/gravitino-2.0.0-src.tar.gz e95ea5f999a5137ef06cb0d1d84f3f96dedf3d6eec0bd7e4ed8cb4d4d21bf836
+groovy https://archive.apache.org/dist/groovy/4.0.27/sources/apache-groovy-src-4.0.27.zip 43eb11308363df3835efdf5790ea5ef186fec60396c3b846a2104af934b316d0 config/checkstyle/checkstyle.xml
+hadoop_common https://archive.apache.org/dist/hadoop/common/hadoop-3.5.0/hadoop-3.5.0-src.tar.gz 45328a7e5a8fb29ca8503f33e5f0269f8fbbce8824ec9127426aad6d1d9af023 hadoop-tools/hadoop-azure/src/config/checkstyle.xml hadoop-tools/hadoop-resourceestimator/src/config/checkstyle.xml
+hbase https://archive.apache.org/dist/hbase/2.6.2/hbase-2.6.2-src.tar.gz 20a0fa141348b102ab49182f7919f5c8c066db9486d82386343fca4838b692d9 hbase-checkstyle/src/main/resources/hbase/checkstyle.xml
+helix https://archive.apache.org/dist/helix/2.0.1/src/helix-2.0.1-src.zip beb7b685375fca86c6e89ec09951f73630bbdccf6ee644831c56f159be74c0b3
+hive https://archive.apache.org/dist/hive/hive-4.2.1/apache-hive-4.2.1-src.tar.gz cdf0bf8e8c9ac056d18d6bd30e90610ce5b46d94a1a82f95061e1bb6e3434471 checkstyle/checkstyle.xml iceberg/checkstyle/checkstyle.xml
+hop https://archive.apache.org/dist/hop/2.20.0/apache-hop-2.20.0-src.tar.gz adc5bb3c30a53e09c015d8726b7a52f5234f9ed949673bc1a177f33dfa14892e tools/maven/checkstyle.xml
+httpcomponents_httpclient https://archive.apache.org/dist/httpcomponents/httpclient/source/httpcomponents-client-5.7-beta1-src.tar.gz 2a268ae8d34244a68d6828d37cab9d9e9de92c5400e4547da392e2959908728b
+httpcomponents_httpcore https://archive.apache.org/dist/httpcomponents/httpcore/source/httpcomponents-core-5.5-beta4-src.tar.gz 8a9f6cfb900c60d2eb0bd36c0c33a3887a49cb3644b0b00251c704306a53518b
+hudi https://archive.apache.org/dist/hudi/1.2.1/hudi-1.2.1.src.tgz bf511862640e78d599c39902d013861b25f5049e833d48a3add82126c86a9529 style/checkstyle.xml
+iceberg https://archive.apache.org/dist/iceberg/apache-iceberg-1.9.0/apache-iceberg-1.9.0.tar.gz 4815a4252e38f94265d63733f017bac6277f3d9f7588db1c97ae8e4300211fff .baseline/checkstyle/checkstyle.xml
+ignite https://archive.apache.org/dist/ignite/3.1.0/apache-ignite-3.1.0-src.zip 0e4f6a69d24d61587d5a7297d036bd44b70b865b250c7b791d5e20eb94dd4dee check-rules/checkstyle-public-api-javadoc.xml check-rules/checkstyle-rules.xml check-rules/pmd-rules.xml
+incubator_stormcrawler https://archive.apache.org/dist/incubator/stormcrawler/stormcrawler-3.3.0/apache-stormcrawler-3.3.0-incubating-source-release.tar.gz ec6f7123ebcfdf9b756e615d693199b9b6530397bc6bfe19e652bb8e41f97a0d
+inlong https://archive.apache.org/dist/inlong/2.4.0/apache-inlong-2.4.0-src.tar.gz dae1907573a0c36503bfed13761f205f448b1ec57657169a551146824f9b6ed9
+iotdb https://archive.apache.org/dist/iotdb/2.0.12/apache-iotdb-2.0.12-source-release.zip 6b03b1486ab8ae4a0943b854baa447c23f8e965f17acfb91287231d191d87b81 checkstyle.xml integration-test/checkstyle.xml
+jackrabbit https://archive.apache.org/dist/jackrabbit/2.22.0/jackrabbit-2.22.0-src.zip c151587e91f312bcaf63a95035c38de7741e87f8a37e5d7ac103c325df190122 jackrabbit-core/checkstyle.xml
+james https://archive.apache.org/dist/james/mime4j/apache-mime4j-project-0.7.2-source-release.zip 63212a8edd7a453e1cd4b22ae65af32c78c1703c07891420201510a57505d9a5
+jena https://archive.apache.org/dist/jena/source/jena-6.4.0-source-release.zip efbf726b4ece3b403c0274d179e79ab8f6be50475ec6fc0485c94f6712cb23ca
+jmeter https://archive.apache.org/dist/jmeter/source/apache-jmeter-5.6.3_src.tgz 3d536b3decd94ee736b6b1bed08fd042e8e5a2000988e3c5af413db313a3219b config/checkstyle/checkstyle.xml
+jspwiki https://archive.apache.org/dist/jspwiki/2.12.3/source/jspwiki-builder-2.12.3-source-release.zip 87bf605c8858aaed7c1d5a2e4407cd58c9bc90663dee4141f880ad50f9d85bf7 jspwiki-war/src/main/config/dev/jspwiki-checkstyle.xml jspwiki-war/src/main/config/doc/jspwiki-checkstyle.xml
+juneau https://archive.apache.org/dist/juneau/10.0.0/apache-juneau-10.0.0-src.zip e7209257e5d2047cf0d187efd902addd52cb04657bbb306a9e63c4e738a55bad
+kafka https://archive.apache.org/dist/kafka/3.9.1/kafka-3.9.1-src.tgz a211d3585303188b436d4acd1d73aeab8ec3ce9fe4d47005646d60663baa37de checkstyle/checkstyle.xml
+karaf https://archive.apache.org/dist/karaf/4.4.7/apache-karaf-4.4.7-src.tar.gz b508d5913eae1f5e5eb5c763dee6390f3f87c59763834bc7d4010f1303cb2c98
+knox https://archive.apache.org/dist/knox/3.0.0/knox-3.0.0-src.zip 4c50eae08d43e6ce459e05ccedd1ac248fff0779677dadca93c907fa1d1cab37 pom.xml build-tools/src/main/resources/build-tools/checkstyle/checker.xml build-tools/src/main/resources/build-tools/pmd/pmd-ruleset.xml
+kylin https://archive.apache.org/dist/kylin/apache-kylin-5.0.5/apache-kylin-5.0.5-source-release.zip 3e8125845a3d9938630147623563541eca0a825eab10cdf5e7f079f2f0c45a1a dev-support/checkstyle-apache.xml
+linkis https://archive.apache.org/dist/linkis/1.8.0/apache-linkis-1.8.0-src.tar.gz 84a70585b9066b47c74542908bac818c99fe7a9bcc3f1a53dd014bfbae630824
+logging_log4j https://archive.apache.org/dist/logging/log4j/3.0.0-beta3/apache-log4j-3.0.0-beta3-src.zip f7e6ff7a2284350d76520f272faf1d914e9e59d6886c1c6754d6cd0b3e055411
+lucene_java https://archive.apache.org/dist/lucene/java/10.1.0/lucene-10.1.0-src.tgz 9fc6287bd913422aab1ad5b9617c9be0b92cbf7e227a16c1430ef448a86464f7
+lucene_solr https://archive.apache.org/dist/lucene/solr/8.11.4/solr-8.11.4-src.tgz f6c84612074cdb018efd2464434e8a2155cc7e5ab2690d38e3121650745424fd
+mahout https://archive.apache.org/dist/mahout/14.1/mahout-14.1-source-release.zip d29c49c78bebd11324b850fe32c7ad11359c50258dbbbffdc8adb146f5539b38 buildtools/src/main/resources/mahout-checkstyle.xml buildtools/src/main/resources/mahout-pmd-ruleset.xml
+maven-shared https://repo1.maven.org/maven2/org/apache/maven/resolver/maven-resolver/2.0.9/maven-resolver-2.0.9-source-release.zip 0bf45d3c3cb17a033d4b6c177bad41bbccb77c4b057752a828e236a61394211c
+maven_maven-3 https://archive.apache.org/dist/maven/maven-3/3.10.3/source/apache-maven-3.10.3-src.tar.gz cf71a9ef4510d09054a8e1d7f44f5d3ba75afc333554c09483882e11817cf895
+mina https://archive.apache.org/dist/mina/mina/2.2.4/apache-mina-2.2.4-src.tar.gz b46deb7808637f72f39e2b61b5dcf5fce6f0ea3b040a1e4a8f842fb029e00102
+myfaces https://archive.apache.org/dist/myfaces/source/tomahawk21-1.1.14-src.tar.gz 5d1d3b54a5357348d314f6be5256472f2fb854dc4f39caa921d82f615a5ca423
+nifi https://archive.apache.org/dist/nifi/2.4.0/nifi-2.4.0-source-release.zip c0decadb94d4b33a76da6439e6d73b3ba172e468a4744c9027031aa969a451f1 checkstyle.xml pmd-ruleset.xml
+nutch https://archive.apache.org/dist/nutch/1.20/apache-nutch-1.20-src.tar.gz 67cec1607557f64c6588ece97a3fcfe1e6bbf22fc00a48aca88f9e0a3d737902
+ofbiz https://archive.apache.org/dist/ofbiz/apache-ofbiz-18.12.19.zip b1eaa6939344c7e3e55c5dbea4f657dd0729a01c8a572370d365e4f36230be45 config/checkstyle/checkstyle.xml
+openjpa https://archive.apache.org/dist/openjpa/4.2.0/openjpa-parent-4.2.0-source-release.zip bb3134f0fe9980ebae9a5a2fd55a5c0fe722d97166d7930ac2ae92b9dbec673a pom.xml openjpa-project/checkstyle.xml
+opennlp https://archive.apache.org/dist/opennlp/opennlp-3.0.1/apache-opennlp-3.0.1-src.tar.gz c6f02e7127538487cb40476ff78c275c4c757d598695135d8bef6981fe5f3947 checkstyle.xml
+openwebbeans https://archive.apache.org/dist/openwebbeans/4.1.1/openwebbeans-4.1.1-source-release.zip e6441a598a6f4196796d4aa18f64ba410abad289e007764a84e01f0c7824ea93
+orc https://archive.apache.org/dist/orc/orc-2.1.2/orc-2.1.2.tar.gz 55451e65dea6ed42afb39fe33a88f9dcea8928dca0a0c9c23ef5545587810b4c java/checkstyle.xml
+ozone https://archive.apache.org/dist/ozone/2.2.2/ozone-2.2.2-src.tar.gz 235c8bec97bcc94d93c47b4fc7ca6ef262e67a9ceb5205b92a3345b5a7426a45 dev-support/pmd/pmd-ruleset.xml hadoop-hdds/dev-support/checkstyle/checkstyle.xml
+paimon https://archive.apache.org/dist/paimon/paimon-2.1.1/apache-paimon-2.1.1-src.tgz a0a5bbffd1dd3f2c1b05369fc6237551468a9a6135a01bf099e3ada69963e996 tools/maven/checkstyle.xml
+parquet https://archive.apache.org/dist/parquet/apache-parquet-1.15.2/apache-parquet-1.15.2.tar.gz e0476ea7fc9c39448bd0a199f85b7abaef8ad94569b259a8a7325e48a168a302
+pdfbox https://archive.apache.org/dist/pdfbox/3.0.8/pdfbox-3.0.8-src.zip 25dab2698c4ae72be76161d0cafc053680288e334b8a907b8d1738acde27f815 pdfbox-checkstyle-5.xml fontbox/fontbox-checkstyle.xml
+phoenix https://archive.apache.org/dist/phoenix/phoenix-queryserver-6.0.0/phoenix-queryserver-6.0.0-src.tar.gz 44a501badc9a0e8cdab9180984caf6f8167900b3e2a3252c635617cb92169f53
+pinot https://archive.apache.org/dist/pinot/apache-pinot-1.6.1/apache-pinot-1.6.1-src.tar.gz 45aa4aeff42603d02999d34f6391163b0829fa69664b75682397144c10c5440a config/checkstyle.xml
+plc4x https://archive.apache.org/dist/plc4x/1.4.0/apache-plc4x-code-generation-1.4.0-source-release.zip d90639111621ff9537b8bb6926a8e6d940e80f05bd75c18c7170d7eb19ae8e60
+pulsar https://archive.apache.org/dist/pulsar/pulsar-5.0.2/apache-pulsar-5.0.2-src.tar.gz 076edc25708abed2eb29a894ac9531b4b731d384384ae13212f50efa47b0ab1b buildtools/src/main/resources/pulsar/checkstyle.xml
+ranger https://archive.apache.org/dist/ranger/2.6.0/apache-ranger-2.6.0.tar.gz 015764ab31272b8380982a0083bfb33c025ecf1180b751a7b01c680c1011b648 dev-support/checkstyle.xml dev-support/ranger-pmd-ruleset.xml ranger-examples/dev-support/ranger-pmd-ruleset.xml
+ratis https://archive.apache.org/dist/ratis/3.3.1/apache-ratis-3.3.1-src.tar.gz 976bcc980f4fc8fb00669d956f955fa76396be3f3faa78499dd1480a123e4098 dev-support/checkstyle.xml
+rocketmq https://archive.apache.org/dist/rocketmq/5.5.1/rocketmq-all-5.5.1-source-release.zip 3305320cb4396cc13814bb25a4d14c23b2dbbc84f1ce256890df926535d54237 style/rmq_checkstyle.xml
+royale https://archive.apache.org/dist/royale/0.9.12/apache-royale-0.9.12-src.tar.gz 9c9f48b192e1c0b23c178c4cd73f71a0172b09ef1ac6d336b1a10f047ab0b1c2
+samza https://archive.apache.org/dist/samza/1.8.0/apache-samza-1.8.0-src.tgz 6dc4d8f9191396a575c12518daa0c086c3f9f99db5c1e81d733c686098065379 checkstyle/checkstyle.xml
+santuario_java-library https://archive.apache.org/dist/santuario/java-library/xml-security-src-1_4_6.zip 3e06d2f5e74693cbdc2950d191fec3a926540a66ec7ea047a675a0f5fcf367f0
+seatunnel https://archive.apache.org/dist/seatunnel/2.3.10/apache-seatunnel-2.3.10-src.tar.gz 334575f95f8c0b9425d67276e0a6205ca98574f2ba30ffd8339bcf818fe31adf
+sedona https://archive.apache.org/dist/sedona/1.9.1/apache-sedona-1.9.1-src.tar.gz 1e3148fe60114fafe2b7b1b4b37aeb5a5b9acd01df6dcc7c1aa7ca0993be2f32
+shardingsphere https://archive.apache.org/dist/shardingsphere/5.5.3/apache-shardingsphere-5.5.3-src.zip cfb7e3a7757ad9340b487053e9d17884255cdec824a4201054c184c0d34836e6 pom.xml src/resources/checkstyle.xml src/resources/pmd.xml
+shenyu https://archive.apache.org/dist/shenyu/2.7.2/apache-shenyu-2.7.2-src.zip 70282dff21ad789be9e3e4f5039a6a1202c1110a7a0f6f14937052af695fbe7c script/shenyu_checkstyle.xml
+shiro https://archive.apache.org/dist/shiro/3.0.2/shiro-root-3.0.2-source-release.zip 2df7edf514bea929e2cafbbb1b53fab5dc7ffa24cf6f79f21164ee7567d1a443 src/checkstyle.xml
+sis https://archive.apache.org/dist/sis/1.7/apache-sis-1.7-src.zip 55a00f9ba6defd1f366e9b2c8a5690a329384905e4dc9d79b7d68b9c5f869d67 parent/checkstyle.xml
+skywalking https://archive.apache.org/dist/skywalking/11.1.0/apache-skywalking-apm-11.1.0-src.tar.gz 809b284b36cc194943daa3a5e380f2bb39266f77d2cba8dcfa7a9f246158a876 checkStyle.xml
+solr https://archive.apache.org/dist/solr/solr/9.8.1/solr-9.8.1-src.tgz d481b398a963c4b37a5039c03402c6fc6ceaac44493b07ffca9e6f6ae3a8a98c
+sshd https://archive.apache.org/dist/mina/sshd/2.15.0/apache-sshd-2.15.0-src.tar.gz d405938c724bbac50fb47d1c80fec507b6716db0ec21f10af84e0d7d0bcc35e3 sshd-checkstyle.xml sshd-pmd-ruleset.xml
+storm https://archive.apache.org/dist/storm/apache-storm-3.2.0-src.tar.gz 7e19ffda1bcef4767e3a0178f0ba34107aa3cd03405a11ee24398892db697d7e storm-checkstyle/src/main/resources/storm/pmd-ruleset.xml storm-checkstyle/src/main/resources/storm/storm_checkstyle.xml
+stormcrawler https://archive.apache.org/dist/stormcrawler/stormcrawler-4.0.0/apache-stormcrawler-4.0.0-source-release.tar.gz 365871174446458561d57426a1c410649f4b810b3fac1e003fc9a8120a913cb3 checkstyle.xml
+streampark https://archive.apache.org/dist/streampark/2.1.7/apache-streampark-2.1.7-src.tar.gz c3cb9efeeaff0df16f2e3365e589ef617e539ef350c170304c80f5daeee7338b tools/checkstyle/checkstyle.xml
+streampipes https://archive.apache.org/dist/streampipes/0.98.0/apache-streampipes-0.98.0-source-release.zip cc03d4abb4848af75bd7c136e9c2da38ce785886571687bd45f5562678e20183 tools/maven/checkstyle.xml
+struts https://archive.apache.org/dist/struts/source/struts-2.3.16.3-src.zip 8835ba5828a5813afae90370df90cc84d27b74f77ec680291abb3eb66df02526
+synapse https://archive.apache.org/dist/synapse/3.0.2/synapse-distribution-3.0.2-src.tar.gz 4eb0e5074b763a8af587aa01415504386e1a3f40e4e957c7437cf4487119ca5b
+syncope https://archive.apache.org/dist/syncope/4.2.0/syncope-4.2.0-source-release.zip db3189397841cc69ead73ec8f4558502bc1e9928bbbb74ac5d1f702e7c0a4fc6 src/main/resources/org/apache/syncope/checkstyle.xml
+tez https://archive.apache.org/dist/tez/0.10.5/apache-tez-0.10.5-src.tar.gz d2e215b1c60d243dbaa589113dcab8631120e0d8d27f830a84f6952a8f672570 tez-build-tools/src/main/resources/checkstyle/checkstyle.xml
+tika https://archive.apache.org/dist/tika/3.1.0/tika-3.1.0-src.zip d9088491cdd7908c804d5de8fe2cc2eaec579b23007851a4277abcc50149653d tika-parent/checkstyle.xml
+tinkerpop https://archive.apache.org/dist/tinkerpop/4.0.0-beta.4/apache-tinkerpop-4.0.0-beta.4-src.zip ec11b7076ab572da9ea6761e0fa89181d458efacbf7f5fcbfe64c7b3e5554544
+tomcat_tomcat-10 https://archive.apache.org/dist/tomcat/tomcat-10/v10.1.63/src/apache-tomcat-10.1.63-src.tar.gz 8702e531503ab5bdce3cb156ccf4fee5768972d5c4961ab3172d9f33668b4373 res/checkstyle/checkstyle.xml res/checkstyle/jakarta-checkstyle.xml
+tomcat_tomcat-11 https://archive.apache.org/dist/tomcat/tomcat-11/v11.0.30/src/apache-tomcat-11.0.30-src.tar.gz 205da47e01f8c1bd8e20f38d714c3cb0959ce79bd93d4faf33da92e8d5e91dac res/checkstyle/checkstyle.xml res/checkstyle/jakarta-checkstyle.xml
+tomee https://archive.apache.org/dist/tomee/tomee-11.0.0-M2/tomee-project-11.0.0-M2-source-release.zip 2b5bd867c3891fc575c5e4bd9602366a8c60956ff1a10d883642eecbd0f0b0c1 pom.xml src/main/style/checkstyle.xml src/main/style/pmd/openejb-basic.xml
+turbine https://archive.apache.org/dist/turbine/turbine-7.0/source/turbine-7.0-source.tar.gz f9f9a4af1af69b42aa3bdb236d51719de80d1e103960fb8b2b306c128228b8d9 conf/turbine-checkstyle.xml
+uima https://archive.apache.org/dist/uima/uimaj-2.3.1-source-release.zip 648e22f5fc62a69337c3bee386d114070bf34c85b7e20e80e250838a46112130
+unomi https://archive.apache.org/dist/unomi/4.0.0/unomi-4.0.0-src.zip c2fbc55b2cff2f1ec5090a6f087b23d3bc5bd1d5de8fe9aaf25e454654a720a7 pom.xml config/checkstyle-javadoc.xml
+velocity_engine https://archive.apache.org/dist/velocity/engine/2.5/velocity-engine-parent-2.5-source-release.zip cce5f3c2d631ea4c982de3934f200c8282c5add90ef8b4d763a64cbfc44ba2fa
+wicket https://archive.apache.org/dist/wicket/10.5.0/apache-wicket-10.5.0.tar.gz ce1ec5ceea8c2c4a9487f91bbc4183f1343199cf423a740ed5e1183a6d122ae4
+ws_wss4j https://archive.apache.org/dist/ws/wss4j/4.0.3/wss4j-4.0.3-source-release.zip bb674d3e86f74e417d4c14e9a6bda4786671feb72fa491b38a45ce4481419213 build-tools/wss4j-checkstyle.xml build-tools/wss4j-pmd-ruleset.xml
+xmlgraphics_batik https://archive.apache.org/dist/xmlgraphics/batik/source/batik-src-1.20.tar.gz 95d46a238ecbbe8abe1c2957b0bdf09bf7d60cb844fa23dec0cf7b35525bfd53
+xmlgraphics_fop https://archive.apache.org/dist/xmlgraphics/fop/source/fop-2.12-src.tar.gz 5511adf985e53ed8c0a3dff0b9d7777e0a3ae3fd75376554a2a31d3aca308190 fop-core/src/tools/resources/checkstyle/checkstyle.xml
+zeppelin https://archive.apache.org/dist/zeppelin/zeppelin-0.12.0/zeppelin-0.12.0.tgz ce6da7104ee9859ff37fb2e971a9b0366926f7757379757702137efe626a36b0 build-tools/src/main/resources/zeppelin/checkstyle.xml
+zookeeper https://archive.apache.org/dist/zookeeper/zookeeper-3.9.3/apache-zookeeper-3.9.3.tar.gz 8bf0b9f872b3c0a6e64f8bc55ffb44cbff6e2712f6467ee5164ca6847466b31b checkstyle-simple.xml checkstyle-strict.xml
