@@ -99,7 +99,8 @@ impl<'a> Visitor<'a> {
     }
 
     fn check_name(&mut self, name: TokenSyntax<'a>) {
-        if self.declarations.contains(name.text().trim_matches('`')) {
+        let text = name.text().trim_matches('`');
+        if text != "_" && self.declarations.contains(text) {
             self.found.push(name.start_position());
         }
     }
@@ -147,6 +148,15 @@ mod tests {
             "variable_shadowing",
             "{ignore_parameters: false}",
             "func f(a: Int) {\n  var a = a\n  let ↓a = a\n}",
+        );
+    }
+
+    #[test]
+    fn ignores_unnamed_parameters() {
+        assert_marked(
+            "variable_shadowing",
+            "{ignore_parameters: false}",
+            "func f(_: Int, b: Int) {\n  func g(_: Int, ↓b: Int) { }\n}",
         );
     }
 }

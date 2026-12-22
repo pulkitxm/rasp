@@ -5,9 +5,10 @@ use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::lint::scopes::{is_declared_around, is_local_name};
 use crate::syntax::{
-    ClosureExprSyntax, DeclReferenceExprSyntax, FunctionCallExprSyntax, Keyword,
-    MemberAccessExprSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxVisitor, TokenKind,
-    TokenSyntax, VisitorContinueKind, walk,
+    ClosureExprSyntax, DeclReferenceExprSyntax, ExtensionDeclSyntax, FunctionCallExprSyntax,
+    IdentifierTypeSyntax, Keyword, MemberAccessExprSyntax, OptionalTypeSyntax, Syntax,
+    SyntaxCollection, SyntaxKind, SyntaxVisitor, TokenKind, TokenSyntax, TypeSyntax,
+    VisitorContinueKind, walk,
 };
 
 pub const RULE: Rule = Rule::warning("redundant_self", check).opt_in();
@@ -44,7 +45,7 @@ struct Finder<'a> {
     keeps_in_initializers: bool,
     checks_only_closures: bool,
     declarations: Declarations<'a>,
-    types: Vec<SyntaxKind>,
+    types: Vec<Syntax<'a>>,
     closures: Vec<bool>,
     initializers: usize,
     found: Vec<MemberAccessExprSyntax<'a>>,
@@ -54,7 +55,7 @@ impl<'a> SyntaxVisitor<'a> for Finder<'a> {
     fn visit(&mut self, node: Syntax<'a>) -> VisitorContinueKind {
         self.declarations.enter(node);
         if is_type(node) {
-            self.types.push(node.kind());
+            self.types.push(node);
         } else if let Some(closure) = node.as_::<ClosureExprSyntax<'_>>() {
             self.closures
                 .push(captures_self(closure) || is_called(closure));
@@ -91,6 +92,16 @@ impl Finder<'_> {
             && name != "init"
             && self.is_implicit_here()
             && !self.declarations.contains(name.trim_matches('`'))
+            && !self.is_unwrapped_optional()
+    }
+
+    fn is_unwrapped_optional(&self) -> bool {
+        self.declarations.contains("self")
+            && self.types.last().is_some_and(|type_| {
+                type_
+                    .as_::<ExtensionDeclSyntax<'_>>()
+                    .is_some_and(|extension| is_optional(extension.extended_type()))
+            })
     }
 
     fn is_implicit_here(&self) -> bool {
@@ -98,7 +109,7 @@ impl Finder<'_> {
             return false;
         }
         let is_in_value_type = matches!(
-            self.types.last(),
+            self.types.last().map(|type_| type_.kind()),
             Some(SyntaxKind::EnumDecl | SyntaxKind::StructDecl)
         );
         match self.closures.last() {
@@ -118,6 +129,13 @@ fn is_type(node: Syntax<'_>) -> bool {
             | SyntaxKind::ProtocolDecl
             | SyntaxKind::StructDecl
     )
+}
+
+fn is_optional(type_: TypeSyntax<'_>) -> bool {
+    type_.is::<OptionalTypeSyntax<'_>>()
+        || type_
+            .as_::<IdentifierTypeSyntax<'_>>()
+            .is_some_and(|type_| type_.name().text() == "Optional")
 }
 
 fn captures_self(closure: ClosureExprSyntax<'_>) -> bool {
@@ -154,7 +172,17 @@ fn is_reserved(name: TokenSyntax<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::lint::marked::assert_marked;
     use crate::lint::testing::fixed;
+
+    #[test]
+    fn keeps_self_for_members_of_an_optional() {
+        assert_marked(
+            "redundant_self",
+            "{only_in_closures: false}",
+            "extension A? {\n  func f() {\n    guard let self else { return }\n    self.b()\n  }\n}",
+        );
+    }
 
     #[test]
     fn keeps_what_needs_self() {
