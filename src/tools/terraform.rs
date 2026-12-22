@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::managed::{Archive, Asset, Tool};
@@ -123,6 +124,61 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         _ = formatted.pop();
     }
     Ok(formatted)
+}
+
+const BATCH: usize = 256;
+
+pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
+    files.par_chunks(BATCH).flat_map(format_batch).collect()
+}
+
+fn format_batch(files: &[(&Path, &str)]) -> Vec<Result<String>> {
+    let mut formatted = format_together(files).unwrap_or_default();
+    formatted.resize(files.len(), None);
+    files
+        .par_iter()
+        .zip(formatted)
+        .map(|((path, text), formatted)| formatted.map_or_else(|| format(path, text), Ok))
+        .collect()
+}
+
+fn format_together(files: &[(&Path, &str)]) -> Result<Vec<Option<String>>> {
+    if files.len() == 1 {
+        return Ok(Vec::new());
+    }
+    let dir = tempfile::tempdir()?;
+    let target = |index: usize| dir.path().join(format!("{index}.tf"));
+    for (index, (_, text)) in files.iter().enumerate() {
+        std::fs::write(target(index), text)?;
+    }
+    let output = run_tool(
+        &TERRAFORM,
+        &["fmt", "-no-color", "-list=false", "."].map(str::to_owned),
+        None,
+        Some(dir.path()),
+        crate::child::Limits::per_file(files.len()),
+    )?;
+    let reason = String::from_utf8_lossy(&output.stderr);
+    let broken: Vec<usize> = reason.lines().filter_map(broken_file).collect();
+    if !output.status.success() && broken.is_empty() {
+        bail!("{reason}");
+    }
+    (0..files.len())
+        .map(|index| {
+            (!broken.contains(&index))
+                .then(|| std::fs::read_to_string(target(index)))
+                .transpose()
+                .map_err(Into::into)
+        })
+        .collect()
+}
+
+fn broken_file(line: &str) -> Option<usize> {
+    let (name, _) = line
+        .trim_start()
+        .strip_prefix("on ")?
+        .split_once(".tf line ")?;
+    name.parse().ok()
 }
 
 #[derive(Deserialize)]
