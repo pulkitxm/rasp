@@ -658,3 +658,248 @@ while a; do ssh a b; done
 2095 2:79-2:84 warning
 2095 3:1-3:78 info
 2095 3:39-3:47 warning
+=== tests in subshells|case.sh|2233,2234,2235
+if ([ a ]); then b; elif ([ a ] && ! test b); then c; else ([[ d ]]); fi
+while a; do ([ b ]); done; for x in y; do ([ a ]); done; if ([ a ]) && b; then c; fi
+([ a ] || [ b ]) && c; (! [ a ]); ([ a ]; [ b ]) || c; ( { [ a ]; } ); f() ([ a ])
+(a); ([ a ] && b) || c; ([ a ] | [ b ]); (time [ a ]); (x=1 [ a ]); (\[ a ]); if ([ a ]) > b; then c; fi
+---
+2233 1:4-1:11 style
+2233 1:26-1:45 style
+2233 1:60-1:69 style
+2233 2:13-2:20 style
+2234 2:43-2:50 style
+2234 2:61-2:68 style
+2235 3:1-3:17 style
+2235 3:24-3:33 style
+2235 3:35-3:49 style
+2235 3:56-3:70 style
+2235 3:76-3:83 style
+2234 4:82-4:89 style
+=== inverted commands and set -e|case.sh|2251
+#!/bin/sh -e
+! a; if ! b; then ! c; elif ! d; e; then f; fi; g && ! h; ! i || j; ! k &
+f() { ! a; b; if c; then ! d; fi; { ! e; }; ! f; }
+(! a; b); (! c); { ! d; } && e; f || { ! g; }; case x in y) ! h; i;; esac; x=$(! j; k); { ! l; } | m
+select x in y; do ! a; done; for x in y; do ! a; done && b; for x in y; do ! c; done
+! last
+---
+2251 2:1-2:2 info
+2251 2:19-2:20 info
+2251 2:29-2:30 info
+2251 3:7-3:8 info
+2251 3:26-3:27 info
+2251 3:37-3:38 info
+2251 4:2-4:3 info
+2251 4:40-4:41 info
+2251 4:91-4:92 info
+2251 5:76-5:77 info
+=== inverted commands without set -e|case.sh|2251
+! a; b
+---
+=== going back to the directory before|case.sh|2103
+cd a; b; cd ..; c; cd -
+if a; then cd b || c; cd ..; else cd b; cd ../..; cd -; fi; f() { cd a; b; cd .. && c; }
+(cd a; b; cd ".."); while a; do command cd b; cd - > c; done; select x in y; do cd a; cd ..; done
+case x in y) cd a; cd ..;; esac; { cd ..; cd -; }
+---
+2103 1:10-1:15 info
+2103 2:51-2:55 info
+2103 3:11-3:18 info
+2103 3:47-3:55 info
+=== going back when errors stop the script|case.sh|2103
+set -e; cd a; b; cd ..
+---
+=== streams with more than one redirect|case.sh|2259,2260,2261,2327,2328
+a >x >y; a >x 2>y; a >x 2>&1 >y; a &>x 2>>y; a <x <<<y; a >x <y; a 3>x 3<y; a <> x <y; a {x}>y >z >w
+a <<E <<"F G" 
+E
+F G
+a >x | b; a >&2 | b; a >x |& b; a 2>x | b; a >x 2>&1 | b; a > >(b) | c; { a; } &>x | b
+a | b <x; a | b <<E; a | { b; } <<<x; a | b < <(c); a | b <&3; a | b >x; a <&$x | b >&$y 2>z
+E
+[ a > b ] | c
+---
+2261 1:3-1:4 error
+2261 1:6-1:7 error
+2261 1:37-1:38 error
+2261 1:41-1:43 error
+2261 1:48-1:49 error
+2261 1:51-1:54 error
+2261 1:69-1:70 error
+2261 1:73-1:74 error
+2261 2:5-2:6 error
+2261 2:9-2:14 error
+2260 5:3-5:4 error
+2260 5:81-5:82 error
+2259 6:7-6:8 error
+2259 6:19-6:20 error
+2259 6:33-6:36 error
+2261 6:85-6:87 error
+2261 6:91-6:92 error
+=== substitutions with the output elsewhere|case.sh|2259,2260,2261,2327,2328
+x=$(a > b); x=`a | b >> c 2>&1`; x=$(a >&2); x=$( { a; } 1> b); "$(> a)"; x=$(a 3>&2 > b)
+x=$(a 1>&2); x=$(a &> b); x=$(a > b; c); x=$(a > b && c); x=$(a > b | c); x=$(a 3>&1 > b); x=$(! a > b); x=$(time a > b); x=$(a 2> b); x=$(f() { a; } > b)
+---
+2327 1:3-1:11 warning
+2328 1:7-1:10 error
+2327 1:15-1:32 warning
+2328 1:22-1:26 error
+2327 1:36-1:44 warning
+2328 1:40-1:43 error
+2327 1:48-1:63 warning
+2328 1:58-1:62 error
+2327 1:66-1:72 warning
+2328 1:68-1:71 error
+2327 1:77-1:90 warning
+2328 1:86-1:89 error
+2260 2:65-2:66 error
+2327 2:138-2:155 warning
+2328 2:151-2:154 error
+=== tests that always give the same result|case.sh|2157,2161,2331,2332,2333
+[ -n a ]; [ -z "$x b" ]; [ -n "$x" ]; [ -n "" ]; [ x ]; [ "x$y" ]; [ $x/a*b ]; [ $x=y ]; [ "$x=y" ]; [ *.c ]; [ $'a' ]
+[[ -n "$:$x" ]]; [[ ! ( a$x && 1 ) ]]; while [ 1 ]; do a; done; [ ! "1" -a b$x ]; test a$x; [ -n {a,b} ]; [ -n x{a ]; [ 1 > 2 ]
+---
+2157 1:6-1:7 error
+2157 1:19-1:21 error
+2157 1:60-1:61 error
+2157 1:72-1:74 error
+2157 1:95-1:97 error
+2157 1:105-1:107 error
+2157 1:113-1:117 error
+2157 2:8-2:9 error
+2157 2:25-2:26 error
+2161 2:32-2:33 style
+2161 2:48-2:49 style
+2161 2:69-2:72 style
+2157 2:76-2:77 error
+2157 2:112-2:113 error
+=== tests that cannot both hold|case.sh|2157,2161,2331,2332,2333
+[ "$x" = a ] && b && [ c = "$x" ] && [ "$x" = d ]; [[ $x == a && $x == b ]]; [ "$x" -eq 1 -a "$x" -eq 2 -a c ]
+[ "$x" = a ] && [ "$x" == b ]; [ "$x" = a ] && [ "$x" = "$y" ]; [ "$x" = a ] || [ "$x" = b ]; [ "$x" = a* ] && [ "$x" = b ]; [ "$x" = a ] && [ $x = b ]; [ "$x" -eq a ] && [ "$x" -eq b ]
+---
+2333 1:19-1:21 warning
+2333 1:35-1:37 warning
+2333 1:63-1:65 warning
+2333 1:91-1:93 warning
+=== parentheses in calculations|case.sh|2321,2322,2323
+x[$((1))]=2; x[(1)]=$(( (a) )); (( ((1 + 2)) * 3 )); (( (((1))) )); for ((x=1; (x < 2); ((x++)) + 1)); do a; done
+echo ${x[((1))]} ${x:((1)):2} $[ (1) ] $(( (1) + 1 )) ${x[$((1))]}; let x=$((1)); x[$((1))+0]=2
+declare -A y; y[$((1))]=2; y[(1)]=2; declare x[$((1))]=2
+---
+2321 1:3-1:9 style
+2323 1:16-1:19 style
+2323 1:25-1:28 style
+2322 1:37-1:44 style
+2323 1:57-1:64 style
+2322 1:58-1:63 style
+2322 1:59-1:62 style
+2323 1:80-1:87 style
+2322 1:90-1:95 style
+2321 3:48-3:54 style
+=== arguments of find and xargs|case.sh|2146,2150,2156,2227,2267
+find . -name a -o -iname "$b" -print; find . \( -name a -o -name b \) -print; find . -name a -print -o -name b -print; find . -name a -o -prune
+find . -exec 'a b' \;; find . -exec "$x" {} \;; find . -exec "$x" +; find . -exec {} \; 
+find . -exec sh -e -c 'a {}' \;; find . -exec sh -c 'a "$1"' _ {} \;; find . -execdir a bash -c "{}" \; 
+find . -exec a {} > {}.b \;; find . -exec a {} \; > b; find > a . -name b
+a | xargs -0 -n1 -i{} b {}; xargs -i b -x; xargs -I i a -i; xargs --null -i a; xargs -i
+---
+2146 1:31-1:37 warning
+2150 2:8-2:13 warning
+2150 2:56-2:61 warning
+2156 3:23-3:29 warning
+2156 3:97-3:101 warning
+2227 4:19-4:25 warning
+2227 4:61-4:64 warning
+2267 5:18-5:22 info
+2267 5:35-5:37 info
+=== formats without a place for the arguments|case.sh|2182,2232,2264,2265,2266,2293
+printf 'a\n' b; printf 'a%%' $b; printf 'a %s' b; printf "a$x" b; printf a* b; printf 'a%(x)T' b; printf 'a%'; printf -v x -- 'a' b
+---
+2182 1:8-1:13 error
+2182 1:24-1:29 error
+2182 1:127-1:130 error
+=== shell names after sudo|case.sh|2182,2232,2264,2265,2266,2293
+sudo cd a; sudo -u a -- export x=y > z; doas -n source a; sudo -i cd a; sudo -u cd a; sudo echo a; sudo A=b cd c; sudo - read x
+---
+2232 1:1-1:10 warning
+2232 1:12-1:39 warning
+2232 1:41-1:57 warning
+2232 1:115-1:128 warning
+=== functions that call themselves|case.sh|2182,2232,2264,2265,2266,2293
+f() { f "$@"; }; cd() { \cd a; }; f() { a | f && b; }; f() { a; f; }; f() { command f; }; f() { [ a ] && f; }; f() ( f; ); f() { if f; then a; fi; }; f() { ! f; }
+---
+2264 1:7-1:8 error
+2264 1:26-1:28 error
+2264 1:45-1:46 error
+2264 1:118-1:119 error
+=== tests in pipes and in the background|case.sh|2182,2232,2264,2265,2266,2293
+[ a ] & b && test c & [ a ] | b; a | [[ b ]] | c; [ a ] |& b; { [ a ]; } | b; ([ a ]) & x=1 [ a ] | b
+---
+2265 1:7-1:8 error
+2265 1:21-1:22 error
+2266 1:29-1:30 warning
+2266 1:36-1:37 warning
+2266 1:46-1:47 warning
+=== quoted lists for eval|case.sh|2182,2232,2264,2265,2266,2293
+eval "${x[@]@Q}" a ${@@Q}; eval "${x[*]@Q}" "${x@Q}" "${x[@]}"; a "${x[@]@Q}"
+---
+2293 1:7-1:16 style
+2293 1:20-1:26 style
+=== translated text that names a variable|case.sh|2099,2256,2187,2002,2230,2237
+x=1; echo $"x" $"y" a$"x" $"x y" "$x"; read y; [[ -v z ]]; echo $"z"; w=1 a $"w"
+---
+2256 1:11-1:15 warning
+2256 1:16-1:20 warning
+2256 1:22-1:26 warning
+2256 1:65-1:69 warning
+=== a script for ash|case.sh|2099,2256,2187,2002,2230,2237
+#!/usr/bin/env ash
+a
+---
+2187 1:1-1:19 warning
+=== a script for ash with a directive|case.sh|2099,2256,2187,2002,2230,2237
+#!/bin/ash
+# shellcheck shell=dash
+a
+---
+=== checks that are off|case.sh|2099,2256,2187,2002,2230,2237
+which a; cat a | b; ! [ -z "$x" ]
+---
+=== checks that a directive turns on|case.sh|2099,2256,2187,2002,2230,2237
+#!/bin/bash
+# shellcheck enable=all
+which a; command which a; cat a | b; cat "$x" | b; cat $x | b; cat a b | c; cat -n a | b; a | cat b; ! [ -z "$x" ]; ! [ "$x" ]; [ ! -z "$x" ]
+---
+2230 3:1-3:6 info
+2002 3:31-3:32 style
+2002 3:42-3:46 style
+2237 3:102-3:103 style
+=== one check that a directive turns on|case.sh|2099,2256,2187,2002,2230,2237
+#!/bin/bash
+# shellcheck enable=deprecate-which
+which a; cat a | b; ! [ -z "$x" ]
+---
+2230 3:1-3:6 info
+=== sums with spaces|case.sh|2099,2256
+i=i + 1; i=$i "*" 2; i=2 -; i=1 +2; x=1 i=1 + 2; export i=1 + 2
+---
+2099 1:5-1:6 warning
+2099 1:15-1:18 warning
+2099 1:26-1:27 warning
+=== one test written as several commands|case.sh|2107,2109
+if [ a = b && -n "$c" ] || [ d || ! e && f ]; then g; fi
+[ a ] && [ b ]; test a && b; [[ a && b ]]
+---
+2107 1:12-1:14 error
+2109 1:32-1:34 error
+2107 1:39-1:41 error
+=== old tests for a file|case.sh|2331,2332
+[ -a x ]; [[ ! -a x && -a y ]]; [ ! -a x ]; [ a -a b ]; [ ! -o b ]
+---
+2331 1:3-1:5 style
+2331 1:16-1:18 style
+2331 1:24-1:26 style
+2332 1:35-1:36 error
+2331 1:37-1:39 style
+2332 1:59-1:60 error
