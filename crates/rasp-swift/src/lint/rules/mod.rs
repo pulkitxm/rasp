@@ -4,6 +4,7 @@ mod ids;
 mod implicit_optional_initialization;
 mod line_length;
 mod private_over_fileprivate;
+mod redundant_discardable_let;
 mod redundant_void_return;
 mod syntactic_sugar;
 mod trailing_whitespace;
@@ -68,6 +69,7 @@ pub static RULES: &[Rule] = &[
     implicit_optional_initialization::RULE,
     line_length::RULE,
     private_over_fileprivate::RULE,
+    redundant_discardable_let::RULE,
     redundant_void_return::RULE,
     syntactic_sugar::RULE,
     trailing_whitespace::RULE,
