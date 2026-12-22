@@ -33,6 +33,7 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -130,6 +131,20 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+#[derive(Debug)]
+pub(crate) struct FixFailure {
+    tool: &'static str,
+    reason: String,
+}
+
+impl std::fmt::Display for FixFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} could not fix its files: {}", self.tool, self.reason)
+    }
+}
+
+impl std::error::Error for FixFailure {}
 
 #[derive(Debug)]
 struct Crashed(String);
@@ -704,7 +719,7 @@ fn run_linter(
     Ok(found.into())
 }
 
-type Fixer = fn(&Path, &[PathBuf]) -> Result<usize>;
+type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Result<usize>;
 
 struct Requirement {
     name: &'static str,
@@ -836,39 +851,48 @@ fn write_fixes(
     Ok(())
 }
 
-fn run_fixers(root: &Path, files: &[PathBuf], online: bool) -> Result<(usize, Vec<String>)> {
-    let of = |engine: Linter| -> Vec<PathBuf> {
+fn run_fixers(
+    root: &Path,
+    files: &[PathBuf],
+    online: bool,
+    unfixed: &mut Vec<EngineFailure>,
+) -> (usize, Vec<String>) {
+    let sources = |fixer: Linter| -> Vec<PathBuf> {
         files
             .iter()
-            .filter(|file| linter(file) == Some(engine))
+            .filter(|file| linter(file) == Some(fixer))
             .cloned()
             .collect()
     };
-    let (mut fixed, refused) = kotlin::fix(root, &of(Linter::Ktlint))?;
-    #[cfg(feature = "sql")]
-    {
-        let queries = of(Linter::Sqruff);
-        if !queries.is_empty() {
-            fixed += sql::fix(root, &queries)?;
-        }
-    }
-    let crates = of(Linter::Clippy);
-    if !crates.is_empty() {
-        fixed += rust::fix(root, &crates, online)?;
-    }
-    let fixers: [(Linter, Fixer); 4] = [
-        (Linter::Swiftlint, swift::fix),
-        (Linter::Dart, dart::fix),
-        (Linter::Mago, php::fix),
-        (Linter::Rubocop, ruby::fix),
+    let refused = RefCell::new(Vec::new());
+    let fixers: &[(Linter, Fixer<'_>)] = &[
+        #[cfg(feature = "sql")]
+        (Linter::Sqruff, &sql::fix),
+        (Linter::Clippy, &|root, files| {
+            rust::fix(root, files, online)
+        }),
+        (Linter::Swiftlint, &swift::fix),
+        (Linter::Ktlint, &|root, files| {
+            let (fixed, kept) = kotlin::fix(root, files)?;
+            refused.borrow_mut().extend(kept);
+            Ok(fixed)
+        }),
+        (Linter::Dart, &dart::fix),
+        (Linter::Mago, &php::fix),
+        (Linter::Rubocop, &ruby::fix),
     ];
-    for (fixer, run) in fixers {
-        let sources = of(fixer);
-        if !sources.is_empty() {
-            fixed += run(root, &sources)?;
+    let mut fixed = 0;
+    for &(fixer, run) in fixers {
+        let sources = sources(fixer);
+        if sources.is_empty() {
+            continue;
+        }
+        match run(root, &sources) {
+            Ok(count) => fixed += count,
+            Err(error) => unfixed.push((fixer, error)),
         }
     }
-    Ok((fixed, refused))
+    (fixed, refused.into_inner())
 }
 
 pub(crate) fn lint(
@@ -882,8 +906,9 @@ pub(crate) fn lint(
     let files = &in_scope(root, files.to_vec())?;
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
+    let mut unfixed = Vec::new();
     let refused = if fix {
-        let (fixed, refused) = run_fixers(root, files, options.online)?;
+        let (fixed, refused) = run_fixers(root, files, options.online, &mut unfixed);
         outcome.files_fixed += fixed;
         refused
     } else {
@@ -902,6 +927,20 @@ pub(crate) fn lint(
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
         }
+    }
+    for (linter, error) in unfixed {
+        if failures.iter().any(|(failed, _)| *failed == linter) {
+            continue;
+        }
+        let error = if error.is::<managed::NotInstalled>() {
+            error
+        } else {
+            anyhow::Error::new(FixFailure {
+                tool: linter.tool(),
+                reason: format!("{error:#}"),
+            })
+        };
+        failures.push((linter, error));
     }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
@@ -1094,6 +1133,18 @@ pub(crate) fn detect(root: &Path) -> Vec<&'static str> {
     found
 }
 
+fn suggest_audit(root: &Path, out: &mut impl std::io::Write) -> Result<()> {
+    if let Ok(web) = crate::config::load(root, None).map(|loaded| loaded.config.audit.web)
+        && web.dir.is_none()
+        && web.urls.is_empty()
+        && web.urls_from.is_empty()
+        && let Some(text) = crate::audit::suggest::suggestion(root)
+    {
+        write!(out, "{text}")?;
+    }
+    Ok(())
+}
+
 pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     let found = detect(root);
     let mut out = std::io::stdout().lock();
@@ -1102,6 +1153,7 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
             out,
             "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow"
         )?;
+        suggest_audit(root, &mut out)?;
         crate::footer::say("Looked for ecosystems");
         return Ok(ExitCode::SUCCESS);
     }
@@ -1125,6 +1177,7 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
             )?;
         }
     }
+    suggest_audit(root, &mut out)?;
     Ok(ExitCode::SUCCESS)
 }
 
