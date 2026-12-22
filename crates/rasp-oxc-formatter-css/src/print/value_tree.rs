@@ -244,6 +244,13 @@ fn has_only_known_comments(source: &str, tokens: &[Token]) -> bool {
                         .into_iter()
                         .chain(tokens[i + 1..].iter().find(|token| token.kind != TokenKind::Space))
                         .any(|token| token.kind == TokenKind::Comment);
+                let ends_the_value = depth == 0
+                    && after.is_none()
+                    && before.is_some_and(|token| token.kind != TokenKind::Comma)
+                    && tokens.iter().any(|token| token.kind == TokenKind::Comma);
+                if ends_the_value && comment.starts_with("/*") && !comment.contains(['\\', '\n']) {
+                    continue;
+                }
                 if depth == 0
                     || is_in_a_run
                     || !is_first && !is_last

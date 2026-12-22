@@ -362,3 +362,12 @@ $m: map.merge((a: 1 /* b */, c: 2), (d /* e */, f));
 ",
     );
 }
+
+#[test]
+fn a_comment_at_the_end_of_a_list_does_not_keep_the_list_on_one_line() {
+    check(
+        "a.css",
+        "a { font-family: Arial,Helvetica,sans-serif/*{b}*/; transition: a 1px, b(c, d) /* e */ !important; }
+",
+    );
+}
