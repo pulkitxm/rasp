@@ -8,6 +8,8 @@ use crate::parse::{Parsed, parse};
 use crate::rewriter::Corrector;
 use crate::source::{Range, RubyStr, Source};
 
+const MAX_VERIFIED_SIZE: usize = 64 * 1024;
+
 #[derive(Debug, PartialEq)]
 pub enum Tree<'t> {
     Node(Kind, Vec<Self>),
@@ -68,6 +70,68 @@ impl<'a> Reparse<'a> {
         range: Range<'a>,
         fix: impl FnOnce(&mut Corrector<'a>),
     ) -> bool {
+        let scope = cx.root.and_then(|root| innermost_scope(root, range));
+        self.is_scope_equivalent(cx, scope, fix)
+    }
+
+    pub fn verified(
+        &mut self,
+        cx: &Cx<'a>,
+        items: &[Range<'a>],
+        fix: fn(&mut Corrector<'a>, Range<'a>),
+    ) -> Vec<Range<'a>> {
+        let mut groups: Vec<(Option<Node<'a>>, Vec<Range<'a>>)> = Vec::new();
+        for &item in items {
+            let scope = cx.root.and_then(|root| innermost_scope(root, item));
+            let id = scope.map(Node::id);
+            match groups
+                .iter_mut()
+                .find(|(other, _)| other.map(Node::id) == id)
+            {
+                Some((_, group)) => group.push(item),
+                None => groups.push((scope, vec![item])),
+            }
+        }
+        let mut verified = Vec::new();
+        for (scope, group) in groups {
+            let size = scope.map_or_else(|| cx.src.raw.char_len(), |scope| scope.range().size());
+            if size > MAX_VERIFIED_SIZE {
+                verified.extend(group);
+            } else {
+                self.verify_group(cx, scope, &group, fix, &mut verified);
+            }
+        }
+        verified
+    }
+
+    fn verify_group(
+        &mut self,
+        cx: &Cx<'a>,
+        scope: Option<Node<'a>>,
+        group: &[Range<'a>],
+        fix: fn(&mut Corrector<'a>, Range<'a>),
+        verified: &mut Vec<Range<'a>>,
+    ) {
+        let is_equivalent = self.is_scope_equivalent(cx, scope, |corrector| {
+            for &item in group {
+                fix(corrector, item);
+            }
+        });
+        if is_equivalent {
+            verified.extend(group);
+        } else if group.len() > 1 {
+            let (first, second) = group.split_at(group.len() / 2);
+            self.verify_group(cx, scope, first, fix, verified);
+            self.verify_group(cx, scope, second, fix, verified);
+        }
+    }
+
+    fn is_scope_equivalent(
+        &mut self,
+        cx: &Cx<'a>,
+        scope: Option<Node<'a>>,
+        fix: impl FnOnce(&mut Corrector<'a>),
+    ) -> bool {
         let Some(root) = cx.root else {
             return false;
         };
@@ -77,7 +141,6 @@ impl<'a> Reparse<'a> {
             return false;
         }
         let corrected = corrector.process();
-        let scope = innermost_scope(root, range);
         let (original, corrected) = match scope {
             Some(scope) => (
                 scope.source(),

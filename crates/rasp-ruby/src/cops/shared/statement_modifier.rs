@@ -47,7 +47,8 @@ fn is_fitting_as_modifier<'a>(cx: &Cx<'a>, node: Node<'a>) -> bool {
     line_length(cx, &line) + parentheses <= signed(max)
 }
 
-fn is_space_inside_parentheses(cx: &Cx<'_>) -> bool {
+#[must_use]
+pub fn is_space_inside_parentheses(cx: &Cx<'_>) -> bool {
     let cop = "Layout/SpaceInsideParens";
     cx.all.cop_enabled(cop)
         && matches!(
