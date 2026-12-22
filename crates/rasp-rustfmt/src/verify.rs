@@ -1,3 +1,7 @@
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use crate::config::{Config, FloatLiteralTrailingZero, HexLiteralCase, StyleEdition};
 use crate::syntax::lexer::{FrontmatterAllowed, LiteralKind, TokenKind, strip_shebang, tokenize};
 use crate::syntax::session::{Edition, current_edition};
 
@@ -11,22 +15,239 @@ use Node::{Group, Leaf};
 
 struct Source<'a> {
     nodes: Vec<Node<'a>>,
-    comments: Vec<String>,
+    comments: Vec<&'a str>,
 }
 
-pub(crate) fn changed_token(before: &str, after: &str) -> Option<String> {
-    let after = &after.replace("\r\n", "\n");
+#[derive(Clone, Copy)]
+struct Allowed {
+    strings: bool,
+    floats: bool,
+    hex_case: bool,
+    comments: bool,
+    comment_code: bool,
+    doc_attributes: bool,
+    wildcards: bool,
+    impl_items: bool,
+    loop_semicolons: bool,
+}
+
+impl Allowed {
+    fn new(config: &Config) -> Self {
+        Self {
+            strings: config.format_strings(),
+            floats: config.float_literal_trailing_zero() != FloatLiteralTrailingZero::Preserve,
+            hex_case: config.hex_literal_case() != HexLiteralCase::Preserve,
+            comments: config.wrap_comments()
+                || config.normalize_comments()
+                || config.normalize_doc_attributes()
+                || config.format_code_in_doc_comments(),
+            comment_code: config.format_code_in_doc_comments(),
+            doc_attributes: config.normalize_doc_attributes(),
+            wildcards: config.condense_wildcard_suffixes(),
+            impl_items: config.reorder_impl_items(),
+            loop_semicolons: config.style_edition() >= StyleEdition::Edition2027,
+        }
+    }
+}
+
+pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Option<String> {
+    let allowed = Allowed::new(config);
+    let before = &canonical_literals(before, allowed);
+    let after = after.replace("\r\n", "\n");
+    let after = &canonical_literals(&after, allowed);
     let (Some(mut before), Some(mut after)) = (read(before), read(after)) else {
         return Some("unbalanced delimiters".to_owned());
     };
-    before.comments.sort_unstable();
-    after.comments.sort_unstable();
+    for source in [&mut before, &mut after] {
+        if allowed.doc_attributes {
+            source.nodes =
+                take_doc_attributes(std::mem::take(&mut source.nodes), &mut source.comments);
+        }
+        if allowed.wildcards || allowed.impl_items || allowed.loop_semicolons {
+            loosen(&mut source.nodes, allowed);
+        }
+    }
+    let mut before_comments = comment_parts(&before.comments, allowed);
+    let mut after_comments = comment_parts(&after.comments, allowed);
+    if allowed.comments {
+        keep_missing(&mut before_comments, &after_comments, allowed);
+        after_comments.clear();
+    }
     let mut before_tokens = Vec::new();
     let mut after_tokens = Vec::new();
     flatten(&normalize(before.nodes, Place::Other), &mut before_tokens);
     flatten(&normalize(after.nodes, Place::Other), &mut after_tokens);
     first_difference(&before_tokens, &after_tokens)
-        .or_else(|| first_difference(&before.comments, &after.comments))
+        .or_else(|| first_difference(&before_comments, &after_comments))
+}
+
+fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
+    if !(allowed.strings || allowed.floats || allowed.hex_case) {
+        return Cow::Borrowed(text);
+    }
+    let shebang = strip_shebang(text).unwrap_or(0);
+    let (first, mut rest) = text.split_at_checked(shebang).unwrap_or(("", text));
+    let mut out = first.to_owned();
+    for token in tokenize(rest, FrontmatterAllowed::Yes) {
+        let (literal, tail) = rest
+            .split_at_checked(token.len as usize)
+            .unwrap_or((rest, ""));
+        rest = tail;
+        match token.kind {
+            TokenKind::Literal {
+                kind:
+                    LiteralKind::Str { .. } | LiteralKind::ByteStr { .. } | LiteralKind::CStr { .. },
+                ..
+            } if allowed.strings => out.extend(string_lines(literal).map(|line| {
+                line.strip_suffix("\\\n")
+                    .or_else(|| line.strip_suffix('\\'))
+                    .unwrap_or(line)
+            })),
+            TokenKind::Literal {
+                kind: LiteralKind::Float { .. } | LiteralKind::Int { .. },
+                ..
+            } if allowed.floats && is_float(literal) => push_float(literal, &mut out),
+            TokenKind::Literal {
+                kind: LiteralKind::Int { .. },
+                ..
+            } if allowed.hex_case && literal.starts_with("0x") => {
+                out.push_str(&literal.to_ascii_lowercase());
+            }
+            _ => out.push_str(literal),
+        }
+    }
+    Cow::Owned(out)
+}
+
+fn is_float(literal: &str) -> bool {
+    !literal.starts_with("0x")
+        && (literal.contains(['.', 'e', 'E'])
+            || literal.ends_with("f32")
+            || literal.ends_with("f64"))
+}
+
+fn push_float(literal: &str, out: &mut String) {
+    let end = literal
+        .find(|c: char| !c.is_ascii_digit() && c != '_')
+        .unwrap_or(literal.len());
+    let (whole, rest) = literal.split_at_checked(end).unwrap_or((literal, ""));
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    let suffix = rest.trim_start_matches(['0', '_']);
+    let is_zero = !suffix.starts_with(|c: char| c.is_ascii_digit());
+    out.push_str(whole);
+    out.push('.');
+    out.push_str(if is_zero { suffix } else { rest });
+}
+
+fn keep_missing(before: &mut Vec<String>, after: &[String], allowed: Allowed) {
+    let mut known: HashMap<&str, usize> = HashMap::new();
+    for word in after {
+        *known.entry(word).or_default() += 1;
+    }
+    before.retain(|word| match known.get_mut(word.as_str()) {
+        Some(0) | None => true,
+        Some(count) => {
+            *count -= usize::from(!allowed.comment_code);
+            false
+        }
+    });
+}
+
+fn comment_parts(comments: &[&str], allowed: Allowed) -> Vec<String> {
+    let mut parts: Vec<String> = if allowed.comments {
+        comments
+            .iter()
+            .flat_map(|text| words(&text.replace("\\n", " ")).collect::<Vec<_>>())
+            .collect()
+    } else {
+        comments
+            .iter()
+            .flat_map(|text| comment_lines(text))
+            .collect()
+    };
+    parts.sort_unstable();
+    parts
+}
+
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+}
+
+fn take_doc_attributes<'a>(nodes: Vec<Node<'a>>, comments: &mut Vec<&'a str>) -> Vec<Node<'a>> {
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        match node {
+            Group("[", inner)
+                if matches!(inner.as_slice(), [Leaf("doc"), Leaf("="), Leaf(_), ..])
+                    && inner.iter().all(|node| matches!(node, Leaf(_)))
+                    && matches!(out.as_slice(), [.., Leaf("#")] | [.., Leaf("#"), Leaf("!")]) =>
+            {
+                while matches!(out.last(), Some(Leaf("#" | "!"))) {
+                    _ = out.pop();
+                }
+                comments.extend(inner.iter().skip(2).filter_map(|node| match node {
+                    Leaf(text) => Some(text.trim_start_matches('r')),
+                    Group(..) => None,
+                }));
+            }
+            Group(open, inner) => out.push(Group(open, take_doc_attributes(inner, comments))),
+            Leaf(_) => out.push(node),
+        }
+    }
+    out
+}
+
+fn loosen(nodes: &mut [Node<'_>], allowed: Allowed) {
+    let mut holds_items = false;
+    let mut is_loop = false;
+    let mut nodes = nodes.iter_mut().peekable();
+    while let Some(node) = nodes.next() {
+        match node {
+            Leaf("impl" | "trait") => holds_items = true,
+            Leaf(";" | "fn") => holds_items = false,
+            Leaf("for" | "while" | "loop") => is_loop = true,
+            Leaf(_) => {}
+            Group(open, inner) => {
+                loosen(inner, allowed);
+                let is_argument = is_one_of(nodes.peek().map(|node| &**node), &[">", ","]);
+                if *open == "(" && allowed.wildcards {
+                    condense_wildcards(inner);
+                }
+                if *open == "{" && !is_argument {
+                    if holds_items && allowed.impl_items {
+                        sort_impl_items(inner);
+                    }
+                    if is_loop && allowed.loop_semicolons && inner.last() == Some(&Leaf(";")) {
+                        _ = inner.pop();
+                    }
+                    holds_items = false;
+                    is_loop = false;
+                }
+            }
+        }
+    }
+}
+
+fn condense_wildcards(nodes: &mut Vec<Node<'_>>) {
+    let kept = nodes
+        .iter()
+        .rposition(|node| !matches!(node, Leaf("_" | "," | ".")))
+        .map_or(0, |last| last + 1);
+    if nodes.iter().skip(kept).any(|node| *node != Leaf(",")) {
+        nodes.truncate(kept);
+        nodes.push(Leaf(".."));
+    }
+}
+
+fn sort_impl_items(nodes: &mut Vec<Node<'_>>) {
+    let mut items: Vec<Vec<Node<'_>>> = nodes
+        .split_inclusive(|node| matches!(node, Leaf(";") | Group("{", _)))
+        .map(<[Node<'_>]>::to_vec)
+        .collect();
+    items.sort_by_cached_key(|item| format!("{item:?}"));
+    *nodes = items.concat();
 }
 
 fn first_difference<T: AsRef<str> + PartialEq>(before: &[T], after: &[T]) -> Option<String> {
@@ -70,7 +291,7 @@ fn read(text: &str) -> Option<Source<'_>> {
             TokenKind::Eof => break,
             TokenKind::Whitespace => {}
             TokenKind::LineComment { .. } | TokenKind::BlockComment { .. } => {
-                comments.extend(comment_lines(text));
+                comments.push(text);
             }
             TokenKind::OpenParen | TokenKind::OpenBrace | TokenKind::OpenBracket => {
                 stack.push((text, Vec::new()));
@@ -203,7 +424,11 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                     && !is_leaf(next, "|")
                     || has_arms
                         && (matches!(previous, Some(Group("{", _)))
-                            || matches!(out.as_slice(), [.., Leaf("#"), Group("[", _)])) =>
+                            || matches!(
+                                out.as_slice(),
+                                [.., Leaf("#"), Group("[", _)]
+                                    | [.., Leaf("#"), Leaf("!"), Group("[", _)]
+                            )) =>
             {
                 pipes += 1;
             }
@@ -268,9 +493,10 @@ fn next_ends_field(next: Option<&Node<'_>>) -> bool {
 
 fn shorten_field(out: &mut Vec<Node<'_>>, ends: bool) {
     if ends
-        && let [.., first, Leaf(":"), second] = out.as_slice()
+        && let [before @ .., first, Leaf(":"), second] = out.as_slice()
         && first == second
         && is_word(first)
+        && matches!(before.last(), None | Some(Leaf(",") | Group("[", _)))
     {
         out.truncate(out.len() - 2);
     }
@@ -514,10 +740,6 @@ fn expand_item<'a>(nodes: &[Node<'a>], run: &mut Vec<Vec<Node<'a>>>) {
     if let [Leaf("use"), tree @ ..] = item {
         let mut path = prefix;
         path.push(Leaf("use"));
-        let tree = match tree {
-            [Leaf("::"), tree @ ..] if current_edition() == Edition::Edition2015 => tree,
-            _ => tree,
-        };
         expand_tree(path, tree, run);
     } else {
         run.push(prefix.into_iter().chain(item.iter().cloned()).collect());
@@ -525,7 +747,9 @@ fn expand_item<'a>(nodes: &[Node<'a>], run: &mut Vec<Vec<Node<'a>>>) {
 }
 
 fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec<Node<'a>>>) {
+    let is_root = path.last() == Some(&Leaf("use")) && current_edition() == Edition::Edition2015;
     match tree {
+        [Leaf("::"), tree @ ..] if is_root => expand_tree(path, tree, run),
         [segments @ .., Group("{", trees)] => {
             path.extend(segments.iter().cloned());
             for tree in trees.split(|node| *node == Leaf(",")) {
@@ -537,6 +761,16 @@ fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec
         [segments @ .., name, Leaf("as"), alias] if name == alias => {
             path.extend(segments.iter().cloned());
             path.push(name.clone());
+            run.push(path);
+        }
+        [segments @ .., Leaf("::"), Leaf("self"), Leaf("as"), alias] => {
+            path.extend(segments.iter().cloned());
+            path.extend([Leaf("as"), alias.clone()]);
+            run.push(path);
+        }
+        [Leaf("self"), Leaf("as"), alias] if path.last() == Some(&Leaf("::")) => {
+            _ = path.pop();
+            path.extend([Leaf("as"), alias.clone()]);
             run.push(path);
         }
         [

@@ -5,6 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
+use semver::{Op, Version as Semver, VersionReq};
 use serde::Deserialize;
 
 use crate::Channel;
@@ -14,6 +15,8 @@ pub(crate) use crate::config::options::{
     IndentStyle, ListTactic, MatchArmLeadingPipe, NewlineStyle, SeparatorPlace, SeparatorTactic,
     StyleEdition, TypeDensity, Verbosity, Version, WidthHeuristics,
 };
+
+const VERSION: Semver = Semver::new(1, 11, 0);
 
 macro_rules! create_config {
     (
@@ -133,17 +136,17 @@ create_config! {
     disable_all_formatting: bool = false, Stable;
     error_on_line_overflow: bool = false, Nightly;
     error_on_unformatted: bool = false, Nightly;
+    format_generated_files: bool = true, Nightly;
+    generated_marker_line_search_limit: usize = 5, Nightly;
+    required_version: String = String::new(), Nightly;
+    ignore: Vec<PathBuf> = Vec::new(), Nightly;
     = width_heuristics: WidthHeuristics,
     version: Version,
-    format_generated_files: bool,
-    generated_marker_line_search_limit: usize,
     color: Color,
-    required_version: String,
     unstable_features: bool,
     skip_children: bool,
     hide_parse_errors: bool,
     show_parse_errors: bool,
-    ignore: Vec<PathBuf>,
     verbose: Verbosity,
     emit_mode: EmitMode,
     make_backup: bool,
@@ -211,6 +214,9 @@ impl Config {
         if config.style_edition == StyleEdition::Edition2027 && channel == Channel::Stable {
             config.style_edition = default_style;
         }
+        if config.explicit.contains("required_version") {
+            check_version(&config.required_version())?;
+        }
         config.set_widths();
         if config.explicit.contains("merge_imports")
             && !config.explicit.contains("imports_granularity")
@@ -227,6 +233,10 @@ impl Config {
             config.fn_params_layout = config.fn_args_layout();
         }
         Ok(config)
+    }
+
+    pub fn ignored(&self) -> Vec<PathBuf> {
+        self.ignore()
     }
 
     pub(crate) fn channel(&self) -> Channel {
@@ -282,6 +292,22 @@ impl Config {
             single_line_let_else_max_width
         );
     }
+}
+
+fn check_version(required: &str) -> Result<(), String> {
+    let mut requirement = VersionReq::parse(required)
+        .map_err(|error| format!("option `required_version`: {error}"))?;
+    for (label, comparator) in required.split(',').zip(&mut requirement.comparators) {
+        if !label.starts_with('^') && comparator.op == Op::Caret {
+            comparator.op = Op::Exact;
+        }
+    }
+    if requirement.matches(&VERSION) {
+        return Ok(());
+    }
+    Err(format!(
+        "option `required_version` asks for rustfmt {required}, and this is rustfmt {VERSION}"
+    ))
 }
 
 fn find(dir: &Path) -> io::Result<Option<PathBuf>> {

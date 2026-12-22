@@ -113,7 +113,9 @@ impl Parser {
         } else if self.is_lit_bad_ident() {
             return self.expected("identifier");
         } else {
-            let begin = self.parse_literal_maybe_minus()?;
+            let begin = self
+                .parse_literal_maybe_minus()
+                .or_else(|_| self.expected("pattern"))?;
             match self.parse_range_end() {
                 Some(end) => self.parse_pat_range_begin_with(begin, end)?,
                 None => PatKind::Expr(begin),

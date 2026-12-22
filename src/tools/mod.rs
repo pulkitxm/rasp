@@ -191,7 +191,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if ruby::is_ruby(name) && ruby::available() {
         return Some(Formatter::Rubocop);
     }
-    if rust::is_rust(name) && rust::can_format() {
+    if rust::is_rust(name) {
         return Some(Formatter::Rustfmt);
     }
     if dart::is_dart(name) && dart::available() {
@@ -826,7 +826,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("swift", "swift-format from your Swift toolchain"),
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
-    ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
+    ("rust", "cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),

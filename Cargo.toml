@@ -60,6 +60,7 @@ dialoguer = { version = "0.12", default-features = false }
 grep-searcher = "0.1.18"
 rasp-grep = { version = "=0.1.5", path = "crates/rasp-grep" }
 ignore = "0.4"
+rasp-rustfmt = { version = "=0.1.5", path = "crates/rasp-rustfmt" }
 indicatif = "0.18"
 memchr = "2.8"
 mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }

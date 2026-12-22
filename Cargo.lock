@@ -4458,6 +4458,7 @@ dependencies = [
  "rasp-oxc-formatter-yaml",
  "rasp-oxc-linter",
  "rasp-oxlint",
+ "rasp-rustfmt",
  "rayon",
  "regex",
  "regex-syntax",
@@ -4789,7 +4790,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-rustfmt"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "bitflags 2.13.2",
  "itertools 0.15.0",
@@ -4797,6 +4798,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "rustc-literal-escaper",
+ "semver",
  "serde",
  "thin-vec",
  "toml 1.2.3+spec-1.1.0",

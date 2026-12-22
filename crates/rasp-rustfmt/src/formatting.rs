@@ -3,7 +3,6 @@ use std::cmp::min;
 use std::fmt;
 use std::rc::Rc;
 
-use crate::Channel;
 use crate::bug;
 use crate::comment::{CharClasses, FullCodeCharKind, LineClasses};
 use crate::config::{Config, NewlineStyle};
@@ -132,26 +131,36 @@ pub fn format(text: &str, config: &Config) -> Result<String, Error> {
 
 fn format_checked(text: &str, config: &Config) -> Result<String, Error> {
     let formatted = format_pass(text, config)?;
-    if formatted == text || config.channel() == Channel::Nightly {
+    if formatted == text {
         return Ok(formatted);
     }
-    changed_token(SnippetProvider::new(text).entire_snippet(), &formatted).map_or(
-        Ok(formatted),
-        |token| {
-            let token: String = token
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .take(80)
-                .collect();
-            Err(format!("formatting would change the meaning of the code at `{token}`").into())
-        },
+    changed_token(
+        SnippetProvider::new(text).entire_snippet(),
+        &formatted,
+        config,
     )
+    .map_or(Ok(formatted), |token| {
+        let token: String = token
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(80)
+            .collect();
+        Err(format!("formatting would change the meaning of the code at `{token}`").into())
+    })
 }
 
 fn format_pass(text: &str, config: &Config) -> Result<String, Error> {
     if config.disable_all_formatting() {
+        return Ok(text.to_owned());
+    }
+    if !config.format_generated_files()
+        && text
+            .lines()
+            .take(config.generated_marker_line_search_limit())
+            .any(|line| line.contains("@generated"))
+    {
         return Ok(text.to_owned());
     }
     bug::start(text.len());
