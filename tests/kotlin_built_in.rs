@@ -85,3 +85,80 @@ fn a_syntax_error_is_reported_with_its_position() {
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("Not a valid Kotlin file"), "{text}");
 }
+
+const LOOPS_WITHOUT_BODIES: &str = r#"class Drain {
+    var count = 1; get() = field
+
+    fun run(queue: java.util.Queue<Int>) {
+        while (queue.poll() != null); set(0)
+        while (queue.poll() != null); set(count) { it }
+        for (i in 1..2); set(1)
+        if (queue.isEmpty()); set(2)
+    }
+
+    val sql = """
+        begin;
+        set role admin;
+        var a = 1;
+            private set
+        var b = 1; private set
+    """
+    val text = "a; ${count.let { if (it > 1) "b; private set" else "c" }}"; private set
+}
+"#;
+
+const LOOPS_FORMATTED: &str = r#"class Drain {
+    var count = 1
+        get() = field
+
+    fun run(queue: java.util.Queue<Int>) {
+        while (queue.poll() != null);
+        set(0)
+        while (queue.poll() != null);
+        set(count) { it }
+        for (i in 1..2);
+        set(1)
+        if (queue.isEmpty()) ;
+        set(2)
+    }
+
+    val sql = """
+        begin;
+        set role admin;
+        var a = 1;
+            private set
+        var b = 1; private set
+    """
+    val text = "a; ${count.let { if (it > 1) "b; private set" else "c" }}"
+        private set
+}
+"#;
+
+const LOOPS_IN_A_SCRIPT: &str = "fun set(i: Int) {}\nval y = 2;\nset(0)\nwhile (y > 2); set(0)\n";
+
+const SCRIPT_FORMATTED: &str = "fun set(i: Int) {}\nval y = 2;\nset(0)\nwhile (y > 2);\nset(0)\n";
+
+const EMPTY_ELSE: &str =
+    "fun run(a: Boolean) {\n    if (a) set(1) else; set(0)\n    val  b = 1\n}\n";
+
+#[test]
+fn semicolons_of_empty_loops_and_of_text_stay() {
+    let files = [
+        ("Drain.kt", LOOPS_WITHOUT_BODIES, LOOPS_FORMATTED),
+        ("drain.main.kts", LOOPS_IN_A_SCRIPT, SCRIPT_FORMATTED),
+        ("Else.kt", EMPTY_ELSE, EMPTY_ELSE),
+    ];
+    for args in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+        let (_dir, root) = project(&files.map(|(name, source, _)| (name, source)));
+        for run in 1..=2 {
+            let (_, text) = rasp(&root, args);
+            for (name, _, expected) in files {
+                assert_eq!(
+                    read(&root, name),
+                    expected,
+                    "{name} after run {run} of rasp {args:?}\n{text}"
+                );
+            }
+        }
+    }
+}
