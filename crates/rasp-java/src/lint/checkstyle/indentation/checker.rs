@@ -1,7 +1,7 @@
 use super::levels::{Levels, Steps};
 use crate::ast::{Data, Id};
 use crate::lint::{File, Finding};
-use crate::token::{Token, TokenKind};
+use crate::token::{Keyword, Token, TokenKind};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -197,8 +197,15 @@ impl<'a, 's> Checker<'a, 's> {
         self.found.extend(lines.into_values());
     }
 
+    pub fn before_semicolon(&self, end: u32) -> u32 {
+        self.file
+            .previous(end)
+            .filter(|token| token.kind == TokenKind::Semicolon)
+            .map_or(end, |token| token.start)
+    }
+
     fn top_line(&mut self, id: Id) {
-        let end = self.end(id);
+        let end = self.before_semicolon(self.end(id));
         let mut start = self.start(id);
         if let Data::Package { annotations, .. } = self.file.data(id) {
             for id in annotations {
@@ -317,7 +324,7 @@ impl<'a, 's> Checker<'a, 's> {
     fn quotes(&self, index: usize, begin: u32) -> Option<Token> {
         let token = self.file.lexed.tokens.get(index.checked_sub(1)?)?;
         let is_open = token.kind == TokenKind::TextBlock && token.end > begin;
-        is_open.then_some(Token {
+        is_open.then(|| Token {
             start: token.end - 3,
             ..*token
         })
@@ -353,6 +360,11 @@ impl<'a, 's> Checker<'a, 's> {
                 self.report(token.start, &level.to_string());
             }
         }
+    }
+
+    pub fn is_reference_to_new(&self, token: &Token) -> bool {
+        let before = self.file.previous(token.start).map(|token| token.kind);
+        token.kind == TokenKind::Keyword(Keyword::New) && before == Some(TokenKind::DoubleColon)
     }
 
     pub fn token_in(&self, start: u32, end: u32, kind: TokenKind) -> Option<u32> {

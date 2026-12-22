@@ -132,9 +132,13 @@ impl Checker<'_, '_> {
         kept[..first].fill(false);
         let mut head = first;
         let mut group = None;
-        for id in annotations {
+        let follows_type_parameters = |id: &Id| {
+            let before = self.file.previous(self.start(*id));
+            before.is_some_and(|token| self.file.token_text(token) == ">")
+        };
+        for id in annotations.iter().filter(|id| !follows_type_parameters(id)) {
             let from = group.unwrap_or(self.start(*id));
-            let end = self.end(*id);
+            let end = self.annotation_end(*id);
             let next = self.next_token(end);
             let last = self.file.previous(end).map_or(end, |token| token.start);
             let joined = self.line(next) == self.line(last)
@@ -208,9 +212,18 @@ impl Checker<'_, '_> {
         }
     }
 
+    fn annotation_end(&self, id: Id) -> u32 {
+        let end = self.end(id);
+        let last = self.file.previous(end);
+        last.filter(|last| last.kind == TokenKind::Identifier && self.is_first(last.start))
+            .and_then(|last| self.file.previous(last.start))
+            .filter(|before| before.kind == TokenKind::Dot)
+            .map_or(end, |dot| dot.end)
+    }
+
     pub fn annotation(&mut self, id: Id, wrap: i32) {
         let start = self.start(id);
-        let end = self.end(id);
+        let end = self.annotation_end(id);
         let Data::Annotation { args, .. } = self.file.data(id) else {
             return;
         };
@@ -377,8 +390,9 @@ impl Checker<'_, '_> {
                 TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
             ) || (class.kind == ClassKind::Record && token.kind == TokenKind::Identifier)
         });
-        if bare {
-            keyword.map_or(start, |token| self.next_token(token.end))
+        let name = keyword.map_or(start, |token| self.next_token(token.end));
+        if bare && self.line(name) == self.line(start) {
+            name
         } else {
             start
         }
@@ -402,12 +416,42 @@ impl Checker<'_, '_> {
         let header = close.unwrap_or(end);
         let tokens = self.wrap_tokens(id, method.modifiers, header);
         let mut skip = self.brace_marks(from, header);
-        if !method.constructor {
+        let class = self.file.parent(id).map(|class| self.file.data(class));
+        let is_element =
+            matches!(class, Some(Data::Class(class)) if class.kind == ClassKind::Annotation);
+        if !method.constructor && !is_element {
             skip.extend(open.map(|open| (open, open + 1)));
         }
         self.wrapped_tokens(base, &tokens, &merged(skip), self.by.wrap);
         if let (Some(open), Some(close), Some(_)) = (open, close, method.body) {
-            self.close_paren(open, close, levels);
+            let column = self.column(open);
+            let is_block = self.is_first(open)
+                && self.is_first(close)
+                && column == self.column(close)
+                && (!method.constructor || column >= levels.min() + self.by.wrap);
+            if !is_block {
+                self.exact_first(open, levels);
+            }
+            let levels = levels.clone().with(column + 1);
+            let levels = if self.is_first(open) {
+                levels.with(column)
+            } else {
+                levels
+            };
+            self.exact_first(close, &levels);
+        }
+        if let Some(close) = close {
+            let brackets = self
+                .file
+                .tokens(close + 1, end)
+                .iter()
+                .take_while(|token| {
+                    matches!(token.kind, TokenKind::LeftBracket | TokenKind::RightBracket)
+                })
+                .last();
+            if let Some(last) = brackets {
+                self.wrapped_from(base, close, last.end, &[], self.by.wrap);
+            }
         }
         if let Some(last) = method.throws.last() {
             self.wrapped_from(
@@ -420,7 +464,7 @@ impl Checker<'_, '_> {
         }
         self.declared_annotations(&method.params);
         if let Some(value) = method.default_value {
-            let parent = self.parent(self.start(value), levels);
+            let parent = self.parent(start, levels);
             self.nested(value, &parent, Place::Result { switches: true });
         }
         if let Some(body) = method.body {
@@ -530,7 +574,12 @@ impl Checker<'_, '_> {
         } else {
             self.wrap_tokens(id, variable.modifiers, end)
         };
-        self.wrapped_tokens(self.line_column(start), &tokens, &skip, self.by.wrap);
+        let base = self.line_column(start);
+        let (news, tokens): (Vec<_>, Vec<_>) = tokens
+            .into_iter()
+            .partition(|token| self.is_reference_to_new(token));
+        self.wrapped_tokens(base, &news, &skip, 0);
+        self.wrapped_tokens(base, &tokens, &skip, self.by.wrap);
         if let Some(init) = variable.init {
             let parent = self.parent(name, levels);
             self.nested(init, &parent, Place::Result { switches: true });

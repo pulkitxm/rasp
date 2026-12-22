@@ -4,6 +4,7 @@ use crate::lint::pmd::dataflow::{Dataflow, is_read};
 use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree::{self, Role};
+use crate::lint::pmd::typing::is_lombok_val;
 use crate::lint::pmd::{File, Violation};
 use std::cell::OnceCell;
 
@@ -13,15 +14,6 @@ const PARAMETER: Kind = ("MethodArgumentCouldBeFinal", 3);
 pub fn is_used(file: &File<'_>, variable: Id) -> bool {
     let usages = file.types().usages(variable);
     usages.iter().any(|usage| is_read(file, *usage))
-}
-
-fn is_lombok_val(file: &File<'_>, variable: &Variable<'_>) -> bool {
-    variable.ty.is_some_and(|ty| {
-        tree::simple_name(file, ty) == Some("val")
-            && file
-                .types()
-                .is_exactly(file.types().type_of(ty), "lombok.val")
-    })
 }
 
 pub fn is_final_local(file: &File<'_>, variable: &Variable<'_>) -> bool {
@@ -135,13 +127,5 @@ pub fn parameters(_: &mut Options<'_>) -> Check {
 }
 
 pub fn is_inferred(file: &File<'_>, variable: Id) -> bool {
-    let Some(ty) = tree::variable(file, variable).map(|variable| variable.ty) else {
-        return false;
-    };
-    let types = file.types();
-    ty.is_none_or(|ty| {
-        let is_lombok = |name| types.is_exactly(types.type_of(ty), name);
-        matches!(tree::simple_name(file, ty), Some("val" | "var"))
-            && (is_lombok("lombok.val") || is_lombok("lombok.var"))
-    })
+    tree::variable(file, variable).is_some_and(|variable| variable.ty.is_none())
 }

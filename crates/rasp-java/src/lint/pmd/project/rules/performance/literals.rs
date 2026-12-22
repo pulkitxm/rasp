@@ -1,4 +1,4 @@
-use super::support::{builder_arguments, call_on, is_concatenation, string_literal};
+use super::support::{builder_arguments, call_on, is_builder, is_concatenation, string_literal};
 use crate::ast::{Data, Id};
 use crate::lint::checkstyle::project::Options;
 use crate::lint::pmd::expressions::{accessed, constructor_call};
@@ -101,12 +101,8 @@ pub fn consecutive(options: &mut Options<'_>) -> Check {
 }
 
 fn check(file: &File<'_>, most: usize, found: &mut Vec<Violation>) {
-    let types = file.types();
     for (id, variable) in tree::variables(file) {
-        if variable.enum_constant
-            || !types.is_a(id, "java.lang.StringBuffer")
-                && !types.is_a(id, "java.lang.StringBuilder")
-        {
+        if variable.enum_constant || !is_builder(file, id) {
             continue;
         }
         let mut counter = Counter {

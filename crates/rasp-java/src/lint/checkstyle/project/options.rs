@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::super::tree::Kind;
+use super::filters::Files;
 use super::modules::Reader;
 use super::pattern::Pattern;
 
@@ -9,6 +10,7 @@ pub struct Options<'m> {
     used: BTreeSet<&'static str>,
     wrong: Vec<String>,
     reader: Option<Reader>,
+    files: Files<'m>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -26,11 +28,16 @@ impl Kinds {
 
 impl<'m> Options<'m> {
     pub fn new(properties: &'m [(String, String)]) -> Self {
+        Self::with_files(properties, &|_| None)
+    }
+
+    pub fn with_files(properties: &'m [(String, String)], files: Files<'m>) -> Self {
         Self {
             properties,
             used: BTreeSet::new(),
             wrong: Vec::new(),
             reader: None,
+            files,
         }
     }
 
@@ -49,6 +56,19 @@ impl<'m> Options<'m> {
 
     pub fn text(&mut self, name: &'static str, default: &'static str) -> &'m str {
         self.given(name).unwrap_or(default)
+    }
+
+    pub fn file(&mut self, name: &'static str) -> Option<String> {
+        let path = self.given(name)?;
+        let text = self.read(path);
+        if text.is_none() {
+            self.refuse(name);
+        }
+        text
+    }
+
+    pub fn read(&self, path: &str) -> Option<String> {
+        (self.files)(path)
     }
 
     pub fn flag(&mut self, name: &'static str, default: bool) -> bool {
@@ -96,6 +116,19 @@ impl<'m> Options<'m> {
     pub fn pattern(&mut self, name: &'static str, default: &'static str) -> Pattern {
         let text = self.text(name, default);
         self.compile(name, text)
+    }
+
+    pub fn pattern_with(
+        &mut self,
+        name: &'static str,
+        default: &'static str,
+        flags: &str,
+    ) -> Pattern {
+        let text = self.text(name, default);
+        Pattern::with(text, flags).unwrap_or_else(|| {
+            self.refuse(name);
+            Pattern::default()
+        })
     }
 
     pub fn optional_pattern(&mut self, name: &'static str) -> Option<Pattern> {

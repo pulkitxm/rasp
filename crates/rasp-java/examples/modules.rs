@@ -23,9 +23,15 @@ fn main() {
         }
     };
     let mut out = std::io::stdout().lock();
-    for path in files {
+    let firsts = config.firsts(files.iter().map(String::as_str));
+    for (path, is_first) in files.iter().zip(firsts) {
         let bytes = std::fs::read(path).unwrap_or_default();
-        let found = config.check(path, &String::from_utf8_lossy(&bytes));
+        let text = String::from_utf8_lossy(&bytes);
+        let found = if is_first {
+            config.check_first(path, &text)
+        } else {
+            config.check(path, &text)
+        };
         for one in found.unwrap_or_default() {
             let column = one.column.unwrap_or(0);
             _ = writeln!(out, "{path}\t{}\t{column}\t{}", one.line, one.rule);

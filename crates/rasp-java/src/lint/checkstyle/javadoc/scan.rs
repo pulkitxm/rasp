@@ -727,9 +727,16 @@ impl<'s> Scanner<'s> {
             match c {
                 '*' if rest.starts_with('}') => return Err(self.end),
                 '*' if rest.starts_with(['\n', '\r']) => {
+                    let start = self.at;
+                    let next = rest.trim_start_matches(is_blank);
+                    let star = self.end - next.len();
                     self.at += 1;
                     self.gap()?;
-                    return Err(self.at);
+                    return Err(match self.at == self.end {
+                        true if next.is_empty() => start,
+                        true => star,
+                        false => self.at,
+                    });
                 }
                 '"' => {
                     let length = rest.find('"').ok_or(self.end)?;

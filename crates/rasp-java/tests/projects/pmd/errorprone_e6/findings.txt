@@ -1,0 +1,2 @@
+Old.java 87 1 87 7 ImplicitSwitchFallThrough 3
+Old.java 93 1 93 7 ImplicitSwitchFallThrough 3

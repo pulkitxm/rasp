@@ -107,12 +107,12 @@ impl Search<'_, '_> {
                 initializers: Some(elements),
                 ..
             } => self.first(elements, values, depth),
-            Data::MethodInvocation { .. } => self.from_call(expr, values, depth),
+            Data::MethodInvocation { .. } => self.through_call(expr, values, depth),
             Data::NewClass { args, .. } => {
                 let call = file.types().call(expr);
-                self.from_signature(&call, None, args, values, depth)
+                self.through_signature(&call, None, args, values, depth)
             }
-            _ if accessed(file, expr).is_some() => self.from_reference(expr, values, depth),
+            _ if accessed(file, expr).is_some() => self.through_reference(expr, values, depth),
             _ => None,
         }
     }
@@ -122,7 +122,7 @@ impl Search<'_, '_> {
             .find_map(|expr| self.escaping(*expr, values, depth))
     }
 
-    fn from_reference(&mut self, name: Id, values: &Values, depth: usize) -> Option<Id> {
+    fn through_reference(&mut self, name: Id, values: &Values, depth: usize) -> Option<Id> {
         if self.is_internal(name) {
             return Some(name);
         }
@@ -132,12 +132,12 @@ impl Search<'_, '_> {
         if !self.variables.insert(variable) {
             return None;
         }
-        let found = self.from_definitions(name, variable, values, depth);
+        let found = self.through_definitions(name, variable, values, depth);
         self.variables.remove(&variable);
         found
     }
 
-    fn from_definitions(
+    fn through_definitions(
         &mut self,
         name: Id,
         variable: Id,
@@ -190,7 +190,7 @@ impl Search<'_, '_> {
                 && declared.is_some_and(|field| is_empty_array(self.file, field)))
     }
 
-    fn from_call(&mut self, call: Id, values: &Values, depth: usize) -> Option<Id> {
+    fn through_call(&mut self, call: Id, values: &Values, depth: usize) -> Option<Id> {
         let file = self.file;
         let (target, name, args) = tree::called(file, call)?;
         let info = file.types().call(call);
@@ -198,9 +198,9 @@ impl Search<'_, '_> {
             return None;
         }
         if let Some(helper) = self.helper(call, &info) {
-            return self.from_helper(helper, &info, args, values, depth);
+            return self.through_helper(helper, &info, args, values, depth);
         }
-        self.from_signature(&info, target, args, values, depth)
+        self.through_signature(&info, target, args, values, depth)
     }
 
     fn is_fresh(
@@ -244,7 +244,7 @@ impl Search<'_, '_> {
             .filter(|helper| tree::method(self.file, *helper).is_some_and(|it| it.body.is_some()))
     }
 
-    fn from_helper(
+    fn through_helper(
         &mut self,
         helper: Id,
         info: &Invocation,
@@ -297,7 +297,7 @@ impl Search<'_, '_> {
         bound
     }
 
-    fn from_signature(
+    fn through_signature(
         &mut self,
         info: &Invocation,
         receiver: Option<Id>,
@@ -325,6 +325,7 @@ impl Search<'_, '_> {
 fn is_empty_array(file: &File<'_>, field: Id) -> bool {
     let init = tree::variable(file, field).and_then(|field| field.init);
     let Some(Data::NewArray {
+        ty,
         dimensions,
         initializers,
         ..
@@ -334,6 +335,7 @@ fn is_empty_array(file: &File<'_>, field: Id) -> bool {
     };
     match initializers {
         Some(elements) => elements.is_empty(),
+        None if ty.is_some_and(|ty| matches!(file.data(ty), Data::ArrayType { .. })) => false,
         None => dimensions.last().is_some_and(|last| {
             let last = tree::strip(file, *last);
             matches!(

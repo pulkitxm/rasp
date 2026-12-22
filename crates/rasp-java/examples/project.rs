@@ -4,7 +4,8 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rasp_java::lint::checkstyle::project::{Config, Module};
+use rasp_java::lint::checkstyle::project::{Config, Module, Reported};
+use rasp_java::token::SyntaxError;
 
 type Places = BTreeSet<(String, u32, u32)>;
 
@@ -29,14 +30,21 @@ fn wanted(gold: &str, names: &BTreeSet<String>) -> BTreeMap<String, Places> {
     wanted
 }
 
-fn keep(group: &Module, only: &[String], names: &mut BTreeSet<String>) -> Module {
+fn load(rules: &str, root: &Module) -> Result<Config, Vec<String>> {
+    let folder = Path::new(rules).parent().unwrap_or(Path::new(""));
+    Config::with_files(root, &|name| {
+        std::fs::read_to_string(folder.join(name)).ok()
+    })
+}
+
+fn keep(rules: &str, group: &Module, only: &[String], names: &mut BTreeSet<String>) -> Module {
     let mut kept = Module {
         children: Vec::new(),
         ..group.clone()
     };
     for module in &group.children {
         if module.name == "TreeWalker" {
-            kept.children.push(keep(module, only, names));
+            kept.children.push(keep(rules, module, only, names));
             continue;
         }
         if !only.is_empty() && !only.contains(&module.name) {
@@ -55,7 +63,7 @@ fn keep(group: &Module, only: &[String], names: &mut BTreeSet<String>) -> Module
         } else {
             alone
         };
-        match Config::new(&alone) {
+        match load(rules, &alone) {
             Ok(_) => {
                 let ids = module.properties.iter().filter(|(name, _)| name == "id");
                 names.extend(ids.map(|(_, id)| id.clone()));
@@ -68,6 +76,19 @@ fn keep(group: &Module, only: &[String], names: &mut BTreeSet<String>) -> Module
     kept
 }
 
+fn check(
+    config: &Config,
+    path: &str,
+    text: &str,
+    is_first: bool,
+) -> Result<Vec<Reported>, SyntaxError> {
+    if is_first {
+        config.check_first(path, text)
+    } else {
+        config.check(path, text)
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [rules, base, gold, list, diff, only @ ..] = args.as_slice() else {
@@ -76,22 +97,27 @@ fn main() {
     };
     let mut names = BTreeSet::new();
     let root = Module::parse(&read(rules)).unwrap_or_default();
-    let Ok(config) = Config::new(&keep(&root, only, &mut names)) else {
+    let Ok(config) = load(rules, &keep(rules, &root, only, &mut names)) else {
         println!("the rules do not load together");
         return;
     };
     let wanted = wanted(gold, &names);
     let files = read(list);
     let files: Vec<&str> = files.lines().collect();
+    let firsts = config.firsts(files.iter().copied());
     let next = AtomicUsize::new(0);
     let counts: Mutex<BTreeMap<String, [usize; 3]>> = Mutex::default();
     let out: Mutex<String> = Mutex::default();
     std::thread::scope(|scope| {
         let work = || {
-            while let Some(path) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let take = || {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                files.get(index).zip(firsts.get(index))
+            };
+            while let Some((path, is_first)) = take() {
                 let full = Path::new(base).join(path).to_string_lossy().into_owned();
                 let source = read(&full);
-                let found: Places = match config.check(&full, &source) {
+                let found: Places = match check(&config, &full, &source, *is_first) {
                     Ok(found) => found
                         .into_iter()
                         .map(|one| (one.rule, one.line, one.column.unwrap_or(0)))

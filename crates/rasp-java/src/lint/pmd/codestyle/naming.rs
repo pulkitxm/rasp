@@ -3,7 +3,7 @@ use crate::lint::checkstyle::project::{Options, Pattern};
 use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, Span, report};
 use crate::lint::pmd::tree::{self, Role};
-use crate::lint::pmd::typing::declared_nodes;
+use crate::lint::pmd::typing::{declared_nodes, is_lombok_val};
 use crate::lint::pmd::utility::is_utility;
 use crate::lint::pmd::{File, Violation, testing};
 
@@ -279,6 +279,7 @@ struct VariableNames {
     locals: Convention,
     final_locals: Convention,
     exceptions: Convention,
+    knows_lombok: bool,
 }
 
 const VARIABLE_NAMES: VariableNames = VariableNames {
@@ -289,6 +290,7 @@ const VARIABLE_NAMES: VariableNames = VariableNames {
     locals: KNOWN_CAMEL,
     final_locals: KNOWN_CAMEL,
     exceptions: KNOWN_CAMEL,
+    knows_lombok: false,
 };
 
 impl VariableNames {
@@ -315,6 +317,7 @@ pub fn parameter_names(options: &mut Options<'_>) -> Check {
         final_parameters: Convention::read(options, "finalMethodParameterPattern", CAMEL),
         lambda_parameters: Convention::read(options, "lambdaParameterPattern", CAMEL),
         typed_lambda_parameters: Convention::read(options, "explicitLambdaParameterPattern", CAMEL),
+        knows_lombok: true,
         ..VARIABLE_NAMES
     };
     Box::new(move |file, found| named_variables(file, &names, &[PARAMETER], found))
@@ -325,6 +328,7 @@ pub fn local_names(options: &mut Options<'_>) -> Check {
         locals: Convention::read(options, "localVarPattern", CAMEL),
         final_locals: Convention::read(options, "finalVarPattern", CAMEL),
         exceptions: Convention::read(options, "catchParameterPattern", CAMEL),
+        knows_lombok: true,
         ..VARIABLE_NAMES
     };
     Box::new(move |file, found| named_variables(file, &names, &[LOCAL], found))
@@ -344,7 +348,8 @@ fn named_variables(
         {
             continue;
         }
-        let is_final = is_final(file, variable);
+        let is_final =
+            is_final(file, variable) || names.knows_lombok && is_lombok_val(file, variable);
         let (rule, kind, convention) = match tree::role(file, id) {
             Role::LambdaParameter if variable.ty.is_none() => {
                 (PARAMETER, "lambda parameter", &names.lambda_parameters)

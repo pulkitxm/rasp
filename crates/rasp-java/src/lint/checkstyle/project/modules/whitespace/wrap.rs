@@ -3,88 +3,8 @@ use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::project::source::Source;
 use crate::lint::checkstyle::tree::{Kind, Ref};
 
-fn wants_end(options: &mut Options<'_>, default: bool) -> bool {
+pub fn wants_end(options: &mut Options<'_>, default: bool) -> bool {
     options.choice("option", default, &[("nl", false), ("eol", true)])
-}
-
-pub fn operator_wrap(options: &mut Options<'_>) -> Check {
-    let kinds = options.tokens(
-        &[
-            Kind::Question,
-            Kind::Colon,
-            Kind::Equal,
-            Kind::NotEqual,
-            Kind::Div,
-            Kind::Plus,
-            Kind::Minus,
-            Kind::Star,
-            Kind::Mod,
-            Kind::Sr,
-            Kind::Bsr,
-            Kind::Ge,
-            Kind::Gt,
-            Kind::Sl,
-            Kind::Le,
-            Kind::Lt,
-            Kind::Bxor,
-            Kind::Bor,
-            Kind::Lor,
-            Kind::Band,
-            Kind::Land,
-            Kind::TypeExtensionAnd,
-            Kind::LiteralInstanceof,
-        ],
-        &[
-            Kind::Assign,
-            Kind::DivAssign,
-            Kind::PlusAssign,
-            Kind::MinusAssign,
-            Kind::StarAssign,
-            Kind::ModAssign,
-            Kind::SrAssign,
-            Kind::BsrAssign,
-            Kind::SlAssign,
-            Kind::BxorAssign,
-            Kind::BorAssign,
-            Kind::BandAssign,
-            Kind::Lambda,
-            Kind::MethodRef,
-        ],
-    );
-    let wants_end = wants_end(options, false);
-    Box::new(move |source, found| {
-        for at in source.tree.walk() {
-            let is_case = matches!(
-                source.parent_kind(at),
-                Some(Kind::LiteralCase | Kind::LiteralDefault)
-            );
-            if !kinds.has(source.kind(at)) || is_case && source.kind(at) == Kind::Colon {
-                continue;
-            }
-            let line = source.line(at);
-            let before = source.file.previous(source.start(at));
-            let is_alone = before.is_some_and(|before| source.file.line(before.end) < line);
-            let is_bad = if wants_end {
-                is_alone
-            } else {
-                !is_alone && operand_line(source, at).is_some_and(|next| next > line)
-            };
-            if is_bad {
-                let place = if wants_end {
-                    "end of the previous"
-                } else {
-                    "next"
-                };
-                let text = source.text(at);
-                found.node(source, at, format!("Move `{text}` to the {place} line"));
-            }
-        }
-    })
-}
-
-fn operand_line(source: &Source<'_, '_>, at: Ref) -> Option<u32> {
-    let next = source.file.next(source.end(at))?;
-    Some(source.file.line(next.start))
 }
 
 pub fn separator_wrap(options: &mut Options<'_>) -> Check {
@@ -154,12 +74,15 @@ pub fn no_line_wrap(options: &mut Options<'_>) -> Check {
 fn header_end(source: &Source<'_, '_>, at: Ref) -> u32 {
     let body = source
         .child(at, Kind::Slist)
-        .or_else(|| source.child(at, Kind::Objblock));
+        .or_else(|| source.child(at, Kind::Objblock))
+        .or_else(|| source.child(at, Kind::DirectiveBlock));
     source.line(body.unwrap_or_else(|| source.deep_last(at)))
 }
 
 fn header_start(source: &Source<'_, '_>, at: Ref, skips: bool) -> u32 {
-    let modifiers = source.child(at, Kind::Modifiers).filter(|_| skips);
-    let after = modifiers.and_then(|modifiers| source.next(modifiers));
+    let first = source
+        .first(at)
+        .filter(|first| source.has(*first, Kind::Annotation));
+    let after = first.filter(|_| skips).and_then(|first| source.next(first));
     source.line(after.unwrap_or(at))
 }

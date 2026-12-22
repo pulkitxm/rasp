@@ -88,7 +88,7 @@ pub fn protected_methods(_: &mut Options<'_>) -> Check {
                         && tree::visibility(file, member) == Visibility::Protected
                 });
                 if is_wrong {
-                    let message = "Avoid protected methods in a final class that doesn't extend anything other than Object.  Change to private or package access.";
+                    let message = "Avoid protected methods in a final class that doesnt extend anything other than Object.  Change to private or package access.";
                     report(
                         file,
                         found,

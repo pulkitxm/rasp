@@ -104,7 +104,12 @@ fn before_declarator(source: &Source<'_, '_>, at: Ref) -> Option<(Ref, u32)> {
         (Some(before), _) | (None, Some(before)) => return Some((before, token_end)),
         (None, None) => {}
     }
-    let first = source.first(parent)?;
+    let first = match source.kind(parent) {
+        Kind::Dot | Kind::MethodRef => source.first(parent)?,
+        _ => source
+            .child(parent, Kind::Dot)
+            .or_else(|| source.first(parent))?,
+    };
     let is_type = !matches!(source.kind(parent), Kind::Dot | Kind::MethodRef);
     if is_type
         && source.kind(first) != Kind::Dot
@@ -114,10 +119,18 @@ fn before_declarator(source: &Source<'_, '_>, at: Ref) -> Option<(Ref, u32)> {
         return Some((source.deep_last(arguments), token_end));
     }
     let part = match source.kind(first) {
-        Kind::Dot => source.next(source.first(first)?)?,
+        Kind::Dot => second_part(source, first)?,
         _ => first,
     };
     Some((part, name_end(source, part)))
+}
+
+fn second_part(source: &Source<'_, '_>, dot: Ref) -> Option<Ref> {
+    let first = source.first(dot)?;
+    match source.kind(first) {
+        Kind::Annotations => source.next(source.next(first)?),
+        _ => source.next(first),
+    }
 }
 
 fn is_beyond(source: &Source<'_, '_>, name: Ref, bracket: Ref) -> bool {

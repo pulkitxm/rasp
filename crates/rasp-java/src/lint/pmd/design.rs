@@ -4,6 +4,8 @@ mod expressions;
 mod fields;
 mod overriding;
 
+pub use overriding::useless_overriding;
+
 use super::{Rule, conditionals};
 
 pub(super) const RULES: &[Rule] = &[

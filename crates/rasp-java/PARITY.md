@@ -103,11 +103,11 @@ outside strings, characters and comments, a byte order mark, and invisible chara
 are removed. `tests/java_format_parity.rs` compares rasp with the official tool in CI, with the
 default options and with each of the five switches.
 
-`rasp lint` uses the two rule sets of this crate when the project has no rules file of its own. A
-project with a `checkstyle.xml`, a `pmd.xml` or `[lint.java] config` still gets the official tool with
-that file, and only such a project needs Java and the download. Those files can switch on any of
-several hundred rules, load classes of the project and change every option, so a part of them in rasp
-would give wrong results without a word. `tests/java_lint_parity.rs` compares both paths in CI.
+`rasp lint` uses the two rule sets of this crate when the project has no rules file of its own. With a
+`checkstyle.xml`, a PMD ruleset or `[lint.java] config`, rasp reads that file. When it has every rule
+and every property of the file, it reports the findings itself. Otherwise the official tool runs with
+the file for all files, and a note names what rasp does not have. Only such a project needs Java and
+the download. `tests/java_lint_parity.rs` compares both paths in CI.
 
 ## Lint: checkstyle
 
@@ -125,7 +125,9 @@ rasp mostly prints one line for such a place.
 3,324,712, FileTabCharacter 1,004,211, LineLength 372,574, ParenPad 187,027, LeftCurlyEol 170,510.
 
 `tests/checkstyle` holds 36 synthetic files with the findings of the official binary, and the other
-`tests/checkstyle_*.rs` files hold small cases for each group of rules.
+`tests/checkstyle_*.rs` files hold small cases for each group of rules. `tests/token_columns.txt`,
+`tests/comment_columns.txt`, `tests/operator_columns.txt` and `tests/generic_columns.txt` hold 2,180
+layouts with every column the official binary accepts for a wrapped token or a comment.
 
 ### Known differences
 
@@ -140,12 +142,39 @@ The official tool is wrong:
 
 rasp is not exact yet:
 
-- Indentation, on layouts that no formatter writes: an annotation array with `{` on its own line, a
-  parameter list that starts on the line after the method name, `int f()` with `[]` on the next line,
-  the `)` of a `try` on its own line, a switch inside `new int[...]`, and some links of a call chain
-  that starts with a field.
+- Indentation, on a few layouts that no formatter writes, such as an annotation with its qualified name
+  on three lines, or the parentheses of a record pattern on their own line in a switch expression.
 - EmptyLineSeparator after a block comment between two members on one line, GenericWhitespace at
   `a.<A>super()`, and the line that is named for some broken doc comments.
+
+## Lint: rules files of projects
+
+Measured 2026-12-22 on 9,236 files of the corpus, every sixth one. Work in progress.
+
+| Tool       | Rules with their properties                 |  The same | Missing | Extra |
+| ---------- | ------------------------------------------- | --------: | ------: | ----: |
+| Checkstyle | 318 of 335 configured modules of real files | 3,166,431 |      12 |     1 |
+| PMD        | 218 rules                                   |   500,238 |       0 |     0 |
+
+The 335 modules are the distinct ones, with their properties, of 25 `checkstyle.xml` files that public
+projects publish on Maven Central, plus every module with its defaults. The Checkstyle differences:
+JavadocPackage depends on which file of a folder comes first, and the official run was split in parts
+(10 missing, 1 extra); JavadocParagraph misses 2.
+
+22 of the 25 files were also run whole, with the properties that 14.5.0 no longer knows taken out,
+each on 500 files. 9 of them need nothing but rasp: 81,917 findings are the same, 0 are missing and 1 is
+extra (JavadocPackage on a `module-info.java`). The other 13 still use a module that is in progress.
+Most often that is Indentation with other numbers than the Google style, MissingOverride,
+VariableDeclarationUsageDistance or UnusedLocalVariable.
+
+PMD rules that are in: all of best practices, code style, error prone, performance, multithreading and
+security, and most of design and documentation. 13 deprecated rules are compared in a run of their own:
+2,070 findings, no difference.
+
+Never in rasp, so such a file always gets the official tool: rule classes of the project, XPath rules
+and XPath suppressions in PMD rulesets, and custom Checkstyle modules.
+
+`tests/projects` holds rules files with small Java files and the findings of the official tools.
 
 ## Lint: PMD
 
@@ -198,4 +227,4 @@ starts from 108,519,696 bytes: 566,848 bytes more.
 ## Next
 
 1. The remaining layouts under "rasp is not exact yet".
-2. Rules files of the projects, starting with the most used checkstyle modules.
+2. The last modules and rules for the rules files of projects, then the same comparison on all files.
