@@ -116,3 +116,31 @@ fn a_comma_at_the_end_of_a_less_variable_is_dropped() {
     assert_eq!(formatted("input.less", source), expected);
     assert_eq!(formatted("input.less", expected), expected);
 }
+
+#[test]
+fn comments_stay_on_their_side_of_a_last_comma() {
+    let source = "a {
+  --fonts: a,b,/* c */;
+  --shadow: a /* c */,;
+  font-family: a,/* c */;
+  transition: a 1s, b 1s, /* c */;
+  transition: a 1s, b 1s /* c */ , /* d */;
+}
+";
+    let expected = "a {
+  --fonts: a, b, /* c */;
+  --shadow: a /* c */,;
+  font-family: a, /* c */;
+  transition:
+    a 1s,
+    b 1s, /* c */;
+  transition:
+    a 1s,
+    b 1s /* c */, /* d */;
+}
+";
+    for name in ["input.css", "input.less"] {
+        assert_eq!(formatted(name, source), expected, "{name}");
+        assert_eq!(formatted(name, expected), expected, "{name}");
+    }
+}

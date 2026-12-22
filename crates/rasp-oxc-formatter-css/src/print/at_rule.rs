@@ -465,7 +465,11 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
                     if i > 0 {
                         let comma = layers.comma_spans.get(i - 1).map(|sp| sp.start);
                         value::write_group_comma(comma, f);
-                        if comma.is_none_or(|start| start + 1 != layer.span().start) {
+                        let is_glued = comma.is_some_and(|start| {
+                            layers.names[i - 1].span().end == start
+                                && start + 1 == layer.span().start
+                        });
+                        if !is_glued {
                             write!(f, space());
                         }
                     }

@@ -30,15 +30,16 @@ struct StatementTail<'a> {
 }
 
 fn write_statement_tail<'a>(tail: &StatementTail<'a>, f: &mut JsFormatter<'_, 'a>) {
-    let source = tail.source.trim_end();
+    let source = tail.source.trim_ascii_end();
     if !tail.follows_name {
         write!(f, text(source));
         return;
     }
-    let (suffix, rest) = source.split_at(source.find(char::is_whitespace).unwrap_or(source.len()));
+    let (suffix, rest) =
+        source.split_at(source.find(|c: char| c.is_ascii_whitespace()).unwrap_or(source.len()));
     write!(f, text(suffix));
     if !rest.is_empty() {
-        write!(f, [space(), text(rest.trim_start())]);
+        write!(f, [space(), text(rest.trim_ascii_start())]);
     }
 }
 
@@ -59,7 +60,7 @@ pub(super) fn format_css_doc<'a>(
         // Use `.raw` (not `.cooked`), CSS/SCSS needs the original escape sequences
         let raw = quasis[0].value.raw.as_str();
 
-        if raw.trim().is_empty() {
+        if raw.trim_ascii().is_empty() {
             write!(f, ["``"]);
             return true;
         }
@@ -89,7 +90,7 @@ pub(super) fn format_css_doc<'a>(
                 scanner.advance(raw);
                 raw = &raw[source.len()..];
                 statement_tails.push(StatementTail { source, follows_name });
-                follows_name = !raw.trim().is_empty();
+                follows_name = !raw.trim_ascii().is_empty();
             } else {
                 scanner.advance(raw);
             }

@@ -94,11 +94,13 @@ pub(super) fn write_statement_sequence_bounded<'a>(
     // (`${m}\ncolor: red` -> no `;`, but `${m}\ncolor: red;\nx: 1` -> `x: 1;`).
     // Track that run so swallowed declarations keep a source-driven `;`.
     let mut swallowed = false;
-    let mut swallowed_before = false;
+    let mut follows_swallowed = false;
     for (i, stmt) in statements.iter().enumerate() {
         let start = stmt.span().start;
+        let mut is_glued = false;
         if i > 0 {
             let prev_end = stmt_end(&statements[i - 1], f);
+            is_glued = prev_end == start;
             // Trailing comment on the same line as the previous statement
             // (but not one that sits after the NEXT statement on that line).
             write_trailing_same_line_comments(prev_end, upper.min(start), f);
@@ -117,8 +119,11 @@ pub(super) fn write_statement_sequence_bounded<'a>(
                 if prev_end < next_start {
                     write!(f, space());
                 }
-            } else if swallowed_before && next_start == start {
-                write!(f, text(source.slice_range(prev_end, start)));
+            } else if follows_swallowed
+                && let gap_text = source.slice_range(prev_end, start)
+                && gap_text.trim_ascii().is_empty()
+            {
+                write!(f, text(gap_text));
             } else {
                 write_statement_separator(gap, style_attribute, f);
             }
@@ -157,7 +162,7 @@ pub(super) fn write_statement_sequence_bounded<'a>(
         let swallows = !has_source_semicolon
             && (matches!(stmt, Statement::Placeholder(_))
                 || (swallowed && matches!(stmt, Statement::Declaration(_))));
-        swallowed_before = swallows && swallowed;
+        follows_swallowed = swallows && (follows_swallowed || (swallowed && !is_glued));
         swallowed = swallows;
         // A suppressed statement printed its comments verbatim; any other comment left here has a position
         // the statement printer does not claim (`&:extend(a) /* c */;`), so it trails the statement

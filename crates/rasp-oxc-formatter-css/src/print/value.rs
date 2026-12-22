@@ -684,10 +684,7 @@ pub(super) fn write_declaration_value<'a>(
 
     if groups.len() == 1 {
         // Flattened to a single comma group
-        write_comma_group(groups[0].0, ctx, f);
-        if keep_trailing_comma {
-            write_group_comma(groups[0].1, f);
-        }
+        write_last_comma_group(groups[0], keep_trailing_comma, ctx, f);
         return;
     }
 
@@ -707,6 +704,24 @@ pub(super) fn write_declaration_value<'a>(
             || has_comments);
 
     write_value_groups(&groups, ctx, force_hard_line, keep_trailing_comma, f);
+}
+
+fn write_last_comma_group<'a>(
+    (values, comma): (&[ComponentValue<'a>], Option<u32>),
+    keep_comma: bool,
+    ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    if !keep_comma {
+        write_comma_group(values, ctx, f);
+        return;
+    }
+    let tail_bound = ctx.tail_bound.and(comma);
+    write_comma_group(values, ValueContext { tail_bound, ..ctx }, f);
+    write_group_comma(comma, f);
+    if let Some(bound) = ctx.tail_bound {
+        flush_trailing_value_comments(bound, f);
+    }
 }
 
 pub(super) fn comma_group_is_multi(
@@ -920,7 +935,11 @@ pub(super) fn write_value_groups<'a>(
                 }
                 let is_last = i + 1 == groups.len();
                 // The declaration tail belongs to the LAST group only
-                let gctx = if is_last { ctx } else { ValueContext { tail_bound: None, ..ctx } };
+                let tail_bound = match ctx.tail_bound {
+                    Some(_) if keep_trailing_comma => comma,
+                    bound => bound,
+                };
+                let gctx = ValueContext { tail_bound: tail_bound.filter(|_| is_last), ..ctx };
                 // Comments between groups lead the group they precede
                 // (a `//` on the previous comma's line already went with the comma, see `write_group_comma`);
                 // own-line ones keep their line.
@@ -947,6 +966,9 @@ pub(super) fn write_value_groups<'a>(
                 if !is_last || keep_trailing_comma {
                     write_group_comma(comma, f);
                 }
+                if is_last && let Some(bound) = ctx.tail_bound {
+                    flush_trailing_value_comments(bound, f);
+                }
             }
         });
         write!(f, indent(&body));
@@ -961,8 +983,10 @@ pub(super) fn write_value_groups<'a>(
                 // The declaration tail belongs to the LAST group only
                 let gctx = if is_last { ctx } else { ValueContext { tail_bound: None, ..ctx } };
                 let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    write_comma_group(group_values, gctx, f);
-                    if !is_last || keep_trailing_comma {
+                    if is_last {
+                        write_last_comma_group((group_values, comma), keep_trailing_comma, gctx, f);
+                    } else {
+                        write_comma_group(group_values, gctx, f);
                         write_group_comma(comma, f);
                     }
                 });
@@ -1843,7 +1867,7 @@ fn is_wildcard(value: &ComponentValue<'_>, asterisk_end: u32, source: SourceText
         .first()
         .is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b',' | b')' | b'/' | b';'));
     let is_name = matches!(raw_token(value), Some(Token::Ident(_)))
-        || matches!(value, ComponentValue::InterpolableIdent(InterpolableIdent::Literal(_)));
+        || matches!(value, ComponentValue::InterpolableIdent(_));
     ends_word && is_name && ends_with_minus(value, source)
 }
 
