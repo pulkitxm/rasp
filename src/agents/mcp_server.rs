@@ -44,7 +44,11 @@ pub(crate) fn serve() -> Result<ExitCode> {
                 continue;
             };
             let id = message.get("id").map(Value::to_string);
-            let method = message["method"].as_str().unwrap_or_default().to_owned();
+            let method = message
+                .get("method")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
             match (method.as_str(), id) {
                 ("notifications/cancelled", None) => cancel(running, &message),
                 ("tools/call", Some(id)) => {
@@ -153,8 +157,9 @@ fn respond_statelessly(
             }
         });
     }
-    if !params["_meta"]
-        .get(CAPABILITIES_KEY)
+    if !params
+        .get("_meta")
+        .and_then(|meta| meta.get(CAPABILITIES_KEY))
         .is_some_and(Value::is_object)
     {
         return error(
@@ -171,21 +176,33 @@ fn respond_statelessly(
         }))),
         _ => mcp::answer(method, params, cancelled),
     };
-    let complete = result.map(|result| {
-        result.map(|mut result| {
-            result["resultType"] = json!("complete");
-            result["_meta"] = json!({ SERVER_KEY: server_info() });
-            if method == "resources/read" {
-                result["ttlMs"] = json!(0);
-                result["cacheScope"] = json!("private");
-            } else if method == "server/discover" || method.ends_with("/list") {
-                result["ttlMs"] = json!(LIST_LIFETIME_MS);
-                result["cacheScope"] = json!("public");
-            }
-            result
-        })
-    });
+    let complete = result.map(|result| result.map(|result| finished(method, result)));
     reply(id, method, complete, "server/discover")
+}
+
+fn finished(method: &str, mut result: Value) -> Value {
+    let mut fields = json!({
+        "resultType": "complete",
+        "_meta": { SERVER_KEY: server_info() }
+    });
+    if let Some(fields) = fields.as_object_mut() {
+        let lifetime = match method {
+            "resources/read" => Some((0, "private")),
+            "server/discover" => Some((LIST_LIFETIME_MS, "public")),
+            _ if method.ends_with("/list") => Some((LIST_LIFETIME_MS, "public")),
+            _ => None,
+        };
+        if let Some((ttl, scope)) = lifetime {
+            fields.extend([
+                ("ttlMs".to_owned(), json!(ttl)),
+                ("cacheScope".to_owned(), json!(scope)),
+            ]);
+        }
+        if let Some(result) = result.as_object_mut() {
+            result.append(fields);
+        }
+    }
+    result
 }
 
 fn reply(id: &Value, method: &str, result: mcp::Answer, own_methods: &str) -> Value {

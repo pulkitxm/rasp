@@ -912,14 +912,13 @@ fn mcp_survives_bad_input() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    let codes: Vec<i64> = replies
+    let mut codes: Vec<i64> = replies
         .iter()
         .filter_map(|reply| reply["error"]["code"].as_i64())
         .collect();
-    let mut sorted = codes.clone();
-    sorted.sort_unstable();
+    codes.sort_unstable();
     assert_eq!(
-        sorted,
+        codes,
         [-32700, -32700, -32602, -32601, -32600, -32600],
         "{replies:?}"
     );
