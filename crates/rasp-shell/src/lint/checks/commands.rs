@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::super::flow::plain;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, part_literal};
@@ -167,6 +169,42 @@ pub(super) fn options(args: &[Arg<'_>], spec: &str) -> Option<Vec<(char, Option<
     Some(found)
 }
 
+pub(super) fn operands(args: &[Arg<'_>], spec: &str) -> Option<(Vec<(char, Id)>, usize)> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some((id, word)) = args.get(at) {
+        let text = leading(word);
+        let Some(letters) = text.strip_prefix('-') else {
+            break;
+        };
+        at += 1;
+        if letters == "-" {
+            break;
+        }
+        if letters.is_empty() && literal(word).is_none() {
+            return None;
+        }
+        let mut chars = letters.chars();
+        while let Some(c) = chars.next() {
+            let known = spec.find(c).filter(|_| c != ':')?;
+            found.push((c, *id));
+            if spec
+                .get(known + 1..)
+                .is_some_and(|rest| rest.starts_with(':'))
+            {
+                if chars.next().is_none() && literal(word).is_some() {
+                    at += 1;
+                    if at > args.len() {
+                        return None;
+                    }
+                }
+                break;
+            }
+        }
+    }
+    Some((found, at))
+}
+
 pub(super) fn has_glob(word: &Word) -> bool {
     word.parts.iter().any(|part| match part {
         WordPart::Glob(_) => true,
@@ -255,10 +293,14 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     super::feed::check(lint);
     super::shapes::sums(lint);
+    super::wording::translated(lint);
+    super::arith::check(lint);
     let exits = super::status::stops_on_error(tree);
     let pipefail = super::status::has_option(tree, "pipefail");
     let lastpipe = super::status::has_option(tree, "lastpipe");
     let survives = super::status::has_option(tree, "execfail");
+    let enabled = super::wording::file(lint);
+    let mut split = HashSet::new();
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Part(WordPart::Cmd(subst))
@@ -282,12 +324,17 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 super::files::check(lint, &cmd);
                 super::calls::check(lint, &cmd);
                 super::order::prefix(lint, id);
+                super::search::check(lint, &cmd);
+                super::wording::call(lint, &cmd, &enabled);
             }
             Node::Command(Command::Decl(_)) => super::order::prefix(lint, id),
             Node::Command(Command::Case(_) | Command::While(_)) => super::cases::check(lint, id),
             Node::Command(Command::Binary(_)) => {
                 super::pipes::check(lint, id, pipefail.then_some(exits));
-                super::status::fallback(lint, id);
+                super::cond::chained(lint, id, &mut split);
+                super::status::fallback(lint, id, &split);
+                super::streams::piped(lint, id);
+                super::wording::piped(lint, id, &enabled);
                 super::unread::piped(lint, id);
                 super::order::length(lint, id);
             }
@@ -298,10 +345,19 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 super::shared::check(lint, id);
                 super::unread::redirected(lint, id);
                 super::order::replaced(lint, id, survives);
+                super::wording::negated(lint, id, &enabled);
+                super::wording::background(lint, id);
+                if let Node::Stmt(stmt) = tree.node(id) {
+                    super::streams::repeated(lint, stmt);
+                }
             }
             _ => {}
         }
         super::status::code_test(lint, id);
         super::shapes::check(lint, id, lastpipe);
+        super::cond::check(lint, id);
+        super::nested::check(lint, id, exits);
+        super::streams::captured(lint, id);
+        super::wording::endless(lint, id);
     }
 }

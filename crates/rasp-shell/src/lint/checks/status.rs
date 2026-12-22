@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::super::tree::{Id, Tree};
 use super::super::words::literal;
 use super::commands::{Arg, Cmd, only_param, options, simple_name, stmt_span};
@@ -41,8 +43,9 @@ fn change(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     let args = cmd.args();
     let stack = !cmd.is("cd");
     if (stack && cmd.has_flag("n"))
-        || matches!(args, [(_, word)] if literal(word)
-            .is_some_and(|text| text.bytes().all(|b| matches!(b, b'.' | b'/'))))
+        || (cmd.first() == cmd.name
+            && matches!(args, [(_, word)] if literal(word)
+                .is_some_and(|text| text.bytes().all(|b| matches!(b, b'.' | b'/')))))
         || guarded(lint.tree, cmd.id)
         || ends_function(lint.tree, cmd.id)
     {
@@ -63,6 +66,21 @@ fn last_stmt(tree: &Tree<'_>, list: Id) -> Option<Id> {
         .last()
 }
 
+pub(super) fn is_last(tree: &Tree<'_>, stmt: Id) -> bool {
+    let Some(list) = tree.parent(stmt) else {
+        return true;
+    };
+    let stop = tree.after(list);
+    let mut next = tree.after(stmt);
+    while next < stop {
+        if matches!(tree.node(next), Node::Stmt(_)) {
+            return false;
+        }
+        next = tree.after(next);
+    }
+    true
+}
+
 pub(super) fn guarded(tree: &Tree<'_>, id: Id) -> bool {
     let mut inner = id;
     let mut stmt = id;
@@ -73,7 +91,7 @@ pub(super) fn guarded(tree: &Tree<'_>, id: Id) -> bool {
             {
                 return true;
             }
-            Node::List("cond") if last_stmt(tree, id) == Some(stmt) => return true,
+            Node::List("cond") if is_last(tree, stmt) => return true,
             Node::Stmt(_) => stmt = id,
             _ => {}
         }
@@ -82,7 +100,7 @@ pub(super) fn guarded(tree: &Tree<'_>, id: Id) -> bool {
     false
 }
 
-fn function_body(tree: &Tree<'_>, id: Id) -> Option<Id> {
+pub(super) fn function_body(tree: &Tree<'_>, id: Id) -> Option<Id> {
     if !matches!(tree.node(id), Node::Command(Command::Func(_))) {
         return None;
     }
@@ -155,7 +173,7 @@ pub(super) fn has_option(tree: &Tree<'_>, option: &str) -> bool {
     })
 }
 
-pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id) {
+pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id, split: &HashSet<usize>) {
     let tree = lint.tree;
     let Node::Command(Command::Binary(binary)) = tree.node(id) else {
         return;
@@ -167,6 +185,9 @@ pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id) {
         return;
     }
     let start = inner.op_pos.offset() as usize;
+    if split.contains(&start) {
+        return;
+    }
     lint.span(
         2015,
         Severity::Info,

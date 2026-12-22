@@ -1,7 +1,9 @@
 mod arguments;
+mod arith;
 mod calls;
 mod cases;
 mod commands;
+mod cond;
 mod expand;
 mod expr;
 mod feed;
@@ -9,6 +11,7 @@ mod files;
 mod known;
 mod loops;
 mod masked;
+mod nested;
 mod order;
 mod output;
 mod pipes;
@@ -17,14 +20,17 @@ mod printed;
 mod quoting;
 mod reach;
 mod redirects;
+mod search;
 mod shapes;
 mod shared;
 mod status;
+mod streams;
 mod subshells;
 mod tests;
 mod trap;
 mod unread;
 mod variables;
+mod wording;
 
 use super::{Header, Lint, Severity};
 
