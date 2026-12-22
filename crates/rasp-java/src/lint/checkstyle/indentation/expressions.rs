@@ -552,6 +552,9 @@ impl Checker<'_, '_> {
                     self.at_least(comma.start, levels.min() + self.by.wrap);
                 }
                 self.nominal(*arg, levels.min() + self.by.wrap);
+                if let Data::Lambda { .. } = self.file.data(*arg) {
+                    self.at_least(mark(self.file, *arg), levels.min() + self.by.wrap);
+                }
             }
         }
         for arg in args {
@@ -589,8 +592,6 @@ impl Checker<'_, '_> {
             }
         } else if !self.is_first(start) && !parent.is_call {
             Levels::one(column)
-        } else if !self.is_first(start) || (!self.by.strict && column >= parent.lambda.min()) {
-            parent.lambda.clone().with(column)
         } else {
             parent.lambda.clone()
         };
@@ -600,15 +601,15 @@ impl Checker<'_, '_> {
             .previous(self.start(body))
             .filter(|token| token.kind == TokenKind::Arrow);
         if let Some(arrow) = arrow {
-            fits &= self.aligned(arrow.start, &Levels::one(levels.min() + self.by.wrap));
+            fits &= self.aligned(arrow.start, &levels.plus(self.by.wrap));
         }
+        let levels = match arrow {
+            Some(arrow) if fits => levels
+                .with(column)
+                .with(self.line_column(arrow.start)),
+            _ => levels,
+        };
         if let Data::Block { .. } = self.file.data(body) {
-            let levels = match arrow {
-                Some(arrow) if fits && self.line(arrow.start) != self.line(start) => {
-                    levels.with(self.line_column(arrow.start))
-                }
-                _ => levels,
-            };
             self.braced_block(body, &levels);
         } else {
             self.returned_body(id, body, &levels);
@@ -630,6 +631,10 @@ impl Checker<'_, '_> {
             return;
         }
         let at = self.start(body);
+        let first = self.file.next(at).map(|token| token.kind);
+        if first == Some(TokenKind::Keyword(Keyword::New)) {
+            return;
+        }
         let wrapped = levels.plus(self.by.wrap);
         if !self.fits(self.column(at), &wrapped) {
             self.report(at, &wrapped.describe());
