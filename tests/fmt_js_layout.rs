@@ -351,3 +351,8 @@ fn parentheses_around_jsx_in_keys_and_instantiations() {
 fn comments_beside_types_labels_and_properties() {
     matches_prettier("comment-corners.ts");
 }
+
+#[test]
+fn line_break_beside_a_comment_in_an_interpolation() {
+    matches_prettier("template-line-break-comment.ts");
+}
