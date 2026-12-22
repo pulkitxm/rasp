@@ -1,5 +1,5 @@
 use crate::Severity;
-use libyaml_safer::{Document, Node, NodeData, Parser};
+use crate::actions::yaml::{self, Document, Kind, Node, NodeId};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,25 +85,24 @@ impl Threshold {
 
 impl Config {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut bytes = text.as_bytes();
-        let mut parser = Parser::new();
-        parser.set_input_string(&mut bytes);
-        let document = Document::load(&mut parser).map_err(|error| error.to_string())?;
+        if holds_several_documents(text) {
+            return Err(String::from("the file holds more than one YAML document"));
+        }
         let mut config = Self::default();
-        if let Some(root) = document.nodes.first() {
-            let reader = Reader {
-                document: &document,
-            };
-            for (key, value) in reader.mapping(root, "the configuration")? {
+        let Some(document) = yaml::load(text.replacen("%YAML 1.2", "%YAML 1.1", 1).as_bytes())
+            .map_err(|error| error.describe())?
+        else {
+            return Ok(config);
+        };
+        let reader = Reader {
+            document: &document,
+        };
+        if let Some(&root) = document.node(document.root).content.first() {
+            for (key, value) in reader.mapping(reader.node(root), "the configuration")? {
                 config.set(&reader, key, value)?;
             }
         }
-        let next = Document::load(&mut parser).map_err(|error| error.to_string())?;
-        if next.nodes.is_empty() {
-            Ok(config)
-        } else {
-            Err(String::from("the file holds more than one YAML document"))
-        }
+        Ok(config)
     }
 
     #[must_use]
@@ -161,29 +160,28 @@ impl Config {
     }
 
     fn set(&mut self, reader: &Reader<'_>, key: &Node, value: &Node) -> Result<(), String> {
-        let Some(key) = Reader::string(key) else {
+        let Some(key) = string(key) else {
             return Ok(());
         };
-        if Reader::is_null(value) {
+        if value.is("!!null") {
             return Ok(());
         }
         match key {
             "ignored" => self.ignored = reader.strings(value, key)?,
             "trustedRegistries" => self.trusted_registries = reader.strings(value, key)?,
-            "strict-labels" => self.strict_labels = Reader::boolean(value, key)?,
-            "disable-ignore-pragma" => self.disable_ignore_pragma = Reader::boolean(value, key)?,
-            "no-fail" => self.no_fail = Reader::boolean(value, key)?,
-            "no-color" => drop(Reader::boolean(value, key)?),
+            "strict-labels" => self.strict_labels = boolean(value, key)?,
+            "disable-ignore-pragma" => self.disable_ignore_pragma = boolean(value, key)?,
+            "no-fail" => self.no_fail = boolean(value, key)?,
+            "no-color" => drop(boolean(value, key)?),
             "failure-threshold" => {
-                self.failure_threshold =
-                    Some(Threshold::parse(Reader::required_string(value, key)?)?);
+                self.failure_threshold = Some(Threshold::parse(required_string(value, key)?)?);
             }
-            "format" => check_format(Reader::required_string(value, key)?)?,
+            "format" => check_format(required_string(value, key)?)?,
             "override" => self.set_overrides(reader, value)?,
             "label-schema" => {
                 for (name, kind) in reader.mapping(value, key)? {
-                    let name = Reader::required_string(name, key)?;
-                    let kind = LabelType::parse(Reader::required_string(kind, key)?)?;
+                    let name = required_string(name, key)?;
+                    let kind = LabelType::parse(required_string(kind, key)?)?;
                     self.label_schema.push((String::from(name), kind));
                 }
             }
@@ -194,7 +192,7 @@ impl Config {
 
     fn set_overrides(&mut self, reader: &Reader<'_>, value: &Node) -> Result<(), String> {
         for (level, rules) in reader.mapping(value, "override")? {
-            let Some(level) = Reader::string(level).filter(|_| !Reader::is_null(rules)) else {
+            let Some(level) = string(level).filter(|_| !rules.is("!!null")) else {
                 continue;
             };
             let target = match level {
@@ -275,33 +273,45 @@ fn check_format(name: &str) -> Result<(), String> {
     }
 }
 
+fn holds_several_documents(text: &str) -> bool {
+    text.lines()
+        .map(|line| line.split(' ').next().unwrap_or_default().trim_end())
+        .skip_while(|start| start.is_empty() || start.starts_with(['#', '%']))
+        .skip(1)
+        .any(|start| start == "---")
+}
+
 struct Reader<'d> {
     document: &'d Document,
 }
 
 impl<'d> Reader<'d> {
-    fn node(&self, id: i32) -> Option<&'d Node> {
-        let index = usize::try_from(id).ok()?.checked_sub(1)?;
-        self.document.nodes.get(index)
+    fn node(&self, id: NodeId) -> &'d Node {
+        let node = self.document.node(id);
+        match node.kind {
+            Kind::Alias(target) => self.document.node(target),
+            _ => node,
+        }
     }
 
     fn mapping(&self, node: &'d Node, what: &str) -> Result<Vec<(&'d Node, &'d Node)>, String> {
-        if Self::is_null(node) {
+        if node.is("!!null") {
             return Ok(Vec::new());
         }
-        let NodeData::Mapping { pairs, .. } = &node.data else {
+        if node.kind != Kind::Mapping || !node.is("!!map") {
             return Err(format!("{what} has to be a mapping"));
-        };
-        let entries: Vec<_> = pairs
+        }
+        let (entries, _) = node.content.as_chunks::<2>();
+        let entries: Vec<_> = entries
             .iter()
-            .filter_map(|pair| Some((self.node(pair.key)?, self.node(pair.value)?)))
+            .map(|&[key, value]| (self.node(key), self.node(value)))
             .collect();
         for (index, (key, _)) in entries.iter().enumerate() {
-            if let Some(name) = Self::string(key)
+            if let Some(name) = string(key)
                 && entries
                     .iter()
                     .take(index)
-                    .any(|(earlier, _)| Self::string(earlier) == Some(name))
+                    .any(|(earlier, _)| string(earlier) == Some(name))
             {
                 return Err(format!("the key {name:?} is set twice"));
             }
@@ -309,59 +319,31 @@ impl<'d> Reader<'d> {
         Ok(entries)
     }
 
-    const fn scalar(node: &'d Node) -> Option<(&'d str, bool)> {
-        match &node.data {
-            NodeData::Scalar { value, style } => {
-                let plain = !matches!(
-                    style,
-                    libyaml_safer::ScalarStyle::SingleQuoted
-                        | libyaml_safer::ScalarStyle::DoubleQuoted
-                        | libyaml_safer::ScalarStyle::Literal
-                        | libyaml_safer::ScalarStyle::Folded
-                );
-                Some((value.as_str(), plain))
-            }
-            _ => None,
-        }
-    }
-
-    fn is_null(node: &'d Node) -> bool {
-        matches!(Self::scalar(node), Some((value, true)) if matches!(value, "" | "~" | "null" | "Null" | "NULL"))
-    }
-
-    fn string(node: &'d Node) -> Option<&'d str> {
-        let (value, plain) = Self::scalar(node)?;
-        let other =
-            plain && (Self::is_null(node) || is_boolean(value) || value.parse::<f64>().is_ok());
-        (!other).then_some(value)
-    }
-
-    fn required_string(node: &'d Node, what: &str) -> Result<&'d str, String> {
-        Self::string(node).ok_or_else(|| format!("{what} has to be text"))
-    }
-
     fn strings(&self, node: &'d Node, what: &str) -> Result<Vec<String>, String> {
-        let NodeData::Sequence { items, .. } = &node.data else {
+        if node.kind != Kind::Sequence || !node.is("!!seq") {
             return Err(format!("{what} has to be a list"));
-        };
-        items
-            .iter()
-            .filter_map(|&item| self.node(item))
-            .map(|item| Self::required_string(item, what).map(String::from))
-            .collect()
-    }
-
-    fn boolean(node: &'d Node, what: &str) -> Result<bool, String> {
-        match Self::scalar(node) {
-            Some((value, true)) if is_boolean(value) => Ok(value.eq_ignore_ascii_case("true")),
-            _ => Err(format!("{what} has to be true or false")),
         }
+        node.content
+            .iter()
+            .map(|&item| required_string(self.node(item), what).map(String::from))
+            .collect()
     }
 }
 
-fn is_boolean(value: &str) -> bool {
-    matches!(
-        value,
-        "true" | "True" | "TRUE" | "false" | "False" | "FALSE"
-    )
+fn string(node: &Node) -> Option<&str> {
+    let text =
+        node.is_scalar() && (node.is("!!str") || node.is("!!timestamp") || node.is("!!merge"));
+    text.then_some(node.value.as_str())
+}
+
+fn required_string<'d>(node: &'d Node, what: &str) -> Result<&'d str, String> {
+    string(node).ok_or_else(|| format!("{what} has to be text"))
+}
+
+fn boolean(node: &Node, what: &str) -> Result<bool, String> {
+    if node.is_scalar() && node.is("!!bool") {
+        Ok(node.value.eq_ignore_ascii_case("true"))
+    } else {
+        Err(format!("{what} has to be true or false"))
+    }
 }

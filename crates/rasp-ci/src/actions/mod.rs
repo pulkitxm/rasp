@@ -10,7 +10,7 @@ mod project;
 mod report;
 mod rules;
 mod scanner;
-mod yaml;
+pub(crate) mod yaml;
 
 use std::path::Path;
 
