@@ -72,18 +72,21 @@ fn cases(language: &str, inputs: &str) -> Vec<Case> {
     }
     let mut cases = Vec::new();
     for (line, input) in inputs.lines().enumerate() {
-        let code = input.replace([AS_PRETTIER, OUR_LAYOUT], "");
-        for (at, mark) in input.match_indices([AS_PRETTIER, OUR_LAYOUT]) {
-            let before = input[..at].replace([AS_PRETTIER, OUR_LAYOUT], "");
-            let after = &code[before.len()..];
+        let parts: Vec<&str> = input.split([AS_PRETTIER, OUR_LAYOUT]).collect();
+        let marks = input
+            .chars()
+            .filter(|c| [AS_PRETTIER, OUR_LAYOUT].contains(c));
+        for (at, mark) in marks.enumerate() {
+            let before = parts[..=at].concat();
+            let after = parts[at + 1..].concat();
             for (kind, (inserted, comment)) in comments.iter().enumerate() {
                 cases.push(Case {
                     file: format!("{line}-{at}-{kind}.{language}"),
                     source: format!("{before}{inserted}{}\n", after.trim_start()),
-                    code: code.clone(),
+                    code: parts.concat(),
                     comment,
-                    position: format!("{language}: {}", &input[..at + mark.len()]),
-                    mark: mark.chars().next().unwrap(),
+                    position: format!("{language} line {}: {before}", line + 1),
+                    mark,
                 });
             }
         }

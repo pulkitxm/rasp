@@ -108,11 +108,9 @@ fn a_file_that_ends_after_any_token_is_formatted_or_refused() {
     let mut files = Vec::new();
     for (language, inputs) in INPUTS {
         for (line, input) in inputs.lines().enumerate() {
-            for (at, _) in input.match_indices(['|', '¦']) {
-                files.push((
-                    format!("{line}-{at}.{language}"),
-                    input[..at].replace(['|', '¦'], ""),
-                ));
+            let parts: Vec<&str> = input.split(['|', '¦']).collect();
+            for end in 1..parts.len() {
+                files.push((format!("{line}-{end}.{language}"), parts[..end].concat()));
             }
         }
     }
