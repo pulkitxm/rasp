@@ -11,10 +11,17 @@ enum Item<'a> {
     Code(Cow<'a, str>),
     Text(String),
     Comment(String),
-    Includes(Vec<String>),
-    Usings(Vec<String>),
+    Includes(Vec<String>, String),
+    Usings(Vec<String>, String),
     FunctionMacro,
     DirectiveEnd,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Other,
+    Namespace,
+    UnnamedNamespace,
 }
 
 struct Rules<'s> {
@@ -41,8 +48,10 @@ pub fn first_difference(style: &FormatStyle, before: &str, after: &str) -> Optio
         numbers: style.integer_literal_separator != IntegerLiteralSeparatorStyle::default()
             || style.numeric_literal_case != NumericLiteralCaseStyle::default(),
     };
-    let (left, left_qualifiers) = rules.items(before);
-    let (right, right_qualifiers) = rules.items(after);
+    let (left, mut left_qualifiers) = rules.items(before);
+    let (right, mut right_qualifiers) = rules.items(after);
+    left_qualifiers.sort_unstable();
+    right_qualifiers.sort_unstable();
     if let Some((a, b)) = left.iter().zip(&right).find(|(a, b)| a != b) {
         return Some(format!("{} became {}", describe(a), describe(b)));
     }
@@ -61,8 +70,8 @@ fn describe(item: &Item<'_>) -> String {
         Item::Code(text) => text.to_string(),
         Item::Text(text) => format!("the string {text}"),
         Item::Comment(text) => format!("the comment {text}"),
-        Item::Includes(lines) => format!("the includes {}", lines.join(", ")),
-        Item::Usings(lines) => format!("the using declarations {}", lines.join(", ")),
+        Item::Includes(lines, _) => format!("the includes {}", lines.join(", ")),
+        Item::Usings(lines, _) => format!("the using declarations {}", lines.join(", ")),
         Item::FunctionMacro => "a macro parameter list".to_string(),
         Item::DirectiveEnd => "the end of a directive".to_string(),
     };
@@ -118,6 +127,46 @@ fn string_text(text: &str) -> Option<&str> {
     text.get(start..text.len().checked_sub(1)?)
 }
 
+fn sorted_letters(text: &str) -> String {
+    let mut letters: Vec<char> = text.chars().collect();
+    letters.sort_unstable();
+    letters.into_iter().collect()
+}
+
+fn skip_blank(text: &str, mut at: usize) -> usize {
+    while let Some(rest) = text.get(at..) {
+        let blank = rest.trim_start_matches([' ', '\t', '\x0b', '\x0c']);
+        at += rest.len() - blank.len();
+        let Some(tail) = blank.strip_prefix('\\') else {
+            break;
+        };
+        let line = tail.trim_start_matches([' ', '\t', '\r', '\x0b', '\x0c']);
+        let Some(next) = line.strip_prefix('\n') else {
+            break;
+        };
+        at = text.len() - next.len();
+    }
+    at
+}
+
+fn trailing_comma(items: &[Item<'_>]) -> Option<usize> {
+    let mut at = items.len();
+    while at > 0 {
+        at -= 1;
+        match &items[at] {
+            Item::Comment(_) => {}
+            Item::DirectiveEnd => {
+                while at > 0 && items[at] != Item::Code("#".into()) {
+                    at -= 1;
+                }
+            }
+            Item::Code(code) if code == "," => return Some(at),
+            _ => return None,
+        }
+    }
+    None
+}
+
 fn unique(mut lines: Vec<String>) -> Vec<String> {
     lines.sort_unstable();
     lines.dedup();
@@ -136,6 +185,29 @@ impl Rules<'_> {
                 .namespace_macros
                 .iter()
                 .any(|name| text.starts_with(name.as_str()) || rest.starts_with(name.as_str()))
+    }
+
+    fn opens_namespace(&self, items: &[Item<'_>]) -> Scope {
+        let mut words = 0;
+        for item in items.iter().rev() {
+            match item {
+                Item::Code(code) if matches!(code.as_ref(), ";" | "{" | "}") => break,
+                Item::Code(code) if code == "namespace" => {
+                    return if words == 0 {
+                        Scope::UnnamedNamespace
+                    } else {
+                        Scope::Namespace
+                    };
+                }
+                Item::Code(code) if self.style.namespace_macros.iter().any(|name| name == code) => {
+                    return Scope::Namespace;
+                }
+                Item::Code(_) => words += 1,
+                Item::Comment(_) => {}
+                _ => break,
+            }
+        }
+        Scope::Other
     }
 
     fn is_import(word: &str) -> bool {
@@ -161,13 +233,27 @@ impl Rules<'_> {
         let mut directive = false;
         let mut words = 0;
         let mut defines = false;
+        let mut namespaces = Vec::new();
+        let mut closed = Scope::Other;
+        let mut closes = false;
+        let mut continues_label = false;
+        let mut branches: Vec<Vec<Scope>> = Vec::new();
         loop {
             let token = lexer.lex();
             let start = token.start as usize;
             let gap = text.get(end..start).unwrap_or_default();
             let breaks = has_line_break(gap);
             if directive && (breaks || token.kind == Kind::Eof) {
-                items.push(Item::DirectiveEnd);
+                match items.pop() {
+                    Some(comment @ Item::Comment(_)) => {
+                        items.push(Item::DirectiveEnd);
+                        items.push(comment);
+                    }
+                    last => {
+                        items.extend(last);
+                        items.push(Item::DirectiveEnd);
+                    }
+                }
                 directive = false;
             }
             line_start |= breaks;
@@ -180,18 +266,25 @@ impl Rules<'_> {
             if token.kind == Kind::Comment {
                 line_start |= raw.ends_with('\n');
                 let comment = comment_text(raw);
-                let closes = items
-                    .iter()
-                    .rev()
-                    .find(|item| **item != Item::Code(";".into()))
-                    .is_some_and(|item| *item == Item::Code("}".into()));
+                if breaks {
+                    if !continues_label {
+                        closes = false;
+                    }
+                }
                 if self.style.fix_namespace_comments
-                    && (closes || self.braces)
-                    && self.is_namespace_comment(&comment)
+                    && closes
+                    && (closed != Scope::Other
+                        || continues_label
+                        || self.is_namespace_comment(&comment))
                 {
+                    continues_label = comment == "namespace" && closed == Scope::Namespace;
+                    closes = continues_label;
                     continue;
                 }
+                closes = false;
+                continues_label = false;
                 match items.last_mut() {
+                    Some(Item::Includes(_, comments)) => comments.push_str(&comment),
                     Some(Item::Comment(last)) => last.push_str(&comment),
                     _ => items.push(Item::Comment(comment)),
                 }
@@ -201,8 +294,8 @@ impl Rules<'_> {
                 line_start = false;
                 if let Some((line, stop)) = self.import_line(text, end) {
                     match items.last_mut() {
-                        Some(Item::Includes(lines)) => lines.push(line),
-                        _ => items.push(Item::Includes(vec![line])),
+                        Some(Item::Includes(lines, _)) => lines.push(line),
+                        _ => items.push(Item::Includes(vec![line], String::new())),
                     }
                     lexer.seek(stop);
                     end = stop;
@@ -220,10 +313,29 @@ impl Rules<'_> {
                 words += 1;
                 if words == 1 {
                     defines = code == "define";
+                    match code.as_ref() {
+                        "if" | "ifdef" | "ifndef" => branches.push(namespaces.clone()),
+                        "else" | "elif" | "elifdef" | "elifndef" => {
+                            if let Some(before) = branches.last() {
+                                namespaces.clone_from(before);
+                            }
+                        }
+                        "endif" => {
+                            branches.pop();
+                        }
+                        _ => {}
+                    }
                 }
                 if words == 3 && defines && touching && token.kind == Kind::LParen {
                     items.push(Item::FunctionMacro);
                 }
+            }
+            continues_label = false;
+            closes = token.kind == Kind::RBrace || (closes && token.kind == Kind::Semi);
+            match token.kind {
+                Kind::LBrace => namespaces.push(self.opens_namespace(&items)),
+                Kind::RBrace => closed = namespaces.pop().unwrap_or(Scope::Other),
+                _ => {}
             }
             self.push(&mut items, &mut qualifiers, token.kind, code, raw);
         }
@@ -231,27 +343,30 @@ impl Rules<'_> {
     }
 
     fn import_line(&self, text: &str, at: usize) -> Option<(String, usize)> {
-        let rest = text.get(at..)?;
-        let line = rest.split('\n').next()?;
-        if line.trim_end().ends_with('\\') {
-            return None;
-        }
-        let trimmed = line.trim();
-        let word: &str = trimmed
+        let word_at = skip_blank(text, at);
+        let word = text
+            .get(word_at..)?
             .split(|c: char| !c.is_alphanumeric() && c != '_')
             .next()?;
         if !Self::is_import(word) {
             return None;
         }
-        let path = trimmed[word.len()..].trim_start();
-        let close = match path.chars().next()? {
-            '<' => '>',
-            '"' => '"',
+        let path_at = skip_blank(text, word_at + word.len());
+        let path = text.get(path_at..)?;
+        let line = path.split('\n').next()?;
+        let length = match path.chars().next()? {
+            '<' => path.find('>')? + 1,
+            '"' => path[1..].find('"')? + 2,
+            _ if self.style.sort_includes.enabled && line.contains(['<', '"']) => {
+                line.split(['/', ' ', '\t']).next()?.len()
+            }
             _ => return None,
         };
-        let length = path[1..].find(close)? + 2;
-        let stop = at + (path.as_ptr() as usize - rest.as_ptr() as usize) + length;
-        Some((format!("{word} {}", &path[..length]), stop))
+        let name = without_escaped_newlines(&path[..length]);
+        if name.contains('\n') {
+            return None;
+        }
+        Some((format!("{word} {name}"), path_at + length))
     }
 
     fn push<'a>(
@@ -262,6 +377,12 @@ impl Rules<'_> {
         code: Cow<'a, str>,
         raw: &'a str,
     ) {
+        if self.enum_commas
+            && kind == Kind::RBrace
+            && let Some(comma) = trailing_comma(items)
+        {
+            items.remove(comma);
+        }
         if self.ignores(kind) {
             return;
         }
@@ -271,8 +392,15 @@ impl Rules<'_> {
                 .next()
                 .is_some_and(|prefix| prefix.ends_with('R'));
             if raw_string {
+                let content = raw
+                    .split_once('(')
+                    .and_then(|(_, rest)| rest.rsplit_once(')'))
+                    .map_or(raw, |(content, _)| content);
                 items.push(Item::Text(
-                    code.chars().filter(|c| !c.is_whitespace()).collect(),
+                    content
+                        .chars()
+                        .filter(|c| !c.is_whitespace() && *c != '#')
+                        .collect(),
                 ));
                 return;
             }
@@ -307,10 +435,6 @@ impl Rules<'_> {
             qualifiers.push(raw);
             return;
         }
-        if self.enum_commas && kind == Kind::RBrace && items.last() == Some(&Item::Code(",".into()))
-        {
-            items.pop();
-        }
         if kind == Kind::Unknown {
             items.push(Item::Code(code.trim().to_string().into()));
         } else {
@@ -323,8 +447,8 @@ impl Rules<'_> {
         let mut rest = items.into_iter().peekable();
         while let Some(item) = rest.next() {
             match item {
-                Item::Includes(lines) if self.style.sort_includes.enabled => {
-                    out.push(Item::Includes(unique(lines)));
+                Item::Includes(lines, comments) if self.style.sort_includes.enabled => {
+                    out.push(Item::Includes(unique(lines), sorted_letters(&comments)));
                 }
                 Item::Code(ref code) if self.usings && code == "using" => {
                     let mut line = String::new();
@@ -338,8 +462,13 @@ impl Rules<'_> {
                         }
                     }
                     match out.last_mut() {
-                        Some(Item::Usings(lines)) => lines.push(line),
-                        _ => out.push(Item::Usings(vec![line])),
+                        Some(Item::Usings(lines, _)) => lines.push(line),
+                        Some(Item::Comment(comment)) => {
+                            let comment = std::mem::take(comment);
+                            out.pop();
+                            out.push(Item::Usings(vec![line], comment));
+                        }
+                        _ => out.push(Item::Usings(vec![line], String::new())),
                     }
                 }
                 Item::Code(ref code)
@@ -357,15 +486,23 @@ impl Rules<'_> {
                         }
                     }
                     attributes.retain(|word| word != ",");
-                    attributes.sort_unstable();
-                    out.extend(attributes.into_iter().map(|word| Item::Code(word.into())));
+                    out.extend(
+                        unique(attributes)
+                            .into_iter()
+                            .map(|word| Item::Code(word.into())),
+                    );
                 }
+                Item::Comment(comment) => match out.last_mut() {
+                    Some(Item::Usings(_, comments)) => comments.push_str(&comment),
+                    _ => out.push(Item::Comment(comment)),
+                },
                 item => out.push(item),
             }
         }
         for item in &mut out {
-            if let Item::Usings(lines) = item {
+            if let Item::Usings(lines, comments) = item {
                 *lines = unique(std::mem::take(lines));
+                *comments = sorted_letters(comments);
             }
         }
         out

@@ -117,7 +117,7 @@ impl<'a> AnnotatedLine<'a> {
             computed: Cell::new(false),
             affected: Cell::new(true),
             leading_empty_lines_affected: Cell::new(true),
-            children_affected: Cell::new(true),
+            children_affected: Cell::new(!line.in_pp_directive),
             return_type_wrapped: Cell::new(false),
             is_continuation: Cell::new(line.is_continuation),
             first_start_column: Cell::new(line.first_start_column),
