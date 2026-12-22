@@ -29,6 +29,8 @@ fn a_code_block_with_an_include_line_stays_as_written() {
         "```html\n--8<-- \"a.html\"\n--8<-- \"b.html\"\n```\n",
         "```html\n--8<--\na.html\nb.html\n--8<--\n```\n",
         "```vue\n--8<-- \"a.vue\"\n--8<-- \"b.vue\"\n```\n",
+        "=== \"a\"\n\n    ```python title=\"a.py\"\n    --8<-- \"a.py\"\n    ```\n\n=== \"b\"\n\n    ~~~~py\n    --8<-- \"b.py\"\n    ~~~~\n",
+        "!!! note\n    ```python\n    --8<-- \"a.py\"\n    ```\n",
     ] {
         assert_eq!(formatted(source), source, "{source:?}");
     }
@@ -44,6 +46,10 @@ fn other_code_blocks_are_still_formatted() {
         (
             "```python\n# --8<-- [start:a]\nx=1\n# --8<-- [end:a]\n```\n",
             "```python\n# --8<-- [start:a]\nx = 1\n# --8<-- [end:a]\n```\n",
+        ),
+        (
+            "=== \"a\"\n\n    ```python\n    --8<-- \"a.py\"\n    ```\n\n    ```python\n    x=1\n    ```\n",
+            "=== \"a\"\n\n    ```python\n    --8<-- \"a.py\"\n    ```\n\n    ```python\n    x = 1\n    ```\n",
         ),
         (
             "```python\nx=y\nz--8<--w\n```\n",
