@@ -415,3 +415,8 @@ fn blank_lines_between_the_comments_of_an_empty_body_stay() {
 fn a_short_method_call_stays_on_the_line_of_a_comment_behind_the_operator() {
     matches_prettier("comment-before-short-method.ts");
 }
+
+#[test]
+fn jsx_in_a_decorator_has_one_pair_of_parentheses() {
+    matches_prettier("jsx-in-decorator.tsx");
+}
