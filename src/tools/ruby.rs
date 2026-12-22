@@ -126,6 +126,10 @@ fn config(store: &ConfigStore, path: &Path) -> Result<Arc<Config>> {
     Ok(config)
 }
 
+fn is_skipped(config: &Config, path: &Path) -> bool {
+    config.file_excluded(path) || !config.file_to_include(path)
+}
+
 pub(crate) fn load_configs<'a>(files: impl Iterator<Item = &'a Path>) {
     drop(load(&STORE, files));
 }
@@ -167,7 +171,7 @@ fn check_corrections(outcome: &Outcome) -> Result<()> {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let config = config(&STORE, path)?;
-    if config.file_excluded(path) {
+    if is_skipped(&config, path) {
         return Ok(text.to_owned());
     }
     let request = Request {
@@ -206,7 +210,7 @@ fn fix_file(store: &ConfigStore, root: &Path, file: &Path) -> Result<bool> {
     let rel = crate::engine::relative(root, file);
     let path = Path::new(&rel);
     let config = config(store, path)?;
-    if config.file_excluded(path) {
+    if is_skipped(&config, path) {
         return Ok(false);
     }
     let Ok(text) = String::from_utf8(std::fs::read(file)?) else {
@@ -274,7 +278,7 @@ fn found(path: &str, offense: Offense) -> Found {
 fn lint_file(store: &ConfigStore, rel: &str, file: &Path) -> Result<Vec<Offense>> {
     let path = Path::new(rel);
     let config = config(store, path)?;
-    if config.file_excluded(path) {
+    if is_skipped(&config, path) {
         return Ok(Vec::new());
     }
     runner::lint(rel, std::fs::read(file)?, &config).map_err(|error| explain(path, "", error))

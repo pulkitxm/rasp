@@ -37,7 +37,7 @@ fn project() -> (tempfile::TempDir, PathBuf, Vec<String>) {
             _ => "a.rb",
         };
         let file = format!("case_{index}/{name}");
-        std::fs::create_dir(root.join(&file).parent().unwrap()).unwrap();
+        std::fs::create_dir_all(root.join(&file).parent().unwrap()).unwrap();
         std::fs::write(root.join(&file), source).unwrap();
         files.push(file);
     }

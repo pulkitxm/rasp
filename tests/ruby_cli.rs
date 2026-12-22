@@ -91,16 +91,22 @@ fn a_file_in_another_encoding_is_checked_but_never_written() {
 }
 
 #[test]
-fn excluded_files_are_left_alone() {
-    let config = format!("{CONFIG}  Exclude:\n    - a.rb\n");
-    let (_dir, root) = project(&[
-        (".rubocop.yml", config.as_bytes()),
-        ("a.rb", MESSY.as_bytes()),
-    ]);
-    for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
-        let output = rasp(&root, args);
-        assert!(output.status.success(), "{}", text(&output));
-        assert_eq!(read(&root, "a.rb"), MESSY.as_bytes());
+fn files_that_the_project_leaves_out_are_left_alone() {
+    for lists in [
+        "  Exclude:\n    - a.rb\n",
+        "  Include:\n    - lib/**/*.rb\n",
+    ] {
+        let config = format!("{CONFIG}{lists}");
+        let (_dir, root) = project(&[
+            (".rubocop.yml", config.as_bytes()),
+            ("a.rb", MESSY.as_bytes()),
+        ]);
+        for args in [&["fmt", "."][..], &["lint", "."], &["lint", "--fix", "."]] {
+            let output = rasp(&root, args);
+            assert!(output.status.success(), "{}", text(&output));
+            assert!(!text(&output).contains("rubocop/"), "{}", text(&output));
+            assert_eq!(read(&root, "a.rb"), MESSY.as_bytes());
+        }
     }
 }
 
