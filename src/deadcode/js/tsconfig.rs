@@ -110,3 +110,7 @@ pub(crate) fn included(root: &Path, dir: &Path) -> Option<Patterns> {
         .for_each(|p| add("!", p));
     Some(set)
 }
+
+pub(crate) fn output(dir: &Path) -> Option<String> {
+    load(&dir.join("tsconfig.json"), &mut HashSet::new()).out
+}

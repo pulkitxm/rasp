@@ -36,7 +36,7 @@ fn without_comments(source: &str) -> String {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Page {
     pub(crate) scripts: Vec<String>,
-    pub(crate) globs: Vec<String>,
+    pub(crate) globs: Vec<Vec<String>>,
 }
 
 pub(crate) fn page(source: &str) -> Page {
@@ -57,7 +57,7 @@ pub(crate) fn page(source: &str) -> Page {
             page.scripts
                 .extend(module.imports.into_iter().map(|import| import.specifier));
             page.globs
-                .extend(module.globs.into_iter().flat_map(|glob| glob.patterns));
+                .extend(module.globs.into_iter().map(|glob| glob.patterns));
         }
     }
     page.scripts
@@ -77,6 +77,6 @@ mod tests {
             page.scripts,
             ["/src/app.tsx", "./boot.js", "./lazy.js", "/src/plain.js"]
         );
-        assert_eq!(page.globs, ["./t/*.ts"]);
+        assert_eq!(page.globs, [["./t/*.ts"]]);
     }
 }

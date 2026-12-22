@@ -500,7 +500,8 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
                 && (in_source_tree(start, dir) || is_jvm_package(dir)))
-            && !(matches!(name.as_ref(), "out" | "target" | "coverage") && holds_tracked_sources(dir))
+            && !(matches!(name.as_ref(), "out" | "target" | "coverage")
+                && holds_tracked_sources(dir))
             && !(name == "build" && !is_package_output(dir) && is_tracked(dir)))
             || (!vendored && is_vendored(dir))
     })
@@ -595,10 +596,12 @@ fn is_package_output(dir: &Path) -> bool {
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .is_some_and(|manifest: serde_json::Value| {
-            ["main", "module", "browser", "types", "typings", "exports", "files", "bin"]
-                .iter()
-                .filter_map(|key| manifest.get(key))
-                .any(names_build)
+            [
+                "main", "module", "browser", "types", "typings", "exports", "files", "bin",
+            ]
+            .iter()
+            .filter_map(|key| manifest.get(key))
+            .any(names_build)
         })
 }
 

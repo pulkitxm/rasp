@@ -1104,7 +1104,9 @@ fn oxfmt_options(map: &Map<String, Value>, notes: &mut Vec<String>) -> Options {
             }
             (key, Value::Bool(false)) if OXFMT_SWITCHES.contains(&key) => {}
             (key, _) if PRETTIER_ONLY.contains(&key) => {
-                notes.push(format!("option `{key}` is not an oxfmt option and was ignored"));
+                notes.push(format!(
+                    "option `{key}` is not an oxfmt option and was ignored"
+                ));
             }
             _ => drop(rest.insert(key.clone(), value.clone())),
         }

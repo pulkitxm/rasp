@@ -31,8 +31,8 @@ fn for_language(info: &str) -> Option<Syntax> {
         .next()?
         .to_ascii_lowercase();
     Some(match name.as_str() {
-        "js" | "javascript" | "node" | "jsx" | "mjs" | "cjs" | "tsx" | "es" | "es6" | "jsm" | "wxs"
-        | "typescriptreact" => Syntax::Script { jsx: true },
+        "js" | "javascript" | "node" | "jsx" | "mjs" | "cjs" | "tsx" | "es" | "es6" | "jsm"
+        | "wxs" | "typescriptreact" => Syntax::Script { jsx: true },
         "ts" | "typescript" | "mts" | "cts" | "json" | "jsonc" | "json5" | "geojson"
         | "importmap" | "topojson" | "webmanifest" => Syntax::Script { jsx: false },
         "css" | "scss" | "less" => Syntax::Css,
