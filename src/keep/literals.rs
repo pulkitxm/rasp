@@ -552,7 +552,7 @@ pub(crate) struct Literals {
     rule: Rule,
 }
 
-fn shebang(text: &str) -> Option<Lang> {
+fn shebang(text: &str) -> Option<(Lang, &'static str)> {
     let line = text.strip_prefix("#!")?.lines().next()?;
     let program = line
         .split_whitespace()
@@ -560,12 +560,18 @@ fn shebang(text: &str) -> Option<Lang> {
         .find(|word| *word != "env" && !word.starts_with('-') && !word.contains('='))?;
     let program = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
     Some(match program {
-        "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash" | "awk" | "gawk" | "bats" => Lang::Shell,
-        "python" | "pypy" | "uv" => Lang::Python,
-        "ruby" | "perl" => Lang::Ruby,
-        "node" | "deno" | "bun" => Lang::JavaScript,
-        "php" => Lang::Php,
-        "make" => Lang::Makefile,
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash" | "bats" => (Lang::Shell, ""),
+        "python" | "pypy" | "uv" => (Lang::Python, ""),
+        "ruby" => (Lang::Ruby, ""),
+        "node" | "deno" | "bun" => (Lang::JavaScript, ""),
+        "php" => (Lang::Php, ""),
+        "make" => (Lang::Makefile, ""),
+        "perl" => (Lang::Text, "pl"),
+        "awk" | "gawk" | "mawk" | "nawk" => (Lang::Text, "awk"),
+        "lua" | "luajit" => (Lang::Text, "lua"),
+        "Rscript" => (Lang::Text, "r"),
+        "elixir" => (Lang::Text, "exs"),
+        "groovy" => (Lang::Text, "groovy"),
         _ => return None,
     })
 }
@@ -579,10 +585,18 @@ fn language(rel: &str, text: &str) -> (Lang, String) {
     if name == "jenkinsfile" {
         return (Lang::Text, "groovy".to_owned());
     }
+    let program =
+        shebang(text).filter(|_| ext.is_empty() || detected == Lang::Text && other(&ext).is_none());
+    if let Some((lang, known)) = program {
+        let ext = if known.is_empty() {
+            ext
+        } else {
+            known.to_owned()
+        };
+        return (lang, ext);
+    }
     let lang = if ext == "inc" && text.contains("<?php") {
         Lang::Php
-    } else if let Some(lang) = shebang(text).filter(|_| ext.is_empty()) {
-        lang
     } else if detected == Lang::Text {
         match name.as_str() {
             "gemfile" | "rakefile" | "podfile" | "fastfile" | "vagrantfile" | "brewfile"
@@ -593,7 +607,7 @@ fn language(rel: &str, text: &str) -> (Lang, String) {
             }
             "pipfile" => Lang::Toml,
             _ if matches!(ext.as_str(), "mk" | "mak" | "make" | "am") => Lang::Makefile,
-            _ => shebang(text).unwrap_or(detected),
+            _ => detected,
         }
     } else {
         detected

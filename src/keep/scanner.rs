@@ -40,7 +40,7 @@ pub(super) fn scan(text: &str, grammar: Grammar) -> (Vec<Range<usize>>, bool) {
 }
 
 const fn is_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
+    byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
 }
 
 const fn closing(open: u8) -> u8 {
@@ -278,7 +278,8 @@ impl Scanner<'_> {
         let open = at + length + gap;
         let mark = *self.bytes.get(open)?;
         if !mark.is_ascii_punctuation()
-            || matches!(mark, b'=' | b',' | b';' | b')')
+            || matches!(mark, b'=' | b';' | b')')
+            || mark == b',' && !self.has_commas(open, parts)
             || gap > 0 && mark == b'#'
         {
             return Some(at + length);
@@ -293,6 +294,13 @@ impl Scanner<'_> {
         let blanks = self.bytes.get(end..)?;
         let next = blanks.iter().position(|byte| !byte.is_ascii_whitespace())?;
         Some(self.delimited(at, end + next))
+    }
+
+    fn has_commas(&self, open: usize, count: usize) -> bool {
+        let line = self.bytes.get(open + 1..self.line_end(open));
+        let line = line.unwrap_or(&[]);
+        memchr::memchr_iter(b',', line).count() >= count
+            && line.first().is_some_and(|byte| *byte != b' ')
     }
 
     fn delimited(&mut self, from: usize, open: usize) -> usize {
@@ -320,8 +328,8 @@ impl Scanner<'_> {
     fn pattern(&mut self, at: usize) -> Option<usize> {
         let start = (at.saturating_sub(LONGEST_LOOK_BACK)..=at)
             .find(|start| self.text.is_char_boundary(*start))?;
-        let before = self.text.get(start..at)?;
-        let line = before.rsplit('\n').next().unwrap_or("");
+        let above = self.text.get(start..at)?;
+        let line = above.rsplit('\n').next().unwrap_or("");
         let before = line.trim_end();
         let word = before
             .rsplit(|c: char| !c.is_alphanumeric())
@@ -333,6 +341,10 @@ impl Scanner<'_> {
                 word,
                 "if" | "unless" | "and" | "or" | "not" | "when" | "split" | "return" | "while"
             );
+        let starts_line = before.is_empty()
+            && !above
+                .trim_end()
+                .ends_with(['=', '(', ',', '|', '[', '{', '~']);
         let next = self.bytes.get(at + 1).copied().unwrap_or(b' ');
         let argument = before.len() < line.len()
             && word.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
@@ -345,7 +357,7 @@ impl Scanner<'_> {
         if end > at + 1 && self.before(end) == Some(b'/') {
             return Some(end);
         }
-        if !expects_value || !self.is(Dialect::Ruby) || next == b' ' {
+        if !expects_value || !self.is(Dialect::Ruby) || starts_line {
             return None;
         }
         let (lost, count) = (self.lost, self.found.len());
@@ -642,8 +654,11 @@ impl Scanner<'_> {
         let rest = self.text.get(i..).unwrap_or("");
         let word = quoted.map_or_else(
             || {
+                let shell = self.is(Dialect::Shell);
                 let stops = |c: char| {
-                    !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '!' | '%' | '+'))
+                    let symbol = c == '-' && self.is(Dialect::Terraform)
+                        || shell && matches!(c, '-' | '.' | '!' | '%' | '+');
+                    !(c.is_alphanumeric() || c == '_' || symbol)
                 };
                 rest.split(stops).next().unwrap_or("")
             },
