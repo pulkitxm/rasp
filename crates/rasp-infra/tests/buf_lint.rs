@@ -288,6 +288,9 @@ fn survives_damaged_files() {
     for text in [deep, nested, "\0\u{feff}".to_owned()] {
         lint(&memory(&[("a.proto", &text)]), ".").unwrap();
     }
+    let config = format!("version: v2\nmodules: {}\n", "[".repeat(50_000));
+    let files = memory(&[("buf.yaml", &config), ("a.proto", &proto)]);
+    assert!(lint(&files, ".").unwrap_err().contains("nested too deeply"));
 }
 
 #[test]

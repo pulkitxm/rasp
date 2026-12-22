@@ -6,6 +6,8 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use serde_yaml_ng::{Mapping, Value};
 
+const MAX_FLOW_DEPTH: usize = 1000;
+
 pub(super) struct Table<'v> {
     name: &'v str,
     entries: Option<&'v Mapping>,
@@ -121,7 +123,22 @@ fn strings(owner: &str, key: &str, value: &Value) -> Result<Vec<String>, String>
     }
 }
 
+fn too_deep(text: &str) -> bool {
+    let mut depth = 0_usize;
+    text.bytes().any(|byte| {
+        match byte {
+            b'[' | b'{' => depth += 1,
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth > MAX_FLOW_DEPTH
+    })
+}
+
 pub(super) fn parse(text: &str) -> Result<Value, String> {
+    if too_deep(text) {
+        return Err("the configuration is nested too deeply".to_owned());
+    }
     let mut value: Value = serde_yaml_ng::from_str(text).map_err(|error| error.to_string())?;
     value.apply_merge().map_err(|error| error.to_string())?;
     Ok(value)
