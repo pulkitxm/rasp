@@ -38,9 +38,16 @@ use crate::{
 
 /// `@` and an at-rule name, lowercased except in SCSS (DIVERGENCES.md#scss-at-rule-name-case).
 pub(super) fn write_at_rule_name(span: oxc_span::Span, f: &mut CssFormatter<'_, '_>) {
-    let name = f.context().source_text().text_for(&span);
+    let source = f.context().source_text();
+    let name = source.text_for(&span);
+    let is_variable = source.next_non_whitespace_byte(span.end) == Some(b':')
+        && !name.eq_ignore_ascii_case("page");
     write!(f, "@");
-    if matches!(f.options().variant, crate::options::CssVariant::Scss) {
+    if is_variable
+        || source.bytes_contain(span.end, span.end + 1, b'(')
+            && source.next_non_whitespace_byte(span.end + 1) == Some(b')')
+        || matches!(f.options().variant, crate::options::CssVariant::Scss)
+    {
         write!(f, text(name));
     } else {
         write_maybe_lowercase(name, f);
@@ -320,10 +327,15 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
     let source = f.context().source_text();
     let raw = source.slice_range(name_end, region_end).trim();
     let _ = f.context().comments().take_before(region_end);
-    if !raw.is_empty() {
+    if let Some(value) = raw.strip_prefix(':')
+        && name_end == prelude_start
+        && value.starts_with(|c: char| c.is_ascii_whitespace() || "\"#'()/[\\]".contains(c))
+    {
+        write!(f, [":", space(), text(value.trim_start())]);
+    } else if !raw.is_empty() {
         // postcss keeps a no-gap prelude fused to the NAME (`@a:b` stays tight),
         // but a leading `(` still gets the printer's space.
-        if name_end != prelude_start || raw.starts_with('(') {
+        if name_end != prelude_start || raw.starts_with('(') && !raw.starts_with("()") {
             write!(f, space());
         }
         write!(f, text(raw));
