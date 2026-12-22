@@ -768,3 +768,35 @@ fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
         )])
     );
 }
+
+#[test]
+fn a_query_that_rasp_cannot_decide_runs_checkstyle() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
+        return;
+    };
+    let rules = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="TreeWalker">
+    <module name="Indentation"><property name="basicOffset" value="3"/></module>
+    <module name="SuppressionXpathSingleFilter">
+      <property name="checks" value="Indentation"/>
+      <property name="query" value="//VARIABLE_DEF"/>
+    </module>
+  </module>
+</module>
+"#;
+    let (_dir, root) = demo(Some(rules));
+    let files: Vec<String> = FILES.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let want = checkstyle(&official, &root, "checkstyle.xml", &files);
+    assert!(!want.is_empty());
+    let found = rasp(
+        &root,
+        &official.java,
+        &["lint", "--output-format", "json", "."],
+    );
+    assert_same(&findings(&found, "checkstyle/"), &want);
+    let shown = rasp(&root, &official.java, &["lint", "."]);
+    let notes = String::from_utf8_lossy(&shown.stderr);
+    assert!(notes.contains("ran the official checkstyle"), "{notes}");
+}

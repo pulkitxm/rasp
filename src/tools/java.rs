@@ -395,9 +395,17 @@ pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
-    let (rules, missing) = match choose(root, options)? {
-        Choice::BuiltIn(rules) => return built_in(root, files, &rules),
-        Choice::Official { prepared, missing } => (prepared, missing),
+    let (rules, reason) = match choose(root, options)? {
+        Choice::BuiltIn(rules) => {
+            let linted = built_in(root, files, &rules)?;
+            match undecided(root, &rules, &linted)? {
+                Some(reason) if super::kotlin::java().is_some() => {
+                    (prepared(root, options)?, reason)
+                }
+                _ => return Ok(linted),
+            }
+        }
+        Choice::Official { prepared, missing } => (prepared, super::java_rules::lacks(&missing)),
     };
     if super::kotlin::java().is_none() {
         return Ok(Linted::default());
@@ -407,7 +415,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     } else {
         crate::engine::relative(root, &rules.source)
     };
-    super::java_rules::note(options.engine, &name, &missing);
+    super::java_rules::note(options.engine, &name, &reason);
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
         .map(|chunk| {
@@ -423,6 +431,26 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
             pmd(root, sources, &rules.config).map(Linted::from)
         }),
     }
+}
+
+fn undecided(root: &Path, rules: &Rules, linted: &Linted) -> Result<Option<String>> {
+    if matches!(rules, Rules::Google(None) | Rules::Quickstart) {
+        return Ok(None);
+    }
+    crate::fmt::on_large_stacks(|| {
+        let is_java = |failure: &&FileFailure| {
+            std::fs::read(root.join(&failure.path)).is_ok_and(|bytes| {
+                checkstyle::check(&failure.path, &String::from_utf8_lossy(&bytes)).is_ok()
+            })
+        };
+        let first = linted.failed.iter().find(is_java);
+        first.map(|failure| {
+            format!(
+                "rasp cannot decide its rules for {}: {}",
+                failure.path, failure.reason
+            )
+        })
+    })
 }
 
 fn run_chunks(
