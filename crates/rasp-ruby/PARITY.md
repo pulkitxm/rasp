@@ -3,7 +3,7 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 06:30 UTC.
+Last update: 2026-12-22, 07:05 UTC.
 
 ## State
 
@@ -12,10 +12,11 @@ Last update: 2026-12-22, 06:30 UTC.
 | `--fix-layout` output, whole projects | 11526          | 11523     | 3         |
 | Layout offenses, whole projects       | 11526          | 11526     | 0         |
 | A second run on the result            | 11526          | 11526     | 0         |
-| Lint offenses                         | 0              | 0         | 0         |
+| Redundant directives, see below       | 885            | 868       | 17        |
+| Lint offenses with all cops           | 0              | 0         | 0         |
 
-All 100 Layout cops are ported. Style, Lint and the other departments are not. Nothing is wired
-into rasp's commands.
+All 100 Layout cops and the two cops for redundant directives are ported. The rest of Lint and Style
+is in work, and the other departments are not started. Nothing is wired into rasp's commands.
 
 RuboCop changes 1227 of the 11526 files and corrects 129352 of 133597 offenses. The offenses are
 compared by cop, line, column and whether they were corrected.
@@ -29,6 +30,10 @@ Other checks:
   and nested directories.
 - Syntax tree, node locations and tokens of 250 snippets for each of 12 Ruby versions from 2.0 to
   4.0: 6 of 3000 differ and are left out of the test.
+- The check for redundant `rubocop:disable` and `rubocop:enable` comments with its extra inspection
+  loop: 885 files with real, tested or random directives, with the Layout cops switched on. 440 more
+  files switch on cops that are not ported yet and are not counted. In 10 of the identical files the
+  message suggests another cop name of the same similarity (`did you mean`).
 - The variable analysis that the Lint cops need: 1928 files, all identical.
 
 ## Test data
@@ -56,7 +61,7 @@ Both sides ran with `--ignore-unrecognized-cops`, because cops of plugins are no
 
 ## Causes of the differences
 
-All 3 files are left as they were, because RuboCop's result means something else than the input.
+The 3 files of the first row are left as they were, because RuboCop's result means something else than the input.
 The edits themselves are identical.
 
 - 1 file, `test/manpage_test.rb` of asciidoctor: `Layout/HeredocIndentation` changes the text of a
@@ -76,6 +81,11 @@ The edits themselves are identical.
   multi-line regular expression and inside a here-document. In the first file a line ends in a
   backslash and a space, so removing the space also joins two lines of the expression. RuboCop
   documents this for here-documents with the option `AllowInHeredoc`.
+
+`Lint/RedundantCopEnableDirective` removes a `rubocop:pop` without a `push` together with the line
+break after it, so `a # rubocop:pop` followed by the line `b` becomes `a b`. rasp-ruby keeps the line
+break. This is the cause of all 17 differences in the redundant directives, which are random test
+files. No file of the 39 projects has this.
 
 12 more files have a syntax error for the Ruby version of their project. RuboCop leaves them alone
 too, 6 of them are templates.
@@ -101,6 +111,5 @@ that the meaning of the code is the same. The size it adds to the binary is not 
 ## Next
 
 1. The 273 Lint and Style cops that are on by default, most used first.
-2. The redundant `rubocop:disable` check.
-3. The cops that are off by default, then Naming, Metrics, Security, Gemspec, Bundler and Migration.
-4. Wiring it into rasp.
+2. The cops that are off by default, then Naming, Metrics, Security, Gemspec, Bundler and Migration.
+3. Wiring it into rasp.

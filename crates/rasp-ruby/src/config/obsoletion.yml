@@ -66,197 +66,202 @@ removed:
   Lint/RescueWithoutErrorClass:
     alternatives: Style/RescueStandardError
   Lint/SpaceBeforeFirstArg:
-    reason: 'it was a duplicate of `Layout/SpaceBeforeFirstArg`. Please use `Layout/SpaceBeforeFirstArg` instead
+    reason:
+      "it was a duplicate of `Layout/SpaceBeforeFirstArg`. Please use `Layout/SpaceBeforeFirstArg` instead
 
-      '
+      "
   Lint/UselessComparison:
-    reason: 'it has been superseded by `Lint/BinaryOperatorWithIdenticalOperands`. Please use `Lint/BinaryOperatorWithIdenticalOperands` instead
+    reason:
+      "it has been superseded by `Lint/BinaryOperatorWithIdenticalOperands`. Please use `Lint/BinaryOperatorWithIdenticalOperands` instead
 
-      '
+      "
   Style/BracesAroundHashParameters: true
   Style/DoubleCopDisableDirective:
     severity: warning
-    reason: 'it has been superseded by `Lint/CopDirectiveSyntax`. Please use `Lint/CopDirectiveSyntax` instead
+    reason:
+      "it has been superseded by `Lint/CopDirectiveSyntax`. Please use `Lint/CopDirectiveSyntax` instead
 
-      '
+      "
   Style/MethodMissingSuper:
-    reason: 'it has been superseded by `Lint/MissingSuper`. Please use `Lint/MissingSuper` instead
+    reason:
+      "it has been superseded by `Lint/MissingSuper`. Please use `Lint/MissingSuper` instead
 
-      '
+      "
   Style/SpaceAfterControlKeyword:
     alternatives: Layout/SpaceAroundKeyword
   Style/SpaceBeforeModifierKeyword:
     alternatives: Layout/SpaceAroundKeyword
   Style/TrailingComma:
     alternatives:
-    - Style/TrailingCommaInArguments
-    - Style/TrailingCommaInArrayLiteral
-    - Style/TrailingCommaInHashLiteral
+      - Style/TrailingCommaInArguments
+      - Style/TrailingCommaInArrayLiteral
+      - Style/TrailingCommaInHashLiteral
   Style/TrailingCommaInLiteral:
     alternatives:
-    - Style/TrailingCommaInArrayLiteral
-    - Style/TrailingCommaInHashLiteral
+      - Style/TrailingCommaInArrayLiteral
+      - Style/TrailingCommaInHashLiteral
 split:
   Style/MethodMissing:
     alternatives:
-    - Style/MethodMissingSuper
-    - Style/MissingRespondToMissing
+      - Style/MethodMissingSuper
+      - Style/MissingRespondToMissing
 extracted:
   Performance/*: rubocop-performance
   Rails/*: rubocop-rails
 changed_parameters:
-- cops:
-  - Layout/SpaceAroundOperators
-  - Style/SpaceAroundOperators
-  parameters: MultiSpaceAllowedForOperators
-  reason: 'If your intention was to allow extra spaces for alignment, please use `AllowForAlignment: true` instead.
+  - cops:
+      - Layout/SpaceAroundOperators
+      - Style/SpaceAroundOperators
+    parameters: MultiSpaceAllowedForOperators
+    reason:
+      "If your intention was to allow extra spaces for alignment, please use `AllowForAlignment: true` instead.
 
-    '
-- cops: Style/Encoding
-  parameters:
-  - EnforcedStyle
-  - SupportedStyles
-  - AutoCorrectEncodingComment
-  reason: '`Style/Encoding` no longer supports styles. The "never" behavior is always assumed.'
-- cops: Style/IfUnlessModifier
-  parameters: MaxLineLength
-  reason: "`Style/IfUnlessModifier: MaxLineLength` has been removed. Use `Layout/LineLength: Max` instead\n"
-- cops: Style/WhileUntilModifier
-  parameters: MaxLineLength
-  reason: "`Style/WhileUntilModifier: MaxLineLength` has been removed. Use `Layout/LineLength: Max` instead\n"
-- cops: AllCops
-  parameters: RunRailsCops
-  reason: |-
-    Use the following configuration instead:
-    Rails:
-      Enabled: true
-- cops: Layout/CaseIndentation
-  parameters: IndentWhenRelativeTo
-  alternative: EnforcedStyle
-- cops: Layout/LineLength
-  parameters: IgnoreCopDirectives
-  alternative: AllowCopDirectives
-  severity: warning
-- cops: Style/DisableCopsWithinSourceCodeDirective
-  parameters: AllowTrailingComment
-  alternative: AllowWithReason
-  severity: warning
-- cops:
-  - Lint/BlockAlignment
-  - Layout/BlockAlignment
-  - Lint/EndAlignment
-  - Layout/EndAlignment
-  - Lint/DefEndAlignment
-  - Layout/DefEndAlignment
-  parameters: AlignWith
-  alternative: EnforcedStyleAlignWith
-- cops: Rails/UniqBeforePluck
-  parameters: EnforcedMode
-  alternative: EnforcedStyle
-- cops: Style/MethodCallWithArgsParentheses
-  parameters: IgnoredMethodPatterns
-  alternative: AllowedPatterns
-- cops:
-  - Performance/Count
-  - Performance/Detect
-  parameters: SafeMode
-  reason: "`SafeMode` has been removed. Use `SafeAutoCorrect` instead."
-- cops: Bundler/GemComment
-  parameters: Whitelist
-  alternative: AllowedGems
-- cops:
-  - Lint/SafeNavigationChain
-  - Lint/SafeNavigationConsistency
-  - Style/NestedParenthesizedCalls
-  - Style/SafeNavigation
-  - Style/TrivialAccessors
-  parameters: Whitelist
-  alternative: AllowedMethods
-- cops: Style/IpAddresses
-  parameters: Whitelist
-  alternative: AllowedAddresses
-- cops: Naming/HeredocDelimiterNaming
-  parameters: Blacklist
-  alternative: ForbiddenDelimiters
-- cops: Naming/PredicatePrefix
-  parameters: NamePrefixBlacklist
-  alternative: ForbiddenPrefixes
-- cops: Naming/PredicatePrefix
-  parameters: NameWhitelist
-  alternative: AllowedMethods
-- cops:
-  - Metrics/BlockLength
-  - Metrics/MethodLength
-  parameters: ExcludedMethods
-  alternatives:
-  - AllowedMethods
-  - AllowedPatterns
-  severity: warning
-- cops: Lint/Debugger
-  parameters: DebuggerReceivers
-  reason: "`DebuggerReceivers` is no longer necessary, method receivers should be specified in `DebuggerMethods` instead."
-  severity: warning
-- cops:
-  - Layout/IndentationWidth
-  - Layout/LineLength
-  - Lint/UnreachableLoop
-  - Naming/MethodName
-  - Style/MethodCallWithArgsParentheses
-  parameters: IgnoredPatterns
-  alternative: AllowedPatterns
-  severity: warning
-- cops:
-  - Lint/AmbiguousBlockAssociation
-  - Lint/NumberConversion
-  - Metrics/AbcSize
-  - Metrics/BlockLength
-  - Metrics/CyclomaticComplexity
-  - Metrics/MethodLength
-  - Metrics/PerceivedComplexity
-  - Style/BlockDelimiters
-  - Style/ClassEqualityComparison
-  - Style/FormatStringToken
-  - Style/MethodCallWithArgsParentheses
-  - Style/MethodCallWithoutArgsParentheses
-  - Style/NumericPredicate
-  - Style/SymbolLiteral
-  parameters: IgnoredMethods
-  alternatives:
-  - AllowedMethods
-  - AllowedPatterns
-  severity: warning
-- cops: Style/ArgumentsForwarding
-  parameters: AllowOnlyRestArgument
-  reason: "`AllowOnlyRestArgument` has no effect with TargetRubyVersion >= 3.2."
-  severity: warning
-  minimum_ruby_version: 3.2
-- cops: Bundler/GemComment
-  parameters: IgnoredGems
-  alternative: AllowedGems
-  severity: warning
-- cops: Lint/NumberConversion
-  parameters: IgnoredClasses
-  alternative: AllowedClasses
-  severity: warning
-- cops: Lint/MissingCopEnableDirective
-  parameters: MaximumRangeSize
-  alternative: MaxRangeSize
-  severity: warning
-- cops: Metrics/CollectionLiteralLength
-  parameters: LengthThreshold
-  alternative: Max
-  severity: warning
-- cops: Style/FetchEnvVar
-  parameters: AllowedVars
-  alternative: AllowedVariables
-  severity: warning
+      "
+  - cops: Style/Encoding
+    parameters:
+      - EnforcedStyle
+      - SupportedStyles
+      - AutoCorrectEncodingComment
+    reason: '`Style/Encoding` no longer supports styles. The "never" behavior is always assumed.'
+  - cops: Style/IfUnlessModifier
+    parameters: MaxLineLength
+    reason: "`Style/IfUnlessModifier: MaxLineLength` has been removed. Use `Layout/LineLength: Max` instead\n"
+  - cops: Style/WhileUntilModifier
+    parameters: MaxLineLength
+    reason: "`Style/WhileUntilModifier: MaxLineLength` has been removed. Use `Layout/LineLength: Max` instead\n"
+  - cops: AllCops
+    parameters: RunRailsCops
+    reason: |-
+      Use the following configuration instead:
+      Rails:
+        Enabled: true
+  - cops: Layout/CaseIndentation
+    parameters: IndentWhenRelativeTo
+    alternative: EnforcedStyle
+  - cops: Layout/LineLength
+    parameters: IgnoreCopDirectives
+    alternative: AllowCopDirectives
+    severity: warning
+  - cops: Style/DisableCopsWithinSourceCodeDirective
+    parameters: AllowTrailingComment
+    alternative: AllowWithReason
+    severity: warning
+  - cops:
+      - Lint/BlockAlignment
+      - Layout/BlockAlignment
+      - Lint/EndAlignment
+      - Layout/EndAlignment
+      - Lint/DefEndAlignment
+      - Layout/DefEndAlignment
+    parameters: AlignWith
+    alternative: EnforcedStyleAlignWith
+  - cops: Rails/UniqBeforePluck
+    parameters: EnforcedMode
+    alternative: EnforcedStyle
+  - cops: Style/MethodCallWithArgsParentheses
+    parameters: IgnoredMethodPatterns
+    alternative: AllowedPatterns
+  - cops:
+      - Performance/Count
+      - Performance/Detect
+    parameters: SafeMode
+    reason: "`SafeMode` has been removed. Use `SafeAutoCorrect` instead."
+  - cops: Bundler/GemComment
+    parameters: Whitelist
+    alternative: AllowedGems
+  - cops:
+      - Lint/SafeNavigationChain
+      - Lint/SafeNavigationConsistency
+      - Style/NestedParenthesizedCalls
+      - Style/SafeNavigation
+      - Style/TrivialAccessors
+    parameters: Whitelist
+    alternative: AllowedMethods
+  - cops: Style/IpAddresses
+    parameters: Whitelist
+    alternative: AllowedAddresses
+  - cops: Naming/HeredocDelimiterNaming
+    parameters: Blacklist
+    alternative: ForbiddenDelimiters
+  - cops: Naming/PredicatePrefix
+    parameters: NamePrefixBlacklist
+    alternative: ForbiddenPrefixes
+  - cops: Naming/PredicatePrefix
+    parameters: NameWhitelist
+    alternative: AllowedMethods
+  - cops:
+      - Metrics/BlockLength
+      - Metrics/MethodLength
+    parameters: ExcludedMethods
+    alternatives:
+      - AllowedMethods
+      - AllowedPatterns
+    severity: warning
+  - cops: Lint/Debugger
+    parameters: DebuggerReceivers
+    reason: "`DebuggerReceivers` is no longer necessary, method receivers should be specified in `DebuggerMethods` instead."
+    severity: warning
+  - cops:
+      - Layout/IndentationWidth
+      - Layout/LineLength
+      - Lint/UnreachableLoop
+      - Naming/MethodName
+      - Style/MethodCallWithArgsParentheses
+    parameters: IgnoredPatterns
+    alternative: AllowedPatterns
+    severity: warning
+  - cops:
+      - Lint/AmbiguousBlockAssociation
+      - Lint/NumberConversion
+      - Metrics/AbcSize
+      - Metrics/BlockLength
+      - Metrics/CyclomaticComplexity
+      - Metrics/MethodLength
+      - Metrics/PerceivedComplexity
+      - Style/BlockDelimiters
+      - Style/ClassEqualityComparison
+      - Style/FormatStringToken
+      - Style/MethodCallWithArgsParentheses
+      - Style/MethodCallWithoutArgsParentheses
+      - Style/NumericPredicate
+      - Style/SymbolLiteral
+    parameters: IgnoredMethods
+    alternatives:
+      - AllowedMethods
+      - AllowedPatterns
+    severity: warning
+  - cops: Style/ArgumentsForwarding
+    parameters: AllowOnlyRestArgument
+    reason: "`AllowOnlyRestArgument` has no effect with TargetRubyVersion >= 3.2."
+    severity: warning
+    minimum_ruby_version: 3.2
+  - cops: Bundler/GemComment
+    parameters: IgnoredGems
+    alternative: AllowedGems
+    severity: warning
+  - cops: Lint/NumberConversion
+    parameters: IgnoredClasses
+    alternative: AllowedClasses
+    severity: warning
+  - cops: Lint/MissingCopEnableDirective
+    parameters: MaximumRangeSize
+    alternative: MaxRangeSize
+    severity: warning
+  - cops: Metrics/CollectionLiteralLength
+    parameters: LengthThreshold
+    alternative: Max
+    severity: warning
+  - cops: Style/FetchEnvVar
+    parameters: AllowedVars
+    alternative: AllowedVariables
+    severity: warning
 changed_enforced_styles:
-- cops: Layout/IndentationConsistency
-  parameters: EnforcedStyle
-  value: rails
-  alternative: indented_internal_methods
-- cops: Style/EmptyClassDefinition
-  parameters: EnforcedStyle
-  value: class_definition
-  alternative: class_keyword
-  severity: warning
+  - cops: Layout/IndentationConsistency
+    parameters: EnforcedStyle
+    value: rails
+    alternative: indented_internal_methods
+  - cops: Style/EmptyClassDefinition
+    parameters: EnforcedStyle
+    value: class_definition
+    alternative: class_keyword
+    severity: warning

@@ -46,7 +46,7 @@ fn redundant_directives_match_rubocop() {
     let mut failures = Vec::new();
     for case in include_str!("directives.txt").split("@@ ").skip(1) {
         let (source, rest) = case.split_once('\n').unwrap();
-        let (offenses, output) = rest.split_once("=> ").unwrap();
+        let (offenses, output) = rest.split_once("=>").unwrap();
         let source = unescape(source);
         let outcome = correct(&source);
         let found: String = outcome
@@ -69,7 +69,15 @@ fn redundant_directives_match_rubocop() {
             })
             .collect();
         let result = outcome.output.unwrap_or_else(|| source.clone());
-        if found != offenses || result != unescape(output.trim_end()) {
+        if found != offenses
+            || result
+                != unescape(
+                    output
+                        .trim_end_matches('\n')
+                        .strip_prefix(' ')
+                        .unwrap_or_default(),
+                )
+        {
             failures.push(format!(
                 "{source}\nexpected:\n{offenses}\nfound:\n{found}\n{result}"
             ));

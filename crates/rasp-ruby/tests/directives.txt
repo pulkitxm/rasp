@@ -1,6 +1,6 @@
 @@ # rubocop : disable all\n
 1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of all cops.
-=> 
+=>
 @@ foo\n# rubocop:enable all\n
 => foo\n# rubocop:enable all\n
 @@ foo\n# rubocop:enable Layout\n
@@ -12,7 +12,7 @@
 => # rubocop:disable UnknownCop\n
 @@ # rubocop:disable Metrics/ClassLength\n
 1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/ClassLength`.
-=> 
+=>
 @@ \t\t# https://github.com/rubocop/rubocop
 1 1 Layout/IndentationStyle corrected Tab detected in indentation.
 1 3 Layout/CommentIndentation corrected Incorrect indentation detected (column 2 instead of 0).
@@ -37,7 +37,7 @@
 => def bar\n  do_something\nend\n
 @@ # rubocop:disable Metrics/ClassLength, Metrics/MethodLength\n
 1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/ClassLength`, `Metrics/MethodLength`.
-=> 
+=>
 @@ # rubocop:enable Layout/LineLength\n# rubocop:disable Layout/LineLength\n
 2 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
 => # rubocop:enable Layout/LineLength\n
