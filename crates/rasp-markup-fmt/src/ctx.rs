@@ -220,6 +220,11 @@ where
                 code: String::new(),
                 keeps_source_indent: false,
             })
+        } else if let Some(code) = self.with_trailing_comment(code, &format!("[{code}]")) {
+            Ok(AttrExpr {
+                code,
+                keeps_source_indent: true,
+            })
         } else {
             // Trim original code before sending it to the external formatter.
             // This makes sure the code will be trimmed
@@ -246,16 +251,54 @@ where
             let keeps_source_indent = will_add_brackets || matches!(formatted, Cow::Borrowed(_));
             let mut formatted =
                 formatted.trim_matches(|c: char| c.is_ascii_whitespace() || c == ';');
-            formatted = trim_delim(code, formatted, '[', ']');
-            formatted = trim_delim(code, formatted, '(', ')');
-            if will_add_brackets {
-                formatted = formatted.trim_ascii_end().trim_end_matches(',');
+            if self
+                .with_trailing_comment(formatted, &format!("[{formatted}]"))
+                .is_some()
+            {
+                return Ok(AttrExpr {
+                    code: code.to_owned(),
+                    keeps_source_indent: true,
+                });
             }
+            if will_add_brackets {
+                formatted = formatted
+                    .strip_prefix('[')
+                    .and_then(|s| s.strip_suffix(']'))
+                    .unwrap_or(formatted)
+                    .trim_ascii_end()
+                    .trim_end_matches(',');
+            }
+            formatted = trim_delim(code, formatted, '(', ')');
             Ok(AttrExpr {
                 code: formatted.trim_ascii().to_owned(),
                 keeps_source_indent,
             })
         }
+    }
+
+    fn with_trailing_comment(&mut self, code: &str, enclosed: &str) -> Option<String> {
+        if code.ends_with("*/") {
+            return Some(code.to_owned());
+        }
+        let ends_with_line_comment = code
+            .lines()
+            .next_back()
+            .is_some_and(|line| line.contains("//"))
+            && !matches!(
+                self.try_format_with_external_formatter(
+                    enclosed,
+                    Hints {
+                        start_column: None,
+                        print_width: self.print_width,
+                        indent_level: 0,
+                        attr: false,
+                        ext: "tsx",
+                    },
+                    0,
+                ),
+                Ok(Cow::Owned(_))
+            );
+        ends_with_line_comment.then(|| format!("{code}\n"))
     }
 
     pub(crate) fn format_binding(&mut self, code: &str, start: usize, state: &State) -> String {
@@ -269,6 +312,9 @@ where
             } else {
                 format!("let {code} = 0")
             };
+            if let Some(code) = self.with_trailing_comment(code, &format!("{{ {wrapped} }}")) {
+                return code;
+            }
             let formatted = self.format_with_external_formatter(
                 &wrapped,
                 Hints {
@@ -281,6 +327,12 @@ where
                 start,
             );
             let formatted = formatted.trim_matches(|c: char| c.is_ascii_whitespace() || c == ';');
+            if self
+                .with_trailing_comment(formatted, &format!("{{ {formatted} }}"))
+                .is_some()
+            {
+                return code.to_owned();
+            }
             formatted
                 .strip_prefix("let ")
                 .and_then(|s| {

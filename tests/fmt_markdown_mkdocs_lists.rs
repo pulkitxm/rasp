@@ -156,3 +156,42 @@ fn a_block_of_python_markdown_in_a_list_needs_no_site_config() {
     let page = "1. first:\n\n    === \"Linux\"\n\n        ```sh\n        ls\n        ```\n\n    text\n\n2. second\n    - inner\n\n    !!! note\n\n        Text of the note.\n";
     assert_eq!(format(&[("docs/page.md", page)], "docs/page.md"), page);
 }
+
+#[test]
+fn code_blocks_of_a_site_page_keep_the_width_of_their_language() {
+    let page = "- one
+
+    ```css
+    a {
+      color: red;
+    }
+    ```
+
+```json
+{
+  \"a\": [1, 2]
+}
+```
+
+```graphql
+{
+  user {
+    name
+  }
+}
+```
+";
+    let files = [("mkdocs.yml", "site_name: A\n"), ("docs/a.md", page)];
+    assert_eq!(format(&files, "docs/a.md"), page);
+    assert_eq!(
+        format(
+            &[files[0], files[1], (".prettierrc", "tabWidth: 4\n")],
+            "docs/a.md"
+        ),
+        page.replace("  color", "    color")
+            .replace("  \"a\"", "    \"a\"")
+            .replace("    name", "        name")
+            .replace("\n  user", "\n    user")
+            .replace("\n  }\n}", "\n    }\n}")
+    );
+}
