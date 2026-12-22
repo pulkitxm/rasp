@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use super::super::flow::{is_assign_op, plain};
+use super::super::flow::{func_names, is_assign_op, plain};
 use super::super::tree::{Id, Tree};
 use super::super::words::{assign_name, literal};
 use super::commands::Cmd;
@@ -126,9 +126,27 @@ pub(super) fn changes(tree: &Tree<'_>, bodies: &Bodies<'_>, repeated: Id) -> boo
     let before = found.values.clone();
     found.entered.clear();
     found.gather(tree.within(repeated), false);
-    for name in names(tree, repeated) {
-        _ = found.values.remove(name);
+    let mut own = Walk {
+        tree,
+        bodies,
+        entered: HashSet::new(),
+        values: HashMap::new(),
+    };
+    if let Node::Command(Command::For(cmd)) = tree.node(repeated)
+        && let Loop::CStyle(header) = &cmd.header
+        && header.init.is_some()
+        && let Some(init) = tree
+            .children(repeated)
+            .find(|id| matches!(tree.node(*id), Node::List("expr")))
+    {
+        own.gather(tree.within(init), false);
     }
+    for name in names(tree, repeated) {
+        own.put(Some(name), UNKNOWN, false);
+    }
+    found
+        .values
+        .retain(|name, _| !own.values.contains_key(name));
     found.values.iter().any(|(name, after)| {
         before
             .get(name)
@@ -162,6 +180,13 @@ impl Walk<'_, '_> {
                     _ => false,
                 };
             if apart {
+                if let Node::Command(Command::Func(func)) = tree.node(id) {
+                    let mut new = UNKNOWN;
+                    new.text = u64::try_from(id).ok();
+                    for name in func_names(func) {
+                        self.put(Some(&format!("{name}()")), new, maybe);
+                    }
+                }
                 id = tree.after(id);
                 continue;
             }
@@ -276,6 +301,13 @@ impl Walk<'_, '_> {
             }
             for (_, word) in cmd.args() {
                 self.put(plain(word), new, maybe);
+            }
+            return;
+        }
+        if name == "printf" {
+            let mut words = cmd.args().map(|(_, word)| plain(word));
+            if words.next().flatten() == Some("-v") {
+                self.put(words.next().flatten(), UNKNOWN, maybe);
             }
             return;
         }
