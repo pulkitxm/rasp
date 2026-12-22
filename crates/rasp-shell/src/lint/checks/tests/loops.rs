@@ -5,6 +5,7 @@ use super::names::writes;
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Command, Loop, ParamExp, ParamPrefix, Word, WordPart};
 use crate::lint::flow::is_assign_op;
+use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::param_name;
 use crate::token::Token;
@@ -21,7 +22,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     values(lint, id, &name.value);
                 }
             }
-            Node::Redirect(_) => redirect(lint, id),
+            Node::Redirect(_) if !matches!(lint.shell, Shell::Dash | Shell::Busybox) => {
+                redirect(lint, id);
+            }
             _ => {}
         }
     }

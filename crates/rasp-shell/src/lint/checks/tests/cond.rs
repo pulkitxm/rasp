@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use crate::ast::{BinaryTest, CallExpr, Command, Redirect, TestExpr, Word, WordPart};
+use crate::lexer::is_number;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{part_literal, unescape};
 use crate::token::Token;
@@ -21,6 +22,7 @@ pub(super) struct Op {
     pub(super) text: String,
     pub(super) raw: String,
     pub(super) span: (usize, usize),
+    pub(super) number: bool,
 }
 
 pub(super) enum Cond<'a> {
@@ -199,6 +201,7 @@ fn op(raw: &str, start: usize) -> Op {
         text: raw.replace(['\\', '"', '\''], ""),
         raw: raw.to_owned(),
         span: (start, start + raw.len()),
+        number: false,
     }
 }
 
@@ -230,13 +233,19 @@ fn single<'a>(tree: &Tree<'a>, id: Id, call: &CallExpr) -> Option<Cond<'a>> {
     if source(tree, *last) != "]" {
         return None;
     }
-    let mut items: Vec<(usize, Item<'a>)> = words
-        .iter()
-        .filter_map(|id| {
-            let item = Item::Word(operand(tree, *id)?, source(tree, *id));
-            Some((tree.span(*id).0, item))
-        })
-        .collect();
+    let mut items: Vec<(usize, Item<'a>)> = Vec::new();
+    for id in words {
+        let (raw, start) = (source(tree, *id), tree.span(*id).0);
+        let item = Item::Word(operand(tree, *id)?, raw);
+        if let Some(sign) = glued(raw) {
+            let mut op = op(sign, start);
+            op.number = raw.get(2..).is_some_and(is_number);
+            items.push((start, Item::Op(op)));
+            items.push((start + 2, item));
+        } else {
+            items.push((start, item));
+        }
+    }
     let close = tree.span(*last).0;
     let owner = tree.parent(id)?;
     for id in tree.children(owner) {
@@ -255,6 +264,12 @@ fn single<'a>(tree: &Tree<'a>, id: Id, call: &CallExpr) -> Option<Cond<'a>> {
     (reader.at == reader.items.len()).then_some(cond)
 }
 
+fn glued(raw: &str) -> Option<&str> {
+    let sign = raw.get(..2)?;
+    let next = raw.get(2..)?.chars().next()?;
+    (matches!(sign, "\\<" | "\\>") && next != '=').then_some(sign)
+}
+
 fn redirect<'a>(
     tree: &Tree<'a>,
     id: Id,
@@ -269,18 +284,18 @@ fn redirect<'a>(
     let mut text = redir.op.text().to_owned();
     let target = source(tree, word);
     let joined = target.starts_with('=') && tree.span(word).0 == start + 1;
-    if joined && target != "=" {
-        return None;
-    }
     if joined {
         text.push('=');
-    } else {
+    }
+    if !joined || target != "=" {
         items.push((
             tree.span(word).0,
             Item::Word(operand(tree, word)?, "redirected"),
         ));
     }
-    items.push((start, Item::Op(op(&text, start))));
+    let mut op = op(&text, start);
+    op.number = joined && target.get(1..).is_some_and(is_number);
+    items.push((start, Item::Op(op)));
     Some(())
 }
 
@@ -352,7 +367,9 @@ impl<'a> Reader<'a> {
     fn term(&mut self) -> Option<Cond<'a>> {
         let raw = self.raw(0)?;
         let more = self.at + 1 < self.items.len();
-        if raw == "!" && more {
+        let quoted =
+            matches!(raw, "\\!" | "'!'" | "\"!\"") && !self.raw(1).is_some_and(is_known_binary);
+        if (raw == "!" || quoted) && more {
             let start = self.start();
             self.at += 1;
             return Some(Cond::Not(start, Box::new(self.term()?)));
@@ -412,6 +429,28 @@ fn group_end(text: &str, open: char, close: char) -> Option<usize> {
     None
 }
 
+const MIN_BUDGET: usize = 1 << 16;
+
+pub(super) fn chunk(text: &str, found: impl Fn(&str) -> bool) -> Option<(usize, usize)> {
+    let last = text.rfind(']').unwrap_or_default();
+    let mut at = 0;
+    while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
+        let len = rest
+            .find(['!', '@', '{', '}', '[', '*', '?', '+'])
+            .unwrap_or(rest.len());
+        if found(rest.get(..len)?) {
+            return Some((at, at + len));
+        }
+        let more = rest.get(len..)?;
+        at += len;
+        at += Some(more)
+            .filter(|more| more.starts_with('[') && at < last)
+            .and_then(bracket_end)
+            .unwrap_or(1);
+    }
+    None
+}
+
 pub(super) fn bracket_end(text: &str) -> Option<usize> {
     let body = text.get(1..)?;
     let skip = usize::from(body.starts_with(['!', '^']));
@@ -428,6 +467,7 @@ pub(super) fn pieces(text: &str) -> Vec<Piece<'_>> {
     let mut out = Vec::new();
     let mut from = 0;
     let mut at = 0;
+    let mut budget = text.len() * 8 + MIN_BUDGET;
     while let Some(rest) = text.get(at..)
         && let Some(c) = rest.chars().next()
     {
@@ -438,6 +478,7 @@ pub(super) fn pieces(text: &str) -> Vec<Piece<'_>> {
             }
             '*' => Some((Piece::Any, 1)),
             '?' => Some((Piece::One, 1)),
+            '[' | '{' if budget < rest.len() => None,
             '[' => bracket_end(rest).map(|len| (Piece::One, len)),
             '{' => group_end(rest, '{', '}')
                 .filter(|len| expands(rest.get(..*len).unwrap_or_default()))
@@ -445,6 +486,9 @@ pub(super) fn pieces(text: &str) -> Vec<Piece<'_>> {
             _ => None,
         };
         let Some((piece, len)) = found else {
+            if matches!(c, '[' | '{') {
+                budget = budget.saturating_sub(rest.len());
+            }
             at += c.len_utf8();
             continue;
         };
@@ -528,9 +572,12 @@ pub(super) fn split_tests(tree: &Tree<'_>) -> HashSet<Id> {
         }
         let mut words = tree.words(id).map(|(id, _)| source(tree, id));
         let first = words.next();
-        let closed = words.last().or(first) == Some("]");
+        let closed = matches!(words.last().or(first), Some("]" | "]]"));
         let (start, stop) = tree.span(id);
-        if first == Some("[") {
+        if !open.is_empty() && start < last {
+            continue;
+        }
+        if first.is_some_and(|text| text.starts_with('[')) {
             open.clear();
             if !closed {
                 open.push(id);
@@ -542,7 +589,10 @@ pub(super) fn split_tests(tree: &Tree<'_>) -> HashSet<Id> {
                 "&&" | "||"
             );
             open.push(id);
-            if !joined {
+            if first == Some("]") && between.trim().is_empty() {
+                _ = found.insert(id);
+                open.clear();
+            } else if !joined {
                 open.clear();
             } else if closed {
                 found.extend(std::mem::take(&mut open).into_iter().skip(1));

@@ -191,10 +191,8 @@ fn timed(lint: &mut Lint<'_, '_>, start: usize, stmt: &Stmt) {
         );
     }
     if first.cmd.as_ref().is_some_and(|cmd| !is_simple(cmd)) {
-        let span = (
-            stmt.position.offset() as usize,
-            stmt.end().offset() as usize,
-        );
+        let stop = blank_end(lint.tree.src, stmt.end().offset() as usize);
+        let span = (stmt.position.offset() as usize, stop);
         lint.span(2177, Severity::Warning, span, COMPOUND);
     }
 }

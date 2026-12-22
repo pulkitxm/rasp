@@ -1,8 +1,11 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use super::compare::wrapper;
 use super::cond::{
-    Operand, Piece, bracket_end, constant, is_brace, is_glob, pieces, skeleton, source, split_tests,
+    Operand, Piece, bracket_end, chunk, constant, is_brace, is_glob, pieces, skeleton, source,
+    split_tests,
 };
+use super::first::chunk_end;
 use super::{Lint, Severity};
 use crate::ast::{ArrayExpr, Assign, Command, DeclClause, SubstForm, Word, WordPart};
 use crate::lexer::is_number;
@@ -32,14 +35,18 @@ pub(super) fn arguments<'a>(tree: &Tree<'a>, id: Id) -> (Option<String>, Vec<Ope
     let mut name = None;
     for word in words.by_ref() {
         name = constant(word.word);
-        if !name
-            .as_deref()
-            .is_some_and(|name| matches!(name, "command" | "builtin" | "exec" | "busybox" | "run"))
-        {
+        if !name.as_deref().is_some_and(wrapper) {
             break;
         }
     }
     (name, words.collect())
+}
+
+fn command_name(tree: &Tree<'_>, id: Id) -> Option<String> {
+    tree.words(id)
+        .map(|(_, word)| constant(word))
+        .find(|name| !name.as_deref().is_some_and(wrapper))
+        .flatten()
 }
 
 fn call(lint: &mut Lint<'_, '_>, id: Id) {
@@ -82,7 +89,10 @@ fn trailing_bracket(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
     let balanced = args
         .iter()
         .any(|word| constant(word.word).is_some_and(|text| text == open));
-    if !balanced {
+    let test = args
+        .first()
+        .is_some_and(|first| source(lint.tree, first.id).starts_with('['));
+    if !balanced && !test {
         lint.at(
             2171,
             Severity::Warning,
@@ -139,7 +149,9 @@ fn read(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
 
 fn has_index(text: &str) -> bool {
     let mut rest = text;
-    while let Some(at) = rest.find('[') {
+    while rest.contains(']')
+        && let Some(at) = rest.find('[')
+    {
         rest = rest.get(at..).unwrap_or_default();
         if bracket_end(rest).is_some() {
             return true;
@@ -214,10 +226,10 @@ fn expr(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
 
 fn lone_equals(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
     for arg in args {
-        let (start, stop) = lint.tree.span(arg.id);
+        let (start, _) = lint.tree.span(arg.id);
         let text = source(lint.tree, arg.id);
         let stop = if text.starts_with('=') {
-            stop
+            start + chunk_end(text, 1)
         } else if text.starts_with("+=") {
             start + 1
         } else {
@@ -251,6 +263,14 @@ fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
     {
         trailing_bracket(lint, &words);
     }
+    let mut last = HashMap::new();
+    for (at, id) in children.iter().enumerate() {
+        last.extend(
+            tree.within(*id)
+                .filter_map(|id| mentioned(tree, id))
+                .map(|name| (name, at)),
+        );
+    }
     for (at, id) in children.iter().enumerate() {
         let Node::Assign(assign) = tree.node(*id) else {
             continue;
@@ -261,11 +281,7 @@ fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
         let Some(name) = &assign.name else {
             continue;
         };
-        let used = children
-            .iter()
-            .skip(at + 1)
-            .any(|id| tree.within(*id).any(|id| mentions(tree, id, &name.value)));
-        if used {
+        if last.get(name.value.as_str()).is_some_and(|last| *last > at) {
             let start = name.pos.offset() as usize;
             let stop = tree
                 .src
@@ -282,16 +298,14 @@ fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
     }
 }
 
-fn mentions(tree: &Tree<'_>, id: Id, name: &str) -> bool {
+fn mentioned<'a>(tree: &Tree<'a>, id: Id) -> Option<&'a str> {
     match tree.node(id) {
-        Node::Part(WordPart::Param(param)) => param_name(param) == Some(name),
+        Node::Part(WordPart::Param(param)) => param_name(param),
         Node::Word(word) => {
-            crate::lint::flow::arithm_name(word) == Some(name)
-                && tree
-                    .parent(id)
-                    .is_some_and(|id| matches!(tree.node(id), Node::Arithm(_)))
+            let index = matches!(tree.node(tree.parent(id)?), Node::Arithm(_));
+            crate::lint::flow::arithm_name(word).filter(|_| index)
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -348,7 +362,10 @@ fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word) {
         let start = lit.pos.offset() as usize;
         let stop = lit.end.offset() as usize;
         let text = lint.tree.src.get(start..stop).unwrap_or_default();
-        if let Some((from, to)) = equals_chunk(text) {
+        if let Some((from, to)) = chunk(text, |text| {
+            text.trim_start_matches(|c: char| c.is_ascii_digit())
+                .starts_with('=')
+        }) {
             lint.span(
                 2191,
                 Severity::Warning,
@@ -358,28 +375,6 @@ fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word) {
             return;
         }
     }
-}
-
-fn equals_chunk(text: &str) -> Option<(usize, usize)> {
-    let mut at = 0;
-    while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
-        let len = rest
-            .find(['!', '@', '{', '}', '[', '*', '?', '+'])
-            .unwrap_or(rest.len());
-        let chunk = rest.get(..len)?;
-        if chunk
-            .trim_start_matches(|c: char| c.is_ascii_digit())
-            .starts_with('=')
-        {
-            return Some((at, at + len));
-        }
-        let more = rest.get(len..)?;
-        at += len
-            + bracket_end(more)
-                .filter(|_| more.starts_with('['))
-                .unwrap_or(1);
-    }
-    None
 }
 
 fn enclosing(tree: &Tree<'_>, id: Id) -> Id {
@@ -545,7 +540,7 @@ fn braces(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
                 .find(|id| matches!(tree.node(*id), Node::Command(Command::Call(_))))
         })
     {
-        eval = arguments(tree, call).0.as_deref() == Some("eval");
+        eval = command_name(tree, call).as_deref() == Some("eval");
     }
     for span in brace_ranges(tree, word) {
         if eval {

@@ -314,3 +314,65 @@ PATH=~/bin:$PATH
 2114 2:13-2:25 warning
 2114 2:26-2:33 warning
 2147 5:1-5:5 warning
+=== operators of a test in sh|case.sh|2071,2072,2073,2074,2055,2255,2017,2079,2332
+#!/bin/sh
+[ "$a" >= 2 ]
+[ "$a" >= 2.5 ]
+[ "$a" < b ]
+[ "$a" > 2 ]
+[ $(( a )) -eq 1.5 ]
+---
+2072 3:11-3:14 error
+2071 5:8-5:9 error
+2072 6:16-6:19 error
+=== names and numbers in ksh|case.sh|2079,2257,2180,2143,2276
+#!/bin/ksh
+let "a = 1.5"
+cat > $((i++))
+a[1][2]=3
+[ -n "$(ps | grep x)" ]
+---
+2257 3:11-3:13 warning
+2143 5:3-5:5 style
+=== names and numbers in bash|case.sh|2079,2180,2257,2057,2071
+#!/bin/bash
+let "a = 1.5"
+cat > $((i++))
+a[1][2]=3
+[ \! -x "$a" ]
+[ "$a" \>2 ]
+[ "$a" >=2 ]
+---
+2079 2:10-2:13 error
+2257 3:11-3:13 warning
+2180 4:6-4:7 warning
+2071 6:8-6:10 error
+2071 7:8-7:10 error
+=== a counter in the target of a redirect in dash|case.sh|2257
+#!/bin/dash
+cat > $((i++))
+---
+=== signs of equality at the wrong place|case.sh|2272,2283,2289,2290
+#!/bin/bash
+a===b
+x=1 b===$c
+export d =$(date; date)
+export e =f
+'g
+h'
+'g
+h '
+---
+2272 2:1-2:6 error
+2272 3:5-3:11 error
+2290 4:10-4:11 error
+2290 5:10-5:12 error
+2289 6:1-7:3 error
+=== a test without the blank after the bracket|case.sh|2081,2171,2284
+#!/bin/bash
+[ -z "$a" ]] || b
+c ]
+[ d ] && e ]
+---
+2171 3:3-3:4 warning
+2171 4:12-4:13 warning

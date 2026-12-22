@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use super::cond::{constant, operator_start, source};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Assign, Command, ParamExp, Word, WordPart};
+use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{assign_name, is_name, literal};
 use crate::token::Token;
@@ -30,13 +31,18 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     expression(lint, id, expr, place);
                 }
             }
-            Node::Part(WordPart::Arithm(part)) if part.bracket && !in_heredoc(tree, id) => {
+            Node::Part(WordPart::Arithm(part)) if part.bracket => {
                 lint.at(
                     2007,
                     Severity::Style,
                     id,
                     "`$[ ]` is an old form. Use `$(( ))`.",
                 );
+            }
+            Node::Command(Command::Let(cmd)) if lint.shell != Shell::Ksh => {
+                if let Some(ArithmExpr::Word(word)) = cmd.exprs.last() {
+                    fractions(lint, word);
+                }
             }
             Node::Command(Command::Call(call)) => {
                 if let [word] = call.args.as_slice()
@@ -55,12 +61,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             _ => {}
         }
     }
-}
-
-fn in_heredoc(tree: &Tree<'_>, id: Id) -> bool {
-    tree.ancestors(id)
-        .find(|id| matches!(tree.node(*id), Node::Heredoc(_) | Node::Stmt(_)))
-        .is_some_and(|id| matches!(tree.node(id), Node::Heredoc(_)))
 }
 
 fn maps<'a>(tree: &Tree<'a>) -> HashSet<&'a str> {
@@ -242,7 +242,8 @@ fn rounding(lint: &mut Lint<'_, '_>, left: Id, right: Id, expr: &ArithmExpr) {
     let (Some(x), Some(y)) = (children.next(), children.next()) else {
         return;
     };
-    if expr.op == Token::Slash && source(tree, y) != source(tree, right) {
+    if lint.shell != Shell::Ksh && expr.op == Token::Slash && source(tree, y) != source(tree, right)
+    {
         lint.span(
             2017,
             Severity::Info,
@@ -291,5 +292,37 @@ fn logical(
             span,
             "A value cannot equal two numbers, so this is never true. Use `||` instead.",
         );
+    }
+}
+
+fn fractions(lint: &mut Lint<'_, '_>, word: &Word) {
+    let (start, stop) = (word.pos().offset() as usize, word.end().offset() as usize);
+    let text = lint.tree.src.get(start..stop).unwrap_or_default();
+    let depth = text.matches('(').count() == text.matches(')').count();
+    if !depth || text.contains([';', '\\']) {
+        return;
+    }
+    let mut rest = text;
+    let mut before = ' ';
+    while let Some(c) = rest.chars().next() {
+        let len = rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '_'))
+            .unwrap_or(rest.len());
+        let token = rest.get(..len).unwrap_or_default();
+        let number = c.is_ascii_digit() && before != '$' && token.contains('.');
+        let from = start + text.len() - rest.len();
+        rest = rest.get(len.max(c.len_utf8())..).unwrap_or_default();
+        before = c;
+        let ended = !rest
+            .trim_start()
+            .starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '$' | '.'));
+        if number && ended {
+            lint.span(
+                2079,
+                Severity::Error,
+                (from, from + len),
+                "The shell only knows integers. Use a program such as `bc` or `awk` for decimals.",
+            );
+        }
     }
 }

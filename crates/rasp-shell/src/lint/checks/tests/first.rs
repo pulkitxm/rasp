@@ -1,5 +1,6 @@
 use super::alias::command_span;
 use super::cond::{bracket_end, constant, source, split_tests};
+use super::words::flag_text;
 use super::{Lint, Severity};
 use crate::ast::{Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::lint::shell::Shell;
@@ -16,13 +17,22 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let split = split_tests(tree);
     for id in 0..tree.len() {
         match tree.node(id) {
-            Node::Command(Command::Call(_)) if !split.contains(&id) => {
+            Node::Command(Command::Call(call)) if !split.contains(&id) => {
+                for id in tree.children(id).take(call.assigns.len()) {
+                    if let Node::Assign(assign) = tree.node(id)
+                        && let Some(value) = &assign.value
+                        && value.pos().offset() as usize > tree.span(id).0
+                        && matches!(value.parts.as_slice(), [WordPart::Lit(lit), ..] if lit.value.starts_with("=="))
+                    {
+                        compared(lint, tree.span(id));
+                    }
+                }
                 let mut words = tree.words(id);
                 let Some((first, word)) = words.next() else {
                     continue;
                 };
                 let second = words.next();
-                if source(tree, first) == "[" || indexed_twice(lint, first) {
+                if source(tree, first).starts_with('[') || indexed_twice(lint, first) {
                     continue;
                 }
                 text(lint, first, word);
@@ -35,7 +45,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 let first = tree
                     .children(id)
                     .filter(|id| matches!(tree.node(*id), Node::Assign(_)))
-                    .nth(decl.assigns.len());
+                    .nth(decl.assigns.len())
+                    .filter(|id| matches!(tree.node(*id), Node::Assign(assign) if assign.name.is_none()));
                 if let Some((word, _)) = first.and_then(|id| tree.words(id).next()) {
                     operator(lint, None, word);
                 }
@@ -80,6 +91,9 @@ fn indexed_twice(lint: &mut Lint<'_, '_>, id: Id) -> bool {
         return false;
     }
     let from = lint.tree.span(id).0 + open + first;
+    if lint.shell != Shell::Bash {
+        return true;
+    }
     lint.span(
         2180,
         Severity::Warning,
@@ -109,7 +123,9 @@ fn text(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
         WordPart::Single(single) => single.value.contains(['\n', '\t']),
         _ => false,
     });
-    if blank {
+    let mut whole = String::new();
+    flag_text(&word.parts, &mut whole);
+    if blank && !whole.ends_with(|c| " /.,#%()[]{}<>\"'\\".contains(c)) {
         lint.at(
             2289,
             Severity::Error,
@@ -127,12 +143,17 @@ fn ansi_blank(text: &str) -> bool {
             return true;
         };
         let digits = escaped.trim_start_matches('0');
-        let hex = escaped
-            .strip_prefix('x')
-            .map(|hex| hex.strip_prefix('0').unwrap_or(hex));
+        let hex = escaped.strip_prefix('x').map(|hex| {
+            let len = hex
+                .bytes()
+                .take(2)
+                .take_while(u8::is_ascii_hexdigit)
+                .count();
+            u8::from_str_radix(hex.get(..len).unwrap_or_default(), 16).unwrap_or_default()
+        });
         if escaped.starts_with(['n', 't'])
             || (digits.starts_with("12") || digits.starts_with("11"))
-            || hex.is_some_and(|hex| hex.starts_with(['a', 'A', '9']))
+            || matches!(hex, Some(9 | 10))
         {
             return true;
         }
@@ -160,10 +181,7 @@ fn operator(lint: &mut Lint<'_, '_>, call: Option<Id>, id: Id) {
         }
     } else if text.starts_with('=') {
         let from = tree.span(id).0;
-        let end = raw
-            .get(escaped + 1..)
-            .and_then(|rest| rest.find(|c: char| SPECIAL.contains(&c) || "$\"'`(<>".contains(c)))
-            .map_or(raw.len(), |len| escaped + 1 + len);
+        let end = chunk_end(raw, escaped + 1);
         lint.span(
             2283,
             Severity::Error,
@@ -180,6 +198,12 @@ fn operator(lint: &mut Lint<'_, '_>, call: Option<Id>, id: Id) {
             "This runs a command. Remove the spaces around `+=` to assign.",
         );
     }
+}
+
+pub(super) fn chunk_end(raw: &str, from: usize) -> usize {
+    raw.get(from..)
+        .and_then(|rest| rest.find(|c: char| SPECIAL.contains(&c) || "$\"'`(<>".contains(c)))
+        .map_or(raw.len(), |len| from + len)
 }
 
 struct Target<'w> {
@@ -227,20 +251,19 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
         border(lint, call, id, &plain, alone);
         return;
     }
-    if plain.starts_with('-') && constant(word).is_some() {
+    if plain.starts_with('-')
+        && target.before.is_empty()
+        && !target.append
+        && !target.text.contains(SPECIAL)
+    {
         return;
     }
-    let compared = word.parts.iter().any(|part| match part {
+    let equal = word.parts.iter().any(|part| match part {
         WordPart::Lit(lit) => lit.value.replace('\\', "").contains("=="),
         _ => false,
     });
-    if compared {
-        lint.span(
-            2272,
-            Severity::Error,
-            word_span,
-            "This runs a command. Use `[ x = y ]` to compare.",
-        );
+    if equal {
+        compared(lint, word_span);
         return;
     }
     match target.before {
@@ -251,6 +274,15 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
         }
         _ => mixed_target(lint, &target, word_span),
     }
+}
+
+fn compared(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    lint.span(
+        2272,
+        Severity::Error,
+        span,
+        "This does not compare anything. Use `[ x = y ]`.",
+    );
 }
 
 fn border(lint: &mut Lint<'_, '_>, call: Id, id: Id, text: &str, alone: bool) {
