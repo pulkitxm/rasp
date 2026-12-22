@@ -485,7 +485,10 @@ pub(crate) fn audit_dir(
     files.sort();
     let found: Vec<Vec<Diagnostic>> = files
         .par_iter()
-        .map(|page| audit_file(site, mount, page, display_root, config))
+        .map(|page| {
+            let _reading = rasp_crash::reading("the site audit", page);
+            audit_file(site, mount, page, display_root, config)
+        })
         .collect::<Result<_>>()?;
     Ok(found.concat())
 }

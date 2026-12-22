@@ -349,6 +349,7 @@ struct Loader {
     show_values: bool,
 }
 
+const ENGINE: &str = "the schema check";
 const SECRET_WORDS: &[&str] = &["password", "passwd", "token", "secret", "key", "credential"];
 
 fn secret_name(name: &str) -> bool {
@@ -686,6 +687,10 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
             if matchers.exclude.is_match(&relative) {
                 return (false, Vec::new());
             }
+            if rasp_crash::left_out(ENGINE, path).is_some() {
+                return (false, Vec::new());
+            }
+            let _working = rasp_crash::working(ENGINE, path);
             check_file(
                 path,
                 &relative,

@@ -1095,6 +1095,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         .par_iter()
         .enumerate()
         .filter_map(|(index, path)| {
+            let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
             let result = scan(
                 index,
                 path,

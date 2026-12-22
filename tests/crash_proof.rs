@@ -343,7 +343,11 @@ fn a_crash_on_piped_text_prints_no_text_and_names_the_file() {
         let output = child.wait_with_output().unwrap();
         assert_left_out(&output, engine, arguments[2]);
         assert_eq!(stdout(&output), "", "{engine}");
-        assert_eq!(stderr(&output).lines().count(), 1, "{}", stderr(&output));
+        let lines = stderr(&output)
+            .lines()
+            .filter(|line| !line.starts_with("warning: Detected debug build"))
+            .count();
+        assert_eq!(lines, 1, "{}", stderr(&output));
     }
 }
 

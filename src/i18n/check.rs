@@ -367,6 +367,7 @@ pub(crate) fn load(
             .files
             .par_iter()
             .map(|file| {
+                let _reading = rasp_crash::reading(super::ENGINE, &file.path);
                 let hint = file
                     .locale
                     .as_deref()

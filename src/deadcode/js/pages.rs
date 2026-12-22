@@ -69,7 +69,10 @@ impl Pages {
         Self {
             names: pages
                 .par_iter()
-                .flat_map_iter(|path| script_names(path))
+                .flat_map_iter(|path| {
+                    let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
+                    script_names(path)
+                })
                 .collect(),
         }
     }
