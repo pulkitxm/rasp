@@ -324,12 +324,15 @@ fn heredoc_script(cursor: &mut Cursor<'_>) -> Option<String> {
         let mark = cursor.position;
         if character == '<' && cursor.eat_text("<<") {
             let doubled = before.ends_with('<') || cursor.peek() == Some('<');
+            if !doubled && let Some(rest) = nameless_heredoc(cursor) {
+                return Some(if before.is_empty() { rest } else { before });
+            }
             let name = if doubled { None } else { delimiter(cursor) };
             if let Some(delimiter) = name {
                 let rest = cursor.rest_of_line().ok()?;
                 if let Some(body) = heredoc_body(cursor, &delimiter) {
                     return Some(if before.is_empty() {
-                        format!("{rest}\n{body}")
+                        format!("{rest}\n{}", body.trim_end())
                     } else {
                         before
                     });
@@ -344,6 +347,32 @@ fn heredoc_script(cursor: &mut Cursor<'_>) -> Option<String> {
     }
     cursor.position = start;
     None
+}
+
+fn nameless_heredoc(cursor: &mut Cursor<'_>) -> Option<String> {
+    let start = cursor.position + usize::from(cursor.raw(cursor.position) == Some('-'));
+    match cursor.raw(start)? {
+        '\n' => {
+            let mut inside = cursor.at(start);
+            let body = heredoc_body(&mut inside, "").filter(|body| body.lines().count() < 2)?;
+            cursor.position = inside.position;
+            Some(format!("\n{}", body.trim_end()))
+        }
+        ' ' | '\t' => {
+            let end = cursor.line_end(start);
+            let rest = cursor.raw_text(start, end);
+            if rest.trim().is_empty() {
+                cursor.position = end;
+                return Some(rest);
+            }
+            if cursor.raw(end) != Some('\n') || cursor.line_end(end + 1) != end + 1 {
+                return None;
+            }
+            cursor.position = end + 1;
+            Some(rest)
+        }
+        _ => None,
+    }
 }
 
 fn delimiter(cursor: &mut Cursor<'_>) -> Option<String> {
@@ -513,13 +542,14 @@ fn transfer_words(cursor: &mut Cursor<'_>) -> Vec<String> {
 
 fn transfer_heredocs(cursor: &mut Cursor<'_>) -> Option<Vec<String>> {
     let mut last = None;
+    let mut words = Vec::new();
     while cursor.eat_text("<<") {
+        words.push(String::from("<<"));
         last = Some(delimiter(cursor).filter(|name| !name.is_empty())?);
         let _ = cursor.skip_blanks();
     }
     let last = last?;
-    let mut words = vec![String::from("<<")];
-    words.extend(transfer_words(cursor));
+    words.push(transfer_words(cursor).join(" "));
     let _ = heredoc_body(cursor, &last)?;
     Some(words)
 }

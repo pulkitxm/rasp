@@ -55,7 +55,8 @@ fn is_secret(name: &str) -> bool {
     if name.ends_with("_FILE") {
         return false;
     }
-    matches!(name.as_str(), "USERNAME" | "AWS_ACCESS_KEY_ID")
+    name == "AWS_ACCESS_KEY_ID"
+        || name.contains("USERNAME")
         || SECRET_WORDS.iter().any(|word| name.contains(word))
 }
 

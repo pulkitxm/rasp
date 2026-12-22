@@ -75,7 +75,7 @@ impl Reader<'_> {
     pub(super) fn command_substitution(&mut self) -> Step<String> {
         let first = self.commands.len();
         let outer = std::mem::take(&mut self.heredocs);
-        let _ = self.nested(Self::list)?;
+        let _ = self.inner_list()?;
         self.finish_heredocs()?;
         self.heredocs = outer;
         if !self.eat(")") {

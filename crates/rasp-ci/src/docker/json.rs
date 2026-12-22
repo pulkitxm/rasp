@@ -46,10 +46,21 @@ fn string(cursor: &mut Cursor<'_>) -> Option<String> {
         match cursor.next()? {
             '"' => return Some(text),
             '\n' => return None,
-            '\\' => text.push(escaped(cursor)?),
+            '\\' => {
+                if closes_after_run(cursor) {
+                    return None;
+                }
+                text.push(escaped(cursor)?);
+            }
             character => text.push(character),
         }
     }
+}
+
+fn closes_after_run(cursor: &Cursor<'_>) -> bool {
+    let start = cursor.position;
+    let run = cursor.raw_while(start, |character| character == '\\').len();
+    run > 0 && cursor.raw(start + run) == Some('"')
 }
 
 fn escaped(cursor: &mut Cursor<'_>) -> Option<char> {
@@ -60,7 +71,7 @@ fn escaped(cursor: &mut Cursor<'_>) -> Option<char> {
         'b' => Some('\u{8}'),
         'f' => Some('\u{c}'),
         'u' => unicode(cursor),
-        '\n' | '\\' => None,
+        '\n' => None,
         character => Some(character),
     }
 }

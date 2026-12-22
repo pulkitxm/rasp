@@ -219,7 +219,7 @@ impl<'a> Cursor<'a> {
             }
             if here != self.position && is_blank(character) {
                 text.push(' ');
-                self.position = self.skip_blanks_from(here);
+                let _ = self.skip_blanks();
                 continue;
             }
             text.push(character);

@@ -187,6 +187,10 @@ impl<'a> Reader<'a> {
         Ok(any)
     }
 
+    fn inner_list(&mut self) -> Step<bool> {
+        self.nested(Self::list).map_err(|_| Halt::Fatal)
+    }
+
     fn command_follows(&self) -> bool {
         match self.peek() {
             None | Some(')' | ';' | '&' | '|') => self.starts_with("&>"),

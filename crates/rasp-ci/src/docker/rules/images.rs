@@ -1,7 +1,6 @@
 use super::super::ast::{Image, Kind};
-use super::{Reports, Sources};
+use super::{Reports, Sources, unquoted};
 
-const LOCAL_PLATFORMS: [&str; 2] = ["$BUILDPLATFORM", "${BUILDPLATFORM}"];
 const TARGET_PLATFORMS: [&str; 2] = ["$TARGETPLATFORM", "${TARGETPLATFORM}"];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
@@ -26,13 +25,14 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
 
 fn image_rules(image: &Image, aliases: &[&str], trusted: &[String]) -> Vec<&'static str> {
     let mut rules = Vec::new();
+    let name = unquoted(&image.name);
     let earlier = aliases.contains(&image.name.as_str());
     let scratch = image.name == "scratch";
     if image.tag.is_none()
         && image.digest.is_none()
         && !scratch
-        && !image.name.starts_with(['$', '"', '\''])
-        && !names_earlier(&image.name, aliases)
+        && !name.starts_with('$')
+        && !names_earlier(name, aliases)
     {
         rules.push("DL3006");
     }
@@ -50,7 +50,7 @@ fn image_rules(image: &Image, aliases: &[&str], trusted: &[String]) -> Vec<&'sta
     if let Some(platform) = image.platform.as_deref() {
         if TARGET_PLATFORMS.contains(&platform) {
             rules.push("DL3065");
-        } else if !LOCAL_PLATFORMS.contains(&platform) {
+        } else if !platform.contains("BUILDPLATFORM") && !platform.contains("TARGETPLATFORM") {
             rules.push("DL3029");
         }
     }

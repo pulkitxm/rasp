@@ -70,9 +70,10 @@ fn is_versioned_name(name: &str, base: &str) -> bool {
 fn pip_install(command: &Command, with_pipx: bool) -> Option<Command> {
     let mut arguments = command.arguments.as_slice();
     if is_versioned_name(&command.name, "python") {
-        let start = arguments
-            .windows(2)
-            .position(|pair| matches!(pair, [flag, module] if flag == "-m" && module == "pip"))?;
+        let start = arguments.windows(3).position(|words| {
+            matches!(words, [flag, module, verb]
+                if flag == "-m" && module == "pip" && verb == "install")
+        })?;
         arguments = arguments.get(start + 2..)?;
     } else if !(is_versioned_name(&command.name, "pip") || with_pipx && command.name == "pipx") {
         return None;
@@ -115,7 +116,7 @@ fn pip_cache(sources: &Sources<'_>, reports: &mut Reports) {
                 disabled = sources
                     .stage_of(index)
                     .and_then(|stage| sources.stages.get(stage))
-                    .and_then(|stage| stage.parent)
+                    .and_then(|stage| stage.namesake)
                     .and_then(|parent| finals.get(parent).copied())
                     .unwrap_or(false);
                 finals.push(disabled);
@@ -214,7 +215,9 @@ fn go_pinned(command: &Command) -> bool {
         _ => 0,
     };
     packages.iter().take(count).all(|package| {
-        package.starts_with(['.', '/']) || package.contains('@') && !package.ends_with("@latest")
+        *package == "tool" && *verb != "run"
+            || package.starts_with(['.', '/'])
+            || package.contains('@') && !package.ends_with("@latest")
     })
 }
 

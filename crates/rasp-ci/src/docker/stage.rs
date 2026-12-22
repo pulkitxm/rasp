@@ -7,6 +7,7 @@ pub(super) struct Stage<'f> {
     pub(super) end: usize,
     pub(super) image: &'f Image,
     pub(super) parent: Option<usize>,
+    pub(super) namesake: Option<usize>,
     pub(super) used: bool,
 }
 
@@ -28,20 +29,25 @@ pub(super) fn stages(file: &Dockerfile) -> Vec<Stage<'_>> {
         let parent = stages
             .iter()
             .rposition(|stage| stage.image.alias.as_deref() == Some(image.name.as_str()));
-        for stage in stages.iter_mut().filter(|stage| stage.name() == image.name) {
-            stage.used = true;
-        }
+        let namesake = stages.iter().rposition(|stage| stage.name() == image.name);
         stages.push(Stage {
             line: instruction.line,
             first: index,
             end: file.instructions.len(),
             image,
             parent,
+            namesake,
             used: false,
         });
     }
-    if let Some(last) = stages.last_mut() {
-        last.used = true;
+    let images: Vec<&Image> = stages.iter().map(|stage| stage.image).collect();
+    for stage in &mut stages {
+        let referenced = stage
+            .image
+            .alias
+            .as_ref()
+            .is_some_and(|alias| images.iter().any(|image| image.name == *alias));
+        stage.used = referenced || images.last() == Some(&stage.image);
     }
     stages
 }

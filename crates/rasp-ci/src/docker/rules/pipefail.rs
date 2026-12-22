@@ -33,13 +33,12 @@ pub(super) fn guards_itself(script: &str) -> bool {
     if !matches!(file_name(shell), "bash" | "zsh" | "ksh" | "ash") {
         return false;
     }
+    let mut guarded = false;
     for line in lines {
         if has_pipe(line) {
-            return false;
+            return guarded;
         }
-        if sets_pipefail(line) {
-            return true;
-        }
+        guarded |= sets_pipefail(line);
     }
     false
 }

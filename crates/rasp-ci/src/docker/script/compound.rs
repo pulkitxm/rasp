@@ -50,7 +50,7 @@ impl Reader<'_> {
     }
 
     fn group(&mut self, close: &str) -> Step<()> {
-        let any = self.nested(Self::list)?;
+        let any = self.inner_list()?;
         let closed = if close == ")" {
             self.eat(close)
         } else {
@@ -64,7 +64,7 @@ impl Reader<'_> {
     }
 
     fn body(&mut self, close: &str) -> Step<()> {
-        let any = self.nested(Self::list)?;
+        let any = self.inner_list()?;
         if any && self.eat_keyword(close) {
             Ok(())
         } else {
@@ -75,7 +75,7 @@ impl Reader<'_> {
     fn if_clause(&mut self) -> Step<()> {
         self.body("then")?;
         loop {
-            if !self.nested(Self::list)? {
+            if !self.inner_list()? {
                 return Err(Halt::Fatal);
             }
             if self.eat_keyword("fi") {
@@ -145,7 +145,7 @@ impl Reader<'_> {
                 return Ok(());
             }
             self.case_patterns()?;
-            let _ = self.nested(Self::list)?;
+            let _ = self.inner_list()?;
             self.skip_newlines()?;
             if self.eat(";;&") || self.eat(";;") || self.eat(";&") {
                 continue;

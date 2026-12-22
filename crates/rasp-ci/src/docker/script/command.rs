@@ -38,6 +38,14 @@ impl Command {
     }
 }
 
+const fn is_function_name(character: char) -> bool {
+    character.is_ascii_alphanumeric()
+        || matches!(
+            character,
+            '_' | '-' | '.' | '/' | ':' | '+' | '?' | '@' | ',' | '^' | '%'
+        )
+}
+
 impl Reader<'_> {
     pub(super) fn command(&mut self) -> Step<()> {
         self.skip_blanks();
@@ -74,7 +82,25 @@ impl Reader<'_> {
         }
     }
 
+    fn opens_broken_function(&self) -> bool {
+        let mut offset = 0;
+        while self.at(offset).is_some_and(is_function_name) {
+            offset += 1;
+        }
+        if offset == 0 || self.at(offset) != Some('(') {
+            return false;
+        }
+        offset += 1;
+        while matches!(self.at(offset), Some(' ' | '\t')) {
+            offset += 1;
+        }
+        self.at(offset) != Some(')')
+    }
+
     fn simple(&mut self) -> Step<()> {
+        if self.opens_broken_function() {
+            return Err(Halt::Fatal);
+        }
         let slot = self.commands.len();
         self.commands.push(Command::default());
         let mut words: Vec<Word> = Vec::new();
@@ -111,9 +137,12 @@ impl Reader<'_> {
             match self.peek() {
                 None | Some('\n' | ';' | '&' | '|' | ')') => return Ok(()),
                 Some('(') => {
-                    let names = std::mem::take(words);
-                    *settled = true;
-                    return self.parenthesis_after(names.len());
+                    if words.len() == 1 && assignments.is_empty() && !*settled {
+                        words.clear();
+                        *settled = true;
+                        return self.function_definition();
+                    }
+                    return Err(Halt::Early);
                 }
                 Some(_) => {}
             }
@@ -139,10 +168,7 @@ impl Reader<'_> {
         }
     }
 
-    fn parenthesis_after(&mut self, names: usize) -> Step<()> {
-        if names != 1 {
-            return Err(Halt::Fatal);
-        }
+    fn function_definition(&mut self) -> Step<()> {
         self.advance(1);
         self.skip_blanks();
         if !self.eat(")") {

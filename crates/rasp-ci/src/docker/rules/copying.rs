@@ -38,7 +38,7 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
                 current = sources
                     .stage_of(index)
                     .and_then(|stage| sources.stages.get(stage))
-                    .and_then(|stage| stage.parent)
+                    .and_then(|stage| stage.namesake)
                     .and_then(|parent| folders.get(parent).copied())
                     .unwrap_or(false);
                 folders.push(current);
@@ -138,6 +138,9 @@ fn extracted_later(sources: &Sources<'_>, index: usize, copy: &Transfer) -> bool
         return false;
     }
     let stage = sources.stage_of(index);
+    if stage.is_some_and(|stage| stage + 1 != sources.stages.len()) {
+        return false;
+    }
     sources
         .runs
         .iter()

@@ -233,9 +233,8 @@ fn versioned(
             version
                 .as_ref()
                 .is_some_and(|version| version.is_match(&package))
-                || package
-                    .split_once('-')
-                    .is_some_and(|(_, rest)| rest.contains(KNOWN))
+                || package.contains('-')
+                    && (package.contains(KNOWN) || has_extension(&package, "rpm"))
         })
 }
 

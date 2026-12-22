@@ -35,7 +35,7 @@ impl Reader<'_> {
                 ' ' | '\t' | '\n' | '\r' | ';' | '&' | '|' | '<' | '>' | '(' | ')' => break,
                 '\'' => self.single_quoted(&mut word)?,
                 '"' => self.double_quoted(&mut word)?,
-                '\\' => self.escaped(&mut word),
+                '\\' => self.escaped(&mut word)?,
                 '$' | '`' => {
                     word.plain = false;
                     self.expansion(&mut word)?;
@@ -56,7 +56,7 @@ impl Reader<'_> {
         Ok(word)
     }
 
-    fn escaped(&mut self, word: &mut Word) {
+    fn escaped(&mut self, word: &mut Word) -> Step<()> {
         self.advance(1);
         word.plain = false;
         match self.peek() {
@@ -68,8 +68,9 @@ impl Reader<'_> {
                 word.text.push(character);
                 self.advance(1);
             }
-            None => word.text.push('\\'),
+            None => return Err(Halt::Fatal),
         }
+        Ok(())
     }
 
     fn single_quoted(&mut self, word: &mut Word) -> Step<()> {
