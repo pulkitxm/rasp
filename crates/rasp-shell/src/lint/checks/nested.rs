@@ -144,8 +144,8 @@ fn report_ignored(lint: &mut Lint<'_, '_>, id: Id) {
         lint.tree.statement(id).1
     };
     let fix = vec![
-        Edit::head(start, 1, "", lint.mark(id)),
-        Edit::tail(stop, 0, " && exit 1", lint.mark(id) + 1),
+        Edit::head(start, 1, "", lint.first_mark(id)),
+        Edit::tail(stop, 0, " && exit 1", lint.first_mark(id) + 1),
     ];
     lint.fixable(
         2251,

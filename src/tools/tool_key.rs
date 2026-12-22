@@ -144,16 +144,9 @@ impl Key {
         self.parts.extend(env);
     }
 
-    pub(crate) fn finish(
-        mut self,
-        name: &str,
-        reject: impl Fn(&Path, &[u8]) -> bool,
-    ) -> Option<u128> {
+    pub(crate) fn finish(mut self, name: &str) -> u128 {
         for candidate in std::mem::take(&mut self.candidates) {
             if let Ok(bytes) = std::fs::read(&candidate) {
-                if reject(&candidate, &bytes) {
-                    return None;
-                }
                 self.parts.push(format!(
                     "{}={:x}",
                     candidate.display(),
@@ -162,7 +155,7 @@ impl Key {
             }
         }
         let parts: Vec<&str> = self.parts.iter().map(String::as_str).collect();
-        Some(crate::cache::namespace(name, &parts))
+        crate::cache::namespace(name, &parts)
     }
 }
 

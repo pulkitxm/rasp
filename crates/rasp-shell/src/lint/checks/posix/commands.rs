@@ -135,6 +135,15 @@ impl Posix<'_, '_, '_> {
         let Some(name) = simple.name() else {
             return;
         };
+        if name == "[["
+            && let Some(close) = simple
+                .args()
+                .first()
+                .filter(|arg| arg.shape.starts_with(']'))
+        {
+            let span = (simple.span().0, close.span().1);
+            self.not_busybox(3010, span, "POSIX sh has no `[[ ]]`. Use `[ ]`.");
+        }
         match base_name(name) {
             "echo" => self.echo(simple.args()),
             "set" => self.set(simple.args()),

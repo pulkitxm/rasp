@@ -59,7 +59,6 @@ fn lint(root: &Path, cache: Option<&Path>) -> String {
         .current_dir(root)
         .env("NO_COLOR", "1")
         .env_remove("GITHUB_ACTIONS")
-        .env_remove("RASP_SHELLCHECK")
         .env_remove("RASP_HADOLINT")
         .env_remove("RASP_ACTIONLINT");
     _ = match cache {
@@ -116,12 +115,7 @@ fn cached_external_lint_matches_an_uncached_run() {
     assert_eq!(lint(root, Some(cache.path())), uncached, "cold cached run");
     assert_eq!(lint(root, Some(cache.path())), uncached, "warm cached run");
     let listed = stats(root, cache.path());
-    for tool in [
-        "lint-shellcheck",
-        "lint-hadolint",
-        "lint-actionlint",
-        "lint-lychee",
-    ] {
+    for tool in ["lint-hadolint", "lint-actionlint", "lint-lychee"] {
         assert!(listed.contains(tool), "{tool} cached: {listed}");
     }
 

@@ -1,6 +1,6 @@
 # Shell parity
 
-Date: 2026-12-22. Formatter: matches, not wired in. Linter: 318 of 318 codes match on every file, not wired in.
+Date: 2026-12-22. Formatter: matches, used by `rasp fmt`. Linter: 318 of 318 codes match on every file, used by `rasp lint` and for the scripts in GitHub workflows. rasp downloads neither shfmt nor shellcheck any more.
 
 Official tools: shfmt 3.15.0, shellcheck 0.12.0.
 
@@ -100,6 +100,10 @@ The 12 optional checks (`enable=`, off by default) are written too. With all of 
 
 Speed: in an earlier run on an idle machine all files took 4.9 s with four threads. This is not measured again with the current code.
 
+Fixes: `rasp lint --fix` and the diff that the official tool prints give the same bytes on 300 of 300 files taken at random, 150 of which change.
+
+`SHELLCHECK_OPTS` is not read. Use `.shellcheckrc`.
+
 ## Safety
 
 Each file is formatted, the output is parsed again, and its syntax tree is compared with the one before. A difference, a syntax error or an output that does not settle leaves the file as it was, with a message.
@@ -121,7 +125,6 @@ Not measured yet.
 
 ## Next
 
-1. `.shellcheckrc`, compared on the projects that have one.
-2. Documented codes that never appear in these files, and changed copies of the files, to find differences these files do not show.
-3. Size and speed.
-4. Wire both into rasp, remove the downloads, turn the comparison into tests.
+1. Documented codes that never appear in these files, and changed copies of the files, to find differences these files do not show.
+2. `.shellcheckrc`, compared on the projects that have one.
+3. Size, and the speed of the linter again.

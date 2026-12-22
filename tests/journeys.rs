@@ -670,7 +670,10 @@ fn a_polyglot_monorepo_moves_from_lefthook() {
     ]);
 
     let init = mono.rasp(&["init"], 0);
-    assert!(init.contains("shell: shellcheck"), "{init}");
+    assert!(
+        init.contains("shell: uses a shell formatter and linter built into rasp"),
+        "{init}"
+    );
     assert!(init.contains("dockerfile: hadolint"), "{init}");
     assert!(init.contains("github-actions: actionlint"), "{init}");
 
@@ -1050,17 +1053,12 @@ fn a_repo_with_shell_scripts_and_a_dockerfile_lints_from_the_cache() {
         stat(&stats, "lint-hadolint").starts_with("1 file, "),
         "{stats}"
     );
-    assert!(
-        stat(&stats, "lint-shellcheck").starts_with("2 files, "),
-        "{stats}"
-    );
 
     repo.write("lib/env.sh", "#!/bin/bash\nexport REGION=eu-west-1\n");
     let edited = repo.rasp(&["lint"], 1);
     assert!(
-        edited.contains("region is referenced but not assigned"),
+        edited.contains("shellcheck/SC2154"),
         "editing the sourced file did not reach deploy.sh:\n{edited}"
     );
-    assert!(edited.contains("shellcheck/SC2154"), "{edited}");
     assert!(edited.contains("hadolint/DL3008"), "{edited}");
 }

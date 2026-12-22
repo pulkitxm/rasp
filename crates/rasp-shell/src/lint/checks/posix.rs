@@ -35,7 +35,7 @@ pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), nam
             "Most systems pass the rest of this line as one argument. Use one argument only.",
         );
     }
-    if !program.starts_with('/') {
+    if !program.is_empty() && !program.starts_with('/') {
         header.report(
             2239,
             span,

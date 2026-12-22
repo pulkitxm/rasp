@@ -18,8 +18,6 @@ fn rasp(dir: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(dir)
-        .env_remove("RASP_SHFMT")
-        .env_remove("RASP_SHELLCHECK")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap()
@@ -143,8 +141,8 @@ fn fmt_matches_shfmt_with_editorconfig() {
 
 type Key = (String, u64, u64, u64, u64, String);
 
-fn shellcheck_findings(shellcheck: &Path, root: &Path) -> BTreeSet<Key> {
-    let rels: Vec<&str> = SCRIPTS.iter().map(|(rel, _)| *rel).collect();
+fn shellcheck_findings(shellcheck: &Path, root: &Path, files: &[(&str, &str)]) -> BTreeSet<Key> {
+    let rels: Vec<&str> = files.iter().map(|(rel, _)| *rel).collect();
     let output = Command::new(shellcheck)
         .arg("--format=json1")
         .args(&rels)
@@ -217,7 +215,7 @@ fn lint_matches_shellcheck() {
     };
     let dir = lint_project();
     let root = dir.path().canonicalize().unwrap();
-    let want = shellcheck_findings(&shellcheck, &root);
+    let want = shellcheck_findings(&shellcheck, &root, SCRIPTS);
     assert!(!want.is_empty(), "the corpus triggers shellcheck");
     assert_eq!(rasp_findings(&root), want);
 }
@@ -230,7 +228,7 @@ fn lint_respects_shellcheckrc_and_rasp_rules() {
     let dir = lint_project();
     let root = dir.path().canonicalize().unwrap();
     std::fs::write(root.join(".shellcheckrc"), "disable=SC2086\n").unwrap();
-    let want = shellcheck_findings(&shellcheck, &root);
+    let want = shellcheck_findings(&shellcheck, &root, SCRIPTS);
     assert!(
         want.iter().all(|k| k.5 != "shellcheck/SC2086"),
         "rc applies"
@@ -248,17 +246,77 @@ fn lint_respects_shellcheckrc_and_rasp_rules() {
     assert_eq!(rasp_findings(&root), filtered);
 }
 
+const SOURCED: &[(&str, &str)] = &[
+    (
+        "main.sh",
+        "#!/bin/bash\n. ./lib/env.sh\necho \"$region\"\nlocal_only=1\necho \"$missing\"\n",
+    ),
+    (
+        "lib/env.sh",
+        "#!/bin/bash\nregion=eu-west-1\nunused_here=2\necho $region\n",
+    ),
+];
+
 #[test]
-fn lint_fix_applies_shellcheck_fixes() {
-    if official("RASP_PARITY_SHELLCHECK", "shellcheck").is_none() {
+fn lint_follows_sources_like_shellcheck() {
+    let Some(shellcheck) = official("RASP_PARITY_SHELLCHECK", "shellcheck") else {
         return;
-    }
-    let dir = lint_project();
+    };
+    let dir = project();
     let root = dir.path().canonicalize().unwrap();
-    drop(rasp(&root, &["lint", "--fix", "."]));
-    let fixed = std::fs::read_to_string(root.join("deploy.sh")).unwrap();
+    for (rel, text) in SOURCED {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let want = shellcheck_findings(&shellcheck, &root, SOURCED);
     assert!(
-        fixed.contains("[ \"$1\" = prod ]"),
-        "SC2086 fix applied: {fixed}"
+        want.iter().all(|key| key.5 != "shellcheck/SC1091"),
+        "the official tool followed the source"
     );
+    assert_eq!(rasp_findings(&root), want);
+}
+
+fn official_fixes(shellcheck: &Path, root: &Path) {
+    for _ in 0..5 {
+        let mut check = Command::new(shellcheck);
+        for (rel, _) in SCRIPTS {
+            _ = check.arg(rel);
+        }
+        let diff = check
+            .arg("--format=diff")
+            .current_dir(root)
+            .output()
+            .unwrap();
+        if diff.stdout.is_empty() {
+            return;
+        }
+        let mut apply = Command::new("git")
+            .args(["apply", "-"])
+            .current_dir(root)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        apply.stdin.take().unwrap().write_all(&diff.stdout).unwrap();
+        assert!(apply.wait().unwrap().success(), "the diff applies");
+    }
+}
+
+#[test]
+fn lint_fix_writes_what_shellcheck_would() {
+    let Some(shellcheck) = official("RASP_PARITY_SHELLCHECK", "shellcheck") else {
+        return;
+    };
+    let ours = lint_project();
+    let theirs = lint_project();
+    drop(rasp(ours.path(), &["lint", "--fix", "."]));
+    official_fixes(&shellcheck, theirs.path());
+    for (rel, before) in SCRIPTS {
+        let got = std::fs::read_to_string(ours.path().join(rel)).unwrap();
+        let want = std::fs::read_to_string(theirs.path().join(rel)).unwrap();
+        assert_eq!(got, want, "{rel}");
+        if *rel == "deploy.sh" {
+            assert_ne!(got, *before, "{rel} has fixes");
+        }
+    }
 }

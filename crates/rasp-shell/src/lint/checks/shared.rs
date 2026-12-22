@@ -186,5 +186,17 @@ fn opposed(tree: &Tree<'_>, id: Id, op: Token) -> bool {
         }),
         _ => false,
     });
-    placed && !harmless(tree, id)
+    placed && !harmless(tree, id) && !only_assigns(tree, id)
+}
+
+fn only_assigns(tree: &Tree<'_>, id: Id) -> bool {
+    let stmt = tree
+        .ancestors(id)
+        .find(|id| matches!(tree.node(*id), Node::Stmt(_)));
+    stmt.is_some_and(|id| {
+        tree.children(id).any(|id| {
+            matches!(tree.node(id), Node::Command(Command::Call(call))
+                if call.args.is_empty() && !call.assigns.is_empty())
+        })
+    })
 }

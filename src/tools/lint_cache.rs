@@ -8,7 +8,7 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, kotlin, links, shell};
+use super::{Found, Linter, actions, docker, kotlin, links};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
@@ -22,14 +22,6 @@ struct Policy {
 
 fn policy(linter: Linter) -> Option<Policy> {
     match linter {
-        Linter::Shellcheck => Some(Policy {
-            tools: vec![&shell::SHELLCHECK],
-            java: false,
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
-            env_prefixes: &["SHELLCHECK_"],
-            whole_run: true,
-        }),
         Linter::Hadolint => Some(Policy {
             tools: vec![&docker::HADOLINT],
             java: false,
@@ -54,11 +46,11 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: false,
         }),
         Linter::Actionlint => Some(Policy {
-            tools: vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
+            tools: vec![&actions::ACTIONLINT],
             java: false,
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
-            env_prefixes: &["SHELLCHECK_", "ACTIONLINT_"],
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &["ACTIONLINT_"],
             whole_run: true,
         }),
         Linter::Lychee => Some(Policy {
@@ -270,14 +262,7 @@ fn namespace(
         );
     }
     key.env(policy.env_prefixes);
-    key.finish(&format!("lint-{}", linter.tool()), reads_outside_inputs)
-}
-
-fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with("shellcheckrc"))
-        && String::from_utf8_lossy(bytes).contains("external-sources")
+    Some(key.finish(&format!("lint-{}", linter.tool())))
 }
 
 #[expect(
