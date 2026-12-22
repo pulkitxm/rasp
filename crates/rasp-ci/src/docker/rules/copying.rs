@@ -138,7 +138,7 @@ fn extracted_later(sources: &Sources<'_>, index: usize, copy: &Transfer) -> bool
         return false;
     }
     let stage = sources.stage_of(index);
-    if stage.is_some_and(|stage| stage + 1 != sources.stages.len()) {
+    if stage.map_or(0, |stage| stage + 1) != sources.stages.len() {
         return false;
     }
     sources

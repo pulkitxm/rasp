@@ -37,6 +37,10 @@ const READERS: [(&str, Reader); 18] = [
 
 pub(super) fn parse(text: &str) -> Result<Dockerfile, SyntaxError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let blank = text
+        .chars()
+        .all(|character| matches!(character, ' ' | '\t' | '\r' | '\n'));
+    let text = if blank { "" } else { text };
     let chars: Vec<char> = text.replace("\r\n", "\n").chars().collect();
     let mut cursor = Cursor::new(&chars);
     read_file(&mut cursor).map_err(|Stop(position)| locate(&chars, position))
@@ -67,11 +71,17 @@ fn read_file(cursor: &mut Cursor<'_>) -> Parsed<Dockerfile> {
     let mut counted = 0;
     loop {
         let start = cursor.here();
+        if cursor.continues() && file.instructions.is_empty() && file.comments.is_empty() {
+            return Err(Stop(cursor.position));
+        }
         line += newlines(cursor, counted, start);
         counted = start;
         match cursor.raw(start) {
             None => return Ok(file),
             Some(character) if is_space(character) => cursor.position = start + 1,
+            Some('\r') if file.instructions.is_empty() && file.comments.is_empty() => {
+                cursor.position = start + 1;
+            }
             Some('#') => {
                 let end = cursor.line_end(start);
                 file.comments.push(Comment {
@@ -111,6 +121,9 @@ fn is_line_end(character: Option<char>) -> bool {
 
 fn escape_directive(cursor: &mut Cursor<'_>) {
     let mut start = cursor.skip_blanks_from(0);
+    while cursor.raw(start) == Some('\r') {
+        start = cursor.skip_blanks_from(start + 1);
+    }
     while let Some(value) = directive(cursor, start, "syntax") {
         if is_line_end(cursor.raw(value)) {
             return;
@@ -192,10 +205,9 @@ fn platform(cursor: &mut Cursor<'_>) -> Parsed<Option<String>> {
         return Err(Stop(start));
     }
     let value = cursor.take_while(|character| !is_space(character));
-    if value.is_empty() {
+    if value.is_empty() || !cursor.skip_blanks() {
         return Err(Stop(start));
     }
-    cursor.blanks()?;
     Ok(Some(value))
 }
 
@@ -225,11 +237,11 @@ fn image(cursor: &mut Cursor<'_>) -> Parsed<Image> {
 fn registry(cursor: &mut Cursor<'_>) -> Option<String> {
     let start = cursor.position;
     let mut name = cursor
-        .take_while(|character| !is_space(character) && !matches!(character, ':' | '@' | '/'));
+        .take_folded(|character| !is_space(character) && !matches!(character, ':' | '@' | '/'));
     let inner =
         name.trim_matches('.').contains('.') && !name.starts_with('.') && !name.ends_with('.');
     if inner && cursor.eat(':') {
-        let port = cursor.take_while(|character| character.is_ascii_digit());
+        let port = cursor.take_folded(|character| character.is_ascii_digit());
         name = format!("{name}:{port}");
     }
     if inner && cursor.eat('/') {
@@ -240,22 +252,28 @@ fn registry(cursor: &mut Cursor<'_>) -> Option<String> {
 }
 
 fn braced(cursor: &mut Cursor<'_>, wanted: fn(char) -> bool) -> String {
-    let mut text = cursor.take_while(wanted);
-    while text.ends_with('$') || text.contains("${") {
-        let open = text
-            .rsplit_once("${")
-            .is_some_and(|(_, rest)| !rest.contains('}'));
-        if !open {
-            break;
+    let mut text = String::new();
+    loop {
+        cursor.fold();
+        let Some(character) = cursor
+            .raw(cursor.position)
+            .filter(|&character| wanted(character) && !cursor.is_dangling(cursor.position))
+        else {
+            return text;
+        };
+        text.push(character);
+        cursor.position += 1;
+        if text.ends_with("${") {
+            let name = cursor.raw_while(cursor.position, |character| {
+                !is_space(character) && character != '}'
+            });
+            cursor.position += name.chars().count();
+            text.push_str(&name);
+            if cursor.raw(cursor.position) != Some('}') {
+                return text;
+            }
         }
-        text.push_str(&cursor.take_while(|character| !is_space(character) && character != '}'));
-        let more = cursor.take_while(wanted);
-        if more.is_empty() {
-            break;
-        }
-        text.push_str(&more);
     }
-    text
 }
 
 fn suffix(cursor: &mut Cursor<'_>, mark: char) -> Parsed<Option<String>> {
@@ -264,7 +282,7 @@ fn suffix(cursor: &mut Cursor<'_>, mark: char) -> Parsed<Option<String>> {
         return Ok(None);
     }
     let value = if mark == '@' {
-        cursor.take_while(|character| !is_space(character) && character != '@')
+        cursor.take_folded(|character| !is_space(character) && character != '@')
     } else {
         braced(cursor, |character| {
             !is_space(character) && !matches!(character, ':' | '@')
@@ -279,7 +297,7 @@ fn suffix(cursor: &mut Cursor<'_>, mark: char) -> Parsed<Option<String>> {
 fn alias(cursor: &mut Cursor<'_>) -> Option<String> {
     let start = cursor.position;
     if cursor.skip_blanks() && cursor.eat_text_any_case("AS") && cursor.skip_blanks() {
-        let name = cursor.take_while(|character| !is_space(character));
+        let name = cursor.take_folded(|character| !is_space(character));
         if !name.is_empty() {
             return Some(name);
         }
@@ -330,7 +348,9 @@ fn heredoc_script(cursor: &mut Cursor<'_>) -> Option<String> {
             let name = if doubled { None } else { delimiter(cursor) };
             if let Some(delimiter) = name {
                 let rest = cursor.rest_of_line().ok()?;
-                if let Some(body) = heredoc_body(cursor, &delimiter) {
+                if let Some(rest) = shell_words(&rest)
+                    && let Some(body) = heredoc_body(cursor, &delimiter)
+                {
                     return Some(if before.is_empty() {
                         format!("{rest}\n{}", body.trim_end())
                     } else {
@@ -349,6 +369,15 @@ fn heredoc_script(cursor: &mut Cursor<'_>) -> Option<String> {
     None
 }
 
+fn shell_words(rest: &str) -> Option<&str> {
+    let words = rest.trim_start();
+    match words.strip_prefix(['>', '|']) {
+        Some("") => None,
+        Some(_) => Some(""),
+        None => Some(words),
+    }
+}
+
 fn nameless_heredoc(cursor: &mut Cursor<'_>) -> Option<String> {
     let start = cursor.position + usize::from(cursor.raw(cursor.position) == Some('-'));
     match cursor.raw(start)? {
@@ -361,9 +390,9 @@ fn nameless_heredoc(cursor: &mut Cursor<'_>) -> Option<String> {
         ' ' | '\t' => {
             let end = cursor.line_end(start);
             let rest = cursor.raw_text(start, end);
-            if rest.trim().is_empty() {
+            if shell_words(&rest) == Some("") {
                 cursor.position = end;
-                return Some(rest);
+                return Some(String::new());
             }
             if cursor.raw(end) != Some('\n') || cursor.line_end(end + 1) != end + 1 {
                 return None;
@@ -382,7 +411,7 @@ fn delimiter(cursor: &mut Cursor<'_>) -> Option<String> {
         .raw(start)
         .filter(|character| matches!(character, '"' | '\''));
     let name = quote.map_or_else(
-        || cursor.raw_while(start, |character| !is_space(character)),
+        || cursor.raw_while(start, |character| !character.is_whitespace()),
         |quote| {
             cursor.raw_while(start + 1, |character| {
                 character != quote && character != '\n'
@@ -481,14 +510,18 @@ fn transfer_flag<'k>(
             continue;
         }
         if kind == Value::Switch {
-            let _ = cursor.eat_text("=true") || cursor.eat_text("=false");
-            if cursor.peek().is_none_or(is_space) {
+            let _ = cursor.eat_raw("=true") || cursor.eat_raw("=false");
+            if cursor.continues() || cursor.peek().is_none_or(is_space) {
                 return Ok(Some((name, String::new())));
             }
             cursor.position = start;
             return Ok(None);
         }
-        let value = cursor.take_while(|character| !is_space(character));
+        let value = if name == "--from=" {
+            cursor.take_folded(|character| !is_space(character))
+        } else {
+            cursor.take_while(|character| !is_space(character))
+        };
         if value.is_empty() {
             return cursor.stop();
         }
@@ -613,62 +646,108 @@ fn maintainer(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
 }
 
 fn onbuild(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
+    if cursor.peek() == Some('#') {
+        cursor.position = comment_end(cursor, cursor.here())?;
+        return Ok(Kind::Onbuild(Box::new(Kind::Nothing)));
+    }
     if cursor.eat_text_any_case("ONBUILD") {
         while cursor.skip_blanks() && cursor.eat_text_any_case("ONBUILD") {}
-        return instruction(cursor)
-            .map(|kind| Kind::Onbuild(Box::new(Kind::Onbuild(Box::new(kind)))));
+        return if cursor.peek() == Some('#') {
+            onbuild(cursor)
+        } else {
+            instruction(cursor).map(|kind| Kind::Onbuild(Box::new(kind)))
+        }
+        .map(|kind| Kind::Onbuild(Box::new(kind)));
     }
     instruction(cursor).map(|kind| Kind::Onbuild(Box::new(kind)))
 }
 
 fn expose(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
     let mut ports = Vec::new();
-    loop {
+    while !cursor.at_line_end() {
         ports.push(port_range(cursor)?);
-        if !cursor.skip_blanks() || cursor.at_line_end() {
+        if cursor
+            .raw(cursor.position)
+            .is_none_or(|character| character == '\n')
+        {
+            break;
+        }
+        cursor.blanks()?;
+        if cursor.at_line_end() {
             break;
         }
     }
-    finish_line(cursor)?;
     Ok(Kind::Expose(ports))
 }
 
 fn port_range(cursor: &mut Cursor<'_>) -> Parsed<PortRange> {
-    let first = port(cursor)?;
-    let dash = cursor.position;
-    let last = if cursor.eat('-') {
-        port(cursor)?
+    let start = cursor.position;
+    if cursor.raw(start) != Some('$') {
+        return ports(cursor);
+    }
+    if let Some(range) = variable_range(cursor) {
+        return range;
+    }
+    cursor.position = start + 1;
+    let name = cursor.take_folded(|character| !is_space(character) && character != '$');
+    if name.is_empty() {
+        return Err(Stop(start));
+    }
+    Ok(PortRange {
+        first: None,
+        last: None,
+    })
+}
+
+fn variable_range(cursor: &mut Cursor<'_>) -> Option<Parsed<PortRange>> {
+    let first = port(cursor).ok()?;
+    if !cursor.eat_raw("-") {
+        return None;
+    }
+    let last = port(cursor).ok()?;
+    let slash = cursor.position;
+    let valid = !cursor.eat_raw("/") || eat_protocol(cursor);
+    Some(if valid {
+        Ok(PortRange { first, last })
     } else {
-        first
-    };
-    let slash = cursor.here();
-    if cursor.eat('/')
-        && !["tcp", "udp"]
-            .iter()
-            .any(|protocol| cursor.eat_text_any_case(protocol))
-    {
-        return if dash == slash {
-            cursor.stop()
-        } else {
-            Err(Stop(slash))
-        };
+        Err(Stop(slash))
+    })
+}
+
+fn ports(cursor: &mut Cursor<'_>) -> Parsed<PortRange> {
+    let first = port(cursor)?;
+    let ranged = cursor.eat_raw("-");
+    let last = if ranged { port(cursor)? } else { first };
+    let slash = cursor.position;
+    if cursor.eat_raw("/") && !eat_protocol(cursor) {
+        return Err(Stop(if ranged { slash } else { slash + 1 }));
     }
     Ok(PortRange { first, last })
 }
 
+fn eat_protocol(cursor: &mut Cursor<'_>) -> bool {
+    let start = cursor.position;
+    let name = cursor.raw_text(start, start + 3).to_ascii_lowercase();
+    let known = matches!(name.as_str(), "tcp" | "udp");
+    if known {
+        cursor.position = start + 3;
+    }
+    known
+}
+
 fn port(cursor: &mut Cursor<'_>) -> Parsed<Option<u64>> {
-    if cursor.eat('$') {
-        let name = cursor
-            .take_while(|character| !is_space(character) && !matches!(character, '$' | '-' | '/'));
+    if cursor.eat_raw("$") {
+        let name =
+            cursor.take_folded(|character| !is_space(character) && !matches!(character, '-' | '/'));
         return if name.is_empty() {
             cursor.stop()
         } else {
             Ok(None)
         };
     }
-    let digits = cursor.take_while(|character| character.is_ascii_digit());
+    let digits = cursor.digits();
     if digits.is_empty() {
-        return cursor.stop();
+        return Err(Stop(cursor.position));
     }
     Ok(Some(digits.parse().unwrap_or(u64::MAX)))
 }
@@ -703,19 +782,18 @@ fn healthcheck_flags(cursor: &mut Cursor<'_>) -> Parsed<bool> {
             duration(cursor)?;
             name
         } else if cursor.eat_text("--retries=") {
-            if cursor
-                .take_while(|character| character.is_ascii_digit())
-                .is_empty()
-            {
-                return cursor.stop();
+            if cursor.digits().is_empty() {
+                return Err(Stop(cursor.position));
             }
             "--retries="
         } else {
             let start = cursor.here();
-            let _ = cursor.eat_text("--");
-            let _ = cursor.take_while(|character| !is_space(character) && character != '=');
-            if !cursor.eat('=') {
+            if !cursor.eat_text("--") {
                 return Err(Stop(start));
+            }
+            let name = cursor.take_while(|character| !is_space(character) && character != '=');
+            if name.is_empty() || !cursor.eat('=') {
+                return cursor.stop();
             }
             let _ = cursor.take_while(|character| !is_space(character));
             refused = true;
@@ -729,20 +807,23 @@ fn healthcheck_flags(cursor: &mut Cursor<'_>) -> Parsed<bool> {
 }
 
 fn duration(cursor: &mut Cursor<'_>) -> Parsed<()> {
-    let whole = cursor.take_while(|character| character.is_ascii_digit());
-    if whole.is_empty() {
-        return cursor.stop();
+    if cursor.digits().is_empty() {
+        return Err(Stop(cursor.position));
     }
-    if cursor.eat('.')
-        && cursor
-            .take_while(|character| character.is_ascii_digit())
-            .is_empty()
-    {
-        return cursor.stop();
+    let dot = cursor.position;
+    if cursor.eat_raw(".") && cursor.digits().is_empty() {
+        return Err(Stop(dot));
     }
-    if ['s', 'm', 'h'].into_iter().any(|unit| cursor.eat(unit)) {
+    let exponent = cursor.position;
+    if cursor.eat_raw("e") || cursor.eat_raw("E") {
+        let _ = cursor.eat_raw("-") || cursor.eat_raw("+");
+        if cursor.digits().is_empty() {
+            return Err(Stop(exponent));
+        }
+    }
+    if ["s", "m", "h"].iter().any(|unit| cursor.eat_raw(unit)) {
         Ok(())
     } else {
-        cursor.stop()
+        Err(Stop(cursor.position))
     }
 }

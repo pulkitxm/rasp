@@ -38,14 +38,6 @@ impl Command {
     }
 }
 
-const fn is_function_name(character: char) -> bool {
-    character.is_ascii_alphanumeric()
-        || matches!(
-            character,
-            '_' | '-' | '.' | '/' | ':' | '+' | '?' | '@' | ',' | '^' | '%'
-        )
-}
-
 impl Reader<'_> {
     pub(super) fn command(&mut self) -> Step<()> {
         self.skip_blanks();
@@ -62,10 +54,15 @@ impl Reader<'_> {
             });
             return self.nested(Self::command);
         }
-        if self.compound()? {
-            return self.after_compound();
+        let condition = self.starts_with("[");
+        if !self.compound()? {
+            return self.simple();
         }
-        self.simple()
+        let after = self.after_compound();
+        if condition && after == Err(Halt::Fatal) {
+            return Err(Halt::Early);
+        }
+        after
     }
 
     fn after_compound(&mut self) -> Step<()> {
@@ -78,29 +75,12 @@ impl Reader<'_> {
         match self.peek() {
             None | Some(';' | '&' | '|' | ')' | '\n') => Ok(()),
             Some(_) if self.closing_word() => Ok(()),
-            Some(_) => Err(Halt::Early),
+            Some('(') => Err(Halt::Early),
+            Some(_) => self.word().and(Err(Halt::Early)),
         }
-    }
-
-    fn opens_broken_function(&self) -> bool {
-        let mut offset = 0;
-        while self.at(offset).is_some_and(is_function_name) {
-            offset += 1;
-        }
-        if offset == 0 || self.at(offset) != Some('(') {
-            return false;
-        }
-        offset += 1;
-        while matches!(self.at(offset), Some(' ' | '\t')) {
-            offset += 1;
-        }
-        self.at(offset) != Some(')')
     }
 
     fn simple(&mut self) -> Step<()> {
-        if self.opens_broken_function() {
-            return Err(Halt::Fatal);
-        }
         let slot = self.commands.len();
         self.commands.push(Command::default());
         let mut words: Vec<Word> = Vec::new();
@@ -171,16 +151,20 @@ impl Reader<'_> {
     fn function_definition(&mut self) -> Step<()> {
         self.advance(1);
         self.skip_blanks();
-        if !self.eat(")") {
+        if self.eat(")") {
+            return self.function_body();
+        }
+        let inside = self.word().is_ok_and(|word| !word.text.is_empty());
+        if inside && self.peek() == Some(')') {
             return Err(Halt::Fatal);
         }
-        self.function_body()
+        Err(Halt::Early)
     }
 
     pub(super) fn function_body(&mut self) -> Step<()> {
         self.skip_newlines()?;
-        if self.command_follows() {
-            self.nested(Self::command)
+        if self.nested(Self::compound)? {
+            self.after_compound()
         } else {
             Err(Halt::Fatal)
         }
@@ -200,6 +184,7 @@ impl Reader<'_> {
         else {
             return Ok(false);
         };
+        let start = self.position;
         self.advance(operator.len());
         self.skip_blanks();
         if self
@@ -208,6 +193,10 @@ impl Reader<'_> {
             || self.peek() == Some('<') && !self.starts_with("<(")
             || self.peek() == Some('>') && !self.starts_with(">(")
         {
+            if operator == "&>" && self.peek() == Some('&') {
+                self.position = start;
+                return Ok(false);
+            }
             return Err(Halt::Fatal);
         }
         if operator.starts_with("<<") && operator != "<<<" {

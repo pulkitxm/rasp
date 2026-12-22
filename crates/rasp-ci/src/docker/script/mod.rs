@@ -7,6 +7,7 @@ mod word;
 pub(super) use command::Command;
 
 const MAX_DEPTH: usize = 60;
+const NO_BREAK_SPACE: char = '\u{a0}';
 const MAX_RETRIES: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,10 +128,13 @@ impl<'a> Reader<'a> {
     fn skip_blanks(&mut self) {
         loop {
             match self.peek() {
-                Some(' ' | '\t' | '\r') => self.advance(1),
+                Some(' ' | '\t' | NO_BREAK_SPACE | '\u{2000}'..='\u{200b}') => self.advance(1),
                 Some('\\') if self.at(1) == Some('\n') => self.advance(2),
                 Some('#') if self.comment_allowed() => {
-                    while self.peek().is_some_and(|character| character != '\n') {
+                    while self
+                        .peek()
+                        .is_some_and(|character| !matches!(character, '\n' | '\r'))
+                    {
                         self.advance(1);
                     }
                 }
@@ -208,7 +212,7 @@ impl<'a> Reader<'a> {
             && self.at(word.chars().count()).is_none_or(|next| {
                 matches!(
                     next,
-                    ' ' | '\t' | '\n' | '\r' | ';' | '&' | '|' | '(' | ')' | '<' | '>'
+                    ' ' | '\t' | NO_BREAK_SPACE | '\n' | ';' | '&' | '|' | '(' | ')' | '<' | '>'
                 )
             })
     }
@@ -247,7 +251,11 @@ impl<'a> Reader<'a> {
                     return Err(Halt::Fatal);
                 }
             }
-            self.nested(Self::command)?;
+            let read = self.nested(Self::command);
+            if stages > 1 && read == Err(Halt::Early) {
+                self.piped = true;
+            }
+            read?;
             self.skip_blanks();
             if self.peek() != Some('|') || self.at(1) == Some('|') {
                 break;

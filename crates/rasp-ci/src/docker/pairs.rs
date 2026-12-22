@@ -41,7 +41,7 @@ fn segments(cursor: &mut Cursor<'_>, ends: fn(char) -> bool, strict: bool) -> Pa
     let mut fresh = strict;
     let mut after_quote = false;
     loop {
-        let continued = cursor.here() != cursor.position;
+        let continued = cursor.continues();
         if continued && !strict && !text.is_empty() {
             if after_quote && cursor.peek() == Some('=') {
                 return cursor.stop();
@@ -51,7 +51,11 @@ fn segments(cursor: &mut Cursor<'_>, ends: fn(char) -> bool, strict: bool) -> Pa
                 let _ = cursor.next();
             }
         }
-        let skipped = fresh && continued;
+        let resumed = cursor.here();
+        if strict {
+            cursor.fold();
+        }
+        let skipped = fresh && continued && cursor.position <= resumed;
         match cursor.peek() {
             Some('"' | '\'') | None if skipped => return cursor.stop(),
             Some(quote @ ('"' | '\'')) => {

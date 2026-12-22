@@ -98,8 +98,16 @@ fn unescaped<'v>(value: &'v str, wanted: &str) -> impl Iterator<Item = &'v str> 
 }
 
 fn users(sources: &Sources<'_>, reports: &mut Reports) {
-    for (index, stage) in sources.stages.iter().enumerate() {
-        let inside = super::structure::instructions(sources, stage.first, stage.end);
+    let mut spans: Vec<(usize, usize)> = sources
+        .stages
+        .iter()
+        .map(|stage| (stage.first, stage.end))
+        .collect();
+    if spans.is_empty() {
+        spans.push((0, sources.file.instructions.len()));
+    }
+    for (index, &(first, end)) in spans.iter().enumerate() {
+        let inside = super::structure::instructions(sources, first, end);
         let last = inside
             .iter()
             .enumerate()
@@ -114,16 +122,15 @@ fn users(sources: &Sources<'_>, reports: &mut Reports) {
         let values = stage_values(inside.get(..offset).unwrap_or_default());
         let resolved = resolved(unquoted(user), &values);
         let name = resolved.split(':').next().unwrap_or_default();
-        if matches!(unquoted(name), "root" | "0") {
+        if !sources.stages.is_empty() && matches!(unquoted(name), "root" | "0") {
             reports.push(("DL3002", line));
         }
         let before = sources
             .file
             .instructions
-            .get(..stage.first + offset)
+            .get(..first + offset)
             .unwrap_or_default();
-        if index + 1 == sources.stages.len() && !is_numeric_user(user) && !names_known(user, before)
-        {
+        if index + 1 == spans.len() && !is_numeric_user(user) && !names_known(user, before) {
             reports.push(("DL3066", line));
         }
     }

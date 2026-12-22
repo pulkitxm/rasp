@@ -3,7 +3,7 @@ use super::super::script::Command;
 use super::packages::keeps;
 use super::{Reports, Sources, has_extension, is_flag};
 
-const PIP_VALUES: [&str; 28] = [
+const PIP_VALUES: [&str; 27] = [
     "abi",
     "b",
     "build",
@@ -30,7 +30,6 @@ const PIP_VALUES: [&str; 28] = [
     "target",
     "trusted-host",
     "upgrade-strategy",
-    "r",
     "c",
 ];
 
@@ -85,13 +84,15 @@ fn pip_install(command: &Command, with_pipx: bool) -> Option<Command> {
 }
 
 fn pip_pinned(install: &Command) -> bool {
-    if install.has_flag(&["r", "requirement", "c", "constraint", "e", "editable"]) {
+    let listed = install.arguments.iter().any(|word| {
+        let name = word.split('=').next().unwrap_or_default();
+        matches!(name, "-r" | "--requirement")
+    });
+    if listed || install.has_flag(&["c", "constraint", "e", "editable"]) {
         return true;
     }
-    install
-        .plain_without(&PIP_VALUES)
-        .into_iter()
-        .all(pip_package_pinned)
+    let packages = install.plain_without(&PIP_VALUES);
+    packages.contains(&".") || packages.into_iter().all(pip_package_pinned)
 }
 
 fn pip_package_pinned(package: &str) -> bool {
