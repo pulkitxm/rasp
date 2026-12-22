@@ -41,9 +41,28 @@ pub(crate) fn tls() -> ureq::tls::TlsConfig {
     let crypto = Arc::new(provider);
     ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::Rustls)
-        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .root_certs(roots())
         .unversioned_rustls_crypto_provider(crypto)
         .build()
+}
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn roots() -> ureq::tls::RootCerts {
+    let configured = ["SSL_CERT_FILE", "SSL_CERT_DIR"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
+    if configured || !rustls_native_certs::load_native_certs().certs.is_empty() {
+        return ureq::tls::RootCerts::PlatformVerifier;
+    }
+    webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .map(|root| ureq::tls::Certificate::from_der(root))
+        .into()
+}
+
+#[cfg(not(all(unix, not(target_vendor = "apple"))))]
+fn roots() -> ureq::tls::RootCerts {
+    ureq::tls::RootCerts::PlatformVerifier
 }
 
 fn agent() -> &'static ureq::Agent {

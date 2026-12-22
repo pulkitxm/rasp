@@ -4473,6 +4473,7 @@ dependencies = [
  "ruff_text_size",
  "ruff_workspace",
  "rustls",
+ "rustls-native-certs",
  "schemars",
  "scraper",
  "semver",
@@ -4498,6 +4499,7 @@ dependencies = [
  "typos-cli",
  "ureq",
  "url",
+ "webpki-root-certs",
  "winapi-util",
  "zip",
 ]

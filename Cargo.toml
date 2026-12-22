@@ -171,6 +171,10 @@ signal-hook = "0.4"
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"
 
+[target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
+rustls-native-certs = "0.8.5"
+webpki-root-certs = "1.0.12"
+
 [build-dependencies]
 serde_json = "1.0"
 
