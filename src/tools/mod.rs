@@ -786,10 +786,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&java::GOOGLE_JAVA_FORMAT, &java::CHECKSTYLE],
     },
     Ecosystem {
-        name: "protobuf",
-        tools: &[&proto::BUF],
-    },
-    Ecosystem {
         name: "php",
         tools: &[&php::MAGO],
     },
@@ -840,7 +836,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ),
     (
         "protobuf",
-        "a Protocol Buffers formatter, compiled into rasp",
+        "a Protocol Buffers formatter and linter, compiled into rasp",
     ),
 ];
 
