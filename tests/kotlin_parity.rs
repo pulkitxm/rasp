@@ -213,6 +213,32 @@ fn fmt_and_fix_match_ktlint_format() {
 }
 
 #[test]
+fn a_ktlint_setting_formats_a_project_whose_build_names_ktfmt() {
+    let build = (
+        "build.gradle.kts",
+        "spotless {\n    kotlin {\n        ktfmt()\n    }\n}\n",
+    );
+    let config = (
+        ".editorconfig",
+        "root = true\n[*.{kt,kts}]\nktlint_code_style = ktlint_official\n",
+    );
+    for (extra, formats) in [(&[build][..], false), (&[build, config][..], true)] {
+        let (_dir, root) = project(extra);
+        let output = rasp(&root, &["fmt", "."]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.contains("left the Kotlin files"),
+            !formats,
+            "{stderr}"
+        );
+        for (rel, original) in FILES.iter().filter(|(rel, _)| rel.starts_with("src")) {
+            let got = std::fs::read_to_string(root.join(rel)).unwrap();
+            assert_eq!(got != *original, formats, "{rel}\n{stderr}");
+        }
+    }
+}
+
+#[test]
 fn fmt_check_lists_kotlin_files_without_writing() {
     let Some((java, jar)) = official() else {
         return;
@@ -456,6 +482,8 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
     format();
     let mut refused = 0;
     let mut settled = 0;
+    let mut kept_bars = 0;
+    let bars = |text: &[u8]| text.iter().filter(|byte| **byte == b'|').count();
     let mut wrong = Vec::new();
     for (index, rel) in files.iter().enumerate() {
         assert_eq!(read(&root, rel), got[index], "a second run changed {rel}");
@@ -464,6 +492,9 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
         }
         if got[index] == before[index] && printed.contains(rel.as_str()) {
             refused += 1;
+        } else if bars(&first[index]) < bars(&before[index]) {
+            assert_eq!(bars(&got[index]), bars(&before[index]), "{rel} lost a bar");
+            kept_bars += 1;
         } else if read(&expected, rel) != first[index] {
             settled += 1;
         } else {
@@ -471,5 +502,101 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
         }
     }
     assert!(wrong.is_empty(), "{} files differ: {wrong:#?}", wrong.len());
-    assert_eq!((refused, settled), (185, 81), "{printed}");
+    assert_eq!((refused, settled, kept_bars), (173, 81, 12), "{printed}");
+}
+
+const TABLE_IN_WHEN: &str = r#"fun table(kind: Int) =
+    when (kind) {
+        1 -> """
+            | name | size |
+            |------|------|
+              || second
+            """.trimIndent()
+        2 -> """
+            |margin
+            |  deeper
+            """.trimMargin()
+        else -> "none"
+    }
+"#;
+
+const OPERATOR_IN_WHEN: &str = r#"fun valid(kind: Any, ready: Boolean): Boolean =
+    when (kind) {
+        is Int -> kind == 2
+        else -> ready
+            || kind == "x"
+    }
+"#;
+
+const OPERATOR_FORMATTED: &str = r#"fun valid(
+    kind: Any,
+    ready: Boolean,
+): Boolean =
+    when (kind) {
+        is Int -> {
+            kind == 2
+        }
+
+        else -> {
+            ready ||
+                kind == "x"
+        }
+    }
+"#;
+
+const TABLE_ROWS: [&str; 5] = [
+    "\n            | name | size |\n",
+    "\n            |------|------|\n",
+    "\n              || second\n",
+    "\n            |margin\n",
+    "\n            |  deeper\n",
+];
+
+#[test]
+fn lines_that_start_with_a_bar_in_a_when_branch_keep_their_text() {
+    let sources = [
+        ("src/main/kotlin/Table.kt", TABLE_IN_WHEN),
+        ("src/main/kotlin/Operator.kt", OPERATOR_IN_WHEN),
+    ];
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
+        let (_dir, root) = project(&sources);
+        for run in 1..=2 {
+            drop(rasp(&root, args));
+            let table = std::fs::read_to_string(root.join(sources[0].0)).unwrap();
+            for row in TABLE_ROWS {
+                assert!(
+                    table.contains(row),
+                    "run {run} of rasp {args:?} lost {row:?}:\n{table}"
+                );
+            }
+            assert_eq!(
+                std::fs::read_to_string(root.join(sources[1].0)).unwrap(),
+                OPERATOR_FORMATTED,
+                "run {run} of rasp {args:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn stdin_keeps_a_leading_bar_in_a_when_branch() {
+    let (_dir, root) = project(&[]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filepath", "src/main/kotlin/Operator.kt"])
+        .env("RASP_NO_CACHE", "1")
+        .current_dir(&root)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(
+        &mut child.stdin.take().unwrap(),
+        OPERATOR_IN_WHEN.as_bytes(),
+    )
+    .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        OPERATOR_FORMATTED
+    );
 }

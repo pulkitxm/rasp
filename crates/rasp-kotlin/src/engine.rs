@@ -15,6 +15,7 @@ const MAX_FORMAT_RUNS: usize = 3;
 const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
 const STACK_SIZE: usize = 256 << 20;
+const WHEN_ENTRY_BRACING: &str = "ktlint_standard_when-entry-bracing";
 const INVALID: &str = "The ktlint rules would turn this file into code that is not valid Kotlin";
 const UNREADABLE: &str = "The ktlint rules would give code they cannot format again";
 const CHANGED: &str = "The ktlint rules would change what the code in this file does";
@@ -535,6 +536,29 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
     }
 }
 
+fn keeps_bars(before: &str, after: &str) -> bool {
+    before.matches('|').count() == after.matches('|').count()
+}
+
+fn format_with_bars(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    let formatted = format_stable(source, path, config);
+    let is_kept = match &formatted {
+        Ok(text) => keeps_bars(source, text),
+        Err(failure) => failure.line > 0 || !source.contains('|'),
+    };
+    if is_kept {
+        return formatted;
+    }
+    let unbraced = format_stable(source, path, &config.without_rule(WHEN_ENTRY_BRACING));
+    let Some(unbraced) = unbraced.ok().filter(|text| keeps_bars(source, text)) else {
+        return formatted.and(Err(broken(CHANGED)));
+    };
+    Ok(format_stable(&unbraced, path, config)
+        .ok()
+        .filter(|braced| keeps_bars(source, braced))
+        .unwrap_or(unbraced))
+}
+
 fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
@@ -547,7 +571,7 @@ fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
 }
 
 pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    with_stack(|| format_stable(source, path, config))?
+    with_stack(|| format_with_bars(source, path, config))?
 }
 
 pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {

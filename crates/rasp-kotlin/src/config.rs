@@ -192,6 +192,14 @@ impl Config {
         self.max_line_length_rule_enabled = enabled;
     }
 
+    pub(crate) fn without_rule(&self, name: &str) -> Self {
+        let mut config = self.clone();
+        _ = config
+            .properties
+            .insert(name.to_owned(), "disabled".to_owned());
+        config
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.properties.contains_key(name)
     }

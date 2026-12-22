@@ -14,6 +14,9 @@ pub(crate) fn is_kotlin(name: &str) -> bool {
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    if !super::project_formatter::formats_kotlin(path) {
+        return Ok(text.to_owned());
+    }
     let config = Loader::new().load(path).map_err(|error| anyhow!(error))?;
     rasp_kotlin::format(text, &path.to_string_lossy(), &config).map_err(|failure| {
         anyhow!(
@@ -36,6 +39,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<(usize, Vec<String>)
 }
 
 fn fix_file(loader: &Loader, root: &Path, path: &Path) -> Result<(bool, Option<String>)> {
+    if !super::project_formatter::formats_kotlin(path) {
+        return Ok((false, None));
+    }
     let text = std::fs::read_to_string(path)?;
     let Ok(config) = loader.load(path) else {
         return Ok((false, None));
@@ -43,7 +49,7 @@ fn fix_file(loader: &Loader, root: &Path, path: &Path) -> Result<(bool, Option<S
     match rasp_kotlin::format(&text, &path.to_string_lossy(), &config) {
         Ok(updated) if updated == text => Ok((false, None)),
         Ok(updated) => {
-            std::fs::write(path, updated)?;
+            crate::write::replace(path, updated.as_bytes())?;
             Ok((true, None))
         }
         Err(failure) if failure.line > 0 => Ok((false, None)),
