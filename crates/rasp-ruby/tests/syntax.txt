@@ -4320,3 +4320,105 @@ invalid
 @@ /(?<1>a)/
 == 20 22 24 25 26 27 30 31 32 33 34 40
 invalid
+@@ a unless b:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+if 0-14 keyword:2-8 [@ nil @]
+ send 9-14 selector:9-10 [nil :b @]
+  sym 10-14 begin:10-11 [:foo]
+ send 0-1 selector:0-1 [nil :a]
+TOKENS
+tIDENTIFIER 0-1
+kUNLESS_MOD 2-8
+tIDENTIFIER 9-10
+tSYMBOL 10-14
+COMMENTS
+@@ a = b:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+lvasgn 0-9 operator:2-3,name:0-1 [:a @]
+ send 4-9 selector:4-5 [nil :b @]
+  sym 5-9 begin:5-6 [:foo]
+TOKENS
+tIDENTIFIER 0-1
+tEQL 2-3
+tIDENTIFIER 4-5
+tSYMBOL 5-9
+COMMENTS
+@@ a = b?:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+lvasgn 0-10 operator:2-3,name:0-1 [:a @]
+ send 4-10 selector:4-6 [nil :b? @]
+  sym 6-10 begin:6-7 [:foo]
+TOKENS
+tIDENTIFIER 0-1
+tEQL 2-3
+tFID 4-6
+tSYMBOL 6-10
+COMMENTS
+@@ a = b :foo
+== 20 22 24 25 26 27 30 31 32 33 34 40
+lvasgn 0-10 operator:2-3,name:0-1 [:a @]
+ send 4-10 selector:4-5 [nil :b @]
+  sym 6-10 begin:6-7 [:foo]
+TOKENS
+tIDENTIFIER 0-1
+tEQL 2-3
+tIDENTIFIER 4-5
+tSYMBOL 6-10
+COMMENTS
+@@ !b:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+send 0-6 selector:0-1 [@ :!]
+ send 1-6 selector:1-2 [nil :b @]
+  sym 2-6 begin:2-3 [:foo]
+TOKENS
+tBANG 0-1
+tIDENTIFIER 1-2
+tSYMBOL 2-6
+COMMENTS
+@@ a << b:foo
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ return b:foo
+== 20 22 24 25 26 27 30 31 32
+return 0-12 keyword:0-6 [@]
+ hash 7-12  [@]
+  pair 7-12 operator:8-9 [@ @]
+   sym 7-8  [:b]
+   send 9-12 selector:9-12 [nil :foo]
+TOKENS
+kRETURN 0-6
+tLABEL 7-9
+tIDENTIFIER 9-12
+COMMENTS
+== 33 34 40
+return 0-12 keyword:0-6 [@]
+ send 7-12 selector:7-8 [nil :b @]
+  sym 8-12 begin:8-9 [:foo]
+TOKENS
+kRETURN 0-6
+tIDENTIFIER 7-8
+tSYMBOL 8-12
+COMMENTS
+@@ def x = b:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+def 0-13 keyword:0-3,name:4-5,assignment:6-7 [:x @ @]
+ args -  []
+ send 8-13 selector:8-9 [nil :b @]
+  sym 9-13 begin:9-10 [:foo]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tEQL 6-7
+tIDENTIFIER 8-9
+tSYMBOL 9-13
+COMMENTS

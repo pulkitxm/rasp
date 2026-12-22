@@ -112,7 +112,7 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         })
         .collect::<Vec<_>>();
     if version < 33 && error.is_none() {
-        error = label_in_ternary(&raw, version);
+        error = misplaced_label(&raw, version);
         root = root.filter(|_| error.is_none());
     }
     let tokens = tokens::normalize(src, &raw, &comments, version);
@@ -148,11 +148,11 @@ fn is_ambiguous_prefix(message: &DiagnosticMessage) -> bool {
     )
 }
 
-fn label_in_ternary(tokens: &[Token], version: u16) -> Option<(usize, String)> {
+fn misplaced_label(tokens: &[Token], version: u16) -> Option<(usize, String)> {
     tokens.iter().enumerate().find_map(|(index, colon)| {
         let last = index.checked_sub(1)?;
         let word = tokens[last];
-        if colon.kind != "tCOLON" || word.end != colon.begin {
+        if !matches!(colon.kind, "tCOLON" | "tSYMBEG") || word.end != colon.begin {
             return None;
         }
         let first = if word.kind == "tSTRING_END" && version >= 22 {
@@ -180,6 +180,10 @@ fn label_in_ternary(tokens: &[Token], version: u16) -> Option<(usize, String)> {
                 | "tBDOT3"
                 | "tCOLON"
                 | "tCOLON3"
+                | "kIF_MOD"
+                | "kUNLESS_MOD"
+                | "kWHILE_MOD"
+                | "kUNTIL_MOD"
         )
         .then(|| (word.begin as usize, "unexpected token tLABEL".to_owned()))
     })
