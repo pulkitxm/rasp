@@ -4653,6 +4653,7 @@ dependencies = [
  "oxc_diagnostics",
  "oxc_span",
  "rasp-oxc-formatter-core",
+ "unicode-general-category",
 ]
 
 [[package]]
