@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - redundant_set_access_control\n", "examples": [
+{"path": "1.swift", "source": "private(set) public var foo: Int", "findings": []},
+{"path": "2.swift", "source": "public let foo: Int", "findings": []},
+{"path": "3.swift", "source": "public var foo: Int", "findings": []},
+{"path": "4.swift", "source": "var foo: Int", "findings": []},
+{"path": "5.swift", "source": "private final class A {\n  private(set) var value: Int\n}", "findings": []},
+{"path": "6.swift", "source": "extension Color {\n    public internal(set) static var someColor = Color.anotherColor\n}", "findings": []},
+{"path": "7.swift", "source": "private(set) private var foo: Int", "findings": ["1:1 warning: Property setter access level shouldn't be explicit if it's the same as the variable access level"]},
+{"path": "8.swift", "source": "fileprivate(set) fileprivate var foo: Int", "findings": ["1:1 warning: Property setter access level shouldn't be explicit if it's the same as the variable access level"]},
+{"path": "9.swift", "source": "internal(set) internal var foo: Int", "findings": ["1:1 warning: Property setter access level shouldn't be explicit if it's the same as the variable access level"]},
+{"path": "10.swift", "source": "public(set) public var foo: Int", "findings": ["1:1 warning: Property setter access level shouldn't be explicit if it's the same as the variable access level"]},
+{"path": "11.swift", "source": "open class Foo {\n  open(set) open var bar: Int\n}", "findings": ["2:3 warning: Property setter access level shouldn't be explicit if it's the same as the variable access level"]},
+{"path": "12.swift", "source": "class A {\n  internal(set) var value: Int\n}", "findings": ["2:3 warning: Property setter access level shouldn't be explicit if it's the same as the variable access level"]},
+{"path": "13.swift", "source": "internal class A {\n  internal(set) var value: Int\n}", "findings": ["2:3 warning: Property setter access level shouldn't be explicit if it's the same as the variable access level"]},
+{"path": "14.swift", "source": "fileprivate class A {\n  fileprivate(set) var value: Int\n}", "findings": ["2:3 warning: Property setter access level shouldn't be explicit if it's the same as the variable access level"]}
+]}
+]

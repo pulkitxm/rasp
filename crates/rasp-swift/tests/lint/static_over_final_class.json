@@ -1,0 +1,15 @@
+[
+{"config": "only_rules:\n  - static_over_final_class\n", "examples": [
+{"path": "1.swift", "source": "class C {\n    static func f() {}\n}", "findings": []},
+{"path": "2.swift", "source": "class C {\n    static var i: Int { 0 }\n}", "findings": []},
+{"path": "3.swift", "source": "class C {\n    static subscript(_: Int) -> Int { 0 }\n}", "findings": []},
+{"path": "4.swift", "source": "class C {\n    class func f() {}\n}", "findings": []},
+{"path": "5.swift", "source": "final class C {}", "findings": []},
+{"path": "6.swift", "source": "final class C {\n    class D {\n      class func f() {}\n    }\n}", "findings": []},
+{"path": "7.swift", "source": "class C {\n    final class func f() {}\n}", "findings": ["2:5 warning: Prefer `static` over `final class`"]},
+{"path": "8.swift", "source": "class C {\n    final class var i: Int { 0 }\n}", "findings": ["2:5 warning: Prefer `static` over `final class`"]},
+{"path": "9.swift", "source": "class C {\n    final class subscript(_: Int) -> Int { 0 }\n}", "findings": ["2:5 warning: Prefer `static` over `final class`"]},
+{"path": "10.swift", "source": "final class C {\n    class func f() {}\n}", "findings": ["2:5 warning: Prefer `static` over `class` in a final class"]},
+{"path": "11.swift", "source": "class C {\n    final class D {\n        class func f() {}\n    }\n}", "findings": ["3:9 warning: Prefer `static` over `class` in a final class"]}
+]}
+]

@@ -1,0 +1,19 @@
+[
+{"config": "only_rules:\n  - legacy_objc_type\n", "examples": [
+{"path": "1.swift", "source": "var array = Array<Int>()", "findings": []},
+{"path": "2.swift", "source": "var calendar: Calendar? = nil", "findings": []},
+{"path": "3.swift", "source": "var formatter: NSDataDetector", "findings": []},
+{"path": "4.swift", "source": "var className: String = NSStringFromClass(MyClass.self)", "findings": []},
+{"path": "5.swift", "source": "_ = URLRequest.CachePolicy.reloadIgnoringLocalCacheData", "findings": []},
+{"path": "6.swift", "source": "_ = Notification.Name(\"com.apple.Music.playerInfo\")", "findings": []},
+{"path": "8.swift", "source": "var array = NSArray()", "findings": ["1:13 warning: Prefer Swift value types to bridged Objective-C reference types"]},
+{"path": "9.swift", "source": "var calendar: NSCalendar? = nil", "findings": ["1:15 warning: Prefer Swift value types to bridged Objective-C reference types"]},
+{"path": "10.swift", "source": "_ = NSURLRequest.CachePolicy.reloadIgnoringLocalCacheData", "findings": ["1:5 warning: Prefer Swift value types to bridged Objective-C reference types"]},
+{"path": "11.swift", "source": "_ = NSNotification.Name(\"com.apple.Music.playerInfo\")", "findings": ["1:5 warning: Prefer Swift value types to bridged Objective-C reference types"]},
+{"path": "12.swift", "source": "let keyValuePair: (Int) -> (NSString, NSString) = {\n  let n = \"\\($0)\" as NSString; return (n, n)\n}\ndictionary = [NSString: NSString](uniqueKeysWithValues:\n  (1...10_000).lazy.map(keyValuePair))", "findings": ["1:29 warning: Prefer Swift value types to bridged Objective-C reference types", "1:39 warning: Prefer Swift value types to bridged Objective-C reference types", "2:22 warning: Prefer Swift value types to bridged Objective-C reference types", "4:15 warning: Prefer Swift value types to bridged Objective-C reference types", "4:25 warning: Prefer Swift value types to bridged Objective-C reference types"]},
+{"path": "13.swift", "source": "extension Foundation.Notification.Name {\n    static var reachabilityChanged: Foundation.NSNotification.Name {\n        return Foundation.Notification.Name(\"org.wordpress.reachability.changed\")\n    }\n}", "findings": ["2:48 warning: Prefer Swift value types to bridged Objective-C reference types"]}
+]},
+{"config": "only_rules:\n  - legacy_objc_type\nlegacy_objc_type:\n  allowed_types: [\"NSData\", \"NSNumber\", \"NSURLRequest\"]\n", "examples": [
+{"path": "7.swift", "source": "//\n// allowed_types: [\"NSData\", \"NSNumber\", \"NSURLRequest\"]\n//\n\nclass SLURLRequest: NSURLRequest {\n    let data = NSData()\n    let number: NSNumber\n}\n", "findings": []}
+]}
+]

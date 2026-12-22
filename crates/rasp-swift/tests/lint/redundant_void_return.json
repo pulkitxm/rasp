@@ -1,0 +1,23 @@
+[
+{"config": "only_rules:\n  - redundant_void_return\n", "examples": [
+{"path": "1.swift", "source": "func foo() {}", "findings": []},
+{"path": "2.swift", "source": "func foo() -> Int {}", "findings": []},
+{"path": "4.swift", "source": "func foo() -> VoidResponse", "findings": []},
+{"path": "5.swift", "source": "let foo: (Int) -> Void", "findings": []},
+{"path": "7.swift", "source": "let foo: (Int) -> ()", "findings": []},
+{"path": "8.swift", "source": "func foo() -> ()?", "findings": []},
+{"path": "9.swift", "source": "func foo() -> ()!", "findings": []},
+{"path": "10.swift", "source": "func foo() -> Void?", "findings": []},
+{"path": "11.swift", "source": "func foo() -> Void!", "findings": []},
+{"path": "14.swift", "source": "func foo() -> Void {}", "findings": ["1:11 warning: Returning Void in a function declaration is redundant"], "fixed": "func foo() {}"},
+{"path": "15.swift", "source": "protocol Foo {\n  func foo() -> Void\n}", "findings": ["2:13 warning: Returning Void in a function declaration is redundant"], "fixed": "protocol Foo {\n  func foo()\n}"},
+{"path": "16.swift", "source": "func foo() -> () {}", "findings": ["1:11 warning: Returning Void in a function declaration is redundant"], "fixed": "func foo() {}"},
+{"path": "17.swift", "source": "func foo() -> ( ) {}", "findings": ["1:11 warning: Returning Void in a function declaration is redundant"], "fixed": "func foo() {}"},
+{"path": "18.swift", "source": "protocol Foo {\n  func foo() -> ()\n}", "findings": ["2:13 warning: Returning Void in a function declaration is redundant"], "fixed": "protocol Foo {\n  func foo()\n}"},
+{"path": "19.swift", "source": "doSomething { arg -> () in\n    print(arg)\n}", "findings": ["1:18 warning: Returning Void in a function declaration is redundant"], "fixed": "doSomething { arg in\n    print(arg)\n}"},
+{"path": "20.swift", "source": "doSomething { arg -> Void in\n    print(arg)\n}", "findings": ["1:18 warning: Returning Void in a function declaration is redundant"], "fixed": "doSomething { arg in\n    print(arg)\n}"}
+]},
+{"config": "only_rules:\n  - redundant_void_return\nredundant_void_return:\n  include_closures: false\n", "examples": [
+{"path": "13.swift", "source": "//\n// include_closures: false\n//\n\ndoSomething { arg -> Void in\n    print(arg)\n}\n", "findings": []}
+]}
+]

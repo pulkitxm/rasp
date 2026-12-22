@@ -238,7 +238,20 @@ runs:
         esac
         echo "RASP_PARITY_SWIFTLINT=$exe" >> "$GITHUB_ENV"
         if [ "$RUNNER_OS" = Windows ]; then exit 0; fi
-        if command -v swift-format > /dev/null; then
+        if [ "$RUNNER_OS" = Linux ]; then
+          image=public.ecr.aws/docker/library/swift:6.4.4-noble
+          docker pull --quiet "$image"
+          container=$(docker create "$image")
+          mkdir -p swift/lib
+          docker cp "$container:/usr/bin/swift-format" swift/swift-format
+          docker cp --follow-link "$container:/usr/lib/swift/linux" swift/lib/linux
+          docker cp --follow-link "$container:/usr/lib/swift/host" swift/lib/host
+          docker rm "$container" > /dev/null
+          printf '#!/bin/sh\nLD_LIBRARY_PATH="%s" exec "%s" "$@"\n' "$dir/swift/lib/linux:$dir/swift/lib/host" "$dir/swift/swift-format" > swift-format
+          chmod +x swift-format
+          ./swift-format --version
+          echo "RASP_PARITY_SWIFT_FORMAT=$dir/swift-format" >> "$GITHUB_ENV"
+        elif command -v swift-format > /dev/null; then
           echo "RASP_PARITY_SWIFT_FORMAT=$(command -v swift-format)" >> "$GITHUB_ENV"
         else
           echo "RASP_PARITY_SWIFT_FORMAT=$(xcrun --find swift-format 2> /dev/null || command -v swift)" >> "$GITHUB_ENV"

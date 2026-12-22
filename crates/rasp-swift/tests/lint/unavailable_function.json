@@ -1,0 +1,11 @@
+[
+{"config": "only_rules:\n  - unavailable_function\n", "examples": [
+{"path": "1.swift", "source": "class ViewController: UIViewController {\n  @available(*, unavailable)\n  public required init?(coder aDecoder: NSCoder) {\n    preconditionFailure(\"init(coder:) has not been implemented\")\n  }\n}", "findings": []},
+{"path": "2.swift", "source": "func jsonValue(_ jsonString: String) -> NSObject {\n   let data = jsonString.data(using: .utf8)!\n   let result = try! JSONSerialization.jsonObject(with: data, options: [])\n   if let dict = (result as? [String: Any])?.bridge() {\n    return dict\n   } else if let array = (result as? [Any])?.bridge() {\n    return array\n   }\n   fatalError()\n}", "findings": []},
+{"path": "3.swift", "source": "func resetOnboardingStateAndCrash() -> Never {\n    resetUserDefaults()\n    // Crash the app to re-start the onboarding flow.\n    fatalError(\"Onboarding re-start crash.\")\n}", "findings": []},
+{"path": "4.swift", "source": "class ViewController: UIViewController {\n  public required init?(coder aDecoder: NSCoder) {\n    fatalError(\"init(coder:) has not been implemented\")\n  }\n}", "findings": ["2:19 warning: Unimplemented functions should be marked as unavailable"]},
+{"path": "5.swift", "source": "class ViewController: UIViewController {\n  public required init?(coder aDecoder: NSCoder) {\n    let reason = \"init(coder:) has not been implemented\"\n    fatalError(reason)\n  }\n}", "findings": ["2:19 warning: Unimplemented functions should be marked as unavailable"]},
+{"path": "6.swift", "source": "class ViewController: UIViewController {\n  public required init?(coder aDecoder: NSCoder) {\n    preconditionFailure(\"init(coder:) has not been implemented\")\n  }\n}", "findings": ["2:19 warning: Unimplemented functions should be marked as unavailable"]},
+{"path": "7.swift", "source": "func resetOnboardingStateAndCrash() {\n    resetUserDefaults()\n    // Crash the app to re-start the onboarding flow.\n    fatalError(\"Onboarding re-start crash.\")\n}", "findings": ["1:1 warning: Unimplemented functions should be marked as unavailable"]}
+]}
+]

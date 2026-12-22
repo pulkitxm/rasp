@@ -1,0 +1,11 @@
+[
+{"config": "only_rules:\n  - prefer_self_type_over_type_of_self\n", "examples": [
+{"path": "1.swift", "source": "class Foo {\n    func bar() {\n        Self.baz()\n    }\n}", "findings": []},
+{"path": "2.swift", "source": "class Foo {\n    func bar() {\n        print(Self.baz)\n    }\n}", "findings": []},
+{"path": "3.swift", "source": "class A {\n    func foo(param: B) {\n        type(of: param).bar()\n    }\n}", "findings": []},
+{"path": "4.swift", "source": "class A {\n    func foo() {\n        print(type(of: self))\n    }\n}", "findings": []},
+{"path": "5.swift", "source": "class Foo {\n    func bar() {\n        type(of: self).baz()\n    }\n}", "findings": ["3:9 warning: Prefer `Self` over `type(of: self)` when accessing properties or calling methods"], "fixed": "class Foo {\n    func bar() {\n        Self.baz()\n    }\n}"},
+{"path": "6.swift", "source": "class Foo {\n    func bar() {\n        print(type(of: self).baz)\n    }\n}", "findings": ["3:15 warning: Prefer `Self` over `type(of: self)` when accessing properties or calling methods"], "fixed": "class Foo {\n    func bar() {\n        print(Self.baz)\n    }\n}"},
+{"path": "7.swift", "source": "class Foo {\n    func bar() {\n        print(Swift.type(of: self).baz)\n    }\n}", "findings": ["3:15 warning: Prefer `Self` over `type(of: self)` when accessing properties or calling methods"], "fixed": "class Foo {\n    func bar() {\n        print(Self.baz)\n    }\n}"}
+]}
+]

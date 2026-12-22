@@ -1,0 +1,13 @@
+[
+{"config": "only_rules:\n  - conditional_returns_on_newline\n", "examples": [
+{"path": "1.swift", "source": "guard true else {\n return true\n}", "findings": []},
+{"path": "2.swift", "source": "guard true,\n let x = true else {\n return true\n}", "findings": []},
+{"path": "7.swift", "source": "guard something\nelse { return }", "findings": []},
+{"path": "8.swift", "source": "guard true else { return }", "findings": ["1:1 warning: Conditional statements should always return on the next line"]},
+{"path": "9.swift", "source": "if true { return }", "findings": ["1:1 warning: Conditional statements should always return on the next line"]},
+{"path": "10.swift", "source": "if true { break } else { return }", "findings": ["1:1 warning: Conditional statements should always return on the next line"]},
+{"path": "11.swift", "source": "if true { break } else {       return }", "findings": ["1:1 warning: Conditional statements should always return on the next line"]},
+{"path": "12.swift", "source": "if true { return \"YES\" } else { return \"NO\" }", "findings": ["1:1 warning: Conditional statements should always return on the next line"]},
+{"path": "13.swift", "source": "guard condition else { XCTFail(); return }", "findings": ["1:1 warning: Conditional statements should always return on the next line"]}
+]}
+]

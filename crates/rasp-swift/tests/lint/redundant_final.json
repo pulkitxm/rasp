@@ -1,0 +1,15 @@
+[
+{"config": "only_rules:\n  - redundant_final\n", "examples": [
+{"path": "1.swift", "source": "actor MyActor {}", "findings": []},
+{"path": "2.swift", "source": "final class MyClass {}", "findings": []},
+{"path": "3.swift", "source": "@globalActor\nactor MyGlobalActor {}", "findings": []},
+{"path": "4.swift", "source": "actor MyActor {\n    func doWork() {}\n    final class C1 {}\n    class C2 {\n        final func doWork() {}\n    }\n}", "findings": []},
+{"path": "5.swift", "source": "class MyClass {\n    final func doWork() {}\n}", "findings": []},
+{"path": "6.swift", "source": "final actor MyActor {}", "findings": ["1:1 warning: `final` is redundant"], "fixed": "actor MyActor {}"},
+{"path": "7.swift", "source": "public final actor DataStore {}", "findings": ["1:8 warning: `final` is redundant"], "fixed": "public actor DataStore {}"},
+{"path": "8.swift", "source": "@globalActor\nfinal actor MyGlobalActor {}", "findings": ["2:1 warning: `final` is redundant"], "fixed": "@globalActor\nactor MyGlobalActor {}"},
+{"path": "9.swift", "source": "actor MyActor {\n    final func doWork() {}\n}", "findings": ["2:5 warning: `final` is redundant"], "fixed": "actor MyActor {\n    func doWork() {}\n}"},
+{"path": "10.swift", "source": "actor MyActor {\n    final var value: Int { 0 }\n}", "findings": ["2:5 warning: `final` is redundant"], "fixed": "actor MyActor {\n    var value: Int { 0 }\n}"},
+{"path": "11.swift", "source": "final class C1 {\n    final actor A1 {\n        final func doWork() {}\n    }\n    final func doWork() {}\n    final class C2 {\n        final func doWork() {}\n    }\n}", "findings": ["2:5 warning: `final` is redundant", "3:9 warning: `final` is redundant", "5:5 warning: `final` is redundant", "7:9 warning: `final` is redundant"], "fixed": "final class C1 {\n    actor A1 {\n        func doWork() {}\n    }\n    func doWork() {}\n    final class C2 {\n        func doWork() {}\n    }\n}"}
+]}
+]

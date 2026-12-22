@@ -14,7 +14,6 @@ pub(crate) mod managed;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
-pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod shell;
@@ -213,7 +212,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if kotlin::is_kotlin(name) {
         return Some(Formatter::Ktlint);
     }
-    if swift::is_swift(name) && swift::can_format() {
+    if swift::is_swift(name) {
         return Some(Formatter::SwiftFormat);
     }
     shell::is_shell(name).then_some(Formatter::Shfmt)
@@ -451,19 +450,6 @@ fn reason(output: &Output) -> String {
         || "exited without a status".to_owned(),
         |code| format!("exited with code {code} and printed no error"),
     )
-}
-
-fn reason_from(output: &Output, marker: &str) -> String {
-    let all = reason(output);
-    let lines: Vec<&str> = all
-        .lines()
-        .skip_while(|line| !line.contains(marker))
-        .collect();
-    if lines.is_empty() {
-        all
-    } else {
-        lines.join("\n")
-    }
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
@@ -855,6 +841,7 @@ pub(crate) fn lint(
     ));
     warnings.extend(jobs_warning);
     warnings.extend(refused);
+    warnings.extend(take_notes());
     Ok((outcome, failures, warnings))
 }
 
@@ -872,10 +859,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "dockerfile",
         tools: &[&shell::SHELLCHECK],
-    },
-    Ecosystem {
-        name: "swift",
-        tools: &[&swift::SWIFTLINT],
     },
     Ecosystem {
         name: "c-family",
@@ -926,7 +909,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
         "go",
         "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",
     ),
-    ("swift", "swift-format from your Swift toolchain"),
+    ("swift", "swift-format and SwiftLint, rewritten in rasp"),
     ("kotlin", "the ktlint rules, compiled into rasp"),
     ("dart", "dart analyze from your Dart SDK"),
     ("rust", "cargo clippy from your Rust toolchain"),

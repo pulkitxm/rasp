@@ -1,0 +1,43 @@
+[
+{"config": "only_rules:\n  - prefer_key_path\n", "examples": [
+{"path": "1.swift", "source": "f {}", "findings": []},
+{"path": "2.swift", "source": "f { $0 }", "findings": []},
+{"path": "3.swift", "source": "f { $0.a }", "findings": []},
+{"path": "4.swift", "source": "let f = { $0.a }(b)", "findings": []},
+{"path": "14.swift", "source": "f.map(1) { $0.a }", "findings": []},
+{"path": "15.swift", "source": "f.filter({ $0.a }, x)", "findings": []},
+{"path": "16.swift", "source": "#Predicate { $0.a }", "findings": []},
+{"path": "17.swift", "source": "let transform: (Int) -> Int = nil ?? { $0.a }", "findings": []},
+{"path": "18.swift", "source": "f.map { $0.a }", "findings": ["1:7 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.map(\\.a)"},
+{"path": "19.swift", "source": "f.filter { $0.a }", "findings": ["1:10 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.filter(\\.a)"},
+{"path": "20.swift", "source": "f.first { $0.a }", "findings": ["1:9 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.first(where: \\.a)"},
+{"path": "21.swift", "source": "f.contains { $0.a }", "findings": ["1:12 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.contains(where: \\.a)"},
+{"path": "22.swift", "source": "f.contains(where: { $0.a })", "findings": ["1:19 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.contains(where: \\.a)"},
+{"path": "26.swift", "source": "f.map { a in a.b.c }", "findings": ["1:7 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.map(\\.b.c)"},
+{"path": "27.swift", "source": "f.allSatisfy { (a: A) in a.b }", "findings": ["1:14 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.allSatisfy(\\.b)"},
+{"path": "28.swift", "source": "f.first { (a b: A) in b.c }", "findings": ["1:9 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.first(where: \\.c)"},
+{"path": "29.swift", "source": "f.contains { $0.0.a }", "findings": ["1:12 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.contains(where: \\.0.a)"},
+{"path": "30.swift", "source": "f.compactMap { $0.a.b.c.d }", "findings": ["1:14 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.compactMap(\\.a.b.c.d)"},
+{"path": "31.swift", "source": "f.flatMap { $0.a.b }", "findings": ["1:11 warning: Use a key path argument instead of a closure with property access"], "fixed": "f.flatMap(\\.a.b)"},
+{"path": "33.swift", "source": "transform = { $0.a }", "findings": ["1:13 warning: Use a key path argument instead of a closure with property access"], "fixed": "transform = \\.a"}
+]},
+{"config": "only_rules:\n  - prefer_key_path\nprefer_key_path:\n  restrict_to_standard_functions: false\n", "examples": [
+{"path": "5.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nf {}\n", "findings": []},
+{"path": "6.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nf() { g() }\n", "findings": []},
+{"path": "7.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nf { a.b.c }\n", "findings": []},
+{"path": "8.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nf { a, b in a.b }\n", "findings": []},
+{"path": "9.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nf { (a, b) in a.b }\n", "findings": []},
+{"path": "10.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nf { $0.a } g: { $0.b }\n", "findings": []},
+{"path": "11.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\n[1, 2, 3].reduce(1) { $0 + $1 }\n", "findings": []},
+{"path": "23.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nf({ $0.a })\n", "findings": ["5:3 warning: Use a key path argument instead of a closure with property access"], "fixed": "//\n// restrict_to_standard_functions: false\n//\n\nf(\\.a)\n"},
+{"path": "24.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nf(a: { $0.b })\n", "findings": ["5:6 warning: Use a key path argument instead of a closure with property access"], "fixed": "//\n// restrict_to_standard_functions: false\n//\n\nf(a: \\.b)\n"},
+{"path": "25.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nf(a: { a in a.b }, x)\n", "findings": ["5:6 warning: Use a key path argument instead of a closure with property access"], "fixed": "//\n// restrict_to_standard_functions: false\n//\n\nf(a: \\.b, x)\n"},
+{"path": "32.swift", "source": "//\n// restrict_to_standard_functions: false\n//\n\nlet f: (Int) -> Int = { $0.bigEndian }\n", "findings": ["5:23 warning: Use a key path argument instead of a closure with property access"], "fixed": "//\n// restrict_to_standard_functions: false\n//\n\nlet f: (Int) -> Int = \\.bigEndian\n"}
+]},
+{"config": "only_rules:\n  - prefer_key_path\nprefer_key_path:\n  restrict_to_standard_functions: false\n  ignore_identity_closures: true\n", "examples": [
+{"path": "12.swift", "source": "//\n// restrict_to_standard_functions: false\n// ignore_identity_closures: true\n//\n\nf { $0 }\n", "findings": []}
+]},
+{"config": "only_rules:\n  - prefer_key_path\nprefer_key_path:\n  ignore_identity_closures: true\n", "examples": [
+{"path": "13.swift", "source": "//\n// ignore_identity_closures: true\n//\n\nf.map { $0 }\n", "findings": []}
+]}
+]

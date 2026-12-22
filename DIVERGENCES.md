@@ -124,6 +124,30 @@ a {
 
 rasp prints the source. Real at-rules such as `@Media` still get small letters.
 
+## Swift: where swift-format changes code or loses comments
+
+swift-format 6.4.4 deletes some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.
+
+With the source:
+
+```swift
+func save() {
+  return;
+  close()
+}
+```
+
+swift-format prints the following, where `close()` is now the value that `return` takes, so it runs:
+
+```swift
+func save() {
+  return
+  close()
+}
+```
+
+rasp prints the source as it is.
+
 ## Markdown: MkDocs pages keep what their renderer reads
 
 MkDocs renders pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.

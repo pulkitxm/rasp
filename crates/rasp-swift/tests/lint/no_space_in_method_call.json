@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - no_space_in_method_call\n", "examples": [
+{"path": "1.swift", "source": "foo()", "findings": []},
+{"path": "2.swift", "source": "object.foo()", "findings": []},
+{"path": "3.swift", "source": "object.foo(1)", "findings": []},
+{"path": "4.swift", "source": "object.foo(value: 1)", "findings": []},
+{"path": "6.swift", "source": "list.sorted { $0.0 < $1.0 }.map { $0.value }", "findings": []},
+{"path": "7.swift", "source": "self.init(rgb: (Int) (colorInt))", "findings": []},
+{"path": "8.swift", "source": "Button {\n    print(\"Button tapped\")\n} label: {\n    Text(\"Button\")\n}", "findings": []},
+{"path": "9.swift", "source": "foo ()", "findings": ["1:4 warning: Don't add a space between the method name and the parentheses"], "fixed": "foo()"},
+{"path": "10.swift", "source": "object.foo ()", "findings": ["1:11 warning: Don't add a space between the method name and the parentheses"], "fixed": "object.foo()"},
+{"path": "11.swift", "source": "object.foo (1)", "findings": ["1:11 warning: Don't add a space between the method name and the parentheses"], "fixed": "object.foo(1)"},
+{"path": "12.swift", "source": "object.foo (value: 1)", "findings": ["1:11 warning: Don't add a space between the method name and the parentheses"], "fixed": "object.foo(value: 1)"},
+{"path": "13.swift", "source": "object.foo () {}", "findings": ["1:11 warning: Don't add a space between the method name and the parentheses"], "fixed": "object.foo() {}"},
+{"path": "14.swift", "source": "object.foo     ()", "findings": ["1:11 warning: Don't add a space between the method name and the parentheses"], "fixed": "object.foo()"},
+{"path": "15.swift", "source": "object.foo     (value: 1) { x in print(x) }", "findings": ["1:11 warning: Don't add a space between the method name and the parentheses"], "fixed": "object.foo(value: 1) { x in print(x) }"}
+]}
+]

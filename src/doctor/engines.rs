@@ -24,7 +24,6 @@ pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
 pub(crate) enum Status {
     Ran,
     Skipped,
-    Unavailable,
     Failed,
 }
 
@@ -65,17 +64,6 @@ impl EngineRun {
 
     fn failed(name: &'static str, error: &anyhow::Error) -> Self {
         Self::not_run(name, Status::Failed, format!("{error:#}"))
-    }
-
-    pub(crate) fn unavailable(name: &'static str) -> Self {
-        Self::not_run(
-            name,
-            Status::Unavailable,
-            format!(
-                "unavailable on this platform: no {name} build for {}",
-                crate::tools::managed::target()
-            ),
-        )
     }
 }
 
@@ -181,12 +169,9 @@ pub(crate) fn run(
         Some(_) if files.swift.is_empty() => collected
             .engines
             .push(EngineRun::skipped("swiftlint", "no Swift files")),
-        Some(_) if !crate::tools::swift::SWIFTLINT.native() => {
-            collected.engines.push(EngineRun::unavailable("swiftlint"));
-        }
         Some(config) => collected.record(
             "swiftlint",
-            Some(crate::tools::swift::SWIFTLINT.version.to_owned()),
+            Some(crate::tools::swift::SWIFTLINT_VERSION.to_owned()),
             swiftlint(root, &files.swift, config),
         ),
         None => {}
@@ -407,24 +392,23 @@ fn swiftlint(
     files: &[PathBuf],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
-    let dir = tempfile::tempdir()?;
-    let file = dir.path().join("swiftlint.yml");
-    std::fs::write(&file, swiftlint_yaml(config)?)?;
-    Ok(crate::tools::swift::lint_with(root, files, Some(&file))?
-        .into_iter()
-        .map(|found| Diagnostic {
-            rule: found.rule,
-            severity: found.severity,
-            path: found.path,
-            line: found.line,
-            column: found.column,
-            end_line: found.end_line,
-            end_column: found.end_column,
-            message: found.message,
-            source: Some("swiftlint".to_owned()),
-            fixable: false,
-        })
-        .collect())
+    Ok(
+        crate::tools::swift::lint_with(root, files, &swiftlint_yaml(config)?)?
+            .into_iter()
+            .map(|found| Diagnostic {
+                rule: found.rule,
+                severity: found.severity,
+                path: found.path,
+                line: found.line,
+                column: found.column,
+                end_line: found.end_line,
+                end_column: found.end_column,
+                message: found.message,
+                source: Some("swiftlint".to_owned()),
+                fixable: false,
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]

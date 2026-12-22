@@ -73,6 +73,7 @@ FORMATTED = {
     "src/a.php",
     "src/a.proto",
     "src/a.sql",
+    "src/a.swift",
     "src/app.js",
     "src/app.py",
     "src/app.ts",
@@ -86,8 +87,6 @@ MACHINE = platform.machine().replace("arm64", "aarch64").replace("AMD64", "x86_6
 
 
 def unsupported(system):
-    if system == "native" and os.name == "nt":
-        return {"src/a.swift"}
     clang_tidy = "distroless" not in system and (system, MACHINE) != (
         "alpine:latest",
         "aarch64",

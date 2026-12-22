@@ -1,0 +1,9 @@
+[
+{"config": "only_rules:\n  - joined_default_parameter\n", "examples": [
+{"path": "1.swift", "source": "let foo = bar.joined()", "findings": []},
+{"path": "2.swift", "source": "let foo = bar.joined(separator: \",\")", "findings": []},
+{"path": "3.swift", "source": "let foo = bar.joined(separator: toto)", "findings": []},
+{"path": "4.swift", "source": "let foo = bar.joined(separator: \"\")", "findings": ["1:22 warning: Discouraged explicit usage of the default separator"], "fixed": "let foo = bar.joined()"},
+{"path": "6.swift", "source": "func foo() -> String {\n  return [\"1\", \"2\"].joined(separator: \"\")\n}", "findings": ["2:28 warning: Discouraged explicit usage of the default separator"], "fixed": "func foo() -> String {\n  return [\"1\", \"2\"].joined()\n}"}
+]}
+]

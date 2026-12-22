@@ -1,0 +1,10 @@
+[
+{"config": "only_rules:\n  - is_disjoint\n", "examples": [
+{"path": "1.swift", "source": "_ = Set(syntaxKinds).isDisjoint(with: commentAndStringKindsSet)", "findings": []},
+{"path": "2.swift", "source": "let isObjc = !objcAttributes.isDisjoint(with: dictionary.enclosedSwiftAttributes)", "findings": []},
+{"path": "3.swift", "source": "_ = Set(syntaxKinds).intersection(commentAndStringKindsSet)", "findings": []},
+{"path": "4.swift", "source": "_ = !objcAttributes.intersection(dictionary.enclosedSwiftAttributes)", "findings": []},
+{"path": "5.swift", "source": "_ = Set(syntaxKinds).intersection(commentAndStringKindsSet).isEmpty", "findings": ["1:22 warning: Prefer using `Set.isDisjoint(with:)` over `Set.intersection(_:).isEmpty`"]},
+{"path": "6.swift", "source": "let isObjc = !objcAttributes.intersection(dictionary.enclosedSwiftAttributes).isEmpty", "findings": ["1:30 warning: Prefer using `Set.isDisjoint(with:)` over `Set.intersection(_:).isEmpty`"]}
+]}
+]

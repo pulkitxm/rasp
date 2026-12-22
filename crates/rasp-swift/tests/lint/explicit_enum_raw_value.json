@@ -1,0 +1,15 @@
+[
+{"config": "only_rules:\n  - explicit_enum_raw_value\n", "examples": [
+{"path": "1.swift", "source": "enum Numbers {\n  case int(Int)\n  case short(Int16)\n}", "findings": []},
+{"path": "2.swift", "source": "enum Numbers: Int {\n  case one = 1\n  case two = 2\n}", "findings": []},
+{"path": "3.swift", "source": "enum Numbers: Double {\n  case one = 1.1\n  case two = 2.2\n}", "findings": []},
+{"path": "4.swift", "source": "enum Numbers: String {\n  case one = \"one\"\n  case two = \"two\"\n}", "findings": []},
+{"path": "5.swift", "source": "protocol Algebra {}\nenum Numbers: Algebra {\n  case one\n}", "findings": []},
+{"path": "6.swift", "source": "enum Numbers: Int {\n  case one = 10, two, three = 30\n}", "findings": ["2:18 warning: Enums should be explicitly assigned their raw values"]},
+{"path": "7.swift", "source": "enum Numbers: NSInteger {\n  case one\n}", "findings": ["2:8 warning: Enums should be explicitly assigned their raw values"]},
+{"path": "8.swift", "source": "enum Numbers: String {\n  case one\n  case two\n}", "findings": ["2:8 warning: Enums should be explicitly assigned their raw values", "3:8 warning: Enums should be explicitly assigned their raw values"]},
+{"path": "9.swift", "source": "enum Numbers: String {\n   case one, two = \"two\"\n}", "findings": ["2:9 warning: Enums should be explicitly assigned their raw values"]},
+{"path": "10.swift", "source": "enum Numbers: Decimal {\n  case one, two\n}", "findings": ["2:8 warning: Enums should be explicitly assigned their raw values", "2:13 warning: Enums should be explicitly assigned their raw values"]},
+{"path": "11.swift", "source": "enum Outer {\n    enum Numbers: Decimal {\n      case one, two\n    }\n}", "findings": ["3:12 warning: Enums should be explicitly assigned their raw values", "3:17 warning: Enums should be explicitly assigned their raw values"]}
+]}
+]

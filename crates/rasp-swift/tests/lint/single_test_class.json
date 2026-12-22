@@ -1,0 +1,14 @@
+[
+{"config": "only_rules:\n  - single_test_class\n", "examples": [
+{"path": "1.swift", "source": "class FooTests {  }", "findings": []},
+{"path": "2.swift", "source": "class FooTests: QuickSpec {  }", "findings": []},
+{"path": "3.swift", "source": "class FooTests: XCTestCase {  }", "findings": []},
+{"path": "4.swift", "source": "class FooTests: QuickSpec {  }\nclass BarTests: QuickSpec {  }", "findings": ["1:1 warning: 2 test classes found in this file", "2:1 warning: 2 test classes found in this file"]},
+{"path": "5.swift", "source": "class FooTests: QuickSpec {  }\nclass BarTests: QuickSpec {  }\nclass TotoTests: QuickSpec {  }", "findings": ["1:1 warning: 3 test classes found in this file", "2:1 warning: 3 test classes found in this file", "3:1 warning: 3 test classes found in this file"]},
+{"path": "6.swift", "source": "class FooTests: XCTestCase {  }\nclass BarTests: XCTestCase {  }", "findings": ["1:1 warning: 2 test classes found in this file", "2:1 warning: 2 test classes found in this file"]},
+{"path": "7.swift", "source": "class FooTests: XCTestCase {  }\nclass BarTests: XCTestCase {  }\nclass TotoTests: XCTestCase {  }", "findings": ["1:1 warning: 3 test classes found in this file", "2:1 warning: 3 test classes found in this file", "3:1 warning: 3 test classes found in this file"]},
+{"path": "8.swift", "source": "class FooTests: QuickSpec {  }\nclass BarTests: XCTestCase {  }", "findings": ["1:1 warning: 2 test classes found in this file", "2:1 warning: 2 test classes found in this file"]},
+{"path": "9.swift", "source": "class FooTests: QuickSpec {  }\nclass BarTests: XCTestCase {  }\nclass TotoTests {  }", "findings": ["1:1 warning: 2 test classes found in this file", "2:1 warning: 2 test classes found in this file"]},
+{"path": "10.swift", "source": "final class FooTests: QuickSpec {  }\nclass BarTests: XCTestCase {  }\nclass TotoTests {  }", "findings": ["1:7 warning: 2 test classes found in this file", "2:1 warning: 2 test classes found in this file"]}
+]}
+]

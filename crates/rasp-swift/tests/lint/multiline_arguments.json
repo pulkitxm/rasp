@@ -1,0 +1,29 @@
+[
+{"config": "only_rules:\n  - multiline_arguments\n", "examples": [
+{"path": "1.swift", "source": "foo()", "findings": []},
+{"path": "2.swift", "source": "foo(\n)", "findings": []},
+{"path": "3.swift", "source": "foo { }", "findings": []},
+{"path": "4.swift", "source": "foo {\n\n}", "findings": []},
+{"path": "5.swift", "source": "foo(0)", "findings": []},
+{"path": "6.swift", "source": "foo(0, 1)", "findings": []},
+{"path": "7.swift", "source": "foo(0, 1) { }", "findings": []},
+{"path": "8.swift", "source": "foo(0, param1: 1)", "findings": []},
+{"path": "9.swift", "source": "foo(0, param1: 1) { }", "findings": []},
+{"path": "10.swift", "source": "foo(param1: 1)", "findings": []},
+{"path": "11.swift", "source": "foo(param1: 1) { }", "findings": []},
+{"path": "12.swift", "source": "foo(param1: 1, param2: true) { }", "findings": []},
+{"path": "13.swift", "source": "foo(param1: 1, param2: true, param3: [3]) { }", "findings": []},
+{"path": "14.swift", "source": "foo(param1: 1, param2: true, param3: [3]) {\n    bar()\n}", "findings": []},
+{"path": "15.swift", "source": "foo(param1: 1,\n    param2: true,\n    param3: [3])", "findings": []},
+{"path": "16.swift", "source": "foo(\n    param1: 1, param2: true, param3: [3]\n)", "findings": []},
+{"path": "17.swift", "source": "foo(\n    param1: 1,\n    param2: true,\n    param3: [3]\n)", "findings": []},
+{"path": "18.swift", "source": "Picker(selection: viewStore.binding(\\.$someProperty)) {\n   ForEach(SomeEnum.allCases, id: \\.rawValue) { someCase in\n      Text(someCase.rawValue)\n         .tag(someCase)\n   }\n} label: {\n   EmptyView()\n}", "findings": []},
+{"path": "19.swift", "source": "UIView.animate(withDuration: 1,\n               delay: 0) {\n    // sample\n    print(\"a\")\n} completion: { _ in\n    // sample\n    print(\"b\")\n}", "findings": []},
+{"path": "20.swift", "source": "UIView.animate(withDuration: 1, delay: 0) {\n    print(\"a\")\n} completion: { _ in\n    print(\"b\")\n}", "findings": []},
+{"path": "21.swift", "source": "f(\n    foo: 1,\n    bar: false,\n)", "findings": []},
+{"path": "22.swift", "source": "foo(0,\n    param1: 1, param2: true, param3: [3])", "findings": ["2:16 warning: Arguments should be either on the same line, or one per line", "2:30 warning: Arguments should be either on the same line, or one per line"]},
+{"path": "23.swift", "source": "foo(0, param1: 1,\n    param2: true, param3: [3])", "findings": ["1:8 warning: Arguments should be either on the same line, or one per line", "2:19 warning: Arguments should be either on the same line, or one per line"]},
+{"path": "24.swift", "source": "foo(0, param1: 1, param2: true,\n    param3: [3])", "findings": ["1:8 warning: Arguments should be either on the same line, or one per line", "1:19 warning: Arguments should be either on the same line, or one per line"]},
+{"path": "25.swift", "source": "foo(\n    0, param1: 1,\n    param2: true, param3: [3]\n)", "findings": ["2:8 warning: Arguments should be either on the same line, or one per line", "3:19 warning: Arguments should be either on the same line, or one per line"]}
+]}
+]

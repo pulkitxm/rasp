@@ -1,0 +1,13 @@
+[
+{"config": "only_rules:\n  - closure_spacing\n", "examples": [
+{"path": "1.swift", "source": "[].map ({ $0.description })", "findings": []},
+{"path": "2.swift", "source": "[].filter { $0.contains(location) }", "findings": []},
+{"path": "3.swift", "source": "extension UITableViewCell: ReusableView { }", "findings": []},
+{"path": "4.swift", "source": "extension UITableViewCell: ReusableView {}", "findings": []},
+{"path": "5.swift", "source": "[].filter{ $0.contains(location) }", "findings": ["1:10 warning: Closure expressions should have a single space inside each brace"], "fixed": "[].filter { $0.contains(location) }"},
+{"path": "6.swift", "source": "[].filter({$0.contains(location)})", "findings": ["1:11 warning: Closure expressions should have a single space inside each brace"], "fixed": "[].filter({ $0.contains(location) })"},
+{"path": "7.swift", "source": "[].map({$0})", "findings": ["1:8 warning: Closure expressions should have a single space inside each brace"], "fixed": "[].map({ $0 })"},
+{"path": "8.swift", "source": "({each in return result.contains(where: {e in return e}) }).count", "findings": ["1:2 warning: Closure expressions should have a single space inside each brace", "1:41 warning: Closure expressions should have a single space inside each brace"], "fixed": "({ each in return result.contains(where: { e in return e }) }).count"},
+{"path": "9.swift", "source": "filter { sorted { $0 < $1}}", "findings": ["1:8 warning: Closure expressions should have a single space inside each brace", "1:17 warning: Closure expressions should have a single space inside each brace"], "fixed": "filter { sorted { $0 < $1 } }"}
+]}
+]

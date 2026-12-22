@@ -1,0 +1,21 @@
+[
+{"config": "only_rules:\n  - private_action\n", "examples": [
+{"path": "1.swift", "source": "class Foo {\n\t@IBAction private func barButtonTapped(_ sender: UIButton) {}\n}", "findings": []},
+{"path": "2.swift", "source": "struct Foo {\n\t@IBAction private func barButtonTapped(_ sender: UIButton) {}\n}", "findings": []},
+{"path": "3.swift", "source": "class Foo {\n\t@IBAction fileprivate func barButtonTapped(_ sender: UIButton) {}\n}", "findings": []},
+{"path": "4.swift", "source": "struct Foo {\n\t@IBAction fileprivate func barButtonTapped(_ sender: UIButton) {}\n}", "findings": []},
+{"path": "5.swift", "source": "private extension Foo {\n\t@IBAction func barButtonTapped(_ sender: UIButton) {}\n}", "findings": []},
+{"path": "6.swift", "source": "fileprivate extension Foo {\n\t@IBAction func barButtonTapped(_ sender: UIButton) {}\n}", "findings": []},
+{"path": "7.swift", "source": "class Foo {\n\t@IBAction func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:12 warning: IBActions should be private"]},
+{"path": "8.swift", "source": "struct Foo {\n\t@IBAction func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:12 warning: IBActions should be private"]},
+{"path": "9.swift", "source": "class Foo {\n\t@IBAction public func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:19 warning: IBActions should be private"]},
+{"path": "10.swift", "source": "struct Foo {\n\t@IBAction public func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:19 warning: IBActions should be private"]},
+{"path": "11.swift", "source": "class Foo {\n\t@IBAction internal func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:21 warning: IBActions should be private"]},
+{"path": "12.swift", "source": "struct Foo {\n\t@IBAction internal func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:21 warning: IBActions should be private"]},
+{"path": "13.swift", "source": "extension Foo {\n\t@IBAction func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:12 warning: IBActions should be private"]},
+{"path": "14.swift", "source": "extension Foo {\n\t@IBAction public func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:19 warning: IBActions should be private"]},
+{"path": "15.swift", "source": "extension Foo {\n\t@IBAction internal func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:21 warning: IBActions should be private"]},
+{"path": "16.swift", "source": "public extension Foo {\n\t@IBAction func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:12 warning: IBActions should be private"]},
+{"path": "17.swift", "source": "internal extension Foo {\n\t@IBAction func barButtonTapped(_ sender: UIButton) {}\n}", "findings": ["2:12 warning: IBActions should be private"]}
+]}
+]

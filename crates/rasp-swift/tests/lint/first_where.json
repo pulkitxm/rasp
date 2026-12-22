@@ -1,0 +1,20 @@
+[
+{"config": "only_rules:\n  - first_where\n", "examples": [
+{"path": "1.swift", "source": "kinds.filter(excludingKinds.contains).isEmpty && kinds.first == .identifier", "findings": []},
+{"path": "2.swift", "source": "myList.first(where: { $0 % 2 == 0 })", "findings": []},
+{"path": "3.swift", "source": "match(pattern: pattern).filter { $0.first == .identifier }", "findings": []},
+{"path": "4.swift", "source": "(myList.filter { $0 == 1 }.suffix(2)).first", "findings": []},
+{"path": "5.swift", "source": "collection.filter(\"stringCol = '3'\").first", "findings": []},
+{"path": "6.swift", "source": "realm?.objects(User.self).filter(NSPredicate(format: \"email ==[c] %@\", email)).first", "findings": []},
+{"path": "7.swift", "source": "if let pause = timeTracker.pauses.filter(\"beginDate < %@\", beginDate).first { print(pause) }", "findings": []},
+{"path": "8.swift", "source": "myList.filter { $0 % 2 == 0 }.first", "findings": ["1:1 warning: Prefer using `.first(where:)` over `.filter { }.first` in collections"]},
+{"path": "9.swift", "source": "myList.filter({ $0 % 2 == 0 }).first", "findings": ["1:1 warning: Prefer using `.first(where:)` over `.filter { }.first` in collections"]},
+{"path": "10.swift", "source": "myList.map { $0 + 1 }.filter({ $0 % 2 == 0 }).first", "findings": ["1:1 warning: Prefer using `.first(where:)` over `.filter { }.first` in collections"]},
+{"path": "11.swift", "source": "myList.map { $0 + 1 }.filter({ $0 % 2 == 0 }).first?.something()", "findings": ["1:1 warning: Prefer using `.first(where:)` over `.filter { }.first` in collections"]},
+{"path": "12.swift", "source": "myList.filter(someFunction).first", "findings": ["1:1 warning: Prefer using `.first(where:)` over `.filter { }.first` in collections"]},
+{"path": "13.swift", "source": "myList.filter({ $0 % 2 == 0 })\n.first", "findings": ["1:1 warning: Prefer using `.first(where:)` over `.filter { }.first` in collections"]},
+{"path": "14.swift", "source": "(myList.filter { $0 == 1 }).first", "findings": ["1:2 warning: Prefer using `.first(where:)` over `.filter { }.first` in collections"]},
+{"path": "15.swift", "source": "myListOfDict.filter { dict in dict[\"1\"] }.first", "findings": ["1:1 warning: Prefer using `.first(where:)` over `.filter { }.first` in collections"]},
+{"path": "16.swift", "source": "myListOfDict.filter { $0[\"someString\"] }.first", "findings": ["1:1 warning: Prefer using `.first(where:)` over `.filter { }.first` in collections"]}
+]}
+]

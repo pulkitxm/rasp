@@ -1,0 +1,21 @@
+[
+{"config": "only_rules:\n  - reduce_into\n", "examples": [
+{"path": "1.swift", "source": "let foo = values.reduce(into: \"abc\") { $0 += \"\\($1)\" }", "findings": []},
+{"path": "2.swift", "source": "values.reduce(into: Array<Int>()) { result, value in\n    result.append(value)\n}", "findings": []},
+{"path": "3.swift", "source": "let rows = violations.enumerated().reduce(into: \"\") { rows, indexAndViolation in\n    rows.append(generateSingleRow(for: indexAndViolation.1, at: indexAndViolation.0 + 1))\n}", "findings": []},
+{"path": "4.swift", "source": "zip(group, group.dropFirst()).reduce(into: []) { result, pair in\n    result.append(pair.0 + pair.1)\n}", "findings": []},
+{"path": "5.swift", "source": "let foo = values.reduce(into: [String: Int]()) { result, value in\n    result[\"\\(value)\"] = value\n}", "findings": []},
+{"path": "6.swift", "source": "let foo = values.reduce(into: Dictionary<String, Int>.init()) { result, value in\n    result[\"\\(value)\"] = value\n}", "findings": []},
+{"path": "7.swift", "source": "let foo = values.reduce(into: [Int](repeating: 0, count: 10)) { result, value in\n    result.append(value)\n}", "findings": []},
+{"path": "8.swift", "source": "let foo = values.reduce(MyClass()) { result, value in\n    result.handleValue(value)\n    return result\n}", "findings": []},
+{"path": "9.swift", "source": "let bar = values.reduce(\"abc\") { $0 + \"\\($1)\" }", "findings": ["1:18 warning: Prefer `reduce(into:_:)` over `reduce(_:_:)` for copy-on-write types"]},
+{"path": "10.swift", "source": "values.reduce(Array<Int>()) { result, value in\n    result += [value]\n}", "findings": ["1:8 warning: Prefer `reduce(into:_:)` over `reduce(_:_:)` for copy-on-write types"]},
+{"path": "11.swift", "source": "[1, 2, 3].reduce(Set<Int>()) { acc, value in\n    var result = acc\n    result.insert(value)\n    return result\n}", "findings": ["1:11 warning: Prefer `reduce(into:_:)` over `reduce(_:_:)` for copy-on-write types"]},
+{"path": "12.swift", "source": "let rows = violations.enumerated().reduce(\"\") { rows, indexAndViolation in\n    return rows + generateSingleRow(for: indexAndViolation.1, at: indexAndViolation.0 + 1)\n}", "findings": ["1:36 warning: Prefer `reduce(into:_:)` over `reduce(_:_:)` for copy-on-write types"]},
+{"path": "13.swift", "source": "zip(group, group.dropFirst()).reduce([]) { result, pair in\n    result + [pair.0 + pair.1]\n}", "findings": ["1:31 warning: Prefer `reduce(into:_:)` over `reduce(_:_:)` for copy-on-write types"]},
+{"path": "14.swift", "source": "let foo = values.reduce([String: Int]()) { result, value in\n    var result = result\n    result[\"\\(value)\"] = value\n    return result\n}", "findings": ["1:18 warning: Prefer `reduce(into:_:)` over `reduce(_:_:)` for copy-on-write types"]},
+{"path": "15.swift", "source": "let bar = values.reduce(Dictionary<String, Int>.init()) { result, value in\n    var result = result\n    result[\"\\(value)\"] = value\n    return result\n}", "findings": ["1:18 warning: Prefer `reduce(into:_:)` over `reduce(_:_:)` for copy-on-write types"]},
+{"path": "16.swift", "source": "let bar = values.reduce([Int](repeating: 0, count: 10)) { result, value in\n    return result + [value]\n}", "findings": ["1:18 warning: Prefer `reduce(into:_:)` over `reduce(_:_:)` for copy-on-write types"]},
+{"path": "17.swift", "source": "extension Data {\n    var hexString: String {\n        return reduce(\"\") { (output, byte) -> String in\n            output + String(format: \"%02x\", byte)\n        }\n    }\n}", "findings": ["3:16 warning: Prefer `reduce(into:_:)` over `reduce(_:_:)` for copy-on-write types"]}
+]}
+]

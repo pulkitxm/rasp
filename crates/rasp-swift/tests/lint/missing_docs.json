@@ -1,0 +1,40 @@
+[
+{"config": "only_rules:\n  - missing_docs\n", "examples": [
+{"path": "1.swift", "source": "/// docs\npublic class A {\n/// docs\npublic func b() {}\n}\n// no docs\npublic class B: A { override public func b() {} }", "findings": []},
+{"path": "2.swift", "source": "import Foundation\n// no docs\npublic class B: NSObject {\n// no docs\noverride public var description: String { fatalError() } }", "findings": []},
+{"path": "3.swift", "source": "/// docs\npublic class A {\n    var j = 1\n    var i: Int { 1 }\n    func f() {}\n    deinit {}\n}", "findings": []},
+{"path": "4.swift", "source": "public extension A {}", "findings": []},
+{"path": "5.swift", "source": "enum E {\n    case A\n}", "findings": []},
+{"path": "8.swift", "source": "public struct S: ~Copyable, P {\n    public init() {}\n}", "findings": []},
+{"path": "9.swift", "source": "public func a() {}", "findings": ["1:8 warning: public declarations should be documented"]},
+{"path": "10.swift", "source": "// regular comment\npublic func a() {}", "findings": ["2:8 warning: public declarations should be documented"]},
+{"path": "11.swift", "source": "/* regular comment */\npublic func a() {}", "findings": ["2:8 warning: public declarations should be documented"]},
+{"path": "12.swift", "source": "/// docs\npublic protocol A {\n    // no docs\n    var b: Int { get }\n}\n/// docs\npublic struct C: A {\n    public let b: Int\n}", "findings": ["4:5 warning: public declarations should be documented"]},
+{"path": "13.swift", "source": "/// a doc\npublic class C {\n    public static let i = 1\n}", "findings": ["3:19 warning: public declarations should be documented"]},
+{"path": "14.swift", "source": "public extension A {\n    public func f() {}\n    static var i: Int { 1 }\n    struct S {\n        func f() {}\n    }\n    class C {\n        func f() {}\n    }\n    actor A {\n        func f() {}\n    }\n    enum E {\n        case a\n        func f() {}\n    }\n}", "findings": ["2:12 warning: public declarations should be documented", "3:12 warning: public declarations should be documented", "4:5 warning: public declarations should be documented", "7:5 warning: public declarations should be documented", "10:5 warning: public declarations should be documented", "13:5 warning: public declarations should be documented", "14:9 warning: public declarations should be documented"]},
+{"path": "15.swift", "source": "public extension A {\n    enum E {\n        enum Inner {\n            case a\n        }\n    }\n}", "findings": ["2:5 warning: public declarations should be documented"]},
+{"path": "16.swift", "source": "extension E {\n    public struct S {\n        public static let i = 1\n    }\n}", "findings": ["2:12 warning: public declarations should be documented", "3:23 warning: public declarations should be documented"]},
+{"path": "17.swift", "source": "extension E {\n    public func f() {}\n}", "findings": ["2:12 warning: public declarations should be documented"]},
+{"path": "21.swift", "source": "public extension E {\n    var i: Int {\n        let j = 1\n        func f() {}\n        return j\n    }\n}", "findings": ["2:5 warning: public declarations should be documented"]},
+{"path": "22.swift", "source": "#if os(macOS)\npublic func f() {}\n#endif", "findings": ["2:8 warning: public declarations should be documented"]},
+{"path": "23.swift", "source": "public enum E {\n    case A, B\n    func f() {}\n    init(_ i: Int) { self = .A }\n}", "findings": ["1:8 warning: public declarations should be documented", "2:5 warning: public declarations should be documented"]},
+{"path": "24.swift", "source": "/// a doc\npublic struct S {}\npublic extension S {\n    enum E {\n        case A\n    }\n}", "findings": ["4:5 warning: public declarations should be documented", "5:9 warning: public declarations should be documented"]},
+{"path": "26.swift", "source": "public struct S: ~Copyable, ~Escapable {\n    public init() {}\n}", "findings": ["1:8 warning: public declarations should be documented", "2:12 warning: public declarations should be documented"]}
+]},
+{"config": "only_rules:\n  - missing_docs\nmissing_docs:\n  excludes_trivial_init: true\n", "examples": [
+{"path": "6.swift", "source": "//\n// excludes_trivial_init: true\n//\n\n/// docs\npublic class A {\n    public init() {}\n}\n", "findings": []},
+{"path": "18.swift", "source": "//\n// excludes_trivial_init: true\n//\n\n/// docs\npublic class A {\n    public init(argument: String) {}\n}\n", "findings": ["7:12 warning: public declarations should be documented"]}
+]},
+{"config": "only_rules:\n  - missing_docs\nmissing_docs:\n  evaluate_effective_access_control_level: true\n", "examples": [
+{"path": "7.swift", "source": "//\n// evaluate_effective_access_control_level: true\n//\n\nclass C {\n    public func f() {}\n}\n", "findings": []}
+]},
+{"config": "only_rules:\n  - missing_docs\nmissing_docs:\n  excludes_inherited_types: false\n", "examples": [
+{"path": "19.swift", "source": "//\n// excludes_inherited_types: false\n//\n\npublic struct C: A {\n    public let b: Int\n}\n", "findings": ["5:8 warning: public declarations should be documented", "6:12 warning: public declarations should be documented"]}
+]},
+{"config": "only_rules:\n  - missing_docs\nmissing_docs:\n  excludes_extensions: false\n", "examples": [
+{"path": "20.swift", "source": "//\n// excludes_extensions: false\n//\n\npublic extension A {\n    public func f() {}\n}\n", "findings": ["5:8 warning: public declarations should be documented", "6:12 warning: public declarations should be documented"]}
+]},
+{"config": "only_rules:\n  - missing_docs\nmissing_docs:\n  evaluate_effective_access_control_level: false\n", "examples": [
+{"path": "25.swift", "source": "//\n// evaluate_effective_access_control_level: false\n//\n\nclass C {\n    public func f() {}\n}\n", "findings": ["6:12 warning: public declarations should be documented"]}
+]}
+]

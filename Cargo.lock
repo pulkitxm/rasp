@@ -4585,6 +4585,7 @@ dependencies = [
  "rasp-oxc-linter",
  "rasp-oxlint",
  "rasp-rustfmt",
+ "rasp-swift",
  "rasp-write",
  "rayon",
  "regex",
@@ -4985,6 +4986,22 @@ dependencies = [
  "unicode-properties",
  "unicode-segmentation",
  "unicode-width 0.1.14",
+]
+
+[[package]]
+name = "rasp-swift"
+version = "0.1.5"
+dependencies = [
+ "bumpalo",
+ "fancy-regex 0.21.0",
+ "globset",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]

@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - indentation_width\n", "examples": [
+{"path": "1.swift", "source": "firstLine\nsecondLine", "findings": []},
+{"path": "2.swift", "source": "firstLine\n    secondLine", "findings": []},
+{"path": "3.swift", "source": "firstLine\n\tsecondLine\n\t\tthirdLine\n\n\t\tfourthLine", "findings": []},
+{"path": "4.swift", "source": "firstLine\n\tsecondLine\n\t\tthirdLine\n\t//test\n\t\tfourthLine", "findings": []},
+{"path": "5.swift", "source": "firstLine\n    secondLine\n        thirdLine\nfourthLine", "findings": []},
+{"path": "6.swift", "source": "guard let x = foo(),\n      let y = bar() else {\n    return\n}", "findings": []},
+{"path": "7.swift", "source": "if let x = foo(),\n   let y = bar() {\n    doSomething()\n}", "findings": []},
+{"path": "8.swift", "source": "while let x = foo(),\n      let y = bar() {\n    doSomething()\n}", "findings": []},
+{"path": "9.swift", "source": "if let x = foo(),\n   let y = bar(),\n   let z = baz() {\n    doSomething()\n}", "findings": []},
+{"path": "10.swift", "source": "    firstLine", "findings": ["1:1 warning: The first line shall not be indented"]},
+{"path": "11.swift", "source": "firstLine\n        secondLine", "findings": ["2:1 warning: Code should be indented using one tab or 4 spaces"]},
+{"path": "12.swift", "source": "firstLine\n\tsecondLine\n\n\t\t\tfourthLine", "findings": ["4:1 warning: Code should be indented using one tab or 4 spaces"]},
+{"path": "13.swift", "source": "firstLine\n    secondLine\n        thirdLine\n fourthLine", "findings": ["4:1 warning: Code should be unindented by multiples of one tab or multiples of 4 spaces"]}
+]}
+]

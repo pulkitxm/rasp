@@ -1,0 +1,33 @@
+[
+{"config": "only_rules:\n  - unused_enumerated\n", "examples": [
+{"path": "1.swift", "source": "for (idx, foo) in bar.enumerated() { }", "findings": []},
+{"path": "2.swift", "source": "for (_, foo) in bar.enumerated().something() { }", "findings": []},
+{"path": "3.swift", "source": "for (_, foo) in bar.something() { }", "findings": []},
+{"path": "4.swift", "source": "for foo in bar.enumerated() { }", "findings": []},
+{"path": "5.swift", "source": "for foo in bar { }", "findings": []},
+{"path": "6.swift", "source": "for (idx, _) in bar.enumerated().something() { }", "findings": []},
+{"path": "7.swift", "source": "for (idx, _) in bar.something() { }", "findings": []},
+{"path": "8.swift", "source": "for idx in bar.indices { }", "findings": []},
+{"path": "9.swift", "source": "for (section, (event, _)) in data.enumerated() {}", "findings": []},
+{"path": "10.swift", "source": "list.enumerated().map { idx, elem in \"\\(idx): \\(elem)\" }", "findings": []},
+{"path": "11.swift", "source": "list.enumerated().map { $0 + $1 }", "findings": []},
+{"path": "12.swift", "source": "list.enumerated().something().map { _, elem in elem }", "findings": []},
+{"path": "13.swift", "source": "list.enumerated().map { ($0.offset, $0.element) }", "findings": []},
+{"path": "14.swift", "source": "list.enumerated().map { ($0.0, $0.1) }", "findings": []},
+{"path": "15.swift", "source": "list.enumerated().first {\n    $0.element.0.isNumber &&\n    $0.element.1.isNumber &&\n    $0.element.0 != $0.element.1\n}?.offset", "findings": []},
+{"path": "16.swift", "source": "(list.enumerated().first {\n    $0.element.isNumber\n})?.offset", "findings": []},
+{"path": "17.swift", "source": "list.enumerated().max {\n    $0.element < $1.element\n}?.offset", "findings": []},
+{"path": "18.swift", "source": "list.enumerated().map {\n    $1.enumerated().forEach { print($0, $1) }\n    return $0\n}", "findings": []},
+{"path": "19.swift", "source": "for (_, foo) in bar.enumerated() { }", "findings": ["1:6 warning: When the index is not used, `.enumerated()` can be removed"]},
+{"path": "20.swift", "source": "for (_, foo) in abc.bar.enumerated() { }", "findings": ["1:6 warning: When the index is not used, `.enumerated()` can be removed"]},
+{"path": "21.swift", "source": "for (_, foo) in abc.something().enumerated() { }", "findings": ["1:6 warning: When the index is not used, `.enumerated()` can be removed"]},
+{"path": "22.swift", "source": "for (idx, _) in bar.enumerated() { }", "findings": ["1:11 warning: When the item is not used, `.indices` should be used instead of `.enumerated()`"]},
+{"path": "23.swift", "source": "list.enumerated().map { idx, _ in idx }", "findings": ["1:30 warning: When the item is not used, `.indices` should be used instead of `.enumerated()`"]},
+{"path": "24.swift", "source": "list.enumerated().map { _, elem in elem }", "findings": ["1:25 warning: When the index is not used, `.enumerated()` can be removed"]},
+{"path": "25.swift", "source": "list.enumerated().forEach { print($0) }", "findings": ["1:6 warning: When the item is not used, `.indices` should be used instead of `.enumerated()`"]},
+{"path": "26.swift", "source": "list.enumerated().map { $1 }", "findings": ["1:6 warning: When the index is not used, `.enumerated()` can be removed"]},
+{"path": "27.swift", "source": "list.enumerated().map {\n    $1.enumerated().forEach { print($1) }\n    return $0\n}", "findings": ["2:8 warning: When the index is not used, `.enumerated()` can be removed"]},
+{"path": "28.swift", "source": "list.enumerated().map {\n    $1.enumerated().forEach { print($0, $1) }\n    return 1\n}", "findings": ["1:6 warning: When the index is not used, `.enumerated()` can be removed"]},
+{"path": "29.swift", "source": "list.enumerated().forEach {\n    let (i, _) = $0\n}", "findings": ["1:6 warning: When the item is not used, `.indices` should be used instead of `.enumerated()`"]}
+]}
+]

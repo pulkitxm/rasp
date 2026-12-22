@@ -1,0 +1,12 @@
+[
+{"config": "only_rules:\n  - nslocalizedstring_key\n", "examples": [
+{"path": "1.swift", "source": "NSLocalizedString(\"key\", comment: \"\")", "findings": []},
+{"path": "2.swift", "source": "NSLocalizedString(\"key\" + \"2\", comment: \"\")", "findings": []},
+{"path": "3.swift", "source": "NSLocalizedString(\"key\", comment: \"comment\")", "findings": []},
+{"path": "4.swift", "source": "NSLocalizedString(\"This is a multi-\" +\n    \"line string\", comment: \"\")", "findings": []},
+{"path": "6.swift", "source": "NSLocalizedString(method(), comment: \"\")", "findings": ["1:19 warning: Static strings should be used as key/comment in NSLocalizedString in order for genstrings to work"]},
+{"path": "7.swift", "source": "NSLocalizedString(\"key_\\(param)\", comment: \"\")", "findings": ["1:19 warning: Static strings should be used as key/comment in NSLocalizedString in order for genstrings to work"]},
+{"path": "8.swift", "source": "NSLocalizedString(\"key\", comment: \"comment with \\(param)\")", "findings": ["1:35 warning: Static strings should be used as key/comment in NSLocalizedString in order for genstrings to work"]},
+{"path": "9.swift", "source": "NSLocalizedString(\"key_\\(param)\", comment: method())", "findings": ["1:19 warning: Static strings should be used as key/comment in NSLocalizedString in order for genstrings to work", "1:44 warning: Static strings should be used as key/comment in NSLocalizedString in order for genstrings to work"]}
+]}
+]

@@ -1,0 +1,15 @@
+[
+{"config": "only_rules:\n  - required_deinit\n", "examples": [
+{"path": "1.swift", "source": "class Apple {\n    deinit { }\n}", "findings": []},
+{"path": "2.swift", "source": "enum Banana { }", "findings": []},
+{"path": "3.swift", "source": "protocol Cherry { }", "findings": []},
+{"path": "4.swift", "source": "struct Damson { }", "findings": []},
+{"path": "5.swift", "source": "class Outer {\n    deinit { print(\"Deinit Outer\") }\n    class Inner {\n        deinit { print(\"Deinit Inner\") }\n    }\n}", "findings": []},
+{"path": "6.swift", "source": "class Apple { }", "findings": ["1:1 warning: Classes should have an explicit deinit method"]},
+{"path": "7.swift", "source": "class Banana: NSObject, Equatable { }", "findings": ["1:1 warning: Classes should have an explicit deinit method"]},
+{"path": "8.swift", "source": "class Cherry {\n    // deinit { }\n}", "findings": ["1:1 warning: Classes should have an explicit deinit method"]},
+{"path": "9.swift", "source": "class Damson {\n    func deinitialize() { }\n}", "findings": ["1:1 warning: Classes should have an explicit deinit method"]},
+{"path": "10.swift", "source": "class Outer {\n    func hello() -> String { return \"outer\" }\n    deinit { }\n    class Inner {\n        func hello() -> String { return \"inner\" }\n    }\n}", "findings": ["4:5 warning: Classes should have an explicit deinit method"]},
+{"path": "11.swift", "source": "class Outer {\n    func hello() -> String { return \"outer\" }\n    class Inner {\n        func hello() -> String { return \"inner\" }\n        deinit { }\n    }\n}", "findings": ["1:1 warning: Classes should have an explicit deinit method"]}
+]}
+]

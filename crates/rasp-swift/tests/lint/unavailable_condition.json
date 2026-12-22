@@ -1,0 +1,11 @@
+[
+{"config": "only_rules:\n  - unavailable_condition\n", "examples": [
+{"path": "1.swift", "source": "if #unavailable(iOS 13) {\n  loadMainWindow()\n}", "findings": []},
+{"path": "2.swift", "source": "if #available(iOS 9.0, *) {\n  doSomething()\n} else {\n  legacyDoSomething()\n}", "findings": []},
+{"path": "3.swift", "source": "if #available(macOS 11.0, *) {\n   // Do nothing\n} else if #available(macOS 10.15, *) {\n   print(\"do some stuff\")\n}", "findings": []},
+{"path": "4.swift", "source": "if #available(iOS 14.0) {\n\n} else {\n  oldIos13TrackingLogic(isEnabled: ASIdentifierManager.shared().isAdvertisingTrackingEnabled)\n}", "findings": ["1:4 warning: Use #unavailable instead of #available with an empty body"]},
+{"path": "5.swift", "source": "if #available(iOS 14.0) {\n  // we don't need to do anything here\n} else {\n  oldIos13TrackingLogic(isEnabled: ASIdentifierManager.shared().isAdvertisingTrackingEnabled)\n}", "findings": ["1:4 warning: Use #unavailable instead of #available with an empty body"]},
+{"path": "6.swift", "source": "if #available(iOS 13, *) {} else {\n  loadMainWindow()\n}", "findings": ["1:4 warning: Use #unavailable instead of #available with an empty body"]},
+{"path": "7.swift", "source": "if #unavailable(iOS 13) {\n  // Do nothing\n} else if i < 2 {\n  loadMainWindow()\n}", "findings": ["1:4 warning: Use #available instead of #unavailable with an empty body"]}
+]}
+]

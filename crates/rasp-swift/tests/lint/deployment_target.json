@@ -1,0 +1,31 @@
+[
+{"config": "only_rules:\n  - deployment_target\n", "examples": [
+{"path": "1.swift", "source": "@available(iOS 12.0, *)\nclass A {}", "findings": []},
+{"path": "2.swift", "source": "@available(iOSApplicationExtension 13.0, *)\nclass A {}", "findings": []},
+{"path": "3.swift", "source": "@available(watchOS 4.0, *)\nclass A {}", "findings": []},
+{"path": "4.swift", "source": "@available(watchOSApplicationExtension 4.0, *)\nclass A {}", "findings": []},
+{"path": "5.swift", "source": "@available(swift 3.0.2)\nclass A {}", "findings": []},
+{"path": "6.swift", "source": "class A {}", "findings": []},
+{"path": "7.swift", "source": "if #available(iOS 10.0, *) {}", "findings": []},
+{"path": "8.swift", "source": "if #available(iOS 10, *) {}", "findings": []},
+{"path": "9.swift", "source": "guard #available(iOS 12.0, *) else { return }", "findings": []},
+{"path": "12.swift", "source": "@available(iOS 6.0, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (6.0) that is satisfied by the deployment target (7.0) for platform iOS"]},
+{"path": "13.swift", "source": "@available(iOSApplicationExtension 6.0, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (6.0) that is satisfied by the deployment target (7.0) for platform iOSApplicationExtension"]},
+{"path": "14.swift", "source": "@available(iOS 7.0, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (7.0) that is satisfied by the deployment target (7.0) for platform iOS"]},
+{"path": "15.swift", "source": "@available(iOS 6, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (6) that is satisfied by the deployment target (7.0) for platform iOS"]},
+{"path": "16.swift", "source": "@available(iOS 6.0, macOS 10.12, *)\n class A {}", "findings": ["1:1 warning: Availability attribute is using a version (6.0) that is satisfied by the deployment target (7.0) for platform iOS"]},
+{"path": "17.swift", "source": "@available(macOS 10.12, iOS 6.0, *)\n class A {}", "findings": ["1:1 warning: Availability attribute is using a version (6.0) that is satisfied by the deployment target (7.0) for platform iOS"]},
+{"path": "18.swift", "source": "@available(macOS 10.7, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (10.7) that is satisfied by the deployment target (10.9) for platform macOS"]},
+{"path": "19.swift", "source": "@available(macOSApplicationExtension 10.7, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (10.7) that is satisfied by the deployment target (10.9) for platform macOSApplicationExtension"]},
+{"path": "20.swift", "source": "@available(OSX 10.7, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (10.7) that is satisfied by the deployment target (10.9) for platform OSX"]},
+{"path": "21.swift", "source": "@available(watchOS 0.9, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (0.9) that is satisfied by the deployment target (1.0) for platform watchOS"]},
+{"path": "22.swift", "source": "@available(watchOSApplicationExtension 0.9, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (0.9) that is satisfied by the deployment target (1.0) for platform watchOSApplicationExtension"]},
+{"path": "23.swift", "source": "@available(tvOS 8, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (8) that is satisfied by the deployment target (9.0) for platform tvOS"]},
+{"path": "24.swift", "source": "@available(tvOSApplicationExtension 8, *)\nclass A {}", "findings": ["1:1 warning: Availability attribute is using a version (8) that is satisfied by the deployment target (9.0) for platform tvOSApplicationExtension"]},
+{"path": "25.swift", "source": "if #available(iOS 6.0, *) {}", "findings": ["1:4 warning: Availability condition is using a version (6.0) that is satisfied by the deployment target (7.0) for platform iOS"]},
+{"path": "26.swift", "source": "if #available(iOS 6, *) {}", "findings": ["1:4 warning: Availability condition is using a version (6) that is satisfied by the deployment target (7.0) for platform iOS"]},
+{"path": "27.swift", "source": "guard #available(iOS 6.0, *) else { return }", "findings": ["1:7 warning: Availability condition is using a version (6.0) that is satisfied by the deployment target (7.0) for platform iOS"]},
+{"path": "28.swift", "source": "if #unavailable(iOS 7.0) {}", "findings": ["1:4 warning: Availability negative condition is using a version (7.0) that is satisfied by the deployment target (7.0) for platform iOS"]},
+{"path": "29.swift", "source": "if #unavailable(iOS 6.9) {}", "findings": ["1:4 warning: Availability negative condition is using a version (6.9) that is satisfied by the deployment target (7.0) for platform iOS"]}
+]}
+]

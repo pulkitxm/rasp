@@ -1,0 +1,8 @@
+[
+{"config": "only_rules:\n  - closing_brace\n", "examples": [
+{"path": "1.swift", "source": "[].map({ })", "findings": []},
+{"path": "2.swift", "source": "[].map(\n  { }\n)", "findings": []},
+{"path": "3.swift", "source": "[].map({ } )", "findings": ["1:10 warning: Closing brace with closing parenthesis should not have any whitespaces in the middle"], "fixed": "[].map({ })"},
+{"path": "4.swift", "source": "[].map({ }\t)", "findings": ["1:10 warning: Closing brace with closing parenthesis should not have any whitespaces in the middle"], "fixed": "[].map({ })"}
+]}
+]

@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - strict_fileprivate\n", "examples": [
+{"path": "1.swift", "source": "extension String {}", "findings": []},
+{"path": "2.swift", "source": "private extension String {}", "findings": []},
+{"path": "3.swift", "source": "public\n    extension String {\n        var i: Int { 1 }\n    }", "findings": []},
+{"path": "4.swift", "source": "    private enum E {\n        func f() {}\n    }", "findings": []},
+{"path": "5.swift", "source": "    public struct S {\n        internal let i: Int\n    }", "findings": []},
+{"path": "6.swift", "source": "    open class C {\n        private func f() {}\n    }", "findings": []},
+{"path": "7.swift", "source": "    internal actor A {}", "findings": []},
+{"path": "8.swift", "source": "    fileprivate class C {\n        fileprivate func f() {}\n    }", "findings": ["1:5 warning: `fileprivate` should be avoided", "2:9 warning: `fileprivate` should be avoided"]},
+{"path": "9.swift", "source": "    fileprivate extension String {\n        fileprivate var isSomething: Bool { self == \"something\" }\n    }", "findings": ["1:5 warning: `fileprivate` should be avoided", "2:9 warning: `fileprivate` should be avoided"]},
+{"path": "10.swift", "source": "    fileprivate actor A {\n        fileprivate let i = 1\n    }", "findings": ["1:5 warning: `fileprivate` should be avoided", "2:9 warning: `fileprivate` should be avoided"]},
+{"path": "11.swift", "source": "    fileprivate struct C {\n        fileprivate(set) var myInt = 4\n    }", "findings": ["1:5 warning: `fileprivate` should be avoided", "2:9 warning: `fileprivate` should be avoided"]},
+{"path": "12.swift", "source": "    struct Outter {\n        struct Inter {\n            fileprivate struct Inner {}\n        }\n    }", "findings": ["3:13 warning: `fileprivate` should be avoided"]}
+]}
+]

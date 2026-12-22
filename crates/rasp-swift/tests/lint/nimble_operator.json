@@ -1,0 +1,32 @@
+[
+{"config": "only_rules:\n  - nimble_operator\n", "examples": [
+{"path": "1.swift", "source": "expect(seagull.squawk) != \"Hi!\"", "findings": []},
+{"path": "2.swift", "source": "expect(\"Hi!\") == \"Hi!\"", "findings": []},
+{"path": "3.swift", "source": "expect(10) > 2", "findings": []},
+{"path": "4.swift", "source": "expect(10) >= 10", "findings": []},
+{"path": "5.swift", "source": "expect(10) < 11", "findings": []},
+{"path": "6.swift", "source": "expect(10) <= 10", "findings": []},
+{"path": "7.swift", "source": "expect(x) === x", "findings": []},
+{"path": "8.swift", "source": "expect(10) == 10", "findings": []},
+{"path": "9.swift", "source": "expect(success) == true", "findings": []},
+{"path": "10.swift", "source": "expect(value) == nil", "findings": []},
+{"path": "11.swift", "source": "expect(value) != nil", "findings": []},
+{"path": "12.swift", "source": "expect(object.asyncFunction()).toEventually(equal(1))", "findings": []},
+{"path": "13.swift", "source": "expect(actual).to(haveCount(expected))", "findings": []},
+{"path": "14.swift", "source": "foo.method {\n    expect(value).to(equal(expectedValue), description: \"Failed\")\n    return Bar(value: ())\n}", "findings": []},
+{"path": "15.swift", "source": "expect(seagull.squawk).toNot(equal(\"Hi\"))", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(seagull.squawk) != \"Hi\""},
+{"path": "16.swift", "source": "expect(12).toNot(equal(10))", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(12) != 10"},
+{"path": "17.swift", "source": "expect(10).to(equal(10))", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(10) == 10"},
+{"path": "18.swift", "source": "expect(10, line: 1).to(equal(10))", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(10, line: 1) == 10"},
+{"path": "19.swift", "source": "expect(10).to(beGreaterThan(8))", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(10) > 8"},
+{"path": "20.swift", "source": "expect(10).to(beGreaterThanOrEqualTo(10))", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(10) >= 10"},
+{"path": "21.swift", "source": "expect(10).to(beLessThan(11))", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(10) < 11"},
+{"path": "22.swift", "source": "expect(10).to(beLessThanOrEqualTo(10))", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(10) <= 10"},
+{"path": "23.swift", "source": "expect(x).to(beIdenticalTo(x))", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(x) === x"},
+{"path": "24.swift", "source": "expect(success).to(beTrue())", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(success) == true"},
+{"path": "25.swift", "source": "expect(success).to(beFalse())", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(success) == false"},
+{"path": "26.swift", "source": "expect(value).to(beNil())", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(value) == nil"},
+{"path": "27.swift", "source": "expect(value).toNot(beNil())", "findings": ["1:1 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(value) != nil"},
+{"path": "28.swift", "source": "expect(10) > 2\n expect(10).to(beGreaterThan(2))", "findings": ["2:2 warning: Prefer Nimble operator overloads over free matcher functions"], "fixed": "expect(10) > 2\n expect(10) > 2"}
+]}
+]

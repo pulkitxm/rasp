@@ -1,0 +1,22 @@
+[
+{"config": "only_rules:\n  - discarded_notification_center_observer\n", "examples": [
+{"path": "1.swift", "source": "let foo = nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil) { }", "findings": []},
+{"path": "2.swift", "source": "let foo = nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { })", "findings": []},
+{"path": "3.swift", "source": "func foo() -> Any {\n    return nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { })\n}", "findings": []},
+{"path": "4.swift", "source": "func foo() -> Any {\n    nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { })\n}", "findings": []},
+{"path": "5.swift", "source": "var obs: [Any?] = []\nobs.append(nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { }))", "findings": []},
+{"path": "6.swift", "source": "var obs: [String: Any?] = []\nobs[\"foo\"] = nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { })", "findings": []},
+{"path": "7.swift", "source": "var obs: [Any?] = []\nobs.append(nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { }))", "findings": []},
+{"path": "8.swift", "source": "func foo(_ notify: Any) {\n   obs.append(notify)\n}\nfoo(nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { }))", "findings": []},
+{"path": "9.swift", "source": "var obs: [NSObjectProtocol] = [\n   nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { }),\n   nc.addObserver(forName: .CKAccountChanged, object: nil, queue: nil, using: { })\n]", "findings": []},
+{"path": "10.swift", "source": "names.map { self.notificationCenter.addObserver(forName: $0, object: object, queue: queue, using: block) }", "findings": []},
+{"path": "11.swift", "source": "f { return nc.addObserver(forName: $0, object: object, queue: queue, using: block) }", "findings": []},
+{"path": "12.swift", "source": "nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil) { }", "findings": ["1:1 warning: When registering for a notification using a block, the opaque observer that is returned should be stored so it can be removed later"]},
+{"path": "13.swift", "source": "_ = nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil) { }", "findings": ["1:5 warning: When registering for a notification using a block, the opaque observer that is returned should be stored so it can be removed later"]},
+{"path": "14.swift", "source": "nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { })", "findings": ["1:1 warning: When registering for a notification using a block, the opaque observer that is returned should be stored so it can be removed later"]},
+{"path": "15.swift", "source": "@discardableResult func foo() -> Any {\n   return nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { })\n}", "findings": ["2:11 warning: When registering for a notification using a block, the opaque observer that is returned should be stored so it can be removed later"]},
+{"path": "16.swift", "source": "class C {\n    var i: Int {\n        set { notificationCenter.addObserver(forName: $0, object: object, queue: queue, using: block) }\n        get {\n            notificationCenter.addObserver(forName: $0, object: object, queue: queue, using: block)\n            return 2\n        }\n    }\n}", "findings": ["3:15 warning: When registering for a notification using a block, the opaque observer that is returned should be stored so it can be removed later", "5:13 warning: When registering for a notification using a block, the opaque observer that is returned should be stored so it can be removed later"]},
+{"path": "17.swift", "source": "f {\n    nc.addObserver(forName: $0, object: object, queue: queue) {}\n    return 2\n}", "findings": ["2:5 warning: When registering for a notification using a block, the opaque observer that is returned should be stored so it can be removed later"]},
+{"path": "18.swift", "source": "func foo() -> Any {\n    if cond {\n        nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil, using: { })\n    }\n}", "findings": ["3:9 warning: When registering for a notification using a block, the opaque observer that is returned should be stored so it can be removed later"]}
+]}
+]

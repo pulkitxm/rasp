@@ -1,0 +1,6 @@
+[
+{"config": "only_rules:\n  - force_try\n", "examples": [
+{"path": "1.swift", "source": "func a() throws {}\ndo {\n  try a()\n} catch {}", "findings": []},
+{"path": "2.swift", "source": "func a() throws {}\ntry! a()", "findings": ["2:1 error: Force tries should be avoided"]}
+]}
+]

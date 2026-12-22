@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - untyped_error_in_catch\n", "examples": [
+{"path": "1.swift", "source": "do {\n  try foo()\n} catch {}", "findings": []},
+{"path": "2.swift", "source": "do {\n  try foo()\n} catch Error.invalidOperation {\n} catch {}", "findings": []},
+{"path": "3.swift", "source": "do {\n  try foo()\n} catch let error as MyError {\n} catch {}", "findings": []},
+{"path": "4.swift", "source": "do {\n  try foo()\n} catch var error as MyError {\n} catch {}", "findings": []},
+{"path": "5.swift", "source": "do {\n    try something()\n} catch let e where e.code == .fileError {\n    // can be ignored\n} catch {\n    print(error)\n}", "findings": []},
+{"path": "6.swift", "source": "do {\n  try foo()\n} catch var error {}", "findings": ["3:3 warning: Catch statements should not declare error variables without type casting"], "fixed": "do {\n  try foo()\n} catch {}"},
+{"path": "7.swift", "source": "do {\n  try foo()\n} catch let error {}", "findings": ["3:3 warning: Catch statements should not declare error variables without type casting"], "fixed": "do {\n  try foo()\n} catch {}"},
+{"path": "8.swift", "source": "do {\n  try foo()\n} catch let someError {}", "findings": ["3:3 warning: Catch statements should not declare error variables without type casting"], "fixed": "do {\n  try foo()\n} catch {}"},
+{"path": "9.swift", "source": "do {\n  try foo()\n} catch var someError {}", "findings": ["3:3 warning: Catch statements should not declare error variables without type casting"], "fixed": "do {\n  try foo()\n} catch {}"},
+{"path": "10.swift", "source": "do {\n  try foo()\n} catch let e {}", "findings": ["3:3 warning: Catch statements should not declare error variables without type casting"], "fixed": "do {\n  try foo()\n} catch {}"},
+{"path": "11.swift", "source": "do {\n  try foo()\n} catch(let error) {}", "findings": ["3:3 warning: Catch statements should not declare error variables without type casting"], "fixed": "do {\n  try foo()\n} catch {}"},
+{"path": "12.swift", "source": "do {\n  try foo()\n} catch (let error) {}", "findings": ["3:3 warning: Catch statements should not declare error variables without type casting"], "fixed": "do {\n  try foo()\n} catch {}"}
+]}
+]

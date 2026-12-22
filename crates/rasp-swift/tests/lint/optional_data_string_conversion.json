@@ -1,0 +1,27 @@
+[
+{"config": "only_rules:\n  - optional_data_string_conversion\n", "examples": [
+{"path": "1.swift", "source": "String(data: data, encoding: .utf8)", "findings": []},
+{"path": "2.swift", "source": "String(bytes: data, encoding: .utf8)", "findings": []},
+{"path": "3.swift", "source": "String(UTF8.self)", "findings": []},
+{"path": "4.swift", "source": "String(a, b, c, UTF8.self)", "findings": []},
+{"path": "5.swift", "source": "String(decoding: data, encoding: UTF8.self)", "findings": []},
+{"path": "6.swift", "source": "String(data: data, encoding: .ascii)", "findings": []},
+{"path": "7.swift", "source": "String(bytes: data, encoding: .utf16LittleEndian)", "findings": []},
+{"path": "8.swift", "source": "String(decoding: data, as: UTF16.self)", "findings": []},
+{"path": "9.swift", "source": "String.init(bytes: data, encoding: .utf8)", "findings": []},
+{"path": "10.swift", "source": "let text: String = .init(bytes: data, encoding: .utf8)", "findings": []},
+{"path": "11.swift", "source": "let text: String = .init(data)", "findings": []},
+{"path": "12.swift", "source": "let text: Int = .init(decoding: data, as: UTF8.self)", "findings": []},
+{"path": "13.swift", "source": "let n: Int = .init(0)", "findings": []},
+{"path": "14.swift", "source": "String(repeating: \"a\", count: 3)", "findings": []},
+{"path": "15.swift", "source": "String(format: \"%d\", 3)", "findings": []},
+{"path": "16.swift", "source": "let text = .init(decoding: data, as: UTF8.self)", "findings": []},
+{"path": "17.swift", "source": "String(decoding: data, as: UTF8.self)", "findings": ["1:1 warning: Prefer failable `String(bytes:encoding:)` initializer when converting `Data` to `String`"]},
+{"path": "18.swift", "source": "String.init(decoding: data, as: UTF8.self)", "findings": ["1:1 warning: Prefer failable `String(bytes:encoding:)` initializer when converting `Data` to `String`"]},
+{"path": "19.swift", "source": "let text: String = .init(decoding: data, as: UTF8.self)", "findings": ["1:20 warning: Prefer failable `String(bytes:encoding:)` initializer when converting `Data` to `String`"]}
+]},
+{"config": "only_rules:\n  - optional_data_string_conversion\noptional_data_string_conversion:\n  include_implicit_init: true\n", "examples": [
+{"path": "20.swift", "source": "//\n// include_implicit_init: true\n//\n\nlet text = .init(decoding: data, as: UTF8.self)\n", "findings": ["5:12 warning: Prefer failable `String(bytes:encoding:)` initializer when converting `Data` to `String`"]},
+{"path": "21.swift", "source": "//\n// include_implicit_init: true\n//\n\nf(.init(decoding: data, as: UTF8.self))\n", "findings": ["5:3 warning: Prefer failable `String(bytes:encoding:)` initializer when converting `Data` to `String`"]}
+]}
+]

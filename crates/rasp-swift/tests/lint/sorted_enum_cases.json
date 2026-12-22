@@ -1,0 +1,19 @@
+[
+{"config": "only_rules:\n  - sorted_enum_cases\n", "examples": [
+{"path": "1.swift", "source": "enum foo {\n    case a\n    case b\n    case c\n}", "findings": []},
+{"path": "2.swift", "source": "enum foo {\n    case example\n    case exBoyfriend\n}", "findings": []},
+{"path": "3.swift", "source": "enum foo {\n    case a\n    case B\n    case c\n}", "findings": []},
+{"path": "4.swift", "source": "enum foo {\n    case a, b, c\n}", "findings": []},
+{"path": "5.swift", "source": "enum foo {\n    case a\n    case b, c\n}", "findings": []},
+{"path": "6.swift", "source": "enum foo {\n    case a(foo: Foo)\n    case b(String), c\n}", "findings": []},
+{"path": "7.swift", "source": "enum foo {\n    case a\n    case b, C, d\n}", "findings": []},
+{"path": "8.swift", "source": "@frozen\nenum foo {\n    case b\n    case a\n    case c, f, d\n}", "findings": []},
+{"path": "9.swift", "source": "enum foo {\n    case b\n    case a\n    case c\n}", "findings": ["2:5 warning: Enum cases should be sorted", "3:5 warning: Enum cases should be sorted"]},
+{"path": "10.swift", "source": "enum foo {\n    case B\n    case a\n    case c\n}", "findings": ["2:5 warning: Enum cases should be sorted", "3:5 warning: Enum cases should be sorted"]},
+{"path": "11.swift", "source": "enum foo {\n    case b, a, c\n}", "findings": ["2:10 warning: Enum cases should be sorted", "2:13 warning: Enum cases should be sorted"]},
+{"path": "12.swift", "source": "enum foo {\n    case B, a, c\n}", "findings": ["2:10 warning: Enum cases should be sorted", "2:13 warning: Enum cases should be sorted"]},
+{"path": "13.swift", "source": "enum foo {\n    case b, c\n    case a\n}", "findings": ["2:5 warning: Enum cases should be sorted", "3:5 warning: Enum cases should be sorted"]},
+{"path": "14.swift", "source": "enum foo {\n    case a\n    case b, d, c\n}", "findings": ["3:13 warning: Enum cases should be sorted", "3:16 warning: Enum cases should be sorted"]},
+{"path": "15.swift", "source": "enum foo {\n    case a(foo: Foo)\n    case c, b(String)\n}", "findings": ["3:10 warning: Enum cases should be sorted", "3:13 warning: Enum cases should be sorted"]}
+]}
+]

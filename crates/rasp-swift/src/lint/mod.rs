@@ -1,0 +1,324 @@
+pub mod access;
+mod accessors;
+pub mod attributes;
+pub mod braces;
+pub mod calls;
+pub mod code_lines;
+pub mod commands;
+pub mod config;
+pub mod config_file;
+mod custom_rules;
+pub mod declarations;
+pub mod effects;
+pub mod escapes;
+pub mod file;
+pub mod folding;
+pub mod geometry;
+mod kinds;
+pub mod layout;
+#[cfg(test)]
+pub mod layout_testing;
+#[cfg(test)]
+mod marked;
+pub mod modifiers;
+pub mod names;
+pub mod options;
+pub mod ordering;
+pub mod patterns;
+pub mod project;
+pub mod quick;
+pub mod report;
+pub mod rules;
+pub mod scopes;
+pub mod super_calls;
+pub mod test_classes;
+#[cfg(test)]
+mod testing;
+mod trivia;
+pub mod visible_names;
+
+use std::borrow::Cow;
+use std::path::Path;
+use std::sync::PoisonError;
+
+use rustc_hash::FxHashSet;
+use serde_yaml_ng::Value;
+
+use crate::arena::Arena;
+use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
+use commands::Commands;
+use config::Configuration;
+use custom_rules::CUSTOM_RULES;
+use file::{File, Location};
+use options::{Options, Reads, Severity};
+use report::{Edit, Report, Violation};
+use rules::{Rule, SUPERFLUOUS_DISABLE_COMMAND};
+
+pub fn lint(
+    path: &Path,
+    source: &str,
+    config: &Configuration,
+) -> Result<Vec<Violation>, SyntaxError> {
+    let source = with_line_feeds(source);
+    let mut found = Vec::new();
+    with_file(path, &source, |file| {
+        let commands = Commands::new(file);
+        let superfluous = config
+            .enabled_rules()
+            .find(|rule| rule.id == SUPERFLUOUS_DISABLE_COMMAND)
+            .map(|rule| config.options(rule).severity(Severity::Warning));
+        let mut keep = |identifiers: &[&str], violations: Vec<Violation>| {
+            if let Some(severity) = superfluous {
+                found.extend(commands.superfluous(identifiers, &violations, severity));
+            }
+            found.extend(
+                violations
+                    .into_iter()
+                    .filter(|violation| commands.is_enabled(identifiers, violation.location)),
+            );
+        };
+        for rule in config.enabled_rules() {
+            let mut violations = run(rule, file, &config.options(rule)).violations;
+            violations.retain(|violation| can_be_reported(&source, violation));
+            keep(&rule.identifiers(), violations);
+        }
+        for (rule, mut violations) in custom_rules::check(file, config.enabled_custom_rules()) {
+            violations.retain(|violation| can_be_reported(&source, violation));
+            keep(&[&rule.id, CUSTOM_RULES], violations);
+        }
+        if let Some(severity) = superfluous {
+            found.extend(commands.unknown_rules(&config.custom_rule_ids(), severity));
+        }
+    })?;
+    for violation in &mut found {
+        violation.severity = config.reported_severity(violation.severity);
+    }
+    found.sort_by(|a, b| (a.location, &a.rule).cmp(&(b.location, &b.rule)));
+    Ok(found)
+}
+
+const MAXIMUM_PASSES: usize = 10;
+
+pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, SyntaxError> {
+    let start = with_line_feeds(source);
+    let mut rules: Vec<&Rule> = config.enabled_rules().collect();
+    let mut text = start.clone().into_owned();
+    let mut passes = 0;
+    loop {
+        let changed = fix_once(path, &mut text, config, &rules)?;
+        passes += 1;
+        if changed.is_empty() {
+            break;
+        }
+        if passes == MAXIMUM_PASSES {
+            rules.retain(|rule| !changed.contains(&rule.id));
+            text = start.clone().into_owned();
+            passes = 0;
+        }
+    }
+    if source.contains("\r\n") {
+        text = text.replace('\n', "\r\n");
+    }
+    Ok(text)
+}
+
+fn fix_once(
+    path: &Path,
+    text: &mut String,
+    config: &Configuration,
+    rules: &[&Rule],
+) -> Result<Vec<&'static str>, SyntaxError> {
+    let mut changed = Vec::new();
+    let mut rules = rules.iter();
+    while let Some((rule, fixed)) = with_file(path, text, |file| {
+        let commands = Commands::new(file);
+        rules.find_map(|rule| {
+            let mut edits = run(rule, file, &config.options(rule)).edits;
+            edits.retain(|edit| commands.is_enabled(&rule.identifiers(), edit.location));
+            let fixed = with_valid_edits(path, text, edits);
+            (fixed != *text).then_some((rule, fixed))
+        })
+    })? {
+        *text = fixed;
+        changed.push(rule.id);
+    }
+    Ok(changed)
+}
+
+fn can_be_reported(source: &str, violation: &Violation) -> bool {
+    let is_empty = source.is_empty() || source == "\n";
+    let is_shebang = violation.location.line == 1 && source.starts_with("#!");
+    !is_empty && !is_shebang
+}
+
+fn run<'r, 'a>(rule: &Rule, file: &'r File<'a>, options: &Options) -> Report<'r, 'a> {
+    let mut report = Report::new(file, rule.id, options.severity(rule.severity));
+    (rule.check)(file, options, &mut report);
+    report
+}
+
+const SAMPLE: &str = "let sample = 1\n";
+
+fn reads_of(rule: &Rule, value: &Value) -> Reads {
+    let (options, reads) = Options::recorded(value.clone());
+    _ = with_file(Path::new("sample.swift"), SAMPLE, |file| {
+        drop(run(rule, file, &options));
+    });
+    std::mem::take(&mut *reads.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+fn with_file<T>(
+    path: &Path,
+    source: &str,
+    read: impl FnOnce(&File<'_>) -> T,
+) -> Result<T, SyntaxError> {
+    let arena = Arena::new();
+    let root = parse_source_file(&arena, source, LanguageMode::Swift5)
+        .map_err(|error| error.at(source))?;
+    Ok(read(&File::new(path, source, root)))
+}
+
+fn with_line_feeds(source: &str) -> Cow<'_, str> {
+    if source.contains("\r\n") {
+        Cow::Owned(source.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(source)
+    }
+}
+
+fn with_edits(source: &str, edits: &[Edit]) -> String {
+    let mut text = String::with_capacity(source.len());
+    let mut position = 0;
+    for edit in edits {
+        text.push_str(&source[position..edit.start]);
+        text.push_str(&edit.text);
+        position = edit.end;
+    }
+    text.push_str(&source[position..]);
+    text
+}
+
+fn without_overlaps(mut edits: Vec<Edit>) -> Vec<Edit> {
+    edits.sort_by(|a, b| (a.start, a.end, &a.text).cmp(&(b.start, b.end, &b.text)));
+    edits.dedup_by(|a, b| (a.start, a.end, &a.text) == (b.start, b.end, &b.text));
+    loop {
+        let overlapping: FxHashSet<Location> = edits
+            .windows(2)
+            .filter(|pair| pair[1].start < pair[0].end)
+            .map(|pair| pair[1].location)
+            .collect();
+        if overlapping.is_empty() {
+            return edits;
+        }
+        edits.retain(|edit| !overlapping.contains(&edit.location));
+    }
+}
+
+fn with_valid_edits(path: &Path, source: &str, edits: Vec<Edit>) -> String {
+    let edits = without_overlaps(edits);
+    let is_valid = |edits: &[Edit]| with_file(path, &with_edits(source, edits), |_| ()).is_ok();
+    if edits.is_empty() || is_valid(&edits) {
+        return with_edits(source, &edits);
+    }
+    let mut locations: Vec<_> = edits.iter().map(|edit| edit.location).collect();
+    locations.sort_unstable();
+    locations.dedup();
+    let valid: FxHashSet<Location> = valid_locations(&locations, &|locations| {
+        is_valid(&edits_at(&edits, |location| {
+            locations.binary_search(&location).is_ok()
+        }))
+    })
+    .into_iter()
+    .collect();
+    let edits = edits_at(&edits, |location| valid.contains(&location));
+    if is_valid(&edits) {
+        with_edits(source, &edits)
+    } else {
+        source.to_owned()
+    }
+}
+
+fn valid_locations(
+    locations: &[Location],
+    is_valid: &impl Fn(&[Location]) -> bool,
+) -> Vec<Location> {
+    if is_valid(locations) {
+        return locations.to_vec();
+    }
+    if locations.len() < 2 {
+        return Vec::new();
+    }
+    let (first, second) = locations.split_at(locations.len() / 2);
+    [
+        valid_locations(first, is_valid),
+        valid_locations(second, is_valid),
+    ]
+    .concat()
+}
+
+fn edits_at(edits: &[Edit], is_wanted: impl Fn(Location) -> bool) -> Vec<Edit> {
+    edits
+        .iter()
+        .filter(|edit| is_wanted(edit.location))
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    pub fn linted(rule: &str, options: &str, source: &str) -> Vec<Violation> {
+        lint(Path::new("a.swift"), source, &configuration(rule, options))
+            .expect("the source is valid")
+    }
+
+    pub fn findings(rule: &str, options: &str, source: &str) -> Vec<String> {
+        linted(rule, options, source)
+            .into_iter()
+            .map(|violation| {
+                let Location { line, character } = violation.location;
+                character.map_or_else(
+                    || line.to_string(),
+                    |character| format!("{line}:{character}"),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_the_edits_that_break_the_code_are_left_out() {
+        let edit = |start: usize, end: usize, text: &str, line| Edit {
+            location: Location {
+                line,
+                character: None,
+            },
+            start,
+            end,
+            text: text.to_owned(),
+        };
+        let edits = vec![
+            edit(4, 5, "b", 1),
+            edit(8, 9, "(", 2),
+            edit(8, 9, "2", 3),
+            edit(14, 15, "d", 4),
+        ];
+        let source = "let a = 1\nlet c = 1\n";
+        assert_eq!(
+            with_valid_edits(Path::new("a.swift"), source, edits),
+            "let b = 1\nlet d = 1\n"
+        );
+    }
+
+    pub fn fixed(rule: &str, options: &str, source: &str) -> String {
+        fix(Path::new("a.swift"), source, &configuration(rule, options))
+            .expect("the source is valid")
+    }
+
+    fn configuration(rule: &str, options: &str) -> Configuration {
+        let options = options.replace('\n', "\n  ");
+        let text = format!("only_rules: [{rule}]\n{rule}:\n  {options}");
+        Configuration::from_yaml(&text).expect("the configuration is valid")
+    }
+}
+pub mod views;

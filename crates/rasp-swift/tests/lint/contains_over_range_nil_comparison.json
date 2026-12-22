@@ -1,0 +1,10 @@
+[
+{"config": "only_rules:\n  - contains_over_range_nil_comparison\n", "examples": [
+{"path": "1.swift", "source": "let range = myString.range(of: \"Test\")", "findings": []},
+{"path": "2.swift", "source": "myString.contains(\"Test\")", "findings": []},
+{"path": "3.swift", "source": "!myString.contains(\"Test\")", "findings": []},
+{"path": "4.swift", "source": "resourceString.range(of: rule.regex, options: .regularExpression) != nil", "findings": []},
+{"path": "5.swift", "source": "myString.range(of: \"Test\") != nil", "findings": ["1:1 warning: Prefer `contains` over `range(of:) != nil` and `range(of:) == nil`"]},
+{"path": "6.swift", "source": "myString.range(of: \"Test\") == nil", "findings": ["1:1 warning: Prefer `contains` over `range(of:) != nil` and `range(of:) == nil`"]}
+]}
+]

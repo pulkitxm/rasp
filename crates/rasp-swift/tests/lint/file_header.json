@@ -1,0 +1,10 @@
+[
+{"config": "only_rules:\n  - file_header\n", "examples": [
+{"path": "1.swift", "source": "let foo = \"Copyright\"", "findings": []},
+{"path": "2.swift", "source": "let foo = 2 // Copyright", "findings": []},
+{"path": "3.swift", "source": "let foo = 2\n // Copyright", "findings": []},
+{"path": "4.swift", "source": "// Copyright", "findings": ["1:4 warning: Header comments should be consistent with project patterns"]},
+{"path": "5.swift", "source": "//\n// Copyright", "findings": ["2:4 warning: Header comments should be consistent with project patterns"]},
+{"path": "6.swift", "source": "//\n//  FileHeaderRule.swift\n//  SwiftLint\n//\n//  Created by Marcelo Fabri on 27/11/16.\n//  Copyright © 2016 Realm. All rights reserved.\n//", "findings": ["6:5 warning: Header comments should be consistent with project patterns"]}
+]}
+]

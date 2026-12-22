@@ -1,0 +1,13 @@
+[
+{"config": "only_rules:\n  - duplicated_key_in_dictionary_literal\n", "examples": [
+{"path": "1.swift", "source": "[\n    1: \"1\",\n    2: \"2\"\n]", "findings": []},
+{"path": "2.swift", "source": "[\n    \"1\": 1,\n    \"2\": 2\n]", "findings": []},
+{"path": "3.swift", "source": "[\n    foo: \"1\",\n    bar: \"2\"\n]", "findings": []},
+{"path": "4.swift", "source": "[\n    UUID(): \"1\",\n    UUID(): \"2\"\n]", "findings": []},
+{"path": "5.swift", "source": "[\n    #line: \"1\",\n    #line: \"2\"\n]", "findings": []},
+{"path": "6.swift", "source": "[\n    1: \"1\",\n    2: \"2\",\n    1: \"one\"\n]", "findings": ["4:5 warning: Dictionary literals with duplicated keys will crash at runtime"]},
+{"path": "7.swift", "source": "[\n    \"1\": 1,\n    \"2\": 2,\n    \"2\": 2\n]", "findings": ["4:5 warning: Dictionary literals with duplicated keys will crash at runtime"]},
+{"path": "8.swift", "source": "[\n    foo: \"1\",\n    bar: \"2\",\n    baz: \"3\",\n    foo: \"4\",\n    zaz: \"5\"\n]", "findings": ["5:5 warning: Dictionary literals with duplicated keys will crash at runtime"]},
+{"path": "9.swift", "source": "[\n    .one: \"1\",\n    .two: \"2\",\n    .three: \"3\",\n    .one: \"1\",\n    .four: \"4\",\n    .five: \"5\"\n]", "findings": ["5:5 warning: Dictionary literals with duplicated keys will crash at runtime"]}
+]}
+]

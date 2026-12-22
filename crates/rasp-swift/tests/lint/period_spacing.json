@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - period_spacing\n", "examples": [
+{"path": "1.swift", "source": "let pi = 3.2", "findings": []},
+{"path": "2.swift", "source": "let pi = Double.pi", "findings": []},
+{"path": "5.swift", "source": "// A. Single.", "findings": []},
+{"path": "6.swift", "source": "///   - code: Identifier of the error. Integer.", "findings": []},
+{"path": "7.swift", "source": "// value: Multiline.\n//        Comment.", "findings": []},
+{"path": "8.swift", "source": "/**\nSentence ended in period.\n\n- Sentence 2 new line characters after.\n**/", "findings": []},
+{"path": "9.swift", "source": "/* Only god knows why.  This symbol does nothing. */", "findings": ["1:24 warning: Periods should not be followed by more than one space"], "fixed": "/* Only god knows why. This symbol does nothing. */"},
+{"path": "10.swift", "source": "// Only god knows why.  This symbol does nothing.", "findings": ["1:24 warning: Periods should not be followed by more than one space"], "fixed": "// Only god knows why. This symbol does nothing."},
+{"path": "11.swift", "source": "// Single. Double.  End.", "findings": ["1:20 warning: Periods should not be followed by more than one space"], "fixed": "// Single. Double. End."},
+{"path": "12.swift", "source": "// Single. Double.  Triple.   End.", "findings": ["1:20 warning: Periods should not be followed by more than one space", "1:29 warning: Periods should not be followed by more than one space"], "fixed": "// Single. Double. Triple. End."},
+{"path": "13.swift", "source": "// Triple.   Quad.    End.", "findings": ["1:12 warning: Periods should not be followed by more than one space", "1:20 warning: Periods should not be followed by more than one space"], "fixed": "// Triple. Quad. End."},
+{"path": "14.swift", "source": "///   - code: Identifier of the error.  Integer.", "findings": ["1:40 warning: Periods should not be followed by more than one space"], "fixed": "///   - code: Identifier of the error. Integer."}
+]}
+]

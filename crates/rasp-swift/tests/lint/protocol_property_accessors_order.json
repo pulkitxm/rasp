@@ -1,0 +1,8 @@
+[
+{"config": "only_rules:\n  - protocol_property_accessors_order\n", "examples": [
+{"path": "1.swift", "source": "protocol Foo {\n var bar: String { get set }\n }", "findings": []},
+{"path": "2.swift", "source": "protocol Foo {\n var bar: String { get }\n }", "findings": []},
+{"path": "3.swift", "source": "protocol Foo {\n var bar: String { set }\n }", "findings": []},
+{"path": "4.swift", "source": "protocol Foo {\n var bar: String { set get }\n }", "findings": ["2:20 warning: When declaring properties in protocols, the order of accessors should be `get set`"], "fixed": "protocol Foo {\n var bar: String { get set }\n }"}
+]}
+]

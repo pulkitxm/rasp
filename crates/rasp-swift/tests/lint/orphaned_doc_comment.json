@@ -1,0 +1,13 @@
+[
+{"config": "only_rules:\n  - orphaned_doc_comment\n", "examples": [
+{"path": "1.swift", "source": "/// My great property\nvar myGreatProperty: String!", "findings": []},
+{"path": "2.swift", "source": "//////////////////////////////////////\n//\n// Copyright header.\n//\n//////////////////////////////////////", "findings": []},
+{"path": "3.swift", "source": "/// Look here for more info: https://github.com.\nvar myGreatProperty: String!", "findings": []},
+{"path": "4.swift", "source": "/// Look here for more info:\n/// https://github.com.\nvar myGreatProperty: String!", "findings": []},
+{"path": "5.swift", "source": "/// My great property\n// Not a doc string\nvar myGreatProperty: String!", "findings": ["1:1 warning: A doc comment should be attached to a declaration"]},
+{"path": "6.swift", "source": "/// Look here for more info: https://github.com.\n// Not a doc string\nvar myGreatProperty: String!", "findings": ["1:1 warning: A doc comment should be attached to a declaration"]},
+{"path": "7.swift", "source": "/// Look here for more info: https://github.com.\n\n\n// Not a doc string\nvar myGreatProperty: String!", "findings": ["1:1 warning: A doc comment should be attached to a declaration"]},
+{"path": "8.swift", "source": "/// Look here for more info: https://github.com.\n// Not a doc string\n/// My great property\n// Not a doc string\nvar myGreatProperty: String!", "findings": ["1:1 warning: A doc comment should be attached to a declaration", "3:1 warning: A doc comment should be attached to a declaration"]},
+{"path": "9.swift", "source": "extension Nested {\n    ///\n    /// Look here for more info: https://github.com.\n\n    // Not a doc string\n    var myGreatProperty: String!\n}", "findings": ["2:5 warning: A doc comment should be attached to a declaration"]}
+]}
+]

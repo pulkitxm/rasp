@@ -1,0 +1,12 @@
+[
+{"config": "only_rules:\n  - redundant_string_enum_value\n", "examples": [
+{"path": "1.swift", "source": "enum Numbers: String {\n  case one\n  case two\n}", "findings": []},
+{"path": "2.swift", "source": "enum Numbers: Int {\n  case one = 1\n  case two = 2\n}", "findings": []},
+{"path": "3.swift", "source": "enum Numbers: String {\n  case one = \"ONE\"\n  case two = \"TWO\"\n}", "findings": []},
+{"path": "4.swift", "source": "enum Numbers: String {\n  case one = \"ONE\"\n  case two = \"two\"\n}", "findings": []},
+{"path": "5.swift", "source": "enum Numbers: String {\n  case one, two\n}", "findings": []},
+{"path": "6.swift", "source": "enum Numbers: String {\n  case one = \"one\"\n  case two = \"two\"\n}", "findings": ["2:14 warning: String enum values can be omitted when they are equal to the enumcase name", "3:14 warning: String enum values can be omitted when they are equal to the enumcase name"]},
+{"path": "7.swift", "source": "enum Numbers: String {\n  case one = \"one\", two = \"two\"\n}", "findings": ["2:14 warning: String enum values can be omitted when they are equal to the enumcase name", "2:27 warning: String enum values can be omitted when they are equal to the enumcase name"]},
+{"path": "8.swift", "source": "enum Numbers: String {\n  case one, two = \"two\"\n}", "findings": ["2:19 warning: String enum values can be omitted when they are equal to the enumcase name"]}
+]}
+]

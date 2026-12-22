@@ -1,0 +1,9 @@
+[
+{"config": "only_rules:\n  - strong_iboutlet\n", "examples": [
+{"path": "1.swift", "source": "class ViewController: UIViewController {\n    @IBOutlet var label: UILabel?\n}", "findings": []},
+{"path": "2.swift", "source": "class ViewController: UIViewController {\n    weak var label: UILabel?\n}", "findings": []},
+{"path": "3.swift", "source": "class ViewController: UIViewController {\n    @IBOutlet weak var label: UILabel?\n}", "findings": ["2:15 warning: @IBOutlets shouldn't be declared as weak"], "fixed": "class ViewController: UIViewController {\n    @IBOutlet var label: UILabel?\n}"},
+{"path": "4.swift", "source": "class ViewController: UIViewController {\n    @IBOutlet unowned var label: UILabel!\n}", "findings": ["2:15 warning: @IBOutlets shouldn't be declared as weak"], "fixed": "class ViewController: UIViewController {\n    @IBOutlet var label: UILabel!\n}"},
+{"path": "5.swift", "source": "class ViewController: UIViewController {\n    @IBOutlet weak var textField: UITextField?\n}", "findings": ["2:15 warning: @IBOutlets shouldn't be declared as weak"], "fixed": "class ViewController: UIViewController {\n    @IBOutlet var textField: UITextField?\n}"}
+]}
+]

@@ -1,0 +1,33 @@
+[
+{"config": "only_rules:\n  - type_name\n", "examples": [
+{"path": "1.swift", "source": "class MyType {}", "findings": []},
+{"path": "2.swift", "source": "private struct _MyType {}", "findings": []},
+{"path": "4.swift", "source": "enum AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA {}", "findings": []},
+{"path": "5.swift", "source": "typealias Foo = Void", "findings": []},
+{"path": "6.swift", "source": "private typealias Foo = Void", "findings": []},
+{"path": "7.swift", "source": "protocol Foo {\n  associatedtype Bar\n}", "findings": []},
+{"path": "8.swift", "source": "protocol Foo {\n  associatedtype Bar: Equatable\n}", "findings": []},
+{"path": "9.swift", "source": "enum MyType {\ncase value\n}", "findings": []},
+{"path": "11.swift", "source": "struct SomeStruct {\n  enum `Type` {\n    case x, y, z\n  }\n}", "findings": []},
+{"path": "12.swift", "source": "class myType {}", "findings": ["1:7 error: Type name 'myType' should start with an uppercase character"]},
+{"path": "13.swift", "source": "enum _MyType {}", "findings": ["1:6 error: Type name '_MyType' should only contain alphanumeric and other allowed characters"]},
+{"path": "14.swift", "source": "class `My Class` {}", "findings": ["1:7 error: Type name 'My Class' should only contain alphanumeric and other allowed characters"]},
+{"path": "15.swift", "source": "private struct MyType_ {}", "findings": ["1:16 error: Type name 'MyType_' should only contain alphanumeric and other allowed characters"]},
+{"path": "16.swift", "source": "struct My {}", "findings": ["1:8 warning: Type name 'My' should be between 3 and 40 characters long"]},
+{"path": "17.swift", "source": "struct AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA {}", "findings": ["1:8 warning: Type name 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' should be between 3 and 40 characters long"]},
+{"path": "20.swift", "source": "typealias X = Void", "findings": ["1:11 warning: Type name 'X' should be between 3 and 40 characters long"]},
+{"path": "21.swift", "source": "private typealias Foo_Bar = Void", "findings": ["1:19 error: Type name 'Foo_Bar' should only contain alphanumeric and other allowed characters"]},
+{"path": "22.swift", "source": "private typealias foo = Void", "findings": ["1:19 error: Type name 'foo' should start with an uppercase character"]},
+{"path": "23.swift", "source": "typealias AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA = Void", "findings": ["1:11 warning: Type name 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' should be between 3 and 40 characters long"]},
+{"path": "24.swift", "source": "protocol Foo {\n  associatedtype X\n}", "findings": ["2:18 warning: Type name 'X' should be between 3 and 40 characters long"]},
+{"path": "25.swift", "source": "protocol Foo {\n  associatedtype Foo_Bar: Equatable\n}", "findings": ["2:18 error: Type name 'Foo_Bar' should only contain alphanumeric and other allowed characters"]},
+{"path": "26.swift", "source": "protocol Foo {\n  associatedtype AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n}", "findings": ["2:18 warning: Type name 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' should be between 3 and 40 characters long"]},
+{"path": "27.swift", "source": "protocol X {}", "findings": ["1:10 warning: Type name 'X' should be between 3 and 40 characters long"]}
+]},
+{"config": "only_rules:\n  - type_name\ntype_name:\n  excluded: [\"^`.+`$\"]\n", "examples": [
+{"path": "3.swift", "source": "//\n// excluded: [\"^`.+`$\"]\n//\n\nstruct `My Struct` {}\n", "findings": []}
+]},
+{"config": "only_rules:\n  - type_name\ntype_name:\n  validate_protocols: false\n", "examples": [
+{"path": "10.swift", "source": "//\n// validate_protocols: false\n//\n\nprotocol P {}\n", "findings": []}
+]}
+]

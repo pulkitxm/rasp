@@ -1,0 +1,10 @@
+[
+{"config": "only_rules:\n  - nslocalizedstring_require_bundle\n", "examples": [
+{"path": "1.swift", "source": "NSLocalizedString(\"someKey\", bundle: .main, comment: \"test\")", "findings": []},
+{"path": "2.swift", "source": "NSLocalizedString(\"someKey\", tableName: \"a\",\n                  bundle: Bundle(for: A.self),\n                  comment: \"test\")", "findings": []},
+{"path": "4.swift", "source": "arbitraryFunctionCall(\"something\")", "findings": []},
+{"path": "5.swift", "source": "NSLocalizedString(\"someKey\", comment: \"test\")", "findings": ["1:1 warning: Calls to NSLocalizedString should specify the bundle which contains the strings file"]},
+{"path": "6.swift", "source": "NSLocalizedString(\"someKey\", tableName: \"a\", comment: \"test\")", "findings": ["1:1 warning: Calls to NSLocalizedString should specify the bundle which contains the strings file"]},
+{"path": "7.swift", "source": "NSLocalizedString(\"someKey\", tableName: \"xyz\",\n                  value: \"test\", comment: \"test\")", "findings": ["1:1 warning: Calls to NSLocalizedString should specify the bundle which contains the strings file"]}
+]}
+]

@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - shorthand_argument\n", "examples": [
+{"path": "1.swift", "source": "f { $0 }", "findings": []},
+{"path": "2.swift", "source": "f {\n    $0\n  + $1\n  + $2\n}", "findings": []},
+{"path": "3.swift", "source": "f { $0.a + $0.b }", "findings": []},
+{"path": "5.swift", "source": "f {\n    $0\n  + $1\n  + $2\n\n  + $0\n}", "findings": ["6:5 warning: References to shorthand arguments too far away from the closure's beginning should be avoided"]}
+]},
+{"config": "only_rules:\n  - shorthand_argument\nshorthand_argument:\n  allow_until_line_after_opening_brace: 5\n", "examples": [
+{"path": "6.swift", "source": "//\n// allow_until_line_after_opening_brace: 5\n//\n\nf {\n    $0\n  + $1\n  + $2\n  +  5\n  + $0\n  + $1\n}\n", "findings": ["11:5 warning: References to shorthand arguments too far away from the closure's beginning should be avoided"]}
+]},
+{"config": "only_rules:\n  - shorthand_argument\nshorthand_argument:\n  always_disallow_more_than_one: true\n", "examples": [
+{"path": "7.swift", "source": "//\n// always_disallow_more_than_one: true\n//\n\nf { $0 + $1 }\n", "findings": ["5:5 warning: Multiple different shorthand arguments should be avoided", "5:10 warning: Multiple different shorthand arguments should be avoided"]}
+]},
+{"config": "only_rules:\n  - shorthand_argument\nshorthand_argument:\n  allow_until_line_after_opening_brace: 3\n  always_disallow_member_access: true\n", "examples": [
+{"path": "8.swift", "source": "//\n// allow_until_line_after_opening_brace: 3\n// always_disallow_member_access: true\n//\n\nf {\n    $0.a\n  + $0.b\n  + $1\n  + $2.c\n}\n", "findings": ["7:5 warning: Accessing members of shorthand arguments should be avoided", "8:5 warning: Accessing members of shorthand arguments should be avoided", "10:5 warning: Accessing members of shorthand arguments should be avoided"]}
+]}
+]
