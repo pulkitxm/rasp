@@ -69,13 +69,13 @@ impl Checker<'_, '_> {
         if let Some(body) = body
             && let Data::Class(class) = self.file.data(*body)
         {
-            let own_line = self
-                .left_brace(*body)
-                .is_some_and(|open| self.is_first(open));
-            let inner = if own_line {
-                Levels::one(levels.min() + STEP).with(levels.min() + WRAP)
-            } else {
-                levels.plus(STEP)
+            let open = self.left_brace(*body).filter(|open| self.is_first(*open));
+            let inner = match open {
+                Some(open) if levels.is_open() => {
+                    Levels::one(self.column(open) + STEP).with(levels.min() + WRAP)
+                }
+                Some(_) => levels.plus(STEP).union(&levels.plus(WRAP)),
+                None => levels.plus(STEP),
             };
             self.members(&class.members, &inner);
         }
@@ -176,7 +176,9 @@ impl Checker<'_, '_> {
         let mut skip = Vec::new();
         for id in args {
             skip.extend(self.array_ranges(*id));
+            skip.extend(self.exclusions(*id));
         }
+        let mut skip = merged(skip);
         if let Some(close) = self
             .file
             .previous(end)

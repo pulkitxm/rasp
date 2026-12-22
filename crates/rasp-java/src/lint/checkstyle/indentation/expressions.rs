@@ -154,7 +154,6 @@ impl Checker<'_, '_> {
             let level = self.line_column(self.start(expr)) + STEP;
             for arg in args {
                 self.at_least(self.start(*arg), level);
-                self.nominal(*arg, level);
             }
         }
     }
@@ -320,6 +319,7 @@ impl Checker<'_, '_> {
                     let parent = Rc::new(Parent {
                         levels: parent.levels.plus(STEP),
                         call: parent.call.plus(STEP),
+                        same: parent.same.plus(STEP),
                         ..parent.as_ref().clone()
                     });
                     place.children(data, |child, place| {
@@ -370,6 +370,18 @@ impl Checker<'_, '_> {
         pending.push((id, Rc::clone(parent), place.receiver()));
     }
 
+    pub fn is_called(&self, id: Id) -> bool {
+        let after = |at: u32, kind: TokenKind| {
+            self.file
+                .next(at)
+                .filter(|token| token.kind == kind)
+                .map(|token| token.end)
+        };
+        after(self.end(id), TokenKind::RightParen)
+            .and_then(|at| after(at, TokenKind::Dot))
+            .is_some()
+    }
+
     fn receiver_levels(&self, root: Id, select: Id, parent: &Parent, place: Place) -> Levels {
         if self.is_constructor_call(select) {
             return Levels::one(self.line_column(self.start(select)));
@@ -398,11 +410,7 @@ impl Checker<'_, '_> {
         if self.is_first(at) {
             return parent.levels.clone();
         }
-        let own = Levels::one(self.line_column(at));
-        match &parent.extra {
-            Some(extra) if self.line(at) == parent.line => own.union(extra),
-            _ => own,
-        }
+        Levels::one(self.line_column(at))
     }
 
     pub fn nested_node(&mut self, id: Id, parent: &Rc<Parent>) {
@@ -465,9 +473,11 @@ impl Checker<'_, '_> {
             && let Data::Class(class) = self.file.data(*body)
             && let Some(open) = self.left_brace(*body)
         {
-            let wrapped = levels.min() + WRAP;
-            let all = levels.clone().union(&levels.plus(STEP)).with(wrapped);
             let close = self.right_brace(*body);
+            let mut all = levels.clone().union(&levels.plus(STEP));
+            if self.is_first(open) || close.is_none_or(|close| self.is_first(close)) {
+                all = all.with(levels.min() + WRAP);
+            }
             let inner = if self.is_first(open) {
                 self.braces(open, close, &all)
             } else {
@@ -532,8 +542,13 @@ impl Checker<'_, '_> {
         if let Data::Block { .. } = self.file.data(body) {
             let open = self.start(body);
             let close = self.right_brace(body);
-            _ = (open, close);
-            self.braced_block(body, &levels);
+            if self.is_first(open) || self.line(open) == self.line(start) {
+                self.braced_block(body, &levels);
+            } else {
+                let levels = levels.with(self.line_column(open));
+                self.braces(open, close, &levels);
+                self.block_children(body, open, close, &levels.body(), true);
+            }
         } else {
             let inner = Rc::new(Parent {
                 same: levels.clone(),
@@ -555,8 +570,14 @@ impl Checker<'_, '_> {
             return;
         };
         let start = node.start;
-        for dimension in dimensions {
-            self.nested(*dimension, parent, Place::Plain);
+        if !dimensions.is_empty() {
+            let inner = Rc::new(Parent {
+                same: parent.same.plus(WRAP),
+                ..parent.shifted(WRAP)
+            });
+            for dimension in dimensions {
+                self.nested(*dimension, &inner, Place::Plain);
+            }
         }
         if ty.is_some() {
             self.at_least(start, parent.levels.min());
