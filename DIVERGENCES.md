@@ -58,24 +58,24 @@ which renders one item, Prettier prints the following on its second run, which r
 
 rasp prints the source as it is.
 
-## YAML: template values in double braces stay together
+## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
-Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
+Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
 
-With the source:
-
-```text
-replicas:   {{ .Values.replicas }}
-```
-
-Prettier prints:
+Prettier turns this C include:
 
 ```text
-replicas: { { .Values.replicas } }
+// Opcodes.
+#ifndef OP
+#define OP(name)
+#endif
+OP(ADD)
 ```
 
-rasp prints:
+into this, where the first comment has swallowed `#ifndef OP`:
 
 ```text
-replicas: {{ .Values.replicas }}
+// Opcodes. #ifndef OP #define OP(name) #endif OP(ADD)
 ```
+
+rasp formats none of these files.
