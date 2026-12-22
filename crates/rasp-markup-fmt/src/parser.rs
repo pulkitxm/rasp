@@ -1066,10 +1066,9 @@ impl<'s> Parser<'s> {
 
         let mut children = vec![];
         let should_parse_raw = self.language != Language::Xml
-            && (tag_name.eq_ignore_ascii_case("script")
-                || tag_name.eq_ignore_ascii_case("style")
-                || tag_name.eq_ignore_ascii_case("pre")
-                || tag_name.eq_ignore_ascii_case("textarea"));
+            && ["script", "style", "pre", "textarea"]
+                .iter()
+                .any(|name| helpers::is_tag(tag_name, name, self.language));
         if should_parse_raw {
             let text_node = self.parse_raw_text_node(tag_name)?;
             let raw = text_node.raw;
@@ -1433,6 +1432,10 @@ impl<'s> Parser<'s> {
         let Some((start, first_char)) = self.chars.next_if(|(_, c)| matches!(c, '/' | '*')) else {
             return Err(self.emit_error(SyntaxErrorKind::ExpectChar('/')));
         };
+        let starts_line = self
+            .source
+            .get(..start - 1)
+            .is_some_and(|before| before.trim_end_matches([' ', '\t', '\r']).ends_with('\n'));
         let start = start + 1;
         if first_char == '/' {
             let mut end = start;
@@ -1444,6 +1447,7 @@ impl<'s> Parser<'s> {
             }
             Ok(JsComment {
                 block: false,
+                starts_line,
                 raw: unsafe { self.source.get_unchecked(start..=end) },
             })
         } else {
@@ -1462,6 +1466,7 @@ impl<'s> Parser<'s> {
             }
             Ok(JsComment {
                 block: true,
+                starts_line,
                 raw: unsafe { self.source.get_unchecked(start..end) },
             })
         }

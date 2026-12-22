@@ -12,6 +12,7 @@ use regex::Regex;
 use crate::cache::{self, Computed, ResultCache};
 use crate::config::{self, Config, RuleSetting};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
+use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 
@@ -106,7 +107,31 @@ pub(crate) enum Problem {
     NotInstalled,
     Failed,
     FileFailed,
+    Unsaved,
 }
+
+#[derive(Debug)]
+pub(crate) struct Unsaved {
+    path: PathBuf,
+    reason: std::io::Error,
+}
+
+impl Unsaved {
+    pub(crate) fn new(path: &Path, reason: std::io::Error) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            reason,
+        }
+    }
+}
+
+impl std::fmt::Display for Unsaved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cannot write {}: {}", self.path.display(), self.reason)
+    }
+}
+
+impl std::error::Error for Unsaved {}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ToolFailure {
@@ -124,6 +149,8 @@ impl ToolFailure {
                 Problem::NotInstalled
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
                 Problem::FileFailed
+            } else if error.downcast_ref::<Unsaved>().is_some() {
+                Problem::Unsaved
             } else {
                 Problem::Failed
             },
@@ -138,6 +165,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
         (Problem::NotInstalled, "could not be installed"),
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
+        (Problem::Unsaved, "could not save every fix"),
     ] {
         let mut tools: Vec<&str> = failures
             .iter()
@@ -373,13 +401,22 @@ pub(crate) fn collect_files(
     paths: &[PathBuf],
     config: &Config,
 ) -> Result<Vec<PathBuf>> {
-    let excludes = config::globset(&config.files.exclude)?;
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
         paths.to_vec()
     };
-    let mut files: Vec<PathBuf> = walk_with(&starts, &[], true, true, config.files.vendored)
+    let entries = walk_with(&starts, &[], true, true, config.files.vendored);
+    kept_files(root, entries, config)
+}
+
+pub(crate) fn kept_files(
+    root: &Path,
+    entries: Vec<WalkEntry>,
+    config: &Config,
+) -> Result<Vec<PathBuf>> {
+    let excludes = config::globset(&config.files.exclude)?;
+    let mut files: Vec<PathBuf> = entries
         .into_iter()
         .filter(|entry| !entry.is_dir)
         .map(|entry| entry.path)
@@ -414,9 +451,17 @@ fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
     dir.file_name().is_some_and(|name| {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
-            && !(OUTPUT_DIRS.contains(&name.as_ref()) && in_source_tree(start, dir)))
-            || (!vendored && VENDORED.contains(&name.as_ref()))
+            && !(OUTPUT_DIRS.contains(&name.as_ref())
+                && (in_source_tree(start, dir) || is_jvm_package(dir)))
+            && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir)))
+            || (!vendored && is_vendored(dir))
     }) || dir.join("pyvenv.cfg").is_file()
+}
+
+pub(crate) fn is_vendored(dir: &Path) -> bool {
+    dir.file_name()
+        .is_some_and(|name| VENDORED.contains(&name.to_string_lossy().as_ref()))
+        && !is_jvm_package(dir)
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
@@ -434,14 +479,80 @@ fn in_source_tree(start: &Path, dir: &Path) -> bool {
         .is_some_and(|inside| inside.components().any(|part| part.as_os_str() == "src"))
 }
 
+fn holds_tracked_sources(dir: &Path) -> bool {
+    let Ok(dir) = std::path::absolute(dir) else {
+        return false;
+    };
+    if dir.with_file_name("package.json").is_file() {
+        return false;
+    }
+    dir.ancestors()
+        .skip(1)
+        .find(|ancestor| ancestor.join(".git").exists())
+        .and_then(|top| Some((std::fs::read(index_file(top)?).ok()?, relative(top, &dir))))
+        .is_some_and(|(index, rel)| tracks_folder(&index, &rel))
+}
+
+fn index_file(top: &Path) -> Option<PathBuf> {
+    let git = top.join(".git");
+    if git.is_dir() {
+        return Some(git.join("index"));
+    }
+    let link = std::fs::read_to_string(git).ok()?;
+    let target = link.strip_prefix("gitdir:")?.trim();
+    Some(top.join(target).join("index"))
+}
+
+fn tracks_folder(index: &[u8], rel: &str) -> bool {
+    memchr::memmem::find_iter(index, format!("{rel}/").as_bytes()).any(|at| {
+        let length = at
+            .checked_sub(2)
+            .and_then(|flags| index.get(flags..at)?.try_into().ok())
+            .map(|flags| usize::from(u16::from_be_bytes(flags) & 0x0fff));
+        let name = index
+            .get(at..)
+            .and_then(|rest| memchr::memchr(0, rest))
+            .map(|end| end.min(0x0fff));
+        length.is_some() && length == name
+    })
+}
+
 pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {
     walk_with(starts, &[], include_hidden, true, false)
+}
+
+#[derive(Debug, Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "typos has one independent key for each rule"
+)]
+pub(crate) struct IgnoreRules {
+    pub(crate) hidden: bool,
+    pub(crate) dot_ignore: bool,
+    pub(crate) git: bool,
+    pub(crate) parents: bool,
 }
 
 pub(crate) fn walk_with(
     starts: &[PathBuf],
     within: &[PathBuf],
     include_hidden: bool,
+    raspignore: bool,
+    vendored: bool,
+) -> Vec<WalkEntry> {
+    let rules = IgnoreRules {
+        hidden: !include_hidden,
+        dot_ignore: true,
+        git: true,
+        parents: true,
+    };
+    walk_by(starts, within, rules, raspignore, vendored)
+}
+
+pub(crate) fn walk_by(
+    starts: &[PathBuf],
+    within: &[PathBuf],
+    rules: IgnoreRules,
     raspignore: bool,
     vendored: bool,
 ) -> Vec<WalkEntry> {
@@ -461,7 +572,11 @@ pub(crate) fn walk_with(
             _ = builder.add_custom_ignore_filename(".raspignore");
         }
         let walker = builder
-            .hidden(!include_hidden)
+            .hidden(rules.hidden)
+            .ignore(rules.dot_ignore)
+            .git_ignore(rules.git)
+            .git_exclude(rules.git)
+            .parents(rules.parents)
             .git_global(false)
             .require_git(false)
             .filter_entry({
@@ -560,6 +675,19 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     Ok(text)
 }
 
+pub(crate) fn overwrite(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    updated: impl AsRef<[u8]>,
+) -> std::io::Result<()> {
+    if std::fs::read(path)? != read.as_ref() {
+        return Err(std::io::Error::other(
+            "the file changed while rasp was running, so it was left alone; run rasp again",
+        ));
+    }
+    crate::write::replace(path, updated)
+}
+
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
     if skip_by_name(rel) {
         return None;
@@ -600,6 +728,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
+    let unsaved = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = files
         .par_iter()
         .flat_map_iter(|path| {
@@ -615,6 +744,12 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                         _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
                     }
+                    if let Some(error) = file.unsaved {
+                        unsaved
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push(ToolFailure::new("check", &error.into()));
+                    }
                     file.diagnostics
                 }
                 None => Vec::new(),
@@ -626,7 +761,9 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     progress(files.len());
     Ok(Outcome {
         notes: Vec::new(),
-        failed: Vec::new(),
+        failed: unsaved
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
         diagnostics,
         files_checked: files.len(),
         files_fixed: fixed_files.into_inner(),
@@ -639,6 +776,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
 struct FileResult {
     diagnostics: Vec<Diagnostic>,
     fixes: usize,
+    unsaved: Option<Unsaved>,
 }
 
 fn cached_check(
@@ -666,6 +804,7 @@ fn cached_check(
     Some(FileResult {
         diagnostics,
         fixes: 0,
+        unsaved: None,
     })
 }
 
@@ -701,6 +840,7 @@ fn check_file(
         return Some(FileResult {
             diagnostics,
             fixes: 0,
+            unsaved: None,
         });
     }
     let bytes = match bytes {
@@ -711,21 +851,29 @@ fn check_file(
     let lang = Lang::detect(rel);
     let mut found = analyze(rel, &text, lang, plan);
     let mut fixes = 0;
+    let mut unsaved = None;
     let mut current = text;
     if fix {
         let edits: Vec<Fix> = found.iter().filter_map(|(_, _, f)| f.fix.clone()).collect();
         if !edits.is_empty()
             && let Some(updated) = apply_fixes(&current, edits)
         {
-            fixes = found.iter().filter(|(_, _, f)| f.fix.is_some()).count();
-            if crate::write::replace(path, &updated).is_ok() {
-                current = updated;
-                found = analyze(rel, &current, lang, plan);
+            match overwrite(path, &current, &updated) {
+                Ok(()) => {
+                    fixes = found.iter().filter(|(_, _, f)| f.fix.is_some()).count();
+                    current = updated;
+                    found = analyze(rel, &current, lang, plan);
+                }
+                Err(error) => unsaved = Some(Unsaved::new(path, error)),
             }
         }
     }
     diagnostics.extend(to_diagnostics(rel, &current, found));
-    Some(FileResult { diagnostics, fixes })
+    Some(FileResult {
+        diagnostics,
+        fixes,
+        unsaved,
+    })
 }
 
 pub(crate) fn to_diagnostics(
