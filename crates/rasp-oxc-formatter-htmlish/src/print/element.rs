@@ -25,6 +25,7 @@ use super::{
 use crate::{
     HtmlishFormatOptions,
     context::HtmlishFormatContext,
+    rules::TemplateExpressions,
     tree::{Display, Tree},
 };
 
@@ -324,6 +325,14 @@ fn force_break_children(t: &Tree<'_>, id: NodeId) -> bool {
             || item.display == Display::Table)
 }
 
+fn forces_break(t: &Tree<'_>, grandchild: NodeId) -> bool {
+    if t.rules().template_expressions == TemplateExpressions::Astro {
+        t.element(grandchild).is_some_and(|el| !el.name.is_empty())
+    } else {
+        !t.is_text(grandchild)
+    }
+}
+
 fn force_break_content(t: &Tree<'_>, id: NodeId) -> bool {
     let item = &t[id];
     if t.element(id).is_some()
@@ -331,7 +340,7 @@ fn force_break_content(t: &Tree<'_>, id: NodeId) -> bool {
             || t.tag(id) == "body"
             || t.children(id)
                 .filter(|&child| !t.is_icu(child))
-                .any(|child| t.children(child).any(|grandchild| !t.is_text(grandchild))))
+                .any(|child| t.children(child).any(|grandchild| forces_break(t, grandchild))))
     {
         return true;
     }
