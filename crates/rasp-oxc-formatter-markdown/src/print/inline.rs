@@ -292,6 +292,7 @@ pub fn collect_inlines<'a>(
         // After a kept line break, a line that would open a block at column 0 stays paragraph text
         // behind four spaces (indented code cannot interrupt a paragraph)
         if after_kept_break
+            && !f.context().behind_checkbox().get()
             && matches!(
                 child,
                 Inline::Text(_) | Inline::HtmlInline(_) | Inline::Liquid(_) | Inline::MathSpan(_)

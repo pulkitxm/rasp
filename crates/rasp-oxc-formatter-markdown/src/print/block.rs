@@ -456,14 +456,17 @@ pub fn write_block<'a>(
             python_block::write_python_block(p, f);
         }
         Block::Paragraph(p) => {
+            let after_checkbox = matches!(parent, Parent::ListItem { after_checkbox: true, .. });
             let parent = inline::InlineParent {
                 paragraph: true,
                 first_in_container: matches!(parent, Parent::Container { .. }) && index == 0,
                 first_in_document: front_matter_risk(parent, siblings, index, f),
-                after_checkbox: matches!(parent, Parent::ListItem { after_checkbox: true, .. }),
+                after_checkbox,
                 ..inline::InlineParent::default()
             };
+            f.context().behind_checkbox().set(after_checkbox);
             inline::write_inlines(&p.children, parent, f);
+            f.context().behind_checkbox().set(false);
         }
         Block::Heading(h) => write_heading(h, front_matter_risk(parent, siblings, index, f), f),
         Block::ThematicBreak(_) => write_thematic_break(index, parent, f),

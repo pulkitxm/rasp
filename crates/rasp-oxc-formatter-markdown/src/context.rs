@@ -45,6 +45,7 @@ pub struct MarkdownFormatContext<'a> {
     containers: RefCell<Vec<(usize, Container)>>,
     child_offset: Cell<usize>,
     outside_lines: &'a [(usize, usize)],
+    behind_checkbox: Cell<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -98,6 +99,7 @@ impl<'a> MarkdownFormatContext<'a> {
             containers: RefCell::new(Vec::new()),
             child_offset: Cell::new(0),
             outside_lines: &[],
+            behind_checkbox: Cell::new(false),
         }
     }
 
@@ -214,6 +216,10 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn child_offset(&self) -> &Cell<usize> {
         &self.child_offset
+    }
+
+    pub fn behind_checkbox(&self) -> &Cell<bool> {
+        &self.behind_checkbox
     }
 }
 
