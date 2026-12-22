@@ -177,7 +177,7 @@ fn follows_the_google_java_format_style_of_the_build() {
         ("set/build.gradle", palantir, false),
     ];
     let (_dir, root) = project(&[], "");
-    std::fs::create_dir(root.join("plain")).unwrap();
+    std::fs::create_dir_all(root.join("plain")).unwrap();
     std::fs::write(root.join("plain/App.java"), source).unwrap();
     for (build, text, _) in files {
         let build = root.join(build);
@@ -190,7 +190,13 @@ fn follows_the_google_java_format_style_of_the_build() {
         "[fmt.java]\nstyle = \"google\"\n",
     )
     .unwrap();
-    let output = rasp(&root, &["fmt", "."]);
+    let sources =
+        files.map(|(build, ..)| build.replace(build.rsplit('/').next().unwrap(), "App.java"));
+    let args: Vec<&str> = ["fmt", "plain/App.java"]
+        .into_iter()
+        .chain(sources.iter().map(String::as_str))
+        .collect();
+    let output = rasp(&root, &args);
     let set = rasp(&root.join("set"), &["fmt", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success() && set.status.success(), "{stderr}");

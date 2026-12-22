@@ -21,6 +21,7 @@ fn main() {
         reflow_long_strings: !style.contains("+skip-reflowing-long-strings"),
         format_javadoc: !style.contains("+skip-javadoc-formatting"),
     };
+    let settled = style.contains("+settled");
     let list = std::fs::read_to_string(list).unwrap_or_default();
     let files: Vec<&str> = list.lines().collect();
     let next = AtomicUsize::new(0);
@@ -32,7 +33,7 @@ fn main() {
             let worker = std::thread::Builder::new().stack_size(256 << 20);
             let run = || {
                 while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let line = compare(file, sources, expected, out, &options);
+                    let line = compare(file, [sources, expected, out], &options, settled);
                     report
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
@@ -51,12 +52,18 @@ fn main() {
     println!("report written: {}", written.is_ok());
 }
 
-fn compare(file: &str, sources: &str, expected: &str, out: &str, options: &Options) -> String {
+fn compare(
+    file: &str,
+    [sources, expected, out]: [&str; 3],
+    options: &Options,
+    settled: bool,
+) -> String {
     let Ok(source) = std::fs::read_to_string(Path::new(sources).join(file)) else {
         return format!("UNREADABLE {file}");
     };
     let expected = std::fs::read_to_string(Path::new(expected).join(file)).unwrap_or_default();
-    let formatted = std::panic::catch_unwind(|| format_once(&source, options));
+    let run = if settled { format } else { format_once };
+    let formatted = std::panic::catch_unwind(|| run(&source, options));
     let unchanged = source == expected;
     match formatted {
         Err(_) => format!("PANIC {file}"),

@@ -2,12 +2,6 @@
 
 Date: 2026-12-22
 
-| Part                     | State                                                     |
-| ------------------------ | --------------------------------------------------------- |
-| google-java-format       | done, used by `rasp fmt`, the download of the jar is gone |
-| checkstyle default rules | in work, `rasp lint` still runs the official tool         |
-| PMD quickstart rules     | started, `rasp lint` still runs the official tool         |
-
 The formatter is a port of google-java-format 2.0.0. The judge is the official
 `google-java-format-2.0.0-all-deps.jar` on OpenJDK 25.0.5.
 
@@ -92,38 +86,7 @@ are removed. `tests/java_format_parity.rs` compares rasp with the official tool 
 default options and with each of the five switches. Java lint still uses the official checkstyle
 and PMD.
 
-## Lint: checkstyle
-
-The rules of `google_checks.xml` are written from the public description of the rules and from the
-output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
-The comparison is the set of file, line, column and rule. Work in progress, not used by `rasp lint`.
-
-3,000 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included:
-
-- 73 rules report exactly the same places, 129,833 findings in total. The largest: LineLength
-  33,234, FileTabCharacter 18,328, MissingJavadocMethod 10,116, CustomImportOrder 7,978, NeedBraces
-  7,056, LeftCurlyEol 6,025, noTrailingWhitespace 4,836, LocalVariableName 3,418, ParenPad 3,128.
-- The others so far:
-
-| Rule                |    Same | Missing | Extra |
-| ------------------- | ------: | ------: | ----: |
-| Indentation         | 222,410 |      83 |   362 |
-| CommentsIndentation |       0 |     395 |     0 |
-
-`tests/checkstyle` holds 19 synthetic files with the findings of the official binary.
-
-One known difference: the official tool also reads `@SuppressWarnings` on the use of a type, such as
-`new @SuppressWarnings("all") A()`, and then drops every finding up to the end of the file. The
-language does not allow the annotation there, so rasp ignores it.
-
 ## Size
 
 A thin LTO build of rasp with the formatter is 109,086,544 bytes, the build of the main branch it
 starts from 108,519,696 bytes: 566,848 bytes more.
-
-## Next
-
-1. The other default rules of checkstyle, then the full corpus.
-2. The default rules of PMD: 122 rules, about half of them need the types of expressions. PMD
-   resolves classes from the JDK and from its own libraries, so rasp needs a table of their public
-   signatures: 6,290 classes, about 450 KB compressed.
