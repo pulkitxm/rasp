@@ -681,13 +681,19 @@ impl Reader {
     }
 
     fn class(&mut self) -> bool {
-        let length = self
-            .rest()
-            .iter()
-            .skip(1)
-            .take_while(|c| !ends_word(**c) && !matches!(c, ']' | '"' | '\'' | '$' | '`' | '\\'))
-            .count();
-        let closed = self.look(length + 1) == Some(']');
+        let negated = usize::from(matches!(self.look(1), Some('!' | '^')));
+        let plain = |c: &char| !ends_word(*c) && !matches!(c, ']' | '"' | '\'' | '$' | '`' | '\\');
+        let until = |from: usize| {
+            let rest = self.rest().iter().skip(from + 1);
+            let length = from + rest.take_while(|c| plain(c)).count();
+            (self.look(length + 1) == Some(']')).then_some(length)
+        };
+        let bracket = until(negated).filter(|length| *length == negated);
+        let length = bracket
+            .and_then(|length| until(length + 1))
+            .or_else(|| until(negated));
+        let closed = length.is_some();
+        let length = length.unwrap_or_default();
         self.at += if closed { length + 2 } else { 1 };
         closed
     }

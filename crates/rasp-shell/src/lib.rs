@@ -20,7 +20,8 @@ mod walk;
 use std::path::Path;
 
 pub use lint::{
-    CONFIG_NAMES, Config, Finding, Insertion, LintOptions, Replacement, Severity, decode, lint,
+    CONFIG_NAMES, Config, Finding, Insertion, LintOptions, Replacement, Severity, Source, decode,
+    lint,
 };
 pub use options::{Options, Style};
 pub use parser::Lang;

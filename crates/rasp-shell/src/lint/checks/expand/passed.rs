@@ -1,6 +1,7 @@
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{literal, part_literal};
 use super::command::leading_text;
+use super::flat::searched_text;
 use super::tool::{base, invoked};
 use super::{Lint, Severity, mark, word_span};
 use crate::ast::{Command, Word, WordPart};
@@ -80,7 +81,11 @@ fn passed(args: &[Word]) -> Option<usize> {
     args.iter()
         .enumerate()
         .skip(start + 1)
-        .skip_while(|(_, word)| leading_text(word).starts_with('-'))
+        .skip_while(|(_, word)| {
+            searched_text(word)
+                .trim_start_matches('\0')
+                .starts_with('-')
+        })
         .nth(nth)
         .map(|(at, _)| at)
 }

@@ -1,7 +1,7 @@
 use super::super::super::flow::plain;
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::is_name;
-use super::flat::{Unit, ends_in_class, flat, has_glob};
+use super::flat::{Unit, continued, ends_in_class, flat, has_glob};
 use super::{Lint, Severity, mark, word_span};
 use crate::ast::{CallExpr, Command, Word, WordPart};
 use crate::token::Token;
@@ -100,8 +100,9 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
             "This option is run as a command. Check for a line break or a missing command before it.",
         );
     }
-
-    if has_glob(name) {
+    let negated =
+        matches!(name.parts.first(), Some(WordPart::Glob(glob)) if glob.op == Token::GlobExcl);
+    if has_glob(name) && !negated {
         mark(
             lint,
             2211,
@@ -110,9 +111,19 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
             "The shell expands this pattern and runs the first file that matches.",
         );
     }
+    let bare = leads(lint.tree, id, call);
     if !ends_in_class(&units) {
-        last_letter(lint, name_id, name);
+        last_letter(lint, (name_id, name), bare);
     }
+}
+
+fn leads(tree: &Tree<'_>, id: Id, call: &CallExpr) -> bool {
+    let start = tree.span(id).0;
+    call.assigns.is_empty()
+        && !tree.parent(id).is_some_and(|stmt| {
+            tree.children(stmt)
+                .any(|id| matches!(tree.node(id), Node::Redirect(_)) && tree.span(id).0 < start)
+        })
 }
 
 pub(in super::super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
@@ -137,18 +148,39 @@ pub(in super::super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) 
         .into_iter()
         .flat_map(|stmt| tree.children(stmt))
         .filter(|id| matches!(tree.node(*id), Node::Redirect(_)))
-        .map(|id| tree.span(id))
+        .map(|id| (tree.span(id).0, continued(tree, tree.span(id).1)))
         .fold((start, stop), |all, next| {
             (all.0.min(next.0), all.1.max(next.1))
         })
 }
 
+fn empty(part: &WordPart) -> bool {
+    match part {
+        WordPart::Single(single) => single.value.is_empty(),
+        WordPart::Double(double) => double
+            .parts
+            .iter()
+            .all(|part| matches!(part, WordPart::Lit(lit) if lit.value.is_empty())),
+        _ => false,
+    }
+}
+
 fn last_char(word: &Word) -> Option<char> {
-    match word.parts.last()? {
-        WordPart::Lit(_) => match flat(word).last()? {
-            Unit::Char(c) | Unit::Escaped(c) => Some(*c),
-            _ => None,
-        },
+    let part = word.parts.iter().rfind(|part| !empty(part))?;
+    match part {
+        WordPart::Lit(_) => {
+            let units = flat(word);
+            let skipped = word
+                .parts
+                .iter()
+                .rev()
+                .take_while(|part| empty(part))
+                .count();
+            match units.get(..units.len() - skipped)?.last()? {
+                Unit::Char(c) | Unit::Escaped(c) => Some(*c),
+                _ => None,
+            }
+        }
         WordPart::Single(single) => single.value.chars().last(),
         WordPart::Double(double) => match double.parts.last()? {
             WordPart::Lit(lit) => lit.value.chars().last(),
@@ -178,11 +210,15 @@ fn whole_text(word: &Word) -> String {
     text
 }
 
-fn last_letter(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
+fn last_letter(lint: &mut Lint<'_, '_>, (id, word): (Id, &Word), bare: bool) {
     let Some(last) = last_char(word) else {
         return;
     };
+    let text = whole_text(word);
     if last == '/' {
+        if text == "[/" {
+            return;
+        }
         mark(
             lint,
             2287,
@@ -210,10 +246,9 @@ fn last_letter(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
             | '\\'
             | ' '
     );
-    let text = whole_text(word);
-    let plain = matches!(word.parts.as_slice(), [WordPart::Lit(_)]) && text == "["
+    let plain = matches!(word.parts.as_slice(), [WordPart::Lit(_)]) && bare && text == "["
         || matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value == "\\ ");
-    if odd && !plain && !matches!(text.as_str(), "." | "\\." | " ") {
+    if odd && !plain && !matches!(text.as_str(), "." | "\\." | " " | "[.") {
         mark(
             lint,
             2288,

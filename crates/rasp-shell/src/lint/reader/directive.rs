@@ -9,6 +9,7 @@ pub(super) struct Marks {
     found: bool,
     codes: Vec<Mark>,
     source: Option<String>,
+    folders: Vec<String>,
 }
 
 fn code(text: &str) -> Option<u16> {
@@ -72,11 +73,12 @@ impl Reader {
             self.all_space()?;
         }
         self.sources.extend(marks.source);
+        self.folders.extend(marks.folders);
         self.disable_everywhere(marks.codes);
         Ok(())
     }
 
-    pub(super) fn config(&mut self) -> Res<Option<String>> {
+    pub(super) fn config(&mut self) -> Res<(Option<String>, Vec<String>)> {
         let mut marks = Marks::default();
         self.config_space()?;
         while !self.done() {
@@ -84,7 +86,7 @@ impl Reader {
             self.config_space()?;
         }
         self.disable_everywhere(marks.codes);
-        Ok(marks.source)
+        Ok((marks.source, marks.folders))
     }
 
     fn config_space(&mut self) -> Res<()> {
@@ -144,7 +146,10 @@ impl Reader {
         }
         let sources = self.sources.len();
         self.sources.extend(marks.source);
+        let folders = self.folders.len();
+        self.folders.extend(marks.folders);
         let read = read(self);
+        self.folders.truncate(folders);
         self.sources.truncate(sources);
         let (start, stop) = (self.offset(start), self.offset(self.at));
         for (from, to) in marks.codes {
@@ -233,6 +238,7 @@ impl Reader {
                 }
             }
             "source" => _ = marks.source.get_or_insert(value),
+            "source-path" => marks.folders.push(value),
             _ => {}
         }
         Ok(())

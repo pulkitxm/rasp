@@ -361,6 +361,8 @@ impl Reader {
         }
         if self.peek() == Some('$') {
             self.note_at(1086, self.at);
+            self.repairs.force();
+            self.fill(self.at, self.at + 1, ' ');
             self.at += 1;
         }
         if !self.peek().is_some_and(is_name_start) {
@@ -475,7 +477,8 @@ impl Reader {
             if self.sees_directive() {
                 self.note_at(1124, self.at);
             }
-            if !matches!(self.peek(), Some('(')) && self.peek().is_some_and(ends_word) {
+            let opens = self.look(usize::from(matches!(self.peek(), Some('<' | '>'))));
+            if opens != Some('(') && self.peek().is_some_and(ends_word) {
                 return Err(self.fail());
             }
             let start = self.at;

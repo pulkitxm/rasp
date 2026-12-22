@@ -465,7 +465,9 @@ impl Reader {
     fn unexpected_after_test(&mut self) {
         let start = self.at;
         if self.peek() == Some('{') {
-            self.note_at(1083, start);
+            if !self.sees("{}") {
+                self.note_at(1083, start);
+            }
             self.note_at(1140, start);
         } else if self.peek() == Some('}') {
             self.note_at(1083, start);
@@ -715,7 +717,7 @@ impl Reader {
         if !self.eat("(") {
             return false;
         }
-        _ = self.eat_while(is_space);
+        _ = self.space();
         _ = self.comment();
         if self.eat(")") {
             return true;
@@ -762,7 +764,7 @@ impl Reader {
         }
         let owner: String = self.slice(start, name).iter().collect();
         for (start, stop) in subscripts {
-            self.key(&owner, start, stop)?;
+            self.key(&owner, start, stop);
         }
         let value = self.at;
         let blank = if self.sees("\\\n") { 2 } else { 0 };
@@ -898,7 +900,7 @@ impl Reader {
                 if self.nested > 0 {
                     self.mask_with(start + 1, close - 1, '0');
                 } else {
-                    self.key(owner, start + 1, close - 1)?;
+                    self.key(owner, start + 1, close - 1);
                 }
                 if self.peek() == Some('(') {
                     return self.nested_array();

@@ -2,7 +2,7 @@ use super::super::super::flow::plain;
 use super::super::super::tree::Id;
 use super::super::super::words::literal;
 use super::super::status::takes_globs_literally;
-use super::flat::has_glob;
+use super::flat::{Unit, flat, has_glob};
 use super::tool::utility;
 use super::{Lint, Severity, mark};
 use crate::ast::{Command, Word, WordPart};
@@ -30,7 +30,7 @@ fn unset(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
         return;
     }
     for (word_id, word) in lint.tree.words(id).skip(skip + 1) {
-        if has_glob(word) {
+        if has_glob(word) || indexed(word) {
             mark(
                 lint,
                 2184,
@@ -40,6 +40,11 @@ fn unset(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
             );
         }
     }
+}
+
+fn indexed(word: &Word) -> bool {
+    let units = flat(word);
+    units.last() == Some(&Unit::Escaped(']')) && units.contains(&Unit::Char('['))
 }
 
 fn starts_with_glob(word: &Word) -> bool {

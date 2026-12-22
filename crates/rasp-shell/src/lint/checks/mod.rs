@@ -18,6 +18,7 @@ mod pipes;
 mod posix;
 mod printed;
 mod quoting;
+mod rare;
 mod reach;
 mod redirects;
 mod search;
@@ -40,6 +41,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     arguments::run(lint);
     masked::run(lint);
     quoting::run(lint);
+    rare::run(lint);
     reach::run(lint);
     variables::run(lint);
     commands::run(lint);

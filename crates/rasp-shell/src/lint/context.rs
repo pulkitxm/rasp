@@ -32,6 +32,7 @@ pub(super) fn context(tree: &Tree<'_>, shell: Shell, id: Id) -> Context {
                         return Context::Argument;
                     }
                     Some(Node::Assign(assign)) if assign.naked => {}
+                    Some(Node::Elem(elem)) if elem.value.is_none() => {}
                     _ => return Context::Quoted,
                 }
             }

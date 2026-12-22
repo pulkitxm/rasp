@@ -38,6 +38,12 @@ pub(super) struct Reading {
     pub(super) backquotes: Vec<(usize, usize, bool)>,
     pub(super) shebang: Option<Shebang>,
     pub(super) repairs: Repairs,
+    pub(super) wanted: HashMap<usize, Wanted>,
+}
+
+pub(super) struct Wanted {
+    pub(super) path: String,
+    pub(super) folders: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -78,11 +84,14 @@ struct Reader {
     broken_key: Option<Fail>,
     expansions: HashMap<usize, usize>,
     sources: Vec<String>,
+    folders: Vec<String>,
+    wanted: HashMap<usize, Wanted>,
     repairs: Repairs,
     config: bool,
 }
 
 pub(super) struct Settings {
+    pub(super) folders: Vec<String>,
     pub(super) directives: Directives,
     pub(super) source: Option<String>,
     pub(super) notes: Vec<Raw>,
@@ -92,9 +101,10 @@ pub(super) fn settings(text: &str) -> Settings {
     let mut reader = Reader::new(text);
     reader.config = true;
     match reader.config() {
-        Ok(source) => Settings {
+        Ok((source, folders)) => Settings {
             directives: reader.directives,
             source,
+            folders,
             notes: reader.notes,
         },
         Err(fail) => {
@@ -103,15 +113,17 @@ pub(super) fn settings(text: &str) -> Settings {
             Settings {
                 directives: Directives::default(),
                 source: None,
+                folders: Vec::new(),
                 notes: reader.notes,
             }
         }
     }
 }
 
-pub(super) fn read(text: &str, source: Option<&str>) -> Reading {
+pub(super) fn read(text: &str, source: Option<String>, folders: Vec<String>) -> Reading {
     let mut reader = Reader::new(text);
-    reader.sources.extend(source.map(str::to_owned));
+    reader.sources.extend(source);
+    reader.folders = folders;
     reader.visible_nulls(text);
     let end = reader.file();
     reader.directives.annotated.sort_unstable();
@@ -122,6 +134,7 @@ pub(super) fn read(text: &str, source: Option<&str>) -> Reading {
         backquotes: reader.backquotes,
         shebang: reader.shebang,
         repairs: reader.repairs,
+        wanted: reader.wanted,
     }
 }
 
@@ -196,6 +209,8 @@ impl Reader {
             broken_key: None,
             expansions: HashMap::new(),
             sources: Vec::new(),
+            folders: Vec::new(),
+            wanted: HashMap::new(),
             repairs: Repairs::default(),
             config: false,
         }
@@ -360,10 +375,8 @@ impl Reader {
     fn file(&mut self) -> End {
         self.first_line();
         let end = self.whole_script();
-        match self.broken_key.filter(|_| end != End::Broken) {
-            Some(fail) => self.broken(fail),
-            None => end,
-        }
+        let fail = self.broken_key.filter(|_| end != End::Broken);
+        fail.map_or(end, |fail| self.broken(fail))
     }
 
     fn whole_script(&mut self) -> End {

@@ -155,14 +155,14 @@ impl Reader {
         }
     }
 
-    pub(super) fn key(&mut self, name: &str, start: usize, stop: usize) -> Res<()> {
+    pub(super) fn key(&mut self, name: &str, start: usize, stop: usize) {
         if self.maps.contains(name) {
             if !self.is_sum(Word { start, stop }) {
                 self.repairs.force();
                 self.mask_bare(start, stop);
                 self.mask(start, stop, |c| c == '\n');
             }
-            return Ok(());
+            return;
         }
         let after = std::mem::replace(&mut self.at, start);
         let gap = self.rest().iter().take_while(|c| c.is_whitespace()).count();
@@ -180,22 +180,16 @@ impl Reader {
                     ..fail
                 };
                 self.broken_key = self.broken_key.or(Some(fail));
-                Ok(())
             }
             Ok(read) if read < stop => {
                 self.repairs.force();
                 self.blank(read, stop);
-                Ok(())
             }
             Err(_) if !matches!(self.slice(start, stop), ['*' | '@' | '-']) => {
                 self.repairs.force();
                 self.mask_with(start, stop, MASK);
-                Ok(())
             }
-            _ => {
-                self.mask_index(start, stop);
-                Ok(())
-            }
+            _ => self.mask_index(start, stop),
         }
     }
 

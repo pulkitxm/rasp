@@ -7,6 +7,7 @@ use crate::ast::{ArithmExpr, Command, SglQuoted, WordPart};
 use crate::lint::depth::Depths;
 use crate::lint::directive::Directives;
 use crate::lint::fix::Edit;
+use crate::lint::sourced::Library;
 use crate::parser::{self, Lang};
 use crate::walk::Node;
 
@@ -88,7 +89,8 @@ fn evaluated(lint: &mut Lint<'_, '_>, id: Id) {
     else {
         return;
     };
-    let inner = Tree::new(&text, &file);
+    let library = Library::default();
+    let inner = Tree::new(&text, &file, &library);
     let depths = Depths::new(&inner, &Directives::default());
     let above = lint.depth(id);
     for id in 0..inner.len() {

@@ -338,6 +338,11 @@ impl Reader {
     }
 
     fn unnamed(&mut self) {
+        let start = self.at;
+        while self.sees("\\\n") {
+            self.fill(self.at, self.at + 2, '_');
+            self.at += 2;
+        }
         let fine = |c: char| c.is_ascii_alphanumeric() || "_!#-?*@%+/:=$}\"'`".contains(c);
         if self.peek().is_none_or(fine) || self.sees("\\$") {
             return;
@@ -348,7 +353,7 @@ impl Reader {
         {
             stop += if c == '\\' { 2 } else { 1 };
         }
-        self.note(2296, self.at, stop);
+        self.note(2296, start, stop);
     }
 
     fn parameter(&mut self) -> Res<()> {
@@ -363,6 +368,10 @@ impl Reader {
             }
             match c {
                 '}' => {
+                    if let Some(index) = open.first().filter(|index| **index > start + 1) {
+                        self.fill(index - 1, *index, '%');
+                        self.mask_with(*index, self.at, '_');
+                    }
                     self.at += 1;
                     return Ok(());
                 }

@@ -3,6 +3,7 @@ use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
 use super::array::{Braces, brace_parts, every_element};
 use super::bracket::{Operand, operands};
+use super::flat::{assigned_text, named_argument};
 use super::{Lint, Severity, mark};
 use crate::ast::{Command, SubstForm, TestExpr, Word, WordPart};
 use crate::token::Token;
@@ -115,7 +116,7 @@ fn between(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
         };
         let expansions =
             matches!((before, after), ([a], [b]) if is_expansion(a) && is_expansion(b));
-        if !expansions && plain_text(text) && holds_words(tree, id) {
+        if !expansions && plain_text(text, tree.text(middle.span)) && holds_words(tree, id) {
             lint.span(
                 2140,
                 Severity::Warning,
@@ -140,13 +141,26 @@ fn unquoted(lint: &mut Lint<'_, '_>, id: Id) {
     );
 }
 
-fn plain_text(text: &str) -> bool {
+fn plain_text(text: &str, source: &str) -> bool {
     !matches!(text, "=" | ":" | "/")
-        && !text.contains(['*', '?', '['])
-        && !text
-            .split('{')
-            .skip(1)
-            .any(|rest| rest.find('}').is_some_and(|end| end > 0))
+        && !text.contains(['*', '?'])
+        && (single(source) || !splits_text(text))
+}
+
+fn single(text: &str) -> bool {
+    text.chars().nth(1).is_none()
+}
+
+fn splits_text(text: &str) -> bool {
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => _ = chars.next(),
+            '+' | '!' | '@' | '[' | '{' | '}' | '“' | '”' | '‘' | '’' => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn holds_words(tree: &Tree<'_>, id: Id) -> bool {
@@ -176,15 +190,16 @@ pub(super) fn holds_array(tree: &Tree<'_>, word: &Word) -> bool {
 }
 
 fn joined(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
+    let tree = lint.tree;
     let size: usize = word
         .parts
         .iter()
         .map(|part| double(part).map_or(1, <[WordPart]>::len))
         .sum();
+    let size = size + usize::from(tree.parent(id).is_some_and(|id| named_argument(tree, id)));
     if size < 2 || !holds_array(lint.tree, word) {
         return;
     }
-    let tree = lint.tree;
     let braces = brace_parts(word);
     let Some(first) = tree
         .children(id)
@@ -222,7 +237,7 @@ fn assigned(lint: &mut Lint<'_, '_>, id: Id) {
         return;
     };
     match tree.node(parent) {
-        Node::Assign(assign) if assign.name.is_some() => mark(
+        Node::Assign(assign) if assigned_text(tree, assign, parent) => mark(
             lint,
             2124,
             Severity::Warning,
