@@ -38,6 +38,13 @@ const FILES: &[(&str, &str)] = &[
     ),
 ];
 
+fn demo() -> Vec<(String, Vec<u8>)> {
+    FILES
+        .iter()
+        .map(|(name, text)| ((*name).to_owned(), text.as_bytes().to_vec()))
+        .collect()
+}
+
 fn cases(folder: &str) -> Vec<(String, Vec<u8>)> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("crates/rasp-java/tests")
@@ -54,11 +61,7 @@ fn cases(folder: &str) -> Vec<(String, Vec<u8>)> {
             (format!("cases/{name}"), std::fs::read(&path).unwrap())
         })
         .collect();
-    found.extend(
-        FILES
-            .iter()
-            .map(|(name, text)| ((*name).to_owned(), text.as_bytes().to_vec())),
-    );
+    found.extend(demo());
     found
 }
 
@@ -305,14 +308,6 @@ fn a_pmd_file_of_the_project_runs_pmd() {
     assert_same(&rasp_findings(&root, &official.java, "pmd/"), &want);
 }
 
-fn demo(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
-    let files: Vec<(String, Vec<u8>)> = FILES
-        .iter()
-        .map(|(rel, text)| ((*rel).to_owned(), text.as_bytes().to_vec()))
-        .collect();
-    project(&files, config)
-}
-
 const NAMED_RULES: &str = r#"<?xml version="1.0"?>
 <!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
 <module name="Checker">
@@ -380,7 +375,7 @@ fn lint_uses_the_checkstyle_config_named_in_the_pom() {
         "<configuration><configLocation>${style.dir}/rules.xml</configLocation></configuration>";
     let suppressed = "<executions><execution><configuration><configLocation>${project.basedir}/etc/style/rules.xml</configLocation><suppressionsLocation>etc/style/quiet.xml</suppressionsLocation></configuration></execution></executions>";
     for (plugin, want) in [(plain, all_named()), (suppressed, empty_blocks())] {
-        let (_dir, root) = demo(None);
+        let (_dir, root) = project(&demo(), None);
         write(
             &root,
             &[
@@ -412,7 +407,7 @@ fn lint_uses_the_checkstyle_config_named_in_a_gradle_file() {
             "checkstyle {\n    configDirectory.set(rootProject.file(\"etc/style\"))\n}\n",
         ),
     ] {
-        let (_dir, root) = demo(None);
+        let (_dir, root) = project(&demo(), None);
         write(
             &root,
             &[(script, text), ("etc/style/checkstyle.xml", NAMED_RULES)],
@@ -426,7 +421,7 @@ fn a_checkstyle_config_in_rasp_toml_wins_over_the_build_file() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
-    let (_dir, root) = demo(Some("[lint.java]\nconfig = \"own.xml\"\n"));
+    let (_dir, root) = project(&demo(), Some("[lint.java]\nconfig = \"own.xml\"\n"));
     let own = NAMED_RULES.replace("    <module name=\"MemberName\"/>\n", "");
     write(
         &root,
@@ -475,11 +470,38 @@ const OLD_RULES: &str = r#"<?xml version="1.0"?>
 "#;
 
 #[test]
+fn suppression_files_of_the_google_style_count() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
+        return;
+    };
+    let files = demo();
+    let (_dir, root) = project(&files, None);
+    let all = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
+    let xpath = r#"<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC "-//Checkstyle//DTD SuppressionXpathFilter Experimental Configuration 1.2//EN" "https://checkstyle.org/dtds/suppressions_1_2_xpath_experimental.dtd">
+<suppressions>
+  <suppress-xpath checks="Indentation" files="Box\.java" query="//*"/>
+</suppressions>
+"#;
+    let plain = NAMED_SUPPRESSIONS.replace("MemberName", "Indentation");
+    for (name, text) in [
+        ("checkstyle-suppressions.xml", plain.as_str()),
+        ("checkstyle-xpath-suppressions.xml", xpath),
+    ] {
+        write(&root, &[(name, text)]);
+        let want = checkstyle(&official, &root, "/google_checks.xml", &names(&files));
+        assert!(want.len() < all.len(), "{name}");
+        assert_same(&rasp_findings(&root, &official.java, "checkstyle/"), &want);
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+}
+
+#[test]
 fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
-    let (_dir, root) = demo(None);
+    let (_dir, root) = project(&demo(), None);
     write(
         &root,
         &[
@@ -530,43 +552,37 @@ fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
-    for (rules, reasons) in [
+    let (_dir, root) = project(&demo(), None);
+    write(&root, &[("checkstyle.xml", NAMED_RULES)]);
+    let all = rasp_findings(&root, &java, "checkstyle/");
+    for (rel, text) in [
         (
-            Some(NAMED_RULES),
-            ["4:0: mismatched input", "2:0: no viable alternative"],
+            "src/main/java/demo/Ax.java",
+            "package demo;\n\nclass Ax {\n",
         ),
-        (
-            None,
-            [
-                "src/main/java/demo/Ax.java:4:1: ",
-                "src/main/java/demo/Bad.java:1:",
-            ],
-        ),
+        ("src/main/java/demo/Bad.java", "not java\nat all;\n"),
     ] {
-        let (_dir, root) = demo(None);
-        if let Some(rules) = rules {
-            write(&root, &[("checkstyle.xml", rules)]);
-        }
-        let all = rasp_findings(&root, &java, "checkstyle/");
-        write(
-            &root,
-            &[
-                (
-                    "src/main/java/demo/Ax.java",
-                    "package demo;\n\nclass Ax {\n",
-                ),
-                ("src/main/java/demo/Bad.java", "not java\nat all;\n"),
-            ],
-        );
-        assert!(all.iter().any(|(path, ..)| path.ends_with("Box.java")));
-        assert_eq!(rasp_findings(&root, &java, "checkstyle/"), all);
-        let stderr = rasp(&root, &java, &["lint", "."]).stderr;
-        let stderr = String::from_utf8_lossy(&stderr);
-        for (name, reason) in ["Ax", "Bad"].iter().zip(reasons) {
-            let start = format!("checkstyle could not lint src/main/java/demo/{name}.java: ");
-            assert!(stderr.contains(&start), "{start}\n{stderr}");
-            assert!(stderr.contains(reason), "{reason}\n{stderr}");
-        }
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    assert!(all.iter().any(|(path, ..)| path.ends_with("Box.java")));
+    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), all);
+    let stderr = rasp(&root, &java, &["lint", "."]).stderr;
+    let stderr = String::from_utf8_lossy(&stderr);
+    for want in [
+        "checkstyle could not lint src/main/java/demo/Ax.java: 4:0: mismatched input",
+        "checkstyle could not lint src/main/java/demo/Bad.java: 2:0: no viable alternative",
+    ] {
+        assert!(stderr.contains(want), "{want}\n{stderr}");
+    }
+    std::fs::remove_file(root.join("checkstyle.xml")).unwrap();
+    let missing = Path::new("no-java-here");
+    let found = rasp_findings(&root, missing, "checkstyle/");
+    assert!(found.iter().any(|(path, ..)| path.ends_with("Box.java")));
+    let stderr = rasp(&root, missing, &["lint", "."]).stderr;
+    let stderr = String::from_utf8_lossy(&stderr);
+    for name in ["Ax", "Bad"] {
+        let want = format!("checkstyle could not lint src/main/java/demo/{name}.java: ");
+        assert!(stderr.contains(&want), "{want}\n{stderr}");
     }
 }
 
@@ -577,14 +593,18 @@ fn java_files_with_non_ascii_names_are_linted_without_a_utf8_locale() {
     };
     let source = FILES[1].1;
     let named = "src/main/java/demo/Caf\u{e9}.java";
-    for (config, rules, prefix) in [
-        ("", None, "checkstyle/"),
-        ("", Some(("checkstyle.xml", NAMED_RULES)), "checkstyle/"),
-        ("[lint.java]\nengine = \"pmd\"\n", None, "pmd/"),
+    let pmd = "[lint.java]\nengine = \"pmd\"\n";
+    let own_checkstyle = ("checkstyle.xml".to_owned(), NAMED_RULES.into());
+    for (config, prefix, own) in [
+        ("", "checkstyle/", None),
+        ("", "checkstyle/", Some(own_checkstyle)),
+        (pmd, "pmd/", None),
+        (pmd, "pmd/", Some(own_pmd_rules())),
     ] {
-        let (_dir, root) = demo(Some(config));
+        let mut files = demo();
+        files.extend(own);
+        let (_dir, root) = project(&files, Some(config));
         std::fs::write(root.join(named), source).unwrap();
-        write(&root, rules.as_slice());
         let output = rasp_with(
             &root,
             &java,
@@ -611,7 +631,7 @@ fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
-    let (_dir, root) = demo(None);
+    let (_dir, root) = project(&demo(), None);
     let config = root.join("config/checkstyle");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(

@@ -27,6 +27,17 @@ pub(crate) struct Prepared {
     _dir: Option<tempfile::TempDir>,
 }
 
+impl Prepared {
+    pub(crate) fn plain(config: String) -> Self {
+        Self {
+            source: PathBuf::from(&config),
+            config,
+            properties: Vec::new(),
+            _dir: None,
+        }
+    }
+}
+
 pub(crate) fn declared(root: &Path) -> Option<Declared> {
     maven(root).or_else(|| gradle(root))
 }

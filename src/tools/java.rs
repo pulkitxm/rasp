@@ -6,7 +6,7 @@ use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::checkstyle_compat::{self, LeftOut};
-use super::checkstyle_config::{self, Declared, Prepared};
+use super::checkstyle_config::{self, Prepared};
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::tool_key::Key;
@@ -272,48 +272,87 @@ static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
         .expect("valid checkstyle pattern")
 });
 
-fn own_rules(root: &Path, options: &JavaLint) -> Option<Declared> {
-    let candidates: &[&str] = match options.engine {
-        Engine::Checkstyle => &["checkstyle.xml", "config/checkstyle/checkstyle.xml"],
-        Engine::Pmd => &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
-    };
-    let plain = |path: PathBuf| Declared {
-        config: path.to_string_lossy().into_owned(),
-        ..Declared::default()
+const GOOGLE: &str = "/google_checks.xml";
+
+const GOOGLE_SUPPRESSIONS: [&str; 2] = [
+    "checkstyle-suppressions.xml",
+    "checkstyle-xpath-suppressions.xml",
+];
+
+const QUICKSTART: &str = "rulesets/java/quickstart.xml";
+
+fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
+    let engine = options.engine;
+    let (candidates, fallback): (&[&str], &str) = match engine {
+        Engine::Checkstyle => (
+            &["checkstyle.xml", "config/checkstyle/checkstyle.xml"],
+            GOOGLE,
+        ),
+        Engine::Pmd => (
+            &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
+            QUICKSTART,
+        ),
     };
     if let Some(path) = &options.config {
-        return Some(plain(root.join(path)));
+        let config = root.join(path).to_string_lossy().into_owned();
+        return Ok(Prepared::plain(config));
     }
-    let declared = match options.engine {
-        Engine::Checkstyle => checkstyle_config::declared(root),
-        Engine::Pmd => None,
-    };
-    if let Some(declared) = declared {
-        return (declared.config != "/google_checks.xml").then_some(declared);
+    if matches!(engine, Engine::Checkstyle)
+        && let Some(declared) = checkstyle_config::declared(root)
+    {
+        return declared.prepare();
     }
-    candidates
+    let config = candidates
         .iter()
         .map(|name| root.join(name))
         .find(|path| path.is_file())
-        .map(plain)
+        .map_or_else(
+            || fallback.to_owned(),
+            |path| path.to_string_lossy().into_owned(),
+        );
+    Ok(Prepared::plain(config))
+}
+
+fn google_suppressions(root: &Path) -> Option<&'static str> {
+    GOOGLE_SUPPRESSIONS
+        .into_iter()
+        .find(|name| root.join(name).is_file())
+}
+
+fn is_built_in(root: &Path, engine: Engine, rules: &Prepared) -> bool {
+    match engine {
+        Engine::Checkstyle => {
+            rules.config == GOOGLE
+                && rules.properties.is_empty()
+                && google_suppressions(root).is_none()
+        }
+        Engine::Pmd => rules.config == QUICKSTART,
+    }
+}
+
+fn note(root: &Path, engine: Engine, rules: &Prepared) {
+    let name = if rules.config == GOOGLE {
+        google_suppressions(root).unwrap_or(GOOGLE).to_owned()
+    } else {
+        crate::engine::relative(root, &rules.source)
+    };
+    let text = std::fs::read_to_string(&rules.source).unwrap_or_default();
+    super::java_rules::note(engine, &name, &text);
 }
 
 pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
-    own_rules(root, options).is_some()
+    rules(root, options).map_or(true, |rules| !is_built_in(root, options.engine, &rules))
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
-    let Some(rules) = own_rules(root, options) else {
+    let rules = rules(root, options)?;
+    if is_built_in(root, options.engine, &rules) {
         return built_in(root, files, options.engine);
-    };
+    }
     if super::kotlin::java().is_none() {
         return Ok(Linted::default());
     }
-    if let Ok(text) = std::fs::read_to_string(&rules.config) {
-        let name = crate::engine::relative(root, Path::new(&rules.config));
-        super::java_rules::note(options.engine, &name, &text);
-    }
-    let rules = rules.prepare()?;
+    note(root, options.engine, &rules);
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
         .map(|chunk| {
