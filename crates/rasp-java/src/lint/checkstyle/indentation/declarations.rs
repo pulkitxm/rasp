@@ -220,6 +220,12 @@ impl Checker<'_, '_> {
             skip.extend(self.switch_ends(*id));
         }
         let mut skip = merged(skip);
+        if let Some(open) = self
+            .token_in(start, end, TokenKind::LeftParen)
+            .filter(|open| self.is_first(*open))
+        {
+            skip.insert(0, (open, open + 1));
+        }
         if let Some(close) = self
             .file
             .previous(end)
@@ -384,7 +390,11 @@ impl Checker<'_, '_> {
         let close = open.and_then(|open| self.matching(open, end));
         let header = close.unwrap_or(end);
         let tokens = self.wrap_tokens(id, method.modifiers, header);
-        self.wrapped_tokens(base, &tokens, &self.brace_marks(from, header), WRAP);
+        let mut skip = self.brace_marks(from, header);
+        if !method.constructor {
+            skip.extend(open.map(|open| (open, open + 1)));
+        }
+        self.wrapped_tokens(base, &tokens, &merged(skip), WRAP);
         if let (Some(open), Some(close), Some(_)) = (open, close, method.body) {
             self.close_paren(open, close, levels);
         }

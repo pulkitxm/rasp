@@ -150,15 +150,22 @@ impl<'a, 's> Checker<'a, 's> {
             package,
             imports,
             types,
-            module,
+            ..
         } = self.file.data(self.file.root)
         else {
             return;
         };
         for id in package.iter().chain(imports) {
-            self.top_line(*id);
+            if !matches!(
+                self.file.data(*id),
+                Data::Import {
+                    is_static: true,
+                    ..
+                }
+            ) {
+                self.top_line(*id);
+            }
         }
-        _ = module;
         let types: Vec<Id> = types.clone();
         self.members(&types, &Levels::one(0));
         self.tasks.reverse();
@@ -351,6 +358,7 @@ impl<'a, 's> Checker<'a, 's> {
     }
 
     pub fn close_paren(&mut self, open: u32, close: u32, levels: &Levels) {
+        self.exact_first(open, levels);
         if self.is_first(close) {
             let levels = levels.clone().with(self.column(open) + 1);
             self.exact(close, &levels);

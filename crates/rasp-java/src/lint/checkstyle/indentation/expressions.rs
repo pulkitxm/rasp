@@ -453,6 +453,7 @@ impl Checker<'_, '_> {
         if let Some(enclosing) = enclosing {
             self.nested(*enclosing, parent, Place::Plain);
         }
+        self.at_least(self.start(*ty), levels.min());
         for token in self.first_tokens(self.start(*ty), self.end(*ty)) {
             self.at_least(token.start, levels.min());
         }
@@ -557,8 +558,9 @@ impl Checker<'_, '_> {
                 self.nested(*dimension, &inner, Place::Plain);
             }
         }
-        if ty.is_some() {
+        if let Some(ty) = ty {
             self.at_least(start, parent.levels.min());
+            self.at_least(self.start(*ty), self.line_column(start));
         }
         let (Some(items), Some(open)) = (initializers, self.array_open(id)) else {
             return;

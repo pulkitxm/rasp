@@ -363,6 +363,11 @@ impl Checker<'_, '_> {
                 catches,
                 finally,
             } => {
+                if let Some(first) = resources.first()
+                    && let Some(open) = self.file.previous(self.start(*first))
+                {
+                    self.at_least(open.start, levels.min());
+                }
                 for id in resources {
                     self.resource(*id, levels);
                 }
