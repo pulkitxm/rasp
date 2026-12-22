@@ -16,9 +16,9 @@
 
 mod context;
 mod format;
-mod verbatim_lines;
 mod options;
 mod print;
+mod verbatim_lines;
 
 pub use crate::{
     context::MarkdownFormatContext,
