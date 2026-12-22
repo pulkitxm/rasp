@@ -7,6 +7,7 @@ use super::words::arguments;
 use super::{Lint, Severity};
 use crate::ast::{CaseClause, Command, Stmt, WordPart};
 use crate::lint::flow::plain;
+use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{is_name, literal, param_name};
 use crate::token::Token;
@@ -72,6 +73,7 @@ struct Status<'t, 'a> {
     first: HashMap<&'a str, Option<Point>>,
     early: Vec<Early<'a>>,
     tree: &'t Tree<'a>,
+    keeps_last: bool,
     graph: Graph,
     at: Point,
     scope: Scope,
@@ -97,6 +99,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         first: defined.map(|name| (name.value.as_str(), None)).collect(),
         early: Vec::new(),
         tree: lint.tree,
+        keeps_last: lint.shell == Shell::Ksh,
         graph: Graph::new(),
         at: 0,
         scope: Scope {
@@ -419,8 +422,13 @@ impl<'a> Status<'_, 'a> {
             }
             Command::Binary(cmd) => {
                 if !matches!(cmd.op, Token::AndAnd | Token::OrOr) {
+                    let last = children.last().copied().filter(|_| self.keeps_last);
                     for id in children {
-                        self.forked(id, status.clone());
+                        if Some(id) == last {
+                            drop(self.visit(id, status.clone()));
+                        } else {
+                            self.forked(id, status.clone());
+                        }
                     }
                     return Origin::other();
                 }

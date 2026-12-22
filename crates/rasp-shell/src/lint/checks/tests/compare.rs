@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::cond::{
-    Cond, FILE_OPS, NUMERIC_OPS, Op, Operand, Piece, Test, UNARY_OPS, bracket_end, constant,
-    is_brace, is_glob, is_known_binary, only_part, pieces, source, tests,
+    Cond, FILE_OPS, NUMERIC_OPS, Op, Operand, Piece, Test, UNARY_OPS, chunk, constant, is_brace,
+    is_glob, is_known_binary, only_part, pieces, source, tests,
 };
 use super::names::assigned;
 use super::{Lint, Severity};
@@ -84,6 +84,7 @@ fn check(lint: &mut Lint<'_, '_>, names: &HashSet<String>, double: bool, cond: &
         }
         Cond::Not(start, x) => {
             if !double
+                && lint.shell == Shell::Bash
                 && let Cond::Unary(op, _) = x.as_ref()
                 && matches!(op.text.as_str(), "-a" | "-o")
             {
@@ -151,27 +152,9 @@ fn missing_spaces(tree: &Tree<'_>, x: Operand<'_>) -> Option<(usize, usize)> {
                 .is_some_and(|text| text.contains('='))
                 .then_some(span);
         }
-        chunk_with_equals(tree.src.get(span.0..span.1)?)
+        chunk(tree.src.get(span.0..span.1)?, |text| text.contains('='))
             .map(|(start, stop)| (span.0 + start, span.0 + stop))
     })
-}
-
-fn chunk_with_equals(text: &str) -> Option<(usize, usize)> {
-    let mut at = 0;
-    while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
-        let len = rest
-            .find(['!', '@', '{', '}', '[', '*', '?', '+'])
-            .unwrap_or(rest.len());
-        if rest.get(..len)?.contains('=') {
-            return Some((at, at + len));
-        }
-        let more = rest.get(len..)?;
-        at += len
-            + bracket_end(more)
-                .filter(|_| more.starts_with('['))
-                .unwrap_or(1);
-    }
-    None
 }
 
 fn brace(lint: &mut Lint<'_, '_>, double: bool, x: Operand<'_>) {
@@ -375,6 +358,9 @@ fn decimal(word: &Word) -> bool {
 }
 
 fn report_decimals(lint: &mut Lint<'_, '_>, x: Operand<'_>, y: Operand<'_>) {
+    if lint.shell == Shell::Ksh {
+        return;
+    }
     for side in [x, y] {
         if decimal(side.word) {
             lint.at(
@@ -391,7 +377,9 @@ fn order(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: Oper
     if !matches!(op.text.as_str(), "<" | ">" | "<=" | ">=") {
         return;
     }
-    if count(x.word) || count(y.word) {
+    let portable = lint.shell == Shell::Sh && !double;
+    let known = !portable || matches!(op.text.as_str(), "<" | ">");
+    if known && (op.number || count(x.word) || count(y.word)) {
         lint.span(
             2071,
             Severity::Error,
@@ -401,7 +389,7 @@ fn order(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: Oper
         return;
     }
     report_decimals(lint, x, y);
-    if matches!(op.raw.as_str(), "<" | ">") && !double {
+    if matches!(op.raw.as_str(), "<" | ">") && !double && !portable {
         lint.span(
             2073,
             Severity::Error,
@@ -503,7 +491,7 @@ fn equality(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: O
     if text == "=~" {
         if double {
             regex(lint, y);
-        } else {
+        } else if matches!(lint.shell, Shell::Bash | Shell::Ksh) {
             lint.span(
                 2074,
                 Severity::Error,
@@ -627,7 +615,7 @@ fn binary_globs(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, 
     }
     if NUMERIC_OPS.contains(&text) {
         for side in [x, y] {
-            if !double && is_glob(side.word) {
+            if !double && lint.shell != Shell::Ksh && is_glob(side.word) {
                 lint.at(
                     2255,
                     Severity::Error,
