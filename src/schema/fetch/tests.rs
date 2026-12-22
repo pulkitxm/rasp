@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use super::{Silent, Timeouts, download_agent, download_with, pem};
+use super::{Silent, Timeouts, download_agent, download_with};
 
 const FAST: Timeouts = Timeouts {
     connect: Duration::from_millis(300),
@@ -186,7 +186,7 @@ fn the_root_file_reads_back_as_the_same_certificates() {
     use rustls::pki_types::pem::PemObject as _;
 
     let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS;
-    let text = pem(roots);
+    let text = super::pem(roots);
     let read: Vec<_> = CertificateDer::pem_slice_iter(text.as_bytes())
         .map(Result::unwrap)
         .collect();
