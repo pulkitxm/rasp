@@ -3,7 +3,7 @@ use super::super::super::words::{assign_name, literal, part_literal, unescape};
 use super::command::ansi;
 use super::tool::invoked;
 use super::unindexed::{flag_word, has_letter};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Assign, Command, Word, WordPart};
 use crate::walk::Node;
 use std::collections::HashSet;
@@ -26,7 +26,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             continue;
         };
         if name == "IFS" && assign.index.is_none() && separates_letters(value) {
-            lint.at(
+            mark(
+                lint,
                 2141,
                 Severity::Warning,
                 value_id,
@@ -34,7 +35,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             );
         }
         if name == "PS1" && open_escape(value) {
-            lint.at(
+            mark(
+                lint,
                 2025,
                 Severity::Info,
                 value_id,
@@ -143,7 +145,8 @@ fn unkeyed(lint: &mut Lint<'_, '_>, id: Id) {
             && let Some((word_id, word)) = tree.words(element).next()
             && !spaced_equals(word)
         {
-            lint.at(
+            mark(
+                lint,
                 2190,
                 Severity::Warning,
                 word_id,

@@ -276,7 +276,10 @@ impl Reader {
     }
 
     fn fill_all(&mut self, at: usize) {
-        if matches!(self.char_at(at), Some('*' | '@')) && self.char_at(at + 1) == Some(']') {
+        if matches!(self.char_at(at), Some('*' | '@'))
+            && self.char_at(at + 1) == Some(']')
+            && self.char_at(at.saturating_sub(1)) == Some('[')
+        {
             self.fill(at, at + 1, '_');
         }
     }
@@ -292,6 +295,9 @@ impl Reader {
             }
             ']' => {
                 *open = open.saturating_sub(1);
+                if *open == 0 && matches!(self.look(1), Some('[' | '.')) {
+                    self.fill_all(at.saturating_sub(1));
+                }
                 if *open == 0 && self.look(1) == Some('[') {
                     self.fill(at, at + 2, '_');
                     self.fill_all(at + 2);

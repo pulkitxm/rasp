@@ -3,7 +3,7 @@ use super::super::super::tree::Id;
 use super::super::super::words::literal;
 use super::flat::has_glob;
 use super::tool::utility;
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Command, Word, WordPart};
 use crate::walk::Node;
 
@@ -27,7 +27,8 @@ fn unset(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
     }
     for (word_id, word) in lint.tree.words(id).skip(skip + 1) {
         if has_glob(word) {
-            lint.at(
+            mark(
+                lint,
                 2184,
                 Severity::Warning,
                 word_id,

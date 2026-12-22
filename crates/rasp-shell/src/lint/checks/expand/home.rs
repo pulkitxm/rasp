@@ -1,5 +1,5 @@
 use super::super::super::tree::{Id, Tree};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Command, WordPart};
 use crate::walk::Node;
 
@@ -12,7 +12,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             && names_file(tree, id)
             && let Some(found) = quoted_home(tree, first_id, first)
         {
-            lint.at(
+            mark(
+                lint,
                 2088,
                 Severity::Warning,
                 found,

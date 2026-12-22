@@ -56,6 +56,26 @@ pub(super) fn context(tree: &Tree<'_>, shell: Shell, id: Id) -> Context {
     Context::Quoted
 }
 
+pub(super) fn split_element(tree: &Tree<'_>, shell: Shell, id: Id) -> bool {
+    shell == Shell::Sh
+        && tree
+            .ancestors(id)
+            .find(|id| matches!(tree.node(*id), Node::Elem(_)))
+            .and_then(|elem| {
+                tree.ancestors(elem)
+                    .find(|id| matches!(tree.node(*id), Node::Assign(_)))
+            })
+            .is_some_and(|assign| {
+                tree.parent(assign).is_some_and(|parent| {
+                    matches!(
+                        tree.node(parent),
+                        Node::Command(Command::Decl(decl))
+                            if tree.span(assign).0 > decl.variant.pos.offset() as usize
+                    )
+                })
+            })
+}
+
 fn argument(tree: &Tree<'_>, call_id: Id, inner: Id, call: &crate::ast::CallExpr) -> Context {
     let mut first = call.args.first();
     let mut at = 0;
