@@ -1,5 +1,5 @@
 use lib_ruby_parser::nodes;
-use lib_ruby_parser::source::{Decoder, DecoderResult};
+use lib_ruby_parser::source::{CommentType, Decoder, DecoderResult};
 use lib_ruby_parser::{Loc, Node as Ast, Parser, ParserOptions};
 
 use crate::ast::{LocKey as L, NO_PARENT, NodeData, Slot, Tree};
@@ -7,13 +7,7 @@ use crate::captures;
 use crate::kind::Kind as K;
 use crate::source::{Source, to_u32};
 use crate::strings::{Dedenter, Mode, indent_of, pieces};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Token {
-    pub kind: &'static str,
-    pub begin: u32,
-    pub end: u32,
-}
+use crate::tokens::{self, Token};
 
 #[derive(Debug)]
 pub struct Parsed<'s> {
@@ -88,9 +82,14 @@ pub fn parse<'s>(src: &'s Source) -> Parsed<'s> {
     let comments = result
         .comments
         .iter()
-        .map(|c| convert.span(&c.location))
-        .collect();
-    let tokens = result
+        .map(|c| {
+            let (begin, end) = convert.span(&c.location);
+            let newline =
+                c.kind == CommentType::Inline && src.char_before(end as usize) == Some('\n');
+            (begin, end - u32::from(newline))
+        })
+        .collect::<Vec<_>>();
+    let raw = result
         .tokens
         .iter()
         .map(|t| {
@@ -102,6 +101,7 @@ pub fn parse<'s>(src: &'s Source) -> Parsed<'s> {
             }
         })
         .collect();
+    let tokens = tokens::normalize(src, raw, &comments);
     Parsed {
         tree: Tree {
             src,

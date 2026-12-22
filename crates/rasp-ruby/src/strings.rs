@@ -22,10 +22,10 @@ impl Mode {
                 close: HEREDOC_DELIMITER,
             };
         }
-        let interpolate = match bytes {
-            [b'\''] | [b':', b'\''] | [b'%', b'q' | b'w' | b'i' | b's', _] => false,
-            _ => true,
-        };
+        let interpolate = !matches!(
+            bytes,
+            [b'\''] | [b':', b'\''] | [b'%', b'q' | b'w' | b'i' | b's', _]
+        );
         let close = match last {
             b'(' => b')',
             b'[' => b']',
