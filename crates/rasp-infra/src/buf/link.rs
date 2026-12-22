@@ -1,0 +1,627 @@
+/*!
+Derived from protocompile and buf, changed and rewritten in Rust.
+Copyright 2020-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+*/
+
+use std::collections::{BTreeSet, HashMap};
+
+use super::locate::{is_scalar, scalar_of};
+use super::names::{append, scope_of};
+use super::option::{OptionUse, collect};
+use super::unit::{Edition, MemberKind, Unit, canonical, generic_map};
+use crate::proto::tree::{Expr, FieldExpr, Path, Type as TypeExpr, TypeList};
+use crate::proto::{Keyword, Span, Tokens};
+
+const MAX_EXPR_DEPTH: usize = 64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum SymbolKind {
+    Package,
+    Message,
+    Enum,
+    Field,
+    EnumValue,
+    Extension,
+    Oneof,
+    Service,
+    Method,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct Symbol {
+    pub(super) kind: SymbolKind,
+    pub(super) unit: usize,
+    pub(super) at: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Found {
+    Scalar(Keyword),
+    Symbol(Symbol),
+    Missing,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Issue {
+    pub(super) span: Span,
+    pub(super) message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Target {
+    Unit(usize),
+    Missing,
+    Unknown,
+}
+
+#[derive(Debug)]
+pub(super) struct Linked<'a> {
+    pub(super) targets: Vec<Target>,
+    pub(super) used: Vec<bool>,
+    pub(super) members: Vec<Found>,
+    pub(super) extendees: Vec<Found>,
+    pub(super) requests: Vec<Found>,
+    pub(super) responses: Vec<Found>,
+    pub(super) options: Vec<OptionUse<'a>>,
+    pub(super) issues: Vec<Issue>,
+    pub(super) unknown: bool,
+}
+
+#[derive(Debug)]
+pub(super) struct Program<'a> {
+    pub(super) units: Vec<Unit<'a>>,
+    symbols: HashMap<String, Vec<Symbol>>,
+    pub(super) targets: Vec<Vec<Target>>,
+}
+
+#[derive(Clone, Copy)]
+struct Seen {
+    cause: usize,
+    option_only: bool,
+}
+
+struct Linker<'p, 'a> {
+    program: &'p Program<'a>,
+    at: usize,
+    unit: &'p Unit<'a>,
+    visible: HashMap<usize, Seen>,
+    used: Vec<bool>,
+    unknown: bool,
+    issues: Vec<Issue>,
+}
+
+#[derive(Clone, Copy)]
+struct Want {
+    kinds: &'static [SymbolKind],
+    skip: bool,
+    noun: &'static str,
+    scalars: bool,
+    options: bool,
+    quiet: bool,
+}
+
+const TYPE: Want = Want {
+    kinds: &[SymbolKind::Message, SymbolKind::Enum],
+    skip: true,
+    noun: "type",
+    scalars: true,
+    options: false,
+    quiet: false,
+};
+const MESSAGE: Want = Want {
+    kinds: &[SymbolKind::Message],
+    skip: false,
+    noun: "message type",
+    ..TYPE
+};
+const EXTENSION: Want = Want {
+    kinds: &[SymbolKind::Field, SymbolKind::Extension],
+    skip: false,
+    noun: "message extension",
+    scalars: false,
+    options: true,
+    quiet: false,
+};
+const KEY: Want = Want {
+    quiet: true,
+    ..EXTENSION
+};
+const ANY: Want = Want {
+    kinds: &[SymbolKind::Message],
+    skip: true,
+    options: true,
+    scalars: false,
+    ..MESSAGE
+};
+
+impl SymbolKind {
+    pub(super) fn noun(self) -> &'static str {
+        match self {
+            Self::Package => "`package` declaration",
+            Self::Message => "message type",
+            Self::Enum => "enum type",
+            Self::Field => "message field",
+            Self::EnumValue => "enum value",
+            Self::Extension => "message extension",
+            Self::Oneof => "oneof definition",
+            Self::Service => "service definition",
+            Self::Method => "service method",
+        }
+    }
+
+    fn is_type(self) -> bool {
+        matches!(self, Self::Message | Self::Enum)
+    }
+
+    fn is_scope(self) -> bool {
+        matches!(self, Self::Package | Self::Message)
+    }
+}
+
+impl<'a> Program<'a> {
+    pub(super) fn new(units: Vec<Unit<'a>>, targets: Vec<Vec<Target>>) -> Self {
+        let mut program = Self {
+            units,
+            symbols: HashMap::new(),
+            targets,
+        };
+        for at in 0..program.units.len() {
+            program.add_symbols(at);
+        }
+        program
+    }
+
+    fn add_symbols(&mut self, unit_at: usize) {
+        let Some(unit) = self.units.get(unit_at) else {
+            return;
+        };
+        let symbols = &mut self.symbols;
+        let mut add = |name: &str, kind, at| {
+            let symbol = Symbol {
+                kind,
+                unit: unit_at,
+                at,
+            };
+            if let Some(list) = symbols.get_mut(name) {
+                list.push(symbol);
+            } else {
+                symbols.insert(name.to_owned(), vec![symbol]);
+            }
+        };
+        let mut package = unit.package.as_str();
+        while !package.is_empty() {
+            add(package, SymbolKind::Package, 0);
+            package = scope_of(package);
+        }
+        for (at, ty) in unit.types.iter().enumerate() {
+            let kind = if ty.is_enum {
+                SymbolKind::Enum
+            } else {
+                SymbolKind::Message
+            };
+            add(&ty.full_name, kind, at);
+        }
+        for (at, member) in unit.members.iter().enumerate() {
+            if member.parent.is_none() && member.extend.is_none() {
+                continue;
+            }
+            let kind = match member.kind {
+                MemberKind::Field => SymbolKind::Field,
+                MemberKind::Extension => SymbolKind::Extension,
+                MemberKind::EnumValue => SymbolKind::EnumValue,
+            };
+            add(&member.full_name, kind, at);
+        }
+        for (at, oneof) in unit.oneofs.iter().enumerate() {
+            add(&oneof.full_name, SymbolKind::Oneof, at);
+        }
+        for (at, service) in unit.services.iter().enumerate() {
+            add(&service.full_name, SymbolKind::Service, at);
+        }
+        for (at, method) in unit.methods.iter().enumerate() {
+            add(&method.full_name, SymbolKind::Method, at);
+        }
+    }
+
+    pub(super) fn full_name(&self, symbol: Symbol) -> &str {
+        let Some(unit) = self.units.get(symbol.unit) else {
+            return "";
+        };
+        let at = symbol.at;
+        match symbol.kind {
+            SymbolKind::Package => Some(&unit.package),
+            SymbolKind::Message | SymbolKind::Enum => unit.types.get(at).map(|ty| &ty.full_name),
+            SymbolKind::Field | SymbolKind::EnumValue | SymbolKind::Extension => {
+                unit.members.get(at).map(|member| &member.full_name)
+            }
+            SymbolKind::Oneof => unit.oneofs.get(at).map(|oneof| &oneof.full_name),
+            SymbolKind::Service => unit.services.get(at).map(|service| &service.full_name),
+            SymbolKind::Method => unit.methods.get(at).map(|method| &method.full_name),
+        }
+        .map_or("", String::as_str)
+    }
+
+    pub(super) fn symbols(&self) -> impl Iterator<Item = (&String, &Vec<Symbol>)> {
+        self.symbols.iter()
+    }
+
+    pub(super) fn symbol(&self, name: &str) -> &[Symbol] {
+        self.symbols.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    fn public_closure(&self, unit: usize) -> (BTreeSet<usize>, bool) {
+        let mut found = BTreeSet::new();
+        let mut unknown = false;
+        let mut waiting = vec![unit];
+        while let Some(at) = waiting.pop() {
+            let imports = self.units.get(at).map_or(&[][..], |unit| &unit.imports);
+            let targets = self.targets.get(at).map_or(&[][..], Vec::as_slice);
+            for (import, target) in imports.iter().zip(targets) {
+                match target {
+                    Target::Unit(next) if import.public && found.insert(*next) => {
+                        waiting.push(*next);
+                    }
+                    Target::Unknown if import.public => unknown = true,
+                    Target::Unit(_) | Target::Missing | Target::Unknown => {}
+                }
+            }
+        }
+        (found, unknown)
+    }
+
+    pub(super) fn link(&self, at: usize) -> Option<Linked<'a>> {
+        let unit = self.units.get(at)?;
+        let targets = self.targets.get(at)?.clone();
+        let mut linker = Linker {
+            program: self,
+            at,
+            unit,
+            visible: HashMap::new(),
+            used: vec![false; targets.len()],
+            unknown: false,
+            issues: Vec::new(),
+        };
+        linker.imports(&targets);
+        let members = (0..unit.members.len())
+            .map(|member| linker.member(member))
+            .collect();
+        let extendees = unit
+            .extends
+            .iter()
+            .map(|extend| {
+                let scope = extend
+                    .parent
+                    .and_then(|parent| unit.types.get(parent))
+                    .map_or(&unit.package, |parent| &parent.full_name);
+                extend
+                    .def
+                    .name
+                    .map_or(Found::Missing, |name| linker.path(scope, name, MESSAGE))
+            })
+            .collect();
+        let mut requests = Vec::new();
+        let mut responses = Vec::new();
+        for method in &unit.methods {
+            let scope = scope_of(&method.full_name);
+            let signature = method.def.signature.as_ref();
+            let inputs = signature.and_then(|signature| signature.inputs.as_ref());
+            let outputs = signature.and_then(|signature| signature.outputs.as_ref());
+            requests.push(linker.first_type(scope, inputs));
+            responses.push(linker.first_type(scope, outputs));
+        }
+        let options = collect(unit);
+        for option in &options {
+            linker.option(option);
+        }
+        for (import, used) in unit.imports.iter().zip(&mut linker.used) {
+            *used |= import.public;
+        }
+        Some(Linked {
+            targets,
+            used: linker.used,
+            members,
+            extendees,
+            requests,
+            responses,
+            options,
+            issues: linker.issues,
+            unknown: linker.unknown,
+        })
+    }
+}
+
+impl<'a> Linker<'_, 'a> {
+    fn tokens(&self) -> &'a Tokens<'a> {
+        self.unit.tokens()
+    }
+
+    fn imports(&mut self, targets: &[Target]) {
+        let imports = || self.unit.imports.iter().zip(targets).enumerate();
+        let mut order: Vec<_> = imports().filter(|(_, (import, _))| import.public).collect();
+        order.extend(imports().filter(|(_, (import, _))| !import.public));
+        let mut direct = Vec::new();
+        for (index, (import, target)) in order {
+            match target {
+                Target::Unit(unit) => {
+                    self.visible.entry(*unit).or_insert(Seen {
+                        cause: index,
+                        option_only: import.option,
+                    });
+                    direct.push((index, *unit, import.option));
+                }
+                Target::Unknown => self.unknown = true,
+                Target::Missing => {}
+            }
+        }
+        for (cause, unit, option_only) in direct {
+            let (closure, unknown) = self.program.public_closure(unit);
+            self.unknown |= unknown;
+            for next in closure {
+                let seen = self
+                    .visible
+                    .entry(next)
+                    .or_insert(Seen { cause, option_only });
+                seen.option_only &= option_only;
+            }
+        }
+        self.visible.remove(&self.at);
+    }
+
+    fn mark(&mut self, unit: usize) {
+        let cause = self.visible.get(&unit).map(|seen| seen.cause);
+        if let Some(used) = cause.and_then(|cause| self.used.get_mut(cause)) {
+            *used = true;
+        }
+    }
+
+    fn is_exported(&self, symbol: Symbol) -> bool {
+        if symbol.unit == self.at || !symbol.kind.is_type() {
+            return true;
+        }
+        let Some(unit) = self.program.units.get(symbol.unit) else {
+            return true;
+        };
+        let Some(ty) = unit.types.get(symbol.at) else {
+            return true;
+        };
+        match ty.visibility {
+            Some(keyword) => keyword == Keyword::Export,
+            None => unit.edition < Edition::Edition2024 || ty.parent.is_none(),
+        }
+    }
+
+    fn lookup(&self, name: &str) -> Option<Symbol> {
+        self.program
+            .symbol(name)
+            .iter()
+            .filter(|symbol| symbol.unit == self.at || self.visible.contains_key(&symbol.unit))
+            .min_by_key(|symbol| {
+                let path = self.program.units.get(symbol.unit).map(|unit| unit.path);
+                (symbol.kind, path, symbol.at)
+            })
+            .copied()
+    }
+
+    fn search(&self, scope: &str, name: &str, want: Want) -> (Option<Symbol>, bool) {
+        let (first, rest) = match name.split_once('.') {
+            Some((first, rest)) => (first, Some(rest)),
+            None => (name, None),
+        };
+        let mut scope = Some(scope);
+        let mut last = None;
+        while let Some(current) = scope {
+            if let Some(symbol) = self.lookup(&append(current, first)) {
+                last = Some(symbol);
+                let accepted = if rest.is_some() {
+                    symbol.kind.is_scope()
+                } else {
+                    !want.skip || want.kinds.contains(&symbol.kind)
+                };
+                if accepted && self.is_exported(symbol) {
+                    break;
+                }
+            }
+            scope = (!current.is_empty()).then(|| scope_of(current));
+        }
+        let Some(rest) = rest else {
+            return (last, true);
+        };
+        let mut current = scope.unwrap_or_default();
+        let whole = append(current, &append(first, rest));
+        if let Some(symbol) = self.lookup(&whole) {
+            return (Some(symbol), true);
+        }
+        loop {
+            if current.is_empty() {
+                return (None, false);
+            }
+            current = scope_of(current);
+            if let Some(symbol) = self.lookup(&append(current, name)) {
+                return (Some(symbol), false);
+            }
+        }
+    }
+
+    fn resolve(&mut self, scope: &str, name: &str, span: Span, want: Want) -> Found {
+        if want.scalars
+            && let Some(keyword) = Keyword::from_word(name).filter(|word| is_scalar(*word))
+        {
+            if want.kinds.len() == 1 {
+                self.wrong(span, want, "scalar type", name);
+            }
+            return Found::Scalar(keyword);
+        }
+        let (symbol, exact) = match name.strip_prefix('.') {
+            Some(absolute) => (self.lookup(absolute), true),
+            None => self.search(scope, name, want),
+        };
+        if let Some(symbol) = symbol {
+            self.mark(symbol.unit);
+        }
+        let Some(symbol) = symbol else {
+            return self.missing(span, name, want);
+        };
+        if !want.kinds.contains(&symbol.kind) {
+            if self.unknown {
+                return Found::Unknown;
+            }
+            let full_name = self.program.full_name(symbol);
+            self.wrong(span, want, symbol.kind.noun(), full_name);
+            return Found::Missing;
+        }
+        if !exact {
+            return self.missing(span, name, want);
+        }
+        let option_only = self
+            .visible
+            .get(&symbol.unit)
+            .is_some_and(|seen| seen.option_only);
+        if option_only && !want.options {
+            self.issue(
+                span,
+                want,
+                format!("`{name}` is only imported for use in options"),
+            );
+        } else if !self.is_exported(symbol) {
+            let noun = symbol.kind.noun();
+            let full_name = self.program.full_name(symbol);
+            self.issue(span, want, format!("found unexported {noun} `{full_name}`"));
+        }
+        Found::Symbol(symbol)
+    }
+
+    fn issue(&mut self, span: Span, want: Want, message: String) {
+        if !want.quiet {
+            self.issues.push(Issue { span, message });
+        }
+    }
+
+    fn wrong(&mut self, span: Span, want: Want, noun: &str, name: &str) {
+        let wanted = want.noun;
+        let message = format!("expected {wanted}, found {noun} `{name}`");
+        self.issue(span, want, message);
+    }
+
+    fn missing(&mut self, span: Span, name: &str, want: Want) -> Found {
+        if self.unknown {
+            return Found::Unknown;
+        }
+        self.issue(span, want, format!("cannot find `{name}` in this scope"));
+        Found::Missing
+    }
+
+    fn path(&mut self, scope: &str, path: Path, want: Want) -> Found {
+        let tokens = self.tokens();
+        let name = canonical(tokens, path);
+        self.resolve(scope, &name, path.span(tokens), want)
+    }
+
+    fn type_path(&mut self, scope: &str, ty: &TypeExpr, want: Want) -> Found {
+        match ty.without_prefixes() {
+            TypeExpr::Path(path) => self.path(scope, *path, want),
+            TypeExpr::Generic(_) | TypeExpr::Prefixed(_) => Found::Missing,
+        }
+    }
+
+    fn first_type(&mut self, scope: &str, list: Option<&TypeList>) -> Found {
+        list.and_then(|list| list.types.first())
+            .map_or(Found::Missing, |item| {
+                self.type_path(scope, &item.value, MESSAGE)
+            })
+    }
+
+    fn member(&mut self, at: usize) -> Found {
+        let unit = self.unit;
+        let Some(member) = unit.members.get(at) else {
+            return Found::Missing;
+        };
+        let scope = scope_of(&member.full_name);
+        let Some(def) = member.def else {
+            let map = member
+                .parent
+                .and_then(|parent| unit.types.get(parent))
+                .and_then(|entry| entry.def.ty.as_ref())
+                .and_then(generic_map);
+            let index = usize::from(member.name == "value");
+            return map.and_then(|map| map.args.types.get(index)).map_or(
+                Found::Missing,
+                |item| self.type_path(scope, &item.value, TYPE),
+            );
+        };
+        if member.kind == MemberKind::EnumValue {
+            return Found::Missing;
+        }
+        if member.group {
+            return def
+                .name
+                .map_or(Found::Missing, |name| self.path(scope, name, TYPE));
+        }
+        if let Some(keyword) = scalar_of(self.tokens(), def) {
+            return Found::Scalar(keyword);
+        }
+        let Some(ty) = &def.ty else {
+            return Found::Missing;
+        };
+        if generic_map(ty).is_some() {
+            return member.entry.map_or(Found::Missing, |entry| {
+                Found::Symbol(Symbol {
+                    kind: SymbolKind::Message,
+                    unit: self.at,
+                    at: entry,
+                })
+            });
+        }
+        self.type_path(scope, ty, TYPE)
+    }
+
+    fn option(&mut self, option: &OptionUse<'_>) {
+        let tokens = self.tokens();
+        for component in option.path.components(tokens) {
+            if let Some(extension) = component.extension(tokens) {
+                self.path(&option.scope, extension, EXTENSION);
+            }
+        }
+        if let Some(value) = option.value {
+            self.value(&option.scope, value, 0);
+        }
+    }
+
+    fn value(&mut self, scope: &str, value: &Expr, depth: usize) {
+        if depth > MAX_EXPR_DEPTH {
+            return;
+        }
+        match value {
+            Expr::Array(array) => {
+                for element in &array.elements {
+                    self.value(scope, &element.value, depth + 1);
+                }
+            }
+            Expr::Dict(dict) => {
+                for field in &dict.fields {
+                    self.field(scope, &field.value, depth);
+                }
+            }
+            Expr::Field(field) => self.field(scope, field, depth),
+            Expr::Literal(_) | Expr::Path(_) | Expr::Prefixed(_) | Expr::Range(_) => {}
+        }
+    }
+
+    fn field(&mut self, scope: &str, field: &FieldExpr, depth: usize) {
+        if let Some(Expr::Array(key)) = &field.key
+            && let Some(Expr::Path(path)) = key.elements.first().map(|key| &key.value)
+        {
+            let tokens = self.tokens();
+            let name = canonical(tokens, *path);
+            let span = path.span(tokens);
+            match name.rsplit_once('/') {
+                Some((_, name)) => self.resolve(scope, name, span, ANY),
+                None => self.resolve(scope, &name, span, KEY),
+            };
+        }
+        if let Some(value) = &field.value {
+            self.value(scope, value, depth + 1);
+        }
+    }
+}
