@@ -1,6 +1,6 @@
 use anyhow::{Result, anyhow};
-use rasp_svelte_fmt::{Section, Sensitivity, SvelteOptions, format_svelte as format};
 use oxc_allocator::Allocator;
+use rasp_svelte_fmt::{Section, Sensitivity, SvelteOptions, format_svelte as format};
 
 use super::options::{EndOfLine, Options, WhitespaceSensitivity};
 use super::sort_order::SveltePart;
@@ -59,7 +59,6 @@ pub(super) fn format_svelte(
 mod embed {
     use std::sync::Arc;
 
-    use rasp_svelte_fmt::Code;
     use oxc_allocator::Allocator;
     use oxc_formatter::{
         ExpressionLayout, JsEmbeddedIn, JsRoot, ProgramLayout, ProgramSemicolons, QuoteStyle,
@@ -68,6 +67,7 @@ mod embed {
     use oxc_formatter_core::{FormatElement, FormatSession};
     use oxc_formatter_css::CssVariant;
     use oxc_formatter_json::JsonVariant;
+    use rasp_svelte_fmt::Code;
 
     use crate::fmt::options::Options;
     use crate::fmt::oxc::{self, Settings};

@@ -882,12 +882,14 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, JSXEmptyExpression> {
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSAsExpression<'_>> {
     fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
         ts_as_or_satisfies_needs_parens(self.span(), self.parent(), f)
+            || is_called_by_host(&self.expression, self.parent(), f)
     }
 }
 
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSSatisfiesExpression<'_>> {
     fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
         ts_as_or_satisfies_needs_parens(self.span(), self.parent(), f)
+            || is_called_by_host(&self.expression, self.parent(), f)
     }
 }
 
@@ -1287,6 +1289,22 @@ fn ts_as_or_satisfies_needs_parens(
     parent.is_binary_like()
         || matches!(parent, AstNodes::ConditionalExpression(_))
         || type_cast_like_needs_parens(span, parent, f)
+}
+
+fn is_called_by_host(
+    expression: &Expression<'_>,
+    parent: &AstNodes<'_, '_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    f.context().is_embedded_root(parent)
+        && f.context().expression_root().is_some_and(|root| root.reads_as_statements)
+        && matches!(
+            expression.get_inner_expression(),
+            Expression::Identifier(_)
+                | Expression::StaticMemberExpression(_)
+                | Expression::ComputedMemberExpression(_)
+                | Expression::ChainExpression(_)
+        )
 }
 
 fn is_class_extends(span: Span, parent: &AstNodes<'_, '_>) -> bool {

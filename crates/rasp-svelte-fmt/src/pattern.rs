@@ -67,7 +67,7 @@ pub(crate) fn is_identifier(code: &str) -> bool {
         && !RESERVED_WORDS.contains(&code)
 }
 
-fn is_name(c: char) -> bool {
+pub(crate) fn is_name(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '$')
 }
 

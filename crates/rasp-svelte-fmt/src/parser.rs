@@ -1,3 +1,4 @@
+use crate::pattern::is_name;
 use crate::scan::{Word, scan};
 use crate::tree::{
     Attribute, AttributeKind, Await, Chunk, Each, Element, ElementType, If, Kind, Node, Part, Root,
@@ -54,6 +55,11 @@ pub(crate) struct Parser<'a> {
 
 fn is_js_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
+}
+
+fn after_word<'a>(code: &'a str, word: &str) -> Option<&'a str> {
+    code.strip_prefix(word)
+        .filter(|rest| !rest.starts_with(is_name))
 }
 
 fn trim(text: &str) -> &str {
@@ -519,7 +525,7 @@ impl<'a> Parser<'a> {
     fn attribute(&mut self, start: usize) -> Parsed<AttributeKind<'a>> {
         if self.eat("{") {
             let code = self.braced()?;
-            if let Some(code) = code.strip_prefix("@attach") {
+            if let Some(code) = after_word(code, "@attach") {
                 return Ok(AttributeKind::Attach(trim(code)));
             }
             if let Some(code) = code.strip_prefix("...") {
@@ -733,11 +739,15 @@ impl<'a> Parser<'a> {
                 test,
                 in_else: in_else @ false,
             } => {
-                let Some(rest) = code.strip_prefix("else").map(trim) else {
+                let Some(rest) = code
+                    .strip_prefix("else")
+                    .filter(|rest| rest.starts_with("if") || !rest.starts_with(is_name))
+                    .map(trim)
+                else {
                     return Err(error);
                 };
                 branches.push((test, std::mem::take(&mut open.fragment)));
-                match rest.strip_prefix("if") {
+                match after_word(rest, "if") {
                     Some(code) if !trim(code).is_empty() => *test = trim(code),
                     None if rest.is_empty() => *in_else = true,
                     _ => return Err(error),
@@ -753,9 +763,9 @@ impl<'a> Parser<'a> {
                 Ok(())
             }
             OpenKind::Await { block, branch } => {
-                let (next, binding) = if let Some(rest) = code.strip_prefix("then") {
+                let (next, binding) = if let Some(rest) = after_word(code, "then") {
                     (Branch::Then, rest)
-                } else if let Some(rest) = code.strip_prefix("catch") {
+                } else if let Some(rest) = after_word(code, "catch") {
                     (Branch::Catch, rest)
                 } else {
                     return Err(error);

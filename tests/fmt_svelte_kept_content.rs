@@ -183,3 +183,25 @@ fn a_page_that_preserves_whitespace_keeps_its_markup() {
         "<svelte:options preserveWhitespace={false} />\n\n<p>a b</p>\n",
     );
 }
+
+#[test]
+fn a_word_glued_to_a_keyword_is_an_error() {
+    for source in [
+        "{#if a}x{:else ifb   }y{/if}\n",
+        "{#if a}x{:elsewhere}y{/if}\n",
+        "{#await a}x{:thenb}y{/await}\n",
+        "{#await a}x{:catche}y{/await}\n",
+        "<p {@attachb   }>x</p>\n",
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let file = project.path().join("a.svelte");
+        std::fs::write(&file, source).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("fmt")
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{source}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
+    }
+}
