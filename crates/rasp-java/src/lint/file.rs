@@ -1,0 +1,133 @@
+use super::Finding;
+use crate::ast::{Ast, Data, Id, Node};
+use crate::lexer::lex;
+use crate::parser::parse;
+use crate::token::{Lexed, SyntaxError, Token};
+
+const TAB_WIDTH: usize = 8;
+
+#[derive(Debug)]
+pub struct File<'s> {
+    pub name: &'s str,
+    pub source: &'s str,
+    pub lexed: Lexed,
+    pub ast: Ast<'s>,
+    pub root: Id,
+    order: Vec<Id>,
+    parents: Vec<Option<Id>>,
+    lines: Vec<usize>,
+}
+
+impl<'s> File<'s> {
+    pub fn new(name: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
+        let lexed = lex(source)?;
+        let (ast, root) = parse(source, &lexed)?;
+        let mut parents = vec![None; ast.len()];
+        let mut order = Vec::with_capacity(ast.len());
+        ast.walk(root, &mut |id, parent| {
+            parents[id.0 as usize] = parent;
+            order.push(id);
+            true
+        });
+        let mut lines = vec![0];
+        let bytes = source.as_bytes();
+        for (at, byte) in bytes.iter().enumerate() {
+            let ends = *byte == b'\n' || (*byte == b'\r' && bytes.get(at + 1) != Some(&b'\n'));
+            if ends {
+                lines.push(at + 1);
+            }
+        }
+        Ok(Self {
+            name,
+            source,
+            lexed,
+            ast,
+            root,
+            order,
+            parents,
+            lines,
+        })
+    }
+
+    pub fn nodes(&self) -> impl Iterator<Item = (Id, &Node<'s>)> {
+        self.order.iter().map(|id| (*id, &self.ast[*id]))
+    }
+
+    pub fn data(&self, id: Id) -> &Data<'s> {
+        &self.ast[id].data
+    }
+
+    pub fn parent(&self, id: Id) -> Option<Id> {
+        self.parents[id.0 as usize]
+    }
+
+    pub fn ancestors(&self, id: Id) -> impl Iterator<Item = Id> {
+        std::iter::successors(self.parent(id), |id| self.parent(*id))
+    }
+
+    pub fn text(&self, start: u32, end: u32) -> &'s str {
+        &self.source[start as usize..end as usize]
+    }
+
+    pub fn line_count(&self) -> usize {
+        self.lines.len()
+    }
+
+    pub fn line_index(&self, at: u32) -> usize {
+        self.lines.partition_point(|start| *start <= at as usize) - 1
+    }
+
+    pub fn line(&self, at: u32) -> u32 {
+        u32::try_from(self.line_index(at) + 1).unwrap_or(u32::MAX)
+    }
+
+    pub fn line_start(&self, index: usize) -> usize {
+        self.lines[index]
+    }
+
+    pub fn line_text(&self, index: usize) -> &'s str {
+        let end = self
+            .lines
+            .get(index + 1)
+            .copied()
+            .unwrap_or(self.source.len());
+        self.source[self.lines[index]..end].trim_end_matches(['\n', '\r'])
+    }
+
+    pub fn column(&self, at: u32) -> u32 {
+        let start = self.lines[self.line_index(at)];
+        let mut column = 0;
+        for c in self.source[start..at as usize].chars() {
+            column = if c == '\t' {
+                (column / TAB_WIDTH + 1) * TAB_WIDTH
+            } else {
+                column + c.len_utf16()
+            };
+        }
+        u32::try_from(column + 1).unwrap_or(u32::MAX)
+    }
+
+    pub fn is_first_on_line(&self, at: u32) -> bool {
+        let start = self.lines[self.line_index(at)];
+        self.source[start..at as usize].trim().is_empty()
+    }
+
+    pub fn token_index(&self, at: u32) -> usize {
+        self.lexed.tokens.partition_point(|token| token.start < at)
+    }
+
+    pub fn tokens(&self, start: u32, end: u32) -> &[Token] {
+        let first = self.token_index(start);
+        let last = self.token_index(end);
+        &self.lexed.tokens[first..last]
+    }
+
+    pub fn finding(&self, rule: &'static str, at: u32, message: String) -> Finding {
+        Finding {
+            line: self.line(at),
+            column: Some(self.column(at)),
+            rule,
+            message,
+        }
+    }
+}

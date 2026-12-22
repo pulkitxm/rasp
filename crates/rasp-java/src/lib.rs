@@ -10,6 +10,7 @@ mod input;
 pub mod javadoc;
 mod layout;
 pub mod lexer;
+pub mod lint;
 mod literal;
 mod modifiers;
 mod number;

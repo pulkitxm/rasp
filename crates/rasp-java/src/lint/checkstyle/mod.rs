@@ -1,0 +1,33 @@
+mod blocks;
+mod indentation;
+mod javadoc;
+mod lines;
+mod naming;
+mod suppress;
+mod whitespace;
+
+use super::{File, Finding};
+use crate::token::SyntaxError;
+
+type Rule = fn(&File<'_>, &mut Vec<Finding>);
+
+const GROUPS: &[&[Rule]] = &[
+    lines::RULES,
+    blocks::RULES,
+    whitespace::RULES,
+    indentation::RULES,
+    naming::RULES,
+    javadoc::RULES,
+];
+
+pub fn check(name: &str, source: &str) -> Result<Vec<Finding>, SyntaxError> {
+    let file = File::new(name, source)?;
+    let mut found = Vec::new();
+    for rule in GROUPS.iter().copied().flatten() {
+        rule(&file, &mut found);
+    }
+    suppress::filter(&file, &mut found);
+    found.sort();
+    found.dedup();
+    Ok(found)
+}
