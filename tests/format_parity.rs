@@ -297,11 +297,14 @@ fn java_in_many_batches_matches_google_java_format_file_by_file() {
         .write_all(broken.as_bytes())
         .unwrap();
     let failed = child.wait_with_output().unwrap();
-    let message = String::from_utf8_lossy(&failed.stderr)
-        .trim()
+    let told = String::from_utf8_lossy(&failed.stderr);
+    let message = told
+        .lines()
+        .next()
+        .unwrap()
         .replace("<stdin>", &broken_path.display().to_string());
     assert!(
-        stdout.contains(&format!("failed {deep}/Broken.java  {message}")),
+        stdout.contains(&format!("failed {deep}/Broken.java  {message}\n")),
         "{stdout}"
     );
     assert_eq!(rasp(&root, &["fmt", "."]).status.code(), Some(2));
