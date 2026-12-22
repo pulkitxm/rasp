@@ -5,7 +5,7 @@ Last update: 2026-12-22
 | Part                 | Official tool        | Files compared | Identical | Different                                  | Both reject |
 | -------------------- | -------------------- | -------------- | --------- | ------------------------------------------ | ----------- |
 | Terraform formatting | terraform fmt 1.17.3 | 16355          | 14585     | 1262, all proven bugs of the official tool | 508         |
-| Protobuf formatting  | buf format 1.76.0    | in progress    |           |                                            |             |
+| Protobuf formatting  | buf format 1.76.0    | 13139          | 13129     | 8, all proven bugs of the official tool    | 2           |
 | Protobuf lint        | buf lint 1.76.0      | not started    |           |                                            |             |
 | Terraform lint       | tflint 0.66.0        | not started    |           |                                            |             |
 
@@ -48,6 +48,7 @@ Both formatters are wired into `rasp fmt`, and rasp no longer downloads Terrafor
 - The two files that both tools reject are rejected at the same line and column.
 - A second run changes nothing in any file.
 - 13000 more files made by changing spaces, comments, line breaks and tokens of real files: every file that buf rejects is rejected at the same line and column, and every other difference is one of the bugs below.
+- 36000 more files made with random changes of tokens and comments, in the table "Changed files" below.
 - Speed on the 7450 files of googleapis/googleapis: 4.1 s of processor time for rasp-infra (4.9 s on one thread), 36 s of processor time for `buf format` on the directory. The machine was busy with other work.
 - Size added to the binary: 270 kB, measured as for Terraform.
 
@@ -65,6 +66,23 @@ Both formatters are wired into `rasp fmt`, and rasp no longer downloads Terrafor
 | Expressions deeper than 100 levels are cut off, with exit code 0                                                                  | 150 nested `[`                                  | 101 nested `[`                                                         | error, file left as it was                 | 0                   |
 
 Note on the second run: rasp formats its own output again until nothing changes, at most four times, and otherwise leaves the file as it was with an error. For the two files the result is what `buf format` gives when it runs twice: `examples/internal/proto/examplepb/a_bit_of_everything.proto` of grpc-ecosystem/grpc-gateway and `src/google/protobuf/unittest.proto` of protocolbuffers/protobuf.
+
+### Changed files
+
+24 runs of 1500 files each. Every file is a real file with a few random changes: a comment, a token, a line break or a declaration is added, removed or copied, or two lines change places. Most of the results are not valid Protocol Buffers.
+
+| Result                                                                                     | Files | Example                                                         |
+| ------------------------------------------------------------------------------------------ | ----- | --------------------------------------------------------------- |
+| Identical                                                                                  | 27133 |                                                                 |
+| Both reject                                                                                | 2116  | `message {}`                                                    |
+| Only rasp rejects: a syntax error that `buf build` reports too, with the same position     | 6491  | `int32 ,port = 3;`, where `buf format` deletes the comma        |
+| Only rasp rejects: no error in `buf build`, but `buf format` deletes code                  | 36    | `= 3 [deprecated = true];` alone in a message, which is deleted |
+| Different: the second run of `buf format` changes the file again, the last one equals rasp | 217   | `b: true, // c` in a message literal                            |
+| Different: `buf format` deletes a comment                                                  | 7     | `{b: 1 /* c */, d: 2}`                                          |
+
+- In 1162 of the 6491 files a count of the words shows no loss in the output of `buf format`. They are still files with a syntax error, for example `message A ;{}`. rasp formats a file with a syntax error only when nothing is lost and one run is enough.
+- rasp rejects no valid file that `buf format` formats without a loss.
+- A second run of rasp changes nothing in any of the files.
 
 ### Safety
 
