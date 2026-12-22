@@ -1,4 +1,5 @@
 use super::super::expand::array::every_element;
+use super::super::expand::flat::continued;
 use super::super::expand::name::name_index;
 use super::alias::command_span;
 use super::cond::{bracket_end, constant, source};
@@ -179,10 +180,15 @@ fn operator(lint: &mut Lint<'_, '_>, call: Id, id: Id) {
         );
     } else if text.starts_with('=') {
         let from = tree.span(id).0;
+        let stop = if end == raw.len() {
+            continued(tree, from + end)
+        } else {
+            from + end
+        };
         lint.span(
             2283,
             Severity::Error,
-            (from, from + end),
+            (from, stop),
             "This runs a command. Remove the spaces to assign, or use `[ ]` to compare.",
         );
     } else if raw.starts_with("+=") || raw.starts_with("\\+=") {

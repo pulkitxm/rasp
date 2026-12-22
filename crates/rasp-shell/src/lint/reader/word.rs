@@ -119,8 +119,10 @@ impl Reader {
     }
 
     pub(super) fn brace_expansion(&mut self) -> Res<()> {
+        let start = self.at;
         self.at += 1;
         let mut split = false;
+        let mut signs = Vec::new();
         loop {
             let Some(c) = self.peek() else {
                 return Err(self.fail());
@@ -128,6 +130,7 @@ impl Reader {
             match c {
                 '}' if split => {
                     self.at += 1;
+                    self.mask_signs(start, &signs);
                     return Ok(());
                 }
                 ',' => {
@@ -153,8 +156,25 @@ impl Reader {
                 '`' => self.backquotes(false)?,
                 '\\' => self.at += 2,
                 '$' | '}' | ' ' | '\t' | '\n' | '\r' => return Err(self.fail()),
-                _ => self.at += 1,
+                _ => {
+                    if ";|&<>()".contains(c) {
+                        signs.push(self.at);
+                    }
+                    self.at += 1;
+                }
             }
+        }
+    }
+
+    fn mask_signs(&mut self, start: usize, signs: &[usize]) {
+        if signs.is_empty() {
+            return;
+        }
+        if !self.slice(start, self.at).contains(&'(') {
+            self.repairs.force();
+        }
+        for at in signs {
+            self.fill(*at, *at + 1, MASK);
         }
     }
 

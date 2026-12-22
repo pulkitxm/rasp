@@ -409,7 +409,7 @@ impl Reader {
             self.blank_line(self.at);
         } else if self.peek() == Some('[') {
             self.note_at(1069, self.at);
-            self.plain_mark(self.at);
+            self.plain_sign(self.at - 2, self.at);
         } else if !self.keyword_ends(0) {
             return Err(self.fail_at(self.at + skipped));
         }
@@ -467,10 +467,12 @@ impl Reader {
         if self.peek() == Some('(') {
             self.note_at(1036, self.at);
         }
+        let glued = matches!(self.peek(), Some('<' | '>'));
         self.all_space()?;
         if !self.sees("in") {
             self.miscased(&["in"]);
-            return Err(self.fail_at(self.at + self.tried(&["in"])));
+            let tried = self.tried(&["in"]);
+            return Err(self.fail_at(self.at + tried + usize::from(glued)));
         }
         self.at += 2;
         self.end_of_in()?;
@@ -563,8 +565,7 @@ impl Reader {
             return Ok(false);
         }
         self.at += 8;
-        _ = self.space();
-        if self.eat("\n") {
+        if self.space() || self.eat("\n") {
             _ = self.space();
         }
         self.fill(start + 8, self.at, ' ');

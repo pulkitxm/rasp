@@ -120,6 +120,7 @@ const fn clauses(code: u16) -> (Severity, &'static str) {
             Error,
             "Shell functions take no declared parameters. Read `$1`, `$2` and so on.",
         ),
+        1066 => (Error, "A name takes no `$` when it is given a value."),
         1069 => (Error, "Put a space before `[`."),
         1070 => (Error, "The script cannot be read from here on."),
         1072 => (

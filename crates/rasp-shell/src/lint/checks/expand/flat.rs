@@ -183,7 +183,7 @@ pub(super) struct Piece {
     pub(super) text: String,
 }
 
-pub(super) fn continued(tree: &Tree<'_>, mut stop: usize) -> usize {
+pub(in super::super) fn continued(tree: &Tree<'_>, mut stop: usize) -> usize {
     while tree.text((stop, stop + 2)) == "\\\n" {
         stop += 2;
     }

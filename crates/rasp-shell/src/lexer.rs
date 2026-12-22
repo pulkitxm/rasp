@@ -76,9 +76,9 @@ pub(crate) const fn is_name_start(byte: u8) -> bool {
 }
 
 pub(crate) const MASK: char = '\u{1}';
-const GLUED: [&str; 14] = [
+const GLUED: [&str; 13] = [
     "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "select", "case",
-    "in", "esac",
+    "esac",
 ];
 
 pub(crate) fn valid_name(name: &str) -> bool {
