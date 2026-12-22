@@ -190,7 +190,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--exit-zero",
-              text: "Exit `0` even when a linter finds problems. It never hides a wrong config or a path that does not exist: those still exit `2`.",
+              text: "Exit `0` even when a linter finds problems. It never hides a wrong config, a path that does not exist, or a file or folder that rasp cannot read: those still exit `2`.",
             },
             {
               flag: "--deny-warnings",
