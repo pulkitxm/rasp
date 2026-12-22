@@ -1,5 +1,8 @@
+use std::borrow::Cow;
+
 use crate::ast::Node;
 use crate::cop::Cx;
+use crate::encoding::latin_1;
 use crate::rewriter::{Corrector, Ranged};
 use crate::source::{Range, RubyStr, Source, is_space};
 use crate::tokens::Token;
@@ -324,13 +327,18 @@ pub fn add_parentheses<'a>(node: Node<'a>, fix: &mut Corrector<'a>) {
     }
 }
 
-crate::regexes! {
-    DOUBLE_QUOTES_REQUIRED = r#"'|(?<!\\)(?:\\{2})*\\(?![\\"])"#;
-}
-
 #[must_use]
 pub fn is_double_quotes_required(text: &str) -> bool {
-    DOUBLE_QUOTES_REQUIRED.is_match(text)
+    let mut backslashes = 0_usize;
+    for c in text.chars() {
+        match c {
+            '\'' => return true,
+            '\\' => backslashes += 1,
+            _ if backslashes % 2 == 1 && c != '"' => return true,
+            _ => backslashes = 0,
+        }
+    }
+    backslashes % 2 == 1
 }
 
 #[must_use]
@@ -367,6 +375,18 @@ pub fn inspect(text: &str) -> String {
 }
 
 #[must_use]
+pub fn inspect_bytes(bytes: &[u8]) -> String {
+    let mut out = String::from("\"");
+    for chunk in bytes.utf8_chunks() {
+        let valid = inspect(chunk.valid());
+        out.push_str(&valid[1..valid.len() - 1]);
+        out.extend(chunk.invalid().iter().map(|byte| format!("\\x{byte:02X}")));
+    }
+    out.push('"');
+    out
+}
+
+#[must_use]
 pub fn escape_string(text: &str) -> String {
     let quoted = inspect(text);
     quoted[1..quoted.len() - 1].replace("\\\"", "\"")
@@ -382,6 +402,66 @@ pub fn to_string_literal(text: &str) -> String {
     if needs_escaping(text) {
         inspect(text)
     } else {
-        format!("'{}'", text.replace('\\', "\\\\"))
+        single_quoted(text)
+    }
+}
+
+fn single_quoted(text: &str) -> String {
+    let text = text.replace('\\', "\\\\").replace("\\\"", "\"");
+    format!("'{text}'")
+}
+
+fn inspect_binary(bytes: &[u8]) -> String {
+    let is_shown_as_text =
+        |byte: u8| byte.is_ascii_graphic() || matches!(byte, b' ' | b'\x07'..=b'\x0d' | b'\x1b');
+    let mut out = String::from("\"");
+    for chunk in bytes.chunk_by(|a, b| is_shown_as_text(*a) == is_shown_as_text(*b)) {
+        match std::str::from_utf8(chunk) {
+            Ok(text) if chunk.iter().copied().all(is_shown_as_text) => {
+                let inspected = inspect(text);
+                out.push_str(&inspected[1..inspected.len() - 1]);
+            }
+            _ => out.extend(chunk.iter().map(|byte| format!("\\x{byte:02X}"))),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[must_use]
+pub fn inspect_str(node: Node<'_>) -> String {
+    let bytes = node.child(0).bytes().unwrap_or_default();
+    if node.src().binary().is_some() {
+        inspect_binary(bytes)
+    } else {
+        inspect_bytes(bytes)
+    }
+}
+
+#[must_use]
+pub fn escape_str(node: Node<'_>) -> String {
+    let quoted = inspect_str(node);
+    quoted[1..quoted.len() - 1].replace("\\\"", "\"")
+}
+
+#[must_use]
+pub fn str_text(node: Node<'_>) -> Cow<'_, str> {
+    let bytes = node.child(0).bytes().unwrap_or_default();
+    if node.src().binary().is_some() {
+        Cow::Owned(latin_1(bytes))
+    } else {
+        String::from_utf8_lossy(bytes)
+    }
+}
+
+#[must_use]
+pub fn str_literal(node: Node<'_>) -> String {
+    let bytes = node.child(0).bytes().unwrap_or_default();
+    let is_utf_8 = std::str::from_utf8(bytes).is_ok();
+    let is_valid = is_utf_8 || node.src().binary().is_some();
+    if !is_valid || (is_utf_8 && is_double_quotes_required(&escape_str(node))) {
+        inspect_str(node)
+    } else {
+        single_quoted(&str_text(node))
     }
 }

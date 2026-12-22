@@ -3,7 +3,7 @@ use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 use crate::source::RubyStr;
-use crate::util::inspect;
+use crate::util::{inspect, inspect_bytes};
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Dstr, Kind::Dsym, Kind::Xstr, Kind::Regexp],
@@ -77,17 +77,6 @@ fn escape(text: &str) -> String {
 
 fn escape_quotes(text: &str) -> String {
     text.replace('"', "\\\"")
-}
-
-fn inspect_bytes(bytes: &[u8]) -> String {
-    let mut out = String::from("\"");
-    for chunk in bytes.utf8_chunks() {
-        let valid = inspect(chunk.valid());
-        out.push_str(&valid[1..valid.len() - 1]);
-        out.extend(chunk.invalid().iter().map(|byte| format!("\\x{byte:02X}")));
-    }
-    out.push('"');
-    out
 }
 
 fn unquoted(source: &str) -> &str {
