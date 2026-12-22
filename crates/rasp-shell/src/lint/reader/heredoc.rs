@@ -1,4 +1,5 @@
-use super::word::QUOTES_DOUBLE;
+use super::command::SWALLOWED;
+use super::word::{QUOTES_DOUBLE, ends_word};
 use super::{Fail, Reader, Res, Text, is_space};
 
 pub(super) struct Heredoc {
@@ -52,7 +53,7 @@ fn classify(line: &[char], doc: &Heredoc) -> Line {
 }
 
 fn contains(text: &[char], token: &[char]) -> bool {
-    !token.is_empty() && text.windows(token.len()).any(|window| window == token)
+    token.is_empty() || text.windows(token.len()).any(|window| window == token)
 }
 
 fn contains_any_case(text: &[char], token: &[char]) -> bool {
@@ -85,11 +86,16 @@ impl Reader {
         }
         let start = self.at;
         let (backquotes, notes) = (self.backquotes.len(), self.notes.len());
-        if self.word()?.is_empty() {
-            return Err(self.fail());
-        }
+        let read = self.word();
         self.backquotes.truncate(backquotes);
         self.notes.truncate(notes);
+        let word = read.map_err(|fail| Fail {
+            at: fail.at,
+            ..self.fail()
+        })?;
+        if word.is_empty() {
+            return Err(self.fail());
+        }
         let raw = self.slice(start, self.at);
         let whole = match raw {
             [open @ ('\'' | '"'), inner @ .., close] if open == close && !inner.contains(open) => {
@@ -108,8 +114,8 @@ impl Reader {
             strip,
             quoted,
             token,
-            start,
-            stop: self.at,
+            start: self.offset(start),
+            stop: self.offset(self.at),
         });
         Ok(())
     }
@@ -156,8 +162,18 @@ impl Reader {
         if !close {
             self.missing_token(doc, start);
         }
+        let keyword = self.keyword_before(start);
+        let keyword = keyword.filter(|at| self.offset(*at) > doc.stop);
+        if let Some(at) = keyword {
+            self.note_at(1010, at);
+        }
         if start == self.at {
-            return Err(self.fail());
+            let own = keyword.map(|at| self.offset(at));
+            let inner = own.filter(|at| self.open.last() == Some(at));
+            let start = inner.and_then(|_| self.open.pop());
+            let fail = self.fail();
+            self.open.extend(start);
+            return Err(fail);
         }
         Err(Fail {
             at: self.offset(self.at),
@@ -166,17 +182,32 @@ impl Reader {
         })
     }
 
+    fn keyword_before(&self, line: usize) -> Option<usize> {
+        let stop = line
+            .checked_sub(1)
+            .filter(|at| self.char_at(*at) == Some('\n'))?;
+        let before = self.slice(0, stop);
+        let start = stop - before.iter().rev().take_while(|c| !ends_word(**c)).count();
+        let word = self.slice(start, stop).iter();
+        let word: String = word.collect();
+        SWALLOWED.contains(&word.as_str()).then_some(start)
+    }
+
     fn missing_token(&mut self, doc: &Heredoc, start: usize) {
         let body = self.slice(start, self.end_at());
         let codes: &[u16] = if contains(body, &doc.token) {
-            &[1041, 1042]
+            if doc.token.contains(&'\n') {
+                &[1041]
+            } else {
+                &[1041, 1042]
+            }
         } else if contains_any_case(body, &doc.token) {
             &[1043]
         } else {
             &[1044]
         };
         for code in codes {
-            self.note(*code, doc.start, doc.stop);
+            self.note_offsets(*code, doc.start, doc.stop);
         }
     }
 

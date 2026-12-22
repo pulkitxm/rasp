@@ -100,10 +100,9 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
             "This option is run as a command. Check for a line break or a missing command before it.",
         );
     }
-    let element = nested_element(&units);
     let negated =
         matches!(name.parts.first(), Some(WordPart::Glob(glob)) if glob.op == Token::GlobExcl);
-    if has_glob(name) && !element && !negated {
+    if has_glob(name) && !negated {
         mark(
             lint,
             2211,
@@ -153,28 +152,6 @@ pub(in super::super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) 
         .fold((start, stop), |all, next| {
             (all.0.min(next.0), all.1.max(next.1))
         })
-}
-
-fn nested_element(units: &[Unit]) -> bool {
-    let Some(at) = units.iter().position(|unit| *unit == Unit::Char('=')) else {
-        return false;
-    };
-    let left = units.get(..at).unwrap_or_default();
-    let left = left.strip_suffix(&[Unit::Char('+')]).unwrap_or(left);
-    let mut index = left
-        .iter()
-        .skip_while(|unit| matches!(unit, Unit::Char(c) if c.is_alphanumeric() || *c == '_'));
-    left.first() != Some(&Unit::Char('['))
-        && index.next() == Some(&Unit::Char('['))
-        && left.last() == Some(&Unit::Char(']'))
-        && {
-            let mut last = &Unit::Char('[');
-            index.all(|unit| {
-                let joined = *last != Unit::Char(']') || *unit == Unit::Char('[');
-                last = unit;
-                joined
-            })
-        }
 }
 
 fn empty(part: &WordPart) -> bool {

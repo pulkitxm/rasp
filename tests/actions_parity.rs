@@ -71,7 +71,6 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
         .env_remove("RASP_ACTIONLINT")
-        .env_remove("RASP_SHELLCHECK")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();

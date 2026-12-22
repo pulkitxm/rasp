@@ -72,13 +72,13 @@ impl Reader {
         _ = self.eat_while(|c| !matches!(c, '\n' | '\r'));
     }
 
-    pub(super) fn space_and_comment(&mut self) -> Res<()> {
+    pub(super) fn space_and_comment(&mut self, nested: bool) -> Res<()> {
         _ = self.space();
         if self.comment() {
             return Ok(());
         }
         if self.sees_directive() {
-            return Err(self.misplaced_directive(false));
+            return Err(self.misplaced_directive(nested));
         }
         Ok(())
     }
@@ -123,7 +123,7 @@ impl Reader {
             return Ok(());
         }
         self.list()?;
-        if self.done() && !self.heredocs.is_empty() {
+        if whole_file && self.done() && !self.heredocs.is_empty() {
             self.heredoc_bodies().map_err(|_| self.fail())?;
         }
         Ok(())
@@ -176,7 +176,7 @@ impl Reader {
 
     pub(super) fn starts_statement(&self) -> bool {
         match self.peek() {
-            Some('&') => self.look(1) == Some('>'),
+            Some('&') => matches!(self.look(1), Some('<' | '>')) && self.look(2) != Some('('),
             None | Some(')' | '}' | ';' | '|') => false,
             _ => self.closing_word().is_none(),
         }
@@ -197,9 +197,10 @@ impl Reader {
                 _ = self.comment();
                 self.at
             }
-            Some(';') if self.sees(";;") => {
-                self.at += 2;
+            Some(';') if self.sees(";;") || self.sees(";&") => {
+                self.at += if self.sees(";;&") { 3 } else { 2 };
                 _ = self.space();
+                _ = self.comment();
                 self.at
             }
             Some(c) if c.is_ascii_digit() => {
@@ -346,7 +347,7 @@ impl Reader {
             if self.done() || self.peek() == Some('\n') {
                 return Err(self.fail());
             }
-            self.space_and_comment()?;
+            self.space_and_comment(true)?;
         }
         Ok(())
     }
@@ -374,6 +375,9 @@ impl Reader {
                 if !self.starts_statement() {
                     return self.within(start, |reader| Err(reader.fail()));
                 }
+            }
+            if self.sees_directive() {
+                return self.within(start, |reader| Err(reader.misplaced_directive(true)));
             }
             if self.starts_statement() && !matches!(self.peek(), Some('\n' | '#')) {
                 return self.within(start, Self::pipeline);
@@ -424,7 +428,8 @@ impl Reader {
             if bracket {
                 self.note_at(1140, start);
             } else {
-                self.note(1141, start, start + 1);
+                let length = self.rest().iter().take_while(|c| !ends_word(**c)).count();
+                self.note(1141, start, start + length);
             }
             return Ok(());
         }
@@ -435,16 +440,18 @@ impl Reader {
             return Ok(());
         }
         let notes = self.notes.len();
-        let quoted = bracket && matches!(c, '"' | '\'');
-        let read = if quoted {
+        let read = if bracket {
             self.attempt(Self::word)
         } else {
             self.word()
         };
-        if quoted && read.is_err() {
-            return Ok(());
-        }
-        let stop = read?.stop;
+        let stop = match read {
+            Err(fail) if bracket => {
+                self.broken_word = Some((self.offset(start), fail));
+                return Ok(());
+            }
+            read => read?.stop,
+        };
         self.forget(notes, &UNREAD);
         if self.peek() == Some('(') {
             self.note_at(1036, self.at);
@@ -461,7 +468,12 @@ impl Reader {
 
     fn unexpected_after_test(&mut self) {
         let start = self.at;
-        if self.peek() == Some('}') {
+        if self.peek() == Some('{') {
+            if !self.sees("{}") {
+                self.note_at(1083, start);
+            }
+            self.note_at(1140, start);
+        } else if self.peek() == Some('}') {
             self.note_at(1083, start);
         } else if SWALLOWED.iter().any(|word| self.sees_keyword(word)) {
             self.note_at(1010, start);
@@ -481,7 +493,7 @@ impl Reader {
         }
     }
 
-    fn simple(&mut self) -> Res<()> {
+    pub(super) fn simple(&mut self) -> Res<()> {
         loop {
             if !self.redirect()? && !self.assignment()? {
                 self.plain_index();
@@ -497,7 +509,7 @@ impl Reader {
         let Some(name) = self.command_name()? else {
             return Ok(());
         };
-        let text = self.text_of(name);
+        let text = self.text_of(name).replace("\\\n", "");
         if text == "@test" {
             self.plain_mark(name.start);
         }
@@ -515,7 +527,7 @@ impl Reader {
         loop {
             _ = self.space();
             let comment = self.at;
-            self.space_and_comment()?;
+            self.space_and_comment(false)?;
             if text == "let" && self.at > comment {
                 self.fill(comment, self.at, ' ');
             }
@@ -523,7 +535,7 @@ impl Reader {
                 last = None;
                 continue;
             }
-            let Some(word) = self.argument()? else {
+            let Some(word) = self.argument(text != "let")? else {
                 if text == "eval" && self.peek() == Some('(') {
                     self.note_at(1098, self.at);
                 }
@@ -557,7 +569,7 @@ impl Reader {
             self.at += 1;
         }
         self.keyword_case();
-        self.argument()
+        self.argument(true)
     }
 
     pub(super) fn keyword_case(&mut self) {
@@ -584,8 +596,12 @@ impl Reader {
         }
     }
 
-    fn argument(&mut self) -> Res<Option<Word>> {
-        let word = self.checked_word()?;
+    fn argument(&mut self, checked: bool) -> Res<Option<Word>> {
+        let word = if checked {
+            self.checked_word()?
+        } else {
+            self.word()?
+        };
         if word.is_empty() {
             if self.peek() == Some('(') {
                 self.note_at(1036, self.at);
@@ -650,6 +666,10 @@ impl Reader {
         if self.eat_while(|c| c.is_ascii_digit()) > 0 {
             return true;
         }
+        if self.peek() == Some('&') && self.starts_statement() {
+            self.at += 1;
+            return true;
+        }
         if self.peek() == Some('{') && self.look(1).is_some_and(is_name_start) {
             let start = self.at;
             self.at += 1;
@@ -663,7 +683,7 @@ impl Reader {
     }
 
     fn operator(&self) -> Option<usize> {
-        for op in ["<<<", "&>>", ">>", ">|", "<>", ">&", "<&", "&>"] {
+        for op in ["<<<", ">>", ">|", "<>", ">&", "<&"] {
             if self.sees(op) {
                 return Some(op.len());
             }
@@ -674,7 +694,7 @@ impl Reader {
         (matches!(self.peek(), Some('<' | '>')) && self.look(1) != Some('(')).then_some(1)
     }
 
-    fn function(&mut self) -> Res<bool> {
+    pub(super) fn function(&mut self) -> Res<bool> {
         let start = self.at;
         let length = self
             .rest()
@@ -684,9 +704,11 @@ impl Reader {
         if length == 0 {
             return Ok(false);
         }
+        let keyword = self.slice(start, start + length).iter().copied();
+        let named = keyword.eq("function".chars()) && self.look(length).is_some_and(is_space);
         self.at += length;
-        _ = self.eat_while(is_space);
-        if !self.parameters() {
+        _ = self.space();
+        if named || !self.parameters() {
             self.at = start;
             return Ok(false);
         }
@@ -699,7 +721,7 @@ impl Reader {
         if !self.eat("(") {
             return false;
         }
-        _ = self.eat_while(is_space);
+        _ = self.space();
         _ = self.comment();
         if self.eat(")") {
             return true;
@@ -736,6 +758,7 @@ impl Reader {
             }
             subscripts.push((open + 1, self.at - 1));
         }
+        self.at += self.after_continuations(0);
         if !self.eat("+=") && !self.eat("=") {
             self.at = start;
             return Ok(false);
@@ -745,7 +768,7 @@ impl Reader {
         }
         let owner: String = self.slice(start, name).iter().collect();
         for (start, stop) in subscripts {
-            self.key(&owner, start, stop)?;
+            self.key(&owner, start, stop);
         }
         let value = self.at;
         let blank = if self.sees("\\\n") { 2 } else { 0 };
@@ -779,8 +802,8 @@ impl Reader {
     }
 
     fn gap(&self) -> bool {
-        self.peek()
-            .is_some_and(|c| !matches!(c, '\n' | ';' | '&' | '|' | ')' | '#'))
+        let ends = |c| matches!(c, '\n' | ';' | '&' | '|' | ')' | '#');
+        self.sees_directive() || self.peek().is_some_and(|c| !ends(c))
     }
 
     fn value(&mut self) -> Res<()> {
@@ -798,6 +821,7 @@ impl Reader {
     fn subscript(&mut self) -> Res<()> {
         self.at += 1;
         let mut depth = 1;
+        let mut lines = Vec::new();
         while let Some(c) = self.peek() {
             match c {
                 '[' => {
@@ -808,13 +832,20 @@ impl Reader {
                     depth -= 1;
                     self.at += 1;
                     if depth == 0 {
+                        for line in lines {
+                            self.fill(line, line + 1, ' ');
+                        }
                         return Ok(());
                     }
                 }
                 '\'' | '"' | '$' | '`' | '\\' => {
                     _ = self.part(c)?;
                 }
-                '\n' => return Err(self.fail()),
+                '\n' if lines.len() > 50 => return Err(self.fail()),
+                '\n' => {
+                    lines.push(self.at);
+                    self.at += 1;
+                }
                 _ => self.at += 1,
             }
         }
@@ -838,11 +869,14 @@ impl Reader {
             reader.at += 1;
             loop {
                 reader.all_space()?;
-                let marks = reader.directives()?;
                 if reader.eat(")") {
                     return Ok(());
                 }
-                reader.covered(marks, |reader| reader.element(&name))?;
+                if reader.sees_directive() {
+                    reader.rest_of_line();
+                } else {
+                    reader.element(&name)?;
+                }
             }
         })
     }
@@ -870,7 +904,7 @@ impl Reader {
                 if self.nested > 0 {
                     self.mask_with(start + 1, close - 1, '0');
                 } else {
-                    self.key(owner, start + 1, close - 1)?;
+                    self.key(owner, start + 1, close - 1);
                 }
                 if self.peek() == Some('(') {
                     return self.nested_array();

@@ -24,12 +24,14 @@ pub type Source<'a> = &'a (dyn Fn(&Path) -> Option<String> + Sync);
 pub struct LintOptions<'a> {
     pub config: Option<&'a Config>,
     pub source: Option<Source<'a>>,
+    pub shell: Option<&'a str>,
 }
 
 impl fmt::Debug for LintOptions<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LintOptions")
             .field("config", &self.config)
+            .field("shell", &self.shell)
             .finish_non_exhaustive()
     }
 }

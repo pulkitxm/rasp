@@ -104,7 +104,7 @@ Measured the cache in 3ms`;
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, hadolint or actionlint, several at a time: a quarter of the CPU
+    hadolint, ktlint or actionlint, several at a time: a quarter of the CPU
     cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
     change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
     laptop. A value that is not a whole number above 0 prints one warning and
@@ -144,13 +144,13 @@ rasp check src/payments`}</code></pre>
     <li>
       <code>rasp fmt</code>: whether each file is already formatted, for the
       languages rasp formats in process, and for files formatted by a downloaded
-      or toolchain tool such as shfmt, rustfmt or gofmt, their formatted text
-      too, keyed by the tool's version, its config files and the environment
-      variables it reads. Python and SQL files and runs with{" "}
+      or toolchain tool such as clang-format or rustfmt, their formatted text too,
+      keyed by the tool's version, its config files and the environment
+      variables it reads. Python, SQL, Go and shell files and runs with{" "}
       <code>--range</code> are not cached yet.
     </li>
     <li>
-      <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
+      <code>rasp lint</code>: the findings of hadolint, ktlint,
       actionlint and lychee for each file, except online link checks. See{" "}
       <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a> for
       what each result depends on.
@@ -212,7 +212,7 @@ rasp check src/payments`}</code></pre>
     macOS and Linux. Each project gets a folder named after a hash of its root
     path, with one folder per command, <code>check</code>, <code>spell</code>,{" "}
     <code>fmt</code> and <code>i18n</code>, one per cached linter, such as{" "}
-    <code>lint-shellcheck</code>, and a <code>root</code> file naming the
+    <code>lint-hadolint</code>, and a <code>root</code> file naming the
     project. Each command's results are split into up to 256 shard files by a
     hash of the file path, so a run on a few files reads and rewrites only their
     shards, not the results for the whole project. Nothing is written into your
@@ -329,8 +329,8 @@ rasp check src/payments`}</code></pre>
     more than finding its stored result. <code>rasp check</code> is already
     fast, so the cache mostly saves reading files. The <code>rasp fmt</code> and{" "}
     <code>rasp lint</code> numbers were measured before rasp cached the results
-    of external formatters such as rustfmt and gofmt and of linters such as
-    shellcheck and hadolint, as{" "}
+    of external formatters such as rustfmt and clang-format and of linters such
+    as hadolint, as{" "}
     <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
     explains; a repeat run now skips those too. oxlint, ruff and clippy still
     run every time, but in Rust projects rasp keeps clippy's build directory
