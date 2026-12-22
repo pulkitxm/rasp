@@ -8,6 +8,8 @@ use super::lint_cache::Linted;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 
+mod rules;
+
 pub(crate) fn is_sql(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("sql"))
@@ -23,11 +25,18 @@ fn config(root: &Path) -> Result<FluffConfig> {
     FluffConfig::from_path(root, None, false, None).map_err(|error| anyhow!("{}", error.value))
 }
 
+fn with_rules(config: &FluffConfig, parse_errors: bool) -> Result<Linter> {
+    let linter = Linter::new(config.clone(), None, None, parse_errors).map_err(|e| anyhow!(e))?;
+    linter
+        .set_ruleset(&rules::RULES)
+        .map_err(|error| anyhow!("{}", error.value))?;
+    Ok(linter)
+}
+
 fn linter(root: &Path, parse_errors: bool) -> Result<(Linter, FluffConfig)> {
     quiet();
     let config = config(root)?;
-    let linter = Linter::new(config.clone(), None, None, parse_errors).map_err(|e| anyhow!(e))?;
-    Ok((linter, config))
+    Ok((with_rules(&config, parse_errors)?, config))
 }
 
 fn fix_text(linter: &Linter, config: &FluffConfig, path: &Path, text: &str) -> Result<String> {
@@ -53,10 +62,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let mut config = config(&std::env::current_dir()?)?
         .make_child_from_path(path)
         .map_err(|error| anyhow!("{}", error.value))?;
-    let new = |config: &FluffConfig| {
-        Linter::new(config.clone(), None, None, true).map_err(|error| anyhow!(error))
-    };
-    let allowed = new(&config)?
+    let allowed = with_rules(&config, true)?
         .rules()
         .map_err(|error| anyhow!("{}", error.value))?
         .iter()
@@ -65,7 +71,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         .map(|code| Value::String(code.into()))
         .collect();
     config.set_core_override("rule_allowlist", Value::Array(allowed));
-    fix_text(&new(&config)?, &config, path, text)
+    fix_text(&with_rules(&config, true)?, &config, path, text)
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
