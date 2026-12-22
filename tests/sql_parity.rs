@@ -336,3 +336,42 @@ fn fmt_changes_no_names_and_no_operators() {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
     }
 }
+
+#[test]
+fn a_bracketed_query_after_with_is_read() {
+    let (_dir, root) = project(Some("[sqruff]\nrules = LT08\n"));
+    let findings = |source: &str| -> Vec<String> {
+        std::fs::write(root.join("queries/q.sql"), source).unwrap();
+        let output = rasp(
+            &root,
+            &[
+                "lint",
+                "--no-cache",
+                "--output-format",
+                "concise",
+                "queries/q.sql",
+            ],
+        );
+        assert!(matches!(output.status.code(), Some(0 | 1)), "{output:?}");
+        String::from_utf8_lossy(&output.stdout)
+            .replace('\\', "/")
+            .lines()
+            .filter_map(|line| line.split_once(": error [sqruff/LT08]"))
+            .map(|(place, _)| place.to_owned())
+            .collect()
+    };
+    let spaced = "WITH a AS (SELECT 1 AS x)\n\n(SELECT x FROM a)\n";
+    let close = "WITH a AS (SELECT 1 AS x)\n(SELECT x FROM a)\n";
+    assert_eq!(findings(spaced), [""; 0]);
+    assert_eq!(
+        findings("SELECT (WITH a AS (SELECT 1 AS x)\n\n((SELECT x FROM a))) AS y\n"),
+        [""; 0]
+    );
+    assert_eq!(findings(close), ["queries/q.sql:2:1"]);
+    let output = rasp(&root, &["fmt", "--no-cache", "queries/q.sql"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("queries/q.sql")).unwrap(),
+        spaced
+    );
+}
