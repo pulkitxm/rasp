@@ -201,7 +201,7 @@ fn write_relative_selector<'a>(
             ComplexSelectorChild::Combinator(_) => 1,
         };
     }
-    let should_indent = flat_len > 2 || flat_len + extra_selector_parts(complex, source) > 2;
+    let should_indent = flat_len + extra_selector_parts(complex, source) > 2;
 
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         if let Some(combinator) = leading {

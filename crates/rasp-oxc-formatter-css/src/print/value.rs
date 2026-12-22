@@ -501,6 +501,7 @@ fn is_solidus(value: &ComponentValue<'_>) -> bool {
 
 /// A `/` outside a math function keeps the source's choice, made symmetric (DIVERGENCES.md#slash-spacing):
 /// tight when glued on both sides, otherwise one space on both sides.
+/// [`splits_glued_slash`] spaces some of the glued ones too.
 pub(super) fn is_slash_spaced(
     left: oxc_css_parser::pos::Span,
     slash: oxc_css_parser::pos::Span,
@@ -1715,10 +1716,10 @@ fn write_led_comma_group<'a>(
                     !c.inline && c.span.start >= upper_bound && comment_is_own_line(c, source)
                 })
             });
-    let starts_after_blank = ctx.after_line_comment;
+    let follows_line_comment = ctx.after_line_comment;
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         if grid_did_break {
-            if starts_after_blank {
+            if follows_line_comment {
                 write!(f, empty_line());
             } else {
                 write!(f, hard_line_break());
@@ -2815,7 +2816,7 @@ fn fill_sass_binary<'a>(
                         || division_spaces
                         // `*` always spaces (it also ends its run above), except in a wildcard (`--text-*`)
                         || (op_text == "*" && !is_wildcard(operand, op.span.end, source))
-                        // A glued `/` stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
+                        // A glued `/` inside a run stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
                         || (fuses_paren
                             && !matches!(op_text, "/" | "-")
                             && run.get(j + 1).is_some_and(|(next, _)| {
@@ -3068,7 +3069,8 @@ fn write_calc<'a>(calc: &Calc<'a>, ctx: ValueContext<'a>, f: &mut CssFormatter<'
 ///   except a `+` after a CALL (`fade(@c, 4%)+1` → `fade(@c, 4%) + 1`)
 /// - `*` is always spaced (`2em*1em` → `2em * 1em`), unless an `@word` on its left swallowed it
 ///   (an atword only ends at whitespace / `(` / `)` / `,` / `/` / quotes: `@base*2` stays glued)
-/// - `/` keeps the source's choice, made symmetric (DIVERGENCES.md#slash-spacing): `@w/2` stays, `@w/ 2` → `@w / 2`;
+/// - `/` keeps the source's choice, made symmetric (DIVERGENCES.md#slash-spacing): `@w/2` and `@w/ 2` → `@w / 2`,
+///   except a glued one that [`splits_glued_slash`] leaves alone;
 ///   `./` keeps the source glue
 ///
 /// Only a parsed operation gets here: outside parens a `/` after a plain number (`font: 12px/1.5`)

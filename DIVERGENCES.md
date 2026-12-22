@@ -683,6 +683,73 @@ a {
 
 rasp prints the source.
 
+## CSS, SCSS and Less: a slash has the same space on both sides
+
+Prettier 3.10.3 keeps or adds the space on one side of a `/` only, depending on the kinds of the two values. Some of these results change again on the next run. rasp prints a `/` with one space on both sides or with none.
+
+With the source:
+
+```scss
+a {
+  margin: $a/ 2;
+  padding: #{$a}/2;
+  width: 2/#{$a};
+}
+```
+
+Prettier prints:
+
+```scss
+a {
+  margin: $a/ 2;
+  padding: #{$a}/ 2;
+  width: 2 /#{$a};
+}
+```
+
+rasp prints:
+
+```scss
+a {
+  margin: $a / 2;
+  padding: #{$a}/2;
+  width: 2/#{$a};
+}
+```
+
+## SCSS: a map key with several parts stays on one line
+
+When a key of an SCSS map has several parts and its value is a map or a list in parentheses, Prettier 3.10.3 breaks the line inside the key, however short it is. rasp breaks only the value.
+
+With the source:
+
+```scss
+$map: (
+  "a" "b": (c: d)
+);
+```
+
+Prettier prints:
+
+```scss
+$map: (
+  "a"
+    "b": (
+      c: d,
+    )
+);
+```
+
+rasp prints:
+
+```scss
+$map: (
+  "a" "b": (
+      c: d,
+    )
+);
+```
+
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
 Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so with Hugo and markdown-it it is part of the text. GitHub ends the list or the quote there. rasp reads the line as text, so the lines after it stay in the item, and keeps a tag that starts left of the text of its item at the column of the outer list or quote it reaches, so that both show the page as before.
