@@ -237,6 +237,7 @@ const OWN_CHECKSTYLE: &str = r#"<?xml version="1.0"?>
   <module name="LineLength">
     <property name="max" value="90"/>
   </module>
+  <module name="JavadocPackage"/>
   <module name="TreeWalker">
     <module name="NeedBraces">
       <property name="severity" value="error"/>
@@ -268,7 +269,8 @@ fn built_in_rules_match_checkstyle_with_a_file_of_the_project() {
         return;
     };
     let mut files = cases("checkstyle");
-    let sources = names(&files);
+    let mut sources = names(&files);
+    sources.sort();
     for (name, text) in [
         ("checkstyle.xml", OWN_CHECKSTYLE),
         ("config/suppressions.xml", SUPPRESSIONS),
@@ -301,6 +303,9 @@ fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
             "  \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n",
             "<module name=\"Checker\">\n",
             "  <module name=\"FileTabCharacter\"/>\n",
+            "  <module name=\"TreeWalker\"><module name=\"JavadocMethod\">\n",
+            "    <property name=\"validateThrows\" value=\"true\"/>\n",
+            "  </module></module>\n",
             "</module>\n",
         )
         .as_bytes()
