@@ -1,3 +1,4 @@
+mod distance;
 mod imports;
 mod members;
 mod modifiers;
@@ -10,6 +11,7 @@ use crate::lint::File;
 
 pub(super) const RULES: &[Rule] = &[
     names::names,
+    distance::usage_distance,
     imports::avoided_imports,
     imports::import_order,
     units::types_and_file,
