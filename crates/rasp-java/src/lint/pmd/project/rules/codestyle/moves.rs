@@ -39,7 +39,7 @@ pub fn premature(_: &mut Options<'_>) -> Check {
 }
 
 pub fn distant(options: &mut Options<'_>) -> Check {
-    let most = number(options, "maxDistance", 7, 0..=LARGEST);
+    let most = number(options, "maxDistance", 7, 1..=LARGEST);
     Box::new(move |file, found| {
         let marks = Marks::new(file);
         for list in lists(file) {

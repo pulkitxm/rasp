@@ -54,9 +54,10 @@ impl Engine<'_, '_> {
             _ => creation,
         };
         let (expected, target) = self.outer_target(outer);
+        let branching = self.branching(creation).filter(|_| outer != creation);
         let marks = self.marks();
         self.inference.simulated = Some(Simulation {
-            node: creation,
+            node: branching.unwrap_or(creation),
             name: String::new(),
             searched: Ty::UNKNOWN,
             left: None,
@@ -65,6 +66,12 @@ impl Engine<'_, '_> {
         self.inference.simulated = None;
         self.release(marks);
         found
+    }
+
+    fn branching(&mut self, node: Id) -> Option<Id> {
+        let (parent, child) = self.outer(node)?;
+        let is_yielded = matches!(self.file.data(parent), Data::Yield { .. });
+        (is_yielded || self.cascade(parent, child, false).is_some()).then_some(parent)
     }
 
     fn simulation(&mut self, lambda: Id, call: Id) -> Option<Simulation> {
