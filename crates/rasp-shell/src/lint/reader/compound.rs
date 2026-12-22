@@ -509,9 +509,11 @@ impl Reader {
 
     fn case_item(&mut self) -> Res<bool> {
         _ = self.eat("(");
+        let first = self.at;
         let mut glued;
         loop {
             _ = self.space();
+            let start = self.at;
             let word: String = self.slice(self.at, self.at + 4).iter().collect();
             if word != "esac" && word.eq_ignore_ascii_case("esac") {
                 self.note_at(1081, self.at);
@@ -524,7 +526,7 @@ impl Reader {
             if word.is_empty() {
                 return Err(self.fail());
             }
-            glued = matches!(self.peek(), Some('<' | '>'));
+            glued = start == first && matches!(self.peek(), Some('<' | '>'));
             _ = self.space();
             if !self.eat("|") {
                 break;
@@ -626,9 +628,24 @@ impl Reader {
             read = self.noting(Self::function) || self.noting(Self::named_compound);
         }
         if !read {
+            self.plain_brace(start);
+            let mut second = start;
+            _ = self.attempt(|reader| {
+                _ = reader.word()?;
+                _ = reader.space();
+                second = reader.at;
+                Err::<(), _>(reader.fail())
+            });
+            self.plain_brace(second);
             self.within(start, Self::simple)?;
         }
         Ok(true)
+    }
+
+    fn plain_brace(&mut self, at: usize) {
+        if self.char_at(at) == Some('{') && self.char_at(at + 1).is_none_or(char::is_whitespace) {
+            self.plain_sign(at, at + 1);
+        }
     }
 
     pub(super) fn noting(&mut self, read: impl FnOnce(&mut Self) -> Res<bool>) -> bool {

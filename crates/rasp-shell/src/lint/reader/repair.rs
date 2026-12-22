@@ -97,7 +97,11 @@ impl Reader {
     }
 
     pub(super) fn fill(&mut self, start: usize, stop: usize, fill: char) {
-        let edit = (self.offset(start), self.offset(stop), fill);
+        let Some(last) = stop.checked_sub(1).filter(|last| *last >= start) else {
+            return;
+        };
+        let size = self.char_at(last).map_or(0, char::len_utf8);
+        let edit = (self.offset(start), self.offset(last) + size, fill);
         self.repairs.edits.push(edit);
     }
 

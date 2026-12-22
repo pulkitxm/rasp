@@ -106,7 +106,7 @@ impl Parser<'_> {
         let coproc = self.pos;
         self.enter_node()?;
         self.next()?;
-        let mut name = if is_compound(self.tok, &self.val) {
+        let mut name = if is_compound(self.tok, &self.val) && !self.plain_sign() {
             None
         } else {
             self.get_word()?
