@@ -923,7 +923,12 @@ impl<'c, 'l, 'm, 'a> Calls<'c, 'l, 'm, 'a> {
             real,
             call: Some(place(String::new())),
         };
-        let path = format!("{}/{source}", scope.module);
+        let path = super::slashed(&normal(&Path::new(&scope.module).join(&source)));
+        let path = if path.is_empty() {
+            ".".to_owned()
+        } else {
+            path
+        };
         self.child(next, &path, (module, unit, scope), below)
     }
 

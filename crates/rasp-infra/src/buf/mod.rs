@@ -43,6 +43,7 @@ use load::{Extra, Loader, Parsed, slots};
 pub use rules::has_rule;
 use rules::known_rules;
 use unit::Unit;
+pub use workspace::Inputs;
 use workspace::Workspace;
 
 pub const COMPILE: &str = "COMPILE";
@@ -120,11 +121,6 @@ fn config_notices(
         }
     }
     unknown
-}
-
-#[must_use]
-pub fn input_of(files: &impl Files, dir: &str) -> Option<String> {
-    workspace::input_of(files, dir)
 }
 
 #[must_use]

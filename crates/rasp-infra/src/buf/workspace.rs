@@ -4,7 +4,7 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
 
 use super::Notice;
@@ -14,6 +14,7 @@ use super::names::quote;
 use super::path::{ROOT, contains, extension, join, parent, relative};
 use super::rules::Version;
 use super::walk::Walk;
+use crate::limit;
 
 const CONFIGS: [&str; 2] = ["buf.yaml", "buf.mod"];
 const WORK_CONFIGS: [&str; 2] = ["buf.work.yaml", "buf.work"];
@@ -377,39 +378,70 @@ fn holds(dir: &str, module: &Module, input: &str) -> bool {
     })
 }
 
-pub(super) fn input_of(files: &impl Files, dir: &str) -> Option<String> {
-    let has_config = |dir: &&str| {
-        let mut names = CONFIGS.into_iter().chain(WORK_CONFIGS);
-        names.any(|name| matches!(files.read(&join(dir, name)), Ok(Some(_))))
-    };
-    let own = ancestors(dir).find(has_config)?;
-    if let Ok(Some((_, config))) = config_at(files, own)
-        && config.version != Version::V2
-    {
-        for outer in ancestors(own).skip(1) {
-            let member = |inner: &String| join(outer, inner) == own;
-            if let Ok(Some((_, config))) = config_at(files, outer)
-                && config.version == Version::V2
-            {
-                let modules = &config.modules;
-                if modules.iter().any(|module| member(&module.dir)) {
-                    break;
-                }
-                if modules.iter().any(|module| holds(outer, module, own)) {
-                    return Some(outer.to_owned());
-                }
+#[derive(Debug, Default)]
+struct Settled {
+    has_file: bool,
+    modules: Option<(Version, Vec<Module>)>,
+    work: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct Inputs<'f, F> {
+    files: &'f F,
+    known: HashMap<String, Settled>,
+}
+
+impl<'f, F: Files> Inputs<'f, F> {
+    pub fn new(files: &'f F) -> Self {
+        Self {
+            files,
+            known: HashMap::new(),
+        }
+    }
+
+    fn settled(&mut self, dir: &str) -> &Settled {
+        self.known.entry(dir.to_owned()).or_insert_with(|| {
+            limit::at(&join(dir, "buf.yaml"));
+            let config = config_at(self.files, dir);
+            let work = work_at(self.files, dir);
+            Settled {
+                has_file: !matches!((&config, &work), (Ok(None), Ok(None))),
+                modules: config
+                    .ok()
+                    .flatten()
+                    .map(|(_, config)| (config.version, config.modules)),
+                work: work.ok().flatten().unwrap_or_default(),
             }
-            if let Ok(Some(dirs)) = work_at(files, outer) {
-                if dirs.iter().any(member) {
+        })
+    }
+
+    pub fn of(&mut self, dir: &str) -> Option<String> {
+        let own = ancestors(dir).find(|dir| self.settled(dir).has_file)?;
+        let is_old =
+            matches!(&self.settled(own).modules, Some((version, _)) if *version != Version::V2);
+        if is_old {
+            for outer in ancestors(own).skip(1) {
+                let member = |inner: &String| join(outer, inner) == own;
+                let outside = self.settled(outer);
+                if let Some((Version::V2, modules)) = &outside.modules {
+                    if modules.iter().any(|module| member(&module.dir)) {
+                        break;
+                    }
+                    if modules.iter().any(|module| holds(outer, module, own)) {
+                        return Some(outer.to_owned());
+                    }
+                }
+                if outside.work.iter().any(member) {
                     break;
                 }
-                if dirs.iter().any(|inner| contains(&join(outer, inner), own)) {
+                let holds = |inner: &String| contains(&join(outer, inner), own);
+                if outside.work.iter().any(holds) {
                     return Some(outer.to_owned());
                 }
             }
         }
+        Some(own.to_owned())
     }
-    Some(own.to_owned())
 }
 
 fn place(modules: &mut Vec<Placed>, dir: &str, config: &Config) {

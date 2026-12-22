@@ -78,7 +78,7 @@ fn folder_of(file: &str) -> &str {
     file.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-fn shown(folder: &str) -> &str {
+const fn shown(folder: &str) -> &str {
     if folder.is_empty() {
         "the project folder"
     } else {
@@ -86,7 +86,7 @@ fn shown(folder: &str) -> &str {
     }
 }
 
-fn lost(path: String, reason: String) -> FileFailure {
+const fn lost(path: String, reason: String) -> FileFailure {
     FileFailure {
         tool: NAME,
         path,
@@ -151,7 +151,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let mut linted = Linted::default();
     let mut plugins: BTreeMap<String, Plugins> = BTreeMap::new();
     for run in runs {
-        let run = run.map_err(|_| anyhow!("the Terraform linter panicked"))??;
+        let run = run.map_err(|_| anyhow!("the Terraform linter panicked"))?;
         linted.found.extend(run.linted.found);
         linted.lost.extend(run.linted.lost);
         for plugin in run.plugins {
@@ -199,7 +199,7 @@ struct Run {
 }
 
 impl Project<'_> {
-    fn folder(&self, folder: &str) -> Result<Run> {
+    fn folder(&self, folder: &str) -> Run {
         let shared =
             self.for_all || folder.is_empty() || own_config(&self.root.join(folder)).is_none();
         let config = self.config.as_ref().filter(|_| shared);
@@ -219,7 +219,7 @@ impl Project<'_> {
                 run.broken = true;
                 let name = self.config_name.clone();
                 run.linted.lost.push(lost(name, error.to_string()));
-                return Ok(run);
+                return run;
             }
             Err(over) => {
                 let path = if over.path.is_empty() {
@@ -229,7 +229,7 @@ impl Project<'_> {
                 };
                 run.broken = true;
                 run.linted.lost.push(lost(path, over.reason));
-                return Ok(run);
+                return run;
             }
         };
         report.notices.into_iter().for_each(note);
@@ -259,7 +259,7 @@ impl Project<'_> {
                 ),
             ));
         }
-        Ok(run)
+        run
     }
 
     fn name_of(&self, folder: &str) -> String {

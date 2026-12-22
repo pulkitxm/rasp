@@ -209,6 +209,15 @@ def module_of(message):
     return found[1] if found else ""
 
 
+def places_in(rows):
+    found = set()
+    for row in rows:
+        if row[0].startswith("?"):
+            for path, line, column in re.findall(r"; (\S[^;:\n]*):(\d+),(\d+)-", row[4]):
+                found.add((path, int(line), int(column), "error", ""))
+    return found
+
+
 def tflint_row(place, rule, message):
     start = place["start"]
     return [place["filename"], max(start["line"], 1), max(start["column"], 1), rule, message]
@@ -270,6 +279,8 @@ def rasp_format(kind, folder, tools):
         for path, line, column in re.findall(r"(?m)^failed (.+?)  (?:(\d+):(\d+): )?", shown)
     }
     rejected = {path: place for path, place in places.items() if path in known}
+    for path in re.findall(r"(?m)^warning: (.+?) could not be read as UTF-8 text", shown):
+        rejected.setdefault(path, [0, 0])
     return got_folder, {"rejected": rejected, "seconds": seconds, "unstable": unstable}
 
 
@@ -381,6 +392,8 @@ def compare_lint(kind, folder, tools, report):
             }
 
         want, got = keys(wanted), keys(owned[root])
+        for key in places_in(official["rows"]) & (got.keys() - want.keys()):
+            want[key] = ""
         more = "only rasp, where buf stops at a compile error" if uncompiled else "only rasp"
         total["identical"] += len(want.keys() & got.keys())
         total["only official"] += len(want.keys() - got.keys())

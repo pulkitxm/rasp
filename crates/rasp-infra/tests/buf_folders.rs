@@ -1,12 +1,15 @@
 #![cfg(unix)]
 
+use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
 use std::io;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
-use rasp_infra::buf::{Disk, Entry, Files, Memory, Report, inputs, lint};
+use rasp_infra::buf::{Disk, Entry, Files, Inputs, Memory, Report, inputs, lint};
 
 type Outcome = Result<(), Box<dyn Error>>;
 
@@ -293,4 +296,58 @@ fn a_folder_without_permission_is_named() -> Outcome {
         "This folder was not searched: permission denied."
     );
     Ok(())
+}
+
+#[derive(Default)]
+struct Counted {
+    texts: BTreeMap<String, String>,
+    closed: Option<String>,
+    reads: Cell<usize>,
+}
+
+impl Files for Counted {
+    fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
+        self.reads.set(self.reads.get() + 1);
+        if self.closed.as_deref() == Some(path) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(self.texts.get(path).map(|text| text.as_bytes().to_vec()))
+    }
+
+    fn list(&self, _dir: &str) -> io::Result<Vec<Entry>> {
+        Ok(Vec::new())
+    }
+}
+
+#[test]
+fn each_config_is_read_once_to_place_all_folders() {
+    let ignored: Vec<String> = (0..3000)
+        .map(|at| format!("    - old{at}/a-b/c\n"))
+        .collect();
+    let mut files = Counted::default();
+    _ = files.texts.insert(
+        "buf.yaml".to_owned(),
+        format!("version: v2\nlint:\n  ignore:\n{}", ignored.concat()),
+    );
+    let start = Instant::now();
+    let mut inputs = Inputs::new(&files);
+    for at in 0..3000 {
+        assert_eq!(inputs.of(&format!("p{at}/v1")).as_deref(), Some("."));
+    }
+    assert!(files.reads.get() < 30_000, "{}", files.reads.get());
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_config_that_cannot_be_read_is_still_the_config() {
+    let mut files = Counted {
+        closed: Some("a/buf.yaml".to_owned()),
+        ..Counted::default()
+    };
+    _ = files
+        .texts
+        .insert("buf.yaml".to_owned(), "version: v2\n".to_owned());
+    let mut inputs = Inputs::new(&files);
+    assert_eq!(inputs.of("a/b/v1").as_deref(), Some("a"));
+    assert_eq!(inputs.of("c").as_deref(), Some("."));
 }

@@ -300,7 +300,7 @@ fn a_broken_file_outside_the_lint_matters_only_to_files_that_import_it() {
         1,
         "buf/PACKAGE_DEFINED".to_owned(),
     );
-    assert_eq!(proto_findings(&root), [good.clone()]);
+    assert_eq!(proto_findings(&root), std::slice::from_ref(&good));
     std::fs::write(
         root.join("uses.proto"),
         "syntax = \"proto3\";\nimport \"third_party/broken.proto\";\n",

@@ -285,9 +285,10 @@ fn a_file_that_is_not_utf_8_is_a_finding() {
 
 #[test]
 fn many_findings_on_one_long_line_show_only_its_start() {
-    let enums: String = (0..400)
+    let enums: Vec<String> = (0..400)
         .map(|at| format!("enum low{at} {{ low{at}_zero = 0; }}"))
         .collect();
+    let enums = enums.concat();
     let text = format!("syntax = \"proto3\";package demo.v1;{enums}\n");
     let project = project(&[("demo/v1/demo.proto", &text)]);
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))

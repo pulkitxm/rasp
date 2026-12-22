@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Result, anyhow, bail};
-use rasp_infra::buf;
+use rasp_infra::buf::{self, Disk, Inputs};
 use regex::Regex;
 use serde::Deserialize;
 
@@ -47,12 +47,12 @@ struct Module {
 
 const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
 
-fn configured(disk: &buf::Disk, root: &Path, dir: &Path) -> Option<PathBuf> {
+fn configured(inputs: &mut Inputs<'_, Disk>, root: &Path, dir: &Path) -> Option<PathBuf> {
     if !dir.starts_with(root) {
         return None;
     }
     let name = crate::engine::relative(root, dir);
-    let input = buf::input_of(disk, if name.is_empty() { "." } else { &name })?;
+    let input = inputs.of(if name.is_empty() { "." } else { &name })?;
     Some(if input == "." {
         root.to_path_buf()
     } else {
@@ -114,20 +114,34 @@ fn compile(pattern: &str) -> Regex {
     Regex::new(pattern).expect("the pattern is valid")
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
+fn modules(root: &Path, files: &[PathBuf]) -> BTreeMap<Module, BTreeSet<String>> {
     let mut modules: BTreeMap<Module, BTreeSet<String>> = BTreeMap::new();
-    let disk = buf::Disk::new(root);
+    let disk = Disk::new(root);
+    let mut inputs = Inputs::new(&disk);
     let mut folders: HashMap<&Path, Option<PathBuf>> = HashMap::new();
     for file in files {
         let dir = file.parent().unwrap_or(root);
         let folder = folders
             .entry(dir)
-            .or_insert_with(|| configured(&disk, root, dir));
+            .or_insert_with(|| configured(&mut inputs, root, dir));
         let wanted = modules
             .entry(module(root, file, folder.as_ref()))
             .or_default();
         _ = wanted.insert(crate::engine::relative(root, file));
     }
+    modules
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
+    let modules = match within(NAME, Limits::per_file(1), || modules(root, files)) {
+        Ok(modules) => modules,
+        Err(over) => {
+            return Ok(Linted {
+                lost: vec![lost(over.path, over.reason)],
+                ..Linted::default()
+            });
+        }
+    };
     let shown = Arc::new(shown(root, &modules));
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut linted = Linted::default();
@@ -165,7 +179,7 @@ fn shown(root: &Path, modules: &BTreeMap<Module, BTreeSet<String>>) -> HashSet<S
         .collect()
 }
 
-fn lost(path: String, reason: String) -> FileFailure {
+const fn lost(path: String, reason: String) -> FileFailure {
     FileFailure {
         tool: NAME,
         path,
@@ -177,6 +191,30 @@ fn lost(path: String, reason: String) -> FileFailure {
 struct Run {
     linted: Linted,
     plugins: bool,
+}
+
+fn note_outside(wanted: &BTreeSet<String>, checked: &BTreeSet<String>, folder: &str) {
+    let outside: Vec<&String> = wanted.difference(checked).collect();
+    if let [first, others @ ..] = &outside[..] {
+        let more = match others.len() {
+            0 => String::new(),
+            count => format!(" and {count} more"),
+        };
+        note(format!(
+            "buf does not lint {first}{more}: no module of {folder} holds them"
+        ));
+    }
+}
+
+fn note_waiting((cause, count): (String, usize)) {
+    let files = if count == 1 {
+        "file needs"
+    } else {
+        "files need"
+    };
+    note(format!(
+        "{count} {files} {cause} and will be checked when its errors are fixed"
+    ));
 }
 
 fn lint_module(
@@ -194,7 +232,7 @@ fn lint_module(
     };
     let mut run = Run::default();
     let shown = Arc::clone(shown);
-    let disk = buf::Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
+    let disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
     let limits = Limits::per_file(wanted.len());
     let report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
         Ok(Ok(report)) => report,
@@ -212,16 +250,7 @@ fn lint_module(
     for notice in &report.notices {
         note(format!("{}: {}", notice.path, notice.message));
     }
-    let outside: Vec<&String> = wanted.difference(&report.checked).collect();
-    if let [first, others @ ..] = &outside[..] {
-        let more = match others.len() {
-            0 => String::new(),
-            count => format!(" and {count} more"),
-        };
-        note(format!(
-            "buf does not lint {first}{more}: no module of {folder} holds them"
-        ));
-    }
+    note_outside(wanted, &report.checked, folder);
     let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
     for finding in &report.findings {
         if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
@@ -271,16 +300,7 @@ fn lint_module(
             run.linted.lost.push(failure);
         }
     }
-    for (cause, count) in waiting {
-        let files = if count == 1 {
-            "file needs"
-        } else {
-            "files need"
-        };
-        note(format!(
-            "{count} {files} {cause} and will be checked when its errors are fixed"
-        ));
-    }
+    waiting.into_iter().for_each(note_waiting);
     run.linted.failed.extend(
         unresolved
             .into_iter()

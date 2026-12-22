@@ -92,7 +92,7 @@ pub(super) fn repeated(root: &Json<'_>, known: &mut Vec<Problem>) {
                 let mut names = HashSet::new();
                 for member in members {
                     let Name { text, span } = member.name;
-                    if !(is_top && text == "//")
+                    if (!is_top || text != "//")
                         && !names.insert(text)
                         && !known_places.contains(&span.start)
                     {

@@ -711,7 +711,10 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             ("local", _) => self.local(scope, name).unwrap_or(UNKNOWN),
             ("path", "module") => Value::Text(scope.module.clone()),
             ("path", "root") => Value::Text(".".to_owned()),
-            ("path", _) => Value::Text(scope.base.display().to_string()),
+            ("path", _) => {
+                let base: PathBuf = scope.base.components().collect();
+                Value::Text(super::slashed(&base))
+            }
             ("terraform", "workspace") => Value::Text("default".to_owned()),
             ("terraform", _) => Value::Unknown(Type::Bool),
             ("each", "key") => self.each.clone().map_or(UNKNOWN, |(key, _)| key),

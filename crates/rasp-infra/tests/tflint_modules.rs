@@ -264,23 +264,24 @@ fn columns_count_whole_characters() -> Outcome {
 
 #[test]
 fn the_time_limit_ends_calls_that_multiply() -> Outcome {
-    let calls = |next: usize| -> String {
-        (0..8)
+    let calls = |next: usize| {
+        let calls: Vec<String> = (0..8)
             .map(|at| {
                 format!(
                     "module \"m{at}\" {{\n  source = \"./m{next}\"\n  x = \"${{var.x}}{at}\"\n}}\n"
                 )
             })
-            .collect()
+            .collect();
+        calls.concat()
     };
     let mut files = vec![(
         "main.tf".to_owned(),
         format!("variable \"x\" {{\n  default = \"\"\n}}\n{}", calls(0)),
     )];
     for at in 0..8 {
-        let folder: String = (0..=at).map(|at| format!("m{at}/")).collect();
+        let folder: Vec<String> = (0..=at).map(|at| format!("m{at}")).collect();
         files.push((
-            format!("{folder}main.tf"),
+            format!("{}/main.tf", folder.join("/")),
             format!("variable \"x\" {{}}\n{}", calls(at + 1)),
         ));
     }
@@ -325,5 +326,57 @@ fn a_name_that_json_repeats_is_an_error() -> Outcome {
         found.sort_unstable();
         assert_eq!(found, columns, "{text}");
     }
+    Ok(())
+}
+
+#[test]
+fn value_files_without_a_module_are_checked() -> Outcome {
+    let config = b"config {\n  variables = [\"a=1\"]\n}\n";
+    let files: [(&str, &[u8]); 3] = [
+        ("terraform.tfvars", b"a = \n"),
+        ("good/terraform.tfvars", b"a = 1\n"),
+        ("good/.tflint.hcl", config),
+    ];
+    let root = directory("values", &files)?;
+    let dirs = [PathBuf::from("."), PathBuf::from("good")];
+    let report = lint(&root, &dirs, None)?;
+    let [found] = &report.findings[..] else {
+        return Err(format!("{:?}", report.findings).into());
+    };
+    assert_eq!((found.path.as_str(), found.line), ("terraform.tfvars", 1));
+    Ok(())
+}
+
+#[test]
+fn the_paths_of_a_module_are_the_ones_of_terraform() -> Outcome {
+    let files: [(&str, &[u8]); 5] = [
+        (
+            "m/main.tf",
+            b"module \"a\" {\n  source = \"./a/../a\"\n}\nmodule \"o\" {\n  source = \"../o\"\n}\n",
+        ),
+        (
+            "m/a/main.tf",
+            b"module \"b\" {\n  source = \"./b\"\n  y = file(\"${path.module}/none\")\n}\n",
+        ),
+        ("m/a/b/main.tf", b"variable \"y\" {}\n"),
+        (
+            "o/main.tf",
+            b"module \"b\" {\n  source = \"../m/a/b\"\n  y = file(\"${path.module}/none\")\n}\nmodule \"c\" {\n  source = \"${path.module}/c\"\n}\n",
+        ),
+        ("o/c/main.tf", b""),
+    ];
+    let root = directory("paths", &files)?;
+    let report = lint(&root, &[PathBuf::from("m")], None)?;
+    let errors = report.findings.iter().filter(|found| found.rule == "error");
+    let errors: Vec<String> = errors
+        .map(|found| format!("{}: {}", found.path, found.message))
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            "m/a/main.tf: the file `a/none` does not exist",
+            "o/main.tf: the file `../o/none` does not exist",
+        ]
+    );
     Ok(())
 }

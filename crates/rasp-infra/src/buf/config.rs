@@ -4,13 +4,14 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde_yaml_ng::Value;
 
 use super::path::{ROOT, contains, extension, normalize, parent, relative};
 use super::rules::{Selection, Version, select};
 use super::yaml::{Table, parse};
+use crate::limit;
 
 const LINT_KEYS: &[&str] = &[
     "use",
@@ -111,6 +112,17 @@ fn checked_paths(paths: &[String], name: &str) -> Result<Vec<String>, String> {
         output.push(normalize(path)?);
     }
     output.sort();
+    let mut known = HashSet::new();
+    let apart = output.iter().all(|path| {
+        _ = limit::step();
+        let above = std::iter::successors(Some(path.as_str()), |path| {
+            (*path != ROOT).then(|| parent(path))
+        });
+        above.into_iter().all(|above| !known.contains(above)) && known.insert(path.as_str())
+    });
+    if apart {
+        return Ok(output);
+    }
     for (index, left) in output.iter().enumerate() {
         for right in output.iter().skip(index + 1) {
             if left == right {
