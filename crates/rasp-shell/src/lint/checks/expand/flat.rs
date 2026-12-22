@@ -1,3 +1,4 @@
+use super::super::super::tree::{Id, Tree};
 use super::super::super::words::unescape;
 use crate::ast::{Word, WordPart};
 
@@ -64,7 +65,7 @@ pub(super) fn has_glob(word: &Word) -> bool {
 }
 
 enum Class {
-    Closed,
+    Closed(usize),
     Broken(usize),
 }
 
@@ -83,7 +84,7 @@ fn class(units: &[Unit], start: usize) -> Class {
                 inner = false;
                 _ = units.next();
             }
-            Unit::Char(']') => return Class::Closed,
+            Unit::Char(']') => return Class::Closed(at),
             Unit::Part(_) | Unit::Char('$') => return Class::Broken(at),
             _ => {}
         }
@@ -97,7 +98,7 @@ pub(super) fn expands_to_files(word: &Word) -> bool {
     units.iter().enumerate().any(|(at, unit)| match unit {
         Unit::Char('*' | '?') | Unit::Brace => true,
         Unit::Char('[') if at >= skip => match class(&units, at + 1) {
-            Class::Closed => true,
+            Class::Closed(_) => true,
             Class::Broken(stop) => {
                 skip = stop;
                 false
@@ -106,6 +107,20 @@ pub(super) fn expands_to_files(word: &Word) -> bool {
         Unit::Part(at) => matches!(word.parts.get(*at), Some(WordPart::Glob(_))),
         _ => false,
     })
+}
+
+pub(super) fn ends_in_class(units: &[Unit]) -> bool {
+    let mut at = 0;
+    while let Some(unit) = units.get(at) {
+        at = match unit {
+            Unit::Char('[') => match class(units, at + 1) {
+                Class::Closed(stop) if stop + 1 == units.len() => return true,
+                Class::Closed(stop) | Class::Broken(stop) => stop,
+            },
+            _ => at + 1,
+        };
+    }
+    false
 }
 
 pub(super) fn searched_text(word: &Word) -> String {
@@ -130,4 +145,38 @@ pub(super) fn searched_text(word: &Word) -> String {
         }
     }
     text
+}
+
+pub(super) struct Piece {
+    pub(super) span: (usize, usize),
+    pub(super) text: String,
+}
+
+fn continued(tree: &Tree<'_>, mut stop: usize) -> usize {
+    while tree.text((stop, stop + 2)) == "\\\n" {
+        stop += 2;
+    }
+    stop
+}
+
+pub(super) fn piece(tree: &Tree<'_>, start: usize, lit: Id) -> Piece {
+    let stop = tree.span(lit).1;
+    let mut text = String::new();
+    let mut chars = tree.text((start, stop)).char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '[' | '{' | '}' | '*' | '?' | '@' | '+' | '!' | '$' => {
+                return Piece {
+                    span: (start, start + at),
+                    text,
+                };
+            }
+            '\\' => text.extend(chars.next().map(|(_, c)| c).filter(|c| *c != '\n')),
+            _ => text.push(c),
+        }
+    }
+    Piece {
+        span: (start, continued(tree, stop)),
+        text,
+    }
 }

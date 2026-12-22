@@ -38,7 +38,7 @@ pub(super) const fn stmt_start(stmt: &Stmt) -> usize {
     at(stmt.position)
 }
 
-const fn advance(column: usize, c: char) -> usize {
+pub(super) const fn advance(column: usize, c: char) -> usize {
     if c == '\t' {
         (column | 7) + 1
     } else {
@@ -255,6 +255,14 @@ impl<'a> Tree<'a> {
 
     pub(super) fn text(&self, (start, stop): (usize, usize)) -> &'a str {
         self.src.get(start..stop).unwrap_or_default()
+    }
+
+    pub(super) fn line_start(&self, offset: usize) -> usize {
+        let line = self.lines.partition_point(|start| *start <= offset);
+        self.lines
+            .get(line.saturating_sub(1))
+            .copied()
+            .unwrap_or_default()
     }
 
     pub(super) fn stop(&self, id: Id) -> usize {
