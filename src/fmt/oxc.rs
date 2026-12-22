@@ -451,7 +451,9 @@ fn breaks_template_tags(
     ) && request
         .parent_context_as::<XxxInMarkdownCodeBlock>()
         .is_some()
-        && template::breaks_html(request.text, |text| format_with(settings, language, text))
+        && template::breaks_html(request.text, |text| {
+            format_with(settings, language, text, 0)
+        })
 }
 
 const fn expression(layout: ExpressionLayout) -> ExpressionRoot {
