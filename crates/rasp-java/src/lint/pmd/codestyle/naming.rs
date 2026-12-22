@@ -1,10 +1,8 @@
 use crate::ast::{ClassKind, Data, Flags, Id, Variable};
-use crate::lint::pmd::overriding::Overriding;
 use crate::lint::pmd::report::{Kind, Span, report};
-use crate::lint::pmd::testing::Frameworks;
 use crate::lint::pmd::tree::{self, Role};
-use crate::lint::pmd::utility::Utility;
-use crate::lint::pmd::{File, Violation};
+use crate::lint::pmd::utility::is_utility;
+use crate::lint::pmd::{File, Violation, testing};
 use crate::token::TokenKind;
 
 const CLASS: Kind = ("ClassNamingConventions", 1);
@@ -60,8 +58,6 @@ fn check(
 }
 
 pub fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
-    let utility = Utility::new(file);
-    let frameworks = Frameworks::new(file);
     for (id, class) in tree::classes(file) {
         if class.name.is_empty() {
             continue;
@@ -75,10 +71,10 @@ pub fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
             _ => "class",
         };
         if !matches(PASCAL, class.name) || !matches(TEST_CLASS, class.name) {
-            if utility.is_utility(file, id, class) {
+            if is_utility(file, id, class) {
                 kind = "utility class";
             }
-            if frameworks.is_test_class(file, id, class) {
+            if testing::is_test_class(file, id, class) {
                 pattern = TEST_CLASS;
             }
         }
@@ -88,10 +84,9 @@ pub fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
 }
 
 pub fn methods(file: &File<'_>, found: &mut Vec<Violation>) {
-    let overriding = Overriding::new(file);
-    let frameworks = Frameworks::new(file);
+    let types = file.types();
     for (id, method) in tree::methods(file) {
-        if method.constructor || overriding.is_override(file, id) {
+        if method.constructor || types.overridden(id).is_some() {
             continue;
         }
         let flags = tree::flags(file, method.modifiers);
@@ -99,11 +94,11 @@ pub fn methods(file: &File<'_>, found: &mut Vec<Violation>) {
             ("native method", CAMEL)
         } else if flags.contains(Flags::STATIC) {
             ("static method", CAMEL)
-        } else if frameworks.is_jupiter_method(file, id) {
+        } else if testing::is_jupiter_method(file, id) {
             ("JUnit Jupiter test method", CAMEL)
-        } else if frameworks.is_junit4_method(file, id) {
+        } else if testing::is_junit4_method(file, id) {
             ("JUnit 4 test method", CAMEL)
-        } else if frameworks.is_junit3_method(file, id, method) {
+        } else if testing::is_junit3_method(file, id, method) {
             ("JUnit 3 test method", JUNIT3)
         } else {
             ("instance method", CAMEL)

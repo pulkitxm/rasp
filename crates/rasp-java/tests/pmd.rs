@@ -3,7 +3,7 @@ use std::path::Path;
 
 use rasp_java::lint::pmd;
 
-const DONE: [&str; 62] = [
+const DONE: [&str; 69] = [
     "AbstractClassWithoutAnyMethod",
     "AssignmentInOperand",
     "AvoidBranchingStatementAsLastInLoop",
@@ -23,6 +23,7 @@ const DONE: [&str; 62] = [
     "DanglingJavadoc",
     "DefaultLabelNotLastInSwitch",
     "DoubleBraceInitialization",
+    "DoubleCheckedLocking",
     "EmptyCatchBlock",
     "EmptyControlStatement",
     "EmptyFinalizer",
@@ -32,6 +33,7 @@ const DONE: [&str; 62] = [
     "ForLoopShouldBeWhileLoop",
     "FormalParameterNamingConventions",
     "IdenticalCatchBranches",
+    "ImplicitSwitchFallThrough",
     "InstantiableUtilityClass",
     "InstantiationToGetClass",
     "JumbledIncrementer",
@@ -42,14 +44,19 @@ const DONE: [&str; 62] = [
     "NoPackage",
     "NonCaseLabelInSwitch",
     "NonStaticInitializer",
+    "NonThreadSafeSingleton",
     "OneDeclarationPerLine",
     "PackageCase",
     "ProperCloneImplementation",
     "ProtectedMemberInFinalClass",
+    "ReturnEmptyCollectionRatherThanNull",
     "ReturnFromFinallyBlock",
     "SimplifiedTernary",
     "SimplifyBooleanReturns",
+    "SimplifyConditional",
     "SingleMethodSingleton",
+    "SingletonClassReturningNewInstance",
+    "SingularField",
     "SuspiciousEqualsMethodName",
     "SuspiciousHashcodeMethodName",
     "SuspiciousOctalEscape",

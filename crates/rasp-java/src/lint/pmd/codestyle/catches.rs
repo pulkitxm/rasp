@@ -1,6 +1,6 @@
-use super::super::names::Names;
 use super::super::report::{Kind, report};
 use super::super::tree;
+use super::super::typing::is_exactly;
 use super::super::{File, Violation};
 use crate::ast::{Data, Id};
 use crate::token::{Token, TokenKind};
@@ -65,9 +65,11 @@ fn is_same(file: &File<'_>, one: Id, two: Id) -> bool {
 }
 
 pub fn extends_object(file: &File<'_>, found: &mut Vec<Violation>) {
-    let object = Names::new(file, &["java.lang.Object"]);
     for (_, class) in tree::classes(file) {
-        if let Some(ty) = class.extends.filter(|ty| object.refers(file, *ty)) {
+        if let Some(ty) = class
+            .extends
+            .filter(|ty| is_exactly(file, *ty, "java.lang.Object"))
+        {
             let message = "No need to explicitly extend Object.";
             report(file, found, OBJECT, tree::span(file, ty), message);
         }

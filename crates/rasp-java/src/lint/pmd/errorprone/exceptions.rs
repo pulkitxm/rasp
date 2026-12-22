@@ -1,7 +1,7 @@
 use crate::ast::{Data, Id};
-use crate::lint::pmd::names::Names;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
+use crate::lint::pmd::typing::is_exactly;
 use crate::lint::pmd::{File, Violation};
 
 const EMPTY: Kind = ("EmptyCatchBlock", 3);
@@ -118,7 +118,11 @@ pub fn return_from_finally(file: &File<'_>, found: &mut Vec<Violation>) {
 }
 
 pub fn caught_generic(file: &File<'_>, found: &mut Vec<Violation>) {
-    let generic = Names::new(file, &["java.lang.Throwable", "java.lang.Error"]);
+    let is_generic = |ty: Id| {
+        ["java.lang.Throwable", "java.lang.Error"]
+            .iter()
+            .any(|name| is_exactly(file, ty, name))
+    };
     for (_, node) in file.nodes() {
         let Data::Catch { param, .. } = node.data else {
             continue;
@@ -130,7 +134,7 @@ pub fn caught_generic(file: &File<'_>, found: &mut Vec<Violation>) {
             Data::UnionType { alternatives } => alternatives.as_slice(),
             _ => &[ty],
         };
-        for ty in types.iter().filter(|ty| generic.refers(file, **ty)) {
+        for ty in types.iter().filter(|ty| is_generic(**ty)) {
             let name = tree::simple_name(file, *ty).unwrap_or_default();
             let message = format!("Avoid catching {name} in try-catch block");
             report(file, found, GENERIC, tree::span(file, *ty), message);
