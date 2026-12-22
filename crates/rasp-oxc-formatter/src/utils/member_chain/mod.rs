@@ -108,12 +108,12 @@ impl<'a, 'b> MemberChain<'a, 'b> {
                 Expression::ThisExpression(_) => true,
                 _ => false,
             }
-        } else if let Some((_, _, name)) =
-            self.head.members().last().and_then(ChainMember::as_non_computed_member)
-        {
-            has_computed_property || is_factory(name)
         } else {
-            false
+            self.head
+                .members()
+                .last()
+                .and_then(ChainMember::identifier_property)
+                .is_some_and(|name| has_computed_property || is_factory(name))
         }
     }
 

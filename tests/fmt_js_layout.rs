@@ -180,3 +180,8 @@ fn assignments_to_member_chains_break_after_the_operator() {
 fn checked_unions_in_parentheses_start_without_a_space() {
     matches_prettier("checked-union-space.ts");
 }
+
+#[test]
+fn computed_factory_names_stay_on_the_first_line() {
+    matches_prettier("computed-factory.js");
+}
