@@ -1190,12 +1190,10 @@ pub(super) fn write_sass_use<'a>(sass_use: &SassUse<'a>, f: &mut CssFormatter<'_
             });
             filler.entry(&soft_line_break_or_space(), &name);
         }
+        fill_sass_module_config(sass_use.config.as_ref(), &mut filler);
         filler.finish();
     });
     write!(f, group(&indent(&body)));
-    if let Some(config) = &sass_use.config {
-        write_sass_module_config(config, f);
-    }
 }
 
 /// `@forward "path" as p-* show a, b with (...)`.
@@ -1264,12 +1262,27 @@ pub(super) fn write_sass_forward<'a>(forward: &SassForward<'a>, f: &mut CssForma
             let member = format_with(move |f: &mut CssFormatter<'_, 'a>| write_member(i, f));
             filler.entry(&soft_line_break_or_space(), &member);
         }
+        fill_sass_module_config(forward.config.as_ref(), &mut filler);
         filler.finish();
     });
     write!(f, group(&indent(&body)));
-    if let Some(config) = &forward.config {
+}
+
+fn fill_sass_module_config<'a>(
+    config: Option<&SassModuleConfig<'a>>,
+    filler: &mut FillBuilder<'_, '_, 'a, CssFormatContext<'a>>,
+) {
+    let Some(config) = config else { return };
+    let keyword = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        value::flush_value_comments(config.with_span.start, f);
+        write!(f, "with");
+        value::flush_trailing_value_comments(config.lparen_span.start, f);
+    });
+    let items = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         write_sass_module_config(config, f);
-    }
+    });
+    filler.entry(&soft_line_break_or_space(), &keyword);
+    filler.entry(&space(), &items);
 }
 
 /// Module path of `@use`/`@forward`: literal strings re-quote per the quote
@@ -1295,13 +1308,7 @@ fn write_module_path<'a>(path: &InterpolableStr<'a>, f: &mut CssFormatter<'_, 'a
 /// (consistent with the map printer; Prettier pulls it up: a known divergence).
 fn write_sass_module_config<'a>(config: &SassModuleConfig<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
-    let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        value::flush_trailing_value_comments(config.with_span.start, f);
-        write!(f, [space(), "with"]);
-        value::flush_trailing_value_comments(config.lparen_span.start, f);
-        write!(f, [space(), "("]);
-    });
-    write!(f, indent(&head));
+    write!(f, "(");
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         write!(f, hard_line_break());
         for (i, item) in config.items.iter().enumerate() {
@@ -1371,7 +1378,7 @@ fn write_sass_module_config<'a>(config: &SassModuleConfig<'a>, f: &mut CssFormat
             }
         }
     });
-    write!(f, [indent(&body), hard_line_break(), ")"]);
+    write!(f, dedent(&format_args!(indent(&body), hard_line_break(), ")")));
 }
 
 /// Emits pending SAME-LINE comments before `upper_bound` glued to the just-printed
