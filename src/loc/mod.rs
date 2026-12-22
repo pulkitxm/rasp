@@ -220,12 +220,11 @@ impl Visitor<'_> {
             return;
         }
         let _ = self.found.inaccurate.entry(lang).or_default();
-        let working = if self.plan.streaming.is_some() {
+        let Some(_working) = (if self.plan.streaming.is_some() {
             Some(rasp_crash::reading(ENGINE, path))
         } else {
             rasp_crash::working(ENGINE, path)
-        };
-        let Some(_working) = working else {
+        }) else {
             _ = self.found.inaccurate.insert(lang, true);
             return;
         };

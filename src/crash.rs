@@ -29,8 +29,7 @@ static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
-    #[cfg(unix)]
-    _ = nix::unistd::alarm::cancel();
+    end_soon(0);
     if std::env::var(RESTARTED).is_ok_and(|by| cfg!(not(unix)) || by == process()) {
         match std::env::var_os(STATE).and_then(|path| earlier(Path::new(&path))) {
             Some(earlier) => rasp_crash::recall(earlier),
@@ -110,6 +109,18 @@ fn crashed(info: &PanicHookInfo<'_>) {
     )
 }
 
+#[cfg(unix)]
+fn end_soon(seconds: u32) {
+    if seconds == 0 {
+        _ = nix::unistd::alarm::cancel();
+    } else {
+        _ = nix::unistd::alarm::set(seconds);
+    }
+}
+
+#[cfg(not(unix))]
+const fn end_soon(_: u32) {}
+
 fn wants_details() -> bool {
     std::env::var_os(DETAILS).is_some_and(|value| !value.is_empty())
 }
@@ -177,8 +188,7 @@ fn stopped_from_outside(open: &[Work], reason: &str) {
 }
 
 fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
-    #[cfg(unix)]
-    _ = nix::unistd::alarm::set(LONGEST_EXIT);
+    end_soon(LONGEST_EXIT);
     crate::child::watch_signals();
     let _printed = std::io::stdout().lock();
     let written = rasp_write::wait_and_block();

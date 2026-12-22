@@ -4,8 +4,8 @@ use rasp_crash::Work;
 
 const TICK: Duration = Duration::from_millis(100);
 const LONGEST_TICK: Duration = Duration::from_secs(1);
-const MEMORY_EVERY: u32 = 5;
-const LEAST_FREE_SHARE: u64 = 32;
+const MEMORY_EVERY: u32 = 2;
+const LEAST_FREE_SHARE: u64 = 8;
 
 pub(super) fn start() {
     #[cfg(unix)]
@@ -17,13 +17,15 @@ pub(super) fn start() {
     );
 }
 
-fn clock() {
+fn clock() -> ! {
     let mut awake = Duration::ZERO;
     let mut last = Instant::now();
     let mut seen: Vec<(Work, Duration)> = Vec::new();
     let mut memory = Memory::new();
-    for tick in 1_u32.. {
+    let mut tick = 0_u32;
+    loop {
         std::thread::sleep(TICK);
+        tick = tick.wrapping_add(1);
         let now = Instant::now();
         awake += now.duration_since(last).min(LONGEST_TICK);
         last = now;
@@ -52,7 +54,7 @@ fn clock() {
 }
 
 const fn nearly_full(total: u64, free: u64) -> bool {
-    total > 0 && free <= total / LEAST_FREE_SHARE
+    total > 0 && free.saturating_mul(LEAST_FREE_SHARE) <= total
 }
 
 struct Memory {
@@ -84,7 +86,7 @@ impl Memory {
         );
         self.system
             .process(own)
-            .is_some_and(|process| process.memory() > total / 2)
+            .is_some_and(|process| process.memory().saturating_mul(2) > total)
     }
 }
 
@@ -113,7 +115,7 @@ mod aborts {
             std::thread::Builder::new()
                 .name("rasp-aborts".to_owned())
                 .spawn(move || {
-                    drop(ready.send(()));
+                    _ = ready.send(());
                     if told.read_exact(&mut [0]).is_ok() {
                         crate::crash::stopped_from_outside(
                             &rasp_crash::open(),
@@ -136,7 +138,7 @@ mod tests {
     #[test]
     fn memory_is_nearly_full_only_when_almost_none_is_left() {
         assert!(!nearly_full(0, 0));
-        assert!(!nearly_full(16 << 30, 1 << 30));
-        assert!(nearly_full(16 << 30, 100 << 20));
+        assert!(!nearly_full(16 << 30, 3 << 30));
+        assert!(nearly_full(16 << 30, 1 << 30));
     }
 }
