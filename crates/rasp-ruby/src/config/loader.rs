@@ -1,0 +1,622 @@
+use std::path::Path;
+
+use super::defaults::{DEFAULTS, PLUGINS};
+use super::environment::Environment;
+use super::gems::{GemDirs, parse_lockfile};
+use super::merge::{
+    apply_preview, disable_departments, merge, override_departments, set_enabled, with_preview,
+};
+use super::obsoletion::is_deprecated;
+use super::path::{
+    basename, dirname, expand, find_upwards, glob, is_absolute, join, parents, relative,
+};
+use super::target_ruby::{Lookup, smart_path};
+use super::validator::Validator;
+use super::value::{Map, Value};
+use super::{Config, ConfigError, Options, Unsupported, fnmatch, registry, remote, yaml};
+
+const MAX_INHERITANCE: usize = 50;
+
+#[derive(Clone)]
+struct File {
+    path: String,
+    uri: Option<String>,
+}
+
+struct Layer {
+    map: Map,
+    path: String,
+}
+
+pub(super) struct Context {
+    pub(super) options: Options,
+    pub(super) environment: Environment,
+    pub(super) cwd: String,
+    pub(super) project_root: Option<String>,
+}
+
+impl Context {
+    pub(super) fn new(cwd: String, options: Options, environment: Environment) -> Self {
+        let root = ["Gemfile", "gems.rb"]
+            .iter()
+            .find_map(|name| find_upwards(name, &cwd, None).last())
+            .map(|file| dirname(&file).to_owned());
+        Self {
+            options,
+            environment,
+            cwd,
+            project_root: root,
+        }
+    }
+
+    pub(super) fn gemfile(&self) -> Option<String> {
+        let given = self.environment.get("BUNDLE_GEMFILE");
+        let given = given.filter(|file| !file.is_empty());
+        given.map(ToOwned::to_owned).or_else(|| {
+            parents(&self.cwd)
+                .flat_map(|dir| ["gems.rb", "Gemfile"].map(|name| join(dir, name)))
+                .find(|file| Path::new(file).is_file())
+        })
+    }
+
+    pub(super) fn base_dir(&self, loaded_path: Option<&str>) -> String {
+        let home = self
+            .environment
+            .home()
+            .map(|home| join(&home, ".rubocop.yml"));
+        match loaded_path {
+            Some(path)
+                if basename(path).starts_with(".rubocop") && Some(path) != home.as_deref() =>
+            {
+                expand(dirname(path), &self.cwd)
+            }
+            _ => self.cwd.clone(),
+        }
+    }
+
+    pub(super) fn lookup<'a>(
+        &'a self,
+        map: &'a Map,
+        path: Option<&'a str>,
+        base_dir: &'a str,
+    ) -> Lookup<'a> {
+        Lookup {
+            environment: &self.environment,
+            all_cops: map.get("AllCops").and_then(Value::as_map),
+            loaded_path: path,
+            base_dir,
+            cwd: &self.cwd,
+            project_root: self.project_root.as_deref(),
+        }
+    }
+}
+
+pub(super) fn defaults(cwd: &str) -> Map {
+    let mut defaults = DEFAULTS.clone();
+    excludes_absolute(&mut defaults, cwd);
+    defaults
+}
+
+fn excludes_absolute(map: &mut Map, base: &str) {
+    for section in map.values_mut() {
+        if let Value::Map(section) = section
+            && let Some(Value::Array(patterns)) = section.get_mut("Exclude")
+        {
+            make_absolute(patterns, base);
+        }
+    }
+}
+
+fn add_plugin(defaults: &mut Map, plugin: &str, cwd: &str) {
+    let Some(mut plugin) = PLUGINS.get(plugin).and_then(Value::as_map).cloned() else {
+        return;
+    };
+    excludes_absolute(&mut plugin, cwd);
+    let mode = plugin
+        .get("inherit_mode")
+        .and_then(Value::as_map)
+        .cloned()
+        .unwrap_or_default();
+    *defaults = merge(defaults, &plugin, &mode, false);
+}
+
+fn make_absolute(patterns: &mut [Value], base: &str) {
+    for pattern in patterns {
+        if let Value::Str(text) = pattern
+            && !is_absolute(text)
+        {
+            *text = expand(&format!("{base}/{text}"), base);
+        }
+    }
+}
+
+fn invalid(message: impl Into<String>) -> ConfigError {
+    ConfigError::Invalid(message.into())
+}
+
+pub(super) struct Loader<'a> {
+    context: &'a Context,
+    extensions: &'a mut Vec<String>,
+    defaults: &'a mut Map,
+    warnings: Vec<String>,
+    unknown: Vec<String>,
+    depth: usize,
+}
+
+impl<'a> Loader<'a> {
+    pub(super) fn new(
+        context: &'a Context,
+        extensions: &'a mut Vec<String>,
+        defaults: &'a mut Map,
+    ) -> Self {
+        Self {
+            context,
+            extensions,
+            defaults,
+            warnings: Vec::new(),
+            unknown: Vec::new(),
+            depth: 0,
+        }
+    }
+
+    pub(super) fn default_config(self) -> Result<Config, ConfigError> {
+        let options = &self.context.options;
+        let mut map = apply_preview(self.defaults, options.preview == Some(true));
+        if options.disable_all_cops || options.enable_all_cops {
+            set_enabled(&mut map, !options.disable_all_cops);
+        }
+        self.finish(map, None)
+    }
+
+    pub(super) fn config(mut self, path: &str) -> Result<Config, ConfigError> {
+        let layer = self.load(&File {
+            path: path.to_owned(),
+            uri: None,
+        })?;
+        let base_dir = self.context.base_dir(Some(path));
+        self.context
+            .lookup(&layer.map, Some(path), &base_dir)
+            .find()?
+            .check()?;
+        let mut map = layer.map;
+        if !self.context.options.ignore_parent_exclusion && self.context.options.config.is_none() {
+            self.add_parent_excludes(&mut map, path)?;
+        }
+        let map = self.merge_with_default(map)?;
+        self.finish(map, Some(path.to_owned()))
+    }
+
+    fn finish(self, map: Map, path: Option<String>) -> Result<Config, ConfigError> {
+        let extensions = self.extensions.iter().map(|name| {
+            if name.starts_with('.') || name.contains('/') {
+                Unsupported::RequiredFile(name.clone())
+            } else {
+                Unsupported::Plugin(name.clone())
+            }
+        });
+        let unsupported = extensions
+            .chain(self.unknown.into_iter().map(Unsupported::Cop))
+            .collect();
+        Config::new(self.context, map, path, self.warnings, unsupported)
+    }
+
+    fn smart_path(&self, file: &File) -> String {
+        file.uri
+            .clone()
+            .unwrap_or_else(|| smart_path(&file.path, &self.context.cwd))
+    }
+
+    fn load(&mut self, file: &File) -> Result<Layer, ConfigError> {
+        if self.depth > MAX_INHERITANCE {
+            return Err(invalid(format!(
+                "{} inherits from itself",
+                self.smart_path(file)
+            )));
+        }
+        self.depth += 1;
+        let layer = self.load_nested(file);
+        self.depth -= 1;
+        layer
+    }
+
+    fn load_nested(&mut self, file: &File) -> Result<Layer, ConfigError> {
+        let path = file.path.as_str();
+        let mut map = self.read(path)?;
+        let plugins = map.shift_remove("plugins").unwrap_or(Value::Nil);
+        let requires = map.shift_remove("require").unwrap_or(Value::Nil);
+        for name in extension_names(&plugins)
+            .into_iter()
+            .chain(extension_names(&requires))
+        {
+            if !self.extensions.contains(&name) {
+                add_plugin(self.defaults, &name, &self.context.cwd);
+                self.extensions.push(name);
+            }
+        }
+        self.inherit_gems(&mut map)?;
+        self.inherit_files(&mut map, file)?;
+        map.shift_remove("inherit_from");
+        self.add_namespaces(&mut map, path)?;
+        self.check(&mut map, path)?;
+        Ok(Layer {
+            map,
+            path: file.path.clone(),
+        })
+    }
+
+    fn read(&mut self, path: &str) -> Result<Map, ConfigError> {
+        let bytes = std::fs::read(path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                ConfigError::NotFound(format!("Configuration file not found: {path}"))
+            } else {
+                invalid(format!("{path}: {error}"))
+            }
+        })?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| ConfigError::Syntax(format!("{path}: the file is not valid UTF-8")))?;
+        let document = yaml::render_erb(&text)
+            .and_then(|text| yaml::parse(&text))
+            .map_err(|error| error.within(path))?;
+        let smart = smart_path(path, &self.context.cwd);
+        self.warnings
+            .extend(document.duplicates.iter().map(|duplicate| {
+                let yaml::Duplicate { key, first, second } = duplicate;
+                format!("{smart}:{first}: `{key}` is concealed by line {second}")
+            }));
+        match document.value {
+            Value::Nil | Value::Bool(false) => Ok(Map::new()),
+            Value::Map(map) => Ok(map),
+            _ => Err(invalid(format!("Malformed configuration in {path}"))),
+        }
+    }
+
+    fn inherit_gems(&self, map: &mut Map) -> Result<(), ConfigError> {
+        let gems = match map.shift_remove("inherit_gem") {
+            None | Some(Value::Nil | Value::Bool(false)) => return Ok(()),
+            Some(Value::Map(gems)) => gems,
+            Some(other) => return Err(invalid(format!("inherit_gem is not a Hash: {other}"))),
+        };
+        let mut files = map.get("inherit_from").map(Value::list).unwrap_or_default();
+        for (gem, paths) in &gems {
+            if gem == "rubocop" {
+                return Err(invalid("can't inherit configuration from the rubocop gem"));
+            }
+            let paths = paths.strings();
+            if !paths.is_empty() {
+                let dir = self.gem_dir(gem)?;
+                files.splice(0..0, paths.iter().map(|path| Value::Str(join(&dir, path))));
+            }
+        }
+        map.insert("inherit_from".to_owned(), Value::Array(files));
+        Ok(())
+    }
+
+    fn gem_dir(&self, gem: &str) -> Result<String, ConfigError> {
+        let environment = &self.context.environment;
+        let gemfile = self.context.gemfile();
+        let gemfile_dir = gemfile
+            .as_deref()
+            .map_or(self.context.cwd.as_str(), dirname);
+        let lockfile = match gemfile.as_deref() {
+            Some(gemfile) if gemfile.ends_with("gems.rb") => join(gemfile_dir, "gems.locked"),
+            Some(gemfile) => format!("{gemfile}.lock"),
+            None => String::new(),
+        };
+        let gems = std::fs::read_to_string(lockfile)
+            .ok()
+            .and_then(|text| parse_lockfile(&text));
+        let locked = gems
+            .as_ref()
+            .and_then(|gems| Some((gems.get(gem)?, gemfile_dir)));
+        GemDirs {
+            gem_paths: &environment.gem_paths(&self.context.cwd),
+            bundle_paths: &environment.bundle_paths(gemfile_dir),
+        }
+        .locate(gem, locked)
+        .ok_or_else(|| {
+            ConfigError::NotFound(format!("Unable to find gem {gem}; is the gem installed?"))
+        })
+    }
+
+    fn inherited_files(&self, map: &Map, file: &File) -> Result<Vec<File>, ConfigError> {
+        let mut files = Vec::new();
+        for entry in map.get("inherit_from").map(Value::list).unwrap_or_default() {
+            match entry {
+                Value::Nil => {}
+                Value::Str(name) if fnmatch::has_glob(&name) => {
+                    files.extend(glob(&name, &self.context.cwd));
+                }
+                Value::Str(name) => files.push(name),
+                other => return Err(invalid(format!("inherit_from is not a file name: {other}"))),
+            }
+        }
+        files
+            .into_iter()
+            .map(|name| self.inherited_file(name, file))
+            .collect()
+    }
+
+    fn inherited_file(&self, name: String, file: &File) -> Result<File, ConfigError> {
+        let uri = match &file.uri {
+            _ if remote::is_remote(&name) => name,
+            Some(uri) if !is_absolute(&name) => remote::relative(uri, &name),
+            _ => {
+                let path = self.context.environment.expand(&name, dirname(&file.path));
+                return Ok(File { path, uri: None });
+            }
+        };
+        let context = self.context;
+        let root = context
+            .environment
+            .cache_root(&context.cwd, context.project_root.as_deref());
+        Ok(File {
+            path: remote::cached(&uri, root.as_deref())?,
+            uri: Some(uri),
+        })
+    }
+
+    fn inherit_files(&mut self, map: &mut Map, file: &File) -> Result<(), ConfigError> {
+        let mut layers = Vec::new();
+        for file in self.inherited_files(map, file)? {
+            layers.push(self.load(&file)?);
+        }
+        let preview = self.inherited_preview(map, &layers);
+        for layer in layers.iter().rev() {
+            override_departments(&layer.map, map);
+            disable_departments(&layer.map, map);
+            for (name, value) in &layer.map {
+                if let Value::Map(section) = value {
+                    self.inherit_section(map, file, layer, (name, section), preview)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn inherit_section(
+        &self,
+        map: &mut Map,
+        file: &File,
+        layer: &Layer,
+        (name, section): (&String, &Map),
+        preview: bool,
+    ) -> Result<(), ConfigError> {
+        let own = map.get(name);
+        let inherits_include = section.contains_key("Include")
+            && !own
+                .and_then(|own| own.get("Include"))
+                .is_some_and(Value::truthy);
+        let mut merged = match own {
+            None => section.clone(),
+            Some(Value::Map(own)) => {
+                let mode = own
+                    .get("inherit_mode")
+                    .filter(|mode| mode.truthy())
+                    .or_else(|| map.get("inherit_mode"))
+                    .and_then(Value::as_map);
+                let mode = with_preview(mode.unwrap_or(&Map::new()), preview);
+                merge(section, own, &mode, false)
+            }
+            Some(_) => {
+                let path = self.smart_path(file);
+                return Err(invalid(format!(
+                    "the section {name:?} in {path} is not a Hash"
+                )));
+            }
+        };
+        if inherits_include && basename(&layer.path).starts_with(".rubocop") {
+            let Some(Value::Array(patterns)) = merged.get_mut("Include") else {
+                return Err(invalid(format!(
+                    "{name}/Include in {} is not a list",
+                    layer.path
+                )));
+            };
+            for pattern in patterns {
+                let Value::Str(text) = pattern else {
+                    return Err(invalid(format!(
+                        "{name}/Include in {} has an entry that is not a string",
+                        layer.path
+                    )));
+                };
+                let absolute = join(dirname(&layer.path), text);
+                *text = relative(&absolute, dirname(&file.path), &self.context.cwd);
+            }
+        }
+        map.insert(name.clone(), Value::Map(merged));
+        Ok(())
+    }
+
+    fn inherited_preview(&self, map: &Map, layers: &[Layer]) -> bool {
+        if let Some(preview) = self.context.options.preview {
+            return preview;
+        }
+        std::iter::once(map)
+            .chain(layers.iter().rev().map(|layer| &layer.map))
+            .find_map(|map| map.get("AllCops")?.get("Preview"))
+            .is_some_and(Value::is_true)
+    }
+
+    fn add_namespaces(&mut self, map: &mut Map, path: &str) -> Result<(), ConfigError> {
+        let names: Vec<String> = map.keys().cloned().collect();
+        let foreign = |name: &str| {
+            !self.extensions.is_empty()
+                && name
+                    .rfind('/')
+                    .is_some_and(|at| !registry::is_department(&name[..at]))
+        };
+        let names = names
+            .iter()
+            .filter(|name| !is_deprecated(name) && !foreign(name));
+        for name in names {
+            let qualified = registry::qualify(name, path)?;
+            let smart = smart_path(path, &self.context.cwd);
+            self.warnings.extend(
+                qualified
+                    .warnings
+                    .iter()
+                    .map(|warning| format!("{smart}: Warning: {warning}")),
+            );
+            if qualified.name != *name
+                && let Some(section) = map.shift_remove(name)
+            {
+                map.insert(qualified.name, section);
+            }
+        }
+        Ok(())
+    }
+
+    fn check(&mut self, map: &mut Map, path: &str) -> Result<(), ConfigError> {
+        if let Some(Value::Map(all_cops)) = map.get_mut("AllCops") {
+            for key in ["Exclude", "Include"] {
+                let old = format!("{key}s");
+                if all_cops.get(&old).is_some_and(Value::truthy)
+                    && let Some(value) = all_cops.shift_remove(&old)
+                {
+                    all_cops.insert(key.to_owned(), value);
+                    self.warnings.push(format!(
+                        "{path} - AllCops/{old} was renamed to AllCops/{key}"
+                    ));
+                }
+            }
+        }
+        let base_dir = self.context.base_dir(Some(path));
+        let target_ruby = || {
+            let target = self.context.lookup(map, Some(path), &base_dir).find();
+            target.map_or(f64::INFINITY, |target| target.version)
+        };
+        let findings = Validator {
+            map,
+            path: &smart_path(path, &self.context.cwd),
+            extensions: self.extensions,
+            defaults: self.defaults,
+            target_ruby: &target_ruby,
+        }
+        .run(self.context.options.ignore_unrecognized_cops || !self.extensions.is_empty())?;
+        self.warnings.extend(findings.warnings);
+        for name in findings.unknown {
+            if !self.unknown.contains(&name) {
+                self.unknown.push(name);
+            }
+        }
+        for (name, section) in map.iter_mut() {
+            let patterns = match section {
+                Value::Nil => continue,
+                Value::Map(section) => section.get_mut("Exclude"),
+                _ => {
+                    return Err(invalid(format!(
+                        "the section {name:?} in {path} is not a Hash"
+                    )));
+                }
+            };
+            match patterns {
+                None | Some(Value::Nil | Value::Bool(false)) => {}
+                Some(Value::Array(patterns)) => make_absolute(patterns, &base_dir),
+                Some(_) => {
+                    return Err(invalid(format!("{name}/Exclude in {path} is not a list")));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn add_parent_excludes(&mut self, map: &mut Map, path: &str) -> Result<(), ConfigError> {
+        let root = self.context.project_root.as_deref();
+        let Some(parent) = find_upwards(".rubocop.yml", path, root).last() else {
+            return Ok(());
+        };
+        let cwd = self.context.cwd.as_str();
+        if relative(&parent, cwd, cwd) == relative(path, cwd, cwd) {
+            return Ok(());
+        }
+        let highest = self.load(&File {
+            path: parent.clone(),
+            uri: None,
+        })?;
+        let excludes = highest
+            .map
+            .get("AllCops")
+            .and_then(|all_cops| all_cops.get("Exclude"));
+        let Some(excludes) = excludes.filter(|excludes| excludes.truthy()) else {
+            return Ok(());
+        };
+        let Some(Value::Map(all_cops)) = map.get_mut("AllCops") else {
+            return Ok(());
+        };
+        let mut own = all_cops.get("Exclude").map(Value::list).unwrap_or_default();
+        for exclude in excludes.list() {
+            if !own.contains(&exclude) {
+                own.push(exclude);
+            }
+        }
+        all_cops.insert("Exclude".to_owned(), Value::Array(own));
+        Ok(())
+    }
+
+    fn merge_with_default(&self, mut config: Map) -> Result<Map, ConfigError> {
+        let options = &self.context.options;
+        let all_cops = |key: &str| config.get("AllCops").and_then(|all_cops| all_cops.get(key));
+        let preview = options
+            .preview
+            .unwrap_or_else(|| all_cops("Preview").is_some_and(Value::is_true));
+        let (disabled, enabled) = if options.disable_all_cops || options.enable_all_cops {
+            (options.disable_all_cops, options.enable_all_cops)
+        } else {
+            let truthy = |key: &str| all_cops(key).is_some_and(Value::truthy);
+            (truthy("DisabledByDefault"), truthy("EnabledByDefault"))
+        };
+        let base = apply_preview(self.defaults, preview);
+        let mut defaults = base.clone();
+        if disabled || enabled {
+            set_enabled(&mut defaults, !disabled);
+        }
+        if disabled {
+            config = enable_listed(config, &base, &mut defaults)?;
+        }
+        disable_departments(&defaults, &mut config);
+        let mode = config.get("inherit_mode").and_then(Value::as_map);
+        let mode = with_preview(mode.unwrap_or(&Map::new()), preview);
+        Ok(merge(&defaults, &config, &mode, true))
+    }
+}
+
+fn enable_listed(config: Map, base: &Map, defaults: &mut Map) -> Result<Map, ConfigError> {
+    for (name, section) in &config {
+        if name.contains('/') || !section.get("Enabled").is_some_and(Value::truthy) {
+            continue;
+        }
+        for (cop, section) in defaults.iter_mut() {
+            if cop
+                .strip_prefix(name.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+                && let Value::Map(section) = section
+            {
+                let enabled = base[cop].get("Enabled").cloned().unwrap_or(Value::Nil);
+                section.insert("Enabled".to_owned(), enabled);
+            }
+        }
+    }
+    let mut out = Map::new();
+    for (name, section) in config {
+        let Value::Map(section) = section else {
+            return Err(invalid(format!("the section {name:?} is not a Hash")));
+        };
+        let mut listed = Map::from([("Enabled".to_owned(), Value::Bool(true))]);
+        listed.extend(section);
+        out.insert(name, Value::Map(listed));
+    }
+    Ok(out)
+}
+
+fn extension_names(value: &Value) -> Vec<String> {
+    match value {
+        Value::Map(map) => map.keys().cloned().collect(),
+        other => other
+            .list()
+            .iter()
+            .flat_map(|item| match item {
+                Value::Map(map) => map.keys().cloned().collect(),
+                other => vec![other.to_string()],
+            })
+            .collect(),
+    }
+}

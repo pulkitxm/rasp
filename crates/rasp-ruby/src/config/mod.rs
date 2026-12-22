@@ -1,0 +1,588 @@
+mod defaults;
+mod environment;
+mod fnmatch;
+mod gems;
+mod loader;
+mod merge;
+mod obsoletion;
+mod path;
+mod registry;
+mod remote;
+mod similar;
+mod store;
+mod target_finder;
+mod target_ruby;
+#[cfg(test)]
+mod tests;
+mod validator;
+mod value;
+mod yaml;
+
+use std::collections::HashMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+pub use environment::Environment;
+pub use gems::{GemSource, GemVersion, LockedGem, Lockfile};
+pub use registry::cop_names;
+pub use store::ConfigStore;
+pub use value::{Map, Regexp, Value};
+
+use loader::Context;
+use path::{Patterns, expand, relative, slashes};
+use target_ruby::{TargetRuby, lockfile_path};
+use value::union;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConfigError {
+    NotFound(String),
+    Syntax(String),
+    Invalid(String),
+    Unsupported(String),
+}
+
+impl ConfigError {
+    pub fn message(&self) -> &str {
+        match self {
+            Self::NotFound(message)
+            | Self::Syntax(message)
+            | Self::Invalid(message)
+            | Self::Unsupported(message) => message,
+        }
+    }
+
+    fn within(self, path: &str) -> Self {
+        let place = |message: String| format!("{path}: {message}");
+        match self {
+            Self::NotFound(message) => Self::NotFound(place(message)),
+            Self::Syntax(message) => Self::Syntax(place(message)),
+            Self::Invalid(message) => Self::Invalid(place(message)),
+            Self::Unsupported(message) => Self::Unsupported(place(message)),
+        }
+    }
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    pub config: Option<PathBuf>,
+    pub force_default_config: bool,
+    pub force_exclusion: bool,
+    pub ignore_parent_exclusion: bool,
+    pub ignore_unrecognized_cops: bool,
+    pub only_recognized_file_types: bool,
+    pub enable_pending_cops: bool,
+    pub disable_pending_cops: bool,
+    pub enable_all_cops: bool,
+    pub disable_all_cops: bool,
+    pub safe: bool,
+    pub preview: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unsupported {
+    Plugin(String),
+    RequiredFile(String),
+    Cop(String),
+}
+
+impl fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Plugin(name) => write!(f, "the extension {name}"),
+            Self::RequiredFile(name) => write!(f, "the required Ruby file {name}"),
+            Self::Cop(name) => write!(f, "the cop or department {name}"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Enabled {
+    True,
+    False,
+    Pending,
+}
+
+impl Enabled {
+    pub fn is_true(self) -> bool {
+        self == Self::True
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CopConfig(Map);
+
+impl CopConfig {
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.0.get(key)
+    }
+
+    pub fn str(&self, key: &str) -> Option<&str> {
+        self.get(key)?.as_str()
+    }
+
+    pub fn int(&self, key: &str) -> Option<i64> {
+        self.get(key)?.as_int()
+    }
+
+    pub fn float(&self, key: &str) -> Option<f64> {
+        self.get(key)?.as_float()
+    }
+
+    pub fn bool(&self, key: &str) -> Option<bool> {
+        self.get(key)?.as_bool()
+    }
+
+    pub fn truthy(&self, key: &str) -> bool {
+        self.get(key).is_some_and(Value::truthy)
+    }
+
+    pub fn strings(&self, key: &str) -> Vec<String> {
+        self.get(key).map(Value::strings).unwrap_or_default()
+    }
+
+    pub fn map(&self, key: &str) -> Option<&Map> {
+        self.get(key)?.as_map()
+    }
+
+    pub fn as_map(&self) -> &Map {
+        &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+#[derive(Debug, Default)]
+struct Cop {
+    own: OnceLock<CopConfig>,
+    merged: OnceLock<CopConfig>,
+    files: OnceLock<Files>,
+}
+
+#[derive(Debug, Default)]
+struct Files {
+    include: Option<Patterns>,
+    exclude: Option<Patterns>,
+}
+
+impl Files {
+    fn new(config: &CopConfig, name: &str) -> Result<Self, ConfigError> {
+        let patterns = |key: &str| {
+            config
+                .get(key)
+                .filter(|value| value.truthy())
+                .map(|value| Patterns::new(value, &format!("{name}/{key}")))
+                .transpose()
+        };
+        Ok(Self {
+            include: patterns("Include")?,
+            exclude: patterns("Exclude")?,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct Config {
+    map: Map,
+    all_cops: Map,
+    path: Option<String>,
+    cwd: String,
+    has_gemfile: bool,
+    base_dir: String,
+    options: Options,
+    cops: HashMap<String, Cop>,
+    unlisted: CopConfig,
+    files: Files,
+    target_ruby: TargetRuby,
+    gems: OnceLock<Option<Lockfile>>,
+    warnings: Vec<String>,
+    unsupported: Vec<Unsupported>,
+}
+
+impl Config {
+    fn new(
+        context: &Context,
+        map: Map,
+        path: Option<String>,
+        warnings: Vec<String>,
+        unsupported: Vec<Unsupported>,
+    ) -> Result<Self, ConfigError> {
+        let base_dir = context.base_dir(path.as_deref());
+        let target_ruby = context.lookup(&map, path.as_deref(), &base_dir).find()?;
+        target_ruby.check()?;
+        let all_cops = CopConfig(
+            map.get("AllCops")
+                .and_then(Value::as_map)
+                .cloned()
+                .unwrap_or_default(),
+        );
+        for (name, section) in &map {
+            if let Value::Map(section) = section
+                && (section.contains_key("Include") || section.contains_key("Exclude"))
+            {
+                Files::new(&CopConfig(section.clone()), name)?;
+            }
+        }
+        let cops = map
+            .keys()
+            .cloned()
+            .chain(cop_names().map(ToOwned::to_owned))
+            .map(|name| (name, Cop::default()))
+            .collect();
+        let enabled = Value::Bool(!all_cops.truthy("DisabledByDefault"));
+        Ok(Self {
+            files: Files::new(&all_cops, "AllCops")?,
+            all_cops: all_cops.0,
+            map,
+            path,
+            cwd: context.cwd.clone(),
+            has_gemfile: context.gemfile().is_some(),
+            base_dir,
+            options: context.options.clone(),
+            cops,
+            unlisted: CopConfig(Map::from([("Enabled".to_owned(), enabled)])),
+            target_ruby,
+            gems: OnceLock::new(),
+            warnings,
+            unsupported,
+        })
+    }
+
+    pub fn default_config() -> Result<Self, ConfigError> {
+        let context = Context::new(
+            store::current_dir(),
+            Options::default(),
+            Environment::from_process(),
+        );
+        loader::Loader::new(
+            &context,
+            &mut Vec::new(),
+            &mut loader::defaults(&context.cwd),
+        )
+        .default_config()
+    }
+
+    pub fn for_file(path: &Path) -> Result<Arc<Self>, ConfigError> {
+        static STORE: OnceLock<ConfigStore> = OnceLock::new();
+        STORE
+            .get_or_init(|| {
+                let environment = Environment::from_process();
+                ConfigStore::new(
+                    Path::new(&store::current_dir()),
+                    Options::default(),
+                    environment,
+                )
+            })
+            .for_file(path)
+    }
+
+    pub fn loaded_path(&self) -> Option<&str> {
+        self.path.as_deref()
+    }
+
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    pub fn unsupported(&self) -> &[Unsupported] {
+        &self.unsupported
+    }
+
+    pub fn options(&self) -> &Options {
+        &self.options
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.map.get(name)
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.map.keys().map(String::as_str)
+    }
+
+    pub fn for_cop(&self, name: &str) -> &CopConfig {
+        match self.cops.get(name) {
+            Some(cop) => cop.own.get_or_init(|| self.own_config(name)),
+            None => &self.unlisted,
+        }
+    }
+
+    pub fn for_badge(&self, name: &str) -> &CopConfig {
+        match self.cops.get(name) {
+            Some(cop) => cop.merged.get_or_init(|| self.merged_config(name)),
+            None => &self.unlisted,
+        }
+    }
+
+    pub fn for_enabled_cop(&self, name: &str) -> &CopConfig {
+        static EMPTY: OnceLock<CopConfig> = OnceLock::new();
+        let config = self.for_cop(name);
+        if config.truthy("Enabled") {
+            config
+        } else {
+            EMPTY.get_or_init(CopConfig::default)
+        }
+    }
+
+    fn own_config(&self, name: &str) -> CopConfig {
+        let section = |name: &str| self.map.get(name).and_then(Value::as_map).cloned();
+        if obsoletion::is_deprecated(name) {
+            return CopConfig(section(name).unwrap_or_default());
+        }
+        let name = registry::qualify(name, "").map_or_else(|_| name.to_owned(), |found| found.name);
+        let mut config = section(&name).unwrap_or_default();
+        let enabled = self.enabled_value(&name, &config);
+        config.insert("Enabled".to_owned(), enabled);
+        for old in obsoletion::old_names(&name) {
+            config.extend(section(old).unwrap_or_default());
+        }
+        CopConfig(config)
+    }
+
+    fn enabled_value(&self, name: &str, config: &Map) -> Value {
+        let own = config.get("Enabled");
+        if own.is_some_and(Value::is_true) || name == "Lint/Syntax" {
+            return Value::Bool(true);
+        }
+        let default = Value::Bool(
+            !self
+                .all_cops
+                .get("DisabledByDefault")
+                .is_some_and(Value::truthy),
+        );
+        let enabled = own.unwrap_or(&default);
+        if enabled.is_str("override_department") {
+            return Value::Bool(true);
+        }
+        if self
+            .department_of(name)
+            .is_some_and(|department| department.get("Enabled").is_some_and(Value::is_false))
+        {
+            return Value::Bool(false);
+        }
+        enabled.clone()
+    }
+
+    fn department_of(&self, name: &str) -> Option<&Map> {
+        self.map.get(&name[..name.rfind('/')?])?.as_map()
+    }
+
+    fn merged_config(&self, name: &str) -> CopConfig {
+        let own = self.for_cop(name);
+        let Some(department) = self.department_of(name) else {
+            return own.clone();
+        };
+        let mut merged = department.clone();
+        merged.extend(own.0.clone());
+        if let (Some(theirs), Some(ours)) = (department.get("Exclude"), own.get("Exclude"))
+            && theirs.truthy()
+            && ours.truthy()
+        {
+            merged.insert("Exclude".to_owned(), union(theirs, ours));
+        }
+        CopConfig(merged)
+    }
+
+    pub fn for_department(&self, name: &str) -> Option<&Map> {
+        self.map.get(name)?.as_map()
+    }
+
+    pub fn all_cops(&self) -> &Map {
+        &self.all_cops
+    }
+
+    pub fn cop_enabled(&self, name: &str) -> Enabled {
+        let config = self.for_cop(name);
+        let safe = !self.options.safe || config.get("Safe").is_none_or(Value::truthy);
+        let state = |on: bool| {
+            if on && safe {
+                Enabled::True
+            } else {
+                Enabled::False
+            }
+        };
+        match config.get("Enabled") {
+            Some(Value::Bool(true)) => state(true),
+            Some(Value::Str(text)) if text == "preview" => state(self.preview()),
+            Some(Value::Str(text)) if text == "pending" => {
+                if self.options.disable_pending_cops {
+                    return Enabled::False;
+                }
+                if self.options.enable_pending_cops {
+                    return state(true);
+                }
+                match self.new_cops(name) {
+                    Some(on) => state(on),
+                    None => Enabled::Pending,
+                }
+            }
+            _ => Enabled::False,
+        }
+    }
+
+    fn new_cops(&self, name: &str) -> Option<bool> {
+        let setting = self
+            .department_of(name)
+            .and_then(|department| department.get("NewCops"))
+            .filter(|setting| setting.truthy())
+            .or_else(|| self.all_cops.get("NewCops"))?
+            .to_string();
+        let version = |text: &str| {
+            GemVersion::parse(text).filter(|_| text.starts_with(|c: char| c.is_ascii_digit()))
+        };
+        match setting.as_str() {
+            "enable" => Some(true),
+            "disable" => Some(false),
+            "" | "pending" => None,
+            _ => {
+                let added = self.map.get(name)?.get("VersionAdded")?.to_string();
+                (version(&added)? <= version(&setting)?).then_some(true)
+            }
+        }
+    }
+
+    pub fn preview(&self) -> bool {
+        self.options
+            .preview
+            .unwrap_or_else(|| self.all_cops.get("Preview").is_some_and(Value::is_true))
+    }
+
+    pub fn target_ruby_version(&self) -> u16 {
+        (self.target_ruby.version * 10.0).round() as u16
+    }
+
+    pub fn target_ruby_source(&self) -> &str {
+        &self.target_ruby.source
+    }
+
+    pub fn parser_engine(&self) -> Result<&str, ConfigError> {
+        let engine = match self.all_cops.get("ParserEngine") {
+            Some(Value::Str(name) | Value::Sym(name)) => name,
+            _ => "default",
+        };
+        match engine {
+            "default" | "parser_whitequark" => Ok(engine),
+            "parser_prism" | "prism" if self.target_ruby_version() < 33 => {
+                Err(ConfigError::Invalid(format!(
+                    "The `{engine}` parser engine supports target Ruby versions 3.3 and above, but \
+                     RuboCop found Ruby version {} in {}.",
+                    value::float_text(self.target_ruby.version),
+                    self.target_ruby.source
+                )))
+            }
+            "parser_prism" | "prism" => Ok(engine),
+            _ => Err(ConfigError::Invalid(format!(
+                "The keyword argument `parser_engine` accepts `default`, `parser_whitequark`, \
+                 `parser_prism`, or `prism`, but `{engine}` was passed."
+            ))),
+        }
+    }
+
+    pub fn active_support_extensions_enabled(&self) -> bool {
+        self.all_cops
+            .get("ActiveSupportExtensionsEnabled")
+            .is_some_and(Value::truthy)
+    }
+
+    pub fn string_literals_frozen_by_default(&self) -> Option<bool> {
+        let value = self.all_cops.get("StringLiteralsFrozenByDefault")?;
+        (*value != Value::Nil).then(|| value.truthy())
+    }
+
+    pub fn gem_versions_in_target(&self) -> Option<&Lockfile> {
+        self.gems
+            .get_or_init(|| {
+                let text = std::fs::read_to_string(lockfile_path(&self.base_dir)?).ok()?;
+                let local = |gems: &Lockfile| gems.values().any(LockedGem::is_local);
+                let gems = gems::parse_lockfile(&text);
+                Some(
+                    gems.filter(|gems| self.has_gemfile || !local(gems))
+                        .unwrap_or_default(),
+                )
+            })
+            .as_ref()
+    }
+
+    pub fn path_sourced_gems_in_target(&self) -> Option<Vec<&str>> {
+        let gems = self.gem_versions_in_target()?.iter();
+        Some(
+            gems.filter(|(_, gem)| gem.is_local())
+                .map(|(name, _)| name.as_str())
+                .collect(),
+        )
+    }
+
+    pub fn base_dir_for_path_parameters(&self) -> &str {
+        &self.base_dir
+    }
+
+    pub fn path_relative_to_config(&self, path: &Path) -> String {
+        relative(&slashes(path), &self.base_dir, &self.cwd)
+    }
+
+    pub fn file_excluded(&self, path: &Path) -> bool {
+        let path = expand(&slashes(path), &self.cwd);
+        let exclude = self.files.exclude.as_ref();
+        exclude.is_some_and(|patterns| patterns.matches_each(&path, &path, &self.cwd))
+    }
+
+    pub fn file_to_include(&self, path: &Path) -> bool {
+        self.includes(path, |_| true)
+    }
+
+    pub fn allowed_camel_case_file(&self, path: &Path) -> bool {
+        path::extname(&slashes(path)) == ".gemspec"
+            || self.includes(path, |pattern| {
+                pattern.contains(|c: char| c.is_ascii_uppercase())
+            })
+    }
+
+    fn includes(&self, path: &Path, relevant: impl Fn(&str) -> bool) -> bool {
+        let Some(patterns) = &self.files.include else {
+            return false;
+        };
+        let relative = self.path_relative_to_config(path);
+        let hidden = relative.starts_with('.') && !relative.starts_with("..");
+        if hidden && !patterns.may_match_hidden() {
+            return false;
+        }
+        let absolute = expand(&slashes(path), &self.cwd);
+        patterns.matches_some(&relative, &absolute, &self.cwd, relevant)
+    }
+
+    pub fn cop_relevant_file(&self, cop: &str, path: &Path) -> bool {
+        let Some(entry) = self.cops.get(cop) else {
+            return true;
+        };
+        let files = entry
+            .files
+            .get_or_init(|| Files::new(self.for_badge(cop), cop).unwrap_or_default());
+        if files.include.is_none() && files.exclude.is_none() {
+            return true;
+        }
+        let file = slashes(path);
+        let relative = relative(&file, &self.base_dir, &self.cwd);
+        let included = files.include.as_ref().is_none_or(|patterns| {
+            patterns.matches(&relative, &self.cwd)
+                || if relative.starts_with("..") {
+                    patterns.matches(&file, &self.cwd)
+                } else {
+                    patterns.matches_absolute(&expand(&file, &self.cwd), &self.cwd)
+                }
+        });
+        included
+            && !files.exclude.as_ref().is_some_and(|patterns| {
+                patterns.matches(&relative, &self.cwd) || patterns.matches(&file, &self.cwd)
+            })
+    }
+}

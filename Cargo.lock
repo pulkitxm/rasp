@@ -1741,17 +1741,6 @@ dependencies = [
 
 [[package]]
 name = "fancy-regex"
-version = "0.16.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "998b056554fbe42e03ae0e152895cd1a7e1002aec800fdc6635d20270260c46f"
-dependencies = [
- "bit-set",
- "regex-automata",
- "regex-syntax",
-]
-
-[[package]]
-name = "fancy-regex"
 version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d301f5bf187b3c295fce6468d3875037a0bccc5f6b151c63cac2f85babf21912"
@@ -4830,7 +4819,7 @@ dependencies = [
 name = "rasp-ruby"
 version = "0.1.4"
 dependencies = [
- "fancy-regex 0.16.2",
+ "fancy-regex 0.21.0",
  "indexmap",
  "lib-ruby-parser",
  "regex",
