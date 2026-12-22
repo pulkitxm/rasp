@@ -286,6 +286,55 @@ fn source_candidates(dir: &Path, entry: &str) -> Vec<PathBuf> {
         return vec![direct];
     }
     let mut out = Vec::new();
+    for stem in source_stems(entry) {
+        for ext in ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"] {
+            let path = dir.join(format!("{stem}.{ext}"));
+            if path.is_file() {
+                out.push(path);
+                return out;
+            }
+        }
+        for index in ["index.ts", "index.tsx", "index.js"] {
+            let path = dir.join(&stem).join(index);
+            if path.is_file() {
+                out.push(path);
+                return out;
+            }
+        }
+    }
+    out
+}
+
+fn wildcard_entries(files: &[(PathBuf, String)], entry: &str) -> Vec<PathBuf> {
+    let entry = entry.strip_prefix("./").unwrap_or(entry);
+    if entry == "*" {
+        return Vec::new();
+    }
+    let deep = format!("/{entry}").replacen("/*", "/**/*", 1);
+    let deep = deep.trim_start_matches('/').to_owned();
+    let matching = |pattern: &str| {
+        let set = Patterns::new(&[pattern]);
+        files
+            .iter()
+            .filter(|(path, rel)| is_script(path) && set.matches(rel))
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>()
+    };
+    let bare = deep.ends_with("/*");
+    std::iter::once(deep.clone())
+        .chain(source_stems(&deep).into_iter().map(|stem| {
+            if bare {
+                stem
+            } else {
+                format!("{stem}.{DEFAULT_EXTENSIONS}")
+            }
+        }))
+        .map(|pattern| matching(&pattern))
+        .find(|found| !found.is_empty())
+        .unwrap_or_default()
+}
+
+fn source_stems(entry: &str) -> Vec<String> {
     let stem = entry
         .trim_end_matches(".d.ts")
         .trim_end_matches(".d.mts")
@@ -307,23 +356,7 @@ fn source_candidates(dir: &Path, entry: &str) -> Vec<PathBuf> {
             }
         }
     }
-    for stem in stems {
-        for ext in ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"] {
-            let path = dir.join(format!("{stem}.{ext}"));
-            if path.is_file() {
-                out.push(path);
-                return out;
-            }
-        }
-        for index in ["index.ts", "index.tsx", "index.js"] {
-            let path = dir.join(&stem).join(index);
-            if path.is_file() {
-                out.push(path);
-                return out;
-            }
-        }
-    }
-    out
+    stems
 }
 
 #[derive(Debug, Clone)]
@@ -1555,7 +1588,12 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
         for entry in manifest_entries(&ws.manifest) {
-            for path in source_candidates(&ws.dir, &entry) {
+            let found = if entry.contains('*') {
+                wildcard_entries(files, &entry)
+            } else {
+                source_candidates(&ws.dir, &entry)
+            };
+            for path in found {
                 if is_script(&path) {
                     _ = entries.insert(path);
                 }
