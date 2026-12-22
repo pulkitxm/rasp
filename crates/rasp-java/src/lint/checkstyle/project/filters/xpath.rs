@@ -34,19 +34,23 @@ impl Query {
         (!steps.is_empty() && steps.len() < MOST).then_some(Self(steps))
     }
 
-    pub(super) fn places(&self, source: &Source<'_, '_>) -> HashMap<Place, bool> {
-        let mut places = HashMap::new();
+    pub(super) fn places(&self, source: &Source<'_, '_>) -> HashMap<Place, (Kind, bool)> {
+        let mut places: HashMap<Place, (Kind, bool)> = HashMap::new();
         let mut reached: HashMap<Ref, (u64, u64)> = HashMap::new();
         for at in source.tree.walk() {
             let parent = source.parent(at).and_then(|parent| reached.get(&parent));
             let (own, above) = parent.copied().unwrap_or((1, 1));
-            let mine = self.matched(source.kind(at), own, above);
+            let kind = source.kind(at);
+            let mine = self.matched(kind, own, above);
             reached.insert(at, (mine, above | mine));
             let place = source
                 .file
                 .token_finding("", source.start(at), String::new());
             let is_found = mine >> self.0.len() & 1 == 1;
-            places.insert((place.line, place.column.unwrap_or(0)), is_found);
+            let place = (place.line, place.column.unwrap_or(0));
+            let known = places.get(&place).filter(|(outer, _)| *outer == kind);
+            let is_found = is_found || known.is_some_and(|(_, is_found)| *is_found);
+            places.insert(place, (kind, is_found));
         }
         places
     }

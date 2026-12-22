@@ -615,7 +615,7 @@ pub(super) struct Hidden<'c> {
     entries: Vec<&'c Entry>,
     places: Vec<(Place, Place)>,
     lines: Vec<(Place, Place)>,
-    queried: Vec<HashMap<Place, bool>>,
+    queried: Vec<HashMap<Place, (Kind, bool)>>,
 }
 
 impl Hidden<'_> {
@@ -634,7 +634,7 @@ impl Hidden<'_> {
             || self
                 .queried
                 .iter()
-                .any(|places| places.get(&place) == Some(&true))
+                .any(|places| places.get(&place).is_some_and(|(_, is_found)| *is_found))
     }
 }
 
