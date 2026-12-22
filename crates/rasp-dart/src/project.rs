@@ -142,8 +142,11 @@ impl Pubspec {
 }
 
 impl Lock {
-    fn new(lock: &Value) -> Self {
-        let packages = lock.get("packages").and_then(Value::as_mapping);
+    fn new(lock: Option<&Value>) -> Self {
+        let is_damaged = lock.is_none_or(|lock| !lock.is_mapping() && !lock.is_null());
+        let packages = lock
+            .and_then(|lock| lock.get("packages"))
+            .and_then(Value::as_mapping);
         let versions = packages
             .into_iter()
             .flatten()
@@ -157,7 +160,7 @@ impl Lock {
             .collect();
         Self {
             versions,
-            is_damaged: !lock.is_mapping(),
+            is_damaged,
         }
     }
 }
@@ -225,7 +228,7 @@ impl Projects {
     fn lock(&self, directory: &Path) -> Result<Arc<Lock>, String> {
         cached(&self.locks, directory, || {
             Ok(Arc::new(match read(&directory.join("pubspec.lock"))? {
-                Some(content) => Lock::new(&parsed(&content).unwrap_or_default()),
+                Some(content) => Lock::new(parsed(&content).as_ref()),
                 None => Lock::default(),
             }))
         })
