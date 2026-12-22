@@ -162,18 +162,23 @@ fn rules() -> Vec<Rule> {
     rules
 }
 
+fn cop_names() -> impl Iterator<Item = &'static str> {
+    RULES.iter().filter_map(|rule| match &rule.kind {
+        Kind::Renamed { old, .. } | Kind::Removed { old, .. } | Kind::Split { old, .. } => {
+            Some(old.full.as_str())
+        }
+        Kind::Extracted { old, .. } => Some(old.as_str()),
+        Kind::Parameter { .. } | Kind::Style { .. } => None,
+    })
+}
+
 pub(super) fn is_deprecated(name: &str) -> bool {
-    static NAMES: LazyLock<HashSet<&str>> = LazyLock::new(|| {
-        let names = RULES.iter().filter_map(|rule| match &rule.kind {
-            Kind::Renamed { old, .. } | Kind::Removed { old, .. } | Kind::Split { old, .. } => {
-                Some(old.full.as_str())
-            }
-            Kind::Extracted { old, .. } => Some(old.as_str()),
-            Kind::Parameter { .. } | Kind::Style { .. } => None,
-        });
-        names.collect()
-    });
+    static NAMES: LazyLock<HashSet<&str>> = LazyLock::new(|| cop_names().collect());
     NAMES.contains(name)
+}
+
+pub(super) fn full_old_name(name: &str) -> Option<&'static str> {
+    cop_names().find(|old| old.split('/').nth(1) == Some(name))
 }
 
 pub(super) fn old_names(name: &str) -> &'static [&'static str] {

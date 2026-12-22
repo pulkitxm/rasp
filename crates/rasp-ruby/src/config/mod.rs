@@ -91,6 +91,20 @@ pub fn is_known_cop(name: &str) -> Result<bool, ConfigError> {
     Ok(registry::is_department(name) || registry::is_cop(&registry::qualify(name, "")?.name))
 }
 
+#[must_use]
+pub fn is_department(name: &str) -> bool {
+    registry::is_department(name)
+}
+
+pub fn full_cop_name(name: &str) -> Result<Option<String>, ConfigError> {
+    let qualified = registry::qualify(name, "")?.name;
+    Ok(if qualified.contains('/') {
+        Some(qualified)
+    } else {
+        obsoletion::full_old_name(name).map(str::to_owned)
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unsupported {
     Plugin(String),
