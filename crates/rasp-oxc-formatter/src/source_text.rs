@@ -72,6 +72,11 @@ pub trait SourceTextExt {
     /// Matches Prettier's `isNextLineEmptyAfterIndex`.
     fn is_next_line_empty(&self, end: u32) -> bool;
 
+    /// Where the `,` behind the array element that ends at `end` starts, or the end of the text.
+    ///
+    /// Matches the search in Prettier's `isLineAfterElementEmpty`.
+    fn next_comma(&self, end: u32) -> u32;
+
     /// Is there a line terminator immediately before `position` (skipping only horizontal whitespace, space / tab)?
     ///
     /// Recognizes the full ECMAScript line-terminator set, scanning by `char` so a multi-byte terminator is never split.
@@ -224,6 +229,26 @@ impl SourceTextExt for SourceText<'_> {
             rest = next_line;
         }
         rest.trim_start_matches([' ', '\t']).starts_with(is_line_terminator)
+    }
+
+    fn next_comma(&self, end: u32) -> u32 {
+        let text: &str = self;
+        let bytes = text.as_bytes();
+        let mut position = end as usize;
+        while position < bytes.len() && bytes[position] != b',' {
+            position += 1;
+            if text.is_char_boundary(position) {
+                let rest = &text[position..];
+                if let Some(comment) = rest.strip_prefix("/*") {
+                    position += comment.find("*/").map_or(0, |length| length + 4);
+                } else if rest.starts_with("//") {
+                    position += rest.find(is_line_terminator).unwrap_or(rest.len());
+                }
+            }
+        }
+        #[expect(clippy::cast_possible_truncation)]
+        let position = position as u32;
+        position
     }
 
     fn has_line_terminator_before(&self, position: u32) -> bool {

@@ -29,6 +29,7 @@ use crate::{
     },
     utils::{
         assignment_like::AssignmentLike,
+        class_element_ends,
         expression::is_member_expression_without_chain_wrappers,
         format_node_without_trailing_comments::{
             FormatNodeWithoutTrailingComments, format_content_without_comments_after,
@@ -76,7 +77,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, ClassE
         // Each element is paired with the next one (or None for the last element)
         let mut iter = self.iter().peekable();
         while let Some(element) = iter.next() {
-            join.entry(element.span(), &(element, iter.peek().copied()));
+            let (end, content_end) = class_element_ends(element.as_ref(), join.fmt());
+            join.entry_with_content_end(end, content_end, &(element, iter.peek().copied()));
         }
     }
 }
