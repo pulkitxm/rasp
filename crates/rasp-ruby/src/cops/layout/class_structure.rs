@@ -2,6 +2,9 @@ use crate::ast::{Child, LocKey, Node};
 use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::empty_lines::is_blank_line;
+use crate::cops::shared::visibility_help::{
+    VISIBILITIES, has_symbol_argument, is_visibility_block, naming_sibling, node_visibility,
+};
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 use crate::source::Range;
@@ -23,8 +26,6 @@ pub static COP: CopDef = CopDef {
     make: |cx| Box::new(ClassStructure::new(cx)),
     ..CopDef::new("Layout/ClassStructure")
 };
-
-const VISIBILITIES: [&str; 3] = ["private", "protected", "public"];
 
 struct ClassStructure {
     expected: Vec<String>,
@@ -51,57 +52,10 @@ fn elements(node: Node<'_>) -> Vec<Node<'_>> {
         .collect()
 }
 
-fn is_call_naming(node: Node<'_>, methods: &[&str], name: &str) -> bool {
-    node.is(Kind::Send)
-        && node.receiver().is_none()
-        && node.is_method_in(methods)
-        && has_symbol_argument(node, name)
-}
-
-fn has_symbol_argument(node: Node<'_>, name: &str) -> bool {
-    node.arguments()
-        .iter()
-        .any(|arg| arg.is(Kind::Sym) && arg.sym(0) == Some(name))
-}
-
-fn naming_sibling<'a>(node: Node<'a>, methods: &[&str]) -> Option<&'a str> {
-    let siblings = node.right_siblings();
-    let mut calls = siblings.into_iter().rev().filter_map(Child::node);
-    calls
-        .find(|&call| is_call_naming(call, methods, node.method_name()))
-        .map(Node::method_name)
-}
-
-fn is_visibility_block(node: Node<'_>) -> bool {
-    node.is(Kind::Send)
-        && node.child_count() == 2
-        && node.receiver().is_none()
-        && node.is_method_in(&VISIBILITIES)
-}
-
-fn visibility(node: Node<'_>) -> &str {
-    let inline = node.is(Kind::Def).then(|| {
-        node.parent()
-            .filter(|parent| {
-                parent.is_adjacent_def_modifier() && parent.is_method_in(&VISIBILITIES)
-            })
-            .map(Node::method_name)
-            .or_else(|| naming_sibling(node, &VISIBILITIES))
-    });
-    let block = || {
-        let siblings = node.left_siblings();
-        let mut calls = siblings.into_iter().rev().filter_map(Child::node);
-        calls
-            .find(|&call| is_visibility_block(call))
-            .map(Node::method_name)
-    };
-    inline.flatten().or_else(block).unwrap_or("public")
-}
-
 fn humanized(node: Node<'_>) -> String {
     match node.kind() {
         Kind::Def if node.is_method("initialize") => "initializer".to_owned(),
-        Kind::Def => format!("{}_methods", visibility(node)),
+        Kind::Def => format!("{}_methods", node_visibility(node)),
         Kind::Defs => {
             let modifiers = ["private_class_method", "public_class_method"];
             let modifier = naming_sibling(node, &modifiers).unwrap_or("public_class_method");
@@ -275,7 +229,7 @@ impl ClassStructure {
                 let name = node.method_name();
                 let key = self.category(name).unwrap_or(name);
                 let scoped = if node.def_modifier().is_none() {
-                    format!("{}_{key}", visibility(node))
+                    format!("{}_{key}", node_visibility(node))
                 } else if name.ends_with("_class_method") {
                     format!("{name}s")
                 } else {

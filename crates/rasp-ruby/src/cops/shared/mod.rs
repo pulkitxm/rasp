@@ -37,3 +37,4 @@ pub mod single_line;
 pub mod surrounding_space;
 pub mod unused_argument;
 pub mod uri;
+pub mod visibility_help;
