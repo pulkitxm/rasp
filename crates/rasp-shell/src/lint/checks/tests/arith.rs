@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use super::cond::{constant, operator_start, source};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Assign, Command, ParamExp, Word, WordPart};
+use crate::lexer::MASK;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{assign_name, is_name, literal};
@@ -170,8 +171,10 @@ fn expression(lint: &mut Lint<'_, '_>, id: Id, expr: &ArithmExpr, place: Place) 
                 dollar(lint, id, word);
             }
             octal(lint, id, word);
-            if !(place == Place::Loose && last_quoted(lint.tree, id)) {
+            if place == Place::Strict {
                 decimal(lint, id);
+            } else if place == Place::Loose {
+                loose_decimal(lint, id, word);
             }
         }
         ArithmExpr::Binary(expr) => {
@@ -239,6 +242,21 @@ fn last_quoted(tree: &Tree<'_>, id: Id) -> bool {
         .filter(|parent| matches!(tree.node(*parent), Node::Command(Command::Let(_))));
     source(tree, id).starts_with(['"', '\''])
         && list.and_then(|list| tree.children(list).last()) == Some(id)
+}
+
+fn loose_decimal(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
+    let masked = word
+        .parts
+        .iter()
+        .any(|part| matches!(part, WordPart::Lit(lit) if lit.value.contains(MASK)));
+    if masked {
+        let start = lint.tree.span(id).0;
+        for (from, to) in decimals(source(lint.tree, id)).unwrap_or_default() {
+            whole_only(lint, (start + from, start + to));
+        }
+    } else if !last_quoted(lint.tree, id) {
+        decimal(lint, id);
+    }
 }
 
 fn decimal(lint: &mut Lint<'_, '_>, id: Id) {
@@ -363,11 +381,19 @@ fn decimals(text: &str) -> Option<Vec<(usize, usize)>> {
         if len > 0 && operand && before.is_whitespace() {
             return None;
         }
-        if c.is_ascii_digit() && !matches!(before, '$' | '}') && number.contains('.') {
+        if number.matches(['"', '\'']).count() % 2 == 1 {
+            return None;
+        }
+        if c.is_ascii_digit()
+            && !matches!(before, '$' | '}')
+            && number.contains('.')
+            && !number.contains(['$', '`'])
+        {
             found.push((at, at + len));
         }
         if len == 0 {
-            if matches!(c, '#' | ';' | '\\') {
+            let broken = c == '$' && rest.chars().nth(1).is_none_or(char::is_whitespace);
+            if broken || matches!(c, '#' | ';' | '\\') {
                 return None;
             }
             operand &= c.is_whitespace();
