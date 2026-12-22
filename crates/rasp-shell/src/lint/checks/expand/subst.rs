@@ -3,7 +3,7 @@ use super::super::super::tree::Id;
 use super::super::super::words::{literal, plain_command};
 use super::array::brace_parts;
 use super::command::visible_text;
-use super::pattern::has_glob;
+use super::flat::has_glob;
 use super::{Lint, Severity};
 use crate::ast::{CmdSubst, Command, Stmt, SubstForm, Word, WordPart};
 use crate::walk::Node;

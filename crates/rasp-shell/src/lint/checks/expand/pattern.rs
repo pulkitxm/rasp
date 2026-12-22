@@ -1,7 +1,8 @@
 use super::super::super::tree::Id;
 use super::array::{brace_parts, in_braces};
+use super::flat::{expands_to_files, has_glob};
 use super::{Lint, Severity};
-use crate::ast::{Command, Loop, ParamExp, TestExpr, Word, WordPart};
+use crate::ast::{Command, Loop, ParamExp, TestExpr, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -36,6 +37,20 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     );
                 }
             }
+            Node::Assign(assign) => {
+                if assign.name.is_some()
+                    && let Some((value, word)) = tree.words(id).last()
+                    && assign.value.is_some()
+                    && expands_to_files(word)
+                {
+                    lint.at(
+                        2125,
+                        Severity::Warning,
+                        value,
+                        "An assignment does not expand file patterns or braces. Quote the value, or use an array.",
+                    );
+                }
+            }
             Node::Part(WordPart::Param(param)) if trims(param) => trimmed(lint, id),
             Node::Command(Command::For(cmd)) if !cmd.select => {
                 if let Loop::Words(_) = &cmd.header {
@@ -49,26 +64,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
 
 const fn is_expansion(part: &WordPart) -> bool {
     matches!(part, WordPart::Param(_) | WordPart::Cmd(_))
-}
-
-pub(super) fn has_glob(word: &Word) -> bool {
-    let mut open = false;
-    word.parts.iter().any(|part| {
-        let WordPart::Lit(lit) = part else {
-            return matches!(part, WordPart::Glob(_));
-        };
-        let mut chars = lit.value.chars();
-        while let Some(c) = chars.next() {
-            match c {
-                '\\' => drop(chars.next()),
-                '*' | '?' => return true,
-                '[' => open = true,
-                ']' if open => return true,
-                _ => {}
-            }
-        }
-        false
-    })
 }
 
 fn trims(param: &ParamExp) -> bool {

@@ -5024,3 +5024,1334 @@ y=(a); read y -r z; foo $y
 2128 11:25-11:27 warning
 2128 12:28-12:30 warning
 2128 15:31-15:33 warning
+=== search patterns and early quote ends 1|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+find . -name *.c
+find . -name a*
+find . -name $x*
+find . -name "$x"*
+find . -name "*"
+find . -name \*
+find . -name \*.c*
+find . -name a?
+find . -name [ab]
+find . -name [a
+find . -name {a,b}
+find . -name {a*,b}
+find . -name $x
+find . -name $(foo)*
+find . -iname *.c
+find . -path *.c
+find . -ipath *.c
+find . -wholename *.c
+find . -iwholename *.c
+find . -regex *.c
+find . -iregex .*c
+find . -lname *.c
+find . -ilname *.c
+find . -not -name *.c
+find . ! -name *.c -o -name *.d
+find *.c
+find . -newer *.c
+find . -type *.c
+find . -fstype *.c
+find . -exec foo *.c \;
+find . -exec find . -name *.c \;
+find . -exec grep *.c \;
+find . "-name" *.c
+find . -name "a" *.c
+find . -name *.c *.d
+/usr/bin/find . -name *.c
+sudo find . -name *.c
+command find . -name *.c
+exec find . -name *.c
+xargs find . -name *.c
+foo -name *.c
+find -name *.c
+find . -name "a"*"b"?
+find . -name '*'.c
+find . -name @(a|b)
+find . -name $x[a]
+find . -name *$x
+find . -$x *.c
+find . -xattrname *.c
+find . -user *.c
+find . -group *.c
+find . -path ./* -prune
+find . -samefile *
+find . -perm *
+find . -printf *
+find . -cnewer *
+find . -size *
+find . -name -name *.c
+find . -n *.c
+find . --name *.c
+find . -name ${x[*]}
+find . -name $*
+find . -name "${x}"[0-9]
+find $x -name *.c
+gfind . -name *.c
+find . -name *
+find . -name ?
+find . -name *.[ch]
+find . -name ./*.c
+find . -name /a/*.c
+---
+2061 2:14-2:17 warning
+2061 3:14-3:16 warning
+2061 4:14-4:17 warning
+2061 5:14-5:19 warning
+2061 8:14-8:19 warning
+2061 9:14-9:16 warning
+2061 10:14-10:18 warning
+2061 15:14-15:21 warning
+2061 16:15-16:18 warning
+2061 17:14-17:17 warning
+2061 18:15-18:18 warning
+2061 19:19-19:22 warning
+2061 20:20-20:23 warning
+2061 21:15-21:18 warning
+2061 22:16-22:19 warning
+2061 23:15-23:18 warning
+2061 24:16-24:19 warning
+2061 25:19-25:22 warning
+2061 26:16-26:19 warning
+2061 26:29-26:32 warning
+2061 32:27-32:30 warning
+2061 34:16-34:19 warning
+2061 36:14-36:17 warning
+2061 37:23-37:26 warning
+2061 43:12-43:15 warning
+2061 44:14-44:22 warning
+2061 46:14-46:20 warning
+2061 47:14-47:19 warning
+2061 48:14-48:17 warning
+2061 53:14-53:17 warning
+2061 59:20-59:23 warning
+2061 64:14-64:25 warning
+2061 65:15-65:18 warning
+2061 67:14-67:15 warning
+2061 68:14-68:15 warning
+2061 69:14-69:20 warning
+2061 70:14-70:19 warning
+2061 71:14-71:20 warning
+=== search patterns and early quote ends 2|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+find . -name ~/*
+bfs . -name *.c
+find . -okdir foo -name *.c \;
+busybox find . -name *.c
+"find" . -name *.c
+f\ind . -name *.c
+grep *.c x
+grep a* x
+grep a.*b x
+grep ^a*
+grep "a"* x
+grep $x* y
+grep a? x
+grep [ab] x
+grep [ab]c x
+grep [ab
+grep a[b] x
+grep -e a* x
+grep -e *a x
+grep -ea* x
+grep -v a* x
+grep -A 2 a* x
+grep -A2 a* x
+grep -m 1 a* x
+grep a b*
+grep a -- b*
+grep -- a* b
+grep -e a b*
+grep -e a -e b*
+grep -f a* b
+grep --file a* b
+grep --file=a* b
+grep --regexp a* b
+grep --regexp=a* b
+grep --include=*.c a
+grep --include *.c a
+grep --exclude=*.c a b*
+grep --color a* b
+grep -r a *
+grep -r *
+grep *
+egrep a* b
+fgrep a* b
+rgrep a* b
+zgrep a* b
+pgrep a*
+ggrep a* b
+git grep a*
+sudo grep a* b
+xargs grep a*
+find . -exec grep a* {} \;
+command grep a* b
+/bin/grep a* b
+grep a{1,2} b
+grep {a*,b} c
+grep @(a|b) c
+grep $x*
+grep '$x'*
+grep a\* b
+grep a\** b
+grep .* b
+grep "a" "b" c*
+grep $x a*
+grep "$@" a*
+grep ${x} a*
+grep -$x a*
+grep $(foo) a*
+grep "$x" a*
+grep -E a* b
+grep -E -o a* b
+---
+2061 2:14-2:17 warning
+2061 4:25-4:28 warning
+2061 6:16-6:19 warning
+2061 7:15-7:18 warning
+2062 8:6-8:9 warning
+2063 8:6-8:9 warning
+2062 9:6-9:8 warning
+2063 9:6-9:8 warning
+2062 10:6-10:10 warning
+2062 11:6-11:9 warning
+2062 12:6-12:10 warning
+2063 12:6-12:10 warning
+2062 13:6-13:9 warning
+2062 14:6-14:8 warning
+2062 15:6-15:10 warning
+2062 16:6-16:11 warning
+2062 18:6-18:10 warning
+2062 19:9-19:11 warning
+2063 19:9-19:11 warning
+2062 20:9-20:11 warning
+2063 20:9-20:11 warning
+2062 22:9-22:11 warning
+2063 22:9-22:11 warning
+2062 24:10-24:12 warning
+2063 24:10-24:12 warning
+2062 28:9-28:11 warning
+2063 28:9-28:11 warning
+2062 31:9-31:11 warning
+2063 31:9-31:11 warning
+2062 32:13-32:15 warning
+2063 32:13-32:15 warning
+2062 34:15-34:17 warning
+2063 34:15-34:17 warning
+2062 37:16-37:19 warning
+2062 39:14-39:16 warning
+2063 39:14-39:16 warning
+2062 41:9-41:10 warning
+2063 41:9-41:10 warning
+2062 42:6-42:7 warning
+2063 42:6-42:7 warning
+2062 54:11-54:13 warning
+2063 54:11-54:13 warning
+2062 57:6-57:12 warning
+2062 58:6-58:9 warning
+2062 59:6-59:11 warning
+2063 60:6-60:9 warning
+2062 61:6-61:10 warning
+2062 62:6-62:8 warning
+2062 67:10-67:12 warning
+2063 67:10-67:12 warning
+2062 70:9-70:11 warning
+2063 70:9-70:11 warning
+2062 71:12-71:14 warning
+=== search patterns and early quote ends 3|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep -Eo a[0-9]+ b
+grep -F a* b
+grep -q a* <<< b
+grep -c a[0-9]
+grep [0-9]
+grep -i -- a*
+grep foo.*
+grep a.*
+grep ^[a]
+grep ''*
+grep a*b*c d
+grep -d skip a* b
+grep -D skip a* b
+grep -C 3 a* b
+grep -B 3 a* b
+grep -m1 a* b
+grep -P a* b
+grep -P -A 3 a* b
+grep -w -A a* b
+grep --context 3 a* b
+grep --max-count 3 a* b
+grep -vf a* b*
+grep -ve a* b
+grep -ie 'a' b*
+grep -$x -e b a*
+grep -h a a*
+grep a* a*
+grep a* a* a*
+grep ${x}* b
+grep $* b
+grep ${x[@]} b*
+grep * b
+grep ? b
+grep a -e b*
+grep a -A b*
+"grep" a* b
+grep "*a" x
+grep '*a' x
+grep \*a x
+grep "a*" x
+grep "*" x
+grep "**" x
+grep "*." x
+grep "* a" x
+grep "$x*" y
+grep "*$x" y
+grep "*"$x y
+grep "*"a y
+grep '*'a y
+grep "^*a" y
+grep "a|*b" y
+grep -F "*a" y
+grep -E "*a" y
+grep -P "*a" y
+grep -e "*a" y
+grep -e"*a" y
+grep -v "*a" y
+grep -Fx "*a" y
+grep -xF "*a" y
+grep -rF "*a" y
+grep --fixed-strings "*a" y
+grep --fixed "*a" y
+grep -A 3 "*a" y
+grep a "*a" y
+grep -e a "*a" y
+grep -e a -e "*b" y
+grep -e "*a" -e "*b" y
+grep -f "*a" y
+grep --regexp="*a" y
+grep --regexp "*a" y
+---
+2062 2:10-2:17 warning
+2062 3:9-3:11 warning
+2062 4:9-4:11 warning
+2063 4:9-4:11 warning
+2062 5:9-5:15 warning
+2062 6:6-6:11 warning
+2062 7:12-7:14 warning
+2063 7:12-7:14 warning
+2062 8:6-8:11 warning
+2062 9:6-9:9 warning
+2062 10:6-10:10 warning
+2062 11:6-11:9 warning
+2063 11:6-11:9 warning
+2062 12:6-12:11 warning
+2062 17:10-17:12 warning
+2063 17:10-17:12 warning
+2062 18:9-18:11 warning
+2063 18:9-18:11 warning
+2062 20:12-20:14 warning
+2063 20:12-20:14 warning
+2062 23:10-23:12 warning
+2063 23:10-23:12 warning
+2062 24:10-24:12 warning
+2063 24:10-24:12 warning
+2062 28:6-28:8 warning
+2063 28:6-28:8 warning
+2062 29:6-29:8 warning
+2063 29:6-29:8 warning
+2062 30:6-30:11 warning
+2062 33:6-33:7 warning
+2063 33:6-33:7 warning
+2062 34:6-34:7 warning
+2062 37:8-37:10 warning
+2063 37:8-37:10 warning
+2063 38:6-38:10 warning
+2063 39:6-39:10 warning
+2063 40:6-40:9 warning
+2063 41:6-41:10 warning
+2063 42:6-42:9 warning
+2063 43:6-43:10 warning
+2063 44:6-44:10 warning
+2063 45:6-45:11 warning
+2063 47:6-47:11 warning
+2063 48:6-48:11 warning
+2063 49:6-49:10 warning
+2063 50:6-50:10 warning
+2026 50:9-50:10 info
+2063 54:9-54:13 warning
+2063 55:9-55:13 warning
+2063 56:9-56:13 warning
+2063 58:9-58:13 warning
+2063 63:14-63:18 warning
+2063 68:9-68:13 warning
+2063 69:9-69:13 warning
+2063 71:15-71:19 warning
+=== search patterns and early quote ends 4|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep "*a*" y
+grep "*a.b" y
+grep "*a?" y
+grep "?a" y
+grep "+a" y
+grep "a*b" y
+grep "ab*" y
+grep "foo*" y
+grep "foo*bar" y
+grep "foo* " y
+grep "foo*" y
+grep foo\* y
+grep "*.c" y
+grep "a*.c" y
+grep "*[a]" y
+grep "*\.c" y
+grep "\*a" y
+grep '\*a' y
+grep '*\*a' y
+fgrep "*a" y
+egrep "*a" y
+rgrep "*a" y
+zgrep "*a" y
+git grep "*a" y
+sudo grep "*a" y
+/bin/grep "*a" y
+xargs grep "*a" y
+command grep "*a" y
+find . -exec grep "*a" {} \;
+grep -- "*a" y
+grep -q "*a" y
+grep -e "*" y
+grep "* " y
+grep "*$" y
+grep "*a$" y
+grep "*a^" y
+grep "*a\\b" y
+grep "*a+" y
+grep "*a|b" y
+grep "*a(b)" y
+grep '*'
+grep '*'"a" y
+grep '*'"$x" y
+grep $'*a' y
+grep "*$(foo)" y
+grep "*a$x" y
+grep "$x" "*a"
+grep "cc*" y
+grep "a *" y
+grep "x*" y
+grep "ab *" y
+grep "ab*c" y
+grep "abc*" y
+grep "ab*c*" y
+grep "foo.*bar*" y
+grep "^foo*" y
+grep "foo*$" y
+grep "foo* bar" y
+grep "[a]*" y
+grep "foo\*" y
+grep "/foo*" y
+grep "foo-*" y
+grep "foo_*" y
+grep "foo9*" y
+grep "FOO*" y
+grep "foo* b" y
+grep -F "foo*" y
+grep -E "foo*" y
+grep -E "foo*|a" y
+grep "$x""foo*" y
+---
+2063 2:6-2:11 warning
+2063 3:6-3:12 warning
+2063 4:6-4:11 warning
+2063 14:6-14:11 warning
+2063 16:6-16:12 warning
+2063 17:6-17:12 warning
+2063 20:6-20:12 warning
+2063 27:11-27:15 warning
+2063 31:9-31:13 warning
+2063 32:9-32:13 warning
+2063 33:9-33:12 warning
+2063 34:6-34:10 warning
+2063 35:6-35:10 warning
+2063 36:6-36:11 warning
+2063 37:6-37:11 warning
+2063 38:6-38:13 warning
+2063 39:6-39:11 warning
+2063 40:6-40:12 warning
+2063 41:6-41:13 warning
+2063 42:6-42:9 warning
+2063 43:6-43:12 warning
+2063 44:6-44:13 warning
+2063 45:6-45:11 warning
+2063 46:6-46:15 warning
+2063 47:6-47:12 warning
+2063 51:6-51:10 warning
+=== search patterns and early quote ends 5|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep "foo*" "bar*"
+grep -e "foo*" y
+grep foo"*" y
+grep "foo"\* y
+grep "f*" y
+grep "oo*" y
+grep "aoo*" y
+grep "boo*" y
+tr [a-z] [A-Z]
+tr a-z [A-Z]
+tr [a] b
+tr a* b
+tr * b
+tr ? b
+tr [a b
+tr a] b
+tr [] b
+tr -d []
+tr -d []a]
+tr -d [:blank:]
+tr -d [:space:]
+tr "[a-z]" [A-Z]
+tr [a-z]* b
+tr $x[a] b
+tr "$x"* b
+tr a[b]c b
+tr -d a*
+tr -s [a]
+tr -cd [a]
+tr \[a\] b
+tr a$'\n'* b
+tr {a*,b} c
+tr @(a|b) c
+/bin/tr [a] b
+sudo tr [a] b
+command tr [a] b
+find . -exec tr [a] b \;
+xargs tr [a] b
+tr \* b
+tr '*' b
+tr ~/* a
+tr a b > [a]
+tr $* b
+tr ${x[*]} b
+tr [[:lower:]] b
+tr [a][b] c
+tr [a]?* c
+grep -o "*a" y
+grep -Eo "*a" y
+grep --only-matching "*a" y
+grep "*a" -o y
+grep "*a" -F y
+grep "*a" y -F
+grep "*a" --fixed-strings
+grep -P -o "*a" y
+grep -c "*a" y
+grep -l "*a" y
+grep -i "*a" y
+grep -w "*a" y
+grep -x "*a" y
+grep -n "*a" y
+grep -r "*a" y
+grep -h "*a" y
+grep -s "*a" y
+grep -L "*a" y
+grep -z "*a" y
+grep -Z "*a" y
+grep -a "*a" y
+grep -b "*a" y
+grep -y "*a" y
+---
+2063 6:6-6:10 warning
+2060 10:4-10:9 warning
+2060 10:10-10:15 warning
+2060 11:8-11:13 warning
+2060 12:4-12:7 warning
+2060 13:4-13:6 warning
+2060 14:4-14:5 warning
+2060 15:4-15:5 warning
+2060 18:4-18:6 warning
+2060 19:7-19:9 warning
+2060 20:7-20:11 warning
+2060 21:7-21:16 warning
+2060 22:7-22:16 warning
+2060 23:12-23:17 warning
+2060 24:4-24:10 warning
+2060 25:4-25:9 warning
+2060 26:4-26:9 warning
+2060 27:4-27:9 warning
+2060 28:7-28:9 warning
+2060 29:7-29:10 warning
+2060 30:8-30:11 warning
+2060 32:4-32:11 warning
+2060 34:4-34:10 warning
+2060 35:9-35:12 warning
+2060 42:4-42:7 warning
+2060 46:4-46:15 warning
+2060 47:4-47:10 warning
+2060 48:4-48:9 warning
+2063 57:9-57:13 warning
+2063 58:9-58:13 warning
+2063 59:9-59:13 warning
+2063 60:9-60:13 warning
+2063 61:9-61:13 warning
+2063 62:9-62:13 warning
+2063 63:9-63:13 warning
+2063 64:9-64:13 warning
+2063 65:9-65:13 warning
+2063 66:9-66:13 warning
+2063 67:9-67:13 warning
+2063 68:9-68:13 warning
+2063 69:9-69:13 warning
+2063 70:9-70:13 warning
+2063 71:9-71:13 warning
+=== search patterns and early quote ends 6|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep -U "*a" y
+grep -H "*a" y
+grep -R "*a" y
+grep -T "*a" y
+grep -I "*a" y
+grep -u "*a" y
+grep -V "*a" y
+grep -G "*a" y
+grep --only "*a" y
+grep --count "*a" y
+grep -A "*a" -o y
+grep "$(foo -o)" "*a"
+grep -e "*a" -- -F
+grep -A 3 -F "*a"
+grep -AF "*a"
+grep -eF "*a"
+grep $x -o "*a"
+grep --include="*.c" "*a" y
+grep --include "*.c" a y
+grep --exclude "*.c" a y
+grep --exclude-dir "*.c" a y
+grep --color=auto "*a" y
+grep "-*a" y
+grep -- "-*a" y
+grep '-'* y
+grep "-a*" y
+grep "1*" y
+grep "_*" y
+grep ".*" y
+grep "$*" y
+grep "^*" y
+grep " *" y
+grep "a" y*
+grep "\\**" y
+grep "/*" y
+grep "-*" y
+grep "=*" y
+grep ",*" y
+grep "]*" y
+grep ")*" y
+grep "(*" y
+grep "é*" y
+grep "A*" y
+grep "@*" y
+grep "\"*" y
+grep "'*" y
+grep '\*' y
+grep ':*' y
+grep '#*' y
+grep "a**" y
+grep "a*?" y
+grep "a*." y
+grep "a*a*" y
+grep "a* " y
+grep ^a* y
+grep $x y
+grep ${x}"*" y
+grep ""* y
+grep ''"*a" y
+grep "$x"'*' y
+grep "*"* y
+grep \** y
+grep {*,b} y
+grep "*"{a,b} y
+grep {a,b}"*" y
+grep $"*a" y
+grep $'\x2aa' y
+grep $'\t*' y
+grep *$x y
+grep ?* y
+---
+2063 2:9-2:13 warning
+2063 3:9-3:13 warning
+2063 4:9-4:13 warning
+2063 5:9-5:13 warning
+2063 6:9-6:13 warning
+2063 7:9-7:13 warning
+2063 8:9-8:13 warning
+2063 9:9-9:13 warning
+2063 10:13-10:17 warning
+2063 11:14-11:18 warning
+2063 14:9-14:13 warning
+2063 23:19-23:23 warning
+2063 28:6-28:10 warning
+2063 29:6-29:10 warning
+2063 32:6-32:10 warning
+2063 33:6-33:10 warning
+2063 36:6-36:10 warning
+2063 38:6-38:10 warning
+2063 39:6-39:10 warning
+2063 40:6-40:10 warning
+2063 41:6-41:10 warning
+2063 42:6-42:10 warning
+2063 43:6-43:10 warning
+2063 44:6-44:10 warning
+2063 45:6-45:10 warning
+2063 46:6-46:11 warning
+2063 47:6-47:10 warning
+2063 49:6-49:10 warning
+2063 50:6-50:10 warning
+2062 56:6-56:9 warning
+2062 59:6-59:9 warning
+2063 59:6-59:9 warning
+2063 60:6-60:12 warning
+2062 62:6-62:10 warning
+2063 62:6-62:10 warning
+2062 63:6-63:9 warning
+2063 63:6-63:9 warning
+2063 65:6-65:14 warning
+2063 66:6-66:14 warning
+2062 70:6-70:9 warning
+2063 70:6-70:9 warning
+2062 71:6-71:8 warning
+2063 71:6-71:8 warning
+=== search patterns and early quote ends 7|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep [*] y
+grep [a]* y
+grep ?a y
+grep *?a y
+grep "a"[*] y
+grep "a\\*" y
+grep [ab*] y
+grep "`foo`*" y
+grep $((1))* y
+grep $((1)) y*
+grep a"$x"* y
+grep ~* y
+grep ~/a* y
+grep <(foo)* y
+grep a*
+grep "\a*" y
+grep '\a*' y
+grep \a* y
+[[ $x ]] || 'a'b
+echo 'a'b
+echo 'a'b'c'
+echo 'a'b"c"
+echo 'a'b 'c'
+echo a'b'c'd'e
+echo a'b'c'd'
+echo a'b'c
+echo 'a'bc'd'
+echo 'a'1'd'
+echo 'a'b1'd'
+echo 'a'_'d'
+echo 'a'a_b'd'
+echo 'a'-'d'
+echo 'a'a-b'd'
+echo 'a'a.b'd'
+echo 'a''d'
+echo 'a'$x'd'
+echo 'a'a$x'd'
+echo 'a'a.'d'
+echo 'a'a/b'd'
+echo 'a'*'d'
+echo 'a'a*'d'
+echo 'a'A'd'
+echo 'a'é'd'
+echo 'a'\a'd'
+echo 'a'\''d'
+echo 'a'a\ b'd'
+echo ''a''
+echo 'a'a''
+echo ''a'b'
+echo ' 'a' '
+echo 'a b'c'd e'
+x='a'b'c'
+x='a'b
+x=$'a'b'c'
+x='a'b$'c'
+x=$'a'b$'c'
+x="'a'b'c'"
+x='a'b"d"'c'
+x='a'b'c'd'e'
+echo 'a'b'c'd'e' 
+sed 's/a'b'c/'
+sed -e 's/'a'/b/'
+awk '{print 'a'}'
+alias x='a'b'c'
+foo --x='a'b'c'
+foo 'a'b
+foo 'c'd'e'
+case 'a'b'c' in 'd'e'f') ;; esac
+[[ 'a'b'c' = 'd'e'f' ]]
+[ 'a'b'c' = 'd'e'f' ]
+for x in 'a'b'c'; do :; done
+---
+2062 2:6-2:9 warning
+2062 3:6-3:10 warning
+2062 4:6-4:8 warning
+2062 5:6-5:9 warning
+2063 5:6-5:9 warning
+2062 6:6-6:12 warning
+2062 8:6-8:11 warning
+2062 10:6-10:13 warning
+2062 12:6-12:12 warning
+2062 13:6-13:8 warning
+2063 13:6-13:8 warning
+2062 14:6-14:10 warning
+2062 15:6-15:13 warning
+2063 15:6-15:13 warning
+2062 16:6-16:8 warning
+2063 16:6-16:8 warning
+2062 19:6-19:9 warning
+2063 19:6-19:9 warning
+2026 20:16-20:17 info
+2026 21:9-21:10 info
+2026 22:9-22:10 info
+2026 23:9-23:10 info
+2026 24:9-24:10 info
+2026 25:10-25:11 info
+2026 25:14-25:15 info
+2026 26:10-26:11 info
+2026 27:10-27:11 info
+2026 28:9-28:11 info
+2026 29:9-29:10 info
+2026 30:9-30:11 info
+2026 38:9-38:10 info
+2026 42:9-42:10 info
+2026 43:9-43:10 info
+2026 44:9-44:10 info
+2026 45:9-45:11 info
+2026 48:8-48:9 info
+2026 49:9-49:10 info
+2026 50:8-50:9 info
+2026 51:9-51:10 info
+2026 52:11-52:12 info
+2026 53:6-53:7 info
+2026 54:6-54:7 info
+2026 56:6-56:7 info
+2026 59:6-59:7 info
+2026 60:6-60:7 info
+2026 60:10-60:11 info
+2026 61:9-61:10 info
+2026 61:13-61:14 info
+2026 62:10-62:11 info
+2026 63:12-63:13 info
+2026 64:14-64:15 info
+2026 65:12-65:13 info
+2026 66:12-66:13 info
+2026 67:8-67:9 info
+2026 68:8-68:9 info
+2026 69:9-69:10 info
+2026 69:20-69:21 info
+2026 70:7-70:8 info
+2026 70:17-70:18 info
+2026 71:6-71:7 info
+2026 71:16-71:17 info
+2026 72:13-72:14 info
+=== search patterns and early quote ends 8|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+x=('a'b'c')
+x['a'b'c']=1
+foo > 'a'b'c'
+foo <<< 'a'b'c'
+'a'b'c' foo
+eval 'a'b'c'
+echo "$(foo 'a'b'c')"
+echo ${x:-'a'b'c'}
+echo "${x:-'a'b'c'}"
+echo ${x#'a'b'c'}
+echo 'a'{b'c'
+echo 'a'{b}'c'
+echo {'a'b'c',d}
+echo 'a'{b,c}'c'
+echo 'a'if'c'
+echo 'a'[b]'c'
+echo 'a'b,'c'
+echo 'a'b:'c'
+echo 'a'b='c'
+echo 'a'b@'c'
+echo 'a'0x'c'
+echo 'a'~'c'
+echo 'a'ab~'c'
+echo 'a'%'c'
+echo 'a'
+b'c'd'e'
+x=*
+x=a*
+x=*.c
+x=$y*
+x="$y"*
+x="a*"
+x=a?
+x=[ab]
+x=[ab
+x=a[1]
+x={a,b}
+x={a*,b}
+x={1..3}
+x=a{1,2}
+x="a"{1,2}
+x=$y{1,2}
+x=(a*)
+x=(*)
+x=({a,b})
+x[1]=a*
+x+=a*
+x=a* foo
+x=a* y=b*
+local x=a*
+export x=a*
+declare x=a*
+declare -a x=a*
+readonly x=a*
+typeset x=a*
+local x={a,b}
+export x={a,b}
+x=a* foo *
+x=@(a|b)
+x=\*
+x='*'
+x=a\*
+x=a*b*c
+x=$(foo)*
+x=$(foo *)
+x=~/*
+x=$((1*2))
+x=1*2
+x=$y*2
+x=2*$y
+x=?
+---
+2026 2:7-2:8 info
+2026 4:10-4:11 info
+2026 5:12-5:13 info
+2026 6:4-6:5 info
+2026 7:9-7:10 info
+2026 8:16-8:17 info
+2026 9:14-9:15 info
+2026 10:15-10:16 info
+2026 11:13-11:14 info
+2026 14:10-14:11 info
+2026 16:9-16:11 info
+2026 21:9-21:10 info
+2026 22:9-22:11 info
+2026 27:5-27:6 info
+2125 28:3-28:4 warning
+2125 29:3-29:5 warning
+2125 30:3-30:6 warning
+2125 31:3-31:6 warning
+2125 32:3-32:8 warning
+2125 34:3-34:5 warning
+2125 35:3-35:7 warning
+2125 37:3-37:7 warning
+2125 38:3-38:8 warning
+2125 39:3-39:9 warning
+2125 40:3-40:9 warning
+2125 41:3-41:9 warning
+2125 42:3-42:11 warning
+2125 43:3-43:10 warning
+2125 47:6-47:8 warning
+2125 48:4-48:6 warning
+2125 49:3-49:5 warning
+2125 50:3-50:5 warning
+2125 50:8-50:10 warning
+2125 51:9-51:11 warning
+2125 52:10-52:12 warning
+2125 53:11-53:13 warning
+2125 54:14-54:16 warning
+2125 55:12-55:14 warning
+2125 56:11-56:13 warning
+2125 57:9-57:14 warning
+2125 58:10-58:15 warning
+2125 59:3-59:5 warning
+2125 60:3-60:9 warning
+2125 64:3-64:8 warning
+2125 65:3-65:10 warning
+2125 67:3-67:6 warning
+2125 69:3-69:6 warning
+2125 70:3-70:7 warning
+2125 71:3-71:7 warning
+2125 72:3-72:4 warning
+=== search patterns and early quote ends 9|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+x=a?b=c
+x=http://a?b
+x=http://a?b=$c
+x=${y}[0]
+x=$y[0]
+x=y[0]
+x=[
+x=[]
+x=[a]
+x=[$y]
+x=[*]
+x=[[:alpha:]]
+x=a[$y]
+x="$y"[a]
+x="$y"[
+IFS=?
+IFS=*
+x=!(a)
+x=+(a)
+env x=a*
+alias x=a*
+(( x=a*b ))
+x= *
+x=''*
+x=$'\n'*
+x=$*
+x=$?
+x=${y:-*}
+x=${y%*}
+x=$y$z*
+for x in a*; do :; done
+declare "x"=a*
+printf -v x *
+read x <<< *
+x=a*
+foo $x
+x=a*
+foo "$x"
+x=a*
+[[ y = $x ]]
+x=a*
+case y in $x) ;; esac
+x=[0-9]
+x={a}
+x={a,b
+x={$y,b}
+x={a..$y}
+x={a,b}*
+x=*{a,b}
+x=a,{b}
+x={,}
+x={a,}
+x={}
+x=$y{a}
+x[1]={a,b}
+x+={a,b}
+echo 'a'a[b
+echo 'a'a[b]
+echo 'a'a?
+echo 'a'a{b,c}
+echo 'a'a{b}
+echo 'a'a}
+echo 'a'a]
+echo 'a'\ab'd'
+echo 'a'a\b'd'
+echo 'a'a\ 
+echo 'a'a\'b
+echo 'a'a
+b
+echo 'a'a\\
+b
+echo 'a'\\
+b
+echo 'a'²
+echo 'a'٣
+echo 'a'a!
+echo 'a'a#
+---
+2125 2:3-2:8 warning
+2125 3:3-3:13 warning
+2125 4:3-4:16 warning
+2125 5:3-5:10 warning
+2125 6:3-6:8 warning
+2125 7:3-7:7 warning
+2125 10:3-10:6 warning
+2125 12:3-12:6 warning
+2125 13:3-13:14 warning
+2125 15:3-15:10 warning
+2125 17:5-17:6 warning
+2125 18:5-18:6 warning
+2125 19:3-19:7 warning
+2125 20:3-20:7 warning
+2125 25:3-25:6 warning
+2125 26:3-26:9 warning
+2125 31:3-31:8 warning
+2125 36:3-36:5 warning
+2125 38:3-38:5 warning
+2125 40:3-40:5 warning
+2125 42:3-42:5 warning
+2125 44:3-44:8 warning
+2125 47:3-47:9 warning
+2125 48:3-48:10 warning
+2125 49:3-49:9 warning
+2125 50:3-50:9 warning
+2125 52:3-52:6 warning
+2125 53:3-53:7 warning
+2125 56:6-56:11 warning
+2125 57:4-57:9 warning
+2026 58:9-58:10 info
+2026 59:9-59:10 info
+2026 60:9-60:10 info
+2026 61:9-61:10 info
+2026 62:9-62:10 info
+2026 63:9-63:10 info
+2026 65:9-65:12 info
+2026 66:9-66:12 info
+2026 69:9-69:10 info
+2026 75:9-75:10 info
+2026 76:9-76:10 info
+2026 77:9-77:10 info
+=== search patterns and early quote ends 10|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+echo 'a'a+
+echo 'a'a@(b)
+echo 'a'a@
+echo 'a'a^
+echo 'a'a`b`
+echo 'a'a$
+echo 'a'$
+echo 'a'a$'b'
+echo 'a'a$"b"
+echo 'a'a~
+echo 'a'a%b
+echo 'a'ab
+cd
+echo 'a'\n
+echo "x"'a'b
+echo $x'a'b
+[[ x =~ 'a'b ]]
+[[ x =~ 'a'b'c' ]]
+[[ x == 'a'b* ]]
+{ 'a'b; }
+x=${y//'a'b/c}
+x=${y//a/'a'b}
+x=$(('a'b))
+let 'a'b
+export 'a'b=c
+export a='a'b
+declare 'a'b
+read 'a'b
+test 'a'b
+unset 'a'b
+trap 'a'b 0
+printf '%s'a
+printf '%s'n x
+awk '{print $1'x'}'
+find . -name '*'c
+perl -e 'a'b'c'
+tr [$y] b
+grep [$y] b
+find . -name [$y]
+tr [] b
+grep [] b
+find . -name []
+tr []] b
+grep []] b
+find . -name []]
+x=[]]
+x=[]a]
+x=[!]
+x=[!]]
+x=[!a]
+x=[^a]
+x=[^]
+tr [!] b
+grep [!] b
+tr [^] b
+tr [ ] b
+tr [$] b
+x=[$]
+x=[a$y]
+tr [a$y] b
+tr [$ya] b
+tr [a-$y] b
+tr ["a"] b
+tr ['a'] b
+x=["a"]
+x=['a']
+x=["a"-z]
+x=[\a]
+x=[\]]
+x=[a"$y"]
+x=["$y"]
+---
+2026 2:9-2:10 info
+2026 3:9-3:10 info
+2026 4:9-4:10 info
+2026 6:9-6:10 info
+2026 7:9-7:10 info
+2026 9:9-9:10 info
+2026 10:9-10:10 info
+2026 13:9-13:11 info
+2026 15:9-15:11 info
+2026 16:12-16:13 info
+2026 17:11-17:12 info
+2026 18:12-18:13 info
+2026 19:12-19:13 info
+2026 20:12-20:13 info
+2026 21:6-21:7 info
+2026 23:13-23:14 info
+2026 27:13-27:14 info
+2026 28:12-28:13 info
+2026 29:9-29:10 info
+2026 30:9-30:10 info
+2026 31:10-31:11 info
+2026 32:9-32:10 info
+2026 33:12-33:13 info
+2026 34:12-34:13 info
+2026 35:16-35:17 info
+2026 36:17-36:18 info
+2026 37:12-37:13 info
+2060 38:4-38:8 warning
+2062 39:6-39:10 warning
+2061 40:14-40:18 warning
+2060 41:4-41:6 warning
+2062 42:6-42:8 warning
+2061 43:14-43:16 warning
+2060 44:4-44:7 warning
+2062 45:6-45:9 warning
+2061 46:14-46:17 warning
+2125 47:3-47:6 warning
+2125 48:3-48:7 warning
+2125 50:3-50:7 warning
+2125 51:3-51:7 warning
+2125 52:3-52:7 warning
+2060 54:4-54:7 warning
+2062 55:6-55:9 warning
+2060 56:4-56:7 warning
+2060 58:4-58:7 warning
+2060 61:4-61:9 warning
+2060 62:4-62:9 warning
+2060 63:4-63:10 warning
+2060 64:4-64:9 warning
+2060 65:4-65:9 warning
+2125 69:3-69:7 warning
+2125 70:3-70:7 warning
+=== search patterns and early quote ends 11|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+tr [${y}] b
+tr [a\]] b
+tr [\]] b
+tr [a/b] b
+x=[a/b]
+x=[a:b]
+x=[a,b]
+x=[a b]
+x=[[a]]
+x=[[]]
+x=[[a]
+x=[[:alpha:]
+x=[`a`]
+x=[{a,b}]
+x=[a=b]
+x=["a"b]
+x=[$'a']
+x=[a
+b]
+x=[!$y]
+x=[a]b]
+x=a]b
+x=a[b]c
+x=a[b]c[d
+x=a[b"c"]
+x=[a"]"b]
+x=[a*]
+x=[a?]
+x=[?
+x=[a|b]
+x=[a~b]
+x=[~]
+x=[-]
+x=[#]
+x=[%]
+x=[.]
+x=[@]
+x=[+]
+x=[\\]
+x=[é]
+x=[a'b'c]
+x=[a"b"c]
+x=[a-z"_"]
+grep '$*' y
+grep '\$*' y
+grep -- '-*' y
+grep '[*' y
+grep "a"'*' y
+grep @(a)* y
+grep a"$x"'*' y
+grep '?*' y
+grep '+*' y
+grep '|*' y
+grep $'a*' y
+grep '**a' y
+grep '*' -F
+grep -- '*a' -F
+grep -e '*a' --include=*.c
+x=1; grep '*a' $x
+grep "*a" "$(foo)" "-F"
+grep "*a" -"F"
+grep "*a" -$x"F"
+grep "*a" "-F$x"
+grep "*a" "-$x" -F
+grep "*a" $x -F
+grep "*a" 'x' -F
+grep '*'"$(foo)"
+grep $x'*a'
+grep ~'*'
+grep `foo`
+find . -name $'*'*
+---
+2060 2:4-2:10 warning
+2060 3:4-3:9 warning
+2060 4:4-4:8 warning
+2060 5:4-5:9 warning
+2125 6:3-6:8 warning
+2125 7:3-7:8 warning
+2125 8:3-8:8 warning
+2125 10:3-10:8 warning
+2125 11:3-11:7 warning
+2125 12:3-12:7 warning
+2125 13:3-13:13 warning
+2125 15:3-15:10 warning
+2125 16:3-16:8 warning
+2125 22:3-22:8 warning
+2125 24:3-24:8 warning
+2125 25:3-25:10 warning
+2125 28:3-28:7 warning
+2125 29:3-29:7 warning
+2125 30:3-30:5 warning
+2125 32:3-32:8 warning
+2125 33:3-33:6 warning
+2125 34:3-34:6 warning
+2125 35:3-35:6 warning
+2125 36:3-36:6 warning
+2125 37:3-37:6 warning
+2125 38:3-38:6 warning
+2125 39:3-39:6 warning
+2125 40:3-40:7 warning
+2125 41:3-41:6 warning
+2063 45:6-45:10 warning
+2063 47:9-47:13 warning
+2063 48:6-48:10 warning
+2063 49:6-49:12 warning
+2062 50:6-50:11 warning
+2063 50:6-50:11 warning
+2063 52:6-52:10 warning
+2063 53:6-53:10 warning
+2063 54:6-54:10 warning
+2063 55:6-55:11 warning
+2063 56:6-56:11 warning
+2063 58:9-58:13 warning
+2063 60:11-60:15 warning
+2063 68:6-68:17 warning
+2063 70:6-70:10 warning
+2061 72:14-72:19 warning
+=== search patterns and early quote ends 12|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+find . $'-name' *a
+find . -name{,} *a
+find . "$x" -name *a
+---
+2061 2:17-2:19 warning
+2061 4:19-4:21 warning
