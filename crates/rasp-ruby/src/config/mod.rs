@@ -573,14 +573,14 @@ impl Config {
         if files.include.is_none() && files.exclude.is_none() {
             return true;
         }
-        let file = slashes(path);
+        let file = expand(&slashes(path), &self.cwd);
         let relative = relative(&file, &self.base_dir, &self.cwd);
         let included = files.include.as_ref().is_none_or(|patterns| {
             patterns.matches(&relative, &self.cwd)
                 || if relative.starts_with("..") {
                     patterns.matches(&file, &self.cwd)
                 } else {
-                    patterns.matches_absolute(&expand(&file, &self.cwd), &self.cwd)
+                    patterns.matches_absolute(&file, &self.cwd)
                 }
         });
         included

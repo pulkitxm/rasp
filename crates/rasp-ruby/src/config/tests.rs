@@ -267,6 +267,16 @@ fn departments_disable_and_exclude() {
 }
 
 #[test]
+fn a_relative_path_is_excluded_like_an_absolute_one() {
+    let project = single("relative", "Style/For:\n  Exclude: [bin/a.rb]\n");
+    let config = project.config();
+    let relevant = |path: &str| config.cop_relevant_file("Style/For", Path::new(path));
+    assert!(!relevant(&project.path("app/bin/a.rb")));
+    assert!(!relevant("bin/a.rb"));
+    assert!(relevant("lib/a.rb"));
+}
+
+#[test]
 fn a_child_overrides_a_department_its_parent_disabled() {
     let project = Project::new(
         "override",
