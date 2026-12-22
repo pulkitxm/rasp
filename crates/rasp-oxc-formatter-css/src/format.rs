@@ -435,6 +435,24 @@ fn end_calls_with_mixins<'a>(
     ended.map_or(source, |ended| allocator.alloc_str(&ended))
 }
 
+fn mask_moz_pref<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
+    let mut masked = None;
+    for (call, _) in source.match_indices("-moz-pref(") {
+        let before = &source[..call];
+        let prelude = &before[before.rfind(['{', '}', ';']).map_or(0, |end| end + 1)..];
+        let len = source[call..].find(')').map(|end| end + 1);
+        if let Some(len) = len
+            && prelude.contains("@media")
+            && !before.ends_with('(')
+        {
+            masked
+                .get_or_insert_with(|| source.to_owned())
+                .replace_range(call..call + len, &format!("({})", "-".repeat(len - 2)));
+        }
+    }
+    masked.map_or(source, |masked| allocator.alloc_str(&masked))
+}
+
 /// Parse the (already normalized, front-matter-blanked) source into an AST
 /// and collect comments, bailing out on any error.
 ///
@@ -458,6 +476,7 @@ fn parse_stylesheet<'a>(
     }
 
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
+    let parse_source = mask_moz_pref(allocator, parse_source);
     let mut parser = ParserBuilder::new(allocator, parse_source)
         .syntax(options.variant.to_css_syntax())
         .options(ParserOptions {
