@@ -464,7 +464,7 @@ pub fn descendants(file: &File<'_>, root: Id, cross: bool) -> Vec<Id> {
 
 pub fn is_boundary(file: &File<'_>, id: Id) -> bool {
     match file.data(id) {
-        Data::Class(class) => is_anonymous(class) || is_nested(file, id),
+        Data::Class(_) => !is_top_level(file, id),
         Data::Lambda { .. } => true,
         _ => false,
     }

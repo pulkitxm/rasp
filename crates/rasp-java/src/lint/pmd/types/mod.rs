@@ -7,6 +7,7 @@ mod mirror;
 mod model;
 mod names;
 mod ops;
+mod queries;
 mod role;
 mod scope;
 mod signature;
@@ -21,6 +22,7 @@ use std::rc::Rc;
 pub use constant::{Constant, Folded};
 pub use expr::ContextKind;
 pub use model::{ClassId, FieldId, MethodId, Sig, Ty, access};
+pub use queries::Symbol;
 pub use scope::{Scope, Variable};
 
 use super::super::File;

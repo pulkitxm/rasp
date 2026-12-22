@@ -1,0 +1,222 @@
+use std::rc::Rc;
+
+use super::Types;
+use super::model::{Engine, Kind, Shape, Sig, Ty};
+use crate::ast::{Data, Id};
+
+const DEEPEST: usize = 20;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Symbol {
+    pub name: String,
+    pub is_unresolved: bool,
+}
+
+impl Types<'_, '_> {
+    pub fn inherits(self, class: Id, name: &str) -> bool {
+        self.with(|engine| {
+            let Some(class) = engine.class_of_node(class) else {
+                return false;
+            };
+            let own = engine.declaration(class);
+            let wanted = engine.named(name);
+            engine.is_kind_of(wanted, own, 0)
+        })
+    }
+
+    pub fn is_class_a(self, class: Id, name: &str) -> bool {
+        self.with(|engine| {
+            let class = engine.class_of_node(class);
+            class.is_some_and(|class| {
+                let own = engine.declaration(class);
+                engine.is_a(own, name)
+            })
+        })
+    }
+
+    pub fn overloads(self, call: Id) -> Vec<Rc<Sig>> {
+        self.resolved(|engine| match engine.file.data(call) {
+            Data::NewClass { ty, .. } => {
+                let created = engine.type_of_node(*ty);
+                engine.constructors(created)
+            }
+            Data::MethodInvocation { .. } => {
+                let sig = engine.call_of(call).sig;
+                let name = engine.method_name(sig.sym);
+                engine.methods_where(sig.owner, &mut |engine, method| {
+                    engine.method(method).name == name
+                })
+            }
+            _ => Vec::new(),
+        })
+    }
+
+    pub fn converts(self, from: Ty, to: Ty) -> bool {
+        self.with(|engine| engine.convert(from, to).somehow())
+    }
+
+    pub fn as_super(self, ty: Ty, name: &str) -> Option<Ty> {
+        self.with(|engine| {
+            let target = engine.find_canonical(name)?;
+            engine.as_super(ty, target)
+        })
+    }
+
+    pub fn is_inferred(self, variable: Id) -> bool {
+        self.with(|engine| engine.is_inferred(variable))
+    }
+
+    pub fn is_wildcard(self, ty: Ty) -> bool {
+        self.with(|engine| engine.is_wild(ty) || engine.captured(ty).is_some())
+    }
+
+    pub fn expected_by(self, argument: Ty) -> Ty {
+        self.with(|engine| {
+            let wild = engine.captured(argument).map_or(argument, |(_, wild)| wild);
+            match engine.shape(wild) {
+                Shape::Wild { upper: true, bound } => *bound,
+                Shape::Wild { .. } => Ty::OBJECT,
+                _ => wild,
+            }
+        })
+    }
+
+    pub fn symbol(self, ty: Ty) -> Option<Symbol> {
+        self.with(|engine| {
+            let mut dimensions = 0;
+            let mut element = ty;
+            while let Some(component) = engine.component(element) {
+                element = component;
+                dimensions += 1;
+            }
+            let (name, is_unresolved) = match engine.shape(element) {
+                Shape::Class(class) => {
+                    let name = engine.class(class.sym).simple.to_string();
+                    (name, engine.is_unresolved(class.sym))
+                }
+                Shape::Var(var) => (engine.vars[var.at()].name.to_string(), false),
+                Shape::Prim(prim) => (prim.name().to_owned(), false),
+                _ => return None,
+            };
+            Some(Symbol {
+                name: name + &"[]".repeat(dimensions),
+                is_unresolved: is_unresolved && dimensions == 0,
+            })
+        })
+    }
+
+    pub fn declares_method(self, ty: Ty, name: &str) -> bool {
+        self.with(|engine| {
+            let Some(class) = engine.class_of(ty) else {
+                return false;
+            };
+            let members = engine.members(class);
+            let mut methods = members.methods.iter();
+            methods.any(|method| engine.method(*method).name == name)
+        })
+    }
+
+    pub fn print(self, ty: Ty) -> String {
+        self.with(|engine| {
+            let mut text = String::new();
+            engine.print_type(&mut text, ty, &mut None, 0);
+            text
+        })
+    }
+}
+
+impl Engine<'_, '_> {
+    fn print_type(&mut self, to: &mut String, ty: Ty, bounds: &mut Option<bool>, depth: usize) {
+        if depth > DEEPEST {
+            return;
+        }
+        match self.shape(ty).clone() {
+            Shape::Null => to.push_str("null"),
+            Shape::Void => to.push_str("void"),
+            Shape::Unknown => to.push_str("(*unknown*)"),
+            Shape::Error => to.push_str("(*error*)"),
+            Shape::Prim(prim) => to.push_str(prim.name()),
+            Shape::Array(component) => {
+                let is_grouped = matches!(self.shape(component), Shape::Inter { .. });
+                if is_grouped {
+                    to.push('(');
+                }
+                self.print_type(to, component, bounds, depth + 1);
+                if is_grouped {
+                    to.push(')');
+                }
+                to.push_str("[]");
+            }
+            Shape::Wild { upper, bound } => {
+                to.push('?');
+                if ty != Ty::ANY {
+                    to.push_str(if upper { " extends " } else { " super " });
+                    self.print_type(to, bound, bounds, depth + 1);
+                }
+            }
+            Shape::Inter { parts, .. } => self.print_list(to, &parts, " & ", bounds, depth),
+            Shape::Var(var) => {
+                if let Some((_, wild)) = self.captured(ty) {
+                    to.push_str("capture of ");
+                    return self.print_type(to, wild, bounds, depth + 1);
+                }
+                to.push_str(&self.vars[var.at()].name);
+                if *bounds == Some(true) {
+                    *bounds = Some(false);
+                    let upper = self.upper_bound(var);
+                    if upper != Ty::OBJECT {
+                        to.push_str(" extends ");
+                        self.print_type(to, upper, bounds, depth + 1);
+                    }
+                    *bounds = Some(true);
+                }
+            }
+            Shape::Class(class) => {
+                let is_anonymous = self.is_anonymous(class.sym);
+                match class.outer.filter(|_| !is_anonymous) {
+                    Some(outer) => {
+                        self.print_type(to, outer, bounds, depth + 1);
+                        to.push('#');
+                        if self.is_unresolved(class.sym) {
+                            to.push('*');
+                        }
+                        to.push_str(&self.class(class.sym).simple);
+                    }
+                    None => {
+                        if self.is_unresolved(class.sym) {
+                            to.push('*');
+                        }
+                        to.push_str(&self.class(class.sym).binary);
+                    }
+                }
+                let args = self.args(ty);
+                if class.kind == Kind::Raw || args.is_empty() {
+                    return;
+                }
+                if class.kind == Kind::Declared && *bounds != Some(false) {
+                    *bounds = Some(true);
+                }
+                to.push('<');
+                self.print_list(to, &args, ", ", bounds, depth);
+                to.push('>');
+            }
+            Shape::Infer(_) => to.push('?'),
+        }
+    }
+
+    fn print_list(
+        &mut self,
+        to: &mut String,
+        types: &[Ty],
+        between: &str,
+        bounds: &mut Option<bool>,
+        depth: usize,
+    ) {
+        for (at, ty) in types.iter().enumerate() {
+            if at > 0 {
+                to.push_str(between);
+            }
+            self.print_type(to, *ty, bounds, depth + 1);
+        }
+    }
+}

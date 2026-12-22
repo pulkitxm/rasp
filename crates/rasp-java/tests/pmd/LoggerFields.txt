@@ -1,0 +1,88 @@
+8 28 8 31 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+9 28 9 31 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+9 28 9 31 ProperLogger 3 Logger should be defined private static final and have the correct class
+10 28 10 32 UnusedPrivateField 3 Avoid unused private fields such as 'LOG2'.
+10 28 10 32 ProperLogger 3 Logger should be defined private static final and have the correct class
+10 28 10 32 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+10 66 10 69 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+11 20 11 23 ProperLogger 3 Logger should be defined private static final and have the correct class
+12 22 12 25 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+12 22 12 25 ProperLogger 3 Logger should be defined private static final and have the correct class
+13 20 13 23 ProperLogger 3 Logger should be defined private static final and have the correct class
+14 21 14 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+15 21 15 24 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+15 21 15 24 ProperLogger 3 Logger should be defined private static final and have the correct class
+16 21 16 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+16 21 16 24 ProperLogger 3 Logger should be defined private static final and have the correct class
+17 21 17 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+17 45 17 51 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 't': 'Logs' is already in scope because it is declared in an enclosing type
+18 21 18 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+19 21 19 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+20 21 20 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+21 21 21 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+22 21 22 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+22 21 22 24 ProperLogger 3 Logger should be defined private static final and have the correct class
+23 21 23 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+23 21 23 24 ProperLogger 3 Logger should be defined private static final and have the correct class
+24 21 24 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+25 21 25 24 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+25 21 25 24 ProperLogger 3 Logger should be defined private static final and have the correct class
+26 28 26 31 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+27 27 27 30 ProperLogger 3 Logger should be defined private static final and have the correct class
+28 23 28 27 UnusedPrivateField 3 Avoid unused private fields such as 'logs'.
+28 23 28 27 FinalFieldCouldBeStatic 3 The final field logs could be made static
+29 21 29 26 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+29 21 29 26 FinalFieldCouldBeStatic 3 The final field log could be made static
+30 42 30 48 UnusedPrivateField 3 Avoid unused private fields such as 'logger'.
+30 42 30 48 FinalFieldCouldBeStatic 3 The final field logger could be made static
+31 48 31 51 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+31 48 31 51 ProperLogger 3 Logger should be defined private static final and have the correct class
+31 48 31 51 FinalFieldCouldBeStatic 3 The final field log could be made static
+31 48 31 51 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+31 60 31 64 UnusedPrivateField 3 Avoid unused private fields such as 'log2'.
+31 60 31 64 FinalFieldCouldBeStatic 3 The final field log2 could be made static
+33 49 33 52 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+33 49 33 52 ProperLogger 3 Logger should be defined private static final and have the correct class
+34 50 34 53 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+34 50 34 53 ProperLogger 3 Logger should be defined private static final and have the correct class
+35 43 35 46 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+35 43 35 46 ProperLogger 3 Logger should be defined private static final and have the correct class
+37 33 37 36 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+38 33 38 36 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+39 33 39 36 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+40 33 40 36 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+40 33 40 36 ProperLogger 3 Logger should be defined private static final and have the correct class
+41 33 41 36 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+41 33 41 36 ProperLogger 3 Logger should be defined private static final and have the correct class
+42 33 42 36 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+42 89 42 96 UselessParentheses 4 Useless parentheses around `other`.
+43 33 43 36 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+44 33 44 36 ProperLogger 3 Logger should be defined private static final and have the correct class
+45 33 45 36 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+45 55 45 64 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+46 34 46 37 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+46 34 46 37 ProperLogger 3 Logger should be defined private static final and have the correct class
+46 64 46 65 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+47 34 47 37 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+48 34 48 37 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+49 34 49 37 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+49 34 49 37 ProperLogger 3 Logger should be defined private static final and have the correct class
+50 32 50 35 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+50 32 50 35 ProperLogger 3 Logger should be defined private static final and have the correct class
+51 34 51 37 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+51 95 51 98 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+52 43 52 46 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+53 43 53 46 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+53 43 53 46 ProperLogger 3 Logger should be defined private static final and have the correct class
+54 36 54 39 UnusedPrivateField 3 Avoid unused private fields such as 'log'.
+54 36 54 39 ProperLogger 3 Logger should be defined private static final and have the correct class
+55 24 55 27 ProperLogger 3 Logger should be defined private static final and have the correct class
+55 24 55 27 ConstantsInInterface 3 Using constants in interfaces is a bad practice.
+56 51 56 54 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+57 7 57 13 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+57 54 57 57 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+57 54 57 57 ProperLogger 3 Logger should be defined private static final and have the correct class
+58 7 58 13 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+58 54 58 57 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
+58 54 58 57 ProperLogger 3 Logger should be defined private static final and have the correct class
+59 67 59 70 UnusedPrivateField 3 Avoid unused private fields such as 'LOG'.
