@@ -24,7 +24,7 @@ rasp hooks report findings as `path:line:column rule message`, one per line, fol
 
 ## MCP
 
-When the `rasp` MCP server is connected, call `context` for a project summary, `check` after edits, `fix` for safe autofixes and `explain` for a rule. Read `rasp://rules` and `rasp://config` for the rule catalog and the active configuration.
+When the `rasp` MCP server is connected, use its tools instead of the commands above. Call `context` for a project summary. After edits call `check`, `lint` and `format` with the `paths` you changed, or with `changed: true`. `fix`, `format` and `lint` with `fix: true` write files: pass `dry_run: true` first to see the diff. Call `spell` and `deadcode` when asked about misspellings or unused code, and `explain` for a rule. Read `rasp://rules` and `rasp://config` for the rule catalog and the active configuration.
 
 ## Configuration
 
