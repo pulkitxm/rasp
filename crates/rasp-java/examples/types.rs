@@ -374,9 +374,6 @@ fn dump(name: &str, source: &str) -> String {
         offsets: offsets(source),
         out: String::new(),
     };
-    if dump.types.is_rejected() {
-        dump.line(0, 0, "!", "rejected");
-    }
     let mut seen = std::collections::HashSet::new();
     for node in nodes {
         if seen.insert(node) {

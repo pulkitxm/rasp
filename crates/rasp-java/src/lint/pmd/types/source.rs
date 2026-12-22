@@ -191,15 +191,6 @@ pub fn rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Rank {
     (round, at)
 }
 
-pub fn header_rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Option<Rank> {
-    let class = class_node(file, node)?;
-    if class.extends.is_none() && class.implements.is_empty() {
-        return None;
-    }
-    let outer = source.enclosing(file, node)?;
-    Some((rank(file, source, node).0, source.position(outer)))
-}
-
 impl<'s> Source<'s> {
     pub fn boundary(&self, node: Id) -> Option<Id> {
         let found = self.boundary.get(node.0 as usize).copied();

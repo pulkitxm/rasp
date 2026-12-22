@@ -413,7 +413,6 @@ pub struct State<'s> {
     pub is_settled: bool,
     pub no_types: Tys,
     pub unresolved: Rc<Sig>,
-    pub failed: bool,
 }
 
 #[derive(Debug)]
@@ -486,7 +485,6 @@ impl<'s> State<'s> {
             is_settled: false,
             no_types: none,
             unresolved,
-            failed: false,
         }
     }
 }

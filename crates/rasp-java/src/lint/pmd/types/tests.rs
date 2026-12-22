@@ -291,26 +291,6 @@ fn types_lambda_parameters_from_nested_calls() {
 }
 
 #[test]
-fn rejects_the_files_that_pmd_rejects() {
-    let rejected = [
-        "class A { static class B {} B<String> b; }",
-        "import x.Tree; class A { static class C implements Tree.Builder.Resolver {} Tree.Builder<String> b; }",
-        "interface P { void m(Record<String, String> record); }",
-    ];
-    for source in rejected {
-        with(source, |_, types| assert!(types.is_rejected(), "{source}"));
-    }
-    let accepted = [
-        "class A { static class B<T> {} B<String> b; B c; }",
-        "import x.Tree; class A { Tree.Builder<String> b; Tree.Builder c; }",
-        "import x.Tree; class A { Tree b; Tree<String> c; }",
-    ];
-    for source in accepted {
-        with(source, |_, types| assert!(!types.is_rejected(), "{source}"));
-    }
-}
-
-#[test]
 fn looks_up_the_wanted_supertype_outside_the_file() {
     let source = "package p; class A { B b; A a; java.util.Date d; } class B extends A { }";
     with(source, |file, types| {

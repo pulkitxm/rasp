@@ -6,7 +6,7 @@ use std::rc::Rc;
 use super::model::{
     ClassId, ClassTy, Engine, FieldId, FieldOrigin, MethodId, Origin, Shape, Sig, Ty, access,
 };
-use super::source::{FrameKind, NONE, Source, class_node, dotted, header_rank, rank};
+use super::source::{FrameKind, NONE, Source, class_node, dotted};
 use crate::ast::{Data, Id};
 
 pub use chain::{Group, Scope};
@@ -560,7 +560,6 @@ impl<'s> Engine<'_, 's> {
                 Meaning::Variable(_) | Meaning::Field => Meaning::Field,
                 Meaning::Class { sym, .. } => {
                     let ty = self.declaration(sym);
-                    self.failed |= self.reads_open_header(sym, name);
                     if self.member_field(ty, name, site).is_some() {
                         Meaning::Field
                     } else {
@@ -592,27 +591,6 @@ impl<'s> Engine<'_, 's> {
             self.names.insert(next, meaning);
         }
         Some(meaning)
-    }
-
-    fn reads_open_header(&mut self, class: ClassId, name: &str) -> bool {
-        if !matches!(self.class(class).origin, Origin::Source(_))
-            || self.declared_field(class, name).is_some()
-        {
-            return false;
-        }
-        let here = rank(self.file, &self.source, self.here);
-        let own = self.erased_type(class);
-        let supertypes = self.supertypes(own);
-        supertypes.iter().any(|ty| {
-            let above = self
-                .class_of(*ty)
-                .map(|class| self.class(class).origin.clone());
-            let Some(Origin::Source(node)) = above else {
-                return false;
-            };
-            let header = header_rank(self.file, &self.source, node);
-            header.is_some_and(|header| header > here)
-        })
     }
 
     fn first_name(&mut self, node: Id, name: &'s str) -> Meaning {
@@ -817,7 +795,6 @@ impl<'s> Engine<'_, 's> {
             _ => return Ty::UNKNOWN,
         };
         if !args.is_empty() && (self.is_frozen(sym) || self.class_vars(sym).len() != args.len()) {
-            self.failed = true;
             return Ty::ERROR;
         }
         let args: Vec<Ty> = args.iter().map(|arg| self.type_of_node(*arg)).collect();

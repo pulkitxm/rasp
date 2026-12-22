@@ -117,10 +117,6 @@ impl<'a, 's> Types<'a, 's> {
         })
     }
 
-    pub fn is_rejected(self) -> bool {
-        self.resolved(|engine| engine.failed)
-    }
-
     pub fn is_expression(self, node: Id) -> bool {
         self.with(|engine| engine.source.is_expression(node))
     }
