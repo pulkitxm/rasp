@@ -487,7 +487,11 @@ pub(crate) struct WalkEntry {
 const OUTPUT_DIRS: &[&str] = &["build", "dist", "out", "target", "coverage"];
 
 pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
-    is_pruned_name(start, dir, false) || dir.join(walk::VIRTUALENV).is_file()
+    is_pruned_dir(start, dir, false)
+}
+
+fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
+    is_pruned_name(start, dir, vendored) || dir.join(walk::VIRTUALENV).is_file()
 }
 
 fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {

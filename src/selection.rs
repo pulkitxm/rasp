@@ -1,11 +1,11 @@
 use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 
-const NEW_FILES: [&str; 3] = ["ls-files", "--others", "--exclude-standard"];
+use crate::hooks::git;
+
 const UNREADABLE: &str = "warning: could not open directory '";
 
 pub(crate) struct Untracked {
@@ -14,48 +14,92 @@ pub(crate) struct Untracked {
 }
 
 pub(crate) fn staged(top: &Path) -> Result<HashSet<PathBuf>> {
-    let args = ["diff", "--cached", "--name-only", "--diff-filter=d"];
-    Ok(within_reach(git_files(top, &args)?))
+    Ok(within_reach(staged_files(top)?))
 }
 
-pub(crate) fn changed(top: &Path, base: Option<&str>) -> Result<HashSet<PathBuf>> {
-    let mut args = vec!["diff", "--name-status", "--no-renames"];
-    args.extend(base);
-    args.push("--");
-    let output = git(Command::new("git").current_dir(top), &args)?;
-    let mut files: Vec<PathBuf> = items(&output)
-        .as_chunks()
-        .0
-        .iter()
-        .map(|[status, name]| (status, top.join(name)))
-        .filter(|(status, path)| status.as_os_str() != "D" || is_out_of_reach(path))
-        .map(|(_, path)| path)
-        .collect();
+pub(crate) fn staged_files(top: &Path) -> Result<Vec<PathBuf>> {
+    files(
+        top,
+        &["diff", "-z", "--cached", "--name-only", "--diff-filter=d"],
+    )
+}
+
+pub(crate) fn changed(top: &Path, base: &str) -> Result<HashSet<PathBuf>> {
+    let mut files: Vec<PathBuf> = match compare(top, base, "--name-status")? {
+        Compared::With(items) => items
+            .as_chunks()
+            .0
+            .iter()
+            .map(|[status, name]| (status, top.join(name)))
+            .filter(|(status, path)| status.as_os_str() != "D" || is_out_of_reach(path))
+            .map(|(_, path)| path)
+            .collect(),
+        Compared::NoCommitYet(files) => files,
+    };
     let new = untracked(top)?;
     files.extend(new.files);
     files.extend(new.unreadable);
     Ok(within_reach(files))
 }
 
+pub(crate) fn touched(top: &Path, base: &str) -> Result<Vec<PathBuf>> {
+    Ok(match compare(top, base, "--name-only")? {
+        Compared::With(items) => items.iter().map(|name| top.join(name)).collect(),
+        Compared::NoCommitYet(files) => files,
+    })
+}
+
+enum Compared {
+    With(Vec<PathBuf>),
+    NoCommitYet(Vec<PathBuf>),
+}
+
+fn compare(top: &Path, base: &str, form: &str) -> Result<Compared> {
+    if base.starts_with('-') {
+        bail!("`{base}` is not a git revision to compare with");
+    }
+    match git::output(top, &["diff", "-z", form, "--no-renames", base, "--"]) {
+        Ok(found) => Ok(Compared::With(items(&found))),
+        Err(_)
+            if matches!(base, "HEAD" | "@")
+                && !git::succeeds(top, &["rev-parse", "-q", "--verify", "HEAD"]) =>
+        {
+            Ok(Compared::NoCommitYet(files(
+                top,
+                &["ls-files", "-z", "--cached"],
+            )?))
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub(crate) fn untracked(top: &Path) -> Result<Untracked> {
-    let output = git(
-        Command::new("git").current_dir(top).env("LC_ALL", "C"),
-        &NEW_FILES,
-    )?;
-    let unreadable = String::from_utf8_lossy(&output.stderr)
+    let found = git::answer(top, &["ls-files", "-z", "--others", "--exclude-standard"])?;
+    let unreadable = String::from_utf8_lossy(&found.stderr)
         .lines()
         .filter_map(|line| line.strip_prefix(UNREADABLE)?.rsplit_once("': "))
         .map(|(folder, _)| nearest(&top.join(folder)))
         .collect();
     Ok(Untracked {
-        files: items(&output).iter().map(|name| top.join(name)).collect(),
+        files: items(&found.stdout)
+            .iter()
+            .map(|name| top.join(name))
+            .collect(),
         unreadable,
     })
 }
 
-pub(crate) fn git_files(top: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
-    let output = git(Command::new("git").current_dir(top), args)?;
-    Ok(items(&output).iter().map(|name| top.join(name)).collect())
+fn files(top: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
+    let found = git::output(top, args)?;
+    Ok(items(&found).iter().map(|name| top.join(name)).collect())
+}
+
+fn items(found: &[u8]) -> Vec<PathBuf> {
+    found
+        .split(|byte| *byte == 0)
+        .filter(|item| !item.is_empty())
+        .map(git::name)
+        .collect()
 }
 
 pub(crate) fn within_reach(paths: impl IntoIterator<Item = PathBuf>) -> HashSet<PathBuf> {
@@ -96,44 +140,7 @@ pub(crate) fn can_reach(root: &Path, path: &Path) -> bool {
     }
 }
 
-fn is_out_of_reach(path: &Path) -> bool {
+pub(crate) fn is_out_of_reach(path: &Path) -> bool {
     path.symlink_metadata()
         .is_err_and(|error| error.kind() == ErrorKind::PermissionDenied)
-}
-
-fn git(command: &mut Command, args: &[&str]) -> Result<Output> {
-    let (name, rest) = args.split_first().context("git needs a command")?;
-    let output = command
-        .args([name, "-z"])
-        .args(rest)
-        .output()
-        .context("cannot run git")?;
-    if !output.status.success() {
-        bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(output)
-}
-
-fn items(output: &Output) -> Vec<PathBuf> {
-    output
-        .stdout
-        .split(|byte| *byte == 0)
-        .filter(|item| !item.is_empty())
-        .map(path_of)
-        .collect()
-}
-
-#[cfg(unix)]
-fn path_of(name: &[u8]) -> PathBuf {
-    use std::os::unix::ffi::OsStrExt as _;
-    PathBuf::from(std::ffi::OsStr::from_bytes(name))
-}
-
-#[cfg(not(unix))]
-fn path_of(name: &[u8]) -> PathBuf {
-    PathBuf::from(String::from_utf8_lossy(name).into_owned())
 }
