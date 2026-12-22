@@ -10,11 +10,13 @@ const REASON: &str = "Cases inside a switch should always be on a newline";
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     for case in file.nodes::<SwitchCaseSyntax<'_>>() {
-        let Some(statement) = case.statements().first_token() else {
-            continue;
-        };
         let label_end = case.label().end_position_before_trailing_trivia();
-        if file.line_number(label_end) == file.line_number(statement.start_position()) {
+        let label_line = file.line_number(label_end);
+        if case
+            .statements()
+            .first_token()
+            .is_none_or(|token| file.line_number(token.start_position()) == label_line)
+        {
             report.at(case.start_position(), REASON);
         }
     }
@@ -33,5 +35,10 @@ mod tests {
             "",
             "switch a {\n↓case b,\n     c: d\ncase e: // f\n  g\n↓@unknown default: { h }()\n}",
         );
+    }
+
+    #[test]
+    fn a_case_without_statements_is_reported() {
+        assert_marked(RULE, "", "switch a {\n↓case b:\ncase c:\n  d\n}");
     }
 }

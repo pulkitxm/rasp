@@ -1,6 +1,7 @@
 use super::Rule;
 use crate::lint::braces::follows_its_owner;
 use crate::lint::file::File;
+use crate::lint::layout::newlines;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{Syntax, SyntaxKind, TokenKind, TokenSyntax, VariableDeclSyntax, trivia_len};
@@ -94,8 +95,11 @@ fn first_on_line(file: &File<'_>, position: usize) -> usize {
     let index = file
         .tokens
         .partition_point(|token| token.start_position() < start);
-    file.tokens
-        .get(index)
+    let through_first = file.tokens.get(..=index).unwrap_or_default();
+    through_first
+        .iter()
+        .rfind(|token| newlines(token.leading_trivia()) > 0)
+        .or_else(|| file.tokens.first())
         .map_or(position, |token| token.start_position())
 }
 
@@ -141,6 +145,14 @@ mod tests {
         assert_eq!(
             positions(RULE, "a = { b }\na({ b }, c: { d })\na.b { c }"),
             [(3, 5)]
+        );
+    }
+
+    #[test]
+    fn a_line_of_a_string_does_not_set_the_indentation() {
+        assert_eq!(
+            fixed(RULE, "  a(\"\"\"\n      \\(b.map { c })\n      \"\"\")"),
+            "  a(\"\"\"\n      \\(b.map\n  { c })\n      \"\"\")"
         );
     }
 }

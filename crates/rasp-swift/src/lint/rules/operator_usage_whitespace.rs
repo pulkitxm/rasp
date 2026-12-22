@@ -86,7 +86,7 @@ fn is_badly_spaced(
         return !may_be_unspaced;
     }
     let is_wide = (has_wide_space(previous.trailing_trivia()) && !has_newline(before))
-        || (has_wide_space(operator.trailing_trivia()) && !has_newline(after));
+        || has_wide_space(operator.trailing_trivia());
     is_wide
         && ![before, operator.trailing_trivia(), after]
             .iter()
@@ -157,5 +157,10 @@ mod tests {
     fn listed_operators_need_no_spaces() {
         let options = "{allowed_no_space_operators: ['+']}";
         assert_eq!(positions_with(RULE, options, "a+b\nc...d\n"), [(2, 2)]);
+    }
+
+    #[test]
+    fn blanks_at_the_end_of_a_line_count_after_an_operator() {
+        assert_eq!(fixed(RULE, "a =  \n  b\nc  \n  = d"), "a = b\nc  \n  = d");
     }
 }
