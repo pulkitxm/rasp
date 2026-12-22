@@ -91,11 +91,6 @@ fn a_comment_that_swallows_a_catch_is_refused() {
 }
 
 #[test]
-fn a_setter_cut_off_from_its_property_is_refused() {
-    refused("class A {\n    var value: Int = 1; private set\n}\n", &[]);
-}
-
-#[test]
 fn harmless_moves_are_accepted() {
     let config = config(&[]);
     for (source, wanted) in [
@@ -146,4 +141,25 @@ fn a_file_of_blank_lines_stays_blank() {
         let text = format(" \n\n\n", path, &config(&[])).unwrap();
         assert!(text.trim().is_empty() && !text.contains(' '), "{text:?}");
     }
+}
+
+#[test]
+fn a_semicolon_before_an_accessor_goes_when_the_accessor_moves_down() {
+    let config = config(&[]);
+    let formatted = |source: &str| format(source, "A.kt", &config).unwrap();
+    let accessor = "var a = 1\n    private set\n";
+    assert_eq!(formatted("var a = 1; private set\n"), accessor);
+    assert_eq!(formatted("var a = 1 ; private set\n"), accessor);
+    let both = "var a: Int = 1\n    get() = field\n    set(value) {}\n";
+    assert_eq!(
+        formatted("var a: Int = 1; get() = field; set(value) {}\n"),
+        both
+    );
+    let text = "val a = \"\"\"\n    var b = 1; private set\n    \"\"\"\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
+fn the_semicolon_of_an_empty_else_is_not_dropped() {
+    refused("fun a() {\n    if (b) c() else; d()\n}\n", &[]);
 }

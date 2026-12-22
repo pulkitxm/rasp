@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
-use crate::kind::{ERROR_ELEMENT, FILE};
+use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, PROPERTY_ACCESSOR, SEMICOLON};
 use crate::meaning::same;
 use crate::parser::parse;
 use crate::rules::{self, Definition};
@@ -462,8 +462,53 @@ fn lint_into(
     (findings, failure)
 }
 
+struct AccessorSemicolon {
+    node: Node,
+    split: bool,
+}
+
+fn semicolon_before(tree: &Tree, accessor: Node) -> Option<AccessorSemicolon> {
+    let mut split = false;
+    let mut before = tree.prev(accessor)?;
+    while tree.is_white_space(before) || COMMENTS.contains(tree.kind(before)) {
+        split |= tree.text_contains(before, '\n');
+        before = tree.prev(before)?;
+    }
+    if tree.kind(before) == PROPERTY_ACCESSOR {
+        before = tree.last(before)?;
+    }
+    (tree.kind(before) == SEMICOLON).then_some(AccessorSemicolon {
+        node: before,
+        split,
+    })
+}
+
+fn accessor_semicolons(tree: &Tree, split: bool) -> Vec<Node> {
+    tree.descendants(tree.root())
+        .filter(|node| tree.kind(*node) == PROPERTY_ACCESSOR)
+        .filter_map(|accessor| semicolon_before(tree, accessor))
+        .filter(|semicolon| semicolon.split == split)
+        .map(|semicolon| semicolon.node)
+        .collect()
+}
+
+fn drop_split_semicolons(tree: &mut Tree, joined: &[Node]) {
+    let mut split = accessor_semicolons(tree, true);
+    split.retain(|semicolon| joined.contains(semicolon));
+    for semicolon in split {
+        if let Some(space) = tree
+            .prev(semicolon)
+            .filter(|node| tree.is_white_space(*node))
+        {
+            tree.remove(space);
+        }
+        tree.remove(semicolon);
+    }
+}
+
 pub fn format_once(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
     let mut session = Session::new(source, path, config)?;
+    let joined = accessor_semicolons(&session.tree, false);
     let mut text = session.text();
     let mut mutated = false;
     for _ in 0..MAX_FORMAT_RUNS {
@@ -485,6 +530,8 @@ pub fn format_once(source: &str, path: &str, config: &Config) -> Result<String, 
     if !mutated {
         return Ok(source.to_owned());
     }
+    drop_split_semicolons(&mut session.tree, &joined);
+    text = session.text();
     if session.crlf() {
         text = text.replace('\n', "\r\n");
     }

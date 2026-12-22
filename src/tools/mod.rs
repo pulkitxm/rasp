@@ -225,6 +225,9 @@ pub(crate) fn format(
     text: &str,
     config: &FmtConfig,
 ) -> Result<String> {
+    if formatter == Formatter::Mago && text.is_empty() {
+        return Ok(String::new());
+    }
     let output = match formatter {
         Formatter::Shfmt => shell::format(path, text, &config.shell),
         Formatter::Gofmt => golang::format(path, text, &config.go),
@@ -271,7 +274,7 @@ fn format_groups<K: Ord + Copy>(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 1] = [Formatter::GoogleJavaFormat];
+pub(crate) const BATCHED: [Formatter; 2] = [Formatter::GoogleJavaFormat, Formatter::Rubocop];
 
 pub(crate) fn format_all(
     formatter: Formatter,
@@ -280,6 +283,7 @@ pub(crate) fn format_all(
 ) -> Result<Vec<Result<String>>> {
     let output = match formatter {
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
+        Formatter::Rubocop => Ok(ruby::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -375,6 +379,27 @@ fn reported_rule(config: &Config, rule: String) -> String {
 pub(crate) struct LintOptions {
     pub(crate) fix: bool,
     pub(crate) online: bool,
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    if files
+        .iter()
+        .any(|file| linter(file) == Some(Linter::Sqruff))
+    {
+        sql::in_scope(root, files)
+    } else {
+        Ok(files)
+    }
+}
+
+#[cfg(not(feature = "sql"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature is the one of the build with SQL"
+)]
+pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    Ok(files)
 }
 
 fn collect(
@@ -609,7 +634,7 @@ fn run_linter(
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
         Linter::Govet => golang::lint(root, files, options.online),
-        Linter::Swiftlint => swift::lint(root, files),
+        Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => return Ok(kotlin::lint(root, files)),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
@@ -717,14 +742,6 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-fn sources(files: &[PathBuf], wanted: Linter) -> Vec<PathBuf> {
-    files
-        .iter()
-        .filter(|file| linter(file) == Some(wanted))
-        .cloned()
-        .collect()
-}
-
 fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
     files
         .par_iter()
@@ -768,6 +785,41 @@ fn write_fixes(
     Ok(())
 }
 
+fn run_fixers(root: &Path, files: &[PathBuf], online: bool) -> Result<(usize, Vec<String>)> {
+    let of = |engine: Linter| -> Vec<PathBuf> {
+        files
+            .iter()
+            .filter(|file| linter(file) == Some(engine))
+            .cloned()
+            .collect()
+    };
+    let (mut fixed, refused) = kotlin::fix(root, &of(Linter::Ktlint))?;
+    #[cfg(feature = "sql")]
+    {
+        let queries = of(Linter::Sqruff);
+        if !queries.is_empty() {
+            fixed += sql::fix(root, &queries)?;
+        }
+    }
+    let crates = of(Linter::Clippy);
+    if !crates.is_empty() {
+        fixed += rust::fix(root, &crates, online)?;
+    }
+    let fixers: [(Linter, Fixer); 4] = [
+        (Linter::Swiftlint, swift::fix),
+        (Linter::Dart, dart::fix),
+        (Linter::Mago, php::fix),
+        (Linter::Rubocop, ruby::fix),
+    ];
+    for (fixer, run) in fixers {
+        let sources = of(fixer);
+        if !sources.is_empty() {
+            fixed += run(root, &sources)?;
+        }
+    }
+    Ok((fixed, refused))
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -776,34 +828,16 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
+    let files = &in_scope(root, files.to_vec())?;
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
-    #[cfg(feature = "sql")]
-    if fix {
-        outcome.files_fixed += sql::fix(root, &sources(files, Linter::Sqruff))?;
-    }
-    let mut refused = Vec::new();
-    if fix {
-        let (fixed, failed) = kotlin::fix(root, &sources(files, Linter::Ktlint))?;
+    let refused = if fix {
+        let (fixed, refused) = run_fixers(root, files, options.online)?;
         outcome.files_fixed += fixed;
-        refused = failed;
-        let crates = sources(files, Linter::Clippy);
-        if !crates.is_empty() {
-            outcome.files_fixed += rust::fix(root, &crates, options.online)?;
-        }
-        let fixers: [(Linter, Fixer); 4] = [
-            (Linter::Swiftlint, swift::fix),
-            (Linter::Dart, dart::fix),
-            (Linter::Mago, php::fix),
-            (Linter::Rubocop, ruby::fix),
-        ];
-        for (fixer, run) in fixers {
-            let matching = sources(files, fixer);
-            if !matching.is_empty() {
-                outcome.files_fixed += run(root, &matching)?;
-            }
-        }
-    }
+        refused
+    } else {
+        Vec::new()
+    };
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
@@ -965,7 +999,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                 && (vendored
                     || entry.depth() == 0
                     || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                    || !engine::VENDORED.contains(&entry.file_name().to_string_lossy().as_ref()))
+                    || !engine::is_vendored(entry.path()))
         });
     })
 }
