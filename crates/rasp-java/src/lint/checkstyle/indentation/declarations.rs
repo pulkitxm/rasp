@@ -71,10 +71,7 @@ impl Checker<'_, '_> {
         {
             let open = self.left_brace(*body).filter(|open| self.is_first(*open));
             let inner = match open {
-                Some(open) if levels.is_open() => {
-                    Levels::one(self.column(open) + self.by.basic).with(levels.min() + self.by.wrap)
-                }
-                Some(_) => levels.plus(self.by.basic).union(&levels.plus(self.by.wrap)),
+                Some(open) => self.behind_brace(open, levels),
                 None => levels.body(self.by),
             };
             self.members(&class.members, &inner);
@@ -357,16 +354,17 @@ impl Checker<'_, '_> {
         }
         let last = self.file.previous(mark).map(|token| token.end);
         let bare = mark == start || annotations.last().map(|id| self.end(*id)) == last;
+        self.aligned(mark, levels);
         if bare {
-            let mut skip = Vec::new();
-            for id in annotations {
-                skip.extend(self.array_ranges(*id));
-            }
-            self.at_least(mark, levels.min());
-            let skip = merged(skip);
+            let inside: Vec<_> = annotations
+                .iter()
+                .map(|id| (self.start(*id) + 1, self.end(*id)))
+                .collect();
             for token in self.first_tokens(start, open) {
-                if !is_skipped(&skip, token.start) {
-                    self.at_least(token.start, levels.min());
+                let is_loose = token.kind == TokenKind::Keyword(Keyword::Interface)
+                    || is_skipped(&inside, token.start);
+                if !is_loose {
+                    self.aligned(token.start, levels);
                 }
             }
         }

@@ -367,7 +367,7 @@ impl<'a, 's> Checker<'a, 's> {
 
     pub fn wrapped_tokens(&mut self, base: i32, tokens: &[Token], skip: &[(u32, u32)], step: i32) {
         for token in tokens {
-            if is_skipped(skip, token.start) {
+            if is_skipped(skip, token.start) || self.is_ending(token) {
                 continue;
             }
             let closes = matches!(token.kind, TokenKind::RightParen);
@@ -379,6 +379,10 @@ impl<'a, 's> Checker<'a, 's> {
                 self.report(token.start, &level.to_string());
             }
         }
+    }
+
+    fn is_ending(&self, token: &Token) -> bool {
+        token.kind == TokenKind::TextBlock && !self.is_first(token.start)
     }
 
     pub fn is_reference_to_new(&self, token: &Token) -> bool {

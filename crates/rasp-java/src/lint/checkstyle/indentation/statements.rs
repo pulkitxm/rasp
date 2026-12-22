@@ -20,12 +20,7 @@ impl Checker<'_, '_> {
             if let Some(close) = close {
                 self.exact_first(close, &brace);
             }
-            return if brace.is_open() {
-                Levels::one(self.column(open) + self.by.basic).with(brace.min() + self.by.basic)
-            } else {
-                let inner = levels.plus(self.by.basic);
-                inner.union(&brace.plus(self.by.basic))
-            };
+            return self.behind_brace(open, levels);
         }
         if let Some(close) = close {
             self.exact_first(close, levels);
@@ -34,6 +29,16 @@ impl Checker<'_, '_> {
             }
         }
         levels.body(self.by)
+    }
+
+    pub fn behind_brace(&self, open: u32, levels: &Levels) -> Levels {
+        let inner = levels.plus(self.by.basic);
+        let braced = inner.plus(self.by.brace);
+        if levels.is_open() {
+            Levels::one(self.column(open) + self.by.basic).with(braced.min())
+        } else {
+            inner.union(&braced)
+        }
     }
 
     fn block(&mut self, id: Id, levels: &Levels) {
@@ -552,6 +557,7 @@ impl Checker<'_, '_> {
             _ => mark(self.file, id),
         };
         self.aligned(first, &Levels::one(inner));
+        self.annotated_resource(id);
         let skip = self.exclusions(id);
         let end = self.before_semicolon(self.end(id));
         let tokens = match self.file.data(id) {
@@ -569,6 +575,21 @@ impl Checker<'_, '_> {
             ..self.parent(start, levels).as_ref().clone()
         });
         self.nested(id, &parent, Place::Plain);
+    }
+
+    fn annotated_resource(&mut self, id: Id) {
+        let Data::Variable(variable) = self.file.data(id) else {
+            return;
+        };
+        let Data::Modifiers { annotations, .. } = self.file.data(variable.modifiers) else {
+            return;
+        };
+        let start = self.start(id);
+        let is_annotated = annotations.first().is_some_and(|id| self.start(*id) == start);
+        let is_split = self.line(start) != self.line(self.end(id));
+        if self.by.strict && is_annotated && is_split && !self.is_first(start) {
+            self.report(start, &self.line_column(start).to_string());
+        }
     }
 
     pub fn switch(&mut self, id: Id, selector: Id, cases: &[Id], levels: &Levels) {

@@ -669,10 +669,11 @@ impl Checker<'_, '_> {
             self.braced_block(body, &levels);
         } else {
             self.returned_body(id, body, &wrapped);
+            let step = if fits { self.by.wrap } else { 0 };
             let inner = Rc::new(Parent {
                 same: levels.clone(),
                 ..self
-                    .parent(start, &levels.plus(self.by.wrap))
+                    .parent(start, &levels.plus(step))
                     .as_ref()
                     .clone()
             });
