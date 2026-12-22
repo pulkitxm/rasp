@@ -560,6 +560,15 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     Ok(text)
 }
 
+pub(crate) fn overwrite(path: &Path, read: &str, updated: &str) -> std::io::Result<()> {
+    if std::fs::read(path)? != read.as_bytes() {
+        return Err(std::io::Error::other(
+            "the file changed while rasp was running, so it was left alone; run rasp again",
+        ));
+    }
+    std::fs::write(path, updated)
+}
+
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
     if skip_by_name(rel) {
         return None;
@@ -717,8 +726,8 @@ fn check_file(
         if !edits.is_empty()
             && let Some(updated) = apply_fixes(&current, edits)
         {
-            fixes = found.iter().filter(|(_, _, f)| f.fix.is_some()).count();
-            if std::fs::write(path, &updated).is_ok() {
+            if overwrite(path, &current, &updated).is_ok() {
+                fixes = found.iter().filter(|(_, _, f)| f.fix.is_some()).count();
                 current = updated;
                 found = analyze(rel, &current, lang, plan);
             }

@@ -55,8 +55,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     for file in files {
         let text = std::fs::read_to_string(file)?;
         let updated = fix_text(&linter, &config, file, &text)?;
-        if updated != text {
-            std::fs::write(file, updated)?;
+        if updated != text && crate::engine::overwrite(file, &text, &updated).is_ok() {
             fixed += 1;
         }
     }
