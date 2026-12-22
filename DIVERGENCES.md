@@ -238,6 +238,28 @@ which renders one item, Prettier prints the following on its second run, which r
 
 rasp prints the source as it is.
 
+## SCSS: a number in a string inside `#{}` keeps its digits
+
+When a string holds an interpolation that repeats the string's own quotes, Prettier 3.10.3 takes the inner string for bare code and rewrites a number in it. In Sass the inner text is a string, so its value changes.
+
+With the source:
+
+```scss
+a {
+  b: "size-#{f(".50")}";
+}
+```
+
+Prettier prints:
+
+```scss
+a {
+  b: "size-#{f("0.5")}";
+}
+```
+
+rasp prints the source.
+
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
 Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
@@ -266,6 +288,29 @@ rasp prints:
   <br>
   b
 ```
+
+## Markdown: a code block with an include line stays as written
+
+MkDocs with the snippets extension replaces a line such as `--8<-- "docs/a.html"` in a code block with the text of that file. The line has to stay on its own, but Prettier 3.10.3 formats the block as HTML, and `--8<-- "docs/a.py"` is valid Python too. rasp leaves a block with such a line as it is.
+
+With the source:
+
+````text
+```html
+--8<-- "docs/a.html"
+--8<-- "docs/b.html"
+```
+````
+
+Prettier prints the following, which includes neither file:
+
+````text
+```html
+--8<-- "docs/a.html" --8<-- "docs/b.html"
+```
+````
+
+rasp prints the source as it is.
 
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
