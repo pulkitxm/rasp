@@ -62,6 +62,51 @@ impl Types<'_, '_> {
         })
     }
 
+    pub fn declared_signature(self, method: MethodId) -> (Vec<Ty>, Ty) {
+        self.with(|engine| {
+            let raw = engine.raw_sig(method);
+            (raw.params.to_vec(), raw.ret)
+        })
+    }
+
+    pub fn is_generic(self, ty: Ty) -> bool {
+        self.with(|engine| engine.is_generic_type(ty))
+    }
+
+    pub fn is_raw(self, ty: Ty) -> bool {
+        self.with(|engine| engine.is_raw(ty))
+    }
+
+    pub fn enclosing_type(self, ty: Ty) -> Option<Ty> {
+        self.with(|engine| engine.class_shape(ty)?.outer)
+    }
+
+    pub fn promoted(self, left: Ty, right: Ty) -> Ty {
+        Engine::binary_promotion(left, right)
+    }
+
+    pub fn return_target(self, statement: Id) -> Option<Id> {
+        self.with(|engine| engine.return_target(statement))
+    }
+
+    pub fn accepts_diamond(self, creation: Id) -> bool {
+        self.resolved(|engine| engine.accepts_diamond(creation))
+    }
+
+    pub fn has_field_of(self, ty: Ty, name: &str) -> bool {
+        self.with(|engine| {
+            let Some(class) = engine.class_of(ty) else {
+                return false;
+            };
+            let members = engine.members(class);
+            let mut fields = members.fields.iter();
+            fields.any(|field| {
+                let ty = engine.field_type(*field);
+                engine.is_exactly(ty, name)
+            })
+        })
+    }
+
     pub fn converts(self, from: Ty, to: Ty) -> bool {
         self.with(|engine| engine.convert(from, to).somehow())
     }

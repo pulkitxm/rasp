@@ -135,7 +135,7 @@ fn after_modifiers(file: &File<'_>, id: Id) -> Option<Span> {
     let whole = |list: &[Id]| {
         let (first, last) = (list.first()?, list.last()?);
         let open = file.previous(tree::span(file, *first).0)?;
-        Some((open.start, tree::span(file, *last).1 + 1))
+        Some((open.start, closing(file, *last)?))
     };
     let own = |ty: Id| Some(tree::span(file, ty));
     match file.data(id) {
@@ -151,8 +151,8 @@ fn after_modifiers(file: &File<'_>, id: Id) -> Option<Span> {
         Data::Class(class) => {
             let next = file.next(tree::name_span(file, id).1)?;
             let end = |list: &[Id]| Some(tree::span(file, *list.last()?).1);
-            let end = end(&class.type_params)
-                .map(|end| end + 1)
+            let end = (class.type_params.last())
+                .and_then(|last| closing(file, *last))
                 .or_else(|| after_components(file, class, next.start))
                 .or_else(|| end(class.extends.as_slice()))
                 .or_else(|| end(&class.implements))
@@ -162,6 +162,10 @@ fn after_modifiers(file: &File<'_>, id: Id) -> Option<Span> {
         }
         _ => None,
     }
+}
+
+fn closing(file: &File<'_>, last: Id) -> Option<u32> {
+    Some(file.next(tree::span(file, last).1)?.end)
 }
 
 fn after_components(file: &File<'_>, class: &Class<'_>, open: u32) -> Option<u32> {
