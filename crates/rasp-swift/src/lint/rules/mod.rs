@@ -1,14 +1,19 @@
 mod comma;
+mod discouraged_direct_init;
 mod duplicate_conditions;
+mod duplicate_enum_cases;
 mod ids;
 mod is_disjoint;
 mod legacy_hashing;
+mod legacy_random;
+mod legacy_swiftui_aspect_ratio;
 mod line_length;
 mod prefer_type_checking;
 mod reduce_boolean;
 mod redundant_objc_attribute;
 mod trailing_whitespace;
 mod unneeded_override;
+mod unused_control_flow_label;
 mod unused_enumerated;
 
 use super::file::File;
@@ -64,14 +69,19 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     comma::RULE,
+    discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
+    duplicate_enum_cases::RULE,
     is_disjoint::RULE,
     legacy_hashing::RULE,
+    legacy_random::RULE,
+    legacy_swiftui_aspect_ratio::RULE,
     line_length::RULE,
     prefer_type_checking::RULE,
     reduce_boolean::RULE,
     redundant_objc_attribute::RULE,
     trailing_whitespace::RULE,
     unneeded_override::RULE,
+    unused_control_flow_label::RULE,
     unused_enumerated::RULE,
 ];
