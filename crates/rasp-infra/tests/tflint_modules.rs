@@ -237,3 +237,27 @@ fn a_byte_order_mark_has_no_column() -> Outcome {
     assert_eq!(places, [("main.tf", 1, 1); 3]);
     Ok(())
 }
+
+#[test]
+fn columns_count_whole_characters() -> Outcome {
+    let wide = "日".repeat(3000);
+    let texts = [
+        "locals {\r\n  a = \"e\u{301}👨‍👩‍👧🇩🇪${data.x.y.0}\"\r\n}\r\n".to_owned(),
+        format!("\u{feff}locals {{ a = \"{wide}${{data.x.y.0}}\" }}"),
+        format!("locals {{ a = \"{wide}${{data.x.y.0}}\" }}"),
+    ];
+    let mut columns = Vec::new();
+    for (index, text) in texts.iter().enumerate() {
+        let root = directory(&format!("columns {index}"), &[("main.tf", text.as_bytes())])?;
+        let report = lint(&root, &[PathBuf::new()], None)?;
+        columns.extend(
+            report
+                .findings
+                .iter()
+                .filter(|finding| finding.rule == "terraform_deprecated_index")
+                .map(|finding| finding.column),
+        );
+    }
+    assert_eq!(columns, [21, 3025, 3025]);
+    Ok(())
+}
