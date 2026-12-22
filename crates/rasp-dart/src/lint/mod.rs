@@ -2,7 +2,10 @@ mod code;
 mod comments;
 mod ignore;
 mod names;
+mod privacy;
+mod references;
 mod rules;
+mod scope;
 pub(crate) mod settings;
 mod strings;
 mod structure;
@@ -12,7 +15,7 @@ use std::path::Path;
 
 use crate::ast::{Ast, NodeId};
 use crate::config::Settings;
-use crate::options::Version;
+use crate::options::{Options, Version};
 use crate::token::TokenId;
 use crate::{Result, parse};
 
@@ -32,6 +35,7 @@ pub struct Finding {
 struct Linter<'a> {
     ast: &'a Ast,
     path: &'a Path,
+    options: &'a Options,
     language_version: Version,
     enabled: &'a BTreeSet<String>,
     findings: Vec<Finding>,
@@ -78,6 +82,7 @@ pub fn lint(
         let mut linter = Linter {
             ast: &ast,
             path,
+            options: &settings.options,
             language_version: ast
                 .language_version
                 .map_or(settings.options.language_version, |found| {

@@ -16,6 +16,8 @@ const CORE: &[&str] = &[
     "dangling_library_doc_comments",
     "empty_catches",
     "file_names",
+    "hash_and_equals",
+    "no_wildcard_variable_uses",
     "non_constant_identifier_names",
     "prefer_generic_function_type_aliases",
     "prefer_typing_uninitialized_variables",
@@ -24,13 +26,20 @@ const CORE: &[&str] = &[
     "use_string_in_part_of_directives",
 ];
 
+const FLUTTER: &[&str] = &["avoid_print"];
+
 pub(crate) fn shipped(uri: &str) -> Option<Mapping> {
-    let rules = match uri {
-        "package:lints/core.yaml" => CORE,
-        "package:lints/recommended.yaml" | "package:flutter_lints/flutter.yaml" => RULES,
+    let is_shipped: fn(&str) -> bool = match uri {
+        "package:lints/core.yaml" => |rule| CORE.contains(&rule),
+        "package:lints/recommended.yaml" => |rule| !FLUTTER.contains(&rule),
+        "package:flutter_lints/flutter.yaml" => |_| true,
         _ => return None,
     };
-    let rules = rules.iter().map(|&rule| Value::from(rule)).collect();
+    let rules = RULES
+        .iter()
+        .filter(|rule| is_shipped(rule))
+        .map(|&rule| Value::from(rule))
+        .collect();
     let linter = Mapping::from_iter([("rules".into(), Value::Sequence(rules))]);
     Some(Mapping::from_iter([("linter".into(), linter.into())]))
 }

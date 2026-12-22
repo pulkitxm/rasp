@@ -1,6 +1,7 @@
 use super::names::{
     is_file_name, is_just_underscores, is_library_prefix, is_lower_camel_case, is_upper_camel_case,
 };
+use super::references::WILDCARDS;
 use super::{Linter, comments};
 use crate::ast::{Node, NodeId, NodeList, VariableDeclarationList};
 use crate::token::{TokenId, TokenKind};
@@ -8,6 +9,7 @@ use crate::token::{TokenId, TokenKind};
 pub const RULES: &[&str] = &[
     "avoid_empty_else",
     "avoid_init_to_null",
+    "avoid_print",
     "avoid_relative_lib_imports",
     "avoid_return_types_on_setters",
     "avoid_shadowing_type_parameters",
@@ -22,28 +24,42 @@ pub const RULES: &[&str] = &[
     "empty_constructor_bodies",
     "empty_statements",
     "file_names",
+    "hash_and_equals",
     "library_prefixes",
+    "library_private_types_in_public_api",
     "no_leading_underscores_for_library_prefixes",
     "no_leading_underscores_for_local_identifiers",
+    "no_wildcard_variable_uses",
     "non_constant_identifier_names",
     "prefer_adjacent_string_concatenation",
     "prefer_conditional_assignment",
+    "prefer_for_elements_to_map_fromiterable",
+    "prefer_function_declarations_over_variables",
     "prefer_generic_function_type_aliases",
     "prefer_if_null_operators",
+    "prefer_initializing_formals",
+    "prefer_inlined_adds",
     "prefer_is_not_operator",
+    "prefer_spread_collections",
     "prefer_typing_uninitialized_variables",
     "provide_deprecation_message",
+    "recursive_getters",
     "slash_for_doc_comments",
+    "type_init_formals",
     "unintended_html_in_doc_comment",
     "unnecessary_brace_in_string_interps",
     "unnecessary_const",
     "unnecessary_constructor_name",
+    "unnecessary_getters_setters",
     "unnecessary_late",
     "unnecessary_library_name",
     "unnecessary_new",
     "unnecessary_null_in_if_null_operators",
     "unnecessary_string_escapes",
+    "unnecessary_this",
+    "unnecessary_underscores",
     "use_function_type_syntax_for_parameters",
+    "use_null_aware_elements",
     "use_rethrow_when_possible",
     "use_string_in_part_of_directives",
 ];
@@ -52,6 +68,7 @@ impl Linter<'_> {
     pub(super) fn run(&mut self) {
         let root = self.ast.root;
         self.unit(root);
+        self.private_types();
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
             self.ast
@@ -61,6 +78,7 @@ impl Linter<'_> {
             self.declarations(node);
             self.statements(node);
             self.expressions(node);
+            self.references(node);
         }
     }
 
@@ -227,7 +245,7 @@ impl Linter<'_> {
         }
     }
 
-    fn variable_names(&self, list: NodeId) -> Vec<TokenId> {
+    pub(super) fn variable_names(&self, list: NodeId) -> Vec<TokenId> {
         let Node::VariableDeclarationList(list) = self.ast.node(list) else {
             return Vec::new();
         };
@@ -375,14 +393,17 @@ impl Linter<'_> {
 
     fn prefix(&mut self, prefix: NodeId) {
         let name = self.ast.text(prefix);
-        if !is_library_prefix(name) && !is_just_underscores(name) {
+        if name == "_" && self.language_version >= WILDCARDS {
+            return;
+        }
+        if !is_library_prefix(name) {
             self.report_node(
                 "library_prefixes",
                 prefix,
                 format!("The prefix '{name}' isn't a lower_case_with_underscores identifier."),
             );
         }
-        if name.starts_with('_') && !is_just_underscores(name) {
+        if name.starts_with('_') {
             self.report_node(
                 "no_leading_underscores_for_library_prefixes",
                 prefix,
