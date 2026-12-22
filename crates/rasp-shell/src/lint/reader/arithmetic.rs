@@ -378,6 +378,11 @@ impl Reader {
                 _ => self.fail(),
             });
         }
+        if self.char_at(start) == Some('#') {
+            for at in self.bare(start, self.at) {
+                self.fill(at, at + 1, '0');
+            }
+        }
         self.mask(start, self.at, |c| c == '.');
         Ok(())
     }

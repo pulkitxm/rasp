@@ -228,9 +228,11 @@ fn expr(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
             .first()
             .and_then(|arg| constant(arg.word))
             .is_some_and(|text| text == "length");
-    if args.len() < 4 && !length {
-        return;
-    }
+    let args = match args {
+        [_, last] if !length => std::slice::from_ref(last),
+        _ if args.len() < 4 && !length => return,
+        _ => args,
+    };
     for arg in args {
         if is_glob(arg.word) {
             lint.at(
@@ -246,8 +248,8 @@ fn expr(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
 fn lone_equals(lint: &mut Lint<'_, '_>, spans: &[(usize, usize)]) {
     for (start, stop) in spans.iter().copied() {
         let text = lint.tree.text((start, stop));
-        let stop = if text.starts_with('=') {
-            start + chunk_end(text, 1)
+        let stop = if text.starts_with('=') || text.starts_with("\\=") {
+            start + chunk_end(text, 0)
         } else if text.starts_with("+=") {
             start + 1
         } else {

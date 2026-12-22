@@ -54,7 +54,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 }
             }
             Node::Command(Command::Let(_)) => {
-                if let Some(first) = tree.children(id).next() {
+                if let Some(first) = tree.children(id).next()
+                    && source(tree, first).starts_with('=')
+                {
                     operator(lint, id, first);
                 }
             }
@@ -203,6 +205,7 @@ struct Target<'w> {
     before: &'w [WordPart],
     text: String,
     append: bool,
+    compares: bool,
     stop: usize,
 }
 
@@ -239,6 +242,10 @@ fn target(word: &Word) -> Option<Target<'_>> {
             .unwrap_or(&text)
             .to_owned(),
         append,
+        compares: lit.value.get(at..).is_some_and(|text| {
+            let piece = text.get(..chunk_end(text, 0)).unwrap_or_default();
+            piece.replace('\\', "").contains("==")
+        }),
         stop: lit.end.offset() as usize,
     })
 }
@@ -284,11 +291,7 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
     {
         return;
     }
-    let equal = word.parts.iter().any(|part| match part {
-        WordPart::Lit(lit) => lit.value.replace('\\', "").contains("=="),
-        _ => false,
-    });
-    if equal {
+    if target.compares {
         compared(lint, word_span);
         return;
     }
@@ -377,7 +380,7 @@ fn literal_target(
 ) {
     let text = target.text.as_str();
     let chunk = (word.0, lint.tree.joined(target.stop));
-    if text.chars().all(|c| c.is_ascii_digit()) && !target.append {
+    if text.len() < 3 && text.chars().all(|c| c.is_ascii_digit()) && !target.append {
         if text == "0" {
             zero(lint, chunk, Edit::head(chunk.0, 1, "BASH_ARGV0", depth));
         } else {
