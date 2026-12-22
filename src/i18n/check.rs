@@ -118,6 +118,7 @@ pub(crate) struct Namespace {
     pub(crate) entries: BTreeMap<String, Located>,
     pub(crate) files: Vec<(String, PathBuf)>,
     pub(crate) nplurals: Option<usize>,
+    pub(crate) units: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -395,6 +396,11 @@ pub(crate) fn load(
             if doc.source_locale.is_some() {
                 doc_source.clone_from(&doc.source_locale);
             }
+            let mut doc = doc;
+            let units = paired_units(bundle, file, &mut doc);
+            if let Some(units) = &units {
+                record_duplicates(units.duplicates.clone(), file, errors);
+            }
             for (doc_locale, mut catalog) in doc.locales {
                 let locale = match (&file.locale, bundle.kind) {
                     (Some(l), _) if l == SOURCE_MARKER || l == TEMPLATE_MARKER => l.clone(),
@@ -422,6 +428,11 @@ pub(crate) fn load(
                     .or_default()
                     .entry(file.namespace.clone())
                     .or_default();
+                if let Some(units) = &units {
+                    namespace
+                        .units
+                        .extend(units.entries.iter().map(|e| (e.key.clone(), e.line)));
+                }
                 merge(namespace, catalog, file, errors);
             }
         }
@@ -454,6 +465,32 @@ fn use_references(catalog: &mut Catalog) {
     }
 }
 
+fn paired_units(
+    bundle: &Bundle,
+    file: &discover::LocaleFile,
+    doc: &mut formats::Document,
+) -> Option<Catalog> {
+    let source = bundle.source_file.as_ref()?;
+    if *source == file.rel || doc.locales.len() < 2 {
+        return None;
+    }
+    doc.locales.remove(doc.source_locale.as_ref()?)
+}
+
+fn record_duplicates(
+    duplicates: Vec<(String, usize)>,
+    file: &discover::LocaleFile,
+    errors: &mut Vec<(String, usize, String)>,
+) {
+    for (key, line) in duplicates {
+        errors.push((
+            file.rel.clone(),
+            line,
+            format!("\u{1}duplicate key `{key}`"),
+        ));
+    }
+}
+
 fn merge(
     namespace: &mut Namespace,
     catalog: Catalog,
@@ -464,13 +501,7 @@ fn merge(
     if catalog.nplurals.is_some() {
         namespace.nplurals = catalog.nplurals;
     }
-    for (key, line) in catalog.duplicates {
-        errors.push((
-            file.rel.clone(),
-            line,
-            format!("\u{1}duplicate key `{key}`"),
-        ));
-    }
+    record_duplicates(catalog.duplicates, file, errors);
     for entry in catalog.entries {
         if let Some(first) = namespace.entries.get(&entry.key) {
             errors.push((
@@ -862,10 +893,7 @@ pub(crate) fn run(
         0
     };
     let mut diagnostics = sink.finish(&texts, i18n.separator());
-    diagnostics.sort_by(|a, b| {
-        (&a.path, a.line, a.column, &a.rule, &a.message)
-            .cmp(&(&b.path, b.line, b.column, &b.rule, &b.message))
-    });
+    diagnostics.sort();
     diagnostics.dedup();
     let files_checked = bundles.iter().map(|b| b.bundle.files.len()).sum::<usize>() + code_files;
     Ok(Report {
@@ -1096,10 +1124,14 @@ fn check_target(
         match translated.entries.get(key) {
             None => {
                 tally.2 += 1;
-                let line = if bundle.bundle.kind.multi_locale() {
-                    located.entry.line
-                } else {
-                    1
+                let line = match translated.units.get(key) {
+                    Some(line) => *line,
+                    None if bundle.bundle.kind.multi_locale()
+                        && bundle.bundle.source_file.is_none() =>
+                    {
+                        located.entry.line
+                    }
+                    None => 1,
                 };
                 let rel = if bundle.bundle.kind == Kind::Xcstrings {
                     &located.rel

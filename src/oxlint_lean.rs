@@ -31,8 +31,20 @@ impl Invocation {
         false
     }
 
+    pub(crate) const fn ignore_dirs(&mut self, _: &[PathBuf], _: &[&str]) {}
+
     pub(crate) fn replace_paths(&mut self, paths: Vec<PathBuf>) {
         self.paths = paths;
+    }
+
+    pub(crate) fn as_json(&self, _: &[OsString]) -> Result<Self> {
+        Ok(Self {
+            paths: self.paths.clone(),
+        })
+    }
+
+    pub(crate) const fn args(&self) -> &[OsString] {
+        &[]
     }
 }
 
@@ -45,6 +57,10 @@ pub(crate) fn is_lintable(_: &Path) -> bool {
 }
 
 pub(crate) fn run(_: Invocation) -> Result<u8> {
+    Ok(0)
+}
+
+pub(crate) fn run_into(_: Invocation, _: &mut Vec<u8>) -> Result<u8> {
     Ok(0)
 }
 

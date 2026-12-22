@@ -182,7 +182,7 @@ mod checker {
     }
 
     fn read(path: &Path, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
-        decode(std::fs::read(path).ok()?, explicit, policy)
+        decode(engine::read_bytes(path)?, explicit, policy)
     }
 
     fn decode(bytes: Vec<u8>, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
@@ -382,7 +382,7 @@ mod checker {
             })
             .collect();
         progress(files.len());
-        engine::sort(&mut diagnostics);
+        diagnostics.sort();
         let mut notes = too_big
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

@@ -4,13 +4,14 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Termination};
 
 use anyhow::Result;
-use oxlint::cli::{CliRunner, LintCommand, init_tracing, lint_command};
+use oxlint::cli::{CliRunner, LintCommand, init_tracing, lint_command, skip_files_with};
 
 mod config;
 
 #[derive(Debug)]
 pub(crate) struct Invocation {
     command: LintCommand,
+    args: Vec<OsString>,
 }
 
 #[derive(Debug)]
@@ -27,7 +28,10 @@ impl Rejected {
 pub(crate) fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
     lint_command()
         .run_inner(bpaf::Args::from(args).set_name("rasp lint"))
-        .map(|command| Invocation { command })
+        .map(|command| Invocation {
+            command,
+            args: args.to_vec(),
+        })
         .map_err(Rejected)
 }
 
@@ -60,8 +64,40 @@ impl Invocation {
             || command.basic_options.init
     }
 
+    pub(crate) fn ignore_dirs(&mut self, targets: &[PathBuf], names: &[&str]) {
+        let targeted = |dir: &&str| {
+            targets.iter().any(|target| {
+                target
+                    .components()
+                    .any(|part| part.as_os_str() == std::ffi::OsStr::new(*dir))
+            })
+        };
+        self.command.ignore_options.ignore_pattern.extend(
+            names
+                .iter()
+                .filter(|dir| !targeted(dir))
+                .map(|dir| format!("{dir}/")),
+        );
+    }
+
     pub(crate) fn replace_paths(&mut self, paths: Vec<PathBuf>) {
         self.command.paths = paths;
+    }
+
+    pub(crate) fn as_json(&self, args: &[OsString]) -> Result<Self> {
+        let mut json = parse(args).map_err(|rejected| {
+            anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0)
+        })?;
+        json.command.paths.clone_from(&self.command.paths);
+        json.command
+            .ignore_options
+            .ignore_pattern
+            .clone_from(&self.command.ignore_options.ignore_pattern);
+        Ok(json)
+    }
+
+    pub(crate) fn args(&self) -> &[OsString] {
+        &self.args
     }
 }
 
@@ -81,12 +117,29 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     command.handle_threads();
     let mut stdout = BufWriter::new(std::io::stdout());
     let mut stderr = BufWriter::new(std::io::stderr());
-    let result = CliRunner::new(command, None)
+    let result = runner(command)
         .with_config_loader(Some(config::loader()))
         .run(&mut stdout, &mut stderr);
     stdout.flush()?;
     stderr.flush()?;
     Ok(u8::from(result.report() != ExitCode::SUCCESS))
+}
+
+pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> {
+    let command = invocation.command;
+    init_tracing();
+    command.handle_threads();
+    let mut stderr = BufWriter::new(std::io::stderr());
+    let result = runner(command)
+        .with_config_loader(Some(config::loader()))
+        .run(out, &mut stderr);
+    stderr.flush()?;
+    Ok(u8::from(result.report() != ExitCode::SUCCESS))
+}
+
+fn runner(command: LintCommand) -> CliRunner {
+    skip_files_with(crate::skipped::too_large);
+    CliRunner::new(command, None)
 }
 
 pub(crate) const VERSION: &str = oxlint::cli::VERSION;
@@ -125,7 +178,7 @@ pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
         .map_err(|rejected| anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0))?;
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    _ = CliRunner::new(command.command, None)
+    _ = runner(command.command)
         .with_cwd(root.to_path_buf())
         .run(&mut stdout, &mut stderr);
     if stdout.is_empty() && !stderr.is_empty() {

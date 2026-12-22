@@ -213,8 +213,18 @@ pub(crate) fn lint(
     let mut targets: BTreeMap<String, BTreeSet<(PathBuf, bool)>> = BTreeMap::new();
     for chunk in files.chunks(256) {
         let mut args = base.clone();
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_tool(&LYCHEE, &args, None, Some(root))?;
+        args.extend(
+            chunk
+                .iter()
+                .map(|p| globset::escape(&crate::engine::relative(root, p))),
+        );
+        let output = run_tool(
+            &LYCHEE,
+            &args,
+            None,
+            Some(root),
+            crate::child::Limits::per_file(chunk.len()),
+        )?;
         let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
             bail!("lychee failed: {}", super::reason(&output));
         };

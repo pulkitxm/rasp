@@ -199,16 +199,32 @@ fn formatted_files_above_500_levels_pass_the_next_check_at_any_tab_width() {
 
 #[test]
 fn files_nested_too_deep_are_errors_and_the_rest_still_formats() {
-    let files = nested(5000);
+    let (large, files): (Vec<_>, Vec<_>) = nested(5000)
+        .into_iter()
+        .partition(|(_, text)| text.len() > 10 * 1024 * 1024);
     let mut all = files.clone();
+    all.extend(large.iter().cloned());
     all.push(("messy.json", "{\"a\":1,\n\"b\":[1,2]}\n".to_owned()));
     let (_dir, root) = project(&all);
     let output = rasp(&root, &["fmt", "."]);
     let text = printed(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(!text.contains("overflowed"), "{text}");
-    assert!(text.contains("14 files could not be formatted"), "{text}");
+    assert!(
+        text.contains(&format!("{} files could not be formatted", files.len())),
+        "{text}"
+    );
     assert_reported_and_untouched(&root, &files, &text);
+    for (rel, original) in &large {
+        assert!(
+            text.lines().any(
+                |line| line.starts_with(&format!("warning: skipped {rel}: "))
+                    && line.ends_with("over the 10 MiB limit")
+            ),
+            "{rel} not skipped in {text}"
+        );
+        assert_eq!(&std::fs::read_to_string(root.join(rel)).unwrap(), original);
+    }
     assert_eq!(
         std::fs::read_to_string(root.join("messy.json")).unwrap(),
         "{ \"a\": 1, \"b\": [1, 2] }\n"
@@ -436,4 +452,44 @@ fn an_explicit_thread_count_is_capped_at_64() {
         std::fs::read_to_string(root.join("a.json")).unwrap(),
         "{ \"a\": 1 }\n"
     );
+}
+
+#[test]
+fn python_shapes_that_overflow_ruffs_stack_are_reported_before_ruff_runs() {
+    let depth = 100_000;
+    let mut fstring = "1".to_owned();
+    for _ in 0..depth {
+        fstring = format!("f\"{{{fstring}}}\"");
+    }
+    let shapes = [
+        ("attributes.py", format!("x = a{}\n", ".b".repeat(depth))),
+        (
+            "braces.py",
+            format!("x = {}1{}\n", "{".repeat(depth), "}".repeat(depth)),
+        ),
+        (
+            "calls.py",
+            format!("x = {}{}\n", "f(".repeat(depth), ")".repeat(depth)),
+        ),
+        ("methods.py", format!("x = a{}\n", ".b()".repeat(depth))),
+        ("lambdas.py", format!("x = {}1\n", "lambda: ".repeat(depth))),
+        ("subscripts.py", format!("x = a{}\n", "[0]".repeat(depth))),
+        ("fstrings.py", format!("x = {fstring}\n")),
+        ("nots.py", format!("x = {}y\n", "not ".repeat(depth))),
+        ("unary.py", format!("x = {}1\n", "-~+".repeat(33_334))),
+    ];
+    let (_dir, root) = project(&shapes);
+    for args in [&["fmt", "--check", "."][..], &["fmt", "."]] {
+        let output = rasp(&root, args);
+        let text = printed(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+        assert!(!text.contains("overflowed its stack"), "{args:?}: {text}");
+        for (rel, source) in &shapes {
+            assert!(
+                text.contains(&format!("error: Failed to format {rel}: {TOO_DEEP}")),
+                "{args:?}: {rel} not reported in {text}"
+            );
+            assert_eq!(&std::fs::read_to_string(root.join(rel)).unwrap(), source);
+        }
+    }
 }
