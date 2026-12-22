@@ -39,8 +39,6 @@ COMMANDS = {
     "loc": ["loc"],
 }
 
-FAILED = range(2, 256)
-
 SOURCES = {
     "py": 'import os\n\n\ndef load_{n}(path: str) -> dict[str, int]:\n    """Read the numbers stored in a file."""\n    found = {{}}\n    with open(os.path.join(path, "part_{n}")) as lines:\n        for line in lines:\n            key, value = line.split("=")\n            found[key] = int(value) + {n}\n    return found\n',
     "ts": 'import {{ read }} from "./read";\n\nexport interface Row{n} {{\n  id: number;\n  label: string;\n}}\n\nexport function label{n}(rows: Row{n}[]): string[] {{\n  return rows.filter((row) => row.id > {n}).map((row) => `${{row.id}}: ${{row.label}}`);\n}}\n',
@@ -49,7 +47,6 @@ SOURCES = {
     "css": ".part-{n} {{\n  color: red;\n  margin: 0 {n}px;\n}}\n",
     "yaml": "name: part-{n}\nsteps:\n  - run: build\n  - run: test\n",
     "rs": "pub fn part_{n}(input: &str) -> Option<usize> {{\n    // TODO: accept other separators\n    input.split(',').position(|item| item.len() > {n})\n}}\n",
-    "go": "package part\n\n// Part{n} adds a constant.\nfunc Part{n}(value int) int {{\n\treturn value + {n}\n}}\n",
     "txt": "Plain words for file {n}.   \nThe second line ends without a newline.",
 }
 
@@ -61,7 +58,7 @@ def project(root: Path, files: int) -> None:
         folder = root / f"area{number % 7}" / f"part{number % 40}"
         folder.mkdir(parents=True, exist_ok=True)
         body = SOURCES[kind].format(n=number) * (
-            1 if kind in ("go", "json", "yaml") else 1 + number % 5
+            1 if kind in ("json", "yaml") else 1 + number % 5
         )
         (folder / f"file{number}.{kind}").write_text(body, encoding="utf-8")
         if number % 90 == 0:
@@ -98,7 +95,7 @@ def run(command: list, root: Path, cache: Path) -> subprocess.CompletedProcess:
 def instructions(command: list, root: Path, cache: Path, cpu: int) -> int | None:
     counter = "valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null"
     done = run(["taskset", "-c", str(cpu), *counter.split(), *command], root, cache)
-    if done.returncode in FAILED:
+    if done.returncode not in (0, 1):
         return None
     report = done.stderr.decode(errors="replace")
     found = re.search(r"I\s+refs:\s+([\d,]+)", report)

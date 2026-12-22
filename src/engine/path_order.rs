@@ -4,15 +4,21 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 pub(super) fn sort(files: &mut [PathBuf]) {
-    if cfg!(unix) && files.par_iter().all(|file| is_plain(file)) {
-        files.par_sort_unstable_by(|a, b| {
+    let by_parts = cfg!(unix) && files.iter().all(|file| is_plain(file));
+    let order = |a: &PathBuf, b: &PathBuf| {
+        if by_parts {
             part_order(
                 a.as_os_str().as_encoded_bytes(),
                 b.as_os_str().as_encoded_bytes(),
             )
-        });
+        } else {
+            a.cmp(b)
+        }
+    };
+    if rayon::current_thread_index().is_some() {
+        files.par_sort_unstable_by(order);
     } else {
-        files.par_sort_unstable();
+        files.sort_unstable_by(order);
     }
 }
 

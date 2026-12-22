@@ -407,22 +407,24 @@ pub(crate) fn kept_files(
 ) -> Result<Vec<PathBuf>> {
     let excludes = config::globset(&config.files.exclude)?;
     let cache = cache::dir_inside(root);
-    let mut files: Vec<PathBuf> = entries
-        .into_par_iter()
-        .filter(|entry| !entry.is_dir)
-        .map(|entry| entry.path)
-        .filter(|path| {
-            if excludes.is_empty() && cache.is_none() {
-                return true;
-            }
-            let rel = relative(root, path);
-            !excludes.is_match(&rel)
-                && !cache.as_deref().is_some_and(|dir| {
-                    rel.strip_prefix(dir)
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-                })
-        })
-        .collect();
+    let kept = |path: &PathBuf| {
+        if excludes.is_empty() && cache.is_none() {
+            return true;
+        }
+        let rel = relative(root, path);
+        !excludes.is_match(&rel)
+            && !cache.as_deref().is_some_and(|dir| {
+                rel.strip_prefix(dir)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+    };
+    let files = entries.into_iter().filter(|entry| !entry.is_dir);
+    let mut files: Vec<PathBuf> = if rayon::current_thread_index().is_some() {
+        let files: Vec<PathBuf> = files.map(|entry| entry.path).collect();
+        files.into_par_iter().filter(kept).collect()
+    } else {
+        files.map(|entry| entry.path).filter(kept).collect()
+    };
     path_order::sort(&mut files);
     files.dedup();
     Ok(files)
