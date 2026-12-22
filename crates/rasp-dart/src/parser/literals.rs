@@ -478,7 +478,11 @@ impl Parser {
     }
 
     pub(super) fn new_expression(&mut self) -> Result<NodeId> {
-        let keyword = Some(self.bump());
+        let keyword = self.bump();
+        self.creation(Some(keyword))
+    }
+
+    pub(super) fn creation(&mut self, keyword: Option<TokenId>) -> Result<NodeId> {
         let constructor_name = self.constructor_reference()?;
         let argument_list = self.arguments()?;
         Ok(self.add(InstanceCreationExpression {

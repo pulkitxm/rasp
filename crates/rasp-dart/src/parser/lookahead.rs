@@ -1,5 +1,5 @@
-use super::Parser;
 use super::kinds::{after_first_angle, is_built_in, is_closer, is_identifier, is_pseudo, is_word};
+use super::{MOST_NESTING, Parser};
 use crate::token::{TokenId, TokenKind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,6 +143,20 @@ impl Parser {
     }
 
     fn type_in(&self, start: Place, required: bool, declaring: bool) -> TypeShape {
+        let depth = self.lookahead_depth.get();
+        if depth >= MOST_NESTING {
+            self.too_deep.set(true);
+        }
+        if self.too_deep.get() {
+            return TypeShape::new(TypeBase::Missing, start);
+        }
+        self.lookahead_depth.set(depth + 1);
+        let shape = self.shape_of_type(start, required, declaring);
+        self.lookahead_depth.set(depth);
+        shape
+    }
+
+    fn shape_of_type(&self, start: Place, required: bool, declaring: bool) -> TypeShape {
         let missing = TypeShape::new(TypeBase::Missing, start);
         let kind = self.kind_at(start);
         if kind == TokenKind::OpenParen {

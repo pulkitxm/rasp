@@ -90,7 +90,7 @@ impl Parser {
         let mut name = self.bump();
         let mut import_prefix = None;
         if let Some(period) = self.eat(TokenKind::Period) {
-            if !is_identifier(self.kind()) {
+            if !is_identifier(self.kind()) && !self.at(TokenKind::KwVoid) {
                 return self.fail("expected a type");
             }
             import_prefix = Some(self.add(ImportPrefixReference { name, period }));

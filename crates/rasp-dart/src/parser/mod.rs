@@ -11,6 +11,8 @@ mod patterns;
 mod statements;
 mod types;
 
+use std::cell::Cell;
+
 use kinds::{after_first_angle, is_word};
 
 use crate::ast::{Ast, AstBuilder, Node, NodeId, NodeList, Scanned};
@@ -18,7 +20,9 @@ use crate::options::Features;
 use crate::token::{Token, TokenId, TokenKind};
 use crate::{Error, Options, Result};
 
-const MOST_NESTING: u32 = 500;
+const MOST_NESTING: u32 = 1200;
+const MOST_HEIGHT: usize = 4000;
+const TOO_DEEP: &str = "the code is nested too deeply";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BodyKind {
@@ -63,6 +67,8 @@ pub(super) struct Parser {
     body_kind: BodyKind,
     loop_state: LoopState,
     depth: u32,
+    lookahead_depth: Cell<u32>,
+    too_deep: Cell<bool>,
 }
 
 pub(crate) fn parse(scanned: Scanned, _: &Options) -> Result<Ast> {
@@ -79,10 +85,19 @@ pub(crate) fn parse(scanned: Scanned, _: &Options) -> Result<Ast> {
         body_kind: BodyKind::Sync,
         loop_state: LoopState::Outside,
         depth: 0,
+        lookahead_depth: Cell::new(0),
+        too_deep: Cell::new(false),
         scanned,
     };
-    let root = parser.unit()?;
-    Ok(parser.ast.finish(parser.scanned, root))
+    let unit = parser.unit();
+    if parser.too_deep.get() {
+        return parser.unsupported(parser.cursor, TOO_DEEP);
+    }
+    let ast = parser.ast.finish(parser.scanned, unit?);
+    if ast.height > MOST_HEIGHT {
+        return Err(Error::unsupported(0, TOO_DEEP));
+    }
+    Ok(ast)
 }
 
 impl Parser {
@@ -195,8 +210,8 @@ impl Parser {
 
     fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         self.depth += 1;
-        if self.depth > MOST_NESTING {
-            return self.unsupported(self.cursor, "the code is nested too deeply");
+        if self.depth > MOST_NESTING || self.too_deep.get() {
+            return self.unsupported(self.cursor, TOO_DEEP);
         }
         let result = parse(self)?;
         self.depth -= 1;

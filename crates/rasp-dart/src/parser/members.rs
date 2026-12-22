@@ -595,6 +595,9 @@ impl Parser {
     fn factory(&mut self, start: &MemberStart) -> Result<NodeId> {
         self.check_constructor(start)?;
         let factory_keyword = Some(self.bump());
+        if self.at(TokenKind::KwFactory) && self.next_kind() != TokenKind::Period {
+            return self.fail("the modifier 'factory' was already specified");
+        }
         let (type_name, period, name) = self.factory_name(start.owner)?;
         let parameters = self.formal_parameters(ParameterOwner::Other)?;
         let external_keyword = start.modifiers.get(TokenKind::KwExternal);
