@@ -17,9 +17,7 @@ use oxc_markdown_parser::{
     decode,
 };
 
-use super::{
-    MarkdownFormatter, fence_run, format_with, join_pieces, max_run, write_indented_lines,
-};
+use super::{MarkdownFormatter, fence_run, format_with, join_pieces, max_run, write_code_lines};
 use crate::snippets::has_snippet_line;
 
 pub fn write_code_block<'a>(code: &'a CodeBlock<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
@@ -33,7 +31,7 @@ pub fn write_code_block<'a>(code: &'a CodeBlock<'a>, f: &mut MarkdownFormatter<'
                     4,
                     &format_with(|f| {
                         write!(f, token("    "));
-                        write_indented_lines(value, f);
+                        write_code_lines(value, f);
                     })
                 )
             );
@@ -48,10 +46,10 @@ pub fn write_code_block<'a>(code: &'a CodeBlock<'a>, f: &mut MarkdownFormatter<'
                 if info_has_backtick || f.context().in_js_template() { b'~' } else { b'`' };
 
             let embedded = lang.and_then(|lang| format_embedded(lang, meta, value, fence_char, f));
-            // Whitespace-only content of a formattable language prints an empty block:
+            // Whitespace-only content of a formattable language prints as written:
             // the child prints nothing, and `hard_line_break` would drop the block's one empty line
             let (embedded, value) = match embedded {
-                Some(_) if value.trim().is_empty() => (None, ""),
+                Some(_) if value.trim().is_empty() => (None, value),
                 embedded => (embedded, value),
             };
             let content_run = embedded.as_ref().map_or_else(|| max_run(value, fence_char), |e| e.1);
@@ -72,7 +70,7 @@ pub fn write_code_block<'a>(code: &'a CodeBlock<'a>, f: &mut MarkdownFormatter<'
                     // Not `exact_line_breaks`: a child may end its IR with a line break (a JS directive, a CSS trailing comment)
                     write!(f, [hard_line_break(), text(fence)]);
                 } else {
-                    write_indented_lines(value, f);
+                    write_code_lines(value, f);
                     // A trailing blank line in the content (or an empty block's one empty line) must survive:
                     // `hard_line_break` would see an empty line and print nothing.
                     write!(f, [exact_line_breaks(1), text(fence)]);

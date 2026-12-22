@@ -43,6 +43,7 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 - [Attribute lines of kramdown and Python-Markdown stay next to their block](markdown-attribute-lines.md)
 - [A hard line break beside a template tag stays](markdown-break-beside-tag.md)
 - [A code span line that would open a block stays indented](markdown-code-span-lines.md)
+- [Code keeps the spaces at the end of its lines](markdown-code-spaces.md)
 - [A list item that holds only dashes stays a list item](markdown-dash-items.md)
 - [The blocks inside a definition stay there](markdown-definitions.md)
 - [The section name of an Internet-Draft stays on its line](markdown-draft-sections.md)

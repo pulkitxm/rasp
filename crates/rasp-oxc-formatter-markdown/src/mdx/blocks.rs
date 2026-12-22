@@ -14,7 +14,8 @@ use oxc_formatter_core::{
 use crate::{
     options::ProseWrap,
     print::{
-        MarkdownFormatter, fence_run, format_with, max_run, write_indented_lines, write_lines,
+        MarkdownFormatter, fence_run, format_with, max_run, write_code_lines, write_indented_lines,
+        write_lines,
     },
 };
 
@@ -422,7 +423,7 @@ fn write_code<'a>(node: &Node, f: &mut Fmt<'_, 'a>) {
         let value = arena(value, f);
         let body = format_with(|f| {
             write!(f, token("    "));
-            write_indented_lines(value, f);
+            write_code_lines(value, f);
         });
         write!(f, space_align(4, &body));
         return;
@@ -440,7 +441,7 @@ fn write_code<'a>(node: &Node, f: &mut Fmt<'_, 'a>) {
         .as_ref()
         .and_then(|lang| crate::print::format_embedded(lang, meta.as_deref(), value, marker, f));
     let (embedded, value) = match embedded {
-        Some(_) if value.trim().is_empty() => (None, ""),
+        Some(_) if value.trim().is_empty() => (None, value),
         embedded => (embedded, value),
     };
     let run = embedded.as_ref().map_or_else(|| max_run(value, marker), |embedded| embedded.1);
@@ -453,7 +454,7 @@ fn write_code<'a>(node: &Node, f: &mut Fmt<'_, 'a>) {
             f.write_elements(ir);
             write!(f, [hard_line_break(), text(fence)]);
         } else {
-            write_indented_lines(value, f);
+            write_code_lines(value, f);
             write!(f, [exact_line_breaks(1), text(fence)]);
         }
     });

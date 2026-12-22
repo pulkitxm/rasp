@@ -107,6 +107,10 @@ pub fn write_indented_lines<'a>(value: &'a str, f: &mut MarkdownFormatter<'_, 'a
     );
 }
 
+pub fn write_code_lines<'a>(value: &'a str, f: &mut MarkdownFormatter<'_, 'a>) {
+    write_lines(value.split('\n'), exact_line_breaks(1), f);
+}
+
 /// The separator between two sibling blocks: a blank line, or just a line break.
 pub fn write_gap(blank: bool, f: &mut MarkdownFormatter<'_, '_>) {
     if blank {
