@@ -117,14 +117,19 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, IdentifierReference<'_>> {
                         if m.object.span() == self.span() && !m.optional
                 );
 
-                match leftmost_container(self.span, self.parent(), f) {
-                    Some((node, _)) if starts_statement(node, f) => is_computed_member_object,
-                    Some((AstNodes::ForStatement(s), child_span)) => {
+                let Some(LeftmostContainer { node, child_span, .. }) =
+                    leftmost_container(self.span, self.parent(), f)
+                else {
+                    return false;
+                };
+                match node {
+                    node if starts_statement(node, f) => is_computed_member_object,
+                    AstNodes::ForStatement(s) => {
                         is_computed_member_object
                             && matches!(&s.init, Some(init) if init.span() == child_span)
                     }
-                    Some((AstNodes::ForOfStatement(s), child_span)) => s.left.span() == child_span,
-                    Some((AstNodes::ForInStatement(s), child_span)) => s.left.span() == child_span,
+                    AstNodes::ForOfStatement(s) => s.left.span() == child_span,
+                    AstNodes::ForInStatement(s) => s.left.span() == child_span,
                     _ => false,
                 }
             }
@@ -1173,13 +1178,23 @@ fn is_first_in_statement(
     mode: FirstInStatementMode,
     f: &JsFormatter<'_, '_>,
 ) -> bool {
-    match leftmost_container(span, parent, f) {
-        Some((node, _)) if starts_statement(node, f) => true,
-        Some((AstNodes::ArrowFunctionExpression(_), _)) => {
+    let Some(LeftmostContainer { node, is_parenthesized, .. }) =
+        leftmost_container(span, parent, f)
+    else {
+        return false;
+    };
+    match node {
+        node if starts_statement(node, f) => true,
+        AstNodes::ArrowFunctionExpression(arrow) => {
             mode == FirstInStatementMode::ExpressionStatementOrArrow
+                && !matches!(
+                    arrow.get_expression(),
+                    Some(Expression::SequenceExpression(_) | Expression::AssignmentExpression(_))
+                )
         }
-        Some((AstNodes::ExportDefaultDeclaration(export), _)) => {
+        AstNodes::ExportDefaultDeclaration(export) => {
             mode == FirstInStatementMode::ExpressionOrExportDefault
+                && !is_parenthesized
                 && (export.declaration.span() == span
                     || !export
                         .declaration
@@ -1205,26 +1220,33 @@ fn starts_statement(node: &AstNodes<'_, '_>, f: &JsFormatter<'_, '_>) -> bool {
 
 /// Walks up from the node at `span` while it stays the leftmost one,
 /// and returns the first ancestor not led by it, with the span of the child that starts it.
-/// Returns [None] when an ancestor led by the node prints its own parentheses,
-/// since the node then starts nothing outside them.
+/// Returns [None] when an ancestor led by the node is a type cast target.
 fn leftmost_container<'b, 'a>(
     mut span: Span,
     parent: &'b AstNodes<'b, 'a>,
     f: &JsFormatter<'_, '_>,
-) -> Option<(&'b AstNodes<'b, 'a>, Span)> {
+) -> Option<LeftmostContainer<'b, 'a>> {
+    let mut is_parenthesized = false;
     for ancestor in parent.ancestors() {
         // The chain and its element share a span, `left_of` would skip the element
         let is_led = matches!(ancestor, AstNodes::ChainExpression(_))
             || ExpressionLeftSide::left_span_of(ancestor) == Some(span);
         if !is_led {
-            return Some((ancestor, span));
+            return Some(LeftmostContainer { node: ancestor, child_span: span, is_parenthesized });
         }
-        if prints_own_parens(ancestor, f) {
+        if is_cast_target(ancestor.span(), f) {
             return None;
         }
+        is_parenthesized |= prints_own_parens(ancestor, f);
         span = ancestor.span();
     }
     None
+}
+
+struct LeftmostContainer<'b, 'a> {
+    node: &'b AstNodes<'b, 'a>,
+    child_span: Span,
+    is_parenthesized: bool,
 }
 
 /// Whether `node` is printed inside parentheses,

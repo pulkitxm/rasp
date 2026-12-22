@@ -94,3 +94,9 @@ fn jsdoc_comments_are_no_casts_in_typescript() {
     matches_prettier("ts-jsdoc-parens-1.js");
     matches_prettier("ts-jsdoc-parens.ts");
 }
+
+#[test]
+fn leading_objects_keep_their_own_parentheses() {
+    matches_prettier("leading-object-parens-1.js");
+    matches_prettier("leading-object-parens.ts");
+}
