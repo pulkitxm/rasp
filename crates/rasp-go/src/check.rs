@@ -35,6 +35,9 @@ impl Hasher for Trace {
     }
 }
 
+const EXPR_END: u8 = 0xFF;
+const STMT_END: u8 = 0xFE;
+
 #[derive(Default)]
 pub(crate) struct Shape(Trace);
 
@@ -53,7 +56,7 @@ impl<'a, 's> Visitor<'a, 's> for Shape {
 
     fn leave_expr(&mut self, expr: &'a Expr<'s>) {
         if !matches!(expr, Expr::Paren(_)) {
-            0_u8.hash(&mut self.0);
+            EXPR_END.hash(&mut self.0);
         }
     }
 
@@ -69,7 +72,7 @@ impl<'a, 's> Visitor<'a, 's> for Shape {
 
     fn leave_stmt(&mut self, stmt: &'a Stmt<'s>) {
         if !matches!(stmt, Stmt::Expr(_)) {
-            1_u8.hash(&mut self.0);
+            STMT_END.hash(&mut self.0);
         }
     }
 }
@@ -199,7 +202,14 @@ impl<'s> Tokens<'s> {
                         Cow::Borrowed(text)
                     }
                 }
-                _ if kind.is_literal() => self.scanner.text(kind),
+                _ if kind.is_literal() => {
+                    let text = self.scanner.source_text();
+                    if text.starts_with('`') && text.contains('\r') {
+                        Cow::Owned(text.replace('\r', ""))
+                    } else {
+                        Cow::Borrowed(text)
+                    }
+                }
                 _ => Cow::Borrowed(""),
             };
             let token = (kind, text);
@@ -238,4 +248,35 @@ pub(crate) fn same_tokens(before: (&str, Pos), after: (&str, Pos), simplified: b
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_tokens;
+    use crate::rewrite::{Request, fingerprint};
+    use crate::source::Pos;
+
+    fn have_same_tokens(before: &str, after: &str) -> bool {
+        same_tokens((before, Pos::default()), (after, Pos::default()), false)
+    }
+
+    #[test]
+    fn a_lost_carriage_return_in_a_quoted_string_is_a_change() {
+        assert!(!have_same_tokens("\"a\rb\"", "\"ab\""));
+        assert!(have_same_tokens("`a\rb`", "`ab`"));
+        assert!(!have_same_tokens("`a\nb`", "`ab`"));
+    }
+
+    #[test]
+    fn a_moved_call_argument_is_a_change() {
+        let request = Request {
+            simplify: false,
+            limit: 100,
+        };
+        let shape =
+            |value: &str| fingerprint(&format!("package p\n\nvar x = {value}\n"), request).ok();
+        assert!(shape("g(f(a), b)").is_some());
+        assert_eq!(shape("g(f(a), b)"), shape("g( f(a),b )"));
+        assert_ne!(shape("g(f(a), b)"), shape("g(f(a, b))"));
+    }
 }

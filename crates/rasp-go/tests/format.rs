@@ -79,6 +79,16 @@ fn numbers_and_line_endings_are_normalized() {
 }
 
 #[test]
+fn a_carriage_return_in_a_quoted_string_is_kept() {
+    for source in [
+        "package p\n\nvar x = \"a\rb\"\n",
+        "package p\n\nimport (\n\t\"a\rc\"\n\t\"ab\"\n)\n",
+    ] {
+        assert_eq!(gofmt(source), source);
+    }
+}
+
+#[test]
 fn simplify_shortens_code() {
     assert_eq!(
         simplify(

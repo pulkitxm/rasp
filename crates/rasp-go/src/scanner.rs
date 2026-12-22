@@ -241,7 +241,9 @@ impl<'s> Scanner<'s> {
                     strip_carriage_returns(text, true)
                 }
             }
-            Token::String if self.has_carriage_returns => strip_carriage_returns(text, false),
+            Token::String if self.has_carriage_returns && text.starts_with('`') => {
+                strip_carriage_returns(text, false)
+            }
             _ => Cow::Borrowed(text),
         }
     }
