@@ -127,6 +127,7 @@ pub struct CommentSnapshot {
     type_cast_node_span: Span,
     operator_suppressed_start: Option<u32>,
     view_limit: Option<usize>,
+    is_out_of_order: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +154,8 @@ pub struct Comments<'a> {
     /// When set, [`Self::unprinted_comments()`] will only return comments up to this index,
     /// effectively hiding comments beyond this point from the formatter.
     view_limit: Option<usize>,
+    /// Was a comment printed that was not the next one? Then the cursor has passed one that never printed.
+    is_out_of_order: bool,
 }
 
 // Construction and the printed cursor / view state
@@ -166,6 +169,7 @@ impl<'a> Comments<'a> {
             type_cast_node_span: Span::default(),
             operator_suppressed_start: None,
             view_limit: None,
+            is_out_of_order: false,
         }
     }
 
@@ -203,12 +207,19 @@ impl<'a> Comments<'a> {
     /// called manually if comments are formatted through other means.
     #[inline]
     pub fn increment_printed_count(&mut self, comment: &Comment) {
+        let next = self.inner.get(self.printed_count).map(|next| next.span);
         debug_assert_eq!(
-            self.first_unprinted_span(),
+            next,
             Some(comment.span),
             "the claimed comment must be the first unprinted one"
         );
+        self.is_out_of_order |= next != Some(comment.span);
         self.printed_count += 1;
+    }
+
+    /// Did every comment print, each of them once?
+    pub(crate) fn are_all_printed(&self) -> bool {
+        !self.is_out_of_order && self.printed_count == self.inner.len()
     }
 
     /// Advances the cursor past all comments ending before `pos`:
@@ -255,6 +266,7 @@ impl<'a> Comments<'a> {
             type_cast_node_span: self.type_cast_node_span,
             operator_suppressed_start: self.operator_suppressed_start,
             view_limit: self.view_limit,
+            is_out_of_order: self.is_out_of_order,
         }
     }
 
@@ -268,6 +280,7 @@ impl<'a> Comments<'a> {
         self.type_cast_node_span = snapshot.type_cast_node_span;
         self.operator_suppressed_start = snapshot.operator_suppressed_start;
         self.view_limit = snapshot.view_limit;
+        self.is_out_of_order = snapshot.is_out_of_order;
     }
 }
 
@@ -337,6 +350,17 @@ impl<'a> Comments<'a> {
         }
 
         comments
+    }
+
+    /// All pending comments before the first `character` behind `start`, those before `start` included:
+    /// a statement leaves the ones on their own lines before its `;` to what follows it.
+    pub(crate) fn pending_comments_before_character(
+        &self,
+        start: u32,
+        character: u8,
+    ) -> &'a [Comment] {
+        let behind = self.comments_before_character(start, character);
+        &self.unprinted_comments()[..self.comments_before_iter(start).count() + behind.len()]
     }
 
     /// The pending comments before `end`, split at the one token among them (a keyword such as `extends`),
@@ -460,6 +484,7 @@ impl<'a> Comments<'a> {
         // The following node starts at or after the enclosing end (spans are half-open),
         // so every comment inside the enclosing node is trailing.
         let following_is_outside = following_span_start >= enclosing_span.end;
+        let mut gap_end = following_span_start;
 
         while let Some(comment) = comments.get(comment_index) {
             // Stop if the comment:
@@ -474,7 +499,15 @@ impl<'a> Comments<'a> {
             } else if self.is_type_cast_comment(comment) {
                 // `A || /* @type {Number} */ (B)`:
                 //      ^^^^^^^^^^^^^^^^^^^^^^^^
-                // Type cast comments should always be treated as leading comment to the following node
+                // Type cast comments should always be treated as leading comment to the following node,
+                // with the JSDoc comment they touch: `*//**`
+                while let Some(previous) = comments[trailing_count..comment_index].last()
+                    && previous.span.end == comments[comment_index].span.start
+                    && is_jsdoc_comment(previous)
+                {
+                    comment_index -= 1;
+                    gap_end = comments[comment_index].span.start;
+                }
                 break;
             } else if comment.preceded_by_newline() {
                 // Own-line comments should be treated as leading comments to the following node
@@ -497,8 +530,6 @@ impl<'a> Comments<'a> {
         }
 
         // Find the first comment (from the end) that has non-whitespace/non-paren content after it
-        let mut gap_end = following_span_start;
-
         for (idx, comment) in
             comments[..comment_index].iter().enumerate().skip(trailing_count).rev()
         {
@@ -515,20 +546,20 @@ impl<'a> Comments<'a> {
         &comments[..trailing_count]
     }
 
-    /// The comments between the last specifier of an import or export and the module source that trail the specifier:
+    /// The comments from `start` to the module source of an import or export that trail its last specifier:
     /// all up to the last one that ends its line or has a token behind it (Prettier's `handleImportSpecifierComments`).
     pub(crate) fn comments_behind_last_specifier(
         &self,
-        specifier_end: u32,
+        start: u32,
         source_start: u32,
     ) -> &'a [Comment] {
         let comments = self.comments_before(source_start);
-        let comments =
-            &comments[comments.partition_point(|comment| comment.span.start < specifier_end)..];
+        let comments = &comments[comments.partition_point(|comment| comment.span.start < start)..];
         let mut gap_end = source_start;
         for (index, comment) in comments.iter().enumerate().rev() {
-            if comment.followed_by_newline()
-                || !comment.preceded_by_newline()
+            if !self.is_type_cast_comment(comment) && comment.followed_by_newline()
+                || !self.is_type_cast_comment(comment)
+                    && !comment.preceded_by_newline()
                     && !self
                         .source_text
                         .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace())
@@ -540,8 +571,8 @@ impl<'a> Comments<'a> {
         &[]
     }
 
-    /// The pending comments that end their line inside the property at `span`, but outside its key and value.
-    /// They lead the property (Prettier's `handlePropertyComments`):
+    /// The first pending comments of the property at `span` that end their line, outside its key and value.
+    /// They lead the property (Prettier's `handlePropertyComments`, which also takes those behind another comment):
     /// ```js
     /// a = {
     ///   b: // c
@@ -563,6 +594,7 @@ impl<'a> Comments<'a> {
                     && !comment.preceded_by_newline()
                     && comment.followed_by_newline()
                     && !self.is_type_cast_comment(comment)
+                    && !self.is_suppression_comment(comment)
             })
             .count();
         &comments[..count]

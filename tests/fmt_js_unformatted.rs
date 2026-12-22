@@ -253,6 +253,10 @@ new Error // g
 ('x');
 new Error( // h
  );
+new Foo /* a */ (b);
+new Foo.Bar /* a */ (b);
+new (foo()) /* a */ (b);
+require('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' /* d */, b);
 new Error( // i
  'x', // é
  function() { a });
@@ -279,6 +283,18 @@ f(a,
 f(a, // j
 { b, c });
 f(a, /* j */ { b, c });
+g(a
+// é
+, { b });
+g(a
+// d
+, function () { b });
+f(a, // e
+// d
+{ b });
+f(a, /** @type {T} */ (b),
+
+ c);
 ";
 
 const COMMENTS_IN_UNIONS: &str = "let x: (
@@ -289,6 +305,83 @@ type C = (A | B // c
 )[];
 type D = (() => a // c
 )[];
+type E = (A | B /* é */)[];
+type F = (A | B /* a */)['a'];
+type G = (A | B /* a */ /* b */)[];
+type H = (A | B /* a */) & C;
+type I = (A | B) /* a
+ */ [];
+";
+
+const COMMENTS_BEFORE_A_SEMICOLON: &str = "if (a) b
+// c
+;
+// é
+else c
+if (a) b
+// c
+;
+else c
+if (a) b // c
+;
+// d
+else c
+for (a of b) c
+// c
+;
+// d
+d
+S;/**
+ *//**
+ * @type x
+ * */b;
+";
+
+const COMMENTS_BEFORE_WHILE: &str = "do b
+// c
+;
+// d
+while (c);
+";
+
+const COMMENTS_BEHIND_TYPE_ALIASES: &str = "type A = B
+/* o */;
+
+type C = D
+// é
+;
+
+type E = F
+
+/* o */;
+
+b
+";
+
+const COMMENTS_OF_SEVERAL_LINES_IN_UNIONS: &str = "type A = (
+  | A
+  | B /* two
+   */
+)[];
+interface I {
+  a: (
+    | A
+    | B /* é
+     */
+  )[];
+}
+";
+
+const SUPPRESSION_BEHIND_KEYS: &str = "a = {
+  b: // prettier-ignore
+    [1,2,   3],
+  c,
+};
+({
+  b: // prettier-ignore
+    [a,   c],
+  c,
+} = d);
 ";
 
 const COMMENTS_BEHIND_A_MOVED_SEMICOLON: &str = "foo() // a
@@ -626,6 +719,29 @@ fn a_comment_beside_parameters_goes_where_prettier_puts_it() {
 #[test]
 fn an_expression_in_a_type_cast_breaks_as_if_it_had_no_parent() {
     assert_matches_prettier("casts.jsx", BROKEN_TYPE_CASTS);
+fn a_comment_of_several_lines_stays_in_the_parentheses_of_a_union() {
+    let text = COMMENTS_OF_SEVERAL_LINES_IN_UNIONS;
+    assert_formats_to("lines.ts", text, text);
+}
+
+#[test]
+fn a_suppression_behind_a_key_keeps_the_value() {
+    assert_formats_to("keys.js", SUPPRESSION_BEHIND_KEYS, SUPPRESSION_BEHIND_KEYS);
+}
+
+#[test]
+fn every_comment_before_a_semicolon_prints_once() {
+    assert_matches_prettier("semicolons.js", COMMENTS_BEFORE_A_SEMICOLON);
+    assert_formats_to(
+        "while.js",
+        COMMENTS_BEFORE_WHILE,
+        "do b;\n// c\n// d\nwhile (c);\n",
+    );
+}
+
+#[test]
+fn a_comment_before_the_semicolon_of_a_type_alias_brings_no_blank_line() {
+    assert_matches_prettier("aliases.ts", COMMENTS_BEHIND_TYPE_ALIASES);
 }
 
 fn assert_formats_to(name: &str, text: &str, expected: &str) {
