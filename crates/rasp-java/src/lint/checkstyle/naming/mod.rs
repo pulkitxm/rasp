@@ -6,7 +6,9 @@ mod names;
 mod units;
 
 pub(super) use distance::{Limits, distant_uses};
-pub(super) use members::overloads;
+pub(super) use members::{accessors, constructors, overloads};
+pub(super) use names::{method_names, names};
+pub(super) use units::{DIRECTIVES, directives};
 
 use super::Rule;
 use crate::ast::{Data, Id};

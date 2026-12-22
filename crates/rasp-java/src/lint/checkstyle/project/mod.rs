@@ -6,6 +6,7 @@ mod pattern;
 mod source;
 mod sun;
 mod xml;
+mod xpath;
 
 use super::super::File;
 use crate::token::SyntaxError;
@@ -51,10 +52,22 @@ struct Rule {
     id: Option<String>,
     severity: Severity,
     message: Option<String>,
+    quoted: Option<String>,
     is_tree: bool,
     tab_width: usize,
     reads_text: bool,
     check: Check,
+}
+
+impl Rule {
+    fn subject(&self) -> Subject<'_> {
+        Subject {
+            class: &self.class,
+            id: self.id.as_deref(),
+            severity: self.severity,
+            is_tree: self.is_tree,
+        }
+    }
 }
 
 pub struct Config {
@@ -110,6 +123,9 @@ impl Config {
             return Err(vec![root.name.clone()]);
         }
         config.group(root, &shared, &mut missing);
+        if !config.has_clear_filters() {
+            missing.push("SuppressionXpathSingleFilter.message".to_owned());
+        }
         if missing.is_empty() {
             Ok(config)
         } else {
@@ -117,6 +133,14 @@ impl Config {
             missing.dedup();
             Err(missing)
         }
+    }
+
+    fn has_clear_filters(&self) -> bool {
+        self.rules.iter().all(|rule| {
+            let subject = rule.subject();
+            let mut filters = self.filters.iter();
+            filters.all(|filter| filter.is_clear_for(&subject, rule.quoted.as_deref()))
+        })
     }
 
     fn group<'m>(&mut self, group: &'m Module, outer: &Shared<'m>, missing: &mut Vec<String>) {
@@ -183,6 +207,10 @@ impl Config {
             }
         };
         let reads_java = options.given("fileExtensions").is_none_or(has_java);
+        let formats = module.properties.iter().rev();
+        let mut formats = formats.filter(|(name, _)| name.trim() == "format");
+        let format = formats.next().map(|(_, format)| format.as_str());
+        let quoted = filters::quotes_name(name, format, &module.messages);
         let check = build(&mut options);
         self.readers.extend(options.reader());
         let unknown = options.unknown();
@@ -205,6 +233,7 @@ impl Config {
                 id,
                 severity,
                 message,
+                quoted,
                 is_tree: shared.is_tree,
                 tab_width: shared.tab_width,
                 reads_text: matches!(name, "NoCodeInFile" | "Regexp" | "RegexpSinglelineJava"),
@@ -267,29 +296,25 @@ impl Config {
         let rules = self.rules.iter();
         let rules = rules.filter(|rule| rule.tab_width == file.tab_width);
         for rule in rules.filter(|rule| has_code || !rule.is_tree || rule.reads_text) {
-            let hidden = filters.hidden(
-                &Subject {
-                    class: &rule.class,
-                    id: rule.id.as_deref(),
-                    severity: rule.severity,
-                    is_tree: rule.is_tree,
-                },
-                &source,
-            );
+            let subject = rule.subject();
+            let hidden = filters.hidden(&subject, &source)?;
             if hidden.everything {
                 continue;
             }
             let mut found = Found::new(file);
             (rule.check)(&source, &mut found);
-            let shown = found.into_findings()?.into_iter();
-            let shown = shown.filter(|finding| !hidden.has(finding));
-            all.extend(shown.map(|finding| Reported {
-                rule: rule.name.clone(),
-                severity: rule.severity,
-                line: finding.line,
-                column: finding.column,
-                message: rule.message.clone().unwrap_or(finding.message),
-            }));
+            for finding in found.into_findings()? {
+                if hidden.has(&finding, &subject, &source)? {
+                    continue;
+                }
+                all.push(Reported {
+                    rule: rule.name.clone(),
+                    severity: rule.severity,
+                    line: finding.line,
+                    column: finding.column,
+                    message: rule.message.clone().unwrap_or(finding.message),
+                });
+            }
         }
         Ok(())
     }

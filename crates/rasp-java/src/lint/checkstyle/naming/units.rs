@@ -96,6 +96,9 @@ pub(super) fn package(file: &File<'_>, found: &mut Vec<Finding>) {
     }
 }
 
+pub(in super::super) const DIRECTIVES: [&str; 5] =
+    ["requires", "exports", "opens", "uses", "provides"];
+
 fn directive_rank(data: &Data<'_>) -> usize {
     match data {
         Data::Requires { .. } => 0,
@@ -107,6 +110,15 @@ fn directive_rank(data: &Data<'_>) -> usize {
 }
 
 pub(super) fn directive_order(file: &File<'_>, found: &mut Vec<Finding>) {
+    directives(file, [0, 1, 2, 3, 4].map(Some), true, found);
+}
+
+pub(in super::super) fn directives(
+    file: &File<'_>,
+    ranks: [Option<usize>; 5],
+    in_blocks: bool,
+    found: &mut Vec<Finding>,
+) {
     let Data::CompilationUnit {
         module: Some(module),
         ..
@@ -118,23 +130,25 @@ pub(super) fn directive_order(file: &File<'_>, found: &mut Vec<Finding>) {
         return;
     };
     let mut seen = [false; 5];
-    for pair in directives.windows(2) {
-        let [before, id] = *pair else {
+    let mut last = None;
+    for id in directives.iter().copied() {
+        let Some(rank) = ranks[directive_rank(file.data(id))] else {
             continue;
         };
-        let rank = directive_rank(file.data(id));
-        let previous = directive_rank(file.data(before));
+        let Some((before, previous)) = last.replace((id, rank)) else {
+            continue;
+        };
         seen[previous] = true;
         let start = file.ast[id].start;
         let blank = file.blank_lines(file.ast[before].end, start);
         let message = if rank == previous {
-            if blank == 0 {
+            if blank == 0 || !in_blocks {
                 continue;
             }
             "Remove the blank line between module directives of the same kind"
         } else if rank < previous || seen[rank] {
-            "Order module directives: requires, exports, opens, uses, provides"
-        } else if blank != 1 {
+            "Put the module directives in the order of the rules"
+        } else if blank != 1 && in_blocks {
             "Put one blank line between module directives of different kinds"
         } else {
             continue;

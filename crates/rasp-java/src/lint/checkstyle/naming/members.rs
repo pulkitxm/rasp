@@ -54,7 +54,7 @@ pub(in super::super) fn overloads(file: &File<'_>, found: &mut Vec<Finding>) {
     }
 }
 
-pub(super) fn constructors(file: &File<'_>, found: &mut Vec<Finding>) {
+pub(in super::super) fn constructors(file: &File<'_>, found: &mut Vec<Finding>) {
     for class in classes(file) {
         let mut last: Option<usize> = None;
         let mut split = false;
@@ -75,7 +75,7 @@ pub(super) fn constructors(file: &File<'_>, found: &mut Vec<Finding>) {
     }
 }
 
-pub(super) fn accessors(file: &File<'_>, found: &mut Vec<Finding>) {
+pub(in super::super) fn accessors(file: &File<'_>, found: &mut Vec<Finding>) {
     for class in classes(file) {
         if class.kind != ClassKind::Record {
             continue;

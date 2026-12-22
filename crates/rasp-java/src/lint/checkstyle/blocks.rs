@@ -227,7 +227,7 @@ fn starts_with_initializer(file: &File<'_>, class: Id) -> bool {
     first.is_some_and(|token| token.kind == TokenKind::LeftBrace)
 }
 
-fn right_curly(file: &File<'_>, found: &mut Vec<Finding>) {
+pub(super) fn right_curly(file: &File<'_>, found: &mut Vec<Finding>) {
     let mut sheet = None;
     for Braces {
         id,

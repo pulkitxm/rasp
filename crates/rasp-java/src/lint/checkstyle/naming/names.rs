@@ -3,6 +3,19 @@ use crate::ast::{Class, ClassKind, Data, Flags, Id, Method, Variable};
 use crate::lint::{File, Finding};
 use crate::token::TokenKind;
 
+const METHOD_NAME: &str = "Write a method name in lowerCamelCase";
+const TEST_MARKERS: [&str; 9] = [
+    "Test",
+    "ParameterizedTest",
+    "RepeatedTest",
+    "TestFactory",
+    "org.junit.Test",
+    "org.junit.jupiter.api.Test",
+    "org.junit.jupiter.api.RepeatedTest",
+    "org.junit.jupiter.api.TestFactory",
+    "org.junit.jupiter.params.ParameterizedTest",
+];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Role {
     Field,
@@ -63,6 +76,10 @@ fn numbered_word(name: &str) -> bool {
     word(without_numbers(name))
 }
 
+fn method_name(name: &str) -> bool {
+    numbered_word(name) && !has_abbreviation(name)
+}
+
 fn test_name(name: &str) -> bool {
     without_numbers(name).split('_').all(word)
 }
@@ -94,6 +111,13 @@ fn has_abbreviation(name: &str) -> bool {
         before = upper;
         pair
     })
+}
+
+fn joined_words(name: &str) -> bool {
+    let ends_in_digit = |part: &str| part.ends_with(|last: char| last.is_ascii_digit());
+    let mut parts = without_numbers(name).split('_').rev();
+    let is_last = parts.next().is_some_and(word);
+    is_last && parts.all(|part| word(part) && !ends_in_digit(part)) && !has_abbreviation(name)
 }
 
 struct Names<'f, 's> {
@@ -175,11 +199,18 @@ impl Names<'_, '_> {
         let valid = if self.is_test(method.modifiers) {
             test_name(method.name)
         } else {
-            numbered_word(method.name) && !has_abbreviation(method.name)
+            method_name(method.name)
         };
         if !valid {
-            let message = "Write a method name in lowerCamelCase";
-            self.report("GoogleMethodName", method.name, message);
+            self.report("GoogleMethodName", method.name, METHOD_NAME);
+        }
+    }
+
+    fn strict_method(&mut self, method: &Method<'_>) {
+        let is_test = is_marked(self.file, method.modifiers, &TEST_MARKERS);
+        let is_valid = method_name(method.name) || (is_test && joined_words(method.name));
+        if !method.constructor && !is_valid && !is_marked(self.file, method.modifiers, &MARKERS) {
+            self.report("GoogleMethodName", method.name, METHOD_NAME);
         }
     }
 
@@ -242,6 +273,23 @@ impl Names<'_, '_> {
     }
 }
 
+pub(in super::super) fn method_names(file: &File<'_>, found: &mut Vec<Finding>) {
+    let mut names = Names { file, found };
+    for (_, node) in file.nodes() {
+        let Data::Class(class) = &node.data else {
+            continue;
+        };
+        if class.kind == ClassKind::Annotation {
+            continue;
+        }
+        for member in &class.members {
+            if let Data::Method(method) = file.data(*member) {
+                names.strict_method(method);
+            }
+        }
+    }
+}
+
 fn role(file: &File<'_>, id: Id) -> Role {
     match file.parent(id).map(|parent| (parent, file.data(parent))) {
         Some((_, Data::Class(_) | Data::Method(_))) => Role::Field,
@@ -259,7 +307,7 @@ fn role(file: &File<'_>, id: Id) -> Role {
     }
 }
 
-pub(super) fn names(file: &File<'_>, found: &mut Vec<Finding>) {
+pub(in super::super) fn names(file: &File<'_>, found: &mut Vec<Finding>) {
     let mut names = Names { file, found };
     for (id, node) in file.nodes() {
         match &node.data {

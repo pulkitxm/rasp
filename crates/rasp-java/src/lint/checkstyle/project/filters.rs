@@ -1,4 +1,4 @@
-mod xpath;
+mod queries;
 
 use std::collections::HashMap;
 
@@ -11,9 +11,11 @@ use super::options::Options;
 use super::pattern::Pattern;
 use super::source::Source;
 use super::xml::attribute;
+use super::xpath::Query;
 use crate::lint::{File, Finding};
 use crate::token::SyntaxError;
-use xpath::Query;
+use queries::Queried;
+pub(super) use queries::quotes_name;
 
 pub type Files<'c> = &'c dyn Fn(&str) -> Option<String>;
 
@@ -52,6 +54,7 @@ pub(super) struct Entry {
     lines: Option<Vec<(i64, i64)>>,
     columns: Option<Vec<(i64, i64)>>,
     query: Option<Query>,
+    quoted: Option<Pattern>,
 }
 
 pub(super) struct Marks {
@@ -236,11 +239,11 @@ fn format(options: &mut Options<'_>, name: &'static str) -> Option<Format> {
 }
 
 fn single(options: &mut Options<'_>, only_tree: bool) -> Filter {
-    refuse_message(options, "message");
     let mut attributes = vec!["files", "checks", "id"];
     if only_tree {
-        attributes.push("query");
+        attributes.extend(["message", "query"]);
     } else {
+        refuse_message(options, "message");
         attributes.extend(["lines", "columns"]);
     }
     let values: HashMap<&str, String> = attributes
@@ -280,12 +283,19 @@ fn entry(
     let columns = numbers("columns");
     let lines = numbers("lines");
     let query = values.get("query").and_then(|text| {
-        let checks = values.get("checks").map(String::as_str);
-        let query = Query::parse(text).filter(|_| Query::is_exact_for(checks));
+        let query = Query::parse(text);
         if query.is_none() {
             options.refuse(file.unwrap_or("query"));
         }
         query
+    });
+    let message = values.get("message");
+    let quoted = message.and_then(|text| {
+        let quoted = queries::quoted(text).filter(|_| query.is_some());
+        if quoted.is_none() {
+            options.refuse("message");
+        }
+        quoted
     });
     Entry {
         files,
@@ -294,6 +304,7 @@ fn entry(
         lines,
         columns,
         query,
+        quoted,
     }
 }
 
@@ -379,9 +390,6 @@ fn read_entries(options: &mut Options<'_>, xml: &str, only_tree: bool) -> Option
         if is_xpath != only_tree {
             continue;
         }
-        if values.contains_key("message") {
-            options.refuse("message");
-        }
         entries.push(entry(options, &values, Some("file")));
     }
 }
@@ -419,6 +427,17 @@ impl Filter {
     pub(super) fn excludes(&self, path: &str) -> bool {
         matches!(self, Self::Excluded(pattern) if pattern.finds(path))
     }
+
+    pub(super) fn is_clear_for(&self, subject: &Subject<'_>, format: Option<&str>) -> bool {
+        let Self::Entries { entries, .. } = self else {
+            return true;
+        };
+        entries.iter().all(|entry| {
+            let quoted = entry.quoted.as_ref();
+            let quoted = quoted.filter(|_| subject.is_tree && entry.names(subject));
+            quoted.is_none_or(|quoted| format.is_some_and(|format| !quoted.is_match(format)))
+        })
+    }
 }
 
 impl Entry {
@@ -426,8 +445,11 @@ impl Entry {
         self.files.as_ref().is_none_or(|(files, windows)| {
             files.finds(path)
                 || path.contains('\\') && windows.as_ref().is_some_and(|files| files.finds(path))
-        }) && self
-            .checks
+        }) && self.names(subject)
+    }
+
+    fn names(&self, subject: &Subject<'_>) -> bool {
+        self.checks
             .as_ref()
             .is_none_or(|checks| checks.finds(subject.class))
             && self
@@ -577,7 +599,11 @@ impl<'c> Active<'c> {
         Ok(active)
     }
 
-    pub(super) fn hidden(&self, subject: &Subject<'_>, source: &Source<'_, '_>) -> Hidden<'c> {
+    pub(super) fn hidden(
+        &self,
+        subject: &Subject<'_>,
+        source: &Source<'_, '_>,
+    ) -> Result<Hidden<'c>, SyntaxError> {
         let mut hidden = Hidden::default();
         for filter in self.filters {
             match filter {
@@ -590,7 +616,8 @@ impl<'c> Active<'c> {
                             continue;
                         }
                         if let Some(query) = &entry.query {
-                            hidden.queried.push(query.places(source));
+                            let quoted = entry.quoted.as_ref();
+                            hidden.queried.push(Queried::new(query, quoted, source)?);
                             continue;
                         }
                         hidden.everything |= entry.lines.is_none() && entry.columns.is_none();
@@ -601,7 +628,7 @@ impl<'c> Active<'c> {
             }
         }
         if hidden.everything {
-            return hidden;
+            return Ok(hidden);
         }
         for range in &self.ranges {
             if self.is_named(&range.names, subject) {
@@ -618,7 +645,7 @@ impl<'c> Active<'c> {
         }
         merge(&mut hidden.places);
         merge(&mut hidden.lines);
-        hidden
+        Ok(hidden)
     }
 
     fn is_named(&self, names: &[String], subject: &Subject<'_>) -> bool {
@@ -659,11 +686,16 @@ pub(super) struct Hidden<'c> {
     entries: Vec<&'c Entry>,
     places: Vec<(Place, Place)>,
     lines: Vec<(Place, Place)>,
-    queried: Vec<HashMap<Place, (Kind, bool)>>,
+    queried: Vec<Queried<'c>>,
 }
 
 impl Hidden<'_> {
-    pub(super) fn has(&self, finding: &Finding) -> bool {
+    pub(super) fn has(
+        &self,
+        finding: &Finding,
+        subject: &Subject<'_>,
+        source: &Source<'_, '_>,
+    ) -> Result<bool, SyntaxError> {
         let place = (finding.line, finding.column.unwrap_or(0));
         let spans = if finding.column.is_some() {
             &self.places
@@ -672,13 +704,18 @@ impl Hidden<'_> {
         };
         let before = spans.partition_point(|(start, _)| *start <= place);
         let span = before.checked_sub(1).and_then(|last| spans.get(last));
-        self.everything
+        let is_hidden = self.everything
             || span.is_some_and(|(_, end)| place < *end)
-            || self.entries.iter().any(|entry| entry.has(place))
-            || self
-                .queried
-                .iter()
-                .any(|places| places.get(&place).is_some_and(|(_, is_found)| *is_found))
+            || self.entries.iter().any(|entry| entry.has(place));
+        if is_hidden {
+            return Ok(true);
+        }
+        for queried in &self.queried {
+            if queried.has(place, subject, source)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 
