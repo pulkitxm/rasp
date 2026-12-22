@@ -1,0 +1,28 @@
+[
+{"config": "only_rules:\n  - empty_count\n", "examples": [
+{"path": "1.swift", "source": "var count = 0", "findings": []},
+{"path": "2.swift", "source": "[Int]().isEmpty", "findings": []},
+{"path": "3.swift", "source": "[Int]().count > 1", "findings": []},
+{"path": "4.swift", "source": "[Int]().count == 1", "findings": []},
+{"path": "5.swift", "source": "[Int]().count == 0xff", "findings": []},
+{"path": "6.swift", "source": "[Int]().count == 0b01", "findings": []},
+{"path": "7.swift", "source": "[Int]().count == 0o07", "findings": []},
+{"path": "8.swift", "source": "discount == 0", "findings": []},
+{"path": "9.swift", "source": "order.discount == 0", "findings": []},
+{"path": "10.swift", "source": "let rule = #Rule(Tips.Event(id: \"someTips\")) { $0.donations.count == 0 }", "findings": []},
+{"path": "11.swift", "source": "func isEmpty(count: Int) -> Bool { count == 0 }", "findings": []},
+{"path": "12.swift", "source": "var isEmpty: Bool {\n    let count = 0\n    return count == 0\n}", "findings": []},
+{"path": "13.swift", "source": "{ count in count == 0 }()", "findings": []},
+{"path": "14.swift", "source": "[Int]().count == 0", "findings": ["1:9 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "[Int]().isEmpty"},
+{"path": "15.swift", "source": "0 == [Int]().count", "findings": ["1:14 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "[Int]().isEmpty"},
+{"path": "16.swift", "source": "[Int]().count==0", "findings": ["1:9 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "[Int]().isEmpty"},
+{"path": "17.swift", "source": "[Int]().count > 0", "findings": ["1:9 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "![Int]().isEmpty"},
+{"path": "18.swift", "source": "[Int]().count != 0", "findings": ["1:9 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "![Int]().isEmpty"},
+{"path": "19.swift", "source": "[Int]().count == 0x0", "findings": ["1:9 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "[Int]().isEmpty"},
+{"path": "20.swift", "source": "[Int]().count == 0x00_00", "findings": ["1:9 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "[Int]().isEmpty"},
+{"path": "21.swift", "source": "[Int]().count == 0b00", "findings": ["1:9 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "[Int]().isEmpty"},
+{"path": "22.swift", "source": "[Int]().count == 0o00", "findings": ["1:9 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "[Int]().isEmpty"},
+{"path": "23.swift", "source": "count == 0", "findings": ["1:1 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "isEmpty"},
+{"path": "24.swift", "source": "#ExampleMacro { $0.list.count == 0 }", "findings": ["1:25 error: Prefer checking `isEmpty` over comparing `count` to zero"], "fixed": "#ExampleMacro { $0.list.isEmpty }"}
+]}
+]

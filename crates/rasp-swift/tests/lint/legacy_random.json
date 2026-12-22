@@ -1,0 +1,10 @@
+[
+{"config": "only_rules:\n  - legacy_random\n", "examples": [
+{"path": "1.swift", "source": "Int.random(in: 0..<10)", "findings": []},
+{"path": "2.swift", "source": "Double.random(in: 8.6...111.34)", "findings": []},
+{"path": "3.swift", "source": "Float.random(in: 0 ..< 1)", "findings": []},
+{"path": "4.swift", "source": "arc4random()", "findings": ["1:1 warning: Prefer using `type.random(in:)` over legacy functions"]},
+{"path": "5.swift", "source": "arc4random_uniform(83)", "findings": ["1:1 warning: Prefer using `type.random(in:)` over legacy functions"]},
+{"path": "6.swift", "source": "drand48()", "findings": ["1:1 warning: Prefer using `type.random(in:)` over legacy functions"]}
+]}
+]

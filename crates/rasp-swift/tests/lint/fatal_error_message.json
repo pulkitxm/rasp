@@ -1,0 +1,8 @@
+[
+{"config": "only_rules:\n  - fatal_error_message\n", "examples": [
+{"path": "1.swift", "source": "func foo() {\n  fatalError(\"Foo\")\n}", "findings": []},
+{"path": "2.swift", "source": "func foo() {\n  fatalError(x)\n}", "findings": []},
+{"path": "3.swift", "source": "func foo() {\n  fatalError(\"\")\n}", "findings": ["2:3 warning: A fatalError call should have a message"]},
+{"path": "4.swift", "source": "func foo() {\n  fatalError()\n}", "findings": ["2:3 warning: A fatalError call should have a message"]}
+]}
+]

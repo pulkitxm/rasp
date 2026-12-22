@@ -11,6 +11,7 @@ mod marked;
 pub mod options;
 pub mod report;
 pub mod rules;
+pub mod scopes;
 #[cfg(test)]
 mod testing;
 

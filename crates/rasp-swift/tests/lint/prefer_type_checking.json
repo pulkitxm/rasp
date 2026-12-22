@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - prefer_type_checking\n", "examples": [
+{"path": "1.swift", "source": "let foo = bar as? Foo", "findings": []},
+{"path": "2.swift", "source": "bar is Foo", "findings": []},
+{"path": "3.swift", "source": "2*x is X", "findings": []},
+{"path": "4.swift", "source": "if foo is Bar {\n    doSomeThing()\n}", "findings": []},
+{"path": "5.swift", "source": "if let bar = foo as? Bar {\n    foo.run()\n}", "findings": []},
+{"path": "6.swift", "source": "bar as Foo != nil", "findings": []},
+{"path": "7.swift", "source": "nil != bar as Foo", "findings": []},
+{"path": "8.swift", "source": "bar as Foo? != nil", "findings": []},
+{"path": "9.swift", "source": "bar as? Foo? != nil", "findings": []},
+{"path": "10.swift", "source": "bar as? Foo != nil", "findings": ["1:5 warning: Prefer `a is X` to `a as? X != nil`"], "fixed": "bar is Foo"},
+{"path": "11.swift", "source": "2*x as? X != nil", "findings": ["1:5 warning: Prefer `a is X` to `a as? X != nil`"], "fixed": "2*x is X"},
+{"path": "12.swift", "source": "if foo as? Bar != nil {\n    doSomeThing()\n}", "findings": ["1:8 warning: Prefer `a is X` to `a as? X != nil`"], "fixed": "if foo is Bar {\n    doSomeThing()\n}"},
+{"path": "13.swift", "source": "nil != bar as? Foo", "findings": ["1:12 warning: Prefer `a is X` to `a as? X != nil`"], "fixed": "bar is Foo"},
+{"path": "14.swift", "source": "nil != 2*x as? X", "findings": ["1:12 warning: Prefer `a is X` to `a as? X != nil`"], "fixed": "2*x is X"}
+]}
+]
