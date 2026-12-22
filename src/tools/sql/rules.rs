@@ -11,7 +11,7 @@ use sqruff_lib_core::config::ConfigOption;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
-use sqruff_lib_core::parser::segments::ErasedSegment;
+use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
 
 pub(super) static RULES: LazyLock<RuleSet> = LazyLock::new(|| {
     sqruff_lib::rules::rules()
@@ -83,6 +83,7 @@ impl Rule for Guarded {
     fn eval(&self, context: &RuleContext<'_>) -> Vec<LintResult> {
         let mut results = match self.code() {
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
+            "LT07" => first_misplaced_bracket(context),
             "LT08" => self.0.eval(&RuleContext::new(
                 context.tables,
                 context.dialect,
@@ -197,4 +198,62 @@ fn without_main_query(with: &ErasedSegment) -> ErasedSegment {
         })
         .collect();
     with.new(parts)
+}
+
+fn first_misplaced_bracket(context: &RuleContext<'_>) -> Vec<LintResult> {
+    let raw = context.segment.get_raw_segments();
+    let after_text = |bracket: &ErasedSegment| {
+        raw.iter()
+            .rev()
+            .skip_while(|segment| *segment != bracket)
+            .skip(1)
+            .find(|segment| {
+                !matches!(
+                    segment.get_type(),
+                    SyntaxKind::Indent
+                        | SyntaxKind::Implicit
+                        | SyntaxKind::Dedent
+                        | SyntaxKind::Whitespace
+                )
+            })
+            .is_some_and(|segment| !is_newline(segment))
+    };
+    context
+        .segment
+        .segments()
+        .iter()
+        .filter(|segment| segment.is_type(SyntaxKind::CommonTableExpression))
+        .filter_map(closing_bracket)
+        .find(after_text)
+        .map(|bracket| {
+            let newline = SegmentBuilder::newline(context.tables.next_id(), "\n");
+            LintResult::new(
+                Some(bracket.clone()),
+                vec![LintFix::create_before(bracket, vec![newline])],
+                None,
+                None,
+            )
+        })
+        .into_iter()
+        .collect()
+}
+
+fn is_newline(segment: &ErasedSegment) -> bool {
+    segment.is_type(SyntaxKind::Newline)
+        || (segment.is_type(SyntaxKind::Placeholder) && segment.source_str() == "\n")
+}
+
+fn closing_bracket(table: &ErasedSegment) -> Option<ErasedSegment> {
+    let bracketed = table
+        .segments()
+        .iter()
+        .rfind(|segment| segment.is_type(SyntaxKind::Bracketed))?;
+    bracketed
+        .get_raw_segments()
+        .iter()
+        .any(is_newline)
+        .then(|| bracketed.segments())?
+        .iter()
+        .find(|segment| segment.is_type(SyntaxKind::EndBracket))
+        .cloned()
 }
