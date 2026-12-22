@@ -160,6 +160,14 @@ pub(super) fn write_complex_selector<'a>(
     complex: &ComplexSelector<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    write_relative_selector(None, complex, f);
+}
+
+fn write_relative_selector<'a>(
+    leading: Option<&Combinator>,
+    complex: &ComplexSelector<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
     let flat_len: usize = complex
         .children
         .iter()
@@ -168,9 +176,12 @@ pub(super) fn write_complex_selector<'a>(
             ComplexSelectorChild::Combinator(_) => 1,
         })
         .sum();
-    let should_indent = flat_len > 2;
+    let should_indent = flat_len + usize::from(leading.is_some()) > 2;
 
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        if let Some(combinator) = leading {
+            write_combinator(combinator, true, false, f);
+        }
         for (i, child) in complex.children.iter().enumerate() {
             match child {
                 ComplexSelectorChild::CompoundSelector(compound) => {
@@ -510,11 +521,11 @@ fn write_pseudo_class_arg<'a>(
                     write!(f, ",");
                     write!(f, soft_line_break_or_space());
                 }
-                if let Some(combinator) = &selector.combinator {
-                    // `is_last: false` already appends the space after `>`
-                    write_combinator(combinator, true, false, f);
-                }
-                write_complex_selector(&selector.complex_selector, f);
+                write_relative_selector(
+                    selector.combinator.as_ref(),
+                    &selector.complex_selector,
+                    f,
+                );
             }
         }
         PseudoClassSelectorArgKind::CompoundSelectorList(list) => {
