@@ -381,7 +381,7 @@ pub(crate) fn format_text(
             let format = |text: &str| oxc::format(options, language, text);
             match language {
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
-                    template::format_html(text, format)
+                    template::format_html(&name, text, format)
                 }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 _ => format(text),
