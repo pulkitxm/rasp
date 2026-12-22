@@ -689,12 +689,15 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let files: Vec<_> = engine::select_files(request)?
+    let selected = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
+        .collect();
+    let files: Vec<_> = crate::tools::in_scope(request.root, selected)?
+        .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
             Kind::detect(&rel)

@@ -138,7 +138,8 @@ fn mask_interpolated_percentages(source: &str) -> Option<String> {
         if !number.ends_with('}') || !ends_with_block(&source[at + 1..]) {
             continue;
         }
-        let selector = &number[statement_start(number)..];
+        let line = number.rfind('\n').unwrap_or(0);
+        let selector = &number[statement_start(number).max(line)..];
         if selector.contains("#{") && !selector.contains(':') {
             masked
                 .get_or_insert_with(|| source.to_owned())
@@ -296,30 +297,48 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     }
     let mut masked = String::with_capacity(source.len());
     let mut copied = 0;
-    for (open, _) in source.match_indices('(') {
-        if !source.as_bytes()[..open]
-            .last_chunk()
-            .is_some_and(|name: &[u8; 3]| name.eq_ignore_ascii_case(b"url"))
-        {
-            continue;
-        }
-        let address = source[open + 1..].trim_start();
-        let start = source.len() - address.len();
-        let rest = address.trim_start_matches(|c: char| {
-            !c.is_whitespace() && !matches!(c, '"' | '\'' | '(' | ')')
-        });
-        let end = source.len() - rest.len();
-        if rest.trim_start().starts_with(')') {
-            masked.push_str(&source[copied..start]);
-            masked.push_str(&source[start..end].cow_replace("//", "__"));
-            copied = end;
-        }
+    let mut at = 0;
+    while let Some(offset) = source[at..].find(['"', '\'', '/', '(']) {
+        at += offset;
+        let rest = &source[at..];
+        at += match rest.as_bytes()[0] {
+            quote @ (b'"' | b'\'') => string_length(rest, quote),
+            _ if rest.starts_with("/*") => rest.find("*/").map_or(rest.len(), |end| end + 2),
+            _ if rest.starts_with("//") && !source[..at].ends_with(':') => {
+                rest.find('\n').unwrap_or(rest.len())
+            }
+            b'(' if ends_with_url(&source[..at]) => {
+                let address = rest[1..].trim_start();
+                let start = rest.len() - address.len();
+                let after = address.trim_start_matches(|c: char| {
+                    !c.is_whitespace() && !matches!(c, '"' | '\'' | '(' | ')')
+                });
+                let end = rest.len() - after.len();
+                if after.trim_start().starts_with(')') {
+                    masked.push_str(&source[copied..at + start]);
+                    masked.push_str(&rest[start..end].cow_replace("//", "__"));
+                    copied = at + end;
+                    end
+                } else {
+                    1
+                }
+            }
+            _ => 1,
+        };
     }
     if copied == 0 {
         return source;
     }
     masked.push_str(&source[copied..]);
     allocator.alloc_str(&masked)
+}
+
+fn ends_with_url(before: &str) -> bool {
+    let Some((name, function)) = before.as_bytes().split_last_chunk::<3>() else { return false };
+    function.eq_ignore_ascii_case(b"url")
+        && !name.last().is_some_and(|&byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') || !byte.is_ascii()
+        })
 }
 
 fn mask_selectors(source: &str) -> Option<String> {

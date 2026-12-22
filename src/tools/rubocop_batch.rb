@@ -1,6 +1,9 @@
 require 'json'
 require 'stringio'
 
+input = $stdin
+request = JSON.parse(input.binmode.read.force_encoding(Encoding::UTF_8))
+
 class BesideFile < Regexp
   def initialize(glob)
     @glob = glob
@@ -28,10 +31,8 @@ end
 
 RuboCop::Config.prepend(DefaultExcludes)
 
-input = $stdin
 output = $stdout
 printed = File.join(__dir__, 'printed')
-request = JSON.parse(input.binmode.read.force_encoding(Encoding::UTF_8))
 seconds = request['seconds']
 turn = Mutex.new
 started = nil

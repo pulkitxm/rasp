@@ -383,6 +383,27 @@ pub(crate) struct LintOptions {
     pub(crate) online: bool,
 }
 
+#[cfg(feature = "sql")]
+pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    if files
+        .iter()
+        .any(|file| linter(file) == Some(Linter::Sqruff))
+    {
+        sql::in_scope(root, files)
+    } else {
+        Ok(files)
+    }
+}
+
+#[cfg(not(feature = "sql"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature is the one of the build with SQL"
+)]
+pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    Ok(files)
+}
+
 fn collect(
     root: &Path,
     config: &Config,
@@ -767,8 +788,26 @@ fn write_fixes(
     Ok(())
 }
 
-fn fix_with_tools(root: &Path, files: &[PathBuf]) -> Result<usize> {
+fn run_fixers(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
+    let of = |engine: Linter| -> Vec<PathBuf> {
+        files
+            .iter()
+            .filter(|file| linter(file) == Some(engine))
+            .cloned()
+            .collect()
+    };
     let mut fixed = 0;
+    #[cfg(feature = "sql")]
+    {
+        let queries = of(Linter::Sqruff);
+        if !queries.is_empty() {
+            fixed += sql::fix(root, &queries)?;
+        }
+    }
+    let crates = of(Linter::Clippy);
+    if !crates.is_empty() {
+        fixed += rust::fix(root, &crates, online)?;
+    }
     let fixers: [(Linter, Fixer); 5] = [
         (Linter::Swiftlint, swift::fix),
         (Linter::Ktlint, kotlin::fix),
@@ -777,11 +816,7 @@ fn fix_with_tools(root: &Path, files: &[PathBuf]) -> Result<usize> {
         (Linter::Rubocop, ruby::fix),
     ];
     for (fixer, run) in fixers {
-        let sources: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(fixer))
-            .cloned()
-            .collect();
+        let sources = of(fixer);
         if !sources.is_empty() {
             fixed += run(root, &sources)?;
         }
@@ -797,27 +832,11 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
+    let files = &in_scope(root, files.to_vec())?;
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
-    #[cfg(feature = "sql")]
     if fix {
-        let queries: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(Linter::Sqruff))
-            .cloned()
-            .collect();
-        outcome.files_fixed += sql::fix(root, &queries)?;
-    }
-    if fix {
-        let crates: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(Linter::Clippy))
-            .cloned()
-            .collect();
-        if !crates.is_empty() {
-            outcome.files_fixed += rust::fix(root, &crates, options.online)?;
-        }
-        outcome.files_fixed += fix_with_tools(root, files)?;
+        outcome.files_fixed += run_fixers(root, files, options.online)?;
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),

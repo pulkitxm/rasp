@@ -189,14 +189,19 @@ fn namespace(
                 &[
                     ".rubocop.yml",
                     ".rubocop_todo.yml",
+                    ".config/.rubocop.yml",
+                    ".config/rubocop/config.yml",
                     ".ruby-version",
                     ".tool-versions",
+                    "mise.toml",
+                    ".mise.toml",
                     "Gemfile",
                     "Gemfile.lock",
                     "gems.rb",
                     "gems.locked",
                 ],
             )?;
+            key.files(tools::ruby::gemspecs_above(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);

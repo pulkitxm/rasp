@@ -6,8 +6,8 @@ struct Token<'a> {
 }
 
 enum Inside {
-    Quoted,
-    Raw,
+    Quoted(usize),
+    Raw(usize),
     Template(usize),
 }
 
@@ -21,11 +21,18 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
     while let Some(rest) = text.get(start..).filter(|rest| !rest.is_empty()) {
         let first = rest.chars().next().unwrap_or_default();
         let length = match inside.last_mut() {
-            Some(Inside::Quoted | Inside::Raw) if rest.starts_with("${") => {
-                inside.push(Inside::Template(0));
-                2
+            Some(Inside::Quoted(needed) | Inside::Raw(needed)) if first == '$' => {
+                let needed = *needed;
+                let after = rest.trim_start_matches('$');
+                let dollars = rest.len() - after.len();
+                if dollars >= needed && after.starts_with('{') {
+                    inside.push(Inside::Template(0));
+                    dollars + 1
+                } else {
+                    dollars
+                }
             }
-            Some(Inside::Quoted) => {
+            Some(Inside::Quoted(_)) => {
                 if matches!(first, '"' | '\n') {
                     _ = inside.pop();
                 }
@@ -35,7 +42,7 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
                     first.len_utf8()
                 }
             }
-            Some(Inside::Raw) => {
+            Some(Inside::Raw(_)) => {
                 let quotes = rest.len() - rest.trim_start_matches('"').len();
                 if quotes >= RAW.len() {
                     _ = inside.pop();
@@ -73,10 +80,13 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
                     });
                 }
                 if first == '"' {
+                    let before = text.get(..start).unwrap_or_default();
+                    let dollars = before.len() - before.trim_end_matches('$').len();
+                    let needed = dollars.max(1);
                     inside.push(if length == 1 {
-                        Inside::Quoted
+                        Inside::Quoted(needed)
                     } else {
-                        Inside::Raw
+                        Inside::Raw(needed)
                     });
                 }
                 length
@@ -314,6 +324,18 @@ mod tests {
         }
         assert_eq!(found("a; // set\r\n private set"), [(1, true)]);
         assert_eq!(found("a; /* 1\n2 */ private set"), [(1, true)]);
+    }
+
+    #[test]
+    fn a_string_with_more_dollars_keeps_a_lone_brace_as_text() {
+        for text in [
+            "a = $$\"\"\"${it's}\"\"\"; private set",
+            "a = $$\"${it's}\"; private set",
+            "a = $$\"$$${b(\"}\")}\"; private set",
+            "a = \"$ $$ $b\"; private set",
+        ] {
+            assert_eq!(found(text), [(text.find(';').unwrap(), false)], "{text}");
+        }
     }
 
     #[test]

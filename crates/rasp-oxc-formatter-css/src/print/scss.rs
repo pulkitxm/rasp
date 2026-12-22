@@ -45,9 +45,14 @@ pub(super) fn write_sass_variable_declaration<'a>(
 
     for flag in decl.flags {
         let span = to_span(flag.span());
-        for &comment in f.context().comments().take_before(span.start) {
-            if comment.inline {
+        let pending = f.context().comments().take_before(span.start);
+        let is_single = pending.iter().filter(|comment| comment.inline).count() == 1;
+        for &comment in pending {
+            if comment.inline && is_single {
                 write!(f, FormatLineCommentSuffix::new(comment).with_leading_space());
+            } else if comment.inline {
+                write!(f, " ");
+                write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
             } else {
                 write!(f, space());
                 comments::write_comment_text(comment, f);

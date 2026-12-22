@@ -122,3 +122,35 @@ fn an_interpolated_url_in_an_unknown_at_rule_stays_whole() {
     let output = format_stdin(&rasp, &["fmt"], "input.scss", source);
     assert_eq!(String::from_utf8_lossy(&output.stdout), source);
 }
+
+fn formatted(name: &str, source: &str) -> String {
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    let output = format_stdin(&rasp, &["fmt"], name, source);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn a_comment_in_a_function_that_only_ends_in_url_stays_a_comment() {
+    for name in ["my-url", "myurl", "my_url", "\u{e9}url"] {
+        let text = formatted("input.scss", &format!("$x: {name}(//todo\n);\n"));
+        let comment = text.lines().find(|line| line.contains("//todo"));
+        assert!(
+            comment.is_some_and(|line| line.ends_with("//todo")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_commented_url_over_two_lines_stays_a_comment() {
+    let source = "// src: url(\n//  );\na {\n  b: c;\n}\n";
+    for name in ["input.scss", "input.less"] {
+        assert_eq!(formatted(name, source), source);
+    }
+}
