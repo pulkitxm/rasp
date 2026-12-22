@@ -236,23 +236,23 @@ impl Checker<'_, '_> {
                 self.tasks.push(Task::Wrap(start, close, inner));
             }
             let step = if let Condition::Flat = kind { 0 } else { STEP };
-            self.operand_lines(inner, levels.min() + step);
+            self.operand_lines(start, inner, levels.min() + step);
         }
         let parent = self.parent(start, &levels.plus(STEP));
         self.nested(inner, &parent, Place::Plain);
     }
 
-    fn operand_lines(&mut self, expr: Id, level: i32) {
+    fn operand_lines(&mut self, owner: u32, expr: Id, level: i32) {
         let start = self.start(expr);
-        if self.is_first(start) {
-            let is_call = matches!(self.file.data(expr), Data::MethodInvocation { .. });
-            if !is_call && !self.is_handled(expr) {
-                self.at_least(start, level);
-            }
-            self.nominal_after(Some(start), expr, level + WRAP);
-        } else {
+        if self.line(start) == self.line(owner) {
             self.nominal(expr, level);
+            return;
         }
+        if !matches!(self.file.data(expr), Data::MethodInvocation { .. }) && !self.is_handled(expr)
+        {
+            self.at_least(start, level);
+        }
+        self.operands(expr, level);
     }
 
     fn catch_header(&mut self, start: u32, param: Id, block: Id, levels: &Levels) {
@@ -329,11 +329,6 @@ impl Checker<'_, '_> {
                 self.substatement(*body, levels);
                 let from = self.end(*body);
                 self.keyword(from, self.start(*condition), Keyword::While, levels);
-                if let Data::Parenthesized { expr } = self.file.data(*condition)
-                    && self.starts_plainly(*expr)
-                {
-                    self.nominal_after(Some(self.start(*expr)), *expr, levels.min() + WRAP);
-                }
                 self.condition(start, *condition, levels, Condition::Flat);
             }
             Data::For {
@@ -489,7 +484,11 @@ impl Checker<'_, '_> {
             }
             let own = self.line(at) != self.line(start);
             let level = inner.min() + if own { WRAP } else { 0 };
-            self.nominal_after(Some(at), *first, level);
+            if own {
+                self.operands(*first, inner.min());
+            } else {
+                self.nominal_after(Some(at), *first, level);
+            }
             for id in others {
                 if let Some(comma) = self.file.previous(self.start(*id)) {
                     self.at_least(comma.start, level);

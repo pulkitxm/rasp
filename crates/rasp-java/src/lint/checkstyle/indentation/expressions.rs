@@ -102,8 +102,18 @@ impl Checker<'_, '_> {
         merged(skip)
     }
 
-    pub fn starts_plainly(&self, expr: Id) -> bool {
-        !is_skipped(&self.handled(expr), self.start(expr))
+    pub fn operands(&mut self, expr: Id, level: i32) {
+        let start = self.start(expr);
+        let first = self.handled(expr).first().copied();
+        let sign = first
+            .filter(|(from, _)| *from == start)
+            .and_then(|(_, to)| self.file.next(to))
+            .filter(|token| token.start < self.end(expr))
+            .map(|token| token.start);
+        if let Some(sign) = sign {
+            self.at_least(sign, level);
+        }
+        self.nominal_except(Some(start), sign, expr, level + WRAP);
     }
 
     pub fn nominal(&mut self, expr: Id, level: i32) {
@@ -111,6 +121,10 @@ impl Checker<'_, '_> {
     }
 
     pub fn nominal_after(&mut self, owner: Option<u32>, expr: Id, level: i32) {
+        self.nominal_except(owner, None, expr, level);
+    }
+
+    fn nominal_except(&mut self, owner: Option<u32>, sign: Option<u32>, expr: Id, level: i32) {
         let start = self.start(expr);
         let end = self.end(expr);
         let skip = self.handled(expr);
@@ -129,7 +143,7 @@ impl Checker<'_, '_> {
                 if matches!(self.file.data(*value), Data::MemberReference { .. })
         );
         for token in self.first_tokens(start, end) {
-            if !is_skipped(&skip, token.start) {
+            if !is_skipped(&skip, token.start) && Some(token.start) != sign {
                 let is_new = !is_assigned && self.is_reference_to_new(&token);
                 let back = i32::from(is_new) * WRAP;
                 self.at_least(token.start, level - back);
@@ -228,12 +242,18 @@ impl Checker<'_, '_> {
         let (second, rooted) = receiver.map_or((None, None), |id| self.chain(select, id));
         let direct = rooted.is_some() && rooted == receiver;
         let base = self.line_column(start);
-        let levels =
-            &if rooted.is_some() || self.is_constructor_call(select) || !self.is_first(start) {
-                Levels::one(base)
-            } else {
-                levels.clone()
-            };
+        let open = self
+            .file
+            .next(self.end(select))
+            .map_or(close, |token| token.start);
+        let is_constructor = self.is_constructor_call(select);
+        let is_split = self.is_first(open);
+        let moves = rooted.is_some() || is_constructor && !is_split || !self.is_first(start);
+        let levels = &if moves {
+            Levels::one(base)
+        } else {
+            levels.clone()
+        };
         let dot = self.call_dot(select);
         let moved = second.is_some_and(|select| {
             [
@@ -257,13 +277,19 @@ impl Checker<'_, '_> {
                 self.at_least(token.start, own.min());
             }
         }
-        let open = self
-            .file
-            .next(self.end(select))
-            .map_or(close, |token| token.start);
-        self.exact_first(open, &own);
-        let is_split = self.is_first(open) && !self.is_constructor_call(select);
-        if self.line(open) == self.line(close) && !is_split {
+        let is_qualified = receiver.is_some()
+            && self.file.previous(self.end(select)).map(|token| token.kind)
+                == Some(TokenKind::Keyword(Keyword::Super));
+        if is_qualified {
+            self.at_least(open, base + WRAP);
+        } else {
+            self.exact_first(open, &own);
+        }
+        let is_split = is_split && !is_constructor;
+        if is_split {
+            self.at_least(open, levels.min() + WRAP);
+        }
+        if self.line(open) == self.line(close) {
             return;
         }
         if args.is_empty() {
@@ -277,6 +303,13 @@ impl Checker<'_, '_> {
             } else {
                 self.nominal(*arg, own.min() + STEP);
             }
+        }
+        if is_constructor || is_qualified {
+            self.at_least(close, base);
+        }
+        if is_qualified {
+            self.exact_first(close, &own.with(self.column(dot)));
+            return;
         }
         let allowed = match receiver.and_then(|id| self.last_call(id)) {
             Some(before) => own.with(self.line_column(before)),
@@ -613,7 +646,9 @@ impl Checker<'_, '_> {
             return;
         };
         let line = self.line_column(if ty.is_some() { start } else { open });
-        let levels = if ty.is_some() || !self.is_first(open) {
+        let is_moved =
+            self.is_first(open) || self.is_in_annotation(id) && self.follows_first_sign(open);
+        let levels = if ty.is_some() || !is_moved {
             Levels::one(line)
         } else {
             Levels::one(parent.lambda.min() - WRAP)
@@ -626,6 +661,13 @@ impl Checker<'_, '_> {
         let index = comments.partition_point(|comment| comment.start < open);
         let comment = comments.get(index).map(|comment| comment.start);
         item.map(|item| comment.map_or(item, |comment| comment.min(item)))
+    }
+
+    fn follows_first_sign(&self, open: u32) -> bool {
+        self.file.previous(open).is_some_and(|token| {
+            matches!(token.kind, TokenKind::LeftParen | TokenKind::Assign)
+                && self.is_first(token.start)
+        })
     }
 
     fn is_in_annotation(&self, id: Id) -> bool {

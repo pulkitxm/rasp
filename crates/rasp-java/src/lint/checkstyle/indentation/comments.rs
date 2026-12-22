@@ -42,6 +42,7 @@ struct Ends<'a, 's> {
     annotation_arrays: HashMap<u32, bool>,
     inner_arrays: HashSet<u32>,
     goes_on: HashSet<u32>,
+    nested_arrays: HashSet<u32>,
     arguments: HashMap<u32, u32>,
     free: HashSet<u32>,
 }
@@ -54,6 +55,7 @@ impl<'a, 's> Ends<'a, 's> {
         let mut labels = HashSet::new();
         let mut annotation_arrays = HashMap::new();
         let mut goes_on = HashSet::new();
+        let mut nested_arrays = HashSet::new();
         let mut free = HashSet::new();
         for (id, node) in file.nodes() {
             if let Data::Block { statements, .. } | Data::Case { statements, .. } = &node.data {
@@ -110,6 +112,14 @@ impl<'a, 's> Ends<'a, 's> {
                     }
                     let close = file.previous(file.ast[*body].end);
                     goes_on.extend(close.map(|close| close.start));
+                    continue;
+                }
+                Data::NewArray { ty: None, .. }
+                    if file
+                        .parent(id)
+                        .is_some_and(|id| matches!(file.data(id), Data::NewArray { .. })) =>
+                {
+                    nested_arrays.insert(node.start);
                     continue;
                 }
                 Data::NewArray { ty: None, .. } => {
@@ -178,6 +188,7 @@ impl<'a, 's> Ends<'a, 's> {
             annotation_arrays,
             inner_arrays,
             goes_on,
+            nested_arrays,
             arguments,
             free,
         }
@@ -227,20 +238,46 @@ impl<'a, 's> Ends<'a, 's> {
         let before = file.previous(comment);
         let end = before.map_or(0, |token| token.end);
         let open = self.braces.get(&brace.start).copied().unwrap_or_default();
+        let is_near = file.line_index(end) + 1 == file.line_index(comment);
+        let is_on_line_of_open =
+            before.is_none_or(|token| file.line_index(token.start) == file.line_index(open));
+        let follows_comma = before.is_some_and(|token| token.kind == TokenKind::Comma);
         let goes_on = file
             .next(brace.end)
             .is_some_and(|token| file.line_index(token.start) == file.line_index(brace.start));
         if let Some(is_named) = self.annotation_arrays.get(&open) {
-            let is_on_line_of_outer =
-                before.is_some_and(|token| file.line_index(token.start) == file.line_index(open));
-            if is_on_line_of_outer && self.inner_arrays.contains(&open) {
-                return column >= line || file.line_index(end) + 1 != file.line_index(comment);
+            if is_on_line_of_open && self.inner_arrays.contains(&open) {
+                return column >= line || !is_near;
             }
             let next = file.next(brace.end).map(|token| token.kind);
             let goes_on = goes_on && !is_named && next == Some(TokenKind::RightParen);
-            return goes_on && column == line || self.follows_end(comment, end, column);
+            return goes_on && column == line
+                || !follows_comma && !is_near
+                || column == line_column(file, end);
         }
-        if before.is_none_or(|token| file.line_index(token.start) == file.line_index(open)) {
+        let constant = last.filter(|id| match file.data(*id) {
+            Data::Variable(variable) => variable.enum_constant,
+            _ => false,
+        });
+        let ends_constants =
+            constant.is_some() && before.is_some_and(|token| token.kind == TokenKind::Semicolon);
+        let separator = if ends_constants { before } else { None };
+        let separator = separator.and_then(|token| file.previous(token.start));
+        let follows_comma =
+            follows_comma || separator.is_some_and(|token| token.kind == TokenKind::Comma);
+        let is_far_constant = constant.is_some() && is_on_line_of_open && !ends_constants;
+        if (follows_comma || is_far_constant) && !is_near {
+            return column == line_column(file, end);
+        }
+        if let Some(constant) = constant.filter(|_| ends_constants && !follows_comma)
+            && !(is_on_line_of_open && is_near)
+        {
+            return column == line_column(file, file.ast[constant].start);
+        }
+        if is_near && before.is_some_and(|token| self.ends_list_on_line(token, constant)) {
+            return column >= line;
+        }
+        if is_on_line_of_open {
             if let Some(switch) = self.switches.get(&open) {
                 if file.line_index(*switch) + 1 == file.line_index(comment) {
                     return self.is_below(comment, column);
@@ -262,7 +299,8 @@ impl<'a, 's> Ends<'a, 's> {
                     }
             });
             if !ends_with_type {
-                return column >= line;
+                let is_empty = before.is_none_or(|token| token.start == open);
+                return column >= line || last.is_none() && !is_near && !is_empty;
             }
         }
         if let Some(Data::Case {
@@ -275,6 +313,22 @@ impl<'a, 's> Ends<'a, 's> {
         }
         let goes_on = goes_on && self.goes_on.contains(&brace.start);
         goes_on && column == line || self.follows_statement(comment, last, line, column)
+    }
+
+    fn ends_list_on_line(&self, before: Token, constant: Option<Id>) -> bool {
+        let file = self.file;
+        let mut token = Some(before);
+        while let Some(TokenKind::Comma | TokenKind::Semicolon) = token.map(|token| token.kind) {
+            token = token.and_then(|token| file.previous(token.start));
+        }
+        let Some(open) = token.and_then(|token| self.braces.get(&token.start)) else {
+            return false;
+        };
+        file.line_index(*open) == file.line_index(before.start)
+            && match constant {
+                Some(_) => file.is_first_on_line(*open),
+                None => self.nested_arrays.contains(open),
+            }
     }
 
     fn is_annotation_element(&self, id: Id) -> bool {
@@ -324,11 +378,39 @@ impl<'a, 's> Ends<'a, 's> {
             Data::ExpressionStatement { expr } => mark(file, *expr),
             _ => file.ast[*id].start,
         });
-        if file.line_index(first) == file.line_index(end) {
+        let is_led_by_comment = !matches!(
+            group.first().map(|id| file.data(*id)),
+            Some(
+                Data::ExpressionStatement { .. }
+                    | Data::Variable(_)
+                    | Data::Labeled { .. }
+                    | Data::Class(_)
+            )
+        );
+        let above = if is_led_by_comment {
+            self.comment_lines_above(first)
+        } else {
+            0
+        };
+        if file.line_index(first) + above == file.line_index(end) {
             column >= line || file.line_index(end) + 1 != file.line_index(comment)
         } else {
             self.follows_end(comment, end, column)
         }
+    }
+
+    fn comment_lines_above(&self, at: u32) -> usize {
+        let file = self.file;
+        let after = file.previous(at).map_or(0, |token| token.end);
+        let comments = &file.lexed.comments;
+        let from = comments.partition_point(|comment| comment.start < after);
+        comments
+            .iter()
+            .skip(from)
+            .take_while(|comment| comment.start < at)
+            .filter(|comment| file.is_first_on_line(comment.start))
+            .map(|comment| file.line_index(comment.end - 1) - file.line_index(comment.start) + 1)
+            .sum()
     }
 
     fn first_comment(&self, comment: u32, after: u32) -> Option<u32> {

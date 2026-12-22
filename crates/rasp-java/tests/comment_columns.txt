@@ -2514,7 +2514,7 @@ class T {
 class T {
   void m() {
     do {
-      
+
 @@// x
     } while (a);
   }
@@ -2523,7 +2523,7 @@ class T {
 class T {
   void m() {
     do {
-      
+
 @@// x
     }
     while (a);
@@ -3546,15 +3546,6 @@ class T {
    } return;
   }
 }
-# 6
-class T {
-  int m() {
-    switch (a) { case 1: b();
-      // y
-@@// x
-    }
-  }
-}
 # 2
 class T {
   int m() {
@@ -3612,15 +3603,6 @@ class T {
     }
   }
 }
-# 6
-class T {
-  int m() {
-    switch (a) { case 1:
-      // y
-@@// x
-    }
-  }
-}
 # 2
 class T {
   int m() {
@@ -3673,15 +3655,6 @@ class T {
   int m() {
     switch (a) { case 1:
 
-      // y
-@@// x
-    }
-  }
-}
-# 6
-class T {
-  int m() {
-    switch (a) {
       // y
 @@// x
     }
@@ -4073,14 +4046,6 @@ class T {
 # 4 5 6 7 8 9 10 11
 class T {
   int m() {
-    class Q { @A({1, 2
-@@// x
-    }) int z; }
-  }
-}
-# 4 5 6 7 8 9 10 11
-class T {
-  int m() {
     class Q { @A({1
 @@// x
     }) int z; }
@@ -4299,5 +4264,3324 @@ class T {
     class Q { int a = 1; @A({1, 2
 @@// x
   }) int b; }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        return a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        c();
+        // y
+        return a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+        return a;
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        return a;
+@@// x
+      case 2:
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        return a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        c();
+        // y
+        return a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        return a;
+@@// x
+      case 2:
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        b();
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        c();
+        // y
+        b();
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+        b();
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        b();
+@@// x
+      case 2:
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        b();
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        c();
+        // y
+        b();
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        b();
+@@// x
+      case 2:
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        throw a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        c();
+        // y
+        throw a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+        throw a;
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        throw a;
+@@// x
+      case 2:
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        throw a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        c();
+        // y
+        throw a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        throw a;
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        throw a;
+@@// x
+      case 2:
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        break;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        c();
+        // y
+        break;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+        break;
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        break;
+@@// x
+      case 2:
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        break;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        c();
+        // y
+        break;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        break;
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        break;
+@@// x
+      case 2:
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        b(
+          c);
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      default:
+        c();
+        // y
+        b(
+          c);
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      default:
+        b(
+          c);
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        b(
+          c);
+@@// x
+      case 2:
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        b(
+          c);
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        c();
+        // y
+        b(
+          c);
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b(
+          c);
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        b(
+          c);
+@@// x
+      case 2:
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        c();
+        // y
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        if (a) {
+        }
+@@// x
+      case 2:
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        c();
+        // y
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        if (a) {
+        }
+@@// x
+      case 2:
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        int c;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        c();
+        // y
+        int c;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+        int c;
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      default:
+        // y
+        int c;
+@@// x
+      case 2:
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        int c;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        c();
+        // y
+        int c;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        int c;
+@@// x
+    }
+  }
+}
+# 6 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        int c;
+@@// x
+      case 2:
+    }
+  }
+}
+# 4
+class T {
+  int[] a = new int[] {
+    1,
+    2
+@@// x
+  };
+}
+# 4
+class T {
+  int[] a = new int[] {
+    1,
+    2,
+@@// x
+  };
+}
+# 4
+class T {
+  int[] a = new int[] {
+    1, 2,
+@@// x
+  };
+}
+# 4
+class T {
+  int[] a = {
+    1, 2,
+@@// x
+  };
+}
+# 4
+class T {
+  int[] a = new int[] {
+    b(),
+    c(),
+@@// x
+  };
+}
+# 4
+class T {
+  int[] a = {
+    b(),
+    c(),
+@@// x
+  };
+}
+# 2 4
+class T {
+  int[] a = new int[] {
+    1,
+    2
+@@// x
+  // z
+  };
+}
+# 2 4
+class T {
+  int[] a = {
+    1,
+    2
+@@// x
+  // z
+  };
+}
+# none
+class T {
+  int[] a = new int[] {
+    1,
+    2,
+@@// x
+  // z
+  };
+}
+# none
+class T {
+  int[] a = {
+    1,
+    2,
+@@// x
+  // z
+  };
+}
+# none
+class T {
+  int[] a = new int[] {
+    1, 2,
+@@// x
+  // z
+  };
+}
+# none
+class T {
+  int[] a = {
+    1, 2,
+@@// x
+  // z
+  };
+}
+# none
+class T {
+  int[] a = new int[] {
+    b(),
+    c(),
+@@// x
+  // z
+  };
+}
+# none
+class T {
+  int[] a = {
+    b(),
+    c(),
+@@// x
+  // z
+  };
+}
+# 4
+class T {
+  int[] a = new int[] {
+    1,
+    2
+@@// x
+    // z
+  };
+}
+# 4
+class T {
+  int[] a = {
+    1,
+    2
+@@// x
+    // z
+  };
+}
+# 4
+class T {
+  int[] a = new int[] {
+    1,
+    2,
+@@// x
+    // z
+  };
+}
+# 4
+class T {
+  int[] a = {
+    1,
+    2,
+@@// x
+    // z
+  };
+}
+# 4
+class T {
+  int[] a = new int[] {
+    1, 2,
+@@// x
+    // z
+  };
+}
+# 4
+class T {
+  int[] a = {
+    1, 2,
+@@// x
+    // z
+  };
+}
+# 4
+class T {
+  int[] a = new int[] {
+    b(),
+    c(),
+@@// x
+    // z
+  };
+}
+# 4
+class T {
+  int[] a = {
+    b(),
+    c(),
+@@// x
+    // z
+  };
+}
+# 4 6
+class T {
+  int[] a = new int[] {
+    1,
+    2
+@@// x
+      // z
+  };
+}
+# 4 6
+class T {
+  int[] a = {
+    1,
+    2
+@@// x
+      // z
+  };
+}
+# none
+class T {
+  int[] a = new int[] {
+    1,
+    2,
+@@// x
+      // z
+  };
+}
+# none
+class T {
+  int[] a = {
+    1,
+    2,
+@@// x
+      // z
+  };
+}
+# none
+class T {
+  int[] a = new int[] {
+    1, 2,
+@@// x
+      // z
+  };
+}
+# none
+class T {
+  int[] a = {
+    1, 2,
+@@// x
+      // z
+  };
+}
+# none
+class T {
+  int[] a = new int[] {
+    b(),
+    c(),
+@@// x
+      // z
+  };
+}
+# none
+class T {
+  int[] a = {
+    b(),
+    c(),
+@@// x
+      // z
+  };
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        return
+         a;
+@@// x
+    }
+  }
+}
+# 9
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return
+         a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        throw
+         a;
+@@// x
+    }
+  }
+}
+# 9
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        throw
+         a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        continue;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        continue;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        a = 1;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        a = 1;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        a
+          = 1;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        a
+          = 1;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        a++;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        a++;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        ++a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        ++a;
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        int c
+          = 1;
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        int c
+          = 1;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        if (a) {
+          b();
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        if (a) {
+          b();
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        if (a)
+          b();
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        if (a)
+          b();
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        if (a) {
+        } else {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        if (a) {
+        } else {
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        for (;;) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        for (;;) {
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        while (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        while (a) {
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        do {
+        } while (a);
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        do {
+        } while (a);
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        try {
+        } finally {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        try {
+        } finally {
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        switch (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        switch (a) {
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        synchronized (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        synchronized (a) {
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        class A {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        class A {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        assert a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        assert a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        assert
+          a;
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        assert
+          a;
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        q:
+          b();
+@@// x
+    }
+  }
+}
+# 10
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        q:
+          b();
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        ;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        ;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        if (a) { }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        if (a) { }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        c();
+        return a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        c();
+        return a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        return a;;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        c();
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        c();
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        if (c) {
+        }
+        return a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        if (c) {
+        }
+        return a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        if (c) {
+        }
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        if (c) {
+        }
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        return a;
+@@// x
+    }
+  }
+}
+# 9
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        return
+         a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        if (a) {
+          b();
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        b();
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+
+
+        return a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+
+
+        return
+         a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+
+
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+
+
+        if (a) {
+          b();
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+
+
+        b();
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y
+        */
+        return a;
+@@// x
+    }
+  }
+}
+# 9
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y
+        */
+        return
+         a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y
+        */
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y
+        */
+        if (a) {
+          b();
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y
+        */
+        b();
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+
+        // y
+        return a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+
+        // y
+        return
+         a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+
+        // y
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+
+        // y
+        if (a) {
+          b();
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+
+        // y
+        b();
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y */
+        return a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y */
+        return
+         a;
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y */
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y */
+        if (a) {
+          b();
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        /* y */
+        b();
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        // y3
+        return a;
+@@// x
+    }
+  }
+}
+# 9
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        // y3
+        return
+         a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        // y3
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        // y3
+        if (a) {
+          b();
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        // y
+        // y2
+        // y3
+        b();
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1: // y
+        return a;
+@@// x
+    }
+  }
+}
+# 9
+class T {
+  void m() {
+    switch (a) {
+      case 1: // y
+        return
+         a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1: // y
+        if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1: /* y */         return a;
+@@// x
+    }
+  }
+}
+# 9
+class T {
+  void m() {
+    switch (a) {
+      case 1: /* y */         return
+         a;
+@@// x
+    }
+  }
+}
+# 8
+class T {
+  void m() {
+    switch (a) {
+      case 1: /* y */         if (a) {
+        }
+@@// x
+    }
+  }
+}
+# 4
+class T {
+  int[] a = {
+    1,
+    2,
+
+@@// x
+  };
+}
+# none
+class T {
+  int[] a = {
+    1,
+    2,
+  // y
+@@// x
+  };
+}
+# none
+class T {
+  int[] a = {
+    1,
+    2,
+@@// x
+   // y
+  };
+}
+# 4
+class T {
+  int[] a = {
+    1,
+    2,
+@@// x
+
+    // y
+  };
+}
+# 3
+class T {
+  int[] a = {
+    1,
+    2
+   // y
+@@// x
+  };
+}
+# 2 4
+class T {
+  @A({
+    1,
+    2,
+@@// x
+  })
+  int b;
+}
+# 2 4
+class T {
+  @A({
+    1,
+    2,
+
+@@// x
+  })
+  int b;
+}
+# 2 4
+class T {
+  @A({
+    1,
+    2,
+  // y
+@@// x
+  })
+  int b;
+}
+# none
+class T {
+  @A({
+    1,
+    2,
+@@// x
+   // y
+  })
+  int b;
+}
+# 2 4
+class T {
+  @A({
+    1,
+    2,
+@@// x
+
+    // y
+  })
+  int b;
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  @A({
+    1,
+    2
+
+@@// x
+  })
+  int b;
+}
+# 3
+class T {
+  @A({
+    1,
+    2
+   // y
+@@// x
+  })
+  int b;
+}
+# 4
+class T {
+  enum E {
+    A,
+    B,
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B,
+
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A,
+    B,
+  // y
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A,
+    B,
+@@// x
+   // y
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B,
+@@// x
+
+    // y
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B
+
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A,
+    B
+   // y
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B,;
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B,;
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B;
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B;
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {1},
+    {2},
+@@// x
+  };
+}
+# 4
+class T {
+  int[][] a = {
+    {1},
+    {2},
+
+@@// x
+  };
+}
+# 4
+class T {
+  int[][] a = {
+    {1},
+    {2},
+  // y
+@@// x
+  };
+}
+# none
+class T {
+  int[][] a = {
+    {1},
+    {2},
+@@// x
+   // y
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {1},
+    {2},
+@@// x
+
+    // y
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {1},
+    {2}
+
+@@// x
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {1},
+    {2}
+   // y
+@@// x
+  };
+}
+# 4
+class T {
+  enum E {
+    A { },
+    B { },
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },
+    B { },
+
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A { },
+    B { },
+  // y
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A { },
+    B { },
+@@// x
+   // y
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },
+    B { },
+@@// x
+
+    // y
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },
+    B { }
+
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A { },
+    B { }
+   // y
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },
+    B { },;
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },
+    B { },;
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },
+    B { };
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },
+    B { };
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B(1),
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B(1),
+
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A,
+    B(1),
+  // y
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A,
+    B(1),
+@@// x
+   // y
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B(1),
+@@// x
+
+    // y
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B(1)
+
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A,
+    B(1)
+   // y
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B(1),;
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B(1),;
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B(1);
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B(1);
+@@// x
+  }
+}
+# 5
+class T {
+  enum E {
+    A(
+     1),
+@@// x
+  }
+}
+# 5
+class T {
+  enum E {
+    A(
+     1),
+
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A(
+     1),
+  // y
+@@// x
+  }
+}
+# none
+class T {
+  enum E {
+    A(
+     1),
+@@// x
+   // y
+  }
+}
+# none
+class T {
+  enum E {
+    A(
+     1),
+@@// x
+
+    // y
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E {
+    A(
+     1)
+
+@@// x
+  }
+}
+# 3
+class T {
+  enum E {
+    A(
+     1)
+   // y
+@@// x
+  }
+}
+# 5
+class T {
+  enum E {
+    A(
+     1),;
+@@// x
+  }
+}
+# 5
+class T {
+  enum E {
+    A(
+     1),;
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(
+     1);
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(
+     1);
+@@// x
+  }
+}
+# 6
+class T {
+  int[] a = {
+    b
+      .c(),
+@@// x
+  };
+}
+# 6
+class T {
+  int[] a = {
+    b
+      .c(),
+
+@@// x
+  };
+}
+# none
+class T {
+  int[] a = {
+    b
+      .c(),
+  // y
+@@// x
+  };
+}
+# none
+class T {
+  int[] a = {
+    b
+      .c(),
+@@// x
+   // y
+  };
+}
+# none
+class T {
+  int[] a = {
+    b
+      .c(),
+@@// x
+
+    // y
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[] a = {
+    b
+      .c()
+
+@@// x
+  };
+}
+# 3
+class T {
+  int[] a = {
+    b
+      .c()
+   // y
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[] a = {1, 2,
+@@// x
+  };
+}
+# 2
+class T {
+  int[] a = {1, 2,
+
+@@// x
+  };
+}
+# 2
+class T {
+  int[] a = {1, 2,
+  // y
+@@// x
+  };
+}
+# none
+class T {
+  int[] a = {1, 2,
+@@// x
+   // y
+  };
+}
+# none
+class T {
+  int[] a = {1, 2,
+@@// x
+
+    // y
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[] a = {1, 2
+
+@@// x
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[] a = {1, 2
+   // y
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {1},
+    {2}
+@@// x
+  };
+}
+# 6
+class T {
+  int[][] a = {
+    {1},
+    {2,
+      3},
+@@// x
+  };
+}
+# 6
+class T {
+  int[][] a = {
+    {1},
+    {2,
+      3},
+
+@@// x
+  };
+}
+# 6
+class T {
+  int[][] a = {
+    {1},
+    {2,
+      3}
+@@// x
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {1},
+    {2,
+      3}
+
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {{1}, {2},
+@@// x
+  };
+}
+# 2
+class T {
+  int[][] a = {{1}, {2},
+
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {{1}, {2}
+@@// x
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {{1}, {2}
+
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[] a = {
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[] a = {
+
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {},
+@@// x
+  };
+}
+# 4
+class T {
+  int[][] a = {
+    {},
+
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {}
+@@// x
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {}
+
+@@// x
+  };
+}
+# 4
+class T {
+  int[][] a = {
+    {
+    },
+@@// x
+  };
+}
+# 4
+class T {
+  int[][] a = {
+    {
+    },
+
+@@// x
+  };
+}
+# 4
+class T {
+  int[][] a = {
+    {
+    }
+@@// x
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {
+    }
+
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {}, {},
+@@// x
+  };
+}
+# 4
+class T {
+  int[][] a = {
+    {}, {},
+
+@@// x
+  };
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {}, {}
+@@// x
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  int[][] a = {
+    {}, {}
+
+@@// x
+  };
+}
+# 4
+class T {
+  Object[] a = {
+    new A() { },
+@@// x
+  };
+}
+# 4
+class T {
+  Object[] a = {
+    new A() { },
+
+@@// x
+  };
+}
+# 4
+class T {
+  Object[] a = {
+    new A() { }
+@@// x
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  Object[] a = {
+    new A() { }
+
+@@// x
+  };
+}
+# 4
+class T {
+  Object[] a = {
+    new int[] {1},
+@@// x
+  };
+}
+# 4
+class T {
+  Object[] a = {
+    new int[] {1},
+
+@@// x
+  };
+}
+# 4
+class T {
+  Object[] a = {
+    new int[] {1}
+@@// x
+  };
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  Object[] a = {
+    new int[] {1}
+
+@@// x
+  };
+}
+# 4
+class T {
+  enum E {
+    A,
+    B
+@@// x
+  }
+}
+# 5
+class T {
+  enum E {
+    A(
+     1)
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(1),
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(1),
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(1)
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(1)
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(1);
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(1);
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(1),;
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A(1),;
+
+@@// x
+  }
+}
+# 6
+class T {
+  enum E {
+    A,
+    B {
+      },
+@@// x
+  }
+}
+# 6
+class T {
+  enum E {
+    A,
+    B {
+      },
+
+@@// x
+  }
+}
+# 6
+class T {
+  enum E {
+    A,
+    B {
+      }
+@@// x
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E {
+    A,
+    B {
+      }
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B {
+      };
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A,
+    B {
+      };
+
+@@// x
+  }
+}
+# 6
+class T {
+  enum E {
+    A,
+    B {
+      },;
+@@// x
+  }
+}
+# 6
+class T {
+  enum E {
+    A,
+    B {
+      },;
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { }
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { }
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { };
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { };
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },;
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A { },;
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E { A,
+@@// x
+  }
+}
+# 2
+class T {
+  enum E { A,
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E { A
+@@// x
+  }
+}
+# 2
+class T {
+  enum E { A
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E { A;
+@@// x
+  }
+}
+# 2
+class T {
+  enum E { A;
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E { A,;
+@@// x
+  }
+}
+# 2
+class T {
+  enum E { A,;
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E { A { },
+@@// x
+  }
+}
+# 2
+class T {
+  enum E { A { },
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E { A { }
+@@// x
+  }
+}
+# 2
+class T {
+  enum E { A { }
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E { A { };
+@@// x
+  }
+}
+# 2
+class T {
+  enum E { A { };
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E { A { },;
+@@// x
+  }
+}
+# 2
+class T {
+  enum E { A { },;
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E {
+    A
+      { },
+@@// x
+  }
+}
+# 6
+class T {
+  enum E {
+    A
+      { },
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E {
+    A
+      { }
+@@// x
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E {
+    A
+      { }
+
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A
+      { };
+@@// x
+  }
+}
+# 4
+class T {
+  enum E {
+    A
+      { };
+
+@@// x
+  }
+}
+# 2 3 4 5 6 7 8 9 10 11
+class T {
+  enum E {
+    A
+      { },;
+@@// x
+  }
+}
+# 6
+class T {
+  enum E {
+    A
+      { },;
+
+@@// x
   }
 }

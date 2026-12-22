@@ -38,3 +38,15 @@ fn wrapped_tokens_in_every_column() {
     let cases = include_str!("token_columns.txt");
     compare("Indentation", cases, 10);
 }
+
+#[test]
+fn wrapped_operators() {
+    let cases = include_str!("operator_columns.txt");
+    compare("OperatorWrapNL", cases, 2);
+}
+
+#[test]
+fn wrapped_type_arguments() {
+    let cases = include_str!("generic_columns.txt");
+    compare("GenericWhitespace", cases, 5);
+}

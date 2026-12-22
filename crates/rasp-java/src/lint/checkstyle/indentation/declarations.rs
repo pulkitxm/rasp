@@ -132,7 +132,11 @@ impl Checker<'_, '_> {
         kept[..first].fill(false);
         let mut head = first;
         let mut group = None;
-        for id in annotations {
+        let follows_type_parameters = |id: &Id| {
+            let before = self.file.previous(self.start(*id));
+            before.is_some_and(|token| self.file.token_text(token) == ">")
+        };
+        for id in annotations.iter().filter(|id| !follows_type_parameters(id)) {
             let from = group.unwrap_or(self.start(*id));
             let end = self.annotation_end(*id);
             let next = self.next_token(end);
@@ -386,8 +390,9 @@ impl Checker<'_, '_> {
                 TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
             ) || (class.kind == ClassKind::Record && token.kind == TokenKind::Identifier)
         });
-        if bare {
-            keyword.map_or(start, |token| self.next_token(token.end))
+        let name = keyword.map_or(start, |token| self.next_token(token.end));
+        if bare && self.line(name) == self.line(start) {
+            name
         } else {
             start
         }
