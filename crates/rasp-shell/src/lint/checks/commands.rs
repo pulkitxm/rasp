@@ -276,6 +276,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 super::known::check(lint, &cmd);
                 super::pipes::from_string(lint, &cmd);
                 super::files::check(lint, &cmd);
+                super::calls::check(lint, &cmd);
             }
             Node::Command(Command::Binary(_)) => {
                 super::pipes::check(lint, id, pipefail.then_some(exits));

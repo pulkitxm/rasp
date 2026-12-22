@@ -422,3 +422,51 @@ f() { b $?; }; g() { c $?; }
 echo a; f; echo a; g; x; g
 ---
 2320 2:9-2:11 warning
+=== quotes kept as text|case.sh|2090
+#!/bin/bash
+x='a "b"'; c $x "$x" ${x#d} ${#x}; eval $x; c > $x; [ $x ]; export x; y=$x; x=; c $y; for z in $x; do a; done
+x="don't"; c $x; x="a='b"; c $x; x='a\ b'; c $x; x='a\b'; c $x; x='"' c $x; x=('"'); c ${x[@]}
+z='"'; z=$(c $z); c $z; for z in '"'; do c $z; done; z+=1; c $z; printf -v z %s '"'; c $z
+---
+2090 2:14-2:16 warning
+2090 2:22-2:28 warning
+2090 2:49-2:51 warning
+2090 2:55-2:57 warning
+2090 2:68-2:69 warning
+2090 2:83-2:85 warning
+2090 3:30-3:32 warning
+2090 3:46-3:48 warning
+2090 4:14-4:16 warning
+2090 4:44-4:46 warning
+2090 4:88-4:90 warning
+=== output run as a command|case.sh|2091,2092,2269,2024,2029
+#!/bin/bash
+$(a); $(a) b; "$(a)"; x=1 $(a); a | $(b); `a`; x= `a`; $(a)b; eval $(a); ${ a; }
+---
+2091 2:1-2:5 warning
+2091 2:27-2:31 warning
+2091 2:37-2:41 warning
+2092 2:43-2:46 warning
+2092 2:51-2:54 warning
+=== variable set to itself|case.sh|2091,2092,2269,2024,2029
+#!/bin/bash
+x=$x; x="${x}" y=1; x=$x y; export x=$x; x+=$x; x[1]=${x[1]}; x=${x:-a}; x=$y
+---
+2269 2:1-2:2 info
+2269 2:7-2:8 info
+=== redirects without rights|case.sh|2091,2092,2269,2024,2029
+#!/bin/bash
+sudo a > b; sudo a >> b; sudo a &> b; sudo a < b; sudo a 2> b; sudo a > /dev/null; sudo a | tee b > c; doas a > $x; command sudo a > b
+---
+2024 2:8-2:9 warning
+2024 2:20-2:22 warning
+2024 2:34-2:35 warning
+2024 2:46-2:47 info
+2024 2:111-2:112 warning
+=== values expanded before ssh|case.sh|2091,2092,2269,2024,2029
+#!/bin/bash
+ssh a "b $c" > d; ssh a b $c; ssh a "$b" "$c $d"; ssh -p 1 a "b $c"; ssh "a $b"; ssh a 'b $c'; ssh $a "x `b`"; ssh a $"b $c"
+---
+2029 2:10-2:12 info
+2029 2:43-2:45 info
+2029 2:106-2:109 info
