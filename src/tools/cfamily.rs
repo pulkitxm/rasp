@@ -163,6 +163,77 @@ pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, 
     Ok((args, database.is_some()))
 }
 
+fn file_tail(file: &Path, tail: &[String]) -> Vec<String> {
+    let mut args = tail.to_vec();
+    if !tail.is_empty()
+        && let Some(language) = header_language(file)
+    {
+        args.extend(["-x".to_owned(), language.to_owned()]);
+    }
+    args
+}
+
+fn header_language(file: &Path) -> Option<&'static str> {
+    match file.extension()?.to_str()? {
+        "cuh" => Some("cuda"),
+        "inl" if !is_cpp_header(file) => Some("c-header"),
+        "inl" | "ipp" | "h++" => Some("c++-header"),
+        "h" if is_cpp_header(file) => Some("c++-header"),
+        _ => None,
+    }
+}
+
+fn is_cpp_header(file: &Path) -> bool {
+    let has_twin = |extensions: &[&str]| {
+        extensions
+            .iter()
+            .any(|extension| file.with_extension(extension).is_file())
+    };
+    if has_twin(&["c"]) {
+        return false;
+    }
+    has_twin(&["cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx"])
+        || std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static COMMENT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").expect("valid comment pattern")
+});
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r#"^\s*(?:namespace\b|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
+    )
+    .expect("valid C++ pattern")
+});
+
+fn reads_as_cpp(text: &str) -> bool {
+    let code = COMMENT.replace_all(text, " ");
+    let mut conditions = Vec::new();
+    for line in code.lines() {
+        let directive = line
+            .trim_start()
+            .strip_prefix('#')
+            .map_or("", str::trim_start);
+        if directive.starts_with("if") {
+            conditions.push(directive.contains("__cplusplus"));
+        } else if directive.starts_with("endif") {
+            _ = conditions.pop();
+        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
+            return true;
+        }
+    }
+    false
+}
+
 fn sysroot() -> Option<&'static str> {
     static SDK: OnceLock<Option<String>> = OnceLock::new();
     SDK.get_or_init(|| {
@@ -200,7 +271,7 @@ pub(crate) fn lint(
     } else {
         bounded(files.iter().collect(), |file| {
             let rel = crate::engine::relative(root, file);
-            let run = tidy(root, &rel, &base, &tail, &[])?;
+            let run = tidy(root, &rel, &base, &file_tail(file, &tail), &[])?;
             Ok((rel, run))
         })?
     };
@@ -267,12 +338,15 @@ fn lint_cached(
     let mut misses = Vec::new();
     for file in files {
         let rel = crate::engine::relative(root, file);
-        match results.lookup(file, &rel, |cached: &Cached| {
+        let tail = file_tail(file, tail);
+        let key = format!("{rel}\n{}", tail.join(" "));
+        match results.lookup(file, &key, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
         }) {
             Lookup::Hit(cached) => runs.push((rel, Run::found(cached.found))),
             Lookup::Miss(pending) => misses.push((
                 rel,
+                tail,
                 pending.map(|mut pending| {
                     pending.release_bytes();
                     pending
@@ -281,12 +355,12 @@ fn lint_cached(
         }
     }
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
-    let fresh = bounded(misses.iter().collect(), |(rel, _)| {
+    let fresh = bounded(misses.iter().collect(), |(rel, tail, _)| {
         let run = tidy(root, rel, base, tail, &extra)?;
         let watched = watched(&run.stderr, &root.join(rel));
         Ok((run, watched))
     })?;
-    for ((rel, pending), (run, watched)) in misses.into_iter().zip(fresh) {
+    for ((rel, _, pending), (run, watched)) in misses.into_iter().zip(fresh) {
         if run.failure.is_some() {
             runs.push((rel, run));
             continue;
@@ -581,4 +655,55 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         bail!("{}", super::reason(&output));
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{header_language, reads_as_cpp};
+
+    #[test]
+    fn headers_clang_does_not_know_get_a_language() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("vec.hpp"), "").unwrap();
+        for (file, language) in [
+            ("vec.ipp", Some("c++-header")),
+            ("vec.h++", Some("c++-header")),
+            ("vec.cuh", Some("cuda")),
+            ("vec.inl", Some("c++-header")),
+            ("vec.h", Some("c++-header")),
+            ("table.inl", Some("c-header")),
+            ("table.h", None),
+            ("table.hpp", None),
+            ("table.c", None),
+        ] {
+            assert_eq!(
+                header_language(&dir.path().join(Path::new(file))),
+                language,
+                "{file}"
+            );
+        }
+    }
+
+    #[test]
+    fn headers_are_read_as_cpp_only_when_c_cannot_be() {
+        for text in [
+            "namespace demo {\n}\n",
+            "#include <vector>\nint size(void);\n",
+            "template <typename T> T twice(T v);\n",
+            "struct Point {\npublic:\n  int x;\n};\n",
+            "int size(const std::string &s);\n",
+        ] {
+            assert!(reads_as_cpp(text), "{text}");
+        }
+        for text in [
+            "#include <stdint.h>\nint size(void);\n",
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "/*\nclass of service, see std::string\n*/\nint size(void);\n",
+            "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
+        ] {
+            assert!(!reads_as_cpp(text), "{text}");
+        }
+    }
 }
