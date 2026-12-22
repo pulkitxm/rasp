@@ -290,3 +290,8 @@ fn unions_in_a_template_literal_type_are_indented() {
 fn comments_after_commented_union_members_are_indented() {
     matches_prettier("union-member-comment-indent.ts");
 }
+
+#[test]
+fn a_predicate_after_extends_gets_no_parentheses() {
+    matches_prettier("predicate-in-extends.ts");
+}
