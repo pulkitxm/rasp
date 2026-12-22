@@ -336,3 +336,8 @@ fn comment_between_a_superclass_and_the_class_body() {
 fn call_behind_a_line_comment_before_the_operator() {
     matches_prettier("operator-line-comment-call.ts");
 }
+
+#[test]
+fn type_parameters_and_return_type_of_a_last_argument() {
+    matches_prettier("arrow-type-parameters-return.ts");
+}
