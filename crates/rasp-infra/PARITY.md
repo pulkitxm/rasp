@@ -2,12 +2,12 @@
 
 Last update: 2026-12-22
 
-| Part                 | Official tool        | Files compared | Identical                           | Different                                  | Both reject |
-| -------------------- | -------------------- | -------------- | ----------------------------------- | ------------------------------------------ | ----------- |
-| Terraform formatting | terraform fmt 1.17.3 | 16355          | 14585                               | 1262, all proven bugs of the official tool | 508         |
-| Protobuf formatting  | buf format 1.76.0    | 13139          | 13129                               | 8, all proven bugs of the official tool    | 2           |
-| Protobuf lint        | buf lint 1.76.0      | 20016          | see [Protobuf lint](#protobuf-lint) | 171, most of them CEL, with a notice       | 0           |
-| Terraform lint       | tflint 0.66.0        | not started    |                                     |                                            |             |
+| Part                 | Official tool        | Files compared | Identical                             | Different                                  | Both reject    |
+| -------------------- | -------------------- | -------------- | ------------------------------------- | ------------------------------------------ | -------------- |
+| Terraform formatting | terraform fmt 1.17.3 | 16355          | 14585                                 | 1262, all proven bugs of the official tool | 508            |
+| Protobuf formatting  | buf format 1.76.0    | 13139          | 13129                                 | 8, all proven bugs of the official tool    | 2              |
+| Protobuf lint        | buf lint 1.76.0      | 20016          | see [Protobuf lint](#protobuf-lint)   | 171, most of them CEL, with a notice       | 0              |
+| Terraform lint       | tflint 0.66.0        | 19132          | see [Terraform lint](#terraform-lint) | 1, with a cause                            | 15 directories |
 
 Both formatters are wired into `rasp fmt`, and rasp no longer downloads Terraform. It downloads buf only for `buf lint`. `tests/terraform_parity.rs` and `tests/proto_parity.rs` compare the formatters with the official binaries.
 
@@ -149,18 +149,125 @@ These have no notice:
 - The code is a port of buf and protocompile, which are under the Apache License 2.0. Where a rule of `PROTOVALIDATE` checks a pattern, the texts are those of the Go package `regexp/syntax`.
 - Limits: 64 MB for a file, 40 nested directories, 200000 directories, 64 nested levels in option values.
 
+## Terraform lint
+
+The module `tflint` gives the findings of `tflint --recursive` with the bundled ruleset 0.17.0: path, line, column and rule. A syntax error or another error of a module has the rule `error` and is compared by position too. The texts are our own.
+
+| Input                                                                        | Directories | Identical findings | Only tflint | Only rasp |
+| ---------------------------------------------------------------------------- | ----------- | ------------------ | ----------- | --------- |
+| 51 public repositories, no configuration                                     | 10306       | 37075              | 0           | 1         |
+| 52 public repositories, `preset = "all"`                                     | 10506       | 113184             | 0           | 0         |
+| 5 configurations of real repositories, each on a part of the repositories    | 6241        | 24960              | 0           | 0         |
+| 2 own configurations with the options of the rules, on 1992 directories each | 3984        | 24233              | 0           | 0         |
+
+- The repositories are the ones listed below under "Terraform", with Checkmarx/kics at `9ba017f45f58` and GoogleCloudPlatform/cloud-foundation-fabric at `e6005a63339f`. They have 19119 `.tf` and 13 `.tf.json` files. hashicorp/terraform-provider-kubernetes is only in the second row: with no configuration tflint did not finish in 400 seconds. One directory with a file of 1.86 MB is left out of the second row for the same reason.
+- The configurations of the third row come from GoogleCloudPlatform/cluster-toolkit, GoogleCloudPlatform/cloud-foundation-fabric, philips-labs/terraform-aws-github-runner, nozaq/terraform-aws-secure-baseline and Azure/terraform, without the `plugin` blocks of other plugins, which cannot be installed without a download.
+
+| Rule                                | No configuration  | `preset = "all"` |
+| ----------------------------------- | ----------------- | ---------------- |
+| error                               | 893               | 894              |
+| terraform_comment_syntax            | not in the preset | 7990             |
+| terraform_deprecated_index          | 1119              | 1210             |
+| terraform_deprecated_interpolation  | 1103              | 1123             |
+| terraform_deprecated_lookup         | 219               | 219              |
+| terraform_documented_outputs        | not in the preset | 5145             |
+| terraform_documented_variables      | not in the preset | 16395            |
+| terraform_empty_list_equality       | 4                 | 4                |
+| terraform_map_duplicate_keys        | 10                | 10               |
+| terraform_module_pinned_source      | 9                 | 9                |
+| terraform_module_version            | 22                | 22               |
+| terraform_naming_convention         | not in the preset | 9867             |
+| terraform_required_providers        | 5033              | 5242             |
+| terraform_required_version          | 5747              | 5924             |
+| terraform_standard_module_structure | not in the preset | 35602            |
+| terraform_typed_variables           | 16480             | 16532            |
+| terraform_unused_declarations       | 6436              | 6459             |
+| terraform_unused_required_providers | not in the preset | 537              |
+
+`terraform_module_shallow_clone` runs only with its own `rule` block, in tflint too: 13 identical findings with the last row of the first table. `terraform_json_syntax` and `terraform_workspace_remote` find nothing in these files and are compared with own cases only.
+
+### Changed and generated input
+
+| Input                                                                                                                                                            | Cases | Different |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | --------- |
+| Real `.tf` files with deleted, doubled or changed tokens                                                                                                         | 1900  | 0         |
+| Generated and changed `.tf.json` files                                                                                                                           | 401   | 0         |
+| Each of the 20 rules without a block, with `enabled = true` and with `enabled = false`, under every preset of the plugin, with and without `disabled_by_default` | 492   | 0         |
+| Small configurations with a wrong or unusual value                                                                                                               | 111   | 2         |
+| Values from `variables` and `terraform.tfvars` for variables of each type                                                                                        | 135   | 1         |
+| Random modules for the rules, `preset = "all"`                                                                                                                   | 750   | 0         |
+| A variable of one type given to a module variable of another type, 16 types                                                                                      | 256   | 0         |
+| Random expressions in `count`, `for_each` and arguments of modules                                                                                               | 300   | 21        |
+
+All small and generated cases together have 14959 identical positions of errors.
+
+### Differences
+
+| Cause                                                                                                                                                                                                         | Where                                                           | Kind                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------- |
+| The directory has its own `.tflint.hcl`, and tflint stops without a position: a plugin that is not installed, or an option that is no longer valid. For a plugin rasp runs the other rules and gives a notice | 12 directories in 4 repositories                                | no position to compare |
+| tflint stops without a position because of a file with wrong values                                                                                                                                           | 3 directories of bridgecrewio/checkov                           | no position to compare |
+| `module = false` in `config`: tflint stops without a position, rasp reports line 2, column 3                                                                                                                  | 1 finding, `.tflint.hcl` of nozaq/terraform-aws-secure-baseline | no position to compare |
+| Random expressions with several mistakes in one another: rasp misses a second error or puts it elsewhere, such as `count = "x${urlencode(true)}"`, where rasp does not compute `urlencode`                    | 21 of 300 random cases, none in a real file                     | not covered            |
+| `!null` for a variable with a type: the error is one column earlier                                                                                                                                           | 1 own case                                                      | not covered            |
+| `required_version` in a `tflint` block is not checked, because no tflint runs                                                                                                                                 | 1 own case                                                      | on purpose             |
+| Two errors in one configuration: rasp stops at the first                                                                                                                                                      | 1 own case                                                      | on purpose             |
+| JSON: `"source": "${x y}"` in a module is an error in tflint and not in rasp                                                                                                                                  | 1 own case                                                      | not covered            |
+| Wrong text in `variables`, or a missing file in `varfile`: tflint names a file that does not exist, such as `<input-value>`, or none. rasp gives no file, or the name of the missing file                     | own cases                                                       | no position to compare |
+
+### Bugs and surprises of tflint 0.66.0
+
+| Behaviour                                                                                            | Example                                           | rasp                 |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------- |
+| `default_branches` replaces the default list. The documentation says that it is added                | `default_branches = ["dev"]` accepts `?ref=main`  | same as tflint       |
+| The same local value in two files: the finding is in a file that changes from run to run             | `locals { A-b = 1 }` in `a.tf` and `b.tf`         | always the last file |
+| `terraform_deprecated_index` misses an index, or is at another column, in a JSON string with escapes | `"\n${x.y.0}"`                                    | same as tflint       |
+| A raw tab in a JSON file counts as two columns                                                       | any finding after a tab                           | same as tflint       |
+| `output`, `moved` and `import` of a wrong shape in JSON are accepted                                 | `{"output": 1}`                                   | same as tflint       |
+| An override of a `provider` with another `alias` changes the first provider of that name             | `provider "p" { alias = "z" }` in `a_override.tf` | same as tflint       |
+| `terraform.tfvars.json` is not read                                                                  | `{"a": 1}`                                        | same as tflint       |
+| A file of 1.86 MB does not finish in 11 minutes with `preset = "all"`                                | the directory left out above                      | finishes             |
+
+### Speed and size
+
+- The 10306 directories without configuration: 3.3 to 6.1 s for rasp-infra on one thread, which includes reading the expected findings. The runs of tflint for the same directories took 2366 s in total, on a machine with other work.
+- One after the other on a quiet machine: cloudposse/terraform-aws-components 36.8 s for tflint and 0.24 s for rasp-infra, brikis98/terraform-up-and-running-code 7.5 s and 0.03 s, Azure/terraform-azurerm-aks 1.2 s and 0.05 s.
+- Size added to the binary: about 600 kB on top of the formatter, measured on a small program with the release settings of rasp.
+
+### What is covered
+
+- The 20 rules of the ruleset with all their options.
+- `.tflint.hcl` and `.tflint.json`, in the root or in each directory: `config`, `rule` and `plugin "terraform"` with `preset`, `varfile`, `variables`, `call_module_type`, `disabled_by_default` and `ignorable`.
+- `.tf` and `.tf.json` files, override files, `terraform.tfvars` and `*.auto.tfvars`, `tflint-ignore` and `tflint-ignore-file`.
+- Errors: syntax, names, types and values of variables, references that do not exist, modules in local directories with the values of their arguments, `count` and `for_each`.
+- A path that belongs to more than one module, such as a module called from two places, is reported for each module by tflint. rasp prints an equal finding once.
+
+### Not covered
+
+- The rules of other plugins, such as aws, azurerm and google, and of own plugins. A notice names each plugin and each rule that is not run.
+- Modules from a registry or a repository are not loaded, as in tflint without `terraform init`.
+- Functions whose result rasp does not compute, such as `urlencode` or `cidrsubnet`, give an unknown value: an error that depends on the result is not found.
+- `--fix`.
+
+### Choices
+
+- The code is written from the public documentation of tflint and Terraform and from the output of the official binary. No source of them was read.
+- A module that calls itself, or calls nested more than 10 levels, give an error.
+
 ## How to compare
 
 `cargo run --release -p rasp-infra --example compare -- hcl|proto INPUT_DIR EXPECTED_DIR`, where `EXPECTED_DIR` holds the output of the official tool. A file the official tool rejects is missing from `EXPECTED_DIR`.
 
 `cargo run --release -p rasp-infra --example compare_buf_lint -- DIRECTORY...` compares the lint findings. Each directory, or each directory in it, holds a module and a file `want.json` with the output of `buf lint --error-format=json` as one list.
 
+`cargo run --release -p rasp-infra --example compare_tflint -- INPUT_DIR EXPECTED_DIR [CONFIG]` compares the lint findings of each repository in `INPUT_DIR` with a file of the same name in `EXPECTED_DIR`, which holds a list of file, line, column and rule.
+
 The repositories come from the public Go module mirror, which gives the content of a repository at a commit without its nested Go modules and `vendor` directories.
 
 ## Next
 
 1. Use the module `buf` for `buf lint`, then remove the download of buf.
-2. The default rules of tflint, then remove the download of tflint.
+2. Use the module `tflint` for the lint of Terraform files, then remove the download of tflint.
 
 ## Repositories
 

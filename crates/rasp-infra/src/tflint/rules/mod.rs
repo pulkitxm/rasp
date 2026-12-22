@@ -9,6 +9,7 @@ mod versions;
 use super::config::{Config, Level};
 use super::eval::Scope;
 use super::module::Module;
+use super::value::Type;
 use super::{Finding, Severity};
 use crate::text::Span;
 
@@ -199,6 +200,21 @@ pub(super) fn run<'m, 'a>(
     findings
 }
 
+const NAMING: &str = "terraform_naming_convention";
+
 pub(super) fn check(config: &Config) -> Result<(), String> {
-    naming::read(config, "terraform_naming_convention").map(|_| ())
+    let list = Type::List(Box::new(Type::Text));
+    config.check("terraform_module_version", &[("exact", Type::Bool)])?;
+    config.check(
+        "terraform_module_pinned_source",
+        &[("style", Type::Text), ("default_branches", list)],
+    )?;
+    config.check(
+        "terraform_required_providers",
+        &[("source", Type::Bool), ("version", Type::Bool)],
+    )?;
+    if config.is_active(NAMING) {
+        _ = naming::read(config, NAMING)?;
+    }
+    Ok(())
 }

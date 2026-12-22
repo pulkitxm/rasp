@@ -209,9 +209,125 @@ macro_rules! list {
     };
 }
 
+const fn article(kind: &Type) -> &'static str {
+    match kind {
+        Type::Text => "a string",
+        Type::Number => "a number",
+        Type::Bool => "`true` or `false`",
+        Type::List(_) => "a list",
+        _ => "a value that is not `null`",
+    }
+}
+
+pub(super) fn wrong(name: &str, parameter: u8, value: &Value) -> String {
+    if *value == Value::Null {
+        return format!("`{name}` cannot use `null` here");
+    }
+    format!("`{name}` needs {} here", article(&kind(parameter)))
+}
+
+fn unopened(scope: &Scope<'_, '_>, name: &str) -> Option<String> {
+    let path = path(scope, name)?;
+    if !path.exists() {
+        return Some(format!("the file `{name}` does not exist"));
+    }
+    if path.is_dir() {
+        return Some(format!("`{name}` is a directory, not a file"));
+    }
+    std::fs::read(path)
+        .is_err()
+        .then(|| format!("the file `{name}` cannot be read"))
+}
+
+fn untemplated(scope: &Scope<'_, '_>, name: &str, variables: Option<&Value>) -> Option<String> {
+    let content = std::fs::read_to_string(path(scope, name)?).ok()?;
+    let parts = lexer::lex_template(&content, Span::new(0, content.len()))
+        .and_then(|tokens| parser::parse_template(&content, &tokens));
+    let parts = match parts {
+        Ok(parts) => parts,
+        Err(error) => {
+            return Some(format!(
+                "the template `{name}` is not valid: {}",
+                error.message
+            ));
+        }
+    };
+    let mut found = Vec::new();
+    free_parts(&parts, &mut Vec::new(), &mut found);
+    let is_given = |name: &str| match variables {
+        Some(Value::Object(items)) => items.contains_key(name),
+        Some(Value::Unknown(Type::Object(fields))) => fields.contains_key(name),
+        _ => true,
+    };
+    found
+        .iter()
+        .find(|reference| !is_given(reference.root))
+        .map(|reference| {
+            format!(
+                "the template `{name}` uses `{}`, which is not in the given variables",
+                reference.root
+            )
+        })
+}
+
+pub(super) fn reason(scope: &Scope<'_, '_>, name: &str, arguments: &[Value]) -> String {
+    let found = match (name, arguments) {
+        ("templatefile", [Value::Text(file), variables @ ..]) => {
+            unopened(scope, file).or_else(|| untemplated(scope, file, variables.first()))
+        }
+        (_, [Value::Text(file)]) if name.starts_with("file") => unopened(scope, file),
+        ("lookup", [Value::Object(_), key]) => key
+            .text()
+            .map(|key| format!("the map has no key `{key}`, and `lookup` has no default value")),
+        _ => None,
+    };
+    let known = match name {
+        "templatefile" => "the second argument of `templatefile` must be a map of variables",
+        "coalesce" => "every argument of `coalesce` is `null` or an empty string",
+        "coalescelist" => "every argument of `coalescelist` is an empty list",
+        "concat" => "every argument of `concat` must be a list",
+        "setintersection" | "setproduct" | "setunion" => {
+            "every argument of this function must be a set or a list"
+        }
+        "contains" => "the first argument of `contains` must be a list",
+        "element" => "`element` needs a list that is not empty",
+        "flatten" => "`flatten` needs a list",
+        "join" => "`join` needs lists of strings",
+        "jsondecode" => "the text is not valid JSON",
+        "keys" | "values" => "this function needs a map or an object",
+        "length" => "`length` needs a list, a map or a string",
+        "lookup" => "the first argument of `lookup` must be a map",
+        "merge" => "every argument of `merge` must be a map or an object",
+        "one" => "`one` needs a list with no more than one item",
+        "regex" => "the pattern does not match the text",
+        "reverse" => "`reverse` needs a list",
+        "slice" => "the end index is larger than the length of the list",
+        "sum" => "`sum` needs a list of numbers that is not empty",
+        "tobool" | "tolist" | "tomap" | "tonumber" | "toset" | "tostring" => {
+            "this value cannot be changed to that type"
+        }
+        "zipmap" => "the two lists of `zipmap` must have the same length",
+        _ => "this function cannot use these arguments",
+    };
+    found.unwrap_or_else(|| known.to_owned())
+}
+
 pub(super) fn call(scope: &Scope<'_, '_>, name: &str, arguments: &[Value]) -> Outcome {
     if let ("templatefile", [Value::Text(name), variables]) = (name, arguments) {
         return template(scope, name, variables);
+    }
+    if matches!(
+        name,
+        "concat" | "setproduct" | "setunion" | "setintersection"
+    ) {
+        for (at, argument) in arguments.iter().enumerate() {
+            match argument {
+                Value::List(_) => {}
+                Value::Unknown(Type::Any) => return Ok(None),
+                Value::Unknown(kind) if kind.items().is_some() => {}
+                _ => return Err(Failure::Argument(at)),
+            }
+        }
     }
     let shape = |value: &Value| !matches!(value, Value::Unknown(_));
     if !arguments.iter().all(shape) {

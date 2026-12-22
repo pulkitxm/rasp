@@ -93,7 +93,7 @@ impl Type {
         matches!(self, Self::Bool | Self::Number | Self::Text)
     }
 
-    fn items(&self) -> Option<Vec<&Self>> {
+    pub(super) fn items(&self) -> Option<Vec<&Self>> {
         match self {
             Self::List(inner) | Self::Set(inner) => Some(vec![&**inner]),
             Self::Tuple(kinds) => Some(kinds.iter().collect()),
@@ -197,9 +197,26 @@ pub(super) struct Mismatch;
 
 fn reaches(from: &Type, kind: &Type) -> bool {
     match (from, kind) {
-        (Type::Bool, Type::Number) | (Type::Number, Type::Bool) => false,
+        (Type::Bool, Type::Number)
+        | (Type::Number, Type::Bool)
+        | (Type::List(_) | Type::Set(_), Type::Tuple(_)) => false,
         (Type::List(from) | Type::Set(from), Type::List(kind) | Type::Set(kind))
         | (Type::Map(from), Type::Map(kind)) => reaches(from, kind),
+        (Type::Tuple(from), Type::List(kind) | Type::Set(kind)) => {
+            from.iter().all(|from| reaches(from, kind))
+        }
+        (Type::Object(from), Type::Object(kind)) => {
+            kind.iter().all(|(name, field)| match from.get(name) {
+                Some(found) => reaches(&found.kind, &field.kind),
+                None => field.default.is_some(),
+            })
+        }
+        (Type::Object(from), Type::Map(kind)) => {
+            from.values().all(|field| reaches(&field.kind, kind))
+        }
+        (Type::Map(from), Type::Object(kind)) => {
+            kind.values().all(|field| reaches(from, &field.kind))
+        }
         _ => unify(from, kind).is_some(),
     }
 }

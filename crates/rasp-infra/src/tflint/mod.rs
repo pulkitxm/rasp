@@ -143,7 +143,12 @@ fn note(config: &Config, notices: &mut Vec<String>) {
 }
 
 fn inspect(root: &Path, dir: &Path, config: &Config) -> Vec<Finding> {
-    check(root, dir, config).unwrap_or_else(|errors| errors)
+    let mut findings = check(root, dir, config).unwrap_or_else(|errors| errors);
+    findings.sort_by(|a, b| {
+        (&a.path, a.line, a.column, a.rule).cmp(&(&b.path, b.line, b.column, b.rule))
+    });
+    findings.dedup();
+    findings
 }
 
 fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<Finding>> {
@@ -162,7 +167,7 @@ fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<F
     };
     fail(module.check())?;
     let annotations = module::annotations(&files)?;
-    let given = module::given(root, dir, config)?;
+    let given = module::given(root, dir, config, &module)?;
     let scope = module.scope(&given, root.join(dir), ".".to_owned());
     let mut calls = Calls {
         root,
@@ -179,9 +184,5 @@ fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<F
                 file.source.path == finding.path && annotations.ignores(finding)
             })
     });
-    findings.sort_by(|a, b| {
-        (&a.path, a.line, a.column, a.rule).cmp(&(&b.path, b.line, b.column, b.rule))
-    });
-    findings.dedup();
     Ok(findings)
 }
