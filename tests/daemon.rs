@@ -350,6 +350,22 @@ fn paths_with_spaces_symlinks_and_nested_folders_are_right() {
 }
 
 #[test]
+fn a_linked_manifest_that_loses_its_target_is_seen() {
+    let project = Project::new();
+    let target = project.home.path().join("manifest.json");
+    std::fs::write(&target, "{}\n").unwrap();
+    std::os::unix::fs::symlink(&target, project.path("package.json")).unwrap();
+    project.write("yarn.lock", "");
+    project.write("package-lock.json", "{}\n");
+    project.warm_up(&["check"]);
+    let run = project.assert_served(&["check", "--format", "compact"], "linked");
+    assert!(run.stdout.contains("package.json:1"), "{run:?}");
+    std::fs::remove_file(&target).unwrap();
+    let run = project.assert_right(&["check", "--format", "compact"], "dangling");
+    assert!(!run.stdout.contains("package.json:1"), "{run:?}");
+}
+
+#[test]
 fn an_unreadable_file_is_reported_as_in_a_cold_run() {
     let project = Project::warmed(&["check"]);
     let path = project.path("src/one.ts");
