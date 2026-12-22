@@ -4,6 +4,7 @@ pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
+mod java_rules;
 pub(crate) mod kotlin;
 mod links;
 mod lint_cache;
@@ -421,6 +422,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+        .chain(java_rules::take_notes())
 }
 
 fn reason(output: &Output) -> String {

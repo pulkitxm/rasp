@@ -82,7 +82,7 @@ fn check(
     let name = tree::variable(file, variable).map_or("", |variable| variable.name);
     let runtime = runtime_type(file, variable);
     let kind = allocation(file, variable).or(runtime);
-    let span = tree::name_span(file, variable);
+    let span = tree::declared_span(file, variable);
     if wraps_closed_resource(file, variable) {
         let message = format!(
             "it is recommended to wrap resource '{name}' in try-with-resource declaration directly"
@@ -140,7 +140,12 @@ fn runtime_type(file: &File<'_>, variable: Id) -> Option<Id> {
     if is_known || types.is_inferred(variable) {
         init
     } else {
-        tree::variable(file, variable)?.ty
+        let ty = tree::variable(file, variable)?.ty?;
+        Some(tree::written_type(
+            file,
+            ty,
+            tree::name_span(file, variable).0,
+        ))
     }
 }
 

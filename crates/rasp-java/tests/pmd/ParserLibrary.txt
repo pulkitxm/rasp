@@ -1,0 +1,3 @@
+7 11 7 33 LooseCoupling 3 Avoid using implementation types like 'OrderedHashSet'; use the interface instead
+7 34 7 37 UnusedPrivateField 3 Avoid unused private fields such as 'one'.
+10 12 10 30 CompareObjectsWithEquals 3 Use equals() to compare object references.

@@ -106,8 +106,16 @@ fn null_collection(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>)
         let Data::Return { expr: Some(expr) } = &node.data else {
             continue;
         };
-        let target = tree::lookup(&targets, id).and_then(|target| tree::method(file, target));
-        let Some(ty) = target.and_then(|method| method.return_type) else {
+        let target = tree::lookup(&targets, id);
+        let ty = target.and_then(|target| {
+            let ty = tree::method(file, target)?.return_type?;
+            Some(tree::written_type(
+                file,
+                ty,
+                tree::name_span(file, target).0,
+            ))
+        });
+        let Some(ty) = ty else {
             continue;
         };
         let is_wanted = || is_array(file, ty) || is_collection(file, ty);

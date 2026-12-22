@@ -159,7 +159,7 @@ file, begin and end position and rule; priority and message text were compared a
 
 The largest rules: UnnecessaryFullyQualifiedName 40,371, ControlStatementBraces 38,519,
 TypeParameterNamingConventions 25,919, UnnecessaryModifier 19,692. The 8 rules that never occur have
-cases in `tests/pmd`, 69 files with the findings of the official tool. PMD prints 124 findings twice;
+cases in `tests/pmd`, 74 files with the findings of the official tool. PMD prints 124 findings twice;
 rasp prints each of them once.
 
 ### Files where PMD itself fails
@@ -178,7 +178,7 @@ checks them like any other file, and they are not in the table above. Examples:
 
 Many rules need types, overridden methods or the uses of a variable, so the crate resolves names, types
 and calls the way PMD does. PMD reads classes from the JDK and from its own libraries. The crate holds a
-table with their names and public signatures, `data/classes.bin`, 786 KB, written by `data/Classes.java`.
+table with their names and public signatures, `data/classes.bin`, 800 KB, written by `data/Classes.java`.
 
 Known limits, none of them in the corpus: type annotations are left out of type names in messages, module
 imports are not followed, and a file has a budget of 200,000 steps for type inference (the most a corpus

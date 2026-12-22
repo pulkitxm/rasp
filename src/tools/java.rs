@@ -300,6 +300,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     if super::kotlin::java().is_none() {
         return Ok(Vec::new().into());
     }
+    if let Ok(rules) = std::fs::read_to_string(&config) {
+        let name = crate::engine::relative(root, Path::new(&config));
+        super::java_rules::note(options.engine, &name, &rules);
+    }
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
         .map(|chunk| {
