@@ -118,6 +118,21 @@ struct Location {
     last_column: usize,
 }
 
+fn restore_line_endings(file: &Path, before: Option<&[u8]>) -> Result<()> {
+    let crlf = |bytes: &[u8]| bytes.windows(2).any(|pair| pair == b"\r\n");
+    let Some(before) = before else {
+        return Ok(());
+    };
+    let after = std::fs::read(file)?;
+    if crlf(before) || !crlf(&after) {
+        return Ok(());
+    }
+    if let Ok(text) = String::from_utf8(after) {
+        std::fs::write(file, undo_text_mode(text))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     if !available() {
         return Ok(0);
@@ -134,6 +149,11 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         )?;
         if output.status.code().is_none_or(|code| code > 1) {
             bail!("rubocop --autocorrect failed: {}", super::reason(&output));
+        }
+    }
+    if cfg!(windows) {
+        for (file, old) in files.iter().zip(&before) {
+            restore_line_endings(file, old.as_deref())?;
         }
     }
     Ok(files
