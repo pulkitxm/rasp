@@ -9,7 +9,9 @@ use super::command::leading_text;
 use super::quoted::prefixes_command;
 use super::tool::{Step, steps};
 use super::{Lint, Severity};
-use crate::ast::{ArithmExpr, Assign, Command, Loop, Redirect, TestExpr, Word, WordPart};
+use crate::ast::{
+    ArithmExpr, Assign, Command, DeclClause, Loop, Redirect, TestExpr, Word, WordPart,
+};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -301,6 +303,15 @@ impl<'a> Arrays<'_, '_, 'a> {
     fn builtin(&mut self, id: Id, name: &str, args: &'a [Word]) {
         match name {
             "read" => {
+                for word in expanded_names(args) {
+                    let span = (word.pos().offset() as usize, word.end().offset() as usize);
+                    self.lint.span(
+                        2229,
+                        Severity::Warning,
+                        span,
+                        "This reads into the variable that the value names. Remove the `$` to read into this one.",
+                    );
+                }
                 for (name, array) in read_names(args) {
                     let change = if array { Change::Array } else { Change::Plain };
                     self.later(id, name, change);
@@ -336,16 +347,20 @@ impl<'a> Arrays<'_, '_, 'a> {
 }
 
 fn declares_array(tree: &Tree<'_>, id: Id) -> bool {
-    let Node::Command(Command::Decl(decl)) = tree.node(id) else {
-        return false;
-    };
-    matches!(decl.variant.value.as_str(), "declare" | "typeset")
-        && decl
-            .args
-            .iter()
-            .filter(|arg| arg.naked)
-            .filter_map(|arg| arg.value.as_ref().and_then(plain))
-            .any(|flags| flags.starts_with('-') && flags.contains(['a', 'A']))
+    matches!(
+        tree.node(id),
+        Node::Command(Command::Decl(decl))
+            if matches!(decl.variant.value.as_str(), "declare" | "typeset")
+                && has_letter(decl, &['a', 'A'])
+    )
+}
+
+pub(super) fn has_letter(decl: &DeclClause, letters: &[char]) -> bool {
+    decl.args
+        .iter()
+        .filter(|arg| arg.naked)
+        .filter_map(|arg| arg.value.as_ref().and_then(plain))
+        .any(|flags| flags.starts_with('-') && flags.contains(letters))
 }
 
 fn assigned_names(text: &str) -> Vec<&str> {
@@ -386,6 +401,9 @@ fn options<'a>(args: &'a [Word], plain_flags: &str, valued: &str) -> Option<Opti
     let mut args = args.iter();
     while let Some(word) = args.next() {
         let text = literal(word).unwrap_or_default();
+        if text.is_empty() && leading_text(word).starts_with('-') {
+            return None;
+        }
         if text == "--" {
             found.others.extend(args);
             return Some(found);
@@ -426,6 +444,32 @@ fn read_names(args: &[Word]) -> Vec<(&str, bool)> {
         .iter()
         .rposition(|word| literal(word).is_some_and(|text| text.starts_with('-')));
     targets(args.iter().skip(last.map_or(0, |last| last + 1)))
+}
+
+fn expanded_names(args: &[Word]) -> Vec<&Word> {
+    let Some(options) = options(args, "erEs", "ainNptu") else {
+        return Vec::new();
+    };
+    let array = options
+        .flags
+        .into_iter()
+        .filter(|(flag, _)| *flag == 'a')
+        .filter_map(|(_, value)| value);
+    options
+        .others
+        .into_iter()
+        .chain(array)
+        .filter(|word| {
+            let part = match word.parts.as_slice() {
+                [WordPart::Double(double)] => double.parts.as_slice(),
+                parts => parts,
+            };
+            matches!(
+                part,
+                [WordPart::Param(param)] if param.simple() && param_name(param).is_some_and(is_name)
+            )
+        })
+        .collect()
 }
 
 fn targets<'a>(words: impl IntoIterator<Item = &'a Word>) -> Vec<(&'a str, bool)> {

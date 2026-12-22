@@ -161,7 +161,7 @@ pub(super) fn leading_text(word: &Word) -> String {
     out
 }
 
-fn ansi(text: &str) -> String {
+pub(super) fn ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {

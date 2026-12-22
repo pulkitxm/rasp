@@ -50,7 +50,7 @@ fn exec_target(args: &[Word]) -> Option<usize> {
     (at < args.len()).then_some(at)
 }
 
-fn invoked(args: &[Word]) -> Option<usize> {
+pub(super) fn invoked(args: &[Word]) -> Option<usize> {
     let name = args.first().and_then(literal)?;
     match base(&name) {
         "exec" => exec_target(args),

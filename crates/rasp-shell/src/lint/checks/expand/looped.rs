@@ -93,7 +93,7 @@ const fn expansion(part: &WordPart) -> bool {
     matches!(part, WordPart::Param(_) | WordPart::Cmd(_))
 }
 
-fn several(part: &WordPart) -> bool {
+pub(super) fn several(part: &WordPart) -> bool {
     match part {
         WordPart::Param(_) | WordPart::Cmd(_) => true,
         WordPart::Double(double) if !double.dollar => double.parts.iter().any(|part| {
