@@ -11,7 +11,7 @@ use crate::ast::{
     ForEachPartsWithDeclaration, ForEachPartsWithIdentifier, ForEachPartsWithPattern,
     ForPartsWithDeclarations, ForPartsWithExpression, ForPartsWithPattern, ForStatement,
     FunctionDeclaration, FunctionDeclarationStatement, FunctionExpression, IfStatement, Label,
-    LabelReference, LabeledStatement, NodeId, NodeList, PatternVariableDeclaration,
+    LabelReference, LabeledStatement, Node, NodeId, NodeList, PatternVariableDeclaration,
     PatternVariableDeclarationStatement, RethrowExpression, ReturnStatement, SwitchCase,
     SwitchDefault, SwitchPatternCase, SwitchStatement, TryStatement, VariableDeclaration,
     VariableDeclarationList, VariableDeclarationStatement, WhileStatement, YieldStatement,
@@ -87,7 +87,13 @@ impl Parser {
     }
 
     fn expression_statement(&mut self) -> Result<NodeId> {
+        let start = self.cursor;
         let expression = self.value()?;
+        if let Node::AssignmentExpression(assignment) = self.ast.node(expression)
+            && self.starts_with_dot_shorthand(assignment.left_hand_side)
+        {
+            return self.fail_at(start, "illegal assignment to non-assignable expression");
+        }
         let semicolon = Some(self.semicolon()?);
         Ok(self.add(ExpressionStatement {
             expression,

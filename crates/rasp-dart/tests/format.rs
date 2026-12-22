@@ -51,3 +51,23 @@ fn code_between_the_comments_stays_only_in_the_tall_style() {
         "f() {\n  // dart format off\n  var x = [1, 2];\n  // dart format on\n  var y = 2;\n}\n",
     );
 }
+
+#[test]
+fn spaces_after_the_script_line_go_away_only_in_the_short_style() {
+    let kept = "#!/usr/bin/env dart\n\nint z = 1;\n";
+    formats(SHORT, "#!/usr/bin/env dart  \nint z = 1;\n", kept);
+    let spaced = "#!/usr/bin/env dart  \n\nint z = 1;\n";
+    formats(TALL, "#!/usr/bin/env dart  \nint z = 1;\n", spaced);
+}
+
+#[test]
+fn the_first_language_version_comment_counts() {
+    let call = "f() {\n  call(aaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccc);\n}\n";
+    let run = |head: &str| format(&format!("{head}{call}"), &Options::default()).unwrap();
+    let short = run("// @dart=3.0\n");
+    let tall = run("// @dart=3.9\n");
+    let body = |text: &str| text.split_once("f()").unwrap().1.to_owned();
+    assert_ne!(body(&short), body(&tall));
+    assert_eq!(body(&run("// @dart=3.0\n// @dart=3.9\n")), body(&short));
+    assert_eq!(body(&run("// @dart=3.9\n// @dart=3.0\n")), body(&tall));
+}

@@ -552,6 +552,7 @@ impl Scanner<'_> {
             self.at += 1;
         }
         if self.in_header
+            && self.language_version.is_none()
             && let Some(version) = language_version(&self.source[start..self.at])
         {
             if version > Version::LATEST {

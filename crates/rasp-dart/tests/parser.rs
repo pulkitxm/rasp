@@ -239,7 +239,7 @@ fn the_deepest_code_is_formatted_or_left_alone() {
                     };
                     let shallow = run(10, None);
                     assert!(shallow.is_ok(), "{open} in {version:?}: {shallow:?}");
-                    let deep = run(1190, Some(Duration::from_millis(500)));
+                    let deep = run(3990, Some(Duration::from_millis(500)));
                     assert!(
                         !matches!(deep, Err(Error::Unexpected(_) | Error::Syntax { .. })),
                         "{open} in {version:?}: {deep:?}"
@@ -262,4 +262,56 @@ fn code_is_not_moved_into_a_comment() {
         error.starts_with("the formatted code would be broken"),
         "{error}"
     );
+}
+
+#[test]
+fn a_comparison_before_a_dot_shorthand_is_not_a_type() {
+    accepts(
+        NEWEST,
+        &[
+            "var x = [a < b, .c()];",
+            "var x = (a < b, .c(1));",
+            "f() { g(a < b, .c(1), .d(2)); }",
+            "var x = Row(children: [a < b, .center()]);",
+        ],
+    );
+}
+
+#[test]
+fn members_of_dot_shorthands_can_be_assigned_inside_an_expression() {
+    accepts(
+        NEWEST,
+        &[
+            "var x = .a.b = 1;",
+            "var x = .a()[0] = 1;",
+            "var x = .a[0] += 1;",
+            "var x = .a?.b = 1;",
+            "var x = const .a().b = 1;",
+            "f() { g(.a.b = 1); }",
+            "f() { for (.a.b = 1; ; .a.b = 2) c; }",
+        ],
+    );
+    rejects(
+        NEWEST,
+        &[
+            "var x = .a = 1;",
+            "var x = .a() = 1;",
+            "var x = .a().b() = 1;",
+            "f() { .a.b = 1; }",
+            "f() { .a()[0] = 1; }",
+        ],
+    );
+}
+
+#[test]
+fn long_flat_code_is_not_deep() {
+    with_large_stack(|| {
+        accepts(
+            NEWEST,
+            &[
+                &format!("var x = [{}];", "a < b, ".repeat(2_000)),
+                &format!("var x = {}c;", "a == 0 ? b : ".repeat(600)),
+            ],
+        );
+    });
 }

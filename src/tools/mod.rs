@@ -239,6 +239,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
+    let text = text.trim_start_matches('\u{feff}');
     if formatted.trim().is_empty() && !text.trim().is_empty() {
         bail!("the formatter printed nothing, so the file was left as it is");
     }

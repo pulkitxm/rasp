@@ -1,7 +1,7 @@
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 use crate::ast::{Ast, Entity, Node, NodeId};
-use crate::token::TokenId;
+use crate::token::{TokenId, TokenKind};
 use crate::{Error, Result};
 
 const fn is_ignored(c: char) -> bool {
@@ -71,7 +71,12 @@ fn tree_hash(ast: &Ast) -> u64 {
                 stack.extend(children.drain(..).rev());
             }
             Entity::Token(token) => {
-                let (quote, text) = split_blank_first_line(ast.lexeme(token));
+                let lexeme = if ast.kind(token) == TokenKind::ScriptTag {
+                    ast.lexeme(token).trim_end()
+                } else {
+                    ast.lexeme(token)
+                };
+                let (quote, text) = split_blank_first_line(lexeme);
                 quote.hash(&mut hasher);
                 if text.contains('\r') {
                     text.replace("\r\n", "\n")

@@ -218,6 +218,7 @@ fn read(file: &Path) -> Result<Option<Vec<u8>>, String> {
 
 fn read_packages(file: &Path, content: &[u8]) -> Option<Packages> {
     let base = Url::from_file_path(file).ok()?;
+    let content = content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(content);
     let json: serde_json::Value = serde_json::from_slice(content).ok()?;
     if !matches!(json.get("configVersion")?.as_i64()?, 1..=2) {
         return None;

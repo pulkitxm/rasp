@@ -65,6 +65,7 @@ impl TypeShape {
 pub(super) struct AngleShape {
     pub(super) end: Place,
     pub(super) recovered: bool,
+    pub(super) closed: bool,
     simple: bool,
 }
 
@@ -518,6 +519,7 @@ impl Parser {
                 return self.past_angle(closer).map(|end| AngleShape {
                     end,
                     recovered: false,
+                    closed: true,
                     simple: true,
                 });
             }
@@ -562,6 +564,7 @@ impl Parser {
                 return Some(AngleShape {
                     end,
                     recovered,
+                    closed: true,
                     simple: false,
                 });
             }
@@ -578,9 +581,11 @@ impl Parser {
         } else {
             at
         };
+        let end = self.past_angle(after);
         AngleShape {
-            end: self.past_angle(after).unwrap_or(after),
+            end: end.unwrap_or(after),
             recovered: true,
+            closed: end.is_some(),
             simple: false,
         }
     }

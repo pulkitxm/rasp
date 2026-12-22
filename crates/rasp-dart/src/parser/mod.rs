@@ -26,7 +26,7 @@ use crate::options::Features;
 use crate::token::{Token, TokenId, TokenKind};
 use crate::{Error, Options, Result};
 
-const MOST_NESTING: u32 = 1200;
+const MOST_NESTING: u32 = 4000;
 const MOST_HEIGHT: usize = 4000;
 const STEPS_PER_CHECK: u64 = 1024;
 const MOST_WASTED_PER_TOKEN: u64 = 64;

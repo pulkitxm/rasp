@@ -65,6 +65,11 @@ f() => event
 - Without a `package_config.json`, `dart format` uses the newest style. rasp takes the language version from the SDK constraint in `pubspec.yaml`, which is the version `dart pub get` writes.
 - When `package_config.json` is damaged or does not list the package, `dart format` uses the newest style. rasp takes the version from `pubspec.yaml` and names a damaged file. If `pubspec.yaml` has no SDK constraint, rasp reports the damaged file and leaves the Dart files alone.
 - When a `package:` include in `analysis_options.yaml` cannot be resolved, `dart format` ignores the whole file. rasp keeps its other settings and names the include once. If that package itself sets `page_width` or `trailing_commas`, as `flame_lint` does, the output still changes after `dart pub get`.
+- Code with more than 4,000 levels of nesting is left as it was and reported.
+- `dart format` writes `a as int? ..b()` as `a as int?..b()`, which is a different program. rasp leaves the file as it was and reports it.
+- A `// @dart=` comment with a version newer than 3.14 is reported. `dart format` uses the newest style for it.
+- A folder given as a symbolic link into another package is formatted with the settings of the package that holds the files. `dart format` uses the settings of the package that holds the link.
+- A few programs that no compiler accepts are read differently: a label named `await`, a guard that is a function, `<operator>` as a type parameter, two `!` or `?` in a row after a dot shorthand, and `await` outside an `async` function behind `? [x] :`.
 - When `analysis_options.yaml` is not valid YAML, rasp reports that and leaves the Dart files alone. It does not guess the style.
 
 A byte order mark is handled as in `dart format`: a file that is already formatted keeps it, and a file that changes loses it. `// dart format off` and `// dart format on` work from language version 3.7 on, as in dart_style. Older packages use the short style, where dart_style treats them as ordinary comments.

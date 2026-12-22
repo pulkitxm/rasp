@@ -324,7 +324,7 @@ impl Parser {
         }
     }
 
-    fn starts_with_dot_shorthand(&self, node: NodeId) -> bool {
+    pub(super) fn starts_with_dot_shorthand(&self, node: NodeId) -> bool {
         let mut node = Some(node);
         while let Some(id) = node {
             node = match self.ast.node(id) {
@@ -345,9 +345,6 @@ impl Parser {
 
     fn assignment(&mut self, left_hand_side: NodeId, cascades: bool) -> Result<NodeId> {
         self.check_assignable(left_hand_side, self.cursor)?;
-        if self.starts_with_dot_shorthand(left_hand_side) {
-            return self.fail("illegal assignment to non-assignable expression");
-        }
         let operator = self.bump();
         let right_hand_side = self.any_expression(cascades)?;
         self.check_value(right_hand_side)?;
@@ -719,7 +716,8 @@ impl Parser {
             return false;
         };
         let constructor = self.past(type_arguments.end);
-        self.kind_at(type_arguments.end) == TokenKind::Period
+        type_arguments.closed
+            && self.kind_at(type_arguments.end) == TokenKind::Period
             && self.is_constructor_name(constructor.token)
             && self.kind_at(self.past(constructor)) == TokenKind::OpenParen
     }
