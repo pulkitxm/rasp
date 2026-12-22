@@ -422,15 +422,14 @@ fn is_template(manifest: &Path) -> bool {
     let Ok(text) = crate::engine::read_text(manifest) else {
         return false;
     };
-    match toml::from_str::<toml::Table>(&text) {
-        Ok(table) => table
+    if let Ok(table) = toml::from_str::<toml::Table>(&text) {
+        return table
             .iter()
-            .any(|(key, value)| has_placeholder(key, value, &marked)),
-        Err(_) => text
-            .lines()
-            .filter(|line| !line.trim_start().starts_with('#'))
-            .any(|line| marked(line.split(['"', '\'']).next().unwrap_or(line))),
+            .any(|(key, value)| has_placeholder(key, value, &marked));
     }
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .any(|line| marked(line.split(['"', '\'']).next().unwrap_or(line)))
 }
 
 fn has_placeholder(key: &str, value: &toml::Value, marked: &impl Fn(&str) -> bool) -> bool {
@@ -514,12 +513,12 @@ struct CrateError {
     stops: bool,
 }
 
-type Place = (String, String, [usize; 4], String);
+type FoundKey = (String, String, [usize; 4], String);
 
 #[derive(Default)]
 struct Run {
     found: Vec<Found>,
-    places: HashMap<Place, usize>,
+    known: HashMap<FoundKey, usize>,
     suggestions: Vec<(String, rustfix::Suggestion)>,
     broken: BTreeSet<(String, String)>,
     errors: Vec<CrateError>,
@@ -587,26 +586,24 @@ impl Run {
         coverage
     }
 
-    fn record_error(&mut self, target: &Path, path: &str, message: &Message) {
+    fn record_error(&mut self, target: &Path, place: Option<&Place<'_>>, message: &Message) {
         if message.level != "error" || message.text.starts_with("aborting due to") {
             return;
         }
-        let text = message.primary().map_or_else(
+        let text = place.map_or_else(
             || message.text.clone(),
-            |span| format!("{path}:{}: {}", span.line_start, message.text),
+            |Place { path, span }| format!("{path}:{}: {}", span.line_start, message.text),
         );
         self.errors.push(CrateError {
             target: canonical(target),
-            path: path.to_owned(),
+            path: place.map_or_else(String::new, |place| place.path.clone()),
             text,
             stops: message.stops_the_crate(),
         });
     }
 
-    fn record(&mut self, line: &str, package: String, path: String, message: &Message) {
-        let Some(span) = message.primary() else {
-            return;
-        };
+    fn record(&mut self, line: &str, package: String, place: Place<'_>, message: &Message) {
+        let Place { path, span } = place;
         if message.stops_the_crate() {
             _ = self.broken.insert((package.clone(), path.clone()));
         }
@@ -619,7 +616,7 @@ impl Run {
         } else {
             Severity::Warn
         };
-        let place = (
+        let key = (
             path.clone(),
             rule.clone(),
             [
@@ -631,8 +628,8 @@ impl Run {
             message.text.clone(),
         );
         if let Some(known) = self
-            .places
-            .get(&place)
+            .known
+            .get(&key)
             .and_then(|index| self.found.get_mut(*index))
         {
             if severity == Severity::Error {
@@ -640,7 +637,7 @@ impl Run {
             }
             return;
         }
-        _ = self.places.insert(place, self.found.len());
+        _ = self.known.insert(key, self.found.len());
         if let Ok(Suggested { message }) = serde_json::from_str(line)
             && let Some(suggestion) = rustfix::collect_suggestions(
                 &message,
@@ -754,6 +751,17 @@ struct Span {
     line_end: usize,
     column_start: usize,
     column_end: usize,
+    expansion: Option<Box<Expansion>>,
+}
+
+#[derive(Deserialize)]
+struct Expansion {
+    span: Span,
+}
+
+struct Place<'a> {
+    path: String,
+    span: &'a Span,
 }
 
 fn ignored(root: &Path, path: &Path) -> bool {
@@ -895,6 +903,21 @@ impl<'a> Names<'a> {
         drop(self.known.insert(file.to_owned(), name.clone()));
         name
     }
+
+    fn place<'s>(&mut self, primary: &'s Span) -> Place<'s> {
+        let mut next = Some(primary);
+        while let Some(span) = next {
+            let path = self.relative(&span.file_name);
+            if !Path::new(&path).has_root() {
+                return Place { path, span };
+            }
+            next = span.expansion.as_ref().map(|outer| &outer.span);
+        }
+        Place {
+            path: self.relative(&primary.file_name),
+            span: primary,
+        }
+    }
 }
 
 fn without_dots(path: &Path) -> PathBuf {
@@ -978,13 +1001,13 @@ impl Check<'_> {
                 && let Some(message) = event.message
                 && matches!(message.level.as_str(), "error" | "warning")
             {
-                let path = message
-                    .primary()
-                    .map_or_else(String::new, |span| names.relative(&span.file_name));
+                let place = message.primary().map(|span| names.place(span));
                 if let Some(target) = event.target {
-                    run.record_error(&target.src_path, &path, &message);
+                    run.record_error(&target.src_path, place.as_ref(), &message);
                 }
-                run.record(line, event.package_id, path, &message);
+                if let Some(place) = place {
+                    run.record(line, event.package_id, place, &message);
+                }
             }
         }
         if !output.status.success() {
@@ -1014,8 +1037,7 @@ impl Check<'_> {
             metadata(self.cargo, &manifest, &lock.args(self.online))
                 .ok()
                 .and_then(|workspace| workspace.resolve)
-                .map(|resolve| resolve.nodes)
-                .unwrap_or_default()
+                .map_or_default(|resolve| resolve.nodes)
                 .into_iter()
                 .map(|node| (node.id, node.features))
                 .collect();
@@ -1294,14 +1316,14 @@ fn unchecked(
             continue;
         };
         let holds = |unit: &Unit<'_>| holders.iter().any(|held| std::ptr::eq(*held, unit.target));
-        let off = |target: &&&Target| {
+        let off = |target: &Target| {
             run.unavailable
                 .iter()
                 .any(|(_, root, _)| *root == target.src_path)
         };
         let known = coverage.has(&file)
             || unfinished.iter().any(holds)
-            || holders.iter().find(off).is_some();
+            || holders.iter().any(|target| off(target));
         for unit in unfinished.iter().filter(|unit| !known || holds(unit)) {
             if !coverage.covers(&file, unit.test) && !run.is_explained(unit, wanted) {
                 _ = missed.entry(&unit.package.id).or_insert(*unit);

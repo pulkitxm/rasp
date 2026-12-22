@@ -502,7 +502,7 @@ fn a_whole_chain_of_crates_with_denied_lints_is_checked_and_fixed_in_one_run() {
             APP.replace("app", name)
         )
     };
-    let windows = "\u{feff}pm::make!{}\r\n// h\u{e9}llo \u{1f600}\r\npub fn is_empty(all: &[i32]) -> bool {\r\n    /* \u{1f600} */ return all.len() == 0;\r\n}\r\npub fn last() -> i32 { made() }";
+    let windows = "\u{feff}pm::make!{}\r\n// h\u{e9}llo \u{1f600}\r\npub fn none(all: &[i32]) -> bool {\r\n    /* \u{1f600} */ return all.len() == 0;\r\n}\r\npub fn last() -> i32 { made() }";
     let (_dir, root) = project(&[
         (
             "Cargo.toml",
@@ -527,7 +527,7 @@ fn a_whole_chain_of_crates_with_denied_lints_is_checked_and_fixed_in_one_run() {
         ),
         (
             "app/src/main.rs",
-            "mod deep;\nfn main() {\n    println!(\"{}{}\", ab::is_empty(&[]), deep::one());\n}\n",
+            "mod deep;\nfn main() {\n    println!(\"{}{}\", ab::none(&[]), deep::one());\n}\n",
         ),
         ("app/src/deep/mod.rs", "mod inner;\npub use inner::one;\n"),
         ("app/src/deep/inner.rs", RETURNS),
@@ -563,4 +563,28 @@ fn a_whole_chain_of_crates_with_denied_lints_is_checked_and_fixed_in_one_run() {
     );
     let again = lint(&root, &["--fix", "."]);
     assert_eq!(again.code, Some(0), "{}", again.shown());
+}
+
+#[test]
+fn a_finding_inside_a_macro_of_the_standard_library_is_reported_where_it_is_used() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        (
+            "src/lib.rs",
+            "pub fn one(all: bool) {\n    let _number = if all {\n        1\n    } else {\n        let number: i32 = panic!(\"no\");\n        number\n    };\n}\n",
+        ),
+    ]);
+    let all = lint(&root, &["."]);
+    assert!(
+        all.found.contains(&(
+            "src/lib.rs".to_owned(),
+            "clippy/diverging_sub_expression".to_owned(),
+            5
+        )),
+        "{}",
+        all.shown()
+    );
 }

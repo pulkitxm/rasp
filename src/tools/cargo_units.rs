@@ -172,8 +172,7 @@ pub(crate) fn sources(artifact: &Path) -> Vec<PathBuf> {
             let listed = artifact.with_file_name(format!("{stem}.d"));
             std::fs::read_to_string(listed).ok()
         })
-        .map(|text| listed_sources(&text))
-        .unwrap_or_default()
+        .map_or_default(|text| listed_sources(&text))
 }
 
 fn listed_sources(text: &str) -> Vec<PathBuf> {
