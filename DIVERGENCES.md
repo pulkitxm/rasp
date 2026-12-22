@@ -100,6 +100,20 @@ rasp prints:
 print("hi")
 ```
 
+## Shell: `lint --fix` leaves out fixes that can change the script
+
+ShellCheck 0.12.0 offers fixes for a person to review, and most of them change what a script does. rasp reports these findings, and `lint --fix` leaves the script as it is:
+
+```sh
+files="a b"
+rm -f $files
+
+# with the fix of SC2086, which removes one file named "a b"
+rm -f "$files"
+```
+
+`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#` and no `case` and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
+
 ## Markdown: MkDocs pages keep what their renderer reads
 
 MkDocs renders pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
