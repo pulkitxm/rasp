@@ -130,6 +130,20 @@ impl std::fmt::Display for FileFailure {
 impl std::error::Error for FileFailure {}
 
 #[derive(Debug)]
+pub(crate) struct FixFailure {
+    tool: &'static str,
+    reason: String,
+}
+
+impl std::fmt::Display for FixFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} could not fix its files: {}", self.tool, self.reason)
+    }
+}
+
+impl std::error::Error for FixFailure {}
+
+#[derive(Debug)]
 struct Crashed(String);
 
 impl std::fmt::Display for Crashed {
@@ -628,7 +642,7 @@ fn run_linter(
     Ok(found.into())
 }
 
-type Fixer = fn(&Path, &[PathBuf]) -> Result<usize>;
+type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Result<usize>;
 
 struct Requirement {
     name: &'static str,
@@ -761,6 +775,47 @@ fn write_fixes(
     Ok(())
 }
 
+fn run_fixers(
+    root: &Path,
+    files: &[PathBuf],
+    online: bool,
+    unfixed: &mut Vec<EngineFailure>,
+) -> usize {
+    let sources = |fixer: Linter| -> Vec<PathBuf> {
+        files
+            .iter()
+            .filter(|file| linter(file) == Some(fixer))
+            .cloned()
+            .collect()
+    };
+    let fixers: [(Linter, Fixer<'_>); 7] = [
+        #[cfg(feature = "sql")]
+        (Linter::Sqruff, &sql::fix),
+        #[cfg(not(feature = "sql"))]
+        (Linter::Sqruff, &|_, _| Ok(0)),
+        (Linter::Clippy, &|root, files| {
+            rust::fix(root, files, online)
+        }),
+        (Linter::Swiftlint, &swift::fix),
+        (Linter::Ktlint, &kotlin::fix),
+        (Linter::Dart, &dart::fix),
+        (Linter::Mago, &php::fix),
+        (Linter::Rubocop, &ruby::fix),
+    ];
+    let mut fixed = 0;
+    for (fixer, run) in fixers {
+        let sources = sources(fixer);
+        if sources.is_empty() {
+            continue;
+        }
+        match run(root, &sources) {
+            Ok(count) => fixed += count,
+            Err(error) => unfixed.push((fixer, error)),
+        }
+    }
+    fixed
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -771,41 +826,9 @@ pub(crate) fn lint(
     let started = Instant::now();
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
-    #[cfg(feature = "sql")]
+    let mut unfixed = Vec::new();
     if fix {
-        let queries: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(Linter::Sqruff))
-            .cloned()
-            .collect();
-        outcome.files_fixed += sql::fix(root, &queries)?;
-    }
-    if fix {
-        let crates: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(Linter::Clippy))
-            .cloned()
-            .collect();
-        if !crates.is_empty() {
-            outcome.files_fixed += rust::fix(root, &crates, options.online)?;
-        }
-        let fixers: [(Linter, Fixer); 5] = [
-            (Linter::Swiftlint, swift::fix),
-            (Linter::Ktlint, kotlin::fix),
-            (Linter::Dart, dart::fix),
-            (Linter::Mago, php::fix),
-            (Linter::Rubocop, ruby::fix),
-        ];
-        for (fixer, run) in fixers {
-            let sources: Vec<PathBuf> = files
-                .iter()
-                .filter(|file| linter(file) == Some(fixer))
-                .cloned()
-                .collect();
-            if !sources.is_empty() {
-                outcome.files_fixed += run(root, &sources)?;
-            }
-        }
+        outcome.files_fixed += run_fixers(root, files, options.online, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -820,6 +843,20 @@ pub(crate) fn lint(
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
         }
+    }
+    for (linter, error) in unfixed {
+        if failures.iter().any(|(failed, _)| *failed == linter) {
+            continue;
+        }
+        let error = if error.is::<managed::NotInstalled>() {
+            error
+        } else {
+            anyhow::Error::new(FixFailure {
+                tool: linter.tool(),
+                reason: format!("{error:#}"),
+            })
+        };
+        failures.push((linter, error));
     }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {

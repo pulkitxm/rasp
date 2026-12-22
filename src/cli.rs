@@ -1518,6 +1518,10 @@ fn external_into(
             writeln!(err, "warning: {}", first_line(&file.to_string()))?;
             continue;
         }
+        if let Some(fixer) = failure.downcast_ref::<tools::FixFailure>() {
+            writeln!(err, "warning: {}", first_line(&fixer.to_string()))?;
+            continue;
+        }
         writeln!(
             err,
             "warning: {} could not run, so its files were not linted: {}",
