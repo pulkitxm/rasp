@@ -11,6 +11,7 @@ mod queries;
 mod role;
 mod scope;
 mod signature;
+mod simulated;
 mod source;
 pub mod table;
 #[cfg(test)]
@@ -181,6 +182,14 @@ impl<'a, 's> Types<'a, 's> {
                 (ContextKind::Invocation, engine.formal_of(call, arg))
             }
         })
+    }
+
+    pub fn receiver_class(self, enclosing: ClassId, declaring: ClassId) -> Option<ClassId> {
+        self.with(|engine| engine.receiver_class(enclosing, declaring))
+    }
+
+    pub fn accepts_reference(self, lambda: Id, call: Id) -> bool {
+        self.resolved(|engine| engine.accepts_reference(lambda, call))
     }
 
     pub fn constant(self, node: Id) -> Option<Folded> {

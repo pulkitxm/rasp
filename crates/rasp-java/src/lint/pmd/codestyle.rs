@@ -2,8 +2,10 @@ mod catches;
 mod declarations;
 mod imports;
 mod inlining;
+mod lambdas;
 mod naming;
 mod parentheses;
+mod qualifiers;
 mod statements;
 
 pub use parentheses::{Necessity, depth, needed, precedence};
@@ -21,6 +23,7 @@ pub(super) const RULES: &[Rule] = &[
     declarations::useless_qualified_this,
     imports::unnecessary,
     inlining::variables,
+    lambdas::method_references,
     naming::classes,
     naming::dollar_signs,
     naming::methods,
@@ -28,6 +31,7 @@ pub(super) const RULES: &[Rule] = &[
     naming::type_parameters,
     naming::variables,
     parentheses::useless,
+    qualifiers::unnecessary,
     statements::braces,
     statements::empty_control_statement,
     statements::for_as_while,

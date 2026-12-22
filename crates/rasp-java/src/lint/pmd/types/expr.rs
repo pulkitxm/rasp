@@ -32,10 +32,11 @@ const LONG_SPINE: usize = 40;
 const MOST_LINKS: usize = 400;
 
 #[derive(Debug, Clone, Copy)]
-struct Marks {
+pub struct Marks {
     typing: usize,
     mirrors: usize,
     sites: usize,
+    contexts: usize,
 }
 
 impl<'s> Engine<'_, 's> {
@@ -454,16 +455,29 @@ impl<'s> Engine<'_, 's> {
     }
 
     fn poly_type(&mut self, node: Id) -> Ty {
-        let marks = Marks {
+        let marks = self.marks();
+        let simulated = self.inference.simulated.take();
+        let ty = self.compute_poly(node);
+        self.inference.simulated = simulated;
+        self.release(marks);
+        ty
+    }
+
+    pub fn marks(&self) -> Marks {
+        Marks {
             typing: self.inference.typing.len(),
             mirrors: self.inference.mirrors.len(),
             sites: self.inference.sites.len(),
-        };
-        let ty = self.compute_poly(node);
+            contexts: self.inference.contexts.len(),
+        }
+    }
+
+    pub fn release(&mut self, marks: Marks) {
         let Inference {
             typing,
             mirrors,
             sites,
+            contexts,
             steps,
             ..
         } = &mut self.inference;
@@ -479,7 +493,6 @@ impl<'s> Engine<'_, 's> {
             }
             *steps = 0;
         }
-        ty
     }
 
     fn compute_poly(&mut self, node: Id) -> Ty {
@@ -494,7 +507,7 @@ impl<'s> Engine<'_, 's> {
         self.fetch(node)
     }
 
-    fn poly_target(context: Context, is_functional: bool) -> Option<Ty> {
+    pub fn poly_target(context: Context, is_functional: bool) -> Option<Ty> {
         match context {
             Context::Regular(ContextKind::Assignment, ty) => Some(ty),
             Context::Regular(ContextKind::Cast, ty) if is_functional => Some(ty),

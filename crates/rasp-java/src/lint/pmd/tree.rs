@@ -429,18 +429,6 @@ fn variable_name(file: &File<'_>, id: Id, variable: &Variable<'_>) -> Option<Tok
     None
 }
 
-pub fn declared_span(file: &File<'_>, id: Id) -> Span {
-    let (start, mut end) = name_span(file, id);
-    for token in file.tokens(end, file.ast[id].end) {
-        match token.kind {
-            TokenKind::LeftBracket => {}
-            TokenKind::RightBracket => end = token.end,
-            _ => break,
-        }
-    }
-    (start, end)
-}
-
 pub fn is_super(file: &File<'_>, id: Id) -> bool {
     matches!(
         file.data(id),
