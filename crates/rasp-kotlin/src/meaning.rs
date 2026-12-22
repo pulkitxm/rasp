@@ -43,12 +43,12 @@ fn only_child(tree: &Tree, node: Node) -> Option<Node> {
     children.next().filter(|_| children.next().is_none())
 }
 
-fn label<'a>(tree: &'a Tree, owner: Node) -> Option<&'a str> {
+fn label(tree: &Tree, owner: Node) -> Option<&str> {
     let label = tree.find_child(owner, LABEL)?;
     Some(tree.leaf_text(tree.find_child(label, IDENTIFIER)?))
 }
 
-fn lambda_label<'a>(tree: &'a Tree, literal: Node) -> Option<&'a str> {
+fn lambda_label(tree: &Tree, literal: Node) -> Option<&str> {
     let lambda = tree.parent(literal)?;
     let parent = tree.parent(lambda)?;
     if tree.kind(parent) == LABELED_EXPRESSION {

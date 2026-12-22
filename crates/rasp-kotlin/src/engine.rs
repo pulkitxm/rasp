@@ -711,3 +711,18 @@ pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<
     with_stack(|| lint_into(emitter, source, path, &config))
         .unwrap_or_else(|failure| (Vec::new(), Some(failure)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crash_becomes_a_failure_of_one_file() {
+        let result: Result<(), Failure> = with_stack(|| std::panic::resume_unwind(Box::new("a")));
+        assert_eq!(
+            result.unwrap_err().message,
+            "The formatter stopped unexpectedly"
+        );
+        assert_eq!(with_stack(|| 1).unwrap(), 1);
+    }
+}

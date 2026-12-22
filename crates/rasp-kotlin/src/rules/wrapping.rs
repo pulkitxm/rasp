@@ -122,19 +122,17 @@ fn starts_special_block(tree: &Tree, lbrace: Node) -> bool {
         || tree.is_part_of(lbrace, LONG_STRING_TEMPLATE_ENTRY)
 }
 
-fn line_length_around(tree: &Tree, block: Node) -> usize {
+fn is_longer_line(tree: &Tree, block: Node, limit: usize) -> bool {
     let on_line = |leaf: &Node| !tree.is_white_space_with_newline(*leaf);
-    let before: usize = tree
-        .leaves_before(block)
-        .take_while(on_line)
-        .map(|leaf| tree.len(leaf))
-        .sum();
-    let after: usize = tree
+    let before = tree.leaves_before(block).take_while(on_line);
+    let after = tree
         .leaves_including_self(tree.first_child_leaf_or_self(block))
-        .take_while(on_line)
-        .map(|leaf| tree.len(leaf))
-        .sum();
-    before + after
+        .take_while(on_line);
+    let mut length = 0;
+    before.chain(after).any(|leaf| {
+        length += tree.len(leaf);
+        length > limit
+    })
 }
 
 fn has_disallowed_newline(tree: &Tree, opening: Node, closing: Node) -> bool {
@@ -376,7 +374,7 @@ impl WrappingRule {
 
     fn exceeds_max_line_length(&self, tree: &Tree, block: Node) -> bool {
         self.max_line_length != MAX_LINE_LENGTH_OFF
-            && line_length_around(tree, block) > self.max_line_length
+            && is_longer_line(tree, block, self.max_line_length)
             && tree.has_no_max_line_length_suppression(block)
     }
 

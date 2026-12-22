@@ -14,7 +14,7 @@ impl Project {
     fn new(files: &[(&str, &[u8])]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        std::fs::create_dir(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
         for (name, text) in files {
             std::fs::write(root.join(name), text).unwrap();
         }
