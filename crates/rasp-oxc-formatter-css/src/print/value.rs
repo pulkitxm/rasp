@@ -537,6 +537,7 @@ fn first_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValue<'a
     match value {
         ComponentValue::SassBinaryExpression(binary) => first_operand(&binary.left),
         ComponentValue::LessBinaryOperation(op) => first_operand(&op.left),
+        ComponentValue::SassUnaryExpression(unary) => first_operand(&unary.expr),
         _ => value,
     }
 }
@@ -640,8 +641,8 @@ fn slash_separator(
         || gap(slash + 1)
         || (slash > 0
             && slash + 1 < values.len()
-            && !swallows_slash(&values[glued_run_start(slash)])
-            && splits_glued_slash(&values[slash - 1], &values[slash + 1], ctx, source));
+            && splits_glued_slash(&values[slash - 1], &values[slash + 1], ctx, source)
+            && !swallows_slash(&values[glued_run_start(slash)]));
     Some(match (spaced, curr_is_slash) {
         (false, _) => Separator::Tight,
         // A spaced `/` glues to its left operand and breaks after
@@ -916,14 +917,13 @@ pub(super) fn comma_group_is_multi(
     f: &CssFormatter<'_, '_>,
 ) -> bool {
     let source = f.context().source_text();
-    (group.len() > 1 && !is_one_word(group, source))
-        || group.first().is_some_and(is_multi_part)
+    let variant = f.options().variant;
+    (group.len() > 1 && !is_one_word_group(group, source, variant))
+        || group.first().is_some_and(|value| is_multi_part(value, source, variant))
         || (position > 0 && group.first().is_some_and(|value| starts_with_sign(value, source)))
 }
 
-fn is_multi_part(value: &ComponentValue<'_>) -> bool {
-    let is_glued =
-        |left: &ComponentValue<'_>, op: &oxc_css_parser::Span| left.span().end == op.start;
+fn is_multi_part(value: &ComponentValue<'_>, source: SourceText<'_>, variant: CssVariant) -> bool {
     match value {
         ComponentValue::LessEscapedStr(_)
         | ComponentValue::LessNegativeValue(_)
@@ -933,26 +933,65 @@ fn is_multi_part(value: &ComponentValue<'_>) -> bool {
             name: FunctionName::Ident(InterpolableIdent::SassInterpolated(_)),
             ..
         }) => true,
-        ComponentValue::SassBinaryExpression(binary) => {
-            !(matches!(binary.op.kind, SassBinaryOperatorKind::Division)
-                && matches!(*binary.left, ComponentValue::SassVariable(_))
-                && is_glued(&binary.left, &binary.op.span))
-        }
-        ComponentValue::LessBinaryOperation(binary) => {
-            !(matches!(binary.op.kind, LessOperationOperatorKind::Multiply)
-                && matches!(*binary.left, ComponentValue::LessVariable(_))
-                && is_glued(&binary.left, &binary.op.span))
+        ComponentValue::SassBinaryExpression(_) | ComponentValue::LessBinaryOperation(_) => {
+            !is_one_word(source.text_for(&to_span(value.span())), variant)
         }
         ComponentValue::SassUnaryExpression(unary) => {
-            matches!(unary.op.kind, SassUnaryOperatorKind::Not) || is_multi_part(&unary.expr)
+            matches!(unary.op.kind, SassUnaryOperatorKind::Not)
+                || is_multi_part(&unary.expr, source, variant)
         }
         _ => false,
     }
 }
 
-fn is_one_word(group: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
-    (1..group.len())
-        .all(|i| base_separator(group, i, ValueContext::default(), source) == Separator::Word)
+fn is_one_word_group(
+    group: &[ComponentValue<'_>],
+    source: SourceText<'_>,
+    variant: CssVariant,
+) -> bool {
+    let is_glued_group = || group.windows(2).all(|pair| is_glued(pair[0].span(), pair[1].span()));
+    let text = || {
+        let end = group[group.len() - 1].span().end;
+        source.slice_range(group[0].span().start, end)
+    };
+    (is_glued_group() && is_one_word(text(), variant))
+        || (1..group.len())
+            .all(|i| base_separator(group, i, ValueContext::default(), source) == Separator::Word)
+}
+
+pub(super) fn is_one_word(text: &str, variant: CssVariant) -> bool {
+    let is_less = matches!(variant, CssVariant::Less);
+    let bytes = text.as_bytes();
+    let name = text.trim_start_matches('-');
+    let starts_word = |byte: u8| {
+        byte.is_ascii_alphabetic() || !byte.is_ascii() || matches!(byte, b'_' | b'$' | b'#' | b'\\')
+    };
+    let is_less_variable = is_less && bytes.first() == Some(&b'@');
+    if !is_less_variable && !name.bytes().next().is_some_and(starts_word) {
+        return false;
+    }
+    let mut depth = 0_u32;
+    for (at, &byte) in bytes.iter().enumerate() {
+        match byte {
+            b'(' if is_less_variable => return false,
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && at + 1 < bytes.len() {
+                    return false;
+                }
+            }
+            _ if depth > 0 => {}
+            b'"' | b'\'' | b',' => return false,
+            b'#' if bytes.get(at + 1) == Some(&b'{') => return false,
+            b'@' if is_less && at > 0 => return false,
+            b'/' if is_less_variable => return false,
+            b'+' | b'*' if !is_less_variable => return false,
+            _ if byte.is_ascii_whitespace() => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 fn starts_with_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
@@ -2647,8 +2686,8 @@ fn fill_sass_binary<'a>(
             // A glued `/` stays in this run, a spaced one ends it (spaced both sides below)
             if matches!(op.kind, SassBinaryOperatorKind::Division) {
                 if is_slash_spaced(operand.span(), op.span, next.span())
-                    || (!swallows_slash(parts[glued_division_start(&parts, run_end)].0)
-                        && splits_glued_slash(operand, next, ctx, source))
+                    || (splits_glued_slash(operand, next, ctx, source)
+                        && !swallows_slash(parts[glued_division_start(&parts, run_end)].0))
                 {
                     break;
                 }
@@ -3193,8 +3232,7 @@ pub(super) fn write_function<'a>(
         g.len() == 1 && matches!(g[0], ComponentValue::SassKeywordArgument(_))
     };
     let first_arg_is_kw = groups.first().is_some_and(|(g, _)| is_kw_arg(g));
-    let is_map_item =
-        first_arg_is_kw && ctx.decl_prop == Some("$") && !name_text.eq_ignore_ascii_case("if");
+    let is_map_item = first_arg_is_kw && ctx.decl_prop == Some("$") && name_text != "if";
     let adds_trailing_comma =
         is_map_item && !has_trailing_comma && f.options().allow_trailing_comma();
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {

@@ -224,22 +224,16 @@ fn is_paren_block(value: &ComponentValue<'_>) -> bool {
 }
 
 fn is_single_node_key(key: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
-    if let ComponentValue::SassBinaryExpression(binary) = key {
-        return matches!(binary.op.kind, SassBinaryOperatorKind::Division)
-            && !matches!(&*binary.left, ComponentValue::Number(_) | ComponentValue::Dimension(_))
-            && is_glued(binary.left.span(), binary.op.span)
-            && is_glued(binary.op.span, binary.right.span());
-    }
-    if matches!(
+    let text = source.text_for(&to_span(key.span()));
+    let has_sign = text.starts_with(['-', '+']) && !text.starts_with("--");
+    let has_parts = matches!(
         key,
         ComponentValue::SassUnaryExpression(_)
+            | ComponentValue::SassBinaryExpression(_)
             | ComponentValue::SassList(_)
             | ComponentValue::InterpolableIdent(InterpolableIdent::SassInterpolated(_))
-    ) {
-        return false;
-    }
-    let text = source.text_for(&to_span(key.span()));
-    text.starts_with("--") || !text.starts_with(['-', '+'])
+    );
+    !has_sign && (!has_parts || value::is_one_word(text, crate::CssVariant::Scss))
 }
 
 fn indents_block_value(key: &ComponentValue<'_>, f: &CssFormatter<'_, '_>) -> bool {
@@ -367,11 +361,15 @@ pub(super) fn write_sass_map<'a>(
             }
             let r_paren = map.span().end.saturating_sub(1);
             let last_comma = map.comma_spans.get(map.items.len() - 1).map_or(r_paren, |c| c.start);
-            let has_comment_after_comma = !adds_trailing_comma
-                && f.context()
+            let has_comment_after_comma = !adds_trailing_comma && {
+                let mut after_comma = f
+                    .context()
                     .comments()
-                    .peek()
-                    .is_some_and(|c| c.span.start > last_comma && c.span.end <= r_paren);
+                    .iter_before(r_paren)
+                    .skip_while(|c| c.span.start < last_comma);
+                after_comma.next().is_some()
+                    && (ctx.in_args || after_comma.next().is_some_and(|c| !c.inline))
+            };
             if has_comment_after_comma {
                 write!(f, [",", soft_line_break_or_space()]);
             }
