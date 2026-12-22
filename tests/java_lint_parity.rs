@@ -236,6 +236,7 @@ fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
         let text = format!("package demo.many;\n\nclass Item{n} {{\n\tint value;\n}}\n");
         (format!("many/Item{n}.java"), text.into_bytes())
     }));
+    let sources = names(&files);
     files.push((
         "checkstyle.xml".to_owned(),
         concat!(
@@ -250,10 +251,6 @@ fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
         .to_vec(),
     ));
     let (_dir, root) = project(&files, None);
-    let sources: Vec<String> = names(&files)
-        .into_iter()
-        .filter(|name| name.ends_with(".java"))
-        .collect();
     let want = checkstyle(&official, &root, "checkstyle.xml", &sources);
     assert!(want.len() >= 600, "{}", want.len());
     assert_same(&rasp_findings(&root, &official.java, "checkstyle/"), &want);
@@ -280,12 +277,9 @@ fn a_pmd_file_of_the_project_runs_pmd() {
         return;
     };
     let mut files = cases("pmd");
+    let sources = names(&files);
     files.push(own_pmd_rules());
     let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
-    let sources: Vec<String> = names(&files)
-        .into_iter()
-        .filter(|name| name.ends_with(".java"))
-        .collect();
     let want = pmd(&official, &root, "pmd.xml", &sources);
     assert!(want.len() >= 10, "{}", want.len());
     assert_same(&rasp_findings(&root, &official.java, "pmd/"), &want);

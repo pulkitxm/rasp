@@ -101,9 +101,11 @@ would give wrong results without a word. `tests/java_lint_parity.rs` compares bo
 
 The rules of `google_checks.xml` are written from the public description of the rules and from the
 output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
-The comparison is the set of file, line, column and rule.
+The comparison is the set of file, line, column and rule. The official tool prints 50,688 lines more than
+there are places, because it reports some places twice for one rule, such as a `<p>` with two faults.
+rasp mostly prints one line for such a place.
 
-| Files  | Rules that occur | Findings, the same | Missing | Extra |
+| Files  | Rules that occur | Places, the same   | Missing | Extra |
 | -----: | ---------------: | -----------------: | ------: | ----: |
 | 47,715 |               83 |          5,131,202 |       0 |     0 |
 
