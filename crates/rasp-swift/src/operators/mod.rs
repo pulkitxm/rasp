@@ -1,5 +1,5 @@
-use crate::syntax::Syntax;
+mod folding;
+mod table;
 
-pub fn fold_all(_node: Syntax<'_>) -> Syntax<'_> {
-    todo!()
-}
+pub use folding::fold_all;
+pub use table::{Associativity, PrecedenceGroup, infix_precedence_group};

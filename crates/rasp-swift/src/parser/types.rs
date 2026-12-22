@@ -14,7 +14,7 @@ struct TypeModifiers<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub(super) fn parse_type(&mut self) -> PResult<Raw<'a>> {
+    pub fn parse_type(&mut self) -> PResult<Raw<'a>> {
         let Some(repeat_keyword) = self.consume_if(Keyword::Repeat) else {
             return self.parse_type_scalar();
         };

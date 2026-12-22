@@ -30,7 +30,7 @@ impl<'a> Context<'a> {
         source_file: Syntax<'a>,
     ) -> Self {
         let locations = SourceLocations::new(source);
-        let mask = RuleMask::new(source_file, &locations);
+        let mask = RuleMask::new(source_file, source);
         Self {
             arena,
             config,
@@ -41,7 +41,7 @@ impl<'a> Context<'a> {
     }
 
     pub fn should_format(&self, rule: &str, node: Syntax<'a>) -> bool {
-        let line = self.locations.line(node.start_position());
-        !self.mask.is_disabled(rule, line) && self.config.rules.get(rule) == Some(&true)
+        self.config.rules.get(rule) == Some(&true)
+            && !self.mask.is_disabled(rule, node.start_position())
     }
 }

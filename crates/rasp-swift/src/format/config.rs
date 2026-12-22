@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+pub use super::config_file::config_path;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Indent {
     Tabs(usize),

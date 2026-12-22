@@ -3,7 +3,7 @@ use crate::arena::Arena;
 use crate::syntax::{
     AttributeListSyntax, AttributeSyntax, CodeBlockItemListSyntax, DeclModifierListSyntax,
     DeclModifierSyntax, FunctionDeclSyntax, IdentifierTypeSyntax, IfConfigDeclSyntax,
-    ImportDeclSyntax, Keyword, MemberTypeSyntax, SourceFileSyntax, Syntax, SyntaxCollection,
+    ImportDeclSyntax, Keyword, MemberTypeSyntax, Raw, SourceFileSyntax, Syntax, SyntaxCollection,
     TokenKind, Trivia, TriviaPiece,
 };
 
@@ -39,10 +39,12 @@ pub fn without_last_line(trivia: Trivia<'_>) -> Trivia<'_> {
         .map_or(trivia, |last| &trivia[..last])
 }
 
+pub const fn is_newlines_piece(piece: &TriviaPiece<'_>) -> bool {
+    matches!(piece, TriviaPiece::Newlines(_))
+}
+
 pub fn contains_newlines(trivia: Trivia<'_>) -> bool {
-    trivia
-        .iter()
-        .any(|piece| matches!(piece, TriviaPiece::Newlines(_)))
+    trivia.iter().any(is_newlines_piece)
 }
 
 pub fn contains_spaces(trivia: Trivia<'_>) -> bool {
@@ -77,7 +79,7 @@ pub fn trimming_superfluous_newlines<'a>(
                 } else {
                     pending_newline_count += count;
                 }
-            } else if pieces.last().is_some_and(|last| last.is_newline()) {
+            } else if pieces.last().is_some_and(is_newlines_piece) {
                 trimmed += count;
             } else if index == 0 {
                 trimmed += count - 1;
@@ -89,8 +91,8 @@ pub fn trimming_superfluous_newlines<'a>(
         }
         let is_between_newlines = index > 0
             && !is_last
-            && trivia[index - 1].is_newline()
-            && trivia[index + 1].is_newline();
+            && is_newlines_piece(&trivia[index - 1])
+            && is_newlines_piece(&trivia[index + 1]);
         if piece.is_space_or_tab() && is_between_newlines {
             continue;
         }
@@ -105,6 +107,32 @@ pub fn trimming_superfluous_newlines<'a>(
         pieces.push(piece);
     }
     (arena.slice(&pieces), trimmed)
+}
+
+pub fn with_children<'a>(node: Syntax<'a>, children: &[(usize, Option<Syntax<'a>>)]) -> Syntax<'a> {
+    let mut layout = node.raw().children().to_vec();
+    for (index, child) in children {
+        layout[*index] = child.map(Syntax::raw);
+    }
+    with_layout(node, &layout)
+}
+
+pub fn with_layout<'a>(node: Syntax<'a>, layout: &[Option<Raw<'a>>]) -> Syntax<'a> {
+    let current = node.raw().children();
+    let unchanged = current.len() == layout.len()
+        && current
+            .iter()
+            .zip(layout)
+            .all(|(old, new)| match (old, new) {
+                (Some(old), Some(new)) => std::ptr::eq(*old, *new),
+                (None, None) => true,
+                _ => false,
+            });
+    if unchanged {
+        return node;
+    }
+    node.arena()
+        .root(node.arena().raw_layout(node.kind(), layout))
 }
 
 pub fn joined<'a>(arena: &'a Arena, first: Trivia<'a>, second: Trivia<'a>) -> Trivia<'a> {

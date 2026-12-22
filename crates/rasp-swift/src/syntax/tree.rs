@@ -378,6 +378,18 @@ impl<'a> Syntax<'a> {
             .root(self.0.arena.raw_layout(self.kind(), &children))
     }
 
+    pub fn replacing_self(self, raw: Raw<'a>) -> Self {
+        let arena = self.0.arena;
+        let Some(parent) = self.0.parent else {
+            return arena.root(raw);
+        };
+        let mut children = parent.0.raw.children().to_vec();
+        children[self.index_in_parent()] = Some(raw);
+        parent
+            .replacing_self(arena.raw_layout(parent.kind(), &children))
+            .make_child(raw, self.0.id, self.0.offset, self.0.index)
+    }
+
     pub fn first_token(self) -> Option<TokenSyntax<'a>> {
         if let Some(token) = self.0.raw.token() {
             return token.present.then_some(TokenSyntax(self));
