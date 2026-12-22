@@ -7,6 +7,17 @@ pub struct AllowedPatterns(Result<Vec<Regexp>, String>);
 impl AllowedPatterns {
     #[must_use]
     pub fn new(cx: &Cx<'_>) -> Self {
+        Self::with(cx, |pattern| Regexp::compile(pattern, ""))
+    }
+
+    #[must_use]
+    pub fn whole(cx: &Cx<'_>) -> Self {
+        Self::with(cx, |pattern| {
+            Regexp::compile(&format!(r"\A{pattern}\z"), "")
+        })
+    }
+
+    fn with(cx: &Cx<'_>, compile: impl Fn(&str) -> Result<Regexp, String>) -> Self {
         let read = |keys: [&str; 2]| keys.map(|key| cx.config.strings(key)).concat();
         let mut patterns = read(["AllowedPatterns", "IgnoredPatterns"]);
         let is_regexp = |key: &&str| {
@@ -21,12 +32,7 @@ impl AllowedPatterns {
         if deprecated.iter().any(is_regexp) {
             patterns.extend(read(deprecated));
         }
-        Self(
-            patterns
-                .iter()
-                .map(|pattern| Regexp::compile(pattern, ""))
-                .collect(),
-        )
+        Self(patterns.iter().map(|pattern| compile(pattern)).collect())
     }
 
     #[must_use]
