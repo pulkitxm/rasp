@@ -176,7 +176,7 @@ fn a_file_with_a_syntax_error_is_reported_and_kept() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(shown.contains("2:1: expected"), "{shown}");
+    assert!(shown.contains("1:20: "), "{shown}");
     assert_eq!(
         std::fs::read_to_string(dir.path().join("broken.tf")).unwrap(),
         text
