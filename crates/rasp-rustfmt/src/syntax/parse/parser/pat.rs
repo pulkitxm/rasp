@@ -77,6 +77,7 @@ impl Parser {
     }
 
     fn parse_pat_with_range_pat(&mut self, allow_range_pat: bool) -> PResult<Pat> {
+        self.descend()?;
         let lo = self.token.span;
         let kind = if self.check(token::And) || self.check(token::AndAnd) {
             self.parse_pat_deref()?

@@ -5,6 +5,7 @@ use crate::syntax::span::Span;
 
 use crate::config::{Config, IndentStyle};
 use crate::formatting::FormatReport;
+use crate::memo::Memo;
 use crate::shape::Shape;
 use crate::skip::SkipContext;
 use crate::source_map::SnippetProvider;
@@ -97,6 +98,7 @@ pub(crate) struct RewriteContext<'a> {
     pub(crate) report: FormatReport,
     pub(crate) skip_context: SkipContext,
     pub(crate) skipped_range: Rc<RefCell<Vec<(usize, usize)>>>,
+    pub(crate) memo: Rc<Memo>,
 }
 
 pub(crate) struct InsideMacroGuard {

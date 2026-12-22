@@ -1,5 +1,6 @@
 use std::cmp::min;
 
+use crate::bug::Cut;
 use crate::syntax::ast;
 use crate::syntax::ast::token::Delimiter;
 use crate::syntax::span::Span;
@@ -426,7 +427,7 @@ impl<'a> Context<'a> {
         };
 
         if let Some(rewrite) = rewrite {
-            let rewrite_first_line = Ok(rewrite.split('\n').next().unwrap().to_owned());
+            let rewrite_first_line = Ok(rewrite.split('\n').next().unwrap_or_default().to_owned());
             last_list_item.item = rewrite_first_line;
             Some(rewrite)
         } else {
@@ -444,10 +445,10 @@ impl<'a> Context<'a> {
     }
 
     fn try_overflow_last_item(&self, list_items: &mut Vec<ListItem>) -> DefinitiveListTactic {
-        let combine_arg_with_callee = self.items.len() == 1
-            && self.items[0].is_expr()
-            && !self.items[0].has_attrs()
-            && self.ident.len() < self.context.config.tab_spaces();
+        let combine_arg_with_callee = matches!(
+            self.items.as_slice(),
+            [item] if item.is_expr() && !item.has_attrs()
+        ) && self.ident.len() < self.context.config.tab_spaces();
         let overflow_last = combine_arg_with_callee || can_be_overflowed(self.context, &self.items);
 
         let placeholder = if overflow_last {
@@ -474,10 +475,7 @@ impl<'a> Context<'a> {
                 self.item_max_width,
             )
             .and_then(|arg_shape| {
-                self.rewrite_last_item_with_overflow(
-                    &mut list_items[self.items.len() - 1],
-                    arg_shape,
-                )
+                self.rewrite_last_item_with_overflow(list_items.last_mut()?, arg_shape)
             });
             self.context.force_one_line_chain.replace(old_value);
             result
@@ -503,29 +501,30 @@ impl<'a> Context<'a> {
                         .and_then(|last_item| last_item.rewrite(self.context, self.nested_shape));
                     let no_newline = rw.as_ref().is_some_and(|s| !s.contains('\n'));
                     if no_newline {
-                        list_items[self.items.len() - 1].item = rw.unknown_error();
+                        set_last_item(list_items, rw.unknown_error());
                     } else {
-                        list_items[self.items.len() - 1].item = Ok(overflowed.to_owned());
+                        set_last_item(list_items, Ok(overflowed.to_owned()));
                     }
                 } else {
-                    list_items[self.items.len() - 1].item = Ok(overflowed.to_owned());
+                    set_last_item(list_items, Ok(overflowed.to_owned()));
                 }
             }
             (true, DefinitiveListTactic::Horizontal, placeholder @ Some(..)) => {
-                list_items[self.items.len() - 1].item = placeholder.unknown_error();
+                set_last_item(list_items, placeholder.unknown_error());
             }
             _ if !self.items.is_empty() => {
-                list_items[self.items.len() - 1].item = self
+                let last_item = self
                     .items
                     .last()
                     .and_then(|last_item| last_item.rewrite(self.context, self.nested_shape))
                     .unknown_error();
+                set_last_item(list_items, last_item);
 
-                if self.items.len() == 1
+                if let [item] = list_items.as_slice()
                     && self.one_line_width != 0
-                    && !list_items[0].has_comment()
-                    && !list_items[0].inner_as_ref().contains('\n')
-                    && crate::lists::total_item_width(&list_items[0]) <= self.one_line_width
+                    && !item.has_comment()
+                    && !item.inner_as_ref().contains('\n')
+                    && crate::lists::total_item_width(item) <= self.one_line_width
                 {
                     tactic = DefinitiveListTactic::Horizontal;
                 } else {
@@ -537,13 +536,13 @@ impl<'a> Context<'a> {
                         {
                             let one_line = all_simple
                                 && definitive_tactic(
-                                    &list_items[..num_args_before],
+                                    list_items.cut(..num_args_before),
                                     ListTactic::HorizontalVertical,
                                     Separator::Comma,
                                     self.nested_shape.width,
                                 ) == DefinitiveListTactic::Horizontal
                                 && definitive_tactic(
-                                    &list_items[num_args_before + 1..],
+                                    list_items.cut(num_args_before + 1..),
                                     ListTactic::HorizontalVertical,
                                     Separator::Comma,
                                     self.nested_shape.width,
@@ -681,6 +680,12 @@ impl<'a> Context<'a> {
     }
 }
 
+fn set_last_item(list_items: &mut [ListItem], item: RewriteResult) {
+    if let Some(last_item) = list_items.last_mut() {
+        last_item.item = item;
+    }
+}
+
 fn need_block_indent(s: &str, shape: Shape) -> bool {
     s.lines().skip(1).any(|s| {
         s.find(|c| !char::is_whitespace(c))
@@ -752,8 +757,8 @@ pub(crate) fn maybe_get_args_offset(
         .find(|&&(s, _)| s == callee_str)
     {
         let all_simple = args.len() > num_args_before
-            && is_every_expr_simple(&args[0..num_args_before])
-            && is_every_expr_simple(&args[num_args_before + 1..]);
+            && is_every_expr_simple(args.cut(0..num_args_before))
+            && is_every_expr_simple(args.cut(num_args_before + 1..));
 
         Some((all_simple, num_args_before))
     } else {

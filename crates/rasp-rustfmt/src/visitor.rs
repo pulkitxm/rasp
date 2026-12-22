@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::attr::*;
-use crate::bug;
+use crate::bug::{self, Cut};
 use crate::comment::{
     CodeCharKind, CommentCodeSlices, contains_comment, recover_comment_removed, rewrite_comment,
 };
@@ -13,6 +13,7 @@ use crate::items::{
     format_trait_alias, is_mod_decl, is_use_item, rewrite_extern_crate, rewrite_type_alias,
 };
 use crate::macros::{MacroPosition, macro_style, rewrite_macro, rewrite_macro_def};
+use crate::memo::Memo;
 use crate::rewrite::{Rewrite, RewriteContext};
 use crate::shape::{Indent, Shape};
 use crate::skip::SkipContext;
@@ -37,6 +38,7 @@ pub(crate) struct FmtVisitor<'a> {
     pub(crate) snippet_provider: &'a SnippetProvider,
     pub(crate) line_number: usize,
     pub(crate) skipped_range: Rc<RefCell<Vec<(usize, usize)>>>,
+    memo: Rc<Memo>,
     pub(crate) macro_rewrite_failure: bool,
     pub(crate) report: FormatReport,
     pub(crate) skip_context: SkipContext,
@@ -67,11 +69,14 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
     }
 
     fn visit_stmt(&mut self, stmt: &Stmt<'_>, include_empty_semi: bool) {
+        if !bug::enter() {
+            return;
+        }
         if stmt.is_empty() {
             let snippet = self.snippet(mk_sp(self.last_pos, stmt.span().lo()));
             let original_starts_with_newline = snippet
                 .find(|c| c != ' ')
-                .is_some_and(|i| starts_with_newline(&snippet[i..]));
+                .is_some_and(|i| starts_with_newline(snippet.cut(i..)));
             let snippet = snippet.trim();
             if !snippet.is_empty() {
                 if include_empty_semi {
@@ -158,6 +163,9 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
         inner_attrs: Option<&[ast::Attribute]>,
         has_braces: bool,
     ) {
+        if !bug::enter() {
+            return;
+        }
         let brace_compensation = BytePos(if has_braces { 1 } else { 0 });
 
         self.last_pos = self.last_pos + brace_compensation;
@@ -227,14 +235,14 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                                 self.push_str(sub_slice);
                             }
                             Some(offset) if offset + 1 == sub_slice.len() => {
-                                self.push_str(&sub_slice[..offset]);
+                                self.push_str(sub_slice.cut(..offset));
                             }
                             Some(offset) => {
-                                let first_line = &sub_slice[..offset];
+                                let first_line = sub_slice.cut(..offset);
                                 self.push_str(first_line);
                                 self.push_str(&self.block_indent.to_string_with_newline(config));
 
-                                let other_lines = &sub_slice[offset + 1..];
+                                let other_lines = sub_slice.cut(offset + 1..);
                                 let comment_str =
                                     rewrite_comment(other_lines, false, comment_shape, config);
                                 match comment_str {
@@ -339,6 +347,9 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
     }
 
     pub(crate) fn visit_item(&mut self, item: &ast::Item) {
+        if !bug::enter() {
+            return;
+        }
         let filtered_attrs;
         let mut attrs = &item.attrs;
         let skip_context_saved = self.skip_context.clone();
@@ -400,15 +411,18 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                 }
                 ast::ItemKind::ExternCrate(..) => {
                     let rw = rewrite_extern_crate(&self.get_context(), item, self.shape());
-                    let span = if attrs.is_empty() {
-                        item.span
-                    } else {
-                        mk_sp(attrs[0].span.lo(), item.span.hi())
-                    };
+                    let span = attrs
+                        .first()
+                        .map_or(item.span, |attr| mk_sp(attr.span.lo(), item.span.hi()));
                     self.push_rewrite(span, rw.ok());
                 }
-                ast::ItemKind::Struct(..) | ast::ItemKind::Union(..) => {
-                    self.visit_struct(&StructParts::from_item(item));
+                ast::ItemKind::Struct(ident, ref generics, ref def) => {
+                    let parts = StructParts::from_item(item, "struct ", ident, generics, def);
+                    self.visit_struct(&parts);
+                }
+                ast::ItemKind::Union(ident, ref generics, ref def) => {
+                    let parts = StructParts::from_item(item, "union ", ident, generics, def);
+                    self.visit_struct(&parts);
                 }
                 ast::ItemKind::Enum(ident, ref generics, ref def) => {
                     self.format_missing_with_indent(item.span.lo());
@@ -426,8 +440,11 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
                     self.format_missing_with_indent(item.span.lo());
                     self.format_foreign_mod(foreign_mod, item.span);
                 }
-                ast::ItemKind::Static(..) | ast::ItemKind::Const(..) => {
-                    self.visit_static(&StaticParts::from_item(item));
+                ast::ItemKind::Static(ref s) => {
+                    self.visit_static(&StaticParts::from_static(item, s));
+                }
+                ast::ItemKind::Const(ref c) => {
+                    self.visit_static(&StaticParts::from_const(c, &item.vis, item.span));
                 }
                 ast::ItemKind::ConstBlock(ast::ConstBlockItem { span, ref block }) => {
                     let context = &self.get_context();
@@ -520,6 +537,9 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
     }
 
     fn visit_assoc_item(&mut self, ai: &ast::AssocItem, visitor_kind: ItemVisitorKind) {
+        if !bug::enter() {
+            return;
+        }
         let skip_span = ai.span;
 
         if self.visit_attrs(&ai.attrs, ast::AttrStyle::Outer) {
@@ -528,11 +548,8 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
         }
 
         match (&ai.kind, visitor_kind) {
-            (ast::AssocItemKind::Const(c), ItemVisitorKind::AssocTraitItem) => {
-                self.visit_static(&StaticParts::from_trait_item(ai, c.ident))
-            }
             (ast::AssocItemKind::Const(c), _) => {
-                self.visit_static(&StaticParts::from_impl_item(ai, c.ident))
+                self.visit_static(&StaticParts::from_const(c, &ai.vis, ai.span))
             }
             (ast::AssocItemKind::Fn(fn_kind), _) => {
                 let ast::Fn {
@@ -606,6 +623,9 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
     }
 
     pub(crate) fn push_str(&mut self, s: &str) {
+        if !bug::enter_text(s.len()) {
+            return;
+        }
         self.line_number += count_newlines(s);
         self.buffer.push_str(s);
     }
@@ -649,6 +669,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
         let mut visitor = FmtVisitor::new(ctx.config, ctx.snippet_provider, ctx.report.clone());
         visitor.skip_context.update(ctx.skip_context.clone());
         visitor.set_parent_context(ctx);
+        visitor.memo = ctx.memo.clone();
         visitor
     }
 
@@ -667,7 +688,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
         }
         FmtVisitor {
             parent_context: None,
-            buffer: String::with_capacity(snippet_provider.entire_snippet().len() * 2),
+            buffer: String::new(),
             last_pos: BytePos(0),
             block_indent: Indent::empty(),
             config,
@@ -680,6 +701,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
             macro_rewrite_failure: false,
             report,
             skip_context,
+            memo: Rc::default(),
         }
     }
 
@@ -708,38 +730,28 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
         self.visit_items_with_reordering(&ptr_vec_to_ref_vec(items));
     }
 
-    fn walk_stmts(&mut self, stmts: &[Stmt<'_>], include_current_empty_semi: bool) {
-        if stmts.is_empty() {
-            return;
-        }
-
-        let items: Vec<_> = stmts
-            .iter()
-            .take_while(|stmt| stmt.to_item().is_some_and(is_use_item))
-            .filter_map(|stmt| stmt.to_item())
-            .collect();
-
-        if items.is_empty() {
-            self.visit_stmt(&stmts[0], include_current_empty_semi);
-
-            let include_next_empty = if stmts.len() > 1 {
-                matches!(
-                    (&stmts[0].as_ast_node().kind, &stmts[1].as_ast_node().kind),
-                    (ast::StmtKind::Item(_), ast::StmtKind::Empty)
-                )
-            } else {
-                false
-            };
-
-            self.walk_stmts(&stmts[1..], include_next_empty);
-        } else {
-            self.visit_items_with_reordering(&items);
-            self.walk_stmts(&stmts[items.len()..], false);
-        }
-    }
-
     fn walk_block_stmts(&mut self, b: &ast::Block) {
-        self.walk_stmts(&Stmt::from_ast_nodes(b.stmts.iter()), false)
+        let stmts = Stmt::from_ast_nodes(b.stmts.iter());
+        let mut stmts = stmts.as_slice();
+        let mut include_current_empty_semi = false;
+        while let [first, rest @ ..] = stmts {
+            let items: Vec<_> = stmts
+                .iter()
+                .map_while(|stmt| stmt.to_item().filter(|item| is_use_item(item)))
+                .collect();
+
+            if items.is_empty() {
+                self.visit_stmt(first, include_current_empty_semi);
+                include_current_empty_semi =
+                    matches!(first.as_ast_node().kind, ast::StmtKind::Item(_))
+                        && rest.first().is_some_and(Stmt::is_empty);
+                stmts = rest;
+            } else {
+                self.visit_items_with_reordering(&items);
+                include_current_empty_semi = false;
+                stmts = stmts.cut(items.len()..);
+            }
+        }
     }
 
     fn format_mod(
@@ -828,6 +840,7 @@ impl<'b, 'a: 'b> FmtVisitor<'a> {
             report: self.report.clone(),
             skip_context: self.skip_context.clone(),
             skipped_range: self.skipped_range.clone(),
+            memo: self.memo.clone(),
         }
     }
 

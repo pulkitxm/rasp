@@ -1,5 +1,6 @@
 use std::str::Chars;
 
+use crate::bug::Cut;
 use LiteralKind::*;
 use TokenKind::*;
 use unicode_properties::UnicodeEmoji;
@@ -204,8 +205,6 @@ pub(crate) struct Cursor<'a> {
     len_remaining: usize,
     chars: Chars<'a>,
     pub(crate) frontmatter_allowed: FrontmatterAllowed,
-    #[cfg(debug_assertions)]
-    prev: char,
 }
 
 const EOF_CHAR: char = '\0';
@@ -216,25 +215,11 @@ impl<'a> Cursor<'a> {
             len_remaining: input.len(),
             chars: input.chars(),
             frontmatter_allowed,
-            #[cfg(debug_assertions)]
-            prev: EOF_CHAR,
         }
     }
 
     pub(crate) fn as_str(&self) -> &'a str {
         self.chars.as_str()
-    }
-
-    pub(crate) fn prev(&self) -> char {
-        #[cfg(debug_assertions)]
-        {
-            self.prev
-        }
-
-        #[cfg(not(debug_assertions))]
-        {
-            EOF_CHAR
-        }
     }
 
     pub(crate) fn first(&self) -> char {
@@ -267,18 +252,11 @@ impl<'a> Cursor<'a> {
     }
 
     pub(crate) fn bump(&mut self) -> Option<char> {
-        let c = self.chars.next()?;
-
-        #[cfg(debug_assertions)]
-        {
-            self.prev = c;
-        }
-
-        Some(c)
+        self.chars.next()
     }
 
     pub(crate) fn bump_bytes(&mut self, n: usize) {
-        self.chars = self.as_str()[n..].chars();
+        self.chars = self.as_str().cut(n..).chars();
     }
 
     pub(crate) fn eat_while(&mut self, mut predicate: impl FnMut(char) -> bool) {
@@ -289,7 +267,7 @@ impl<'a> Cursor<'a> {
 
     pub(crate) fn eat_until(&mut self, byte: u8) {
         self.chars = match memchr::memchr(byte, self.as_str().as_bytes()) {
-            Some(index) => self.as_str()[index..].chars(),
+            Some(index) => self.as_str().cut(index..).chars(),
             None => "".chars(),
         }
     }
@@ -425,14 +403,10 @@ impl<'a> Cursor<'a> {
     }
 
     fn frontmatter(&mut self, has_invalid_preceding_whitespace: bool) -> TokenKind {
-        debug_assert_eq!('-', self.prev());
-
         let pos = self.pos_within_token();
         self.eat_while(|c| c == '-');
 
         let length_opening = self.pos_within_token() - pos + 1;
-
-        debug_assert!(length_opening >= 3);
 
         self.eat_while(|ch| ch != '\n' && is_horizontal_whitespace(ch));
 
@@ -464,15 +438,17 @@ impl<'a> Cursor<'a> {
             if potential_closing.is_none() {
                 let mut base_index = 0;
                 while let Some(closing) = rest.find("---") {
-                    let preceding_chars_start = rest[..closing].rfind("\n").map_or(0, |i| i + 1);
-                    if rest[preceding_chars_start..closing]
+                    let preceding_chars_start =
+                        rest.cut(..closing).rfind("\n").map_or(0, |i| i + 1);
+                    if rest
+                        .cut(preceding_chars_start..closing)
                         .chars()
                         .all(is_horizontal_whitespace)
                     {
                         potential_closing = Some(closing + base_index);
                         break;
                     } else {
-                        rest = &rest[closing + 3..];
+                        rest = rest.cut(closing + 3..);
                         base_index += closing + 3;
                     }
                 }
@@ -493,7 +469,6 @@ impl<'a> Cursor<'a> {
     }
 
     fn line_comment(&mut self) -> TokenKind {
-        debug_assert!(self.prev() == '/' && self.first() == '/');
         self.bump();
 
         let doc_style = match self.first() {
@@ -507,7 +482,6 @@ impl<'a> Cursor<'a> {
     }
 
     fn block_comment(&mut self) -> TokenKind {
-        debug_assert!(self.prev() == '/' && self.first() == '*');
         self.bump();
 
         let doc_style = match self.first() {
@@ -541,20 +515,17 @@ impl<'a> Cursor<'a> {
     }
 
     fn whitespace(&mut self) -> TokenKind {
-        debug_assert!(is_whitespace(self.prev()));
         self.eat_while(is_whitespace);
         Whitespace
     }
 
     fn raw_ident(&mut self) -> TokenKind {
-        debug_assert!(self.prev() == 'r' && self.first() == '#' && is_id_start(self.second()));
         self.bump();
         self.eat_identifier();
         RawIdent
     }
 
     fn ident_or_unknown_prefix(&mut self) -> TokenKind {
-        debug_assert!(is_id_start(self.prev()));
         self.eat_while(is_id_continue);
         match self.first() {
             '#' | '"' | '\'' => UnknownPrefix,
@@ -613,7 +584,6 @@ impl<'a> Cursor<'a> {
     }
 
     fn number(&mut self, first_digit: char) -> LiteralKind {
-        debug_assert!('0' <= self.prev() && self.prev() <= '9');
         let mut base = Base::Decimal;
         if first_digit == '0' {
             match self.first() {
@@ -699,8 +669,6 @@ impl<'a> Cursor<'a> {
     }
 
     fn lifetime_or_char(&mut self) -> TokenKind {
-        debug_assert!(self.prev() == '\'');
-
         let can_be_a_lifetime = if self.second() == '\'' {
             false
         } else {
@@ -745,7 +713,6 @@ impl<'a> Cursor<'a> {
     }
 
     fn single_quoted_string(&mut self) -> bool {
-        debug_assert!(self.prev() == '\'');
         if self.second() == '\'' && self.first() != '\\' {
             self.bump();
             self.bump();
@@ -774,7 +741,6 @@ impl<'a> Cursor<'a> {
     }
 
     fn double_quoted_string(&mut self) -> bool {
-        debug_assert!(self.prev() == '"');
         while let Some(c) = self.bump() {
             match c {
                 '"' => {
@@ -798,7 +764,6 @@ impl<'a> Cursor<'a> {
     }
 
     fn raw_string_unvalidated(&mut self, prefix_len: u32) -> Result<u32, RawStrError> {
-        debug_assert!(self.prev() == 'r');
         let start_pos = self.pos_within_token();
         let mut possible_terminator_offset = None;
         let mut max_hashes = 0;
@@ -882,7 +847,6 @@ impl<'a> Cursor<'a> {
     }
 
     fn eat_float_exponent(&mut self) -> bool {
-        debug_assert!(self.prev() == 'e' || self.prev() == 'E');
         if self.first() == '-' || self.first() == '+' {
             self.bump();
         }

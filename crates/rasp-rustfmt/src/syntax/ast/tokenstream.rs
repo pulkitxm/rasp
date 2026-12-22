@@ -1,6 +1,7 @@
 use std::mem;
 use std::rc::Rc;
 
+use crate::bug;
 use crate::syntax::ast::token::{self, Delimiter, Token};
 use crate::syntax::span::{DUMMY_SP, Span};
 
@@ -101,8 +102,7 @@ impl TokenTreeCursor {
 
     #[inline]
     fn curr(&self) -> Option<&TokenTree> {
-        debug_assert!(self.next_idx > 0);
-        self.stream.get(self.next_idx - 1)
+        self.stream.get(self.next_idx.checked_sub(1)?)
     }
 
     #[inline]
@@ -112,8 +112,10 @@ impl TokenTreeCursor {
 
     #[inline]
     fn look_ahead(&self, n: usize) -> Option<&TokenTree> {
-        assert_ne!(n, 0);
-        self.stream.get(self.next_idx + (n - 1))
+        if n == 0 {
+            bug::report();
+        }
+        self.stream.get(self.next_idx + n.saturating_sub(1))
     }
 
     #[inline]
@@ -173,7 +175,6 @@ impl TokenCursor {
         if let Some(tree) = self.curr.next() {
             match *tree {
                 TokenTree::Token(token, spacing) => {
-                    debug_assert!(!token.kind.is_delim());
                     let res = (token, spacing);
                     self.curr.bump();
                     res

@@ -14,7 +14,8 @@ struct Source<'a> {
     comments: Vec<String>,
 }
 
-pub fn changed_token(before: &str, after: &str) -> Option<String> {
+pub(crate) fn changed_token(before: &str, after: &str) -> Option<String> {
+    let after = &after.replace("\r\n", "\n");
     let (Some(mut before), Some(mut after)) = (read(before), read(after)) else {
         return Some("unbalanced delimiters".to_owned());
     };
@@ -22,8 +23,8 @@ pub fn changed_token(before: &str, after: &str) -> Option<String> {
     after.comments.sort_unstable();
     let mut before_tokens = Vec::new();
     let mut after_tokens = Vec::new();
-    flatten(&normalize(before.nodes, false), &mut before_tokens);
-    flatten(&normalize(after.nodes, false), &mut after_tokens);
+    flatten(&normalize(before.nodes, Place::Other), &mut before_tokens);
+    flatten(&normalize(after.nodes, Place::Other), &mut after_tokens);
     first_difference(&before_tokens, &after_tokens)
         .or_else(|| first_difference(&before.comments, &after.comments))
 }
@@ -57,7 +58,8 @@ fn read(text: &str) -> Option<Source<'_>> {
     let mut comments = Vec::new();
     let mut stack: Vec<(&str, Vec<Node<'_>>)> = vec![("", Vec::new())];
     if !first.is_empty() {
-        stack.last_mut()?.1.push(Leaf(first.trim_end()));
+        let command = first.trim_start_matches("#!").trim();
+        stack.last_mut()?.1.push(Leaf(command));
     }
     let mut after_colon = false;
     for token in tokenize(rest, FrontmatterAllowed::Yes) {
@@ -87,13 +89,18 @@ fn read(text: &str) -> Option<Source<'_>> {
                     LiteralKind::Str { .. } | LiteralKind::ByteStr { .. } | LiteralKind::CStr { .. },
                 ..
             } => stack.last_mut()?.1.extend(string_lines(text).map(Leaf)),
-            TokenKind::Literal { .. } => {
+            TokenKind::Literal {
+                kind: LiteralKind::Float { .. },
+                ..
+            } => {
                 let nodes = &mut stack.last_mut()?.1;
-                match text.split_once('.') {
-                    Some((first, second)) if nodes.last() == Some(&Leaf(".")) => {
-                        nodes.extend([Leaf(first), Leaf("."), Leaf(second)]);
-                    }
-                    _ => nodes.push(Leaf(text)),
+                let (first, second) = text
+                    .split_once('.')
+                    .map_or((text, None), |(first, second)| (first, Some(second)));
+                nodes.push(Leaf(first));
+                if let Some(second) = second {
+                    nodes.push(Leaf("."));
+                    nodes.extend((!second.is_empty()).then_some(Leaf(second)));
                 }
             }
             _ => stack.last_mut()?.1.push(Leaf(text)),
@@ -120,11 +127,13 @@ fn string_lines(text: &str) -> impl Iterator<Item = &str> {
 }
 
 fn comment_lines(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.lines().filter_map(|line| {
-        let words: String = line.split_whitespace().collect();
-        let words = words.trim_matches(['/', '*', '!']);
-        (!words.is_empty()).then(|| words.to_owned())
-    })
+    text.lines()
+        .flat_map(|line| line.split("//"))
+        .filter_map(|line| {
+            let words: String = line.split_whitespace().collect();
+            let words = words.trim_matches(['/', '*', '!']);
+            (!words.is_empty()).then(|| words.to_owned())
+        })
 }
 
 fn is_group(node: Option<&Node<'_>>, delimiter: &str) -> bool {
@@ -143,17 +152,26 @@ fn is_word(node: &Node<'_>) -> bool {
     matches!(node, Leaf(text) if text.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
 }
 
-fn normalize<'a>(nodes: Vec<Node<'a>>, may_be_tuple: bool) -> Vec<Node<'a>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Tuple,
+    MacroArms,
+    Other,
+}
+
+fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
+    let may_be_tuple = place == Place::Tuple;
     let nodes = sort_items(nodes);
     let has_arms = nodes.windows(2).any(|pair| pair == [Leaf("="), Leaf(">")]);
-    let commas = nodes.iter().filter(|node| **node == Leaf(",")).count();
-    let keeps_comma = may_be_tuple && commas == 1;
     let mut out: Vec<Node<'a>> = Vec::with_capacity(nodes.len());
     let mut leaves_block = false;
     let mut nodes = nodes.into_iter().peekable();
     let mut previous: Option<Node<'a>> = None;
+    let mut pipes = 0_usize;
+    let mut is_operator = false;
     while let Some(node) = nodes.next() {
         let next = nodes.peek();
+        let after_arrow = out.ends_with(&[Leaf("="), Leaf(">")]);
         let raw = match &node {
             Leaf(text) => Leaf(text),
             Group(open, _) => Group(open, Vec::new()),
@@ -161,21 +179,39 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, may_be_tuple: bool) -> Vec<Node<'a>> {
         match node {
             Leaf(",") => {
                 leaves_block = false;
-                let ends_list =
-                    is_one_of(next, &[">", "=", ";", "|"]) || is_group(next, "{") && !may_be_tuple;
-                if !(has_arms || ends_list || next.is_none() && !keeps_comma) {
+                let ends_list = is_one_of(next, &[">", "=", ";"])
+                    || is_leaf(next, "|") && pipes & 1 == 1
+                    || is_group(next, "{") && !may_be_tuple
+                    || next.is_none() && out == [Leaf("."), Leaf(".")];
+                if !(has_arms
+                    || ends_list
+                    || next.is_none() && !(may_be_tuple && !out.contains(&node)))
+                {
                     out.push(node);
                 }
             }
             Leaf(";") => {
-                let redundant = next.is_none() && (leaves_block || has_arms);
+                let redundant = next.is_none() && (leaves_block || has_arms) || ends_loop(&out);
                 leaves_block = false;
                 if !(redundant || matches!(previous, None | Some(Leaf(";")))) {
                     out.push(node);
                 }
             }
-            Leaf("|") if has_arms && matches!(previous, None | Some(Leaf(",") | Group("{", _))) => {
+            Leaf("|")
+                if (matches!(previous, None | Some(Leaf("," | ":"))) && pipes & 1 == 0
+                    || matches!(previous, Some(Leaf("let" | "for"))))
+                    && !is_leaf(next, "|")
+                    || has_arms
+                        && (matches!(previous, Some(Group("{", _)))
+                            || matches!(out.as_slice(), [.., Leaf("#"), Group("[", _)])) =>
+            {
+                pipes += 1;
             }
+            Leaf("::") if is_leaf(next, "<") || is_group(next, "(") => {}
+            Leaf("+")
+                if next.is_none()
+                    || is_one_of(next, &[",", ">", "=", ";", ":", "where"])
+                    || is_group(next, "{") => {}
             Leaf(":")
                 if next.is_none()
                     || is_one_of(next, &[",", ">", "=", "where"])
@@ -192,18 +228,33 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, may_be_tuple: bool) -> Vec<Node<'a>> {
                 out.push(node);
                 out.push(Leaf("\"C\""));
             }
+            Leaf(text) if text.starts_with(['"', 'r']) && is_leaf(out.last(), "extern") => {
+                out.push(Leaf(abi(text)));
+            }
             Leaf(text) => {
                 leaves_block |= matches!(text, "return" | "break" | "continue");
+                match text {
+                    "|" => {
+                        is_operator = pipes & 1 == 0
+                            && match &previous {
+                                Some(Leaf("|")) => is_operator,
+                                Some(Leaf("return" | "break" | "move" | "else" | "in")) | None => {
+                                    false
+                                }
+                                Some(Leaf("?")) | Some(Group(..)) => true,
+                                Some(leaf) => is_word(leaf),
+                            };
+                        pipes += usize::from(!is_operator);
+                    }
+                    ">" if is_leaf(previous.as_ref(), "=") => pipes = 0,
+                    _ => {}
+                }
                 out.push(node);
             }
-            Group("(" | "[", inner)
-                if has_arms
-                    && out.ends_with(&[Leaf("="), Leaf(">")])
-                    && (next.is_none() || is_one_of(next, &[";", ","])) =>
-            {
-                push_group(&mut out, "{", inner, previous.as_ref());
+            Group(_, inner) if place == Place::MacroArms && after_arrow => {
+                out.push(Group("{", normalize(inner, Place::Other)));
             }
-            Group(open, inner) => push_group(&mut out, open, inner, previous.as_ref()),
+            Group(open, inner) => push_group(&mut out, open, inner, previous.as_ref(), next),
         }
         shorten_field(&mut out, next_ends_field(nodes.peek()));
         previous = Some(raw);
@@ -230,6 +281,7 @@ fn push_group<'a>(
     open: &'a str,
     inner: Vec<Node<'a>>,
     previous: Option<&Node<'a>>,
+    next: Option<&Node<'a>>,
 ) {
     let is_call = match previous {
         Some(Leaf(text)) => {
@@ -257,7 +309,17 @@ fn push_group<'a>(
         Some(Group(open, _)) => *open != "{",
         None => false,
     };
-    let inner = normalize(inner, open == "(" && !is_call);
+    let place = if matches!(
+        out.as_slice(),
+        [.., Leaf("macro_rules"), Leaf("!"), Leaf(_)] | [.., Leaf("macro"), Leaf(_)]
+    ) {
+        Place::MacroArms
+    } else if open == "(" && !is_call {
+        Place::Tuple
+    } else {
+        Place::Other
+    };
+    let inner = normalize(inner, place);
     match open {
         "(" if inner.is_empty() && out.ends_with(&[Leaf("-"), Leaf(">")]) => {
             out.truncate(out.len() - 2);
@@ -269,7 +331,7 @@ fn push_group<'a>(
             out.extend(inner);
             out.push(Leaf("?"));
         }
-        "(" if previous == Some(&Leaf("pub")) => match inner.as_slice() {
+        "(" if matches!(previous, Some(Leaf("pub" | "impl" | "mut"))) => match inner.as_slice() {
             [Leaf("in"), Leaf("crate" | "self" | "super")] => {
                 out.push(Group(open, inner.into_iter().skip(1).collect()));
             }
@@ -284,21 +346,66 @@ fn push_group<'a>(
         "(" | "{" if matches!(out.as_slice(), [.., Leaf("vec"), Leaf("!")]) => {
             out.push(Group("[", inner));
         }
-        "(" if !is_call && matches!(inner.as_slice(), [Leaf(text)] if text.ends_with('.')) => {
+        "(" if !is_call
+            && matches!(inner.as_slice(), [Leaf(number), Leaf(".")] if number.starts_with(|c: char| c.is_ascii_digit())) =>
+        {
             out.extend(inner);
         }
-        "{" if is_value_position(out) && unwraps(&inner) => {
+        "(" if !is_call && matches!(inner.as_slice(), [Leaf("|"), .., Leaf("."), Leaf(".")]) => {
+            out.extend(inner);
+        }
+        "(" if matches!(previous, Some(Leaf("<" | "+" | ":")))
+            && matches!(inner.as_slice(), [Leaf("?" | "for"), ..]) =>
+        {
+            out.extend(inner);
+        }
+        "{" if is_short_macro(out, &inner) => {
+            out.extend(
+                inner
+                    .into_iter()
+                    .filter(|node| !matches!(node, Leaf("=" | ">"))),
+            );
+        }
+        "{" if is_value_position(out) && !is_one_of(next, &[".", "?"]) && unwraps(&inner) => {
+            let is_arm = out.last() == Some(&Leaf(">"));
             let mut body = inner;
             while let [Group("{", inner)] = body.as_slice()
                 && unwraps(inner)
             {
                 body = inner.clone();
             }
-            out.extend(body);
+            let last = body.len().saturating_sub(1);
+            out.extend(
+                body.into_iter()
+                    .enumerate()
+                    .filter(|(index, node)| !is_arm || *index == last || *node != Leaf(","))
+                    .map(|(_, node)| node),
+            );
         }
         "[" => push_brackets(out, inner),
         _ => out.push(Group(open, inner)),
     }
+}
+
+fn abi(text: &str) -> &str {
+    match text.trim_start_matches('r').trim_matches('#') {
+        "\"\\x43\"" => "\"C\"",
+        plain => plain,
+    }
+}
+
+fn is_short_macro(out: &[Node<'_>], inner: &[Node<'_>]) -> bool {
+    matches!(out, [.., Leaf("macro"), Leaf(_)])
+        && matches!(inner, [Group("(", _), Leaf("="), Leaf(">"), Group("{", _)])
+}
+
+fn ends_loop(out: &[Node<'_>]) -> bool {
+    matches!(out.last(), Some(Group("{", _)))
+        && out
+            .iter()
+            .rev()
+            .take_while(|node| **node != Leaf(";"))
+            .any(|node| matches!(node, Leaf("for" | "while" | "loop")))
 }
 
 fn unwraps(block: &[Node<'_>]) -> bool {
@@ -320,6 +427,10 @@ fn push_brackets<'a>(out: &mut Vec<Node<'a>>, inner: Vec<Node<'a>>) {
     if !out.ends_with(&[Leaf("#")]) {
         out.push(Group("[", inner));
         return;
+    }
+    let mut inner = inner;
+    if let Some(name @ Leaf("r#derive")) = inner.first_mut() {
+        *name = Leaf("derive");
     }
     if let [Leaf("derive"), Group("(", traits)] = inner.as_slice()
         && let [.., Group("[", earlier), Leaf("#")] = out.as_mut_slice()
@@ -399,7 +510,7 @@ fn sortable_item(nodes: &[Node<'_>]) -> Option<usize> {
 fn expand_item<'a>(nodes: &[Node<'a>], run: &mut Vec<Vec<Node<'a>>>) {
     let nodes = nodes.strip_suffix(&[Leaf(";")]).unwrap_or(nodes);
     let (prefix, item) = nodes.split_at(prefix_length(nodes));
-    let prefix = normalize(prefix.to_vec(), false);
+    let prefix = normalize(prefix.to_vec(), Place::Other);
     if let [Leaf("use"), tree @ ..] = item {
         let mut path = prefix;
         path.push(Leaf("use"));
@@ -428,6 +539,18 @@ fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec
             path.push(name.clone());
             run.push(path);
         }
+        [
+            segments @ ..,
+            Leaf("$"),
+            Leaf("crate"),
+            Leaf("as"),
+            Leaf("$"),
+            Leaf("crate"),
+        ] => {
+            path.extend(segments.iter().cloned());
+            path.extend([Leaf("$"), Leaf("crate")]);
+            run.push(path);
+        }
         _ => {
             path.extend(tree.iter().cloned());
             while path.ends_with(&[Leaf("::"), Leaf("self")]) {
@@ -438,18 +561,4 @@ fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec
             }
         }
     }
-}
-
-pub fn normalized(before: &str, after: &str) -> (Vec<String>, Vec<String>) {
-    let all = |text| {
-        let source = read(text).unwrap();
-        let mut out = Vec::new();
-        flatten(&normalize(source.nodes, false), &mut out);
-        let mut out: Vec<String> = out.into_iter().map(str::to_owned).collect();
-        let mut comments = source.comments;
-        comments.sort();
-        out.extend(comments);
-        out
-    };
-    (all(before), all(after))
 }

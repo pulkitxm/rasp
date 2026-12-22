@@ -67,12 +67,14 @@ impl Path {
     }
 
     pub(crate) fn is_single_argless_ident(&self) -> bool {
-        self.segments.len() == 1 && self.segments[0].args.is_none()
+        self.as_single_argless_ident().is_some()
     }
 
     pub(crate) fn as_single_argless_ident(&self) -> Option<Ident> {
-        self.is_single_argless_ident()
-            .then(|| self.segments[0].ident)
+        match self.segments.as_slice() {
+            [segment] if segment.args.is_none() => Some(segment.ident),
+            _ => None,
+        }
     }
 }
 

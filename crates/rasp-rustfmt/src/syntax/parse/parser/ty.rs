@@ -121,6 +121,7 @@ impl Parser {
         recover_qpath: RecoverQPath,
         recover_return_sign: RecoverReturnSign,
     ) -> PResult<Box<Ty>> {
+        self.descend()?;
         let lo = self.token.span;
         let mut impl_dyn_multi = false;
         let kind = if self.check(token::OpenParen) {

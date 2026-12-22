@@ -1,3 +1,16 @@
+#![deny(
+    clippy::string_slice,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unimplemented,
+    clippy::todo,
+    clippy::integer_division,
+    clippy::print_stdout,
+    clippy::print_stderr
+)]
 #![expect(
     clippy::too_many_arguments,
     clippy::excessive_nesting,
@@ -27,6 +40,7 @@ mod items;
 mod lists;
 mod macros;
 mod matches;
+mod memo;
 mod missed_spans;
 mod overflow;
 mod pairs;
@@ -50,8 +64,7 @@ mod vertical;
 mod visitor;
 
 pub use crate::config::Config;
-pub use crate::formatting::{Error, format, format_once};
-pub use crate::verify::{changed_token, normalized};
+pub use crate::formatting::{Error, format};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Channel {

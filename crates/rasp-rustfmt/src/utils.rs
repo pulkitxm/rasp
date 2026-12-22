@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use crate::bug::{self, Cut};
 use crate::syntax::ast::YieldKind;
 use crate::syntax::ast::{
     self, Attribute, ImplRestriction, MetaItem, MetaItemInner, MetaItemKind, MutRestriction, Path,
@@ -47,10 +48,8 @@ pub(crate) fn format_visibility(
         VisibilityKind::Restricted { ref path, .. } => {
             let Path { ref segments, .. } = **path;
             let mut segments_iter = segments.iter().map(|seg| rewrite_ident(context, seg.ident));
-            if path.is_global() {
-                segments_iter
-                    .next()
-                    .expect("Non-global path in pub(restricted)?");
+            if path.is_global() && segments_iter.next().is_none() {
+                bug::report();
             }
             let is_keyword = |s: &str| s == "crate" || s == "self" || s == "super";
             let path = segments_iter.collect::<Vec<_>>().join("::");
@@ -86,7 +85,7 @@ fn format_restriction(
             let Path { ref segments, .. } = **path;
             let mut segments_iter = segments.iter().map(|seg| rewrite_ident(context, seg.ident));
             if path.is_global() && segments_iter.next().is_none() {
-                panic!("non-global path in {kw}(restricted)?");
+                bug::report();
             }
             let path = itertools::join(segments_iter, "::");
             let in_str = if *shorthand { "" } else { "in " };
@@ -228,7 +227,7 @@ pub(crate) fn first_line_width(s: &str) -> usize {
 pub(crate) fn last_line_width(s: &str, tab_spaces: usize) -> usize {
     let last_line = s.rsplit('\n').next().unwrap_or("");
     let (prefix_width, prefix_end) = get_prefix_space_width_and_end(last_line, tab_spaces);
-    prefix_width + unicode_str_width(&last_line[prefix_end..])
+    prefix_width + unicode_str_width(last_line.cut(prefix_end..))
 }
 
 pub(crate) fn last_line_used_width(s: &str, offset: usize, tab_spaces: usize) -> usize {
@@ -241,7 +240,7 @@ pub(crate) fn last_line_used_width(s: &str, offset: usize, tab_spaces: usize) ->
 
 pub(crate) fn trimmed_last_line_width(s: &str) -> usize {
     unicode_str_width(match s.rfind('\n') {
-        Some(n) => s[(n + 1)..].trim(),
+        Some(n) => s.cut((n + 1)..).trim(),
         None => s.trim(),
     })
 }
@@ -372,7 +371,7 @@ pub(crate) fn filtered_str_fits(
         {
             return false;
         }
-        if last_line_width(snippet, tab_spaces) > shape.used_width() + shape.width {
+        if last_line_width(snippet, tab_spaces) > shape.used_width().wrapping_add(shape.width) {
             return false;
         }
     }

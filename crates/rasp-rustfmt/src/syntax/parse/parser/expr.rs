@@ -412,6 +412,7 @@ impl Parser {
     }
 
     fn parse_expr_prefix(&mut self, attrs: AttrVec) -> PResult<Box<Expr>> {
+        self.descend()?;
         let lo = self.token.span;
         let (span, kind) = match self.token.kind {
             token::Bang => self.parse_expr_unary(lo, UnOp::Not)?,
@@ -682,6 +683,7 @@ impl Parser {
     }
 
     fn parse_expr_bottom(&mut self) -> PResult<Box<Expr>> {
+        self.descend()?;
         let restrictions = self.restrictions;
         self.with_res(restrictions - Restrictions::ALLOW_LET, |this| {
             this.parse_expr_bottom_without_let(restrictions)
@@ -1132,6 +1134,7 @@ impl Parser {
     }
 
     fn parse_expr_if(&mut self) -> PResult<Box<Expr>> {
+        self.descend()?;
         let lo = self.prev_token.span;
         let cond = self.parse_expr_cond()?;
         let then = self.parse_block()?;

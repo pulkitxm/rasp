@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use crate::bug;
 use crate::syntax::ast;
 use crate::syntax::ast::token::{Delimiter, Token, TokenKind};
 use crate::syntax::ast::tokenstream::{TokenStream, TokenStreamIter, TokenTree};
@@ -88,8 +88,8 @@ impl Rewrite for MacroArg {
 }
 
 fn rewrite_macro_name(context: &RewriteContext<'_>, path: &ast::Path) -> String {
-    if path.segments.len() == 1 {
-        format!("{}!", rewrite_ident(context, path.segments[0].ident))
+    if let [segment] = path.segments.as_slice() {
+        format!("{}!", rewrite_ident(context, segment.ident))
     } else {
         format!("{}!", pretty::path_to_string(path))
     }
@@ -145,9 +145,8 @@ pub(crate) fn rewrite_macro(
         Err(RewriteError::SkipFormatting)
     } else {
         let guard = context.enter_macro();
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            rewrite_macro_inner(mac, context, shape, position, guard.is_nested())
-        }));
+        let result =
+            bug::guard(|| rewrite_macro_inner(mac, context, shape, position, guard.is_nested()));
         match result {
             Err(..) => {
                 context.macro_rewrite_failure.replace(true);
@@ -182,7 +181,7 @@ fn rewrite_macro_inner(
     let original_style = macro_style(mac, context);
 
     let macro_name = rewrite_macro_name(context, &mac.path);
-    let is_forced_bracket = FORCED_BRACKET_MACROS.contains(&&macro_name[..]);
+    let is_forced_bracket = FORCED_BRACKET_MACROS.contains(&macro_name.as_str());
 
     let style = if is_forced_bracket && !is_nested_macro {
         Delimiter::Bracket
@@ -228,11 +227,6 @@ fn rewrite_macro_inner(
             Err(err) => return Err(err),
         }
     }
-
-    debug_assert!(
-        context.inside_macro(),
-        "expect `context.inside_macro() == true`"
-    );
 
     let ParsedMacroArgs {
         args: arg_vec,
@@ -340,14 +334,21 @@ fn handle_vec_semi(
     let (left, right) = match delim_token {
         Delimiter::Parenthesis => ("(", ")"),
         Delimiter::Bracket => ("[", "]"),
-        _ => unreachable!(),
+        Delimiter::Brace => {
+            bug::report();
+            ("{", "}")
+        }
     };
 
     let mac_shape = shape.offset_left(macro_name.len(), span)?;
     let total_overhead = 8;
     let nested_shape = mac_shape.block_indent(context.config.tab_spaces());
-    let lhs = arg_vec[0].rewrite_result(context, nested_shape)?;
-    let rhs = arg_vec[1].rewrite_result(context, nested_shape)?;
+    let [lhs, rhs, ..] = arg_vec.as_slice() else {
+        bug::report();
+        return Err(RewriteError::Unknown);
+    };
+    let lhs = lhs.rewrite_result(context, nested_shape)?;
+    let rhs = rhs.rewrite_result(context, nested_shape)?;
     if !lhs.contains('\n')
         && !rhs.contains('\n')
         && lhs.len() + rhs.len() + total_overhead <= shape.width
@@ -832,11 +833,9 @@ impl MacroArgParser {
     }
 
     fn need_space_prefix(&self) -> bool {
-        if self.result.is_empty() {
+        let Some(last_arg) = self.result.last() else {
             return false;
-        }
-
-        let last_arg = self.result.last().unwrap();
+        };
         if let MacroArgKind::MetaVariable(..) = last_arg.kind {
             if ident_like(&self.start_tok) {
                 return true;
@@ -971,9 +970,13 @@ fn format_macro_args(
             None => String::new(),
         });
     }
+    let span = span.unwrap_or_else(|| {
+        bug::report();
+        DUMMY_SP
+    });
     let parsed_args = MacroArgParser::new()
         .parse(token_stream)
-        .macro_error(MacroErrorKind::ParseFailure, span.unwrap())?;
+        .macro_error(MacroErrorKind::ParseFailure, span)?;
     wrap_macro_args(context, &parsed_args, shape)
 }
 

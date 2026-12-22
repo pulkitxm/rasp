@@ -299,10 +299,6 @@ impl TokenKind {
         })
     }
 
-    pub(crate) fn is_delim(&self) -> bool {
-        self.open_delim().is_some() || self.close_delim().is_some()
-    }
-
     pub(crate) fn open_delim(&self) -> Option<Delimiter> {
         match *self {
             OpenParen => Some(Delimiter::Parenthesis),

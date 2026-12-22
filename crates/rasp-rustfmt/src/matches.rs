@@ -1,5 +1,6 @@
 use std::iter::repeat;
 
+use crate::bug::{self, Cut};
 use crate::syntax::ast::{self, MatchKind};
 use crate::syntax::span::{BytePos, Span};
 
@@ -111,17 +112,13 @@ pub(crate) fn rewrite_match(
             .map(|s| format!("{}{}\n", nested_indent_str, s))?
     };
 
-    let open_brace_pos = if inner_attrs.is_empty() {
-        let hi = if arms.is_empty() {
-            span.hi()
-        } else {
-            arms[0].span().lo()
-        };
+    let open_brace_pos = if let Some(last_attr) = inner_attrs.last() {
+        last_attr.span.hi()
+    } else {
+        let hi = arms.first().map_or(span.hi(), |arm| arm.span().lo());
         context
             .snippet_provider
             .span_after(mk_sp(cond.span.hi(), hi), "{")
-    } else {
-        inner_attrs[inner_attrs.len() - 1].span.hi()
     };
 
     if arms.is_empty() {
@@ -234,7 +231,7 @@ fn rewrite_match_arm(
     is_last: bool,
     has_leading_pipe: bool,
 ) -> RewriteResult {
-    let (missing_span, attrs_str) = if !arm.attrs.is_empty() {
+    let (missing_span, attrs_str) = if let Some(last_attr) = arm.attrs.last() {
         if contains_skip(&arm.attrs) {
             let (_, body) = flatten_arm_body(context, arm.body.as_deref().unknown_error()?, None);
             return Ok(format!(
@@ -243,7 +240,7 @@ fn rewrite_match_arm(
                 arm_comma(context.config, body, is_last),
             ));
         }
-        let missing_span = mk_sp(arm.attrs[arm.attrs.len() - 1].span.hi(), arm.pat.span.lo());
+        let missing_span = mk_sp(last_attr.span.hi(), arm.pat.span.lo());
         (missing_span, arm.attrs.rewrite_result(context, shape)?)
     } else {
         (mk_sp(arm.span().lo(), arm.span().lo()), String::new())
@@ -321,7 +318,7 @@ fn block_can_be_flattened<'a>(
                 && !is_unsafe_block(block)
                 && !context.inside_macro()
                 && is_simple_block(context, block, Some(&expr.attrs))
-                && !stmt_is_expr_mac(&block.stmts[0]) =>
+                && !block.stmts.first().is_some_and(stmt_is_expr_mac) =>
         {
             Some(block)
         }
@@ -338,7 +335,7 @@ fn flatten_arm_body<'a>(
         |expr| !context.config.force_multiline_blocks() && can_flatten_block_around_this(expr);
 
     if let Some(block) = block_can_be_flattened(context, body) {
-        if let ast::StmtKind::Expr(ref expr) = block.stmts[0].kind {
+        if let Some(ast::StmtKind::Expr(expr)) = block.stmts.first().map(|stmt| &stmt.kind) {
             if let ast::ExprKind::Block(..) = expr.kind {
                 if expr.attrs.is_empty() {
                     flatten_arm_body(context, expr, None)
@@ -407,11 +404,15 @@ pub(crate) fn rewrite_match_body(
     let arrow_comment = {
         let arrow_snippet = context.snippet(arrow_span).trim();
         let arrow_index = if context.config.style_edition() <= StyleEdition::Edition2021 {
-            arrow_snippet.rfind("=>").unwrap()
+            arrow_snippet.rfind("=>")
         } else {
-            arrow_snippet.find_last_uncommented("=>").unwrap()
+            arrow_snippet.find_last_uncommented("=>")
         };
-        let comment_str = arrow_snippet[arrow_index + 2..].trim();
+        let Some(arrow_index) = arrow_index else {
+            bug::report();
+            return Err(RewriteError::Unknown);
+        };
+        let comment_str = arrow_snippet.cut(arrow_index + 2..).trim();
         if comment_str.is_empty() {
             String::new()
         } else {
@@ -564,7 +565,14 @@ fn nop_block_collapse(block_str: RewriteResult, budget: usize) -> RewriteResult 
     block_str.map(|block_str| {
         if block_str.starts_with('{')
             && budget >= 2
-            && (block_str[1..].find(|c: char| !c.is_whitespace()).unwrap() == block_str.len() - 2)
+            && block_str
+                .cut(1..)
+                .find(|c: char| !c.is_whitespace())
+                .unwrap_or_else(|| {
+                    bug::report();
+                    0
+                })
+                == block_str.len().saturating_sub(2)
         {
             String::from("{}")
         } else {

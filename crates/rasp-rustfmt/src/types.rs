@@ -1,5 +1,6 @@
 use std::ops::Deref;
 
+use crate::bug;
 use crate::syntax::ast::{self, FnRetTy, Mutability, Term};
 use crate::syntax::span::{BytePos, Span, kw};
 
@@ -768,6 +769,9 @@ impl Rewrite for ast::Ty {
     }
 
     fn rewrite_result(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
+        if !bug::enter() {
+            return Err(RewriteError::Unknown);
+        }
         match self.kind {
             ast::TyKind::TraitObject(ref bounds, tobj_syntax) => {
                 let (shape, prefix) = match tobj_syntax {
@@ -1084,8 +1088,6 @@ fn join_bounds_inner(
     need_indent: bool,
     force_newline: bool,
 ) -> RewriteResult {
-    debug_assert!(!items.is_empty());
-
     let generic_bounds_in_order = is_generic_bounds_in_order(items);
     let is_bound_extendable = |s: &str, b: &ast::GenericBound| match b {
         ast::GenericBound::Outlives(..) => true,
@@ -1098,7 +1100,7 @@ fn join_bounds_inner(
             if segments.len() > 1 {
                 true
             } else {
-                if let Some(args_in) = &segments[0].args {
+                if let Some(args_in) = segments.first().and_then(|segment| segment.args.as_ref()) {
                     matches!(
                         args_in.deref(),
                         ast::GenericArgs::AngleBracketed(bracket_args)
@@ -1116,19 +1118,20 @@ fn join_bounds_inner(
     let result = items.iter().enumerate().try_fold(
         (String::new(), None, false),
         |(strs, prev_trailing_span, prev_extendable), (i, item)| {
-            let trailing_span = if i < items.len() - 1 {
+            let trailing_span = if let Some(next_item) = items.get(i + 1) {
                 let hi = context
                     .snippet_provider
-                    .span_before(mk_sp(items[i + 1].span().lo(), item.span().hi()), "+");
+                    .span_before(mk_sp(next_item.span().lo(), item.span().hi()), "+");
 
                 Some(mk_sp(item.span().hi(), hi))
             } else {
                 None
             };
-            let (leading_span, has_leading_comment) = if i > 0 {
+            let prev_item = i.checked_sub(1).and_then(|prev| items.get(prev));
+            let (leading_span, has_leading_comment) = if let Some(prev_item) = prev_item {
                 let lo = context
                     .snippet_provider
-                    .span_after(mk_sp(items[i - 1].span().hi(), item.span().lo()), "+");
+                    .span_after(mk_sp(prev_item.span().hi(), item.span().lo()), "+");
 
                 let span = mk_sp(lo, item.span().lo());
 
@@ -1216,7 +1219,7 @@ fn join_bounds_inner(
         _ if force_newline => false,
         _ if (!result.0.contains('\n') && result.0.len() <= shape.width) => false,
         _ if items.len() > 1 => true,
-        _ => is_item_with_multi_items_array(&items[0]),
+        _ => items.first().is_some_and(is_item_with_multi_items_array),
     };
 
     if retry_with_force_newline {

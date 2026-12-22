@@ -1,3 +1,4 @@
+use crate::bug::{self, Cut};
 use crate::syntax::ast::{self, BindingMode, ByRef, Pat, PatField, PatKind};
 use crate::syntax::span::{BytePos, Span};
 
@@ -38,12 +39,18 @@ fn is_short_pattern_inner(context: &RewriteContext<'_>, pat: &ast::Pat) -> bool 
             ast::ExprKind::Lit(_) => true,
             ast::ExprKind::Unary(ast::UnOp::Neg, expr) => match &expr.kind {
                 ast::ExprKind::Lit(_) => true,
-                _ => unreachable!(),
+                _ => {
+                    bug::report();
+                    false
+                }
             },
             ast::ExprKind::ConstBlock(_) | ast::ExprKind::Path(..) => {
                 context.config.style_edition() <= StyleEdition::Edition2024
             }
-            _ => unreachable!(),
+            _ => {
+                bug::report();
+                false
+            }
         },
         ast::PatKind::Ident(_, _, pat) => pat.is_none(),
         ast::PatKind::Struct(..)
@@ -69,8 +76,14 @@ impl Rewrite for Pat {
     }
 
     fn rewrite_result(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
+        if !bug::enter() {
+            return Err(RewriteError::Unknown);
+        }
         match self.kind {
-            PatKind::Missing => unreachable!(),
+            PatKind::Missing => {
+                bug::report();
+                Err(RewriteError::Unknown)
+            }
             PatKind::Or(ref pats) => {
                 let pat_strs = pats
                     .iter()
@@ -181,8 +194,7 @@ impl Rewrite for Pat {
                         )
                     }
                     (false, true) => (first_lo, first),
-                    (true, false) => unreachable!("pin_infix necessarily follows a ref"),
-                    (true, true) => (self.span.lo(), "".to_owned()),
+                    (true, _) => (self.span.lo(), "".to_owned()),
                 };
 
                 let (third_lo, third) = match (second.is_empty(), mut_infix.is_empty()) {
@@ -206,8 +218,7 @@ impl Rewrite for Pat {
                         )
                     }
                     (false, true) => (second_lo, second),
-                    (true, false) => unreachable!("mut_infix necessarily follows a pin or ref"),
-                    (true, true) => (self.span.lo(), "".to_owned()),
+                    (true, _) => (self.span.lo(), "".to_owned()),
                 };
 
                 let next = if !sub_pat.is_empty() {
@@ -353,13 +364,7 @@ fn rewrite_struct_pat(
         fields.iter(),
         terminator,
         ",",
-        |f| {
-            if f.attrs.is_empty() {
-                f.span.lo()
-            } else {
-                f.attrs.first().unwrap().span.lo()
-            }
-        },
+        |f| f.attrs.first().map_or(f.span.lo(), |attr| attr.span.lo()),
         |f| f.span.hi(),
         |f| f.rewrite_result(context, v_shape),
         context.snippet_provider.span_after(span, "{"),
@@ -532,15 +537,21 @@ fn rewrite_tuple_pat(
     let mut pat_vec: Vec<_> = pats.iter().map(TuplePatField::Pat).collect();
 
     let wildcard_suffix_len = count_wildcard_suffix_len(context, &pat_vec, span, shape);
-    let (pat_vec, span) = if context.config.condense_wildcard_suffixes() && wildcard_suffix_len >= 2
+    let first_wildcard = pat_vec.len() - wildcard_suffix_len;
+    let (pat_vec, span) = if context.config.condense_wildcard_suffixes()
+        && wildcard_suffix_len >= 2
+        && let Some(item) = pat_vec.get_mut(first_wildcard)
     {
-        let new_item_count = 1 + pat_vec.len() - wildcard_suffix_len;
-        let sp = pat_vec[new_item_count - 1].span();
+        let sp = item.span();
         let snippet = context.snippet(sp);
-        let lo = sp.lo() + BytePos(snippet.find_uncommented("_").unwrap() as u32);
-        pat_vec[new_item_count - 1] = TuplePatField::Dotdot(mk_sp_lo_plus_one(lo));
+        let offset = snippet.find_uncommented("_").unwrap_or_else(|| {
+            bug::report();
+            0
+        });
+        let lo = sp.lo() + BytePos(offset as u32);
+        *item = TuplePatField::Dotdot(mk_sp_lo_plus_one(lo));
         (
-            &pat_vec[..new_item_count],
+            pat_vec.cut(..=first_wildcard),
             mk_sp(span.lo(), lo + BytePos(1)),
         )
     } else {

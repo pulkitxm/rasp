@@ -1,3 +1,4 @@
+use crate::bug::Cut;
 use itertools::EitherOrBoth;
 use itertools::Itertools;
 
@@ -30,11 +31,11 @@ impl<'a> VersionChunkIter<'a> {
         }
 
         let source = if is_end_of_chunk {
-            let value = &self.ident[self.start..end];
+            let value = self.ident.cut(self.start..end);
             self.start = end;
             value
         } else {
-            let value = &self.ident[self.start..];
+            let value = self.ident.cut(self.start..);
             self.start = self.ident.len();
             value
         };
@@ -70,11 +71,11 @@ impl<'a> VersionChunkIter<'a> {
         }
 
         let source = if is_end_of_chunk {
-            let value = &self.ident[self.start..end];
+            let value = self.ident.cut(self.start..end);
             self.start = end;
             value
         } else {
-            let value = &self.ident[self.start..];
+            let value = self.ident.cut(self.start..);
             self.start = self.ident.len();
             value
         };
@@ -87,7 +88,7 @@ impl<'a> Iterator for VersionChunkIter<'a> {
     type Item = VersionChunk<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let mut chars = self.ident[self.start..].char_indices();
+        let mut chars = self.ident.cut(self.start..).char_indices();
         let (_, next) = chars.next()?;
 
         if next == '_' {

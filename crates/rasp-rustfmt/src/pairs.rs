@@ -1,3 +1,4 @@
+use crate::bug;
 use crate::syntax::ast::{self, token};
 use crate::syntax::span::Span;
 
@@ -57,7 +58,9 @@ fn rewrite_pairs_one_line<T: Rewrite>(
     shape: Shape,
     context: &RewriteContext<'_>,
 ) -> Option<String> {
-    assert!(list.list.len() >= 2, "Not a pair?");
+    if list.list.len() < 2 {
+        bug::report();
+    }
 
     let mut result = String::new();
     let base_shape = shape.block();
@@ -118,9 +121,13 @@ fn rewrite_pairs_multiline<T: Rewrite>(
     let indent_str = nested_shape.indent.to_string_with_newline(context.config);
     let mut result = String::new();
 
-    result.push_str(list.list[0].1.as_ref().map_err(|err| err.clone())?);
+    let Some(((_, first_rw), rest)) = list.list.split_first() else {
+        bug::report();
+        return Ok(result);
+    };
+    result.push_str(first_rw.as_ref().map_err(|err| err.clone())?);
 
-    for ((e, default_rw), s) in list.list[1..].iter().zip(list.separators.iter()) {
+    for ((e, default_rw), s) in rest.iter().zip(list.separators.iter()) {
         let offset = if result.contains('\n') {
             0
         } else {
@@ -273,12 +280,12 @@ impl<'a, 'b> PairList<'a, 'b, ast::Expr> {
     }
 
     fn can_rewrite_let_chain_single_line(&self) -> bool {
-        if self.list.len() != 2 {
+        let [(first, _), (second, _)] = self.list.as_slice() else {
             return false;
-        }
+        };
 
-        let fist_item_is_ident_or_bool_lit = is_ident_or_bool_lit(self.list[0].0);
-        let second_item_is_let_chain = matches!(self.list[1].0.kind, ast::ExprKind::Let(..));
+        let fist_item_is_ident_or_bool_lit = is_ident_or_bool_lit(first);
+        let second_item_is_let_chain = matches!(second.kind, ast::ExprKind::Let(..));
 
         fist_item_is_ident_or_bool_lit && second_item_is_let_chain
     }
@@ -321,22 +328,17 @@ impl FlattenPair for ast::Expr {
         let span = self.span();
         loop {
             match node.kind {
-                ast::ExprKind::Binary(op, ref lhs, _) if op.node == top_op => {
-                    stack.push(node);
+                ast::ExprKind::Binary(op, ref lhs, ref rhs) if op.node == top_op => {
+                    stack.push((op, rhs));
                     node = lhs;
                 }
                 _ => {
                     let op_len = separators.last().map_or(0, |s: &&str| s.len());
                     let rw = default_rewrite(node, op_len, list.is_empty());
                     list.push((node, rw));
-                    if let Some(pop) = stack.pop() {
-                        match pop.kind {
-                            ast::ExprKind::Binary(op, _, ref rhs) => {
-                                separators.push(op.node.as_str());
-                                node = rhs;
-                            }
-                            _ => unreachable!(),
-                        }
+                    if let Some((op, rhs)) = stack.pop() {
+                        separators.push(op.node.as_str());
+                        node = rhs;
                     } else {
                         break;
                     }
@@ -344,7 +346,9 @@ impl FlattenPair for ast::Expr {
             }
         }
 
-        assert_eq!(list.len() - 1, separators.len());
+        if list.len() != separators.len() + 1 {
+            bug::report();
+        }
         Some(PairList {
             list,
             separators,

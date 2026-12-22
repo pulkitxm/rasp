@@ -1,5 +1,6 @@
 use std::cmp;
 
+use crate::bug::Cut;
 use crate::syntax::ast;
 use crate::syntax::span::{BytePos, Span};
 use itertools::Itertools;
@@ -41,11 +42,11 @@ impl AlignedItem for ast::FieldDef {
 
     fn rewrite_prefix(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
         let attrs_str = self.attrs.rewrite_result(context, shape)?;
-        let missing_span = if self.attrs.is_empty() {
-            mk_sp(self.span.lo(), self.span.lo())
-        } else {
-            mk_sp(self.attrs.last().unwrap().span.hi(), self.span.lo())
-        };
+        let missing_lo = self
+            .attrs
+            .last()
+            .map_or(self.span.lo(), |attr| attr.span.hi());
+        let missing_span = mk_sp(missing_lo, self.span.lo());
         let attrs_extendable = self.ident.is_none() && is_attributes_extendable(&attrs_str);
         let field_str = rewrite_struct_field_prefix(context, self)?;
         combine_strs_with_missing_comments(
@@ -80,11 +81,11 @@ impl AlignedItem for ast::ExprField {
     fn rewrite_prefix(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
         let attrs_str = self.attrs.rewrite_result(context, shape)?;
         let name = rewrite_ident(context, self.ident);
-        let missing_span = if self.attrs.is_empty() {
-            mk_sp(self.span.lo(), self.span.lo())
-        } else {
-            mk_sp(self.attrs.last().unwrap().span.hi(), self.span.lo())
-        };
+        let missing_lo = self
+            .attrs
+            .last()
+            .map_or(self.span.lo(), |attr| attr.span.hi());
+        let missing_span = mk_sp(missing_lo, self.span.lo());
         combine_strs_with_missing_comments(
             context,
             &attrs_str,
@@ -115,15 +116,13 @@ pub(crate) fn rewrite_with_alignment<T: AlignedItem>(
     let (spaces, group_index) = if context.config.struct_field_align_threshold() > 0 {
         group_aligned_items(context, fields)
     } else {
-        ("", fields.len() - 1)
+        ("", fields.len().saturating_sub(1))
     };
-    let init = &fields[0..=group_index];
-    let rest = &fields[group_index + 1..];
-    let init_last_pos = if rest.is_empty() {
-        span.hi()
-    } else {
-        let init_hi = init[init.len() - 1].get_span().hi();
-        let rest_lo = rest[0].get_span().lo();
+    let init = fields.cut(0..=group_index);
+    let rest = fields.cut(group_index + 1..);
+    let init_last_pos = if let ([.., init_last], [rest_first, ..]) = (init, rest) {
+        let init_hi = init_last.get_span().hi();
+        let rest_lo = rest_first.get_span().lo();
         let missing_span = mk_sp(init_hi, rest_lo);
         let missing_span = mk_sp(
             context.snippet_provider.span_after(missing_span, ","),
@@ -151,6 +150,8 @@ pub(crate) fn rewrite_with_alignment<T: AlignedItem>(
         } else {
             missing_span.lo()
         }
+    } else {
+        span.hi()
     };
     let init_span = mk_sp(span.lo(), init_last_pos);
     let one_line_width = if rest.is_empty() { one_line_width } else { 0 };
@@ -266,11 +267,11 @@ fn group_aligned_items<T: AlignedItem>(
     fields: &[T],
 ) -> (&'static str, usize) {
     let mut index = 0;
-    for i in 0..fields.len() - 1 {
-        if fields[i].skip() {
+    for (field, next_field) in fields.iter().tuple_windows() {
+        if field.skip() {
             return ("", index);
         }
-        let span = mk_sp(fields[i].get_span().hi(), fields[i + 1].get_span().lo());
+        let span = mk_sp(field.get_span().hi(), next_field.get_span().lo());
         let snippet = context
             .snippet(span)
             .lines()

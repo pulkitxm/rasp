@@ -41,6 +41,10 @@ impl FormatReport {
         self.macro_format_failure.set(true);
     }
 
+    pub(crate) fn state(&self) -> (usize, bool) {
+        (self.errors.borrow().len(), self.macro_format_failure.get())
+    }
+
     fn has_unformatted_code(&self) -> bool {
         self.errors
             .borrow()
@@ -76,6 +80,16 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl<T: Into<String>> From<T> for Error {
+    fn from(message: T) -> Self {
+        Self {
+            line: None,
+            column: None,
+            message: message.into(),
+        }
+    }
+}
+
 pub(crate) struct FormattedSnippet {
     pub(crate) snippet: String,
     pub(crate) non_formatted_ranges: Vec<(usize, usize)>,
@@ -97,62 +111,72 @@ impl FormattedSnippet {
 }
 
 pub fn format(text: &str, config: &Config) -> Result<String, Error> {
-    let mut current = format_checked(text, config)?;
-    if current == text {
-        return Ok(current);
-    }
-    for _ in 0..MAX_PASSES {
-        let next = format_checked(&current, config)?;
-        if next == current {
+    bug::run_limited(text.len(), || {
+        let mut current = format_checked(text, config)?;
+        if current == text {
             return Ok(current);
         }
-        current = next;
-    }
-    Err(Error {
-        line: None,
-        column: None,
-        message: "formatting never settles, every run changes the file again".to_owned(),
+        for _ in 0..MAX_PASSES {
+            let next = format_checked(&current, config).map_err(|error| {
+                Error::from(format!("formatting breaks the code: {}", error.message))
+            })?;
+            if next == current {
+                return Ok(current);
+            }
+            current = next;
+        }
+        Err("formatting never settles, every run changes the file again".into())
     })
+    .unwrap_or_else(|message| Err(message.into()))
 }
 
 fn format_checked(text: &str, config: &Config) -> Result<String, Error> {
-    let formatted = format_once(text, config)?;
+    let formatted = format_pass(text, config)?;
     if formatted == text || config.channel() == Channel::Nightly {
         return Ok(formatted);
     }
-    match changed_token(SnippetProvider::new(text).entire_snippet(), &formatted) {
-        None => Ok(formatted),
-        Some(token) => Err(Error {
-            line: None,
-            column: None,
-            message: format!("formatting would change the meaning of the code at `{token}`"),
-        }),
-    }
+    changed_token(SnippetProvider::new(text).entire_snippet(), &formatted).map_or(
+        Ok(formatted),
+        |token| {
+            let token: String = token
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(80)
+                .collect();
+            Err(format!("formatting would change the meaning of the code at `{token}`").into())
+        },
+    )
 }
 
-pub fn format_once(text: &str, config: &Config) -> Result<String, Error> {
+fn format_pass(text: &str, config: &Config) -> Result<String, Error> {
     if config.disable_all_formatting() {
         return Ok(text.to_owned());
     }
+    bug::start(text.len());
     clear_interner();
     set_edition(config.edition());
-    let snippet_provider = SnippetProvider::new(text);
-    let krate = parse_crate(snippet_provider.entire_snippet())
-        .map_err(|error| parse_error(&error, &snippet_provider))?;
-    if contains_skip(&krate.attrs) {
-        return Ok(text.to_owned());
-    }
     let report = FormatReport::default();
-    let formatted = bug::guard(|| format_crate(&krate, &snippet_provider, config, false, &report))
-        .map_err(|location| Error {
-            line: None,
-            column: None,
-            message: format!(
-                "the formatter failed at {}:{}",
-                location.file(),
-                location.line()
-            ),
-        })?;
+    let result = bug::guard(|| -> Result<String, Error> {
+        let snippet_provider = SnippetProvider::new(text);
+        let krate = parse_crate(snippet_provider.entire_snippet())
+            .map_err(|error| parse_error(&error, &snippet_provider))?;
+        if contains_skip(&krate.attrs) {
+            return Ok(text.to_owned());
+        }
+        Ok(format_crate(&krate, &snippet_provider, config, false, &report).snippet)
+    });
+    if let Some(reason) = bug::stopped() {
+        return Err(reason.into());
+    }
+    let formatted = result.map_err(|location| {
+        Error::from(format!(
+            "the formatter failed at {}:{}",
+            location.file(),
+            location.line()
+        ))
+    })??;
     match report.operational_error() {
         Some((line, kind)) => Err(Error {
             line: Some(line),
@@ -166,7 +190,7 @@ pub fn format_once(text: &str, config: &Config) -> Result<String, Error> {
                 }
             },
         }),
-        None => Ok(formatted.snippet),
+        None => Ok(formatted),
     }
 }
 

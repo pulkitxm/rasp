@@ -25,11 +25,7 @@ impl<T> Spanned for crate::syntax::span::Spanned<T> {
 macro_rules! span_with_attrs_lo_hi {
     ($this:ident, $lo:expr, $hi:expr) => {{
         let attrs = outer_attributes(&$this.attrs);
-        if attrs.is_empty() {
-            mk_sp($lo, $hi)
-        } else {
-            mk_sp(attrs[0].span.lo(), $hi)
-        }
+        mk_sp(attrs.first().map_or($lo, |attr| attr.span.lo()), $hi)
     }};
 }
 
@@ -65,13 +61,10 @@ impl Spanned for ast::Stmt {
             ast::StmtKind::Expr(ref expr) | ast::StmtKind::Semi(ref expr) => {
                 mk_sp(expr.span().lo(), self.span.hi())
             }
-            ast::StmtKind::MacCall(ref mac_stmt) => {
-                if mac_stmt.attrs.is_empty() {
-                    self.span
-                } else {
-                    mk_sp(mac_stmt.attrs[0].span.lo(), self.span.hi())
-                }
-            }
+            ast::StmtKind::MacCall(ref mac_stmt) => mac_stmt
+                .attrs
+                .first()
+                .map_or(self.span, |attr| mk_sp(attr.span.lo(), self.span.hi())),
             ast::StmtKind::Empty => self.span,
         }
     }
@@ -91,11 +84,10 @@ impl Spanned for ast::Ty {
 
 impl Spanned for ast::Arm {
     fn span(&self) -> Span {
-        let lo = if self.attrs.is_empty() {
-            self.pat.span.lo()
-        } else {
-            self.attrs[0].span.lo()
-        };
+        let lo = self
+            .attrs
+            .first()
+            .map_or(self.pat.span.lo(), |attr| attr.span.lo());
         let hi = if let Some(body) = &self.body {
             body.span.hi()
         } else {
@@ -118,15 +110,14 @@ impl Spanned for ast::Param {
 impl Spanned for ast::GenericParam {
     fn span(&self) -> Span {
         let lo = match self.kind {
-            _ if !self.attrs.is_empty() => self.attrs[0].span.lo(),
+            _ if let Some(attr) = self.attrs.first() => attr.span.lo(),
             ast::GenericParamKind::Const { span, .. } => span.lo(),
             _ => self.ident.span.lo(),
         };
-        let hi = if self.bounds.is_empty() {
-            self.ident.span.hi()
-        } else {
-            self.bounds.last().unwrap().span().hi()
-        };
+        let hi = self
+            .bounds
+            .last()
+            .map_or(self.ident.span.hi(), |bound| bound.span().hi());
         let ty_hi = if let ast::GenericParamKind::Type {
             default: Some(ref ty),
         }

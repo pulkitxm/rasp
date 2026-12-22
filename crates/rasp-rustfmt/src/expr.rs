@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::cmp::min;
 
+use crate::bug::{self, Cut};
 use crate::syntax::ast::token::{Delimiter, Lit, LitKind};
 use crate::syntax::ast::{self, ForLoopKind, MatchKind, token};
 use crate::syntax::span::{BytePos, Span};
@@ -88,6 +89,21 @@ pub(crate) fn float_lit_ends_in_dot(
 }
 
 pub(crate) fn format_expr(
+    expr: &ast::Expr,
+    expr_type: ExprType,
+    context: &RewriteContext<'_>,
+    shape: Shape,
+) -> RewriteResult {
+    let length = expr.span.hi().0.saturating_sub(expr.span.lo().0);
+    if !bug::enter_text(length as usize) {
+        return Err(RewriteError::Unknown);
+    }
+    context.memo.rewrite(expr, expr_type, context, shape, || {
+        format_new_expr(expr, expr_type, context, shape)
+    })
+}
+
+fn format_new_expr(
     expr: &ast::Expr,
     expr_type: ExprType,
     context: &RewriteContext<'_>,
@@ -466,7 +482,7 @@ fn rewrite_empty_block(
     let user_str = context.snippet(block.span);
     let user_str = user_str.trim();
     if user_str.starts_with('{') && user_str.ends_with('}') {
-        let comment_str = user_str[1..user_str.len() - 1].trim();
+        let comment_str = user_str.cut(1..user_str.len() - 1).trim();
         if block.stmts.is_empty()
             && !comment_str.contains('\n')
             && !comment_str.starts_with("//")
@@ -484,7 +500,7 @@ fn block_prefix(context: &RewriteContext<'_>, block: &ast::Block, shape: Shape) 
         ast::BlockCheckMode::Unsafe => {
             let snippet = context.snippet(block.span);
             let open_pos = snippet.find_uncommented("{").unknown_error()?;
-            let trimmed = &snippet[6..open_pos].trim();
+            let trimmed = snippet.cut(6..open_pos).trim();
 
             if !trimmed.is_empty() {
                 let budget = shape
@@ -831,7 +847,9 @@ impl<'a> ControlFlow<'a> {
         context: &RewriteContext<'_>,
         width: usize,
     ) -> Option<String> {
-        assert!(self.allow_single_line);
+        if !self.allow_single_line {
+            bug::report();
+        }
         let else_block = self.else_block?;
         let fixed_cost = self.keyword.len() + "  {  } else {  }".len();
 
@@ -1124,6 +1142,9 @@ impl<'a> Rewrite for ControlFlow<'a> {
     }
 
     fn rewrite_result(&self, context: &RewriteContext<'_>, shape: Shape) -> RewriteResult {
+        if !bug::enter() {
+            return Err(RewriteError::Unknown);
+        }
         let alt_block_sep = &shape.indent.to_string_with_newline(context.config);
         let (cond_str, used_width) = self.rewrite_cond(context, shape, alt_block_sep)?;
         if used_width == 0 {
@@ -1227,8 +1248,7 @@ pub(crate) fn is_simple_block(
     block: &ast::Block,
     attrs: Option<&[ast::Attribute]>,
 ) -> bool {
-    block.stmts.len() == 1
-        && stmt_is_expr(&block.stmts[0])
+    matches!(block.stmts.as_slice(), [stmt] if stmt_is_expr(stmt))
         && !block_contains_comment(context, block)
         && attrs.is_none_or(|a| a.is_empty())
 }
@@ -1310,7 +1330,7 @@ fn rewrite_string_lit(context: &RewriteContext<'_>, span: Span, shape: Shape) ->
         }
     }
 
-    let str_lit = &string_lit[1..string_lit.len() - 1];
+    let str_lit = string_lit.cut(1..string_lit.len().saturating_sub(1));
 
     rewrite_string(
         str_lit,
@@ -1394,7 +1414,10 @@ fn rewrite_float_lit(
 
     let (include_period, include_fractional_part) =
         match context.config.float_literal_trailing_zero() {
-            FloatLiteralTrailingZero::Preserve => unreachable!("handled above"),
+            FloatLiteralTrailingZero::Preserve => {
+                bug::report();
+                (true, true)
+            }
             FloatLiteralTrailingZero::Always => (true, true),
             FloatLiteralTrailingZero::IfNoPostfix => (
                 fractional_part_nonzero || !has_postfix,
@@ -1748,7 +1771,10 @@ fn rewrite_struct_lit(
             StructLitField::Base(expr) => {
                 let last_field_hi = fields.last().map_or(span.lo(), |field| field.span.hi());
                 let snippet = context.snippet(mk_sp(last_field_hi, expr.span.lo()));
-                let pos = snippet.find_uncommented("..").unwrap();
+                let pos = snippet.find_uncommented("..").unwrap_or_else(|| {
+                    bug::report();
+                    0
+                });
                 last_field_hi + BytePos(pos as u32)
             }
             StructLitField::Rest(span) => span.lo(),
@@ -1907,9 +1933,11 @@ fn rewrite_tuple_in_visual_indent_style<'a, T: 'a + AsOverflowableItem<'a>>(
 ) -> RewriteResult {
     if is_singleton_tuple {
         let nested_shape = shape.sub_width(3, span)?.visual_indent(1);
-        return items
-            .next()
-            .unwrap()
+        let Some(item) = items.next() else {
+            bug::report();
+            return Err(RewriteError::Unknown);
+        };
+        return item
             .rewrite_result(context, nested_shape)
             .map(|s| format!("({},)", s));
     }

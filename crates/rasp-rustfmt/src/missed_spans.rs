@@ -1,4 +1,5 @@
 use crate::bug;
+use crate::bug::Cut;
 use crate::comment::{CodeCharKind, CommentCodeSlices, is_last_comment_block, rewrite_comment};
 use crate::config::StyleEdition;
 use crate::shape::{Indent, Shape};
@@ -102,6 +103,10 @@ impl<'a> FmtVisitor<'a> {
             }
         }
 
+        if u32::try_from(newline_count).is_err() {
+            bug::report();
+            return;
+        }
         let blank_lines = "\n".repeat(newline_count);
         self.push_str(&blank_lines);
     }
@@ -134,7 +139,7 @@ impl<'a> FmtVisitor<'a> {
             }
         }
 
-        let last_snippet = &snippet[status.line_start..];
+        let last_snippet = snippet.cut(status.line_start..);
         process_last_snippet(self, last_snippet, snippet);
     }
 
@@ -183,14 +188,14 @@ impl<'a> FmtVisitor<'a> {
                     self.push_str(subslice);
                 }
                 Some(offset) if offset + 1 == subslice.len() => {
-                    self.push_str(&subslice[..offset]);
+                    self.push_str(subslice.cut(..offset));
                 }
                 Some(offset) => {
-                    let first_line = &subslice[..offset];
+                    let first_line = subslice.cut(..offset);
                     self.push_str(first_line);
                     self.push_str(&comment_indent.to_string_with_newline(self.config));
 
-                    let other_lines = &subslice[offset + 1..];
+                    let other_lines = subslice.cut(offset + 1..);
                     let comment_str =
                         rewrite_comment(other_lines, false, comment_shape, self.config)
                             .unwrap_or_else(|_| String::from(other_lines));
@@ -207,7 +212,8 @@ impl<'a> FmtVisitor<'a> {
         status.line_start = offset + subslice.len();
 
         if status.line_start <= snippet.len() {
-            match snippet[status.line_start..]
+            match snippet
+                .cut(status.line_start..)
                 .chars()
                 .find(|c| !(*c == ' ' || *c == '\t'))
             {
@@ -233,11 +239,11 @@ impl<'a> FmtVisitor<'a> {
 
             if c == '\n' {
                 if let Some(lw) = status.last_wspace {
-                    self.push_str(&snippet[status.line_start..lw]);
+                    self.push_str(snippet.cut(status.line_start..lw));
                     self.push_str("\n");
                     status.last_wspace = None;
                 } else {
-                    self.push_str(&snippet[status.line_start..=i]);
+                    self.push_str(snippet.cut(status.line_start..=i));
                 }
 
                 status.line_start = i + 1;
@@ -248,7 +254,7 @@ impl<'a> FmtVisitor<'a> {
             }
         }
 
-        let mut remaining = &snippet[status.line_start..subslice.len() + offset];
+        let mut remaining = snippet.cut(status.line_start..subslice.len() + offset);
         status.line_start = subslice.len() + offset;
 
         remaining = remaining.trim();

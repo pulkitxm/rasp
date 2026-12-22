@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 
+use crate::bug::Cut;
 use crate::syntax::ast::{self, attr};
 use crate::syntax::span::{Span, sym};
 
@@ -83,8 +84,8 @@ fn rewrite_reorderable_or_regroupable_items(
     shape: Shape,
     span: Span,
 ) -> RewriteResult {
-    match reorderable_items[0].kind {
-        ast::ItemKind::Use(..) => {
+    match reorderable_items.first().map(|item| &item.kind) {
+        Some(ast::ItemKind::Use(..)) => {
             let mut normalized_items: Vec<_> = reorderable_items
                 .iter()
                 .filter_map(|item| UseTree::from_ast_with_normalization(context, item))
@@ -177,19 +178,17 @@ fn group_imports(uts: Vec<UseTree>) -> Vec<Vec<UseTree>> {
     let mut local_imports = Vec::new();
 
     for ut in uts.into_iter() {
-        if ut.path.is_empty() {
-            external_imports.push(ut);
-            continue;
-        }
-        match &ut.path[0].kind {
-            UseSegmentKind::Ident(id, _) => match id.as_ref() {
+        match ut.path.first().map(|segment| &segment.kind) {
+            Some(UseSegmentKind::Ident(id, _)) => match id.as_ref() {
                 "std" | "alloc" | "core" => std_imports.push(ut),
                 _ => external_imports.push(ut),
             },
-            UseSegmentKind::Slf(_) | UseSegmentKind::Super(_) | UseSegmentKind::Crate(_) => {
+            Some(UseSegmentKind::Slf(_) | UseSegmentKind::Super(_) | UseSegmentKind::Crate(_)) => {
                 local_imports.push(ut)
             }
-            UseSegmentKind::Glob | UseSegmentKind::List(_) => external_imports.push(ut),
+            Some(UseSegmentKind::Glob | UseSegmentKind::List(_)) | None => {
+                external_imports.push(ut)
+            }
         }
     }
 
@@ -271,7 +270,7 @@ impl FmtVisitor<'_> {
                     })
             })
             .count();
-        let items = &items[..item_length];
+        let items = items.cut(..item_length);
 
         if let [first, .., last] | [first @ last] = items {
             let span = mk_sp(first.span().lo(), last.span().hi());

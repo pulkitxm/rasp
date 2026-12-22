@@ -1,5 +1,6 @@
 use std::{borrow::Cow, iter};
 
+use crate::bug::{self, Cut};
 use crate::syntax::span::Span;
 use itertools::{Itertools as _, MultiPeek, multipeek};
 
@@ -38,7 +39,7 @@ fn custom_opener(s: &str) -> &str {
     s.lines().next().map_or("", |first_line| {
         first_line
             .find(' ')
-            .map_or(first_line, |space_index| &first_line[0..=space_index])
+            .map_or(first_line, |space_index| first_line.cut(0..=space_index))
     })
 }
 
@@ -147,8 +148,7 @@ pub(crate) fn combine_strs_with_missing_comments(
     shape: Shape,
     allow_extend: bool,
 ) -> RewriteResult {
-    let mut result =
-        String::with_capacity(prev_str.len() + next_str.len() + shape.indent.width() + 128);
+    let mut result = String::with_capacity(prev_str.len() + next_str.len() + 128);
     result.push_str(prev_str);
     let mut allow_one_line = !prev_str.contains('\n') && !next_str.contains('\n');
     let first_sep =
@@ -177,7 +177,7 @@ pub(crate) fn combine_strs_with_missing_comments(
 
     let original_snippet = context.snippet(span);
     let prefer_same_line = if let Some(pos) = original_snippet.find('/') {
-        !original_snippet[..pos].contains('\n')
+        !original_snippet.cut(..pos).contains('\n')
     } else {
         !original_snippet.contains('\n')
     };
@@ -240,14 +240,10 @@ fn identify_comment(
     let style = comment_style(orig, false);
 
     fn compute_len(orig: &str, line: &str) -> usize {
-        if orig.len() > line.len() {
-            if orig.as_bytes()[line.len()] == b'\r' {
-                line.len() + 2
-            } else {
-                line.len() + 1
-            }
-        } else {
-            line.len()
+        match orig.as_bytes().get(line.len()) {
+            Some(b'\r') => line.len() + 2,
+            Some(_) => line.len() + 1,
+            None => line.len(),
         }
     }
 
@@ -267,7 +263,7 @@ fn identify_comment(
             } else if trimmed_line.starts_with(line_start)
                 || comment_style(trimmed_line, false) == style
             {
-                first_group_ending += compute_len(&orig[first_group_ending..], line);
+                first_group_ending += compute_len(orig.cut(first_group_ending..), line);
             } else {
                 break;
             }
@@ -291,7 +287,7 @@ fn identify_comment(
             let mut hbl = false;
             let mut first = true;
             for line in orig.lines() {
-                closing_symbol_offset += compute_len(&orig[closing_symbol_offset..], line);
+                closing_symbol_offset += compute_len(orig.cut(closing_symbol_offset..), line);
                 let mut trimmed_line = line.trim_start();
                 if !trimmed_line.starts_with('*')
                     && !trimmed_line.starts_with("//")
@@ -302,7 +298,7 @@ fn identify_comment(
 
                 if first {
                     let opener = style.opener().trim_end();
-                    trimmed_line = &trimmed_line[opener.len()..];
+                    trimmed_line = trimmed_line.cut(opener.len()..);
                     first = false;
                 }
                 if trimmed_line.ends_with(closer) {
@@ -316,7 +312,12 @@ fn identify_comment(
         }
     };
 
-    let (first_group, rest) = orig.split_at(first_group_ending);
+    let (first_group, rest) = orig
+        .split_at_checked(first_group_ending)
+        .unwrap_or_else(|| {
+            bug::report();
+            (orig, "")
+        });
     let rewritten_first_group =
         if !config.normalize_comments() && has_bare_lines && style.is_block_comment() {
             trim_left_preserve_layout(first_group, shape.indent, config).unknown_error()?
@@ -418,9 +419,9 @@ impl ItemizedBlock {
             indent = line_start.len();
         }
         Some(ItemizedBlock {
-            lines: vec![line[indent..].to_string()],
+            lines: vec![line.cut(indent..).to_string()],
             indent,
-            opener: line[..indent].to_string(),
+            opener: line.cut(..indent).to_string(),
             line_start,
         })
     }
@@ -650,9 +651,9 @@ impl<'a> CommentRewrite<'a> {
                     &self.comment_line_separator,
                 )),
             };
-        } else if self.code_block_attr.is_some() {
+        } else if let Some(code_block_attr) = &self.code_block_attr {
             if line.starts_with("```") {
-                let code_block = match self.code_block_attr.as_ref().unwrap() {
+                let code_block = match code_block_attr {
                     CodeBlockAttribute::Rust
                         if self.fmt.config.format_code_in_doc_comments()
                             && !self.code_block_buffer.trim().is_empty() =>
@@ -767,12 +768,12 @@ impl<'a> CommentRewrite<'a> {
             }
 
             self.fmt.shape = if self.is_prev_line_multi_line {
-                let offset = 1 + last_line_width(&self.result, self.fmt.config.tab_spaces())
-                    - self.line_start.len();
+                let offset = (1 + last_line_width(&self.result, self.fmt.config.tab_spaces()))
+                    .wrapping_sub(self.line_start.len());
                 Shape {
                     width: self.max_width.saturating_sub(offset),
                     indent: self.fmt_indent,
-                    offset: self.fmt.shape.offset + offset,
+                    offset: self.fmt.shape.offset.wrapping_add(offset),
                 }
             } else {
                 Shape::legacy(self.max_width, self.fmt_indent)
@@ -810,7 +811,7 @@ fn rewrite_comment_inner(
         .map(|(i, mut line)| {
             line = trim_end_unless_two_whitespaces(line.trim_start(), is_doc_comment);
             if i == line_breaks && line.ends_with("*/") && !line.starts_with("//") {
-                line = line[..(line.len() - 2)].trim_end();
+                line = line.cut(..(line.len() - 2)).trim_end();
             }
 
             line
@@ -905,7 +906,7 @@ pub(crate) fn recover_missing_comment_in_span(
         let pos = missing_snippet.find('/').unknown_error()?;
         let total_width = missing_comment.len() + used_width + 1;
         let force_new_line_before_comment =
-            missing_snippet[..pos].contains('\n') || total_width > context.config.max_width();
+            missing_snippet.cut(..pos).contains('\n') || total_width > context.config.max_width();
         let sep = if force_new_line_before_comment {
             shape.indent.to_string_with_newline(context.config)
         } else {
@@ -933,10 +934,10 @@ fn light_rewrite_comment(
         .map(|l| {
             let first_non_whitespace = l.find(|c| !char::is_whitespace(c));
             let left_trimmed = if let Some(fnw) = first_non_whitespace {
-                if l.as_bytes()[fnw] == b'*' {
-                    Cow::Owned(format!(" {}", &l[fnw..]))
+                if l.cut(fnw..).starts_with('*') {
+                    Cow::Owned(format!(" {}", l.cut(fnw..)))
                 } else {
-                    Cow::Borrowed(&l[fnw..])
+                    Cow::Borrowed(l.cut(fnw..))
                 }
             } else {
                 Cow::Borrowed("")
@@ -962,12 +963,12 @@ fn left_trim_comment_line<'a>(line: &'a str, style: &CommentStyle<'_>) -> (&'a s
         || line.starts_with("/*! ")
         || line.starts_with("/** ")
     {
-        (&line[4..], true)
+        (line.cut(4..), true)
     } else if let CommentStyle::Custom(opener) = *style {
         if let Some(stripped) = line.strip_prefix(opener) {
             (stripped, true)
         } else {
-            (&line[opener.trim_end().len()..], false)
+            (line.cut(opener.trim_end().len()..), false)
         }
     } else if line.starts_with("/* ")
         || line.starts_with("// ")
@@ -977,13 +978,13 @@ fn left_trim_comment_line<'a>(line: &'a str, style: &CommentStyle<'_>) -> (&'a s
         || line.starts_with("/*!")
         || (line.starts_with("/**") && !line.starts_with("/**/"))
     {
-        (&line[3..], line.chars().nth(2).unwrap() == ' ')
+        (line.cut(3..), line.chars().nth(2) == Some(' '))
     } else if line.starts_with("/*")
         || line.starts_with("* ")
         || line.starts_with("//")
         || line.starts_with("**")
     {
-        (&line[2..], line.chars().nth(1).unwrap() == ' ')
+        (line.cut(2..), line.chars().nth(1) == Some(' '))
     } else if let Some(stripped) = line.strip_prefix('*') {
         (stripped, false)
     } else {
@@ -1022,7 +1023,7 @@ impl FindUncommented for str {
     fn find_last_uncommented(&self, pat: &str) -> Option<usize> {
         if let Some(left) = self.find_uncommented(pat) {
             let mut result = left;
-            while let Some(next) = self[(result + 1)..].find_last_uncommented(pat) {
+            while let Some(next) = self.cut((result + 1)..).find_last_uncommented(pat) {
                 result += next + 1;
             }
             Some(result)
@@ -1310,17 +1311,19 @@ where
                     CharClassesStatus::BlockComment(deepness)
                 } else if chr == '*' && self.base.peek().map(RichChar::get_char) == Some('/') {
                     char_kind = FullCodeCharKind::InComment;
-                    CharClassesStatus::BlockCommentClosing(deepness - 1)
+                    CharClassesStatus::BlockCommentClosing(deepness.saturating_sub(1))
                 } else {
                     CharClassesStatus::StringInBlockComment(deepness)
                 }
             }
             CharClassesStatus::BlockComment(deepness) => {
-                assert_ne!(deepness, 0);
+                if deepness == 0 {
+                    bug::report();
+                }
                 char_kind = FullCodeCharKind::InComment;
                 match self.base.peek() {
                     Some(next) if next.get_char() == '/' && chr == '*' => {
-                        CharClassesStatus::BlockCommentClosing(deepness - 1)
+                        CharClassesStatus::BlockCommentClosing(deepness.saturating_sub(1))
                     }
                     Some(next) if next.get_char() == '*' && chr == '/' => {
                         CharClassesStatus::BlockCommentOpening(deepness + 1)
@@ -1330,12 +1333,16 @@ where
                 }
             }
             CharClassesStatus::BlockCommentOpening(deepness) => {
-                assert_eq!(chr, '*');
+                if chr != '*' {
+                    bug::report();
+                }
                 self.status = CharClassesStatus::BlockComment(deepness);
                 return Some((FullCodeCharKind::InComment, item));
             }
             CharClassesStatus::BlockCommentClosing(deepness) => {
-                assert_eq!(chr, '/');
+                if chr != '/' {
+                    bug::report();
+                }
                 if deepness == 0 {
                     self.status = CharClassesStatus::Normal;
                     return Some((FullCodeCharKind::EndComment, item));
@@ -1377,14 +1384,9 @@ impl<'a> Iterator for LineClasses<'a> {
     type Item = (FullCodeCharKind, String);
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.base.peek()?;
+        let start_kind = self.base.peek()?.0;
 
         let mut line = String::new();
-
-        let start_kind = match self.base.peek() {
-            Some((kind, _)) => *kind,
-            None => unreachable!(),
-        };
 
         for (kind, c) in self.base.by_ref() {
             self.kind = kind;
@@ -1451,11 +1453,11 @@ impl<'a> Iterator for UngroupedCommentCodeSlices<'a> {
                     _ => break,
                 }
             },
-            _ => panic!(),
+            _ => bug::report(),
         }
         let slice = match self.iter.peek() {
-            Some(&(_, (end_idx, _))) => &self.slice[start_idx..end_idx],
-            None => &self.slice[start_idx..],
+            Some(&(_, (end_idx, _))) => self.slice.cut(start_idx..end_idx),
+            None => self.slice.cut(start_idx..),
         };
         Some((
             if kind.is_comment() {
@@ -1495,12 +1497,12 @@ impl<'a> Iterator for CommentCodeSlices<'a> {
 
         let mut sub_slice_end = self.last_slice_end;
         let mut first_whitespace = None;
-        let subslice = &self.slice[self.last_slice_end..];
+        let subslice = self.slice.cut(self.last_slice_end..);
         let mut iter = CharClasses::new(subslice.char_indices());
 
         for (kind, (i, c)) in &mut iter {
             let is_comment_connector = self.last_slice_kind == CodeCharKind::Normal
-                && &subslice[..2] == "//"
+                && subslice.cut(..2) == "//"
                 && [' ', '\t'].contains(&c);
 
             if is_comment_connector && first_whitespace.is_none() {
@@ -1535,7 +1537,7 @@ impl<'a> Iterator for CommentCodeSlices<'a> {
         let res = (
             kind,
             self.last_slice_end,
-            &self.slice[self.last_slice_end..sub_slice_end],
+            self.slice.cut(self.last_slice_end..sub_slice_end),
         );
         self.last_slice_end = sub_slice_end;
         self.last_slice_kind = kind;
@@ -1580,6 +1582,9 @@ pub(crate) fn filter_normal_code(code: &str) -> String {
 }
 
 fn changed_comment_content(orig: &str, new: &str) -> bool {
+    if !bug::enter_text(new.len()) {
+        return false;
+    }
     let code_comment_content = |code| {
         let slices = UngroupedCommentCodeSlices::new(code);
         slices
@@ -1633,18 +1638,17 @@ impl<'a> Iterator for CommentReducer<'a> {
 
 fn remove_comment_header(comment: &str) -> &str {
     if comment.starts_with("///") || comment.starts_with("//!") {
-        &comment[3..]
+        comment.cut(3..)
     } else if let Some(stripped) = comment.strip_prefix("//") {
         stripped
     } else if (comment.starts_with("/**") && !comment.starts_with("/**/"))
         || comment.starts_with("/*!")
     {
-        &comment[3..comment.len() - 2]
+        comment.cut(3..comment.len() - 2)
     } else {
-        assert!(
-            comment.starts_with("/*"),
-            "string '{comment}' is not a comment"
-        );
-        &comment[2..comment.len() - 2]
+        if !comment.starts_with("/*") {
+            bug::report();
+        }
+        comment.cut(2..comment.len().saturating_sub(2))
     }
 }

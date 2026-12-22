@@ -1,7 +1,7 @@
-use regex::Regex;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::bug::{self, Cut};
 use crate::config::Config;
 use crate::shape::Shape;
 use crate::utils::{unicode_str_width, wrap_str};
@@ -55,7 +55,7 @@ pub(crate) fn rewrite_string<'a>(
     let indent_with_newline = fmt.shape.indent.to_string_with_newline(fmt.config);
     let indent_without_newline = fmt.shape.indent.to_string(fmt.config);
 
-    let strip_line_breaks_re = Regex::new(r"([^\\](\\\\)*)\\[\n\r][[:space:]]*").unwrap();
+    let strip_line_breaks_re = static_regex!(r"([^\\](\\\\)*)\\[\n\r][[:space:]]*");
     let stripped_str = strip_line_breaks_re.replace_all(orig, "$1");
 
     let graphemes = UnicodeSegmentation::graphemes(&*stripped_str, false).collect::<Vec<&str>>();
@@ -72,8 +72,8 @@ pub(crate) fn rewrite_string<'a>(
     let mut cur_max_width = max_width_with_indent;
     let is_bareline_ok = fmt.line_start.is_empty() || is_whitespace(fmt.line_start);
     loop {
-        if graphemes_width(&graphemes[cur_start..]) <= cur_max_width {
-            for (i, grapheme) in graphemes[cur_start..].iter().enumerate() {
+        if graphemes_width(graphemes.cut(cur_start..)) <= cur_max_width {
+            for (i, grapheme) in graphemes.cut(cur_start..).iter().enumerate() {
                 if is_new_line(grapheme) {
                     result = trim_end_but_line_feed(fmt.trim_end, result);
                     result.push('\n');
@@ -93,7 +93,7 @@ pub(crate) fn rewrite_string<'a>(
             cur_max_width,
             fmt.trim_end,
             fmt.line_end,
-            &graphemes[cur_start..],
+            graphemes.cut(cur_start..),
         ) {
             SnippetState::LineEnd(line, len) => {
                 result.push_str(&line);
@@ -134,20 +134,20 @@ pub(crate) fn rewrite_string<'a>(
 }
 
 fn detect_url(s: &[&str], index: usize) -> Option<usize> {
-    let start = match s[..=index].iter().rposition(|g| is_whitespace(g)) {
+    let start = match s.cut(..=index).iter().rposition(|g| is_whitespace(g)) {
         Some(pos) => pos + 1,
         None => 0,
     };
     if s.len() < start + 8 {
         return None;
     }
-    let split = s[start..].concat();
+    let split = s.cut(start..).concat();
     if split.contains("https://")
         || split.contains("http://")
         || split.contains("ftp://")
         || split.contains("file://")
     {
-        match s[index..].iter().position(|g| is_whitespace(g)) {
+        match s.cut(index..).iter().position(|g| is_whitespace(g)) {
             Some(pos) => Some(index + pos - 1),
             None => Some(s.len() - 1),
         }
@@ -180,14 +180,16 @@ fn not_whitespace_except_line_feed(g: &str) -> bool {
 
 fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]) -> SnippetState {
     let break_at = |index| {
-        let index_minus_ws = input[0..=index]
+        let index_minus_ws = input
+            .cut(0..=index)
             .iter()
             .rposition(|grapheme| not_whitespace_except_line_feed(grapheme))
             .unwrap_or(index);
-        for (i, grapheme) in input[0..=index].iter().enumerate() {
+        for (i, grapheme) in input.cut(0..=index).iter().enumerate() {
             if is_new_line(grapheme) {
                 if i <= index_minus_ws {
-                    let mut line = &input[0..i].concat()[..];
+                    let text = input.cut(0..i).concat();
+                    let mut line = text.as_str();
                     if trim_end {
                         line = line.trim_end();
                     }
@@ -198,10 +200,10 @@ fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]
         }
 
         let mut index_plus_ws = index;
-        for (i, grapheme) in input[index + 1..].iter().enumerate() {
+        for (i, grapheme) in input.cut(index + 1..).iter().enumerate() {
             if !trim_end && is_new_line(grapheme) {
                 return SnippetState::EndWithLineFeed(
-                    input[0..=index + 1 + i].concat(),
+                    input.cut(0..=index + 1 + i).concat(),
                     index + 2 + i,
                 );
             } else if not_whitespace_except_line_feed(grapheme) {
@@ -211,9 +213,9 @@ fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]
         }
 
         if trim_end {
-            SnippetState::LineEnd(input[0..=index_minus_ws].concat(), index_plus_ws + 1)
+            SnippetState::LineEnd(input.cut(0..=index_minus_ws).concat(), index_plus_ws + 1)
         } else {
-            SnippetState::LineEnd(input[0..=index_plus_ws].concat(), index_plus_ws + 1)
+            SnippetState::LineEnd(input.cut(0..=index_plus_ws).concat(), index_plus_ws + 1)
         }
     };
 
@@ -235,26 +237,30 @@ fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]
 
     if line_end.is_empty()
         && trim_end
-        && !is_whitespace(input[max_width_index_in_input - 1])
-        && is_whitespace(input[max_width_index_in_input])
+        && let Some([before, at]) =
+            input.get(max_width_index_in_input - 1..=max_width_index_in_input)
+        && !is_whitespace(before)
+        && is_whitespace(at)
     {
         return break_at(max_width_index_in_input - 1);
     }
     if let Some(url_index_end) = detect_url(input, max_width_index_in_input) {
         let index_plus_ws = url_index_end
-            + input[url_index_end..]
+            + input
+                .cut(url_index_end..)
                 .iter()
                 .skip(1)
                 .position(|grapheme| not_whitespace_except_line_feed(grapheme))
                 .unwrap_or(0);
         return if trim_end {
-            SnippetState::LineEnd(input[..=url_index_end].concat(), index_plus_ws + 1)
+            SnippetState::LineEnd(input.cut(..=url_index_end).concat(), index_plus_ws + 1)
         } else {
-            SnippetState::LineEnd(input[..=index_plus_ws].concat(), index_plus_ws + 1)
+            SnippetState::LineEnd(input.cut(..=index_plus_ws).concat(), index_plus_ws + 1)
         };
     }
 
-    match input[0..max_width_index_in_input]
+    match input
+        .cut(0..max_width_index_in_input)
         .iter()
         .rposition(|grapheme| is_whitespace(grapheme))
     {
@@ -275,11 +281,15 @@ fn break_string(max_width: usize, trim_end: bool, line_end: &str, input: &[&str]
 }
 
 fn is_valid_linebreak(input: &[&str], pos: usize) -> bool {
-    let is_whitespace = is_whitespace(input[pos]);
+    let Some(grapheme) = input.get(pos) else {
+        bug::report();
+        return false;
+    };
+    let is_whitespace = is_whitespace(grapheme);
     if is_whitespace {
         return true;
     }
-    let is_punctuation = is_punctuation(input[pos]);
+    let is_punctuation = is_punctuation(grapheme);
     is_punctuation && !is_part_of_type(input, pos)
 }
 

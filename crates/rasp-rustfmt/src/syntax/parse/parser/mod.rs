@@ -13,6 +13,7 @@ use std::mem;
 use thin_vec::ThinVec;
 
 pub(crate) use self::path::PathStyle;
+use crate::bug;
 use crate::syntax::ast::token::{self, IdentKind, Token, TokenKind};
 use crate::syntax::ast::tokenstream::{Spacing, TokenCursor, TokenStream, TokenTree};
 use crate::syntax::ast::{
@@ -91,6 +92,14 @@ pub(crate) fn token_descr(token: &Token) -> String {
 }
 
 impl Parser {
+    fn descend(&self) -> PResult<()> {
+        if bug::enter() {
+            Ok(())
+        } else {
+            Err(Diag::new(self.token.span, "nested too deeply"))
+        }
+    }
+
     pub(crate) fn new(stream: TokenStream) -> Self {
         let mut parser = Self {
             token: Token::dummy(),

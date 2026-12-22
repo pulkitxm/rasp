@@ -6,8 +6,9 @@ use core::hash::{Hash, Hasher};
 
 use itertools::Itertools;
 
+use crate::bug::{self, Cut};
 use crate::syntax::ast::{self, UseTreeKind};
-use crate::syntax::span::{BytePos, DUMMY_SP, Ident, Span, sym};
+use crate::syntax::span::{BytePos, DUMMY_SP, Ident, Span, kw, sym};
 
 use crate::comment::combine_strs_with_missing_comments;
 use crate::config::ImportGranularity;
@@ -24,11 +25,17 @@ use crate::utils::{is_same_visibility, mk_sp, rewrite_ident};
 use crate::visitor::FmtVisitor;
 
 pub(crate) fn path_to_imported_ident(path: &ast::Path) -> Ident {
-    path.segments.last().unwrap().ident
+    path.segments.last().map_or_else(
+        || {
+            bug::report();
+            Ident::new(kw::Underscore, path.span)
+        },
+        |segment| segment.ident,
+    )
 }
 
 fn module_prefix(path: &[UseSegment]) -> &[UseSegment] {
-    &path[..(path.len() - 1).max(1)]
+    path.cut(..path.len().saturating_sub(1).max(1))
 }
 
 impl<'a> FmtVisitor<'a> {
@@ -321,10 +328,9 @@ impl UseTree {
                 let hi = self.span.lo();
                 let span = mk_sp(lo, hi);
 
-                let allow_extend = if attrs.len() == 1 {
+                let allow_extend = if let [attr] = attrs.as_slice() {
                     let line_len = attr_str.len() + 1 + use_str.len();
-                    !attrs.first().unwrap().is_doc_comment()
-                        && context.config.inline_attribute_width() >= line_len
+                    !attr.is_doc_comment() && context.config.inline_attribute_width() >= line_len
                 } else {
                     false
                 };
@@ -496,9 +502,10 @@ impl UseTree {
     }
 
     pub(crate) fn normalize(mut self) -> UseTree {
-        let mut last = self.path.pop().expect("Empty use tree?");
-        let mut normalize_sole_list = false;
-        let mut aliased_self = false;
+        let Some(mut last) = self.path.pop() else {
+            bug::report();
+            return self;
+        };
 
         match last.kind {
             _ if self.attrs.is_some() => (),
@@ -524,54 +531,25 @@ impl UseTree {
             }
         }
 
-        if let UseSegmentKind::Slf(_) = last.kind
+        if let UseSegmentKind::Slf(Some(ref rename)) = last.kind
             && let Some(UseSegment {
-                kind: UseSegmentKind::Ident(_, None),
+                kind: UseSegmentKind::Ident(_, old_rename @ None),
                 ..
-            }) = self.path.last()
+            }) = self.path.last_mut()
         {
-            aliased_self = true;
-        }
-
-        let mut done = false;
-        if aliased_self {
-            match self.path.last_mut() {
-                Some(UseSegment {
-                    kind: UseSegmentKind::Ident(_, old_rename),
-                    ..
-                }) => {
-                    assert!(old_rename.is_none());
-                    if let UseSegmentKind::Slf(Some(rename)) = last.clone().kind {
-                        *old_rename = Some(rename);
-                        done = true;
-                    }
-                }
-                _ => unreachable!(),
-            }
-        }
-
-        if done {
+            *old_rename = Some(rename.clone());
             return self;
         }
 
         if let UseSegmentKind::List(ref list) = last.kind
-            && list.len() == 1
-            && list[0].to_string() != "self"
-            && !list[0].has_comment()
+            && let [tree] = list.as_slice()
+            && tree.to_string() != "self"
+            && !tree.has_comment()
         {
-            normalize_sole_list = true;
-        }
-
-        if normalize_sole_list {
-            match last.kind {
-                UseSegmentKind::List(list) => {
-                    for seg in &list[0].path {
-                        self.path.push(seg.clone());
-                    }
-                    return self.normalize();
-                }
-                _ => unreachable!(),
+            for seg in &tree.path {
+                self.path.push(seg.clone());
             }
+            return self.normalize();
         }
 
         if let UseSegmentKind::List(list) = last.kind {
@@ -628,7 +606,7 @@ impl UseTree {
             false
         } else {
             match shared_prefix {
-                SharedPrefix::Crate => self.path[0] == other.path[0],
+                SharedPrefix::Crate => self.path.first() == other.path.first(),
                 SharedPrefix::Module => module_prefix(&self.path) == module_prefix(&other.path),
                 SharedPrefix::One => true,
             }
@@ -636,18 +614,21 @@ impl UseTree {
     }
 
     fn flatten(self, import_granularity: ImportGranularity) -> Vec<UseTree> {
-        if self.path.is_empty() || self.contains_comment() {
+        if self.contains_comment() {
             return vec![self];
         }
-        match &self.path.clone().last().unwrap().kind {
+        let path = self.path.clone();
+        let Some((last, prefix)) = path.split_last() else {
+            return vec![self];
+        };
+        match &last.kind {
             UseSegmentKind::List(list) => {
-                if list.len() == 1
-                    && list[0].path.len() == 1
-                    && let UseSegmentKind::Slf(..) = list[0].path[0].kind
+                if let [tree] = list.as_slice()
+                    && let [segment] = tree.path.as_slice()
+                    && let UseSegmentKind::Slf(..) = segment.kind
                 {
                     return vec![self];
                 };
-                let prefix = &self.path[..self.path.len() - 1];
                 let mut result = vec![];
                 for nested_use_tree in list {
                     for flattened in &mut nested_use_tree.clone().flatten(import_granularity) {
@@ -688,12 +669,10 @@ impl UseTree {
     }
 
     fn nest_trailing_self(mut self) -> UseTree {
-        if let Some(UseSegment {
-            kind: UseSegmentKind::Slf(..),
-            ..
-        }) = self.path.last()
+        if let Some(self_segment) = self
+            .path
+            .pop_if(|segment| matches!(segment.kind, UseSegmentKind::Slf(..)))
         {
-            let self_segment = self.path.pop().unwrap();
             let style_edition = self_segment.style_edition;
             let kind = UseSegmentKind::List(vec![UseTree::from_path(vec![self_segment], DUMMY_SP)]);
             self.path.push(UseSegment {
@@ -714,16 +693,22 @@ fn merge_rest(
     if a.len() == len && b.len() == len {
         return None;
     }
-    if a.len() != len && b.len() != len {
-        let style_edition = a[len].style_edition;
-        if let UseSegmentKind::List(ref list) = a[len].kind {
+    let (Some(first_a), Some(first_b)) = (a.first(), b.first()) else {
+        bug::report();
+        return None;
+    };
+    if let Some(segment) = a.get(len)
+        && b.len() != len
+    {
+        let style_edition = segment.style_edition;
+        if let UseSegmentKind::List(ref list) = segment.kind {
             let mut list = list.clone();
             merge_use_trees_inner(
                 &mut list,
-                UseTree::from_path(b[len..].to_vec(), DUMMY_SP),
+                UseTree::from_path(b.cut(len..).to_vec(), DUMMY_SP),
                 merge_by,
             );
-            let mut new_path = b[..len].to_vec();
+            let mut new_path = b.cut(..len).to_vec();
             let kind = UseSegmentKind::List(list);
             new_path.push(UseSegment {
                 kind,
@@ -733,12 +718,12 @@ fn merge_rest(
         }
     } else if len == 1 {
         let (common, rest) = if a.len() == len {
-            (&a[0], &b[1..])
+            (first_a, b.cut(1..))
         } else {
-            (&b[0], &a[1..])
+            (first_b, a.cut(1..))
         };
         let kind = UseSegmentKind::Slf(common.get_alias().map(ToString::to_string));
-        let style_edition = a[0].style_edition;
+        let style_edition = first_a.style_edition;
         let mut list = vec![UseTree::from_path(
             vec![UseSegment {
                 kind,
@@ -756,7 +741,7 @@ fn merge_rest(
             _ => list.push(UseTree::from_path(rest.to_vec(), DUMMY_SP)),
         }
         return Some(vec![
-            b[0].clone(),
+            first_b.clone(),
             UseSegment {
                 kind: UseSegmentKind::List(list),
                 style_edition,
@@ -766,14 +751,14 @@ fn merge_rest(
         len -= 1;
     }
     let mut list = vec![
-        UseTree::from_path(a[len..].to_vec(), DUMMY_SP),
-        UseTree::from_path(b[len..].to_vec(), DUMMY_SP),
+        UseTree::from_path(a.cut(len..).to_vec(), DUMMY_SP),
+        UseTree::from_path(b.cut(len..).to_vec(), DUMMY_SP),
     ];
     list.sort();
     list.dedup();
-    let mut new_path = b[..len].to_vec();
+    let mut new_path = b.cut(..len).to_vec();
     let kind = UseSegmentKind::List(list);
-    let style_edition = a[0].style_edition;
+    let style_edition = first_a.style_edition;
     new_path.push(UseSegment {
         kind,
         style_edition,

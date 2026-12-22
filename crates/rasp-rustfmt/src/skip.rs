@@ -14,6 +14,10 @@ impl SkipContext {
         self.attributes.extend(get_skip_names("attributes", attrs));
     }
 
+    pub(crate) fn size(&self) -> (usize, usize) {
+        (self.macros.size(), self.attributes.size())
+    }
+
     pub(crate) fn update(&mut self, other: SkipContext) {
         let SkipContext { macros, attributes } = other;
         self.macros.update(macros);
@@ -43,6 +47,13 @@ impl Extend<String> for SkipNameContext {
 }
 
 impl SkipNameContext {
+    fn size(&self) -> usize {
+        match self {
+            Self::All => usize::MAX,
+            Self::Values(values) => values.len(),
+        }
+    }
+
     pub(crate) fn update(&mut self, other: Self) {
         match (self, other) {
             (Self::All, _) => {}

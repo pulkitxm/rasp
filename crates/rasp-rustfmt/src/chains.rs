@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::cmp::min;
 
+use crate::bug::{self, Cut};
 use crate::syntax::ast;
 use crate::syntax::span::{BytePos, Ident, Span};
 
@@ -89,8 +90,8 @@ enum CommentPosition {
     DifferentLine,
 }
 
-struct SubExpr {
-    expr: ast::Expr,
+struct SubExpr<'a> {
+    expr: Cow<'a, ast::Expr>,
     is_postfix_receiver: bool,
 }
 
@@ -251,7 +252,7 @@ impl Rewrite for ChainItem {
 }
 
 impl ChainItem {
-    fn new(context: &RewriteContext<'_>, expr: &SubExpr, tries: usize) -> ChainItem {
+    fn new(context: &RewriteContext<'_>, expr: &SubExpr<'_>, tries: usize) -> ChainItem {
         let (kind, span) = ChainItemKind::from_ast(context, &expr.expr, expr.is_postfix_receiver);
         ChainItem { kind, tries, span }
     }
@@ -318,17 +319,15 @@ impl Chain {
         }
 
         fn is_post_comment(s: &str) -> bool {
-            let comment_start_index = s.chars().position(|c| c == '/');
-            if comment_start_index.is_none() {
+            let Some(comment_start_index) = s.chars().position(|c| c == '/') else {
                 return false;
-            }
+            };
 
-            let newline_index = s.chars().position(|c| c == '\n');
-            if newline_index.is_none() {
+            let Some(newline_index) = s.chars().position(|c| c == '\n') else {
                 return true;
-            }
+            };
 
-            comment_start_index.unwrap() < newline_index.unwrap()
+            comment_start_index < newline_index
         }
 
         fn handle_post_comment(
@@ -355,7 +354,10 @@ impl Chain {
             }
         }
 
-        let parent = rev_children.pop().unwrap();
+        let parent = rev_children.pop().unwrap_or_else(|| {
+            bug::report();
+            ChainItem::comment(expr.span, String::new(), CommentPosition::SameLine)
+        });
         let mut children = vec![];
         let mut prev_span_end = parent.span.hi();
         let mut iter = rev_children.into_iter().rev().peekable();
@@ -393,12 +395,14 @@ impl Chain {
             prev_span_end = chain_item.span.hi();
             children.push(chain_item);
 
-            if !handle_comment || iter.peek().is_none() {
+            if !handle_comment {
                 continue;
             }
+            let Some(next_chain_item) = iter.peek() else {
+                continue;
+            };
 
-            let next_lo = iter.peek().unwrap().span.lo();
-            let post_comment_span = mk_sp(prev_span_end, next_lo);
+            let post_comment_span = mk_sp(prev_span_end, next_chain_item.span.lo());
             let post_comment_snippet = context.snippet(post_comment_span);
             handle_post_comment(
                 post_comment_span,
@@ -411,13 +415,18 @@ impl Chain {
         Chain { parent, children }
     }
 
-    fn make_subexpr_list(expr: &ast::Expr, context: &RewriteContext<'_>) -> Vec<SubExpr> {
+    fn make_subexpr_list<'a>(
+        expr: &'a ast::Expr,
+        context: &RewriteContext<'_>,
+    ) -> Vec<SubExpr<'a>> {
         let mut subexpr_list = vec![SubExpr {
-            expr: expr.clone(),
+            expr: Cow::Borrowed(expr),
             is_postfix_receiver: false,
         }];
 
-        while let Some(subexpr) = Self::pop_expr_chain(&subexpr_list.last().unwrap().expr, context)
+        while let Some(subexpr) = subexpr_list
+            .last()
+            .and_then(|last| Self::pop_expr_chain(&last.expr, context))
         {
             subexpr_list.push(subexpr);
         }
@@ -425,33 +434,42 @@ impl Chain {
         subexpr_list
     }
 
-    fn pop_expr_chain(expr: &ast::Expr, context: &RewriteContext<'_>) -> Option<SubExpr> {
-        match &expr.kind {
-            ast::ExprKind::MethodCall(call) => Some(SubExpr {
-                expr: Self::convert_try(&call.receiver, context),
-                is_postfix_receiver: true,
+    fn pop_expr_chain<'a>(
+        expr: &Cow<'a, ast::Expr>,
+        context: &RewriteContext<'_>,
+    ) -> Option<SubExpr<'a>> {
+        let expr = match expr {
+            Cow::Borrowed(expr) => Self::receiver(expr)
+                .map(|(receiver, postfix)| (Self::convert_try(receiver, context), postfix)),
+            Cow::Owned(expr) => Self::receiver(expr).map(|(receiver, postfix)| {
+                let receiver = Self::convert_try(receiver, context).into_owned();
+                (Cow::Owned(receiver), postfix)
             }),
+        };
+        expr.map(|(expr, is_postfix_receiver)| SubExpr {
+            expr,
+            is_postfix_receiver,
+        })
+    }
+
+    fn receiver(expr: &ast::Expr) -> Option<(&ast::Expr, bool)> {
+        match &expr.kind {
+            ast::ExprKind::MethodCall(call) => Some((&call.receiver, true)),
             ast::ExprKind::Field(subexpr, _)
             | ast::ExprKind::Await(subexpr, _)
             | ast::ExprKind::Use(subexpr, _)
-            | ast::ExprKind::Yield(ast::YieldKind::Postfix(subexpr)) => Some(SubExpr {
-                expr: Self::convert_try(subexpr, context),
-                is_postfix_receiver: true,
-            }),
-            ast::ExprKind::Try(subexpr) => Some(SubExpr {
-                expr: Self::convert_try(subexpr, context),
-                is_postfix_receiver: false,
-            }),
+            | ast::ExprKind::Yield(ast::YieldKind::Postfix(subexpr)) => Some((subexpr, true)),
+            ast::ExprKind::Try(subexpr) => Some((subexpr, false)),
             _ => None,
         }
     }
 
-    fn convert_try(expr: &ast::Expr, context: &RewriteContext<'_>) -> ast::Expr {
+    fn convert_try<'a>(expr: &'a ast::Expr, context: &RewriteContext<'_>) -> Cow<'a, ast::Expr> {
         match &expr.kind {
             ast::ExprKind::MacCall(mac) if context.config.use_try_shorthand() => {
-                convert_try_mac(mac).unwrap_or(expr.clone())
+                convert_try_mac(mac).map_or(Cow::Borrowed(expr), Cow::Owned)
             }
-            _ => expr.clone(),
+            _ => Cow::Borrowed(expr),
         }
     }
 }
@@ -552,8 +570,10 @@ impl<'a> ChainFormatterShared<'a> {
 
     fn pure_root(&mut self) -> Option<String> {
         if self.children.is_empty() {
-            assert_eq!(self.rewrites.len(), 1);
-            Some(self.rewrites.pop().unwrap())
+            if self.rewrites.len() != 1 {
+                bug::report();
+            }
+            Some(self.rewrites.pop().unwrap_or_default())
         } else {
             None
         }
@@ -564,7 +584,11 @@ impl<'a> ChainFormatterShared<'a> {
         context: &RewriteContext<'_>,
         child_shape: Shape,
     ) -> Result<(), RewriteError> {
-        for item in &self.children[..self.children.len() - 1] {
+        let Some((_, items)) = self.children.split_last() else {
+            bug::report();
+            return Ok(());
+        };
+        for item in items {
             let rewrite = format_chain_item(item, context, child_shape, self.allow_overflow)?;
             self.rewrites.push(rewrite);
         }
@@ -579,8 +603,12 @@ impl<'a> ChainFormatterShared<'a> {
         child_shape: Shape,
     ) -> Result<(), RewriteError> {
         let last = self.children.last().unknown_error()?;
-        let extendable = may_extend && last_line_extendable(&self.rewrites[0]);
-        let prev_last_line_width = last_line_width(&self.rewrites[0], context.config.tab_spaces());
+        let Some(root_rewrite) = self.rewrites.first() else {
+            bug::report();
+            return Err(RewriteError::Unknown);
+        };
+        let extendable = may_extend && last_line_extendable(root_rewrite);
+        let prev_last_line_width = last_line_width(root_rewrite, context.config.tab_spaces());
 
         let almost_total = if extendable {
             prev_last_line_width
@@ -675,7 +703,11 @@ impl<'a> ChainFormatterShared<'a> {
         };
 
         let mut rewrite_iter = self.rewrites.iter();
-        let mut result = rewrite_iter.next().unwrap().clone();
+        let Some(root_rewrite) = rewrite_iter.next() else {
+            bug::report();
+            return Err(RewriteError::Unknown);
+        };
+        let mut result = root_rewrite.clone();
         let children_iter = self.children.iter();
         let iter = rewrite_iter.zip(children_iter);
 
@@ -721,7 +753,10 @@ impl<'a> ChainFormatter for ChainFormatterBlock<'a> {
         let tab_width = context.config.tab_spaces().saturating_sub(shape.offset);
 
         while root_rewrite.len() <= tab_width && !root_rewrite.contains('\n') {
-            let item = &self.shared.children[0];
+            let Some(item) = self.shared.children.first() else {
+                bug::report();
+                break;
+            };
             if let ChainItemKind::Comment(..) = item.kind {
                 break;
             }
@@ -733,7 +768,7 @@ impl<'a> ChainFormatter for ChainFormatterBlock<'a> {
 
             root_ends_with_block = last_line_extendable(&root_rewrite);
 
-            self.shared.children = &self.shared.children[1..];
+            self.shared.children = self.shared.children.cut(1..);
             if self.shared.children.is_empty() {
                 break;
             }
@@ -812,7 +847,10 @@ impl<'a> ChainFormatter for ChainFormatterVisual<'a> {
         };
 
         if !multiline || parent.kind.is_block_like(context, &root_rewrite) {
-            let item = &self.shared.children[0];
+            let Some(item) = self.shared.children.first() else {
+                bug::report();
+                return Err(RewriteError::Unknown);
+            };
             if let ChainItemKind::Comment(..) = item.kind {
                 self.shared.rewrites.push(root_rewrite);
                 return Ok(());
@@ -834,7 +872,7 @@ impl<'a> ChainFormatter for ChainFormatterVisual<'a> {
                 self.offset = 0;
             }
 
-            self.shared.children = &self.shared.children[1..];
+            self.shared.children = self.shared.children.cut(1..);
         }
 
         self.shared.rewrites.push(root_rewrite);

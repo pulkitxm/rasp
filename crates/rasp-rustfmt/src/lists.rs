@@ -1,6 +1,7 @@
 use std::cmp;
 use std::iter::Peekable;
 
+use crate::bug::{self, Cut};
 use crate::syntax::span::{BytePos, Span};
 
 use crate::comment::{FindUncommented, find_comment_end, rewrite_comment};
@@ -539,8 +540,10 @@ pub(crate) fn extract_pre_comment(pre_snippet: &str) -> (Option<String>, ListIte
     let ends_with_block_comment = trimmed_pre_snippet.ends_with("*/");
     let starts_with_single_line_comment = trimmed_pre_snippet.starts_with("//");
     if ends_with_block_comment {
-        let comment_end = pre_snippet.rfind('/').unwrap();
-        if pre_snippet[comment_end..].contains('\n') {
+        if pre_snippet
+            .rfind('/')
+            .is_some_and(|comment_end| pre_snippet.cut(comment_end..).contains('\n'))
+        {
             (
                 Some(trimmed_pre_snippet.to_owned()),
                 ListItemCommentStyle::DifferentLine,
@@ -569,7 +572,7 @@ pub(crate) fn extract_post_comment(
 ) -> Option<String> {
     let white_space: &[_] = &[' ', '\t'];
 
-    let post_snippet = post_snippet[..comment_end].trim();
+    let post_snippet = post_snippet.cut(..comment_end).trim();
 
     let last_inline_comment_ends_with_separator = if is_last {
         if let Some(line) = post_snippet.lines().last() {
@@ -582,7 +585,7 @@ pub(crate) fn extract_post_comment(
     };
 
     let post_snippet_trimmed = if post_snippet.starts_with([',', ':']) {
-        post_snippet[1..].trim_matches(white_space)
+        post_snippet.cut(1..).trim_matches(white_space)
     } else if let Some(stripped) = post_snippet.strip_prefix(separator) {
         stripped.trim_matches(white_space)
     } else if last_inline_comment_ends_with_separator {
@@ -590,7 +593,9 @@ pub(crate) fn extract_post_comment(
     } else if post_snippet.ends_with(separator)
         && (!post_snippet.trim().starts_with("//") || post_snippet.trim().contains('\n'))
     {
-        post_snippet[..(post_snippet.len() - 1)].trim_matches(white_space)
+        post_snippet
+            .cut(..(post_snippet.len() - 1))
+            .trim_matches(white_space)
     } else {
         post_snippet
     };
@@ -620,22 +625,23 @@ pub(crate) fn get_comment_end(
     if let Some(i) = block_open_index {
         match post_snippet.find('/') {
             Some(j) if j < i => block_open_index = None,
-            _ if post_snippet[..i].ends_with('/') => block_open_index = None,
+            _ if post_snippet.cut(..i).ends_with('/') => block_open_index = None,
             _ => (),
         }
     }
+    let block_comment_end = |start: usize| {
+        let len = find_comment_end(post_snippet.cut(start..)).unwrap_or_else(|| {
+            bug::report();
+            0
+        });
+        len + start
+    };
     let newline_index = post_snippet.find('\n');
     if let Some(separator_index) = post_snippet.find_uncommented(separator) {
         match (block_open_index, newline_index) {
             (Some(i), None) if i > separator_index => separator_index + 1,
-            (Some(i), None) => cmp::max(
-                find_comment_end(&post_snippet[i..]).unwrap() + i,
-                separator_index + 1,
-            ),
-            (Some(i), Some(j)) if i < j => cmp::max(
-                find_comment_end(&post_snippet[i..]).unwrap() + i,
-                separator_index + 1,
-            ),
+            (Some(i), None) => cmp::max(block_comment_end(i), separator_index + 1),
+            (Some(i), Some(j)) if i < j => cmp::max(block_comment_end(i), separator_index + 1),
             (_, Some(j)) if j > separator_index => j + 1,
             _ => post_snippet.len(),
         }
@@ -651,18 +657,18 @@ pub(crate) fn has_extra_newline(post_snippet: &str, comment_end: usize) -> bool 
         return false;
     }
 
-    let len_last = post_snippet[..comment_end]
+    let len_last = post_snippet
+        .cut(..comment_end)
         .chars()
         .last()
-        .unwrap()
-        .len_utf8();
-    let test_snippet = &post_snippet[comment_end - len_last..];
+        .map_or(0, char::len_utf8);
+    let test_snippet = post_snippet.cut(comment_end - len_last..);
     let first_newline = test_snippet.find('\n').unwrap_or(test_snippet.len());
-    let test_snippet = &test_snippet[first_newline..];
+    let test_snippet = test_snippet.cut(first_newline..);
     let first = test_snippet
         .find(|c: char| !c.is_whitespace())
         .unwrap_or(test_snippet.len());
-    let test_snippet = &test_snippet[..first];
+    let test_snippet = test_snippet.cut(..first);
 
     count_newlines(test_snippet) > 1
 }
@@ -759,8 +765,8 @@ where
 }
 
 pub(crate) fn total_item_width(item: &ListItem) -> usize {
-    comment_len(item.pre_comment.as_ref().map(|x| &(*x)[..]))
-        + comment_len(item.post_comment.as_ref().map(|x| &(*x)[..]))
+    comment_len(item.pre_comment.as_ref().map(|x| (*x).cut(..)))
+        + comment_len(item.post_comment.as_ref().map(|x| (*x).cut(..)))
         + item.item.as_ref().map_or(0, |s| unicode_str_width(s))
 }
 
@@ -827,7 +833,10 @@ pub(crate) fn shape_for_tactic(
     v_shape: Shape,
 ) -> Shape {
     match tactic {
-        DefinitiveListTactic::Horizontal => h_shape.unwrap(),
+        DefinitiveListTactic::Horizontal => h_shape.unwrap_or_else(|| {
+            bug::report();
+            v_shape
+        }),
         _ => v_shape,
     }
 }

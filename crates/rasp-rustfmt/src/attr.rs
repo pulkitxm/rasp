@@ -1,3 +1,4 @@
+use crate::bug::Cut;
 use crate::syntax::ast;
 use crate::syntax::span::{Span, sym};
 
@@ -106,7 +107,7 @@ fn format_derive(
         .flatten()
         .collect::<Vec<_>>();
 
-    let prefix = attr_prefix(&derives[0]);
+    let prefix = attr_prefix(derives.first()?);
     let argument_shape = argument_shape(
         "[derive()]".len() + prefix.len(),
         ")]".len(),
@@ -150,7 +151,7 @@ fn format_derive(
     } else if let SeparatorTactic::Always = context.config.trailing_comma() {
         result.push_str(&item_str);
     } else if item_str.ends_with(',') {
-        result.push_str(&item_str[..item_str.len() - 1]);
+        result.push_str(item_str.cut(..item_str.len() - 1));
     } else {
         result.push_str(&item_str);
     }
@@ -185,7 +186,7 @@ where
         }
     }
 
-    &attrs[..len]
+    attrs.cut(..len)
 }
 
 fn rewrite_initial_doc_comments(
@@ -232,7 +233,7 @@ impl Rewrite for ast::MetaItemInner {
 fn has_newlines_before_after_comment(comment: &str) -> (&str, &str) {
     let comment_begin = comment.find('/');
     let len = comment_begin.unwrap_or(comment.len());
-    let mlb = count_newlines(&comment[..len]) > 1;
+    let mlb = count_newlines(comment.cut(..len)) > 1;
     let mla = if comment_begin.is_none() {
         mlb
     } else {
@@ -360,19 +361,21 @@ impl Rewrite for [ast::Attribute] {
         let skip_derives = context.skip_context.attributes.skip("derive");
 
         loop {
-            if attrs.is_empty() {
+            let Some(first_attr) = attrs.first() else {
                 return Ok(result);
-            }
+            };
 
             let (doc_comment_len, doc_comment_str) =
                 rewrite_initial_doc_comments(context, attrs, shape)?;
-            if doc_comment_len > 0 {
-                let doc_comment_str = doc_comment_str.expect("doc comments, but no result");
+            if let Some(doc_comment_str) = doc_comment_str {
                 result.push_str(&doc_comment_str);
 
-                let missing_span = attrs
-                    .get(doc_comment_len)
-                    .map(|next| mk_sp(attrs[doc_comment_len - 1].span.hi(), next.span.lo()));
+                let (doc_comments, other_attrs) =
+                    (attrs.cut(..doc_comment_len), attrs.cut(doc_comment_len..));
+                let missing_span = doc_comments
+                    .last()
+                    .zip(other_attrs.first())
+                    .map(|(last, next)| mk_sp(last.span.hi(), next.span.lo()));
                 if let Some(missing_span) = missing_span {
                     let snippet = context.snippet(missing_span);
                     let (mla, mlb) = has_newlines_before_after_comment(snippet);
@@ -391,19 +394,20 @@ impl Rewrite for [ast::Attribute] {
                     result.push_str(&shape.indent.to_string(context.config));
                 }
 
-                attrs = &attrs[doc_comment_len..];
+                attrs = other_attrs;
 
                 continue;
             }
 
-            if !skip_derives && context.config.merge_derives() && is_derive(&attrs[0]) {
+            if !skip_derives && context.config.merge_derives() && is_derive(first_attr) {
                 let derives = take_while_with_pred(context, attrs, is_derive);
                 let derive_str = format_derive(derives, shape, context).unknown_error()?;
                 result.push_str(&derive_str);
 
-                let missing_span = attrs
-                    .get(derives.len())
-                    .map(|next| mk_sp(attrs[derives.len() - 1].span.hi(), next.span.lo()));
+                let missing_span = derives
+                    .last()
+                    .zip(attrs.get(derives.len()))
+                    .map(|(last, next)| mk_sp(last.span.hi(), next.span.lo()));
                 if let Some(missing_span) = missing_span {
                     let comment = crate::comment::recover_missing_comment_in_span(
                         missing_span,
@@ -423,17 +427,17 @@ impl Rewrite for [ast::Attribute] {
                     result.push_str(&shape.indent.to_string(context.config));
                 }
 
-                attrs = &attrs[derives.len()..];
+                attrs = attrs.cut(derives.len()..);
 
                 continue;
             }
 
-            let formatted_attr = attrs[0].rewrite_result(context, shape)?;
+            let formatted_attr = first_attr.rewrite_result(context, shape)?;
             result.push_str(&formatted_attr);
 
             let missing_span = attrs
                 .get(1)
-                .map(|next| mk_sp(attrs[0].span.hi(), next.span.lo()));
+                .map(|next| mk_sp(first_attr.span.hi(), next.span.lo()));
             if let Some(missing_span) = missing_span {
                 let comment = crate::comment::recover_missing_comment_in_span(
                     missing_span,
@@ -453,7 +457,7 @@ impl Rewrite for [ast::Attribute] {
                 result.push_str(&shape.indent.to_string(context.config));
             }
 
-            attrs = &attrs[1..];
+            attrs = attrs.cut(1..);
         }
     }
 }
