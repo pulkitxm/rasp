@@ -13,6 +13,8 @@ mod oxc;
 mod python;
 #[cfg(feature = "js")]
 mod static_config;
+#[cfg(feature = "js")]
+mod template;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -21,13 +23,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+#[cfg(feature = "js")]
+use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
-use self::oxc::html_block_lines;
+use self::oxc::verbatim_lines;
 use crate::engine::{self, Request};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,9 +188,9 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         _ if matches!(name, "package.json" | "composer.json") => {
             Language::Json(JsonVariant::JsonStringify)
         }
-        "json" | "4dform" | "4dproject" | "avsc" | "geojson" | "gltf" | "har" | "ice"
+        "json" | "4dform" | "4dproject" | "avsc" | "geojson" | "gltf" | "har"
         | "json-tmlanguage" | "mcmeta" | "tfstate" | "topojson" | "webapp" | "webmanifest"
-        | "yy" | "yyp" | "importmap" => Language::Json(JsonVariant::Json),
+        | "yyp" | "importmap" => Language::Json(JsonVariant::Json),
         _ if matches!(
             name,
             ".all-contributorsrc"
@@ -232,9 +236,9 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
             Language::Yaml
         }
         "md" | "markdown" | "livemd" | "mdown" | "mdwn" | "mkd" | "mkdn" | "mkdown" | "ronn"
-        | "scd" | "workbook" => Language::Markdown,
+        | "workbook" => Language::Markdown,
         "html" if name.ends_with(".component.html") => Language::Html(HtmlishVariant::Angular),
-        "html" | "htm" | "hta" | "inc" => Language::Html(HtmlishVariant::Html),
+        "html" | "htm" | "hta" => Language::Html(HtmlishVariant::Html),
         "xhtml" | "xht" => Language::Html(HtmlishVariant::Xhtml),
         "vue" => Language::Html(HtmlishVariant::Vue),
         "astro" => Language::Html(HtmlishVariant::Astro),
@@ -304,10 +308,7 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         Group::Graphql => depth::Syntax::Graphql,
         Group::Markdown => depth::Syntax::Markdown,
         Group::Html => depth::Syntax::Markup {
-            expressions: !matches!(
-                ext.as_str(),
-                "html" | "htm" | "hta" | "inc" | "xhtml" | "xht"
-            ),
+            expressions: !matches!(ext.as_str(), "html" | "htm" | "hta" | "xhtml" | "xht"),
         },
         Group::Svelte => depth::Syntax::Markup { expressions: true },
         Group::Python => depth::Syntax::Python,
@@ -362,7 +363,13 @@ pub(crate) fn format_text(
             {
                 return Ok(json);
             }
-            oxc::format(options, language, text)
+            let format = |text: &str| oxc::format(options, language, text);
+            match language {
+                oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
+                    template::format_html(text, format)
+                }
+                _ => format(text),
+            }
         }
         Kind::External(_) => bail!("{} needs the project formatter settings", path.display()),
         #[cfg(feature = "markup")]
@@ -662,16 +669,22 @@ pub(crate) fn run(
         notes: resolver.notes(),
         ..Report::default()
     };
+    report.notes.extend(crate::tools::swift::take_notes());
     let mut broken = BTreeSet::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);
         match outcome {
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
-                if std::fs::File::open(request.root.join(&path)).is_ok() {
-                    report.notes.push(format!(
-                        "{path} could not be read as UTF-8 text, so it was left unformatted"
-                    ));
+                if let Ok(bytes) = std::fs::read(request.root.join(&path)) {
+                    let reason = if std::str::from_utf8(&bytes).is_ok() {
+                        "contains a NUL byte"
+                    } else {
+                        "could not be read as UTF-8 text"
+                    };
+                    report
+                        .notes
+                        .push(format!("{path} {reason}, so it was left unformatted"));
                 }
                 continue;
             }
@@ -860,12 +873,12 @@ fn format_with_blocks(
     }
     Ok(mode
         .python_blocks
-        .format(path, &formatted, html_block_lines)
+        .format(path, &formatted, verbatim_lines)
         .unwrap_or(formatted))
 }
 
 #[cfg(not(feature = "js"))]
-const fn html_block_lines(_: &str) -> Vec<std::ops::Range<usize>> {
+const fn verbatim_lines(_: &str, _: fn(&str) -> bool) -> Vec<std::ops::Range<usize>> {
     Vec::new()
 }
 

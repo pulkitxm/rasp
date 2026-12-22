@@ -2309,7 +2309,11 @@ fn format_stdin(
     let formatted = formatted.unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
-        for note in resolver.notes() {
+        for note in resolver
+            .notes()
+            .into_iter()
+            .chain(tools::swift::take_notes())
+        {
             writeln!(err, "warning: {note}")?;
         }
     }
