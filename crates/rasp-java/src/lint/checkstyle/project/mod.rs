@@ -42,6 +42,7 @@ struct Rule {
     severity: Severity,
     message: Option<String>,
     is_tree: bool,
+    reads_text: bool,
     check: Check,
 }
 
@@ -175,6 +176,7 @@ impl Config {
                 severity,
                 message,
                 is_tree: shared.is_tree,
+                reads_text: matches!(name, "Regexp" | "RegexpSinglelineJava"),
                 check,
             });
         }
@@ -186,7 +188,8 @@ impl Config {
         let has_code = file.next(0).is_some();
         let source = Source::new(&file);
         let mut all = Vec::new();
-        for rule in self.rules.iter().filter(|rule| has_code || !rule.is_tree) {
+        let rules = self.rules.iter();
+        for rule in rules.filter(|rule| has_code || !rule.is_tree || rule.reads_text) {
             let mut found = Found::new(&file);
             (rule.check)(&source, &mut found);
             all.extend(found.into_findings().into_iter().map(|finding| Reported {
