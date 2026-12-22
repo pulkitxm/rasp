@@ -94,6 +94,7 @@ pub(super) fn write_statement_sequence_bounded<'a>(
     // (`${m}\ncolor: red` -> no `;`, but `${m}\ncolor: red;\nx: 1` -> `x: 1;`).
     // Track that run so swallowed declarations keep a source-driven `;`.
     let mut swallowed = false;
+    let mut swallowed_before = false;
     for (i, stmt) in statements.iter().enumerate() {
         let start = stmt.span().start;
         if i > 0 {
@@ -109,10 +110,15 @@ pub(super) fn write_statement_sequence_bounded<'a>(
             // A `;`-less css-in-js placeholder keeps whether whitespace follows it (none / space / newline):
             // its content is unknown, so `${a}${b}` may be one token (as Prettier does).
             // Other statements always start on a new line.
-            if matches!(statements[i - 1], Statement::Placeholder(_)) && gap == Gap::None {
+            if gap == Gap::None
+                && let Statement::Placeholder(previous) = &statements[i - 1]
+                && prev_end == previous.span.end
+            {
                 if prev_end < next_start {
                     write!(f, space());
                 }
+            } else if swallowed_before && next_start == start {
+                write!(f, text(source.slice_range(prev_end, start)));
             } else {
                 write_statement_separator(gap, style_attribute, f);
             }
@@ -148,11 +154,11 @@ pub(super) fn write_statement_sequence_bounded<'a>(
             write_statement(stmt, f);
         }
         // A `;`-less placeholder opens a swallowed run; any source `;` closes it
-        swallowed = if has_source_semicolon {
-            false
-        } else {
-            swallowed || matches!(stmt, Statement::Placeholder(_))
-        };
+        let swallows = !has_source_semicolon
+            && (matches!(stmt, Statement::Placeholder(_))
+                || (swallowed && matches!(stmt, Statement::Declaration(_))));
+        swallowed_before = swallows && swallowed;
+        swallowed = swallows;
         // A suppressed statement printed its comments verbatim; any other comment left here has a position
         // the statement printer does not claim (`&:extend(a) /* c */;`), so it trails the statement
         if is_suppressed {
