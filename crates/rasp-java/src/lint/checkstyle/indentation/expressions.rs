@@ -203,8 +203,14 @@ impl Checker<'_, '_> {
             Data::MemberSelect { expr, .. } => Some(*expr),
             _ => None,
         };
-        let chained =
-            receiver.is_some_and(|id| matches!(self.file.data(id), Data::MethodInvocation { .. }));
+        let (chained, rooted) = receiver.map_or((false, None), |id| self.chain(id));
+        let direct = rooted.is_some() && rooted == receiver;
+        let base = self.line_column(start);
+        let levels = &if rooted.is_some() {
+            Levels::one(base)
+        } else {
+            levels.clone()
+        };
         let dot = receiver
             .and_then(|id| self.file.next(self.end(id)))
             .map_or(name, |token| token.start);
@@ -214,9 +220,14 @@ impl Checker<'_, '_> {
         } else {
             levels.clone()
         };
-        self.at_least(dot, own.min());
+        let shift = i32::from(direct && base < WRAP + WRAP);
+        self.at_least(dot, own.min() + shift);
         self.at_least(name, own.min());
-        if args.is_empty() {
+        let open = self
+            .file
+            .next(self.end(select))
+            .map_or(close, |token| token.start);
+        if args.is_empty() || self.line(open) == self.line(close) {
             return;
         }
         let skip = self.exclusions(expr);
@@ -224,13 +235,26 @@ impl Checker<'_, '_> {
         for arg in args {
             self.nominal(*arg, own.min() + STEP);
         }
-        if let Some(open) = self.file.next(self.end(select)) {
-            let allowed = if chained {
-                own.with(self.line_column(start))
-            } else {
-                own
-            };
-            self.close_paren(open.start, close, &allowed);
+        let allowed = if chained { own.with(base) } else { own };
+        self.close_paren(open, close, &allowed);
+    }
+
+    fn chain(&self, receiver: Id) -> (bool, Option<Id>) {
+        let mut id = receiver;
+        let mut chained = false;
+        loop {
+            id = match self.file.data(id) {
+                Data::MethodInvocation { select, .. } => {
+                    chained = true;
+                    *select
+                }
+                Data::MemberSelect { expr, .. } => *expr,
+                Data::ArrayAccess { .. }
+                | Data::NewClass { .. }
+                | Data::NewArray { .. }
+                | Data::SwitchExpression { .. } => return (chained, Some(id)),
+                _ => return (chained, None),
+            }
         }
     }
 

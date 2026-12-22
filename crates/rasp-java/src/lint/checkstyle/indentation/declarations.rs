@@ -52,11 +52,11 @@ impl Checker<'_, '_> {
         let Data::NewClass { args, body, .. } = self.file.data(init) else {
             return;
         };
-        let start = self.start(id);
+        self.annotations(variable.modifiers);
         let parent = Parent {
-            line: self.line(start),
+            line: usize::MAX,
             levels: levels.plus(WRAP),
-            lambda: Levels::one(self.line_column(start) + WRAP),
+            lambda: levels.plus(WRAP),
         };
         for id in args {
             self.nested(*id, &parent);
@@ -64,8 +64,14 @@ impl Checker<'_, '_> {
         if let Some(body) = body
             && let Data::Class(class) = self.file.data(*body)
         {
-            let members = class.members.clone();
-            self.members(&members, &levels.plus(STEP));
+            let mut inner = levels.plus(STEP);
+            if self
+                .left_brace(*body)
+                .is_some_and(|open| self.is_first(open))
+            {
+                inner = inner.union(&levels.plus(WRAP));
+            }
+            self.members(&class.members, &inner);
         }
     }
 
@@ -82,6 +88,10 @@ impl Checker<'_, '_> {
             at = self.next_token(self.end(*annotation));
         }
         at
+    }
+
+    fn token_kind(&self, at: u32) -> Option<TokenKind> {
+        self.file.next(at).map(|token| token.kind)
     }
 
     fn next_token(&self, at: u32) -> u32 {
@@ -136,6 +146,15 @@ impl Checker<'_, '_> {
             return;
         };
         let from = self.after_annotations(id, class.modifiers);
+        if from != start {
+            if class.kind == ClassKind::Annotation && self.token_kind(from) == Some(TokenKind::At) {
+                self.at_least(from, levels.min());
+            } else if self.start(class.modifiers) < self.end(class.modifiers)
+                && from < self.end(class.modifiers)
+            {
+                self.exact_first(from, levels);
+            }
+        }
         self.wrapped_from(self.line_column(start), from, open, &[], WRAP);
         self.body(id, class, open, levels);
     }
