@@ -135,3 +135,8 @@ fn comments_after_property_names_move_above_the_property() {
 fn comments_after_a_label_go_before_it() {
     matches_prettier("label-comment.js");
 }
+
+#[test]
+fn unbraced_bodies_with_an_own_line_comment_break() {
+    matches_prettier("clause-comment.js");
+}

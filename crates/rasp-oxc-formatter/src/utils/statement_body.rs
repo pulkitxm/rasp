@@ -346,7 +346,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                                 .any(|comment| comment.is_line() && !comment.preceded_by_newline())
                         })
             );
-            if consequent_has_trailing_line_comment {
+            let has_own_line_comment = f
+                .comments()
+                .comments_before(body_span.start)
+                .first()
+                .is_some_and(Comment::preceded_by_newline);
+            if consequent_has_trailing_line_comment || has_own_line_comment {
                 write!(f, expand_parent());
             }
             write!(
