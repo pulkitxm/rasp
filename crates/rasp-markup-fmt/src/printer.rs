@@ -558,24 +558,6 @@ impl<'s> DocGen<'s> for Element<'s> {
                 }
             }
             _ => {
-                let attrs_sep = if self.first_attr_same_line {
-                    Doc::line_or_space()
-                } else if self.attrs.len() <= 1 {
-                    if ctx.options.single_attr_same_line {
-                        Doc::line_or_space()
-                    } else {
-                        Doc::hard_line()
-                    }
-                } else if !ctx.options.prefer_attrs_single_line
-                    && ctx
-                        .options
-                        .max_attrs_per_line
-                        .is_none_or(|value| value.get() <= 1)
-                {
-                    Doc::hard_line()
-                } else {
-                    Doc::line_or_space()
-                };
                 let has_line_comment = self.attrs.iter().any(is_line_comment);
                 let before_bracket = if has_line_comment {
                     Doc::hard_line()
@@ -613,7 +595,7 @@ impl<'s> DocGen<'s> for Element<'s> {
                                 Doc::list(
                                     itertools::intersperse(
                                         chunk.iter().map(|attr| attr.doc(ctx, &state)),
-                                        attrs_sep.clone(),
+                                        Doc::line_or_space(),
                                     )
                                     .collect(),
                                 )
@@ -626,7 +608,7 @@ impl<'s> DocGen<'s> for Element<'s> {
                     Doc::list(
                         self.attrs
                             .iter()
-                            .flat_map(|attr| [attrs_sep.clone(), attr.doc(ctx, &state)].into_iter())
+                            .flat_map(|attr| [Doc::line_or_space(), attr.doc(ctx, &state)])
                             .collect(),
                     )
                     .nest(ctx.indent_width)

@@ -1019,7 +1019,6 @@ impl<'s> Parser<'s> {
         let void_element = helpers::is_void_element(tag_name, self.language);
 
         let mut attrs = vec![];
-        let mut first_attr_same_line = true;
         loop {
             match self.chars.peek() {
                 Some((_, '/')) => {
@@ -1030,7 +1029,6 @@ impl<'s> Parser<'s> {
                             return Ok(Element {
                                 tag_name,
                                 attrs,
-                                first_attr_same_line,
                                 children: vec![],
                                 self_closing: true,
                                 void_element,
@@ -1048,19 +1046,12 @@ impl<'s> Parser<'s> {
                         return Ok(Element {
                             tag_name,
                             attrs,
-                            first_attr_same_line,
                             children: vec![],
                             self_closing: false,
                             void_element,
                         });
                     }
                     break;
-                }
-                Some((_, '\n')) => {
-                    if attrs.is_empty() {
-                        first_attr_same_line = false;
-                    }
-                    self.chars.next();
                 }
                 Some((_, c)) if c.is_ascii_whitespace() => {
                     self.chars.next();
@@ -1150,7 +1141,6 @@ impl<'s> Parser<'s> {
         Ok(Element {
             tag_name,
             attrs,
-            first_attr_same_line,
             children,
             self_closing: false,
             void_element,

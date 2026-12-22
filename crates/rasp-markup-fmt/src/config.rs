@@ -124,9 +124,6 @@ pub struct LanguageOptions {
     #[cfg_attr(feature = "config_serde", serde(alias = "maxAttrsPerLine"))]
     pub max_attrs_per_line: Option<NonZeroUsize>,
 
-    #[cfg_attr(feature = "config_serde", serde(alias = "preferAttrsSingleLine"))]
-    pub prefer_attrs_single_line: bool,
-
     #[cfg_attr(feature = "config_serde", serde(alias = "singleAttrSameLine"))]
     pub single_attr_same_line: bool,
 
@@ -242,7 +239,6 @@ impl Default for LanguageOptions {
             closing_bracket_same_line: false,
             closing_tag_line_break_for_empty: ClosingTagLineBreakForEmpty::default(),
             max_attrs_per_line: None,
-            prefer_attrs_single_line: false,
             single_attr_same_line: true,
             html_normal_self_closing: None,
             html_void_self_closing: None,
