@@ -166,6 +166,11 @@ impl<'s> Engine<'_, 's> {
         self.class(class).canonical.is_none() && !self.is_unresolved(class)
     }
 
+    fn is_known_a(&mut self, ty: Ty, name: &str) -> bool {
+        let known = self.is_named(ty, name) || table::find(&name.replace('.', "/")).is_some();
+        known && self.is_a(ty, name)
+    }
+
     pub fn is_a(&mut self, ty: Ty, name: &str) -> bool {
         if self.is_named(ty, name) {
             return true;
@@ -190,11 +195,12 @@ impl<'s> Engine<'_, 's> {
             return false;
         }
         let wanted = self.named(name);
-        let is_unknown = self.class_of(wanted).is_some_and(|class| {
-            let binary = self.class(class).binary.replace('.', "/");
-            table::find(&binary).is_none()
+        let is_only_here = self.class_of(wanted).is_some_and(|class| {
+            let class = self.class(class);
+            matches!(class.origin, Origin::Source(_))
+                && table::find(&class.binary.replace('.', "/")).is_none()
         });
-        !is_unknown && self.is_kind_of(wanted, ty, 0)
+        !is_only_here && self.is_kind_of(wanted, ty, 0)
     }
 
     pub fn is_kind_of_class(&mut self, ty: Ty, name: &str) -> bool {
@@ -297,7 +303,7 @@ impl<'s> Engine<'_, 's> {
         if self.is_static(call.sig.sym) {
             self.is_named(ty, owner)
         } else {
-            self.is_a(ty, owner)
+            self.is_known_a(ty, owner)
         }
     }
 
