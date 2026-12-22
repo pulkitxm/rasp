@@ -45,7 +45,7 @@ pub(crate) fn untracked(top: &Path) -> Result<Untracked> {
     let unreadable = String::from_utf8_lossy(&output.stderr)
         .lines()
         .filter_map(|line| line.strip_prefix(UNREADABLE)?.rsplit_once("': "))
-        .map(|(folder, _)| top.join(folder))
+        .map(|(folder, _)| nearest(&top.join(folder)))
         .collect();
     Ok(Untracked {
         files: items(&output).iter().map(|name| top.join(name)).collect(),
@@ -71,7 +71,15 @@ pub(crate) fn within_reach(paths: impl IntoIterator<Item = PathBuf>) -> HashSet<
         .collect()
 }
 
-pub(crate) fn can_reach(path: &Path) -> bool {
+fn nearest(folder: &Path) -> PathBuf {
+    folder
+        .ancestors()
+        .find(|above| above.symlink_metadata().is_ok())
+        .unwrap_or(folder)
+        .to_path_buf()
+}
+
+pub(crate) fn can_reach(root: &Path, path: &Path) -> bool {
     match path.metadata() {
         Err(error) if error.kind() == ErrorKind::PermissionDenied => {
             let closed = path
@@ -79,7 +87,9 @@ pub(crate) fn can_reach(path: &Path) -> bool {
                 .skip(1)
                 .take_while(|folder| folder.read_dir().is_err())
                 .last();
-            crate::skipped::report(closed.unwrap_or(path), &error);
+            if path.starts_with(root) {
+                crate::skipped::report(closed.unwrap_or(path), &error);
+            }
             false
         }
         _ => true,

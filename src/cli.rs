@@ -860,7 +860,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
                 .iter()
                 .filter(|file| python::is_python(file) && readable(file))
                 .filter(|file| paths.is_empty() || paths.iter().any(|p| file.starts_with(p)))
-                .filter(|file| crate::selection::can_reach(file))
+                .filter(|file| crate::selection::can_reach(&root, file))
                 .collect();
             if picked.is_empty() {
                 None
@@ -1637,7 +1637,7 @@ fn pick_scripts(
             .iter()
             .filter(|file| oxlint::is_lintable(file))
             .filter(|file| roots.is_empty() || roots.iter().any(|p| file.starts_with(p)))
-            .filter(|file| crate::selection::can_reach(file))
+            .filter(|file| crate::selection::can_reach(&setup.root, file))
             .cloned()
             .collect();
         let found = !picked.is_empty();
