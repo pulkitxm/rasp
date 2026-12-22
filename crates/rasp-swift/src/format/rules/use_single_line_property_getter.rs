@@ -174,13 +174,13 @@ var z: Int {
 }",
             "var x: Int {
   // A comment
-   1 
+   1\x20
 }
 var y: Int {
    1  // A comment
 }
 var z: Int {
-   1 
+   1\x20
   // A comment
 }",
         );
@@ -235,12 +235,12 @@ var x: Int {
 }",
             "var x: Int {
    // hello
- 1 
+ 1\x20
 }
 
 var x: Int {
-   /* hello */ 
- 1 
+   /* hello */\x20
+ 1\x20
 }",
         );
     }
@@ -260,7 +260,7 @@ var x: Int {
 }",
             "var x: Int { // A comment
   // B comment
-   /* C comment */ 
+   /* C comment */\x20
  // D comment
     // E comment
     1 // F comment

@@ -196,7 +196,7 @@ public class AClazz {
 /// Why are there so many comments?
 /// Who knows! But there are loads.
 
-/// AClazz is a class with good name. 
+/// AClazz is a class with good name.\x20
 public class AClazz {
 }",
         );
