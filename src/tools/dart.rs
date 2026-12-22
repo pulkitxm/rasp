@@ -70,7 +70,7 @@ static CONFIG: LazyLock<ConfigCache> = LazyLock::new(ConfigCache::default);
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let settings = CONFIG.settings(path).map_err(anyhow::Error::msg)?;
-    let limit = crate::child::Limits::per_file(1).time();
+    let limit = crate::child::Limits::per_file(1).time_limit();
     let options = Options {
         deadline: limit.and_then(|limit| Instant::now().checked_add(limit)),
         ..settings.options.clone()
