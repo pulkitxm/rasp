@@ -51,6 +51,144 @@ fn corrections_that_break_a_regular_expression_are_not_applied() {
 }
 
 #[test]
+fn corrections_that_break_a_literal_are_not_applied() {
+    for (cop, text) in [
+        ("Style/RedundantRegexpArgument", "x.split(/\"\\n/)\n"),
+        ("Style/RedundantRegexpArgument", "x.split(/'\\n/)\n"),
+        (
+            "Style/RedundantRegexpConstructor",
+            "foo if Regexp.new(/a/)\n",
+        ),
+        ("Style/RedundantRegexpConstructor", "!Regexp.new(/a/)\n"),
+        ("Style/RedundantStringEscape", "x = \"\\\\#\\{x}\"\n"),
+        ("Style/RedundantStringEscape", "x = %W[a\\\tb]\n"),
+        ("Style/RedundantStringEscape", "x = <<~A\n  \\  a\n  b\nA\n"),
+    ] {
+        assert_reported_only(text, cop);
+    }
+}
+
+#[test]
+fn corrections_that_lose_or_change_a_value_are_not_applied() {
+    for (cop, text) in [
+        (
+            "Style/RedundantSelfAssignmentBranch",
+            "x = foo ? x : <<~A\n  a\nA\n",
+        ),
+        (
+            "Style/RedundantSelfAssignmentBranch",
+            "x = if foo\n  x\nelse\n  return\nend\n",
+        ),
+        (
+            "Style/RedundantSelfAssignmentBranch",
+            "x = if foo\n  x\nelse\n  y and z\nend\n",
+        ),
+        (
+            "Style/RedundantSelfAssignmentBranch",
+            "x = if foo\n  x\nelse\n  y if z\nend\n",
+        ),
+        (
+            "Style/RedundantStructKeywordInit",
+            "Struct.new(:a, **x, keyword_init: true)\n",
+        ),
+        (
+            "Style/RedundantStructKeywordInit",
+            "Struct.new(:a, {keyword_init: true})\n",
+        ),
+        ("Style/SwapValues", "tmp = x\nx = y\ny = tmp\nfoo(tmp)\n"),
+        ("Style/YodaExpression", "2.*(x + y)\n"),
+        ("Style/YodaExpression", "1 + x = 5\n"),
+        ("Style/YodaExpression", "foo A | {a: 1}\n"),
+        (
+            "Style/SingleLineDoEndBlock",
+            "foo do bar(<<~A) end.baz\n  a\nA\n",
+        ),
+    ] {
+        assert_reported_only(text, cop);
+    }
+}
+
+#[test]
+fn corrections_that_break_a_block_are_not_applied() {
+    for (cop, text) in [
+        ("Style/SelectByKind", "x.select { |y| y.is_a?(y.z) }\n"),
+        (
+            "Style/SelectByRange",
+            "x.select { |y| (1..y.z).cover?(y) }\n",
+        ),
+        (
+            "Style/SelectByRange",
+            "x.select { |y| y.between?(a ? 1 : 2, 3) }\n",
+        ),
+        (
+            "Style/SelectByRange",
+            "x.find(z) { |y| y.between?(1, 2) }\n",
+        ),
+        ("Style/SelectByRegexp", "x.select { |y| /a#{y}/ =~ y }\n"),
+        ("Style/SelectByRegexp", "x.select { |y| y.match?(\"a\") }\n"),
+        (
+            "Style/SingleLineBlockParams",
+            "x.reduce { |a, b| a += b }\n",
+        ),
+        (
+            "Style/SingleLineBlockParams",
+            "x.reduce { |a, b| foo { |b| a + b } }\n",
+        ),
+        (
+            "Style/SingleLineBlockParams",
+            "acc = 1\nx.reduce { |a, b| a + b + acc }\n",
+        ),
+        (
+            "Style/SingleLineBlockParams",
+            "def foo(x)\n  x.reduce { |x, y| x + y }\nend\n",
+        ),
+    ] {
+        assert_reported_only(text, cop);
+    }
+}
+
+#[test]
+fn corrections_that_change_the_called_method_are_not_applied() {
+    for (cop, text) in [
+        (
+            "Style/SendWithLiteralMethodName",
+            "foo.public_send :bar, {a: 1}\n",
+        ),
+        (
+            "Style/SendWithLiteralMethodName",
+            "foo::public_send(:Bar)\n",
+        ),
+        (
+            "Style/SendWithLiteralMethodName",
+            "foo = public_send(:foo)\n",
+        ),
+        ("Style/SendWithLiteralMethodName", "public_send(:Foo)\n"),
+        (
+            "Style/StaticClass",
+            "class Foo\n  def self.bar\n    new\n  end\nend\n",
+        ),
+        (
+            "Style/StaticClass",
+            "class Foo\n  def baz.bar\n    1\n  end\nend\n",
+        ),
+        (
+            "Style/StaticClass",
+            "class Foo\n  class << Baz\n    def bar\n      1\n    end\n  end\nend\n",
+        ),
+        (
+            "Style/SuperArguments",
+            "def foo(bar, &baz)\n  super(bar, &:baz)\nend\n",
+        ),
+        (
+            "Style/SuperArguments",
+            "def foo(bar, &)\n  super(bar, &baz)\nend\n",
+        ),
+    ] {
+        assert_reported_only(text, cop);
+    }
+}
+
+#[test]
 fn a_contradictory_configuration_is_an_error() {
     let error = try_correct("misconfigured.yml", "x = 1\n").unwrap_err();
     assert_eq!(
