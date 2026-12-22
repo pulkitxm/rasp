@@ -443,10 +443,6 @@ impl Convert<'_> {
         self.push(kind, self.s(expr), &[(L::Operator, operator)], vec![value])
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one arm for every node of the parser"
-    )]
     fn convert(&mut self, ast: &Ast) -> Slot {
         if self.nesting == MAX_NESTING {
             self.is_too_deep = true;
@@ -462,6 +458,10 @@ impl Convert<'_> {
         slot
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm for every node of the parser"
+    )]
     fn convert_shallow(&mut self, ast: &Ast) -> Slot {
         match ast {
             Ast::Alias(n) => {
