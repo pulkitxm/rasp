@@ -632,6 +632,16 @@ fn settle_external(
     }
 }
 
+fn not_text_note(root: &Path, path: &str) -> Option<String> {
+    let bytes = std::fs::read(root.join(path)).ok()?;
+    let reason = if std::str::from_utf8(&bytes).is_ok() {
+        "contains a NUL byte"
+    } else {
+        "could not be read as UTF-8 text"
+    };
+    Some(format!("{path} {reason}, so it was left unformatted"))
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     resolver: &Resolver,
@@ -714,16 +724,7 @@ pub(crate) fn run(
         match outcome {
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
-                if let Ok(bytes) = std::fs::read(request.root.join(&path)) {
-                    let reason = if std::str::from_utf8(&bytes).is_ok() {
-                        "contains a NUL byte"
-                    } else {
-                        "could not be read as UTF-8 text"
-                    };
-                    report
-                        .notes
-                        .push(format!("{path} {reason}, so it was left unformatted"));
-                }
+                report.notes.extend(not_text_note(request.root, &path));
                 continue;
             }
             FileOutcome::Stopped(path, reason) => {
