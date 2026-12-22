@@ -550,14 +550,20 @@ impl<'a> Loader<'a> {
             let target = self.context.lookup(map, Some(path), &base_dir).find();
             target.map_or(f64::INFINITY, |target| target.version)
         };
+        let is_complete = self.left_out.is_empty();
         let findings = Validator {
             map,
             path: &smart_path(path, &self.context.cwd),
             extensions: self.extensions,
+            is_complete,
             defaults: self.defaults,
             target_ruby: &target_ruby,
         }
-        .run(self.context.options.ignore_unrecognized_cops || !self.extensions.is_empty())?;
+        .run(
+            self.context.options.ignore_unrecognized_cops
+                || !is_complete
+                || !self.extensions.is_empty(),
+        )?;
         self.warnings.extend(findings.warnings);
         for name in findings.unknown {
             if !self.unknown.contains(&name) {

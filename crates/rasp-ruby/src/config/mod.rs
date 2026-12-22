@@ -93,6 +93,23 @@ pub struct Options {
     pub beside_files: bool,
 }
 
+fn join_url(base: &str, url: &str) -> String {
+    if base.is_empty() || url.contains("://") {
+        return url.to_owned();
+    }
+    let base = base.split('#').next().unwrap_or_default();
+    if url.starts_with('#') {
+        return format!("{base}{url}");
+    }
+    let start = base.find("://").map_or(0, |at| at + 3);
+    let origin = base[start..].find('/').map_or(base.len(), |at| start + at);
+    if url.starts_with('/') {
+        return format!("{}{url}", &base[..origin]);
+    }
+    let folder = base[origin..].rfind('/').map_or(origin, |at| origin + at);
+    format!("{}/{url}", &base[..folder])
+}
+
 pub fn is_known_cop(name: &str) -> Result<bool, ConfigError> {
     Ok(registry::is_department(name) || registry::is_cop(&registry::qualify(name, "")?.name))
 }
@@ -424,6 +441,41 @@ impl Config {
 
     pub fn all_cops(&self) -> &Map {
         &self.all_cops
+    }
+
+    pub fn annotate(&self, cop: &str, message: &mut String) {
+        let all_cops = self.all_cops();
+        let is_on = |key| all_cops.get(key).is_some_and(Value::truthy);
+        let section = self.for_cop(cop);
+        if is_on("ExtraDetails")
+            && let Some(details) = section.str("Details").filter(|text| !text.is_empty())
+        {
+            message.push(' ');
+            message.push_str(details);
+        }
+        if !is_on("DisplayStyleGuide") {
+            return;
+        }
+        let department = cop.rsplit_once('/').map_or("", |(name, _)| name);
+        let base = self
+            .for_department(department)
+            .and_then(|section| section.get("StyleGuideBaseURL"))
+            .or_else(|| all_cops.get("StyleGuideBaseURL"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let guide = section.str("StyleGuide").filter(|url| !url.is_empty());
+        let mut links: Vec<String> = guide.map(|url| join_url(base, url)).into_iter().collect();
+        for key in ["References", "Reference"] {
+            links.extend(
+                section
+                    .strings(key)
+                    .into_iter()
+                    .filter(|url| !url.is_empty()),
+            );
+        }
+        if !links.is_empty() {
+            message.push_str(&format!(" ({})", links.join(", ")));
+        }
     }
 
     pub fn cop_enabled(&self, name: &str) -> bool {

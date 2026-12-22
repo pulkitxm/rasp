@@ -43,6 +43,7 @@ pub(super) struct Validator<'a> {
     pub(super) map: &'a Map,
     pub(super) path: &'a str,
     pub(super) extensions: &'a [String],
+    pub(super) is_complete: bool,
     pub(super) defaults: &'a Map,
     pub(super) target_ruby: &'a dyn Fn() -> f64,
 }
@@ -130,6 +131,7 @@ impl Validator<'_> {
             map: self.map,
             path: self.path,
             extensions: self.extensions,
+            is_complete: self.is_complete,
             target_ruby: self.target_ruby,
         }
         .run();

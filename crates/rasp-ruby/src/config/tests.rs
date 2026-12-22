@@ -199,6 +199,38 @@ fn a_remote_file_that_is_not_cached_is_named_and_the_rest_is_followed() {
 }
 
 #[test]
+fn cops_that_a_file_left_out_may_bring_are_no_error() {
+    let text = "Rails/Output:\n  Enabled: false\n";
+    assert!(single("extracted", text).load().is_err());
+    let text = format!("inherit_from: https://example.com/a.yml\n{text}");
+    single("maybe", &text).config();
+}
+
+#[test]
+fn messages_show_what_the_configuration_asks_for() {
+    let annotated = |text: &str, cop: &str| {
+        let mut message = "M.".to_owned();
+        single("annotate", text)
+            .config()
+            .annotate(cop, &mut message);
+        message
+    };
+    let guide = "AllCops:\n  DisplayStyleGuide: true\n";
+    assert_eq!(annotated("", "Style/For"), "M.");
+    assert_eq!(
+        annotated(guide, "Style/For"),
+        "M. (https://rubystyle.guide#no-for-loops)"
+    );
+    assert_eq!(annotated(guide, "Lint/Debugger"), "M.");
+    let own = "  ExtraDetails: true\n  StyleGuideBaseURL: https://a.example/b/c\n\
+        Style/For:\n  StyleGuide: d#e\n  Details: Why.\n  References: [f, g]\n";
+    assert_eq!(
+        annotated(&format!("{guide}{own}"), "Style/For"),
+        "M. Why. (https://a.example/b/d#e, f, g)"
+    );
+}
+
+#[test]
 fn a_plugin_changes_the_settings_of_other_cops() {
     let sorbet = single("sorbet", "plugins:\n  - rubocop-sorbet\n").config();
     for cop in ["Layout/LeadingCommentSpace", "Lint/SelfAssignment"] {

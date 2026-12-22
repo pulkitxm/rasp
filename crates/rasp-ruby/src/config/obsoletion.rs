@@ -204,6 +204,7 @@ pub(super) struct Check<'a> {
     pub(super) map: &'a Map,
     pub(super) path: &'a str,
     pub(super) extensions: &'a [String],
+    pub(super) is_complete: bool,
     pub(super) target_ruby: &'a dyn Fn() -> f64,
 }
 
@@ -286,7 +287,7 @@ impl Check<'_> {
     }
 
     fn extracted(&self, old: &str, department: &str, gem: &str) -> Option<String> {
-        if self.extensions.iter().any(|name| name == gem) {
+        if !self.is_complete || self.extensions.iter().any(|name| name == gem) {
             return None;
         }
         let affected = self.map.keys().filter(|key| {

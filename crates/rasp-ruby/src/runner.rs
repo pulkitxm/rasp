@@ -344,6 +344,9 @@ pub fn lint(path: &str, bytes: Vec<u8>, config: &Config) -> Result<Linted, Error
             outcome
                 .offenses
                 .retain(|offense| offense.status != Status::Disabled);
+            for offense in &mut outcome.offenses {
+                config.annotate(&offense.cop, &mut offense.message);
+            }
             Ok(Linted {
                 offenses: outcome.offenses,
                 failures: outcome.failures,
