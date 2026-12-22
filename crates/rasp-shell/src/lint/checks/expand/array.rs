@@ -2,6 +2,7 @@ use super::super::super::context::{Context, context, split_element};
 use super::super::super::flow::{NUMERIC, plain};
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{literal, param_name};
+use super::flat::named_argument;
 use super::{Lint, Severity, continues, mark};
 use crate::ast::{Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::token::Token;
@@ -100,6 +101,9 @@ pub(in super::super) fn every_element(tree: &Tree<'_>, param: &ParamExp) -> bool
         return true;
     }
     let text = content(tree, param);
+    if text.starts_with('@') {
+        return true;
+    }
     text.contains('@') && text.contains('[') && unquoted(text).contains("[@]")
 }
 
@@ -107,10 +111,10 @@ fn joined_elements(tree: &Tree<'_>, param: &ParamExp) -> bool {
     if param.prefix != ParamPrefix::None {
         return false;
     }
-    if param_name(param) == Some("*") {
+    let text = content(tree, param);
+    if param_name(param) == Some("*") || text.starts_with('*') {
         return true;
     }
-    let text = content(tree, param);
     let index = text.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
     index.starts_with('[') && text.contains('*') && unquoted(index).starts_with("[*]")
 }
@@ -201,7 +205,9 @@ fn argument(
 
 fn alone(tree: &Tree<'_>, id: Id) -> bool {
     tree.parent(id).is_some_and(|id| {
-        matches!(tree.node(id), Node::Word(word) if word.parts.len() == 1) && !continues(tree, id)
+        matches!(tree.node(id), Node::Word(word) if word.parts.len() == 1)
+            && !continues(tree, id)
+            && !tree.parent(id).is_some_and(|id| named_argument(tree, id))
     })
 }
 
@@ -230,7 +236,7 @@ fn splits(tree: &Tree<'_>, id: Id, held: &mut Held) -> bool {
         match tree.node(around) {
             Node::Word(_) => word = Some(around),
             Node::Elem(elem) => {
-                return elem.index.is_none()
+                return (elem.index.is_none() || elem.value.is_none())
                     && !word.is_some_and(|word| in_braces(tree, id, word, held));
             }
             _ => {}

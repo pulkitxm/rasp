@@ -10997,3 +10997,2229 @@ declare -x$x a; foo $a
 2190 14:4-14:5 warning
 2128 15:20-15:22 warning
 2128 16:21-16:23 warning
+=== odd words and expansions 1|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+foo ${a[1][@]}
+foo ${a[1][*]}
+foo "a${a[1][@]}"
+foo ${a[1][2][@]}
+foo ${a.b[@]}
+foo ${a.b["x"].c[@]}
+foo ${a[@][1]}
+foo ${a[@].b}
+foo ${!a[1][@]}
+x="${a[1][@]}"
+x=${a[1][@]}
+[[ ${a[1][@]} == b ]]
+foo $@$@
+foo $@$x
+foo $@$*
+foo $*$*
+foo "$@"$@
+foo $@"$@"
+foo ${a[@]}${a[@]}
+foo $@a$@
+foo $@/$@
+x=[:~+.[:alnum:-]+
+x=[:~+.[:alnum:]-+
+x=[:~~+.[:alnum:]-+
+x=[:~+.[:alnum:]-']-z'
+x=[a[b]
+x=[a[:b:]c]
+x=[a[:b:]
+x=[a[:b:]-
+x=[[:b:]
+x=[a[b]c]
+x=[a[b:]c]
+x=[:a[:b:]
+foo [:~~+.[:alnum:]-+
+foo [aa[:alnum:]-+
+foo [aa[b]
+foo [a[bb]
+foo [a[:bb]
+foo [a[:bb:]
+foo [a[:bb-]
+foo [:[:bb-]
+foo [:[:b]
+foo [:~+.[:alnum:-]+
+foo [[:alnum:-]+
+foo [x[:alnum:-]+
+foo [[:aa]
+foo [[:aa]]
+foo [[aa]
+foo [x[aa]
+foo [x[:aa]
+foo [x[a:a]
+foo [x[a:a:]
+foo [x[:a:a]
+foo [x[:a:a:]
+foo [x[.a.a]
+foo [x[=a=a]
+foo [seal,bigendian“]
+foo [aa“]
+foo [“aa]
+x=["$@"$b]
+x=["$@"$b]c]*
+x=["$b"]*
+x=["b"c]*
+x=[$b]*
+x=[$b]c]*
+x=[$b]c$d]*
+x=["$b"$c]d$e]*
+x=["$b"c]d$e]*
+x=["$b"$c]d_$e]
+x=*"$@"
+---
+2068 2:5-2:15 error
+2145 4:7-4:17 error
+2068 5:5-5:18 error
+2068 6:5-6:14 error
+2068 7:5-7:21 error
+2068 8:5-8:15 error
+2068 9:5-9:14 error
+2068 10:5-10:16 error
+2124 11:3-11:15 warning
+2124 12:3-12:13 warning
+2199 13:4-13:14 error
+2068 14:5-14:7 error
+2145 14:5-14:7 error
+2068 15:5-15:7 error
+2145 15:5-15:7 error
+2068 16:5-16:7 error
+2145 16:5-16:7 error
+2145 18:6-18:8 error
+2068 18:9-18:11 error
+2068 19:5-19:7 error
+2145 19:5-19:7 error
+2068 20:5-20:12 error
+2145 20:5-20:12 error
+2068 21:5-21:7 error
+2145 21:5-21:7 error
+2068 22:5-22:7 error
+2145 22:5-22:7 error
+2125 23:3-23:19 warning
+2102 23:8-23:18 info
+2125 24:3-24:19 warning
+2125 25:3-25:20 warning
+2125 26:3-26:23 warning
+2125 27:3-27:8 warning
+2125 28:3-28:12 warning
+2125 29:3-29:10 warning
+2125 30:3-30:11 warning
+2125 31:3-31:9 warning
+2125 32:3-32:10 warning
+2125 33:3-33:11 warning
+2125 34:3-34:11 warning
+2102 39:7-39:12 info
+2102 41:7-41:13 info
+2102 42:7-42:13 info
+2102 44:10-44:20 info
+2102 45:6-45:16 info
+2102 46:7-46:17 info
+2102 47:6-47:11 info
+2102 48:6-48:11 info
+2102 51:7-51:12 info
+2102 54:7-54:13 info
+2124 61:3-61:11 warning
+2124 62:3-62:14 warning
+2125 63:3-63:10 warning
+2125 64:3-64:10 warning
+2125 65:3-65:8 warning
+2125 66:3-66:10 warning
+2125 67:3-67:12 warning
+2125 68:3-68:16 warning
+2125 69:3-69:15 warning
+2124 71:3-71:8 warning
+=== odd words and expansions 2|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+x=*"$b"
+x=*$@
+x="$@"*
+x=*"$*"
+x=*"${a[@]}"
+x="$b"*"$@"
+foo ${ARGS[  @]}
+foo ${ARGS[@  ]}
+foo ${ARGS[@ ]}
+foo ${ARGS[ *]}
+foo ${ARGS[* ]}
+foo ${ARGS[*  ]}
+x="a${ARGS[ @]}"
+eval "${ARGS[ @]}"
+for i in ${ARGS[ *]}; do b; done
+foo ${ARGS["@"]}
+foo ${ARGS['@']}
+foo ${ARGS[\@]}
+foo [x[:a1:]yy]
+foo [x[:1:]yy]
+foo [x[:A:]yy]
+foo [x[:a_b:]yy]
+foo [x[:a-b:]yy]
+foo [x[::]yy]
+foo [x[:a:]yy]
+foo [yy[:a
+foo [yy[:a]
+foo [yy[:a:b]
+foo [yy[:aa:b]
+foo [yy[:]
+foo [yy[:]a]
+foo [yy:]
+foo [[:]yy]
+foo [[:yy]
+foo [![:yy]
+foo [^yy]
+foo [][:yy]
+foo []yy]
+foo [yy\[:aa]
+foo [yy[\:aa]
+foo [yy[\:a:]]
+foo [yy[:\a:]]
+foo [yy[:\a\a:]]
+foo [aa‘]
+foo [aa’]
+foo [aa”]
+foo [aa„]
+foo [aa«]
+x=[aa“]
+x=[aa’]
+x=[a[:b]
+x=[a[:b1:]
+x=[a[:b:c]
+foo {$@,$@}
+foo {$@,a}$@
+foo {a,b}$@$@
+foo ${@+x}$@
+foo ${@+x}$@$@
+foo $@${@+x}
+foo a$@ b$@
+foo $@"$@"$@
+foo $@$(echo $@)
+foo $@$(echo $@)$@
+foo ${x[@]}${x[*]}
+foo $*$@
+foo $1$@$@
+foo ${ARGS["*"]}
+foo ${ARGS['*']}
+foo ${ARGS[1][*]}
+foo ${ARGS[*][1]}
+---
+2125 2:3-2:8 warning
+2124 3:3-3:6 warning
+2124 4:3-4:8 warning
+2125 5:3-5:8 warning
+2124 6:3-6:13 warning
+2124 7:3-7:12 warning
+2068 17:5-17:17 error
+2068 18:5-18:17 error
+2102 29:8-29:14 info
+2102 30:8-30:15 info
+2102 33:5-33:10 info
+2102 35:6-35:11 info
+2102 36:7-36:12 info
+2102 37:5-37:10 info
+2102 38:7-38:12 info
+2102 39:5-39:10 info
+2102 48:5-48:10 info
+2102 49:5-49:10 info
+2125 52:3-52:9 warning
+2125 53:3-53:11 warning
+2125 54:3-54:11 warning
+2102 54:5-54:11 info
+2068 55:6-55:8 error
+2068 55:9-55:11 error
+2068 56:6-56:8 error
+2068 56:11-56:13 error
+2145 56:11-56:13 error
+2068 57:10-57:12 error
+2145 57:10-57:12 error
+2145 58:5-58:11 error
+2145 59:5-59:11 error
+2068 60:5-60:7 error
+2145 60:5-60:7 error
+2068 61:6-61:8 error
+2145 61:6-61:8 error
+2068 61:10-61:12 error
+2145 61:10-61:12 error
+2068 62:5-62:7 error
+2145 62:5-62:7 error
+2068 63:5-63:7 error
+2145 63:5-63:7 error
+2046 63:7-63:17 warning
+2116 63:7-63:17 style
+2068 63:14-63:16 error
+2068 64:5-64:7 error
+2145 64:5-64:7 error
+2046 64:7-64:17 warning
+2116 64:7-64:17 style
+2068 64:14-64:16 error
+2068 65:5-65:12 error
+2145 65:5-65:12 error
+2068 66:7-66:9 error
+2145 66:7-66:9 error
+2068 67:7-67:9 error
+2145 67:7-67:9 error
+2048 68:5-68:17 warning
+2048 69:5-69:17 warning
+2048 71:5-71:18 warning
+=== odd words and expansions 3|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+foo ${ARGS[*].a}
+foo ${a.b[*]}
+foo ${ARGS[$x][@]}
+foo ${ARGS["]"][@]}
+foo ${ARGS[a[@]]}
+foo ${ARGS[a[@]][1]}
+foo ${ARGS[@]+a}
+foo ${ARGS[1]+[@]}
+foo ${ARGS[1]:-${a[@]}}
+foo ${ARGS[1]/[@]/}
+foo ${ARGS[1][@]/a/}
+foo ${ARGS[1][@]:-b}
+foo ${ARGS[$@]}
+foo ${ARGS[@]@Q}
+foo ${ARGS[$'@']}
+foo ${ARGS["@"$x]}
+foo ${!ARGS[1][*]}
+foo ${!ARGS["@"]}
+foo ${!ARGS[ @]}
+foo ${!ARGS[ @ ]}
+foo ${x:-${ARGS[ @]}}
+foo ${x/[@]/}
+foo ${x/a[@]/}
+foo ${x#[@]}
+foo ${x:-[@]}
+foo ${x:-a[@]}
+foo ${x-a[@]}
+foo ${x:=a[@]}
+foo ${x:?a[@]}
+foo ${x%%a[@]}
+foo ${x:-"[@]"}
+foo ${x:-'[@]'}
+foo ${x[1]:-[@]}
+foo ${x[1]:-a[@]}
+foo ${x[1]-a[@]}
+foo ${x[1]:+a[@]}
+foo ${x[1]#[@]}
+foo ${x[1]:1:a[@]}
+foo ${x[1]?a[@]}
+foo ${x[1]/a/b[@]}
+foo ${x[1]//a/[@]}
+foo ${x[1]//$a/[@]}
+foo ${x[$a]//b/[@]}
+foo ${x[$a]:-[@]}
+foo ${x[${a[1]}]:-[@]}
+foo ${x[$(a)]:-[@]}
+foo ${x[$(a[@])]}
+foo ${x["$a"]:-[@]}
+foo ${!x/[@]}
+foo ${@/[@]}
+foo ${1/[@]}
+foo ${1[@]}
+foo ${1[1][@]}
+foo ${x+[@]}
+foo ${x:+[@]}
+foo ${x[1]/\[@]/}
+foo ${x[1]/[\@]/}
+foo ${x[1]/["@"]/}
+foo ${x[1]/"["@]/}
+foo ${x[1]/"[@"]/}
+foo ${x[1]/[a@]/}
+foo ${x[1]/[@a]/}
+foo ${x[@]:1}
+foo ${x[@]:1:2}
+foo ${x[*]:-a}
+foo ${x[*]+a}
+foo ${x[1]/[*]}
+foo ${x/[*]}
+foo ${x[1]:-[*]}
+foo ${x["*"]:-a}
+---
+2048 2:5-2:17 warning
+2068 4:5-4:19 error
+2068 5:5-5:20 error
+2068 6:5-6:18 error
+2068 7:5-7:21 error
+2068 11:5-11:20 error
+2068 12:5-12:21 error
+2068 13:5-13:21 error
+2068 15:5-15:17 error
+2068 16:5-16:18 error
+2068 19:5-19:18 error
+2068 23:5-23:14 error
+2068 24:5-24:15 error
+2068 25:5-25:13 error
+2068 26:5-26:14 error
+2068 27:5-27:15 error
+2068 28:5-28:14 error
+2068 29:5-29:15 error
+2068 30:5-30:15 error
+2068 31:5-31:15 error
+2068 32:5-32:16 error
+2068 33:5-33:16 error
+2068 34:5-34:17 error
+2068 35:5-35:18 error
+2068 36:5-36:17 error
+2068 38:5-38:16 error
+2068 39:5-39:19 error
+2068 40:5-40:17 error
+2068 41:5-41:19 error
+2068 42:5-42:19 error
+2068 43:5-43:20 error
+2068 44:5-44:20 error
+2068 45:5-45:18 error
+2068 46:5-46:23 error
+2068 47:5-47:20 error
+2211 48:11-48:15 warning
+2068 49:5-49:20 error
+2068 50:5-50:14 error
+2068 51:5-51:13 error
+2068 52:5-52:13 error
+2068 53:5-53:12 error
+2068 54:5-54:15 error
+2068 57:5-57:18 error
+2068 59:5-59:19 error
+2068 60:5-60:19 error
+2068 61:5-61:19 error
+2068 64:5-64:14 error
+2068 65:5-65:16 error
+2048 66:5-66:15 warning
+2048 67:5-67:14 warning
+2048 71:5-71:17 warning
+=== odd words and expansions 4|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+foo ${x["*"]/a}
+foo ${x[@]^^}
+foo ${x[1]^^[@]}
+foo ${x[*]^^}
+foo ${?/[@]}
+foo ${!x[*]}
+foo ${!x[@]/a}
+foo ${!x[*]/a}
+foo ${!x[1]/[@]}
+foo ${!x@}
+foo ${!x*}
+foo ${!x*[@]}
+foo ${x@Q}
+foo ${x[1]@Q[@]}
+foo ${x-$a[@]}
+foo ${x[1]-$a[@]}
+foo ${x[1]-${a}[@]}
+foo ${x[a+b]-[@]}
+foo ${x[a+b][@]}
+foo ${x[@]-a+b}
+foo ${x[@]/+/b}
+foo ${x[@]#+}
+foo ${x[@]:+b}
+foo ${x[@]:-+}
+foo ${x[1]/+/[@]}
+foo ${x[1][@]/+/a}
+x=${x[1]/[@]}
+x="${x[1]/[@]}"
+foo "a${x[1]/[@]}"
+eval "${x[1]/[@]}"
+[ "${x[1]/[@]}" = a ]
+[ ${x[1]/[@]} ]
+for i in "${x[1]/[@]}"; do a; done
+for i in ${x[1]/[@]}; do a; done
+\foo*
+\foo[ab]
+\foo"b"*
+foo\*
+\*foo
+\*foo*
+\$foo*
+\a\b*
+\\foo*
+\x\<
+\x\< a
+\x\<y
+x\<
+\xy\<
+\x\y\<
+\\x\<
+\<
+\<x
+\< x
+\    x=y
+\␠
+a |\␠
+a | \␠
+a |\ b
+\ b
+\ b c
+"\ "
+' '
+" "
+' ' a
+" a"
+' a'
+"a "
+"a+=		 $x "
+"a+= $x"
+"a= $x"
+---
+2048 2:5-2:16 warning
+2068 3:5-3:14 error
+2068 4:5-4:17 error
+2048 5:5-5:14 warning
+2068 6:5-6:13 error
+2068 8:5-8:15 error
+2068 10:5-10:17 error
+2068 13:5-13:14 error
+2068 15:5-15:17 error
+2068 16:5-16:15 error
+2068 17:5-17:18 error
+2068 18:5-18:20 error
+2068 19:5-19:18 error
+2068 20:5-20:17 error
+2068 21:5-21:16 error
+2068 22:5-22:16 error
+2068 23:5-23:14 error
+2068 25:5-25:15 error
+2068 26:5-26:18 error
+2068 27:5-27:19 error
+2124 28:3-28:14 warning
+2124 29:3-29:16 warning
+2145 30:7-30:18 error
+2294 31:7-31:18 warning
+2198 32:3-32:16 warning
+2068 33:3-33:14 error
+2068 35:10-35:21 error
+2211 36:2-36:6 warning
+2211 37:2-37:9 warning
+2211 38:2-38:9 warning
+2211 41:1-41:7 warning
+2211 42:1-42:7 warning
+2211 43:2-43:6 warning
+2211 44:1-44:7 warning
+2288 45:2-45:5 warning
+2288 46:2-46:5 warning
+2288 48:1-48:4 warning
+2288 49:2-49:6 warning
+2288 50:2-50:7 warning
+2288 51:1-51:6 warning
+2288 52:1-52:3 warning
+2288 54:1-54:3 warning
+2288 62:1-62:5 warning
+2288 68:1-68:5 warning
+2288 69:1-69:12 warning
+=== odd words and expansions 5|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+"a+=b $x"
+"a+=b"
+"a+=$x"
+"a $x"
+" $x "
+" $x"
+"$x "
+" b$x"
+"a	 ${x[$i]} "
+"a+=			 ${x[$i]} "
+"abc"
+d
+"abc"\
+d
+"abc"\
+"def "\
+ e f"g"\
+
+"abc"\
+"def "\
+ e
+"abc "\
+ e
+"abc "\
+e
+"abc"\
+ e
+"abc "\
+"e"
+"abc "\
+"e "
+"abc "\
+"e "\
+"f "\
+
+\fgrep a
+\find -name a
+\mv a
+\ln a
+\read $a
+foo\␠
+foo\␠
+a
+\ \␠
+\ \␠
+a
+a\<\␠
+a\ \<
+\Foo*
+\_foo*
+\1foo*
+\-foo*
+\.foo*
+\foo.
+\foo:
+\foo,
+\foo;b
+\foo%
+\foo}
+\foo-
+\-foo
+\-a
+\a
+\a\b
+/a/\b*
+\/a/b*
+command \foo*
+"a	"
+"a	 "
+"	a "
+"a	b "
+"a	b."
+"ab	$x."
+"ab $x."
+"ab	$x "
+"ab	x"
+'a	b '
+"a+=	."
+"a		. "
+"a		b. "
+"a  b. "
+"a b "
+"a b. "
+'a b. '
+'a b '
+"$x b "
+"${x} b "
+---
+2288 6:1-6:7 warning
+2288 8:1-8:6 warning
+2288 10:1-10:15 warning
+2288 11:1-11:19 warning
+2288 16:1-18:1 warning
+2140 16:6-17:1 warning
+2288 20:1-22:1 warning
+2140 20:6-21:1 warning
+2288 23:1-24:1 warning
+2140 29:7-30:1 warning
+2288 31:1-32:5 warning
+2140 31:7-32:1 warning
+2288 33:1-36:1 warning
+2140 33:7-34:1 warning
+2140 34:5-35:1 warning
+2197 37:2-37:7 info
+2185 38:2-38:6 info
+2224 39:2-39:6 error
+2226 40:2-40:6 warning
+2229 41:7-41:9 warning
+2288 42:1-42:6 warning
+2288 43:1-43:6 warning
+2288 45:1-45:5 warning
+2288 46:1-46:5 warning
+2288 48:1-48:6 warning
+2288 49:1-49:6 warning
+2211 50:2-50:6 warning
+2211 51:2-51:7 warning
+2211 52:2-52:7 warning
+2211 53:1-53:7 warning
+2215 53:1-53:7 warning
+2211 54:2-54:7 warning
+2288 55:2-55:6 warning
+2288 57:2-57:6 warning
+2288 59:2-59:6 warning
+2288 60:2-60:6 warning
+2215 62:1-62:6 warning
+2215 63:1-63:4 warning
+2211 66:1-66:7 warning
+2211 67:1-67:7 warning
+2288 70:1-70:6 warning
+2288 71:1-71:6 warning
+2288 72:1-72:7 warning
+2288 73:1-73:7 warning
+2288 74:1-74:9 warning
+2288 75:1-75:9 warning
+2288 76:1-76:9 warning
+2288 78:1-78:7 warning
+2288 79:1-79:8 warning
+2288 80:1-80:8 warning
+2288 81:1-81:9 warning
+2288 82:1-82:9 warning
+2288 83:1-83:7 warning
+2288 84:1-84:8 warning
+2288 85:1-85:8 warning
+2288 86:1-86:7 warning
+2288 87:1-87:8 warning
+2288 88:1-88:10 warning
+=== odd words and expansions 6|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+"$(a) b "
+"a $(b) "
+"a $((b)) "
+"a+= b "
+"a+=b "
+"a+="
+"a= b "
+"a=b "
+"abc."\
+ a
+"abc."\
+
+foo.\
+ a
+foo,\
+ a
+'abc.'\
+ a
+$'abc.'\
+ a
+$"abc."\
+ a
+"abc"*\
+ a
+"abc."\
+\
+ a
+"abc"."d"\
+ a
+foo"."\
+ a
+\:foo*
+\,foo*
+\+foo*
+\~foo*
+\@foo*
+\%foo*
+\]foo*
+\#foo*
+"a
+"
+"a␠
+b "
+"a
+ "
+'a
+b '
+'a
+b.'
+'
+a '
+"a.
+"
+"a
+b$x "
+'a
+b ' c
+'a
+' b 'c '
+'a
+b'c'd '
+'a
+'c'd '
+'a
+b'"d "
+foo *.a\
+ b
+foo -*\
+ b
+foo *\
+ b
+foo "~/a"\
+ b
+foo ~/"a"\
+ b
+unset x[1]\
+ b
+unset x[1]\
+
+read $x\
+ b
+read "$x"\
+ b
+. a b\
+
+. a b\
+ c
+grep a*\
+ b
+find . -name a*\
+ -b
+tr a-z [A-Z]\
+ b
+tr [a] b\
+
+echo $(foo)\
+ b
+echo $(echo a)\
+ b
+echo "$(echo a)"\
+
+echo "\\n"\
+ b
+echo "\n"\
+ b
+IFS="\n"\
+ a
+IFS="\n"\
+
+PS1="\e[m"\
+ a
+x="$@"\
+
+x=*\
+ a
+x="'a'"\
+
+foo $x
+x="'a'"\
+ ; foo $x
+find\
+ -name a
+fgrep\
+ a
+[ -n "$@"\
+ ]
+---
+2288 2:1-2:10 warning
+2288 3:1-3:10 warning
+2288 4:1-4:12 warning
+2288 5:1-5:9 warning
+2288 6:1-6:8 warning
+2288 8:1-8:8 warning
+2288 9:1-9:7 warning
+2288 10:1-11:1 warning
+2288 12:1-13:1 warning
+2288 14:1-15:1 warning
+2288 16:1-17:1 warning
+2288 18:1-19:1 warning
+2288 20:1-21:1 warning
+2288 22:1-23:1 warning
+2211 24:1-25:1 warning
+2288 26:1-28:1 warning
+2140 29:6-29:7 warning
+2288 31:1-32:1 warning
+2211 33:2-33:7 warning
+2211 34:1-34:7 warning
+2211 35:1-35:7 warning
+2211 36:1-36:7 warning
+2211 37:1-37:7 warning
+2211 38:1-38:7 warning
+2211 39:1-39:7 warning
+2211 40:1-40:7 warning
+2288 43:1-44:4 warning
+2288 45:1-46:3 warning
+2288 47:1-48:4 warning
+2288 49:1-50:4 warning
+2288 51:1-52:4 warning
+2288 55:1-56:6 warning
+2288 57:1-58:4 warning
+2288 61:1-62:8 warning
+2026 62:3-62:4 info
+2288 63:1-64:7 warning
+2026 64:2-64:3 info
+2288 65:1-66:7 warning
+2035 67:5-67:6 info
+2035 71:5-71:6 info
+2088 73:6-73:9 warning
+2184 77:7-78:1 warning
+2184 79:7-80:1 warning
+2062 89:6-90:1 warning
+2063 89:6-90:1 warning
+2061 91:14-92:1 warning
+2060 93:8-94:1 warning
+2060 95:4-95:7 warning
+2046 97:6-97:12 warning
+2046 99:6-99:15 warning
+2116 99:6-99:15 style
+2116 101:7-101:16 style
+2028 103:6-104:1 info
+2028 105:6-106:1 info
+2141 107:5-108:1 warning
+2141 109:5-110:1 warning
+2025 111:5-112:1 info
+2124 113:3-114:1 warning
+2125 115:3-116:1 warning
+2089 117:4-117:7 warning
+2090 119:5-119:7 warning
+2089 120:4-120:7 warning
+2090 121:8-121:10 warning
+2185 122:1-123:1 info
+2197 124:1-125:1 info
+2198 126:6-127:1 warning
+=== odd words and expansions 7|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+[[ -n "$@"\
+ ]]
+[ "$@"\
+ = a ]
+[[ $x == $y\
+ ]]
+[[ a == $y\
+ && b ]]
+for i in "a"\
+; do b; done
+for i in a\
+; do b; done
+for i in "$x"\
+ ; do b; done
+for i in *a\
+; do b; done
+for i in $x/*\
+ ; do b; done
+case a in $x\
+) b;; esac
+case a in $x*\
+ ) b;; esac
+eval "$@"\
+ b
+x=(a); x=b\
+; x+=c\
+
+declare -A x; x=(a\
+ b)
+x=(*\
+ b)
+x=($y\
+ b)
+a = b\
+ c
+export $x\
+ b
+a -eq\
+ b
+foo > *\
+ b
+foo > 1\
+ b
+foo >a 2\
+ b
+mv a\
+
+mv a\
+
+b
+ln a\
+ ; b
+mv\
+ a
+foo $*\
+ b
+foo ${x[@]}\
+ b
+foo "$@"\
+ b
+foo "$@"$x\
+ b
+foo $(a)\
+ b
+foo "$(a)"\
+ b
+x=$(echo a)\
+ b
+case "a" in $x\
+) b;; esac
+case $x\
+ in $x) b;; esac
+x=($*\
+ b)
+x=($(a)\
+ b)
+echo "$(a)"\
+ b
+eval "$@"\
+
+eval "${x[@]}"\
+ ; a
+for i in "$@"\
+; do b; done
+for i in 'a b'\
+; do b; done
+for i in $x\
+; do b; done
+for i in "$(a)"\
+; do b; done
+export "$x"\
+
+export $x\
+
+: ${x:=a}\
+
+time a\
+
+eval a\
+
+[ $x\
+ ]
+[ -n $x\
+ ]
+[ $*\
+ ]
+"$x"/\
+ a
+$x/\
+ a
+a/\
+ b
+-a\
+ b
+$x\
+= b
+cat *\
+
+rm *\
+ ; a
+x="$x"*\
+
+foo ~"/a"\
+
+echo '\n'\
+
+echo -e '\n'\
+ a
+trap "$x"\
+ a
+declare -a x\
+; x=b
+declare "x"\
+ ; foo $x
+x=(a); read x\
+ ; foo $x
+x=(a); foo $x\
+
+unset $x\
+
+mv $x-k a
+---
+2199 2:7-3:1 error
+2198 4:3-5:1 warning
+2043 10:10-11:1 warning
+2043 12:10-13:1 warning
+2043 14:10-15:1 warning
+2231 18:10-18:12 info
+2254 20:11-21:1 warning
+2294 24:7-24:9 warning
+2190 26:4-26:5 warning
+2178 26:8-26:9 warning
+2179 27:3-27:4 warning
+2190 29:18-30:1 warning
+2190 30:2-30:3 warning
+2190 31:4-32:1 warning
+2190 32:2-32:3 warning
+2190 33:4-34:1 warning
+2206 33:4-33:6 warning
+2190 34:2-34:3 warning
+2283 35:3-35:4 error
+2128 37:8-37:10 warning
+2210 43:5-44:1 warning
+2224 47:1-48:1 error
+2224 49:1-50:1 error
+2226 52:1-53:1 warning
+2224 54:1-55:3 error
+2068 58:5-58:12 error
+2145 62:6-62:8 error
+2128 62:9-62:11 warning
+2046 64:5-64:9 warning
+2116 68:3-68:12 style
+2128 70:13-70:15 warning
+2254 70:13-71:1 warning
+2128 72:6-72:8 warning
+2128 73:5-73:7 warning
+2254 73:5-73:7 warning
+2190 74:4-75:1 warning
+2206 74:4-74:6 warning
+2190 75:2-75:3 warning
+2190 76:4-77:1 warning
+2207 76:4-76:8 warning
+2190 77:2-77:3 warning
+2294 80:7-80:9 warning
+2294 82:7-82:14 warning
+2043 86:10-87:1 warning
+2128 88:10-88:12 warning
+2043 90:10-91:1 warning
+2128 92:9-92:11 warning
+2128 94:8-94:10 warning
+2223 96:3-96:10 info
+2287 108:1-109:1 error
+2287 110:1-111:1 error
+2287 112:1-113:1 error
+2215 114:1-115:1 warning
+2281 116:1-116:3 error
+2035 118:5-118:6 info
+2035 120:4-120:5 info
+2125 122:3-123:1 warning
+2028 126:6-127:1 info
+2178 133:3-133:4 warning
+2190 136:4-136:5 warning
+2190 138:4-138:5 warning
+2128 138:12-138:14 warning
+2128 140:7-140:9 warning
+2128 142:4-142:6 warning
+=== odd words and expansions 8|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+mv "$x"-k a
+mv $x-k
+mv "$x-k" a
+mv $(a)-k a
+mv "a$x"-k a
+find $x-a
+find "$x"-name
+local a]=$@
+local a]=$x
+local a]=${@:-b}
+local a-b=$@
+local a-b=${x[@]}
+local a-b="$@"
+local a-b=*
+local a.b=*
+local a]=*
+local .=*
+local a!=*
+local a!==*
+local a=#*
+local a=#.*
+a=#*
+a=b#*
+a==b[3]
+a==*
+a==
+local a==*
+local a-b=c*
+local a=c*
+export a-b="$x"*
+foo [aa}]
+foo [{aa]
+foo [a{}a]
+foo a[:}:1]
+foo {a[bb}
+foo {a[bb}]
+foo {a,[bb]}
+foo {a}[bb]
+foo {[bb]
+foo [bb]}
+foo a}[bb]
+foo {}[bb]
+foo "$@"A+="b"
+foo "a"A+="b"
+"a"A+="b"
+"a"A="b"
+"a"x="b"
+"a"x+="b"
+"a"xy="b"
+"a"xy+="b"
+a"b"x+="c"
+"a"!="c"
+"a"!"c"
+foo "a"!="c"
+foo "a"x+="c"
+"a"x+=\
+"c"
+"$a"x="b"
+"$@"x+="b"
+"$@"xy"b"
+foo "$@"xy"b"
+mv --=. a
+mv --=
+mv --
+mv --t a
+mv --=a b c
+read -rif $x
+read -rif a $x
+read -ri f $x
+read -if $x
+read -ei f $x
+---
+2046 5:4-5:8 warning
+2068 9:10-9:12 error
+2145 9:10-9:12 error
+2068 11:10-11:17 error
+2145 11:10-11:17 error
+2068 12:11-12:13 error
+2145 12:11-12:13 error
+2068 13:11-13:18 error
+2145 13:11-13:18 error
+2145 14:12-14:14 error
+2125 24:3-24:6 warning
+2125 25:3-25:8 warning
+2125 26:3-26:5 warning
+2125 28:9-28:11 warning
+2125 30:9-30:11 warning
+2102 39:8-39:12 info
+2102 40:6-40:10 info
+2102 41:5-41:9 info
+2102 42:7-42:11 info
+2102 43:7-43:11 info
+2145 44:6-44:8 error
+2276 46:1-46:10 error
+2276 47:1-47:9 error
+2140 47:4-47:6 warning
+2276 48:1-48:9 error
+2140 48:4-48:6 warning
+2276 49:1-49:10 error
+2276 50:1-50:10 error
+2140 50:4-50:7 warning
+2276 51:1-51:11 error
+2276 52:1-52:11 error
+2276 53:1-53:9 error
+2140 54:4-54:5 warning
+2276 57:1-58:4 error
+2276 59:1-59:10 error
+2140 59:5-59:7 warning
+2276 60:1-60:11 error
+2145 60:2-60:4 error
+2145 61:2-61:4 error
+2140 61:5-61:7 warning
+2145 62:6-62:8 error
+2140 62:9-62:11 warning
+2224 64:1-64:7 error
+2224 65:1-65:6 error
+2229 68:11-68:13 warning
+2229 69:13-69:15 warning
+2229 70:12-70:14 warning
+2229 71:10-71:12 warning
+2229 72:12-72:14 warning
+=== odd words and expansions 9|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+read -eif $x
+read -ai $x
+read -ra x $y
+read -rax $y
+read -p $x
+read -px $y
+read -rpx $y
+read -n1 $x
+read -rn1 $x
+read -rn 1 $x
+[/ -n a ]
+a/""
+/""
+/"a"/
+"/"
+/a"b"/""
+"a."""
+"a".""␠
+a.""
+": [x]"""
+": [x]"
+a""
+" "" "
+"a "''
+a= [
+a= [ x ]
+y=* z= [
+x=1 [
+x=1 {
+a= .
+a= .  b
+a= "[" x ]
+echo a    b\
+
+echo a    b\
+
+
+echo a       b
+echo “a”    b
+foo ${x#$?}
+foo ${x#$a}
+foo ${$#a*}
+foo ${$#a$b*}
+foo ${x#a(($b}
+foo ${?#$b}
+x=${$#a}
+x=${$#$a}
+echo ${\
+a}
+echo ${a\
+b}
+foo "~/a“b"
+foo "~/a”"
+foo "~/a'b"
+foo "~/“a $x"
+foo "~/a\"b"
+foo "~/a’b"
+foo "~/a‘b"
+local a-b=$(x)
+local a-b=$x$(x)
+export a-b=${x[*]}
+local a-b+=$@
+local "a-b"=$@
+local 1a=$@
+local a$b=$@
+local a-b[1]=$@
+local a[1]=$@
+local a[1]=*
+a-b=$@
+local -a a-b=$@
+local --a=$@
+local -a=$@
+local -a=*
+foo a=#$@
+a=#$@
+---
+2229 2:11-2:13 warning
+2229 3:10-3:12 warning
+2229 4:12-4:14 warning
+2229 5:11-5:13 warning
+2128 6:9-6:11 warning
+2229 7:10-7:12 warning
+2229 8:11-8:13 warning
+2128 9:10-9:12 warning
+2229 9:10-9:12 warning
+2128 10:11-10:13 warning
+2229 10:11-10:13 warning
+2128 11:12-11:14 warning
+2229 11:12-11:14 warning
+2287 13:1-13:5 error
+2287 14:1-14:4 error
+2287 15:1-15:6 error
+2287 16:1-16:4 error
+2287 17:1-17:9 error
+2288 18:1-18:7 warning
+2288 19:1-19:7 warning
+2140 19:4-19:5 warning
+2288 20:1-20:5 warning
+2288 21:1-21:10 warning
+2288 22:1-22:8 warning
+2288 24:1-24:7 warning
+2288 25:1-25:7 warning
+2288 26:4-26:5 warning
+2288 27:4-27:5 warning
+2125 28:3-28:4 warning
+2288 28:8-28:9 warning
+2288 29:5-29:6 warning
+2288 30:5-30:6 warning
+2288 33:4-33:7 warning
+2291 39:1-39:15 info
+2291 40:1-40:14 info
+2295 41:9-41:11 info
+2295 42:9-42:11 info
+2295 45:12-45:14 info
+2295 46:9-46:11 info
+2178 47:1-47:2 warning
+2178 48:1-48:2 warning
+2088 53:6-53:9 warning
+2088 54:6-54:9 warning
+2088 55:6-55:11 warning
+2088 56:6-56:8 warning
+2128 56:11-56:13 warning
+2088 57:6-57:12 warning
+2088 58:6-58:11 warning
+2088 59:6-59:11 warning
+2046 60:11-60:15 warning
+2128 61:11-61:13 warning
+2046 61:13-61:17 warning
+2068 63:12-63:14 error
+2145 63:12-63:14 error
+2068 64:13-64:15 error
+2145 64:13-64:15 error
+2068 65:10-65:12 error
+2145 65:10-65:12 error
+2068 66:11-66:13 error
+2145 66:11-66:13 error
+2068 67:14-67:16 error
+2145 67:14-67:16 error
+2124 68:12-68:14 warning
+2125 69:12-69:13 warning
+2276 70:1-70:7 error
+2068 70:5-70:7 error
+2145 70:5-70:7 error
+2068 71:14-71:16 error
+2145 71:14-71:16 error
+2068 72:11-72:13 error
+2145 72:11-72:13 error
+2068 73:10-73:12 error
+2145 73:10-73:12 error
+2068 75:8-75:10 error
+2145 75:8-75:10 error
+2178 76:1-76:2 warning
+=== odd words and expansions 10|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+a=#"$@"
+a="#"*
+a=\#*
+a=$b#*
+x=[a}]
+x=[{a]
+x=[{a,b}]
+x=[{a}]
+foo [{aa,b}]
+foo [aa{b,c}]
+foo {a,[bb}]
+foo {a,b[cc]}
+foo [\{aa]
+foo [aa\}]
+unset x[a}]
+x=[a^b{c]
+"a"+"b"
+foo "a"+"b"
+foo "a"-"b"
+foo "a"_"b"
+foo "a"!"b"
+foo "a"%"b"
+foo "a"@"b"
+foo "a"^"b"
+foo "a"."b"
+foo "a","b"
+foo "a"/"b"
+foo "a":"b"
+foo "a"="b"
+foo "a"=="b"
+foo "a"x="b"
+foo "a"x=="b"
+foo "a"+="b"
+foo "a"+x="b"
+foo "a"x+="b"
+foo "a"x!="b"
+foo "a"x-="b"
+foo "a"x:="b"
+foo "a"x+=y"b"
+foo "a"x+"b"
+foo "a"x-"b"
+foo "a"x!"b"
+foo "a"~"b"
+foo "a"-="b"
+foo "a"/="b"
+foo "a".="b"
+foo "a"x/="b"
+foo "a"%="b"
+foo "a"#"b"
+foo "a"1="b"
+foo "a"x[1]="b"
+foo "a"]"b"
+foo "a"]="b"
+foo "a"}"b"
+foo "a"}="b"
+foo "a"{"b"
+foo "a"-x="b"
+foo "a"--x="b"
+foo "a"-x-y="b"
+mv -f
+mv -t
+mv --t
+mv --target-directory=a
+mv -T
+mv -
+mv --backup
+mv -f -t
+mv -f -i
+mv
+mv a
+---
+2125 3:3-3:7 warning
+2125 4:3-4:6 warning
+2125 5:3-5:7 warning
+2125 8:3-8:10 warning
+2102 14:5-14:11 info
+2102 15:5-15:11 info
+2184 16:7-16:12 warning
+2140 18:4-18:5 warning
+2140 19:8-19:9 warning
+2140 20:8-20:9 warning
+2140 21:8-21:9 warning
+2140 22:8-22:9 warning
+2140 23:8-23:9 warning
+2140 24:8-24:9 warning
+2140 25:8-25:9 warning
+2140 26:8-26:9 warning
+2140 27:8-27:9 warning
+2140 31:8-31:10 warning
+2140 32:8-32:10 warning
+2140 33:8-33:11 warning
+2140 38:8-38:11 warning
+2140 39:8-39:11 warning
+2140 42:8-42:10 warning
+2140 44:8-44:9 warning
+2140 45:8-45:10 warning
+2140 46:8-46:10 warning
+2140 47:8-47:10 warning
+2140 48:8-48:11 warning
+2140 49:8-49:10 warning
+2140 50:8-50:9 warning
+2140 51:8-51:10 warning
+2140 53:8-53:9 warning
+2140 54:8-54:10 warning
+2140 55:8-55:9 warning
+2140 57:8-57:9 warning
+2140 58:8-58:11 warning
+2140 59:8-59:12 warning
+2140 60:8-60:13 warning
+2224 71:1-71:5 error
+=== odd words and expansions 11|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+mv *
+mv $x
+mv "$@"
+mv -$x
+mv {a,b}
+ln -s
+ln --t
+ln --
+[/ ]
+[. ]
+a [/ ]
+a/"$x"""
+a."$x"
+a.$x""
+a. ""
+a.''
+a.''""
+a.$''
+a.$""
+echo a    b\
+ c
+echo a\
+    b
+echo a    b c\
+
+echo a    "b"\
+
+echo a    b\
+ ; c
+echo a b\
+    c d
+echo a    b\
+    c
+foo ${!#$b}
+foo ${-#$b}
+foo ${##$b}
+foo ${@#$b}
+foo ${*#$b}
+foo ${1#$b}
+foo ${$%$b}
+foo ${$%%$b}
+foo ${$##$b}
+foo ${#%$b}
+foo ${!a#$b}
+foo ${a[1]#$b}
+foo ${a[@]#$b}
+foo ${?%$b}
+foo ${0#$b}
+foo ${0##*/$b}
+foo ${.a#$b}
+foo ${a.b#$b}
+read ${.a}
+read ${a.b}
+read ${1}
+read $1
+read ${!a}
+read "${a}"
+read ${a[1]}
+local a===*
+a===$x
+a===b
+a=\==*
+a="="=*
+a=#a*
+a=#
+a=#'a*'
+a=\#$@
+foo "a"x,"b"
+foo "a"x@"b"
+foo "a"@x"b"
+foo "a"x{"b"
+foo "a"x}"b"
+foo "a"x["b"
+foo "a"x]"b"
+foo "a"]x"b"
+foo "a"x~"b"
+foo "a"x^"b"
+---
+2035 2:4-2:5 info
+2226 9:1-9:6 warning
+2288 16:1-16:3 warning
+2288 17:1-17:5 warning
+2288 18:1-18:7 warning
+2288 19:1-19:6 warning
+2288 20:1-20:6 warning
+2291 25:1-26:1 info
+2068 38:5-38:12 error
+2295 38:9-38:11 info
+2048 39:5-39:12 warning
+2295 39:9-39:11 info
+2295 40:9-40:11 info
+2295 41:9-41:11 info
+2295 42:10-42:12 info
+2295 44:9-44:11 info
+2295 45:10-45:12 info
+2068 47:5-47:15 error
+2295 48:9-48:11 info
+2295 49:9-49:11 info
+2295 50:12-50:14 info
+2296 51:7-51:10 error
+2296 53:8-53:10 error
+2229 58:6-58:12 warning
+2125 63:3-63:7 warning
+2125 64:3-64:8 warning
+2124 68:3-68:7 warning
+2140 69:8-69:10 warning
+2140 75:8-75:10 warning
+2140 76:8-76:10 warning
+2140 77:8-77:10 warning
+2140 78:8-78:10 warning
+=== odd words and expansions 12|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+foo "a"^x"b"
+foo "a"x%"b"
+foo "a"x#"b"
+foo "a"!!"b"
+foo "a"++"b"
+foo "a"{{"b"
+foo "a"["b"
+foo "a"x\!"b"
+foo "a"\!"b"
+foo "a"x\+"b"
+foo "a"x\n"b"
+foo "a"“"b"
+foo "a"x“"b"
+foo "a"x’"b"
+mv -- a
+mv -- a b
+mv --= a
+mv --=a
+mv a --=a
+mv a --
+mv --=a -f
+mv a -f
+mv - a
+mv -=a
+ln --=a
+echo a    b c\
+ d
+echo a\
+    b    c
+echo a    b\
+ c    d
+echo a    b\
+ c    d e
+echo a    b c d
+echo b    c > d
+echo b    c >d\
+
+echo a    b >d
+echo a    b\
+ >d
+echo a    "b"\
+ >d
+echo a    $x\
+
+echo "a"    $x\
+
+echo $x    b\
+
+echo a    $x\
+ c
+foo "~/“a”"
+foo "~/a“$x"
+foo "~“/a"
+foo "~/a $x“"
+foo "~/a $x“b"
+foo “~/a”
+foo "~/a$x"
+foo "~/a$x b"
+foo "~/a`b`c"
+foo "~/a\$x"
+foo "~/a$"
+foo "~/a$ b"
+foo "~/a
+b"
+foo "~/a\
+b"
+echo ${\
+a-b}
+echo ${a\
+:-b}
+x=${\
+a#$b}
+a= [ b
+x=1 [ b ]
+> a [
+> a [ x ]
+x=1 >b [ x ]
+! [ x ]
+if [ x ]; then a; fi
+x=1 "[" a ]
+x=1 [[ a ]]
+x=1 \[ a ]
+"[" a ]
+\[ a ]
+'['
+/bin/[ a ]
+---
+2140 2:8-2:10 warning
+2140 3:8-3:10 warning
+2140 4:8-4:10 warning
+2140 8:8-8:9 warning
+2140 9:8-9:11 warning
+2140 10:8-10:10 warning
+2140 11:8-11:11 warning
+2140 12:8-12:11 warning
+2140 13:8-13:9 warning
+2224 19:1-19:8 error
+2224 22:1-22:11 error
+2224 23:1-23:8 error
+2224 24:1-24:7 error
+2226 26:1-26:8 warning
+2291 27:1-28:3 info
+2291 29:1-30:11 info
+2291 31:1-32:8 info
+2291 33:1-34:10 info
+2291 35:1-35:16 info
+2291 36:1-36:16 info
+2291 37:1-38:1 info
+2291 39:1-39:15 info
+2088 52:6-52:8 warning
+2088 53:6-53:9 warning
+2088 55:6-55:10 warning
+2088 56:6-56:10 warning
+2088 58:6-58:9 warning
+2088 59:6-59:9 warning
+2088 60:6-60:9 warning
+2088 61:6-61:12 warning
+2088 62:6-62:9 warning
+2088 63:6-63:9 warning
+2088 64:6-65:2 warning
+2088 66:6-67:2 warning
+2295 73:3-73:5 info
+2288 74:4-74:5 warning
+2288 75:5-75:6 warning
+2288 76:5-76:6 warning
+2288 77:5-77:6 warning
+2288 78:8-78:9 warning
+2288 81:5-81:8 warning
+2288 82:5-82:7 warning
+2288 83:5-83:7 warning
+2288 84:1-84:4 warning
+2288 85:1-85:3 warning
+2288 86:1-86:4 warning
+2288 87:1-87:7 warning
+=== odd words and expansions 13|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+x= .
+x=1 "."
+x=1 " "
+a/''/''
+a''/
+a/''""
+a/\
+
+a/""\
+
+a/$''
+a/$""
+a/"\
+"
+a/``
+a/$()
+""/
+''
+""
+a.b""
+a:""
+a,""
+a""""
+a\ ""
+a\.""
+echo a >2 b
+echo a >222 b
+echo a >22222 b
+echo a >f>g>h b
+echo a >f >gh b
+echo a > ffff b
+echo a  > f  b
+echo >ffff b
+echo a >ffff b c
+echo {>2} b
+echo 2 {>2} / b
+echo {>2222} b
+echo a <<<ffff b
+echo a 2>/dev/null b
+echo a 2>&1 b
+echo a >&2 b
+echo a &>/dev/null b
+echo "a"b>ffff b
+echo a$x >ffff b
+echo a>ffff b
+echo "a c">ffff b
+echo a>ffff $x
+echo a>ffff ${x} b
+echo a >ffff ${x}
+echo a b>ffff " c"
+unset \[a]
+unset a\[b]
+unset a[b\]
+unset "a["b]
+unset [a]
+unset \[a
+unset a]
+unset a[
+unset \a[b]
+unset 'a'[b]
+unset $x[b]
+unset ${x}[b]
+unset x$a[b]
+unset x[
+read \[a]
+foo >\\\\
+foo >\\\\1
+foo >\1
+foo >1\\\\
+foo >1\2
+foo >\\\\&2
+*(foo)
+!(foo)
+---
+2287 5:1-5:8 error
+2287 6:1-6:5 error
+2287 7:1-7:7 error
+2287 8:1-9:1 error
+2287 10:1-11:1 error
+2287 12:1-12:6 error
+2287 13:1-13:6 error
+2287 14:1-15:2 error
+2287 18:1-18:4 error
+2288 23:1-23:5 warning
+2288 25:1-25:6 warning
+2288 26:1-26:6 warning
+2210 27:8-27:10 warning
+2210 28:8-28:12 warning
+2210 29:8-29:14 warning
+2291 36:1-36:12 info
+2291 37:1-37:16 info
+2291 38:1-38:15 info
+2291 44:1-44:17 info
+2291 46:1-46:14 info
+2291 47:1-47:18 info
+2291 48:1-48:15 info
+2291 49:1-49:19 info
+2291 51:1-51:19 info
+2184 54:7-54:12 warning
+2184 56:7-56:10 warning
+2184 60:7-60:12 warning
+2184 61:7-61:13 warning
+2184 62:7-62:12 warning
+2184 63:7-63:14 warning
+2184 64:7-64:13 warning
+2210 69:5-69:8 warning
+2210 71:5-71:9 warning
+2211 73:1-73:7 warning
+=== odd words and expansions 14|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+*(foo)bar
+a*(foo)
+a!(foo)
+foo *(aa)
+*(aa)
+*(a|b) c
+*([aa])
+mv a >&-1
+mv a >&-
+mv a 2>&-b
+mv a 2>&1-
+mv a 2>&1- b
+mv a >&2-c
+mv a >&2$x
+mv a >&-$x
+mv a >&-"$x"
+echo a>f b
+echo a>f
+echo a b>f
+echo a b>f c
+echo a>f>g b
+echo a>f >g b
+echo a >f>g b
+echo {>2}
+echo {>f}
+echo {>f} b
+echo a>&f b
+echo a>&2 b
+echo a>>f b
+echo a>f b c
+echo a c>f b
+echo a c>f\
+ b
+echo $x>f b
+echo ${x}>f b
+echo -n>f b
+echo -n>f a b
+echo -n a>f b
+echo>f a b
+echo a <f b
+echo a<f b
+echo a<<<f b
+echo $(a)>f b
+echo "$a">f b
+echo '$a'>f b
+echo a>f    b
+echo a>f; b
+echo a>f b;
+echo *>f b
+echo a>$x b
+echo a>"x y" b
+echo a>f     ␠
+x=\
+a*
+x=\
+\
+a*
+x=\
+"$@"
+x=\
+$(echo a)
+x=\
+'$a'
+IFS=\
+"\n"
+local x=\
+a*
+foo >\
+1
+foo \
+a=\
+*b
+echo a=\
+"~/b"
+PS1=\
+"\e[m"
+x=(\
+*)
+/: ${x:=a}
+/bin/true ${x:=a}
+/bin/: ${x:=a}
+command : ${x:=a}
+true ${x:=a}
+mv -f"$x"t a
+mv -"$x"t a
+---
+2211 2:1-2:10 warning
+2211 3:1-3:8 warning
+2211 4:1-4:8 warning
+2211 6:1-6:6 warning
+2211 7:1-7:7 warning
+2211 8:1-8:8 warning
+2102 8:3-8:7 info
+2224 10:1-10:9 error
+2224 12:1-12:11 error
+2291 27:1-27:12 info
+2291 28:1-28:12 info
+2291 29:1-29:12 info
+2291 30:1-30:12 info
+2291 43:1-43:13 info
+2046 44:6-44:10 warning
+2016 46:6-46:10 info
+2291 47:1-47:14 info
+2291 51:1-51:12 info
+2291 52:1-52:15 info
+2125 55:1-55:3 warning
+2125 58:1-58:3 warning
+2124 60:1-60:5 warning
+2116 62:1-62:10 style
+2016 64:1-64:5 info
+2141 66:1-66:5 warning
+2125 68:1-68:3 warning
+2210 69:5-70:2 warning
+2025 77:1-77:7 info
+2223 80:4-80:11 info
+2223 82:8-82:15 info
+2223 83:11-83:18 info
+=== odd words and expansions 15|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+mv -f${x}t a
+mv --"$x"t a
+mv --"$x"target a
+mv --t"$x"argh a
+mv "-t"$x a
+mv -f{a,t} a
+mv -f"$x"{a"t}" a
+mv $x-t a
+x=[a[:alnum:]b"c]"
+x=[a[:alnum:]$b]
+x=[a[:alnum:]b
+x=[a[b"c]"
+x=[[:a:]
+foo [a[:aa:]b"c]"
+foo [aa[:a:]b"c]"
+x=([$a])
+x=([a])
+x=([a]b)
+x=(b[$a])
+x=([$(a)])
+x=([${a[@]}])
+foo "a"\
+["b"
+foo "a"\
++"b"
+foo "a"\
+x+"b"
+foo "a"+\
+"b"
+foo "a"\
+"b"
+foo "a"\
+:"b"
+foo "a":\
+"b"
+foo "$a"\
+"$b"
+foo "$a"\
+$b\
+"$c"
+echo a    "b
+c"
+echo a    b"b
+c"
+echo "a
+c"    b
+echo "a
+c"    b c
+echo a    b\
+b
+echo a\
+a    b
+echo a    $(b
+c)
+echo a    $(b)
+echo a    b`c
+`    d
+echo 'a
+b'    c    d
+echo a    `b
+c`
+echo "\
+~/a"
+foo "\
+~/a:$"
+foo "~/a:$"
+foo '\
+~/a'
+foo "~\
+/a"
+export -A='~/a'
+export a-b='~/a'
+export a='~/a'
+read -a$X $Y
+read -a$X
+read -a"$X" $Y
+read -p$X $Y
+read -a a$X $Y
+read -a x$X
+read -$X $Y
+read -r$X $Y
+read -r$X y $Y
+read -n$X $Y
+mv --{a,b}=. a
+mv --{a,b} a
+mv --a{a,b} a
+mv --a{a,b}=c a
+x=("$a"=b)
+x=(=)
+x=(= "~/a" = b*)
+x=($a=b)
+x=([$a]=b [c]=d [e]="=")
+x=("$a"=$b "x"="y"=z)
+x=("a"b="c")
+---
+2224 3:1-3:13 error
+2224 4:1-4:18 error
+2224 5:1-5:17 error
+2224 7:1-7:13 error
+2125 10:3-10:19 warning
+2125 11:3-11:17 warning
+2125 12:3-12:15 warning
+2125 14:3-14:9 warning
+2206 17:5-17:7 warning
+2206 20:6-20:8 warning
+2207 21:5-21:9 warning
+2206 22:5-22:12 warning
+2140 31:8-32:1 warning
+2046 54:11-55:3 warning
+2291 56:1-56:15 info
+2046 56:11-56:15 warning
+2046 57:12-58:2 warning
+2291 59:1-60:13 info
+2046 61:11-62:3 warning
+2088 63:7-64:4 warning
+2088 65:6-66:5 warning
+2088 67:6-67:10 warning
+2088 70:6-71:3 warning
+2088 74:10-74:15 warning
+2229 75:11-75:13 warning
+2229 77:13-77:15 warning
+2229 78:11-78:13 warning
+2229 79:13-79:15 warning
+2229 84:11-84:13 warning
+2224 87:1-87:14 error
+2224 88:1-88:16 error
+2088 91:7-91:10 warning
+2206 92:4-92:6 warning
+2206 94:9-94:11 warning
+2140 95:7-95:9 warning
+=== odd words and expansions 16|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+x=(a=$*)
+x=(a b)
+T++=$b
+foo $a$x
+x=(a b)
+foo $a$x\
+
+x=(a b)
+foo $a$x
+x=(a b)
+T++=$b
+foo $x
+x=(a b)
+foo $a$b$x\
+
+x=(a b)
+$a $b $a$x\
+
+x=(a b)
+$a $b $c$x
+x=(a b)
+$a $x\
+
+x=(a b)
+$a$x c
+x=(a b)
+$a $x
+x=(a b)
+foo b; $a c $x
+foo ${@ab}
+foo "a${@ab}"
+x=${@ab}
+x=${@ab*}
+x=${@ab-c}
+x=${@1}
+x=${@_}
+x="${@ab-c}"
+foo ${@]}
+foo "${@]}" a
+foo ${@+}
+foo ${@.}
+foo ${@ }
+foo ${@,}
+foo ${*ab}
+foo ${*ab-c}
+foo ${@=a}
+foo ${@$a}
+foo ${@"a"}
+foo ${@[1]}
+foo ${@{a}
+foo ${@~a}
+foo ${@@Q}
+x=(a b)
+$a $b $c$x\
+
+foo $zz_q
+x=(a b)
+$TS_CMD_HEXDUMP $OPTS $ADDRFMT$x\
+
+foo $zz_q
+x=(a b)
+TS_EXPECTED++=$BE_EXT
+$TS_CMD_HEXDUMP $OPTS $ADDRFMT$x\
+
+foo $zz_q
+---
+2206 2:6-2:8 warning
+2276 4:1-4:7 error
+2128 5:7-5:9 warning
+2128 7:7-7:9 warning
+2128 10:7-10:9 warning
+2276 12:1-12:7 error
+2128 13:5-13:7 warning
+2128 15:9-15:11 warning
+2128 18:9-18:11 warning
+2128 21:9-21:11 warning
+2128 23:4-23:6 warning
+2128 26:3-26:5 warning
+2128 28:4-28:6 warning
+2128 30:13-30:15 warning
+2068 31:5-31:11 error
+2145 32:7-32:13 error
+2178 33:1-33:2 warning
+2124 33:3-33:9 warning
+2178 34:1-34:2 warning
+2124 34:3-34:10 warning
+2178 35:1-35:2 warning
+2124 35:3-35:11 warning
+2178 36:1-36:2 warning
+2124 36:3-36:8 warning
+2178 37:1-37:2 warning
+2124 37:3-37:8 warning
+2178 38:1-38:2 warning
+2124 38:3-38:13 warning
+2068 39:5-39:10 error
+2068 42:5-42:10 error
+2068 43:5-43:10 error
+2068 44:5-44:10 error
+2048 45:5-45:11 warning
+2048 46:5-46:13 warning
+2068 47:5-47:11 error
+2068 48:5-48:11 error
+2068 49:5-49:12 error
+2068 50:5-50:12 error
+2068 51:5-51:11 error
+2068 52:5-52:11 error
+2068 53:5-53:11 error
+2128 55:9-55:11 warning
+2128 59:31-59:33 warning
+2276 63:1-63:22 error
+2128 64:31-64:33 warning
+=== functions given to other programs with odd flags|case.sh|2016,2046,2068,2207,2223,2048,2027,2121,2206,2035,2124,2145,2140,2254,2053,2028,2231,2295,2090,2089,2116,2005,2178,2128,2179,2026,2125,2061,2062,2063,2060,2043,2041,2066,2067,2088,2294,2211,2210,2287,2288,2291,2296,2141,2102,2184,2185,2229,2226,2224,2215,2198,2199,2197,2190,2025,2033,2032,2275,2276,2280,2281,2283,2284,2240
+#!/bin/bash
+f1() { x; }
+timeout $x-k 1 f1
+f2() { x; }
+timeout $x-k f2
+f3() { x; }
+timeout "$x"-k 1 f3
+f4() { x; }
+sudo $(a)-k f4
+f5() { x; }
+sudo ""-k f5
+f6() { x; }
+sudo {a,b}-k f6
+f7() { x; }
+sudo a$x-k f7
+f8() { x; } # c
+sudo f8
+f9() { x; }\
+ ; sudo f9
+g1() { x; } > y; sudo g1
+g2() { x; }
+sudo g2\
+ a
+g3() { x; }  && sudo g3
+g4() { x; }
+timeout "" g4
+mv -- -a
+mv --
+mv -- a
+mv -- -t
+mv -- -f a
+mv -f -- a
+---
+2032 2:1-2:12 info
+2033 3:16-3:18 warning
+2032 6:1-6:12 info
+2033 7:18-7:20 warning
+2032 8:1-8:12 info
+2046 9:6-9:10 warning
+2033 9:13-9:15 warning
+2032 10:1-10:12 info
+2033 11:11-11:13 warning
+2032 12:1-12:12 info
+2033 13:14-13:16 warning
+2032 16:1-16:16 info
+2033 17:6-17:8 warning
+2032 18:1-19:2 info
+2033 19:9-19:11 warning
+2032 20:1-20:13 info
+2033 20:23-20:25 warning
+2032 21:1-21:12 info
+2033 22:6-23:1 warning
+2032 24:1-24:14 info
+2033 24:22-24:24 warning
+2032 25:1-25:12 info
+2033 26:12-26:14 warning
+2224 28:1-28:6 error

@@ -11,6 +11,7 @@ enum Item {
     Whole,
     Once,
     Many,
+    Commas,
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -51,6 +52,11 @@ fn one_item(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
             Severity::Warning,
             "This loop runs only once, because the list has one fixed item.",
         ),
+        Item::Commas => (
+            2042,
+            Severity::Warning,
+            "Commas do not separate the items of a loop. Use spaces.",
+        ),
         Item::Many => return,
     };
     mark(lint, code, severity, id, message);
@@ -67,7 +73,7 @@ fn item(tree: &Tree<'_>, id: Id, word: &Word) -> Item {
         .any(|unit| matches!(unit, Unit::Char(',') | Unit::Escaped(',')));
     let text = parts.iter().all(|part| matches!(part, WordPart::Lit(_)));
     if comma && text {
-        return Item::Many;
+        return Item::Commas;
     }
     if continues(tree, id) {
         return Item::Once;

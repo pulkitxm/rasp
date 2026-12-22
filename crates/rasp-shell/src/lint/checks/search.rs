@@ -96,6 +96,15 @@ fn one_word(lint: &mut Lint<'_, '_>, args: &[Arg<'_>]) {
     }
 }
 
+fn holds_name(parts: &[WordPart]) -> bool {
+    parts.iter().any(|part| match part {
+        WordPart::Lit(lit) => lit.value.contains("{}"),
+        WordPart::Single(text) => text.value.contains("{}"),
+        WordPart::Double(double) => holds_name(&double.parts),
+        _ => false,
+    })
+}
+
 fn script(lint: &mut Lint<'_, '_>, args: &[Arg<'_>]) {
     let start = args
         .iter()
@@ -107,12 +116,7 @@ fn script(lint: &mut Lint<'_, '_>, args: &[Arg<'_>]) {
         let text = literal(word);
         if code {
             let span = lint.tree.span(*id);
-            if lint
-                .tree
-                .src
-                .get(span.0..span.1)
-                .is_some_and(|text| text.contains("{}"))
-            {
+            if holds_name(&word.parts) {
                 lint.span(
                     2156,
                     Severity::Warning,

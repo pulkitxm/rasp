@@ -17,7 +17,10 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             let context = context(tree, lint.shell, id);
             let split = matches!(context, Context::Argument | Context::Redirect)
                 || context == Context::Element && split_element(tree, lint.shell, id);
+            let text = tree.text(tree.span(id));
+            let indirect = text.starts_with("${$") && text != "${$}";
             if split
+                && !indirect
                 && splits(tree, param)
                 && !assigned_name(tree, id, param)
                 && (lint.flow.value(id) != CLEAN || safe && named(param))
@@ -119,5 +122,9 @@ fn default_assignment(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
             .iter()
             .filter_map(literal)
             .find(|name| !plain_command(name))
-            .is_some_and(|name| name == ":")
+            .is_some_and(|name| {
+                name.rsplit_once('/')
+                    .map_or(name.as_str(), |(_, name)| name)
+                    == ":"
+            })
 }
