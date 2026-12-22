@@ -59,7 +59,7 @@ for pair in x86_64:amd64 aarch64:arm64; do
   stage="$work/stage-$arch"
   mkdir -p "$stage"
   install -m 755 "$work/$arch-unknown-linux-musl/rasp" "$stage/rasp"
-  install -m 644 "$root/LICENSE" "$stage/LICENSE"
+  install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-LICENSES.txt" "$stage"
   for format in deb:.deb rpm:.rpm apk:.apk archlinux:.pkg.tar.zst; do
     (cd "$stage" && RASP_ARCH="${pair#*:}" RASP_VERSION="$version" \
       nfpm package --config "$root/packaging/nfpm.yaml" --packager "${format%%:*}" \

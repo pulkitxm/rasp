@@ -17,7 +17,7 @@ source="$work/rasp-$version"
 for arch in x86_64 aarch64; do
   install -D -m 755 "$work/bin/$arch-unknown-linux-musl/rasp" "$source/bin/$arch/rasp"
 done
-install -m 644 "$root/LICENSE" "$source/LICENSE"
+install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-LICENSES.txt" "$source"
 tar -C "$work" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$work/rasp_$version.orig.tar.xz" "rasp-$version"
 cp "$work/rasp_$version.orig.tar.xz" "$out/"
 
@@ -59,6 +59,7 @@ override_dh_dwz:
 
 override_dh_auto_install:
 	install -D -m 0755 bin/$(DEB_HOST_GNU_CPU)/rasp debian/rasp/usr/bin/rasp
+	install -D -m 0644 THIRD-PARTY-LICENSES.txt debian/rasp/usr/share/doc/rasp/THIRD-PARTY-LICENSES.txt
 RULES
 chmod 755 "$source/debian/rules"
 {
