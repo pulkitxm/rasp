@@ -6,6 +6,7 @@ mod control_statement;
 mod ids;
 mod line_length;
 mod opening_brace;
+mod return_arrow_whitespace;
 mod switch_case_alignment;
 mod trailing_comma;
 mod trailing_newline;
@@ -73,6 +74,7 @@ pub static RULES: &[Rule] = &[
     control_statement::RULE,
     line_length::RULE,
     opening_brace::RULE,
+    return_arrow_whitespace::RULE,
     switch_case_alignment::RULE,
     trailing_comma::RULE,
     trailing_newline::RULE,
