@@ -314,6 +314,54 @@ fn editorconfig_sections_match_as_in_prettier() {
 
 #[test]
 #[cfg(feature = "js")]
+fn editorconfig_lines_read_as_before() {
+    let source = "function f(){return 1}\n";
+    for (config, indent) in [
+        (
+            "root = true\n[*.js] # docs\nindent_size = 5\nindent_style = space\n",
+            "     ",
+        ),
+        (
+            "root = true\n[*.js] ; docs\nindent_size = 5\nindent_style = space\n",
+            "     ",
+        ),
+        (
+            "Root = True\n[*]\nIndent_Size = 4\nINDENT_STYLE = Space\n",
+            "    ",
+        ),
+        (
+            "root = true\n[*]\nindent_size = 4\n[*.js]\nindent_size = tab\n",
+            "\t",
+        ),
+        (
+            "root = true\n[*]\nindent_size = 4\nindent_style = space\n[*.js]\nindent_size = tab\n",
+            "  ",
+        ),
+        ("root = true\n[a{1..3}.js]\nindent_size = 6\n", "      "),
+        (
+            "root = true\n[*]\nindent_size = 4\ntab_width = 8\n",
+            "        ",
+        ),
+        (
+            "root = true\n[*]\nindent_size = 4\nnot a property\n",
+            "       ",
+        ),
+    ] {
+        let project = Project::new(&[
+            (".editorconfig", "root = true\n[*]\nindent_size = 7\n"),
+            ("in/.editorconfig", config),
+        ]);
+        let resolver = project.resolver("");
+        assert_eq!(
+            project.format(&resolver, "in/a2.js", source).as_deref(),
+            Some(format!("function f() {{\n{indent}return 1;\n}}\n").as_str()),
+            "{config}"
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn nested_editorconfigs_layer_up_to_the_root() {
     let project = Project::new(&[
         (

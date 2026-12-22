@@ -3,13 +3,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, Result, anyhow, bail};
-use editorconfig_parser::{
-    EditorConfig, EditorConfigProperty, IndentStyle, MaxLineLength, QuoteType,
-};
 use globset::{GlobBuilder, GlobMatcher};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Map, Value};
 
+use super::editorconfig::{self, EditorConfig};
 use super::node_config::NodeError;
 use super::options::{
     ArrowParens, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap, OperatorPosition, Options,
@@ -259,7 +257,7 @@ pub(crate) struct Resolver {
     cache: Mutex<HashMap<PathBuf, Found>>,
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
     python_sites: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
-    editorconfigs: Mutex<HashMap<PathBuf, Arc<[EditorConfig]>>>,
+    editorconfigs: Mutex<HashMap<PathBuf, Arc<[Arc<EditorConfig>]>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     external: FmtConfig,
@@ -433,7 +431,7 @@ impl Resolver {
         found
     }
 
-    fn editorconfigs(&self, dir: &Path) -> Arc<[EditorConfig]> {
+    fn editorconfigs(&self, dir: &Path) -> Arc<[Arc<EditorConfig>]> {
         if let Some(found) = self
             .editorconfigs
             .lock()
@@ -442,13 +440,13 @@ impl Resolver {
         {
             return Arc::clone(found);
         }
-        let own = read_editorconfig(&dir.join(".editorconfig"));
+        let own = EditorConfig::read(&dir.join(".editorconfig"));
         let above = dir
             .parent()
-            .filter(|_| !own.as_ref().is_some_and(EditorConfig::root))
+            .filter(|_| !own.as_ref().is_some_and(|own| own.root))
             .map_or_default(|parent| self.editorconfigs(parent));
         let found = match own {
-            Some(own) => above.iter().cloned().chain([own]).collect(),
+            Some(own) => above.iter().cloned().chain([Arc::new(own)]).collect(),
             None => above,
         };
         drop(
@@ -526,7 +524,12 @@ impl Resolver {
             let unlimited = pinned.is_none() && group != Group::Python;
             let configs = pinned.map_or_else(
                 || self.editorconfigs(dir),
-                |file| read_editorconfig(&file).into_iter().collect(),
+                |file| {
+                    EditorConfig::read(&file)
+                        .map(Arc::new)
+                        .into_iter()
+                        .collect()
+                },
             );
             options.layer(&editorconfig_options(path, &configs, unlimited));
         }
@@ -621,67 +624,45 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
     })
 }
 
-fn read_editorconfig(file: &Path) -> Option<EditorConfig> {
-    let text = crate::engine::read_text(file).ok()?;
-    Some(EditorConfig::parse(&text).with_cwd(file.parent()?))
-}
-
-const fn merge<T: Copy>(into: &mut Option<T>, from: &EditorConfigProperty<T>) {
-    match from {
-        EditorConfigProperty::Value(value) => *into = Some(*value),
-        EditorConfigProperty::Unset => *into = None,
-        EditorConfigProperty::None => {}
+fn editorconfig_options(path: &Path, configs: &[Arc<EditorConfig>], unlimited: bool) -> Options {
+    let found = editorconfig::properties(path, configs.iter().map(AsRef::as_ref));
+    let value = |key: &str| found.get(key).map(|value| value.to_ascii_lowercase());
+    let style = value("indent_style");
+    let mut indent_size = value("indent_size");
+    let mut tab_width = value("tab_width");
+    if style.as_deref() == Some("tab") && indent_size.is_none() {
+        indent_size = Some("tab".to_owned());
     }
-}
-
-fn editorconfig_options(path: &Path, configs: &[EditorConfig], unlimited: bool) -> Options {
-    let (mut style, mut indent_size, mut tab_width) = (None, None, None);
-    let (mut line_length, mut end_of_line, mut quotes) = (None, None, None);
-    let sections = configs.iter().flat_map(|config| {
-        let relative = config
-            .cwd()
-            .and_then(|dir| path.strip_prefix(dir).ok())
-            .unwrap_or(path);
-        config.sections().iter().filter(move |section| {
-            section
-                .matcher
-                .as_ref()
-                .is_some_and(|matcher| matcher.is_match(relative))
-        })
-    });
-    for section in sections {
-        let found = &section.properties;
-        merge(&mut style, &found.indent_style);
-        merge(&mut indent_size, &found.indent_size);
-        merge(&mut tab_width, &found.tab_width);
-        merge(&mut line_length, &found.max_line_length);
-        merge(&mut end_of_line, &found.end_of_line);
-        merge(&mut quotes, &found.quote_type);
+    if indent_size.as_deref() == Some("tab") {
+        indent_size = tab_width.clone().or(indent_size);
+    } else if tab_width.is_none() {
+        tab_width.clone_from(&indent_size);
     }
-    let width = if style == Some(IndentStyle::Tab) {
-        tab_width.or(indent_size)
-    } else {
-        indent_size.or(tab_width)
+    let use_tabs = match style.as_deref() {
+        Some("space") => Some(false),
+        Some("tab") => Some(true),
+        _ => (indent_size.as_deref() == Some("tab")).then_some(true),
     };
+    let columns = |text: Option<String>| text?.parse().ok().filter(|width| *width > 0);
+    let spaces = indent_size.filter(|_| use_tabs == Some(false));
     Options {
-        use_tabs: style.map(|style| style == IndentStyle::Tab),
-        tab_width: width.and_then(|width| width.try_into().ok()),
-        print_width: match line_length {
-            Some(MaxLineLength::Number(length)) => {
-                length.try_into().ok().filter(|width| *width > 0)
-            }
-            Some(MaxLineLength::Off) => unlimited.then_some(u16::MAX),
+        use_tabs,
+        tab_width: columns(spaces).or_else(|| columns(tab_width)),
+        print_width: match value("max_line_length").as_deref() {
+            Some("off") => unlimited.then_some(u16::MAX),
+            Some(width) => width.parse().ok().filter(|width| *width > 0),
             None => None,
         },
-        end_of_line: end_of_line.map(|end| match end {
-            editorconfig_parser::EndOfLine::Lf => EndOfLine::Lf,
-            editorconfig_parser::EndOfLine::Crlf => EndOfLine::Crlf,
-            editorconfig_parser::EndOfLine::Cr => EndOfLine::Cr,
-        }),
-        single_quote: match quotes {
-            Some(QuoteType::Single) => Some(true),
-            Some(QuoteType::Double) => Some(false),
-            Some(QuoteType::Auto) | None => None,
+        end_of_line: match value("end_of_line").as_deref() {
+            Some("lf") => Some(EndOfLine::Lf),
+            Some("crlf") => Some(EndOfLine::Crlf),
+            Some("cr") => Some(EndOfLine::Cr),
+            _ => None,
+        },
+        single_quote: match value("quote_type").as_deref() {
+            Some("single") => Some(true),
+            Some("double") => Some(false),
+            _ => None,
         },
         ..Options::default()
     }
