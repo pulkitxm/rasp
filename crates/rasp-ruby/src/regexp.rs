@@ -1,12 +1,12 @@
-type Check<T> = Result<T, &'static str>;
+use std::borrow::Cow;
+
+type Check<T> = Result<T, Cow<'static, str>>;
 
 const UNMATCHED_RANGE: &str = "unmatched range specifier in char-class";
 const PREMATURE_CLASS: &str = "premature end of char-class";
 const NO_TARGET: &str = "target of repeat operator is not specified";
 const UNFINISHED_GROUP: &str = "end pattern with unmatched parenthesis";
-const INVALID_NAME: &str = "invalid group name";
 const EMPTY_NAME: &str = "group name is empty";
-const UNDEFINED_NAME: &str = "undefined name reference";
 const INVALID_NUMBER: &str = "invalid backref number/name";
 const MAX_REPEAT: usize = 100_000;
 const PROPERTIES: &str = include_str!("regexp_properties.txt");
@@ -29,7 +29,7 @@ struct Pattern {
     has_unicode: bool,
     names: Vec<String>,
     called_names: Vec<String>,
-    numbers: Vec<usize>,
+    numbers: Vec<(usize, bool)>,
 }
 
 #[derive(Clone, Copy)]
@@ -52,13 +52,13 @@ pub(crate) fn check(source: &str, options: &str, is_binary_file: bool, version: 
         is_binary_file && !(version >= 33 && source.is_ascii() && source.contains('\n'));
     if ignores_encoding || is_binary_file && !options.contains(['e', 's', 'u']) {
         if ignores_encoding && !is_binary_file && !source.is_ascii() {
-            return Err("non-ASCII character in a regexp with the option n");
+            return Err("non-ASCII character in a regexp with the option n".into());
         }
         let (has_high_byte, has_wide_codepoint) = escapes(source);
         if has_wide_codepoint
             && (has_high_byte || !source.is_ascii() || ignores_encoding && version >= 33)
         {
-            return Err("UTF-8 character in non UTF-8 regexp");
+            return Err("UTF-8 character in non UTF-8 regexp".into());
         }
     } else if !options.contains(['e', 's']) {
         check_bytes(source, version)?;
@@ -82,6 +82,10 @@ pub(crate) fn check_part(source: &str, options: &str) -> Check<()> {
         return Ok(());
     }
     check_bytes(source, 33)
+}
+
+fn invalid_name(name: &str) -> Cow<'static, str> {
+    format!("invalid group name <{name}>").into()
 }
 
 fn escapes(source: &str) -> (bool, bool) {
@@ -155,16 +159,16 @@ fn check_bytes(source: &str, version: u16) -> Check<()> {
             }
             (b'\\', Some(b'u')) => {
                 if source[at + 2..].starts_with("{}") {
-                    return Err("invalid Unicode list");
+                    return Err("invalid Unicode list".into());
                 }
                 if bytes.get(at + 2) != Some(&b'{') && digits(at + 2, 4, 16).1 < at + 6 {
-                    return Err("invalid Unicode escape");
+                    return Err("invalid Unicode escape".into());
                 }
                 (0, at + 2)
             }
             (b'\\', Some(b'M')) if bytes.get(at + 2) == Some(&b'-') => match bytes.get(at + 3) {
                 Some(byte) if version < 31 && *byte != b'\\' => (u32::from(byte | 0x80), at + 4),
-                _ => return Err("too short escaped multibyte character"),
+                _ => return Err("too short escaped multibyte character".into()),
             },
             (b'\\', Some(next)) if next.is_ascii() => (0, at + 2),
             _ => (0, at + 1),
@@ -182,7 +186,7 @@ fn check_bytes(source: &str, version: u16) -> Check<()> {
     }
     std::str::from_utf8(&run)
         .map(|_| ())
-        .map_err(|_| "invalid multibyte escape")
+        .map_err(|_| "invalid multibyte escape".into())
 }
 
 impl Pattern {
@@ -223,7 +227,7 @@ impl Pattern {
                 return Ok(());
             }
         }
-        Err("end pattern in group")
+        Err("end pattern in group".into())
     }
 
     fn check(&mut self, mut extended: bool) -> Check<()> {
@@ -271,22 +275,22 @@ impl Pattern {
                     if let Some((_, Some(branches))) = groups.last_mut() {
                         *branches += 1;
                         if *branches > 1 {
-                            return Err("invalid conditional pattern");
+                            return Err("invalid conditional pattern".into());
                         }
                     }
                     target = false;
                 }
-                '*' | '+' | '?' if !target => return Err(NO_TARGET),
+                '*' | '+' | '?' if !target => return Err(NO_TARGET.into()),
                 '{' => {
                     if let Some((least, most)) = self.interval() {
                         if !target {
-                            return Err(NO_TARGET);
+                            return Err(NO_TARGET.into());
                         }
                         if least.max(most) > MAX_REPEAT {
-                            return Err("too big number for repeat range");
+                            return Err("too big number for repeat range".into());
                         }
                         if least > most {
-                            return Err("upper is smaller than lower in repeat range");
+                            return Err("upper is smaller than lower in repeat range".into());
                         }
                     }
                     target = true;
@@ -303,26 +307,28 @@ impl Pattern {
         if groups.is_empty() {
             self.check_references()
         } else {
-            Err(UNFINISHED_GROUP)
+            Err(UNFINISHED_GROUP.into())
         }
     }
 
     fn check_references(&self) -> Check<()> {
         if self.captures.named > 0 && !self.numbers.is_empty() {
-            return Err("numbered backref/call is not allowed. (use name)");
+            return Err("numbered backref/call is not allowed. (use name)".into());
         }
-        if self
-            .numbers
-            .iter()
-            .any(|number| *number > self.captures.numbered)
-        {
-            return Err(INVALID_NUMBER);
+        for (number, is_call) in &self.numbers {
+            if *number > self.captures.numbered {
+                return Err(if *is_call {
+                    format!("undefined group <{number}> reference").into()
+                } else {
+                    INVALID_NUMBER.into()
+                });
+            }
         }
         for called in &self.called_names {
             match self.names.iter().filter(|name| *name == called).count() {
-                0 => return Err(UNDEFINED_NAME),
+                0 => return Err(format!("undefined name <{called}> reference").into()),
                 1 => {}
-                _ => return Err("multiplex definition name call"),
+                _ => return Err(format!("multiplex definition name <{called}> call").into()),
             }
         }
         Ok(())
@@ -360,18 +366,18 @@ impl Pattern {
             match c {
                 '}' if self.is_property(&name) => return Ok(()),
                 '(' | ')' | '{' | '}' | '|' => break,
-                ' ' | '_' | '-' => {}
-                c => name.push(c.to_ascii_lowercase()),
+                c => name.push(c),
             }
         }
-        Err("invalid character property name")
+        Err(format!("invalid character property name {{{name}}}").into())
     }
 
     fn is_property(&self, name: &str) -> bool {
+        let name = name.to_ascii_lowercase().replace([' ', '_', '-'], "");
         if self.has_unicode {
             PROPERTIES.lines().any(|property| property == name)
         } else {
-            POSIX.contains(&name)
+            POSIX.contains(&name.as_str())
         }
     }
 
@@ -383,7 +389,7 @@ impl Pattern {
         let digits: String = self.chars[start..self.at].iter().collect();
         let number = digits.parse().unwrap_or(usize::MAX);
         if number <= 9 || number <= self.captures.named + self.captures.numbered {
-            self.numbers.push(number);
+            self.numbers.push((number, false));
         }
     }
 
@@ -401,35 +407,37 @@ impl Pattern {
     fn refer(&mut self, name: &str, is_call: bool) -> Check<()> {
         let level = name.rfind(['+', '-']).filter(|at| *at > 0 && !is_call);
         let name = match level.map(|at| name.split_at(at)) {
-            Some((_, "+" | "-")) => return Err(INVALID_NAME),
+            Some((_, "+" | "-")) => return Err(self.unfinished_name(name)),
             Some((base, level)) if level[1..].bytes().all(|b| b.is_ascii_digit()) => base,
             _ => name,
         };
         let digits = name.strip_prefix(['+', '-']).unwrap_or(name);
+        let undefined_name = || format!("undefined name <{name}> reference").into();
         if !digits.starts_with(|c: char| c.is_ascii_digit()) {
             if is_call {
                 self.called_names.push(name.to_owned());
             } else if !self.names.iter().any(|known| known == name) {
-                return Err(UNDEFINED_NAME);
+                return Err(undefined_name());
             }
             return Ok(());
         }
         if !digits.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(INVALID_NAME);
+            return Err(invalid_name(name));
         }
         let number: usize = digits.parse().unwrap_or(usize::MAX);
         if number == 0 && is_call {
             return Ok(());
         }
         let opened = self.captures.named + self.captures.numbered;
-        self.numbers.push(match name.as_bytes()[0] {
+        let number = match name.as_bytes()[0] {
             b'+' if is_call => opened.saturating_add(number),
-            b'+' => return Err(UNDEFINED_NAME),
-            b'-' if number > opened => return Err(INVALID_NUMBER),
+            b'+' => return Err(undefined_name()),
+            b'-' if number > opened => return Err(INVALID_NUMBER.into()),
             b'-' => opened + 1 - number,
-            _ if number == 0 => return Err(INVALID_NAME),
+            _ if number == 0 => return Err(self.unfinished_name(name)),
             _ => number,
-        });
+        };
+        self.numbers.push((number, is_call));
         Ok(())
     }
 
@@ -455,10 +463,10 @@ impl Pattern {
                 '=' | '!' | '>' | '~' | '(' | '<' | '\'' if self.at == start + 1 => {
                     return self.special(c).map(|()| false);
                 }
-                _ => return Err("undefined group option"),
+                _ => return Err("undefined group option".into()),
             }
         }
-        Err("end pattern in group")
+        Err("end pattern in group".into())
     }
 
     fn special(&mut self, opening: char) -> Check<()> {
@@ -473,7 +481,7 @@ impl Pattern {
                 let closing = if opening == '<' { '>' } else { opening };
                 let name = self.delimited(closing)?;
                 if name.starts_with(|c: char| c == '-' || c.is_ascii_digit()) {
-                    return Err(INVALID_NAME);
+                    return Err(invalid_name(&name));
                 }
                 self.names.push(name);
                 Ok(())
@@ -489,17 +497,29 @@ impl Pattern {
             if c == closing {
                 let name: String = self.chars[start..self.at - 1].iter().collect();
                 return if name.is_empty() {
-                    Err(EMPTY_NAME)
+                    Err(EMPTY_NAME.into())
                 } else {
                     Ok(name)
                 };
             }
         }
-        Err(if self.at == start {
-            EMPTY_NAME
+        if self.at == start {
+            Err(EMPTY_NAME.into())
         } else {
-            INVALID_NAME
-        })
+            self.at = start;
+            Err(self.unfinished_name(""))
+        }
+    }
+
+    fn unfinished_name(&self, read: &str) -> Cow<'static, str> {
+        let from = self.at
+            - if read.is_empty() {
+                0
+            } else {
+                read.chars().count() + 1
+            };
+        let name: String = self.chars[from..].iter().collect();
+        invalid_name(&name)
     }
 
     fn condition(&mut self) -> Check<()> {
@@ -522,7 +542,7 @@ impl Pattern {
         if self.at > start && self.eat(")") {
             Ok(())
         } else {
-            Err("invalid conditional pattern")
+            Err("invalid conditional pattern".into())
         }
     }
 
@@ -531,7 +551,7 @@ impl Pattern {
         let mut last = Last::Start;
         if self.peek() == Some(']') {
             if !self.chars[self.at + 1..].contains(&']') {
-                return Err("empty char-class");
+                return Err("empty char-class".into());
             }
             self.at += 1;
             last = Last::Value(Some(u32::from(']')));
@@ -547,14 +567,14 @@ impl Pattern {
                     Last::Value(code) => Last::From(code),
                     _ => last,
                 },
-                '-' if !closes && matches!(last, Last::Set) => return Err(UNMATCHED_RANGE),
+                '-' if !closes && matches!(last, Last::Set) => return Err(UNMATCHED_RANGE.into()),
                 _ => match (last, self.item(c)?) {
                     (Last::From(Some(from)), Item::Value(Some(to))) if from > to => {
-                        return Err("empty range in char class");
+                        return Err("empty range in char class".into());
                     }
                     (Last::From(_), Item::Value(_)) => Last::Range,
                     (Last::From(_), Item::Set) if c != '[' || self.rest_is(":") => {
-                        return Err("char-class value at end of range");
+                        return Err("char-class value at end of range".into());
                     }
                     (_, Item::Value(code)) => Last::Value(code),
                     (_, Item::Set) if c == '[' && self.chars[self.at - 2] != ':' => Last::Range,
@@ -576,7 +596,7 @@ impl Pattern {
                 let negated = self.rest_is(":^");
                 if self.eat(&format!(":{}{name}:]", if negated { "^" } else { "" })) {
                     if !POSIX.contains(&name.as_str()) {
-                        return Err("invalid POSIX bracket type");
+                        return Err("invalid POSIX bracket type".into());
                     }
                 } else {
                     self.class()?;

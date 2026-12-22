@@ -833,7 +833,7 @@ impl Builder {
 
     pub(crate) fn forwarded_restarg(&self, star_t: Box<Token>) -> Result<Box<Node>, ()> {
         let loc = self.loc(&star_t);
-        self.since(32, &loc)?;
+        self.since_after(32, &loc)?;
         if !self.static_env.is_anonymous_restarg_declared() {
             self.error(
                 DiagnosticMessage::UnexpectedToken {
@@ -849,7 +849,7 @@ impl Builder {
 
     pub(crate) fn forwarded_kwrestarg(&self, dstar_t: Box<Token>) -> Result<Box<Node>, ()> {
         let loc = self.loc(&dstar_t);
-        self.since(32, &loc)?;
+        self.since_after(32, &loc)?;
         if !self.static_env.is_anonymous_kwrestarg_declared() {
             self.error(
                 DiagnosticMessage::UnexpectedToken {
@@ -4188,19 +4188,27 @@ impl Builder {
                 | Node::OrAsgn(_)
                 | Node::AndAsgn(_)
         ) {
-            self.since(24, rhs.expression())?;
+            self.since_after(24, rhs.expression())?;
         }
         self.op_assign(lhs, op_t, rhs)
     }
 
     pub(crate) fn check_paren_arg(&self, stmt: &Node) -> Result<(), ()> {
         match stmt {
-            Node::Alias(_)
-            | Node::Undef(_)
-            | Node::Postexe(_)
-            | Node::IfMod(_)
-            | Node::Rescue(_)
-            | Node::Masgn(_) => self.since(24, stmt.expression()),
+            Node::Alias(_) | Node::Undef(_) | Node::Postexe(_) | Node::Masgn(_) => {
+                self.since(24, stmt.expression())
+            }
+            Node::IfMod(IfMod {
+                if_true: Some(body),
+                ..
+            })
+            | Node::IfMod(IfMod {
+                if_false: Some(body),
+                ..
+            })
+            | Node::Rescue(Rescue {
+                body: Some(body), ..
+            }) => self.since_after(24, body.expression()),
             _ => Ok(()),
         }
     }
@@ -4221,6 +4229,16 @@ impl Builder {
             })));
         }
         self.args(Some(begin_t), args, Some(end_t))
+    }
+
+    pub(crate) fn since_after(&self, version: u16, loc: &Loc) -> Result<(), ()> {
+        self.since(
+            version,
+            &Loc {
+                begin: loc.end,
+                end: loc.end,
+            },
+        )
     }
 
     pub(crate) fn since(&self, version: u16, loc: &Loc) -> Result<(), ()> {

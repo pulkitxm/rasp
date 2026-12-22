@@ -6404,7 +6404,7 @@ impl Parser {
   229 =>  /* arg: arg ".."  */
   /* "src/parser/parse.y":2170  */
                     {
-                        self.builder.since(26, yystack.location_at (0))?;
+                        self.builder.since_after(26, yystack.location_at (0))?;
                         let left =  BoxedNode::from(yystack.owned_value_at(1));
                         self.value_expr(&left)?;
 
@@ -6421,7 +6421,7 @@ impl Parser {
   230 =>  /* arg: arg "..."  */
   /* "src/parser/parse.y":2184  */
                     {
-                        self.builder.since(26, yystack.location_at (0))?;
+                        self.builder.since_after(26, yystack.location_at (0))?;
                         let left =  BoxedNode::from(yystack.owned_value_at(1));
                         self.value_expr(&left)?;
 
@@ -7333,7 +7333,7 @@ impl Parser {
   300 =>  /* block_arg: "&"  */
   /* "src/parser/parse.y":2907  */
                     {
-                        self.builder.since(31, yystack.location_at (0))?;
+                        self.builder.since_after(31, yystack.location_at (0))?;
                         if !self.static_env.is_anonymous_blockarg_declared() {
                             return self.yyerror(yystack.location_at (0), DiagnosticMessage::NoAnonymousBlockarg {});
                         }
@@ -7592,8 +7592,8 @@ impl Parser {
                         if let Some(stmt) = &stmt {
                             self.builder.check_paren_arg(stmt)?;
                         }
-                        if self.has_separator(&yystack.location_at (3), &stmt, &yystack.location_at (0)) {
-                            self.builder.since(33, &yystack.location_at (2))?;
+                        if let Some(separator) = self.separator(&yystack.location_at (3), &stmt, &yystack.location_at (0)) {
+                            self.builder.since(33, &separator)?;
                         }
                         yyval = Value::Node(
                             self.builder.begin(
@@ -10195,7 +10195,7 @@ impl Parser {
   538 =>  /* p_find: p_rest "," p_args_post "," p_rest  */
   /* "src/parser/parse.y":5219  */
                     {
-                        self.builder.since(30, yystack.location_at (4))?;
+                        self.builder.since(30, yystack.location_at (0))?;
                         let mut p_args_post =  NodeList::from(yystack.owned_value_at(2));
                         let mut nodes = Box::new(Vec::with_capacity(1 + p_args_post.len() + 1));
                         nodes.push( Node::from(yystack.owned_value_at(4)));
@@ -10654,10 +10654,10 @@ impl Parser {
   582 =>  /* p_expr_ref: "^" "(" expr_value rparen  */
   /* "src/parser/parse.y":5577  */
                     {
+                        self.builder.since(31, yystack.location_at (2))?;
                         if self.yylexer.has_newline(yystack.location_at (0).begin, yystack.location_at (0).end) {
                             self.builder.since(32, yystack.location_at (0))?;
                         }
-                        self.builder.since(31, yystack.location_at (2))?;
                         let expr = self.builder.begin(
                              Token::from(yystack.owned_value_at(2)),
                             Some( BoxedNode::from(yystack.owned_value_at(1))),
@@ -12009,7 +12009,7 @@ impl Parser {
                         self.current_arg_stack.set(None);
                         self.context.set_in_argdef(true);
                         yyval = Value::Node(
-                            self.builder.since(21, yystack.location_at (0)).and_then(|()| self.builder.kwarg( Token::from(yystack.owned_value_at(0))))?
+                            self.builder.since_after(21, yystack.location_at (0)).and_then(|()| self.builder.kwarg( Token::from(yystack.owned_value_at(0))))?
                         );
                     },
 
@@ -12029,7 +12029,7 @@ impl Parser {
                     {
                         self.context.set_in_argdef(true);
                         yyval = Value::Node(
-                            self.builder.since(21, yystack.location_at (0)).and_then(|()| self.builder.kwarg( Token::from(yystack.owned_value_at(0))))?
+                            self.builder.since_after(21, yystack.location_at (0)).and_then(|()| self.builder.kwarg( Token::from(yystack.owned_value_at(0))))?
                         );
                     },
 
@@ -12083,8 +12083,8 @@ impl Parser {
   726 =>  /* f_no_kwarg: p_kwnorest  */
   /* "src/parser/parse.y":6681  */
                     {
-                        self.builder.since(27, yystack.location_at (0))?;
                         let NoKwRest { kwrest_mark, k_nil } =  NoKwRest::from(yystack.owned_value_at(0));
+                        self.builder.since(27, &k_nil.loc)?;
                         yyval = Value::NodeList(
                             Box::new(
                                 vec![
@@ -12264,7 +12264,7 @@ impl Parser {
   742 =>  /* f_block_arg: blkarg_mark  */
   /* "src/parser/parse.y":6832  */
                     {
-                        self.builder.since(31, yystack.location_at (0))?;
+                        self.builder.since_after(31, yystack.location_at (0))?;
                         self.static_env.declare_anonymous_blockarg(self.version >= 33 && !self.max_numparam_stack.is_static());
                         yyval = Value::Node(
                             self.builder.blockarg(
@@ -12400,7 +12400,7 @@ impl Parser {
   754 =>  /* assoc: "label"  */
   /* "src/parser/parse.y":6940  */
                     {
-                        self.builder.since(31, yystack.location_at (0))?;
+                        self.builder.since_after(31, yystack.location_at (0))?;
                         yyval = Value::Node(
                             self.builder.pair_label( Token::from(yystack.owned_value_at(0)))
                         );
@@ -14977,27 +14977,32 @@ impl Parser {
         token
     }
 
-    fn has_separator(&self, begin: &Loc, statements: &Option<Box<Node>>, end: &Loc) -> bool {
-        if matches!(statements.as_deref(), Some(Node::Begin(statements)) if statements.begin_l.is_none())
-        {
-            return true;
-        }
+    fn separator(&self, begin: &Loc, statements: &Option<Box<Node>>, end: &Loc) -> Option<Loc> {
+        let is_semicolon = |token: &&Token| token.token_type == Lexer::tSEMI;
         let first = self
             .tokens
             .iter()
             .rev()
             .take_while(|token| token.loc.begin > begin.begin)
             .last();
-        let last = self
-            .tokens
+        if let Some(first) = first.filter(is_semicolon) {
+            return Some(first.loc);
+        }
+        if let Some(Node::Begin(crate::nodes::Begin {
+            begin_l: None,
+            statements,
+            ..
+        })) = statements.as_deref()
+        {
+            let end = statements.first()?.expression().end;
+            return Some(Loc { begin: end, end });
+        }
+        self.tokens
             .iter()
             .rev()
-            .skip_while(|token| token.loc.begin >= end.begin || token.token_type == Lexer::tNL)
-            .next();
-        [first, last]
-            .into_iter()
-            .flatten()
-            .any(|token| token.token_type == Lexer::tSEMI)
+            .find(|token| token.loc.begin < end.begin && token.token_type != Lexer::tNL)
+            .filter(is_semicolon)
+            .map(|token| token.loc)
     }
 
     fn check_kwarg_name(&self, ident_t: &Token) -> Result<(), ()> {

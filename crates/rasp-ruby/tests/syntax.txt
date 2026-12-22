@@ -9598,3 +9598,205 @@ tNL 12-13
 kEND 13-16
 COMMENTS
 9-12
+@@ alias :a b?
+== 20 22 24 25 26 27 30 31 32
+alias 0-11 keyword:0-5 [@ @]
+ sym 6-8 begin:6-7 [:a]
+ sym 9-11  [:b?]
+TOKENS
+kALIAS 0-5
+tSYMBOL 6-8
+tIDENTIFIER 9-11
+COMMENTS
+== 33 34 40
+alias 0-11 keyword:0-5 [@ @]
+ sym 6-8 begin:6-7 [:a]
+ sym 9-11  [:b?]
+TOKENS
+kALIAS 0-5
+tSYMBOL 6-8
+tFID 9-11
+COMMENTS
+@@ alias b? :a
+== 20 22 24 25 26 27 30 31 32
+alias 0-11 keyword:0-5 [@ @]
+ sym 6-8  [:b?]
+ sym 9-11 begin:9-10 [:a]
+TOKENS
+kALIAS 0-5
+tIDENTIFIER 6-8
+tSYMBOL 9-11
+COMMENTS
+== 33 34 40
+alias 0-11 keyword:0-5 [@ @]
+ sym 6-8  [:b?]
+ sym 9-11 begin:9-10 [:a]
+TOKENS
+kALIAS 0-5
+tFID 6-8
+tSYMBOL 9-11
+COMMENTS
+@@ undef :a, b?
+== 20 22 24 25 26 27 30 31 32
+undef 0-12 keyword:0-5 [@ @]
+ sym 6-8 begin:6-7 [:a]
+ sym 10-12  [:b?]
+TOKENS
+kUNDEF 0-5
+tSYMBOL 6-8
+tCOMMA 8-9
+tIDENTIFIER 10-12
+COMMENTS
+== 33 34 40
+undef 0-12 keyword:0-5 [@ @]
+ sym 6-8 begin:6-7 [:a]
+ sym 10-12  [:b?]
+TOKENS
+kUNDEF 0-5
+tSYMBOL 6-8
+tCOMMA 8-9
+tFID 10-12
+COMMENTS
+@@ undef a?, b!
+== 20 22 24 25 26 27 30 31 32
+undef 0-12 keyword:0-5 [@ @]
+ sym 6-8  [:a?]
+ sym 10-12  [:b!]
+TOKENS
+kUNDEF 0-5
+tIDENTIFIER 6-8
+tCOMMA 8-9
+tIDENTIFIER 10-12
+COMMENTS
+== 33 34 40
+undef 0-12 keyword:0-5 [@ @]
+ sym 6-8  [:a?]
+ sym 10-12  [:b!]
+TOKENS
+kUNDEF 0-5
+tFID 6-8
+tCOMMA 8-9
+tFID 10-12
+COMMENTS
+@@ foo a, b?
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-9 selector:0-3 [nil :foo @ @]
+ send 4-5 selector:4-5 [nil :a]
+ send 7-9 selector:7-9 [nil :b?]
+TOKENS
+tIDENTIFIER 0-3
+tIDENTIFIER 4-5
+tCOMMA 5-6
+tFID 7-9
+COMMENTS
+@@ def (a).b?; end
+== 20 22 24 25 26 27 30 31 32
+defs 0-15 keyword:0-3,end:12-15,operator:7-8,name:8-10 [@ :b? @ nil]
+ send 5-6 selector:5-6 [nil :a]
+ args -  []
+TOKENS
+kDEF 0-3
+tLPAREN2 4-5
+tIDENTIFIER 5-6
+tRPAREN 6-7
+tDOT 7-8
+tIDENTIFIER 8-10
+tSEMI 10-11
+kEND 12-15
+COMMENTS
+== 33 34 40
+defs 0-15 keyword:0-3,end:12-15,operator:7-8,name:8-10 [@ :b? @ nil]
+ send 5-6 selector:5-6 [nil :a]
+ args -  []
+TOKENS
+kDEF 0-3
+tLPAREN2 4-5
+tIDENTIFIER 5-6
+tRPAREN 6-7
+tDOT 7-8
+tFID 8-10
+tSEMI 10-11
+kEND 12-15
+COMMENTS
+@@ def a.b?; end
+== 20 22 24 25 26 27 30 31 32
+defs 0-13 keyword:0-3,end:10-13,operator:5-6,name:6-8 [@ :b? @ nil]
+ send 4-5 selector:4-5 [nil :a]
+ args -  []
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tDOT 5-6
+tIDENTIFIER 6-8
+tSEMI 8-9
+kEND 10-13
+COMMENTS
+== 33 34 40
+defs 0-13 keyword:0-3,end:10-13,operator:5-6,name:6-8 [@ :b? @ nil]
+ send 4-5 selector:4-5 [nil :a]
+ args -  []
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tDOT 5-6
+tFID 6-8
+tSEMI 8-9
+kEND 10-13
+COMMENTS
+@@ def a::b?; end
+== 20 22 24 25 26 27 30 31 32
+defs 0-14 keyword:0-3,end:11-14,operator:5-7,name:7-9 [@ :b? @ nil]
+ send 4-5 selector:4-5 [nil :a]
+ args -  []
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tCOLON2 5-7
+tIDENTIFIER 7-9
+tSEMI 9-10
+kEND 11-14
+COMMENTS
+== 33 34 40
+defs 0-14 keyword:0-3,end:11-14,operator:5-7,name:7-9 [@ :b? @ nil]
+ send 4-5 selector:4-5 [nil :a]
+ args -  []
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tCOLON2 5-7
+tFID 7-9
+tSEMI 9-10
+kEND 11-14
+COMMENTS
+@@ alias $a $b
+== 20 22 24 25 26 27 30 31 32 33 34 40
+alias 0-11 keyword:0-5 [@ @]
+ gvar 6-8 name:6-8 [:$a]
+ gvar 9-11 name:9-11 [:$b]
+TOKENS
+kALIAS 0-5
+tGVAR 6-8
+tGVAR 9-11
+COMMENTS
+@@ undef "a", b?
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ alias a? b?
+== 20 22 24 25 26 27 30 31 32
+alias 0-11 keyword:0-5 [@ @]
+ sym 6-8  [:a?]
+ sym 9-11  [:b?]
+TOKENS
+kALIAS 0-5
+tIDENTIFIER 6-8
+tIDENTIFIER 9-11
+COMMENTS
+== 33 34 40
+alias 0-11 keyword:0-5 [@ @]
+ sym 6-8  [:a?]
+ sym 9-11  [:b?]
+TOKENS
+kALIAS 0-5
+tFID 6-8
+tFID 9-11
+COMMENTS

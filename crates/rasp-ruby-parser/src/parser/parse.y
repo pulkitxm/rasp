@@ -2168,7 +2168,7 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                     }
                 | arg tDOT2
                     {
-                        self.builder.since(26, @2)?;
+                        self.builder.since_after(26, @2)?;
                         let left = $<BoxedNode>1;
                         self.value_expr(&left)?;
 
@@ -2182,7 +2182,7 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                     }
                 | arg tDOT3
                     {
-                        self.builder.since(26, @2)?;
+                        self.builder.since_after(26, @2)?;
                         let left = $<BoxedNode>1;
                         self.value_expr(&left)?;
 
@@ -2905,7 +2905,7 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                     }
                 | tAMPER
                     {
-                        self.builder.since(31, @1)?;
+                        self.builder.since_after(31, @1)?;
                         if !self.static_env.is_anonymous_blockarg_declared() {
                             return self.yyerror(@1, DiagnosticMessage::NoAnonymousBlockarg {});
                         }
@@ -3089,8 +3089,8 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                         if let Some(stmt) = &stmt {
                             self.builder.check_paren_arg(stmt)?;
                         }
-                        if self.has_separator(&@1, &stmt, &@4) {
-                            self.builder.since(33, &@2)?;
+                        if let Some(separator) = self.separator(&@1, &stmt, &@4) {
+                            self.builder.since(33, &separator)?;
                         }
                         $$ = Value::Node(
                             self.builder.begin(
@@ -5217,7 +5217,7 @@ opt_block_args_tail:
 
           p_find: p_rest tCOMMA p_args_post tCOMMA p_rest
                     {
-                        self.builder.since(30, @1)?;
+                        self.builder.since(30, @5)?;
                         let mut p_args_post = $<NodeList>3;
                         let mut nodes = Box::new(Vec::with_capacity(1 + p_args_post.len() + 1));
                         nodes.push($<Node>1);
@@ -5575,10 +5575,10 @@ opt_block_args_tail:
 
       p_expr_ref: tCARET tLPAREN expr_value rparen
                     {
+                        self.builder.since(31, @2)?;
                         if self.yylexer.has_newline(@4.begin, @4.end) {
                             self.builder.since(32, @4)?;
                         }
-                        self.builder.since(31, @2)?;
                         let expr = self.builder.begin(
                             $<Token>2,
                             Some($<BoxedNode>3),
@@ -6621,7 +6621,7 @@ f_opt_paren_args: f_paren_args
                         self.current_arg_stack.set(None);
                         self.context.set_in_argdef(true);
                         $$ = Value::Node(
-                            self.builder.since(21, @1).and_then(|()| self.builder.kwarg($<Token>1))?
+                            self.builder.since_after(21, @1).and_then(|()| self.builder.kwarg($<Token>1))?
                         );
                     }
                 ;
@@ -6637,7 +6637,7 @@ f_opt_paren_args: f_paren_args
                     {
                         self.context.set_in_argdef(true);
                         $$ = Value::Node(
-                            self.builder.since(21, @1).and_then(|()| self.builder.kwarg($<Token>1))?
+                            self.builder.since_after(21, @1).and_then(|()| self.builder.kwarg($<Token>1))?
                         );
                     }
                 ;
@@ -6679,8 +6679,8 @@ f_opt_paren_args: f_paren_args
 
       f_no_kwarg: p_kwnorest
                     {
-                        self.builder.since(27, @1)?;
                         let NoKwRest { kwrest_mark, k_nil } = $<NoKwRest>1;
+                        self.builder.since(27, &k_nil.loc)?;
                         $$ = Value::NodeList(
                             Box::new(
                                 vec![
@@ -6830,7 +6830,7 @@ f_opt_paren_args: f_paren_args
                     }
                 | blkarg_mark
                     {
-                        self.builder.since(31, @1)?;
+                        self.builder.since_after(31, @1)?;
                         self.static_env.declare_anonymous_blockarg(self.version >= 33 && !self.max_numparam_stack.is_static());
                         $$ = Value::Node(
                             self.builder.blockarg(
@@ -6938,7 +6938,7 @@ f_opt_paren_args: f_paren_args
                     }
                 | tLABEL
                     {
-                        self.builder.since(31, @1)?;
+                        self.builder.since_after(31, @1)?;
                         $$ = Value::Node(
                             self.builder.pair_label($<Token>1)
                         );
@@ -7249,21 +7249,22 @@ impl Parser {
         token
     }
 
-    fn has_separator(&self, begin: &Loc, statements: &Option<Box<Node>>, end: &Loc) -> bool {
-        if matches!(statements.as_deref(), Some(Node::Begin(statements)) if statements.begin_l.is_none()) {
-            return true;
-        }
+    fn separator(&self, begin: &Loc, statements: &Option<Box<Node>>, end: &Loc) -> Option<Loc> {
+        let is_semicolon = |token: &&Token| token.token_type == Lexer::tSEMI;
         let first = self.tokens.iter().rev().take_while(|token| token.loc.begin > begin.begin).last();
-        let last = self
-            .tokens
+        if let Some(first) = first.filter(is_semicolon) {
+            return Some(first.loc);
+        }
+        if let Some(Node::Begin(crate::nodes::Begin { begin_l: None, statements, .. })) = statements.as_deref() {
+            let end = statements.first()?.expression().end;
+            return Some(Loc { begin: end, end });
+        }
+        self.tokens
             .iter()
             .rev()
-            .skip_while(|token| token.loc.begin >= end.begin || token.token_type == Lexer::tNL)
-            .next();
-        [first, last]
-            .into_iter()
-            .flatten()
-            .any(|token| token.token_type == Lexer::tSEMI)
+            .find(|token| token.loc.begin < end.begin && token.token_type != Lexer::tNL)
+            .filter(is_semicolon)
+            .map(|token| token.loc)
     }
 
     fn check_kwarg_name(&self, ident_t: &Token) -> Result<(), ()> {

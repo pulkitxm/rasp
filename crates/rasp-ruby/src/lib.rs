@@ -19,6 +19,7 @@ pub mod ruby_regex;
 pub mod runner;
 pub mod source;
 mod strings;
+mod syntax_error;
 pub mod team;
 pub mod tokens;
 pub mod util;

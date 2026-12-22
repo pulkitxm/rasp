@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::{mem, slice};
 
 use lib_ruby_parser::nodes;
@@ -13,7 +14,7 @@ use crate::source::{Source, to_u32};
 use crate::strings::{Dedenter, Mode, Piece, indent_of, pieces};
 use crate::tokens::{self, Token};
 
-pub type SyntaxError = (usize, String);
+pub use crate::syntax_error::SyntaxError;
 
 #[derive(Debug)]
 pub struct Parsed<'s> {
@@ -37,7 +38,7 @@ struct Convert<'s> {
     heredocs: Vec<(usize, usize)>,
     version: u16,
     inherited_then: Option<Span>,
-    error: Option<(usize, String)>,
+    error: Option<SyntaxError>,
     nesting: usize,
     is_too_deep: bool,
     is_binary: bool,
@@ -81,22 +82,17 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         is_too_deep: false,
         is_binary: encoding::is_binary(src.raw.as_bytes()),
     };
-    let mut error = result
-        .diagnostics
-        .iter()
-        .find(|d| d.is_error())
-        .map(|d| (convert.pos(d.loc.begin) as usize, d.render_message()));
-    let mut root = if error.is_none() {
+    let rejected = result.diagnostics.iter().find(|d| d.is_error());
+    let mut root = if rejected.is_none() {
         result.ast.as_ref().map(|ast| convert.node(ast))
     } else {
         None
     };
-    error = error.or_else(|| convert.error.take());
+    let mut error = convert.error.take();
     let is_too_deep = convert.is_too_deep;
-    if version >= 33 && error.is_none() {
+    if version >= 33 && rejected.is_none() && error.is_none() {
         error = convert.invalid_retry();
     }
-    root = root.filter(|_| error.is_none());
     let comments = result
         .comments
         .iter()
@@ -123,11 +119,25 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
             }
         })
         .collect::<Vec<_>>();
-    if version < 33 && error.is_none() {
+    if version < 33 && rejected.is_none() && error.is_none() {
         error = misplaced_label(&raw, version);
-        root = root.filter(|_| error.is_none());
     }
     let tokens = tokens::normalize(src, &raw, &comments, version);
+    let last = convert.pos(src.text.len());
+    if let Some(diagnostic) = rejected {
+        let span = convert.span(&diagnostic.loc);
+        let text = src.text.get(diagnostic.loc.begin..diagnostic.loc.end);
+        error = Some(SyntaxError::from_diagnostic(
+            &diagnostic.message,
+            text.unwrap_or_default(),
+            span,
+            &tokens,
+            last,
+            version,
+        ));
+    }
+    let error = error.map(|error| error.widened(last));
+    root = root.filter(|_| error.is_none());
     let ambiguous = result
         .diagnostics
         .iter()
@@ -163,7 +173,24 @@ fn is_ambiguous_prefix(message: &DiagnosticMessage) -> bool {
     )
 }
 
-fn misplaced_label(tokens: &[Token], version: u16) -> Option<(usize, String)> {
+fn printable(pattern: &str) -> String {
+    let mut text = String::with_capacity(pattern.len());
+    let mut is_escaped = false;
+    for c in pattern.chars() {
+        if c == '/' && !is_escaped {
+            text.push('\\');
+        }
+        if c.is_ascii_control() && !c.is_ascii_whitespace() {
+            _ = write!(text, "\\x{:02X}", u32::from(c));
+        } else {
+            text.push(c);
+        }
+        is_escaped = c == '\\' && !is_escaped;
+    }
+    text
+}
+
+fn misplaced_label(tokens: &[Token], version: u16) -> Option<SyntaxError> {
     tokens.iter().enumerate().find_map(|(index, colon)| {
         let last = index.checked_sub(1)?;
         let word = tokens[last];
@@ -200,7 +227,17 @@ fn misplaced_label(tokens: &[Token], version: u16) -> Option<(usize, String)> {
                 | "kWHILE_MOD"
                 | "kUNTIL_MOD"
         )
-        .then(|| (word.begin as usize, "unexpected token tLABEL".to_owned()))
+        .then(|| {
+            let kind = if word.kind == "tSTRING_END" {
+                "tLABEL_END"
+            } else {
+                "tLABEL"
+            };
+            SyntaxError::new(
+                (word.begin, colon.begin + 1),
+                format!("unexpected token {kind}"),
+            )
+        })
     })
 }
 
@@ -254,7 +291,7 @@ impl Convert<'_> {
         Slot::Node(id)
     }
 
-    fn invalid_retry(&self) -> Option<(usize, String)> {
+    fn invalid_retry(&self) -> Option<SyntaxError> {
         let retry = self
             .nodes
             .iter()
@@ -262,9 +299,9 @@ impl Convert<'_> {
             .filter(|(_, node)| node.kind == K::Retry)
             .find(|(id, _)| !self.retry_is_valid(*id))?
             .1;
-        Some((
-            retry.expr?.0 as usize,
-            "Invalid retry without rescue".to_string(),
+        Some(SyntaxError::new(
+            retry.expr?,
+            "Invalid retry without rescue",
         ))
     }
 
@@ -453,7 +490,7 @@ impl Convert<'_> {
             self.is_too_deep = true;
             self.error.get_or_insert_with(|| {
                 let problem = format!("nested more than {MAX_NESTING} levels deep");
-                (0, problem)
+                SyntaxError::new((0, 1), problem)
             });
             return self.push(K::Nil, None, &[], Vec::new());
         }
@@ -881,9 +918,9 @@ impl Convert<'_> {
                     && self.src.text[n.expression_l.end..].starts_with("!=")
                 {
                     if matches!(n.scope.as_deref(), Some(Ast::Cbase(_))) {
-                        let at = self.pos(n.name_l.begin) as usize;
+                        let span = (self.pos(n.name_l.begin), self.pos(n.name_l.end) + 1);
                         self.error
-                            .get_or_insert_with(|| (at, "unexpected tFID".to_owned()));
+                            .get_or_insert_with(|| SyntaxError::new(span, "unexpected token tFID"));
                     }
                     return self.push(
                         K::Send,
@@ -1873,12 +1910,22 @@ impl Convert<'_> {
             }),
             Ok(pattern) => regexp::check(pattern, options, self.is_binary, self.version),
             Err(_) if is_binary => Ok(()),
-            Err(_) => Err("invalid multibyte character"),
+            Err(_) => Err("invalid multibyte character".into()),
         };
         if let Err(message) = checked
             && self.error.is_none()
         {
-            self.error = Some((self.pos(n.expression_l.begin) as usize, message.to_owned()));
+            let source = printable(&String::from_utf8_lossy(&pattern));
+            let extended = if options.contains('x') { "x" } else { "" };
+            let end = if self.version < 33 {
+                n.expression_l.end - options.len()
+            } else {
+                n.expression_l.end
+            };
+            self.error = Some(SyntaxError::new(
+                (self.pos(n.expression_l.begin), self.pos(end)),
+                format!("{message}: /{source}/{extended}"),
+            ));
         }
     }
 
