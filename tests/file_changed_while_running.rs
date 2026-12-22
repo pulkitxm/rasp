@@ -62,13 +62,13 @@ fn lint_fix_leaves_a_file_saved_while_it_was_being_linted() {
     std::fs::write(project.path().join("Dockerfile"), "FROM scratch\n").unwrap();
     let path = project.path().join("a.sh");
     for (save, expected) in [
-        ("", "#!/bin/sh\necho \"$1\"\n"),
+        ("", "#!/bin/sh\necho \"$(date)\"\n"),
         (
-            "[ -e \"$0.ran\" ] || printf '#!/bin/sh\\necho $1 saved\\n' > a.sh\n: > \"$0.ran\"\n",
-            "#!/bin/sh\necho $1 saved\n",
+            "[ -e \"$0.ran\" ] || printf '#!/bin/sh\\necho saved\\n' > a.sh\n: > \"$0.ran\"\n",
+            "#!/bin/sh\necho saved\n",
         ),
     ] {
-        std::fs::write(&path, "#!/bin/sh\necho $1\n").unwrap();
+        std::fs::write(&path, "#!/bin/sh\necho \"`date`\"\n").unwrap();
         let hadolint = tool(tools.path(), "hadolint", &format!("{save}echo '[]'"));
         let output = rasp(
             project.path(),

@@ -277,46 +277,50 @@ fn lint_follows_sources_like_shellcheck() {
     assert_eq!(rasp_findings(&root), want);
 }
 
-fn official_fixes(shellcheck: &Path, root: &Path) {
-    for _ in 0..5 {
-        let mut check = Command::new(shellcheck);
-        for (rel, _) in SCRIPTS {
-            _ = check.arg(rel);
-        }
-        let diff = check
-            .arg("--format=diff")
-            .current_dir(root)
-            .output()
-            .unwrap();
-        if diff.stdout.is_empty() {
-            return;
-        }
-        let mut apply = Command::new("git")
-            .args(["apply", "-"])
-            .current_dir(root)
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        apply.stdin.take().unwrap().write_all(&diff.stdout).unwrap();
-        assert!(apply.wait().unwrap().success(), "the diff applies");
-    }
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the tests of the fixes were written for a tool that may be missing"
+)]
+fn lint_fix(script: &str) -> Option<String> {
+    let dir = project();
+    let path = dir.path().join("fixed.sh");
+    std::fs::write(&path, script).unwrap();
+    drop(rasp(dir.path(), &["lint", "--fix", "fixed.sh"]));
+    Some(std::fs::read_to_string(path).unwrap())
 }
 
 #[test]
-fn lint_fix_writes_what_shellcheck_would() {
-    let Some(shellcheck) = official("RASP_PARITY_SHELLCHECK", "shellcheck") else {
+fn lint_fix_applies_shellcheck_fixes() {
+    let Some(fixed) = lint_fix("#!/bin/sh\necho \"today: `date +%d`\"\n") else {
         return;
     };
-    let ours = lint_project();
-    let theirs = lint_project();
-    drop(rasp(ours.path(), &["lint", "--fix", "."]));
-    official_fixes(&shellcheck, theirs.path());
-    for (rel, before) in SCRIPTS {
-        let got = std::fs::read_to_string(ours.path().join(rel)).unwrap();
-        let want = std::fs::read_to_string(theirs.path().join(rel)).unwrap();
-        assert_eq!(got, want, "{rel}");
-        if *rel == "deploy.sh" {
-            assert_ne!(got, *before, "{rel} has fixes");
-        }
-    }
+    assert_eq!(fixed, "#!/bin/sh\necho \"today: $(date +%d)\"\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_fix_keeps_what_a_script_does() {
+    let script = r#"#!/bin/sh
+files="a b"
+name="My File.xib"
+printf '%s\n' $files
+echo "`basename \"$name\" .xib`.nib"
+echo `(echo one; echo two)`
+echo `echo three # four
+`
+cd "$1"
+echo five
+"#;
+    let Some(fixed) = lint_fix(script) else {
+        return;
+    };
+    let run = |text: &str| {
+        let output = Command::new("sh")
+            .args(["-c", text, "sh", "/missing"])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(run(script), "a\nb\nMy File.nib\none two\nthree\nfive\n");
+    assert_eq!(run(&fixed), run(script), "{fixed}");
 }

@@ -62,6 +62,29 @@ pub(crate) fn is_shell(name: &str) -> bool {
     matches!(ext, "sh" | "bash" | "ksh" | "mksh" | "bats")
 }
 
+fn is_shader(text: &str) -> bool {
+    if text.starts_with("#!") {
+        return false;
+    }
+    let start = text.trim_start();
+    start.starts_with("//")
+        || start.starts_with("/*")
+        || text
+            .lines()
+            .take_while(|line| !line.contains("<<"))
+            .any(|line| {
+                [
+                    "#include <",
+                    "#include \"",
+                    "#define ",
+                    "#ifdef ",
+                    "#ifndef ",
+                ]
+                .iter()
+                .any(|directive| line.starts_with(directive))
+            })
+}
+
 impl ShellFormat {
     const fn options(&self) -> Option<Options> {
         let lang = match self.language_dialect {
@@ -105,6 +128,9 @@ impl ShellFormat {
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
+    if is_shader(text) {
+        return Ok(text.to_owned());
+    }
     Formatter::default()
         .format(
             &std::path::absolute(path)?,
@@ -160,6 +186,9 @@ fn check(
     config: Option<&(PathBuf, Arc<Config>)>,
 ) -> Result<Vec<Found>, String> {
     let text = script.text();
+    if is_shader(&text) {
+        return Ok(Vec::new());
+    }
     let settings = config.map(|(_, config)| config.as_ref());
     let external = settings.is_some_and(Config::external_sources);
     let source = |path: &Path| {
@@ -172,7 +201,7 @@ fn check(
         ..LintOptions::default()
     };
     let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
-    let fixable = std::str::from_utf8(&script.bytes).is_ok();
+    let source = std::str::from_utf8(&script.bytes).ok();
     Ok(findings
         .into_iter()
         .map(|finding| {
@@ -180,13 +209,18 @@ fn check(
                 Some((path, _)) if finding.in_config => crate::engine::relative(root, path),
                 _ => script.rel.clone(),
             };
-            found(path, finding, fixable)
+            found(path, finding, source)
         })
         .collect())
 }
 
-fn found(path: String, finding: Finding, fixable: bool) -> Found {
-    let edits = finding.fix.iter().filter(|_| fixable);
+fn found(path: String, finding: Finding, source: Option<&str>) -> Found {
+    let code = finding.code;
+    let edits = finding.fix.iter().filter(|_| {
+        source
+            .and_then(|text| text.get(finding.start..finding.end))
+            .is_some_and(|text| keeps_meaning(code, text))
+    });
     let fixes = edits.map(|edit| Fix {
         start: edit.start,
         end: edit.end,
@@ -205,6 +239,14 @@ fn found(path: String, finding: Finding, fixable: bool) -> Found {
         end_column: finding.end_column,
         message: finding.message,
         fixes: fixes.collect(),
+    }
+}
+
+fn keeps_meaning(code: u16, text: &str) -> bool {
+    match code {
+        2250 => true,
+        2006 => !text.starts_with("`(") && !text.contains(['\\', '#']) && !text.contains("case"),
+        _ => false,
     }
 }
 
@@ -316,4 +358,32 @@ pub(crate) fn serve(args: impl Iterator<Item = String>) -> Result<ExitCode> {
     serde_json::to_writer(&mut out, &comments)?;
     writeln!(out)?;
     Ok(ExitCode::from(u8::from(!comments.is_empty())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_shader;
+
+    #[test]
+    fn shader_headers_are_told_from_scripts() {
+        for text in [
+            "#ifndef COMMON_SH\n#define COMMON_SH\n",
+            "#include \"common.sh\"\n",
+            "\nuniform vec4 u_params[2];\n#define u_time u_params[0].x\n",
+            "/*\n * Shared.\n */\nuniform vec4 u_color;\n",
+            "// Noise.\nuniform vec4 u_seed;\n",
+        ] {
+            assert!(is_shader(text), "{text:?}");
+        }
+        for text in [
+            "",
+            "#!/bin/sh\n#define A 1\n",
+            "cat >a.c <<EOF\n#include <stdio.h>\nEOF\n",
+            "# include the helpers\n. ./helpers.sh\n",
+            "#include the helpers\n. ./helpers.sh\n",
+            "/usr/bin/true\n",
+        ] {
+            assert!(!is_shader(text), "{text:?}");
+        }
+    }
 }
