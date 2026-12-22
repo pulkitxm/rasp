@@ -199,6 +199,18 @@ impl Limits {
             memory: (configured.memory > 0).then_some(configured.memory),
         }
     }
+
+    pub(crate) fn per_batch(files: usize) -> Self {
+        let (alone, all) = (Self::per_file(1), Self::per_file(files));
+        let shared = alone
+            .time
+            .zip(all.time)
+            .map(|(alone, all)| all.min(alone + all / 64));
+        Self {
+            time: shared,
+            memory: all.memory,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
