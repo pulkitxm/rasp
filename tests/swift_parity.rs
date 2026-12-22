@@ -202,6 +202,64 @@ fn lint_respects_swiftlint_config_and_rasp_rules() {
     assert_eq!(rasp_findings(&root), filtered);
 }
 
+const SCOPED: &[(&str, &str)] = &[
+    ("Sources/App.swift", "let value : Int = 1\n"),
+    ("Sources/Generated/Api.swift", "let value : Int = 1\n"),
+    ("Pods/Lib/Lib.swift", "let value : Int = 1\n"),
+    ("Tests/AppTests.swift", "let value : Int = 1\n"),
+];
+
+const SCOPES: &[(&str, &[&str])] = &[
+    (
+        "excluded:\n  - Pods\n  - Sources/Generated\n",
+        &["Sources/App.swift", "Tests/AppTests.swift"],
+    ),
+    (
+        "included:\n  - Sources\nexcluded:\n  - \"**/Generated\"\n",
+        &["Sources/App.swift"],
+    ),
+    ("included: Tests/*.swift\n", &["Tests/AppTests.swift"]),
+    ("excluded:\n  - Pods\n  - Sources\n  - Tests\n", &[]),
+];
+
+#[test]
+fn lint_leaves_out_what_the_swiftlint_config_leaves_out() {
+    let Some(swiftlint) = official() else {
+        return;
+    };
+    for (config, linted) in SCOPES {
+        let (_dir, root) = project_with(SCOPED);
+        std::fs::write(root.join(".swiftlint.yml"), config).unwrap();
+        let want: BTreeSet<Key> = if linted.is_empty() {
+            BTreeSet::new()
+        } else {
+            swiftlint_findings_in(&swiftlint, &root, &[])
+        };
+        let files: BTreeSet<&str> = want.iter().map(|key| key.0.as_str()).collect();
+        assert_eq!(files, linted.iter().copied().collect(), "{config}");
+        assert_eq!(rasp_findings(&root), want, "{config}");
+    }
+}
+
+#[test]
+fn lint_fix_does_not_write_files_the_swiftlint_config_leaves_out() {
+    if official().is_none() {
+        return;
+    }
+    for (config, linted) in SCOPES {
+        let (_dir, root) = project_with(SCOPED);
+        std::fs::write(root.join(".swiftlint.yml"), config).unwrap();
+        drop(rasp(&root, &["lint", "--fix", "."]));
+        for (rel, original) in SCOPED {
+            assert_eq!(
+                std::fs::read_to_string(root.join(rel)).unwrap() != *original,
+                linted.contains(rel),
+                "{rel} with {config}"
+            );
+        }
+    }
+}
+
 #[test]
 fn lint_fix_matches_swiftlint_fix() {
     let Some(swiftlint) = official() else {
@@ -247,6 +305,37 @@ fn official_format() -> Option<PathBuf> {
 }
 
 #[test]
+fn fmt_leaves_a_project_that_uses_swiftformat_alone() {
+    let Some(swift_format) = official_format() else {
+        return;
+    };
+    let untidy = "func  greet(){\n    print( 1 )\n}\n";
+    let (_dir, root) = project_with(&[
+        (".swiftformat", "--indent 4\n"),
+        ("Sources/a.swift", untidy),
+        ("Tools/.swift-format", "{ \"version\": 1 }\n"),
+        ("Tools/b.swift", untidy),
+    ]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "."])
+        .current_dir(&root)
+        .env("RASP_SWIFT_FORMAT", &swift_format)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("Sources/a.swift"), untidy, "{stderr}");
+    assert_ne!(read("Tools/b.swift"), untidy, "{stderr}");
+    assert_eq!(
+        stderr
+            .matches(".swiftformat configures SwiftFormat")
+            .count(),
+        1,
+        "{stderr}"
+    );
+}
+
+#[test]
 fn fmt_matches_swift_format() {
     let Some(swift_format) = official_format() else {
         return;
@@ -283,4 +372,55 @@ fn fmt_matches_swift_format() {
             "{rel} differs from swift-format"
         );
     }
+}
+
+#[test]
+fn fmt_keeps_the_shebang_line_of_a_script() {
+    let Some(swift_format) = official_format() else {
+        return;
+    };
+    let fmt = |root: &Path, text: &str| {
+        let path = root.join("run.swift");
+        std::fs::write(&path, text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "run.swift"])
+            .current_dir(root)
+            .env("RASP_SWIFT_FORMAT", &swift_format)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        std::fs::read_to_string(&path).unwrap()
+    };
+    let (_dir, root) = project();
+    let mut wrong = Vec::new();
+    for (body, want) in [
+        ("\n// a\n// b\nlet x  = 1\n", "\n// a\n// b\nlet x = 1\n"),
+        ("\n/* a */\nlet x  = 1\n", "\n/* a */\nlet x = 1\n"),
+        ("\n\n// a\nlet x  = 1\n", "\n\n// a\nlet x = 1\n"),
+        ("\n\n\n\nimport A\n", "\n\nimport A\n"),
+        ("\nimport B\nimport A\n", "\nimport A\nimport B\n"),
+        ("\r\n// a\r\nlet x  = 1\r\n", "\n// a\nlet x = 1\n"),
+        (
+            "\n\n\n// swift-format-ignore-file\nlet x  = 1\n",
+            "\n\n\n// swift-format-ignore-file\nlet x  = 1\n",
+        ),
+        ("\n", "\n"),
+        ("", "\n"),
+    ] {
+        let source = format!("#!/usr/bin/env swift{body}");
+        let want = format!("#!/usr/bin/env swift{want}");
+        let once = fmt(&root, &source);
+        if once != want {
+            wrong.push(format!("{source:?}\n got {once:?}\nwant {want:?}"));
+        }
+        let twice = fmt(&root, &once);
+        if twice != once {
+            wrong.push(format!("{source:?}\nthen {twice:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
