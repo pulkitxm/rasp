@@ -1,0 +1,9 @@
+[
+{"config": "only_rules:\n  - statement_position\n", "examples": [
+{"path": "4.swift", "source": "guard foo() else { return }", "findings": []},
+{"path": "5.swift", "source": "\"}else{\"", "findings": []},
+{"path": "6.swift", "source": "struct A { let catchphrase: Int }\nlet a = A(\n catchphrase: 0\n)", "findings": []},
+{"path": "7.swift", "source": "struct A { let `catch`: Int }\nlet a = A(\n `catch`: 0\n)", "findings": []},
+{"path": "12.swift", "source": "guard foo()else { return }", "findings": ["1:12 warning: Else and catch should be on the same line, one space after the previous declaration"], "fixed": "guard foo() else { return }"}
+]}
+]

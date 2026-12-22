@@ -1,0 +1,10 @@
+[
+{"config": "only_rules:\n  - self_in_property_initialization\n", "examples": [
+{"path": "1.swift", "source": "class View: UIView {\n    let button: UIButton = {\n        return UIButton()\n    }()\n}", "findings": []},
+{"path": "2.swift", "source": "class View: UIView {\n    lazy var button: UIButton = {\n        let button = UIButton()\n        button.addTarget(self, action: #selector(didTapButton), for: .touchUpInside)\n        return button\n    }()\n}", "findings": []},
+{"path": "3.swift", "source": "class View: UIView {\n    var button: UIButton = {\n        let button = UIButton()\n        button.addTarget(otherObject, action: #selector(didTapButton), for: .touchUpInside)\n        return button\n    }()\n}", "findings": []},
+{"path": "4.swift", "source": "class View: UIView {\n    private let collectionView: UICollectionView = {\n        let layout = UICollectionViewFlowLayout()\n        let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)\n        collectionView.registerReusable(Cell.self)\n\n        return collectionView\n    }()\n}", "findings": []},
+{"path": "5.swift", "source": "class View: UIView {\n    var button: UIButton = {\n        let button = UIButton()\n        button.addTarget(self, action: #selector(didTapButton), for: .touchUpInside)\n        return button\n    }()\n}", "findings": ["2:5 warning: `self` refers to the unapplied `NSObject.self()` method, which is likely not expected; make the variable `lazy` to be able to refer to the current instance or use `ClassName.self`"]},
+{"path": "6.swift", "source": "class View: UIView {\n    let button: UIButton = {\n        let button = UIButton()\n        button.addTarget(self, action: #selector(didTapButton), for: .touchUpInside)\n        return button\n    }()\n}", "findings": ["2:5 warning: `self` refers to the unapplied `NSObject.self()` method, which is likely not expected; make the variable `lazy` to be able to refer to the current instance or use `ClassName.self`"]}
+]}
+]

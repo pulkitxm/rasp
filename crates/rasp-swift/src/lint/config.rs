@@ -5,7 +5,7 @@ use serde_yaml_ng::Value;
 use super::commands::ALL;
 use super::custom_rules::{CUSTOM_RULES, CustomRule};
 use super::options::{Options, Severity, strings};
-use super::rules::{RULE_IDS, RULES, Rule};
+use super::rules::{RULE_IDS, RULES, Rule, is_known};
 
 #[derive(Clone, Debug)]
 enum Selection {
@@ -70,7 +70,7 @@ impl Configuration {
             options: mapping
                 .iter()
                 .filter_map(|(key, value)| Some((key.as_str()?, value)))
-                .filter(|(key, _)| RULE_IDS.contains(key))
+                .filter(|(key, _)| is_known(key))
                 .map(|(key, value)| (key.to_owned(), Options::new(value.clone())))
                 .collect(),
             custom_rules: mapping

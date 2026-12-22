@@ -1,0 +1,15 @@
+[
+{"config": "only_rules:\n  - private_unit_test\n", "examples": [
+{"path": "1.swift", "source": "class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n}", "findings": []},
+{"path": "2.swift", "source": "internal class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n}", "findings": []},
+{"path": "3.swift", "source": "public class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n}", "findings": []},
+{"path": "4.swift", "source": "@objc private class FooTest: XCTestCase {\n    @objc private func test1() {}\n    internal func test2() {}\n    public func test3() {}\n}", "findings": []},
+{"path": "5.swift", "source": "private class Foo: NSObject {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n}", "findings": []},
+{"path": "6.swift", "source": "private class Foo {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n}", "findings": []},
+{"path": "7.swift", "source": "public class FooTest: XCTestCase {\n    private func test1(param: Int) {}\n    private func test2() -> String { \"\" }\n    private func atest() {}\n    private static func test3() {}\n}", "findings": []},
+{"path": "8.swift", "source": "private class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n    private func test4() {}\n}", "findings": ["1:9 warning: Unit tests marked private are silently skipped"], "fixed": "class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n    func test4() {}\n}"},
+{"path": "9.swift", "source": "class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n    private func test4() {}\n}", "findings": ["5:13 warning: Unit tests marked private are silently skipped"], "fixed": "class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n    func test4() {}\n}"},
+{"path": "10.swift", "source": "internal class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n    private func test4() {}\n}", "findings": ["5:13 warning: Unit tests marked private are silently skipped"], "fixed": "internal class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n    func test4() {}\n}"},
+{"path": "11.swift", "source": "public class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n    private func test4() {}\n}", "findings": ["5:13 warning: Unit tests marked private are silently skipped"], "fixed": "public class FooTest: XCTestCase {\n    func test1() {}\n    internal func test2() {}\n    public func test3() {}\n    func test4() {}\n}"}
+]}
+]

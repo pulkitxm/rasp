@@ -4,7 +4,8 @@ use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{FunctionDeclSyntax, TokenKind, TokenSyntax, TriviaPiece, trivia_text};
 
-pub const RULE: Rule = Rule::warning("function_name_whitespace", check);
+pub const RULE: Rule =
+    Rule::warning("function_name_whitespace", check).with_aliases(&["operator_whitespace"]);
 
 const KEYWORD_REASON: &str = "Too many spaces between 'func' and function name";
 const OPERATOR_REASON: &str =

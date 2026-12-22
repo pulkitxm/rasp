@@ -6,7 +6,9 @@ use crate::syntax::{
     DeclReferenceExprSyntax, IdentifierPatternSyntax, OptionalBindingConditionSyntax,
 };
 
-pub const RULE: Rule = Rule::warning("shorthand_optional_binding", check).opt_in();
+pub const RULE: Rule = Rule::warning("shorthand_optional_binding", check)
+    .opt_in()
+    .with_aliases(&["if_let_shadowing"]);
 
 const REASON: &str = "Use shorthand syntax for optional binding";
 

@@ -3,7 +3,7 @@ use rustc_hash::FxHashSet;
 use super::file::{File, Location};
 use super::options::Severity;
 use super::report::Violation;
-use super::rules::{RULE_IDS, SUPERFLUOUS_DISABLE_COMMAND};
+use super::rules::{SUPERFLUOUS_DISABLE_COMMAND, is_known};
 use crate::syntax::TriviaPiece;
 
 pub const ALL: &str = "all";
@@ -282,7 +282,7 @@ impl<'a> Commands<'a> {
                 region
                     .disabled
                     .iter()
-                    .filter(|rule| !RULE_IDS.contains(rule) && !custom_rules.contains(rule))
+                    .filter(|rule| !is_known(rule) && !custom_rules.contains(rule))
                     .map(|rule| Violation {
                         rule: SUPERFLUOUS_DISABLE_COMMAND.into(),
                         severity,

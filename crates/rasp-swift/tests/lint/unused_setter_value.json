@@ -1,0 +1,14 @@
+[
+{"config": "only_rules:\n  - unused_setter_value\n", "examples": [
+{"path": "1.swift", "source": "var aValue: String {\n    get {\n        return Persister.shared.aValue\n    }\n    set {\n        Persister.shared.aValue = newValue\n    }\n}", "findings": []},
+{"path": "2.swift", "source": "var aValue: String {\n    set {\n        Persister.shared.aValue = newValue\n    }\n    get {\n        return Persister.shared.aValue\n    }\n}", "findings": []},
+{"path": "3.swift", "source": "var aValue: String {\n    get {\n        return Persister.shared.aValue\n    }\n    set(value) {\n        Persister.shared.aValue = value\n    }\n}", "findings": []},
+{"path": "4.swift", "source": "override var aValue: String {\n get {\n     return Persister.shared.aValue\n }\n set { }\n}", "findings": []},
+{"path": "5.swift", "source": "var aValue: String {\n    get {\n        return Persister.shared.aValue\n    }\n    set {\n        Persister.shared.aValue = aValue\n    }\n}", "findings": ["5:5 warning: Setter value is not used"]},
+{"path": "6.swift", "source": "var aValue: String {\n    set {\n        Persister.shared.aValue = aValue\n    }\n    get {\n        return Persister.shared.aValue\n    }\n}", "findings": ["2:5 warning: Setter value is not used"]},
+{"path": "7.swift", "source": "var aValue: String {\n    get {\n        return Persister.shared.aValue\n    }\n    set {\n        Persister.shared.aValue = aValue\n    }\n}", "findings": ["5:5 warning: Setter value is not used"]},
+{"path": "8.swift", "source": "var aValue: String {\n    get {\n        let newValue = Persister.shared.aValue\n        return newValue\n    }\n    set {\n        Persister.shared.aValue = aValue\n    }\n}", "findings": ["6:5 warning: Setter value is not used"]},
+{"path": "9.swift", "source": "var aValue: String {\n    get {\n        return Persister.shared.aValue\n    }\n    set(value) {\n        Persister.shared.aValue = aValue\n    }\n}", "findings": ["5:5 warning: Setter value is not used"]},
+{"path": "10.swift", "source": "override var aValue: String {\n    get {\n        return Persister.shared.aValue\n    }\n    set {\n        Persister.shared.aValue = aValue\n    }\n}", "findings": ["5:5 warning: Setter value is not used"]}
+]}
+]

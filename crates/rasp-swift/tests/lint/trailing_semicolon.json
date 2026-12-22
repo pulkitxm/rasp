@@ -1,0 +1,9 @@
+[
+{"config": "only_rules:\n  - trailing_semicolon\n", "examples": [
+{"path": "1.swift", "source": "let a = 0", "findings": []},
+{"path": "2.swift", "source": "let a = 0; let b = 0", "findings": []},
+{"path": "3.swift", "source": "let a = 0;\n", "findings": ["1:10 warning: Lines should not have trailing semicolons"], "fixed": "let a = 0\n"},
+{"path": "4.swift", "source": "let a = 0;\nlet b = 1", "findings": ["1:10 warning: Lines should not have trailing semicolons"], "fixed": "let a = 0\nlet b = 1"},
+{"path": "5.swift", "source": "let a = 0; // a comment\n", "findings": ["1:10 warning: Lines should not have trailing semicolons"], "fixed": "let a = 0 // a comment\n"}
+]}
+]

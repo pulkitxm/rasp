@@ -182,6 +182,10 @@ impl Rule {
     }
 }
 
+pub fn is_known(identifier: &str) -> bool {
+    RULE_IDS.contains(&identifier) || RULES.iter().any(|rule| rule.is_named(identifier))
+}
+
 pub static RULES: &[Rule] = &[
     attribute_name_spacing::RULE,
     blanket_disable_command::RULE,

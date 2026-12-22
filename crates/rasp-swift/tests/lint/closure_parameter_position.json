@@ -1,0 +1,23 @@
+[
+{"config": "only_rules:\n  - closure_parameter_position\n", "examples": [
+{"path": "1.swift", "source": "[1, 2].map { $0 + 1 }", "findings": []},
+{"path": "2.swift", "source": "[1, 2].map({ $0 + 1 })", "findings": []},
+{"path": "3.swift", "source": "[1, 2].map { number in\n number + 1 \n}", "findings": []},
+{"path": "4.swift", "source": "[1, 2].map { number -> Int in\n number + 1 \n}", "findings": []},
+{"path": "5.swift", "source": "[1, 2].map { (number: Int) -> Int in\n number + 1 \n}", "findings": []},
+{"path": "6.swift", "source": "[1, 2].map { [weak self] number in\n number + 1 \n}", "findings": []},
+{"path": "7.swift", "source": "[1, 2].something(closure: { number in\n number + 1 \n})", "findings": []},
+{"path": "8.swift", "source": "let isEmpty = [1, 2].isEmpty()", "findings": []},
+{"path": "9.swift", "source": "rlmConfiguration.migrationBlock.map { rlmMigration in\n    return { migration, schemaVersion in\n        rlmMigration(migration.rlmMigration, schemaVersion)\n    }\n}", "findings": []},
+{"path": "10.swift", "source": "let mediaView: UIView = { [weak self] index in\n   return UIView()\n}(index)", "findings": []},
+{"path": "11.swift", "source": "[1, 2].map {\n    number in\n    number + 1\n}", "findings": ["2:5 warning: Closure parameters should be on the same line as opening brace"]},
+{"path": "12.swift", "source": "[1, 2].map {\n    number -> Int in\n    number + 1\n}", "findings": ["2:5 warning: Closure parameters should be on the same line as opening brace"]},
+{"path": "13.swift", "source": "[1, 2].map {\n    (number: Int) -> Int in\n    number + 1\n}", "findings": ["2:6 warning: Closure parameters should be on the same line as opening brace"]},
+{"path": "14.swift", "source": "[1, 2].map {\n    [weak self] number in\n    number + 1\n}", "findings": ["2:11 warning: Closure parameters should be on the same line as opening brace", "2:17 warning: Closure parameters should be on the same line as opening brace"]},
+{"path": "15.swift", "source": "[1, 2].map { [weak self]\n    number in\n    number + 1\n}", "findings": ["2:5 warning: Closure parameters should be on the same line as opening brace"]},
+{"path": "16.swift", "source": "[1, 2].map({\n    number in\n    number + 1\n})", "findings": ["2:5 warning: Closure parameters should be on the same line as opening brace"]},
+{"path": "17.swift", "source": "[1, 2].something(closure: {\n    number in\n    number + 1\n})", "findings": ["2:5 warning: Closure parameters should be on the same line as opening brace"]},
+{"path": "19.swift", "source": "f.completionHandler = {\n    thing in\n    doStuff()\n}", "findings": ["2:5 warning: Closure parameters should be on the same line as opening brace"]},
+{"path": "20.swift", "source": "foo {\n    [weak self] in\n    self?.bar()\n}", "findings": ["2:11 warning: Closure parameters should be on the same line as opening brace"]}
+]}
+]

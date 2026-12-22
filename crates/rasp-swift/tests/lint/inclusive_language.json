@@ -1,0 +1,15 @@
+[
+{"config": "only_rules:\n  - inclusive_language\n", "examples": [
+{"path": "1.swift", "source": "let foo = \"abc\"", "findings": []},
+{"path": "2.swift", "source": "enum AllowList {\n    case foo, bar\n}", "findings": []},
+{"path": "3.swift", "source": "func updateAllowList(add: String) {}", "findings": []},
+{"path": "4.swift", "source": "enum WalletItemType {\n    case visa\n    case mastercard\n}", "findings": []},
+{"path": "5.swift", "source": "func chargeMasterCard(_ card: Card) {}", "findings": []},
+{"path": "6.swift", "source": "let slave = \"abc\"", "findings": ["1:5 warning: Declaration slave contains the term \"slave\" which is not considered inclusive"]},
+{"path": "7.swift", "source": "enum BlackList {\n    case foo, bar\n}", "findings": ["1:6 warning: Declaration BlackList contains the term \"blacklist\" which is not considered inclusive"]},
+{"path": "8.swift", "source": "func updateWhiteList(add: String) {}", "findings": ["1:6 warning: Declaration updateWhiteList contains the term \"whitelist\" which is not considered inclusive"]},
+{"path": "9.swift", "source": "enum ListType {\n    case whitelist\n    case blacklist\n}", "findings": ["2:10 warning: Declaration whitelist contains the term \"whitelist\" which is not considered inclusive", "3:10 warning: Declaration blacklist contains the term \"blacklist\" which is not considered inclusive"]},
+{"path": "10.swift", "source": "init(master: String, slave: String) {}", "findings": ["1:6 warning: Declaration master contains the term \"master\" which is not considered inclusive", "1:22 warning: Declaration slave contains the term \"slave\" which is not considered inclusive"]},
+{"path": "11.swift", "source": "final class FooBar {\n    func register<Master, Slave>(one: Master, two: Slave) {}\n}", "findings": ["2:19 warning: Declaration Master contains the term \"master\" which is not considered inclusive", "2:27 warning: Declaration Slave contains the term \"slave\" which is not considered inclusive"]}
+]}
+]

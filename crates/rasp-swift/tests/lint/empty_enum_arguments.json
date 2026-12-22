@@ -1,0 +1,33 @@
+[
+{"config": "only_rules:\n  - empty_enum_arguments\n", "examples": [
+{"path": "1.swift", "source": "switch foo {\ncase .bar: break\n}", "findings": []},
+{"path": "2.swift", "source": "switch foo {\ncase .bar(let x): break\n}", "findings": []},
+{"path": "3.swift", "source": "switch foo {\ncase let .bar(x): break\n}", "findings": []},
+{"path": "4.swift", "source": "switch (foo, bar) {\ncase (_, _): break\n}", "findings": []},
+{"path": "5.swift", "source": "switch foo {\ncase \"bar\".uppercased(): break\n}", "findings": []},
+{"path": "6.swift", "source": "switch (foo, bar) {\ncase (_, _) where !something: break\n}", "findings": []},
+{"path": "7.swift", "source": "switch foo {\ncase (let f as () -> String)?: break\n}", "findings": []},
+{"path": "8.swift", "source": "switch foo {\ncase .bar(Baz()): break\n}", "findings": []},
+{"path": "9.swift", "source": "switch foo {\ncase .bar(.init()): break\n}", "findings": []},
+{"path": "10.swift", "source": "switch foo {\ndefault: break\n}", "findings": []},
+{"path": "11.swift", "source": "if case .bar = foo {\n}", "findings": []},
+{"path": "12.swift", "source": "guard case .bar = foo else {\n}", "findings": []},
+{"path": "13.swift", "source": "if foo == .bar() {}", "findings": []},
+{"path": "14.swift", "source": "guard foo == .bar() else { return }", "findings": []},
+{"path": "15.swift", "source": "if case .appStore = self.appInstaller, !UIDevice.isSimulator() {\n    viewController.present(self, animated: false)\n} else {\n    UIApplication.shared.open(self.appInstaller.url)\n}", "findings": []},
+{"path": "16.swift", "source": "let updatedUserNotificationSettings = deepLink.filter { nav in\n    guard case .settings(.notifications(_, nil)) = nav else { return false }\n    return true\n}", "findings": []},
+{"path": "17.swift", "source": "switch foo {\ncase .bar(_): break\n}", "findings": ["2:10 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "switch foo {\ncase .bar: break\n}"},
+{"path": "18.swift", "source": "switch foo {\ncase .bar(): break\n}", "findings": ["2:10 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "switch foo {\ncase .bar: break\n}"},
+{"path": "19.swift", "source": "switch foo {\ncase .bar(_), .bar2(_): break\n}", "findings": ["2:10 warning: Arguments can be omitted when matching enums with associated values if they are not used", "2:20 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "switch foo {\ncase .bar, .bar2: break\n}"},
+{"path": "20.swift", "source": "switch foo {\ncase .bar() where method() > 2: break\n}", "findings": ["2:10 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "switch foo {\ncase .bar where method() > 2: break\n}"},
+{"path": "21.swift", "source": "switch foo {\ncase .bar(.baz()): break\n}", "findings": ["2:15 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "switch foo {\ncase .bar(.baz): break\n}"},
+{"path": "22.swift", "source": "switch foo {\ncase .bar(.baz(_)): break\n}", "findings": ["2:15 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "switch foo {\ncase .bar(.baz): break\n}"},
+{"path": "23.swift", "source": "func example(foo: Foo) {\n    switch foo {\n    case .bar(_):\n        break\n    }\n}", "findings": ["3:14 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "func example(foo: Foo) {\n    switch foo {\n    case .bar:\n        break\n    }\n}"},
+{"path": "24.swift", "source": "if case .bar(_) = foo {\n}", "findings": ["1:13 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "if case .bar = foo {\n}"},
+{"path": "25.swift", "source": "guard case .bar(_) = foo else {\n}", "findings": ["1:16 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "guard case .bar = foo else {\n}"},
+{"path": "26.swift", "source": "if case .bar() = foo {\n}", "findings": ["1:13 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "if case .bar = foo {\n}"},
+{"path": "27.swift", "source": "guard case .bar() = foo else {\n}", "findings": ["1:16 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "guard case .bar = foo else {\n}"},
+{"path": "28.swift", "source": "if case .appStore(_) = self.appInstaller, !UIDevice.isSimulator() {\n    viewController.present(self, animated: false)\n} else {\n    UIApplication.shared.open(self.appInstaller.url)\n}", "findings": ["1:18 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "if case .appStore = self.appInstaller, !UIDevice.isSimulator() {\n    viewController.present(self, animated: false)\n} else {\n    UIApplication.shared.open(self.appInstaller.url)\n}"},
+{"path": "29.swift", "source": "let updatedUserNotificationSettings = deepLink.filter { nav in\n    guard case .settings(.notifications(_, _)) = nav else { return false }\n    return true\n}", "findings": ["2:40 warning: Arguments can be omitted when matching enums with associated values if they are not used"], "fixed": "let updatedUserNotificationSettings = deepLink.filter { nav in\n    guard case .settings(.notifications) = nav else { return false }\n    return true\n}"}
+]}
+]

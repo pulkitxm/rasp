@@ -1,0 +1,23 @@
+[
+{"config": "only_rules:\n  - shorthand_operator\n", "examples": [
+{"path": "1.swift", "source": "foo -= 1", "findings": []},
+{"path": "2.swift", "source": "foo += variable", "findings": []},
+{"path": "3.swift", "source": "foo *= bar.method()", "findings": []},
+{"path": "4.swift", "source": "self.foo = foo / 1", "findings": []},
+{"path": "5.swift", "source": "foo = self.foo + 1", "findings": []},
+{"path": "6.swift", "source": "page = ceilf(currentOffset * pageWidth)", "findings": []},
+{"path": "7.swift", "source": "foo = aMethod(foo / bar)", "findings": []},
+{"path": "8.swift", "source": "foo = aMethod(bar + foo)", "findings": []},
+{"path": "9.swift", "source": "public func -= (lhs: inout Foo, rhs: Int) {\n    lhs = lhs - rhs\n}", "findings": []},
+{"path": "10.swift", "source": "var helloWorld = \"world!\"\n helloWorld = \"Hello, \" + helloWorld", "findings": []},
+{"path": "11.swift", "source": "angle = someCheck ? angle : -angle", "findings": []},
+{"path": "12.swift", "source": "seconds = seconds * 60 + value", "findings": []},
+{"path": "13.swift", "source": "foo = foo * 1", "findings": ["1:1 error: Prefer shorthand operators (+=, -=, *=, /=) over doing the operation and assigning"]},
+{"path": "14.swift", "source": "foo = foo / aVariable", "findings": ["1:1 error: Prefer shorthand operators (+=, -=, *=, /=) over doing the operation and assigning"]},
+{"path": "15.swift", "source": "foo = foo - bar.method()", "findings": ["1:1 error: Prefer shorthand operators (+=, -=, *=, /=) over doing the operation and assigning"]},
+{"path": "16.swift", "source": "foo.aProperty = foo.aProperty - 1", "findings": ["1:1 error: Prefer shorthand operators (+=, -=, *=, /=) over doing the operation and assigning"]},
+{"path": "17.swift", "source": "self.aProperty = self.aProperty * 1", "findings": ["1:1 error: Prefer shorthand operators (+=, -=, *=, /=) over doing the operation and assigning"]},
+{"path": "18.swift", "source": "n = n + i / outputLength", "findings": ["1:1 error: Prefer shorthand operators (+=, -=, *=, /=) over doing the operation and assigning"]},
+{"path": "19.swift", "source": "n = n - i / outputLength", "findings": ["1:1 error: Prefer shorthand operators (+=, -=, *=, /=) over doing the operation and assigning"]}
+]}
+]

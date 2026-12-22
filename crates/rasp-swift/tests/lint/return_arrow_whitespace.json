@@ -1,0 +1,25 @@
+[
+{"config": "only_rules:\n  - return_arrow_whitespace\n", "examples": [
+{"path": "1.swift", "source": "func abc() -> Int {}", "findings": []},
+{"path": "2.swift", "source": "func abc() -> [Int] {}", "findings": []},
+{"path": "3.swift", "source": "func abc() -> (Int, Int) {}", "findings": []},
+{"path": "4.swift", "source": "var abc = {(param: Int) -> Void in }", "findings": []},
+{"path": "5.swift", "source": "func abc() ->\n    Int {}", "findings": []},
+{"path": "6.swift", "source": "func abc()\n    -> Int {}", "findings": []},
+{"path": "8.swift", "source": "typealias SuccessBlock = ((Data) -> Void)", "findings": []},
+{"path": "9.swift", "source": "func abc()->Int {}", "findings": ["1:11 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc() -> Int {}"},
+{"path": "10.swift", "source": "func abc()->[Int] {}", "findings": ["1:11 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc() -> [Int] {}"},
+{"path": "11.swift", "source": "func abc()->(Int, Int) {}", "findings": ["1:11 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc() -> (Int, Int) {}"},
+{"path": "12.swift", "source": "func abc()-> Int {}", "findings": ["1:11 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc() -> Int {}"},
+{"path": "13.swift", "source": "func abc()->   Int {}", "findings": ["1:11 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc() -> Int {}"},
+{"path": "14.swift", "source": "func abc() ->Int {}", "findings": ["1:11 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc() -> Int {}"},
+{"path": "15.swift", "source": "func abc()  ->  Int {}", "findings": ["1:11 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc() -> Int {}"},
+{"path": "16.swift", "source": "var abc = {(param: Int) ->Bool in }", "findings": ["1:24 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "var abc = {(param: Int) -> Bool in }"},
+{"path": "17.swift", "source": "var abc = {(param: Int)->Bool in }", "findings": ["1:24 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "var abc = {(param: Int) -> Bool in }"},
+{"path": "18.swift", "source": "typealias SuccessBlock = ((Data)->Void)", "findings": ["1:33 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "typealias SuccessBlock = ((Data) -> Void)"},
+{"path": "19.swift", "source": "func abc()\n  ->  Int {}", "findings": ["2:3 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc()\n  -> Int {}"},
+{"path": "20.swift", "source": "func abc()\n ->  Int {}", "findings": ["2:2 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc()\n -> Int {}"},
+{"path": "21.swift", "source": "func abc()  ->\n  Int {}", "findings": ["1:11 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc() ->\n  Int {}"},
+{"path": "22.swift", "source": "func abc()  ->\nInt {}", "findings": ["1:11 warning: Return arrow and return type should be separated by a single space or on a separate line"], "fixed": "func abc() ->\nInt {}"}
+]}
+]

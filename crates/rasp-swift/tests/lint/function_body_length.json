@@ -1,0 +1,14 @@
+[
+{"config": "only_rules:\n  - function_body_length\nfunction_body_length:\n  warning: 2\n", "examples": [
+{"path": "1.swift", "source": "//\n// warning: 2\n//\n\nfunc f() {}\n", "findings": []},
+{"path": "2.swift", "source": "//\n// warning: 2\n//\n\nfunc f() {\n    let x = 0\n}\n", "findings": []},
+{"path": "3.swift", "source": "//\n// warning: 2\n//\n\nfunc f() {\n    let x = 0\n    let y = 1\n}\n", "findings": []},
+{"path": "4.swift", "source": "//\n// warning: 2\n//\n\nfunc f() {\n    let x = 0\n    // comments\n    // will\n    // be\n    // ignored\n}\n", "findings": []},
+{"path": "5.swift", "source": "//\n// warning: 2\n//\n\n    func f() {\n        let x = 0\n        // empty lines will be ignored\n\n\n    }\n", "findings": []},
+{"path": "6.swift", "source": "//\n// warning: 2\n//\n\nfunc f() {\n    let x = 0\n    let y = 1\n    let z = 2\n}\n", "findings": ["5:1 warning: Function body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]},
+{"path": "7.swift", "source": "//\n// warning: 2\n//\n\nclass C {\n    deinit {\n        let x = 0\n        let y = 1\n        let z = 2\n    }\n}\n", "findings": ["6:5 warning: Deinitializer body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]},
+{"path": "8.swift", "source": "//\n// warning: 2\n//\n\nclass C {\n    init() {\n        let x = 0\n        let y = 1\n        let z = 2\n    }\n}\n", "findings": ["6:5 warning: Initializer body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]},
+{"path": "9.swift", "source": "//\n// warning: 2\n//\n\nclass C {\n    subscript() -> Int {\n        let x = 0\n        let y = 1\n        return x + y\n    }\n}\n", "findings": ["6:5 warning: Subscript body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]},
+{"path": "10.swift", "source": "//\n// warning: 2\n//\n\nstruct S {\n    subscript() -> Int {\n        get {\n            let x = 0\n            let y = 1\n            return x + y\n        }\n        set {\n            let x = 0\n            let y = 1\n            let z = 2\n        }\n        willSet {\n            let x = 0\n            let y = 1\n            let z = 2\n        }\n    }\n}\n", "findings": ["7:9 warning: Accessor body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines", "12:9 warning: Accessor body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines", "17:9 warning: Accessor body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]}
+]}
+]

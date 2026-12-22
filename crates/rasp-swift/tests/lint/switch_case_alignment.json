@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - switch_case_alignment\n", "examples": [
+{"path": "4.swift", "source": "func f() -> Int {\n    return switch i {\n    case 1: 1\n    default: 2\n    }\n}", "findings": []},
+{"path": "7.swift", "source": "switch someBool {\n    case true:\n        print(\"red\")\n    case false:\n        print(\"blue\")\n}", "findings": ["2:5 warning: Case statements should vertically aligned with their closing brace", "4:5 warning: Case statements should vertically aligned with their closing brace"]},
+{"path": "10.swift", "source": "let a = switch i {\n    case 1: 1\n    default: 2\n}", "findings": ["2:5 warning: Case statements should vertically aligned with their closing brace", "3:5 warning: Case statements should vertically aligned with their closing brace"]},
+{"path": "13.swift", "source": "let a = switch i {\ncase 1: 1\n    default: 2\n}", "findings": ["3:5 warning: Case statements should vertically aligned with their closing brace"]},
+{"path": "14.swift", "source": "switch i { case .x: 1 default: 0 }", "findings": ["1:12 warning: Case statements should vertically aligned with their closing brace", "1:23 warning: Case statements should vertically aligned with their closing brace"]}
+]},
+{"config": "only_rules:\n  - switch_case_alignment\nswitch_case_alignment:\n  ignore_one_liners: true\n", "examples": [
+{"path": "5.swift", "source": "//\n// ignore_one_liners: true\n//\n\nswitch i { case .x: 1 default: 0 }\n", "findings": []},
+{"path": "15.swift", "source": "//\n// ignore_one_liners: true\n//\n\nswitch i {\ncase .x: 1 default: 0 }\n", "findings": ["6:1 warning: Case statements should vertically aligned with their closing brace", "6:12 warning: Case statements should vertically aligned with their closing brace"]},
+{"path": "16.swift", "source": "//\n// ignore_one_liners: true\n//\n\nswitch i { case .x: 1 default: 0\n}\n", "findings": ["5:12 warning: Case statements should vertically aligned with their closing brace", "5:23 warning: Case statements should vertically aligned with their closing brace"]},
+{"path": "17.swift", "source": "//\n// ignore_one_liners: true\n//\n\nswitch i\n{ case .x: 1 default: 0 }\n", "findings": ["6:3 warning: Case statements should vertically aligned with their closing brace", "6:14 warning: Case statements should vertically aligned with their closing brace"]},
+{"path": "18.swift", "source": "//\n// ignore_one_liners: true\n//\n\nlet a = switch i {\ncase .x: 1 default: 0\n}\n", "findings": ["6:12 warning: Case statements should vertically aligned with their closing brace"]},
+{"path": "19.swift", "source": "//\n// ignore_one_liners: true\n//\n\nlet a = switch i {\ncase .x: 1 default: 0 }\n", "findings": ["6:1 warning: Case statements should vertically aligned with their closing brace", "6:12 warning: Case statements should vertically aligned with their closing brace"]}
+]}
+]

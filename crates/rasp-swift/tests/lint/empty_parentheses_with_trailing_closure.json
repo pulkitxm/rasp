@@ -1,0 +1,15 @@
+[
+{"config": "only_rules:\n  - empty_parentheses_with_trailing_closure\n", "examples": [
+{"path": "1.swift", "source": "[1, 2].map { $0 + 1 }", "findings": []},
+{"path": "2.swift", "source": "[1, 2].map({ $0 + 1 })", "findings": []},
+{"path": "3.swift", "source": "[1, 2].reduce(0) { $0 + $1 }", "findings": []},
+{"path": "4.swift", "source": "[1, 2].map { number in\n number + 1 \n}", "findings": []},
+{"path": "5.swift", "source": "let isEmpty = [1, 2].isEmpty()", "findings": []},
+{"path": "6.swift", "source": "UIView.animateWithDuration(0.3, animations: {\n   self.disableInteractionRightView.alpha = 0\n}, completion: { _ in\n   ()\n})", "findings": []},
+{"path": "7.swift", "source": "[1, 2].map() { $0 + 1 }", "findings": ["1:11 warning: When using trailing closures, empty parentheses should be avoided after the method call"], "fixed": "[1, 2].map { $0 + 1 }"},
+{"path": "8.swift", "source": "[1, 2].map( ) { $0 + 1 }", "findings": ["1:11 warning: When using trailing closures, empty parentheses should be avoided after the method call"], "fixed": "[1, 2].map { $0 + 1 }"},
+{"path": "9.swift", "source": "[1, 2].map() { number in\n number + 1 \n}", "findings": ["1:11 warning: When using trailing closures, empty parentheses should be avoided after the method call"], "fixed": "[1, 2].map { number in\n number + 1 \n}"},
+{"path": "10.swift", "source": "[1, 2].map(  ) { number in\n number + 1 \n}", "findings": ["1:11 warning: When using trailing closures, empty parentheses should be avoided after the method call"], "fixed": "[1, 2].map { number in\n number + 1 \n}"},
+{"path": "11.swift", "source": "func foo() -> [Int] {\n    return [1, 2].map() { $0 + 1 }\n}", "findings": ["2:22 warning: When using trailing closures, empty parentheses should be avoided after the method call"], "fixed": "func foo() -> [Int] {\n    return [1, 2].map { $0 + 1 }\n}"}
+]}
+]

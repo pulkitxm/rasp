@@ -1,0 +1,20 @@
+[
+{"config": "only_rules:\n  - valid_ibinspectable\n", "examples": [
+{"path": "1.swift", "source": "class Foo {\n  @IBInspectable private var x: Int\n}", "findings": []},
+{"path": "2.swift", "source": "class Foo {\n  @IBInspectable private var x: String?\n}", "findings": []},
+{"path": "3.swift", "source": "class Foo {\n  @IBInspectable private var x: String!\n}", "findings": []},
+{"path": "4.swift", "source": "class Foo {\n  @IBInspectable private var count: Int = 0\n}", "findings": []},
+{"path": "5.swift", "source": "class Foo {\n  private var notInspectable = 0\n}", "findings": []},
+{"path": "6.swift", "source": "class Foo {\n  private let notInspectable: Int\n}", "findings": []},
+{"path": "7.swift", "source": "class Foo {\n  private let notInspectable: UInt8\n}", "findings": []},
+{"path": "8.swift", "source": "extension Foo {\n    @IBInspectable var color: UIColor {\n        set {\n            self.bar.textColor = newValue\n        }\n\n        get {\n            return self.bar.textColor\n        }\n    }\n}", "findings": []},
+{"path": "9.swift", "source": "class Foo {\n    @IBInspectable var borderColor: UIColor? = nil {\n        didSet {\n            updateAppearance()\n        }\n    }\n}", "findings": []},
+{"path": "10.swift", "source": "class Foo {\n  @IBInspectable private let count: Int\n}", "findings": ["2:26 warning: @IBInspectable should be applied to variables only, have its type explicit and be of a supported type"]},
+{"path": "11.swift", "source": "class Foo {\n  @IBInspectable private var insets: UIEdgeInsets\n}", "findings": ["2:26 warning: @IBInspectable should be applied to variables only, have its type explicit and be of a supported type"]},
+{"path": "12.swift", "source": "class Foo {\n  @IBInspectable private var count = 0\n}", "findings": ["2:26 warning: @IBInspectable should be applied to variables only, have its type explicit and be of a supported type"]},
+{"path": "13.swift", "source": "class Foo {\n  @IBInspectable private var count: Int?\n}", "findings": ["2:26 warning: @IBInspectable should be applied to variables only, have its type explicit and be of a supported type"]},
+{"path": "14.swift", "source": "class Foo {\n  @IBInspectable private var count: Int!\n}", "findings": ["2:26 warning: @IBInspectable should be applied to variables only, have its type explicit and be of a supported type"]},
+{"path": "15.swift", "source": "class Foo {\n  @IBInspectable private var count: Optional<Int>\n}", "findings": ["2:26 warning: @IBInspectable should be applied to variables only, have its type explicit and be of a supported type"]},
+{"path": "16.swift", "source": "class Foo {\n  @IBInspectable private var x: Optional<String>\n}", "findings": ["2:26 warning: @IBInspectable should be applied to variables only, have its type explicit and be of a supported type"]}
+]}
+]
