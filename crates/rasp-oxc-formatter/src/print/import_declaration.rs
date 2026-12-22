@@ -4,10 +4,13 @@ use oxc_span::GetSpan;
 
 use crate::{
     Format, FormatTrailingCommas, JsLabels,
-    ast_nodes::{AstNode, AstNodeKind},
+    ast_nodes::{AstNode, AstNodeKind, AstNodes},
     format_args,
     formatter::{
-        JsFormatter, prelude::*, separated::FormatSeparatedIter, trivia::FormatLeadingComments,
+        JsFormatter,
+        prelude::*,
+        separated::FormatSeparatedIter,
+        trivia::{FormatLeadingComments, FormatTrailingComments, format_trailing_comments},
     },
     print::semicolon::{FormatContentWithSemicolon, OptionalSemicolon},
     utils::{
@@ -117,12 +120,24 @@ impl<'a> Format<'a, JsFormatContext<'a>>
 {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let mut specifiers_iter = self.iter().peekable();
+        let AstNodes::ImportDeclaration(declaration) = self.parent() else { return };
 
         while let Some(specifier) = specifiers_iter.peek() {
             match specifier.as_ref() {
                 ImportDeclarationSpecifier::ImportDefaultSpecifier(_)
                 | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => {
-                    write!(f, [specifiers_iter.next().unwrap()]);
+                    let specifier = specifiers_iter.next().unwrap();
+                    write!(f, specifier);
+                    if specifiers_iter.peek().is_none() {
+                        write!(
+                            f,
+                            format_trailing_comments(
+                                declaration.span,
+                                specifier.span(),
+                                declaration.source.span.start
+                            )
+                        );
+                    }
                 }
                 ImportDeclarationSpecifier::ImportSpecifier(_) => {
                     break;
@@ -145,7 +160,13 @@ impl<'a> Format<'a, JsFormatContext<'a>>
                 specifiers_iter.peek().map(AsRef::as_ref),
                 Some(ImportDeclarationSpecifier::ImportSpecifier(_))
             )
-            && f.comments().comments_before_character(self.parent().span().start, b'}').is_empty()
+            && f.comments().comments_before_character(declaration.span.start, b'}').is_empty()
+            && f.comments()
+                .comments_behind_last_specifier(
+                    declaration.span.start,
+                    declaration.source.span.start,
+                )
+                .is_empty()
         {
             write!(
                 f,
@@ -201,6 +222,19 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ImportSpecifier<'a>> {
             write!(f, [self.local()]);
         } else {
             write!(f, [self.imported(), space(), "as", space(), self.local()]);
+        }
+        if let AstNodes::ImportDeclaration(declaration) = self.parent()
+            && declaration
+                .specifiers
+                .as_ref()
+                .and_then(|specifiers| specifiers.last())
+                .is_some_and(|last| last.span() == self.span)
+        {
+            let comments = f
+                .context()
+                .comments()
+                .comments_behind_last_specifier(self.span.end, declaration.source.span.start);
+            write!(f, FormatTrailingComments::Comments(comments));
         }
     }
 }

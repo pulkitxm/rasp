@@ -506,6 +506,31 @@ impl<'a> Comments<'a> {
         &comments[..trailing_count]
     }
 
+    /// The comments between the last specifier of an import or export and the module source that trail the specifier:
+    /// all up to the last one that ends its line or has a token behind it (Prettier's `handleImportSpecifierComments`).
+    pub(crate) fn comments_behind_last_specifier(
+        &self,
+        specifier_end: u32,
+        source_start: u32,
+    ) -> &'a [Comment] {
+        let comments = self.comments_before(source_start);
+        let comments =
+            &comments[comments.partition_point(|comment| comment.span.start < specifier_end)..];
+        let mut gap_end = source_start;
+        for (index, comment) in comments.iter().enumerate().rev() {
+            if comment.followed_by_newline()
+                || !comment.preceded_by_newline()
+                    && !self
+                        .source_text
+                        .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace())
+            {
+                return &comments[..=index];
+            }
+            gap_end = comment.span.start;
+        }
+        &[]
+    }
+
     /// The pending comments that end their line inside the property at `span`, but outside its key and value.
     /// They lead the property (Prettier's `handlePropertyComments`):
     /// ```js
