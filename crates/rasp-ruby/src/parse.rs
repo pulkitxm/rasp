@@ -90,9 +90,13 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         .iter()
         .map(|c| {
             let (begin, end) = convert.span(&c.location);
-            let newline =
-                c.kind == CommentType::Inline && src.char_before(end as usize) == Some('\n');
-            (begin, end - u32::from(newline))
+            let is_inline = c.kind == CommentType::Inline;
+            match src.char_before(end as usize) {
+                Some('\n') if is_inline => (begin, end - 1),
+                Some('\n') => (begin, end),
+                _ if is_inline || version >= 33 => (begin, end),
+                _ => (begin, end + 2),
+            }
         })
         .collect::<Vec<_>>();
     let raw = result
@@ -107,6 +111,10 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
             }
         })
         .collect::<Vec<_>>();
+    if version < 33 && error.is_none() {
+        error = label_in_ternary(&raw, version);
+        root = root.filter(|_| error.is_none());
+    }
     let tokens = tokens::normalize(src, &raw, &comments, version);
     let ambiguous = result
         .diagnostics
@@ -138,6 +146,43 @@ fn is_ambiguous_prefix(message: &DiagnosticMessage) -> bool {
             | DiagnosticMessage::DStarInterpretedAsArgPrefix { .. }
             | DiagnosticMessage::AmpersandInterpretedAsArgPrefix { .. }
     )
+}
+
+fn label_in_ternary(tokens: &[Token], version: u16) -> Option<(usize, String)> {
+    tokens.iter().enumerate().find_map(|(index, colon)| {
+        let last = index.checked_sub(1)?;
+        let word = tokens[last];
+        if colon.kind != "tCOLON" || word.end != colon.begin {
+            return None;
+        }
+        let first = if word.kind == "tSTRING_END" && version >= 22 {
+            tokens[..last]
+                .iter()
+                .rposition(|token| token.kind == "tSTRING_BEG")?
+        } else if matches!(word.kind, "tIDENTIFIER" | "tCONSTANT" | "tFID")
+            || word.kind.starts_with('k')
+        {
+            last
+        } else {
+            return None;
+        };
+        matches!(
+            tokens[first.checked_sub(1)?].kind,
+            "tEQL"
+                | "tOP_ASGN"
+                | "tBANG"
+                | "tUMINUS"
+                | "tUPLUS"
+                | "tTILDE"
+                | "tDOT2"
+                | "tDOT3"
+                | "tBDOT2"
+                | "tBDOT3"
+                | "tCOLON"
+                | "tCOLON3"
+        )
+        .then(|| (word.begin as usize, "unexpected token tLABEL".to_owned()))
+    })
 }
 
 impl Convert<'_> {
