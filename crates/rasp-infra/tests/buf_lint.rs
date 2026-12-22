@@ -1,0 +1,245 @@
+use std::error::Error;
+use std::fmt::Write as _;
+use std::path::Path;
+
+use rasp_infra::buf::{COMPILE, Disk, Memory, Report, inputs, lint};
+
+fn sections(text: &str) -> Vec<(String, String)> {
+    let mut output: Vec<(String, String)> = Vec::new();
+    for line in text.split_inclusive('\n') {
+        let name = line
+            .trim_end()
+            .strip_prefix("-- ")
+            .and_then(|line| line.strip_suffix(" --"));
+        if let Some(name) = name {
+            output.push((name.to_owned(), String::new()));
+        } else if let Some((_, content)) = output.last_mut() {
+            content.push_str(line);
+        }
+    }
+    output
+}
+
+fn show(report: &Report) -> String {
+    let mut output = String::new();
+    for finding in &report.findings {
+        let range = &finding.range;
+        _ = writeln!(
+            output,
+            "{}:{}:{}-{}:{}: {}: {}",
+            finding.path,
+            range.start_line,
+            range.start_column,
+            range.end_line,
+            range.end_column,
+            finding.rule,
+            finding.message
+        );
+    }
+    output
+}
+
+type Outcome = Result<(), Box<dyn Error>>;
+
+fn compare(name: &str, text: &str) -> Outcome {
+    let mut files = sections(text);
+    let (last, expected) = files.pop().ok_or("no sections")?;
+    assert_eq!(last, "want");
+    let memory: Memory = files.iter().cloned().collect();
+    let report = lint(&memory, ".")?;
+    assert_eq!(show(&report), expected, "{name}");
+
+    let root = std::env::temp_dir().join(format!("rasp-buf-lint-{}-{name}", std::process::id()));
+    for (path, content) in &files {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().ok_or("no parent")?)?;
+        std::fs::write(path, content)?;
+    }
+    let on_disk = lint(&Disk::new(&root), ".");
+    std::fs::remove_dir_all(&root)?;
+    assert_eq!(on_disk?, report, "{name}");
+    Ok(())
+}
+
+macro_rules! official {
+    ($($name:ident)+) => {
+        $(#[test]
+        fn $name() -> Outcome {
+            compare(
+                stringify!($name),
+                include_str!(concat!("buf_lint/", stringify!($name), ".txt")),
+            )
+        })+
+    };
+}
+
+official! {
+    all_rules_v2
+    beta_config
+    default_rules
+    does_not_compile
+    editions
+    ignores_v1
+    protovalidate
+    syntax_error
+    workspace_v1
+    workspace_v2
+}
+
+fn memory(files: &[(&str, &str)]) -> Memory {
+    files.iter().copied().collect()
+}
+
+fn notices(report: &Report) -> Vec<(&str, &str)> {
+    let notices = report.notices.iter();
+    notices
+        .map(|notice| (notice.path.as_str(), notice.message.as_str()))
+        .collect()
+}
+
+const USES_REMOTE: &str = "syntax = \"proto3\";\npackage a.v1;\nimport \"google/api/http.proto\";\nmessage M {\n  google.api.Http http = 1;\n  string badName = 2 [(google.api.behavior) = REQUIRED];\n}\n";
+
+#[test]
+fn never_reports_from_a_dependency_that_is_not_here() {
+    let files = memory(&[
+        (
+            "buf.yaml",
+            "version: v2\ndeps:\n  - buf.build/googleapis/googleapis\n",
+        ),
+        ("a/v1/a.proto", USES_REMOTE),
+    ]);
+    let report = lint(&files, ".").unwrap();
+    assert_eq!(
+        show(&report),
+        "a/v1/a.proto:6:10-6:17: FIELD_LOWER_SNAKE_CASE: Field name \"badName\" should be lower_snake_case, such as \"bad_name\".\n"
+    );
+    assert_eq!(
+        notices(&report),
+        [(
+            "buf.yaml",
+            "These dependencies are not downloaded, so names that come from them are not checked: buf.build/googleapis/googleapis."
+        )]
+    );
+}
+
+#[test]
+fn reports_a_missing_import_without_dependencies() {
+    let report = lint(&memory(&[("a/v1/a.proto", USES_REMOTE)]), ".").unwrap();
+    assert!(
+        report
+            .findings
+            .iter()
+            .all(|finding| finding.rule == COMPILE)
+    );
+    assert_eq!(report.findings.len(), 3);
+    assert_eq!(notices(&report), []);
+}
+
+#[test]
+fn says_that_plugins_and_policies_are_not_run() {
+    let files = memory(&[
+        (
+            "buf.yaml",
+            "version: v2\nplugins:\n  - plugin: buf-plugin-x\npolicies:\n  - policy: p.yaml\n",
+        ),
+        ("a/v1/a.proto", "syntax = \"proto3\";\npackage a.v1;\n"),
+    ]);
+    let report = lint(&files, ".").unwrap();
+    assert_eq!(show(&report), "");
+    assert_eq!(
+        notices(&report),
+        [
+            ("buf.yaml", "The check plugins of this file are not run."),
+            ("buf.yaml", "The policies of this file are not checked."),
+        ]
+    );
+}
+
+#[test]
+fn says_that_cel_is_not_checked() {
+    let validate = sections(include_str!("buf_lint/protovalidate.txt"))
+        .into_iter()
+        .find(|(name, _)| name.ends_with("validate.proto"))
+        .unwrap()
+        .1;
+    let source = "syntax = \"proto3\";\npackage a.v1;\nimport \"buf/validate/validate.proto\";\nmessage M {\n  string a = 1 [(buf.validate.field).cel = {id: \"a\", expression: \"this ==\"}];\n}\n";
+    let files = memory(&[
+        (
+            "buf.yaml",
+            "version: v2\nmodules:\n  - path: m\n  - path: deps\n    lint:\n      ignore: [deps]\n",
+        ),
+        ("m/a/v1/a.proto", source),
+        ("deps/buf/validate/validate.proto", &validate),
+    ]);
+    let report = lint(&files, ".").unwrap();
+    assert_eq!(show(&report), "");
+    assert_eq!(
+        notices(&report),
+        [(
+            "m/a/v1/a.proto",
+            "The CEL expressions and example values of the protovalidate rules in this file were not checked."
+        )]
+    );
+}
+
+#[test]
+fn rejects_a_wrong_configuration() {
+    let proto = ("a.proto", "syntax = \"proto3\";\n");
+    let failure = |config| lint(&memory(&[("buf.yaml", config), proto]), ".").unwrap_err();
+    assert_eq!(
+        failure("version: v2\nlint:\n  use: [NOPE]\n"),
+        "\"NOPE\" is not a known rule or category ID"
+    );
+    assert_eq!(failure("# nothing\n"), "decode buf.yaml: EOF");
+    assert_eq!(
+        failure("lint: {}\n"),
+        "decode buf.yaml: \"version\" is not set. Please add \"version: v2\""
+    );
+    assert!(failure("version: v2\nlint: [").starts_with("decode buf.yaml: yaml: "));
+}
+
+#[test]
+fn finds_every_configured_directory() {
+    let files = memory(&[
+        ("one/buf.yaml", "version: v1\n"),
+        ("one/a.proto", ""),
+        ("two/buf.work.yaml", "version: v1\ndirectories: [x]\n"),
+        ("two/x/buf.yaml", "version: v1\n"),
+        ("two/x/b.proto", ""),
+    ]);
+    assert_eq!(inputs(&files).unwrap(), ["one", "two"]);
+}
+
+#[test]
+fn survives_damaged_files() {
+    let proto = sections(include_str!("buf_lint/all_rules_v2.txt"))
+        .into_iter()
+        .find(|(name, _)| name == "pay/v1/pay.proto")
+        .unwrap()
+        .1;
+    for end in (0..proto.len())
+        .step_by(11)
+        .filter(|end| proto.is_char_boundary(*end))
+    {
+        let (start, rest) = proto.split_at(end);
+        for text in [start, rest] {
+            let report = lint(&memory(&[("pay.proto", text)]), ".").unwrap();
+            assert_eq!(report.files, 1);
+        }
+    }
+    let deep = format!(
+        "syntax = \"proto3\";\noption x = {}1{};\n",
+        "[".repeat(50_000),
+        "]".repeat(50_000)
+    );
+    let nested = format!("{}{}", "message A {".repeat(20_000), "}".repeat(20_000));
+    for text in [deep, nested, "\0\u{feff}".to_owned()] {
+        lint(&memory(&[("a.proto", &text)]), ".").unwrap();
+    }
+}
+
+#[test]
+fn stays_inside_the_root() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/buf_lint");
+    assert!(lint(&Disk::new(root), "..").is_err());
+}

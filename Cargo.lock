@@ -4524,8 +4524,10 @@ version = "0.1.5"
 dependencies = [
  "regex",
  "serde_json",
+ "serde_yaml_ng",
  "unicode-ident",
  "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]

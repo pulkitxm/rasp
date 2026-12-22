@@ -1,0 +1,11 @@
+-- a.proto --
+syntax = "proto3";
+message M {
+  int32 a = ;
+  string = 2
+}
+-- want --
+a.proto:3:3-3:14: COMPILE: missing message field tag in declaration
+a.proto:3:13-3:14: COMPILE: unexpected `;` in definition
+a.proto:4:3-4:13: COMPILE: missing name in message field
+a.proto:5:1-5:2: COMPILE: unexpected `}` after definition

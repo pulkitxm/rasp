@@ -1,5 +1,6 @@
 use std::fmt;
 
+pub mod buf;
 pub mod hcl;
 pub mod proto;
 pub mod text;
