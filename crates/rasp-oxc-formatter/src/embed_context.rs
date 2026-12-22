@@ -190,6 +190,8 @@ pub struct JsEmbeddedIn {
     /// (`~`, which the host's code never holds, tells it from a `|` the code holds as written):
     /// it prints as the host writes it, the left side in no parens of its precedence (`a && b | p`), see `print/embedded/host_pipe.rs`.
     pub pipes: bool,
+    /// The lines after the first of a broken `a || b` that is all of the code are indented; else they align with it.
+    pub indents_operators: bool,
     /// The host lays out the markup around the code as HTML, not as JSX (Astro's `html` / `none`, as `prettier-plugin-astro` prints them):
     /// a hole of its markup (`format_to_ir`'s `preformatted`) hugs the code around it, in no parens when it breaks (`=> <li>…</li>`, `&& <b>…</b>`), as HTML has none.
     pub markup_as_html: bool,

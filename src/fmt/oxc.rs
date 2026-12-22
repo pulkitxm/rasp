@@ -627,12 +627,14 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
             host_suffix: part.suffix_len(),
             ..expression(ExpressionLayout::Hug { literals: true })
         },
-        JsInAngularTemplate::AttributePiece { tailwind_classes } => ExpressionRoot {
+        JsInAngularTemplate::AttributePiece {
+            tailwind_classes, ..
+        } => ExpressionRoot {
             tailwind_classes,
             ..expression(ExpressionLayout::Bare)
         },
         JsInAngularTemplate::Statement => expression(ExpressionLayout::AngularStatement),
-        JsInAngularTemplate::BlockPiece => expression(ExpressionLayout::Bare),
+        JsInAngularTemplate::BlockPiece { .. } => expression(ExpressionLayout::Bare),
     };
     (
         JsRoot::Expression(root),
@@ -641,6 +643,7 @@ fn angular_root(part: JsInAngularTemplate) -> (JsRoot, JsEmbeddedIn) {
             inlines_code: false,
             template_expressions_only: true,
             pipes: true,
+            indents_operators: part.indents_operators(),
             ..JsEmbeddedIn::default()
         },
     )

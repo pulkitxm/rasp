@@ -171,6 +171,10 @@ impl<'ast> JsFormatContext<'ast> {
         self.embedding.embedded_in.pipes
     }
 
+    pub(crate) fn indents_operators(&self) -> bool {
+        self.embedding.embedded_in.indents_operators
+    }
+
     pub(crate) fn set_host_text(&mut self, host_text: HostText<'ast>) {
         self.embedding.host_text = Some(host_text);
     }
