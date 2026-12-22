@@ -1,6 +1,6 @@
 # Shell parity
 
-Date: 2026-12-22. Formatter: matches, not wired in. Linter: 8 of about 310 codes in, 6 of them without a difference.
+Date: 2026-12-22. Formatter: matches, not wired in. Linter: 169 of 281 codes match on every file, not wired in.
 
 Official tools: shfmt 3.15.0, shellcheck 0.12.0.
 
@@ -60,24 +60,45 @@ shellcheck is GPL-3.0, so its source, tests and message texts are not read. The 
 
 The official binary runs on each of the 14,203 files with `--norc`. It reports 211,131 findings with 318 different codes in 10,724 files. A finding counts as the same when code, line and column are the same.
 
-| Code   | Official |    Same | Missing | Extra | About                         |
-| ------ | -------: | ------: | ------: | ----: | ----------------------------- |
-| SC2086 |  129,341 | 129,322 |      19 |    30 | Expansion without quotes      |
-| SC2034 |   11,654 |  11,654 |       0 |     0 | Variable that is never read   |
-| SC2154 |    4,438 |   4,438 |       0 |     0 | Variable that is never set    |
-| SC2329 |    3,553 |   3,553 |       0 |     0 | Function that nothing calls   |
-| SC2148 |      554 |     554 |       0 |    25 | No shell named                |
-| SC2317 |      446 |     446 |       0 |     0 | Command that never runs       |
-| SC2153 |      147 |     147 |       0 |     0 | Name close to one that is set |
-| SC1071 |       22 |      22 |       0 |     0 | Shell that is not supported   |
+| Result                    |   Codes |
+| ------------------------- | ------: |
+| Same on every file        | 169 |
+| Some findings differ      | 4 |
+| Not written yet           | 108 |
 
-About 270 more codes are being written on local branches and are not counted here.
+Findings of the official tool: 206,817. Same: 196,084 (94.8 %). Extra: 35. Files with the same findings: 7,395 of 14,070.
+
+The codes that differ, and the largest ones:
+
+| Code | Official | Same | Missing | Extra |
+| --- | ---: | ---: | ---: | ---: |
+| SC2086 | 129,341 | 129,322 | 19 | 30 |
+| SC3037 | 289 | 287 | 2 | 0 |
+| SC2320 | 68 | 68 | 0 | 1 |
+| SC2171 | 2 | 2 | 0 | 4 |
+| SC2034 | 11,654 | 11,654 | 0 | 0 |
+| SC2016 | 9,361 | 9,361 | 0 | 0 |
+| SC2006 | 6,369 | 6,369 | 0 | 0 |
+| SC2154 | 4,438 | 4,438 | 0 | 0 |
+| SC2046 | 4,101 | 4,101 | 0 | 0 |
+| SC2329 | 3,553 | 3,553 | 0 | 0 |
+| SC2155 | 2,362 | 2,362 | 0 | 0 |
+| SC2003 | 2,186 | 2,186 | 0 | 0 |
+| SC3043 | 1,814 | 1,814 | 0 | 0 |
+| SC2004 | 1,764 | 1,764 | 0 | 0 |
+| SC2181 | 1,478 | 1,478 | 0 | 0 |
+| SC2268 | 1,361 | 1,361 | 0 | 0 |
+| SC2162 | 972 | 972 | 0 | 0 |
+| SC2164 | 925 | 925 | 0 | 0 |
+| SC2166 | 836 | 836 | 0 | 0 |
+
+Not written yet, with the number of findings: SC1091 (7,681), SC1083 (441), SC2128 (278), SC1007 (260), SC1090 (256), SC2284 (190), SC1017 (132), SC1003 (114), SC2063 (78), SC1087 (64), SC2026 (57), SC2235 (53), SC2043 (45), SC2103 (45), SC1001 (42), SC2178 (42), SC2102 (39), SC1010 (35), SC2060 (34), SC2234 (33), SC2221 (31), SC2097 (29), SC2098 (29), SC2251 (29), SC2327 (29), SC2328 (29), SC2283 (28), SC2220 (27), SC2222 (25), SC2185 (24), SC2294 (24), SC2261 (23), SC2093 (21), SC2217 (20), SC2088 (19), SC2165 (19), SC1078 (18), SC1079 (18), SC1128 (18), SC2197 (18), SC2167 (16), SC2000 (15), SC2062 (15), SC2100 (15), SC2125 (15), SC2061 (14), SC2179 (13), SC2184 (12), SC1112 (10), SC2066 (10), SC2288 (10), SC2210 (9), SC1113 (8), SC2095 (8), SC1035 (7), SC1127 (7), SC2065 (7), SC2291 (7), SC2023 (6), SC2161 (6), SC2186 (6), SC1075 (5), SC1115 (5), SC2157 (5), SC2213 (5), SC2215 (5), SC2216 (5), SC2226 (5), SC1119 (4), SC2032 (4), SC2033 (4), SC1039 (3), SC2041 (3), SC2107 (3), SC2275 (3), SC1110 (2), SC2106 (2), SC2141 (2), SC2214 (2), SC2229 (2), SC2281 (2), SC2323 (2), SC1011 (1), SC1012 (1), SC1037 (1), SC1040 (1), SC1080 (1), SC1101 (1), SC1104 (1), SC1114 (1), SC1118 (1), SC1143 (1), SC2022 (1), SC2067 (1), SC2082 (1), SC2109 (1), SC2123 (1), SC2146 (1), SC2156 (1), SC2211 (1), SC2224 (1), SC2233 (1), SC2256 (1), SC2259 (1), SC2267 (1), SC2287 (1), SC2321 (1), SC2322 (1).
 
 A flaw of the official tool found on the way: after `{ a; } # shellcheck disable=SC2086` (any compound command with such a comment on its last line) it stops reading and says nothing about the rest of the file.
 
-The counts leave out 133 files: 35 where the official binary needs more than 5 GB of memory or 40 seconds, mostly large `configure` scripts, and 98 it cannot read. rasp-shell cannot read 53 files yet.
+Of the 318 codes, 281 appear in the files that both tools can read. The counts leave out 133 files: 35 where the official binary needs more than 5 GB of memory or 40 seconds, mostly large `configure` scripts, and 98 it cannot read. rasp-shell cannot read 53 files yet.
 
-All files take 3.3 s with four threads.
+All files take 4.9 s with four threads.
 
 ## Safety
 
@@ -101,5 +122,5 @@ Not measured yet.
 ## Next
 
 1. Size.
-2. The other checks of shellcheck, most common codes first: SC2016, SC2006, SC1091, SC2046, SC2155.
+2. The codes that are not written yet, then the ones that differ.
 3. Wire both into rasp when every file matches.

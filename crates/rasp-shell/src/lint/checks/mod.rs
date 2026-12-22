@@ -1,7 +1,6 @@
 mod arguments;
 mod calls;
 mod commands;
-mod embedded;
 mod expand;
 mod expr;
 mod files;
@@ -43,7 +42,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     tests_words::run(lint);
     tests_status::run(lint);
     commands::run(lint);
-    embedded::run(lint);
     printed::run(lint);
     posix::run(lint);
     expand::run(lint);
