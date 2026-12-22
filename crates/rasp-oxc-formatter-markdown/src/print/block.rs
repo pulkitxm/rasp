@@ -149,6 +149,8 @@ pub fn double_gap(
     // Prettier prints it adjacent, where it becomes paragraph text (DIVERGENCES.md#lazy-html-block).
     let html_after_paragraph =
         matches!((previous, node), (Block::Paragraph(_), Block::HtmlBlock(h)) if h.kind != 7);
+    let list_in_python_paragraph = f.options().python_markdown
+        && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
     let liquid = matches!(previous, Block::Liquid(_)) || matches!(node, Block::Liquid(_));
     let directive_after_directive =
         matches!((previous, node), (Block::ContainerDirective(_), Block::ContainerDirective(_)));
@@ -166,6 +168,7 @@ pub fn double_gap(
         || (adjacent
             && (html_after_html
                 || html_after_paragraph
+                || list_in_python_paragraph
                 || liquid
                 || directive_after_directive
                 || remainder_after_definition())))
