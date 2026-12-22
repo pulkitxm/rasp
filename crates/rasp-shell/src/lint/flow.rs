@@ -3,22 +3,24 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::pages::Pages;
 use super::tree::{Id, Tree};
+use super::vars::leading_name;
 use super::words::{assign_name, compares, is_name, literal, param_name, unescape};
-use crate::ast::{ArithmExpr, Assign, Command, FuncDecl, Loop, Word, WordPart};
+use crate::ast::{ArithmExpr, Assign, Command, DeclClause, FuncDecl, Loop, Word, WordPart};
 use crate::lexer::is_number;
 use crate::token::Token;
 use crate::walk::Node;
 
-pub(super) const EMPTY: u8 = 1;
-pub(super) const CLEAN: u8 = 2;
-pub(super) const DIRTY: u8 = 4;
-const INTEGER: u8 = 8;
-const LOCAL: u8 = 16;
-const GLOBAL: u8 = 32;
-const PREFIX: u8 = 64;
-const NUMBER: u8 = 128;
-const PLACES: u8 = LOCAL | GLOBAL | PREFIX;
-const VALUE: u8 = EMPTY | CLEAN | DIRTY;
+pub(super) const EMPTY: u16 = 1;
+pub(super) const CLEAN: u16 = 2;
+pub(super) const DIRTY: u16 = 4;
+const INTEGER: u16 = 8;
+const LOCAL: u16 = 16;
+const GLOBAL: u16 = 32;
+const PREFIX: u16 = 64;
+const NUMBER: u16 = 128;
+const MAYBE_INTEGER: u16 = 256;
+const PLACES: u16 = LOCAL | GLOBAL | PREFIX;
+const VALUE: u16 = EMPTY | CLEAN | DIRTY;
 const MAX_STEPS: usize = 3_000_000;
 
 const ALWAYS_NUMERIC: usize = 5;
@@ -62,13 +64,13 @@ pub(super) const NUMERIC: &[&str] = &[
 struct State {
     live: bool,
     ended: bool,
-    vars: Pages<u8>,
-    locals: Pages<u8>,
+    vars: Pages<u16>,
+    locals: Pages<u16>,
     funcs: Pages<u32>,
 }
 
 impl State {
-    fn slot(&mut self, at: usize) -> &mut Pages<u8> {
+    fn slot(&mut self, at: usize) -> &mut Pages<u16> {
         if self.locals.get(at).is_some() {
             &mut self.locals
         } else {
@@ -79,15 +81,15 @@ impl State {
 
 #[derive(Clone, Default)]
 struct Needs {
-    scoped: BTreeMap<usize, u8>,
-    global: BTreeMap<usize, u8>,
+    scoped: BTreeMap<usize, u16>,
+    global: BTreeMap<usize, u16>,
     funcs: BTreeMap<usize, u32>,
 }
 
 struct Frame {
     func: u32,
     outer: State,
-    prefixed: BTreeMap<usize, u8>,
+    prefixed: BTreeMap<usize, u16>,
     needs: RefCell<Needs>,
     returned: Option<State>,
 }
@@ -99,18 +101,19 @@ struct Seen {
 }
 
 pub(super) struct Flow<'a> {
-    values: HashMap<Id, u8>,
-    dead_values: HashMap<Id, u8>,
+    values: HashMap<Id, u16>,
+    dead_values: HashMap<Id, u16>,
     reached: HashSet<Id>,
     skipped: HashSet<Id>,
     called: HashSet<Id>,
+    integers: HashSet<Id>,
     pub(super) names: HashMap<&'a str, usize>,
 }
 
 struct Engine<'t, 'a> {
     tree: &'t Tree<'a>,
     names: HashMap<&'a str, usize>,
-    initial: Vec<u8>,
+    initial: Vec<u16>,
     sets: Vec<Vec<Id>>,
     known_sets: HashMap<Vec<Id>, u32>,
     frames: Vec<Frame>,
@@ -121,7 +124,7 @@ struct Engine<'t, 'a> {
     flow: Flow<'a>,
 }
 
-const fn join(a: u8, b: u8) -> u8 {
+const fn join(a: u16, b: u16) -> u16 {
     let value = (a | b) & VALUE;
     let value = if value & DIRTY != 0 {
         DIRTY
@@ -130,10 +133,10 @@ const fn join(a: u8, b: u8) -> u8 {
     } else {
         value
     };
-    value | (a & b & INTEGER) | ((a | b) & NUMBER)
+    value | (a & b & INTEGER) | ((a | b) & (NUMBER | MAYBE_INTEGER))
 }
 
-const fn concat(a: u8, b: u8) -> u8 {
+const fn concat(a: u16, b: u16) -> u16 {
     let joined = join(a, b) & (VALUE | NUMBER);
     if is_count(a) && is_count(b) {
         joined
@@ -142,11 +145,11 @@ const fn concat(a: u8, b: u8) -> u8 {
     }
 }
 
-const fn is_count(value: u8) -> bool {
+const fn is_count(value: u16) -> bool {
     value & NUMBER != 0 || value & VALUE == EMPTY
 }
 
-fn text_value(text: &str) -> u8 {
+fn text_value(text: &str) -> u16 {
     if text.is_empty() {
         EMPTY
     } else if text.contains([' ', '\t', '\n', '*', '?', '[']) {
@@ -239,6 +242,7 @@ impl Flow<'_> {
             reached: HashSet::new(),
             skipped: HashSet::new(),
             called: HashSet::new(),
+            integers: HashSet::new(),
             names: HashMap::new(),
         }
     }
@@ -256,7 +260,7 @@ impl Flow<'_> {
         flow
     }
 
-    pub(super) fn value(&self, id: Id) -> u8 {
+    pub(super) fn value(&self, id: Id) -> u16 {
         let seen = self.values.get(&id).or_else(|| self.dead_values.get(&id));
         match seen {
             Some(value) if (value & PLACES).count_ones() < 2 => value & VALUE,
@@ -268,6 +272,10 @@ impl Flow<'_> {
         self.values
             .get(&id)
             .is_some_and(|value| value & NUMBER != 0)
+    }
+
+    pub(super) fn may_be_integer(&self, id: Id) -> bool {
+        self.integers.contains(&id)
     }
 
     pub(super) fn is_dead(&self, id: Id) -> bool {
@@ -340,7 +348,7 @@ impl<'a> Engine<'_, 'a> {
         let locals = into.locals.changed(&other.locals);
         let vars = into.vars.changed(&other.vars);
         let funcs = into.funcs.changed(&other.funcs);
-        let locals: Vec<(usize, u8)> = locals
+        let locals: Vec<(usize, u16)> = locals
             .into_iter()
             .map(|at| {
                 let (a, b) = (self.scoped(into, at), self.scoped(&other, at));
@@ -370,7 +378,7 @@ impl<'a> Engine<'_, 'a> {
         }
     }
 
-    fn look_scoped(&self, state: &State, at: usize) -> (u8, usize) {
+    fn look_scoped(&self, state: &State, at: usize) -> (u16, usize) {
         if !state.live {
             let value = if at < ALWAYS_NUMERIC { CLEAN } else { DIRTY };
             return (value | GLOBAL, self.frames.len());
@@ -390,7 +398,7 @@ impl<'a> Engine<'_, 'a> {
         (value | GLOBAL, level)
     }
 
-    fn look_global(&self, state: &State, at: usize) -> (u8, usize) {
+    fn look_global(&self, state: &State, at: usize) -> (u16, usize) {
         if let Some(value) = state.vars.get(at) {
             return (value, self.frames.len());
         }
@@ -420,7 +428,7 @@ impl<'a> Engine<'_, 'a> {
         }
     }
 
-    fn scoped(&self, state: &State, at: usize) -> u8 {
+    fn scoped(&self, state: &State, at: usize) -> u16 {
         let (value, level) = self.look_scoped(state, at);
         for frame in self.frames.iter().skip(level) {
             _ = frame.needs.borrow_mut().scoped.insert(at, value);
@@ -428,7 +436,7 @@ impl<'a> Engine<'_, 'a> {
         value
     }
 
-    fn global(&self, state: &State, at: usize) -> u8 {
+    fn global(&self, state: &State, at: usize) -> u16 {
         let (value, level) = self.look_global(state, at);
         for frame in self.frames.iter().skip(level) {
             _ = frame.needs.borrow_mut().global.insert(at, value);
@@ -459,13 +467,13 @@ impl<'a> Engine<'_, 'a> {
                 .all(|(at, set)| self.look_func(state, *at).0 == *set)
     }
 
-    fn get(&self, state: &State, name: &str) -> u8 {
+    fn get(&self, state: &State, name: &str) -> u16 {
         self.names
             .get(name)
             .map_or(DIRTY | GLOBAL, |at| self.scoped(state, *at))
     }
 
-    fn put(&self, state: &mut State, name: &str, value: u8) {
+    fn put(&self, state: &mut State, name: &str, value: u16) {
         let Some(at) = self.names.get(name).copied().filter(|_| state.live) else {
             return;
         };
@@ -479,7 +487,7 @@ impl<'a> Engine<'_, 'a> {
         } else {
             CLEAN | INTEGER | (value & NUMBER)
         };
-        state.slot(at).insert(at, value);
+        state.slot(at).insert(at, value | (old & MAYBE_INTEGER));
     }
 
     fn children(&mut self, id: Id, state: &mut State) {
@@ -585,7 +593,7 @@ impl<'a> Engine<'_, 'a> {
         }
     }
 
-    fn word_value(&self, word: &'a Word, state: &State) -> u8 {
+    fn word_value(&self, word: &'a Word, state: &State) -> u16 {
         let mut value = EMPTY;
         for part in &word.parts {
             value = concat(value, self.part_value(part, state));
@@ -598,7 +606,7 @@ impl<'a> Engine<'_, 'a> {
         value
     }
 
-    fn part_value(&self, part: &'a WordPart, state: &State) -> u8 {
+    fn part_value(&self, part: &'a WordPart, state: &State) -> u16 {
         match part {
             WordPart::Lit(lit) => {
                 let value = text_value(&lit.value);
@@ -622,7 +630,7 @@ impl<'a> Engine<'_, 'a> {
         }
     }
 
-    fn assigned_value(&self, assign: &'a Assign, state: &State) -> u8 {
+    fn assigned_value(&self, assign: &'a Assign, state: &State) -> u16 {
         if assign.array.is_some() || assign.index.is_some() {
             return DIRTY;
         }
@@ -642,6 +650,9 @@ impl<'a> Engine<'_, 'a> {
             return;
         }
         if let Some(name) = assign_name(assign) {
+            if assign.append && self.get(state, name) & MAYBE_INTEGER != 0 {
+                _ = self.flow.integers.insert(id);
+            }
             let value = self.assigned_value(assign, state);
             self.put(state, name, value);
         }
@@ -858,10 +869,19 @@ impl<'a> Engine<'_, 'a> {
         }
     }
 
-    fn set_flag(&self, state: &mut State, name: &str, flag: u8) {
+    fn set_flag(&self, state: &mut State, name: &str, flag: u16) {
         if let Some(at) = self.names.get(name).filter(|_| state.live) {
             let number = self.scoped(state, *at) & NUMBER;
             state.slot(*at).insert(*at, CLEAN | flag | number);
+        }
+    }
+
+    fn drop_flags(&self, state: &mut State, name: &str) {
+        if let Some(at) = self.names.get(name).filter(|_| state.live) {
+            let old = self.scoped(state, *at);
+            state
+                .slot(*at)
+                .insert(*at, old & !(INTEGER | MAYBE_INTEGER | PLACES));
         }
     }
 
@@ -889,13 +909,7 @@ impl<'a> Engine<'_, 'a> {
         let Command::Decl(decl) = cmd else {
             return;
         };
-        let flags: String = decl
-            .args
-            .iter()
-            .filter(|arg| arg.naked)
-            .filter_map(|arg| arg.value.as_ref().and_then(literal))
-            .filter(|flag| flag.starts_with('-'))
-            .collect();
+        let flags = flags(decl);
         let variant = decl.variant.value.as_str();
         let local = variant == "local"
             || (matches!(variant, "declare" | "typeset") && !flags.contains('g'));
@@ -914,9 +928,24 @@ impl<'a> Engine<'_, 'a> {
                 self.put(state, name, value);
             }
         }
-        for name in decl.args.iter().filter_map(assign_name) {
-            if flags.contains('i') {
-                self.set_flag(state, name, INTEGER);
+        let integer = flags.contains('i') && variant != "export";
+        let text = decl.args.iter().any(|arg| {
+            arg.naked
+                && arg
+                    .value
+                    .as_ref()
+                    .and_then(literal)
+                    .is_some_and(|flag| flag.starts_with('+') && flag.contains('i'))
+        });
+        for arg in &decl.args {
+            let quoted = || leading_name(arg.value.as_ref().and_then(plain)?);
+            let Some(name) = assign_name(arg).or_else(quoted) else {
+                continue;
+            };
+            if integer {
+                self.set_flag(state, name, INTEGER | MAYBE_INTEGER);
+            } else if text {
+                self.drop_flags(state, name);
             }
         }
     }
@@ -1022,11 +1051,19 @@ impl<'a> Engine<'_, 'a> {
                 .iter()
                 .filter_map(plain)
                 .any(|flag| name != "local" && flag.starts_with('-') && flag.contains('g'));
+        let integer = name != "export"
+            && words
+                .iter()
+                .filter_map(plain)
+                .any(|flag| flag.starts_with('-') && flag.contains('i'));
         for word in words.iter().skip(1) {
             let Some((WordPart::Lit(first), rest)) = word.parts.split_first() else {
                 continue;
             };
             let Some((target, text)) = first.value.split_once('=') else {
+                if integer && rest.is_empty() && is_name(&first.value) {
+                    self.set_flag(state, &first.value, INTEGER | MAYBE_INTEGER);
+                }
                 continue;
             };
             let target = target.strip_suffix('+').unwrap_or(target);
@@ -1054,6 +1091,9 @@ impl<'a> Engine<'_, 'a> {
                 value
             };
             self.put(state, target, value);
+            if integer {
+                self.set_flag(state, target, INTEGER | MAYBE_INTEGER);
+            }
         }
     }
 
@@ -1070,6 +1110,9 @@ impl<'a> Engine<'_, 'a> {
         }
         let value = if name == "unset" { EMPTY } else { DIRTY };
         for target in targets {
+            if name == "unset" && words.first() != Some(&Some("-f")) {
+                self.drop_flags(state, target);
+            }
             self.put(state, target, value);
         }
     }
@@ -1080,7 +1123,7 @@ impl<'a> Engine<'_, 'a> {
             .and_then(|frame| frame.returned.take())
     }
 
-    fn call(&mut self, set: u32, prefixed: BTreeMap<usize, u8>, state: &mut State) {
+    fn call(&mut self, set: u32, prefixed: BTreeMap<usize, u16>, state: &mut State) {
         if (!state.live && !self.guessing)
             || self.frames.len() > 60
             || self.frames.iter().any(|frame| frame.func == set)
@@ -1148,6 +1191,15 @@ impl<'a> Engine<'_, 'a> {
         }
         result.unwrap_or_else(|| start.clone())
     }
+}
+
+fn flags(decl: &DeclClause) -> String {
+    decl.args
+        .iter()
+        .filter(|arg| arg.naked)
+        .filter_map(|arg| arg.value.as_ref().and_then(literal))
+        .filter(|flag| flag.starts_with('-'))
+        .collect()
 }
 
 fn unknown() -> State {

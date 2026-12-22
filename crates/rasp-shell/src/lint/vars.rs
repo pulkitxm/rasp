@@ -38,6 +38,13 @@ pub(super) struct Vars<'a> {
     events: usize,
 }
 
+pub(super) fn assigned<'a>(tree: &Tree<'a>) -> HashSet<Cow<'a, str>> {
+    let vars = collect(tree);
+    let mut names = vars.guarded;
+    names.extend(vars.assigned.into_iter().map(|used| used.name));
+    names
+}
+
 pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
     let mut vars = Vars {
         assigned: Vec::new(),
@@ -151,7 +158,7 @@ fn names_in(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn leading_name(text: &str) -> Option<&str> {
+pub(super) fn leading_name(text: &str) -> Option<&str> {
     let size = text
         .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .unwrap_or(text.len());
@@ -870,18 +877,26 @@ impl<'a> Vars<'a> {
             "printf" => {
                 if let [(_, flag), (id, word), ..] = args
                     && plain(flag) == Some("-v")
-                    && let Some(name) = plain(word)
                 {
-                    if is_name(name) {
+                    let text = leading_text(word);
+                    let element = text.split_once('[').map(|(name, _)| name);
+                    if let Some(name) = plain(word).filter(|name| is_name(name)) {
                         self.assign(name, tree.span(*id));
-                    } else if let Some((name, _)) = name.split_once('[') {
-                        _ = self.guarded.insert(name.into());
+                    } else if let Some(name) = element
+                        && is_name(name)
+                        && bare(word).is_none()
+                    {
+                        self.assign(name.to_owned(), tree.span(*id));
                     }
                 }
             }
             "wait" => {
-                if let [(_, flag), (id, word), ..] = args
-                    && plain(flag) == Some("-p")
+                let flag = args.iter().position(|(_, word)| {
+                    plain(word)
+                        .and_then(|flag| flag.strip_prefix('-')?.strip_suffix('p'))
+                        .is_some_and(|flags| flags.bytes().all(|flag| matches!(flag, b'f' | b'n')))
+                });
+                if let Some((id, word)) = flag.and_then(|at| args.get(at + 1))
                     && let Some(name) = plain(word).filter(|name| is_name(name))
                 {
                     self.assign(name, tree.span(*id));

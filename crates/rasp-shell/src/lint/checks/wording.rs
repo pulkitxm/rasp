@@ -333,7 +333,7 @@ pub(super) fn translated(lint: &mut Lint<'_, '_>) {
         if let [WordPart::Lit(lit)] = double.parts.as_slice()
             && double.dollar
             && names
-                .get_or_insert_with(|| super::shapes::assigned(tree))
+                .get_or_insert_with(|| crate::lint::vars::assigned(tree))
                 .contains(lit.value.as_str())
         {
             let fix = vec![Edit::head(tree.span(id).0, 2, "\"$", lint.depth(id))];

@@ -1,16 +1,17 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use super::cond::{
     Cond, FILE_OPS, NUMERIC_OPS, Op, Operand, Piece, Test, UNARY_OPS, chunk, constant, is_brace,
     is_glob, is_known_binary, only_part, pieces, source, tests,
 };
-use super::names::assigned;
 use super::{Lint, Severity};
 use crate::ast::{CmdSubst, Command, ParamPrefix, Stmt, SubstForm, Word, WordPart};
 use crate::lexer::is_number;
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
+use crate::lint::vars::assigned;
 use crate::lint::words::{brace_spans, outside, part_literal, unescape};
 use crate::token::Token;
 use crate::walk::Node;
@@ -25,7 +26,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 if let Cond::Unary(op, x) = cond
                     && op.text == "-v"
                 {
-                    names.extend(constant(x.word));
+                    names.extend(constant(x.word).map(Cow::Owned));
                 }
             });
         }
@@ -62,7 +63,7 @@ fn is_equality(op: &str) -> bool {
     matches!(op, "=" | "==" | "!=")
 }
 
-fn check(lint: &mut Lint<'_, '_>, names: &HashSet<String>, double: bool, cond: &Cond<'_>) {
+fn check(lint: &mut Lint<'_, '_>, names: &HashSet<Cow<'_, str>>, double: bool, cond: &Cond<'_>) {
     match cond {
         Cond::Word(x) => nullary(lint, double, *x),
         Cond::Unary(op, x) => unary(lint, double, op, *x),
@@ -460,7 +461,7 @@ fn number_text(part: &WordPart, out: &mut String) {
 
 fn numbers(
     lint: &mut Lint<'_, '_>,
-    names: &HashSet<String>,
+    names: &HashSet<Cow<'_, str>>,
     double: bool,
     op: &Op,
     x: Operand<'_>,
@@ -487,7 +488,7 @@ fn numbers(
                 side.id,
                 "`[ ]` only compares whole numbers here. Use `=` for text, or `$` or `$((..))` for a value.",
             );
-        } else if constant(side.word).is_none_or(|name| !names.contains(&name)) {
+        } else if constant(side.word).is_none_or(|name| !names.contains(name.as_str())) {
             lint.at(
                 2309,
                 Severity::Warning,

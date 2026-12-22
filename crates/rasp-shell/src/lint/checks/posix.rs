@@ -1,13 +1,13 @@
 mod commands;
 mod expansions;
 mod loops;
-mod names;
 mod patterns;
 mod printf;
 mod syntax;
 mod tests;
 mod usage;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::super::flow::has_braces;
@@ -22,7 +22,7 @@ struct Posix<'l, 't, 'a> {
     lint: &'l mut Lint<'t, 'a>,
     tree: &'t Tree<'a>,
     shell: Shell,
-    assigned: HashSet<String>,
+    assigned: HashSet<Cow<'a, str>>,
 }
 
 pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), named: bool) {
@@ -66,7 +66,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let mut posix = Posix {
         tree,
         shell: lint.shell,
-        assigned: names::assigned(tree),
+        assigned: crate::lint::vars::assigned(tree),
         lint,
     };
     for id in 0..tree.len() {

@@ -1,23 +1,9 @@
-use std::collections::HashSet;
-
 use crate::ast::{ArithmExpr, Command, Loop, WordPart};
 use crate::lint::flow::{arithm_name, is_assign_op};
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{assign_name, command_name, is_name, literal, param_name};
 use crate::token::Token;
 use crate::walk::Node;
-
-pub(super) fn assigned(tree: &Tree<'_>) -> HashSet<String> {
-    let mut names = HashSet::new();
-    for id in 0..tree.len() {
-        writes(tree, id, &mut |name| {
-            if !names.contains(name) {
-                _ = names.insert(name.to_owned());
-            }
-        });
-    }
-    names
-}
 
 pub(super) fn writes(tree: &Tree<'_>, id: Id, found: &mut impl FnMut(&str)) {
     match tree.node(id) {

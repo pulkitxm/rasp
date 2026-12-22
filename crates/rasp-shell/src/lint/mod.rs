@@ -36,7 +36,7 @@ pub use decode::decode;
 pub use fix::{Insertion, Replacement};
 
 const REPEATED: u16 = 2213;
-const EXTENDED: [u16; 4] = [2317, 2319, 2320, 2329];
+const EXTENDED: [u16; 5] = [2317, 2319, 2320, 2324, 2329];
 const DEEP_STACK: usize = 1 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

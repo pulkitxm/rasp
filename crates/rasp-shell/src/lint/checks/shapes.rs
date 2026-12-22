@@ -1,8 +1,10 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 
-use super::super::flow::{arithm_name, has_braces, is_assign_op};
+use super::super::flow::{arithm_name, has_braces};
 use super::super::tree::{Id, Tree};
-use super::super::words::{assign_name, is_name, literal, param_name};
+use super::super::vars::assigned;
+use super::super::words::{assign_name, is_name, literal};
 use super::commands::{Cmd, flagged, leading};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Command, Loop, Redirect, TestExpr, Word, WordPart};
@@ -427,7 +429,7 @@ fn subshell_above(tree: &Tree<'_>, id: Id) -> bool {
 
 pub(super) fn sums(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
-    let mut names: Option<HashSet<&str>> = None;
+    let mut names: Option<HashSet<Cow<'_, str>>> = None;
     for id in 0..tree.len() {
         let Node::Assign(assign) = tree.node(id) else {
             continue;
@@ -462,71 +464,4 @@ pub(super) fn sums(lint: &mut Lint<'_, '_>) {
             );
         }
     }
-}
-
-pub(super) fn assigned<'a>(tree: &Tree<'a>) -> HashSet<&'a str> {
-    let mut names = HashSet::new();
-    for id in 0..tree.len() {
-        match tree.node(id) {
-            Node::Assign(assign) if !in_front(tree, id) => names.extend(assign_name(assign)),
-            Node::Redirect(redir) => names.extend(redir.fd.as_ref().and_then(|fd| {
-                fd.value
-                    .strip_prefix('{')
-                    .and_then(|name| name.strip_suffix('}'))
-            })),
-            Node::Command(Command::Coproc(cmd)) => {
-                names.extend(cmd.name.as_ref().and_then(super::super::flow::plain));
-            }
-            Node::Test(TestExpr::Unary(test)) if test.op == Token::TsVarSet => {
-                if let TestExpr::Word(word) = &test.x {
-                    names.extend(super::super::flow::plain(word));
-                }
-            }
-            Node::Command(Command::For(cmd)) => {
-                if let Loop::Words(iter) = &cmd.header {
-                    names.extend(iter.names.iter().map(|name| name.value.as_str()));
-                }
-            }
-            Node::Arithm(ArithmExpr::Binary(expr)) if is_assign_op(expr.op) => {
-                if let ArithmExpr::Word(word) = &expr.x {
-                    names.extend(arithm_name(word));
-                }
-            }
-            Node::Arithm(ArithmExpr::Unary(expr)) => {
-                if let (Token::AddAdd | Token::SubSub, ArithmExpr::Word(word)) = (expr.op, &expr.x)
-                {
-                    names.extend(arithm_name(word));
-                }
-            }
-            Node::Part(WordPart::Param(param))
-                if param
-                    .exp
-                    .as_ref()
-                    .is_some_and(|exp| matches!(exp.op, Token::Assgn | Token::ColAssgn)) =>
-            {
-                names.extend(param_name(param));
-            }
-            Node::Command(Command::Call(_)) => {
-                let cmd = Cmd::new(tree, id);
-                if matches!(
-                    cmd.name.as_deref(),
-                    Some("read" | "printf" | "getopts" | "mapfile" | "readarray" | "wait")
-                ) {
-                    names.extend(
-                        cmd.args()
-                            .iter()
-                            .filter_map(|(_, word)| super::super::flow::plain(word)),
-                    );
-                }
-            }
-            _ => {}
-        }
-    }
-    names
-}
-
-fn in_front(tree: &Tree<'_>, id: Id) -> bool {
-    tree.parent(id).is_some_and(
-        |id| matches!(tree.node(id), Node::Command(Command::Call(call)) if !call.args.is_empty()),
-    )
 }

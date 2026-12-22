@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::compare::wrapper;
 use super::cond::{
@@ -11,12 +11,11 @@ use crate::lexer::is_number;
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{assign_name, brace_spans, is_name, literal, param_name, part_literal};
+use crate::lint::words::{brace_spans, param_name, part_literal};
 use crate::walk::Node;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
-    let integers = integers(tree);
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Command(Command::Call(_)) => call(lint, id),
@@ -29,7 +28,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             }
             Node::Command(Command::Decl(decl)) => declaration(lint, id, decl),
             Node::Array(array) => elements(lint, id, array),
-            Node::Assign(assign) => append(lint, &integers, id, assign),
+            Node::Assign(assign) => append(lint, id, assign),
             Node::Word(word) => braces(lint, id, word),
             _ => {}
         }
@@ -482,43 +481,7 @@ fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word, depth: usize) {
     }
 }
 
-fn enclosing(tree: &Tree<'_>, id: Id) -> Id {
-    tree.ancestors(id)
-        .find(|id| matches!(tree.node(*id), Node::Command(Command::Func(_))))
-        .unwrap_or_default()
-}
-
-fn in_subshell(tree: &Tree<'_>, id: Id) -> bool {
-    tree.ancestors(id)
-        .any(|id| matches!(tree.node(id), Node::Command(Command::Subshell(_))))
-}
-
-fn integers<'a>(tree: &Tree<'a>) -> HashSet<(&'a str, Id)> {
-    let mut names = HashSet::new();
-    for id in 0..tree.len() {
-        let Node::Command(Command::Decl(decl)) = tree.node(id) else {
-            continue;
-        };
-        let flagged = decl.args.iter().any(|assign| {
-            assign.name.is_none()
-                && assign.value.as_ref().and_then(literal).is_some_and(|text| {
-                    text.starts_with('-') && !text.starts_with("--") && text.contains('i')
-                })
-        });
-        if !flagged || decl.variant.value == "export" || in_subshell(tree, id) {
-            continue;
-        }
-        let owner = enclosing(tree, id);
-        for assign in &decl.args {
-            let quoted = assign.value.as_ref().and_then(crate::lint::flow::plain);
-            let name = assign_name(assign).or_else(|| quoted.filter(|name| is_name(name)));
-            names.extend(name.map(|name| (name, owner)));
-        }
-    }
-    names
-}
-
-fn append(lint: &mut Lint<'_, '_>, integers: &HashSet<(&str, Id)>, id: Id, assign: &Assign) {
+fn append(lint: &mut Lint<'_, '_>, id: Id, assign: &Assign) {
     let tree = lint.tree;
     let (Some(name), Some(value)) = (&assign.name, &assign.value) else {
         return;
@@ -540,10 +503,7 @@ fn append(lint: &mut Lint<'_, '_>, integers: &HashSet<(&str, Id)>, id: Id, assig
         }
         _ => false,
     });
-    let integer = [enclosing(tree, id), 0]
-        .iter()
-        .any(|owner| integers.contains(&(name.value.as_str(), *owner)));
-    if declared || integer {
+    if declared || lint.flow.may_be_integer(id) {
         return;
     }
     let start = name.pos.offset() as usize;
