@@ -71,7 +71,8 @@ fn tree_hash(ast: &Ast) -> u64 {
                 stack.extend(children.drain(..).rev());
             }
             Entity::Token(token) => {
-                let text = ast.lexeme(token);
+                let (quote, text) = split_blank_first_line(ast.lexeme(token));
+                quote.hash(&mut hasher);
                 if text.contains('\r') {
                     text.replace("\r\n", "\n")
                         .replace('\r', "\n")
@@ -83,6 +84,20 @@ fn tree_hash(ast: &Ast) -> u64 {
         }
     }
     hasher.finish()
+}
+
+fn split_blank_first_line(text: &str) -> (&str, &str) {
+    let quote = ["\'\'\'", "r\'\'\'", "\"\"\"", "r\"\"\""]
+        .into_iter()
+        .find(|quote| text.starts_with(quote))
+        .map_or(0, str::len);
+    let (quote, content) = text.split_at(quote);
+    let rest = content.trim_start_matches([' ', '\t']);
+    if quote.is_empty() || !rest.starts_with(['\n', '\r']) {
+        (quote, content)
+    } else {
+        (quote, rest)
+    }
 }
 
 fn optional_token(ast: &Ast, node: NodeId) -> Option<TokenId> {
@@ -107,5 +122,23 @@ fn comments_hash(ast: &Ast) -> u64 {
             return hasher.finish();
         }
         token = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Options, Version, format};
+
+    #[test]
+    fn a_blank_first_line_of_a_multiline_string_may_be_trimmed() {
+        let source = "var a = '''  \n  b\n''';\n";
+        let options = Options {
+            language_version: Version::new(3, 6),
+            ..Options::default()
+        };
+        assert_eq!(
+            format(source, &options).as_deref(),
+            Ok("var a = '''\n  b\n''';\n")
+        );
     }
 }
