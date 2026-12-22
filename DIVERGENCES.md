@@ -167,6 +167,29 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## PHP: the project's oldest PHP version decides the syntax
+
+mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
+
+```json
+{ "require": { "php": "^8.1" } }
+```
+
+```php
+// input
+$a = (new Foo())->bar();
+
+// mago fmt
+$a = new Foo()->bar();
+
+// rasp fmt
+$a = (new Foo())->bar();
+```
+
+The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
+
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
+
 ## Java: a doc comment that never settles stays as written
 
 google-java-format 2.0.0 adds one more `<p>` on every run to a doc comment that has a paragraph before a `<pre>` inside `{@code}`. rasp leaves the doc comments of such a file as they are and formats the rest.
@@ -215,29 +238,6 @@ class A {
 ```
 
 A file whose long strings never settle keeps those strings as they are in the same way.
-
-## PHP: the project's oldest PHP version decides the syntax
-
-mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
-
-```json
-{ "require": { "php": "^8.1" } }
-```
-
-```php
-// input
-$a = (new Foo())->bar();
-
-// mago fmt
-$a = new Foo()->bar();
-
-// rasp fmt
-$a = (new Foo())->bar();
-```
-
-The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
-
-When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
 
 ## HTML: Django and Jinja tags stay as written
 
@@ -290,6 +290,32 @@ A `style` attribute that contains a tag stays as written, and so does a page who
 
 An HTML code block in a Markdown file stays as written when formatting it would change a tag.
 
+## HTML: pages with server code stay as written
+
+Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
+
+With the source:
+
+```html
+<ul>
+% for item in items:
+% if item.shown:
+<li>${item.name}</li>
+% endif
+% endfor
+</ul>
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```html
+<ul>
+  % for item in items: % if item.shown:
+  <li>${item.name}</li>
+  % endif % endfor
+</ul>
+```
+
 ## Java: the output is settled in one run
 
 google-java-format 2.0.0 changes its own output when run again on some files. It re-indents the continuation of a long string it split, and it re-wraps some comments and doc comments. rasp repeats the formatting in memory until nothing changes and writes that result, so `rasp fmt` then `rasp fmt --check` passes.
@@ -321,32 +347,6 @@ The built-in Java rules report the same rule, line and column as Checkstyle 14.5
 - PMD stops with an error on some files that compile, such as one that writes `Record<K, V>` for a class `Record` of its own package, which PMD takes for `java.lang.Record`, and reports nothing for them. rasp checks them like any other file.
 - Checkstyle stops with an exception on a doc comment that holds `{@snippet}` or `<!---->`. rasp goes on.
 - Checkstyle also reads `@SuppressWarnings` on the use of a type, as in `new @SuppressWarnings("all") A()`, where Java does not allow it, and then drops every finding up to the end of the file. rasp ignores it.
-
-## HTML: pages with server code stay as written
-
-Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
-
-With the source:
-
-```html
-<ul>
-% for item in items:
-% if item.shown:
-<li>${item.name}</li>
-% endif
-% endfor
-</ul>
-```
-
-Prettier prints the following, and rasp prints the source:
-
-```html
-<ul>
-  % for item in items: % if item.shown:
-  <li>${item.name}</li>
-  % endif % endfor
-</ul>
-```
 
 ## Markdown: a code span line that would open a block stays indented
 
