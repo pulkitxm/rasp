@@ -40,8 +40,7 @@
 34 60 34 66 OverrideBothEqualsAndHashcode 3 Ensure you override both equals() and hashCode()
 34 60 34 66 MissingOverride 3 The method 'equals(Object)' is missing an @Override annotation.
 36 29 36 35 SuspiciousEqualsMethodName 2 The method name and parameter number are suspiciously close to equals(Object)
-37 45 37 51 OverrideBothEqualsAndHashcode 3 Ensure you override both equals() and hashCode()
-37 45 37 51 MissingOverride 3 The method 'equals(Object)' is missing an @Override annotation.
+37 46 37 52 SuspiciousEqualsMethodName 2 The method name and parameter number are suspiciously close to equals(Object)
 39 56 39 65 MissingOverride 3 The method 'compareTo(R)' is missing an @Override annotation.
 39 56 39 65 OverrideBothEqualsAndHashCodeOnComparable 3 When implementing Comparable, both equals() and hashCode() should be overridden
 41 16 41 25 MissingOverride 3 The method 'compareTo(S)' is missing an @Override annotation.

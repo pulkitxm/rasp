@@ -7,6 +7,7 @@ use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
 use crate::lint::pmd::types::Ty;
 use crate::lint::pmd::{File, Violation};
+use std::collections::BTreeMap;
 
 const BROKEN: Kind = ("BrokenNullCheck", 2);
 const NAN: Kind = ("ComparisonWithNaN", 3);
@@ -95,7 +96,7 @@ pub fn not_a_number(file: &File<'_>, found: &mut Vec<Violation>) {
 
 pub fn unused_null_check(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
-    let mut checked: Option<Vec<(u32, &str)>> = None;
+    let mut checked: Option<BTreeMap<&str, Vec<u32>>> = None;
     for (id, _) in file.nodes() {
         let Some((target, "equals", [arg])) = tree::called(file, id) else {
             continue;
@@ -117,11 +118,10 @@ pub fn unused_null_check(file: &File<'_>, found: &mut Vec<Violation>) {
         };
         let checked = checked.get_or_insert_with(|| not_null(file));
         let (start, end) = tree::span(file, above);
-        let first = checked.partition_point(|(at, _)| *at < start);
-        let is_checked = checked[first..]
-            .iter()
-            .take_while(|(at, _)| *at < end)
-            .any(|(_, checked)| *checked == name);
+        let is_checked = checked.get(name).is_some_and(|places| {
+            let first = places.partition_point(|at| *at < start);
+            places.get(first).is_some_and(|at| *at < end)
+        });
         let is_fixed = target.is_some_and(|target| {
             let target = tree::strip(file, target);
             tree::is_literal(file, target, LiteralKind::String)
@@ -139,8 +139,8 @@ pub fn unused_null_check(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-fn not_null<'s>(file: &File<'s>) -> Vec<(u32, &'s str)> {
-    let mut checked = Vec::new();
+fn not_null<'s>(file: &File<'s>) -> BTreeMap<&'s str, Vec<u32>> {
+    let mut checked: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
     for (id, node) in file.nodes() {
         if !matches!(node.data, Data::Binary { .. }) {
             continue;
@@ -149,10 +149,14 @@ fn not_null<'s>(file: &File<'s>) -> Vec<(u32, &'s str)> {
             && (is_null(file, left) || is_null(file, right))
         {
             let names = [left, right].map(|side| variable_access(file, side));
-            checked.extend(names.into_iter().flatten().map(|name| (node.start, name)));
+            for name in names.into_iter().flatten() {
+                checked.entry(name).or_default().push(node.start);
+            }
         }
     }
-    checked.sort_unstable();
+    checked
+        .values_mut()
+        .for_each(|places| places.sort_unstable());
     checked
 }
 

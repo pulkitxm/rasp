@@ -276,3 +276,22 @@ fn rejects_the_files_that_pmd_rejects() {
         with(source, |_, types| assert!(!types.is_rejected(), "{source}"));
     }
 }
+
+#[test]
+fn looks_up_the_wanted_supertype_outside_the_file() {
+    let source = "package p; class A { B b; A a; java.util.Date d; } class B extends A { }";
+    with(source, |file, types| {
+        let ty = |name: &str| types.type_of(variable(file, name));
+        assert!(types.is_subtype_of(ty("a"), "p.A"));
+        assert!(!types.is_subtype_of(ty("b"), "p.A"));
+        assert!(types.is_subtype_of(ty("d"), "java.io.Serializable"));
+    });
+}
+
+#[test]
+fn keeps_contexts_of_nested_inference() {
+    let source = "package com.google.common.collect; import static java.util.Collections.unmodifiableSortedMap; import java.util.*; class T { static class U<R, C, V> extends UnmodifiableTable<R, C, V> implements RowSortedTable<R, C, V> { public SortedMap<R, Map<C, V>> rowMap() { return unmodifiableSortedMap(Maps.transformValues(delegate().rowMap(), Collections::unmodifiableMap)); } } void m(Object table) { if (obj == table) { } } }";
+    with(source, |file, types| {
+        assert_eq!(types.usages(variable(file, "table")).len(), 1);
+    });
+}

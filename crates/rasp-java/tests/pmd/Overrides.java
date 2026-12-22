@@ -34,7 +34,7 @@ class Overrides {
   static class Q3 implements missing.Face { public boolean equals(Object o) { return true; } }
   static class Q4 { public int hashCode; Object equals; }
   static class Q5 { boolean equals(Object[] o) { return true; } boolean equals(Object o[], int k) { return true; } }
-  static class Q6 { class Thing { } boolean equals(Object o) { return true; } }
+  static class Q6 { class Object { } boolean equals(Object o) { return true; } }
 
   static class R implements Comparable<R> { public int compareTo(R r) { return 0; } }
   static class S implements Comparable<S> {

@@ -110,9 +110,9 @@
 128 5 128 33 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
 128 26 128 32 CompareObjectsWithEquals 3 Use equals() to compare object references.
 129 22 129 28 CompareObjectsWithEquals 3 Use equals() to compare object references.
-130 24 130 30 CompareObjectsWithEquals 3 Use equals() to compare object references.
-135 74 135 77 UncommentedEmptyMethodBody 3 Document empty method body
-135 117 135 120 UncommentedEmptyMethodBody 3 Document empty method body
-136 16 136 21 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
-136 58 136 61 UncommentedEmptyMethodBody 3 Document empty method body
-137 24 138 4 UncommentedEmptyMethodBody 3 Document empty method body
+130 29 130 35 CompareObjectsWithEquals 3 Use equals() to compare object references.
+132 24 132 30 CompareObjectsWithEquals 3 Use equals() to compare object references.
+137 74 137 77 UncommentedEmptyMethodBody 3 Document empty method body
+137 117 137 120 UncommentedEmptyMethodBody 3 Document empty method body
+138 16 138 21 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+138 58 138 61 UncommentedEmptyMethodBody 3 Document empty method body
