@@ -3,7 +3,7 @@ use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
-    ast_nodes::{AstNode, AstNodes},
+    ast_nodes::AstNodes,
     format_args,
     formatter::{
         JsFormatter,
@@ -226,29 +226,21 @@ impl Position {
     }
 }
 
-pub fn write_assigned_conditional<'a>(
-    conditional: &AstNode<'_, 'a, ConditionalExpression<'a>>,
-    layout: AssignmentLikeLayout,
-    f: &mut JsFormatter<'_, 'a>,
-) {
-    let span = conditional.span();
-    let comments = f.context().comments().comments_before(span.start);
-    let follows_comment = !comments.is_empty()
-        && comments.iter().all(|comment| comment.is_block() && !comment.followed_by_newline())
-        && layout != AssignmentLikeLayout::BreakAfterOperator
-        && !has_nested_conditional(conditional, f)
-        && !comments_between(span.start, span.end, f).iter().any(|it| it.is_multiline_block());
-    let layout = if follows_comment { AssignmentLikeLayout::BreakAfterOperator } else { layout };
-    let content = format_with(|f| {
-        f.context_mut().set_arrow_assignment_layout(span, layout);
-        conditional.fmt(f);
-        f.context_mut().clear_arrow_assignment_layout();
-    });
-    if follows_comment {
-        write!(f, [group(&indent(&format_args!(exact_soft_line_break(), content)))]);
-    } else {
-        write!(f, [content]);
-    }
+pub fn breaks_after_operator(
+    conditional: &ConditionalExpression<'_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let span = conditional.span;
+    has_nested_conditional(conditional, f)
+        || (f.context().comments().comments_before(span.start).last().is_some_and(|comment| {
+            comment.is_block()
+                && f.source_text()
+                    .bytes_range(comment.span.end, span.start)
+                    .iter()
+                    .all(|byte| byte.is_ascii_whitespace() || *byte == b'(')
+        }) && !comments_between(span.start, span.end, f)
+            .iter()
+            .any(|it| it.is_multiline_block()))
 }
 
 pub fn has_nested_conditional(
