@@ -380,3 +380,8 @@ fn comments_around_the_semicolon_before_a_keyword_all_stay() {
 fn a_comment_before_the_semicolon_in_front_of_else() {
     matches_prettier("comment-before-else.js");
 }
+
+#[test]
+fn line_comments_around_a_semicolon_stay_apart() {
+    matches_prettier("line-comments-around-semicolon.js");
+}
