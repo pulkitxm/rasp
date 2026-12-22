@@ -285,3 +285,8 @@ fn type_parameters_of_a_last_argument_arrow_break() {
 fn unions_in_a_template_literal_type_are_indented() {
     matches_prettier("union-in-template-type.ts");
 }
+
+#[test]
+fn comments_after_commented_union_members_are_indented() {
+    matches_prettier("union-member-comment-indent.ts");
+}
