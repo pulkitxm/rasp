@@ -82,6 +82,23 @@ fn negations(text: &str) -> usize {
     signs.filter(|c| *c == '!').count()
 }
 
+pub(super) fn in_brackets(tree: &Tree<'_>, id: Id) -> bool {
+    let Some(Node::Stmt(Stmt {
+        cmd: Some(Command::Call(call)),
+        ..
+    })) = tree.parent(id).map(|id| tree.node(id))
+    else {
+        return false;
+    };
+    let (Some(first), Some(last)) = (call.args.first(), call.args.last()) else {
+        return false;
+    };
+    let start = tree.span(id).0;
+    literal(first).as_deref() == Some("[")
+        && (first.pos().offset() as usize) < start
+        && start < last.pos().offset() as usize
+}
+
 impl Builder<'_, '_> {
     fn level(&self, id: Id) -> Level {
         let Some(parent) = self.tree.parent(id) else {
@@ -95,9 +112,8 @@ impl Builder<'_, '_> {
         let flat = match around {
             Node::Part(WordPart::Param(param)) => !param.naked_index(),
             Node::Arithm(_) | Node::List("offset" | "length") => above.flat,
-            Node::Command(Command::Let(cmd)) => {
-                !(self.tree.after(id) == self.tree.after(parent)
-                    && cmd.exprs.last().is_some_and(is_sum))
+            Node::Command(Command::Let(_)) => {
+                !matches!(self.tree.node(id), Node::Arithm(expr) if is_sum(expr))
             }
             _ => false,
         } || self.is_key(id, parent);
@@ -108,7 +124,7 @@ impl Builder<'_, '_> {
             Node::Part(WordPart::Param(param)) if param.naked_index() => 0,
             Node::Elem(elem) => usize::from(elem.index.is_some()),
             Node::Command(Command::Call(call)) if times(call) => 4,
-            Node::Redirect(_) if self.is_body(parent) => 0,
+            Node::Redirect(_) if self.is_body(parent) || in_brackets(self.tree, id) => 0,
             Node::Assign(_) if matches!(around, Node::Command(Command::Decl(cmd)) if cmd.variant.value == "nameref") => {
                 0
             }

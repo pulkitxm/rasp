@@ -12,6 +12,7 @@ use crate::walk::Node;
 
 const PRINTED: u8 = 1;
 const OTHER: u8 = 2;
+const ENTRY: u8 = 4;
 
 struct Status<'t, 'a> {
     tree: &'t Tree<'a>,
@@ -20,6 +21,7 @@ struct Status<'t, 'a> {
     pending: Vec<Id>,
     uses: HashMap<Id, u8>,
     quiet: usize,
+    substituted: Option<u8>,
     repeats: HashMap<Id, bool>,
     passes: HashMap<(Id, u8), u8>,
 }
@@ -39,6 +41,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         pending: Vec::new(),
         uses: HashMap::new(),
         quiet: 0,
+        substituted: None,
         repeats: HashMap::new(),
         passes: HashMap::new(),
     };
@@ -47,11 +50,11 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             for name in func_names(func) {
                 status.bodies.entry(name).or_default().push(id);
             }
-            _ = status.entered.insert(id, 0);
+            _ = status.entered.insert(id, ENTRY);
             status.pending.push(id);
         }
     }
-    _ = status.list(0, 0);
+    _ = status.list(0, ENTRY);
     while let Some(id) = status.pending.pop() {
         let state = status.entered.get(&id).copied().unwrap_or_default();
         for body in tree.children(id) {
@@ -102,6 +105,9 @@ impl Status<'_, '_> {
         let Node::Stmt(stmt) = tree.node(id) else {
             return state;
         };
+        if state == 0 {
+            return 0;
+        }
         let mut after = state;
         for child in tree.children(id) {
             if matches!(tree.node(child), Node::Redirect(_)) {
@@ -127,14 +133,16 @@ impl Status<'_, '_> {
                 if param.simple() && param_name(param) == Some("?") =>
             {
                 if self.quiet == 0 {
-                    *self.uses.entry(id).or_default() |= state;
+                    *self.uses.entry(id).or_default() |= state & !ENTRY;
                 }
                 return state;
             }
             Node::Part(WordPart::Cmd(_)) => {
+                let mut after = OTHER;
                 for list in tree.children(id) {
-                    _ = self.list(list, state);
+                    after = self.list(list, state);
                 }
+                self.substituted = Some(after);
                 return OTHER;
             }
             Node::Part(WordPart::Proc(_)) => {
@@ -175,9 +183,12 @@ impl Status<'_, '_> {
                 OTHER
             }
             Command::For(_) => {
+                let mut state = state;
                 for child in tree.children(id) {
                     if matches!(tree.node(child), Node::List("in" | "expr")) {
-                        _ = self.words(child, state);
+                        self.substituted = None;
+                        state = self.words(child, state);
+                        state = self.substituted.take().unwrap_or(state);
                     }
                 }
                 state | self.passes(id, state)
@@ -206,7 +217,7 @@ impl Status<'_, '_> {
                 OTHER
             }
             Command::TestDecl(_) => {
-                _ = self.list(id, 0);
+                _ = self.list(id, ENTRY);
                 OTHER
             }
             _ => {
@@ -239,11 +250,16 @@ impl Status<'_, '_> {
 
     fn arguments(&mut self, id: Id, state: u8) -> u8 {
         let tree = self.tree;
+        let called = matches!(tree.node(id), Node::Command(Command::Call(call))
+            if !call.args.is_empty());
         let mut state = state;
         for child in tree.children(id) {
             let quiet = matches!(tree.node(child), Node::Assign(assign) if !assign.naked);
             self.quiet += usize::from(quiet);
-            state = self.words(child, state);
+            let after = self.words(child, state);
+            if !(quiet && called) {
+                state = after;
+            }
             self.quiet -= usize::from(quiet);
         }
         state
@@ -315,7 +331,7 @@ impl Status<'_, '_> {
             };
             for (pattern, word) in tree.words(child) {
                 self.quiet += usize::from(!first);
-                _ = self.words(pattern, state);
+                state = self.words(pattern, state);
                 self.quiet -= usize::from(!first);
                 first = false;
                 complete |= literal(word).as_deref() == Some("*");

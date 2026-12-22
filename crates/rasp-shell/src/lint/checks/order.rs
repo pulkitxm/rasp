@@ -1,6 +1,7 @@
 use super::super::tree::{Id, Tree};
-use super::super::words::{assign_name, literal, param_name};
+use super::super::words::{assign_name, literal, param_name, sole_part};
 use super::commands::stmt_span;
+use super::feed::blank_end;
 use super::pipes::{call_of, pipeline};
 use super::{Lint, Severity};
 use crate::ast::{Command, WordPart};
@@ -80,13 +81,8 @@ pub(super) fn length(lint: &mut Lint<'_, '_>, id: Id) {
     else {
         return;
     };
-    let part = match value.parts.as_slice() {
-        [WordPart::Double(double)] if !double.dollar => match double.parts.as_slice() {
-            [part] => part,
-            _ => return,
-        },
-        [part] => part,
-        _ => return,
+    let Some(part) = sole_part(value) else {
+        return;
     };
     if first.first().as_deref() == Some("echo")
         && second.first().as_deref() == Some("wc")
@@ -96,7 +92,10 @@ pub(super) fn length(lint: &mut Lint<'_, '_>, id: Id) {
             WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_)
         )
     {
-        let span = (stmt_span(tree, first.id).0, stmt_span(tree, second.id).1);
+        let span = (
+            stmt_span(tree, first.id).0,
+            blank_end(tree, stmt_span(tree, second.id).1),
+        );
         lint.span(
             2000,
             Severity::Style,

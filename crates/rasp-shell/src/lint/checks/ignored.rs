@@ -140,18 +140,20 @@ fn accepts(tree: &Tree<'_>, stmt: Id) -> bool {
 }
 
 fn only_brackets(tree: &Tree<'_>, stmt: Id) -> bool {
-    !tree.within(stmt).any(|id| match tree.node(id) {
-        Node::Command(Command::Call(call)) => {
-            !call.assigns.is_empty()
-                || tree
-                    .words(id)
-                    .next()
-                    .is_none_or(|(id, _)| tree.text(tree.span(id)) != "[")
-        }
-        Node::Stmt(stmt) => stmt.cmd.is_none(),
-        Node::Command(Command::Decl(_)) => true,
-        _ => false,
-    })
+    !std::iter::once(stmt)
+        .chain(tree.within(stmt))
+        .any(|id| match tree.node(id) {
+            Node::Command(Command::Call(call)) => {
+                !call.assigns.is_empty()
+                    || tree
+                        .words(id)
+                        .next()
+                        .is_none_or(|(id, _)| tree.text(tree.span(id)) != "[")
+            }
+            Node::Stmt(stmt) => stmt.cmd.is_none(),
+            Node::Command(Command::Decl(_)) => true,
+            _ => false,
+        })
 }
 
 fn named(tree: &Tree<'_>, id: Id, names: &[&str]) -> bool {

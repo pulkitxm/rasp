@@ -150,6 +150,9 @@ impl Reader {
                 }
             }
         }
+        if doc.token.is_empty() && self.char_at(self.at.saturating_sub(1)) == Some('\n') {
+            return self.expansions(doc, start, self.at);
+        }
         if !close {
             self.missing_token(doc, start);
         }

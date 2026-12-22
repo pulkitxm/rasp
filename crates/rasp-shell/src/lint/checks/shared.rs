@@ -1,3 +1,4 @@
+use super::super::depth::in_brackets;
 use super::super::tree::{Id, Tree};
 use super::super::words::{assign_name, unescape};
 use super::commands::Cmd;
@@ -135,7 +136,9 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
         .iter()
         .filter(|stage| !harmless(tree, **stage))
         .flat_map(|stage| redirects(tree, *stage))
-        .filter(|(_, redir)| is_file(redir.op))
+        .filter(|(id, redir)| {
+            is_file(redir.op) && !tree.parent(*id).is_some_and(|id| in_brackets(tree, id))
+        })
         .filter_map(|(id, redir)| Some((id, redir.op, key(tree, &redir.word)?)))
         .collect();
     if targets.is_empty() {

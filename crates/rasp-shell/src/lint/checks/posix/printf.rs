@@ -50,6 +50,9 @@ fn fields(format: &str) -> Vec<bool> {
             .unwrap_or(head);
         let mut chars = head.chars();
         let Some(kind) = chars.next() else {
+            if !rest.is_empty() {
+                found.push(false);
+            }
             break;
         };
         if TYPES.contains(kind) {
