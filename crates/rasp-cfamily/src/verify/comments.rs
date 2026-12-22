@@ -83,10 +83,18 @@ pub fn push_comment(out: &mut String, raw: &str) {
     }
     let text = raw.strip_prefix(prefix).unwrap_or(raw);
     if !is_block {
-        for line in text.split('\n') {
+        for (index, line) in text.split('\n').enumerate() {
             let line = line.trim();
             let line = line.strip_suffix('\\').unwrap_or(line);
-            push_words(out, line.trim_start_matches('/'));
+            let is_marked = index > 0 && line.starts_with("//");
+            push_words(
+                out,
+                if is_marked {
+                    line.trim_start_matches('/')
+                } else {
+                    line
+                },
+            );
         }
         return;
     }
@@ -168,6 +176,12 @@ mod tests {
         assert_eq!(words(&["//a b", "// c"]), words(&["// a", "// b c"]));
         assert_eq!(words(&["/* a\n   b */"]), words(&["/* a\n * b\n */"]));
         assert_ne!(words(&["// a / b"]), words(&["// a b"]));
+        assert_eq!(
+            words(&["// a /b //c // d"]),
+            words(&["// a", "// /b", "// //c //", "// d"])
+        );
+        assert_eq!(words(&["/// a", "////b"]), words(&["/// a /b"]));
+        assert_ne!(words(&["// a /b"]), words(&["// a", "// b"]));
         assert_ne!(words(&["/// a"]), words(&["// a"]));
         assert_ne!(words(&["// a", "// b"]), words(&["// ab"]));
     }

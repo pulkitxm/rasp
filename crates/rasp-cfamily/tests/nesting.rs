@@ -88,3 +88,17 @@ fn code_that_is_nested_too_deep_is_reported() {
         "the formatter cannot follow code that is nested this deep"
     );
 }
+
+#[test]
+fn a_block_macro_inside_an_interface_does_not_loop_forever() {
+    let config = "BasedOnStyle: LLVM\nMacroBlockBegin: '^BEGIN'\nMacroBlockEnd: '^END'\n";
+    let limits = Limits {
+        time: Some(Duration::from_secs(5)),
+        memory: None,
+    };
+    let code = "@interface A\nEND\n@end\n";
+    assert_eq!(
+        formatted(config, "x.mm", code, limits).map_err(|failure| failure.to_string()),
+        Ok(code.to_owned())
+    );
+}

@@ -65,7 +65,12 @@ impl UnwrappedLineParser<'_, '_> {
                     self.parse_objc_method();
                 }
             } else {
+                let start = self.format_tok;
                 self.parse_statement();
+                if self.format_tok.same(start) && !self.eof() {
+                    self.next_token();
+                    self.add_unwrapped_line();
+                }
             }
             if self.eof() {
                 return;

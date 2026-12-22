@@ -24,17 +24,21 @@ impl fmt::Display for Failure {
 }
 
 pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failure> {
+    contained(|| {
+        budget::start(limits);
+        let result = settle(path, code);
+        budget::spent().map_or_else(
+            || result.map_err(Failure::Refused),
+            |spent| Err(Failure::Spent(spent)),
+        )
+    })
+}
+
+fn contained<T: Send>(work: impl FnOnce() -> Result<T, Failure> + Send) -> Result<T, Failure> {
     thread::scope(|scope| {
         thread::Builder::new()
             .stack_size(budget::STACK)
-            .spawn_scoped(scope, || {
-                budget::start(limits);
-                let result = settle(path, code);
-                budget::spent().map_or_else(
-                    || result.map_err(Failure::Refused),
-                    |spent| Err(Failure::Spent(spent)),
-                )
-            })
+            .spawn_scoped(scope, work)
             .map_err(|error| Failure::Refused(error.to_string()))?
             .join()
             .map_err(|_| {
@@ -104,5 +108,21 @@ fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, Strin
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Failure, contained};
+
+    #[test]
+    fn a_crash_is_a_failure_of_one_file() {
+        let empty: Vec<u8> = Vec::new();
+        assert_eq!(
+            contained(|| Ok(empty[1])),
+            Err(Failure::Refused(
+                "the formatter stopped on this file, it is left as it is".to_owned()
+            ))
+        );
     }
 }
