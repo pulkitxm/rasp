@@ -37,6 +37,7 @@ mod lang;
 mod loc;
 mod migrate;
 mod output;
+mod overwrite;
 #[cfg(feature = "js")]
 mod oxlint;
 #[cfg(not(feature = "js"))]
