@@ -55,6 +55,13 @@ esac
   exit 1
 }
 
+for file in LICENSE THIRD-PARTY-LICENSES.txt; do
+  cmp -s "$root/$file" "$work/bin/$file" || {
+    echo "release-smoke: $archive does not contain $file as in this commit" >&2
+    exit 1
+  }
+done
+
 cp -R "$fixture/." "$work/project/"
 cd "$work/project" || exit 2
 git init -q .
@@ -111,7 +118,10 @@ expect "files lists the project" 0 $? "README.md" "app.js" "notes.txt" "package.
 run loc
 expect "loc counts" 0 $? "JavaScript" "Python" "Markdown"
 
-checks=8
+run licenses
+expect "licenses prints the notices" 0 $? "Copyright (c) 2026 Pulkit" "Third-party software in rasp" "the Dart project authors"
+
+checks=9
 if [[ "$archive" == *-linux-musl.* ]]; then
   checks=$((checks + 1))
   readelf -h -r "$binary" >"$out" 2>&1

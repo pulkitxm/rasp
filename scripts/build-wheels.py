@@ -58,7 +58,10 @@ def build(version: str, binary: Path, tag: str, out: Path) -> Path:
             f"Wheel-Version: 1.0\nGenerator: rasp build-wheels\nRoot-Is-Purelib: false\nTag: py3-none-{tag}\n".encode(),
             0o644,
         ),
-        (f"{info}/licenses/LICENSE", (ROOT / "LICENSE").read_bytes(), 0o644),
+        *(
+            (f"{info}/licenses/{file}", (ROOT / file).read_bytes(), 0o644)
+            for file in ("LICENSE", "THIRD-PARTY-LICENSES.txt")
+        ),
     ]
     record = "".join(
         f"{path},{digest(data)},{len(data)}\n" for path, data, _ in entries
