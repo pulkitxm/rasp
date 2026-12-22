@@ -283,3 +283,12 @@ fn rejected_constructs_around_1000_levels_are_all_listed() {
         );
     }
 }
+
+#[test]
+fn a_long_list_of_data_takes_no_square_time() {
+    let pairs: String = (0..40_000).map(|key| format!("  a{key}: 1,\n")).collect();
+    let source = Source::new("a.rb", format!("x = {{\n{pairs}}}\n"));
+    let begin = Instant::now();
+    assert!(parse(&source, 34).is_valid());
+    assert!(begin.elapsed() < Duration::from_secs(10));
+}
