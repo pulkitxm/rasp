@@ -92,6 +92,17 @@ impl Rule for Guarded {
             )),
             _ => self.0.eval(context),
         };
+        if self.code() == "LT05" {
+            for result in &mut results {
+                if result
+                    .fixes
+                    .iter()
+                    .any(|fix| moves_comment_of_statement(fix, &context.segment))
+                {
+                    result.fixes.clear();
+                }
+            }
+        }
         if results.is_empty() {
             return results;
         }
@@ -124,6 +135,21 @@ impl Rule for Guarded {
         }
         results
     }
+}
+
+fn moves_comment_of_statement(fix: &LintFix, root: &ErasedSegment) -> bool {
+    let LintFix::Delete { anchor } = fix else {
+        return false;
+    };
+    anchor.is_type(SyntaxKind::InlineComment)
+        && root
+            .get_raw_segments()
+            .iter()
+            .rev()
+            .skip_while(|segment| *segment != anchor)
+            .skip(1)
+            .find(|segment| !segment.raw().trim().is_empty())
+            .is_some_and(|segment| segment.raw() == ";")
 }
 
 fn verbatim_parts(context: &RuleContext<'_>) -> HashSet<u32> {
