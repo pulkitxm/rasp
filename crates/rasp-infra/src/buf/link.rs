@@ -445,10 +445,6 @@ impl<'a> Program<'a> {
         visible
     }
 
-    pub(super) fn sees(&self, at: usize, unit: usize) -> bool {
-        at == unit || self.visible(at).seen.contains_key(&unit)
-    }
-
     pub(super) fn repeated_in_sight(&self, at: usize) -> BTreeMap<&str, Vec<Symbol>> {
         let visible = self.visible(at);
         let others = visible.seen.keys().copied().filter(|unit| *unit != at);

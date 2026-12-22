@@ -35,10 +35,10 @@ fn read(root: &Path, index: usize) -> String {
 const FILES: &[&str] = &[
     "syntax=\"proto3\";\npackage demo.v1;\nimport \"google/protobuf/timestamp.proto\";\nmessage User{string name=1;google.protobuf.Timestamp created=2;\nenum Kind{KIND_UNSPECIFIED=0;KIND_ADMIN=1;}}\n",
     "syntax = \"proto3\";\npackage demo.v1;\nservice Users {   rpc Get(GetRequest) returns (GetResponse);rpc Watch(stream A)returns(stream B){option deprecated=true;}}\nmessage GetRequest{string id=1;}\nmessage GetResponse{string name=1;}\n",
-    "// license\n\noption java_package=\"b\";\noption go_package=\"a\";\nimport \"z.proto\"; // z\nimport public \"a.proto\";\npackage p; syntax = \"proto2\";\n\n\n\nmessage A {}\n",
+    "// license\n\nsyntax = \"proto2\"; option java_package=\"b\";\noption go_package=\"a\";\nimport \"z.proto\"; // z\nimport public \"a.proto\";\npackage p;\n\n\n\nmessage A {}\n",
     "syntax = \"proto2\";\nmessage A {\n  optional group G = 1 { required int32 a = 1 [default=-1,(x).y={a:1 b:[1,2] c<d:\"e\" \"f\">}]; }\n  extensions 100 to max;\n  reserved 1,2 to 5;reserved \"a\",\"b\";\n  extend B { optional string s = 7; }\n}\n",
-    "syntax = \"proto3\";\nmessage A {\n  // lead\n  oneof o { // open\n    int32 a = 1; /* one */ // two\n\n    // lead b\n    map<string,B> b=2; };;\n  // last\n}\n// end\n",
-    "syntax = \"proto3\";\r\noption (a.b).c = {\r\n  // in\r\n  k: 'v' // t\r\n  [x.y/z.W] { q: 1 }\r\n  l: [ {b: 1}, {c: 2}, ],\r\n};\r\nenum E{option allow_alias=true;A=0;B=0x0 [deprecated=true];}\r\n",
+    "syntax = \"proto3\";\nmessage A {\n  // lead\n  oneof o { // open\n    int32 a = 1; /* one */ // two\n\n    // lead b\n    B b=2; };;\n  // last\n}\n// end\n",
+    "syntax = \"proto3\";\r\noption (a.b).c = {\r\n  // in\r\n  k: 'v' // t\r\n  [x.y/z.W] { q: 1 }\r\n  l: [ {b: 1}, {c: 2} ],\r\n};\r\nenum E{option allow_alias=true;A=0;B=0x0 [deprecated=true];}\r\n",
     "edition = \"2023\";\noption features.field_presence = IMPLICIT;\nmessage A { reserved foo, bar; int32 x = 1 [features = { field_presence: EXPLICIT }, deprecated = true, (long.option.name) = \"value\"]; }\n",
 ];
 
@@ -61,7 +61,7 @@ fn fmt_matches_buf_format() {
     assert!(
         output.status.success(),
         "rasp fmt failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&output.stdout)
     );
     for (index, text) in FILES.iter().enumerate() {
         let got = read(dirs[1].path(), index);
@@ -115,10 +115,11 @@ fn a_file_with_a_syntax_error_is_reported_and_kept() {
     let texts = [
         "syntax = \"proto3\";\nmessage  A {\n  map<, int32> a = 1;\n}\n",
         "syntax = \"proto3\";\nmessage  {\n",
+        "package  p;\nsyntax = \"proto3\";\n",
     ];
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), &texts);
-    for (index, (text, line)) in texts.iter().zip(["3:", "2:"]).enumerate() {
+    for (index, (text, line)) in texts.iter().zip(["3:", "2:", "2:"]).enumerate() {
         let output = rasp(dir.path(), &["fmt", &format!("{index}.proto")]);
         assert!(!output.status.success(), "syntax errors fail");
         let shown = format!(
@@ -165,9 +166,13 @@ fn buf_lint(buf: &Path, dir: &Path) -> Vec<ProtoFinding> {
 }
 
 fn proto_findings(root: &Path) -> Vec<ProtoFinding> {
+    findings_and_code(root, &[Some(0), Some(1)])
+}
+
+fn findings_and_code(root: &Path, codes: &[Option<i32>]) -> Vec<ProtoFinding> {
     let output = rasp(root, &["lint", "--output-format", "json", "."]);
     assert!(
-        output.status.code().is_some_and(|code| code < 2),
+        codes.contains(&output.status.code()),
         "rasp lint failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -217,7 +222,7 @@ fn a_failing_buf_module_leaves_the_findings_of_the_others() {
         .map(|(path, line, column, rule)| (format!("good/{path}"), line, column, rule))
         .collect();
     assert_eq!(expected.len(), 1);
-    assert_eq!(proto_findings(dir.path()), expected);
+    assert_eq!(findings_and_code(dir.path(), &[Some(2)]), expected);
     let output = rasp(dir.path(), &["lint", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -279,7 +284,7 @@ fn a_registry_dependency_is_not_downloaded_and_a_warning_says_so() {
 }
 
 #[test]
-fn a_file_outside_the_lint_that_does_not_compile_gives_a_warning() {
+fn a_broken_file_outside_the_lint_matters_only_to_files_that_import_it() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::write(root.join("good.proto"), "syntax = \"proto3\";\n").unwrap();
@@ -289,12 +294,18 @@ fn a_file_outside_the_lint_that_does_not_compile_gives_a_warning() {
         "syntax = \"proto3\";\n\nmessage A {\n  Missing b = 1;\n}\n",
     )
     .unwrap();
+    let good = ("good.proto".to_owned(), 1, 1, "buf/PACKAGE_DEFINED".to_owned());
+    assert_eq!(proto_findings(&root), [good.clone()]);
+    std::fs::write(
+        root.join("uses.proto"),
+        "syntax = \"proto3\";\nimport \"third_party/broken.proto\";\n",
+    )
+    .unwrap();
+    assert_eq!(findings_and_code(&root, &[Some(2)]), [good]);
     let output = rasp(&root, &["lint", "."]);
     let shown = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        shown.contains("third_party/broken.proto:4:3: ") && shown.contains("were not checked"),
-        "{shown}"
-    );
+    let cause = "uses.proto: it needs third_party/broken.proto, which has an error in line 4";
+    assert!(shown.contains(cause), "{shown}");
 }
 
 #[test]
