@@ -10,12 +10,14 @@ pub mod file;
 mod kinds;
 #[cfg(test)]
 mod marked;
+pub mod modifiers;
 pub mod options;
 pub mod ordering;
 pub mod report;
 pub mod rules;
 pub mod scopes;
 pub mod super_calls;
+pub mod test_classes;
 #[cfg(test)]
 mod testing;
 

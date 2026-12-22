@@ -1,6 +1,6 @@
 use crate::syntax::{
-    AttributeListSyntax, AttributeSyntax, DeclModifierListSyntax, IdentifierTypeSyntax, Keyword,
-    SyntaxCollection,
+    AttributeListSyntax, AttributeSyntax, DeclModifierListSyntax, DeclModifierSyntax,
+    IdentifierTypeSyntax, Keyword, SyntaxCollection,
 };
 
 pub fn attributes<'a>(list: AttributeListSyntax<'a>) -> impl Iterator<Item = AttributeSyntax<'a>> {
@@ -24,11 +24,15 @@ pub fn has_modifier(list: DeclModifierListSyntax<'_>, keyword: Keyword) -> bool 
 }
 
 pub fn has_private_modifier(list: DeclModifierListSyntax<'_>) -> bool {
-    list.iter().any(|modifier| {
-        modifier.detail().is_none()
-            && matches!(
-                modifier.name().keyword(),
-                Some(Keyword::Private | Keyword::Fileprivate)
-            )
-    })
+    mentions_private(list) && !list.iter().any(is_setter_modifier)
+}
+
+pub fn mentions_private(list: DeclModifierListSyntax<'_>) -> bool {
+    has_modifier(list, Keyword::Private) || has_modifier(list, Keyword::Fileprivate)
+}
+
+pub fn is_setter_modifier(modifier: DeclModifierSyntax<'_>) -> bool {
+    modifier
+        .detail()
+        .is_some_and(|detail| detail.detail().text() == "set")
 }

@@ -1,5 +1,6 @@
 use super::Rule;
 use crate::lint::access::AccessLevel;
+use crate::lint::attributes::is_setter_modifier;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -67,7 +68,7 @@ impl Group {
         let level = AccessLevel::from_keyword(keyword);
         if level.is_some_and(|level| level != AccessLevel::Package) {
             return match modifier.detail() {
-                Some(detail) if detail.detail().text() == "set" => Some(Self::SetterAccess),
+                Some(_) if is_setter_modifier(modifier) => Some(Self::SetterAccess),
                 Some(_) => None,
                 None => Some(Self::Access),
             };

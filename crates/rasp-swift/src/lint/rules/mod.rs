@@ -1,3 +1,4 @@
+mod balanced_xctest_lifecycle;
 mod blanket_disable_command;
 mod comma;
 mod contains_over_filter_count;
@@ -13,6 +14,7 @@ mod duplicate_enum_cases;
 mod empty_collection_literal;
 mod empty_count;
 mod empty_string;
+mod empty_xctest_method;
 mod enum_case_associated_values_count;
 mod explicit_acl;
 mod explicit_enum_raw_value;
@@ -23,6 +25,7 @@ mod fatal_error_message;
 mod file_name;
 mod file_name_no_space;
 mod file_types_order;
+mod final_test_case;
 mod first_where;
 mod flatmap_over_map_reduce;
 mod for_where;
@@ -55,18 +58,28 @@ mod overridden_super_call;
 mod override_in_extension;
 mod prefer_type_checking;
 mod prefixed_toplevel_constant;
+mod private_action;
+mod private_outlet;
+mod private_subject;
 mod private_swiftui_state;
+mod prohibited_interface_builder;
 mod prohibited_super_call;
+mod raw_value_for_camel_cased_codable_enum;
 mod reduce_boolean;
+mod redundant_final;
 mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
+mod required_deinit;
 mod required_enum_case;
 mod shorthand_optional_binding;
+mod single_test_class;
 mod sorted_first_last;
 mod static_operator;
 mod static_over_final_class;
 mod strict_fileprivate;
+mod strong_iboutlet;
 mod superfluous_disable_command;
+mod test_case_accessibility;
 mod trailing_whitespace;
 mod type_contents_order;
 mod unavailable_function;
@@ -75,6 +88,7 @@ mod unowned_variable_capture;
 mod untyped_error_in_catch;
 mod unused_control_flow_label;
 mod unused_enumerated;
+mod weak_delegate;
 mod xctfail_message;
 mod yoda_condition;
 
@@ -137,6 +151,7 @@ impl Rule {
 }
 
 pub static RULES: &[Rule] = &[
+    balanced_xctest_lifecycle::RULE,
     blanket_disable_command::RULE,
     comma::RULE,
     contains_over_filter_count::RULE,
@@ -152,6 +167,7 @@ pub static RULES: &[Rule] = &[
     empty_collection_literal::RULE,
     empty_count::RULE,
     empty_string::RULE,
+    empty_xctest_method::RULE,
     enum_case_associated_values_count::RULE,
     explicit_acl::RULE,
     explicit_enum_raw_value::RULE,
@@ -162,6 +178,7 @@ pub static RULES: &[Rule] = &[
     file_name::RULE,
     file_name_no_space::RULE,
     file_types_order::RULE,
+    final_test_case::RULE,
     first_where::RULE,
     flatmap_over_map_reduce::RULE,
     for_where::RULE,
@@ -193,18 +210,28 @@ pub static RULES: &[Rule] = &[
     override_in_extension::RULE,
     prefer_type_checking::RULE,
     prefixed_toplevel_constant::RULE,
+    private_action::RULE,
+    private_outlet::RULE,
+    private_subject::RULE,
     private_swiftui_state::RULE,
+    prohibited_interface_builder::RULE,
     prohibited_super_call::RULE,
+    raw_value_for_camel_cased_codable_enum::RULE,
     reduce_boolean::RULE,
+    redundant_final::RULE,
     redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,
+    required_deinit::RULE,
     required_enum_case::RULE,
     shorthand_optional_binding::RULE,
+    single_test_class::RULE,
     sorted_first_last::RULE,
     static_operator::RULE,
     static_over_final_class::RULE,
     strict_fileprivate::RULE,
+    strong_iboutlet::RULE,
     superfluous_disable_command::RULE,
+    test_case_accessibility::RULE,
     trailing_whitespace::RULE,
     type_contents_order::RULE,
     unavailable_function::RULE,
@@ -213,6 +240,7 @@ pub static RULES: &[Rule] = &[
     untyped_error_in_catch::RULE,
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
+    weak_delegate::RULE,
     xctfail_message::RULE,
     yoda_condition::RULE,
 ];
