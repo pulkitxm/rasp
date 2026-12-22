@@ -407,7 +407,9 @@ fn is_fragment(code: &str) -> bool {
             };
             value.is_some_and(|value| {
                 matches!(&**value, Expr::Tuple(tuple) if !tuple.parenthesized)
-                    && code[value.range()].ends_with(',')
+                    && code
+                        .get(Range::<usize>::from(value.range()))
+                        .is_some_and(|tuple| tuple.ends_with(','))
             })
         })
     })
