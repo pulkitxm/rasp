@@ -1,5 +1,6 @@
 pub mod allowed_methods;
 pub mod allowed_pattern;
+pub mod duplication;
 pub mod element_line_breaks;
 pub mod empty_lines;
 pub mod empty_lines_around_body;
@@ -21,6 +22,7 @@ pub mod punctuation;
 pub mod reparse;
 pub mod rescue_node;
 pub mod safe_assignment;
+pub mod sexp;
 pub mod single_line;
 pub mod surrounding_space;
 pub mod unused_argument;
