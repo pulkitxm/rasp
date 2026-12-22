@@ -1,7 +1,7 @@
 use crate::ast::{BinaryTest, CallExpr, Command, Redirect, TestExpr, Word, WordPart};
 use crate::lexer::is_number;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{part_literal, unescape};
+use crate::lint::words::{closes_test, part_literal, unescape};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -228,7 +228,7 @@ fn single<'a>(tree: &Tree<'a>, id: Id, call: &CallExpr) -> Option<Cond<'a>> {
         return None;
     }
     let (last, words) = words.split_last()?;
-    if source(tree, *last) != "]" {
+    if !closes_test(source(tree, *last)) {
         return None;
     }
     let mut items: Vec<(usize, Item<'a>)> = Vec::new();
@@ -525,6 +525,15 @@ pub(super) fn is_glob(word: &Word) -> bool {
 
 pub(super) fn is_brace(word: &Word) -> bool {
     pieces(&skeleton(word)).contains(&Piece::Brace)
+}
+
+pub(in crate::lint::checks) fn only_braces(word: &Word) -> bool {
+    let text = skeleton(word);
+    let found = pieces(&text);
+    found.contains(&Piece::Brace)
+        && !found
+            .iter()
+            .any(|piece| matches!(piece, Piece::Text(text) if text.chars().any(|c| c != '\u{1}')))
 }
 
 pub(super) fn constant(word: &Word) -> Option<String> {

@@ -2,6 +2,7 @@ use super::super::tree::Id;
 use super::commands::{Cmd, leading};
 use super::{Lint, Severity};
 use crate::ast::{Word, WordPart};
+use crate::walk::Node;
 
 const PORTABLE: &[&str] = &["0", "1", "2", "3", "6", "9", "14", "15"];
 
@@ -52,9 +53,9 @@ fn expanded(lint: &mut Lint<'_, '_>, id: Id, action: &Word) {
     }
     let tree = lint.tree;
     for part in tree.children(id).flat_map(|id| tree.children(id)) {
-        if let crate::walk::Node::Part(
-            WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_),
-        ) = tree.node(part)
+        if let Node::Part(WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_)) =
+            tree.node(part)
+            && !matches!(tree.node(part), Node::Part(WordPart::Arithm(sum)) if sum.bracket)
         {
             lint.at(
                 2064,

@@ -1,6 +1,6 @@
 use super::super::shell::Shell;
 use super::super::tree::{Id, Tree};
-use super::super::words::literal;
+use super::super::words::{literal, part_literal, sole_part};
 use super::commands::{Arg, Cmd, flagged, stmt_span};
 use super::feed::blank_end;
 use super::{Lint, Severity};
@@ -126,11 +126,10 @@ fn pair_of(lint: &mut Lint<'_, '_>, left: &Cmd<'_>, right: Option<&Cmd<'_>>) {
             "Use `pgrep` to search for processes.",
         ),
         (Some("find"), Some("xargs"))
-            if !flagged(after, &["0", "null"])
-                && !args.iter().any(|(_, word)| {
-                    literal(word)
-                        .is_some_and(|text| text.contains("print0") || text.contains("printf"))
-                }) =>
+            if !args
+                .iter()
+                .chain(after)
+                .any(|(_, word)| splits_on_null(word)) =>
         {
             (
                 2038,
@@ -150,6 +149,18 @@ fn pair_of(lint: &mut Lint<'_, '_>, left: &Cmd<'_>, right: Option<&Cmd<'_>>) {
     lint.span(code, severity, span, message);
 }
 
+fn splits_on_null(word: &Word) -> bool {
+    let parts = word.parts.iter();
+    let text: String = parts
+        .map(|part| part_literal(part, false).unwrap_or_else(|| "\u{1}".to_owned()))
+        .collect();
+    let name = text.trim_start_matches('-');
+    (text.starts_with('-') && text.contains('0'))
+        || ["null", "print0", "printf"]
+            .iter()
+            .any(|start| name.starts_with(start))
+}
+
 fn counts_lines(args: &[Arg<'_>]) -> bool {
     let flags = super::commands::flags(args);
     !flags.is_empty()
@@ -158,14 +169,10 @@ fn counts_lines(args: &[Arg<'_>]) -> bool {
             .all(|(_, flag)| matches!(flag.as_str(), "l" | "lines"))
 }
 
-const fn expansion(word: &Word) -> bool {
-    let part = match word.parts.as_slice() {
-        [WordPart::Double(double)] => double.parts.as_slice(),
-        parts => parts,
-    };
+fn expansion(word: &Word) -> bool {
     matches!(
-        part,
-        [WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_)]
+        sole_part(word),
+        Some(WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_))
     )
 }
 
@@ -225,8 +232,7 @@ fn visible(parts: &[WordPart]) -> String {
         .iter()
         .map(|part| match part {
             WordPart::Double(double) => visible(&double.parts),
-            part => super::super::words::part_literal(part, false)
-                .unwrap_or_else(|| "\u{fffd}".to_owned()),
+            part => part_literal(part, false).unwrap_or_else(|| "\u{fffd}".to_owned()),
         })
         .collect()
 }

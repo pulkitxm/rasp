@@ -219,9 +219,6 @@ fn create(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
 }
 
 fn nested(word: &Word) -> bool {
-    if leading(word).starts_with('-') {
-        return false;
-    }
     let text = literal(word);
     if super::commands::has_glob(word) {
         return true;

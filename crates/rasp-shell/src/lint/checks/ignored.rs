@@ -1,7 +1,7 @@
 use super::super::tree::{Id, Tree};
 use super::super::words::literal;
 use super::commands::{Cmd, stmt_span};
-use super::pipes::is_pipe;
+use super::pipes::{is_pipe, pipeline};
 use super::status::has_option;
 use super::wording::Enabled;
 use super::{Lint, Severity};
@@ -17,7 +17,6 @@ const ACCEPTED: &[&str] = &[":", "echo", "true"];
 struct State {
     lost: bool,
     accepted: bool,
-    piped: bool,
 }
 
 struct Walk<'t, 'a> {
@@ -143,20 +142,16 @@ fn accepts(tree: &Tree<'_>, stmt: Id) -> bool {
 fn only_brackets(tree: &Tree<'_>, stmt: Id) -> bool {
     !tree.within(stmt).any(|id| match tree.node(id) {
         Node::Command(Command::Call(call)) => {
-            !call.args.is_empty()
-                && tree
+            !call.assigns.is_empty()
+                || tree
                     .words(id)
                     .next()
                     .is_none_or(|(id, _)| tree.text(tree.span(id)) != "[")
         }
+        Node::Stmt(stmt) => stmt.cmd.is_none(),
         Node::Command(Command::Decl(_)) => true,
         _ => false,
     })
-}
-
-fn holds_pipe(tree: &Tree<'_>, stmt: Id) -> bool {
-    matches!(tree.node(stmt), Node::Stmt(stmt)
-        if stmt.cmd.as_ref().is_some_and(is_pipe))
 }
 
 fn named(tree: &Tree<'_>, id: Id, names: &[&str]) -> bool {
@@ -173,15 +168,8 @@ impl Walk<'_, '_> {
             return;
         };
         let mut state = self.states.get(parent).copied().unwrap_or_default();
-        state.piped &= matches!(tree.node(id), Node::Command(_))
-            || matches!(tree.node(parent), Node::Command(_));
         state.lost |= self.states.get(id).is_some_and(|state| state.lost);
         match (tree.node(parent), tree.node(id)) {
-            (Node::Command(cmd), Node::Stmt(_)) if is_pipe(cmd) => {
-                let inside = id == parent + 1 || state.piped;
-                state.piped = inside && holds_pipe(tree, id);
-                state.lost |= inside && !state.piped && !self.pipefail && !only_brackets(tree, id);
-            }
             (Node::Command(Command::Test(_) | Command::Arithm(_) | Command::Decl(_)), _) => {
                 state.lost = true;
             }
@@ -203,6 +191,7 @@ impl Walk<'_, '_> {
         }
         match tree.node(id) {
             Node::Part(WordPart::Proc(_)) => state.lost = true,
+            Node::Command(cmd) if is_pipe(cmd) && !self.pipefail => self.stages(id),
             Node::Command(Command::Binary(binary)) if binary.op == Token::OrOr => {
                 state.accepted |= accepts(tree, tree.after(id + 1));
             }
@@ -230,6 +219,14 @@ impl Walk<'_, '_> {
         if let Some(found) = self.states.get_mut(id) {
             *found = state;
         }
+    }
+
+    fn stages(&mut self, id: Id) {
+        let tree = self.tree;
+        let mut found = pipeline(tree, id).unwrap_or_default();
+        found.retain(|stmt| !only_brackets(tree, *stmt));
+        _ = found.pop();
+        self.lose(&found);
     }
 
     fn replaced(&mut self, scope: Id) {

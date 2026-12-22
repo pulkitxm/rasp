@@ -1,5 +1,6 @@
 use super::{Arg, Posix, Simple};
 use crate::ast::{Command, Stmt, TestExpr};
+use crate::lint::words::closes_test;
 use crate::token::Token;
 
 const BINARY: &[&str] = &[
@@ -40,7 +41,7 @@ pub(super) fn bracket_words(simple: &Simple) -> Option<&[Arg]> {
     };
     (open.text.as_deref() == Some("[")
         && open.stop == open.start + 1
-        && close.text.as_deref() == Some("]"))
+        && close.text.as_deref().is_some_and(closes_test))
     .then_some(words)
 }
 
