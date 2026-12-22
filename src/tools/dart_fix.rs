@@ -121,6 +121,10 @@ impl Text {
         Self { before, now }
     }
 
+    fn has_parts(&self) -> bool {
+        part_lines(&self.now).next().is_some()
+    }
+
     fn after(&self) -> String {
         let mark = self.before.starts_with(BYTE_ORDER_MARK);
         let mark = mark.then_some(BYTE_ORDER_MARK);
@@ -130,12 +134,14 @@ impl Text {
 
 type Texts = BTreeMap<PathBuf, Text>;
 
-fn mentions(file: &Path, text: &str, other: &Path) -> bool {
-    file != other
-        && other
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| text.contains(name))
+fn has_part(library: &str, file: &Path) -> bool {
+    let name = file.file_name().and_then(|name| name.to_str());
+    name.is_some_and(|name| part_lines(library).any(|line| line.contains(name)))
+}
+
+fn part_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .filter(|line| line.split_whitespace().next() == Some("part"))
 }
 
 fn whole(edits: Vec<FileEdit>, texts: &Texts) -> Vec<FileEdit> {
@@ -152,7 +158,7 @@ fn whole(edits: Vec<FileEdit>, texts: &Texts) -> Vec<FileEdit> {
     while let Some((file, text)) = left.pop() {
         kept.retain(|edit| {
             let own = texts.get(&edit.file).map_or("", |text| text.now.as_str());
-            let together = mentions(&file, &text, &edit.file) || mentions(&edit.file, own, &file);
+            let together = has_part(&text, &edit.file) || has_part(own, &file);
             if together {
                 left.push((edit.file.clone(), own.to_owned()));
             }
@@ -166,8 +172,12 @@ fn corrected(server: &mut Server, packages: &[PathBuf], mut texts: Texts) -> Res
     let roots = serde_json::json!({ "included": packages, "excluded": [] });
     server.show(texts.iter())?;
     drop(server.ask("analysis.setAnalysisRoots", &roots)?);
-    let files: Vec<&PathBuf> = texts.keys().collect();
-    let request = serde_json::json!({ "included": files });
+    let included = if texts.values().any(Text::has_parts) {
+        packages.iter().collect()
+    } else {
+        texts.keys().collect::<Vec<_>>()
+    };
+    let request = serde_json::json!({ "included": included });
     for _ in 0..MOST_PASSES {
         let edits = whole(server.ask("edit.bulkFixes", &request)?.edits, &texts);
         if edits.is_empty() {

@@ -337,7 +337,7 @@ pub(crate) fn converse<T: Send>(
             (_, Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),
             (Some(Err(error)), _) => match String::from_utf8_lossy(&stderr).trim() {
                 "" => Err(error),
-                said => Err(error.context(said.to_owned())),
+                said => Err(anyhow::anyhow!("{error:#}: {said}")),
             },
             (None, _) => Err(anyhow::anyhow!("{tool} stopped before it answered")),
         };
