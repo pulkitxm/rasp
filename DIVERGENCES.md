@@ -649,7 +649,7 @@ The built-in Java rules report the same rule, line and column as Checkstyle 14.5
 - Checkstyle stops with an exception on a doc comment that holds `{@snippet}` or `<!---->`. rasp goes on.
 - Checkstyle also reads `@SuppressWarnings` on the use of a type, as in `new @SuppressWarnings("all") A()`, where Java does not allow it, and then drops every finding up to the end of the file. rasp ignores it.
 - With a `checkstyle.xml` of your own, Checkstyle looks for a relative suppression file, header or import control file in the folder it was started in. rasp also looks next to the `checkstyle.xml`. So an optional suppression file that Checkstyle would pass over in silence counts in rasp.
-- Checkstyle refuses a whole `checkstyle.xml` when it has a rule, a property or a token that Checkstyle 14.5.0 no longer has, a rule in the wrong place, a file that is missing, or a `${name}` that nothing sets. rasp leaves out only that part, runs every other rule, and names each part in a `checkstyle/config` warning.
+- Checkstyle refuses a whole `checkstyle.xml` when it has a rule, a property or a token that Checkstyle 14.5.0 no longer has, a rule in the wrong place, a file that is missing, or a `${name}` that nothing sets. rasp moves a rule from the wrong place to the right one, leaves out only the other parts, names each of them in a `checkstyle/config` warning, and runs every other rule.
 
 ## HTML: pages of October CMS and Winter CMS stay as written
 

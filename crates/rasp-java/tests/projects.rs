@@ -10,7 +10,7 @@ fn sorted(folder: &Path) -> Vec<PathBuf> {
     paths
 }
 
-fn compare(tool: &str, check: impl Fn(&str, &str, &str) -> Vec<String>) {
+fn compare(tool: &str, check: impl Fn(&str, &str, &[u8]) -> Vec<String>) {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/projects")
         .join(tool);
@@ -28,7 +28,8 @@ fn compare(tool: &str, check: impl Fn(&str, &str, &str) -> Vec<String>) {
                 .is_some_and(|extension| extension == "java")
             {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let lines = check(&rules, &path.to_string_lossy(), &read(path.clone()));
+                let bytes = std::fs::read(&path).expect("a file of the case");
+                let lines = check(&rules, &path.to_string_lossy(), &bytes);
                 found.extend(lines.into_iter().map(|line| format!("{name} {line}")));
             }
         }
@@ -50,7 +51,9 @@ fn a_checkstyle_file_finds_what_checkstyle_finds() {
         let files = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
         let config = checkstyle::project::Config::with_files(&rules, &files)
             .expect("every rule is supported");
-        let found = config.check(path, source).expect("the case parses");
+        let found = config
+            .check(path, &config.text(source))
+            .expect("the case parses");
         let lines = found.iter().map(|one| {
             let column = one.column.unwrap_or(0);
             format!("{} {column} {}", one.line, one.rule)
@@ -64,7 +67,8 @@ fn a_pmd_ruleset_finds_what_pmd_finds() {
     compare("pmd", |rules, path, source| {
         let rules = pmd::project::Ruleset::parse(rules).expect("the rules parse");
         let config = pmd::project::Config::new(&rules).expect("every rule is supported");
-        let found = config.check(path, source).expect("the case parses");
+        let source = String::from_utf8_lossy(source);
+        let found = config.check(path, &source).expect("the case parses");
         let lines = found.iter().map(|one| {
             let ((line, column), (end, last)) = (one.start, one.end);
             format!("{line} {column} {end} {last} {} {}", one.rule, one.priority)

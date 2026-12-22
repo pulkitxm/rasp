@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -30,10 +31,12 @@ pub(crate) fn adapt(
     };
     let dir = tempfile::tempdir()?;
     let adapted = dir.path().join("checkstyle.xml");
-    let mut text = std::fs::read_to_string(config)?;
+    let text = std::fs::read_to_string(config)?;
+    let mut text = without_mark(&text).to_owned();
     let mut left_out = Vec::new();
     for _ in 0..MAX_STEPS {
-        let Some((next, note)) = reported(&error).and_then(|fault| step(&text, &fault, folder))
+        let Some((next, note)) =
+            reported(&error).and_then(|fault| step(&text, &fault, None, folder))
         else {
             return Ok(None);
         };
@@ -54,13 +57,17 @@ pub(crate) fn adapt(
     Ok(None)
 }
 
+fn without_mark(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
 #[derive(Debug, Clone)]
 struct Element {
     module: bool,
     property: bool,
     name: String,
     value: String,
-    default: String,
+    default: Option<String>,
     parent: Option<usize>,
     start: usize,
     close: usize,
@@ -69,7 +76,8 @@ struct Element {
 
 impl Element {
     fn names(&self, file: &str) -> bool {
-        [&self.value, &self.default].into_iter().any(|value| {
+        let values = std::iter::once(&self.value).chain(&self.default);
+        values.into_iter().any(|value| {
             value.rsplit_once('}').map_or(value == file, |(_, tail)| {
                 !tail.is_empty() && file.ends_with(tail)
             })
@@ -111,14 +119,14 @@ fn element(tag: &BytesStart<'_>, open: &[Option<usize>], start: usize, end: usiz
         tag.try_get_attribute(name)
             .ok()
             .flatten()
-            .map_or_default(|found| found.value.trim().to_owned())
+            .map(|found| found.value.trim().to_owned())
     };
     let parents = open.len().saturating_sub(1);
     Element {
         module: tag.name().as_ref() == "module",
         property: tag.name().as_ref() == "property",
-        name: attribute("name"),
-        value: attribute("value"),
+        name: attribute("name").unwrap_or_default(),
+        value: attribute("value").unwrap_or_default(),
         default: attribute("default"),
         parent: open.iter().take(parents).next_back().copied().flatten(),
         start,
@@ -233,8 +241,14 @@ fn reported(error: &str) -> Option<Fault> {
     })
 }
 
-fn step(text: &str, fault: &Fault, folder: &Path) -> Option<(String, Option<LeftOut>)> {
+fn step(
+    text: &str,
+    fault: &Fault,
+    place: Option<usize>,
+    folder: &Path,
+) -> Option<(String, Option<LeftOut>)> {
     let all = elements(text)?;
+    let faulty = place.and_then(|place| all.get(place));
     let named = |name: &str| {
         all.iter()
             .find(|item| item.module && item.name == name)
@@ -246,25 +260,27 @@ fn step(text: &str, fault: &Fault, folder: &Path) -> Option<(String, Option<Left
     match fault {
         Fault::UnknownModule(name) => {
             let reason = format!("Checkstyle 14.5.0 has no module `{name}`");
-            leave_out(text, named(name)?, &reason)
+            leave_out(text, faulty.or_else(|| named(name))?, &reason)
         }
         Fault::UnknownProperty { owner, name } => {
             let owner = simple(owner);
-            let property = all.iter().find(|item| {
+            let is_faulty = |item: &&Element| {
                 !item.module
                     && item.name == *name
                     && parent(&all, item).is_some_and(|parent| simple(&parent.name) == owner)
-            })?;
+            };
+            let property = faulty.or_else(|| all.iter().find(is_faulty))?;
             let reason = format!("`{owner}` has no property `{name}` in Checkstyle 14.5.0");
             leave_out(text, property, &reason)
         }
         Fault::UnknownToken { owner, token } => {
             let owner = simple(owner);
-            let tokens = all.iter().find(|item| {
+            let is_faulty = |item: &&Element| {
                 !item.module
                     && item.value.split(',').any(|name| name.trim() == token)
                     && parent(&all, item).is_some_and(|parent| simple(&parent.name) == owner)
-            })?;
+            };
+            let tokens = faulty.or_else(|| all.iter().find(is_faulty))?;
             without_token(text, parent(&all, tokens)?, tokens, token)
         }
         Fault::WrongParent { module, parent } => {
@@ -273,7 +289,7 @@ fn step(text: &str, fault: &Fault, folder: &Path) -> Option<(String, Option<Left
                 let owner = self::parent(&all, item).map(|owner| simple(&owner.name));
                 item.module && simple(&item.name) == simple(module) && owner == Some(wrong)
             };
-            let module = all.iter().find(is_wrong)?;
+            let module = faulty.or_else(|| all.iter().find(is_wrong))?;
             let right = if wrong == "TreeWalker" {
                 "Checker"
             } else {
@@ -287,15 +303,18 @@ fn step(text: &str, fault: &Fault, folder: &Path) -> Option<(String, Option<Left
         }
         Fault::Unset(name) => {
             let placeholder = format!("${{{name}}}");
-            let user = all.iter().find(|item| item.value.contains(&placeholder))?;
+            let is_user = |item: &&Element| item.property && item.value.contains(&placeholder);
+            let user = faulty.or_else(|| all.iter().find(is_user))?;
             let owner = parent(&all, user)?;
-            if owner.parent.is_none() || simple(&owner.name) == "TreeWalker" {
+            if user.name == "cacheFile" {
                 return Some((blanked(text, user.start, user.end)?, None));
             }
-            leave_out(text, owner, &format!("`{placeholder}` is not set"))
+            let is_group = owner.parent.is_none() || simple(&owner.name) == "TreeWalker";
+            let item = if is_group { user } else { owner };
+            leave_out(text, item, &format!("`{placeholder}` is not set"))
         }
         Fault::MissingFile(name) => {
-            let user = all.iter().find(|item| item.names(name))?;
+            let user = faulty.or_else(|| all.iter().find(|item| item.names(name)))?;
             let beside = folder.join(name);
             if Path::new(name).is_relative() && beside.is_file() {
                 let tag = text.get(user.start..user.end)?;
@@ -327,20 +346,20 @@ pub(crate) struct Places<'v> {
 }
 
 pub(crate) fn without_java(text: &str, places: &Places<'_>) -> Option<(String, Vec<LeftOut>)> {
-    let mut text = text.to_owned();
+    let mut text = without_mark(text).to_owned();
     let mut left_out = Vec::new();
     for _ in 0..MAX_STEPS {
-        let Some(fault) = found(&elements(&text)?, places) else {
+        let Some((place, fault)) = found(&elements(&text)?, places) else {
             return Some((text, left_out));
         };
-        let (next, note) = step(&text, &fault, places.folder)?;
+        let (next, note) = step(&text, &fault, Some(place), places.folder)?;
         text = next;
         left_out.extend(note);
     }
     None
 }
 
-fn found(all: &[Element], places: &Places<'_>) -> Option<Fault> {
+fn found(all: &[Element], places: &Places<'_>) -> Option<(usize, Fault)> {
     let is_ignored = |item: &Element| {
         std::iter::successors(Some(item), |item| parent(all, item)).any(|module| {
             let mut properties = all.iter().filter(|item| {
@@ -351,26 +370,33 @@ fn found(all: &[Element], places: &Places<'_>) -> Option<Fault> {
         })
     };
     let faults = || {
-        let checked = all.iter().filter(|item| !is_ignored(item));
-        checked.filter_map(|item| fault_of(all, item, places))
+        let checked = all.iter().enumerate().filter(|(_, item)| !is_ignored(item));
+        checked.filter_map(|(at, item)| Some((at, fault_of(all, item, places)?)))
     };
-    let is_move = |fault: &Fault| matches!(fault, Fault::WrongParent { .. });
-    let mut unset = all.iter().filter_map(|item| unset(item, places));
+    let is_move = |(_, fault): &(usize, Fault)| matches!(fault, Fault::WrongParent { .. });
+    let mut unset = all
+        .iter()
+        .enumerate()
+        .filter_map(|(at, item)| Some((at, unset(item, places)?)));
     let fault = unset.next();
     let fault = fault.or_else(|| faults().find(|fault| !is_move(fault)));
     fault.or_else(|| faults().next())
 }
 
 fn unset(item: &Element, places: &Places<'_>) -> Option<Fault> {
-    if item.module || !item.default.is_empty() {
+    if !item.property || item.default.is_some() {
         return None;
     }
-    let names = item.value.split("${").skip(1);
-    names
-        .filter_map(|rest| rest.split_once('}'))
-        .map(|(name, _)| name)
-        .find(|name| (places.value)(name).is_none())
-        .map(|name| Fault::Unset(name.to_owned()))
+    let missing = RefCell::new(None);
+    let value = |name: &str| {
+        let value = (places.value)(name);
+        if value.is_none() {
+            missing.replace(Some(name.to_owned()));
+        }
+        value
+    };
+    let is_unset = project::expanded(&item.value, &value)?.is_none();
+    missing.into_inner().filter(|_| is_unset).map(Fault::Unset)
 }
 
 const FILES: [(&str, &str); 5] = [
@@ -420,8 +446,8 @@ fn fault_of(all: &[Element], item: &Element, places: &Places<'_>) -> Option<Faul
     let is_optional = all.iter().any(|other| {
         other.parent == item.parent && other.name == "optional" && other.value == "true"
     });
-    let file =
-        project::expanded(&item.value, places.value)?.unwrap_or_else(|| item.default.clone());
+    let file = project::expanded(&item.value, places.value)?
+        .unwrap_or_else(|| item.default.clone().unwrap_or_default());
     (!is_optional && !(places.has_file)(&file)).then_some(Fault::MissingFile(file))
 }
 
@@ -498,4 +524,76 @@ fn moved(text: &str, module: &Element, right: &Element) -> Option<String> {
     let rest = blanked(text, module.start, module.end)?;
     let (head, tail) = (rest.get(..right.close)?, rest.get(right.close..)?);
     Some(format!("{head}{own}{tail}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{Places, without_java};
+
+    const GONE: &str = r#"<module name="NoSuchRule"/>"#;
+
+    fn repaired(rules: &str) -> (String, Vec<String>) {
+        let text = format!("<module name=\"Checker\">{rules}</module>");
+        let places = Places {
+            folder: Path::new("rules"),
+            value: &|name| (name == "config_loc").then(|| "rules".to_owned()),
+            has_file: &|name| name == "rules/one/suppressions.xml",
+        };
+        let (text, notes) = without_java(&text, &places).expect("the rules can be repaired");
+        (text, notes.into_iter().map(|note| note.message).collect())
+    }
+
+    #[test]
+    fn a_rule_without_a_fault_stays() {
+        for rule in [
+            r#"<module name="RegexpSingleline"><message key="a" value="Bad ${0}"/></module>"#,
+            r#"<module name="RegexpSingleline"><property name="id" value="${member.id}" default=""/></module>"#,
+            r#"<module name="RegexpSingleline"><property name="format" value="$${0}"/></module>"#,
+        ] {
+            let (text, notes) = repaired(&format!("{rule}{GONE}"));
+            assert!(text.contains(rule), "{text}");
+            assert_eq!(notes.len(), 1, "{notes:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_filter_without_a_file_is_left_out() {
+        let filter = |file: &str| {
+            format!(
+                r#"<module name="SuppressionFilter"><property name="file" value="${{config_loc}}/{file}"/></module>"#
+            )
+        };
+        let good = filter("one/suppressions.xml");
+        let bad = filter("two/one/suppressions.xml");
+        let (text, notes) = repaired(&format!("{good}{bad}"));
+        assert!(text.contains(&good), "{text}");
+        assert!(!text.contains(&bad), "{text}");
+        assert_eq!(notes.len(), 1, "{notes:?}");
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_shift_the_repair() {
+        let text = format!(
+            "\u{feff}<module name=\"Checker\">{GONE}<module name=\"TreeWalker\"/></module>"
+        );
+        let places = Places {
+            folder: Path::new("rules"),
+            value: &|_| None,
+            has_file: &|_| true,
+        };
+        let (text, _) = without_java(&text, &places).expect("the rules can be repaired");
+        let expected = "<module name=\"Checker\"><module name=\"TreeWalker\"/></module>";
+        assert_eq!(text, expected);
+    }
+
+    #[test]
+    fn a_property_of_a_group_that_nothing_sets_is_named() {
+        let (_, notes) = repaired(r#"<property name="severity" value="${sev}"/>"#);
+        let expected = "rasp left out the property `severity`: `${sev}` is not set";
+        assert_eq!(notes, [expected]);
+        let (_, notes) = repaired(r#"<property name="cacheFile" value="${cache}"/>"#);
+        assert!(notes.is_empty(), "{notes:?}");
+    }
 }

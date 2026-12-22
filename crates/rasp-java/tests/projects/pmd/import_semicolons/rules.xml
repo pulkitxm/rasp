@@ -3,4 +3,13 @@
   <description>semicolons</description>
   <rule ref="category/java/codestyle.xml"/>
   <rule ref="category/java/bestpractices.xml"/>
+  <rule ref="category/java/design.xml/ExcessiveImports">
+    <properties><property name="minimum" value="4"/></properties>
+  </rule>
+  <rule ref="category/java/design.xml/NcssCount">
+    <properties>
+      <property name="classReportLevel" value="1"/>
+      <property name="ncssOptions" value="countImports"/>
+    </properties>
+  </rule>
 </ruleset>

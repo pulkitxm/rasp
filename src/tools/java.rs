@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -327,6 +328,15 @@ enum Rules {
     Pmd(pmd::project::Config),
 }
 
+impl Rules {
+    fn text<'b>(&self, bytes: &'b [u8]) -> Cow<'b, str> {
+        match self {
+            Self::Checkstyle(config) => config.text(bytes),
+            _ => String::from_utf8_lossy(bytes),
+        }
+    }
+}
+
 enum Choice {
     BuiltIn {
         rules: Rules,
@@ -467,9 +477,8 @@ fn undecided(root: &Path, rules: &Rules, linted: &Linted) -> Result<Option<Strin
     }
     crate::fmt::on_large_stacks(|| {
         let is_java = |failure: &&FileFailure| {
-            std::fs::read(root.join(&failure.path)).is_ok_and(|bytes| {
-                checkstyle::check(&failure.path, &String::from_utf8_lossy(&bytes)).is_ok()
-            })
+            std::fs::read(root.join(&failure.path))
+                .is_ok_and(|bytes| checkstyle::check(&failure.path, &rules.text(&bytes)).is_ok())
         };
         let first = linted.failed.iter().find(is_java);
         first.map(|failure| format!("rasp cannot decide its rules here: {}", failure.reason))
@@ -588,7 +597,7 @@ fn slashed(file: &Path) -> String {
 
 fn check(root: &Path, file: &Path, rules: &Rules, is_first: bool) -> Result<Vec<Found>> {
     let bytes = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = rules.text(&bytes);
     let path = crate::engine::relative(root, file);
     let full = slashed(file);
     let found = match rules {

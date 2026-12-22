@@ -19,6 +19,7 @@ use modules::{GROUPS, Reader};
 pub use options::Options;
 pub use pattern::Pattern;
 use source::{Found, Source};
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::Path;
 pub use suppressions::Suppressions;
@@ -270,6 +271,14 @@ impl Config {
         paths.into_iter().map(&mut is_first).collect()
     }
 
+    pub fn text<'b>(&self, bytes: &'b [u8]) -> Cow<'b, str> {
+        if self.is_latin && !bytes.is_ascii() {
+            Cow::Owned(bytes.iter().copied().map(char::from).collect())
+        } else {
+            String::from_utf8_lossy(bytes)
+        }
+    }
+
     pub fn check(&self, path: &str, text: &str) -> Result<Vec<Reported>, SyntaxError> {
         self.check_file(path, text, false)
     }
@@ -287,11 +296,6 @@ impl Config {
         if self.filters.iter().any(|filter| filter.excludes(path)) {
             return Ok(Vec::new());
         }
-        let latin = self
-            .is_latin
-            .then(|| text.bytes().map(char::from).collect());
-        let latin: Option<String> = latin.filter(|_| !text.is_ascii());
-        let text = latin.as_deref().unwrap_or(text);
         let mut widths: Vec<usize> = self.rules.iter().map(|rule| rule.tab_width).collect();
         widths.sort_unstable();
         widths.dedup();

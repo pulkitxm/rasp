@@ -155,7 +155,10 @@ pub fn statements(file: &File<'_>, counts_imports: bool) -> Totals {
     let imports = match file.data(file.root) {
         Data::CompilationUnit {
             package, imports, ..
-        } if counts_imports => imports.len() + usize::from(package.is_some()),
+        } if counts_imports => {
+            let is_import = |id: &&Id| matches!(file.data(**id), Data::Import { .. });
+            imports.iter().filter(is_import).count() + usize::from(package.is_some())
+        }
         _ => 0,
     };
     let own = |id: Id, data: &Data<'_>| match data {

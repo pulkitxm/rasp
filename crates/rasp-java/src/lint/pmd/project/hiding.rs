@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use super::super::File;
 use super::super::report::place;
 use super::super::tree::name_span;
@@ -100,31 +102,56 @@ impl Hiding {
         let is_anywhere = |path: &Path| path.reach == Reach::Anywhere;
         let mut everywhere = self.0.iter().filter(|path| is_anywhere(path));
         let hides_all = everywhere.any(|path| nodes(path).next().is_some());
-        let near: Vec<(Reach, Id)> = self
+        let mut near = Near::default();
+        for path in self
             .0
             .iter()
             .filter(|path| !hides_all && !is_anywhere(path))
-            .flat_map(|path| nodes(path).map(|id| (path.reach, id)))
-            .collect();
-        move |at| hides_all || near.iter().any(|(reach, id)| reach.has(file, *id, at))
+        {
+            for id in nodes(path) {
+                near.add(file, path.reach, id);
+            }
+        }
+        near.starts.sort_unstable();
+        near.ends.sort_unstable();
+        move |at| hides_all || near.has(at)
     }
 }
 
-impl Reach {
-    fn has(self, file: &File<'_>, id: Id, at: (u32, u32)) -> bool {
-        let named = |id: Id| place(file, name_span(file, id).0) == at;
-        if self == Self::Beside {
-            let Some(parent) = file.parent(id) else {
-                return false;
-            };
-            return match file.data(parent) {
-                Data::Class(class) => class.members.iter().any(|member| named(*member)),
-                _ => false,
-            };
+type Place = (u32, u32);
+
+#[derive(Default)]
+struct Near {
+    starts: Vec<Place>,
+    ends: Vec<Place>,
+    own: HashMap<Place, usize>,
+    beside: HashSet<Place>,
+    classes: HashSet<Id>,
+}
+
+impl Near {
+    fn add(&mut self, file: &File<'_>, reach: Reach, id: Id) {
+        let named = |id: Id| place(file, name_span(file, id).0);
+        if reach == Reach::Beside {
+            let class = file.parent(id).filter(|class| self.classes.insert(*class));
+            if let Some(Data::Class(class)) = class.map(|class| file.data(class)) {
+                self.beside.extend(class.members.iter().copied().map(named));
+            }
+            return;
         }
         let node = &file.ast[id];
-        let is_inside = place(file, node.start) <= at && at < place(file, node.end);
-        is_inside && (self == Self::AboveOrSelf || !named(id))
+        self.starts.push(place(file, node.start));
+        self.ends.push(place(file, node.end));
+        if reach == Reach::Above {
+            *self.own.entry(named(id)).or_default() += 1;
+        }
+    }
+
+    fn has(&self, at: Place) -> bool {
+        let opened = self.starts.partition_point(|start| *start <= at);
+        let closed = self.ends.partition_point(|end| *end <= at);
+        let own = self.own.get(&at).copied().unwrap_or(0);
+        opened > closed + own || self.beside.contains(&at)
     }
 }
 
@@ -296,16 +323,22 @@ impl Parser {
         }))
     }
 
+    fn follows_slash(&self) -> bool {
+        let before = self.at.checked_sub(1).and_then(|at| self.words.get(at));
+        matches!(before, Some(Word::Symbol("/" | "//")))
+    }
+
     fn unread(&mut self) -> Option<()> {
         let mut depth = 0_usize;
         while let Some(word) = self.words.get(self.at) {
             match word {
                 Word::Symbol("|") if depth == 0 => break,
-                Word::Symbol("[" | "(") => depth += 1,
+                Word::Symbol("[" | "(") if depth > 0 => depth += 1,
+                Word::Symbol("[") => depth = 1,
                 Word::Symbol("]" | ")") => depth = depth.checked_sub(1)?,
-                Word::Name(name) if depth == 0 && matches!(name.as_str(), "or" | "and") => {
-                    return None;
-                }
+                Word::Symbol("/" | "//") => {}
+                Word::Name(_) if depth == 0 && self.follows_slash() => {}
+                _ if depth == 0 => return None,
                 _ => {}
             }
             self.at += 1;
@@ -411,4 +444,28 @@ fn attribute(name: &str) -> Option<Attribute> {
         "Image" => Attribute::Image,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Hiding;
+
+    #[test]
+    fn a_query_that_is_not_read_whole_is_refused() {
+        for query in [
+            "//ClassOrInterfaceDeclaration",
+            "//ClassOrInterfaceDeclaration[@Image='A' or @Image='B']/ClassOrInterfaceBody",
+            "//ClassOrInterfaceDeclaration | //ClassDeclaration",
+        ] {
+            assert!(Hiding::parse("ShortVariable", query).is_some(), "{query}");
+        }
+        for query in [
+            "//ClassOrInterfaceDeclaration union //ClassDeclaration",
+            "//ClassOrInterfaceDeclaration or //ClassDeclaration",
+            "//ClassOrInterfaceDeclaration, //ClassDeclaration",
+            "//ClassOrInterfaceDeclaration = 1",
+        ] {
+            assert!(Hiding::parse("ShortVariable", query).is_none(), "{query}");
+        }
+    }
 }

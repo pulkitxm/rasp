@@ -105,6 +105,8 @@ pub fn imports(options: &mut Options<'_>) -> Check {
         let Data::CompilationUnit { imports, .. } = file.data(file.root) else {
             return;
         };
+        let is_import = |id: &&Id| matches!(file.data(**id), Data::Import { .. });
+        let imports: Vec<Id> = imports.iter().filter(is_import).copied().collect();
         if let (Some(first), Some(last)) = (imports.first(), imports.last())
             && imports.len() >= limit
             && !Anchors::new(file).hides_unit(IMPORTS.0)

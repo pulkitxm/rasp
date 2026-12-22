@@ -758,16 +758,31 @@ impl Checker<'_, '_> {
     }
 
     fn first_inside(&self, open: u32) -> Option<i32> {
-        let line = self.file.line_text(self.file.line_index(open));
-        let inside = self.column(open) + 1;
-        let from = usize::try_from(inside).ok()?;
-        let units = line.encode_utf16().count();
-        let after = line.encode_utf16().skip(from);
-        let blanks = after.take_while(|unit| {
+        let index = self.file.line_index(open);
+        let line = self.file.line_text(index);
+        let split = open as usize + 1 - self.file.line_start(index);
+        let (before, after) = line.split_at_checked(split)?;
+        let from = usize::try_from(self.column(open) + 1).ok()?;
+        let known = if self.file.is_plain(index) {
+            split
+        } else {
+            before.encode_utf16().count()
+        };
+        let widened = from.saturating_sub(known);
+        let mut units = after.encode_utf16().skip(widened);
+        let is_blank = |unit: &u16| {
             char::from_u32(u32::from(*unit)).is_some_and(|c| c.is_whitespace() && c != '\u{a0}')
-        });
-        let first = from + blanks.count();
-        (first != units).then(|| i32::try_from(first).unwrap_or(i32::MAX))
+        };
+        let mut first = from;
+        loop {
+            match units.next() {
+                Some(unit) if is_blank(&unit) => first += 1,
+                Some(_) => break,
+                None if known + after.encode_utf16().count() == first => return None,
+                None => break,
+            }
+        }
+        Some(i32::try_from(first).unwrap_or(i32::MAX))
     }
 
     fn follows_first_sign(&self, open: u32) -> bool {
