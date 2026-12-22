@@ -969,7 +969,7 @@ mod tests {
             ("a = u8R\"x(\" // c)x\"; // b\n", Lang::Cpp),
             ("val a = \"\"\"\"\"\"\n// b\n", Lang::Kotlin),
             ("val a = \"\"\"\"c\" // d\"\"\"\"\n// b\n", Lang::Kotlin),
-            ("a = f\"{x:'>10}\"  # b\n", Lang::Python),
+            ("a = f\"{x!r:'>10}\"  # b\n", Lang::Python),
             ("a = f\"{x[1:2]:%H'%M}\"  # b\n", Lang::Python),
             ("a = f\"{x!r:{'>'}{w}}\"  # b\n", Lang::Python),
             ("if\"{\" == a:  # b\n", Lang::Python),

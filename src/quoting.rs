@@ -606,11 +606,11 @@ impl<'a> Scanner<'a> {
             return true;
         }
         let next = self.bytes.get(at + 1).copied().unwrap_or(b' ');
-        !word.first().is_some_and(u8::is_ascii_digit)
-            && !gap.is_empty()
-            && !next.is_ascii_whitespace()
-            && next != b'='
-            && !(self.bytes.get(at) == Some(&b'?') && matches!(next, b'\'' | b'"'))
+        if gap.is_empty() || word.first().is_some_and(u8::is_ascii_digit) {
+            return false;
+        }
+        let is_ternary = self.bytes.get(at) == Some(&b'?') && matches!(next, b'\'' | b'"');
+        !is_ternary && !next.is_ascii_whitespace() && next != b'='
     }
 
     fn quote(&self, at: usize) -> Option<Quote> {
@@ -1038,7 +1038,9 @@ mod tests {
     #[test]
     fn many_openers_that_never_close_take_linear_time() {
         let started = std::time::Instant::now();
-        let tags: String = (0..30_000).map(|n| format!("x <<A{n}\n")).collect();
+        let tags = (0..30_000).fold(String::new(), |tags, n| {
+            tags + "x <<A" + &n.to_string() + "\n"
+        });
         drop(lex(&tags, Lang::Ruby));
         let same = "x <<A\n".repeat(100_000);
         drop(lex(&same, Lang::Ruby));
