@@ -1,4 +1,6 @@
 use crate::ast::{Class, ClassKind, Data, Flags, Id};
+use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, Span, report};
 use crate::lint::pmd::tree::{self, Role, Visibility};
 use crate::lint::pmd::typing::is_annotated;
@@ -64,6 +66,11 @@ pub fn unnecessary_annotation_value(file: &File<'_>, found: &mut Vec<Violation>)
             report(file, found, ANNOTATION, (open.start, node.end), message);
         }
     }
+}
+
+pub fn annotation_values(options: &mut Options<'_>) -> Check {
+    _ = options.flag("java7Compatibility", false);
+    Box::new(unnecessary_annotation_value)
 }
 
 pub fn unnecessary_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
