@@ -264,13 +264,13 @@ Checked with `astro build` on Astro 7.4.14.
 
 With the source:
 
-```js
+```text
 res.status(401).json({ message: "The session has expired, sign in again", code: "SESSION_EXPIRED" });
 ```
 
 Prettier 3.10.3 breaks the chain on its first run:
 
-```js
+```text
 res
   .status(401)
   .json({
@@ -281,7 +281,7 @@ res
 
 The object now starts with a line break, so a second run of Prettier joins the chain again. rasp prints that result at once:
 
-```js
+```text
 res.status(401).json({
   message: "The session has expired, sign in again",
   code: "SESSION_EXPIRED",
@@ -292,7 +292,7 @@ res.status(401).json({
 
 With the source:
 
-```ts
+```text
 interface Props {
   zone? // first
   : string; /**
@@ -304,7 +304,7 @@ interface Props {
 
 Prettier 3.10.3 prints the first comment into the second one:
 
-```ts
+```text
 interface Props {
   zone?: string; /** // first
    * second
@@ -315,7 +315,7 @@ interface Props {
 
 Two `//` comments on both sides of a `;` or a `,` end up on one line in the same way. rasp starts the second comment on a line of its own:
 
-```ts
+```text
 interface Props {
   zone?: string; // first
   /**
@@ -329,14 +329,14 @@ interface Props {
 
 With the source:
 
-```ts
+```text
 type A = number[/* one
 two */];
 ```
 
 Prettier 3.10.3 prints the following, which is no valid TypeScript, because a `[` on a later line does not continue the type:
 
-```ts
+```text
 type A = number /* one
 two */[];
 ```
@@ -347,7 +347,7 @@ rasp leaves the comment where it is.
 
 With the source:
 
-```ts
+```text
 type A = {
   [
     K in U // one
@@ -358,7 +358,7 @@ type A = {
 
 Prettier 3.10.3 moves the second comment into the brackets, on its next run out of them again, and so on with every run:
 
-```ts
+```text
 type A = {
   [
     K in U // one
