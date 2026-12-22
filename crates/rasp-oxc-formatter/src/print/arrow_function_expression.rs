@@ -752,7 +752,10 @@ fn format_signature<'a, 'b>(
                 arrow.r#async().then_some("async "),
                 arrow.type_parameters(),
                 arrow.params(),
-                arrow.return_type().as_ref().map(FormatNodeWithoutTrailingComments),
+                arrow.return_type().as_ref().map(|return_type| {
+                    let content = FormatNodeWithoutTrailingComments(return_type);
+                    FormatContentWithCacheMode::new(return_type.span, content, cache_mode)
+                }),
             ))
             .fmt(f);
         });

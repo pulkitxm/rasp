@@ -765,6 +765,15 @@ fn write_grouped_arguments<'a>(
             // the arrow function should be kept hugged even if its signature breaks.
             // <https://github.com/prettier/prettier/blob/0273e33fc691e28e4ab3f3c8ee86918b65cf823d/src/language-js/print/function-parameters.js#L241-L292>
             let is_decorated = is_decorated_function(&argument);
+            let return_type_breaks = matches!(
+                argument.as_ref(),
+                Argument::ArrowFunctionExpression(arrow)
+                    if arrow.return_type.as_ref().is_some_and(|return_type| {
+                        f.context()
+                            .get_cached_element(return_type.as_ref())
+                            .is_some_and(|element| element.will_break())
+                    })
+            );
 
             // Remove soft lines from the cached parameters and check if they would break.
             // If they break even without soft lines, we need to use the expanded layout.
@@ -774,7 +783,7 @@ fn write_grouped_arguments<'a>(
             }));
 
             if let Some(interned) = interned {
-                if interned.will_break() && !is_decorated {
+                if interned.will_break() && (!is_decorated || return_type_breaks) {
                     return format_all_elements_broken_out(node, grouped.into_iter(), true, f);
                 }
 

@@ -185,3 +185,8 @@ fn checked_unions_in_parentheses_start_without_a_space() {
 fn computed_factory_names_stay_on_the_first_line() {
     matches_prettier("computed-factory.js");
 }
+
+#[test]
+fn broken_return_types_break_curried_arguments() {
+    matches_prettier("curried-return-type.ts");
+}
