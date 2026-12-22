@@ -46,7 +46,7 @@ use crate::{
 };
 
 use super::{
-    FormatWrite,
+    FormatReturnType, FormatTypeAnnotation, FormatWrite,
     type_parameters::{FormatTSTypeParameters, FormatTSTypeParametersOptions},
 };
 
@@ -211,7 +211,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexSignature<'a>> {
                 "[",
                 group(&soft_block_indent(&self.parameter())),
                 "]",
-                self.type_annotation(),
+                FormatTypeAnnotation(Some(self.type_annotation())),
                 is_class.then_some(OptionalSemicolon)
             ]
         );
@@ -220,7 +220,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexSignature<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexSignatureName<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [text_without_whitespace(self.name().as_str()), self.type_annotation()]);
+        write!(
+            f,
+            [
+                text_without_whitespace(self.name().as_str()),
+                FormatTypeAnnotation(Some(self.type_annotation()))
+            ]
+        );
     }
 }
 
@@ -748,8 +754,7 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
 
     group(&format_with(|f| {
         let format_parameters = params.memoized();
-        let format_return_type =
-            return_type.as_ref().map(FormatNodeWithoutTrailingComments).memoized();
+        let format_return_type = FormatReturnType(&return_type).memoized();
 
         // Inspect early, in case the `return_type` is formatted before `parameters`
         // in `should_group_function_parameters`.

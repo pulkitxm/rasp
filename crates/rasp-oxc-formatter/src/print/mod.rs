@@ -1204,7 +1204,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameterRest<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let content = format_with(|f| {
             write!(f, [self.rest()]);
-            write!(f, self.type_annotation());
+            write!(f, FormatTypeAnnotation(self.type_annotation()));
         });
         // Decorators are laid out as on `FormalParameter`, an undecorated rest parameter stays ungrouped
         let decorators = self.decorators();
@@ -1475,6 +1475,31 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSEnumMember<'a>> {
 
         if let Some(init) = self.initializer() {
             write!(f, [space(), "=", space(), init]);
+        }
+    }
+}
+
+/// Formats the type annotation behind a name, a pattern or parameters:
+/// the comments in front of its `:` lead it, so a space sets them apart from what they follow.
+pub struct FormatTypeAnnotation<'b, 'a>(pub Option<AstNode<'b, 'a, TSTypeAnnotation<'a>>>);
+
+impl<'a> Format<'a, JsFormatContext<'a>> for FormatTypeAnnotation<'_, 'a> {
+    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        if let Some(type_annotation) = &self.0 {
+            let has_comment = f.comments().has_comment_before(type_annotation.span().start);
+            write!(f, [maybe_space(has_comment), type_annotation]);
+        }
+    }
+}
+
+/// [`FormatTypeAnnotation`] for a return type, which leaves the comments behind it to the function.
+pub struct FormatReturnType<'c, 'b, 'a>(pub &'c Option<AstNode<'b, 'a, TSTypeAnnotation<'a>>>);
+
+impl<'a> Format<'a, JsFormatContext<'a>> for FormatReturnType<'_, '_, 'a> {
+    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        if let Some(return_type) = self.0 {
+            let has_comment = f.comments().has_comment_before(return_type.span().start);
+            write!(f, [maybe_space(has_comment), FormatNodeWithoutTrailingComments(return_type)]);
         }
     }
 }
@@ -1884,11 +1909,21 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
         if self.readonly() {
             write!(f, ["readonly", space()]);
         }
-        format_property_key(&self.key(), f);
+        let key = self.key();
+        format_property_key(&key, f);
+        if let Some(type_annotation) = &self.type_annotation {
+            // The key and the type are the nodes around these comments, the annotation is not one of them
+            let comments = f.context().comments().get_trailing_comments(
+                self.span,
+                self.key.span(),
+                type_annotation.type_annotation.span().start,
+            );
+            write!(f, FormatTrailingComments::Comments(comments));
+        }
         if self.optional() {
             write!(f, "?");
         }
-        write!(f, self.type_annotation());
+        write!(f, FormatTypeAnnotation(self.type_annotation()));
     }
 }
 

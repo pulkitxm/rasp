@@ -313,6 +313,93 @@ type N = {
 };
 ";
 
+const COMMENTS_AROUND_TYPE_ANNOTATIONS: &str = "let é /* c */ : string = 1;
+let é: /* c */ string = 1;
+let é // c
+ : string = 1;
+let é: // c
+ string = 1;
+let é:
+ // c
+ string = 1;
+let é
+ // c
+ : string = 1;
+function f(a /* c */ : string, b: /* d */ string, c? /* e */ : string) {}
+function f(a // c
+ : string, b: // d
+ string) {}
+function f() /* c */ : string {}
+function f(): /* c */ string {}
+function f() // c
+ : string {}
+function f(): // c
+ string {}
+interface A { a /* c */ : string; b? /* d */ : string; c /* e */ ?: string; d: /* f */ string; f() /* g */ : string }
+interface A { a // c
+ : string; b? // d
+ : string; d: // f
+ string; f() // g
+ : string; g(): // h
+ string }
+class A { a /* c */ : string; b? /* d */ : string; c /* e */ ?: string; d: /* f */ string; f() /* g */ : string }
+class A { a // c
+ : string; b? // d
+ : string; d: // f
+ string; f() // g
+ : string {} g(): // h
+ string {} }
+const f = (a) /* c */ : string => 1;
+const f = (a): // c
+ string => 1;
+type A = (a /* c */ : string) /* d */ => string;
+type A = { [k /* c */ : string] /* d */ : string };
+type A = { [k // c
+ : string] // d
+ : string };
+let { a } /* c */ : string = 1;
+let [ a ] // c
+ : string = 1;
+";
+
+const COMMENTS_AROUND_PARAMETERS: &str = "function f() /* c */ {}
+function f() // c
+{}
+function f(a) // c
+{ b }
+function f(a) /* c */ { b }
+function f(a) // c
+ : string { b }
+function f(a) /* c */ : string { b }
+function /* c */ f() {}
+function f /* c */ () {}
+function f // c
+() {}
+function f /* c */ (a) {}
+function f // c
+(a) {}
+(function /* c */ () {});
+(function () /* c */ {});
+(function /* c */ (a) {});
+(function (a) /* c */ {});
+(function (a) // c
+ {});
+(function () // c
+ {});
+interface A { f(a) /* g */ : string; g(a) // d
+ : string; new () /* e */ : string; () /* f */ : string }
+class A { f(a) /* g */ : string; g(a) // d
+ : string {} h(a) /* e */ {} i() // f
+ {} j /* k */ () {} l /* m */ (a) {} }
+x = { f(a) /* g */ : string {}, g(a) // d
+ : string {}, h(a) /* e */ {}, i() // f
+ {}, j /* k */ () {}, l /* m */ (a) {} }
+declare function f(a) /* c */;
+declare function f() /* c */ : string;
+declare function f() // c
+ : string;
+";
+
 const COMMENTS_THAT_PRETTIER_MERGES: &str = "interface A { a? // one
 : B; /**
  * two
@@ -501,6 +588,16 @@ fn comments_on_both_sides_of_a_bracket_stay_on_their_side() {
         COMMENTS_ON_BOTH_SIDES_OF_A_BRACKET,
         COMMENTS_ON_BOTH_SIDES_OF_A_BRACKET,
     );
+}
+
+#[test]
+fn a_comment_beside_a_type_annotation_stays_there() {
+    assert_matches_prettier("annotations.ts", COMMENTS_AROUND_TYPE_ANNOTATIONS);
+}
+
+#[test]
+fn a_comment_beside_parameters_goes_where_prettier_puts_it() {
+    assert_matches_prettier("parameters.ts", COMMENTS_AROUND_PARAMETERS);
 }
 
 fn assert_formats_to(name: &str, text: &str, expected: &str) {

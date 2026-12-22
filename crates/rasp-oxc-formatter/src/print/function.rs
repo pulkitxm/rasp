@@ -4,6 +4,7 @@ use oxc_ast::{CommentKind, ast::*};
 
 use super::{
     FormatWrite, arrow_function_expression::FunctionCacheMode, block_statement::is_empty_block,
+    parameters::write_comments_behind_empty_parameters,
 };
 use crate::{
     ast_nodes::AstNode,
@@ -54,9 +55,16 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                     self.generator().then_some("*"),
                     space(),
                     self.id(),
-                    group(&self.type_parameters()),
                 ]
             );
+            if self.id.is_some() {
+                write_comments_behind_empty_parameters(
+                    &self.params,
+                    self.return_type.as_deref(),
+                    f,
+                );
+            }
+            write!(f, group(&self.type_parameters()));
         });
         FormatContentWithCacheMode::new(self.span, head, self.cache_mode).fmt(f);
 

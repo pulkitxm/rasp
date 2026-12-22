@@ -11,7 +11,7 @@ use crate::{
     write,
 };
 
-use super::{FormatWrite, block_statement::write_block_with_first_comments};
+use super::{FormatTypeAnnotation, FormatWrite, block_statement::write_block_with_first_comments};
 use crate::utils::{
     format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
     statement_body::{
@@ -139,7 +139,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
                 soft_block_indent(&format_with(|f| {
                     write!(f, [FormatLeadingComments::Comments(leading_comments)]);
                     write!(f, self.pattern());
-                    write!(f, self.type_annotation());
+                    write!(f, FormatTypeAnnotation(self.type_annotation()));
                     // Re-queried after the cursor advanced:
                     // the pattern may have printed part of the earlier `trailing_comments` slice already
                     let remaining =
@@ -149,7 +149,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
             );
         } else {
             write!(f, self.pattern());
-            write!(f, self.type_annotation());
+            write!(f, FormatTypeAnnotation(self.type_annotation()));
         }
 
         // Bound the trailing print at the `)`:

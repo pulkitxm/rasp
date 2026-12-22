@@ -15,8 +15,9 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments, is_alignable_block_comment},
     },
     print::{
-        BinaryLikeExpression, alias_union_breaks_after_operator, alias_union_owns_break, embed_hug,
-        is_line_ending_trailing_jsdoc_comment, type_alias_left_end,
+        BinaryLikeExpression, FormatTypeAnnotation, alias_union_breaks_after_operator,
+        alias_union_owns_break, embed_hug, is_line_ending_trailing_jsdoc_comment,
+        type_alias_left_end,
     },
     utils::{
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
@@ -174,17 +175,24 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                         f,
                         [
                             FormatNodeWithoutTrailingComments(&declarator.id()),
-                            declarator.type_annotation()
+                            FormatTypeAnnotation(declarator.type_annotation())
                         ]
                     );
                     format_left_trailing_comments(declarator.id.span().end, f);
                 } else {
+                    let id = declarator.id();
+                    if declarator.type_annotation.is_some()
+                        && matches!(declarator.id, BindingPattern::BindingIdentifier(_))
+                    {
+                        write!(f, FormatNodeWithoutTrailingComments(&id));
+                    } else {
+                        write!(f, id);
+                    }
                     write!(
                         f,
                         [
-                            declarator.id(),
                             declarator.definite.then_some("!"),
-                            declarator.type_annotation()
+                            FormatTypeAnnotation(declarator.type_annotation())
                         ]
                     );
                 }
@@ -281,9 +289,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 if property.definite {
                     write!(f, "!");
                 }
-                if let Some(type_annotation) = property.type_annotation() {
-                    write!(f, type_annotation);
-                }
+                write!(f, FormatTypeAnnotation(property.type_annotation()));
 
                 false // Class properties don't use "short" key logic
             }
@@ -307,9 +313,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 if property.definite {
                     write!(f, "!");
                 }
-                if let Some(type_annotation) = property.type_annotation() {
-                    write!(f, type_annotation);
-                }
+                write!(f, FormatTypeAnnotation(property.type_annotation()));
 
                 false // Class properties don't use "short" key logic
             }

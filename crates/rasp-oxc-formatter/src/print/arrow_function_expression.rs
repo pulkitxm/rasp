@@ -11,7 +11,6 @@ use crate::{
     utils::{
         assignment_like::AssignmentLikeLayout,
         expression::ExpressionLeftSide,
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
         suppressed::write_suppressed_expression,
         tailwindcss::tailwind_collapses_template_line_breaks,
         typecast::{format_leading_comments_and_open_paren, is_cast_target},
@@ -20,7 +19,7 @@ use crate::{
 };
 
 use super::{
-    FormatWrite, parameters::has_only_simple_parameters,
+    FormatReturnType, FormatWrite, parameters::has_only_simple_parameters,
     sequence_expression::sequence_leading_comments_start,
 };
 
@@ -742,7 +741,7 @@ fn format_signature<'a, 'b>(
                 arrow.r#async().then_some("async "),
                 arrow.type_parameters(),
                 arrow.params(),
-                arrow.return_type().as_ref().map(FormatNodeWithoutTrailingComments),
+                FormatReturnType(&arrow.return_type()),
             ))
             .fmt(f);
         });
