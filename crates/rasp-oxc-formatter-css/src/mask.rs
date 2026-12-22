@@ -1,0 +1,101 @@
+use std::ops::Range;
+
+use crate::options::CssVariant;
+
+const LONGEST_LIST: usize = 2_000;
+
+pub fn mask_unread_words(source: &str, variant: CssVariant) -> Option<String> {
+    let words: Vec<Range<usize>> = match variant {
+        CssVariant::Scss => source
+            .match_indices(['(', '%'])
+            .filter_map(|(at, found)| {
+                if found == "(" { interpolated_call(source, at) } else { listed_step(source, at) }
+            })
+            .collect(),
+        CssVariant::Less => source
+            .match_indices(['[', '%'])
+            .filter_map(|(at, found)| {
+                if found == "[" {
+                    numbered_lookup(source, at)
+                } else {
+                    interpolated_step(source, at)
+                }
+            })
+            .collect(),
+        CssVariant::Css => Vec::new(),
+    };
+    if words.is_empty() {
+        return None;
+    }
+    let mut masked = source.to_owned();
+    for word in words {
+        masked.replace_range(word.clone(), &"_".repeat(word.len()));
+    }
+    Some(masked)
+}
+
+fn interpolated_call(source: &str, open: usize) -> Option<Range<usize>> {
+    if !source[..open].ends_with('}') {
+        return None;
+    }
+    let mut depth = 0_usize;
+    let mut close = None;
+    for (offset, byte) in source[open..].bytes().enumerate().take(LONGEST_LIST) {
+        match byte {
+            b'(' => depth += 1,
+            b')' => {
+                let outer = depth.checked_sub(1)?;
+                depth = outer;
+                if outer == 0 && close.is_none() {
+                    close = Some(open + offset + 1);
+                }
+            }
+            b'\n' if close.is_none() => return None,
+            b';' | b'}' if depth == 0 && !is_in_interpolation(&source[open..open + offset]) => {
+                return None;
+            }
+            b'{' if !source[..open + offset].ends_with('#') => break,
+            _ => {}
+        }
+    }
+    close.map(|close| open..close)
+}
+
+fn is_in_interpolation(before: &str) -> bool {
+    before.rfind("#{").is_some_and(|open| !before[open..].contains('}'))
+}
+
+fn listed_step(source: &str, percent: usize) -> Option<Range<usize>> {
+    let number = number_start(source, percent);
+    let start = source[..number].trim_ascii_end();
+    let start = &start[start.floor_char_boundary(start.len().saturating_sub(LONGEST_LIST))..];
+    let list = &start[start.rfind(['{', '}', ';', '/', '(', '"', '\'']).map_or(0, |at| at + 1)..];
+    let first = list.trim_ascii_start().split([',', ' ', '\n', '\r', '\t']).next()?;
+    (start.ends_with(',')
+        && ["from", "to"].iter().any(|step| first.eq_ignore_ascii_case(step))
+        && ends_step(source, percent))
+    .then_some(number..percent + 1)
+}
+
+fn interpolated_step(source: &str, percent: usize) -> Option<Range<usize>> {
+    let before = source[..percent].strip_suffix('}')?;
+    let name = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || "-_".contains(c));
+    (name.ends_with("@{") && ends_step(source, percent)).then_some(percent..percent + 1)
+}
+
+fn numbered_lookup(source: &str, open: usize) -> Option<Range<usize>> {
+    let key = &source[open + 1..];
+    let digits = key.bytes().take_while(u8::is_ascii_digit).count();
+    let follows_value = source[..open]
+        .ends_with(|c: char| c == ')' || c == '-' || c == '_' || c.is_ascii_alphanumeric());
+    (digits > 0 && follows_value && key[digits..].starts_with(']'))
+        .then_some(open + 1..open + 1 + digits)
+}
+
+fn number_start(source: &str, end: usize) -> usize {
+    source[..end].trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').len()
+}
+
+fn ends_step(source: &str, percent: usize) -> bool {
+    source[percent + 1..].trim_ascii_start().starts_with([',', '{'])
+}

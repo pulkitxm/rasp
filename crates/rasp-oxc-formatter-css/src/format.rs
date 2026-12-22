@@ -21,6 +21,7 @@ use oxc_span::Span;
 use crate::{
     comments::CssComment,
     context::CssFormatContext,
+    mask::mask_unread_words,
     options::{CssFormatOptions, CssVariant},
     print::{self, CssFormatter},
 };
@@ -123,8 +124,14 @@ pub fn parse_for_format<'a>(
     let PreparedSource { source, parse_source, front_matter } = prepare_source(allocator, stripped);
     let masked = mask_interpolated_percentages(parse_source, options.variant == CssVariant::Scss);
     let parse_source = masked.map_or(parse_source, |masked| allocator.alloc_str(&masked));
-    let (stylesheet, comments) =
-        parse_stylesheet(allocator, parse_source, options, root).map_err(|mut err| {
+    let (stylesheet, comments) = parse_stylesheet(allocator, parse_source, options, root)
+        .or_else(|err| {
+            let masked =
+                mask_unread_words(parse_source, options.variant).ok_or_else(|| err.clone())?;
+            parse_stylesheet(allocator, allocator.alloc_str(&masked), options, root)
+                .map_err(|_| err)
+        })
+        .map_err(|mut err| {
             oxc_formatter_core::restore_crlf_labels(&mut err.labels, stripped);
             oxc_formatter_core::rebase_labels(&mut err.labels, source_text, stripped);
             err
