@@ -33,7 +33,9 @@ const NOT_INSTALLED: &str = "Did you run \"tflint --init\"?";
 pub(crate) fn is_terraform(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| matches!(ext, "tf" | "tfvars"))
-        || name.ends_with(".tftest.hcl")
+        || [".tftest.hcl", ".tfmock.hcl", ".tfquery.hcl"]
+            .iter()
+            .any(|end| name.ends_with(end))
 }
 
 pub(crate) fn is_linted(name: &str) -> bool {

@@ -16,10 +16,10 @@ import zipfile
 HERE = pathlib.Path(__file__).resolve().parent
 CORPUS = HERE / "infra-corpus.json"
 MIRROR = "https://proxy.golang.org"
-TERRAFORM = re.compile(r"(\.tf|\.tfvars|\.tftest\.hcl)$")
+TERRAFORM = re.compile(r"(\.tf|\.tfvars|\.tf(?:test|mock|query)\.hcl)$")
 LINTED = re.compile(r"(\.tf|\.tf\.json)$")
 KEEP = {
-    "terraform": re.compile(r"(\.tf|\.tfvars|\.tf\.json|\.tfvars\.json|\.tftest\.hcl|/\.tflint\.hcl|/\.tflint\.json)$"),
+    "terraform": re.compile(r"(\.tf|\.tfvars|\.tf\.json|\.tfvars\.json|\.tf(?:test|mock|query)\.hcl|/\.tflint\.hcl|/\.tflint\.json)$"),
     "protobuf": re.compile(r"(\.proto|/buf\.yaml|/buf\.work\.yaml|/buf\.mod|/buf\.lock)$"),
 }
 BUF_CONFIGS = ("buf.yaml", "buf.work.yaml", "buf.mod")

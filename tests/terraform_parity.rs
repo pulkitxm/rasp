@@ -23,6 +23,14 @@ const FILES: &[(&str, &str)] = &[
     ),
     ("dev.tfvars", "region=\"us-east-1\"\nreplicas    =   3\n"),
     (
+        "tests/aws/data.tfmock.hcl",
+        "mock_data \"aws_ami\" {\ndefaults={\nid=\"ami-1\"\n}\n}\n",
+    ),
+    (
+        "find.tfquery.hcl",
+        "list \"aws_instance\" \"all\" {\nprovider=aws\n}\n",
+    ),
+    (
         "tests/main.tftest.hcl",
         "run \"plan\" {\ncommand=plan\n  assert {\n  condition=var.region!=\"\"\n  error_message=\"region\"\n  }\n}\n",
     ),

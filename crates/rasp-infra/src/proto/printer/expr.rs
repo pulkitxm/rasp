@@ -1,3 +1,9 @@
+/*!
+Derived from protocompile and buf, changed and rewritten in Rust.
+Copyright 2020-2026 Buf Technologies, Inc.
+Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
+*/
+
 use super::super::token::{Span, TokenId};
 use super::super::tree::{Expr, FieldExpr, PrefixedExpr};
 use super::{Gap, Printer};
