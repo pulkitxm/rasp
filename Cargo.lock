@@ -4505,6 +4505,12 @@ dependencies = [
 [[package]]
 name = "rasp-dart"
 version = "0.1.4"
+dependencies = [
+ "serde_json",
+ "serde_yaml_ng",
+ "tempfile",
+ "url",
+]
 
 [[package]]
 name = "rasp-grep"

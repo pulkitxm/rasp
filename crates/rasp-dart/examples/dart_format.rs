@@ -13,7 +13,10 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) {
             .collect();
         entries.sort();
         for entry in entries {
-            if !entry.is_symlink() {
+            let hidden = entry
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with('.'));
+            if !entry.is_symlink() && !hidden {
                 collect(&entry, files);
             }
         }
@@ -27,6 +30,8 @@ fn main() {
     let mut files = Vec::new();
     let mut write = false;
     let mut statement = false;
+    let cache = rasp_dart::config::ConfigCache::default();
+    let mut configured = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -42,6 +47,7 @@ fn main() {
             "--experiment" => options.experiments.push(args.next().unwrap()),
             "--write" => write = true,
             "--statement" => statement = true,
+            "--config" => configured = true,
             path => collect(Path::new(path), &mut files),
         }
     }
@@ -59,10 +65,20 @@ fn main() {
                             continue;
                         }
                     };
+                    let found = configured.then(|| cache.settings(path));
+                    let options = match &found {
+                        Some(Ok(settings)) => &settings.options,
+                        Some(Err(message)) => {
+                            _ = failed.fetch_add(1, Ordering::Relaxed);
+                            eprintln!("{}: {message}", path.display());
+                            continue;
+                        }
+                        None => &options,
+                    };
                     let result = if statement {
-                        rasp_dart::format_statement(&source, &options)
+                        rasp_dart::format_statement(&source, options)
                     } else {
-                        rasp_dart::format(&source, &options)
+                        rasp_dart::format(&source, options)
                     };
                     match result {
                         Ok(output) if write => {

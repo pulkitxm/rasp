@@ -1,5 +1,6 @@
 pub mod ast;
 mod check;
+pub mod config;
 mod ext;
 pub mod options;
 mod parser;
