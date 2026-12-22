@@ -31,12 +31,14 @@ end
 
 RuboCop::Config.prepend(DefaultExcludes)
 
-refused = Hash.new do |known, config|
-  RuboCop::ConfigLoader.configuration_from_file(config)
-  known[config] = nil
-rescue StandardError, SyntaxError, LoadError => e
-  known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
+module ReadOnce
+  def configuration_from_file(file, **options)
+    @read_once ||= {}
+    @read_once[[Dir.pwd, file, options]] ||= super
+  end
 end
+
+RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
 
 output = $stdout
 printed = File.join(__dir__, 'printed')
@@ -64,24 +66,29 @@ if seconds
   end
 end
 
+included = lambda do |name|
+  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new)
+  finder.find([name], :only_recognized_file_types).any?
+rescue StandardError, LoadError
+  true
+end
+
 request['files'].each do |path, text|
   turn.synchronize { started = now.call }
   $stdin = StringIO.new(text.b)
   $stdout = File.open(printed, 'w')
   name = File.join('.', File.basename(path))
   arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
-  directory = File.absolute_path(File.dirname(path))
-  refusal, status = Dir.chdir(directory) do
+  status = Dir.chdir(File.dirname(path)) do
     RuboCop::PathUtil.reset_pwd if RuboCop::PathUtil.respond_to?(:reset_pwd)
     RuboCop::ConfigFinder.project_root = nil
-    broken = refused[RuboCop::ConfigLoader.configuration_file_for(directory)]
-    broken ? [broken, 2] : [nil, RuboCop::CLI.new.run(arguments)]
+    included.call(name) ? RuboCop::CLI.new.run(arguments) : $stdout.write(text) && 0
   end
   $stdout.close
   text = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
   turn.synchronize do
     started = nil
-    answer.call(refusal ? { 'refused' => refusal } : { 'text' => status <= 1 ? text : nil })
+    answer.call('text' => status <= 1 ? text : nil)
   end
 ensure
   $stdin = input
