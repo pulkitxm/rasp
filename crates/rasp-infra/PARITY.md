@@ -9,7 +9,7 @@ Last update: 2026-12-22
 | Protobuf lint        | buf lint 1.76.0      | 20016          | see [Protobuf lint](#protobuf-lint)   | 171, most of them CEL, with a notice       | 0              |
 | Terraform lint       | tflint 0.66.0        | 19132          | see [Terraform lint](#terraform-lint) | 1, with a cause                            | 15 directories |
 
-Both formatters are wired into `rasp fmt`, and rasp no longer downloads Terraform. It downloads buf only for `buf lint`. `tests/terraform_parity.rs` and `tests/proto_parity.rs` compare the formatters with the official binaries.
+Both formatters are wired into `rasp fmt`, and the Terraform lint into `rasp lint`. rasp no longer downloads Terraform and tflint. It downloads buf only for `buf lint`. `tests/terraform_parity.rs`, `tests/proto_parity.rs` and `tests/tflint_parity.rs` compare the results with the official binaries.
 
 ## Terraform formatting
 
@@ -147,6 +147,7 @@ These have no notice:
 - The text of an error in the YAML syntax of a configuration is our own.
 - With an import cycle buf reports the cycle from a file that changes from run to run. rasp always starts at the first path.
 - The code is a port of buf and protocompile, which are under the Apache License 2.0. Where a rule of `PROTOVALIDATE` checks a pattern, the texts are those of the Go package `regexp/syntax`.
+- Size added to the binary: 1.2 MB on top of the formatter, without `regex` and `serde_yaml_ng`, which rasp already has.
 - Limits: 64 MB for a file, 40 nested directories, 200000 directories, 64 nested levels in option values.
 
 ## Terraform lint
@@ -213,7 +214,7 @@ All small and generated cases together have 14959 identical positions of errors.
 | `required_version` in a `tflint` block is not checked, because no tflint runs                                                                                                                                 | 1 own case                                                      | on purpose             |
 | Two errors in one configuration: rasp stops at the first                                                                                                                                                      | 1 own case                                                      | on purpose             |
 | JSON: `"source": "${x y}"` in a module is an error in tflint and not in rasp                                                                                                                                  | 1 own case                                                      | not covered            |
-| Wrong text in `variables`, or a missing file in `varfile`: tflint names a file that does not exist, such as `<input-value>`, or none. rasp gives no file, or the name of the missing file                     | own cases                                                       | no position to compare |
+| Wrong text in `variables`, or a missing file in `varfile`: tflint names a file that does not exist, such as `<input-value>`, or none. rasp names the configuration, or the missing file                       | own cases                                                       | no position to compare |
 
 ### Bugs and surprises of tflint 0.66.0
 
@@ -267,7 +268,6 @@ The repositories come from the public Go module mirror, which gives the content 
 ## Next
 
 1. Use the module `buf` for `buf lint`, then remove the download of buf.
-2. Use the module `tflint` for the lint of Terraform files, then remove the download of tflint.
 
 ## Repositories
 

@@ -233,3 +233,34 @@ fn a_problem_in_a_module_with_two_callers_is_reported_once() {
     );
     assert_eq!(errors.len(), once.len(), "{shown}");
 }
+
+#[test]
+fn a_wrong_variable_in_the_config_is_reported_in_the_config() {
+    for (value, what) in [("a", "`a`"), ("zz=1", "zz")] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join(".tflint.hcl"),
+            format!("config {{\n  variables = [\"{value}\"]\n}}\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("main.tf"),
+            "terraform {\n  required_version = \"1.0\"\n}\n",
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "concise", "."])
+            .current_dir(&root)
+            .env("RASP_OFFLINE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let shown = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            shown.contains(".tflint.hcl:1:1: error [tflint/error]") && shown.contains(what),
+            "{shown}"
+        );
+        assert_eq!(output.status.code(), Some(1), "{shown}");
+    }
+}
