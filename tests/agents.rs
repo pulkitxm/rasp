@@ -528,7 +528,7 @@ fn init_agents_all_writes_every_agent_config() {
     let output = rasp(dir.path(), &["init", "--agents=all"], "");
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let read = |path: &str| -> Value {
-        serde_json::from_str(&std::fs::read_to_string(dir.path().join(path)).unwrap()).unwrap()
+        json5::from_str(&std::fs::read_to_string(dir.path().join(path)).unwrap()).unwrap()
     };
     let server = json!({ "command": "rasp", "args": ["mcp"] });
     assert_eq!(
@@ -585,6 +585,12 @@ fn init_agents_all_writes_every_agent_config() {
     }
     let zed = read(".zed/settings.json");
     assert_eq!(zed["theme"], "One Dark", "kept zed key");
+    assert!(
+        std::fs::read_to_string(dir.path().join(".zed/settings.json"))
+            .unwrap()
+            .starts_with("// zed settings\n"),
+        "kept zed comment"
+    );
     assert_eq!(zed["context_servers"]["rasp"], server, "{zed}");
     let copilot = read(".github/hooks/rasp.json");
     assert_eq!(
