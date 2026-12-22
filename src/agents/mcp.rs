@@ -118,9 +118,11 @@ fn tools() -> Value {
                     "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; pass fewer paths to see them" },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
-                    "files_checked": { "type": "integer" }
+                    "files_checked": { "type": "integer" },
+                    "fixed": { "type": "integer", "description": "Always 0; use `fix` to write fixes" },
+                    "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" }
                 },
-                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed"]
             },
             "annotations": read_only()
         },
