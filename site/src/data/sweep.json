@@ -9,7 +9,7 @@
     "commit": "1bd141e"
    },
    "repos": 171,
-   "clean_repos": 80,
+   "clean_repos": 81,
    "stability": {
     "exit 1": {
      "fmt --check (after fmt)": [
@@ -142,7 +142,6 @@
     },
     "parity diff": {
      "prettier": [
-      "CorentinTh/it-tools",
       "LadybirdBrowser/ladybird",
       "Significant-Gravitas/AutoGPT",
       "animotionjs/animotion",
@@ -493,7 +492,7 @@
     "commit": "4253ea8"
    },
    "repos": 170,
-   "clean_repos": 83,
+   "clean_repos": 84,
    "stability": {
     "exit 1": {
      "fmt --check (after fmt)": [
@@ -598,14 +597,6 @@
       "ruby/ruby"
      ]
     },
-    "panic": {
-     "fmt --check": [
-      "rust-lang/rust"
-     ],
-     "fmt --check (second run)": [
-      "rust-lang/rust"
-     ]
-    },
     "parity diff": {
      "prettier": [
       "Abdenasser/neohtop",
@@ -615,7 +606,6 @@
       "alibaba/nacos",
       "bagisto/bagisto",
       "chroxify/haptic",
-      "cupcakearmy/cryptgeon",
       "delta-io/delta",
       "ente/ente",
       "facebook/react-native",
@@ -625,7 +615,6 @@
       "matt8707/ha-fusion",
       "mhkeller/layercake",
       "nestjs/nest",
-      "nodejs/nodejs.org",
       "openinterpreter/openinterpreter",
       "react/create-react-app",
       "react/react-native",
@@ -1020,7 +1009,7 @@
     "commit": "24b3373"
    },
    "repos": 170,
-   "clean_repos": 85,
+   "clean_repos": 87,
    "stability": {
     "exit 1": {
      "fmt --check (after fmt)": [
@@ -1142,7 +1131,6 @@
       "gatsbyjs/gatsby",
       "hakimel/reveal.js",
       "immich-app/immich",
-      "imputnet/cobalt",
       "jestjs/jest",
       "livewire/livewire",
       "mattermost/mattermost-mobile",
@@ -1151,7 +1139,6 @@
       "open-source-labs/Svelvet",
       "open-webui/open-webui",
       "openai/codex",
-      "primefaces/primevue",
       "pure-admin/vue-pure-admin",
       "reactjs/react.dev",
       "remix-run/react-router",
