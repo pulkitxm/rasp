@@ -110,6 +110,12 @@ impl<'a> File<'a> {
         }
     }
 
+    pub fn text(&self, node: Syntax<'_>) -> &'a str {
+        self.source
+            .get(node.start_position()..node.end_position_before_trailing_trivia())
+            .unwrap_or_default()
+    }
+
     pub fn comments_between(&self, start: usize, end: usize) -> &[Comment<'a>] {
         let first = self
             .comments

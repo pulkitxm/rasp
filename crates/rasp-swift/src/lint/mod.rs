@@ -1,3 +1,5 @@
+pub mod attributes;
+pub mod calls;
 pub mod commands;
 pub mod config;
 pub mod config_file;
@@ -7,6 +9,8 @@ mod kinds;
 pub mod options;
 pub mod report;
 pub mod rules;
+#[cfg(test)]
+mod testing;
 
 use std::borrow::Cow;
 use std::path::Path;
