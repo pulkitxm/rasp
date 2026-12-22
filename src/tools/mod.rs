@@ -189,7 +189,10 @@ fn run_tool_with(
 ) -> Result<Output> {
     let binary = tool.binary()?;
     let mut command = Command::new(&binary);
-    _ = command.args(args).envs(settings.iter().copied());
+    _ = command
+        .args(args)
+        .env("CHECKPOINT_DISABLE", "1")
+        .envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
     }

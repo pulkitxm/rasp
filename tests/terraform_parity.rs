@@ -1,3 +1,4 @@
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -156,4 +157,38 @@ fn fmt_reports_syntax_errors() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(text.contains("Unclosed configuration block"), "{text}");
+}
+
+#[test]
+fn formatting_does_not_ask_hashicorp_for_a_newer_version() {
+    let Some(terraform) = official() else {
+        return;
+    };
+    let (_dir, root) = project();
+    let home = tempfile::tempdir().unwrap();
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", proxy.local_addr().unwrap());
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--no-cache"])
+        .current_dir(&root)
+        .env("RASP_TERRAFORM", terraform)
+        .env("HOME", home.path())
+        .env("APPDATA", home.path())
+        .env("HTTPS_PROXY", &address)
+        .env("https_proxy", &address)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env_remove("CHECKPOINT_DISABLE")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    proxy.set_nonblocking(true).unwrap();
+    assert!(proxy.accept().is_err(), "terraform opened a connection");
+    for folder in [".terraform.d", "terraform.d"] {
+        assert!(!home.path().join(folder).exists(), "{folder}");
+    }
 }
