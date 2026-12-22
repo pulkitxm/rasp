@@ -27,6 +27,8 @@ use rayon::prelude::*;
 use self::discover::ConfigError;
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
+#[cfg(feature = "js")]
+use self::oxc::html_block_lines;
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
 
@@ -917,8 +919,13 @@ fn format_with_blocks(
     }
     Ok(mode
         .python_blocks
-        .format(path, &formatted)
+        .format(path, &formatted, html_block_lines)
         .unwrap_or(formatted))
+}
+
+#[cfg(not(feature = "js"))]
+const fn html_block_lines(_: &str) -> Vec<std::ops::Range<usize>> {
+    Vec::new()
 }
 
 type Outcomes = Vec<(FileOutcome, Option<(String, String)>)>;
