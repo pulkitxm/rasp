@@ -26,8 +26,9 @@ mod checker {
     use rayon::prelude::*;
 
     use crate::cache::Computed;
+    use crate::config::Group;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
-    use crate::engine::{self, Outcome, Request};
+    use crate::engine::{self, IgnoreRules, Outcome, Request};
 
     use super::RULE;
 
@@ -37,7 +38,7 @@ mod checker {
         dir: PathBuf,
         file: Option<PathBuf>,
         excludes: ignore::gitignore::Gitignore,
-        ignore_hidden: bool,
+        ignores: IgnoreRules,
         config: u128,
     }
 
@@ -82,12 +83,9 @@ mod checker {
             let mut current = self.dir.clone();
             parts.iter().enumerate().any(|(index, part)| {
                 current.push(part);
-                let hidden = part.as_os_str().to_string_lossy().starts_with('.');
-                (self.ignore_hidden && hidden)
-                    || self
-                        .excludes
-                        .matched(&current, index + 1 < parts.len())
-                        .is_ignore()
+                self.excludes
+                    .matched(&current, index + 1 < parts.len())
+                    .is_ignore()
             })
         }
     }
@@ -128,13 +126,37 @@ mod checker {
                 }
                 starts.push(Start {
                     excludes: excludes.build()?,
-                    ignore_hidden: walk.ignore_hidden(),
+                    ignores: IgnoreRules {
+                        hidden: walk.ignore_hidden(),
+                        dot_ignore: walk.ignore_dot(),
+                        git: walk.ignore_vcs(),
+                        parents: walk.ignore_parent(),
+                    },
                     config: config_key(&dir)?,
                     dir,
                     file,
                 });
             }
             Ok(Self { engine, starts })
+        }
+
+        fn groups(&self, request: &Request<'_>) -> Result<Vec<Group>> {
+            let vendored = request.tree.home(request.root)?.config.files.vendored;
+            let entries = self
+                .starts
+                .iter()
+                .flat_map(|start| {
+                    let from = start.file.as_ref().unwrap_or(&start.dir);
+                    engine::walk_by(
+                        std::slice::from_ref(from),
+                        &[],
+                        start.ignores,
+                        true,
+                        vendored,
+                    )
+                })
+                .collect();
+            engine::grouped(request, entries)
         }
 
         fn policy(&self, path: &Path) -> Option<Resolved<'_>> {
@@ -298,16 +320,8 @@ mod checker {
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
-        let (speller, files) = std::thread::scope(|scope| {
-            let walk = scope.spawn(|| engine::select_groups(request));
-            let speller = Speller::new(&storage, request.root, &request.paths);
-            let files = walk
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-            (speller, files)
-        });
-        let speller = speller?;
-        let groups = files?;
+        let speller = Speller::new(&storage, request.root, &request.paths)?;
+        let groups = speller.groups(request)?;
         let scopes = engine::scopes(request, &groups, "spell")?;
         let files = engine::scoped_files(&scopes);
         let done = AtomicUsize::new(0);
@@ -367,7 +381,7 @@ mod checker {
                 let count = edits.len();
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
-                    .filter(|updated| crate::write::replace(path, updated).is_ok())
+                    .filter(|updated| engine::overwrite(path, &text, updated).is_ok())
                 else {
                     return cached;
                 };

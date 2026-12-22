@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use super::node_config::NodeError;
 use super::options::{
     ArrowParens, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap, OperatorPosition, Options,
-    QuoteProps, TrailingComma, WhitespaceSensitivity,
+    Parser, QuoteProps, TrailingComma, WhitespaceSensitivity,
 };
 use crate::config::{FmtConfig, Home, Tree};
 
@@ -285,6 +285,7 @@ impl Resolver {
             if path.is_file() {
                 let dir = path.parent().unwrap_or(root);
                 let mut builder = GitignoreBuilder::new(dir);
+                _ = builder.case_insensitive(true)?;
                 if let Some(error) = builder.add(&path) {
                     bail!("invalid ignore file {}: {error}", path.display());
                 }
@@ -342,8 +343,18 @@ impl Resolver {
 
     pub(crate) fn ignored(&self, path: &Path) -> bool {
         self.ignores.iter().any(|ignore| {
-            path.strip_prefix(ignore.path())
-                .is_ok_and(|_| ignore.matched_path_or_any_parents(path, false).is_ignore())
+            let Ok(rel) = path.strip_prefix(ignore.path()) else {
+                return false;
+            };
+            let mut current = ignore.path().to_path_buf();
+            let mut parts = rel.components().peekable();
+            while let Some(part) = parts.next() {
+                current.push(part);
+                if ignore.matched(&current, parts.peek().is_some()).is_ignore() {
+                    return true;
+                }
+            }
+            false
         })
     }
 
@@ -823,6 +834,24 @@ fn strings(value: Option<&Value>) -> Vec<String> {
     }
 }
 
+const fn parser_group(parser: Parser) -> Group {
+    match parser {
+        Parser::Babel | Parser::Typescript => Group::Script,
+        Parser::Json | Parser::Json5 | Parser::Jsonc | Parser::JsonStringify => Group::Json,
+        Parser::Css | Parser::Scss | Parser::Less => Group::Css,
+        Parser::Markdown | Parser::Mdx => Group::Markdown,
+        Parser::Yaml => Group::Yaml,
+        Parser::Graphql => Group::Graphql,
+        Parser::Html
+        | Parser::Vue
+        | Parser::Angular
+        | Parser::Lwc
+        | Parser::Glimmer
+        | Parser::Astro => Group::Html,
+        Parser::Svelte => Group::Svelte,
+    }
+}
+
 fn prettier(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Result<External> {
     let empty = Map::new();
     let map = value.as_object().unwrap_or(&empty);
@@ -850,15 +879,23 @@ fn prettier(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> 
             });
         }
     }
-    layers.insert(
-        0,
-        Layer {
-            groups: None,
-            matcher: None,
-            options: Options::from_json(map, notes),
-            enabled: None,
+    let mut options = Options::from_json(map, notes);
+    let whole_project = options.parser.take().map(|parser| Layer {
+        groups: Some(vec![parser_group(parser)]),
+        matcher: None,
+        options: Options {
+            parser: Some(parser),
+            ..Options::default()
         },
-    );
+        enabled: None,
+    });
+    let base = Layer {
+        groups: None,
+        matcher: None,
+        options,
+        enabled: None,
+    };
+    drop(layers.splice(..0, std::iter::once(base).chain(whole_project)));
     Ok(External {
         origin: Origin::Prettier,
         path: path.to_path_buf(),
