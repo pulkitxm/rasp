@@ -40,6 +40,9 @@ pub fn names(options: &mut Options<'_>) -> Check {
         checks_fields: options.flag("checkFields", true),
         checks_variables: options.flag("checkVariables", true),
     };
+    if naming.checks_prefixed && naming.checks_transforms {
+        options.refuse("checkTransformMethods");
+    }
     Box::new(move |file, found| {
         for (id, method) in tree::methods(file) {
             if !method.constructor && !has_any(file, id, &naming.ignored) {
