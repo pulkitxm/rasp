@@ -104,7 +104,12 @@ pub(in super::super) fn has_annotation(
     declaration: Ref,
     name: &str,
 ) -> bool {
-    source.annotations(declaration).any(|annotation| {
+    let modifiers = source.child(declaration, Kind::Modifiers);
+    let children = modifiers
+        .into_iter()
+        .flat_map(|at| source.tree.children(at));
+    let mut annotations = children.filter(|at| source.kind(*at) == Kind::Annotation);
+    annotations.any(|annotation| {
         let written = source.join(&source.full_name(annotation));
         written == name
     })

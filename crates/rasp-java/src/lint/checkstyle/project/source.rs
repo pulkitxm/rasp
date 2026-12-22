@@ -125,12 +125,6 @@ impl<'f, 's> Source<'f, 's> {
         let parts: Vec<&str> = name.iter().map(|part| self.text(*part)).collect();
         parts.join(".")
     }
-
-    pub fn annotations(&self, declaration: Ref) -> impl Iterator<Item = Ref> {
-        let modifiers = self.child(declaration, Kind::Modifiers);
-        let all = modifiers.into_iter().flat_map(|at| self.tree.children(at));
-        all.filter(|at| self.kind(*at) == Kind::Annotation)
-    }
 }
 
 impl<'f> Found<'f> {

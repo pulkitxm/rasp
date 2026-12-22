@@ -165,18 +165,48 @@ fn all_in(text: &str, ranges: &[(u32, u32)]) -> bool {
     })
 }
 
+pub(super) struct Allowed {
+    pub(super) control: bool,
+    pub(super) unprintable: bool,
+    pub(super) explained: bool,
+    pub(super) whole: bool,
+}
+
+fn is_whole(text: &str) -> bool {
+    let text = text.trim_matches('"');
+    let count = text.match_indices("\\u").count();
+    count * 6 == text.len()
+}
+
 fn escapes(file: &File<'_>, found: &mut Vec<Finding>) {
+    let allowed = Allowed {
+        control: true,
+        unprintable: true,
+        explained: true,
+        whole: false,
+    };
+    let rule = "AvoidEscapedUnicodeCharacters";
+    unicode_literals(file, &allowed, |at, message| {
+        found.push(file.token_finding(rule, at, message.to_owned()));
+    });
+}
+
+pub(super) fn unicode_literals(
+    file: &File<'_>,
+    allowed: &Allowed,
+    mut report: impl FnMut(u32, &'static str),
+) {
     for token in file.lexed.tokens.iter().filter(|token| is_text(token.kind)) {
         let text = file.token_text(*token);
-        if !all_in(text, CONTROLS) && !all_in(text, UNPRINTABLE) && !is_explained(file, *token) {
-            found.push(
-                file.token_finding(
-                    "AvoidEscapedUnicodeCharacters",
-                    content_start(*token),
-                    "Write the character itself, or explain the escape in a comment on this line"
-                        .to_owned(),
-                ),
-            );
+        let is_allowed = unicode_escapes(text).next().is_none()
+            || (allowed.control && all_in(text, CONTROLS))
+            || (allowed.unprintable && all_in(text, UNPRINTABLE))
+            || (allowed.explained && is_explained(file, *token))
+            || (allowed.whole && is_whole(text));
+        if !is_allowed {
+            let message =
+                "Write the character itself, or explain the escape in a comment on this line";
+            report(content_start(*token), message);
         }
     }
 }

@@ -80,6 +80,19 @@ impl<'m> Options<'m> {
         self.compile(name, text)
     }
 
+    pub fn pattern_with(
+        &mut self,
+        name: &'static str,
+        default: &'static str,
+        flags: &str,
+    ) -> Pattern {
+        let text = self.text(name, default);
+        Pattern::with(text, flags).unwrap_or_else(|| {
+            self.refuse(name);
+            Pattern::default()
+        })
+    }
+
     pub fn optional_pattern(&mut self, name: &'static str) -> Option<Pattern> {
         let text = self.given(name)?;
         Some(self.compile(name, text))
@@ -116,6 +129,27 @@ impl<'m> Options<'m> {
 
     pub fn tokens(&mut self, default: &[Kind], more: &[Kind]) -> Kinds {
         self.kinds("tokens", default, more)
+    }
+
+    pub fn any_tokens(&mut self, default: &[Kind]) -> Kinds {
+        let words = self.words("tokens", "");
+        let mut kinds: Vec<Kind> = words.iter().filter_map(|word| Kind::parse(word)).collect();
+        let is_comment = |kind: &Kind| {
+            matches!(
+                kind,
+                Kind::SingleLineComment
+                    | Kind::BlockCommentBegin
+                    | Kind::BlockCommentEnd
+                    | Kind::CommentContent
+            )
+        };
+        if kinds.len() < words.len() || kinds.iter().any(is_comment) {
+            self.refuse("tokens");
+        }
+        if words.is_empty() {
+            kinds.extend(default);
+        }
+        Kinds(kinds)
     }
 
     pub fn kinds(&mut self, name: &'static str, default: &[Kind], more: &[Kind]) -> Kinds {

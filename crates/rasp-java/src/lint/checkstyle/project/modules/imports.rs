@@ -1,3 +1,4 @@
+mod docs;
 mod illegal;
 mod package;
 mod redundant;
