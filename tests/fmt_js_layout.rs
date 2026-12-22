@@ -100,3 +100,8 @@ fn leading_objects_keep_their_own_parentheses() {
     matches_prettier("leading-object-parens-1.js");
     matches_prettier("leading-object-parens.ts");
 }
+
+#[test]
+fn blank_lines_between_comments_after_a_yaml_anchor_stay() {
+    matches_prettier("yaml-anchor-comments.yaml");
+}
