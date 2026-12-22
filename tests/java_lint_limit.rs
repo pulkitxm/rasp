@@ -17,6 +17,9 @@ case "$*" in *Thrown.java*)
   echo "Audit done."; exit 0 ;;
 esac
 case "$*" in *Slow.java*) sleep 30 ;; esac
+case "$*" in *Hungry.java*)
+  echo '# There is insufficient memory for the Java Runtime Environment to continue.'; exit 1 ;;
+esac
 case "$*" in *Crash.java*)
   for file in "$@"; do
     case "$file" in
@@ -150,4 +153,18 @@ fn a_java_that_never_works_is_started_twice_and_reported_once() {
     assert_eq!(runs.lines().count(), 2, "{runs}");
     assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
     assert_eq!(value["summary"]["complete"], false, "{value}");
+}
+
+#[test]
+fn a_file_that_leaves_java_without_memory_keeps_the_findings_of_the_others() {
+    let (value, _) = lint(&[
+        ("A.java", "class A {}\n"),
+        ("Hungry.java", "class Hungry {}\n"),
+        ("Z.java", "class Z {}\n"),
+    ]);
+    assert_eq!(linted(&value), ["A.java", "Z.java"], "{value}");
+    assert!(
+        value["failed"].to_string().contains("Hungry.java"),
+        "{value}"
+    );
 }
