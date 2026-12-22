@@ -101,7 +101,7 @@ The comparison is the set of file, line, column and rule. Work in progress, not 
 46,675 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included (1,040 more
 files are being compared, the first run of the official tool over them was cut off):
 
-- 82 rules report exactly the same places, 2,345,020 findings in total. The largest: FileTabCharacter
+- 82 rules report exactly the same places, 2,345,123 findings in total. The largest: FileTabCharacter
   1,075,838, LineLength 330,951, ParenPad 185,072, MissingJavadocMethod 104,741, CustomImportOrder
   91,227, SummaryJavadoc 56,869, EmptyLineSeparator 52,018, LeftCurlyEol 50,853.
 - The others so far:
