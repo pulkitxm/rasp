@@ -88,12 +88,16 @@ pub(super) fn operator_count(options: &mut Options<'_>) -> Check {
         let mut open = vec![(source.tree.root(), None, false)];
         while let Some((at, mut expression, mut in_method)) = open.pop() {
             let kind = source.kind(at);
-            in_method |= matches!(kind, Kind::MethodDef | Kind::CtorDef | Kind::CompactCtorDef);
+            in_method = match kind {
+                Kind::MethodDef => !is_equality(source, at),
+                Kind::CtorDef | Kind::CompactCtorDef => true,
+                _ => in_method,
+            };
             if kind == Kind::Expr && in_method {
                 expression = Some(counts.len());
                 counts.push((at, 0));
             }
-            if matches!(kind, Kind::Type | Kind::TypeParameters) {
+            if matches!(kind, Kind::MethodDef | Kind::Type | Kind::TypeParameters) {
                 expression = None;
             }
             if let Some(index) = expression
@@ -117,6 +121,13 @@ pub(super) fn operator_count(options: &mut Options<'_>) -> Check {
             }
         }
     })
+}
+
+fn is_equality(source: &Source<'_, '_>, method: Ref) -> bool {
+    let parameters = source.child(method, Kind::Parameters);
+    source.name(method) == "equals"
+        && !source.has_modifier(method, Kind::LiteralStatic)
+        && parameters.is_some_and(|list| source.count(list, Kind::ParameterDef) == 1)
 }
 
 fn is_plain_argument(source: &Source<'_, '_>, operator: Ref) -> bool {
