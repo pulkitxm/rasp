@@ -3705,6 +3705,20 @@ TOKENS
 tUMINUS 0-1
 tINTEGER 2-3
 COMMENTS
+@@ -\\\n1
+== 20 22 24 25 26 27 30 31 32
+int 0-4 operator:0-1 [i-1]
+TOKENS
+tUNARY_NUM 0-1
+tINTEGER 3-4
+COMMENTS
+== 33 34 40
+send 0-4 selector:0-1 [@ :-@]
+ int 3-4  [i1]
+TOKENS
+tUMINUS 0-1
+tINTEGER 3-4
+COMMENTS
 @@ +1
 == 20 22 24 25 26 27 30 31 32 33 34 40
 int 0-2 operator:0-1 [i1]

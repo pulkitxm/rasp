@@ -190,6 +190,13 @@ impl Lexer {
         while let Some(byte) = self.buffer.byte_at(ptr).as_option() {
             match byte {
                 b'0'..=b'9' => return true,
+                b'\\' if self.buffer.byte_at(ptr + 1) == b'\n' => ptr += 2,
+                b'\\'
+                    if self.buffer.byte_at(ptr + 1) == b'\r'
+                        && self.buffer.byte_at(ptr + 2) == b'\n' =>
+                {
+                    ptr += 3;
+                }
                 b' ' | b'\t' | b'\r' | b'\n' | 0x0b | 0x0c => ptr += 1,
                 b'#' => {
                     while !matches!(self.buffer.byte_at(ptr).as_option(), None | Some(b'\n')) {
