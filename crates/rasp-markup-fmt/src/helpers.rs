@@ -144,6 +144,13 @@ static SVELTE_BLOCK_ELEMENTS: [&str; 34] = [
     "ul",
 ];
 
+pub(crate) fn is_svelte_regular_element(name: &str) -> bool {
+    !name.starts_with(|c: char| c.is_uppercase())
+        && !name.contains('.')
+        && !name.starts_with("svelte:")
+        && name != "slot"
+}
+
 static VOID_ELEMENTS: [&str; 14] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
     "wbr", "param",
@@ -212,6 +219,14 @@ pub(crate) fn parse_vento_tag(tag: &str) -> (&str, &str) {
 pub(crate) static UNESCAPING_AC: LazyLock<AhoCorasick> =
     LazyLock::new(|| AhoCorasick::new(["&quot;", "&#x22;", "&#x27;"]).unwrap());
 
+pub(crate) fn is_tag(tag_name: &str, name: &str, language: Language) -> bool {
+    if language == Language::Svelte {
+        tag_name == name
+    } else {
+        tag_name.eq_ignore_ascii_case(name)
+    }
+}
+
 pub(crate) fn detect_indent(s: &str) -> usize {
     s.lines()
         .skip(if s.starts_with([' ', '\t']) { 0 } else { 1 })
@@ -228,14 +243,39 @@ pub(crate) fn detect_indent(s: &str) -> usize {
 
 pub(crate) fn dedent_once(s: &str, indent_width: usize) -> String {
     let spaces = " ".repeat(indent_width);
+    let mut open = None;
     s.split('\n')
         .map(|line| {
+            let continues_string = matches!(open, Some('"' | '\''));
+            open = open_after_css_line(line, open);
+            if continues_string {
+                return line;
+            }
             line.strip_prefix('\t')
                 .or_else(|| line.strip_prefix(spaces.as_str()))
                 .unwrap_or(line)
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn open_after_css_line(line: &str, mut open: Option<char>) -> Option<char> {
+    let mut is_continued = false;
+    let mut chars = line.trim_end_matches('\r').chars().peekable();
+    while let Some(c) = chars.next() {
+        match (open, c) {
+            (Some('*'), '*') if chars.next_if_eq(&'/').is_some() => open = None,
+            (Some('*'), _) => {}
+            (_, '\\') => is_continued = chars.next().is_none(),
+            (Some(quote), _) if c == quote => open = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => open = Some(c),
+            (None, '/') if chars.next_if_eq(&'*').is_some() => open = Some('*'),
+            (None, '/') if chars.next_if_eq(&'/').is_some() => break,
+            (None, _) => {}
+        }
+    }
+    open.filter(|c| *c == '*' || is_continued)
 }
 
 pub(crate) fn is_indentable_block_comment(comment: &str) -> bool {
