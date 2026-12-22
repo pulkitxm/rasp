@@ -27,7 +27,7 @@ use oxc_css_parser::{
     token::Token,
 };
 use oxc_formatter_core::{
-    SourceText, arena_cow_str,
+    Format, SourceText, arena_cow_str,
     builders::{
         dedent, empty_line, group, hard_line_break, if_group_breaks, indent, soft_block_indent,
         soft_line_break, soft_line_break_or_space, space, text, token,
@@ -41,6 +41,7 @@ use oxc_span::Span;
 use crate::{
     CssFormatOptions, CssVariant,
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
+    context::CssFormatContext,
     format::to_span,
     print::{
         CssFormatter, block_comment_end, format_with, has_comments_between, is_glued, less, scss,
@@ -382,8 +383,7 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
 
     let content = &raw[1..raw.len() - 1];
     // Interpolated strings whose content has quote characters keep their original quotes
-    // (the inner quotes confuse the preference count),
-    // but bare quoted numbers inside `#{}` are normalized (postcss sees them as unquoted numbers).
+    // (the inner quotes confuse the preference count).
     if content.contains("#{") && (content.contains('"') || content.contains('\'')) {
         // The outer quote re-appearing inside the content splits the string in postcss;
         // every piece gets requoted to the preferred quote.
@@ -391,14 +391,10 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
         let preferred = f.options().quote_style.as_byte() as char;
         if outer != preferred && content.contains(outer) && !content.contains(preferred) {
             let replaced = raw.cow_replace(outer, f.options().quote_style.as_str());
-            let normalized = normalize_quoted_numbers(&replaced);
-            write!(f, text(f.allocator().alloc_str(&normalized)));
+            write!(f, text(f.allocator().alloc_str(&replaced)));
             return;
         }
-        match normalize_quoted_numbers(raw) {
-            Cow::Borrowed(_) => write!(f, text(raw)),
-            Cow::Owned(normalized) => write!(f, text(f.allocator().alloc_str(&normalized))),
-        }
+        write!(f, text(raw));
         return;
     }
 
@@ -408,45 +404,6 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
     } else {
         write!(f, text(quoted(enclosing, content, f.allocator())));
     }
-}
-
-/// Normalizes `".5"`-style quoted bare numbers inside an interpolated string.
-/// Returns `Cow::Borrowed` when nothing changed.
-fn normalize_quoted_numbers(raw: &str) -> Cow<'_, str> {
-    let bytes = raw.as_bytes();
-    let mut out = String::new();
-    // Start of the pending verbatim span.
-    // Quotes are ASCII, so the byte scan is safe;
-    // everything between rewrites copies span-wise (UTF-8 included).
-    let mut copied = 0;
-    let mut i = 1;
-    // Content bounds inside the outer quotes
-    let end = raw.len() - 1;
-    while i < end {
-        let b = bytes[i];
-        if (b == b'"' || b == b'\'') && i + 1 < end {
-            // Find the matching close within the content
-            if let Some(close_rel) = raw[i + 1..end].find(b as char) {
-                let close = i + 1 + close_rel;
-                let inner = &raw[i + 1..close];
-                if !inner.is_empty() && inner.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
-                    if let Cow::Owned(printed) = print_css_number(inner) {
-                        out.push_str(&raw[copied..=i]);
-                        out.push_str(&printed);
-                        copied = close;
-                    }
-                    i = close + 1;
-                    continue;
-                }
-            }
-        }
-        i += 1;
-    }
-    if out.is_empty() {
-        return Cow::Borrowed(raw);
-    }
-    out.push_str(&raw[copied..]);
-    Cow::Owned(out)
 }
 
 fn is_wide_keyword(value: &str) -> bool {
@@ -957,47 +914,7 @@ pub(super) fn write_value_groups<'a>(
                     }
                     write_comma_group(group_values, gctx, f);
                 } else {
-                    // Prettier-fill the comments with the group they lead.
-                    // Simulated with static widths:
-                    // the last comment stays on the line when the group's first chunk fits after it
-                    // (its glued run, the comma too when that is the whole group);
-                    // the group's fit must NOT include its declaration tail, which our entry would.
-                    let width = u32::from(f.options().line_width.value());
-                    let source = f.context().source_text();
-                    let chunk_len = run_end(group_values, 0, gctx, source);
-                    let group_w = group_values[chunk_len - 1].span().end
-                        - group_values[0].span().start
-                        + u32::from(!is_last && chunk_len == group_values.len());
-                    let mut x = 4u32; // hardline indent under the value
-                    for (k, &comment) in lead.iter().enumerate() {
-                        x += comment.span.end - comment.span.start;
-                        let next_w = lead.get(k + 1).map_or(group_w, |c| c.span.end - c.span.start);
-                        let fits = x + 1 + next_w <= width;
-                        let block_after = if fits {
-                            BlockCommentAfter::Space
-                        } else {
-                            BlockCommentAfter::HardLine
-                        };
-                        write!(f, FormatCommentBeforeContent::new(comment, block_after));
-                        x = if !comment.inline
-                            && fits
-                            && !comments::ends_source_line(comment, source)
-                        {
-                            x + 1
-                        } else {
-                            4
-                        };
-                    }
-                    if group_values.len() == 1 {
-                        write!(
-                            f,
-                            indent(&format_with(|f: &mut CssFormatter<'_, 'a>| {
-                                write_comma_group(group_values, gctx, f);
-                            }))
-                        );
-                    } else {
-                        write_comma_group(group_values, gctx, f);
-                    }
+                    write_led_comma_group(lead, group_values, gctx, f);
                 }
                 if !is_last {
                     write_group_comma(comma, f);
@@ -1290,6 +1207,13 @@ pub(super) fn write_comma_group<'a>(
     // Comments leading the FIRST value flush at this level, before any group/indent opens:
     // `//` comment's forced hardline inside `indent(&body)` would drop the value one level deeper
     // and break the fill run after it.
+    if ctx.in_args || ctx.decl_prop.is_some_and(|p| p.starts_with("--")) {
+        let lead = f.context().comments().take_before(values[0].span().start);
+        if !lead.is_empty() {
+            write_led_comma_group(lead, values, ctx, f);
+            return;
+        }
+    }
     flush_value_comments(values[0].span().start, f);
     // Prettier's `flattenGroups`:
     // a single-element comma group collapses to the element itself (no extra group/indent level).
@@ -1311,6 +1235,15 @@ pub(super) fn write_comma_group<'a>(
     }
     // A single value WITH a tail bound routes through the fill below
     // so its trailing comments wrap.
+    write_led_comma_group(&[], values, ctx, f);
+}
+
+fn write_led_comma_group<'a>(
+    lead: &'a [comments::CssComment],
+    values: &[ComponentValue<'a>],
+    ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
     let source = f.context().source_text();
     let upper_bound = values[values.len() - 1].span().end;
     // Grid values that break across source lines start on their own line
@@ -1346,7 +1279,29 @@ pub(super) fn write_comma_group<'a>(
                 .copied()
                 .collect()
         });
+        let in_at_rule = f.context().in_at_rule().get();
+        let separator_after = |position: usize| LeadSeparator {
+            comment: lead[position],
+            in_at_rule,
+            next_width: lead.get(position + 1).map_or_else(
+                || {
+                    let end = values[run_end(values, 0, ctx, source) - 1].span().end;
+                    end - values[0].span().start
+                },
+                |next| next.span.end - next.span.start,
+            ),
+        };
         let mut filler = f.fill();
+        for (position, &comment) in lead.iter().enumerate() {
+            let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                comments::write_comment_text(comment, f);
+            });
+            if position == 0 {
+                filler.entry(&soft_line_break(), &content);
+            } else {
+                filler.entry(&separator_after(position - 1), &content);
+            }
+        }
         let mut i = 0;
         while i < values.len() {
             // Separator between the previous component and this one
@@ -1427,6 +1382,9 @@ pub(super) fn write_comma_group<'a>(
                 }
             });
             match sep {
+                _ if i == 0 && !lead.is_empty() => {
+                    filler.entry(&separator_after(lead.len() - 1), &content);
+                }
                 Separator::Hard => {
                     filler.entry(&hard_line_break(), &content);
                 }
@@ -1476,6 +1434,29 @@ pub(super) fn write_comma_group<'a>(
         filler.finish();
     });
     write!(f, group(&indent(&body)));
+}
+
+struct LeadSeparator {
+    comment: comments::CssComment,
+    in_at_rule: bool,
+    next_width: u32,
+}
+
+impl<'a> Format<'a, CssFormatContext<'a>> for LeadSeparator {
+    fn fmt(&self, f: &mut CssFormatter<'_, 'a>) {
+        let width = self.comment.span.end - self.comment.span.start + 1 + self.next_width;
+        let is_multiline =
+            f.context().source_text().text_for(&self.comment.span).contains(['\n', '\r']);
+        if self.comment.inline {
+            write!(f, dedent(&hard_line_break()));
+        } else if is_multiline && width <= u32::from(f.options().line_width.value()) {
+            write!(f, space());
+        } else if self.in_at_rule {
+            write!(f, soft_line_break_or_space());
+        } else {
+            write!(f, dedent(&soft_line_break_or_space()));
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
