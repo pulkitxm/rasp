@@ -19,7 +19,7 @@ fn is_string(cx: &Cx<'_>, token: &Token) -> bool {
     }
 }
 
-fn token_after_string<'t>(tokens: &'t [Token]) -> Option<&'t Token> {
+fn token_after_string(tokens: &[Token]) -> Option<&Token> {
     let mut depth = 0_usize;
     for (index, token) in tokens.iter().enumerate() {
         match token.kind {
