@@ -98,3 +98,12 @@ fn block_comments_after_a_type_member_match_prettier_and_stay_put() {
         }
     }
 }
+
+#[test]
+fn a_comment_between_a_computed_member_and_a_call_signature_stays_put() {
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    let source = "interface I {\n  [k]; /* computed */\n  (): void\n}\n";
+    let once = formatted(&rasp, &["fmt"], false, source);
+    assert_eq!(once, source);
+    assert_eq!(formatted(&rasp, &["fmt"], false, &once), once);
+}

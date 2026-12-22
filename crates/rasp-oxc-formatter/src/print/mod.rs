@@ -1878,9 +1878,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSSignature<'a, '_> {
 
         write!(f, [FormatNodeWithoutTrailingComments(self.signature)]);
 
-        let untyped_key = match self.signature.as_ref() {
+        let untyped = match self.signature.as_ref() {
             TSSignature::TSPropertySignature(property) if property.type_annotation.is_none() => {
-                Some(&property.key)
+                Some(property)
             }
             _ => None,
         };
@@ -1889,14 +1889,17 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSSignature<'a, '_> {
         });
         let as_needed = matches!(f.options().semicolons, Semicolons::AsNeeded);
         let joins_next_line = as_needed
-            && untyped_key
-                .is_some_and(|key| is_keyword_property_key(key) || precedes_call_signature);
+            && untyped.is_some_and(|property| {
+                is_keyword_property_key(&property.key) || precedes_call_signature
+            });
+        let computed_joins_next_line =
+            joins_next_line && untyped.is_some_and(|property| property.computed);
 
         if self.next_signature.is_none() {
             if !as_needed {
                 write!(f, [if_group_breaks(&token(";"))]);
             }
-        } else if as_needed {
+        } else if as_needed && !computed_joins_next_line {
             write!(f, [if_group_fits_on_line(&token(";"))]);
         } else {
             write!(f, [token(";")]);
@@ -1909,7 +1912,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSSignature<'a, '_> {
         )
         .fmt(f);
 
-        if joins_next_line {
+        if joins_next_line && !computed_joins_next_line {
             write!(f, [if_group_breaks(&token(";"))]);
         }
     }
