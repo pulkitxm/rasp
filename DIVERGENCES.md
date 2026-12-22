@@ -469,6 +469,34 @@ rasp prints:
 <![endif]-->
 ```
 
+## Astro: the project decides which line breaks are spaces
+
+Astro 7 drops a line break between two tags. Astro 3 to 6, and `compressHTML: true` or `false` in any version, show it as a space. prettier-plugin-astro 1.1.2 assumes Astro 7 unless `astroCompressHTML` is set, so in an Astro 6 project it puts a space between two tags that touch. When the option is not set, rasp reads `compressHTML` from the nearest `astro.config`, else takes the default of the `astro` version in `package.json` or in the pnpm or Bun catalog it names.
+
+With `"astro": "^6.0.0"` and the source:
+
+```text
+<p>(<b>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</b><b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)</p>
+```
+
+prettier-plugin-astro prints a line break, which Astro 6 shows as a space:
+
+```text
+<p>
+  (<b>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</b>
+  <b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)
+</p>
+```
+
+rasp prints what the plugin prints with `astroCompressHTML: "html"`:
+
+```text
+<p>
+  (<b>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</b
+  ><b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)
+</p>
+```
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.

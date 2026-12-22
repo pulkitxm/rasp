@@ -1,4 +1,6 @@
 #[cfg(feature = "js")]
+mod astro;
+#[cfg(feature = "js")]
 mod biome;
 pub(crate) mod depth;
 pub(crate) mod discover;

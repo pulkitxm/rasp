@@ -271,6 +271,14 @@ impl Options {
                 notes.push(format!("option `{key}` is not supported and was ignored"));
             }
         }
+        let compress_html = match known.get("astroCompressHTML") {
+            Some(Value::Bool(true)) => Some("html"),
+            Some(Value::Bool(false)) => Some("none"),
+            _ => None,
+        };
+        if let Some(name) = compress_html {
+            drop(known.insert("astroCompressHTML".to_owned(), name.into()));
+        }
         let mut options = Self::default();
         for (key, value) in known {
             let single = serde_json::Map::from_iter([(key.clone(), value.clone())]);
