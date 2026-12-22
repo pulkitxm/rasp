@@ -57,13 +57,13 @@ fn the_section_name_after_the_front_matter_of_a_draft_stays_on_its_line() {
 }
 
 #[test]
-fn text_directly_after_the_dashes_starts_the_body() {
+fn a_line_of_dashes_before_the_section_name_ends_the_front_matter() {
     assert_eq!(
-        format("---\na:   b\n---x\nText.\n"),
-        "---\na: b\n---\n\nx\nText.\n"
+        format("---\na:   b\n---\n\n--- abstract\n\nText.\n"),
+        "---\na: b\n---\n\n--- abstract\n\nText.\n"
     );
     assert_eq!(
-        format("---\na:   b\n---  \nText.\n"),
-        "---\na: b\n---\n\nText.\n"
+        format("---\na:   b\n--- note_One\nText.\n"),
+        "---\na: b\n--- note_One\n\nText.\n"
     );
 }

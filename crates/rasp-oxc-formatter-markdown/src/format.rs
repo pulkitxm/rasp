@@ -3,7 +3,7 @@ use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
     Document, EmbeddedIr, Format, FormatSession, FormatState, Formatted, Formatter, InputKind,
     builders::{empty_line, hard_line_break, text},
-    spec::{self, FrontMatter, blank_front_matter},
+    spec::{FrontMatter, blank_front_matter, parse_page_front_matter},
     write, write_front_matter,
 };
 use oxc_markdown_parser::{Parser, Span, ast::Root};
@@ -168,7 +168,9 @@ fn parse_root<'a>(
     // and because every span, `blanks` and `fm.raw` then share one offset space.
     // The printer slices the blanked copy too, so that such a body line prints as the parser read it (`   <div>`),
     // not as the delimiter again.
-    let front_matter = parse_front_matter(unblanked);
+    let front_matter = draft_front_matter(unblanked)
+        .or_else(|| parse_page_front_matter(unblanked))
+        .or_else(|| open_front_matter(unblanked));
     let mut source: &'a str = match &front_matter {
         Some(fm) => allocator.alloc_str(&blank_front_matter(unblanked, fm.raw.len())),
         None => unblanked,
@@ -193,20 +195,6 @@ fn parse_root<'a>(
     let outside_lines: &'a [(usize, usize)] = allocator.alloc_slice_copy(&outside_lines);
 
     Ok(ParsedMarkdown { root, blanks, source, outside_lines, front_matter, has_bom })
-}
-
-fn parse_front_matter(source: &str) -> Option<FrontMatter<'_>> {
-    let fm = spec::parse_front_matter(source)?;
-    let rest = source[fm.raw.len()..].lines().next().unwrap_or_default().trim_end();
-    if !rest.starts_with([' ', '\t']) || rest.trim().is_empty() {
-        return Some(fm);
-    }
-    let end = fm.raw.len() + rest.len();
-    Some(FrontMatter {
-        raw: &source[..end],
-        end_delimiter: &source[fm.raw.len() - fm.end_delimiter.len()..end],
-        ..fm
-    })
 }
 
 /// Emits the front matter and the blocks with the final newline.
@@ -245,10 +233,73 @@ impl<'a> Format<'a, MarkdownFormatContext<'a>> for FormatMarkdownEmbedded<'_, 'a
 /// The front matter (a blank line after it when a body follows) and the blocks.
 fn write_document<'a>(parsed: &ParsedMarkdown<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     if let Some(fm) = &parsed.front_matter {
-        write_front_matter(fm, &["yaml", "toml"], f);
+        if fm.end_delimiter.is_empty() {
+            write!(f, text(fm.raw));
+        } else {
+            write_front_matter(fm, &["yaml", "toml"], f);
+        }
         if !parsed.root.children.is_empty() {
             write!(f, empty_line());
         }
     }
     print::write_root(parsed.root, f);
+}
+
+fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {
+    let start = "---\n".len();
+    let mut end = start;
+    for line in source.strip_prefix("---\n")?.split_inclusive('\n') {
+        let line_end = line.trim_end();
+        if line_end == "---" {
+            return None;
+        }
+        if is_draft_section(line_end) {
+            return Some(FrontMatter {
+                raw: &source[..end + line_end.len()],
+                value: &source[start..end.saturating_sub(1).max(start)],
+                start_delimiter: "---",
+                end_delimiter: line_end,
+                explicit_language: None,
+            });
+        }
+        end += line.len();
+    }
+    None
+}
+
+fn is_draft_section(line: &str) -> bool {
+    line.strip_prefix("--- ").is_some_and(|name| {
+        matches!(name, "abstract" | "middle" | "back") || name.starts_with("note_")
+    })
+}
+
+fn open_front_matter(source: &str) -> Option<FrontMatter<'_>> {
+    let value = source.strip_prefix("---\n")?.trim_end();
+    if !value.lines().next().is_some_and(starts_with_key) || !value.lines().all(is_data_line) {
+        return None;
+    }
+    Some(FrontMatter {
+        raw: source.strip_suffix('\n').unwrap_or(source),
+        value,
+        start_delimiter: "---",
+        end_delimiter: "",
+        explicit_language: None,
+    })
+}
+
+fn is_data_line(line: &str) -> bool {
+    line.trim().is_empty()
+        || line.starts_with([' ', '\t', '#'])
+        || line == "-"
+        || line.starts_with("- ")
+        || starts_with_key(line)
+}
+
+fn starts_with_key(line: &str) -> bool {
+    let name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.');
+    line.split_once(':').is_some_and(|(key, value)| {
+        !key.is_empty()
+            && key.chars().all(name)
+            && (value.is_empty() || value.starts_with([' ', '\t']))
+    })
 }

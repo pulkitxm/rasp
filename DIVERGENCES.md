@@ -26,6 +26,34 @@ Prettier prints the following, which is a list with the single item `first - sec
 
 rasp prints the source.
 
+## Markdown: front matter without a closing line stays as written
+
+A Markdown file can hold nothing but front matter, and the line that should close it is sometimes missing. gray-matter 4.0.3, which Eleventy, Gatsby and Docusaurus use, then reads the whole file as front matter. Prettier 3.10.3 formats it as Markdown and the data is lost.
+
+With the source:
+
+```text
+---
+name: One
+options:
+  - first
+  - second
+```
+
+Prettier prints:
+
+```text
+***
+
+name: One
+options:
+
+- first
+- second
+```
+
+rasp prints the source. It does so when the first line after `---` is a key with a colon and every other line is a key, a list item, a comment, indented or blank.
+
 ## YAML: template values in double braces stay together
 
 Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
@@ -67,6 +95,26 @@ a: "one\
 ```
 
 rasp prints the source. This is also true for an escaped tab, and with `proseWrap` set to `always` no line ends at an escaped space.
+
+## YAML: a comment below a block text in a list stays a comment
+
+```text
+script:
+  - |
+      make test
+    # make lint
+  - make build
+```
+
+Prettier 3.10.3 gives the comment the indentation of the text, and `# make lint` becomes a line of the script. rasp puts the comment below the dash of its item:
+
+```yaml
+script:
+  - |
+    make test
+  # make lint
+  - make build
+```
 
 ## YAML: a text in front matter keeps its number of blank lines
 
@@ -437,6 +485,19 @@ A `style` attribute that contains a tag stays as written, and so does a page who
 
 An HTML code block in a Markdown file stays as written when formatting it would change a tag.
 
+## HTML: `white-space` and `display` in a `style` attribute count
+
+Whether white space in a page can be seen depends on the styles of an element. Prettier 3.10.3 uses the browser defaults for each tag and does not read the `style` attribute. It writes this address on one line, and the line breaks disappear from the page:
+
+```html
+<p style="white-space: pre-line">
+  1 High Street
+  Springfield
+</p>
+```
+
+In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line` or `break-spaces`. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
+
 ## HTML: pages with server code stay as written
 
 Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
@@ -583,6 +644,10 @@ rasp prints the source as it is.
 
 Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.
 
+## Markdown: front matter ends only at a line of its own
+
+A page can start with a `---` line that is a rule, not front matter. Prettier 3.10.3 ends the front matter at the next line that starts with `---`, even when more follows on that line, such as the underline of a heading or the second row of a table. It then cuts that line in two. rasp ends the front matter only at a line that holds nothing but the delimiter, as Jekyll, Hugo and GitHub do.
+
 With the source:
 
 ```text
@@ -599,6 +664,33 @@ term
 : def
 
 second paragraph
+
+---
+
+a | b
+---|---
+c | d
+```
+
+Prettier prints:
+
+```text
+---
+a | b
+---
+
+|---
+c | d
+```
+
+rasp prints:
+
+```text
+***
+
+| a   | b   |
+| --- | --- |
+| c   | d   |
 ```
 
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
@@ -914,3 +1006,51 @@ Prettier prints the following, where the number is part of a paragraph:
 ```
 
 rasp prints the source.
+
+## Markdown: content of a list item below a template tag stays there
+
+Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none.
+
+With the source:
+
+```text
+- a
+{% if b %}
+  - c
+{% endif %}
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+- a
+{% if b %}
+- c
+{% endif %}
+```
+
+## GraphQL: a text value keeps the spaces at its ends
+
+In a `"""` string, GraphQL drops the common indentation and the blank lines at both ends. Other spaces at the start and at the end of a line are part of the value. Prettier 3.10.3 removes them, which changes what a query or a default value sends.
+
+With the source:
+
+```text
+{
+  search(prefix: """  a""")
+}
+```
+
+Prettier prints:
+
+```text
+{
+  search(
+    prefix: """
+    a
+    """
+  )
+}
+```
+
+rasp prints such a value as it is written. In a description these spaces mean nothing, so rasp removes them as Prettier does.
