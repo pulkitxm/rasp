@@ -1,9 +1,11 @@
 mod comma;
+mod function_name_whitespace;
 mod generic_type_name;
 mod identifier_name;
 mod ids;
 mod line_length;
 mod nesting;
+mod todo;
 mod trailing_whitespace;
 mod type_name;
 
@@ -60,10 +62,12 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     comma::RULE,
+    function_name_whitespace::RULE,
     generic_type_name::RULE,
     identifier_name::RULE,
     line_length::RULE,
     nesting::RULE,
+    todo::RULE,
     trailing_whitespace::RULE,
     type_name::RULE,
 ];
