@@ -14,7 +14,7 @@ const VALUE: u8 = EMPTY | CLEAN | DIRTY;
 const MAX_STEPS: usize = 3_000_000;
 
 const ALWAYS_NUMERIC: usize = 5;
-const NUMERIC: &[&str] = &[
+pub(super) const NUMERIC: &[&str] = &[
     "#",
     "$",
     "!",
