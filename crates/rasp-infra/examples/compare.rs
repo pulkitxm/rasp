@@ -34,12 +34,36 @@ fn first_difference(got: &str, want: &str) -> String {
     }
 }
 
+fn without_comments(line: &str) -> String {
+    let mut output = String::new();
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once("/*") {
+        let Some((_, after)) = after.split_once("*/ \"") else {
+            break;
+        };
+        output.push_str(before);
+        output.push('"');
+        rest = after;
+    }
+    output + rest
+}
+
+fn drop_indexes(text: &str) -> String {
+    ["true", "false", "null"]
+        .iter()
+        .fold(text.to_owned(), |text, word| {
+            text.replace(&format!("[{word}]"), "[]")
+        })
+}
+
 fn drop_labels(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let header = line
             .split_once("\" {")
-            .is_some_and(|(head, _)| head.contains(" \"") && !head.contains([')', '=', ',']));
+            .is_some_and(|(head, _)| head.contains(" \"") && !head.contains(['#', ')', '=', ',']));
+        let without_comments = without_comments(line);
+        let line = if header { &without_comments } else { line };
         if !header || !line.contains(['$', '%']) {
             output.push_str(line);
             continue;
@@ -80,10 +104,14 @@ fn check(format: Format, input: &Path, expected: &Path) -> (&'static str, String
             ),
             Err(error) => ("identical, second run fails", error.to_string()),
         },
-        (Ok(got), Some(want)) if drop_labels(&got) == want => (
-            "official bug: a block label with $ or % is deleted",
-            String::new(),
-        ),
+        (Ok(got), Some(want))
+            if drop_labels(&got) == want || drop_indexes(&drop_labels(&got)) == want =>
+        {
+            (
+                "official bug: deletes a label, a comment or an index",
+                String::new(),
+            )
+        }
         (Ok(got), Some(want)) => ("different", first_difference(&got, &want)),
         (Err(_), None) => ("both reject", String::new()),
         (Ok(_), None) => ("only the official tool rejects", String::new()),
@@ -130,7 +158,7 @@ fn main() {
     for (class, entries) in &classes {
         if matches!(
             *class,
-            "identical" | "both reject" | "official bug: a block label with $ or % is deleted"
+            "identical" | "both reject" | "official bug: deletes a label, a comment or an index"
         ) {
             continue;
         }

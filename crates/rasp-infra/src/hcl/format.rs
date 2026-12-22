@@ -5,10 +5,24 @@ use super::label::canonical_label;
 use super::layout::{Piece, layout};
 use super::lexer::{Kind, Token, lex};
 use super::parser::parse;
+use super::same::same_body;
 use crate::Error;
 use crate::text::{Span, error};
 
+const MAX_PASSES: usize = 16;
+
 pub fn format(source: &str) -> Result<String, Error> {
+    let (mut formatted, mut nested) = pass(source)?;
+    for _ in 1..MAX_PASSES {
+        if !nested {
+            break;
+        }
+        (formatted, nested) = pass(&formatted)?;
+    }
+    Ok(formatted)
+}
+
+fn pass(source: &str) -> Result<(String, bool), Error> {
     let tokens = lex(source)?;
     let body = parse(source, &tokens)?;
     let mut normalizer = Normalizer {
@@ -16,6 +30,7 @@ pub fn format(source: &str) -> Result<String, Error> {
         tokens: &tokens,
         at: 0,
         pieces: Vec::with_capacity(tokens.len() + 16),
+        nested: false,
     };
     normalizer.body(&body, true);
     normalizer.copy_to(source.len());
@@ -24,10 +39,10 @@ pub fn format(source: &str) -> Result<String, Error> {
         .iter()
         .rev()
         .find(|token| token.kind != Kind::End)
-        .map_or(source.len(), |token| token.span.end);
+        .map_or(0, |token| token.span.end);
     formatted.extend(std::iter::repeat_n(' ', source.len() - written));
-    verify(source, &tokens, &formatted)?;
-    Ok(formatted)
+    verify(source, &tokens, &body, &normalizer.pieces, &formatted)?;
+    Ok((formatted, normalizer.nested))
 }
 
 struct Normalizer<'a, 't> {
@@ -35,6 +50,7 @@ struct Normalizer<'a, 't> {
     tokens: &'t [Token],
     at: usize,
     pieces: Vec<Piece<'a>>,
+    nested: bool,
 }
 
 impl<'a> Normalizer<'a, '_> {
@@ -78,10 +94,12 @@ impl<'a> Normalizer<'a, '_> {
         for label in &block.labels {
             self.copy_to(label.span.start);
             self.insert(Kind::OpenQuote, "\"");
-            self.pieces.push(Piece {
-                kind: Kind::Literal,
-                text: canonical_label(label.text),
-            });
+            if !label.text.is_empty() {
+                self.pieces.push(Piece {
+                    kind: Kind::Literal,
+                    text: canonical_label(label.text),
+                });
+            }
             self.insert(Kind::CloseQuote, "\"");
             self.skip_to(label.span.end);
         }
@@ -108,8 +126,9 @@ impl<'a> Normalizer<'a, '_> {
                 self.skip_to(value.span.end);
             }
         } else if let Some(inner) = wrapped(value) {
+            self.nested |= wrapped(inner).is_some();
             self.copy_to(value.span.start);
-            self.unwrap(value.span, inner);
+            self.unwrap(value.span);
         }
     }
 
@@ -123,32 +142,89 @@ impl<'a> Normalizer<'a, '_> {
         }
     }
 
-    fn unwrap(&mut self, outer: Span, inner: &Expr<'a>) {
-        let first = self.at + 2;
+    fn unwrap(&mut self, outer: Span) {
+        let start = self.at;
         self.skip_to(outer.end);
-        let last = self.at.saturating_sub(2);
-        let mut range = self.tokens.get(first..last).unwrap_or_default();
-        while let [head, tail @ ..] = range
-            && head.kind == Kind::Newline
-        {
-            range = tail;
+        let inside = self
+            .tokens
+            .get(start + 2..self.at.saturating_sub(2))
+            .unwrap_or_default();
+        let inside = trim_newlines(inside);
+        let parens = needs_parens(inside);
+        let ends_line = self
+            .tokens
+            .get(self.at)
+            .is_some_and(|token| token.kind == Kind::Newline);
+        let heredoc_end = inside
+            .last()
+            .is_some_and(|token| token.kind == Kind::CloseHeredoc)
+            && (parens || !ends_line);
+        if heredoc_end || has_unquoted_sequence(inside) {
+            self.at = start;
+            return;
         }
-        while let [head @ .., tail] = range
-            && tail.kind == Kind::Newline
-        {
-            range = head;
-        }
-        let parens = !matches!(inner.kind, ExprKind::Paren(_))
-            && range.iter().any(|token| token.kind == Kind::Newline);
         if parens {
             self.insert(Kind::OpenParen, "(");
         }
         self.pieces
-            .extend(range.iter().map(|token| piece(self.source, *token)));
+            .extend(inside.iter().map(|token| piece(self.source, *token)));
         if parens {
             self.insert(Kind::CloseParen, ")");
         }
     }
+}
+
+fn trim_newlines(mut tokens: &[Token]) -> &[Token] {
+    while let [head, tail @ ..] = tokens
+        && head.kind == Kind::Newline
+    {
+        tokens = tail;
+    }
+    while let [head @ .., tail] = tokens
+        && tail.kind == Kind::Newline
+        && head
+            .last()
+            .is_none_or(|token| token.kind != Kind::LineComment)
+    {
+        tokens = head;
+    }
+    tokens
+}
+
+fn has_unquoted_sequence(tokens: &[Token]) -> bool {
+    let mut open = 0_usize;
+    tokens.iter().any(|token| {
+        match token.kind {
+            Kind::OpenQuote => open += 1,
+            Kind::CloseQuote => open = open.saturating_sub(1),
+            _ => {}
+        }
+        open == 0 && matches!(token.kind, Kind::Interpolation | Kind::Directive)
+    })
+}
+
+fn needs_parens(tokens: &[Token]) -> bool {
+    let mut depth = 0_usize;
+    let mut previous = None;
+    let mut newline = false;
+    let mut unsafe_newline = false;
+    for (index, token) in tokens.iter().enumerate() {
+        match token.kind {
+            Kind::Newline => {
+                newline |= previous != Some(Kind::LineComment);
+                unsafe_newline |= depth == 0 && index + 1 < tokens.len();
+            }
+            kind if kind.opens() => depth += 1,
+            kind if kind.closes() => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        previous = Some(token.kind);
+    }
+    let enclosed = matches!(
+        tokens,
+        [first, .., last] if first.kind == Kind::OpenParen && last.kind == Kind::CloseParen
+    );
+    unsafe_newline || (newline && !enclosed)
 }
 
 fn piece(source: &str, token: Token) -> Piece<'_> {
@@ -163,7 +239,7 @@ fn piece(source: &str, token: Token) -> Piece<'_> {
     }
 }
 
-fn wrapped<'e, 'a>(value: &'e Expr<'a>) -> Option<&'e Expr<'a>> {
+pub(super) fn wrapped<'e, 'a>(value: &'e Expr<'a>) -> Option<&'e Expr<'a>> {
     let ExprKind::Template(template) = &value.kind else {
         return None;
     };
@@ -173,7 +249,7 @@ fn wrapped<'e, 'a>(value: &'e Expr<'a>) -> Option<&'e Expr<'a>> {
     }
 }
 
-fn legacy_type(value: &Expr<'_>) -> Option<&'static str> {
+pub(super) fn legacy_type(value: &Expr<'_>) -> Option<&'static str> {
     match &value.kind {
         ExprKind::Template(template) if !template.heredoc => match template.parts.as_slice() {
             [Part::Literal(literal)] => match literal.text {
@@ -191,16 +267,44 @@ fn legacy_type(value: &Expr<'_>) -> Option<&'static str> {
     }
 }
 
-fn verify(source: &str, _tokens: &[Token], formatted: &str) -> Result<(), Error> {
-    let tokens = lex(formatted).map_err(|problem| unsafe_change(source, &problem))?;
-    _ = parse(formatted, &tokens).map_err(|problem| unsafe_change(source, &problem))?;
-    Ok(())
+fn verify(
+    source: &str,
+    tokens: &[Token],
+    body: &Body<'_>,
+    pieces: &[Piece<'_>],
+    formatted: &str,
+) -> Result<(), Error> {
+    let refuse = |reason: &str| {
+        error(
+            source,
+            0,
+            format!(
+                "the formatted code would not mean the same, so the file is left as it was: {reason}"
+            ),
+        )
+    };
+    let after = lex(formatted).map_err(|problem| refuse(&problem.to_string()))?;
+    let kept = after.len() == pieces.len() + 1
+        && after.iter().zip(pieces).all(|(token, piece)| {
+            let same_kind =
+                token.kind == piece.kind || (token.kind == Kind::Ident && piece.kind == Kind::In);
+            same_kind && token.span.text(formatted) == piece.text
+        });
+    if !kept || comments(source, tokens) != comments(formatted, &after) {
+        return Err(refuse("its tokens differ"));
+    }
+    let parsed = parse(formatted, &after).map_err(|problem| refuse(&problem.to_string()))?;
+    if same_body(body, &parsed, true) {
+        Ok(())
+    } else {
+        Err(refuse("its syntax tree differs"))
+    }
 }
 
-fn unsafe_change(source: &str, problem: &Error) -> Error {
-    error(
-        source,
-        0,
-        format!("the formatted file would not mean the same, so it is left as it was ({problem})"),
-    )
+fn comments<'a>(source: &'a str, tokens: &[Token]) -> Vec<&'a str> {
+    tokens
+        .iter()
+        .filter(|token| matches!(token.kind, Kind::BlockComment | Kind::LineComment))
+        .map(|token| token.span.text(source))
+        .collect()
 }

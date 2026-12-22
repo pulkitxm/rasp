@@ -48,6 +48,28 @@ pub enum Kind {
     End,
 }
 
+impl Kind {
+    #[must_use]
+    pub const fn opens(self) -> bool {
+        matches!(
+            self,
+            Self::OpenBrace
+                | Self::OpenBracket
+                | Self::OpenParen
+                | Self::Interpolation
+                | Self::Directive
+        )
+    }
+
+    #[must_use]
+    pub const fn closes(self) -> bool {
+        matches!(
+            self,
+            Self::CloseBrace | Self::CloseBracket | Self::CloseParen | Self::TemplateEnd
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Token {
     pub kind: Kind,
@@ -106,7 +128,7 @@ pub fn lex(source: &str) -> Result<Vec<Token>, Error> {
     let mut lexer = Lexer {
         source,
         offset,
-        tokens: Vec::with_capacity(source.len() / 4),
+        tokens: Vec::with_capacity(source.len() >> 2),
         modes: vec![Mode::Code { braces: 0 }],
     };
     lexer.run()?;
@@ -254,6 +276,9 @@ impl<'a> Lexer<'a> {
             let exponent = digits(length + 1 + sign);
             if exponent > 0 {
                 length += 1 + sign + exponent;
+                if bytes.get(length) == Some(&b'.') && digits(length + 1) > 0 {
+                    return Err(self.error(self.offset, "an exponent has no decimal point"));
+                }
             }
         }
         self.push(Kind::Number, length);
@@ -339,9 +364,8 @@ impl<'a> Lexer<'a> {
                         self.error(open, "a quoted string must end on the line where it starts")
                     );
                 }
-                [b'"', ..] => break,
                 [b'$', b'$', b'{', ..] | [b'%', b'%', b'{', ..] => length += 3,
-                [b'$' | b'%', b'{', ..] => break,
+                [b'"', ..] | [b'$' | b'%', b'{', ..] => break,
                 [b'\\', ..] => length += self.escape(length)?,
                 _ => length += 1,
             }

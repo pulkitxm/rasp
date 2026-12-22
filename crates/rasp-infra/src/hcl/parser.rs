@@ -9,6 +9,7 @@ use crate::Error;
 use crate::text::{Span, error};
 
 const MAX_DEPTH: usize = 128;
+const MAX_OPERATORS: usize = 1000;
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -233,7 +234,7 @@ impl<'a> Parser<'a, '_> {
             labels.push(label);
         }
         let open = self.expect(Kind::OpenBrace, "`{`")?.span;
-        let body = self.nested(false, |parser| parser.block_body())?;
+        let body = self.nested(false, Self::block_body)?;
         let close = self.expect(Kind::CloseBrace, "`}`")?.span;
         Ok(Block {
             name,
@@ -292,9 +293,14 @@ impl<'a> Parser<'a, '_> {
 
     fn binary(&mut self, lowest: u8) -> Result<Expr<'a>> {
         let mut left = self.unary()?;
+        let mut operators = 0;
         while let Some((precedence, operator)) = operator(self.peek().kind) {
             if precedence < lowest {
                 break;
+            }
+            operators += 1;
+            if operators > MAX_OPERATORS {
+                return Err(self.error(left.span, "this expression has too many operators"));
             }
             self.at += 1;
             let right = self.binary(precedence + 1)?;
@@ -325,6 +331,7 @@ impl<'a> Parser<'a, '_> {
     fn postfix(&mut self) -> Result<Expr<'a>> {
         let mut base = self.term()?;
         let mut steps = 0;
+        let mut splat = false;
         loop {
             let (step, end) = match self.peek().kind {
                 Kind::Dot => {
@@ -337,6 +344,14 @@ impl<'a> Parser<'a, '_> {
                 }
                 _ => return Ok(base),
             };
+            if matches!(step, Step::AttributeSplat) {
+                if splat {
+                    return Err(self.error(end, "a splat inside a splat is not allowed"));
+                }
+                splat = true;
+            } else if matches!(step, Step::Index(_) | Step::FullSplat) {
+                splat = false;
+            }
             steps += 1;
             if steps > MAX_DEPTH {
                 return Err(self.error(base.span, "the code is nested too deeply"));

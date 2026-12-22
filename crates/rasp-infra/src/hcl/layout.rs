@@ -22,6 +22,7 @@ struct Line<'p, 'a> {
 
 pub(super) fn layout(pieces: &[Piece<'_>]) -> String {
     let mut lines = split(pieces);
+    mark_cells(&mut lines);
     indent(&mut lines);
     align(&mut lines);
     let size = pieces.iter().map(|piece| piece.text.len() + 1).sum();
@@ -30,12 +31,8 @@ pub(super) fn layout(pieces: &[Piece<'_>]) -> String {
         if !line.pieces.is_empty() {
             push_spaces(&mut output, line.indent * 2);
         }
-        let mut before = None;
         for (index, piece) in line.pieces.iter().enumerate() {
-            let previous = index.checked_sub(1).and_then(|at| line.pieces.get(at));
-            if let Some(previous) = previous
-                && space(before, previous.kind, piece.kind)
-            {
+            if space_at(line.pieces, index) {
                 output.push(' ');
             }
             if line.assign == Some(index) {
@@ -45,7 +42,6 @@ pub(super) fn layout(pieces: &[Piece<'_>]) -> String {
                 push_spaces(&mut output, line.pad_comment);
             }
             output.push_str(&piece.text);
-            before = previous.map(|piece| piece.kind);
         }
         output.push_str(line.newline);
     }
@@ -78,22 +74,31 @@ fn split<'p, 'a>(pieces: &'p [Piece<'a>]) -> Vec<Line<'p, 'a>> {
 }
 
 fn nesting(pieces: &[Piece<'_>]) -> (usize, usize) {
-    let mut opened = 0_usize;
-    let mut closed = 0_usize;
-    for piece in pieces {
-        match piece.kind {
-            Kind::OpenBrace
-            | Kind::OpenBracket
-            | Kind::OpenParen
-            | Kind::Interpolation
-            | Kind::Directive => opened += 1,
-            Kind::CloseBrace | Kind::CloseBracket | Kind::CloseParen | Kind::TemplateEnd => {
-                closed += 1;
-            }
-            _ => {}
-        }
-    }
+    let opened = pieces.iter().filter(|piece| piece.kind.opens()).count();
+    let closed = pieces.iter().filter(|piece| piece.kind.closes()).count();
     (opened, closed)
+}
+
+fn mark_cells(lines: &mut [Line<'_, '_>]) {
+    for line in lines.iter_mut() {
+        line.comment = line
+            .pieces
+            .iter()
+            .rposition(|piece| match piece.kind {
+                Kind::LineComment => true,
+                Kind::BlockComment => line.newline.is_empty(),
+                _ => false,
+            })
+            .filter(|index| *index > 0 && index + 1 == line.pieces.len());
+        line.assign = line
+            .pieces
+            .iter()
+            .position(|piece| piece.kind == Kind::Assign)
+            .filter(|index| {
+                let (opened, closed) = nesting(line.pieces.get(*index..).unwrap_or_default());
+                opened == closed
+            });
+    }
 }
 
 fn close(stack: &mut Vec<usize>, mut closing: usize) {
@@ -113,7 +118,9 @@ fn indent(lines: &mut [Line<'_, '_>]) {
     let mut stack: Vec<usize> = Vec::new();
     for line in lines {
         let counted = line
-            .pieces
+            .assign
+            .and_then(|index| line.pieces.get(..index))
+            .unwrap_or(line.pieces)
             .split(|piece| piece.kind == Kind::OpenHeredoc)
             .next()
             .unwrap_or_default();
@@ -127,18 +134,11 @@ fn indent(lines: &mut [Line<'_, '_>]) {
 }
 
 fn width(pieces: &[Piece<'_>]) -> usize {
-    let mut width = 0;
-    let mut before = None;
-    let mut previous: Option<Kind> = None;
-    for piece in pieces {
-        if let Some(previous) = previous {
-            width += usize::from(space(before, previous, piece.kind));
-        }
-        width += graphemes(&piece.text);
-        before = previous;
-        previous = Some(piece.kind);
-    }
-    width
+    pieces
+        .iter()
+        .enumerate()
+        .map(|(index, piece)| graphemes(&piece.text) + usize::from(space_at(pieces, index)))
+        .sum()
 }
 
 fn graphemes(text: &str) -> usize {
@@ -150,21 +150,6 @@ fn graphemes(text: &str) -> usize {
 }
 
 fn align(lines: &mut [Line<'_, '_>]) {
-    for line in lines.iter_mut() {
-        line.comment = line
-            .pieces
-            .iter()
-            .position(|piece| piece.kind == Kind::LineComment)
-            .filter(|index| *index > 0);
-        line.assign = line
-            .pieces
-            .iter()
-            .position(|piece| piece.kind == Kind::Assign)
-            .filter(|index| {
-                let (opened, closed) = nesting(line.pieces.get(*index..).unwrap_or_default());
-                opened == closed
-            });
-    }
     for group in lines.chunk_by_mut(|left, right| left.assign.is_some() && right.assign.is_some()) {
         let widths = |line: &Line<'_, '_>| {
             line.assign
@@ -196,7 +181,10 @@ const fn ends_value(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::Ident
+            | Kind::In
             | Kind::Number
+            | Kind::BlockComment
+            | Kind::Arrow
             | Kind::CloseQuote
             | Kind::CloseHeredoc
             | Kind::CloseBrace
@@ -208,13 +196,41 @@ const fn ends_value(kind: Kind) -> bool {
     )
 }
 
+fn space_at(pieces: &[Piece<'_>], index: usize) -> bool {
+    let kind = |back: usize| {
+        index
+            .checked_sub(back)
+            .and_then(|at| pieces.get(at))
+            .map(|piece| piece.kind)
+    };
+    let (Some(left), Some(right)) = (kind(1), kind(0)) else {
+        return false;
+    };
+    let joins_numbers = left == Kind::Number
+        && right == Kind::Dot
+        && pieces
+            .get(index + 1)
+            .is_some_and(|piece| piece.kind == Kind::Number);
+    joins_numbers || space(kind(2), left, right)
+}
+
+#[expect(
+    clippy::match_same_arms,
+    reason = "the rules are ordered, and an earlier rule wins"
+)]
 fn space(before: Option<Kind>, left: Kind, right: Kind) -> bool {
+    let left = if left == Kind::In && !matches!(before, Some(Kind::Ident | Kind::In)) {
+        Kind::Ident
+    } else {
+        left
+    };
     match (left, right) {
         (_, Kind::Newline | Kind::End) => false,
         (Kind::OpenQuote | Kind::Literal | Kind::OpenHeredoc, _)
         | (_, Kind::Literal | Kind::CloseQuote | Kind::CloseHeredoc)
         | (Kind::TemplateEnd, Kind::Interpolation | Kind::Directive) => false,
-        (_, Kind::LineComment) => true,
+        (_, Kind::LineComment)
+        | (Kind::In, Kind::TemplateEnd | Kind::CloseBracket | Kind::CloseParen) => true,
         (Kind::OpenBrace, Kind::CloseBrace) => false,
         (_, Kind::Comma | Kind::Dot | Kind::Ellipsis | Kind::DoubleColon)
         | (Kind::Dot | Kind::DoubleColon | Kind::Bang, _) => false,

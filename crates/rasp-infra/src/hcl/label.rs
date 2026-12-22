@@ -87,11 +87,13 @@ fn encode(text: &str) -> String {
             _ if is_printable(character) => output.push(character),
             _ => {
                 let code = u32::from(character);
-                output.push_str(&if code > 0xffff {
-                    format!("\\U{code:08x}")
-                } else {
-                    format!("\\u{code:04x}")
-                });
+                let (prefix, digits) = if code > 0xffff { ('U', 8) } else { ('u', 4) };
+                output.extend(['\\', prefix]);
+                output.extend(
+                    (0..digits)
+                        .rev()
+                        .filter_map(|digit| char::from_digit((code >> (digit * 4)) & 0xf, 16)),
+                );
             }
         }
     }
