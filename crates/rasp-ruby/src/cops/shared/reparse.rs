@@ -5,7 +5,7 @@ use crate::ast::{Child, Node};
 use crate::cop::Cx;
 use crate::kind::Kind;
 use crate::parse::{Parsed, parse};
-use crate::rewriter::Corrector;
+use crate::rewriter::{Corrector, Ranged};
 use crate::source::{Range, RubyStr, Source};
 
 const MAX_VERIFIED_SIZE: usize = 64 * 1024;
@@ -74,15 +74,17 @@ impl<'a> Reparse<'a> {
         self.is_scope_equivalent(cx, scope, fix)
     }
 
-    pub fn verified(
+    pub fn verified<T: Ranged<'a> + Copy>(
         &mut self,
         cx: &Cx<'a>,
-        items: &[Range<'a>],
-        fix: fn(&mut Corrector<'a>, Range<'a>),
-    ) -> Vec<Range<'a>> {
-        let mut groups: Vec<(Option<Node<'a>>, Vec<Range<'a>>)> = Vec::new();
+        items: &[T],
+        fix: impl Fn(&mut Corrector<'a>, T) + Copy,
+    ) -> Vec<T> {
+        let mut groups: Vec<(Option<Node<'a>>, Vec<T>)> = Vec::new();
         for &item in items {
-            let scope = cx.root.and_then(|root| innermost_scope(root, item));
+            let scope = cx
+                .root
+                .and_then(|root| innermost_scope(root, item.as_range()));
             let id = scope.map(Node::id);
             match groups
                 .iter_mut()
@@ -104,13 +106,13 @@ impl<'a> Reparse<'a> {
         verified
     }
 
-    fn verify_group(
+    fn verify_group<T: Ranged<'a> + Copy>(
         &mut self,
         cx: &Cx<'a>,
         scope: Option<Node<'a>>,
-        group: &[Range<'a>],
-        fix: fn(&mut Corrector<'a>, Range<'a>),
-        verified: &mut Vec<Range<'a>>,
+        group: &[T],
+        fix: impl Fn(&mut Corrector<'a>, T) + Copy,
+        verified: &mut Vec<T>,
     ) {
         let is_equivalent = self.is_scope_equivalent(cx, scope, |corrector| {
             for &item in group {

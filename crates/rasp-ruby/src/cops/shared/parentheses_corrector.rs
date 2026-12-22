@@ -23,6 +23,17 @@ pub fn correct_parentheses<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node<
     }
 }
 
+#[must_use]
+pub fn is_heredoc_stranding_code_after_close(node: Node<'_>) -> bool {
+    node.loc_end().is_some_and(|close| {
+        let after = text_after(close);
+        has_heredoc_body_before(node, close)
+            && !after.is_empty()
+            && !after.starts_with(['.', ','])
+            && !after.starts_with("&.")
+    })
+}
+
 fn text_after(close: Range<'_>) -> &str {
     close
         .src
