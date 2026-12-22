@@ -365,7 +365,8 @@ pub(super) fn write_interpolable_ident<'a>(
     // We normalize both positions for consistency.
     if let InterpolableIdent::SassInterpolated(interp) = ident {
         let was = f.context().in_control_directive().replace(false);
-        value::write_sass_interpolated_ident(interp, value::ValueContext::default(), f);
+        let ctx = value::ValueContext { no_break: true, ..value::ValueContext::default() };
+        value::write_sass_interpolated_ident(interp, ctx, f);
         f.context().in_control_directive().set(was);
         return;
     }
@@ -854,7 +855,8 @@ pub(super) fn write_keyframe_selector<'a>(
             // Interpolations reprint structurally:
             // idents/variables keep their case, dimensions/strings get value normalization.
             InterpolableIdent::SassInterpolated(interp) => {
-                value::write_sass_interpolated_ident(interp, value::ValueContext::default(), f);
+                let ctx = value::ValueContext { no_break: true, ..value::ValueContext::default() };
+                value::write_sass_interpolated_ident(interp, ctx, f);
             }
             InterpolableIdent::LessInterpolated(_) => {
                 let span = to_span(ident.span());
