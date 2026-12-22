@@ -5,6 +5,7 @@ mod decode;
 mod expr;
 mod glob;
 mod go;
+mod go_regex;
 mod metadata;
 mod parse;
 mod project;

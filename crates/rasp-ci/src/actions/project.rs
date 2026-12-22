@@ -1,11 +1,11 @@
 use std::path::{Component, Path, PathBuf};
-use std::sync::LazyLock;
 
 use globset::{GlobBuilder, GlobMatcher};
 use regex::Regex;
 
 use super::decode::{DecodeError, Decoder};
-use super::go::{quote, sub};
+use super::go::quote;
+use super::go_regex;
 use super::yaml::{Kind, NodeId, load};
 
 #[derive(Debug)]
@@ -58,92 +58,6 @@ pub(crate) fn describe_io_error(error: &std::io::Error, action: &str, path: &Pat
     format!("{action} {}: {lowered}", path.display())
 }
 
-fn repeat_length(rest: &str) -> Option<usize> {
-    static REPEAT: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"^\{[0-9]+(?:,[0-9]*)?\}").ok());
-    REPEAT.as_ref()?.find(rest).map(|found| found.end())
-}
-
-const fn escaped_class(c: char, inside: bool) -> Option<&'static str> {
-    Some(match (c, inside) {
-        ('d', false) => "[0-9]",
-        ('d', true) => "0-9",
-        ('D', _) => "[^0-9]",
-        ('w', false) => "[0-9A-Za-z_]",
-        ('w', true) => "0-9A-Za-z_",
-        ('W', _) => "[^0-9A-Za-z_]",
-        ('s', false) => "[\\t\\n\\f\\r ]",
-        ('s', true) => "\\t\\n\\f\\r ",
-        ('S', _) => "[^\\t\\n\\f\\r ]",
-        ('b', false) => "(?-u:\\b)",
-        ('B', false) => "(?-u:\\B)",
-        _ => return None,
-    })
-}
-
-fn translate_regex(pattern: &str) -> String {
-    let mut out = String::with_capacity(pattern.len());
-    let mut at = 0;
-    let mut inside: Option<usize> = None;
-    let mut repeatable = false;
-    while let Some(c) = pattern.get(at..).and_then(|rest| rest.chars().next()) {
-        let rest = sub(pattern, at, pattern.len());
-        let mut taken = c.len_utf8();
-        if let Some(literal) = rest.strip_prefix("\\Q") {
-            let end = literal.find("\\E").unwrap_or(literal.len());
-            out.push_str(&regex::escape(sub(literal, 0, end)));
-            at += (2 + end + 2).min(rest.len());
-            repeatable = end > 0;
-            continue;
-        }
-        if c == '\\' {
-            let next = rest.chars().nth(1);
-            taken += next.map_or(0, char::len_utf8);
-            match next.and_then(|next| escaped_class(next, inside.is_some())) {
-                Some(class) => out.push_str(class),
-                None => out.push_str(sub(rest, 0, taken)),
-            }
-            repeatable = true;
-        } else if let Some(start) = inside {
-            if c == ']' && at > start {
-                inside = None;
-                repeatable = true;
-                out.push(']');
-            } else if rest.starts_with("[:") && rest.contains(":]") {
-                taken = rest.find(":]").unwrap_or(0) + 2;
-                out.push_str(sub(rest, 0, taken));
-            } else {
-                if matches!(c, '[' | '&' | '~' | ']') {
-                    out.push('\\');
-                }
-                out.push(c);
-            }
-        } else if c == '[' {
-            if rest.starts_with("[^") {
-                taken += 1;
-            }
-            out.push_str(sub(rest, 0, taken));
-            inside = Some(at + taken);
-        } else if c == '{' {
-            match repeat_length(rest).filter(|_| repeatable) {
-                Some(length) => {
-                    taken = length;
-                    out.push_str(sub(rest, 0, length));
-                }
-                None => out.push_str("\\{"),
-            }
-        } else {
-            if c == '}' {
-                out.push('\\');
-            }
-            out.push(c);
-            repeatable = !matches!(c, '(' | '|');
-        }
-        at += taken;
-    }
-    out
-}
-
 struct Reader<'a> {
     decoder: Decoder<'a>,
 }
@@ -165,7 +79,7 @@ impl Reader<'_> {
         let mut patterns = Vec::new();
         for child in &node.content {
             let pattern = &self.decoder.node(*child).value;
-            match Regex::new(&translate_regex(pattern)) {
+            match Regex::new(&go_regex::translate(pattern)) {
                 Ok(regex) => patterns.push(regex),
                 Err(error) => {
                     let reason = error.to_string();
@@ -325,10 +239,48 @@ mod tests {
             ("[]a]+", "]a", true),
             ("[[:alpha:]]+x", "abx", true),
             ("x{,3}", "x{,3}", true),
+            (r"\p{L}+ is unknown", "é is unknown", true),
+            (r"\p{^L}", "é", false),
+            (r"\P{Greek}", "α", false),
+            (r"\x{201C}a\x{201D}", "“a”", true),
+            (r"[\p{Lu}\x{e9}]x", "éx", true),
+            (r"\<a\>", "b <a>", true),
+            (r"\141\012", "a\n", true),
         ] {
-            let regex = Regex::new(&translate_regex(pattern)).unwrap();
+            let regex = Regex::new(&go_regex::translate(pattern)).unwrap();
             assert_eq!(regex.is_match(text), matches, "{pattern}");
         }
+    }
+
+    #[test]
+    #[ignore = "needs the output of parity/patterns.go in RASP_PARITY_GO_PATTERNS"]
+    fn random_go_patterns_match_the_same_texts() {
+        let file = std::env::var("RASP_PARITY_GO_PATTERNS").unwrap();
+        let mut different = Vec::new();
+        let mut compared = 0;
+        for line in std::fs::read_to_string(file).unwrap().lines() {
+            let (pattern, matches): (String, std::collections::BTreeMap<String, bool>) =
+                serde_json::from_str(line).unwrap();
+            let translated = go_regex::translate(&pattern);
+            compared += 1;
+            match Regex::new(&translated) {
+                Err(error) => different.push(format!("{pattern:?} as {translated:?}: {error}")),
+                Ok(regex) => different.extend(
+                    matches
+                        .iter()
+                        .filter(|(text, wanted)| regex.is_match(text) != **wanted)
+                        .map(|(text, wanted)| {
+                            format!("{pattern:?} as {translated:?} on {text:?}: want {wanted}")
+                        }),
+                ),
+            }
+        }
+        assert!(
+            different.is_empty() && compared > 0,
+            "{} of {compared}: {:#?}",
+            different.len(),
+            different.iter().take(12).collect::<Vec<_>>()
+        );
     }
 
     #[test]
