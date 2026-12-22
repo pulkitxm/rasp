@@ -77,6 +77,16 @@ fn ktlint_findings(java: &Path, jar: &Path, root: &Path) -> BTreeSet<Key> {
     ktlint_findings_on(java, jar, root, &files)
 }
 
+const CRASH: &str = "ktlint/crash of ";
+
+fn crashed_rule(error: &serde_json::Value) -> Option<&str> {
+    error["message"]
+        .as_str()?
+        .strip_prefix("Internal Error (rule '")?
+        .split_once('\'')
+        .map(|(rule, _)| rule)
+}
+
 fn ktlint_findings_on(java: &Path, jar: &Path, root: &Path, files: &[&str]) -> BTreeSet<Key> {
     let reports = tempfile::tempdir().unwrap();
     let report = reports.path().join("ktlint.json");
@@ -98,9 +108,12 @@ fn ktlint_findings_on(java: &Path, jar: &Path, root: &Path, files: &[&str]) -> B
                 rel.clone(),
                 error["line"].as_u64().unwrap(),
                 error["column"].as_u64().unwrap(),
-                format!(
-                    "ktlint/{}",
-                    error["rule"].as_str().unwrap().replace(':', "/")
+                crashed_rule(error).map_or_else(
+                    || {
+                        let rule = error["rule"].as_str().unwrap();
+                        format!("ktlint/{}", rule.replace(':', "/"))
+                    },
+                    |rule| format!("{CRASH}{rule}"),
                 ),
             ));
         }
@@ -441,6 +454,74 @@ fn styled_samples() -> (tempfile::TempDir, PathBuf, Vec<String>) {
     (dir, root, files)
 }
 
+const RULES_THAT_CAN_BREAK_CODE: [&str; 15] = [
+    "standard:string-template-indent",
+    "standard:function-expression-body",
+    "standard:multiline-expression-wrapping",
+    "standard:annotation",
+    "standard:multiline-if-else",
+    "standard:if-else-bracing",
+    "standard:no-unused-imports",
+    "standard:lambda-return",
+    "standard:unary-op-spacing",
+    "standard:class-signature",
+    "standard:no-unit-return",
+    "standard:no-empty-class-body",
+    "standard:string-template",
+    "standard:curly-spacing",
+    "standard:when-entry-bracing",
+];
+
+fn turn_off(file: &Path, rules: &[&str]) {
+    let lines: String = rules
+        .iter()
+        .map(|rule| format!("ktlint_{} = disabled\n", rule.replace(':', "_")))
+        .collect();
+    std::fs::write(
+        file.with_file_name(".editorconfig"),
+        "[*]\n".to_owned() + &lines,
+    )
+    .unwrap();
+}
+
+fn formats_without_a_rule(
+    java: &Path,
+    jar: &Path,
+    files: &[(&String, &[u8])],
+) -> Vec<BTreeSet<Vec<u8>>> {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut sets: Vec<Vec<&str>> = RULES_THAT_CAN_BREAK_CODE.map(|rule| vec![rule]).to_vec();
+    sets.push(RULES_THAT_CAN_BREAK_CODE.to_vec());
+    let mut copies = Vec::new();
+    for (at, rules) in sets.iter().enumerate() {
+        for (style, properties) in STYLES {
+            let style = root.join(at.to_string()).join(style);
+            std::fs::create_dir_all(&style).unwrap();
+            let config = format!("root = true\n\n[*]\n{properties}");
+            std::fs::write(style.join(".editorconfig"), config).unwrap();
+        }
+        for (rel, text) in files {
+            let copy = format!("{at}/{rel}");
+            let path = root.join(&copy);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            turn_off(&path, rules);
+            copies.push(copy);
+        }
+    }
+    let mut found = vec![BTreeSet::new(); files.len()];
+    for _ in 0..2 {
+        let args = ["--format", "--log-level=error"];
+        let paths = copies.iter().map(String::as_str);
+        drop(ktlint_on(java, jar, &root, &args, paths));
+        for (at, copy) in copies.iter().enumerate() {
+            _ = found[at % files.len()].insert(std::fs::read(root.join(copy)).unwrap());
+        }
+    }
+    found
+}
+
 #[test]
 fn every_sample_has_the_findings_of_ktlint() {
     let Some((java, jar)) = official() else {
@@ -448,8 +529,25 @@ fn every_sample_has_the_findings_of_ktlint() {
     };
     let (_dir, root, files) = styled_samples();
     let files: Vec<&str> = files.iter().map(String::as_str).collect();
-    let want = ktlint_findings_on(&java, &jar, &root, &files);
-    let got = rasp_findings(&root);
+    let mut want = ktlint_findings_on(&java, &jar, &root, &files);
+    let run = rasp(&root, &["lint", "--output-format", "json", "."]);
+    let got = findings(&run);
+    let printed = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
+    let (_without_dir, without, _) = styled_samples();
+    let crashes: Vec<Key> = want
+        .iter()
+        .filter(|key| key.3.starts_with(CRASH))
+        .cloned()
+        .collect();
+    assert!(!crashes.is_empty());
+    for (file, _, _, rule) in &crashes {
+        let rule = rule.strip_prefix(CRASH).unwrap();
+        assert!(printed.contains(file.as_str()), "{file} is not named");
+        turn_off(&without.join(file), &[rule]);
+        want.retain(|key| key.0 != *file);
+    }
+    let crashed: Vec<&str> = crashes.iter().map(|key| key.0.as_str()).collect();
+    want.extend(ktlint_findings_on(&java, &jar, &without, &crashed));
     let missing: Vec<&Key> = want.difference(&got).take(10).collect();
     let extra: Vec<&Key> = got.difference(&want).take(10).collect();
     assert!(want.len() > 10_000, "{}", want.len());
@@ -519,13 +617,26 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
         } else if unended(&got[index]) == unended(&first[index]) {
             joined += 1;
         } else {
-            wrong.push(rel);
+            wrong.push(index);
         }
     }
+    let sources: Vec<(&String, &[u8])> = wrong
+        .iter()
+        .map(|index| (&files[*index], before[*index].as_slice()))
+        .collect();
+    let formats = formats_without_a_rule(&java, &jar, &sources);
+    let total = wrong.len();
+    let wrong: Vec<&String> = wrong
+        .iter()
+        .zip(formats)
+        .filter(|(index, formats)| !formats.contains(&got[**index]))
+        .map(|(index, _)| &files[*index])
+        .collect();
+    let without_a_rule = total - wrong.len();
     assert!(wrong.is_empty(), "{} files differ: {wrong:#?}", wrong.len());
     assert_eq!(
-        (refused, settled, kept_bars, joined),
-        (164, 81, 12, 8),
+        (refused, settled, kept_bars, joined, without_a_rule),
+        (164, 81, 12, 8, 0),
         "{printed}"
     );
 }

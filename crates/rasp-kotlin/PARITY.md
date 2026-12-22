@@ -138,23 +138,25 @@ These are bugs of the official tool. The numbers above compare one run of both t
 10. Files that need more than one official run to settle. The built-in formatter gives the settled text at once.
 11. An `indent_size` that is not a whole number above 0 crashes the official tool for every file, and so does an invalid count in one of the four options that end in `_greater_or_equal_than`. The built-in one names the option and the value in its message.
 12. `string-template-indent` reports the same finding many times. `rasp lint` gives each finding once.
-13. The internal rule that turns `ktlint-disable` comments into annotations can write `@Suppress("ktlint:...")` twice on one expression, or before the first operand of a longer expression. The first does not compile. Found in 4 files.
-
+13. The internal rule that turns `ktlint-disable` comments into annotations can write `@Suppress("ktlint:...")` twice on one expression, or before the first operand of a longer expression. The first does not compile. Found in 4 files. rasp leaves the comments of such a file alone.
 14. `string-template-indent` turns the tabs inside a string before `.trimIndent()` into spaces, so the string has another value. Found in 3 of 6,333 files.
 15. `annotation` moves a value to the line below its `return`: `return (@Suppress("A") (a as B))`. The function then returns nothing. Found in 1 file.
 16. An `else` with an annotated block, `else @Suppress("A") { f() }`, gets braces around the annotation and the block, and the block is now a lambda that is never called. Found in 1 file.
 17. `no-unused-imports` removes the imports of `next`, `hasNext` and `remAssign` that a `for` loop or `%=` needs, and the import of an extension that has the name of a static call.
 18. `lambda-return` removes a `return@run` in a lambda inside of the lambda it leaves.
-19. The words after a `ktlint-disable` comment that are not rules, such as the reason, are deleted together with the comment. rasp keeps the comment and still reports it.
+19. The words after a `ktlint-disable` comment that are not rules, such as the reason, are deleted together with the comment. rasp leaves such a comment alone, adds no annotation and still reports it. The code next to it is formatted like all other code.
 20. `function-expression-body` turns `{ return x }` into `= x` in a function that returns `Unit` and drops the type, so `open fun a(): Unit { return TODO() }` returns `Nothing` and does not compile.
-21. `string-template-indent` moves the text around a value inside a string before `.trimIndent()`. A value of several lines sets another smallest indent at run time, so the string changes. `rasp fmt` leaves strings with a value alone, and `rasp lint` still reports them.
+21. `string-template-indent` moves the text around a value inside a string before `.trimIndent()`. A value of several lines sets another smallest indent at run time, so the string changes. `rasp fmt` leaves strings with a value alone. `rasp lint` still reports them, with the text of ktlint that calls them correctable.
 22. `unary-op-spacing` turns `- -a` into `--a`, `class-signature` changes `expect class A()`, and it moves the `{` of a class into a comment before it.
 23. `multiline-if-else` crashes on a branch that is only a comment, and `wrapping` crashes on some files. The official tool then says nothing else about the file. rasp names the rule that crashed, and the other rules still run.
 24. `no-unit-return` removes `: Unit` also when `Unit` is a class of the project, and the code does not compile when the body returns one. rasp keeps the type when the body returns a value.
 25. `string-template` turns `"${a.toString()}"` into `"$a"` also when the project has its own `toString` extension for a nullable type. rasp keeps the call when the file declares or imports one.
 26. `no-empty-class-body` removes the `{}` of a class before a line that starts with `(`, which is then read as its constructor.
+27. `string-template` deletes a comment between a value and its `.toString()`. rasp keeps the call and the comment.
+28. `when-entry-bracing` puts the next branches into the braces of the first one when `;` stands between them on one line. rasp moves the branches to their own lines first and adds the braces then.
+29. `curly-spacing` moves a `{` on its own line into the comment at the end of the line above. rasp leaves the braces of such a file where they are.
 
-When the result of all rules would change what a file means, rasp formats it once more without one rule at a time: `string-template-indent`, `function-expression-body`, `multiline-expression-wrapping`, `annotation`, `multiline-if-else`, `if-else-bracing`, `no-unused-imports`, `lambda-return`, `unary-op-spacing`, `class-signature`, `no-unit-return`, `no-empty-class-body`, `string-template` and `when-entry-bracing`, and at last without all of them. The first result that keeps the meaning is written. When there is none, the file is left as it was with a message.
+When the result of all rules would change what a file means, rasp formats it once more without one rule at a time: `string-template-indent`, `function-expression-body`, `multiline-expression-wrapping`, `annotation`, `multiline-if-else`, `if-else-bracing`, `no-unused-imports`, `lambda-return`, `unary-op-spacing`, `class-signature`, `no-unit-return`, `no-empty-class-body`, `string-template`, `curly-spacing` and `when-entry-bracing`, and at last without all of them. The first result that keeps the meaning is taken and formatted again until it stays the same. When there is none, the file is left as it was with a message.
 
 Two effects of the official rules lose something and are the same in rasp:
 

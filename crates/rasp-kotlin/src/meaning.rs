@@ -17,6 +17,8 @@ use crate::kind::{
 use crate::rules::ktlint_suppression::is_plain_directive;
 use crate::tree::{Node, Tree};
 
+pub const SUPPRESSES: &str = "change what this file suppresses";
+
 #[derive(Default)]
 struct Meaning {
     code: Vec<u64>,
@@ -79,8 +81,9 @@ fn comment_text(tree: &Tree, node: Node) -> String {
             .and_then(|text| text.strip_suffix("*/").or(Some(text)))
             .unwrap_or(&text)
             .lines()
-            .map(|line| {
-                let line = line.trim_start();
+            .enumerate()
+            .map(|(at, line)| {
+                let line = if at == 0 { line } else { line.trim_start() };
                 line.strip_prefix('*').unwrap_or(line)
             })
             .collect(),
@@ -250,9 +253,12 @@ impl Meaning {
             }
             let converted = !self.has_own_to_string
                 && kind == DOT_QUALIFIED_EXPRESSION
+                && !tree
+                    .descendants(child)
+                    .any(|part| COMMENTS.contains(tree.kind(part)))
                 && tree
                     .last(child)
-                    .is_some_and(|call| tree.text(call) == "toString()");
+                    .is_some_and(|call| without_white_space(&tree.text(call)) == "toString()");
             let receiver = tree
                 .first(child)
                 .filter(|receiver| converted && tree.kind(*receiver) != SUPER_EXPRESSION);
@@ -460,8 +466,9 @@ fn rule_name(text: &str) -> String {
 }
 
 fn is_empty_body(tree: &Tree, node: Node) -> bool {
-    tree.children(node)
-        .all(|child| !is_code(tree, child) || matches!(tree.kind(child), LBRACE | RBRACE))
+    tree.children(node).all(|child| {
+        !is_code(tree, child) || matches!(tree.kind(child), LBRACE | RBRACE | SEMICOLON)
+    })
 }
 
 fn is_default_constructor(tree: &Tree, node: Node) -> bool {
@@ -567,7 +574,7 @@ pub fn difference(before_tree: &Tree, after: &Tree) -> Option<&'static str> {
     } else if before.suppressions != after.suppressions
         || !before.ktlint_rules.is_subset(&after.ktlint_rules)
     {
-        Some("change what this file suppresses")
+        Some(SUPPRESSES)
     } else if before.imports != after.imports
         && (adds_import() || drops_used_import(before_tree, &after.imports))
     {

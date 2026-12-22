@@ -152,6 +152,7 @@ pub struct Config {
     pub limits: Limits,
     pub(crate) budget: Budget,
     pub(crate) careful: bool,
+    pub(crate) keeps_directives: bool,
     properties: HashMap<String, String>,
     max_line_length_rule_enabled: bool,
 }
@@ -192,6 +193,7 @@ impl Config {
             limits: Limits::default(),
             budget: Budget::default(),
             careful: false,
+            keeps_directives: false,
             properties,
             max_line_length_rule_enabled: false,
         }

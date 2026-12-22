@@ -138,10 +138,23 @@ fn the_rest_of_a_file_is_formatted_when_one_rule_breaks_it() {
 }
 
 #[test]
-fn a_directive_with_a_reason_still_protects_its_code() {
-    let text =
-        formatted("fun a() {\n    b(1,  2) // ktlint-disable no-multi-spaces as a table\n}\n");
-    assert!(text.contains("b(1,  2) // ktlint-disable"), "{text}");
+fn a_directive_with_a_reason_suppresses_nothing_else() {
+    let long = "x".repeat(150);
+    let source = format!(
+        "fun a(\n    b: Int, // ktlint-disable max-line-length see the ticket\n    c: Int,\n) {{\n    val  d = \"{long}\"\n}}\n"
+    );
+    let text = formatted(&source);
+    assert_eq!(text, source.replace("val  d", "val d"));
+}
+
+#[test]
+fn a_directive_that_no_annotation_can_replace_stays() {
+    for note in ["", " - see the ticket"] {
+        let source = format!(
+            "fun a() {{\n    b(\n        c, // ktlint-disable max-line-length{note}\n    )\n    val  d = 1\n}}\n"
+        );
+        assert_eq!(formatted(&source), source.replace("val  d", "val d"));
+    }
 }
 
 #[test]
@@ -201,4 +214,42 @@ fn strings_with_the_same_value_are_accepted() {
         let text = formatted(&format!("val a =\n    \"\"\"{string}\nval  b = 1\n"));
         assert!(text.contains("val b = 1"), "{text}");
     }
+}
+
+#[test]
+fn a_comment_beside_a_to_string_call_is_kept() {
+    for value in ["b /* why */.toString()", "b. /* why */ toString()"] {
+        let source = format!("val a = \"${{{value}}} c\"\nval  d = 1\n");
+        let text = formatted(&source);
+        assert!(
+            text.contains("/* why */") && text.contains("val d = 1"),
+            "{text}"
+        );
+    }
+    let text = formatted("val a = \"${b.toString( )} c\"\n");
+    assert_eq!(text, "val a = \"$b c\"\n");
+}
+
+#[test]
+fn branches_that_a_semicolon_separates_are_formatted_at_once() {
+    for branches in [
+        "1 -> println(\"p\"); else -> {}",
+        "1 -> a = 3; 2 -> { b() }; else -> {}",
+        "1 -> if (a) b() else c(); else -> {}",
+        "1 -> c(); 4 -> b(\"b\") /* v */; /* w */ 5 -> {}",
+    ] {
+        let text = formatted(&format!("fun f(x: Int) {{ when (x) {{ {branches} }} }}\n"));
+        assert_eq!(text.matches("->").count(), branches.matches("->").count());
+    }
+}
+
+#[test]
+fn a_brace_below_a_comment_does_not_stop_the_other_rules() {
+    let text = formatted("class X(val a: Int) // x\n{\n    val  b = 1\n}\n");
+    assert!(
+        text.contains("val b = 1") && text.contains("// x"),
+        "{text}"
+    );
+    let text = formatted("class L { ; }\nval  b = 1 /* * x */\n");
+    assert!(text.contains("val b = 1") && text.contains("* x"), "{text}");
 }

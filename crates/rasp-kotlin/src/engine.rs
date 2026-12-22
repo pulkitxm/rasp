@@ -9,7 +9,7 @@ use crate::budget::{Budget, Limit};
 use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
 use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, PROPERTY_ACCESSOR, SEMICOLON};
-use crate::meaning::difference;
+use crate::meaning::{SUPPRESSES, difference};
 use crate::parser::{TOO_COMPLEX, parse};
 use crate::rules::{self, Definition};
 use crate::suppression::Suppressions;
@@ -20,6 +20,7 @@ const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
 const STACK_SIZE: usize = 256 << 20;
 const MOST_CRASHED_RULES: usize = 4;
+const MOST_ROUNDS: usize = 5;
 const RISKY: &[&str] = &[
     "ktlint_standard_string-template-indent",
     "ktlint_standard_function-expression-body",
@@ -34,6 +35,7 @@ const RISKY: &[&str] = &[
     "ktlint_standard_no-unit-return",
     "ktlint_standard_no-empty-class-body",
     "ktlint_standard_string-template",
+    "ktlint_standard_curly-spacing",
     WHEN_ENTRY_BRACING,
 ];
 const WHEN_ENTRY_BRACING: &str = "ktlint_standard_when-entry-bracing";
@@ -723,6 +725,11 @@ fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Fa
         config = Cow::Owned(without_crashed(&config, rule));
         formatted = format_with_bars(source, path, &config);
     }
+    let suppresses = |failure: &Failure| failure.message.ends_with(SUPPRESSES);
+    if formatted.as_ref().is_err_and(suppresses) {
+        config.to_mut().keeps_directives = true;
+        formatted = format_with_bars(source, path, &config);
+    }
     let config = &*config;
     let Err(failure) = &formatted else {
         return formatted;
@@ -742,6 +749,25 @@ fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Fa
     unless_limited(format_with_bars(source, path, &config))?.map_or(formatted, Ok)
 }
 
+fn format_until_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    if let Some(text) = unless_limited(format_stable(source, path, config))?
+        && keeps_bars(source, &text)
+    {
+        return Ok(text);
+    }
+    let mut text = format_safely(source, path, config)?;
+    for _ in 0..MOST_ROUNDS {
+        let next = format_safely(&text, path, config)?;
+        if next == text {
+            return Ok(text);
+        }
+        text = next;
+    }
+    Err(broken(
+        "The ktlint rules change this file again on every run",
+    ))
+}
+
 pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
     let mut config = if COMMENT_BEFORE_HANDLER.is_match(source) {
         config.without_rule(TRY_SPACING)
@@ -750,7 +776,7 @@ pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failu
     };
     config.budget = Budget::new(config.limits);
     config.careful = true;
-    with_stack(|| format_safely(source, path, &config))?
+    with_stack(|| format_until_stable(source, path, &config))?
 }
 
 fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, Option<Failure>) {
