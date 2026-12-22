@@ -278,6 +278,7 @@ fn outline_with(source: &str, braces: Braces) -> Result<Vec<Item>, String> {
     };
     let mut outline = Outline::default();
     let body = outline.front_matter(source)?;
+    outline.blank_lines = body.lines().map(is_blank_line).collect();
     let root = markdown::to_mdast(&whole_ampersands(&body), &options)
         .map_err(|error| format!("{}: {}", place(&error), error.reason))?;
     outline.children(&root);
@@ -310,6 +311,7 @@ struct Outline {
     items: Vec<Item>,
     space: bool,
     inline: bool,
+    blank_lines: Vec<bool>,
 }
 
 fn is_wide(c: Option<char>) -> bool {
@@ -403,22 +405,8 @@ fn stands_alone(paragraph: &Node) -> bool {
             .all(|child| markup(child) || is_blank_text(child))
 }
 
-fn has_blank_line(nodes: &[Node]) -> bool {
-    nodes.windows(2).any(|pair| {
-        let [before, after] = pair else { return false };
-        before
-            .position()
-            .zip(after.position())
-            .is_some_and(|(before, after)| after.start.line > before.end.line + 1)
-    })
-}
-
-fn is_loose(items: &[Node]) -> bool {
-    has_blank_line(items)
-        || items.iter().any(|item| {
-            item.children()
-                .is_some_and(|children| has_blank_line(children))
-        })
+fn is_blank_line(line: &str) -> bool {
+    line.trim_matches([' ', '\t', '>']).is_empty()
 }
 
 impl Outline {
@@ -591,42 +579,62 @@ impl Outline {
                 let attributes: Vec<String> = attributes.iter().map(attribute).collect();
                 self.open(node, format!("<{name:?} {attributes:?}>"), false);
             }
-            _ => self.open(node, container(node), block),
+            _ => self.open(node, self.container(node), block),
         }
         if block {
             self.edge();
         }
     }
-}
 
-fn container(node: &Node) -> String {
-    match node {
-        Node::Heading(heading) => format!("heading {}", heading.depth),
-        Node::List(list) => format!("list {:?} {}", list.start, is_loose(&list.children)),
-        Node::ListItem(item) => format!("item {:?}", item.checked),
-        Node::Table(table) => {
-            let sides: Vec<&str> = table
-                .align
+    fn follows_blank_line(&self, node: &Node) -> bool {
+        node.position()
+            .and_then(|position| position.start.line.checked_sub(2))
+            .and_then(|line| self.blank_lines.get(line))
+            .is_some_and(|blank| *blank)
+    }
+
+    fn is_loose(&self, items: &[Node]) -> bool {
+        let is_parted = |nodes: &[Node]| {
+            nodes
                 .iter()
-                .map(|side| match side {
-                    AlignKind::Left => "left",
-                    AlignKind::Right => "right",
-                    AlignKind::Center => "center",
-                    AlignKind::None => "none",
-                })
-                .collect();
-            format!("table {sides:?}")
+                .skip(1)
+                .any(|node| self.follows_blank_line(node))
+        };
+        is_parted(items)
+            || items
+                .iter()
+                .any(|item| item.children().is_some_and(|children| is_parted(children)))
+    }
+
+    fn container(&self, node: &Node) -> String {
+        match node {
+            Node::Heading(heading) => format!("heading {}", heading.depth),
+            Node::List(list) => format!("list {:?} {}", list.start, self.is_loose(&list.children)),
+            Node::ListItem(item) => format!("item {:?}", item.checked),
+            Node::Table(table) => {
+                let sides: Vec<&str> = table
+                    .align
+                    .iter()
+                    .map(|side| match side {
+                        AlignKind::Left => "left",
+                        AlignKind::Right => "right",
+                        AlignKind::Center => "center",
+                        AlignKind::None => "none",
+                    })
+                    .collect();
+                format!("table {sides:?}")
+            }
+            Node::Link(link) => format!("link {} {:?}", link.url, link.title.as_deref().map(words)),
+            Node::LinkReference(link) => format!("link [{}]", link.identifier),
+            Node::FootnoteDefinition(footnote) => format!("footnote {}", footnote.identifier),
+            Node::Blockquote(_) => "quote".to_owned(),
+            Node::Paragraph(_) => "paragraph".to_owned(),
+            Node::Emphasis(_) => "emphasis".to_owned(),
+            Node::Strong(_) => "strong".to_owned(),
+            Node::Delete(_) => "delete".to_owned(),
+            Node::TableRow(_) => "row".to_owned(),
+            Node::TableCell(_) => "cell".to_owned(),
+            _ => "other".to_owned(),
         }
-        Node::Link(link) => format!("link {} {:?}", link.url, link.title.as_deref().map(words)),
-        Node::LinkReference(link) => format!("link [{}]", link.identifier),
-        Node::FootnoteDefinition(footnote) => format!("footnote {}", footnote.identifier),
-        Node::Blockquote(_) => "quote".to_owned(),
-        Node::Paragraph(_) => "paragraph".to_owned(),
-        Node::Emphasis(_) => "emphasis".to_owned(),
-        Node::Strong(_) => "strong".to_owned(),
-        Node::Delete(_) => "delete".to_owned(),
-        Node::TableRow(_) => "row".to_owned(),
-        Node::TableCell(_) => "cell".to_owned(),
-        _ => "other".to_owned(),
     }
 }

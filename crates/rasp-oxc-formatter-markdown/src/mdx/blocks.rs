@@ -85,18 +85,15 @@ fn arena<'a>(value: &str, f: &Fmt<'_, 'a>) -> &'a str {
     f.allocator().alloc_str(value)
 }
 
-fn is_loose(item: &Node, source: &str) -> bool {
+fn is_loose(item: &Node) -> bool {
     matches!(item.kind, Kind::ListItem { spread: true, .. })
-        || (matches!(item.kind, Kind::ListItem { .. })
-            && item.position.end.offset > 0
-            && source.as_bytes().get(item.position.end.offset - 1) == Some(&b'\n'))
 }
 
-fn blank_between(path: &Path<'_>, previous: &Node, parent: &Node, source: &str) -> bool {
+fn blank_between(path: &Path<'_>, previous: &Node, parent: &Node) -> bool {
     let node = path.node;
     let gap = node.position.start.line.saturating_sub(previous.position.end.line);
     let in_item = matches!(parent.kind, Kind::ListItem { .. });
-    if is_loose(previous, source)
+    if is_loose(previous)
         || (node.is_list()
             && in_item
             && matches!(previous.kind, Kind::Code { .. } | Kind::Paragraph)
@@ -112,7 +109,7 @@ fn blank_between(path: &Path<'_>, previous: &Node, parent: &Node, source: &str) 
             | (Kind::Definition { .. }, Kind::Definition { .. })
     );
     !(same
-        || (in_item && (node.is_list() || !is_loose(parent, source)))
+        || (in_item && (node.is_list() || !is_loose(parent)))
         || ignore_comment(previous) == Some(Ignore::Next)
         || (html(node) && html(previous) && adjacent)
         || (html(node) && in_item && previous.kind == Kind::Paragraph && adjacent))
@@ -133,7 +130,7 @@ fn write_children<'a>(
 ) {
     for child in path.children() {
         if let Some(previous) = child.previous() {
-            let blank = blank_between(&child, previous, path.node, source(f));
+            let blank = blank_between(&child, previous, path.node);
             write_gap(blank, f);
         }
         write_child(&child, f);
@@ -147,7 +144,7 @@ pub fn write_root(root: &Node, f: &mut Fmt<'_, '_>) {
     while index < children.len() {
         let child = path.child(index);
         if let Some(previous) = child.previous() {
-            let blank = blank_between(&child, previous, root, source(f));
+            let blank = blank_between(&child, previous, root);
             write_gap(blank, f);
         }
         let end = (ignore_comment(child.node) == Some(Ignore::Start))

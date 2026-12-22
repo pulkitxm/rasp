@@ -291,3 +291,25 @@ fn require_pragma_reads_both_comment_styles() {
         assert_eq!(formatted_with(config, text), text);
     }
 }
+
+#[test]
+fn a_list_stays_as_tight_or_loose_as_mdx_reads_it() {
+    for (source, expected) in [
+        ("* a\n  \n* b\n", "- a\n\n- b\n"),
+        (
+            "* a\n\n    * b\n    \n    * c\n\n* d\n",
+            "- a\n\n  - b\n\n  - c\n\n- d\n",
+        ),
+        ("* a\n  * b\n\n    c\n* d\n", "- a\n  - b\n\n    c\n- d\n"),
+        (
+            "* a\n  ```sh\n  x\n\n  y\n  ```\n* b\n",
+            "- a\n  ```sh\n  x\n\n  y\n  ```\n- b\n",
+        ),
+        ("* a\n* b\n\n  c\n* d\n", "- a\n- b\n\n  c\n\n- d\n"),
+        ("* a\n* b\n\n* c\n", "- a\n- b\n\n- c\n"),
+        ("> * a\n>\n> * b\n", "> - a\n>\n> - b\n"),
+        ("* a\n* b\n\n\ntext\n", "- a\n- b\n\ntext\n"),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}

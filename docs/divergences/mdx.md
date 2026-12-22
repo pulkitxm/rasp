@@ -47,6 +47,7 @@ rasp also differs from prettier in these cases:
 - An explicit `{" "}` between two elements that stand alone is kept. prettier replaces it with a plain space or a line break, which MDX 2 and 3 drop there.
 - A `{/* comment */}` over several lines is kept as written. prettier reads it as text, so `*/` becomes `_/` or `\*/` and the file no longer compiles.
 - Backslashes in the label of a link definition are printed as written. prettier adds another one on every run.
+- A list stays as tight or as loose as MDX 2 and 3 read it, as in a Markdown file. prettier drops a blank line between two items when it holds spaces, and adds one between all items when only a nested item has one, which removes or adds the `<p>` in every item.
 - The printed file is the one a second run leaves alone. prettier needs several runs for some files.
 - A file that MDX 3 cannot read, such as one with an unclosed component, is left as it was.
 

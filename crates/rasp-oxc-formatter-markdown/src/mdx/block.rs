@@ -724,6 +724,31 @@ fn is_spread(value: &str) -> bool {
     value[..end].contains("\n\n")
 }
 
+fn is_parted(item: &str, first_line: usize, children: &[Node], has_next: bool) -> bool {
+    let lines: Vec<&str> = item.split('\n').collect();
+    let is_blank =
+        |index: usize| index > 0 && lines.get(index).is_some_and(|l| l.trim().is_empty());
+    (has_next && is_blank(lines.len() - 1))
+        || children
+            .iter()
+            .skip(1)
+            .any(|child| is_blank((child.position.start.line - 1).saturating_sub(first_line)))
+}
+
+fn space_items(items: &mut [Node], parted: &[bool]) {
+    let is_loose = parted.contains(&true);
+    let prints_loose =
+        items.iter().any(|item| matches!(item.kind, Kind::ListItem { spread: true, .. }));
+    if is_loose == prints_loose {
+        return;
+    }
+    for (item, parted) in items.iter_mut().zip(parted) {
+        if let Kind::ListItem { spread, .. } = &mut item.kind {
+            *spread = *parted;
+        }
+    }
+}
+
 fn paragraph_end(value: &str) -> usize {
     let mut index = find(value, 0, b'\n');
     while let Some(at_newline) = index {
@@ -948,6 +973,7 @@ impl Parser<'_> {
         let position = self.eat(&mut probe, len);
         let outer = std::mem::replace(&mut self.in_block, true);
         let mut children = Vec::with_capacity(items.len());
+        let mut parted = Vec::with_capacity(items.len());
         let count = items.len();
         for (index, item) in items.into_iter().enumerate() {
             let content = item.value.join("\n");
@@ -955,6 +981,7 @@ impl Parser<'_> {
             let mut position = self.eat_str(eater, &content);
             let node = self.list_item(&content, now);
             position.end = self.now(eater);
+            parted.push(is_parted(&content, now.line, &node.children, index + 1 < count));
             children.push(Node { position, ..node });
             let mut trail = item.trail.join("\n");
             if index + 1 < count {
@@ -963,6 +990,7 @@ impl Parser<'_> {
             self.eat_str(eater, &trail);
         }
         self.in_block = outer;
+        space_items(&mut children, &parted);
         let kind =
             Kind::List { ordered: digits.is_some(), start, aligned: false, indented_code: false };
         out.push(Node::with(kind, position, children));
@@ -980,7 +1008,7 @@ impl Parser<'_> {
             self.add_offset(now.line, 4);
             body.drain(..4);
         }
-        let spread = is_spread(&body);
+        let spread = is_spread(&body) || value.ends_with('\n');
         let children = self.tokenize_block(&body, now);
         Node::with(Kind::ListItem { spread, checked }, super::ast::Position::default(), children)
     }
