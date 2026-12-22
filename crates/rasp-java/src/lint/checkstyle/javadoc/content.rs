@@ -96,7 +96,8 @@ pub fn paragraphs(file: &File<'_>, doc: &Doc<'_>, options: Paragraphs, found: &m
                 let next = after_opening(doc, index);
                 let is_apart = next == Next::Space || next == Next::Line && !options.allows_line;
                 let space = is_apart.then_some("Put `<p>` directly before the first word");
-                let is_block = precedes_block(doc, index);
+                let is_read = options.reports_all || next == Next::Element;
+                let is_block = is_read && precedes_block(doc, index);
                 let block = is_block.then_some("Remove `<p>` before this block element");
                 let messages = [place, space, block].into_iter().flatten();
                 let count = if options.reports_all { 3 } else { 1 };
@@ -156,6 +157,7 @@ enum Next {
     Word,
     Space,
     Line,
+    Element,
 }
 
 fn after_tag<'d>(doc: &'d Doc<'_>, element: usize) -> &'d [Node] {
@@ -172,6 +174,7 @@ fn after_opening(doc: &Doc<'_>, element: usize) -> Next {
             Kind::Newline => Next::Line,
             Kind::Block => Next::Space,
             Kind::Text if doc.text(node).starts_with(' ') => Next::Space,
+            Kind::Element(_) => Next::Element,
             _ => Next::Word,
         },
     }
