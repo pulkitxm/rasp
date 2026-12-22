@@ -51,6 +51,10 @@ fn clock() {
     }
 }
 
+const fn nearly_full(total: u64, free: u64) -> bool {
+    total > 0 && free <= total / LEAST_FREE_SHARE
+}
+
 struct Memory {
     system: sysinfo::System,
     own: Option<sysinfo::Pid>,
@@ -70,10 +74,7 @@ impl Memory {
             || (self.system.total_memory(), self.system.available_memory()),
             |limits| (limits.total_memory, limits.free_memory),
         );
-        if total == 0 || free > total / LEAST_FREE_SHARE {
-            return false;
-        }
-        let Some(own) = self.own else {
+        let Some(own) = self.own.filter(|_| nearly_full(total, free)) else {
             return false;
         };
         _ = self.system.refresh_processes_specifics(
@@ -125,5 +126,17 @@ mod aborts {
         );
         _ = started.recv();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nearly_full;
+
+    #[test]
+    fn memory_is_nearly_full_only_when_almost_none_is_left() {
+        assert!(!nearly_full(0, 0));
+        assert!(!nearly_full(16 << 30, 1 << 30));
+        assert!(nearly_full(16 << 30, 100 << 20));
     }
 }

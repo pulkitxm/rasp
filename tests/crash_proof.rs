@@ -686,3 +686,116 @@ fn a_doctor_run_that_crashes_reports_no_score() {
     );
     assert!(!stdout(&output).contains("/100"), "{}", text(&output));
 }
+
+fn stopped(project: &Project, arguments: &[&str], crashes: &str, how: &str) -> Output {
+    let output = project
+        .command(arguments)
+        .env("RASP_CRASH_ON", crashes)
+        .env("RASP_CRASH_HOW", how)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(
+        std::fs::read_dir(project.scratch.path()).unwrap().count(),
+        0,
+        "{}",
+        text(&output)
+    );
+    output
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_overflows_the_stack_or_aborts_is_left_out_alone() {
+    let names: Vec<String> = (0..40).map(|n| format!("n{n}")).collect();
+    let mut files: Vec<(String, &str)> = Vec::new();
+    for name in &names {
+        files.push((format!("{name}.css"), "a{b:c;}"));
+        files.push((format!("{name}.py"), "import os\n"));
+        files.push((format!("{name}.js"), "debugger\n"));
+    }
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    for how in ["overflow", "abort"] {
+        for (arguments, engine, file) in [
+            (&["fmt", "."][..], "the CSS formatter", "n7.css"),
+            (&["lint", "--output-format", "json", "."], "ruff", "n7.py"),
+            (&["lint", "--output-format", "json", "."], "oxlint", "n7.js"),
+            (&["spell", "."], "spell", "n7.css"),
+        ] {
+            let project = Project::new(&files);
+            let output = stopped(&project, arguments, &format!("{engine}={file}"), how);
+            assert_left_out(&output, engine, file);
+            assert_eq!(
+                times(&output, "it ran out of stack"),
+                1,
+                "{}",
+                text(&output)
+            );
+            if arguments[0] == "lint" {
+                assert_eq!(findings(&json(&output)).len(), 79, "{}", text(&output));
+            }
+            if arguments[0] == "fmt" {
+                assert_eq!(project.read(file), "a{b:c;}");
+                assert_ne!(project.read("n8.css"), "a{b:c;}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_file_that_takes_too_long_is_left_out() {
+    let project = Project::new(&[
+        ("rasp.toml", "[limits]\ntimeout = 1\n"),
+        ("a.css", "a{b:c;}"),
+        ("b.css", "a{b:c;}"),
+        ("a.py", "import os\n"),
+        ("b.py", "import os\n"),
+    ]);
+    for (arguments, engine, file) in [
+        (&["fmt", "."][..], "the CSS formatter", "a.css"),
+        (&["lint", "."], "ruff", "a.py"),
+    ] {
+        let output = stopped(&project, arguments, &format!("{engine}={file}"), "loop");
+        assert_left_out(&output, engine, file);
+        assert!(
+            text(&output).contains("it was not done after 1s"),
+            "{}",
+            text(&output)
+        );
+    }
+    assert_eq!(project.read("a.css"), "a{b:c;}");
+    assert_ne!(project.read("b.css"), "a{b:c;}");
+}
+
+#[cfg(unix)]
+#[test]
+fn deeply_nested_files_do_not_stop_a_run() {
+    const DEEP: usize = 200_000;
+    let project = Project::new(&[
+        ("paren.js", &"(".repeat(DEEP)),
+        ("not.js", &format!("{}a;", "!".repeat(DEEP))),
+        ("list.ts", &"[".repeat(DEEP)),
+        ("minus.py", &format!("x = {}1\n", "-".repeat(DEEP))),
+        ("dots.py", &format!("a{}\n", ".b".repeat(DEEP))),
+        ("plus.py", &format!("{}\n", vec!["a"; DEEP].join("+"))),
+        ("plain.py", "import os\n"),
+        ("plain.js", "debugger\n"),
+    ]);
+    let output = project.rasp(&["lint", "--output-format", "json", "."], "");
+    assert!(
+        matches!(output.status.code(), Some(1 | 2)),
+        "{}",
+        text(&output)
+    );
+    let found = findings(&json(&output));
+    for file in ["plain.py", "plain.js"] {
+        assert_eq!(
+            found.iter().filter(|(path, _)| path == file).count(),
+            1,
+            "{found:?}"
+        );
+    }
+}

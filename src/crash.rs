@@ -77,7 +77,7 @@ fn remove_folders() {
 fn crashed(info: &PanicHookInfo<'_>) {
     let work = rasp_crash::current();
     let reason = reason(info);
-    if std::env::var_os(DETAILS).is_some_and(|value| !value.is_empty()) {
+    if wants_details() {
         let thread = std::thread::current();
         let place = work.as_ref().map_or_else(String::new, |work| {
             format!("{} crashed on {}, ", work.engine, shown(&work.path))
@@ -108,6 +108,10 @@ fn crashed(info: &PanicHookInfo<'_>) {
         restarts.then(|| (rasp_crash::suspects().to_vec(), rasp_crash::rounds())),
         &format!("{place}: {reason}"),
     )
+}
+
+fn wants_details() -> bool {
+    std::env::var_os(DETAILS).is_some_and(|value| !value.is_empty())
 }
 
 fn may_start_again<'a>(open: impl IntoIterator<Item = &'a Work>) -> bool {
@@ -142,6 +146,13 @@ fn stopped_from_outside(open: &[Work], reason: &str) {
     match open {
         [] => leave(None, &format!("rasp crashed: {reason}")),
         [work] => {
+            if wants_details() {
+                say(&format!(
+                    "rasp: {} crashed on {}, thread stopped\n{reason}",
+                    work.engine,
+                    shown(&work.path)
+                ));
+            }
             blame(work, reason);
             leave(
                 restarts.then(|| (rasp_crash::suspects().to_vec(), 0)),
