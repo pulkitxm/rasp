@@ -8,6 +8,8 @@ use super::options::{Options, Severity};
 use super::report::Violation;
 
 pub const CUSTOM_RULES: &str = "custom_rules";
+const DEFAULT_MODE: &str = "default_execution_mode";
+const MODES: [&str; 2] = ["swiftsyntax", "sourcekit"];
 const MAXIMUM_STEPS: usize = 100_000_000;
 
 #[derive(Clone, Debug)]
@@ -31,16 +33,30 @@ enum KindFilter {
 }
 
 impl CustomRule {
-    pub fn all(value: &Value) -> Result<Vec<Self>, String> {
+    pub fn all(value: &Value, warnings: &mut Vec<String>) -> Vec<Self> {
         let Some(mapping) = value.as_mapping() else {
-            return Ok(Vec::new());
+            warnings.push("`custom_rules` is not a mapping, so it is ignored".to_owned());
+            return Vec::new();
         };
-        mapping
-            .iter()
-            .filter(|(_, value)| value.is_mapping())
-            .filter_map(|(id, value)| Some((id.as_str()?, Options::new(value.clone()))))
-            .map(|(id, options)| Self::new(id, &options))
-            .collect()
+        if let Some(mode) = mapping.get(DEFAULT_MODE).and_then(Value::as_str)
+            && !MODES.contains(&mode)
+        {
+            warnings.push(format!(
+                "`{DEFAULT_MODE}` has the unknown value `{mode}`, so no custom rule runs"
+            ));
+            return Vec::new();
+        }
+        let mut rules = Vec::new();
+        for (id, value) in mapping {
+            let Some(id) = id.as_str().filter(|id| *id != DEFAULT_MODE) else {
+                continue;
+            };
+            match Self::new(id, &Options::new(value.clone())) {
+                Ok(rule) => rules.push(rule),
+                Err(reason) => warnings.push(format!("{reason}, so it does not run")),
+            }
+        }
+        rules
     }
 
     fn new(id: &str, options: &Options) -> Result<Self, String> {
@@ -87,7 +103,12 @@ impl CustomRule {
             included: list("included")?,
             excluded: list("excluded")?,
             kinds: match (kinds("match_kinds")?, kinds("excluded_match_kinds")?) {
-                (Some(only), _) => KindFilter::Only(only),
+                (Some(_), Some(_)) => {
+                    return Err(format!(
+                        "the custom rule {id} has both match_kinds and excluded_match_kinds"
+                    ));
+                }
+                (Some(only), None) => KindFilter::Only(only),
                 (None, Some(except)) => KindFilter::Except(except),
                 (None, None) => KindFilter::Any,
             },

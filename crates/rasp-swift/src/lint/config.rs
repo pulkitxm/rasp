@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde_yaml_ng::Value;
+use serde_yaml_ng::{Mapping, Value};
 
 use super::baseline::Baseline;
 use super::commands::ALL;
@@ -12,6 +12,30 @@ use super::rules::{RULE_IDS, RULES, Rule, is_known};
 use super::scope::absolute;
 
 pub const SWIFTLINT_VERSION: &str = "0.65.1";
+const GLOBAL_KEYS: [&str; 22] = [
+    "allow_zero_lintable_files",
+    "analyzer_rules",
+    "baseline",
+    "cache_path",
+    "check_for_updates",
+    "child_config",
+    "disabled_rules",
+    "enabled_rules",
+    "excluded",
+    "included",
+    "indentation",
+    "lenient",
+    "only_rules",
+    "opt_in_rules",
+    "parent_config",
+    "remote_timeout",
+    "remote_timeout_if_cached",
+    "reporter",
+    "strict",
+    "swiftlint_version",
+    "warning_threshold",
+    "write_baseline",
+];
 
 fn version_text(value: &Value) -> Option<String> {
     match value {
@@ -61,6 +85,7 @@ pub struct Configuration {
     pub child_config: Option<String>,
     pub warning_threshold: Option<usize>,
     baseline_path: Option<String>,
+    contradiction: Option<String>,
 }
 
 impl Default for Configuration {
@@ -81,8 +106,74 @@ impl Default for Configuration {
             child_config: None,
             warning_threshold: None,
             baseline_path: None,
+            contradiction: None,
         }
     }
+}
+
+fn is_custom_rule(mapping: &Mapping, name: &str) -> bool {
+    mapping
+        .get(CUSTOM_RULES)
+        .and_then(Value::as_mapping)
+        .is_some_and(|rules| rules.contains_key(name))
+}
+
+fn unknown_names(mapping: &Mapping) -> Vec<String> {
+    let mut unknown = Vec::new();
+    for name in mapping.keys().filter_map(Value::as_str) {
+        if !GLOBAL_KEYS.contains(&name) && !is_known(name) {
+            unknown.push(format!(
+                "`{name}` is neither an option nor a rule of SwiftLint, so it is ignored"
+            ));
+        }
+    }
+    for key in [
+        "only_rules",
+        "disabled_rules",
+        "opt_in_rules",
+        "enabled_rules",
+    ] {
+        let names = mapping.get(key).and_then(strings).unwrap_or_default();
+        for name in names {
+            let is_all = name == ALL && key != "only_rules" && key != "disabled_rules";
+            if !is_all && !is_known(&name) && !is_custom_rule(mapping, &name) {
+                unknown.push(format!(
+                    "`{key}` names `{name}`, which is not a rule of SwiftLint, so it is ignored"
+                ));
+            }
+        }
+    }
+    unknown
+}
+
+fn contradiction(mapping: &Mapping) -> Option<String> {
+    let is_filled = |key: &str| {
+        mapping
+            .get(key)
+            .and_then(strings)
+            .is_some_and(|names| !names.is_empty())
+    };
+    if is_filled("only_rules")
+        && ["disabled_rules", "opt_in_rules", "enabled_rules"]
+            .into_iter()
+            .any(is_filled)
+    {
+        return Some(
+            "`disabled_rules` and `opt_in_rules` cannot be used together with `only_rules`"
+                .to_owned(),
+        );
+    }
+    RULES.iter().find_map(|rule| {
+        let identifiers = rule.identifiers();
+        let names: Vec<_> = identifiers
+            .iter()
+            .filter(|name| mapping.contains_key(**name))
+            .collect();
+        match names[..] {
+            [first, second, ..] => Some(format!("`{first}` and `{second}` are the same rule")),
+            _ => None,
+        }
+    })
 }
 
 fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Options {
@@ -130,31 +221,35 @@ impl Configuration {
             ));
         }
         let list = |key: &str| root.strings(key).unwrap_or_default();
-        let selection = match mapping.get("only_rules") {
-            Some(only) => Selection::Only(strings(only).unwrap_or_default()),
-            None => Selection::Default {
+        let only = list("only_rules");
+        let selection = if only.is_empty() {
+            Selection::Default {
                 disabled: list("disabled_rules"),
                 opt_in: list(if mapping.contains_key("opt_in_rules") {
                     "opt_in_rules"
                 } else {
                     "enabled_rules"
                 }),
-            },
+            }
+        } else {
+            Selection::Only(only)
         };
-        let mut warnings = Vec::new();
+        let mut warnings = unknown_names(mapping);
         let options = mapping
             .iter()
             .filter_map(|(key, value)| Some((key.as_str()?, value)))
             .filter(|(key, _)| is_known(key))
             .map(|(key, value)| (key.to_owned(), checked_options(key, value, &mut warnings)))
             .collect();
+        let custom_rules = mapping
+            .get(CUSTOM_RULES)
+            .map_or_default(|rules| CustomRule::all(rules, &mut warnings));
         Ok(Self {
             selection,
             options,
             warnings,
-            custom_rules: mapping
-                .get(CUSTOM_RULES)
-                .map_or(Ok(Vec::new()), CustomRule::all)?,
+            custom_rules,
+            contradiction: contradiction(mapping),
             strict: root.bool("strict", false),
             lenient: root.bool("lenient", false),
             included: list("included"),
@@ -180,7 +275,11 @@ impl Configuration {
         if self.strict && self.lenient {
             return Err("strict and lenient cannot both be true".to_owned());
         }
-        Ok(self)
+        self.contradiction.clone().map_or(Ok(self), Err)
+    }
+
+    pub fn contradiction(&self) -> Option<&str> {
+        self.contradiction.as_deref()
     }
 
     pub fn add_warnings(&mut self, warnings: Vec<String>) {
@@ -237,6 +336,7 @@ impl Configuration {
             child_config: None,
             warning_threshold: None,
             baseline_path: None,
+            contradiction: None,
         }
     }
 

@@ -12,8 +12,27 @@ enum Direction {
     Child,
 }
 
+enum LoadError {
+    Contradictory(String),
+    Failed(String),
+}
+
 pub fn load(path: &Path) -> Result<(Configuration, Vec<PathBuf>), String> {
-    let main = read(path)?;
+    match merged(path) {
+        Ok(loaded) => Ok(loaded),
+        Err(LoadError::Failed(reason)) => Err(reason),
+        Err(LoadError::Contradictory(reason)) => {
+            let mut configuration = Configuration::default();
+            configuration.add_warnings(vec![format!(
+                "{reason}, so SwiftLint ignores {CONFIG_FILE_NAME} and uses its default configuration"
+            )]);
+            Ok((configuration, vec![standardized(path)]))
+        }
+    }
+}
+
+fn merged(path: &Path) -> Result<(Configuration, Vec<PathBuf>), LoadError> {
+    let main = read_consistent(path)?;
     let mut files = vec![standardized(path)];
     let mut warnings = Vec::new();
     let mut follow = |direction| chain(path, &main, direction, &mut files, &mut warnings);
@@ -27,11 +46,20 @@ pub fn load(path: &Path) -> Result<(Configuration, Vec<PathBuf>), String> {
         .reduce(|parent, child| parent.with_child_file(child))
         .unwrap_or_default();
     merged.add_warnings(warnings);
-    merged.checked().map(|merged| (merged, files))
+    let merged = merged.checked().map_err(LoadError::Failed)?;
+    Ok((merged, files))
+}
+
+fn read_consistent(path: &Path) -> Result<Configuration, LoadError> {
+    let configuration = read(path).map_err(LoadError::Failed)?;
+    match configuration.contradiction() {
+        Some(reason) => Err(LoadError::Contradictory(reason.to_owned())),
+        None => Ok(configuration),
+    }
 }
 
 pub fn load_nested(path: &Path) -> Result<Configuration, String> {
-    read(path)
+    read(path)?.checked()
 }
 
 fn chain(
@@ -40,18 +68,20 @@ fn chain(
     direction: Direction,
     files: &mut Vec<PathBuf>,
     warnings: &mut Vec<String>,
-) -> Result<Vec<Configuration>, String> {
+) -> Result<Vec<Configuration>, LoadError> {
     let mut found: Vec<Configuration> = Vec::new();
     let mut current = start_path.to_owned();
     while let Some(reference) = direction.next(found.last().unwrap_or(start)) {
         if reference.starts_with("http://") || reference.starts_with("https://") {
-            return Err(format!(
+            return Err(LoadError::Failed(format!(
                 "{reference} is a remote configuration; save it next to {CONFIG_FILE_NAME} and name the file instead"
-            ));
+            )));
         }
         let path = resolved(&current, reference);
         if found.len() == MAXIMUM_REFERENCES || files.contains(&path) {
-            return Err(format!("{reference} is part of a cycle of configurations"));
+            return Err(LoadError::Contradictory(format!(
+                "{reference} is part of a cycle of configurations"
+            )));
         }
         if !path.is_file() {
             warnings.push(format!(
@@ -59,14 +89,14 @@ fn chain(
             ));
             break;
         }
-        let config = read(&path)?;
+        let config = read_consistent(&path)?;
         if let Some(back) = direction.back(&config)
             && resolved(&path, back) != resolved(&current, &name_of(&current))
         {
-            return Err(format!(
+            return Err(LoadError::Contradictory(format!(
                 "{reference} and {} disagree about which configuration belongs to which",
                 name_of(&current)
-            ));
+            )));
         }
         found.push(config);
         files.push(path.clone());
