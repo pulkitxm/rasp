@@ -4,6 +4,7 @@
 )]
 
 use std::fmt::Write as _;
+use std::path::{Component, Path, PathBuf};
 
 use fancy_regex::Regex;
 use regex::escape;
@@ -213,6 +214,18 @@ fn extglob_end(chars: &[char], index: usize, alternatives: &[String]) -> String 
     } else {
         String::new()
     }
+}
+
+pub(crate) fn absolute(base: &Path, target: &str) -> String {
+    let mut out = PathBuf::new();
+    for part in base.join(target).components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => _ = out.pop(),
+            other => out.push(other),
+        }
+    }
+    out.to_string_lossy().into_owned()
 }
 
 pub(crate) fn base_dir(pattern: &str) -> &str {
