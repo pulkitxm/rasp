@@ -67,6 +67,23 @@ fn has_flags(tree: &Tree<'_>, id: Id) -> bool {
     rest.is_some_and(|rest| rest.trim_start().starts_with('-'))
 }
 
+fn prefixed(tree: &Tree<'_>, id: Id) -> Option<((usize, usize), bool)> {
+    if !matches!(tree.node(id), Node::Command(Command::Call(_))) {
+        return None;
+    }
+    let mut words = tree.words(id).map(|(id, _)| tree.span(id));
+    let name = words.next()?;
+    if !matches!(tree.text(name), "time" | "\\time") {
+        return None;
+    }
+    let dashed = |span: &(usize, usize)| tree.text(*span).starts_with('-');
+    let words: Vec<_> = words.collect();
+    let flags = words.iter().take_while(|span| dashed(span)).count();
+    let (start, _) = *words.get(flags)?;
+    let (_, stop) = *words.last()?;
+    Some(((start, stop), flags > 0))
+}
+
 fn timed(tree: &Tree<'_>, id: Id) -> Option<usize> {
     let (start, _) = tree.span(id);
     let mut stmt = tree.parent(id)?;
@@ -102,6 +119,9 @@ fn fixed(tree: &Tree<'_>, id: Id) -> bool {
 }
 
 fn span(tree: &Tree<'_>, id: Id) -> Option<(usize, usize)> {
+    if let Some(((start, stop), _)) = prefixed(tree, id) {
+        return Some((start, stop.max(stmt_span(tree, id).1)));
+    }
     let first = timed(tree, id)?;
     let (start, stop) = stmt_span(tree, id);
     let start = if first > tree.span(id).0 {
@@ -219,6 +239,7 @@ impl Walk<'_, '_> {
                     self.replaced(word);
                 }
                 state.accepted |= accepted(tree, id);
+                state.lost |= prefixed(tree, id).is_some_and(|(_, flags)| flags);
             }
             Node::Redirect(_) => self.replaced(id),
             Node::Word(_)
