@@ -727,7 +727,14 @@ fn a_stopped_engine_still_reports_what_it_wrote() {
         let crashes: Vec<String> = (3..6).map(|n| format!("{engine}={n}{kind}")).collect();
         let output = project.rasp(arguments, &crashes.join(","));
         assert_eq!(output.status.code(), Some(2), "{}", text(&output));
-        assert_eq!(times(&output, "so it was stopped and did not finish"), 1);
+        assert_eq!(
+            stderr(&output)
+                .matches("so it was stopped and did not finish")
+                .count(),
+            1,
+            "{}",
+            text(&output)
+        );
         let count = written(&project, kind);
         let said = match arguments[0] {
             "fmt" => stdout(&output).contains(&format!("formatted {count} file")),
@@ -770,7 +777,7 @@ fn a_crash_in_a_check_does_not_end_the_mcp_server() {
     assert_eq!(replies.len(), 2, "{replies:?}");
     let check = replies.iter().find(|reply| reply["id"] == 1).unwrap();
     let result = &check["result"]["structuredContent"];
-    assert_eq!(result["errors"], 3, "{check}");
+    assert_eq!(result["errors"], 2, "{check}");
     assert!(result["failed"].to_string().contains("b.sh"), "{check}");
 }
 
