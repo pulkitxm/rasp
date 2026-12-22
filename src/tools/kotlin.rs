@@ -286,7 +286,7 @@ fn format_mirrored(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec<Res
     if !disabled.is_empty() {
         let rules: String = disabled
             .iter()
-            .map(|rule| format!("ktlint_standard_{rule} = disabled\n"))
+            .flat_map(|rule| ["ktlint_standard_", rule, " = disabled\n"])
             .collect();
         let settings = format!("\n[*.{{kt,kts}}]\n{rules}");
         let folders: BTreeSet<_> = mirror.targets.iter().filter_map(|t| t.parent()).collect();
