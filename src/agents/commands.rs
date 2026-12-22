@@ -170,6 +170,9 @@ impl<'a> Runner<'a> {
 
     fn json(&self, args: &[&str], writes: bool) -> Result<Value, ToolError> {
         let finished = self.run(args, writes)?;
+        if finished.status.success() && finished.stdout.trim_ascii().is_empty() {
+            return Ok(json!({}));
+        }
         serde_json::from_slice(&finished.stdout).map_err(|_| {
             let stderr = String::from_utf8_lossy(&finished.stderr);
             let reason = if stderr.trim().is_empty() {
@@ -197,16 +200,16 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
         runner.json(&[command, format, "json"], false)?
     };
-    let summary = |key: &str| report.pointer(&format!("/summary/{key}")).cloned();
+    let count = |pointer: &str| report.pointer(pointer).cloned().unwrap_or_else(|| json!(0));
     let (diagnostics, omitted) = limited(items(report.get("diagnostics")));
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
-        "errors": summary("errors"),
-        "warnings": summary("warnings"),
-        "files_checked": report.get("filesChecked"),
-        "fixed": summary("fixesApplied"),
-        "failed": report.get("failed")
+        "errors": count("/summary/errors"),
+        "warnings": count("/summary/warnings"),
+        "files_checked": count("/filesChecked"),
+        "fixed": count("/summary/fixesApplied"),
+        "failed": items(report.get("failed"))
     }))
 }
 

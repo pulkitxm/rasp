@@ -1050,6 +1050,23 @@ fn mcp_lint_reports_and_fixes() {
 }
 
 #[test]
+fn mcp_tools_answer_when_there_is_nothing_for_them_to_do() {
+    let dir = git_repo();
+    write_files(dir.path(), &[("data.json", "{}\n")]);
+    for name in ["lint", "spell"] {
+        let reply = call_tool(dir.path(), name, &json!({ "paths": ["data.json"] }));
+        let report = &reply["structuredContent"];
+        assert_eq!(report["errors"], 0, "{name}: {reply}");
+        assert_eq!(report["diagnostics"], json!([]), "{name}: {reply}");
+        assert_eq!(report["failed"], json!([]), "{name}: {reply}");
+    }
+    let reply = call_tool(dir.path(), "format", &json!({ "paths": ["data.json"] }));
+    assert_eq!(reply["structuredContent"]["files"], json!([]), "{reply}");
+    let reply = call_tool(dir.path(), "deadcode", &json!({}));
+    assert_eq!(reply["structuredContent"]["unused"], json!([]), "{reply}");
+}
+
+#[test]
 fn mcp_format_previews_then_writes() {
     let dir = untidy_repo();
     let read = |file: &str| std::fs::read_to_string(dir.path().join(file)).unwrap();
