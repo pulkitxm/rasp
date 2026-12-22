@@ -46,10 +46,10 @@ fn project() -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn hadolint_findings(hadolint: &Path, root: &Path) -> BTreeSet<Key> {
+fn hadolint_findings(hadolint: &Path, root: &Path, files: &[String]) -> BTreeSet<Key> {
     let output = Command::new(hadolint)
         .args(["--format=json", "--no-color"])
-        .args(FILES.iter().map(|(rel, _)| *rel))
+        .args(files)
         .current_dir(root)
         .output()
         .unwrap();
@@ -67,6 +67,10 @@ fn hadolint_findings(hadolint: &Path, root: &Path) -> BTreeSet<Key> {
             )
         })
         .collect()
+}
+
+fn inline_files() -> Vec<String> {
+    FILES.iter().map(|(rel, _)| (*rel).to_owned()).collect()
 }
 
 fn rasp_report(root: &Path, no_cache: &str) -> serde_json::Value {
@@ -95,6 +99,7 @@ fn findings(report: &serde_json::Value) -> BTreeSet<Key> {
         .as_array()
         .unwrap()
         .iter()
+        .filter(|d| d["rule"].as_str().unwrap().starts_with("hadolint/"))
         .map(|d| {
             (
                 d["path"].as_str().unwrap().to_owned(),
@@ -112,7 +117,7 @@ fn lint_matches_hadolint() {
         return;
     };
     let (_dir, root) = project();
-    let want = hadolint_findings(&hadolint, &root);
+    let want = hadolint_findings(&hadolint, &root, &inline_files());
     assert!(want.len() > 5, "the corpus triggers hadolint");
     assert_eq!(rasp_findings(&root), want);
 }
@@ -128,7 +133,7 @@ fn lint_respects_hadolint_config_and_rasp_rules() {
         "ignored:\n  - DL3006\noverride:\n  error:\n    - DL3003\n",
     )
     .unwrap();
-    let want = hadolint_findings(&hadolint, &root);
+    let want = hadolint_findings(&hadolint, &root, &inline_files());
     assert!(
         want.iter().all(|k| k.3 != "hadolint/DL3006"),
         "config applies"
@@ -152,7 +157,7 @@ fn a_dockerfile_that_crashes_hadolint_is_linted() {
         return;
     };
     let (_dir, root) = project();
-    let mut want = hadolint_findings(&hadolint, &root);
+    let mut want = hadolint_findings(&hadolint, &root, &inline_files());
     std::fs::write(
         root.join("Dockerfile.build"),
         "FROM alpine AS build_x\nFROM build_${A}${B} AS build\n",
@@ -178,4 +183,51 @@ fn a_dockerfile_that_crashes_hadolint_is_linted() {
         assert_eq!(findings(&report), want);
         assert_eq!(report["summary"]["complete"], true, "{report}");
     }
+}
+
+fn variants(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut variants = vec![text.to_owned()];
+    for index in 0..lines.len() {
+        let mut shorter = lines.clone();
+        _ = shorter.remove(index);
+        variants.push(shorter.concat());
+        if index > 0 {
+            let mut swapped = lines.clone();
+            swapped.swap(index - 1, index);
+            variants.push(swapped.concat());
+        }
+    }
+    variants
+}
+
+#[test]
+fn lint_matches_hadolint_on_every_variant_of_the_fixtures() {
+    let Some(hadolint) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/docker");
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(fixtures).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for (index, variant) in variants(&text).into_iter().enumerate() {
+            let rel = format!("{name}-{index}.dockerfile");
+            std::fs::write(root.join(&rel), variant).unwrap();
+            files.push(rel);
+        }
+    }
+    let want = hadolint_findings(&hadolint, &root, &files);
+    let rules: BTreeSet<&str> = want.iter().map(|key| key.3.as_str()).collect();
+    assert!(rules.len() > 50, "the fixtures trigger {rules:?}");
+    let ours = rasp_findings(&root);
+    let missing: Vec<&Key> = want.difference(&ours).collect();
+    let extra: Vec<&Key> = ours.difference(&want).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:#?}, extra {extra:#?}"
+    );
 }
