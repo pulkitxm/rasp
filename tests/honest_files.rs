@@ -329,7 +329,7 @@ fn a_named_python_file_of_any_kind_is_not_called_skipped() {
 
 const MIXED: &[(&str, &[u8])] = &[
     ("ok.txt", b"fine\n"),
-    ("latin.txt", b"caf\xe9\n"),
+    ("latin.txt", b"\xe9t\xe9\n"),
     ("blob", b"a\0b"),
     ("logo.png", b"\x89PNG"),
     ("app.min.js", b"x\n"),

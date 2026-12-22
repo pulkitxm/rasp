@@ -98,7 +98,7 @@ mod tests {
             "select (a -- )\n;",
             "select (a /* ) */;",
             "select ($$ ) $$;",
-            "select caf\u{e9}, (",
+            "select \u{e9}t\u{e9}, (",
         ] {
             assert!(never_closed(text), "{text}");
         }
