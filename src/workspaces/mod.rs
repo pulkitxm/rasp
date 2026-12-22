@@ -12,8 +12,7 @@ use clap::{Args, Subcommand};
 use serde::Serialize;
 
 use self::detect::{Found, Kind};
-use crate::cli::real_toplevel;
-use crate::selection::{Untracked, git_files, untracked, within_reach};
+use crate::cli::{changed_since, git_toplevel};
 use crate::style::Style;
 
 pub(crate) use self::new::Template;
@@ -195,24 +194,20 @@ pub(crate) struct Affected {
     pub(crate) all: bool,
     pub(crate) direct: BTreeSet<usize>,
     pub(crate) packages: BTreeSet<usize>,
-    pub(crate) loose: Vec<PathBuf>,
-    pub(crate) unreadable: Vec<PathBuf>,
+    pub(crate) files: Vec<PathBuf>,
     pub(crate) changed: usize,
 }
 
 pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
-    let top = real_toplevel(&workspace.root)?;
+    let top = git_toplevel(&workspace.root)?;
+    let top = top.canonicalize().unwrap_or(top);
     let root = workspace
         .root
         .canonicalize()
         .unwrap_or_else(|_| workspace.root.clone());
-    let mut changed = git_files(&top, &["diff", "--name-only", "--no-renames", base, "--"])?;
-    let Untracked { files, unreadable } = untracked(&top)?;
-    changed.extend(files);
-    changed.sort();
-    changed.dedup();
+    let changed: BTreeSet<PathBuf> = changed_since(&top, base, true)?.into_iter().collect();
     let mut direct = BTreeSet::new();
-    let mut loose = Vec::new();
+    let mut files = Vec::new();
     let mut all = false;
     for file in &changed {
         let Ok(relative) = file.strip_prefix(&root) else {
@@ -222,12 +217,12 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
         if GLOBAL_FILES.contains(&relative.as_str()) {
             all = true;
         }
-        match workspace.owner_of(&relative) {
-            Some(index) if workspace.packages.get(index).is_some_and(|p| p.path != ".") => {
-                _ = direct.insert(index);
-            }
-            _ => loose.push(file.clone()),
+        if let Some(index) = workspace.owner_of(&relative)
+            && workspace.packages.get(index).is_some_and(|p| p.path != ".")
+        {
+            _ = direct.insert(index);
         }
+        files.push(file.clone());
     }
     let packages = if all {
         (0..workspace.packages.len()).collect()
@@ -238,8 +233,7 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
         all,
         direct,
         packages,
-        loose,
-        unreadable,
+        files,
         changed: changed.len(),
     })
 }
@@ -250,8 +244,11 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
     if affected.all {
         return Ok(None);
     }
-    let mut files = affected.loose;
-    files.extend(affected.unreadable);
+    let mut files: HashSet<PathBuf> = affected
+        .files
+        .iter()
+        .filter_map(|p| p.canonicalize().ok())
+        .collect();
     for index in &affected.packages {
         let Some(package) = workspace.packages.get(*index) else {
             continue;
@@ -259,31 +256,21 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
         if package.path == "." {
             continue;
         }
-        let walk = ignore::WalkBuilder::new(workspace.abs(package))
+        for entry in ignore::WalkBuilder::new(workspace.abs(package))
             .hidden(false)
+            .git_global(false)
             .filter_entry(|entry| entry.file_name() != ".git")
-            .build();
-        for entry in walk {
-            match entry {
-                Ok(entry) if entry.file_type().is_some_and(|kind| !kind.is_dir()) => {
-                    files.push(entry.into_path());
-                }
-                Ok(_) => {}
-                Err(error) => files.extend(failed_at(&error).map(Path::to_path_buf)),
+            .build()
+            .filter_map(Result::ok)
+        {
+            if entry.file_type().is_some_and(|t| !t.is_dir())
+                && let Ok(path) = entry.path().canonicalize()
+            {
+                _ = files.insert(path);
             }
         }
     }
-    Ok(Some(within_reach(files)))
-}
-
-fn failed_at(error: &ignore::Error) -> Option<&Path> {
-    match error {
-        ignore::Error::WithPath { path, .. } => Some(path),
-        ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
-            failed_at(err)
-        }
-        _ => None,
-    }
+    Ok(Some(files))
 }
 
 #[derive(Debug, Args)]
