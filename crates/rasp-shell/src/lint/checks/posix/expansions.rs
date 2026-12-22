@@ -330,6 +330,13 @@ impl Posix<'_, '_, '_> {
                 self.all(3006, (start, stop), "POSIX sh has no `((..))` command.");
             }
             Command::Test(_) => {
+                let joined = self
+                    .tree
+                    .src
+                    .get(start..stop)
+                    .unwrap_or_default()
+                    .ends_with('\n');
+                let stop = stop - usize::from(joined);
                 self.not_busybox(3010, (start, stop), "POSIX sh has no `[[ ]]`. Use `[ ]`.");
             }
             Command::For(cmd) => {

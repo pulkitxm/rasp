@@ -482,10 +482,10 @@ impl Parser<'_> {
                 if double { "[[" } else { "[" }.clone_into(&mut self.val);
                 self.eql_offs = None;
             }
-            '!' if self.plain_here() => {
+            '!' | '{' if self.plain_here() => {
                 _ = self.rune();
                 self.tok = Token::LitWord;
-                "!".clone_into(&mut self.val);
+                self.val = r.to_string();
                 self.eql_offs = None;
             }
             '?' | '*' | '+' | '@' | '!' if self.extended_glob() => {

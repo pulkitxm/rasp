@@ -94,18 +94,16 @@ impl Parser<'_> {
     pub(super) fn split_operators(&self, args: Vec<Word>) -> Vec<Word> {
         let mut found = Vec::with_capacity(args.len());
         let mut bracket = false;
-        for word in args {
+        for mut word in args {
             if found.is_empty() {
                 bracket = matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value == "[");
             }
-            match self.glued(&word).filter(|_| bracket) {
-                Some(at) => {
-                    let (before, after) = split_word(word, at);
-                    found.push(before);
-                    found.push(after);
-                }
-                None => found.push(word),
+            while bracket && let Some(at) = self.glued(&word) {
+                let (before, after) = split_word(word, at);
+                found.push(before);
+                word = after;
             }
+            found.push(word);
         }
         found
     }
@@ -178,6 +176,10 @@ impl Parser<'_> {
             x: first,
             y,
         })))
+    }
+
+    pub(super) fn empty_test(&self) -> bool {
+        self.loose && self.rest().trim_start_matches([' ', '\t']).starts_with(']')
     }
 
     pub(super) fn plain_let(&self) -> bool {

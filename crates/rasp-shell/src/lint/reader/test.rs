@@ -303,10 +303,11 @@ impl Reader {
     }
 
     fn negated(&mut self, double: bool) -> Res<()> {
-        if self.peek() == Some('!') && self.look(1) != Some('=') {
+        if self.peek() == Some('!') {
             self.at += 1;
             if !self.test_space(double)? {
                 self.note_at(1035, self.at);
+                self.split_word(self.at);
             }
         }
         self.primary(double)
@@ -325,10 +326,12 @@ impl Reader {
             return self.unary_test(double);
         }
         let left = self.operand_word(double)?;
-        self.glued_equals(left);
-        self.glued_operator(left);
         let before = self.at;
         _ = self.space();
+        if !self.compares() {
+            self.glued_equals(left);
+            self.glued_operator(left);
+        }
         if self.newline_ahead() {
             if !self.comment() {
                 self.at = before;
@@ -338,16 +341,25 @@ impl Reader {
         self.binary(double)
     }
 
+    fn compares(&mut self) -> bool {
+        let mut found = false;
+        _ = self.attempt(|reader| {
+            found = reader.comparison();
+            Err::<(), _>(reader.fail())
+        });
+        found
+    }
+
     fn glued_operator(&mut self, left: Word) {
         let word = self.slice(left.start, left.stop);
         let text: String = word.iter().collect();
+        let tail = self.literal_tail(left);
         let glued = ["-eq", "-ne", "-lt", "-gt", "-le", "-ge", "=~"]
             .iter()
-            .any(|op| text.len() > op.len() && text.ends_with(op));
-        if !glued {
-            return;
+            .any(|op| text.len() > op.len() && text.ends_with(op) && tail + op.len() <= left.stop);
+        if glued {
+            self.note(1108, tail, left.stop);
         }
-        self.note(1108, self.literal_tail(left), left.stop);
     }
 
     fn literal_tail(&self, word: Word) -> usize {

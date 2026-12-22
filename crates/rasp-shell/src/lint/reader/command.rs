@@ -2,6 +2,7 @@ use super::compound::CLOSING_WORDS;
 use super::sourced::Sourcing;
 use super::word::{Word, ends_word};
 use super::{Fail, Reader, Res, UNREAD, is_name, is_name_start, is_space, is_wide_space};
+use crate::lexer::MASK;
 
 const CLOSING: [&str; 7] = ["then", "do", "done", "fi", "esac", "elif", "else"];
 pub(super) const SWALLOWED: [&str; 5] = ["then", "do", "done", "fi", "esac"];
@@ -198,7 +199,10 @@ impl Reader {
                 self.at
             }
             Some(';') if self.sees(";;") || self.sees(";&") => {
-                self.at += if self.sees(";;&") { 3 } else { 2 };
+                if self.sees(";&") {
+                    return self.fail_at(self.at);
+                }
+                self.at += 2;
                 _ = self.space();
                 _ = self.comment();
                 self.at
@@ -490,6 +494,7 @@ impl Reader {
     }
 
     pub(super) fn simple(&mut self) -> Res<()> {
+        let start = self.at;
         loop {
             if !self.redirect()? && !self.assignment()? {
                 self.plain_index();
@@ -501,6 +506,9 @@ impl Reader {
                 self.rest_of_line();
             }
             _ = self.comment();
+        }
+        if self.at > start && self.timed() {
+            return self.pipeline();
         }
         let Some(name) = self.command_name()? else {
             return Ok(());
@@ -556,6 +564,20 @@ impl Reader {
         }
     }
 
+    fn timed(&mut self) -> bool {
+        let start = self.at;
+        if !self.sees_keyword("time") {
+            return false;
+        }
+        self.at += 4;
+        _ = self.space();
+        let found = !matches!(self.peek(), Some('\n' | '#' | '-')) && self.starts_statement();
+        if !found {
+            self.at = start;
+        }
+        found
+    }
+
     fn command_name(&mut self) -> Res<Option<Word>> {
         if self.peek() == Some('\\')
             && self
@@ -575,7 +597,9 @@ impl Reader {
             .take_while(|c| c.is_ascii_alphabetic())
             .count();
         if matches!(self.look(length), Some('!' | ':'))
-            && let Some(word) = CLOSING.into_iter().find(|word| self.sees(word))
+            && let Some(word) = CLOSING
+                .into_iter()
+                .find(|word| word.len() == length && self.sees(word))
         {
             _ = self.keyword(word);
         }
@@ -613,12 +637,28 @@ impl Reader {
     }
 
     pub(super) fn keyword_as_word(&mut self, words: &[&str]) {
-        if words.iter().any(|word| {
-            let skipped = self.after_continuations(word.len());
-            self.sees(word) && self.look(word.len() + skipped).is_none_or(ends_word)
-        }) {
+        let read = self.unescaped(6);
+        if words.iter().any(|word| *word == read) {
             self.note_at(1010, self.at);
         }
+    }
+
+    fn unescaped(&self, limit: usize) -> String {
+        let mut read = String::new();
+        let mut chars = self.rest().iter().copied();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                read.extend(chars.next().filter(|c| *c != '\n'));
+            } else if ends_word(c) {
+                break;
+            } else {
+                read.push(c);
+            }
+            if read.len() >= limit {
+                break;
+            }
+        }
+        read
     }
 
     pub(super) fn redirect(&mut self) -> Res<bool> {
@@ -908,6 +948,9 @@ impl Reader {
                 return self.value();
             }
             self.at = start;
+            if !read {
+                self.fill(start, start + 1, MASK);
+            }
         }
         if self.checked_word()?.is_empty() {
             return Err(self.fail());

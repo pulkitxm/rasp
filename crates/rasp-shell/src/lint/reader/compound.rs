@@ -120,9 +120,11 @@ impl Reader {
     }
 
     fn group_of_commands(&mut self) -> Res<()> {
+        let start = self.at;
         self.at += 1;
         if !self.space() && !matches!(self.peek(), None | Some('\n' | '(' | '#')) {
             self.note_at(1054, self.at);
+            self.plain_mark(start);
         }
         self.all_space()?;
         if self.peek() == Some('}') {
@@ -544,7 +546,7 @@ impl Reader {
             return Ok(false);
         }
         self.at += 8;
-        _ = self.space();
+        self.all_space()?;
         let name = self.at;
         while self
             .peek()
