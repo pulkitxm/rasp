@@ -62,6 +62,7 @@ mod untyped_error_in_catch;
 mod unused_control_flow_label;
 mod unused_enumerated;
 mod vertical_parameter_alignment_on_call;
+mod vertical_whitespace_between_cases;
 mod xctfail_message;
 mod yoda_condition;
 
@@ -187,6 +188,7 @@ pub static RULES: &[Rule] = &[
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
     vertical_parameter_alignment_on_call::RULE,
+    vertical_whitespace_between_cases::RULE,
     xctfail_message::RULE,
     yoda_condition::RULE,
 ];

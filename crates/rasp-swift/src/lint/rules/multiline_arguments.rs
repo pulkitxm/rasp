@@ -10,9 +10,9 @@ const REASON: &str = "Arguments should be either on the same line, or one per li
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FirstArgument {
-    AnyLine,
-    SameLine,
-    NextLine,
+    Anywhere,
+    WithCall,
+    BelowCall,
 }
 
 struct Argument {
@@ -23,9 +23,9 @@ struct Argument {
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let first_argument = match options.string("first_argument_location") {
-        Some("same_line") => FirstArgument::SameLine,
-        Some("next_line") => FirstArgument::NextLine,
-        _ => FirstArgument::AnyLine,
+        Some("same_line") => FirstArgument::WithCall,
+        Some("next_line") => FirstArgument::BelowCall,
+        _ => FirstArgument::Anywhere,
     };
     let allows_before_closure =
         options.bool("only_enforce_after_first_closure_on_first_line", false);
@@ -61,7 +61,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
 
 fn violations(arguments: &[Argument], call_line: usize, first: FirstArgument) -> Vec<usize> {
     let mut lines = Vec::new();
-    if first == FirstArgument::SameLine {
+    if first == FirstArgument::WithCall {
         lines.push(call_line);
     }
     let mut found = Vec::new();
@@ -72,9 +72,9 @@ fn violations(arguments: &[Argument], call_line: usize, first: FirstArgument) ->
         }
         let is_violation = match first {
             _ if index > 0 => !is_new_line,
-            FirstArgument::AnyLine => false,
-            FirstArgument::SameLine => argument.line > call_line,
-            FirstArgument::NextLine => argument.line <= call_line,
+            FirstArgument::Anywhere => false,
+            FirstArgument::WithCall => argument.line > call_line,
+            FirstArgument::BelowCall => argument.line <= call_line,
         };
         if is_violation {
             found.push(argument.position);

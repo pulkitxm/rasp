@@ -43,3 +43,10 @@ pub fn starts_line(token: TokenSyntax<'_>) -> bool {
                 .any(|piece| piece.is_newline())
         })
 }
+
+pub fn newlines(trivia: &[TriviaPiece<'_>]) -> usize {
+    trivia
+        .iter()
+        .filter_map(|piece| newline_count(*piece))
+        .sum()
+}
