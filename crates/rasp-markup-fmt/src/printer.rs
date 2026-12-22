@@ -710,7 +710,7 @@ impl<'s> DocGen<'s> for Element<'s> {
             )
         };
 
-        if tag_name.eq_ignore_ascii_case("script") && ctx.language != Language::Xml {
+        if helpers::is_tag(tag_name, "script", ctx.language) && ctx.language != Language::Xml {
             if let [
                 Node {
                     kind: NodeKind::Text(text_node),
@@ -787,15 +787,19 @@ impl<'s> DocGen<'s> for Element<'s> {
                             } else {
                                 ctx.format_script(text_node.raw, lang, text_node.start, &state)
                             };
+                            let is_svelte = ctx.language == Language::Svelte;
                             let doc = if matches!(
                                 ctx.options.script_formatter,
                                 Some(ScriptFormatter::Dprint)
                             ) {
                                 Doc::hard_line().concat(reflow_owned(formatted.trim()))
                             } else {
-                                Doc::hard_line().concat(reflow_with_indent(formatted.trim(), true))
+                                Doc::hard_line()
+                                    .concat(reflow_with_indent(formatted.trim(), !is_svelte))
                             };
-                            if is_script_indent {
+                            if is_svelte && matches!(formatted, Cow::Borrowed(..)) {
+                                docs.extend(reflow_raw(text_node.raw.trim_ascii_end()));
+                            } else if is_script_indent {
                                 docs.push(doc.nest(ctx.indent_width));
                             } else {
                                 docs.push(doc);
@@ -824,7 +828,8 @@ impl<'s> DocGen<'s> for Element<'s> {
                     docs.push(Doc::hard_line());
                 }
             }
-        } else if tag_name.eq_ignore_ascii_case("style") && ctx.language != Language::Xml {
+        } else if helpers::is_tag(tag_name, "style", ctx.language) && ctx.language != Language::Xml
+        {
             if let [
                 Node {
                     kind: NodeKind::Text(text_node),
@@ -888,7 +893,8 @@ impl<'s> DocGen<'s> for Element<'s> {
                     );
                 }
             }
-        } else if tag_name.eq_ignore_ascii_case("pre") || tag_name.eq_ignore_ascii_case("textarea")
+        } else if helpers::is_tag(tag_name, "pre", ctx.language)
+            || helpers::is_tag(tag_name, "textarea", ctx.language)
         {
             if let [
                 Node {
@@ -2312,6 +2318,7 @@ fn reflow_lines<'i, 'o: 'i>(
         let verbatim = line.starts_with('\0');
         let start = line_start + usize::from(verbatim);
         line_start += line.len() + 1;
+        let is_last = line_start > text.len();
         let line = line.strip_prefix('\0').unwrap_or(line);
         let s = line.strip_suffix('\r').unwrap_or(line);
         let trimmed = if s.starts_with([' ', '\t']) {
@@ -2401,7 +2408,7 @@ fn reflow_lines<'i, 'o: 'i>(
         [
             if i == 0 {
                 Doc::nil()
-            } else if trimmed.trim().is_empty() || should_keep_raw || verbatim {
+            } else if (trimmed.trim().is_empty() && !is_last) || should_keep_raw || verbatim {
                 Doc::empty_line()
             } else {
                 Doc::hard_line()
