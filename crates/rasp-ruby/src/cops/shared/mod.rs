@@ -65,6 +65,7 @@ pub mod sexp;
 pub mod single_line;
 pub mod sprintf;
 pub mod statement_modifier;
+pub mod string_literals_help;
 pub mod surrounding_space;
 pub mod trailing_comma;
 pub mod uncommunicative_name;
