@@ -204,7 +204,10 @@ impl Config {
 }
 
 fn has_java(extensions: &str) -> bool {
-    let mut extensions = extensions.split(',').map(str::trim).peekable();
-    extensions.all(str::is_empty)
-        || extensions.any(|extension| extension.trim_start_matches('.') == "java")
+    let words = extensions.split(',').map(str::trim);
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    words.is_empty()
+        || words
+            .iter()
+            .any(|word| word.trim_start_matches('.') == "java")
 }
