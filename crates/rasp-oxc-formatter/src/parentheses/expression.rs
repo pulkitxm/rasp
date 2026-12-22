@@ -705,6 +705,11 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, SequenceExpression<'_>> {
         }
 
         match self.parent() {
+            parent if f.context().is_embedded_root(parent) => {
+                !f.context()
+                    .expression_root()
+                    .is_some_and(|root| matches!(root.layout, crate::ExpressionLayout::OwnLines))
+            }
             // These print the parentheses themselves
             AstNodes::ReturnStatement(_)
             | AstNodes::ThrowStatement(_)

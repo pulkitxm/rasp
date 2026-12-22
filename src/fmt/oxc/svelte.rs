@@ -51,6 +51,7 @@ impl SvelteExpressions<'_> {
             ExprKind::Expression | ExprKind::InAttribute | ExprKind::SingleLine => {
                 JsRoot::Expression(expression(ExpressionLayout::Statement))
             }
+            ExprKind::Binding => JsRoot::Expression(expression(ExpressionLayout::OwnLines)),
             ExprKind::Declarator => JsRoot::Expression(expression(ExpressionLayout::Bare)),
             ExprKind::Pattern => JsRoot::FunctionParams {
                 parens_when_many: false,

@@ -145,6 +145,7 @@ pub enum ExpressionLayout {
     /// No wrapper; the host lays it out (Vue's `{{ }}`).
     Bare,
     Statement,
+    OwnLines,
     /// In a group.
     Group,
     /// An object or an array (a string or a template literal too, with `literals`) hugs the delimiters, in a group;

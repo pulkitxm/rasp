@@ -30,6 +30,7 @@ pub enum ExprKind {
     Expression,
     InAttribute,
     SingleLine,
+    Binding,
     Pattern,
     Declarator,
     Declaration,

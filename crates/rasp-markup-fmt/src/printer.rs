@@ -1322,10 +1322,12 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                 }
                 Language::Svelte => {
                     if let Some((expr, value_start)) = lone_expr {
-                        let AttrExpr {
-                            code: formatted_expr,
-                            keeps_source_indent,
-                        } = ctx.format_attr_expr(expr, value_start, Some(self.name), state);
+                        let (formatted_expr, expr) = format_svelte_attr_expr(
+                            (expr, value_start),
+                            Some(self.name),
+                            ctx,
+                            state,
+                        );
                         return match self.name.split_once(':') {
                             Some((_, name))
                                 if matches!(ctx.options.svelte_directive_shorthand, Some(true))
@@ -1336,16 +1338,11 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                             None if matches!(ctx.options.svelte_attr_shorthand, Some(true))
                                 && self.name == formatted_expr =>
                             {
-                                Doc::char('{')
-                                    .concat(reflow_with_indent(
-                                        &formatted_expr,
-                                        keeps_source_indent,
-                                    ))
-                                    .append(Doc::char('}'))
+                                Doc::char('{').append(expr).append(Doc::char('}'))
                             }
                             _ => Doc::text(self.name.to_owned())
                                 .append(Doc::text("={"))
-                                .concat(reflow_with_indent(&formatted_expr, keeps_source_indent))
+                                .append(expr)
                                 .append(Doc::char('}')),
                         };
                     } else {
@@ -1600,13 +1597,8 @@ impl<'s> DocGen<'s> for SvelteAttribute<'s> {
     where
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
-        let AttrExpr {
-            code: expr_code,
-            keeps_source_indent,
-        } = ctx.format_attr_expr(self.expr.0, self.expr.1, self.name, state);
-        let expr = Doc::char('{')
-            .concat(reflow_with_indent(&expr_code, keeps_source_indent))
-            .append(Doc::char('}'));
+        let (expr_code, expr) = format_svelte_attr_expr(self.expr, self.name, ctx, state);
+        let expr = Doc::char('{').append(expr).append(Doc::char('}'));
         if let Some(name) = self.name {
             match name.split_once(':') {
                 Some((_, binding_name))
@@ -2685,6 +2677,38 @@ fn has_two_more_non_text_children(children: &[Node], language: Language) -> bool
         .filter(|child| !is_text_like(child, language))
         .count()
         > 1
+}
+
+fn format_svelte_attr_expr<'d, 's, F>(
+    (code, start): (&str, usize),
+    name: Option<&str>,
+    ctx: &mut Ctx<'s, F>,
+    state: &State<'s>,
+) -> (String, Doc<'d>)
+where
+    F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
+{
+    let kind = if name.is_some_and(|name| name.starts_with("bind:")) {
+        ExprKind::Binding
+    } else {
+        ExprKind::Expression
+    };
+    let trimmed = code.trim_ascii();
+    let (spread, argument) = trimmed
+        .strip_prefix("...")
+        .map_or(("", trimmed), |argument| ("...", argument));
+    if let Some(Doc::Expr(expr)) = ctx.embed_expr(argument, kind) {
+        return (
+            format!("{spread}{}", expr.flat.text),
+            Doc::text(spread.to_owned()).append(Doc::Expr(expr)),
+        );
+    }
+    let AttrExpr {
+        code,
+        keeps_source_indent,
+    } = ctx.format_attr_expr(code, start, name, state);
+    let expr = Doc::list(reflow_with_indent(&code, keeps_source_indent).collect());
+    (code, expr)
 }
 
 fn format_attr_value(value: impl AsRef<str>, quotes: &Quotes) -> Doc<'_> {
