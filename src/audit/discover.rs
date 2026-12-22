@@ -94,10 +94,7 @@ pub(crate) struct Request<'a> {
 }
 
 pub(crate) fn relative(path: &Path, root: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
+    crate::engine::relative(root, path)
 }
 
 pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
