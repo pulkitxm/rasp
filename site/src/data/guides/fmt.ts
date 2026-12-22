@@ -47,11 +47,7 @@ const guide: CommandGuide = {
             rows: engines.map((row) => [row.files, row.engine]),
           },
         },
-<<<<<<< HEAD
-        "SQL is also compiled in: `.sql` files are rewritten with sqruff 0.44.0, the same as `sqruff fix`. So is Terraform: `.tf`, `.tfvars` and `.tftest.hcl` files get the output of `terraform fmt` 1.17.3, checked on 16,355 files of 50 public repositories, without the Terraform binary. `.proto` files get the output of `buf format` 1.76.0, checked on 13,137 files of 56 public repositories, without buf.",
-=======
-        "SQL is also compiled in: `.sql` files are rewritten with the layout and keyword case rules of sqruff 0.44.0 that your config enables. Its other fixes can change what a query does, so only `rasp lint --fix` applies them.",
->>>>>>> origin/main
+        "SQL is also compiled in: `.sql` files are rewritten with the layout and keyword case rules of sqruff 0.44.0 that your config enables. Its other fixes can change what a query does, so only `rasp lint --fix` applies them. Terraform is compiled in too: `.tf`, `.tfvars` and `.tftest.hcl` files get the output of `terraform fmt` 1.17.3, checked on 16,355 files of 50 public repositories, without the Terraform binary. `.proto` files get the output of `buf format` 1.76.0, checked on 13,137 files of 56 public repositories, without buf.",
         { h3: "Official tools" },
         "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig`, `rustfmt.toml` or `.clang-format`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
         {
