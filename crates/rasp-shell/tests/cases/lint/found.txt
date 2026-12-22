@@ -1,0 +1,564 @@
+=== a quoted ! in a test 1|case.sh|all
+#!/bin/bash
+[ '!' "$b" = c ]
+---
+2154 2:8-2:10 warning
+=== a quoted ! in a test 2|case.sh|all
+#!/bin/bash
+[ '!' '(' -d "$b" ')' ]
+---
+2154 2:15-2:17 warning
+=== a quoted ! in a test 3|case.sh|all
+#!/bin/bash
+[ "$a" = b -a '!' '(' -d c ')' ]
+---
+2154 2:4-2:6 warning
+2166 2:12-2:14 warning
+=== a quoted ! in a test 4|case.sh|all
+#!/bin/bash
+[ "!" "$b" = c ]
+---
+2154 2:8-2:10 warning
+=== a quoted ! in a test 5|case.sh|all
+#!/bin/bash
+[ \! "$b" = c ]
+---
+2154 2:7-2:9 warning
+=== a quoted ! in a test 6|case.sh|all
+#!/bin/bash
+[[ '!' "$b" = c ]]
+---
+1073 2:1-2:1 error
+1072 2:9-2:9 error
+=== a quoted ! in a test 7|case.sh|all
+#!/bin/bash
+[ '!' "$b" ]
+---
+=== a quoted ! in a test 8|case.sh|all
+#!/bin/bash
+[ '!' ]
+---
+1073 2:1-2:1 error
+1072 2:8-2:8 error
+=== a quoted ! in a test 9|case.sh|all
+#!/bin/bash
+[ '!' = c ]
+---
+2050 2:7-2:8 warning
+=== a quoted ! in a test 10|case.sh|all
+#!/bin/bash
+[ '!' -d x ]
+---
+=== a quoted ! in a test 11|case.sh|all
+#!/bin/bash
+[ '!' '!' x ]
+---
+1073 2:1-2:1 error
+1072 2:11-2:11 error
+=== a quoted ! in a test 12|case.sh|all
+#!/bin/bash
+[ x -a '!' y = z ]
+---
+2078 2:3-2:4 error
+2166 2:5-2:7 warning
+2050 2:14-2:15 warning
+=== a quoted ! in a test 13|case.sh|all
+#!/bin/bash
+[ '!' x -a y ]
+---
+2078 2:7-2:8 error
+2166 2:9-2:11 warning
+2078 2:12-2:13 error
+=== a quoted ! in a test 14|case.sh|all
+#!/bin/bash
+[ '!' $x = y -o z ]
+---
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+2166 2:14-2:16 warning
+2078 2:17-2:18 error
+=== a quoted ! in a test 15|case.sh|all
+#!/bin/bash
+[ '!' ! x = y ]
+---
+1073 2:1-2:1 error
+1072 2:9-2:9 error
+=== a quoted ! in a test 16|case.sh|all
+#!/bin/bash
+[ ! '!' x = y ]
+---
+1073 2:1-2:1 error
+1072 2:9-2:9 error
+=== a quoted ! in a test 17|case.sh|all
+#!/bin/bash
+[ '!' -n x = y ]
+---
+1073 2:1-2:1 error
+1072 2:12-2:12 error
+=== a quoted ! in a test 18|case.sh|all
+#!/bin/bash
+[ '!' b == c ]
+---
+2050 2:9-2:11 warning
+=== a quoted ! in a test 19|case.sh|all
+#!/bin/bash
+[ '!' \( -d "$b" \) ]
+---
+2154 2:14-2:16 warning
+=== a quoted ! in a test 20|case.sh|all
+#!/bin/bash
+[ '!' "(" -d "$b" ")" -a x ]
+---
+2154 2:15-2:17 warning
+2166 2:23-2:25 warning
+2078 2:26-2:27 error
+=== a quoted ! in a test 21|case.sh|all
+#!/bin/bash
+[ '!' -a c ]
+---
+2332 2:3-2:6 error
+2331 2:7-2:9 style
+=== a quoted ! in a test 22|case.sh|all
+#!/bin/bash
+[ '!'= c ]
+---
+1073 2:1-2:1 error
+1035 2:6-2:6 error
+1108 2:6-2:7 error
+1072 2:8-2:8 error
+=== a quoted ! in a test 23|case.sh|all
+#!/bin/bash
+[ '!' -d ]
+---
+1073 2:1-2:1 error
+1019 2:10-2:10 error
+1072 2:11-2:11 error
+=== a quoted ! in a test 24|case.sh|all
+#!/bin/bash
+[ x = y -o '!' ]
+---
+1073 2:1-2:1 error
+1072 2:17-2:17 error
+=== a quoted ! in a test 25|case.sh|all
+#!/bin/bash
+[ '!'"x" = y ]
+---
+1035 2:6-2:6 error
+2050 2:10-2:11 warning
+=== a quoted ! in a test 26|case.sh|all
+#!/bin/bash
+[ '!' \< c ]
+---
+2050 2:7-2:9 warning
+=== a quoted ! in a test 27|case.sh|all
+#!/bin/bash
+[ '!' -foo c ]
+---
+2058 2:7-2:11 warning
+=== a quoted ! in a test 28|case.sh|all
+#!/bin/bash
+[ '!' -foo = c ]
+---
+1073 2:1-2:1 error
+1072 2:14-2:14 error
+=== a quoted ! in a test 29|case.sh|all
+#!/bin/bash
+[ '!' -nt c ]
+---
+=== a quoted ! in a test 30|case.sh|all
+#!/bin/bash
+[ '!' -n ]
+---
+1073 2:1-2:1 error
+1019 2:10-2:10 error
+1072 2:11-2:11 error
+=== a quoted ! in a test 31|case.sh|all
+#!/bin/bash
+[ '!' =~ c ]
+---
+2074 2:7-2:9 error
+2050 2:7-2:9 warning
+=== a quoted ! in a test 32|case.sh|all
+#!/bin/bash
+[ '!' '=' c ]
+---
+1073 2:1-2:1 error
+1072 2:11-2:11 error
+=== a quoted ! in a test 33|case.sh|all
+#!/bin/bash
+[ '!' > c ]
+---
+2073 2:7-2:8 error
+2050 2:7-2:8 warning
+=== a quoted ! in a test 34|case.sh|all
+#!/bin/bash
+[ '!' "-eq" c ]
+---
+1073 2:1-2:1 error
+1072 2:13-2:13 error
+=== a quoted ! in a test 35|case.sh|all
+#!/bin/bash
+[ '!' '-a' c ]
+---
+1073 2:1-2:1 error
+1072 2:12-2:12 error
+=== a quoted ! in a test 36|case.sh|all
+#!/bin/bash
+[ '!' '!' = c ]
+---
+2050 2:11-2:12 warning
+=== a quoted ! in a test 37|case.sh|all
+#!/bin/bash
+[ '!' == ]
+---
+1073 2:1-2:1 error
+1027 2:7-2:7 error
+1072 2:11-2:11 error
+=== a quoted ! in a test 38|case.sh|all
+#!/bin/bash
+[[ \! -d x ]]
+---
+2050 2:7-2:9 warning
+2057 2:7-2:9 warning
+=== a quoted ! in a test 39|case.sh|all
+#!/bin/bash
+[[ "!" x ]]
+---
+1073 2:1-2:1 error
+1072 2:8-2:8 error
+=== a quoted ! in a test 40|case.sh|all
+#!/bin/bash
+[[ x && '!' y ]]
+---
+1073 2:1-2:1 error
+1072 2:13-2:13 error
+=== a quoted ! in a test 41|case.sh|all
+#!/bin/bash
+if [ '!' "$b" = c ]; then a $x; fi
+---
+2154 2:11-2:13 warning
+2154 2:29-2:31 warning
+2086 2:29-2:31 info
+=== a quoted ! in a test 42|case.sh|all
+#!/bin/bash
+[ "$x" '!' = c ]
+---
+1073 2:1-2:1 error
+1072 2:9-2:9 error
+=== a folder change before the end of a function|case.bats|2164
+#!/bin/bash
+f() { cd /a; b; exit; }
+f() { cd /a; b; exit $?; }
+f() { cd /a; b; exit 0; }
+f() { cd /a; b; return; }
+f() { cd /a; b; return $?; }
+f() { cd /a; b; return "$?"; }
+f() { cd /a; b; return 1; }
+f() { cd /a; b; return $x; }
+f() { cd /a; exit; }
+f() { cd /a; exit 0; }
+f() { cd /a; }
+f() { cd /a; b; }
+f() { if x; then cd /a; b; fi; exit; }
+f() { if x; then cd /a; b; fi; exit 0; }
+f() { if x; then cd /a; fi; exit; }
+f() { if x; then cd /a; fi; }
+f() { if x; then cd /a; b; fi; }
+f() { while x; do cd /a; b; done; exit; }
+f() { while x; do cd /a; b; done; return; }
+f() { { cd /a; b; }; exit; }
+f() { case x in x) cd /a; b;; esac; exit; }
+f() { if x; then cd /a; exit; fi; b; }
+f() { if x; then cd /a; b; exit; fi; }
+f() { cd /a; b; exit; b; }
+f() { cd /a; b; x && exit; }
+f() { cd /a; b; if y; then exit; fi; }
+cd /a; b; exit
+cd /a; exit
+if x; then cd /a; b; fi; exit
+f() ( cd /a; b; exit; )
+( cd /a; b; exit )
+{ cd /a; b; exit; }
+f() { ( cd /a; b ); exit; }
+f() { x; cd /a; b; exit; }
+f() { cd /a || b; exit; }
+f() { cd /a; b; exit; } > x
+f() { x=$(cd /a; b); exit; }
+f() { cd /a; b; exit > x; }
+f() { cd /a; b; exit & }
+f() { cd /a; b; command exit; }
+f() { cd /a; b; exit 0$?; }
+f() { cd /a; b; exit -- $?; }
+f() { cd /a; b; exit $? x; }
+f() { cd /a; b; exit ${?}; }
+f() { cd /a; b; y | exit; }
+f() { cd /a; b; { exit; }; }
+f() { cd /a; b; ! exit; }
+f() { if x; then cd /a; b; fi; return $?; }
+f() { cd /a; b; c; d; exit; }
+f() { cd /a; cd /b; exit; }
+f() { cd /a; b; }; f; exit
+f() if x; then cd /a; b; exit; fi
+f() for i in x; do cd /a; b; exit; done
+f() { g() { cd /a; b; }; exit; }
+f() { g() { cd /a; b; exit; }; h; }
+f() { cd /a; b; $x exit; }
+f() { cd /a; b; "exit"; }
+f() { cd /a; b; exit; exit; }
+f() { cd /a; exit; exit; }
+f() { cd /a; b && exit; }
+f() { cd /a; b; exit; } ; cd /c; exit
+f() { if x; then cd /a; b; fi; exit
+}
+f() { if x; then cd /a; b; fi; return
+}
+f() { if x; then cd /a; b; fi; exit $?
+}
+f() { if x; then cd /a; b; fi; return $?
+}
+f() { if x; then cd /a; b; fi; return "$?"
+}
+f() { if x; then cd /a; b; fi; exit ${?}
+}
+f() { if x; then cd /a; b; fi; exit "${?}"
+}
+f() { if x; then cd /a; b; fi; exit 0$?
+}
+f() { if x; then cd /a; b; fi; exit '$?'
+}
+f() { if x; then cd /a; b; fi; exit -- $?
+}
+f() { if x; then cd /a; b; fi; exit $? x
+}
+f() { if x; then cd /a; b; fi; exit > x
+}
+f() { if x; then cd /a; b; fi; exit &
+}
+f() { if x; then cd /a; b; fi; ! exit
+}
+f() { if x; then cd /a; b; fi; { exit; }
+}
+f() { if x; then cd /a; b; fi; exit 1
+}
+f() { if x; then cd /a; b; fi; "exit"
+}
+f() { if x; then cd /a; b; fi; \exit
+}
+f() { if x; then cd /a; b; fi; command exit
+}
+f() { if x; then cd /a; b; fi; builtin exit
+}
+f() { if x; then cd /a; b; fi; x=1 exit
+}
+f() { if x; then cd /a; b; fi; break
+}
+f() { if x; then cd /a; b; fi; exit; exit
+}
+f() { if x; then cd /a; b; fi; exit | y
+}
+f() { if x; then cd /a; b; fi; return $? || x
+}
+f() { if x; then cd /a; b; fi; return $x
+}
+f() { if x; then cd /a; b; fi; (exit)
+}
+f() { if x; then cd /a; b; fi; exit 2>&1
+}
+f() { if x; then cd /a; b; fi; exit;:
+}
+f() { if x; then cd /a; b; fi; exit $?$?
+}
+f() { if x; then cd /a; b; fi; return `x`
+}
+f() { if x; then cd /a; b; fi; return "$?" >&2
+}
+f() { if x; then cd /a; b; fi; exit # a
+}
+f() { if x; then cd /a; b; fi; time exit
+}
+f() ( if x; then cd /a; b; fi; exit; )
+f() ( if x; then cd /a; b; fi; )
+f() ( cd /a; )
+f() ( cd /a )
+f() if x; then cd /a; fi
+function f { if x; then cd /a; b; fi; exit; }
+function f() { if x; then cd /a; b; fi; exit; }
+f() { if x; then cd /a; b; fi; exit; } > y
+if x; then f() { if x; then cd /a; b; fi; exit; }; fi
+f() { if x; then cd /a; b; fi & exit; }
+f() { if x; then cd /a; b; fi | y; exit; }
+f() { x && if x; then cd /a; b; fi; exit; }
+@test "x" { cd /a; b; }
+f() { ! cd /a; }
+f() { pushd /a; exit; }
+f() for i in x; do cd /a; b; done
+f() while x; do cd /a; b; done
+f() case x in x) cd /a; b;; esac
+f() { { cd /a; b; exit; }; }
+f() { { cd /a; }; exit; }
+f() { { cd /a; b; }; }
+f() { { { if x; then cd /a; b; fi; }; exit; }; }
+f() { { if x; then cd /a; b; fi; exit; }; }
+f() { { if x; then cd /a; b; fi; exit; }; exit; }
+f() { if y; then if x; then cd /a; b; fi; exit; fi; }
+f() [[ $(cd /a; b) ]]
+f() ( ( cd /a; b ) )
+---
+=== a folder change before the end of a function in bash|case.sh|2164
+#!/bin/bash
+f() { cd /a; b; exit; }
+f() { cd /a; b; exit $?; }
+f() { cd /a; b; exit 0; }
+f() { cd /a; b; return; }
+f() { cd /a; b; return $?; }
+f() { cd /a; b; return "$?"; }
+f() { cd /a; b; return 1; }
+f() { cd /a; b; return $x; }
+f() { cd /a; exit; }
+f() { cd /a; exit 0; }
+f() { cd /a; }
+f() { cd /a; b; }
+f() { if x; then cd /a; b; fi; exit; }
+f() { if x; then cd /a; b; fi; exit 0; }
+f() { if x; then cd /a; fi; exit; }
+f() { if x; then cd /a; fi; }
+f() { if x; then cd /a; b; fi; }
+f() { while x; do cd /a; b; done; exit; }
+f() { while x; do cd /a; b; done; return; }
+f() { { cd /a; b; }; exit; }
+f() { case x in x) cd /a; b;; esac; exit; }
+f() { if x; then cd /a; exit; fi; b; }
+f() { if x; then cd /a; b; exit; fi; }
+f() { cd /a; b; exit; b; }
+f() { cd /a; b; x && exit; }
+f() { cd /a; b; if y; then exit; fi; }
+cd /a; b; exit
+cd /a; exit
+if x; then cd /a; b; fi; exit
+f() ( cd /a; b; exit; )
+( cd /a; b; exit )
+{ cd /a; b; exit; }
+f() { ( cd /a; b ); exit; }
+f() { x; cd /a; b; exit; }
+f() { cd /a || b; exit; }
+f() { cd /a; b; exit; } > x
+f() { x=$(cd /a; b); exit; }
+f() { cd /a; b; exit > x; }
+f() { cd /a; b; exit & }
+f() { cd /a; b; command exit; }
+f() { cd /a; b; exit 0$?; }
+f() { cd /a; b; exit -- $?; }
+f() { cd /a; b; exit $? x; }
+f() { cd /a; b; exit ${?}; }
+f() { cd /a; b; y | exit; }
+f() { cd /a; b; { exit; }; }
+f() { cd /a; b; ! exit; }
+f() { if x; then cd /a; b; fi; return $?; }
+f() { cd /a; b; c; d; exit; }
+f() { cd /a; cd /b; exit; }
+f() { cd /a; b; }; f; exit
+f() if x; then cd /a; b; exit; fi
+f() for i in x; do cd /a; b; exit; done
+f() { g() { cd /a; b; }; exit; }
+f() { g() { cd /a; b; exit; }; h; }
+f() { cd /a; b; $x exit; }
+f() { cd /a; b; "exit"; }
+f() { cd /a; b; exit; exit; }
+f() { cd /a; exit; exit; }
+f() { cd /a; b && exit; }
+f() { cd /a; b; exit; } ; cd /c; exit
+f() { if x; then cd /a; b; fi; exit
+}
+f() { if x; then cd /a; b; fi; return
+}
+f() { if x; then cd /a; b; fi; exit $?
+}
+f() { if x; then cd /a; b; fi; return $?
+}
+f() { if x; then cd /a; b; fi; return "$?"
+}
+f() { if x; then cd /a; b; fi; exit ${?}
+}
+f() { if x; then cd /a; b; fi; exit "${?}"
+}
+f() { if x; then cd /a; b; fi; exit 0$?
+}
+f() { if x; then cd /a; b; fi; exit '$?'
+}
+f() { if x; then cd /a; b; fi; exit -- $?
+}
+f() { if x; then cd /a; b; fi; exit $? x
+}
+f() { if x; then cd /a; b; fi; exit > x
+}
+f() { if x; then cd /a; b; fi; exit &
+}
+f() { if x; then cd /a; b; fi; ! exit
+}
+f() { if x; then cd /a; b; fi; { exit; }
+}
+f() { if x; then cd /a; b; fi; exit 1
+}
+f() { if x; then cd /a; b; fi; "exit"
+}
+f() { if x; then cd /a; b; fi; \exit
+}
+f() { if x; then cd /a; b; fi; command exit
+}
+f() { if x; then cd /a; b; fi; builtin exit
+}
+f() { if x; then cd /a; b; fi; x=1 exit
+}
+f() { if x; then cd /a; b; fi; break
+}
+f() { if x; then cd /a; b; fi; exit; exit
+}
+f() { if x; then cd /a; b; fi; exit | y
+}
+f() { if x; then cd /a; b; fi; return $? || x
+}
+f() { if x; then cd /a; b; fi; return $x
+}
+f() { if x; then cd /a; b; fi; (exit)
+}
+f() { if x; then cd /a; b; fi; exit 2>&1
+}
+f() { if x; then cd /a; b; fi; exit;:
+}
+f() { if x; then cd /a; b; fi; exit $?$?
+}
+f() { if x; then cd /a; b; fi; return `x`
+}
+f() { if x; then cd /a; b; fi; return "$?" >&2
+}
+f() { if x; then cd /a; b; fi; exit # a
+}
+f() { if x; then cd /a; b; fi; time exit
+}
+f() ( if x; then cd /a; b; fi; exit; )
+f() ( if x; then cd /a; b; fi; )
+f() ( cd /a; )
+f() ( cd /a )
+f() if x; then cd /a; fi
+function f { if x; then cd /a; b; fi; exit; }
+function f() { if x; then cd /a; b; fi; exit; }
+f() { if x; then cd /a; b; fi; exit; } > y
+if x; then f() { if x; then cd /a; b; fi; exit; }; fi
+f() { if x; then cd /a; b; fi & exit; }
+f() { if x; then cd /a; b; fi | y; exit; }
+f() { x && if x; then cd /a; b; fi; exit; }
+f() { ! cd /a; }
+f() { pushd /a; exit; }
+f() for i in x; do cd /a; b; done
+f() while x; do cd /a; b; done
+f() case x in x) cd /a; b;; esac
+f() { { cd /a; b; exit; }; }
+f() { { cd /a; }; exit; }
+f() { { cd /a; b; }; }
+f() { { { if x; then cd /a; b; fi; }; exit; }; }
+f() { { if x; then cd /a; b; fi; exit; }; }
+f() { { if x; then cd /a; b; fi; exit; }; exit; }
+f() { if y; then if x; then cd /a; b; fi; exit; fi; }
+f() [[ $(cd /a; b) ]]
+f() ( ( cd /a; b ) )
+---

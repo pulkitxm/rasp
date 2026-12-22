@@ -153,8 +153,27 @@ impl Reader {
             if double && self.peek() == Some('!') && self.look(1).is_some_and(is_space) {
                 self.plain_mark(self.at);
             }
+        } else if !double && self.bracket_width('!') > 1 && !self.compares_bang() {
+            self.at += self.bracket_width('!');
+            if !self.test_space(double)? {
+                self.note_at(1035, self.at);
+            }
         }
         self.primary(double)
+    }
+
+    fn compares_bang(&mut self) -> bool {
+        let mut found = false;
+        _ = self.attempt(|reader| {
+            reader.at += reader.bracket_width('!');
+            if reader.space() {
+                let known = KNOWN.iter().any(|op| reader.sees(op));
+                let quoted = matches!(reader.peek(), Some('-' | '\'' | '"'));
+                found = (known || !quoted) && reader.comparison();
+            }
+            Err::<(), _>(reader.fail())
+        });
+        found
     }
 
     fn primary(&mut self, double: bool) -> Res<()> {

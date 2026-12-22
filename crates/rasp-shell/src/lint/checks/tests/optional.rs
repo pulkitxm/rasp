@@ -40,7 +40,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 op.span,
                 "Write `==` in place of `=`, so it does not look like an assignment.",
             ),
-            Cond::Not(start, inner) if enabled.has(NEGATED) => negated(lint, *start, inner),
+            Cond::Not(span, inner) if enabled.has(NEGATED) => negated(lint, *span, inner),
             _ => {}
         });
         if enabled.has(NEGATED) {
@@ -180,18 +180,11 @@ fn has_opposite(op: &Op) -> bool {
     matches!(op.text.as_str(), "=" | "==" | "!=") || NUMERIC_OPS.contains(&op.text.as_str())
 }
 
-fn negated(lint: &mut Lint<'_, '_>, start: usize, inner: &Cond<'_>) {
-    if let Some((code, _, message)) = opposite(inner) {
-        let (before, rest) = lint.tree.src.split_at_checked(start).unwrap_or_default();
-        if before.trim_end().ends_with('!') {
-            return;
-        }
-        let width = if rest.starts_with('!') {
-            1
-        } else {
-            rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len())
-        };
-        lint.span(code, Severity::Style, (start, start + width), message);
+fn negated(lint: &mut Lint<'_, '_>, span: (usize, usize), inner: &Cond<'_>) {
+    if let Some((code, _, message)) = opposite(inner)
+        && !lint.tree.text((0, span.0)).trim_end().ends_with('!')
+    {
+        lint.span(code, Severity::Style, span, message);
     }
 }
 

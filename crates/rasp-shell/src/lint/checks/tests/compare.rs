@@ -94,7 +94,7 @@ fn check(lint: &mut Lint<'_, '_>, names: &HashSet<Cow<'_, str>>, double: bool, c
             }
             contradiction(lint, matches!(cond, Cond::Or(..)), op, x, y);
         }
-        Cond::Not(start, x) => {
+        Cond::Not(span, x) => {
             if !double
                 && lint.shell == Shell::Bash
                 && let Cond::Unary(op, _) = x.as_ref()
@@ -103,7 +103,7 @@ fn check(lint: &mut Lint<'_, '_>, names: &HashSet<Cow<'_, str>>, double: bool, c
                 lint.span(
                     2332,
                     Severity::Error,
-                    (*start, *start + 1),
+                    *span,
                     "After `!`, this operator joins two tests, so the result is always true.",
                 );
             }

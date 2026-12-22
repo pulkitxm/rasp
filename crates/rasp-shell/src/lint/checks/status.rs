@@ -72,10 +72,35 @@ fn change(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
         "Add `|| exit` or `|| return`. The commands after this one run in the wrong directory when it fails.", fix);
 }
 
-fn last_stmt(tree: &Tree<'_>, list: Id) -> Option<Id> {
-    tree.children(list)
+fn result_of(tree: &Tree<'_>, list: Id) -> Option<Id> {
+    let stmts: Vec<Id> = tree
+        .children(list)
         .filter(|id| matches!(tree.node(*id), Node::Stmt(_)))
-        .last()
+        .collect();
+    match stmts.as_slice() {
+        [.., before, last] if passes_status(tree, *last) => Some(*before),
+        [.., last] => Some(*last),
+        [] => None,
+    }
+}
+
+fn passes_status(tree: &Tree<'_>, stmt: Id) -> bool {
+    let Node::Stmt(node) = tree.node(stmt) else {
+        return false;
+    };
+    let plain = node.redirs.is_empty() && !node.negated && !node.background;
+    let Some(Command::Call(call)) = node.cmd.as_ref().filter(|_| plain) else {
+        return false;
+    };
+    let (true, [name, args @ ..]) = (call.assigns.is_empty(), call.args.as_slice()) else {
+        return false;
+    };
+    let status = match args {
+        [] => true,
+        [word] => tree.text((word.pos().offset() as usize, word.end().offset() as usize)) == "$?",
+        _ => false,
+    };
+    status && matches!(literal(name).as_deref(), Some("exit" | "return"))
 }
 
 pub(super) fn is_last(tree: &Tree<'_>, stmt: Id) -> bool {
@@ -140,12 +165,15 @@ fn ends_function(tree: &Tree<'_>, id: Id) -> bool {
         if let Some(body) = function_body(tree, id)
             && path.contains(&body)
         {
-            return matches!(tree.node(body), Node::Command(Command::Block(_)))
-                && tree
+            return match tree.node(body) {
+                Node::Command(Command::Block(_)) => tree
                     .children(body)
                     .next()
-                    .and_then(|list| last_stmt(tree, list))
-                    .is_some_and(|last| path.contains(&last));
+                    .and_then(|list| result_of(tree, list))
+                    .is_some_and(|last| path.contains(&last)),
+                Node::Command(Command::Subshell(_) | Command::Arithm(_)) => false,
+                _ => true,
+            };
         }
         path.push(id);
     }

@@ -25,7 +25,7 @@ pub(super) enum Cond<'a> {
     Word(Operand<'a>),
     Unary(Op, Operand<'a>),
     Binary(Op, Operand<'a>, Operand<'a>),
-    Not(usize, Box<Self>),
+    Not((usize, usize), Box<Self>),
     Group(Box<Self>),
     And(Op, Box<Self>, Box<Self>),
     Or(Op, Box<Self>, Box<Self>),
@@ -118,7 +118,8 @@ fn double_chain<'a>(tree: &Tree<'a>, id: Id, expr: &'a TestExpr) -> Option<Chain
         ))),
         TestExpr::Unary(expr) if expr.op == Token::ExclMark => {
             let mut chain = double_chain(tree, child?, &expr.x)?;
-            chain.first = Cond::Not(expr.op_pos.offset() as usize, Box::new(chain.first));
+            let start = expr.op_pos.offset() as usize;
+            chain.first = Cond::Not((start, start + 1), Box::new(chain.first));
             Some(chain)
         }
         TestExpr::Unary(expr) => {
@@ -266,6 +267,10 @@ pub(super) fn is_known_binary(op: &str) -> bool {
         || FILE_OPS.contains(&op)
 }
 
+fn compares(raw: &str) -> bool {
+    is_known_binary(raw.strip_prefix('\\').unwrap_or(raw))
+}
+
 fn is_binary(raw: &str) -> bool {
     let bare = raw
         .strip_prefix('\\')
@@ -311,12 +316,14 @@ impl<'a> Reader<'a> {
 
     fn negated(&mut self) -> Option<Cond<'a>> {
         let raw = self.raw(0)?;
-        let quoted =
-            matches!(raw, "\\!" | "'!'" | "\"!\"") && !self.raw(1).is_some_and(is_known_binary);
+        let quoted = matches!(raw, "\\!" | "'!'" | "\"!\"") && !self.raw(1).is_some_and(compares);
         if (raw == "!" || quoted) && self.raw(1).is_some() {
             let start = self.start();
             self.at += 1;
-            return Some(Cond::Not(start, Box::new(self.term()?)));
+            return Some(Cond::Not(
+                (start, start + raw.len()),
+                Box::new(self.term()?),
+            ));
         }
         self.term()
     }
