@@ -85,8 +85,17 @@ impl Context {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct Simulation {
+    pub lambda: Id,
+    pub name: String,
+    pub searched: Ty,
+    pub left: Option<Ty>,
+}
+
 #[derive(Debug, Default)]
 pub struct Inference {
+    pub simulated: Option<Simulation>,
     pub typing: Vec<Typing>,
     pub mirrors: Vec<Mirror>,
     pub sites: Vec<Site>,

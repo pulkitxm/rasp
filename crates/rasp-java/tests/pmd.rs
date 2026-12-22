@@ -3,7 +3,7 @@ use std::path::Path;
 
 use rasp_java::lint::pmd;
 
-const DONE: [&str; 120] = [
+const DONE: [&str; 122] = [
     "AbstractClassWithoutAnyMethod",
     "AssignmentInOperand",
     "AssignmentToNonFinalStatic",
@@ -61,6 +61,7 @@ const DONE: [&str; 120] = [
     "InstantiableUtilityClass",
     "InstantiationToGetClass",
     "JumbledIncrementer",
+    "LambdaCanBeMethodReference",
     "LiteralsFirstInComparisons",
     "LocalVariableNamingConventions",
     "LogicInversion",
@@ -103,6 +104,7 @@ const DONE: [&str; 120] = [
     "UnnecessaryAnnotationValueElement",
     "UnnecessaryConstructor",
     "UnnecessaryConversionTemporary",
+    "UnnecessaryFullyQualifiedName",
     "UnnecessaryImport",
     "UnnecessaryModifier",
     "UnnecessaryReturn",

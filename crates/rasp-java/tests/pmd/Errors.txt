@@ -1,0 +1,7 @@
+4 21 4 26 DoNotExtendJavaLangError 3 Exceptions should not extend java.lang.Error
+6 22 6 37 DoNotExtendJavaLangError 3 Exceptions should not extend java.lang.Error
+6 22 6 37 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Error' is already in scope because it is declared in java.lang
+8 25 8 41 DoNotExtendJavaLangError 3 Exceptions should not extend java.lang.Error
+10 24 10 33 DoNotExtendJavaLangThrowable 3 Exceptions should not extend java.lang.Throwable
+12 28 12 47 DoNotExtendJavaLangThrowable 3 Exceptions should not extend java.lang.Throwable
+12 28 12 47 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Throwable' is already in scope because it is declared in java.lang
