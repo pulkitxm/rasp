@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::syntax::{IntegerLiteralExprSyntax, Syntax, SyntaxRewriter, TokenKind};
 
@@ -8,6 +8,7 @@ pub struct GroupNumericLiterals<'a> {
 
 impl<'a> FormatRule<'a> for GroupNumericLiterals<'a> {
     const NAME: &'static str = "GroupNumericLiterals";
+    const PROMISE: Promise = Promise::SameDigits;
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

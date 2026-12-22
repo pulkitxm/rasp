@@ -192,9 +192,33 @@ a {
 
 rasp prints the source. Real at-rules such as `@Media` still get small letters.
 
+## Swift: case patterns keep their labels
+
+Two cases of an enum may have the same name and differ only in their labels. swift-format 6.4.4 has the rule `NoLabelsInCasePatterns`, which removes a label that repeats the name of its variable. Without the label the pattern matches the first case of that name. The Swift compiler accepts the result with a warning, and the program takes the wrong branch or stops.
+
+With the source:
+
+```swift
+enum Shape {
+  case box(x: Int)
+  case box(y: Int)
+}
+
+func name(_ shape: Shape) -> String {
+  switch shape {
+  case .box(x: let x): return "x \(x)"
+  case .box(y: let y): return "y \(y)"
+  }
+}
+```
+
+swift-format prints `case .box(let x)` and `case .box(let y)`, and `name(.box(y: 1))` then ends the program with "unexpected enum case". For `case let .box(x: x)` it writes `case .box(x: let x)` on the first run and loses the label on the second.
+
+rasp keeps every label, so one run is enough and the program stays the same.
+
 ## Swift: where swift-format changes code or loses comments
 
-swift-format 6.4.4 deletes some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.
+swift-format 6.4.4 also deletes some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.
 
 With the source:
 

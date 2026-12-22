@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::with_children;
 use crate::syntax::{
@@ -15,6 +15,7 @@ pub struct UseLetInEveryBoundCaseVariable<'a> {
 
 impl<'a> FormatRule<'a> for UseLetInEveryBoundCaseVariable<'a> {
     const NAME: &'static str = "UseLetInEveryBoundCaseVariable";
+    const PROMISE: Promise = Promise::SameWordsBut(&["let", "var"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::joined;
 use crate::syntax::{
@@ -15,6 +15,7 @@ pub struct OmitExplicitReturns<'a> {
 
 impl<'a> FormatRule<'a> for OmitExplicitReturns<'a> {
     const NAME: &'static str = "OmitExplicitReturns";
+    const PROMISE: Promise = Promise::SameWordsBut(&["return"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

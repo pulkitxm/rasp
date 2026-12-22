@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::syntax::{
     ConditionElementSyntax, DiscardAssignmentExprSyntax, ExprSyntax, ExpressionPatternSyntax,
@@ -13,6 +13,7 @@ pub struct UseExplicitNilCheckInConditions<'a> {
 
 impl<'a> FormatRule<'a> for UseExplicitNilCheckInConditions<'a> {
     const NAME: &'static str = "UseExplicitNilCheckInConditions";
+    const PROMISE: Promise = Promise::SameWordsBut(&["let", "_", "=", "!=", "nil", "(", ")"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

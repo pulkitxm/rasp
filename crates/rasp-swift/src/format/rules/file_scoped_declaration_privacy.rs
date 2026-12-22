@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::config::FileScopedAccessLevel;
 use crate::format::context::Context;
 use crate::format::convenience::{contains_modifier, with_children, with_layout};
@@ -15,6 +15,7 @@ pub struct FileScopedDeclarationPrivacy<'a> {
 
 impl<'a> FormatRule<'a> for FileScopedDeclarationPrivacy<'a> {
     const NAME: &'static str = "FileScopedDeclarationPrivacy";
+    const PROMISE: Promise = Promise::SameWordsBut(&["private", "fileprivate"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

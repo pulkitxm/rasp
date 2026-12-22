@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::arena::Arena;
 use crate::format::context::Context;
 use crate::syntax::{
@@ -19,6 +19,20 @@ pub struct UseShorthandTypeNames<'a> {
 
 impl<'a> FormatRule<'a> for UseShorthandTypeNames<'a> {
     const NAME: &'static str = "UseShorthandTypeNames";
+    const PROMISE: Promise = Promise::SameWordsBut(&[
+        "Array",
+        "Dictionary",
+        "Optional",
+        "<",
+        ">",
+        "[",
+        "]",
+        "?",
+        ":",
+        ",",
+        "(",
+        ")",
+    ]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

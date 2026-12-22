@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::syntax::{
     FunctionSignatureSyntax, IdentifierTypeSyntax, Syntax, SyntaxCollection, SyntaxRewriter,
@@ -12,6 +12,7 @@ pub struct NoVoidReturnOnFunctionSignature<'a> {
 
 impl<'a> FormatRule<'a> for NoVoidReturnOnFunctionSignature<'a> {
     const NAME: &'static str = "NoVoidReturnOnFunctionSignature";
+    const PROMISE: Promise = Promise::SameWordsBut(&["->", "(", ")", "Void"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

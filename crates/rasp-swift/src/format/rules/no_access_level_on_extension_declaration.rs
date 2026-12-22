@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{access_level_modifier, removing_modifiers, with_children};
 use crate::syntax::{
@@ -21,6 +21,14 @@ pub struct NoAccessLevelOnExtensionDeclaration<'a> {
 
 impl<'a> FormatRule<'a> for NoAccessLevelOnExtensionDeclaration<'a> {
     const NAME: &'static str = "NoAccessLevelOnExtensionDeclaration";
+    const PROMISE: Promise = Promise::SameWordsBut(&[
+        "open",
+        "public",
+        "package",
+        "internal",
+        "fileprivate",
+        "private",
+    ]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self {

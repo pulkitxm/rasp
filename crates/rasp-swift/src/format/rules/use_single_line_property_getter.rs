@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{
     all_following_trivia, all_preceding_trivia, has_any_comments, joined,
@@ -17,6 +17,7 @@ pub struct UseSingleLinePropertyGetter<'a> {
 
 impl<'a> FormatRule<'a> for UseSingleLinePropertyGetter<'a> {
     const NAME: &'static str = "UseSingleLinePropertyGetter";
+    const PROMISE: Promise = Promise::SameWordsBut(&["get", "{", "}"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

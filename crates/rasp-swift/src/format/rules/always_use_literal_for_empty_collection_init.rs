@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::with_children;
 use crate::parser::{LanguageMode, Parser};
@@ -21,6 +21,7 @@ pub struct AlwaysUseLiteralForEmptyCollectionInit<'a> {
 
 impl<'a> FormatRule<'a> for AlwaysUseLiteralForEmptyCollectionInit<'a> {
     const NAME: &'static str = "AlwaysUseLiteralForEmptyCollectionInit";
+    const PROMISE: Promise = Promise::DroppedCopies(&["(", ")", "[", "]", ":", "="]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

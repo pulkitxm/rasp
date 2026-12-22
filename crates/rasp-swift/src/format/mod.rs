@@ -167,6 +167,14 @@ mod tests {
     }
 
     #[test]
+    fn case_patterns_keep_their_labels() {
+        assert_eq!(
+            formatted("switch a {\ncase let .m(b, c: c): break\ncase .n(d: let d): break\n}\n"),
+            "switch a {\ncase .m(let b, c: let c): break\ncase .n(d: let d): break\n}\n"
+        );
+    }
+
+    #[test]
     fn code_is_laid_out() {
         assert_eq!(
             formatted("func  f( a:Int )->Int{return a+1}"),

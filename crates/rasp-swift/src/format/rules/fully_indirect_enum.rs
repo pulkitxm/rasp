@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{contains_modifier, removing_modifiers, with_children};
 use crate::syntax::{
@@ -13,6 +13,7 @@ pub struct FullyIndirectEnum<'a> {
 
 impl<'a> FormatRule<'a> for FullyIndirectEnum<'a> {
     const NAME: &'static str = "FullyIndirectEnum";
+    const PROMISE: Promise = Promise::SameWordsBut(&["indirect"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

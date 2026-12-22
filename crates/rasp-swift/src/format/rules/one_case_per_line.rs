@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::arena::Arena;
 use crate::format::context::Context;
 use crate::syntax::{
@@ -14,6 +14,7 @@ pub struct OneCasePerLine<'a> {
 
 impl<'a> FormatRule<'a> for OneCasePerLine<'a> {
     const NAME: &'static str = "OneCasePerLine";
+    const PROMISE: Promise = Promise::CopiedWords(&[","]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

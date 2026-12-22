@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::with_children;
 use crate::syntax::{
@@ -13,6 +13,7 @@ pub struct NoParensAroundConditions<'a> {
 
 impl<'a> FormatRule<'a> for NoParensAroundConditions<'a> {
     const NAME: &'static str = "NoParensAroundConditions";
+    const PROMISE: Promise = Promise::SameWordsBut(&["(", ")"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

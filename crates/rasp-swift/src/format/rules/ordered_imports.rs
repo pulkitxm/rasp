@@ -1,6 +1,6 @@
 use rustc_hash::FxHashMap;
 
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{has_any_comments, joined};
 use crate::syntax::{
@@ -18,6 +18,7 @@ pub struct OrderedImports<'a> {
 
 impl<'a> FormatRule<'a> for OrderedImports<'a> {
     const NAME: &'static str = "OrderedImports";
+    const PROMISE: Promise = Promise::MovedImports;
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

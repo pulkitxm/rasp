@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{with_layout, without_leading_spaces};
 use crate::operators::{PrecedenceGroup, infix_precedence_group};
@@ -13,6 +13,7 @@ pub struct NoAssignmentInExpressions<'a> {
 
 impl<'a> FormatRule<'a> for NoAssignmentInExpressions<'a> {
     const NAME: &'static str = "NoAssignmentInExpressions";
+    const PROMISE: Promise = Promise::SameWordsBut(&["return"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

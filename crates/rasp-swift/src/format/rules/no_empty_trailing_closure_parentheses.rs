@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{has_any_comments, with_children};
 use crate::syntax::{
@@ -12,6 +12,7 @@ pub struct NoEmptyTrailingClosureParentheses<'a> {
 
 impl<'a> FormatRule<'a> for NoEmptyTrailingClosureParentheses<'a> {
     const NAME: &'static str = "NoEmptyTrailingClosureParentheses";
+    const PROMISE: Promise = Promise::SameWordsBut(&["(", ")"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

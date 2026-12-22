@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::contains_spaces;
 use crate::syntax::{
@@ -14,6 +14,8 @@ pub struct UseWhereClausesInForLoops<'a> {
 
 impl<'a> FormatRule<'a> for UseWhereClausesInForLoops<'a> {
     const NAME: &'static str = "UseWhereClausesInForLoops";
+    const PROMISE: Promise =
+        Promise::SameWordsBut(&["if", "guard", "else", "where", "{", "}", "continue"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

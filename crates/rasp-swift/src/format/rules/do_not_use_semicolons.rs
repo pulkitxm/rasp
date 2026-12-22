@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{
     contains_newlines, has_line_comment, with_layout, without_leading_spaces,
@@ -14,6 +14,7 @@ pub struct DoNotUseSemicolons<'a> {
 
 impl<'a> FormatRule<'a> for DoNotUseSemicolons<'a> {
     const NAME: &'static str = "DoNotUseSemicolons";
+    const PROMISE: Promise = Promise::SameWordsBut(&[";"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }

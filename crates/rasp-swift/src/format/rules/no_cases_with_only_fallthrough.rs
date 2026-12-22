@@ -1,4 +1,4 @@
-use super::FormatRule;
+use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::{
     all_following_trivia, all_preceding_trivia, is_newlines_piece, without_last_line,
@@ -15,6 +15,7 @@ pub struct NoCasesWithOnlyFallthrough<'a> {
 
 impl<'a> FormatRule<'a> for NoCasesWithOnlyFallthrough<'a> {
     const NAME: &'static str = "NoCasesWithOnlyFallthrough";
+    const PROMISE: Promise = Promise::SameWordsBut(&["case", ",", ":", "fallthrough"]);
 
     fn new(context: &'a Context<'a>) -> Self {
         Self { context }
