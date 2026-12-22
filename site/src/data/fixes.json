@@ -1,6 +1,11 @@
 {
   "fixes": [
     {
+      "prs": [310],
+      "before": "rasp lint ran checkstyle or PMD over a large Java repo one 256-file batch at a time",
+      "after": "the batches run side by side within the tool memory budget, with the same findings: apache/dubbo takes 100 s instead of 117 s and dbeaver/dbeaver 210 s instead of 282 s on a 4 vCPU runner"
+    },
+    {
       "prs": [295],
       "before": "rasp lint ran actionlint once over all workflows, and actionlint reports a broken local action at only one of the workflows that use it, a different one from run to run",
       "after": "each workflow is linted on its own, so the report names every workflow that uses the action and is the same on every run"
