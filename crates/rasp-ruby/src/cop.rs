@@ -337,6 +337,19 @@ impl<'a> Cx<'a> {
         true
     }
 
+    pub fn correct(&self, fix: impl FnOnce(&mut Corrector<'a>)) {
+        if self.aborted.get() {
+            return;
+        }
+        let mut corrector = Corrector::new(self.file.src);
+        fix(&mut corrector);
+        if corrector.error().is_some()
+            || (self.correcting && self.corrector.borrow_mut().merge(&corrector).is_err())
+        {
+            self.abort();
+        }
+    }
+
     #[must_use]
     pub fn is_enabled_at(&self, range: Range<'a>) -> bool {
         self.options.ignore_disable_comments
