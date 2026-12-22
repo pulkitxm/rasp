@@ -7,6 +7,11 @@ Licensed under the BSD 3-Clause License, see LICENSE-BSD-3-CLAUSE and NOTICE.
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use crate::limit;
+
+const MAX_WORK: usize = 5_000_000;
+const MAX_CONTEXTS: usize = 2_000_000;
+
 pub(super) const EMPTY: u32 = 0;
 pub(super) const NONE: u32 = u32::MAX;
 pub(super) const EMPTY_STATE: u32 = u32::MAX;
@@ -29,6 +34,7 @@ pub(super) struct Contexts {
     all: Vec<Context>,
     known: HashMap<Context, u32>,
     merged: HashMap<(u32, u32, bool), u32>,
+    work: usize,
 }
 
 impl Default for Contexts {
@@ -37,6 +43,7 @@ impl Default for Contexts {
             all: vec![Context::Empty],
             known: HashMap::from([(Context::Empty, EMPTY)]),
             merged: HashMap::new(),
+            work: 0,
         }
     }
 }
@@ -55,6 +62,19 @@ impl Contexts {
     fn get(&self, id: u32) -> &Context {
         let index = usize::try_from(id).unwrap_or(usize::MAX);
         self.all.get(index).unwrap_or(&Context::Empty)
+    }
+
+    pub(super) fn begin(&mut self) {
+        self.work = 0;
+    }
+
+    pub(super) fn spend(&mut self) -> bool {
+        self.work += 1;
+        self.is_spent() || limit::step()
+    }
+
+    pub(super) fn is_spent(&self) -> bool {
+        self.work > MAX_WORK || self.all.len() > MAX_CONTEXTS
     }
 
     pub(super) fn len(&self) -> usize {
@@ -101,6 +121,9 @@ impl Contexts {
         }
         if let Some(found) = self.merged.get(&(left, right, wildcard)) {
             return *found;
+        }
+        if self.spend() {
+            return left;
         }
         let merged = self.merge_new(left, right, wildcard);
         self.merged.insert((left, right, wildcard), merged);

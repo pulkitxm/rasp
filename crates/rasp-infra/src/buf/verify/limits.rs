@@ -13,6 +13,7 @@ use super::super::option::Place;
 use super::super::unit::{Edition, MemberKind};
 use super::Verifier;
 use super::ranges::{Numbers, Tags, is_set, tags};
+use crate::limit;
 use crate::proto::tree::Type as TypeExpr;
 use crate::proto::{Keyword, Span};
 
@@ -81,6 +82,9 @@ impl<'v> Verifier<'v, '_> {
             self.message_set(at);
         }
         for at in 0..unit.members.len() {
+            if limit::step() {
+                return;
+            }
             self.member_options(at);
         }
         let Some(Some(own)) = self.evaluated.get(self.at) else {

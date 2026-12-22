@@ -30,7 +30,7 @@ mod types;
 mod unescape;
 mod value;
 
-pub(super) use compile::{Compiled, Engine, Meter};
+pub(super) use compile::{Compiled, Engine, Meter, Refusal};
 pub(super) use format::{general, general_single, lossy, raw};
 pub(super) use scope::Provider;
 pub(super) use time::again;

@@ -15,9 +15,12 @@ use super::scope::{Meaning, Provider};
 use super::types::{Kind, Type};
 use super::value::{Answer, Object, Trouble, Value, fault};
 use crate::buf::pattern;
+use crate::limit;
 
-const BUDGET: usize = 20_000_000;
-const MAX_PATTERNS: usize = 1_000;
+const BUDGET: usize = 5_000_000;
+const MAX_PATTERNS: usize = 16;
+const PATTERN_COST: usize = 20_000;
+const ITEM_COST: usize = 4;
 
 type Pattern = Result<Option<regex::bytes::Regex>, String>;
 
@@ -38,14 +41,18 @@ impl Default for Meter {
 
 impl Meter {
     fn charge(&self, cost: usize) -> Answer<()> {
-        let left = self.left.get().checked_sub(cost).ok_or(Trouble::Unsure)?;
+        let left = self.left.get().saturating_sub(cost);
         self.left.set(left);
-        Ok(())
+        if left == 0 || limit::step() {
+            Err(Trouble::Unsure)
+        } else {
+            Ok(())
+        }
     }
 
     fn pattern(&self, text: &Rc<str>) -> Rc<Pattern> {
         let mut patterns = self.patterns.borrow_mut();
-        if patterns.len() > MAX_PATTERNS {
+        if patterns.len() >= MAX_PATTERNS {
             patterns.clear();
         }
         let make = || Rc::new(pattern::check(text).map(|()| pattern::compile(text)));
@@ -53,7 +60,10 @@ impl Meter {
     }
 
     pub(super) fn matches(&self, text: &str, pattern: &Rc<str>) -> Answer {
-        self.charge(text.len())?;
+        self.charge(1 + text.len() + pattern.len())?;
+        if !self.patterns.borrow().contains_key(pattern) {
+            self.charge(PATTERN_COST)?;
+        }
         match &*self.pattern(pattern) {
             Ok(Some(regex)) if text.is_ascii() || !pattern.contains(r"\B") => {
                 Ok(Value::Bool(regex.is_match(text.as_bytes())))
@@ -113,26 +123,46 @@ fn index(container: &Value, item: &Value) -> Answer {
     }
 }
 
-fn product(args: &[Value]) -> usize {
-    let mut sizes = args.iter().map(Value::size);
+fn product(args: &[Value], most: usize) -> usize {
+    let mut sizes = args.iter().map(|value| value.size(most));
     let first = sizes.next().unwrap_or_default();
-    let rest: usize = sizes.sum();
-    first.saturating_mul(rest).saturating_add(first + rest)
+    let rest = sizes.fold(0, usize::saturating_add);
+    first
+        .saturating_mul(rest)
+        .saturating_add(first)
+        .saturating_add(rest)
 }
 
-fn cost(name: &str, args: &[Value]) -> usize {
-    match name {
-        "_+_" => match args {
-            [Value::List(left), Value::List(right)] => left.len() + right.len(),
-            _ => args.iter().map(Value::size).sum(),
-        },
-        "replace" | "join" | "contains" | "indexOf" | "lastIndexOf" => product(args),
-        "unique" => {
-            let size = args.first().map_or(0, Value::size);
+fn is_keyed(value: &Value) -> bool {
+    match value {
+        Value::Map(_) | Value::Message(_) => true,
+        Value::List(items) => items
+            .iter()
+            .any(|item| matches!(item, Value::Map(_) | Value::Message(_) | Value::List(_))),
+        _ => false,
+    }
+}
+
+fn cost(name: &str, args: &[Value], most: usize) -> usize {
+    let whole = || args.iter().map(|value| value.size(most));
+    let whole = || whole().fold(0, usize::saturating_add);
+    let own = || args.iter().map(Value::own_size).sum();
+    match (name, args) {
+        ("_+_", [Value::List(left), Value::List(right)]) => {
+            ITEM_COST * (1 + left.len() + right.len())
+        }
+        ("_[_]" | "getField", [Value::Map(entries), key]) => {
+            entries.len().saturating_mul(key.own_size())
+        }
+        ("replace" | "join" | "contains" | "indexOf" | "lastIndexOf", _) => product(args, most),
+        ("unique", [list]) => {
+            let size = list.size(most);
             size.saturating_mul(size)
         }
-        "@in" | "_==_" | "_!=_" | "format" | "split" | "size" => args.iter().map(Value::size).sum(),
-        _ => 1,
+        ("@in" | "_==_" | "_!=_", _) if args.iter().any(is_keyed) => product(args, most),
+        ("format" | "split", _) => whole().saturating_mul(4 * ITEM_COST),
+        ("@in" | "_==_" | "_!=_", _) => whole(),
+        _ => own(),
     }
 }
 
@@ -191,7 +221,11 @@ impl Evaluator<'_> {
             Some(Meaning::Local) => {
                 let mut locals = self.locals.iter().rev();
                 let found = locals.find(|(found, _)| **found == *name);
-                found.map_or(Err(Trouble::Unsure), |(_, value)| value.clone())
+                let found = found.map_or(Err(Trouble::Unsure), |(_, value)| value.clone());
+                if let Err(Trouble::Fault(message)) = &found {
+                    self.meter.charge(message.len())?;
+                }
+                found
             }
             Some(Meaning::Variable(name)) => {
                 let mut variables = self.variables.iter();
@@ -208,8 +242,14 @@ impl Evaluator<'_> {
 
     fn fold(&mut self, fold: &Fold) -> Answer {
         let items: Vec<Value> = match self.run(&fold.range)? {
-            Value::List(items) => items.to_vec(),
-            Value::Map(entries) => entries.iter().map(|(key, _)| key.clone()).collect(),
+            Value::List(items) => {
+                self.meter.charge(ITEM_COST.saturating_mul(items.len()))?;
+                items.to_vec()
+            }
+            Value::Map(entries) => {
+                self.meter.charge(ITEM_COST.saturating_mul(entries.len()))?;
+                entries.iter().map(|(key, _)| key.clone()).collect()
+            }
             value => {
                 let name = value.go_name().ok_or(Trouble::Unsure)?;
                 return fault(format!("got '{name}', expected iterable type"));
@@ -271,7 +311,8 @@ impl Evaluator<'_> {
         for arg in target.filter(|_| !spaced).into_iter().chain(args) {
             values.push(self.run(arg)?);
         }
-        self.meter.charge(cost(name, &values))?;
+        let most = self.meter.left.get();
+        self.meter.charge(cost(name, &values, most))?;
         match (name, values.as_slice()) {
             ("quote", _) if spaced => functions::call("strings.quote", &values),
             _ if spaced => Err(Trouble::Unsure),
@@ -362,7 +403,8 @@ impl Evaluator<'_> {
                 let mut values: Vec<(Value, Value)> = Vec::with_capacity(entries.len());
                 for entry in entries {
                     let (key, value) = (self.run(&entry.key)?, self.run(&entry.value)?);
-                    self.meter.charge(values.len())?;
+                    let size = key.own_size().saturating_mul(1 + values.len());
+                    self.meter.charge(size)?;
                     match values.iter_mut().find(|(found, _)| found.equals(&key)) {
                         Some(found) => found.1 = value,
                         None => values.push((key, value)),

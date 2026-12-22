@@ -45,6 +45,9 @@ impl Closure<'_> {
     pub(super) fn visit(&mut self, config: Config, collect: bool, depth: i32) {
         let mut stack = vec![config];
         while let Some(current) = stack.pop() {
+            if self.contexts.spend() {
+                return;
+            }
             let Some(state) = self.atn.state(current.state) else {
                 continue;
             };

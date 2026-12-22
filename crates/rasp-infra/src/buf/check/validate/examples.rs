@@ -19,7 +19,7 @@ use super::{
     ALWAYS, FIELD_OPTION, IF_ZERO, MAP_RULES, PREDEFINED_OPTION, REPEATED_RULES, extension,
 };
 use crate::buf::cel::{
-    Compiled, Engine, Kind, Meter, Object, Provider, Trouble, Type, Value, again, general,
+    Compiled, Engine, Kind, Meter, Object, Provider, Refusal, Trouble, Type, Value, again, general,
     general_single, lossy, raw,
 };
 use crate::buf::eval::{Evaluated, Item, Message};
@@ -264,7 +264,10 @@ impl<'p, 'a> Bench<'_, 'p, 'a> {
         let compiled = self
             .engine
             .compile(text, view.provider(), variables)
-            .map_err(|_| Stop::Silent)?;
+            .map_err(|refusal| match refusal {
+                Refusal::Issues(_) => Stop::Silent,
+                Refusal::Unsure => Stop::Unsure,
+            })?;
         let is = |kind| compiled.ty.accepts(&Type::simple(kind));
         if is(Kind::Bool) || is(Kind::String) {
             Ok(compiled)

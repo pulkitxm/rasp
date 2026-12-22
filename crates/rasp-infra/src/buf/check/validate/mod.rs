@@ -29,6 +29,7 @@ use crate::buf::names::{last_name, quote};
 use crate::buf::option::Place;
 use crate::buf::suppress::{has_mark, is_ignored};
 use crate::buf::unit::{MemberKind, Type as UnitType};
+use crate::limit;
 
 use examples::{Goal, Spot, Stop};
 use expressions::{Cel, Expressions};
@@ -486,6 +487,9 @@ impl<'p, 'a> Checker<'p, 'a> {
             _ => (2, 0, 0),
         });
         for (place, options) in values {
+            if limit::look() {
+                break;
+            }
             let (route, tag) = match place {
                 Place::Type(at) => (file.locations.types.get(*at), 7),
                 Place::Member(at) => (file.locations.members.get(*at), 8),

@@ -129,6 +129,9 @@ impl<'a, I: Input> Recognizer<'a, I> {
         self.state = state;
         let depth = self.depths.entry(rule).or_default();
         *depth += 1;
+        if self.predictor.is_spent() {
+            return Err(Stop::Attempts);
+        }
         if *depth > MAX_DEPTH {
             Err(Stop::Recursion)
         } else {

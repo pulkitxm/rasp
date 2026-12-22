@@ -27,6 +27,7 @@ pub use text::string_value;
 pub use token::{Cursor, Span, TokenId, TokenKind, Tokens};
 
 use crate::Error;
+use crate::limit;
 use guard::{compare, find_unsafe};
 use tree::{Decl, DefKind, Diagnostic, File};
 
@@ -48,6 +49,9 @@ fn settle(file: &File<'_>) -> Result<String, Diagnostic> {
         return Ok(current);
     }
     for _ in 0..MAX_PASSES {
+        if limit::look() {
+            break;
+        }
         let printed = parse(&current).map_err(|_| unsettled())?;
         compare(file, &printed)?;
         let next = printer::print(&printed);

@@ -11,6 +11,7 @@ use super::noun::{Noun, Place};
 use super::token::{Cursor, Span, TokenId, TokenKind, Tokens};
 use super::tree::{Diagnostic, File};
 use crate::Error;
+use crate::limit;
 
 const MAX_DEPTH: usize = 100;
 
@@ -33,7 +34,7 @@ pub fn parse(text: &str) -> Result<File<'_>, Error> {
     };
     let mut cursor = parser.tokens.cursor();
     let mut decls = Vec::new();
-    while !cursor.is_done() {
+    while !cursor.is_done() && !limit::step() {
         decls.extend(parser.decl(&mut cursor, Noun::TopLevel));
     }
     let too_deep = parser.too_deep.or_else(|| find_too_deep(&parser.tokens));

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use super::lines::Lines;
 use super::names::{append, scope_of};
+use crate::limit;
 use crate::proto::tree::{
     Decl, Def, DefKind, Expr, File, GenericType, Import, Package, Path, Syntax, Type as TypeExpr,
 };
@@ -393,6 +394,9 @@ impl<'a> Unit<'a> {
     }
 
     fn walk(&mut self, decl: &'a Decl, parent: Parent, depth: usize) {
+        if limit::step() {
+            return;
+        }
         match decl {
             Decl::Import(import) => self.import(import),
             Decl::Body(body) => {

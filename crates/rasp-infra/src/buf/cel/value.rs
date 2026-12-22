@@ -162,20 +162,55 @@ impl Value {
         })
     }
 
-    pub(super) fn size(&self) -> usize {
+    fn weigh(&self, total: &mut usize, most: usize) {
+        *total = total.saturating_add(match self {
+            Self::Text(text) => 1 + text.len(),
+            Self::Bytes(bytes) => 1 + bytes.len(),
+            _ => 1,
+        });
+        if *total > most {
+            return;
+        }
         match self {
-            Self::Text(text) => text.len(),
-            Self::Bytes(bytes) => bytes.len(),
-            Self::List(items) => items.iter().map(|item| 1 + item.size()).sum(),
-            Self::Map(entries) => entries
-                .iter()
-                .map(|(key, value)| 2 + key.size() + value.size())
-                .sum(),
-            Self::Message(object) => object
-                .fields
-                .iter()
-                .map(|(_, value)| 1 + value.size())
-                .sum(),
+            Self::List(items) => {
+                for item in items.iter() {
+                    item.weigh(total, most);
+                    if *total > most {
+                        return;
+                    }
+                }
+            }
+            Self::Map(entries) => {
+                for (key, value) in entries.iter() {
+                    key.weigh(total, most);
+                    value.weigh(total, most);
+                    if *total > most {
+                        return;
+                    }
+                }
+            }
+            Self::Message(object) => {
+                for (_, value) in &object.fields {
+                    value.weigh(total, most);
+                    if *total > most {
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn size(&self, most: usize) -> usize {
+        let mut total = 0;
+        self.weigh(&mut total, most);
+        total
+    }
+
+    pub(super) fn own_size(&self) -> usize {
+        match self {
+            Self::Text(text) => 1 + text.len(),
+            Self::Bytes(bytes) => 1 + bytes.len(),
             _ => 1,
         }
     }

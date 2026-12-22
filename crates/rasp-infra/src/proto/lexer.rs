@@ -7,6 +7,7 @@ use super::number::{Number, Problem};
 use super::text::{Escape, scan_escape};
 use super::token::{Span, TokenId, TokenKind, Tokens};
 use super::tree::Diagnostic;
+use crate::limit;
 
 struct Lexer<'a> {
     text: &'a str,
@@ -35,6 +36,9 @@ pub(super) fn lex(text: &str) -> Lexed<'_> {
         lexer.push(3, TokenKind::Unrecognized, None);
     }
     while let Some(c) = lexer.peek() {
+        if limit::step() {
+            break;
+        }
         lexer.token(c);
     }
     lexer.flush_bad();

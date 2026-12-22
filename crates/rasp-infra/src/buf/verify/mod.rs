@@ -22,6 +22,7 @@ use super::features::Features;
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind};
 use super::names::last_name;
 use super::unit::{Type, Unit};
+use crate::limit;
 use crate::proto::{Span, Tokens};
 
 const REQUIRED: &[&str] = &[
@@ -169,6 +170,9 @@ impl<'v, 'a> Verifier<'v, 'a> {
     fn duplicates(&mut self) {
         let program = self.program;
         for name in &program.repeated {
+            if limit::step() {
+                return;
+            }
             let mut symbols: Vec<Symbol> = program
                 .symbol(name)
                 .filter(|symbol| symbol.unit == self.at || self.linked.sees(symbol.unit))

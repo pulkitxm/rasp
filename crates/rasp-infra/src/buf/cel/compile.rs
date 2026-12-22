@@ -18,6 +18,7 @@ use super::types::Type;
 use super::value::{Answer, Trouble, Value};
 
 pub(in super::super) use super::evaluate::Meter;
+use crate::limit::{self, Shared};
 
 const STACK: usize = 64 << 20;
 const DEEP: usize = 16;
@@ -180,15 +181,29 @@ fn is_deep(text: &str) -> bool {
     text.len() > LONG || text.chars().filter(nested).count() > DEEP
 }
 
+#[derive(Debug)]
+pub(in super::super) enum Refusal {
+    Issues(Vec<String>),
+    Unsure,
+}
+
 impl Engine {
     pub(in super::super) fn compile(
         &mut self,
         text: &str,
         provider: &dyn Provider,
         variables: &Variables<'_>,
-    ) -> Result<Compiled, Vec<String>> {
+    ) -> Result<Compiled, Refusal> {
+        if limit::look() {
+            return Err(Refusal::Unsure);
+        }
         self.predictor.trim();
-        let parsed = parse(text, &mut self.predictor)?;
+        let parsed = parse(text, &mut self.predictor);
+        if self.predictor.is_spent() {
+            self.predictor = Predictor::default();
+            return Err(Refusal::Unsure);
+        }
+        let parsed = parsed.map_err(Refusal::Issues)?;
         let scope = Scope {
             library: &self.library,
             provider,
@@ -198,6 +213,9 @@ impl Engine {
         };
         let mut checker = TypeChecker::new(scope, &parsed.places);
         let ty = checker.run(&parsed.expr);
+        if checker.is_cut() || limit::look() {
+            return Err(Refusal::Unsure);
+        }
         let (mut issues, facts) = (checker.issues, checker.facts);
         if issues.is_empty() {
             Literals {
@@ -214,7 +232,7 @@ impl Engine {
                 ty,
             })
         } else {
-            Err(issues.sorted())
+            Err(Refusal::Issues(issues.sorted()))
         }
     }
 
@@ -223,13 +241,20 @@ impl Engine {
         text: &str,
         work: impl FnOnce(&mut Self) -> T + Send,
     ) -> Option<T> {
+        if limit::look() {
+            return None;
+        }
         if !is_deep(text) {
             return Some(work(self));
         }
+        let shared = Shared::here();
         std::thread::scope(|scope| {
             let builder = std::thread::Builder::new().stack_size(STACK);
-            let thread = builder.spawn_scoped(scope, || work(&mut Self::default()));
-            thread.ok()?.join().ok()
+            let work = || shared.run(|| work(&mut Self::default()));
+            let thread = builder.spawn_scoped(scope, work);
+            let (output, shared) = thread.ok()?.join().ok()?;
+            shared.resume();
+            Some(output)
         })
     }
 }

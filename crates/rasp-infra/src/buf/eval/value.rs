@@ -7,6 +7,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 use super::{Evaluator, Goal, Item, Mark, Message, Slot, container};
 use crate::buf::link::{Found, Symbol, SymbolKind, after_slash};
 use crate::buf::unit::{canonical, integer_of};
+use crate::limit;
 use crate::proto::tree::{Expr, FieldExpr, Path};
 use crate::proto::{Keyword, Number, Span, TokenKind, string_value};
 
@@ -51,7 +52,7 @@ impl Evaluator<'_, '_> {
         items: &mut Vec<(Item, Span)>,
         depth: usize,
     ) -> bool {
-        if depth > MAX_DEPTH || goal.ty == Found::Unknown {
+        if depth > MAX_DEPTH || goal.ty == Found::Unknown || limit::step() {
             return false;
         }
         match value {

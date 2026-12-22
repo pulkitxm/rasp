@@ -12,6 +12,7 @@ use super::super::option::{OptionUse, Place};
 use super::super::path::clean;
 use super::super::unit::{Edition, MemberKind, generic_map, integer_of, string_of};
 use super::Verifier;
+use crate::limit;
 use crate::proto::tree::{Expr, Type as TypeExpr};
 use crate::proto::{Keyword, Span, TokenKind};
 
@@ -123,6 +124,9 @@ impl Verifier<'_, '_> {
             if ty.map_field.is_some() {
                 continue;
             }
+            if limit::step() {
+                return;
+            }
             if ty.is_enum {
                 self.enumeration(at);
             } else {
@@ -136,6 +140,9 @@ impl Verifier<'_, '_> {
             }
         }
         for (at, _) in unit.members.iter().enumerate() {
+            if limit::step() {
+                return;
+            }
             self.member(at);
         }
         for (extend, found) in unit.extends.iter().zip(&self.linked.extended) {

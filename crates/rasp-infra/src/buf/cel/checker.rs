@@ -26,6 +26,7 @@ pub(super) struct TypeChecker<'c, 'e> {
     pub(super) facts: Facts,
     mapping: Mapping,
     variables: usize,
+    is_cut: bool,
 }
 
 fn simple(kind: Kind) -> Type {
@@ -101,6 +102,7 @@ impl<'c, 'e> TypeChecker<'c, 'e> {
             facts: Facts::default(),
             mapping: Mapping::default(),
             variables: 0,
+            is_cut: false,
         }
     }
 
@@ -108,8 +110,15 @@ impl<'c, 'e> TypeChecker<'c, 'e> {
         let ty = self.check(expr);
         for ty in self.facts.types.values_mut() {
             *ty = self.mapping.substitute(ty, true);
+            self.is_cut |= ty.is_cut();
         }
-        self.mapping.substitute(&ty, true)
+        let ty = self.mapping.substitute(&ty, true);
+        self.is_cut |= ty.is_cut() || self.mapping.is_spent();
+        ty
+    }
+
+    pub(super) fn is_cut(&self) -> bool {
+        self.is_cut
     }
 
     fn fail(&mut self, id: Id, message: String) {
@@ -126,6 +135,7 @@ impl<'c, 'e> TypeChecker<'c, 'e> {
     }
 
     fn undeclared(&mut self, id: Id, name: &str) {
+        self.mapping.spend(name.len().saturating_mul(100));
         let suggestion = self.scope.catalog.suggestion(name);
         self.fail(id, format!("undeclared reference to '{name}'{suggestion}"));
     }
@@ -144,6 +154,10 @@ impl<'c, 'e> TypeChecker<'c, 'e> {
     }
 
     fn check(&mut self, expr: &Expr) -> Type {
+        if self.is_cut || self.mapping.spend(1) {
+            self.is_cut = true;
+            return Type::cut();
+        }
         let ty = match &expr.node {
             Node::Unknown => simple(Kind::Error),
             Node::Constant(constant) => literal(constant),
@@ -181,6 +195,7 @@ impl<'c, 'e> TypeChecker<'c, 'e> {
             Node::Struct { name, fields } => self.message(expr.id, name, fields),
             Node::Fold(fold) => self.fold(fold),
         };
+        self.is_cut |= ty.is_cut();
         self.facts.types.insert(expr.id, ty.clone());
         ty
     }

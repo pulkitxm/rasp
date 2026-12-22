@@ -24,6 +24,7 @@ use super::path::any_contains;
 use super::rules::Selection;
 use super::suppress::is_ignored;
 use super::unit::Unit;
+use crate::limit;
 
 pub(super) struct Analysis<'p, 'a> {
     pub(super) at: usize,
@@ -45,6 +46,7 @@ pub(super) struct Checker<'p, 'a> {
     pub(super) program: &'p Program<'a>,
     pub(super) files: Vec<Analysis<'p, 'a>>,
     pub(super) lint: &'p Lint,
+    externals: &'p [&'p str],
     rules: &'p Selection,
     links: &'p [Option<Linked<'a>>],
     engine: Option<Engine>,
@@ -68,10 +70,12 @@ impl<'p, 'a> Checker<'p, 'a> {
         local: &[usize],
         lint: &'p Lint,
         rules: &'p Selection,
+        externals: &'p [&'p str],
     ) -> Self {
         let files = local
             .iter()
             .filter_map(|at| {
+                limit::at(externals.get(*at).map_or("", |path| path));
                 let unit = program.units.get(*at)?;
                 let linked = links.get(*at)?.as_ref()?;
                 Some(Analysis {
@@ -87,6 +91,7 @@ impl<'p, 'a> Checker<'p, 'a> {
             program,
             files,
             lint,
+            externals,
             rules,
             links,
             engine: None,
@@ -118,7 +123,7 @@ impl<'p, 'a> Checker<'p, 'a> {
         at: Option<&[i32]>,
         text: String,
     ) {
-        if self.is_ignored_path(file.unit.path, rule) {
+        if limit::step() || self.is_ignored_path(file.unit.path, rule) {
             return;
         }
         let found = at.and_then(|route| Some((route, file.locations.get(route)?)));
@@ -156,6 +161,10 @@ impl<'p, 'a> Checker<'p, 'a> {
     pub(super) fn run(mut self, evaluated: &'p [Option<Evaluated>]) -> Outcome {
         let files = std::mem::take(&mut self.files);
         for file in &files {
+            limit::at(self.externals.get(file.at).map_or("", |path| path));
+            if limit::look() {
+                break;
+            }
             self.names(file);
             self.comments(file);
             self.methods(file);

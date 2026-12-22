@@ -7,6 +7,7 @@ use super::super::tree::{
 use super::def::DefParser;
 use super::list::{List, Rules};
 use super::{Parser, starts_expr, starts_path};
+use crate::limit;
 
 struct Options;
 
@@ -197,7 +198,7 @@ impl Parser<'_> {
         let mut decls = Vec::new();
         if self.enter(braces) {
             let mut cursor = self.tokens.children(braces);
-            while !cursor.is_done() {
+            while !cursor.is_done() && !limit::step() {
                 decls.extend(self.decl(&mut cursor, within));
             }
         }

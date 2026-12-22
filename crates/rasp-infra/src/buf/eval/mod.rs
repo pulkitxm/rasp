@@ -14,6 +14,7 @@ pub(super) use facts::{Aim, Facts, Life};
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind};
 use super::option::{OptionUse, Place};
 use super::unit::{Edition, Unit};
+use crate::limit;
 use crate::proto::tree::{Expr, PathComponent};
 use crate::proto::{Span, Tokens};
 
@@ -167,6 +168,9 @@ impl<'v, 'a> Evaluator<'v, 'a> {
         let count = linked.options.stop.unwrap_or(linked.options.list.len());
         self.aborted = linked.options.stop.is_some();
         for option in linked.options.list.iter().take(count) {
+            if limit::step() {
+                return;
+            }
             let Some(root) = self.root(option.place) else {
                 continue;
             };
