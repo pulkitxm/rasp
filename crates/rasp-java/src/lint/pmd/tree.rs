@@ -342,6 +342,12 @@ pub fn name_span(file: &File<'_>, id: Id) -> Span {
     name.map_or_else(|| span(file, id), |token| (token.start, token.end))
 }
 
+pub fn declared_span(file: &File<'_>, id: Id) -> Span {
+    let (start, end) = name_span(file, id);
+    let ty = variable(file, id).and_then(|variable| variable.ty);
+    (start, ty.map_or(end, |ty| file.ast[ty].end).max(end))
+}
+
 fn class_name(file: &File<'_>, id: Id, class: &Class<'_>) -> Option<Token> {
     let node = &file.ast[id];
     if class.kind == ClassKind::Implicit {
@@ -421,18 +427,6 @@ fn variable_name(file: &File<'_>, id: Id, variable: &Variable<'_>) -> Option<Tok
         }
     }
     None
-}
-
-pub fn declared_span(file: &File<'_>, id: Id) -> Span {
-    let (start, mut end) = name_span(file, id);
-    for token in file.tokens(end, file.ast[id].end) {
-        match token.kind {
-            TokenKind::LeftBracket => {}
-            TokenKind::RightBracket => end = token.end,
-            _ => break,
-        }
-    }
-    (start, end)
 }
 
 pub fn is_super(file: &File<'_>, id: Id) -> bool {

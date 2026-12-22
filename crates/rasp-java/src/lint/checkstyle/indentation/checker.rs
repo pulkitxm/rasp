@@ -161,12 +161,15 @@ impl<'a, 's> Checker<'a, 's> {
         _ = module;
         let types: Vec<Id> = types.clone();
         self.members(&types, &Levels::one(0));
+        self.tasks.reverse();
         while let Some(task) = self.tasks.pop() {
+            let before = self.tasks.len();
             match task {
                 Task::Statement(id, levels) => self.statement(id, &levels),
                 Task::Member(id, levels) => self.member(id, &levels),
                 Task::Nested(id, parent) => self.nested_node(id, &parent),
             }
+            self.tasks[before..].reverse();
         }
         self.one_per_line();
     }
@@ -272,6 +275,13 @@ impl<'a, 's> Checker<'a, 's> {
             line += 1;
             let begin = u32::try_from(self.file.line_start(line)).unwrap_or(u32::MAX);
             let index = self.file.token_index(begin);
+            if let Some(quotes) = self.quotes(index, begin)
+                && quotes.start < end
+            {
+                line = self.line(quotes.start);
+                all.push(quotes);
+                continue;
+            }
             if let Some(token) = self.file.lexed.tokens.get(index)
                 && token.start < end
             {
@@ -280,6 +290,15 @@ impl<'a, 's> Checker<'a, 's> {
             }
         }
         all
+    }
+
+    fn quotes(&self, index: usize, begin: u32) -> Option<Token> {
+        let token = self.file.lexed.tokens.get(index.checked_sub(1)?)?;
+        let is_open = token.kind == TokenKind::TextBlock && token.end > begin;
+        is_open.then_some(Token {
+            start: token.end - 3,
+            ..*token
+        })
     }
 
     pub fn wrapped(&mut self, start: u32, end: u32, skip: &[(u32, u32)], step: i32) {

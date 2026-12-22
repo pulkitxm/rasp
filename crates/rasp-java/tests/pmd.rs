@@ -3,7 +3,7 @@ use std::path::Path;
 
 use rasp_java::lint::pmd;
 
-const DONE: [&str; 120] = [
+const DONE: [&str; 122] = [
     "AbstractClassWithoutAnyMethod",
     "AssignmentInOperand",
     "AssignmentToNonFinalStatic",
@@ -61,6 +61,7 @@ const DONE: [&str; 120] = [
     "InstantiableUtilityClass",
     "InstantiationToGetClass",
     "JumbledIncrementer",
+    "LambdaCanBeMethodReference",
     "LiteralsFirstInComparisons",
     "LocalVariableNamingConventions",
     "LogicInversion",
@@ -103,6 +104,7 @@ const DONE: [&str; 120] = [
     "UnnecessaryAnnotationValueElement",
     "UnnecessaryConstructor",
     "UnnecessaryConversionTemporary",
+    "UnnecessaryFullyQualifiedName",
     "UnnecessaryImport",
     "UnnecessaryModifier",
     "UnnecessaryReturn",
@@ -157,9 +159,10 @@ fn findings_are_those_of_the_official_tool() {
             .iter()
             .map(|found| {
                 let ((line, column), (end_line, end_column)) = (found.start, found.end);
+                let message = found.message.replace('\n', "\\n").replace('\t', "\\t");
                 format!(
-                    "{line} {column} {end_line} {end_column} {} {} {}",
-                    found.rule, found.priority, found.message
+                    "{line} {column} {end_line} {end_column} {} {} {message}",
+                    found.rule, found.priority
                 )
             })
             .filter(is_done)

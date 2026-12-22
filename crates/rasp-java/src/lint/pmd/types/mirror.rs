@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::call::Call;
-use super::infer::{Attempt, Mismatch};
+use super::infer::{Attempt, Mismatch, Simulation};
 use super::model::{ClassId, Engine, MethodId, Sig, Ty, access, next};
 use super::ops::Conversion;
 use super::scope::Meaning;
@@ -36,6 +36,7 @@ pub struct Mirror {
     typing: Option<u32>,
     pub inferred: Option<Ty>,
     pub call: Option<Call>,
+    pub function: Option<Rc<Sig>>,
     parts: Option<Rc<[u32]>>,
     exact: Option<Option<Rc<Sig>>>,
 }
@@ -84,6 +85,7 @@ impl<'f, 's> Engine<'f, 's> {
             typing: None,
             inferred: None,
             call: None,
+            function: None,
             parts: None,
             exact: None,
         });
@@ -124,6 +126,7 @@ impl<'f, 's> Engine<'f, 's> {
     pub fn mirror_of(&mut self, node: Id, parent: Option<u32>, standalone: bool) -> u32 {
         let node = self.strip(node);
         let shape = match self.file.data(node) {
+            Data::Lambda { .. } if self.simulation_of(node).is_some() => Shape::Reference,
             Data::Lambda { .. } => return self.lambda_mirror(node, parent),
             Data::MemberReference { .. } => Shape::Reference,
             Data::Conditional { .. } => return self.conditional_mirror(node, parent, standalone),
@@ -431,33 +434,46 @@ impl<'f, 's> Engine<'f, 's> {
         nodes.iter().map(|node| self.type_of_node(*node)).collect()
     }
 
+    fn simulation_of(&self, node: Id) -> Option<&Simulation> {
+        let simulated = self.inference.simulated.as_ref();
+        simulated.filter(|simulated| simulated.lambda == node)
+    }
+
     pub fn set_inferred(&mut self, mirror: u32, ty: Option<Ty>) {
+        let is_observing = self.inference.simulated.is_some();
         let current = self.mirror_mut(mirror);
-        match current.shape {
-            Shape::Plain | Shape::Formal(_) => {}
-            Shape::Adapter { .. } => current.inferred = ty,
-            _ => {
-                current.inferred = ty;
-                let node = current.node;
-                match ty {
-                    Some(ty) => self.node_types.insert(node, ty),
-                    None => self.node_types.remove(&node),
-                };
-            }
+        if matches!(current.shape, Shape::Plain | Shape::Formal(_)) {
+            return;
         }
+        current.inferred = ty;
+        if is_observing || matches!(current.shape, Shape::Adapter { .. }) {
+            return;
+        }
+        let node = current.node;
+        match ty {
+            Some(ty) => self.node_types.insert(node, ty),
+            None => self.node_types.remove(&node),
+        };
     }
 
     pub fn set_call(&mut self, mirror: u32, call: Call) {
+        let is_observing = self.inference.simulated.is_some();
         let current = self.mirror_mut(mirror);
         current.call = Some(call.clone());
-        if !matches!(current.shape, Shape::Adapter { .. }) {
+        if !is_observing && !matches!(current.shape, Shape::Adapter { .. }) {
             let node = current.node;
             self.inference.calls.insert(node, call);
         }
     }
 
     pub fn set_function(&mut self, mirror: u32, function: Option<Rc<Sig>>) {
-        let node = self.mirror(mirror).node;
+        let is_observing = self.inference.simulated.is_some();
+        let current = self.mirror_mut(mirror);
+        current.function.clone_from(&function);
+        if is_observing {
+            return;
+        }
+        let node = current.node;
         match function {
             Some(function) => self.inference.functions.insert(node, function),
             None => self.inference.functions.remove(&node),
@@ -483,8 +499,7 @@ impl<'f, 's> Engine<'f, 's> {
 
     pub fn ground_tree(&mut self, mirror: u32) {
         if self.is_functional(mirror) {
-            let node = self.mirror(mirror).node;
-            if let Some(function) = self.inference.functions.get(&node).cloned() {
+            if let Some(function) = self.mirror(mirror).function.clone() {
                 let function = self.final_sig(&function);
                 self.set_function(mirror, Some(function));
             }
@@ -556,7 +571,9 @@ impl<'f, 's> Engine<'f, 's> {
             return Some(known);
         }
         let found = self.conditional_standalone(mirror, may_be_poly);
-        if let Some(ty) = found {
+        if let Some(ty) = found
+            && self.inference.simulated.is_none()
+        {
             self.node_types.insert(node, ty);
         }
         found
@@ -832,33 +849,44 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    fn reference_parts(&self, mirror: u32) -> Option<(Id, &'s str, bool)> {
+    fn reference_name(&self, mirror: u32) -> Option<(String, bool)> {
+        let node = self.mirror(mirror).node;
+        match self.file.data(node) {
+            Data::MemberReference { name, is_new, .. } => Some(((*name).to_owned(), *is_new)),
+            _ => self
+                .simulation_of(node)
+                .map(|simulated| (simulated.name.clone(), false)),
+        }
+    }
+
+    fn reference_left(&self, mirror: u32) -> Option<Id> {
         match self.file.data(self.mirror(mirror).node) {
-            Data::MemberReference {
-                expr, name, is_new, ..
-            } => Some((self.strip(*expr), name, *is_new)),
+            Data::MemberReference { expr, .. } => Some(self.strip(*expr)),
             _ => None,
         }
     }
 
     pub fn is_constructor_reference(&self, mirror: u32) -> bool {
-        self.reference_parts(mirror)
-            .is_some_and(|(_, _, is_new)| is_new)
+        self.reference_name(mirror)
+            .is_some_and(|(_, is_new)| is_new)
     }
 
     pub fn searched_type(&mut self, mirror: u32) -> Ty {
-        match self.reference_parts(mirror) {
-            Some((expr, ..)) => match self.named_type(expr) {
-                Some(ty) => ty,
-                None => self.typed(expr, 0),
-            },
-            None => Ty::UNKNOWN,
+        let Some(expr) = self.reference_left(mirror) else {
+            let simulated = self.simulation_of(self.mirror(mirror).node);
+            return simulated.map_or(Ty::UNKNOWN, |simulated| simulated.searched);
+        };
+        match self.named_type(expr) {
+            Some(ty) => ty,
+            None => self.typed(expr, 0),
         }
     }
 
     pub fn left_type(&mut self, mirror: u32) -> Option<Ty> {
-        let (expr, ..) = self.reference_parts(mirror)?;
-        self.named_type(expr)
+        match self.reference_left(mirror) {
+            Some(expr) => self.named_type(expr),
+            None => self.simulation_of(self.mirror(mirror).node)?.left,
+        }
     }
 
     pub fn exact_method(&mut self, mirror: u32) -> Option<Rc<Sig>> {
@@ -892,7 +920,7 @@ impl<'f, 's> Engine<'f, 's> {
     }
 
     fn find_exact(&mut self, mirror: u32) -> Option<Rc<Sig>> {
-        let (_, name, is_new) = self.reference_parts(mirror)?;
+        let (name, is_new) = self.reference_name(mirror)?;
         let site = self.enclosing(self.mirror(mirror).node)?;
         let left = self.left_type(mirror);
         let found = if is_new {
@@ -911,7 +939,7 @@ impl<'f, 's> Engine<'f, 's> {
         } else {
             let searched = self.searched_type(mirror);
             let searched = self.member_source(searched);
-            let found = self.accessible_methods(searched, name, site);
+            let found = self.accessible_methods(searched, &name, site);
             let site = self.declaration(site);
             self.most_specific_sigs(found, site)
         };
@@ -984,7 +1012,7 @@ impl<'f, 's> Engine<'f, 's> {
             return vec![exact];
         }
         let mut searched = self.searched_type(reference);
-        let Some((_, name, is_new)) = self.reference_parts(reference) else {
+        let Some((name, is_new)) = self.reference_name(reference) else {
             return Vec::new();
         };
         let Some(site) = self.enclosing(self.mirror(reference).node) else {
@@ -1006,7 +1034,7 @@ impl<'f, 's> Engine<'f, 's> {
             searched = self.capture(found);
         }
         let searched = self.member_source(searched);
-        self.accessible_methods(searched, name, site)
+        self.accessible_methods(searched, &name, site)
     }
 
     pub fn adapter(&mut self, reference: u32, target: &Rc<Sig>, as_instance: bool) -> u32 {

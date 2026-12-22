@@ -112,7 +112,9 @@ fn simpler_comparison(
     let types = file.types();
     let params = &call.sig.params;
     let has_message_first = params.len() > 2
-        && types.is_exactly(params[0], "java.lang.String")
+        && params
+            .first()
+            .is_some_and(|first| types.is_exactly(*first, "java.lang.String"))
         && ["org.junit.Assert", "junit.framework.Assert"]
             .iter()
             .any(|name| types.is_subtype_of(call.sig.owner, name));

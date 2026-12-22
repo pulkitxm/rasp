@@ -1,4 +1,5 @@
 use super::checker::{Checker, Parent, Place, Task, merged};
+use super::expressions::mark;
 use super::levels::{Levels, STEP, WRAP};
 use crate::ast::{Data, Id};
 use crate::token::{Keyword, TokenKind};
@@ -88,7 +89,7 @@ impl Checker<'_, '_> {
         &mut self,
         statements: &[Id],
         levels: &Levels,
-        mut line: Option<usize>,
+        line: Option<usize>,
         braced: bool,
     ) {
         let mut simple = line;
@@ -103,12 +104,10 @@ impl Checker<'_, '_> {
             }
         }
         for id in statements {
-            let here = Some(self.line(self.start(*id)));
             let block = braced && matches!(self.file.data(*id), Data::Block { .. });
-            if line != here && !block && !self.is_plain(*id) {
+            if !block && !self.is_plain(*id) {
                 self.statement_start(*id, levels);
             }
-            line = here;
         }
     }
 
@@ -122,20 +121,13 @@ impl Checker<'_, '_> {
 
     fn statement_start(&mut self, id: Id, levels: &Levels) {
         match self.file.data(id) {
-            Data::Assert { .. } | Data::EmptyStatement => {}
+            Data::Assert { .. } | Data::EmptyStatement | Data::Class(_) => {}
             Data::Labeled { body, .. } => {
                 let label = levels.clone().with(levels.min() - STEP);
                 self.exact(self.start(id), &label);
                 if !self.is_first(self.start(*body)) {
                     let inner = levels.clone().union(&levels.plus(STEP));
                     self.exact(self.start(*body), &inner);
-                }
-            }
-            Data::Class(class) => {
-                let start = self.start(id);
-                let mark = self.class_mark(start, class);
-                if mark != start && !self.is_first(start) {
-                    self.exact(mark, levels);
                 }
             }
             Data::Block { .. }
@@ -596,7 +588,7 @@ impl Checker<'_, '_> {
                 self.exact(at, &inner.plus(shift));
             }
         }
-        if self.line(self.mark(expr)) != self.line(start) {
+        if self.line(mark(self.file, expr)) != self.line(start) {
             self.nominal_after(Some(at), expr, wrap);
         }
         let parent = self.rule_parent(start, levels, &inner);

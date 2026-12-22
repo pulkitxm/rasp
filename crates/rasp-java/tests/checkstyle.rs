@@ -3,8 +3,6 @@ use std::path::Path;
 
 use rasp_java::lint::checkstyle;
 
-const OPEN: [&str; 2] = ["CommentsIndentation", "Indentation"];
-
 #[test]
 fn findings_are_those_of_the_official_tool() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/checkstyle");
@@ -22,16 +20,7 @@ fn findings_are_those_of_the_official_tool() {
             .expect("a name");
         let source = std::fs::read_to_string(&path).expect("the source of the case");
         let expected = std::fs::read_to_string(path.with_extension("txt")).expect("the findings");
-        let is_done = |line: &String| {
-            line.rsplit(' ')
-                .next()
-                .is_some_and(|rule| !OPEN.contains(&rule))
-        };
-        let expected: BTreeSet<String> = expected
-            .lines()
-            .map(str::to_owned)
-            .filter(is_done)
-            .collect();
+        let expected: BTreeSet<String> = expected.lines().map(str::to_owned).collect();
         let found: BTreeSet<String> = checkstyle::check(&format!("cases/{name}"), &source)
             .expect("the case parses")
             .iter()
@@ -43,7 +32,6 @@ fn findings_are_those_of_the_official_tool() {
                     found.rule
                 )
             })
-            .filter(is_done)
             .collect();
         wrong.extend(
             expected

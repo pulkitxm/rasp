@@ -1,0 +1,5 @@
+2 1 2 22 UnnecessaryImport 4 Unused import 'java.util.Map'
+5 1 5 22 UnnecessaryImport 4 Duplicate import 'java.util.Map'
+12 10 12 24 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'List' is already in scope because it is imported in this file
+13 10 13 28 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Runnable' is already in scope because it is declared in java.lang
+15 14 15 41 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util.function': 'Function' is already in scope because it is imported in this file

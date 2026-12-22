@@ -28,6 +28,10 @@ public class Names {
             (new java.util.ArrayList<java.lang.String>()), (java.util.Map.Entry[].class), (int[]::new), ((java.util.Map<String, java.util.List<?>>) value),
         };
         names(all, null);
+        boolean none = (value == void.class) || (void.class != value);
+        String block = (none ? """
+            text	tab
+            """ : "b");
         int lone = ('\uD800' - 1);
         String pair = ("\uD83D\uDE00" + "😀" + "\uDC00");
         String cut43 = ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀aaaaaa" + "b");
