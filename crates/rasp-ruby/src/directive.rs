@@ -72,6 +72,21 @@ impl Mode {
             _ => return None,
         })
     }
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Disable => "disable",
+            Self::Enable => "enable",
+            Self::Todo => "todo",
+            Self::Push => "push",
+            Self::Pop => "pop",
+            Self::DisableNext => "disable-next",
+            Self::TodoNext => "todo-next",
+            Self::EnableNext => "enable-next",
+            Self::Next => "next",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
