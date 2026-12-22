@@ -5,7 +5,6 @@ use super::super::tree::{Id, Tree};
 use super::super::words::{literal, param_name};
 use super::commands::Cmd;
 use super::settled::changes;
-use super::{Lint, Severity};
 use crate::ast::{Command, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
@@ -26,13 +25,12 @@ struct Status<'t, 'a> {
     passes: HashMap<(Id, u8), u8>,
 }
 
-pub(super) fn run(lint: &mut Lint<'_, '_>) {
-    let tree = lint.tree;
+pub(super) fn after_output(tree: &Tree<'_>) -> Vec<Id> {
     let asked = (0..tree.len()).any(
         |id| matches!(tree.node(id), Node::Part(WordPart::Param(param)) if param_name(param) == Some("?")),
     );
     if !asked {
-        return;
+        return Vec::new();
     }
     let mut status = Status {
         tree,
@@ -63,21 +61,12 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             }
         }
     }
-    let mut found: Vec<Id> = status
+    status
         .uses
         .into_iter()
         .filter(|(_, state)| *state == PRINTED)
         .map(|(id, _)| id)
-        .collect();
-    found.sort_unstable();
-    for id in found {
-        lint.at(
-            2320,
-            Severity::Warning,
-            id,
-            "This `$?` is the status of the `echo` or `printf` before it.",
-        );
-    }
+        .collect()
 }
 
 impl Status<'_, '_> {
