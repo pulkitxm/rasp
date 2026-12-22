@@ -228,7 +228,7 @@ fn a_problem_in_a_module_with_two_callers_is_reported_once() {
     assert!(
         errors
             .iter()
-            .any(|line| line.starts_with("app/main.tf:3:12:")),
+            .any(|line| line.starts_with("app/main.tf:3:28:")),
         "{shown}"
     );
     assert_eq!(errors.len(), once.len(), "{shown}");
