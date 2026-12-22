@@ -1,0 +1,443 @@
+use std::collections::{HashMap, HashSet};
+
+use super::super::super::flow::{arithm_name, is_assign_op, plain};
+use super::super::super::shell::Shell;
+use super::super::super::tree::{Id, Tree};
+use super::super::super::words::{assign_name, is_name, literal, param_name};
+use super::bracket::{Operand, operands};
+use super::command::leading_text;
+use super::quoted::prefixes_command;
+use super::tool::{Step, steps};
+use super::{Lint, Severity};
+use crate::ast::{ArithmExpr, Assign, Command, Loop, Redirect, TestExpr, Word, WordPart};
+use crate::token::Token;
+use crate::walk::Node;
+
+const BUILTIN_ARRAYS: &[&str] = &[
+    "BASH_ALIASES",
+    "BASH_ARGC",
+    "BASH_ARGV",
+    "BASH_CMDS",
+    "BASH_LINENO",
+    "BASH_REMATCH",
+    "BASH_SOURCE",
+    "BASH_VERSINFO",
+    "COMPREPLY",
+    "COMP_WORDS",
+    "COPROC",
+    "DIRSTACK",
+    "FUNCNAME",
+    "GROUPS",
+    "MAPFILE",
+    "PIPESTATUS",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Change {
+    Array,
+    Plain,
+    Text { at: usize, append: bool },
+}
+
+type Changes = Vec<(String, Change)>;
+
+struct Arrays<'l, 't, 'a> {
+    lint: &'l mut Lint<'t, 'a>,
+    held: HashSet<String>,
+    pending: HashMap<Id, Changes>,
+}
+
+pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    let tree = lint.tree;
+    let held = if lint.shell == Shell::Bash {
+        BUILTIN_ARRAYS.iter().map(|&name| name.to_owned()).collect()
+    } else {
+        HashSet::new()
+    };
+    let mut arrays = Arrays {
+        lint,
+        held,
+        pending: HashMap::new(),
+    };
+    for step in steps(tree) {
+        match step {
+            Step::Enter(id) => arrays.visit(tree, id),
+            Step::Leave(id) => arrays.settle(id),
+        }
+    }
+}
+
+impl<'a> Arrays<'_, '_, 'a> {
+    fn settle(&mut self, id: Id) {
+        for (name, change) in self.pending.remove(&id).unwrap_or_default() {
+            match change {
+                Change::Array => {
+                    _ = self.held.insert(name);
+                }
+                Change::Plain => {
+                    _ = self.held.remove(&name);
+                }
+                Change::Text { at, append } => self.overwritten(&name, at, append),
+            }
+        }
+    }
+
+    fn overwritten(&mut self, name: &str, at: usize, append: bool) {
+        if !self.held.contains(name) {
+            return;
+        }
+        let (code, message) = if append {
+            (
+                2179,
+                "This appends text to the first element only. Use `name+=(value)` to add an element.",
+            )
+        } else {
+            (
+                2178,
+                "This variable was an array before, and only its first element is assigned here.",
+            )
+        };
+        self.lint
+            .span(code, Severity::Warning, (at, at + name.len()), message);
+    }
+
+    fn later(&mut self, id: Id, name: &str, change: Change) {
+        if is_name(name) {
+            self.pending
+                .entry(id)
+                .or_default()
+                .push((name.to_owned(), change));
+        }
+    }
+
+    fn visit(&mut self, tree: &Tree<'a>, id: Id) {
+        match tree.node(id) {
+            Node::Part(WordPart::Param(param)) => {
+                let Some(name) = param_name(param) else {
+                    return;
+                };
+                if param.simple() && self.held.contains(name) {
+                    self.lint.at(
+                        2128,
+                        Severity::Warning,
+                        id,
+                        "Without an index this is only the first element of the array.",
+                    );
+                }
+                if param.index.is_none()
+                    && let Some(exp) = &param.exp
+                    && matches!(exp.op, Token::Assgn | Token::ColAssgn)
+                {
+                    self.later(id, name, Change::Plain);
+                }
+            }
+            Node::Assign(assign) => self.assign(tree, id, assign),
+            Node::Arithm(expr) => self.arithm(id, expr),
+            Node::Test(expr) => self.tested(tree, id, expr),
+            Node::Redirect(redir) => self.redirect(id, redir),
+            Node::Command(cmd) => self.command(tree, id, cmd),
+            _ => {}
+        }
+    }
+
+    fn assign(&mut self, tree: &Tree<'a>, id: Id, assign: &Assign) {
+        let quoted = assign.value.as_ref().and_then(plain);
+        let Some(name) = assign_name(assign).or_else(|| quoted.filter(|_| assign.naked)) else {
+            return;
+        };
+        if prefixes_command(tree, id) {
+            return;
+        }
+        let declared = tree
+            .parent(id)
+            .is_some_and(|parent| declares_array(tree, parent));
+        let change = if assign.array.is_some() || assign.index.is_some() || declared {
+            Change::Array
+        } else if assign.naked {
+            Change::Plain
+        } else {
+            Change::Text {
+                at: tree.span(id).0,
+                append: assign.append,
+            }
+        };
+        self.later(tree.parent(id).unwrap_or(id), name, change);
+    }
+
+    fn arithm(&mut self, id: Id, expr: &ArithmExpr) {
+        let target = match expr {
+            ArithmExpr::Binary(expr) if is_assign_op(expr.op) => &expr.x,
+            ArithmExpr::Unary(expr) if matches!(expr.op, Token::AddAdd | Token::SubSub) => &expr.x,
+            _ => return,
+        };
+        if let ArithmExpr::Word(word) = target
+            && let Some(name) = arithm_name(word)
+        {
+            self.later(id, name, Change::Plain);
+        }
+    }
+
+    fn tested(&mut self, tree: &Tree<'a>, id: Id, expr: &TestExpr) {
+        match expr {
+            TestExpr::Unary(test) => {
+                let name = matches!(test.op, Token::TsVarSet);
+                if let TestExpr::Word(word) = &test.x
+                    && (name || matches!(test.op, Token::TsEmpStr | Token::TsNempStr))
+                {
+                    self.checked(id, word, name);
+                }
+            }
+            TestExpr::Word(word) => {
+                let compared = tree.parent(id).is_some_and(|parent| {
+                    matches!(
+                        tree.node(parent),
+                        Node::Test(TestExpr::Binary(test)) if !matches!(test.op, Token::AndAnd | Token::OrOr)
+                    ) || matches!(
+                        tree.node(parent),
+                        Node::Test(TestExpr::Unary(test)) if test.op != Token::ExclMark
+                    )
+                });
+                if !compared {
+                    self.checked(id, word, false);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn bracket(&mut self, tree: &Tree<'a>, id: Id, args: &[Word]) {
+        let ids: Vec<Id> = tree.words(id).map(|(word, _)| word).collect();
+        for operand in operands(args) {
+            let (at, name) = match operand {
+                Operand::Unary('v', at) => (at, true),
+                Operand::Unary('n' | 'z', at) | Operand::Single(at) => (at, false),
+                _ => continue,
+            };
+            if let (Some(id), Some(word)) = (ids.get(at), args.get(at)) {
+                self.checked(*id, word, name);
+            }
+        }
+    }
+
+    fn checked(&mut self, id: Id, word: &Word, name: bool) {
+        if name {
+            let text = leading_text(word);
+            let name = text.split('[').next().unwrap_or_default();
+            self.later(id, name, Change::Plain);
+            return;
+        }
+        let mut found = Vec::new();
+        for part in &word.parts {
+            match part {
+                WordPart::Double(double) => found.extend(double.parts.iter()),
+                part => found.push(part),
+            }
+        }
+        for part in found {
+            if let WordPart::Param(param) = part
+                && let Some(name) = param_name(param)
+            {
+                self.later(id, name, Change::Plain);
+            }
+        }
+    }
+
+    fn redirect(&mut self, id: Id, redir: &Redirect) {
+        let closes =
+            matches!(redir.op, Token::DplIn | Token::DplOut) && plain(&redir.word) == Some("-");
+        if let Some(name) = redir
+            .fd
+            .as_ref()
+            .and_then(|fd| fd.value.strip_prefix('{')?.strip_suffix('}'))
+            && !closes
+        {
+            self.later(id, name, Change::Plain);
+        }
+    }
+
+    fn command(&mut self, tree: &Tree<'a>, id: Id, cmd: &'a Command) {
+        match cmd {
+            Command::Call(call) => {
+                let args = match call.args.as_slice() {
+                    [first, rest @ ..] if plain(first) == Some("builtin") => rest,
+                    args => args,
+                };
+                if args.first().and_then(plain) == Some("[") {
+                    self.bracket(tree, id, args);
+                }
+                if let Some((name, args)) = args.split_first()
+                    && let Some(name) = literal(name)
+                {
+                    self.builtin(id, &name, args);
+                }
+            }
+            Command::For(cmd) => {
+                if let Loop::Words(iter) = &cmd.header
+                    && let Some(name) = iter.names.first()
+                {
+                    _ = self.held.remove(&name.value);
+                }
+            }
+            Command::Coproc(cmd) => {
+                if let Some(name) = cmd.name.as_ref().and_then(plain) {
+                    self.later(id, name, Change::Array);
+                }
+            }
+            Command::Let(cmd) => {
+                for expr in &cmd.exprs {
+                    if let ArithmExpr::Word(word) = expr
+                        && let Some(text) = plain(word)
+                    {
+                        for name in assigned_names(text) {
+                            self.later(id, name, Change::Plain);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn builtin(&mut self, id: Id, name: &str, args: &'a [Word]) {
+        match name {
+            "read" => {
+                for (name, array) in read_names(args) {
+                    let change = if array { Change::Array } else { Change::Plain };
+                    self.later(id, name, change);
+                }
+            }
+            "mapfile" | "readarray" => {
+                let name = mapfile_name(args);
+                self.later(id, name, Change::Array);
+            }
+            "run" => self.later(id, "lines", Change::Array),
+            "getopts" | "wait" => {
+                if let Some(name) = args.get(1).and_then(plain) {
+                    self.later(id, name, Change::Plain);
+                }
+            }
+            "printf" => {
+                if let [flag, target, ..] = args
+                    && plain(flag) == Some("-v")
+                {
+                    if let Some(name) = plain(target).filter(|name| is_name(name)) {
+                        self.later(id, name, Change::Plain);
+                    } else if let [WordPart::Double(double)] = target.parts.as_slice()
+                        && let Some(WordPart::Lit(lit)) = double.parts.first()
+                        && let Some((name, _)) = lit.value.split_once('[')
+                    {
+                        self.later(id, name, Change::Array);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn declares_array(tree: &Tree<'_>, id: Id) -> bool {
+    let Node::Command(Command::Decl(decl)) = tree.node(id) else {
+        return false;
+    };
+    matches!(decl.variant.value.as_str(), "declare" | "typeset")
+        && decl
+            .args
+            .iter()
+            .filter(|arg| arg.naked)
+            .filter_map(|arg| arg.value.as_ref().and_then(plain))
+            .any(|flags| flags.starts_with('-') && flags.contains(['a', 'A']))
+}
+
+fn assigned_names(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_') {
+        let (before, from) = rest.split_at(start);
+        let end = from
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(from.len());
+        let (name, after) = from.split_at(end);
+        let next = after.trim_start();
+        let operator = next.trim_start_matches(['+', '-', '*', '/', '%', '&', '|', '^', '<', '>']);
+        let assigns = operator.starts_with('=') && !operator.starts_with("==");
+        if assigns
+            || next.starts_with("++")
+            || next.starts_with("--")
+            || before.trim_end().ends_with("++")
+            || before.trim_end().ends_with("--")
+        {
+            found.push(name);
+        }
+        rest = after;
+    }
+    found
+}
+
+struct Options<'a> {
+    flags: Vec<(char, Option<&'a Word>)>,
+    others: Vec<&'a Word>,
+}
+
+fn options<'a>(args: &'a [Word], plain_flags: &str, valued: &str) -> Option<Options<'a>> {
+    let mut found = Options {
+        flags: Vec::new(),
+        others: Vec::new(),
+    };
+    let mut args = args.iter();
+    while let Some(word) = args.next() {
+        let text = literal(word).unwrap_or_default();
+        if text == "--" {
+            found.others.extend(args);
+            return Some(found);
+        }
+        let Some(flags) = text.strip_prefix('-').filter(|flags| !flags.is_empty()) else {
+            found.others.push(word);
+            continue;
+        };
+        let mut flags = flags.chars();
+        while let Some(flag) = flags.next() {
+            if valued.contains(flag) {
+                let inline = flags.next().is_some();
+                let value = if inline { None } else { args.next() };
+                found.flags.push((flag, value));
+                break;
+            }
+            if !plain_flags.contains(flag) {
+                return None;
+            }
+            found.flags.push((flag, None));
+        }
+    }
+    Some(found)
+}
+
+fn read_names(args: &[Word]) -> Vec<(&str, bool)> {
+    if let Some(options) = options(args, "erEs", "ainNptu") {
+        let array = options.flags.iter().find(|(flag, _)| *flag == 'a');
+        match array {
+            Some((_, Some(value))) if plain(value).is_some() => {
+                return plain(value).map(|name| (name, true)).into_iter().collect();
+            }
+            Some(_) => {}
+            None => return targets(options.others),
+        }
+    }
+    let last = args
+        .iter()
+        .rposition(|word| literal(word).is_some_and(|text| text.starts_with('-')));
+    targets(args.iter().skip(last.map_or(0, |last| last + 1)))
+}
+
+fn targets<'a>(words: impl IntoIterator<Item = &'a Word>) -> Vec<(&'a str, bool)> {
+    words
+        .into_iter()
+        .filter_map(plain)
+        .map(|name| (name, false))
+        .collect()
+}
+
+fn mapfile_name(args: &[Word]) -> &str {
+    options(args, "t", "dnOsuCc")
+        .and_then(|options| options.others.into_iter().find_map(plain))
+        .unwrap_or("MAPFILE")
+}

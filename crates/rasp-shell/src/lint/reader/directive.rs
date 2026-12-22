@@ -6,6 +6,7 @@ type Mark = (u16, u16);
 
 #[derive(Default)]
 pub(super) struct Marks {
+    found: bool,
     codes: Vec<Mark>,
     source: Option<String>,
 }
@@ -21,7 +22,7 @@ fn range(text: &str) -> Option<Mark> {
         return Some((0, u16::MAX));
     }
     match text.split_once('-') {
-        Some((from, to)) => Some((code(from)?, code(to)?)),
+        Some((from, to)) => Some((code(from)?, code(to)?.checked_sub(1)?)),
         None => code(text).map(|code| (code, code)),
     }
 }
@@ -83,6 +84,7 @@ impl Reader {
         while self.sees_directive() {
             let start = self.at;
             self.within(start, |reader| reader.directive(&mut marks, false))?;
+            marks.found = true;
             self.all_space()?;
         }
         Ok(marks)
@@ -94,6 +96,9 @@ impl Reader {
         read: impl FnOnce(&mut Self) -> Res<()>,
     ) -> Res<()> {
         let start = self.at;
+        if marks.found {
+            self.directives.annotated.push(self.offset(start));
+        }
         let sources = self.sources.len();
         self.sources.extend(marks.source);
         let read = read(self);
@@ -196,7 +201,7 @@ impl Reader {
                     self.note_at(1103, start);
                 }
                 if whole_file && self.directives.shell.is_none() {
-                    self.directives.shell = shell;
+                    self.directives.shell = Some(shell.unwrap_or(Shell::Bash));
                 }
             }
             "source" => _ = marks.source.get_or_insert(value),

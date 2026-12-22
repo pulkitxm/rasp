@@ -12,9 +12,14 @@ pub(super) struct Directives {
     pub(super) shell: Option<Shell>,
     pub(super) disabled: Vec<Disable>,
     pub(super) enabled: Vec<String>,
+    pub(super) annotated: Vec<usize>,
 }
 
 impl Directives {
+    pub(super) fn annotates(&self, at: usize) -> bool {
+        self.annotated.binary_search(&at).is_ok()
+    }
+
     pub(super) fn disables(&self, code: u16, at: usize) -> bool {
         self.disabled
             .iter()

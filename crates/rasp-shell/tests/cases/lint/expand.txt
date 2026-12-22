@@ -1,0 +1,6357 @@
+=== single quotes and commands|case.sh|2016
+#!/bin/bash
+foo sh -o pipefail -c '$foo'
+foo sh x -c '$foo'
+foo sh -cx '$foo'
+foo sh -- -c '$foo'
+foo sh "$x" -c '$foo'
+foo sh "-$x" -c '$foo'
+foo sh -$x -c '$foo'
+foo sh "-c" '$foo'
+foo sh +x -c '$foo'
+foo sh -c -- '$foo'
+foo sh -e c '$foo'
+foo sh --c '$foo'
+foo sh -Cc '$foo'
+foo sh -c x'$foo'
+foo sh -c x"$foo"'$foo'
+foo sh -c $(echo '$foo')
+foo 'x sh' -c '$foo'
+foo -c sh -c '$foo'
+foo bash5 -c '$foo'
+foo ksh93 -c '$foo'
+foo ksh88 -c '$foo'
+foo oksh -c '$foo'
+foo zsh5 -c '$foo'
+foo pdksh -c '$foo'
+foo loksh -c '$foo'
+foo yash -c '$foo'
+foo su -c '$foo'
+su -c '$foo'
+sh -c '$foo'
+echo '${'
+echo '${/'
+echo '${.'
+echo '${ '
+echo '${}'
+echo '$'
+echo '${1'
+echo '$('
+echo '$(('
+sed '$!d;$foo;'
+sed '$=;$foo;'
+sed '$!;$foo;'
+sed '$ d;$foo;'
+sed '$P;$foo;'
+sed '$x;$foo;'
+sed '$y;$foo;'
+sed '$l;$foo;'
+sed '$G;$foo;'
+sed '$g;$foo;'
+sed '$c;$foo;'
+sed '$i;$foo;'
+sed '$s;$foo;'
+sed '${;$foo;'
+sed '${d;$foo;'
+sed '${a};$foo;'
+sed '${x};$foo;'
+sed '${P};$foo;'
+sed '${c};$foo;'
+sed '${b};$foo;'
+sed '${N;$foo;'
+sed '${N}'
+sed '${db}'
+sed '${d1}'
+sed '${/a/d};$foo;'
+sed '$/;$foo;'
+sed '$d '
+sed '$d_'
+sed '${foo;$d'
+declare '$foo'
+let '$foo'
+export '$foo'
+export awk '$foo'
+[ -v '$foo' ]
+[ -v 'x[$foo]' ]
+[[ -v 'x[$foo]' ]]
+test -v 'x[$foo]'
+exec -ca x awk '$foo'
+exec -c awk '$foo'
+exec -a "$x" awk '$foo'
+exec -a "$x" "$y" awk '$foo'
+command command awk '$foo'
+builtin command awk '$foo'
+command exec awk '$foo'
+command busybox awk '$foo'
+busybox busybox awk '$foo'
+busybox command awk '$foo'
+command find -exec awk '$foo' \;
+command git filter-branch '$foo'
+busybox find -exec awk '$foo' \;
+find -exec sed '$d' \;
+find -exec sed '$q' \;
+find -exec "$x" awk '$foo' \;
+find "$x" -exec awk '$foo' \;
+find '$foo' -exec awk 1 \;
+sudo awk '$foo'
+/usr/bin/git filter-branch '$foo'
+git filter-branch-x '$foo'
+git "$x" '$foo'
+./unset '$foo'
+command '$foo'
+command awk '$foo' '$bar'
+run command awk '$foo'
+find . -exec '$foo' \;
+PROMPT='$foo'
+RPROMPT='$foo'
+HISTTIMEFORMAT='$foo'
+TIMEFORMAT='$foo'
+IFS='$foo'
+CDPATH='$foo'
+MAILPATH='$foo'
+ENV='$foo'
+BASH_ENV='$foo'
+GIT_EDITOR='$foo'
+SHELL='$foo'
+EDITOR='$foo'
+PAGER='$foo'
+LESSOPEN='$foo'
+debian_chroot='$foo'
+---
+2016 3:13-3:19 info
+2016 6:16-6:22 info
+2016 7:17-7:23 info
+2016 8:15-8:21 info
+2016 11:14-11:20 info
+2016 12:13-12:19 info
+2016 13:12-13:18 info
+2016 17:18-17:24 info
+2016 18:15-18:21 info
+2016 20:14-20:20 info
+2016 24:13-24:19 info
+2016 25:14-25:20 info
+2016 26:14-26:20 info
+2016 27:13-27:19 info
+2016 28:11-28:17 info
+2016 29:7-29:13 info
+2016 31:6-31:10 info
+2016 32:6-32:11 info
+2016 33:6-33:11 info
+2016 34:6-34:11 info
+2016 35:6-35:11 info
+2016 37:6-37:11 info
+2016 38:6-38:10 info
+2016 39:6-39:11 info
+2016 40:5-40:16 info
+2016 41:5-41:15 info
+2016 42:5-42:15 info
+2016 43:5-43:16 info
+2016 53:5-53:15 info
+2016 59:5-59:17 info
+2016 60:5-60:16 info
+2016 61:5-61:11 info
+2016 62:5-62:12 info
+2016 65:5-65:15 info
+2016 69:9-69:15 info
+2016 71:8-71:14 info
+2016 72:12-72:18 info
+2016 76:9-76:18 info
+2016 80:23-80:29 info
+2016 81:21-81:27 info
+2016 82:21-82:27 info
+2016 83:18-83:24 info
+2016 84:21-84:27 info
+2016 85:21-85:27 info
+2016 86:21-86:27 info
+2016 88:27-88:33 info
+2016 91:16-91:20 info
+2016 92:21-92:27 info
+2016 96:28-96:34 info
+2016 97:21-97:27 info
+2016 98:10-98:16 info
+2016 100:9-100:15 info
+2016 102:17-102:23 info
+2016 103:14-103:20 info
+2016 104:8-104:14 info
+2016 105:9-105:15 info
+2016 106:16-106:22 info
+2016 107:12-107:18 info
+2016 108:5-108:11 info
+2016 109:8-109:14 info
+2016 110:10-110:16 info
+2016 111:5-111:11 info
+2016 112:10-112:16 info
+2016 113:12-113:18 info
+2016 114:7-114:13 info
+2016 115:8-115:14 info
+2016 116:7-116:13 info
+2016 117:10-117:16 info
+2016 118:15-118:21 info
+=== single quotes and sed|case.sh|2016
+#!/bin/bash
+sed '$a'
+sed '$b'
+sed '$c'
+sed '$d'
+sed '$e'
+sed '$f'
+sed '$g'
+sed '$h'
+sed '$i'
+sed '$j'
+sed '$k'
+sed '$l'
+sed '$m'
+sed '$n'
+sed '$o'
+sed '$p'
+sed '$q'
+sed '$r'
+sed '$s'
+sed '$t'
+sed '$u'
+sed '$v'
+sed '$w'
+sed '$x'
+sed '$y'
+sed '$z'
+sed '$A'
+sed '$B'
+sed '$C'
+sed '$D'
+sed '$E'
+sed '$F'
+sed '$G'
+sed '$H'
+sed '$I'
+sed '$J'
+sed '$K'
+sed '$L'
+sed '$M'
+sed '$N'
+sed '$O'
+sed '$P'
+sed '$Q'
+sed '$R'
+sed '$S'
+sed '$T'
+sed '$U'
+sed '$V'
+sed '$W'
+sed '$X'
+sed '$Y'
+sed '$Z'
+sed '$0'
+sed '$1'
+sed '$2'
+sed '$3'
+sed '$4'
+sed '$5'
+sed '$6'
+sed '$7'
+sed '$8'
+sed '$9'
+sed '$_'
+sed '$='
+sed '$!'
+sed '${'
+sed '$#'
+sed '$?'
+sed '$@'
+sed '$*'
+sed '$-'
+sed '$db'
+sed '$d1'
+sed '$d_'
+sed '$d/'
+sed 'x$d'
+sed '$pb'
+sed '$p1'
+sed '$p_'
+sed '$p/'
+sed 'x$p'
+sed '$sb'
+sed '$s1'
+sed '$s_'
+sed '$s/'
+sed 'x$s'
+sed '$ab'
+sed '$a1'
+sed '$a_'
+sed '$a/'
+sed 'x$a'
+sed '$ib'
+sed '$i1'
+sed '$i_'
+sed '$i/'
+sed 'x$i'
+sed '${b'
+sed '${1'
+sed '${_'
+sed '${/'
+sed 'x${'
+sed '$Pb'
+sed '$P1'
+sed '$P_'
+sed '$P/'
+sed 'x$P'
+sed '$xb'
+sed '$x1'
+sed '$x_'
+sed '$x/'
+sed 'x$x'
+sed '$yb'
+sed '$y1'
+sed '$y_'
+sed '$y/'
+sed 'x$y'
+sed '$Gb'
+sed '$G1'
+sed '$G_'
+sed '$G/'
+---
+2016 3:5-3:9 info
+2016 6:5-6:9 info
+2016 7:5-7:9 info
+2016 9:5-9:9 info
+2016 11:5-11:9 info
+2016 12:5-12:9 info
+2016 14:5-14:9 info
+2016 15:5-15:9 info
+2016 16:5-16:9 info
+2016 18:5-18:9 info
+2016 19:5-19:9 info
+2016 21:5-21:9 info
+2016 22:5-22:9 info
+2016 23:5-23:9 info
+2016 24:5-24:9 info
+2016 27:5-27:9 info
+2016 28:5-28:9 info
+2016 29:5-29:9 info
+2016 30:5-30:9 info
+2016 31:5-31:9 info
+2016 32:5-32:9 info
+2016 33:5-33:9 info
+2016 35:5-35:9 info
+2016 36:5-36:9 info
+2016 37:5-37:9 info
+2016 38:5-38:9 info
+2016 39:5-39:9 info
+2016 40:5-40:9 info
+2016 41:5-41:9 info
+2016 42:5-42:9 info
+2016 44:5-44:9 info
+2016 45:5-45:9 info
+2016 46:5-46:9 info
+2016 47:5-47:9 info
+2016 48:5-48:9 info
+2016 49:5-49:9 info
+2016 50:5-50:9 info
+2016 51:5-51:9 info
+2016 52:5-52:9 info
+2016 53:5-53:9 info
+2016 54:5-54:9 info
+2016 55:5-55:9 info
+2016 56:5-56:9 info
+2016 57:5-57:9 info
+2016 58:5-58:9 info
+2016 59:5-59:9 info
+2016 60:5-60:9 info
+2016 61:5-61:9 info
+2016 62:5-62:9 info
+2016 63:5-63:9 info
+2016 64:5-64:9 info
+2016 73:5-73:10 info
+2016 78:5-78:10 info
+2016 83:5-83:10 info
+2016 88:5-88:10 info
+2016 93:5-93:10 info
+2016 98:5-98:10 info
+2016 99:5-99:10 info
+2016 100:5-100:10 info
+2016 103:5-103:10 info
+2016 108:5-108:10 info
+2016 113:5-113:10 info
+2016 118:5-118:10 info
+=== single quotes and their text|case.sh|2016
+#!/bin/bash
+echo '$foo' '$1' '$@' '$*' '$#' '$?' '$$' '$!' '$-' '$0' '$_' '$Foo' '$_a'
+echo '$1a' '$12' 'a$1'
+echo '${foo}' '${}' '${ foo;}' '${1}' '${@}' '${#x}' '${!x}' '${.x}' '${-x}' '${?}' '${x'
+echo '$(foo)' '$()' '$( foo)' '$(' '$((1))' '$(1)' '$(<a)' '$($a)' '$(.)' '$("a")'
+echo '`foo`' '``' '`foo' '`1`' '` `' '`a b`' '`.`' '`"`' '`/`'
+echo 'a`foo`' '`foo`b' 'x `foo` y `z`' '`f`z' 'c``foo``' 'x`' '`$x`'
+echo '\$foo' '\\$foo' '\`foo`' '\`foo\`' 'a\`foo\`b' '$\foo' '\$$foo'
+echo $'$foo' $"$foo" "'$foo'" '$foo'"$x"
+---
+2016 2:6-2:12 info
+2016 2:13-2:17 info
+2016 2:53-2:57 info
+2016 2:58-2:62 info
+2016 2:63-2:69 info
+2016 2:70-2:75 info
+2016 3:6-3:11 info
+2016 3:12-3:17 info
+2016 3:18-3:23 info
+2016 4:6-4:14 info
+2016 4:15-4:20 info
+2016 4:21-4:31 info
+2016 4:32-4:38 info
+2016 4:39-4:45 info
+2016 4:46-4:53 info
+2016 4:54-4:61 info
+2016 4:62-4:69 info
+2016 4:70-4:77 info
+2016 4:78-4:84 info
+2016 4:85-4:90 info
+2016 5:6-5:14 info
+2016 5:15-5:20 info
+2016 5:21-5:30 info
+2016 5:31-5:35 info
+2016 5:36-5:44 info
+2016 5:45-5:51 info
+2016 5:52-5:59 info
+2016 5:60-5:67 info
+2016 5:68-5:74 info
+2016 5:75-5:83 info
+2016 6:6-6:13 info
+2016 6:26-6:31 info
+2016 6:32-6:37 info
+2016 6:38-6:45 info
+2016 6:46-6:51 info
+2016 6:52-6:57 info
+2016 6:58-6:63 info
+2016 7:6-7:14 info
+2016 7:15-7:23 info
+2016 7:24-7:39 info
+2016 7:40-7:46 info
+2016 7:47-7:57 info
+2016 7:63-7:69 info
+2016 8:6-8:13 info
+2016 8:14-8:22 info
+2016 8:23-8:31 info
+2016 8:32-8:41 info
+2016 8:42-8:53 info
+2016 8:62-8:70 info
+2016 9:31-9:37 info
+=== single quotes in places|case.sh|2016
+#!/bin/bash
+foo sh -x pipefail -c '$foo'
+foo sh -eo pipefail -c '$foo'
+foo sh -O extglob -c '$foo'
+foo sh +o x -c '$foo'
+foo sh --norc -c '$foo'
+foo sh --rcfile x -c '$foo'
+foo sh -euo pipefail -c '$foo'
+foo sh -euxo pipefail -c '$foo'
+foo sh -o a -o b -c '$foo'
+foo sh -o a b -c '$foo'
+foo sh - -c '$foo'
+foo sh -1 -c '$foo'
+foo sh -c1 '$foo'
+foo sh -c- '$foo'
+foo sh -c x -c '$foo'
+foo sh -c x -d '$foo'
+foo sh -c '$foo' '$bar'
+foo sh -c sh -c '$bar'
+[[ a -nt '$foo' ]]
+[[ -v '$foo' && 1 ]]
+[ -v '$foo' -a 1 ]
+[ a -a -v '$foo' ]
+[ ! -v '$foo' ]
+[ -z '$foo' ]
+[ -R '$foo' ]
+[[ -v x["$foo"] ]]
+echo $(( '$foo' ))
+echo $(( x['$foo'] ))
+(( '$foo' ))
+(( x['$foo'] ))
+[[ x['$foo'] -eq 1 ]]
+trap 'x $foo' EXIT
+x='$foo' trap 1
+x='$foo' foo awk
+a=1 '$foo'
+awk '$foo' | grep '$foo'
+awk x <('$foo')
+awk x <(foo '$foo')
+f() { awk '$foo'; echo '$foo'; }
+eval "x$(foo '$bar')"
+PS1=$(foo '$bar')
+PS1=${x:-'$bar'}
+x=${x:-'$bar'}
+export PS1="$x"'$bar'
+awk "${x:-'$foo'}"
+echo "${x:-'$foo'}"
+echo "`echo '$foo'`"
+echo "${x:+a '$foo' b}"
+echo "${x:-"'$foo'"}"
+echo "${x#"'$foo'"}"
+echo "${x#a '$foo' b}"
+echo "${x##*'$foo'}"
+echo "${x%'$foo'*}"
+echo "${x//'$foo'/x}"
+echo "${x/a/'$foo'}"
+echo "${x/a/b'$foo'}"
+echo "${x:='$foo'}"
+echo "${x='$foo'}"
+echo "${x?'$foo'}"
+echo "${x['$foo']}"
+echo "$((x['$foo']))"
+---
+2016 2:23-2:29 info
+2016 3:24-3:30 info
+2016 7:22-7:28 info
+2016 8:25-8:31 info
+2016 9:26-9:32 info
+2016 11:18-11:24 info
+2016 14:12-14:18 info
+2016 15:12-15:18 info
+2016 16:16-16:22 info
+2016 17:16-17:22 info
+2016 18:18-18:24 info
+2016 20:10-20:16 info
+2016 25:6-25:12 info
+2016 26:6-26:12 info
+2016 28:10-28:16 info
+2016 29:12-29:18 info
+2016 30:4-30:10 info
+2016 31:6-31:12 info
+2016 32:6-32:12 info
+2016 35:3-35:9 info
+2016 36:5-36:11 info
+2016 37:19-37:25 info
+2016 38:9-38:15 info
+2016 39:13-39:19 info
+2016 40:24-40:30 info
+2016 41:14-41:20 info
+2016 42:11-42:17 info
+2016 43:10-43:16 info
+2016 44:8-44:14 info
+2016 47:12-47:18 info
+2016 48:13-48:19 info
+2016 49:14-49:20 info
+2016 52:13-52:19 info
+2016 53:13-53:19 info
+2016 54:11-54:17 info
+2016 55:12-55:18 info
+2016 56:13-56:19 info
+2016 57:14-57:20 info
+2016 58:12-58:18 info
+2016 59:11-59:17 info
+2016 60:11-60:17 info
+2016 61:11-61:17 info
+2016 62:12-62:18 info
+=== command substitutions|case.sh|2046
+#!/bin/bash
+$(foo)
+$(foo) a
+a$(foo) b
+exec $(foo)
+command $(foo) $(foo)
+eval $(foo)
+x=$(foo)
+x=a$(foo)
+export x=$(foo)
+export $(foo)
+local x=$(foo)
+declare $(foo)
+readonly x=$(foo)
+x=($(foo))
+x=(a$(foo))
+for i in $(foo); do :; done
+for i in a$(foo); do :; done
+case $(foo) in $(foo)) ;; esac
+[[ $(foo) = $(foo) ]]
+[ $(foo) = $(foo) ]
+test -n $(foo)
+echo > $(foo)
+cat <<< $(foo)
+cat < $(foo)
+cat 2>&$(foo)
+"$(foo)"
+echo "$(foo)"
+echo "$(foo $(bar))"
+echo $(foo $(bar))
+echo `foo`
+echo `foo`x
+echo $(<file)
+echo `<file`
+echo $(cat file)
+echo $()
+echo $( )
+echo $(a; b)
+echo $(a | b)
+echo $(a && b)
+echo $(a | wc -l)
+echo $(wc -l | a)
+echo ${ foo; }
+echo $(foo)$(bar)
+echo ${x:-$(foo)}
+echo "${x:-$(foo)}"
+echo $(( $(foo) ))
+(( $(foo) ))
+let x=$(foo)
+let $(foo)
+x[$(foo)]=1
+echo ${x[$(foo)]}
+echo <(foo)
+echo $(x=1)
+echo $(> x)
+echo $(foo) $(bar)
+set -- $(foo)
+unset $(foo)
+return $(foo)
+exit $(foo)
+printf $(foo)
+kill $(cat x)
+time $(foo)
+! $(foo)
+sudo $(foo)
+$x $(foo)
+$(foo) $(bar)
+x=1 $(foo)
+$(foo)$(bar)
+echo $((1+$(foo)))
+echo a{$(foo),b}
+echo $(echo $x)
+echo $(exit)
+echo $(echo)
+select i in $(foo); do :; done
+until $(foo); do :; done
+if $(foo); then :; fi
+$(foo) || $(bar)
+{ $(foo); } > $(bar)
+f() { $(foo); } > $(bar)
+coproc $(foo)
+"$(foo)" $(bar)
+typeset x=$(foo) y$(foo)
+declare "x$(foo)"
+echo $(printf "%s" a)
+echo $(jot 5)
+echo $(pgrep foo | sort)
+echo $(/usr/bin/seq 1)
+echo $(command seq 1)
+echo $(a=1 seq 1)
+echo $(seq 1 > x)
+echo $(! seq 1)
+echo $(time seq 1)
+echo $(seq 1; seq 1)
+echo $("seq" 1)
+echo $(find -exec seq 1)
+echo $(seq 1 &)
+echo $({ seq 1; })
+echo $( (seq 1) )
+echo `seq 1`
+echo $(x=1; seq 1)
+echo $(\seq 1)
+echo $(# foo
+)
+echo $(# foo
+foo)
+echo $(# foo
+seq 1)
+echo $(run seq 1)
+echo $(seq)
+exec $(foo) $(bar)
+command -v $(foo)
+command foo$(foo)
+exec foo$(foo)
+exec foo$(foo) a
+exec a $(foo)
+sudo -u x $(foo)
+builtin $(foo) a
+run $(foo) a
+echo $"$(foo)"
+echo ${x:-$(seq 1)}
+---
+2046 4:2-4:8 warning
+2046 6:16-6:22 warning
+2046 7:6-7:12 warning
+2046 11:8-11:14 warning
+2046 13:9-13:15 warning
+2046 21:3-21:9 warning
+2046 21:12-21:18 warning
+2046 22:9-22:15 warning
+2046 23:8-23:14 warning
+2046 24:9-24:15 warning
+2046 25:7-25:13 warning
+2046 26:8-26:14 warning
+2046 29:13-29:19 warning
+2046 30:6-30:19 warning
+2046 30:12-30:18 warning
+2046 31:6-31:11 warning
+2046 32:6-32:11 warning
+2046 33:6-33:14 warning
+2046 34:6-34:13 warning
+2046 35:6-35:17 warning
+2046 38:6-38:13 warning
+2046 39:6-39:14 warning
+2046 40:6-40:15 warning
+2046 41:6-41:18 warning
+2046 42:6-42:18 warning
+2046 43:6-43:15 warning
+2046 44:6-44:12 warning
+2046 44:12-44:18 warning
+2046 54:6-54:12 warning
+2046 55:6-55:12 warning
+2046 56:6-56:12 warning
+2046 56:13-56:19 warning
+2046 57:8-57:14 warning
+2046 58:7-58:13 warning
+2046 59:8-59:14 warning
+2046 60:6-60:12 warning
+2046 61:8-61:14 warning
+2046 62:6-62:14 warning
+2046 65:6-65:12 warning
+2046 66:4-66:10 warning
+2046 67:8-67:14 warning
+2046 69:1-69:7 warning
+2046 69:7-69:13 warning
+2046 71:8-71:14 warning
+2046 72:6-72:16 warning
+2046 73:6-73:13 warning
+2046 74:6-74:13 warning
+2046 79:15-79:21 warning
+2046 80:19-80:25 warning
+2046 82:10-82:16 warning
+2046 83:19-83:25 warning
+2046 85:6-85:22 warning
+2046 86:6-86:14 warning
+2046 87:6-87:25 warning
+2046 88:6-88:23 warning
+2046 92:6-92:16 warning
+2046 93:6-93:19 warning
+2046 94:6-94:21 warning
+2046 96:6-96:25 warning
+2046 97:6-97:16 warning
+2046 98:6-98:19 warning
+2046 99:6-99:18 warning
+2046 101:6-101:19 warning
+2046 105:6-106:5 warning
+2046 111:13-111:19 warning
+2046 112:12-112:18 warning
+2046 113:12-113:18 warning
+2046 114:9-114:15 warning
+2046 115:9-115:15 warning
+2046 116:8-116:14 warning
+2046 117:11-117:17 warning
+=== array expansions|case.sh|2068,2048,2206
+#!/bin/bash
+foo $@
+foo "$@"
+foo ${@}
+foo "${@}"
+foo ${x[@]}
+foo "${x[@]}"
+foo $*
+foo "$*"
+foo ${*}
+foo "${*}"
+foo ${x[*]}
+foo "${x[*]}"
+foo ${@:1}
+foo "${@:1}"
+foo ${*:1}
+foo "${*:1}"
+foo ${@/a/b}
+foo "${@/a/b}"
+foo ${x[@]:1}
+foo "${x[@]:1}"
+foo ${!x[@]}
+foo "${!x[@]}"
+foo ${!x[*]}
+foo "${!x[*]}"
+foo ${!x@}
+foo "${!x@}"
+foo ${!x*}
+foo "${!x*}"
+foo ${#@}
+foo "${#@}"
+foo ${#x[@]}
+foo "${#x[@]}"
+foo ${#*}
+foo "${#*}"
+foo ${x[@]:-a}
+foo "${x[@]:-a}"
+foo ${@:-a}
+foo "${@:-a}"
+foo ${@+a}
+foo "${@+a}"
+foo ${1+$@}
+foo "${1+$@}"
+foo ${@:+a}
+foo "${@:+a}"
+foo ${x[*]+a}
+foo "${x[*]+a}"
+foo ${@#a}
+foo "${@#a}"
+foo ${@%a}
+foo "${@%a}"
+foo ${@^}
+foo "${@^}"
+foo ${@@Q}
+foo "${@@Q}"
+foo ${*%a}
+foo "${*%a}"
+foo ${x[*]%a}
+foo "${x[*]%a}"
+foo ${!@}
+foo "${!@}"
+foo ${x[@]/a/b}
+foo "${x[@]/a/b}"
+foo ${@-a}
+foo "${@-a}"
+foo ${*:-a}
+foo "${*:-a}"
+foo ${@?a}
+foo "${@?a}"
+foo ${@=a}
+foo "${@=a}"
+foo ${@:$x}
+foo "${@:$x}"
+foo ${1+"$@"}
+foo "${1+"$@"}"
+foo ${1:+$@}
+foo "${1:+$@}"
+foo ${1:-$@}
+foo "${1:-$@}"
+foo ${x}
+foo "${x}"
+$@
+$@ a
+a$@ b
+foo $@
+foo a$@
+foo $@a
+foo "$@"
+foo "a$@"
+foo $@ $@
+exec $@
+eval $@
+x=$@
+x=a$@
+export x=$@
+export $@
+local x=$@
+declare $@
+x=($@)
+x=(a$@)
+x+=($@)
+x=("$@")
+declare -a x=($@)
+for i in $@; do :; done
+for i in a$@; do :; done
+for i in "$@"; do :; done
+case $@ in $@) ;; esac
+[[ $@ = $@ ]]
+[[ -n $@ ]]
+[[ $@ ]]
+[ $@ = $@ ]
+[ -n $@ ]
+[ "$@" = a ]
+test $@
+echo > $@
+cat <<< $@
+cat < $@
+echo ${x:-$@}
+echo "${x:-$@}"
+echo $(($@))
+echo "$(foo $@)"
+set -- $@
+return $@
+exit $@
+printf $@
+let $@
+x="$@"
+x="a $@"
+foo <(foo $@)
+: $@
+while read $@; do :; done
+unset $@
+${x[@]}
+${x[@]} a
+a${x[@]} b
+foo ${x[@]}
+foo a${x[@]}
+foo ${x[@]}a
+foo "${x[@]}"
+foo "a${x[@]}"
+foo ${x[@]} ${x[@]}
+exec ${x[@]}
+eval ${x[@]}
+x=${x[@]}
+x=a${x[@]}
+export x=${x[@]}
+export ${x[@]}
+local x=${x[@]}
+declare ${x[@]}
+x=(${x[@]})
+x=(a${x[@]})
+x+=(${x[@]})
+x=("${x[@]}")
+declare -a x=(${x[@]})
+for i in ${x[@]}; do :; done
+for i in a${x[@]}; do :; done
+for i in "${x[@]}"; do :; done
+case ${x[@]} in ${x[@]}) ;; esac
+[[ ${x[@]} = ${x[@]} ]]
+[[ -n ${x[@]} ]]
+[[ ${x[@]} ]]
+[ ${x[@]} = ${x[@]} ]
+[ -n ${x[@]} ]
+[ "${x[@]}" = a ]
+test ${x[@]}
+echo > ${x[@]}
+cat <<< ${x[@]}
+cat < ${x[@]}
+echo ${x:-${x[@]}}
+echo "${x:-${x[@]}}"
+echo $((${x[@]}))
+echo "$(foo ${x[@]})"
+set -- ${x[@]}
+return ${x[@]}
+exit ${x[@]}
+printf ${x[@]}
+let ${x[@]}
+x="${x[@]}"
+x="a ${x[@]}"
+foo <(foo ${x[@]})
+: ${x[@]}
+while read ${x[@]}; do :; done
+unset ${x[@]}
+$*
+$* a
+a$* b
+foo $*
+foo a$*
+foo $*a
+foo "$*"
+foo "a$*"
+foo $* $*
+exec $*
+eval $*
+x=$*
+x=a$*
+export x=$*
+export $*
+local x=$*
+declare $*
+x=($*)
+x=(a$*)
+x+=($*)
+x=("$*")
+declare -a x=($*)
+for i in $*; do :; done
+for i in a$*; do :; done
+for i in "$*"; do :; done
+case $* in $*) ;; esac
+[[ $* = $* ]]
+[[ -n $* ]]
+[[ $* ]]
+[ $* = $* ]
+[ -n $* ]
+[ "$*" = a ]
+test $*
+echo > $*
+cat <<< $*
+cat < $*
+echo ${x:-$*}
+echo "${x:-$*}"
+echo $(($*))
+echo "$(foo $*)"
+set -- $*
+return $*
+exit $*
+printf $*
+let $*
+x="$*"
+x="a $*"
+foo <(foo $*)
+: $*
+while read $*; do :; done
+unset $*
+${x[*]}
+${x[*]} a
+a${x[*]} b
+foo ${x[*]}
+foo a${x[*]}
+foo ${x[*]}a
+foo "${x[*]}"
+foo "a${x[*]}"
+foo ${x[*]} ${x[*]}
+exec ${x[*]}
+eval ${x[*]}
+x=${x[*]}
+x=a${x[*]}
+export x=${x[*]}
+export ${x[*]}
+local x=${x[*]}
+declare ${x[*]}
+x=(${x[*]})
+x=(a${x[*]})
+x+=(${x[*]})
+x=("${x[*]}")
+declare -a x=(${x[*]})
+for i in ${x[*]}; do :; done
+for i in a${x[*]}; do :; done
+for i in "${x[*]}"; do :; done
+case ${x[*]} in ${x[*]}) ;; esac
+[[ ${x[*]} = ${x[*]} ]]
+[[ -n ${x[*]} ]]
+[[ ${x[*]} ]]
+[ ${x[*]} = ${x[*]} ]
+[ -n ${x[*]} ]
+[ "${x[*]}" = a ]
+test ${x[*]}
+echo > ${x[*]}
+cat <<< ${x[*]}
+cat < ${x[*]}
+echo ${x:-${x[*]}}
+echo "${x:-${x[*]}}"
+echo $((${x[*]}))
+echo "$(foo ${x[*]})"
+set -- ${x[*]}
+return ${x[*]}
+exit ${x[*]}
+printf ${x[*]}
+let ${x[*]}
+x="${x[*]}"
+x="a ${x[*]}"
+foo <(foo ${x[*]})
+: ${x[*]}
+while read ${x[*]}; do :; done
+unset ${x[*]}
+---
+2068 2:5-2:7 error
+2068 4:5-4:9 error
+2068 6:5-6:12 error
+2048 8:5-8:7 warning
+2048 10:5-10:9 warning
+2048 12:5-12:12 warning
+2068 14:5-14:11 error
+2048 16:5-16:11 warning
+2068 18:5-18:13 error
+2068 20:5-20:14 error
+2068 22:5-22:13 error
+2068 36:5-36:15 error
+2068 38:5-38:12 error
+2048 46:5-46:14 warning
+2068 48:5-48:11 error
+2068 50:5-50:11 error
+2068 52:5-52:10 error
+2068 54:5-54:11 error
+2048 56:5-56:11 warning
+2048 58:5-58:14 warning
+2068 62:5-62:16 error
+2068 64:5-64:11 error
+2048 66:5-66:12 warning
+2068 68:5-68:11 error
+2068 70:5-70:11 error
+2068 72:5-72:12 error
+2068 82:1-82:3 error
+2068 83:1-83:3 error
+2068 84:2-84:4 error
+2068 85:5-85:7 error
+2068 86:6-86:8 error
+2068 87:5-87:7 error
+2068 90:5-90:7 error
+2068 90:8-90:10 error
+2068 91:6-91:8 error
+2068 92:6-92:8 error
+2068 96:8-96:10 error
+2068 98:9-98:11 error
+2206 99:4-99:6 warning
+2206 100:5-100:7 warning
+2206 101:5-101:7 warning
+2206 103:15-103:17 warning
+2068 104:10-104:12 error
+2068 105:11-105:13 error
+2068 111:3-111:5 error
+2068 111:8-111:10 error
+2068 112:6-112:8 error
+2068 114:6-114:8 error
+2068 115:8-115:10 error
+2068 116:9-116:11 error
+2068 117:7-117:9 error
+2068 121:13-121:15 error
+2068 122:8-122:10 error
+2068 123:8-123:10 error
+2068 124:6-124:8 error
+2068 125:8-125:10 error
+2068 129:11-129:13 error
+2068 130:3-130:5 error
+2068 131:12-131:14 error
+2068 132:7-132:9 error
+2068 133:1-133:8 error
+2068 134:1-134:8 error
+2068 135:2-135:9 error
+2068 136:5-136:12 error
+2068 137:6-137:13 error
+2068 138:5-138:12 error
+2068 141:5-141:12 error
+2068 141:13-141:20 error
+2068 142:6-142:13 error
+2068 143:6-143:13 error
+2068 147:8-147:15 error
+2068 149:9-149:16 error
+2206 150:4-150:11 warning
+2206 151:5-151:12 warning
+2206 152:5-152:12 warning
+2206 154:15-154:22 warning
+2068 155:10-155:17 error
+2068 156:11-156:18 error
+2068 162:3-162:10 error
+2068 162:13-162:20 error
+2068 163:6-163:13 error
+2068 165:6-165:13 error
+2068 166:8-166:15 error
+2068 167:9-167:16 error
+2068 168:7-168:14 error
+2068 172:13-172:20 error
+2068 173:8-173:15 error
+2068 174:8-174:15 error
+2068 175:6-175:13 error
+2068 176:8-176:15 error
+2068 180:11-180:18 error
+2068 181:3-181:10 error
+2068 182:12-182:19 error
+2068 183:7-183:14 error
+2048 184:1-184:3 warning
+2048 185:1-185:3 warning
+2048 187:5-187:7 warning
+2048 192:5-192:7 warning
+2048 192:8-192:10 warning
+2048 193:6-193:8 warning
+2048 194:6-194:8 warning
+2048 198:8-198:10 warning
+2048 200:9-200:11 warning
+2206 201:4-201:6 warning
+2206 202:5-202:7 warning
+2206 203:5-203:7 warning
+2206 205:15-205:17 warning
+2048 206:10-206:12 warning
+2048 213:3-213:5 warning
+2048 213:8-213:10 warning
+2048 214:6-214:8 warning
+2048 216:6-216:8 warning
+2048 217:8-217:10 warning
+2048 218:9-218:11 warning
+2048 219:7-219:9 warning
+2048 223:13-223:15 warning
+2048 224:8-224:10 warning
+2048 225:8-225:10 warning
+2048 226:6-226:8 warning
+2048 227:8-227:10 warning
+2048 231:11-231:13 warning
+2048 232:3-232:5 warning
+2048 233:12-233:14 warning
+2048 234:7-234:9 warning
+2048 235:1-235:8 warning
+2048 236:1-236:8 warning
+2048 238:5-238:12 warning
+2048 243:5-243:12 warning
+2048 243:13-243:20 warning
+2048 244:6-244:13 warning
+2048 245:6-245:13 warning
+2048 249:8-249:15 warning
+2048 251:9-251:16 warning
+2206 252:4-252:11 warning
+2206 253:5-253:12 warning
+2206 254:5-254:12 warning
+2206 256:15-256:22 warning
+2048 257:10-257:17 warning
+2048 264:3-264:10 warning
+2048 264:13-264:20 warning
+2048 265:6-265:13 warning
+2048 267:6-267:13 warning
+2048 268:8-268:15 warning
+2048 269:9-269:16 warning
+2048 270:7-270:14 warning
+2048 274:13-274:20 warning
+2048 275:8-275:15 warning
+2048 276:8-276:15 warning
+2048 277:6-277:13 warning
+2048 278:8-278:15 warning
+2048 282:11-282:18 warning
+2048 283:3-283:10 warning
+2048 284:12-284:19 warning
+2048 285:7-285:14 warning
+=== array elements|case.sh|2206,2207
+#!/bin/bash
+x=($y)
+x=("$y")
+x=(${y})
+x=(${#y})
+x=(${#y[@]})
+x=(${y+a})
+x=(${y:+$z})
+x=(${y:-$z})
+x=(${!y})
+x=(${!y[@]})
+x=(${!y@})
+x=(${!y*})
+x=($1 $2)
+x=(a$y)
+x=($y$z)
+x=($y$(z))
+x=($((1)))
+x=($?)
+x=($#)
+x=($$)
+x=([1]=$y)
+x=([$y]=1)
+x=([1]=$(y))
+x=([a]="$y")
+declare -A x=([a]=$y)
+declare -A x=([a]=$(y))
+x[1]=$y
+y=1; x=($y)
+y=1; x=(${y})
+y="a b"; x=($y)
+y="a"; x=(b$y)
+IFS=,; x=($y)
+IFS=, x=($y)
+IFS=$'
+'; x=($(y))
+IFS=$'
+' x=($(y))
+IFS=$'
+' read -a x < y; x=($(y))
+local IFS=:; x=($y)
+f() { local IFS=:; x=($y); }
+f() { local IFS=:; }; x=($y)
+f() { IFS=:; }; x=($y)
+x=($y); IFS=:
+OLDIFS=$IFS; x=($y)
+OLDIFS=$IFS; IFS=:; x=($y); IFS=$OLDIFS
+unset IFS; x=($y)
+x=($(echo a))
+x=($(y))
+x=(a$(y))
+x=($(y)a)
+x=($(y) $(z))
+x=(`y`)
+x=($(seq 1 3))
+x=($(pgrep a))
+x=($(<y))
+x=($())
+x=($(y | z))
+x=($(compgen -W "$y" -- "$z"))
+x=("$(y)")
+x=(<(y))
+x=(${ y; })
+x=(${y:-$(z)})
+x=("${y:-$(z)}")
+x+=($(y))
+declare -a x=($(y))
+local x=($(y))
+readonly x=($(y))
+x=({$y,b})
+x=($y*)
+x=(*$y)
+x=($y/*)
+x=($y/*.c)
+x=(${y}{a,b})
+x=(${y[1]})
+x=(${y[$i]})
+x=(${y//a/b})
+x=(${y%/})
+x=(${y:1})
+x=(${y@Q})
+x=(${y^})
+x=($"$y")
+x=("a"$y)
+x=($y"a")
+set -f; x=($y)
+set -o noglob; x=($y)
+---
+2206 2:4-2:6 warning
+2206 4:4-4:8 warning
+2206 9:4-9:12 warning
+2206 10:4-10:9 warning
+2206 11:4-11:12 warning
+2206 12:4-12:10 warning
+2206 13:4-13:10 warning
+2206 14:4-14:6 warning
+2206 14:7-14:9 warning
+2206 15:5-15:7 warning
+2206 16:4-16:6 warning
+2206 16:6-16:8 warning
+2206 17:4-17:6 warning
+2207 17:6-17:10 warning
+2206 29:9-29:11 warning
+2206 30:9-30:13 warning
+2206 31:13-31:15 warning
+2206 32:12-32:14 warning
+2206 33:11-33:13 warning
+2206 34:10-34:12 warning
+2207 36:7-36:11 warning
+2207 38:6-38:10 warning
+2207 40:21-40:25 warning
+2206 41:17-41:19 warning
+2206 42:23-42:25 warning
+2206 43:26-43:28 warning
+2206 44:20-44:22 warning
+2206 45:4-45:6 warning
+2206 46:17-46:19 warning
+2206 47:24-47:26 warning
+2206 48:15-48:17 warning
+2207 49:4-49:13 warning
+2207 50:4-50:8 warning
+2207 51:5-51:9 warning
+2207 52:4-52:8 warning
+2207 53:4-53:8 warning
+2207 53:9-53:13 warning
+2207 54:4-54:7 warning
+2207 55:4-55:14 warning
+2207 56:4-56:14 warning
+2207 57:4-57:9 warning
+2207 58:4-58:7 warning
+2207 59:4-59:12 warning
+2207 60:4-60:30 warning
+2207 63:4-63:11 warning
+2206 64:4-64:14 warning
+2207 66:5-66:9 warning
+2207 67:15-67:19 warning
+2207 68:10-68:14 warning
+2207 69:13-69:17 warning
+2206 71:4-71:6 warning
+2206 72:5-72:7 warning
+2206 73:4-73:6 warning
+2206 74:4-74:6 warning
+2206 75:4-75:8 warning
+2206 76:4-76:11 warning
+2206 77:4-77:12 warning
+2206 78:4-78:13 warning
+2206 79:4-79:10 warning
+2206 80:4-80:10 warning
+2206 81:4-81:10 warning
+2206 82:4-82:9 warning
+2206 84:7-84:9 warning
+2206 85:4-85:6 warning
+2206 86:12-86:14 warning
+2206 87:19-87:21 warning
+=== default assignments|case.sh|2223
+#!/bin/bash
+: ${x:=1}
+: ${x=1}
+: ${x:=}
+: ${x:-1}
+: ${x:=$y} ${z:=$w}
+: "${x:=1}"
+: a${x:=1}
+: ${x:=1}b
+: ${x:=1}${y:=2}
+true ${x:=1}
+echo ${x:=1}
+: ${x:=1} && foo
+: ${x[1]:=1}
+: ${x:=*}
+: ${x:=a b}
+: > ${x:=1}
+: $x
+: ${!x:=1}
+: ${1:=1}
+\: ${x:=1}
+command : ${x:=1}
+":" ${x:=1}
+: $(foo ${x:=1})
+: $((${x:=1}))
+: ${y:-${x:=1}}
+x=1; : ${x:=1}
+x=a; : ${x:=$1}
+: ${x:=~}
+y=1 : ${x:=1}
+${x:=1}
+a ${x:=1}
+: ${?:=1}
+: ${@:=1}
+: ${x[@]:=1}
+: ${*:=1}
+: ${#x}
+: ${x:=1} ${y:-2}
+: {${x:=1},b}
+[ ${x:=1} ]
+foo ${x=}
+f() { : ${x:=1}; }
+: ${x:=1} 2>/dev/null
+for i in ${x:=1}; do :; done
+---
+2223 2:3-2:10 info
+2223 3:3-3:9 info
+2223 4:3-4:9 info
+2223 6:3-6:11 info
+2223 6:12-6:20 info
+2223 8:4-8:11 info
+2223 9:3-9:10 info
+2223 10:3-10:10 info
+2223 10:10-10:17 info
+2223 13:3-13:10 info
+2223 15:3-15:10 info
+2223 16:3-16:12 info
+2223 19:3-19:11 info
+2223 20:3-20:10 info
+2223 21:4-21:11 info
+2223 22:11-22:18 info
+2223 23:5-23:12 info
+2223 36:3-36:10 info
+=== text between quotes|case.sh|2027,2140
+#!/bin/bash
+foo "a"$x"b"
+foo "a"$(x)"b"
+foo "a"`x`"b"
+foo "a"$((x))"b"
+foo ""$x"b"
+foo "a"$x""
+foo ""$x""
+foo "a$y"$x"b"
+foo "$y"$x"$z"
+foo "a"$x
+foo $x"a"
+foo a"b"$x"c"d
+foo "a"$x$y"b"
+foo "a"$x/"b"
+foo "a "$x" b"
+foo "a="$x""
+foo "a"$x"b"$y"c"
+foo "a"$x'b'
+foo 'a'$x"b"
+foo "a"$@"b"
+foo "a"$*"b"
+foo "a"$#"b"
+foo "a"$?"b"
+x="a"$y"b"
+x=c"a"$y"b"
+x=("a"$y"b")
+[[ "a"$x"b" == c ]]
+[ "a"$x"b" == c ]
+case "a"$x"b" in "a"$x"b") ;; esac
+for i in "a"$x"b"; do :; done
+echo > "a"$x"b"
+cat <<< "a"$x"b"
+export x="a"$y"b"
+export "a"$y"b"
+local x="a"$y"b"
+foo "$x"$y"b"
+foo "a"$y"$x"
+foo "$x"$y"$z"
+foo "$(a)"$y"b"
+foo "a"$y"$(b)"
+foo $"a"$y"b"
+foo "a"$y$"b"
+foo "'"$x"'"
+foo "\""$x"\""
+foo "a
+"$x"b"
+foo "$1"$2"$3"
+foo "="$x"b"
+foo "--a="$x""
+foo "a"$x"b"/"c"$y"d"
+foo "/a"$x"/"
+foo "a,"$x"b"
+foo "."$x"b"
+foo "a."$x".b"
+$x "a"$y"b"
+"a"$y"b"
+"a"$y"b" c
+foo "a"*"b"
+foo "a"b"c"
+foo "a"/$x/"b"
+foo "/"$x"/"
+foo ":"$x":"
+foo " "$x" "
+foo "a "$x"b"
+foo "a"$x" b"
+foo "$a "$x" b"
+foo "$a "$x" $b"
+foo "*"$x"*"
+foo "a/"$x"/$b"
+foo "a"$x"b" "c"$y"d"
+---
+2027 2:8-2:10 warning
+2027 3:8-3:12 warning
+2027 6:7-6:9 warning
+2027 7:8-7:10 warning
+2027 8:7-8:9 warning
+2027 9:10-9:12 warning
+2027 10:9-10:11 warning
+2027 13:9-13:11 warning
+2027 16:9-16:11 warning
+2027 17:9-17:11 warning
+2027 18:8-18:10 warning
+2027 18:13-18:15 warning
+2027 21:8-21:10 warning
+2027 22:8-22:10 warning
+2027 23:8-23:10 warning
+2027 24:8-24:10 warning
+2027 25:6-25:8 warning
+2027 26:7-26:9 warning
+2027 27:7-27:9 warning
+2027 28:7-28:9 warning
+2027 29:6-29:8 warning
+2027 30:9-30:11 warning
+2027 30:21-30:23 warning
+2027 31:13-31:15 warning
+2027 32:11-32:13 warning
+2027 33:12-33:14 warning
+2027 34:13-34:15 warning
+2027 35:11-35:13 warning
+2027 36:12-36:14 warning
+2027 37:9-37:11 warning
+2027 38:8-38:10 warning
+2027 39:9-39:11 warning
+2027 40:11-40:13 warning
+2027 41:8-41:10 warning
+2027 44:8-44:10 warning
+2027 45:9-45:11 warning
+2027 47:2-47:4 warning
+2027 48:9-48:11 warning
+2027 49:8-49:10 warning
+2027 50:11-50:13 warning
+2027 51:8-51:10 warning
+2027 51:17-51:19 warning
+2027 52:9-52:11 warning
+2027 53:9-53:11 warning
+2027 54:8-54:10 warning
+2027 55:9-55:11 warning
+2027 56:7-56:9 warning
+2027 57:4-57:6 warning
+2027 58:4-58:6 warning
+2140 60:8-60:9 warning
+2027 62:8-62:10 warning
+2027 63:8-63:10 warning
+2027 64:8-64:10 warning
+2027 65:9-65:11 warning
+2027 66:8-66:10 warning
+2027 67:10-67:12 warning
+2027 68:10-68:12 warning
+2027 69:8-69:10 warning
+2027 70:9-70:11 warning
+2027 71:8-71:10 warning
+2027 71:17-71:19 warning
+=== words between quotes|case.sh|2140
+#!/bin/bash
+foo "a"b"c"
+foo "a"b
+foo "a"/"c"
+foo "$a"/"$c"
+foo "$a"b"c"
+foo "a"b"$c"
+foo "$a"b"$c"
+foo "a"b"c"d"e"
+foo "$a"b"c"d"$e"
+foo "a"b$x"c"
+foo ""b""
+foo ""b"c"
+foo "a"b""
+foo "a"=" b"
+foo x="a"b"c"
+foo x="$a",y="$b"
+foo "a="b"c"
+foo "a:"b"c"
+foo "a"[b]"c"
+foo "a"{b,c}"c"
+foo "a"'b'"c"
+foo "a"b'x'"c"
+x="a"b"c"
+x="a"/"c"
+x=("a"b"c")
+export x="a"b"c"
+echo > "a"b"c"
+[ "a"b"c" ]
+[[ x = "a"b"c" ]]
+[[ x =~ "a"b"c" ]]
+[[ x == "a"b"c" ]]
+case "a"b"c" in "a"b"c") ;; esac
+for i in "a"b"c"; do :; done
+cat <<< "a"b"c"
+"a"b"c"
+"a"b"c" d
+x["a"b"c"]=1
+foo $"a"b"c"
+foo "a"b$"c"
+foo "a b"c"d e"
+foo "$x"c"d e"
+foo " "c" "
+foo "a "c" "
+foo "a"--b"c"
+foo "a"/b"c"
+foo "a"b/"c"
+foo "a"b/c"c"
+foo "$x"b/c"$y"
+foo "$x"b/c"d"
+foo "$x"/b/c"d"
+foo "a"b=c"d"
+foo a="b"c="d"
+foo a="b",c="d"
+foo a="$b"c="d"
+foo "a"b:"c"
+foo "a"$'b'"c"
+foo "$(x)"b"c"
+foo "$(x)"b"$(c)"
+foo "`x`"b"c"
+foo '"a"b"c"'
+foo "a"b"c"$x
+foo "a"b"c""d"
+foo "a"b"c"d"e"
+foo "a\"b"c"d"
+foo -a"b"c"d"
+foo a"b"c"d"
+foo a="b"c"d"
+foo a:"b"c"d"
+foo [a"b"c"d"
+foo {"a"b"c",d}
+foo {"a":"b","c":"d"}
+foo {"a":b"c"}
+foo "${x:-"a"b"c"}"
+foo ${x:-"a"b"c"}
+foo "${x["a"b"c"]}"
+awk "a"b"c"
+sed "a"b"c"
+alias x="a"b"c"
+eval "a"b"c"
+trap "a"b"c"
+git "a"b"c"
+---
+2140 2:8-2:9 warning
+2140 6:9-6:10 warning
+2140 7:8-7:9 warning
+2140 9:8-9:9 warning
+2140 9:12-9:13 warning
+2140 10:9-10:10 warning
+2140 10:13-10:14 warning
+2140 12:7-12:8 warning
+2140 13:7-13:8 warning
+2140 14:8-14:9 warning
+2140 16:10-16:11 warning
+2140 18:9-18:10 warning
+2140 19:9-19:10 warning
+2140 24:6-24:7 warning
+2140 26:7-26:8 warning
+2140 27:13-27:14 warning
+2140 28:11-28:12 warning
+2140 29:6-29:7 warning
+2140 30:11-30:12 warning
+2140 32:12-32:13 warning
+2140 33:9-33:10 warning
+2140 33:20-33:21 warning
+2140 34:13-34:14 warning
+2140 35:12-35:13 warning
+2140 36:4-36:5 warning
+2140 37:4-37:5 warning
+2140 41:10-41:11 warning
+2140 42:9-42:10 warning
+2140 43:8-43:9 warning
+2140 44:9-44:10 warning
+2140 45:8-45:11 warning
+2140 46:8-46:10 warning
+2140 47:8-47:10 warning
+2140 48:8-48:11 warning
+2140 50:9-50:12 warning
+2140 51:9-51:13 warning
+2140 52:8-52:11 warning
+2140 53:10-53:12 warning
+2140 54:10-54:13 warning
+2140 55:11-55:13 warning
+2140 56:8-56:10 warning
+2140 58:11-58:12 warning
+2140 60:10-60:11 warning
+2140 62:8-62:9 warning
+2140 63:8-63:9 warning
+2140 64:8-64:9 warning
+2140 64:12-64:13 warning
+2140 65:11-65:12 warning
+2140 66:10-66:11 warning
+2140 67:9-67:10 warning
+2140 68:10-68:11 warning
+2140 69:10-69:11 warning
+2140 70:10-70:11 warning
+2140 71:9-71:10 warning
+2140 73:9-73:11 warning
+2140 77:8-77:9 warning
+2140 78:8-78:9 warning
+2140 79:12-79:13 warning
+2140 80:9-80:10 warning
+2140 81:9-81:10 warning
+2140 82:8-82:9 warning
+=== arrays in strings|case.sh|2145,2124,2198,2199
+#!/bin/bash
+foo "a$@"
+foo "$@ a"
+foo "$@$x"
+foo "$@"a
+foo a"$@"
+foo "a""$@"
+foo "$@"""
+foo "$@"''
+foo "$@""$@"
+foo "$@$@"
+foo ${x[@]}${y[@]}
+foo "${x[@]}"$y
+foo "$@"$*
+foo a${x[@]+b}
+foo "a${x[@]+b}"
+foo "a${x[@]:-b}"
+foo "a${!x[@]}"
+foo "a${!x@}"
+foo "a${#x[@]}"
+foo "a${@:1}"
+foo "a${@:1:1}"
+foo "a${@: -1}"
+foo "a${x[@]:1}"
+foo "a${x[@]/a/b}"
+foo "a${x[@]%b}"
+foo "a${@%b}"
+foo "a${x[@]@Q}"
+foo "a${*}"
+x="a$@"
+x="$@"
+x=${@}
+x="${@:1}"
+x="${@: -1}"
+x="${x[@]:1:1}"
+x="${@:1:1}"
+x="${x[@]%a}"
+x="${!x[@]}"
+x="${#x[@]}"
+x="${x[@]+a}"
+x="${x[@]:-a}"
+x="${@+$@}"
+x="${1+"$@"}"
+x="${x[*]}"
+x="${!@}"
+x+="$@"
+x[1]="$@"
+x[1]=$@
+export x="$@"
+readonly x="a$@"
+declare x="$@"
+x="$@" foo
+foo x="$@"
+foo --x="$@"
+foo --x=$@
+for i in "a$@"; do :; done
+for i in "$@"a; do :; done
+for i in "$@"; do :; done
+case "$@" in a) ;; esac
+case "a$@" in a) ;; esac
+case a in "$@") ;; esac
+case a in "a$@") ;; esac
+[[ "$@" ]]
+[[ "a$@" ]]
+[[ -z "$@" ]]
+[[ -z "a$@" ]]
+[[ a = "$@" ]]
+[[ "$@" = a ]]
+[[ "a $@ b" = a ]]
+[[ a =~ "$@" ]]
+[[ a =~ $@ ]]
+[[ " ${x[@]} " =~ " a " ]]
+[[ ${x[@]} =~ a ]]
+[[ ${#x[@]} -eq 1 ]]
+[[ ${x[@]} -eq 1 ]]
+[[ ${x[@]+a} ]]
+[[ ${x[@]:+a} ]]
+[[ ${@:1} ]]
+[[ ${@:1:1} ]]
+[[ ${!x[@]} ]]
+[[ ${!x@} ]]
+[[ ${x[*]} ]]
+[[ -v x[@] ]]
+[[ -v "x[@]" ]]
+[[ $(foo "$@") ]]
+[[ $(foo "a$@") ]]
+[ "$@" ]
+[ "a$@" ]
+[ -z "$@" ]
+[ a = "$@" ]
+[ a = "a$@" ]
+[ "$@" = a ]
+[ -n "${x[@]}" ]
+[ ${x[@]} ]
+[ ${#x[@]} ]
+[ ${x[@]+a} ]
+[ "${x[@]:+a}" ]
+[ "${x[@]:1}" ]
+[ a -a "$@" ]
+[ "$@" -a a ]
+[ ${!x[@]} ]
+[ ! "$@" ]
+test "$@"
+test "a$@"
+test a = "$@"
+echo > "$@"
+echo > "a$@"
+cat <<< "$@"
+cat <<< "a$@"
+cat <<< a$@
+"$@"
+"a$@"
+"$@"a b
+"$@$x" b
+$@ b
+sudo "$@"a
+eval "$@ a"
+eval "a $@"
+echo "$((  $@ ))"
+echo "${x:-$@}"
+echo "${x:-a $@}"
+echo "${x:-"a $@"}"
+echo ${x:-"$@"}
+echo ${x:-"a$@"}
+echo ${x:-a$@}
+echo "a ${x:-$@}"
+echo "a ${1+$@}"
+echo "a ${1+"$@"}"
+echo $"a$@"
+export "a$@"
+export "x=$@"
+unset "a$@"
+return "a$@"
+exit "a$@"
+printf "a$@"
+trap "a $@" 0
+bash -c "a $@"
+x["a$@"]=1
+echo "`foo $@`a"
+echo "a`foo "$@"`"
+echo {$@,b}
+echo {"$@",b}
+echo {${x[@]},b}
+echo a{"$@",b}
+echo "$@"{a,b}
+echo "$@"*
+echo "$@"/
+echo ?"$@"
+echo "\$$@"
+echo '' "$@"''
+(( $@ ))
+let "x=$@"
+let "$@"
+$x "a$@"
+f() { local x="$@"; }
+local x=$@ y="$@"
+---
+2145 2:7-2:9 error
+2145 3:6-3:8 error
+2145 4:6-4:8 error
+2145 5:6-5:8 error
+2145 6:7-6:9 error
+2145 7:9-7:11 error
+2145 9:6-9:8 error
+2145 10:6-10:8 error
+2145 11:6-11:8 error
+2145 12:5-12:12 error
+2145 13:6-13:13 error
+2145 14:6-14:8 error
+2145 15:6-15:15 error
+2145 16:7-16:16 error
+2145 17:7-17:17 error
+2145 18:7-18:15 error
+2145 21:7-21:13 error
+2145 22:7-22:15 error
+2145 23:7-23:15 error
+2145 24:7-24:16 error
+2145 25:7-25:18 error
+2145 26:7-26:16 error
+2145 27:7-27:13 error
+2145 28:7-28:16 error
+2124 30:3-30:8 warning
+2124 31:3-31:7 warning
+2124 32:3-32:7 warning
+2124 33:3-33:11 warning
+2124 34:3-34:13 warning
+2124 35:3-35:16 warning
+2124 36:3-36:13 warning
+2124 37:3-37:14 warning
+2124 38:3-38:13 warning
+2124 40:3-40:14 warning
+2124 41:3-41:15 warning
+2124 42:3-42:12 warning
+2124 46:4-46:8 warning
+2124 47:6-47:10 warning
+2124 48:6-48:8 warning
+2124 49:10-49:14 warning
+2124 50:12-50:17 warning
+2124 51:11-51:15 warning
+2124 52:3-52:7 warning
+2145 53:8-53:10 error
+2145 54:10-54:12 error
+2145 55:9-55:11 error
+2199 63:4-63:8 error
+2199 64:4-64:9 error
+2199 65:7-65:11 error
+2199 66:7-66:12 error
+2199 67:8-67:12 error
+2199 68:4-68:8 error
+2199 69:4-69:12 error
+2199 70:9-70:13 error
+2199 71:9-71:11 error
+2199 72:4-72:15 error
+2199 73:4-73:11 error
+2199 75:4-75:11 error
+2199 76:4-76:13 error
+2199 77:4-77:14 error
+2199 78:4-78:10 error
+2199 79:4-79:12 error
+2199 80:4-80:12 error
+2145 86:12-86:14 error
+2145 88:5-88:7 error
+2198 89:6-89:10 warning
+2198 90:7-90:11 warning
+2198 91:7-91:12 warning
+2145 91:9-91:11 error
+2198 92:3-92:7 warning
+2198 93:6-93:15 warning
+2145 104:8-104:10 error
+2145 107:10-107:12 error
+2145 109:11-109:13 error
+2145 110:10-110:12 error
+2145 112:3-112:5 error
+2145 113:2-113:4 error
+2145 114:2-114:4 error
+2145 116:7-116:9 error
+2145 117:7-117:9 error
+2145 118:9-118:11 error
+2145 130:10-130:12 error
+2145 131:11-131:13 error
+2145 132:9-132:11 error
+2145 133:10-133:12 error
+2145 134:8-134:10 error
+2145 135:10-135:12 error
+2145 136:9-136:11 error
+2145 137:12-137:14 error
+2145 145:7-145:9 error
+2145 146:7-146:9 error
+2145 147:7-147:9 error
+2145 148:8-148:10 error
+2145 149:9-149:11 error
+2145 150:10-150:12 error
+2145 154:6-154:8 error
+2124 155:15-155:19 warning
+2124 156:9-156:11 warning
+2124 156:14-156:18 warning
+=== arrays in tests|case.sh|2198,2145
+#!/bin/bash
+[ a = b -a "$@" = c ]
+[ a = b -a c = "$@" ]
+[ -n a -o -n "$@" ]
+[ ! -z "$@" ]
+[ ! a = "$@" ]
+[ \( -z "$@" \) ]
+[ \( a = "$@" \) -a b ]
+[ -n a -a \( -z "$@" -o "$@" = b \) ]
+[ -x "$@" ]
+[ -v "$@" ]
+[ -v x[@] ]
+[ x"$@" = xa ]
+[ "$@" -eq 1 ]
+[ "$@" == 1 ]
+[ "$@" != 1 ]
+[ "$@" =~ 1 ]
+[ "$@" -nt 1 ]
+[ "$@" \< 1 ]
+[ "$@" "<" 1 ]
+[ -z ${x[@]+a} ]
+[ -z ${!x[@]} ]
+[ -z $(foo "$@") ]
+[ a = b -a ! "$@" = c ]
+[ -k "$@" ]
+[ -q "$@" ]
+[ "$@" = "$@" ]
+[[ x =~ a ]] && foo "a"b"c"
+[[ -n "a"b"c" ]]
+[[ "a"b"c" =~ x ]]
+[[ "a"b"c" ]]
+---
+2198 2:12-2:16 warning
+2198 3:16-3:20 warning
+2198 4:14-4:18 warning
+2198 5:8-5:12 warning
+2198 6:9-6:13 warning
+2198 7:9-7:13 warning
+2198 8:10-8:14 warning
+2198 9:17-9:21 warning
+2198 9:25-9:29 warning
+2198 10:6-10:10 warning
+2198 11:6-11:10 warning
+2198 13:3-13:8 warning
+2145 13:5-13:7 error
+2198 14:3-14:7 warning
+2198 15:3-15:7 warning
+2198 16:3-16:7 warning
+2198 17:3-17:7 warning
+2198 18:3-18:7 warning
+2198 19:3-19:7 warning
+2198 20:3-20:7 warning
+2198 21:6-21:15 warning
+2198 22:6-22:14 warning
+2198 24:14-24:18 warning
+2198 25:6-25:10 warning
+2198 26:6-26:10 warning
+2198 27:3-27:7 warning
+2198 27:10-27:14 warning
+=== continued lines|case.sh|2027,2140,2145
+#!/bin/bash
+foo "a"\
+"b"
+
+foo "a"b\
+"b"
+
+foo "a"\
+b"c"
+
+foo "a" \
+"b"
+
+foo "$a"\
+"b"
+
+foo "$a"\
+"$b"
+
+foo "a"$x\
+"$b"
+
+foo "a"\
+$x"$b"
+
+foo "a"$x\
+"b"
+
+foo a\
+b"$@"\
+"b"
+---
+2140 2:8-3:1 warning
+2140 5:8-6:1 warning
+2140 8:8-9:2 warning
+2140 14:9-15:1 warning
+2145 30:3-30:5 error
+2140 30:6-31:1 warning
+=== set with names|case.sh|2121
+#!/bin/bash
+set a.b c
+set a-b c
+set ab c
+set _ c
+set 1a c
+set a/b c
+set "a" c
+set 'a' c
+set a$x c
+set $x c
+set a* c
+set é c
+set "a b" c
+set a=b c
+set a=$x
+set a=
+set a+=1
+set "a=1"
+set 'a=1'
+set $a=1
+set "$a=1"
+set a$b=1
+set --$a=1
+set a[1]=1
+set a[1]= b
+set 1=1
+set =
+set =a
+set a =
+set a =b
+set a = $x
+set a == b
+set -x=1
+set -x a=1
+set -- a=1
+set -- a b
+set -x a b
+set -o a=1
+set +a=1
+set a $x
+set a "$x"
+set a ''
+set a > b c
+set a `x`
+set a-b=c
+set a.b=c
+set "a"=1
+set a="1 2"
+set "$x" = 1
+set $x = 1
+set $x y=1
+set x y=1
+set {a=1,b}
+command set a b
+command set a=1
+builtin set a b
+\set a b
+"set" a b
+exec set a b
+busybox set a b
+/bin/set a b
+f() { set a b; }
+echo $(set a b)
+set a -- b
+set a=1 b=2
+set "-a=1"
+set ?=1
+set *=1
+set ""=1
+set "a""b" c
+set a\b c
+set \a c
+set a? c
+set [a] c
+set a{b,c} d
+set {a,b} d
+set ~ d
+set a~ d
+set a: d
+set a, d
+set a% d
+set a@ d
+set a+ d
+set A9_ d
+set a#b d
+set x; shift
+set X; shift
+set a $(x)
+set a  # b
+---
+2121 4:5-4:7 warning
+2121 5:5-5:6 warning
+2121 15:5-15:8 warning
+2121 16:5-16:9 warning
+2121 17:5-17:7 warning
+2121 18:5-18:9 warning
+2121 21:5-21:9 warning
+2121 23:5-23:10 warning
+2121 24:5-24:11 warning
+2121 25:5-25:11 warning
+2121 26:5-26:10 warning
+2121 27:5-27:8 warning
+2121 28:5-28:6 warning
+2121 29:5-29:7 warning
+2121 30:5-30:6 warning
+2121 31:5-31:6 warning
+2121 32:5-32:6 warning
+2121 33:5-33:6 warning
+2121 34:5-34:9 warning
+2121 40:5-40:9 warning
+2121 41:5-41:6 warning
+2121 42:5-42:6 warning
+2121 43:5-43:6 warning
+2121 44:5-44:6 warning
+2121 45:5-45:6 warning
+2121 46:5-46:10 warning
+2121 47:5-47:10 warning
+2121 48:5-48:10 warning
+2121 49:5-49:12 warning
+2121 53:5-53:6 warning
+2121 57:13-57:14 warning
+2121 58:6-58:7 warning
+2121 59:7-59:8 warning
+2121 63:11-63:12 warning
+2121 64:12-64:13 warning
+2121 65:5-65:6 warning
+2121 66:5-66:8 warning
+2121 68:5-68:8 warning
+2121 69:5-69:8 warning
+2121 70:5-70:9 warning
+2121 72:5-72:8 warning
+2121 73:5-73:7 warning
+2121 85:5-85:8 warning
+2121 89:5-89:6 warning
+=== leading globs|case.sh|2035
+#!/bin/bash
+rm *
+rm *.c
+rm ?
+rm ?.c
+rm [a]*
+rm a*
+rm ./*
+rm -- *
+rm -- *.c
+rm -f *
+rm -f -- *
+rm a * b
+rm "$x"*
+rm $x*
+rm *$x
+rm *"$x"
+rm */
+rm */a
+rm */*
+rm *a*
+rm **
+rm **/x
+rm */*.c
+rm *.{a,b}
+rm {*.a,*.b}
+rm {a,*}
+rm @(a)*
+rm !(a)
+rm +(a)
+rm *(a)
+rm ?(a)
+rm [!a]
+rm [-a]
+rm "a"*
+rm ''*
+rm \**
+rm \*
+echo *
+echo *.c
+printf '%s' *
+printf *
+ls *
+cd *
+x=*
+x=(*)
+x=(*.c)
+for i in *; do :; done
+for i in *.c; do :; done
+case * in *) ;; esac
+[ * ]
+[ -f *.c ]
+[[ -f *.c ]]
+[[ a == *.c ]]
+test -f *.c
+echo > *
+cat < *.c
+foo a b * c *.d
+foo --x=*
+foo -- * *
+foo -- a *
+* a
+*.c
+*
+export *
+unset *
+set *
+set -- *
+exec *
+exec a *
+command rm *
+sudo rm *
+x=1 rm *
+$x *
+"$x" *
+find . -name *.c
+find * -name a
+find *
+find -- *
+find . -exec rm * \;
+git add *
+grep a *
+grep -r a *
+sed s/a/b/ *
+awk 1 *
+eval *
+echo "$(ls *)"
+echo $(echo *)
+/bin/echo *
+busybox echo *
+./echo *
+builtin echo *
+command echo *
+printf -v x '%s' *
+print *
+true *
+: *
+false *
+rm **.c
+rm ***
+rm *$(x)
+rm *`x`
+rm *'a'
+rm *~
+rm ?*
+rm ??
+rm *?
+rm *.c > *
+rm * -- *
+rm -- -- *
+rm a -- *
+rm *-a
+rm * .*
+rm .*
+ls -d *
+ls -d */
+ls -d ./*
+declare x=*
+declare *
+local *
+readonly *
+return *
+exit *
+trap *
+time rm *
+rm *,b
+rm *[a]
+rm [a]
+rm [[:alpha:]]
+foo *=1
+foo *=a
+rm *:a
+rm *.
+rm *_
+tar cf x *
+scp * a:
+expr 1 * 2
+expr 1 *
+expr * 1
+expr $x * $y
+exec echo *
+run echo *
+find * -exec echo {} \;
+find . -exec echo * \;
+exec -a x echo *
+command *
+command * a
+exec *
+$x echo *
+x=$(echo) *
+foo "--" *
+foo -- "*"
+rm $'*' *
+---
+2035 2:4-2:5 info
+2035 3:4-3:5 info
+2035 4:4-4:5 info
+2035 5:4-5:5 info
+2035 11:7-11:8 info
+2035 13:6-13:7 info
+2035 16:4-16:5 info
+2035 17:4-17:5 info
+2035 18:4-18:5 info
+2035 19:4-19:5 info
+2035 20:4-20:5 info
+2035 21:4-21:5 info
+2035 22:4-22:5 info
+2035 23:4-23:5 info
+2035 24:4-24:5 info
+2035 25:4-25:5 info
+2035 43:4-43:5 info
+2035 44:4-44:5 info
+2035 55:9-55:10 info
+2035 58:9-58:10 info
+2035 58:13-58:14 info
+2035 65:8-65:9 info
+2035 66:7-66:8 info
+2035 67:5-67:6 info
+2035 69:6-69:7 info
+2035 70:8-70:9 info
+2035 71:12-71:13 info
+2035 72:9-72:10 info
+2035 73:8-73:9 info
+2035 74:4-74:5 info
+2035 75:6-75:7 info
+2035 76:14-76:15 info
+2035 77:6-77:7 info
+2035 78:6-78:7 info
+2035 80:17-80:18 info
+2035 81:9-81:10 info
+2035 82:8-82:9 info
+2035 83:11-83:12 info
+2035 84:12-84:13 info
+2035 85:7-85:8 info
+2035 86:6-86:7 info
+2035 87:12-87:13 info
+2035 95:7-95:8 info
+2035 96:6-96:7 info
+2035 97:3-97:4 info
+2035 98:7-98:8 info
+2035 99:4-99:5 info
+2035 100:4-100:5 info
+2035 101:4-101:5 info
+2035 102:4-102:5 info
+2035 103:4-103:5 info
+2035 104:4-104:5 info
+2035 105:4-105:5 info
+2035 106:4-106:5 info
+2035 107:4-107:5 info
+2035 108:4-108:5 info
+2035 109:4-109:5 info
+2035 112:4-112:5 info
+2035 113:4-113:5 info
+2035 115:7-115:8 info
+2035 116:7-116:8 info
+2035 119:9-119:10 info
+2035 120:7-120:8 info
+2035 121:10-121:11 info
+2035 122:8-122:9 info
+2035 123:6-123:7 info
+2035 124:6-124:7 info
+2035 125:9-125:10 info
+2035 126:4-126:5 info
+2035 127:4-127:5 info
+2035 130:5-130:6 info
+2035 131:5-131:6 info
+2035 132:4-132:5 info
+2035 133:4-133:5 info
+2035 134:4-134:5 info
+2035 135:10-135:11 info
+2035 136:5-136:6 info
+2035 137:8-137:9 info
+2035 138:8-138:9 info
+2035 139:6-139:7 info
+2035 140:9-140:10 info
+2035 143:6-143:7 info
+2035 144:19-144:20 info
+2035 146:9-146:10 info
+2035 147:9-147:10 info
+2035 148:6-148:7 info
+2035 149:9-149:10 info
+2035 153:9-153:10 info
+=== patterns|case.sh|2254,2053
+#!/bin/bash
+case x in $y) ;; esac
+case x in "$y") ;; esac
+case x in ${y}) ;; esac
+case x in `y`) ;; esac
+case x in $y*) ;; esac
+case x in *$y*) ;; esac
+case x in a$y) ;; esac
+case x in "a"$y) ;; esac
+case x in "a$y"*) ;; esac
+case x in $y$z) ;; esac
+case x in $y|$z) ;; esac
+case x in $?) ;; esac
+case x in $#) ;; esac
+case x in ${#y}) ;; esac
+case x in $@) ;; esac
+case x in ${y[@]}) ;; esac
+case x in ${y:-a}) ;; esac
+case x in ${y:+a}) ;; esac
+case x in ${y+a}) ;; esac
+case x in ${y%b}) ;; esac
+case x in ${!y}) ;; esac
+case x in ${y[1]}) ;; esac
+case x in [$y]) ;; esac
+case x in [$y]*) ;; esac
+case x in *[!$y]*) ;; esac
+case x in [a$y]b$z) ;; esac
+y=1; case x in $y) ;; esac
+y=a; case x in $y) ;; esac
+y='a b'; case x in $y) ;; esac
+y='*'; case x in $y) ;; esac
+y='[a]*'; case x in $y) ;; esac
+case x in $1) ;; esac
+case x in ~$y) ;; esac
+case x in $y/$z) ;; esac
+case $x in $y) ;; esac
+case x in {$y}) ;; esac
+case x in "$y"$z) ;; esac
+case x in $IFS) ;; esac
+case x in $UID) ;; esac
+[[ x == $y ]]
+[[ x = $y ]]
+[[ x != $y ]]
+[[ $x == $y ]]
+[[ $y == x ]]
+[[ x == a$y ]]
+[[ x == $y* ]]
+[[ x == *$y ]]
+[[ x == $y$z ]]
+[[ x == "$y" ]]
+[[ x == ${y} ]]
+[[ x == ${y%a} ]]
+[[ x == `y` ]]
+[[ x == ${#y} ]]
+[[ x == $# ]]
+[[ x == $? ]]
+[[ x == $1 ]]
+[[ x == $@ ]]
+[[ x == ${y[@]} ]]
+[[ x == ${y[*]} ]]
+[[ x == $* ]]
+[[ x == ${y[0]} ]]
+[[ x =~ $y ]]
+[[ x < $y ]]
+[[ x -eq $y ]]
+[[ x -nt $y ]]
+[[ x == ${y:-a} ]]
+[[ x == ${y:+a} ]]
+[[ x == ${y+a} ]]
+[[ x == ${!y} ]]
+[ x == $y ]
+[ x = $y ]
+y=1; [[ x == $y ]]
+y=1; [[ x != $y ]]
+[[ ! x == $y ]]
+[[ a && x == $y ]]
+[[ x == $UID ]]
+[[ x == [$y] ]]
+[[ x == [a$y]b ]]
+[[ x == "a"$y ]]
+[[ "$x" == $y ]]
+[[ ${x} != ${y} ]]
+[[ x == $pattern ]]
+[[ x == $PATTERN ]]
+[[ x == $glob ]]
+[[ x == $regex ]]
+[[ x == $my_pattern ]]
+[[ x == $y_glob ]]
+[[ 1 == $y ]]
+[[ $# == $y ]]
+case x in $pattern) ;; esac
+case x in $pat) ;; esac
+---
+2254 2:11-2:13 warning
+2254 4:11-4:15 warning
+2254 5:11-5:14 warning
+2254 8:11-8:14 warning
+2254 9:11-9:16 warning
+2254 11:11-11:15 warning
+2254 12:11-12:13 warning
+2254 12:14-12:16 warning
+2254 13:11-13:13 warning
+2254 14:11-14:13 warning
+2254 15:11-15:16 warning
+2254 16:11-16:13 warning
+2254 17:11-17:18 warning
+2254 18:11-18:18 warning
+2254 19:11-19:18 warning
+2254 20:11-20:17 warning
+2254 21:11-21:17 warning
+2254 22:11-22:16 warning
+2254 23:11-23:18 warning
+2254 28:16-28:18 warning
+2254 29:16-29:18 warning
+2254 30:20-30:22 warning
+2254 31:18-31:20 warning
+2254 32:21-32:23 warning
+2254 33:11-33:13 warning
+2254 34:11-34:14 warning
+2254 35:11-35:16 warning
+2254 36:12-36:14 warning
+2254 37:11-37:15 warning
+2254 38:11-38:17 warning
+2254 39:11-39:15 warning
+2254 40:11-40:15 warning
+2053 41:9-41:11 warning
+2053 42:8-42:10 warning
+2053 43:9-43:11 warning
+2053 44:10-44:12 warning
+2053 51:9-51:13 warning
+2053 52:9-52:15 warning
+2053 54:9-54:14 warning
+2053 55:9-55:11 warning
+2053 56:9-56:11 warning
+2053 57:9-57:11 warning
+2053 58:9-58:11 warning
+2053 59:9-59:16 warning
+2053 60:9-60:16 warning
+2053 61:9-61:11 warning
+2053 62:9-62:16 warning
+2053 67:9-67:16 warning
+2053 68:9-68:16 warning
+2053 69:9-69:15 warning
+2053 70:9-70:14 warning
+2053 73:14-73:16 warning
+2053 74:14-74:16 warning
+2053 75:11-75:13 warning
+2053 76:14-76:16 warning
+2053 77:9-77:13 warning
+2053 81:12-81:14 warning
+2053 82:12-82:16 warning
+2053 83:9-83:17 warning
+2053 84:9-84:17 warning
+2053 85:9-85:14 warning
+2053 86:9-86:15 warning
+2053 87:9-87:20 warning
+2053 88:9-88:16 warning
+2053 89:9-89:11 warning
+2053 90:10-90:12 warning
+2254 91:11-91:19 warning
+2254 92:11-92:15 warning
+=== patterns in expansions and loops|case.sh|2295,2231
+#!/bin/bash
+echo "${x#$y}"
+echo "${x##$y}"
+echo "${x%$y}"
+echo "${x%%$y}"
+echo ${x%$y}
+echo "${x%"$y"}"
+echo "${x%a$y}"
+echo "${x%$y*}"
+echo "${x%*$y}"
+echo "${x%$y$z}"
+echo "${x%${y}}"
+echo "${x%${y%a}}"
+echo "${x%$(y)}"
+echo "${x%`y`}"
+echo "${x%$((y))}"
+echo "${x%$?}"
+echo "${x%$#}"
+echo "${x%$1}"
+echo "${x%${#y}}"
+echo "${x%'$y'}"
+echo "${x/$y}"
+echo "${x/$y/$z}"
+echo "${x//$y/}"
+echo "${x/#$y/}"
+echo "${x/%$y/}"
+echo "${x:-$y}"
+echo "${x^$y}"
+echo "${x^^$y}"
+echo "${x,$y}"
+echo "${x:$y}"
+echo "${x:$y:$z}"
+echo "${x[$y]}"
+echo "${x[$y]%$z}"
+echo "${x[@]%$y}"
+echo "${@#$y}"
+y=1; echo "${x%$y}"
+y=a; echo "${x%$y}"
+y='*'; echo "${x%$y}"
+x=${x%$y}
+x="${x%$y}"
+[[ ${x%$y} ]]
+case ${x%$y} in ${x%$y}) ;; esac
+echo $((${x%$y}))
+echo "${x%${y:-a}}"
+echo "${x%${y:+a}}"
+echo "${x%${y+a}}"
+echo "${x%${y[@]}}"
+echo "${x%$@}"
+echo "${x%${!y}}"
+echo "${x%$UID}"
+echo "${x%$$}"
+echo "${x%[$y]}"
+echo "${x%[$y]*}"
+echo "${x%[!$y]*}"
+echo "${x%"$y"$z}"
+echo "${x%.$y.*}"
+echo "${x%${y##*/}}"
+echo "${x%${y##$z}}"
+echo "${x%$y"$z"}"
+echo "${x%$pattern}"
+for i in $y/*; do :; done
+for i in "$y"/*; do :; done
+for i in $y/a; do :; done
+for i in $y*; do :; done
+for i in *$y; do :; done
+for i in ${y}/*; do :; done
+for i in $(y)/*; do :; done
+for i in `y`/*; do :; done
+for i in $((y))/*; do :; done
+for i in $y/*.c $z/*; do :; done
+for i in $y/$z/*; do :; done
+for i in $y/[a]; do :; done
+for i in $y/?; do :; done
+for i in $y/{a,b}; do :; done
+for i in $y/{a,b}*; do :; done
+for i in {$y,b}*; do :; done
+for i in {$y,b}/*; do :; done
+for i in "$y"/$z*; do :; done
+for i in $1/*; do :; done
+for i in $#/*; do :; done
+for i in $UID/*; do :; done
+for i in ${#x}/*; do :; done
+for i in ${y[@]}/*; do :; done
+for i in $@*; do :; done
+for i in $**; do :; done
+for i in ${y:-a}/*; do :; done
+for i in ${y:+a}/*; do :; done
+for i in ${y%/}/*; do :; done
+for i in ${!y}/*; do :; done
+y=1; for i in $y/*; do :; done
+y=a; for i in $y/*; do :; done
+select i in $y/*; do :; done
+for i in ~/$y/*; do :; done
+for i in $y/@(a); do :; done
+for i in $y/!(a); do :; done
+for i in $y"/"*; do :; done
+for i in $y'*'; do :; done
+for i in $y\*; do :; done
+for i in $y/[a; do :; done
+for i in $y[a]; do :; done
+for i in ${y[*]}/*; do :; done
+for i in "a"$y"b"*; do :; done
+for i in a $y b; do :; done
+for i in ${y}{a,b}/*; do :; done
+echo "${!x%$y}"
+echo "${x[1]%$y}"
+echo "${x%~$y}"
+echo "${1%$y}"
+echo "${x%{$y}}"
+case x in $y/@(a)) ;; esac
+case x in $y{a,b}) ;; esac
+case x in $y\*) ;; esac
+case x in $y'*') ;; esac
+case x in $y[) ;; esac
+case x in ""$y"") ;; esac
+[[ x == $y"" ]]
+for i in $y/$(ls *); do :; done
+for i in $y/${x:-*}; do :; done
+---
+2295 2:11-2:13 info
+2295 3:12-3:14 info
+2295 4:11-4:13 info
+2295 5:12-5:14 info
+2295 6:10-6:12 info
+2295 8:12-8:14 info
+2295 9:11-9:13 info
+2295 10:12-10:14 info
+2295 11:11-11:13 info
+2295 11:13-11:15 info
+2295 12:11-12:15 info
+2295 13:11-13:17 info
+2295 14:11-14:15 info
+2295 15:11-15:14 info
+2295 17:11-17:13 info
+2295 18:11-18:13 info
+2295 19:11-19:13 info
+2295 20:11-20:16 info
+2295 36:11-36:13 info
+2295 37:16-37:18 info
+2295 38:16-38:18 info
+2295 39:18-39:20 info
+2295 40:7-40:9 info
+2295 41:8-41:10 info
+2295 42:8-42:10 info
+2295 43:10-43:12 info
+2295 43:21-43:23 info
+2295 44:13-44:15 info
+2295 45:11-45:18 info
+2295 46:11-46:18 info
+2295 47:11-47:17 info
+2295 48:11-48:18 info
+2295 49:11-49:13 info
+2295 50:11-50:16 info
+2295 51:11-51:15 info
+2295 52:11-52:13 info
+2295 53:12-53:14 info
+2295 54:12-54:14 info
+2295 55:13-55:15 info
+2295 56:15-56:17 info
+2295 57:12-57:14 info
+2295 58:11-58:19 info
+2295 59:11-59:19 info
+2295 59:16-59:18 info
+2295 60:11-60:13 info
+2295 61:11-61:19 info
+2231 62:10-62:12 info
+2231 65:10-65:12 info
+2231 66:11-66:13 info
+2231 67:10-67:14 info
+2231 68:10-68:14 info
+2231 69:10-69:13 info
+2231 71:10-71:12 info
+2231 71:17-71:19 info
+2231 72:10-72:12 info
+2231 72:13-72:15 info
+2231 73:10-73:12 info
+2231 74:10-74:12 info
+2231 76:10-76:12 info
+2231 79:15-79:17 info
+2231 80:10-80:12 info
+2231 81:10-81:12 info
+2231 82:10-82:14 info
+2231 83:10-83:15 info
+2231 84:10-84:17 info
+2231 85:10-85:12 info
+2231 86:10-86:12 info
+2231 87:10-87:17 info
+2231 88:10-88:17 info
+2231 89:10-89:16 info
+2231 90:10-90:15 info
+2231 91:15-91:17 info
+2231 92:15-92:17 info
+2231 94:12-94:14 info
+2231 95:10-95:12 info
+2231 96:10-96:12 info
+2231 97:10-97:12 info
+2231 101:10-101:12 info
+2231 102:10-102:17 info
+2231 103:13-103:15 info
+2231 105:10-105:14 info
+2295 106:12-106:14 info
+2295 108:12-108:14 info
+2295 109:11-109:13 info
+2295 110:12-110:14 info
+=== echo escapes in dash|case.sh|2028
+#!/bin/dash
+echo "\n"
+---
+=== useless echo|case.sh|2005,2116
+#!/bin/bash
+echo $(foo)
+echo "$(foo)"
+echo `foo`
+echo "`foo`"
+echo $(foo) a
+echo $(foo)a
+echo -n $(foo)
+echo -e "$(foo)"
+echo -- $(foo)
+echo $(foo) > x
+echo $(foo) | bar
+echo $(foo) $(bar)
+echo "$(foo)$(bar)"
+echo " $(foo)"
+echo $(echo a)
+echo "$(echo a)"
+echo $(foo | bar)
+echo $(foo; bar)
+echo $(foo && bar)
+echo $(<x)
+echo $(cat x)
+echo $()
+echo $(foo > x)
+echo $(foo *)
+echo $(printf x)
+echo $(ls *)
+echo "$(ls)"
+echo $(x=1)
+echo $(( $(foo) ))
+echo ${x:-$(foo)}
+echo $( (foo) )
+echo $({ foo; })
+echo $(if foo; then bar; fi)
+echo $(while foo; do bar; done)
+x=$(echo $y)
+x=$(echo "$y")
+x=`echo $y`
+x="$(echo $y)"
+x=$(echo $y | foo)
+x=$(echo $y; foo)
+x=$(echo $y; echo $z)
+x=$(echo $y && foo)
+x=$(echo $y > z)
+x=$(echo $y 2>/dev/null)
+x=$(echo $y >&2)
+x=$(echo -n $y)
+x=$(echo -e $y)
+x=$(echo "-n" $y)
+x=$(echo -- $y)
+x=$(echo -$y)
+x=$(echo -E $y)
+x=$(echo a -n)
+x=$(echo)
+x=$(echo "")
+x=$(echo a)
+x=$(echo a b)
+x=$(echo *)
+x=$(echo *.c)
+x=$(echo ~)
+x=$(echo ~/a)
+x=$(echo {a,b})
+x=$(echo a{1..3})
+x=$(echo "a*")
+x=$(echo $y*)
+x=$(echo [a])
+x=$(echo ?)
+x=$(echo $(foo))
+x=$(echo "$(foo)")
+x=$(echo $(foo) bar)
+x=$(echo $(echo foo))
+x=$(printf %s $y)
+x=$(command echo $y)
+x=$(builtin echo $y)
+x=$(/bin/echo $y)
+x=$(\echo $y)
+x=$(busybox echo $y)
+x=$(y=1 echo $y)
+x=$(! echo $y)
+x=$(echo $y &)
+x=$(time echo $y)
+x=$( (echo $y) )
+x=$({ echo $y; })
+x=$(# foo
+echo $y)
+x=$(
+echo $y
+)
+foo $(echo $y)
+foo "$(echo $y)"
+foo a$(echo $y)
+foo "a $(echo $y)"
+$(echo $y)
+$(echo $y) a
+`echo $y`
+for i in $(echo $y); do :; done
+[ $(echo $y) ]
+[[ $(echo $y) = a ]]
+case $(echo $y) in a) ;; esac
+echo ${x:-$(echo $y)}
+echo $(( $(echo $y) ))
+cat <<< $(echo $y)
+foo > $(echo $y)
+foo <(echo $y)
+export x=$(echo $y)
+x=($(echo $y))
+eval $(echo $y)
+eval `echo $y`
+foo x=$(echo $y)
+x=$(echo $'a\nb')
+x=$(echo "$@")
+x=$(echo ${y[@]})
+x=$(echo ${#y})
+x=$(echo $((1)))
+x=$(echo -)
+x=$(echo --help)
+x=$(echo -neE)
+x=$(echo $y <<< a)
+x=$(echo $y < a)
+x=$(echo "$y" "$z")
+x=$(echo 'xy\c')
+print $(foo)
+printf "$(foo)"
+printf '%s' $(foo)
+printf '%s\n' "$(foo)"
+cat $(foo)
+command echo $(foo)
+/bin/echo $(foo)
+builtin echo $(foo)
+sudo echo $(foo)
+x=1 echo $(foo)
+! echo $(foo)
+echo $(foo) &
+echo $(foo) && bar
+f() { echo $(foo); }
+x=$(echo $(foo))
+echo $"$(foo)"
+echo ''$(foo)
+echo "$(foo)""$(bar)"
+echo `foo` >&2
+echo $(foo)*
+echo $(foo) <<< a
+echo $(foo "$@")
+echo $(sort <<< $x)
+echo $(foo) -n
+echo $(pgrep x)
+echo $(seq 3)
+echo $(foo
+)
+echo "$(foo
+bar)"
+x=$(echo $(foo; bar))
+x=$(echo $(<x))
+x=$(echo $(seq 1))
+x=$(echo $(foo)a)
+x=$(echo ` foo`)
+echo $(> x)
+echo $(foo &)
+echo $(! foo)
+echo $(time foo)
+echo $(# foo
+bar)
+echo $(foo # bar
+)
+busybox echo $(foo)
+exec echo $(foo)
+run echo $(foo)
+exec -a b echo $(foo)
+x=$(exec echo $y)
+x=$(run echo $y)
+x=$(exec -a b echo $y)
+"echo" $(foo)
+\echo $(foo)
+x=$(echo $x@(a))
+x=$(echo "-$x")
+x=$(echo ''-n)
+x=$(echo $y -n)
+x=$(echo {a})
+x=$(echo {$a,b})
+x=$(echo "{a,b}")
+x=$(echo a\*)
+x=$(echo a[)
+x=$(echo a[b)
+x=$(echo $x[b])
+x=$(echo ${x[*]})
+x=$(echo ${x##*/})
+x=$(echo $*)
+x=$(echo $(ls *))
+x=$(echo $(ls *) a)
+x=$(echo $y | cat)
+x=$(foo; echo $y)
+x=$(echo $y;)
+x=$(if echo $y; then foo; fi)
+echo $(<x a)
+echo $(<x >y)
+echo $(cat <x)
+echo $(<<<x)
+echo "$(echo "$(echo a)")"
+`echo $(foo)`
+echo $(echo $(foo)) b
+x=$(echo "$(foo)$(bar)")
+x=$(echo a >&2)
+x=$(echo
+ a)
+x=$(let echo)
+echo $(foo) 1>&2 2>x
+echo $(echo $x; echo $y)
+x=$(./echo a)
+echo '' $(foo)
+echo $(foo)""
+echo $( ( foo ); )
+echo $(case x in y) ;; esac)
+echo "${x:-$(echo a)}"
+---
+2005 2:6-2:12 style
+2005 3:6-3:14 style
+2005 4:6-4:11 style
+2005 5:6-5:13 style
+2005 11:6-11:12 style
+2005 12:6-12:12 style
+2005 16:6-16:15 style
+2116 16:6-16:15 style
+2005 17:6-17:17 style
+2116 17:7-17:16 style
+2005 18:6-18:18 style
+2005 20:6-20:19 style
+2005 22:6-22:14 style
+2005 24:6-24:16 style
+2005 25:6-25:14 style
+2005 26:6-26:17 style
+2005 27:6-27:13 style
+2005 28:6-28:13 style
+2005 29:6-29:12 style
+2005 32:6-32:16 style
+2005 33:6-33:17 style
+2005 34:6-34:29 style
+2005 35:6-35:32 style
+2116 36:3-36:13 style
+2116 37:3-37:15 style
+2116 38:3-38:12 style
+2116 39:4-39:14 style
+2116 44:3-44:17 style
+2116 45:3-45:25 style
+2116 46:3-46:17 style
+2116 53:3-53:15 style
+2116 55:3-55:13 style
+2116 56:3-56:12 style
+2116 57:3-57:14 style
+2116 60:3-60:12 style
+2116 61:3-61:14 style
+2116 64:3-64:15 style
+2005 68:10-68:16 style
+2005 69:10-69:18 style
+2116 70:3-70:21 style
+2005 71:10-71:21 style
+2116 71:10-71:21 style
+2116 73:3-73:21 style
+2116 74:3-74:21 style
+2116 76:3-76:14 style
+2116 77:3-77:21 style
+2116 78:3-78:17 style
+2116 84:3-85:9 style
+2116 86:3-88:2 style
+2116 89:5-89:15 style
+2116 90:6-90:16 style
+2116 91:6-91:16 style
+2116 92:8-92:18 style
+2116 93:1-93:11 style
+2116 94:1-94:11 style
+2116 95:1-95:10 style
+2116 96:10-96:20 style
+2116 97:3-97:13 style
+2116 98:4-98:14 style
+2116 99:6-99:16 style
+2116 100:11-100:21 style
+2116 101:10-101:20 style
+2116 102:9-102:19 style
+2116 103:7-103:17 style
+2116 105:10-105:20 style
+2116 106:4-106:14 style
+2116 107:6-107:16 style
+2116 108:6-108:15 style
+2116 109:7-109:17 style
+2116 110:3-110:18 style
+2116 111:3-111:15 style
+2116 112:3-112:18 style
+2116 113:3-113:16 style
+2116 114:3-114:17 style
+2116 118:3-118:19 style
+2116 119:3-119:17 style
+2116 120:3-120:20 style
+2116 121:3-121:17 style
+2005 129:14-129:20 style
+2005 131:10-131:16 style
+2005 132:8-132:14 style
+2005 133:6-133:12 style
+2005 134:6-134:12 style
+2005 135:12-135:18 style
+2005 136:10-136:16 style
+2005 140:6-140:11 style
+2005 142:6-142:12 style
+2005 143:6-143:17 style
+2005 144:6-144:20 style
+2005 146:6-146:16 style
+2005 147:6-147:14 style
+2005 148:6-149:2 style
+2116 152:3-152:22 style
+2116 153:3-153:16 style
+2005 154:10-154:18 style
+2116 155:3-155:18 style
+2005 156:10-156:16 style
+2005 158:6-158:14 style
+2005 159:6-159:14 style
+2005 160:6-160:17 style
+2005 161:6-162:5 style
+2005 163:6-164:2 style
+2116 169:3-169:18 style
+2116 170:3-170:17 style
+2005 172:8-172:14 style
+2005 173:7-173:13 style
+2116 177:3-177:16 style
+2116 178:3-178:14 style
+2116 180:3-180:18 style
+2116 181:3-181:14 style
+2116 182:3-182:13 style
+2116 183:3-183:14 style
+2116 185:3-185:18 style
+2116 186:3-186:19 style
+2116 187:3-187:13 style
+2005 188:10-188:17 style
+2116 189:3-189:20 style
+2116 192:3-192:14 style
+2005 194:6-194:13 style
+2005 196:6-196:15 style
+2005 198:6-198:27 style
+2005 198:14-198:25 style
+2116 198:15-198:24 style
+2005 199:7-199:13 style
+2005 200:13-200:19 style
+2116 201:3-201:25 style
+2116 202:3-202:16 style
+2005 206:6-206:12 style
+2005 211:6-211:19 style
+2005 212:6-212:29 style
+2116 213:12-213:21 style
+=== echo escapes|case.sh|2028
+#!/bin/bash
+echo '\a'
+echo '\b'
+echo '\c'
+echo '\d'
+echo '\e'
+echo '\f'
+echo '\g'
+echo '\h'
+echo '\i'
+echo '\j'
+echo '\k'
+echo '\l'
+echo '\m'
+echo '\n'
+echo '\o'
+echo '\p'
+echo '\q'
+echo '\r'
+echo '\s'
+echo '\t'
+echo '\u'
+echo '\v'
+echo '\w'
+echo '\x'
+echo '\y'
+echo '\z'
+echo '\A'
+echo '\B'
+echo '\C'
+echo '\D'
+echo '\E'
+echo '\F'
+echo '\G'
+echo '\H'
+echo '\I'
+echo '\J'
+echo '\K'
+echo '\L'
+echo '\M'
+echo '
+'
+echo '\O'
+echo '\P'
+echo '\Q'
+echo '\R'
+echo '\S'
+echo '\T'
+echo '\U'
+echo '\V'
+echo '\W'
+echo '\X'
+echo '\Y'
+echo '\Z'
+echo '\0'
+echo '\1'
+echo '\2'
+echo '\3'
+echo '\4'
+echo '\5'
+echo '\6'
+echo '\7'
+echo '\8'
+echo '\9'
+echo '\\'
+echo "\'"
+echo '\$'
+echo '\`'
+echo '\!'
+echo '\/'
+echo '\ '
+echo '\-'
+echo '\_'
+echo \n
+echo a\nb
+echo -e "\n"
+echo -E "\n"
+echo -n "\n"
+echo -ne "\n"
+echo -en "\n"
+echo -n -e "\n"
+echo -e -n "\n"
+echo -e a "\n"
+echo a -e "\n"
+echo "-e" "\n"
+echo -x "\n"
+echo $x "\n"
+echo "$x" "\n"
+echo $x -e "\n"
+echo -$x "\n"
+echo a"\n"
+echo "a\\n"
+echo "a\\\n"
+echo 'a\\n'
+echo $'a\n'
+echo $"a\n"
+echo "$x\n"
+echo "${x:-\n}"
+echo "${x#\n}"
+echo ${x:-'\n'}
+echo "$(foo '\n')"
+echo "\n" "\t"
+echo a > '\n'
+echo a <<< '\n'
+/bin/echo "\n"
+command echo "\n"
+builtin echo "\n"
+busybox echo "\n"
+exec echo "\n"
+sudo echo "\n"
+printf "\n"
+print "\n"
+echo "\n"; shopt -s xpg_echo
+set -o posix; echo "\n"
+echo "\n" | sed s/a/b/
+echo "a\n b" c
+echo "\\"
+echo '\\'
+echo "\\x"
+echo "\x1"
+echo '\x1'
+echo '\033'
+echo '\0'
+echo "\033[0m"
+echo "\e[0m"
+echo "\\e[0m"
+echo 'a\'
+echo '\1'
+echo "$x\\n"
+echo '\ n'
+echo "\n$x"
+echo "$x""\n"
+echo "`echo '\n'`"
+echo -e; echo "\n"
+echo "\n" -e
+echo --e "\n"
+echo -ee "\n"
+echo -nn "\n"
+echo - "\n"
+echo -- "\n"
+echo -neE "\n"
+echo -E -e "\n"
+echo -- -e "\n"
+echo '' -e "\n"
+echo {a,"\n"}
+echo "$((1))\n"
+x="\n"; echo "$x"
+echo "\n"*
+"echo" "\n"
+\echo "\n"
+$x echo "\n"
+./echo "\n"
+echo "a\tb"
+echo \\n
+echo \\\n
+echo "a"\\n
+echo $'a\\n'
+echo $'a'"\n"
+echo '\xg'
+echo '\xa'
+echo '\xF'
+echo '\x'
+echo --foo "\n"
+echo --exclude "\n"
+echo -foe "\n"
+echo -z -e "\n"
+echo -x -- "\n"
+echo ---e "\n"
+echo "\'a"
+echo '\"'
+echo "\""
+echo "\\\\"
+echo "\\'"
+echo "\\\'"
+echo '\\\'
+echo "\\$x"
+echo "\\"n
+echo "\\"$x
+echo "\\""n"
+echo "\\`x`n"
+echo a\\\\n
+echo "\a"
+echo "\!"
+echo ~/"\n"
+echo a\\'n'
+echo "\u1234"
+echo '\u0041'
+echo "\c"
+echo "a\8"
+echo "a" "b" "\\\\n"
+echo ${x}\\n
+echo -"e" "\n"
+echo -e"$x" "\n"
+echo -n"$x" "\n"
+echo "$x"-e "\n"
+echo "\"n"
+echo "\\\\\\n"
+echo '\$\n'
+f() { echo "\n"; }
+echo -e "$x" ; echo "\n"
+echo -n -- "\n"
+echo -n -- -e "\n"
+---
+2028 2:6-2:10 info
+2028 3:6-3:10 info
+2028 6:6-6:10 info
+2028 7:6-7:10 info
+2028 15:6-15:10 info
+2028 19:6-19:10 info
+2028 21:6-21:10 info
+2028 23:6-23:10 info
+2028 55:6-55:10 info
+2028 56:6-56:10 info
+2028 57:6-57:10 info
+2028 58:6-58:10 info
+2028 59:6-59:10 info
+2028 60:6-60:10 info
+2028 61:6-61:10 info
+2028 62:6-62:10 info
+2028 65:6-65:10 info
+2028 66:6-66:10 info
+2028 77:9-77:13 info
+2028 78:9-78:13 info
+2028 86:9-86:13 info
+2028 87:9-87:13 info
+2028 88:11-88:15 info
+2028 90:10-90:14 info
+2028 91:6-91:11 info
+2028 92:6-92:12 info
+2028 93:6-93:13 info
+2028 94:6-94:12 info
+2028 96:6-96:12 info
+2028 97:6-97:12 info
+2028 102:6-102:10 info
+2028 102:11-102:15 info
+2028 105:11-105:15 info
+2028 113:6-113:10 info
+2028 114:20-114:24 info
+2028 115:6-115:10 info
+2028 116:6-116:13 info
+2028 118:6-118:10 info
+2028 120:6-120:11 info
+2028 121:6-121:11 info
+2028 122:6-122:12 info
+2028 123:6-123:10 info
+2028 124:6-124:15 info
+2028 125:6-125:13 info
+2028 126:6-126:14 info
+2028 128:6-128:10 info
+2028 129:6-129:13 info
+2028 131:6-131:12 info
+2028 132:6-132:14 info
+2028 133:13-133:17 info
+2028 134:15-134:19 info
+2028 138:10-138:14 info
+2028 139:8-139:12 info
+2028 140:9-140:13 info
+2028 143:12-143:16 info
+2028 146:6-146:16 info
+2028 148:6-148:11 info
+2028 149:8-149:12 info
+2028 150:7-150:11 info
+2028 152:8-152:12 info
+2028 153:6-153:12 info
+2028 154:6-154:9 info
+2028 155:6-155:10 info
+2028 156:6-156:12 info
+2028 157:6-157:13 info
+2028 158:6-158:14 info
+2028 160:6-160:11 info
+2028 161:6-161:11 info
+2028 163:12-163:16 info
+2028 164:16-164:20 info
+2028 167:12-167:16 info
+2028 168:11-168:15 info
+2028 169:6-169:11 info
+2028 172:6-172:12 info
+2028 173:6-173:11 info
+2028 174:6-174:12 info
+2028 175:6-175:11 info
+2028 177:6-177:11 info
+2028 179:6-179:13 info
+2028 180:6-180:14 info
+2028 181:6-181:12 info
+2028 182:6-182:10 info
+2028 184:6-184:12 info
+2028 185:6-185:12 info
+2028 190:14-190:21 info
+2028 191:6-191:13 info
+2028 194:13-194:17 info
+2028 195:13-195:17 info
+2028 197:6-197:15 info
+2028 198:6-198:12 info
+2028 199:12-199:16 info
+2028 200:21-200:25 info
+2028 201:12-201:16 info
+2028 202:15-202:19 info
+=== echo with dashes|case.sh|2116,2028
+#!/bin/bash
+x=$(echo "$a-$b")
+x=$(echo "$a$b")
+x=$(echo "$a b")
+x=$(echo $a-$b)
+x=$(echo "a-$b")
+x=$(echo "$a-b")
+x=$(echo "$a-")
+x=$(echo "$a -b")
+x=$(echo $a-n)
+x=$(echo $a "$b-c")
+x=$(echo "$a" -)
+x=$(echo ""-)
+x=$(echo $(a)-$b)
+x=$(echo "$a+$b")
+x=$(echo a-b)
+x=$(echo "$a--b")
+x=$(echo $((1))-$b)
+x=$(echo '-'a)
+x=$(echo ~-a)
+x=$(echo "$a"-"$b")
+echo "$x"-e "\n"
+echo "$x-e" "\n"
+echo "$x"-e - "\n"
+---
+2116 3:3-3:17 style
+2116 4:3-4:17 style
+2116 6:3-6:17 style
+2116 9:3-9:18 style
+2116 11:3-11:20 style
+2116 12:3-12:17 style
+2116 15:3-15:18 style
+2116 16:3-16:14 style
+2116 20:3-20:14 style
+2028 22:13-22:17 info
+2028 23:13-23:17 info
+2028 24:15-24:19 info
+=== quotes in values|case.sh|2089,2090
+#!/bin/bash
+x="a 'b'"; foo $x
+x="a \"b\""; foo $x
+x='a "b"'; foo $x
+x='a b'; foo $x
+x="'a'"; foo $x
+x="it's"; foo $x
+x="it's a"; foo $x
+x='"'; foo $x
+x='a\ b'; foo $x
+x='a\b'; foo $x
+x="a\\ b"; foo $x
+x="a \$b"; foo $x
+x='a $b'; foo $x
+x='`a`'; foo $x
+x="a 'b'"; foo "$x"
+x="a 'b'"; eval $x
+x="a 'b'"; eval foo $x
+x="a 'b'"; eval "foo $x"
+x="a 'b'"; echo $x
+x="a 'b'"; printf $x
+x="a 'b'"; $x
+x="a 'b'"; $x foo
+x="a 'b'"; y=$x; foo $y
+x="a 'b'"; y="$x"; foo $y
+x="a 'b'"; y=" $x"; foo $y
+x="a 'b'"; export x
+x="a 'b'"; export x; foo $x
+export x="a 'b'"; foo $x
+export x="a 'b'"
+local x="a 'b'"; foo $x
+x+=" 'b'"; foo $x
+x="a 'b'"; [ $x ]
+x="a 'b'"; [[ $x ]]
+x="a 'b'"; for i in $x; do :; done
+x="a 'b'"; case $x in a) ;; esac
+x="a 'b'"; foo > $x
+x="a 'b'"; foo $x $x
+x="a 'b'"; foo a$x
+x="a 'b'"; foo ${x}
+x="a 'b'"; foo ${x%a}
+x="a 'b'"; foo ${x:-b}
+x="a 'b'"; foo ${#x}
+x="a 'b'"; x=c; foo $x
+x=c; x="a 'b'"; foo $x
+x="a 'b'"; if foo; then x=c; fi; foo $x
+if foo; then x="a 'b'"; fi; foo $x
+foo $x; x="a 'b'"
+f() { foo $x; }; x="a 'b'"; f
+f() { x="a 'b'"; }; f; foo $x
+f() { x="a 'b'"; }; foo $x
+(x="a 'b'"); foo $x
+x="a 'b'"; (foo $x)
+x="a 'b'" foo $x
+x=("a 'b'"); foo ${x[@]}
+x=("a 'b'"); foo $x
+x=$(foo 'a b'); foo $x
+x="$(foo 'a "b"')"; foo $x
+x="a 'b' $(foo)"; foo $x
+x="a '$y'"; foo $x
+x="--a='$y'"; foo $x
+x="--a=\"$y\""; foo $x
+x='a='\''b'\'''; foo $x
+x=a\'b; foo $x
+x=a\"b; foo $x
+x=a\ b; foo $x
+x=a\\\ b; foo $x
+x="a 'b'"; sudo $x
+x="a 'b'"; sh -c $x
+x="a 'b'"; sh -c "$x"
+x="a 'b'"; ssh h $x
+x="a 'b'"; set -- $x
+x="a 'b'"; unset x; foo $x
+x="a 'b'"; x="$x c"; foo $x
+x="a 'b'"; x+=c; foo $x
+x="a 'b'"; read x; foo $x
+x="a 'b'"; foo x
+x="a 'b'"; foo `echo $x`
+x="a 'b'"; foo "$(echo $x)"
+x="a 'b'"; foo "$(bar $x)"
+x="a 'b'"; echo a > $x
+x="a 'b'"; find . $x
+x="a 'b'"; xargs $x
+x="a 'b'"; foo | bar $x
+x="a 'b'"; y=($x)
+x="a 'b'"; y=(a $x)
+x="a 'b'"; y=("$x")
+x="a 'b'"; command $x
+x="a 'b'"; exec $x
+x="a 'b'"; : $x
+x="a 'b'"; test $x
+x="a 'b'"; readonly x
+x="a 'b'"; typeset x
+x="a 'b'"; declare -x x
+x="a 'b'"; export x y
+for x in "a 'b'"; do foo $x; done
+for x in a b "'c'"; do foo $x; done
+read x <<< "a 'b'"; foo $x
+printf -v x "a 'b'"; foo $x
+x="its' a"; foo $x
+x="a/'b"; foo $x
+x="a='b"; foo $x
+x="a,'b"; foo $x
+x="a('b"; foo $x
+x="a:'b"; foo $x
+x="a''b"; foo $x
+x="a',"; foo $x
+x="a'"; foo $x
+x="'"; foo $x
+x="a
+'b"; foo $x
+x="a'
+b"; foo $x
+x="a	'b"; foo $x
+x="a'	b"; foo $x
+x='a\'; foo $x
+x='a\	b'; foo $x
+x='\\ '; foo $x
+x='a
+b'; foo $x
+x="a\\"; foo $x
+x="b"'"'; foo $x
+x=a"\""; foo $x
+x=$y"'"; foo $x
+x="$y"\'; foo $x
+x="$y'"; foo $x
+x="$y's"; foo $x
+x=$'a "b"'; foo $x
+x=$"a 'b'"; foo $x
+x="a 'b' 'c'$y'd'"; foo $x
+x="a 'b'"; x=("c"); foo $x
+x="a 'b'"; x=$(foo); foo $x
+x="a 'b'"; x[1]=c; foo $x
+x="a 'b'"; for x in a; do foo $x; done
+x="a 'b'"; for x in a $y; do foo $x; done
+x="a 'b'"; for x; do foo $x; done
+x="a 'b'"; (( x=1 )); foo $x
+x="a 'b'"; let x=1; foo $x
+x="a 'b'"; local x; foo $x
+x="a 'b'"; declare x=; foo $x
+x="a 'b'"; printf -v x a; foo $x
+x="a 'b'"; read -r x; foo $x
+x="a 'b'"; getopts a x; foo $x
+x="a 'b'"; mapfile x; foo $x
+x="a 'b'"; ${x:=c}; foo $x
+: ${x:="a 'b'"}; foo $x
+: "${x:="a 'b'"}"; foo $x
+x="a 'b'"; y=$x; x=c; foo $y
+x="a 'b'"; y=${x}; foo $y
+x="a 'b'"; y=${x%c}; foo $y
+x="a 'b'"; y=${x:-c}; foo $y
+x="a 'b'"; y=$(echo $x); foo $y
+x="a 'b'"; y="$(echo "$x")"; foo $y
+x="a 'b'"; y=($x); foo $y
+x="a 'b'"; y+=$x; foo $y
+x="a 'b'"; y="$z $x"; foo $y
+x="a 'b'"; y="${z:-$x}"; foo $y
+x="a 'b'"; y="${#x}"; foo $y
+x="a 'b'"; y="${x+a}"; foo $y
+x="a 'b'"; foo ${x+a}
+x="a 'b'"; foo ${y+$x}
+x="a 'b'"; foo ${y:-$x}
+x="a 'b'"; foo ${!x}
+x="a 'b'"; foo ${x/a/b}
+x="a 'b'"; foo ${x[0]}
+x="a 'b'"; foo ${x[@]}
+x="a 'b'"; foo ${y[$x]}
+x="a 'b'"; x="a 'b'" foo; foo $x
+x=c; x="a 'b'" foo; foo $x
+x="a 'b'"; x=c foo $x
+x="a 'b'"; echo "$x" $x
+x="a 'b'"; echo | while read x; do foo $x; done
+x="a 'b'" y=$x; foo $y
+x="a 'b'"; [ -n $x ]
+x="a 'b'"; [ $x = b ]
+x="a 'b'"; foo $x > y
+x="a 'b'"; foo <<< $x
+x="a 'b'"; foo {$x,b}
+x="a 'b'"; export "x"
+x="a 'b'"; export $x
+x="a 'b'"; export -n x
+x="a 'b'"; export -p x
+x="a 'b'"; declare x
+x="a 'b'"; declare -gx x
+x="a 'b'"; declare -rx x
+x="a 'b'"; declare +x x
+x="a 'b'"; typeset -x x
+x="a 'b'"; local -x x
+x="a 'b'"; export x=c; foo $x
+x="a 'b'"; export y=$x; foo $y
+x="a 'b'"; readonly -x x
+x="a 'b'"; sudo -u x foo $x
+x="a 'b'"; for i in $x; do foo $i; done
+x="a 'b'"; for i in "$x"; do foo $i; done
+x="a 'b'"; for i in a "$x c"; do foo $i; done
+for i in "'a'" "'b'"; do foo $i; done
+for i in "'a'" "b"; do foo $i; done
+for i in "'a'" $y; do foo $i; done
+select i in "'a'"; do foo $i; done
+x="a 'b'"; echo $((x))
+x="a 'b'"; echo $(($x))
+x="a 'b'"; alias foo=$x
+x="a 'b'"; trap $x 0
+x="a 'b'"; trap "$x" 0
+x="'a'"; x="$x"; foo $x
+x="'a'"; y=$x; z=$y; foo $z
+x="'a'"; coproc foo $x
+x="'a'"; time foo $x
+x="'a'"; ! foo $x
+x="'a'"; foo $x &
+x="'a'"; foo "$x"$x
+x="'a'"; foo ""$x""
+x="'a'"; foo -a=$x
+x="'a'"; foo $x"b"
+x="'a'"; foo ~$x
+y="'a'"; x="$y 'b'"; foo $x
+y="'a'"; x="$y"'b"'; foo $x
+z="'c'"; y="'a'"; x="$y$z"; foo $x
+printf -v x '%s' "'a'"; foo $x
+printf -v x "'a'" b; foo $x
+printf -v x %s a "'b'"; foo $x
+x="'a'"; printf -v x; foo $x
+x="'a'"; printf -v "x" b; foo $x
+x="'a'"; unset x; x+=b; foo $x
+f() { local x="'a'"; }; x=b; f; foo $x
+x="'a'"; f() { x=b; }; foo $x
+x="'a'"; if a; then x=b; else foo $x; fi
+if a; then x="'a'"; else x=b; fi; foo $x
+if a; then x=b; else x="'a'"; fi; foo $x
+x="'a'"; x=("'b'"); foo $x
+x+=("'b'"); foo $x
+declare x="'a'"; foo $x
+readonly x="'a'"; foo $x
+typeset -i x="'a'"; foo $x
+x="'a'"; foo $x; foo $x; y=$x; foo $y
+x="a 'b'"; foo ${x}'c'
+export X="'a'"; export X
+X="'a'" ; export Y X
+X="'a'" ; export X=$X
+X="'a'" ; readonly X; export X
+a="'x'"; b="$a" foo $a; foo $b
+a="'x'" foo; foo $a
+IFS="'"; foo $IFS
+set "'a'"; foo $1
+x="'a'"; foo "$(y=$x; foo $y)" $y
+x="${y:-"'a'"}"; foo $x
+x="${y:-'a'}"; foo $x
+x=${y:-\"a\"}; foo $x
+x="a$(echo "'b'")"; foo $x
+x=a*"'b'"; foo $x
+x={"'a'",b}; foo $x
+x="'a'"{b,c}; foo $x
+case a in b) x="'a'";; esac; foo $x
+x="'a'"; { foo $x; }
+x="'a'"; case $y in b) foo $x;; esac
+x="'a'"; [[ $(foo $x) ]]
+x="'a'"; exec 3< $x
+x="'a'"; cat 3<&$x
+x="'a'"; ${x}
+x="'a'"; a$x
+x="'a'"; eval foo; command eval $x
+x="'a'"; \eval $x
+x="'a'"; builtin eval $x
+x="'a'"; exec eval $x
+x="'a'"; eval > $x
+x="'a'"; eval $(foo $x)
+x="'a'"; foo $x; eval $x
+eval "$x"; x="'a'"; foo $x
+x="a
+ b"; y=a"b"\\
+\\"c"; foo $y
+---
+2089 2:4-2:9 warning
+2090 2:16-2:18 warning
+2089 3:4-3:11 warning
+2090 3:18-3:20 warning
+2089 4:3-4:10 warning
+2090 4:16-4:18 warning
+2089 6:4-6:7 warning
+2090 6:14-6:16 warning
+2089 9:3-9:6 warning
+2090 9:12-9:14 warning
+2089 10:3-10:9 warning
+2090 10:15-10:17 warning
+2089 12:4-12:9 warning
+2090 12:16-12:18 warning
+2089 20:4-20:9 warning
+2090 20:17-20:19 warning
+2089 21:4-21:9 warning
+2090 21:19-21:21 warning
+2089 22:4-22:9 warning
+2090 22:12-22:14 warning
+2089 23:4-23:9 warning
+2090 23:12-23:14 warning
+2089 24:4-24:9 warning
+2090 24:22-24:24 warning
+2089 25:4-25:9 warning
+2090 25:24-25:26 warning
+2089 26:4-26:9 warning
+2090 26:25-26:27 warning
+2089 27:4-27:9 warning
+2090 27:19-27:20 warning
+2089 28:4-28:9 warning
+2090 28:19-28:20 warning
+2090 28:26-28:28 warning
+2089 29:11-29:16 warning
+2090 29:23-29:25 warning
+2089 31:10-31:15 warning
+2090 31:22-31:24 warning
+2089 32:5-32:9 warning
+2090 32:16-32:18 warning
+2089 33:4-33:9 warning
+2090 33:14-33:16 warning
+2089 37:4-37:9 warning
+2090 37:18-37:20 warning
+2089 38:4-38:9 warning
+2090 38:16-38:18 warning
+2090 38:19-38:21 warning
+2089 39:4-39:9 warning
+2090 39:17-39:19 warning
+2089 40:4-40:9 warning
+2090 40:16-40:20 warning
+2089 41:4-41:9 warning
+2090 41:16-41:22 warning
+2089 42:4-42:9 warning
+2090 42:16-42:23 warning
+2089 45:9-45:14 warning
+2090 45:21-45:23 warning
+2089 47:17-47:22 warning
+2090 47:33-47:35 warning
+2090 48:5-48:7 warning
+2089 48:12-48:17 warning
+2090 49:11-49:13 warning
+2089 50:10-50:15 warning
+2090 50:28-50:30 warning
+2089 51:10-51:15 warning
+2090 51:25-51:27 warning
+2089 52:5-52:10 warning
+2090 52:18-52:20 warning
+2089 53:4-53:9 warning
+2090 53:17-53:19 warning
+2090 54:15-54:17 warning
+2090 55:18-55:25 warning
+2090 56:18-56:20 warning
+2089 59:4-59:10 warning
+2090 59:23-59:25 warning
+2089 60:4-60:7 warning
+2090 60:17-60:19 warning
+2089 61:4-61:9 warning
+2090 61:19-61:21 warning
+2089 62:4-62:10 warning
+2090 62:21-62:23 warning
+2089 63:7-63:9 warning
+2090 63:22-63:24 warning
+2089 65:3-65:7 warning
+2090 65:13-65:15 warning
+2089 67:3-67:9 warning
+2090 67:15-67:17 warning
+2089 68:4-68:9 warning
+2090 68:17-68:19 warning
+2089 69:4-69:9 warning
+2090 69:18-69:20 warning
+2089 71:4-71:9 warning
+2090 71:18-71:20 warning
+2089 72:4-72:9 warning
+2090 72:19-72:21 warning
+2089 73:4-73:9 warning
+2090 73:25-73:27 warning
+2089 74:4-74:9 warning
+2090 74:26-74:28 warning
+2089 76:4-76:9 warning
+2090 76:24-76:26 warning
+2089 78:4-78:9 warning
+2090 78:22-78:24 warning
+2089 79:4-79:9 warning
+2090 79:24-79:26 warning
+2089 80:4-80:9 warning
+2090 80:23-80:25 warning
+2089 81:4-81:9 warning
+2090 81:21-81:23 warning
+2089 82:4-82:9 warning
+2090 82:19-82:21 warning
+2089 83:4-83:9 warning
+2090 83:18-83:20 warning
+2089 84:4-84:9 warning
+2090 84:22-84:24 warning
+2089 88:4-88:9 warning
+2090 88:20-88:22 warning
+2089 89:4-89:9 warning
+2090 89:17-89:19 warning
+2089 90:4-90:9 warning
+2090 90:14-90:16 warning
+2089 91:4-91:9 warning
+2090 91:17-91:19 warning
+2089 94:4-94:9 warning
+2090 94:23-94:24 warning
+2089 95:4-95:9 warning
+2090 95:19-95:20 warning
+2090 95:21-95:22 warning
+2089 96:11-96:16 warning
+2090 96:26-96:28 warning
+2089 97:15-97:18 warning
+2090 97:28-97:30 warning
+2090 98:25-98:27 warning
+2089 99:14-99:19 warning
+2090 99:26-99:28 warning
+2089 100:4-100:10 warning
+2090 100:17-100:19 warning
+2089 101:4-101:8 warning
+2090 101:15-101:17 warning
+2089 102:4-102:8 warning
+2090 102:15-102:17 warning
+2089 108:4-108:6 warning
+2090 108:13-108:15 warning
+2089 109:4-109:5 warning
+2090 109:12-109:14 warning
+2089 110:4-111:3 warning
+2090 111:10-111:12 warning
+2089 112:4-113:2 warning
+2090 113:9-113:11 warning
+2089 118:3-118:8 warning
+2090 118:14-118:16 warning
+2089 122:6-122:9 warning
+2090 122:15-122:17 warning
+2089 123:5-123:7 warning
+2090 123:14-123:16 warning
+2090 124:14-124:16 warning
+2090 125:15-125:17 warning
+2090 126:14-126:16 warning
+2090 127:15-127:17 warning
+2089 128:3-128:11 warning
+2090 128:17-128:19 warning
+2089 130:4-130:13 warning
+2090 130:25-130:27 warning
+2089 131:4-131:9 warning
+2090 131:25-131:27 warning
+2090 135:34-135:36 warning
+2089 136:4-136:9 warning
+2090 136:26-136:28 warning
+2089 137:4-137:9 warning
+2090 137:27-137:29 warning
+2089 138:4-138:9 warning
+2090 138:25-138:27 warning
+2089 139:4-139:9 warning
+2090 139:25-139:27 warning
+2089 142:4-142:9 warning
+2090 142:27-142:29 warning
+2089 143:4-143:9 warning
+2090 143:29-143:31 warning
+2089 144:4-144:9 warning
+2090 144:27-144:29 warning
+2089 145:4-145:9 warning
+2090 145:12-145:19 warning
+2089 146:9-146:14 warning
+2090 146:22-146:24 warning
+2089 147:10-147:15 warning
+2090 147:24-147:26 warning
+2089 148:4-148:9 warning
+2090 148:27-148:29 warning
+2089 149:4-149:9 warning
+2090 149:24-149:26 warning
+2089 152:4-152:9 warning
+2090 152:21-152:23 warning
+2089 155:4-155:9 warning
+2090 155:23-155:25 warning
+2089 156:4-156:9 warning
+2090 156:27-156:29 warning
+2089 160:4-160:9 warning
+2090 160:16-160:22 warning
+2089 163:4-163:9 warning
+2090 163:16-163:21 warning
+2089 164:4-164:9 warning
+2090 164:16-164:24 warning
+2089 165:4-165:9 warning
+2090 165:16-165:23 warning
+2089 166:4-166:9 warning
+2090 166:16-166:23 warning
+2089 168:4-168:9 warning
+2090 168:31-168:33 warning
+2089 170:4-170:9 warning
+2090 170:20-170:22 warning
+2089 171:4-171:9 warning
+2090 171:22-171:24 warning
+2089 172:4-172:9 warning
+2090 172:40-172:42 warning
+2089 173:4-173:9 warning
+2090 173:21-173:23 warning
+2089 174:4-174:9 warning
+2090 174:17-174:19 warning
+2089 175:4-175:9 warning
+2090 175:14-175:16 warning
+2089 176:4-176:9 warning
+2090 176:16-176:18 warning
+2089 177:4-177:9 warning
+2090 177:20-177:22 warning
+2089 178:4-178:9 warning
+2090 178:17-178:19 warning
+2089 180:4-180:9 warning
+2090 180:19-180:21 warning
+2089 181:4-181:9 warning
+2090 181:22-181:23 warning
+2089 182:4-182:9 warning
+2090 182:22-182:23 warning
+2089 184:4-184:9 warning
+2090 184:24-184:25 warning
+2089 185:4-185:9 warning
+2090 185:24-185:25 warning
+2089 187:4-187:9 warning
+2090 187:23-187:24 warning
+2089 188:4-188:9 warning
+2090 188:21-188:22 warning
+2089 190:4-190:9 warning
+2090 190:29-190:31 warning
+2089 192:4-192:9 warning
+2090 192:26-192:28 warning
+2089 193:4-193:9 warning
+2090 193:32-193:34 warning
+2089 194:4-194:9 warning
+2090 194:34-194:36 warning
+2089 195:4-195:9 warning
+2090 195:38-195:40 warning
+2089 196:11-196:14 warning
+2090 196:30-196:32 warning
+2089 197:11-197:14 warning
+2090 197:28-197:30 warning
+2089 198:11-198:14 warning
+2090 198:27-198:29 warning
+2089 199:14-199:17 warning
+2090 199:27-199:29 warning
+2089 202:4-202:9 warning
+2090 202:22-202:24 warning
+2089 203:4-203:9 warning
+2090 203:17-203:19 warning
+2089 205:4-205:7 warning
+2090 205:22-205:24 warning
+2089 206:4-206:7 warning
+2090 206:26-206:28 warning
+2089 207:4-207:7 warning
+2090 207:21-207:23 warning
+2089 208:4-208:7 warning
+2090 208:19-208:21 warning
+2089 209:4-209:7 warning
+2090 209:16-209:18 warning
+2089 210:4-210:7 warning
+2090 210:14-210:16 warning
+2089 211:4-211:7 warning
+2090 211:18-211:20 warning
+2089 212:4-212:7 warning
+2090 212:16-212:18 warning
+2089 213:4-213:7 warning
+2090 213:17-213:19 warning
+2089 214:4-214:7 warning
+2090 214:14-214:16 warning
+2089 215:4-215:7 warning
+2090 215:15-215:17 warning
+2089 216:4-216:7 warning
+2090 216:26-216:28 warning
+2089 217:4-217:7 warning
+2090 217:26-217:28 warning
+2089 218:13-218:16 warning
+2090 218:33-218:35 warning
+2089 219:19-219:22 warning
+2090 219:29-219:31 warning
+2089 220:14-220:17 warning
+2090 220:26-220:28 warning
+2089 221:19-221:22 warning
+2090 221:29-221:31 warning
+2089 229:25-229:28 warning
+2090 229:39-229:41 warning
+2089 230:4-230:7 warning
+2090 230:25-230:27 warning
+2090 231:17-231:19 warning
+2089 232:12-232:15 warning
+2090 232:22-232:24 warning
+2089 233:13-233:16 warning
+2090 233:23-233:25 warning
+2089 234:15-234:18 warning
+2090 234:25-234:27 warning
+2089 235:4-235:7 warning
+2090 235:14-235:16 warning
+2090 235:22-235:24 warning
+2090 235:36-235:38 warning
+2089 236:4-236:9 warning
+2090 236:16-236:20 warning
+2089 237:11-237:14 warning
+2090 237:24-237:25 warning
+2089 238:4-238:7 warning
+2090 238:20-238:21 warning
+2089 240:4-240:7 warning
+2090 240:30-240:31 warning
+2089 241:4-241:7 warning
+2090 241:21-241:23 warning
+2090 242:18-242:20 warning
+2089 243:6-243:7 warning
+2090 243:14-243:18 warning
+2089 245:4-245:7 warning
+2090 245:27-245:29 warning
+2090 245:32-245:34 warning
+2089 250:6-250:9 warning
+2090 250:16-250:18 warning
+2089 252:4-252:7 warning
+2090 252:19-252:21 warning
+2089 253:17-253:20 warning
+2090 253:34-253:36 warning
+2089 254:4-254:7 warning
+2090 254:16-254:18 warning
+2089 255:4-255:7 warning
+2090 255:28-255:30 warning
+2089 256:4-256:7 warning
+2090 256:19-256:21 warning
+2089 257:4-257:7 warning
+2090 257:18-257:20 warning
+2089 258:4-258:7 warning
+2090 258:17-258:19 warning
+2089 259:4-259:7 warning
+2090 259:10-259:14 warning
+2089 260:4-260:7 warning
+2090 260:11-260:13 warning
+2089 265:4-265:7 warning
+2090 265:17-265:19 warning
+2089 266:4-266:7 warning
+2090 266:21-266:23 warning
+2089 267:4-267:7 warning
+2090 267:14-267:16 warning
+2089 268:15-268:18 warning
+2090 268:25-268:27 warning
+=== arrays without an index 1|case.sh|2128,2178,2179
+#!/bin/bash
+x=(a); foo $x
+x=(a); foo "$x"
+x=(a); foo ${x}
+x=(a); foo ${x%a}
+x=(a); foo ${x:-a}
+x=(a); foo ${x:1}
+x=(a); foo ${#x}
+x=(a); foo ${!x}
+x=(a); foo ${x[0]}
+x=(a); foo ${x[@]}
+x=(a); foo ${x+a}
+x=(a); foo ${x/a/b}
+x=(a); foo ${x@Q}
+x=(a); foo ${x^}
+x=(a); foo ${x:=b}
+x=(a); foo $((x))
+x=(a); foo $(($x))
+x=(a); foo $((x[0]))
+x=(a); [[ $x ]]
+x=(a); [[ -v x ]]
+x=(a); [[ -n $x ]]
+x=(a); for i in $x; do :; done
+x=(a); for i in "${x[@]}"; do foo $i; done
+x=(a); y=$x
+x=(a); y="$x"
+x=(a); y=($x)
+x=(a); y=$x; foo $y
+x=(a); $x
+x=(a); foo ${y:-$x}
+x=(a); foo ${y[$x]}
+x=(a); foo ${y[x]}
+x=(a); case $x in a) ;; esac
+x=(a); foo > $x
+x=(a); foo $x $x
+x=(a); export x
+x=(a); echo x
+x=(); foo $x
+x[0]=a; foo $x
+x[0]=a; foo $x; x=b
+x+=(a); foo $x
+declare -a x; foo $x
+declare -A x; foo $x
+local -a x; foo $x
+typeset -a x; foo $x
+readonly -a x; foo $x
+export -a x; foo $x
+declare -ax x; foo $x
+declare -a x=(a); foo $x
+declare x=(a); foo $x
+declare -a x=a; foo $x
+declare x; foo $x
+read -a x; foo $x
+read -ra x; foo $x
+read -r -a x; foo $x
+read -a x y; foo $x $y
+read x; foo $x
+mapfile x; foo $x
+mapfile -t x; foo $x
+mapfile -t x < y; foo $x
+mapfile -d '' x; foo $x
+mapfile; foo $MAPFILE
+readarray x; foo $x
+readarray -t x; foo $x
+set -A x a; foo $x
+x=(a); x=b
+x=(a); x=b; foo $x
+x=(a); x=; foo $x
+x=(a); x="$y"
+x=(a); x=$(foo)
+x=(a); x=(b)
+x=(a); x+=b
+x=(a); x+=" b"; foo $x
+x=(a); x+=(b)
+x=(a); x[1]=b
+x=(a); x[1]+=b
+x=(a); local x=b
+x=(a); local x; x=b
+x=(a); declare x=b
+x=(a); export x=b
+x=(a); readonly x=b
+x=(a); typeset x=b
+x=(a); declare -a x=b
+x=(a); unset x; x=b
+x=(a); unset x; foo $x
+x=(a); unset x[0]; foo $x
+x=(a); unset 'x[0]'; x=b
+x=(a); unset -v x; x=b
+x=(a); unset "x"; x=b
+x=(a); unset -f x; x=b
+x=(a); unset y x; x=b
+x=(a); x=b foo
+x=(a); x=b y=c
+x=(a); for x in a; do foo $x; done
+x=(a); read x; foo $x
+x=(a); read x <<< a; foo $x
+x=(a); printf -v x a; foo $x
+x=(a); printf -v x[1] a; foo $x
+x=(a); (( x=1 )); foo $x
+x=(a); (( x++ ))
+x=(a); let x=1; foo $x
+x=(a); foo ${x:=1}
+x=(a); getopts a x; foo $x
+x=b; x=(a); foo $x
+foo $x; x=(a)
+x=b; foo $x; x=(a)
+f() { x=(a); }; foo $x
+f() { x=(a); }; f; foo $x
+f() { local x=(a); }; foo $x
+f() { local -a x; x=(a); }; x=b
+f() { local x=(a); }; g() { local x=b; }
+f() { x=(a); }; g() { local x=b; }
+f() { x=(a); }; g() { local x; x=b; }
+f() { x=(a); }; g() { x=b; }
+f() { x=(a); }; g() { foo $x; }
+f() { local x=(a); }; g() { foo $x; }
+f() { local x=(a); foo $x; }
+f() { local x=(a); x=b; }
+f() { foo $x; }; x=(a)
+f() { foo $x; }; x=(a); f
+f() { x=b; }; x=(a)
+(x=(a)); foo $x
+(x=(a)); x=b
+x=(a); (foo $x)
+x=(a); (x=b)
+x=(a); (x=b); foo $x
+foo "$(x=(a))"; foo $x
+x=(a) | foo; foo $x
+if a; then x=(a); else x=b; fi
+if a; then x=(a); else foo $x; fi
+if a; then x=b; else x=(a); fi; foo $x
+---
+2128 2:12-2:14 warning
+2128 3:13-3:15 warning
+2128 4:12-4:16 warning
+2128 18:15-18:17 warning
+2128 20:11-20:13 warning
+2128 22:14-22:16 warning
+2128 23:17-23:19 warning
+2128 25:10-25:12 warning
+2128 26:11-26:13 warning
+2128 27:11-27:13 warning
+2178 28:8-28:9 warning
+2128 28:10-28:12 warning
+2128 28:18-28:20 warning
+2128 29:8-29:10 warning
+2128 30:17-30:19 warning
+2128 31:16-31:18 warning
+2128 33:13-33:15 warning
+2128 34:14-34:16 warning
+2128 35:12-35:14 warning
+2128 35:15-35:17 warning
+2128 38:11-38:13 warning
+2128 39:13-39:15 warning
+2128 40:13-40:15 warning
+2178 40:17-40:18 warning
+2128 41:13-41:15 warning
+2128 42:19-42:21 warning
+2128 43:19-43:21 warning
+2128 45:19-45:21 warning
+2128 48:20-48:22 warning
+2128 49:23-49:25 warning
+2128 50:20-50:22 warning
+2128 51:21-51:23 warning
+2128 53:16-53:18 warning
+2128 54:17-54:19 warning
+2128 55:19-55:21 warning
+2128 56:18-56:20 warning
+2128 56:21-56:23 warning
+2128 58:16-58:18 warning
+2128 59:19-59:21 warning
+2128 60:23-60:25 warning
+2128 61:22-61:24 warning
+2128 62:14-62:22 warning
+2128 63:18-63:20 warning
+2128 64:21-64:23 warning
+2128 65:17-65:19 warning
+2178 66:8-66:9 warning
+2178 67:8-67:9 warning
+2128 67:17-67:19 warning
+2178 68:8-68:9 warning
+2128 68:16-68:18 warning
+2178 69:8-69:9 warning
+2128 69:11-69:13 warning
+2178 70:8-70:9 warning
+2179 72:8-72:9 warning
+2179 73:8-73:9 warning
+2128 73:21-73:23 warning
+2178 77:14-77:15 warning
+2178 79:16-79:17 warning
+2178 80:15-80:16 warning
+2178 81:17-81:18 warning
+2178 82:16-82:17 warning
+2178 84:17-84:18 warning
+2128 85:21-85:23 warning
+2128 86:24-86:26 warning
+2178 87:22-87:23 warning
+2178 88:20-88:21 warning
+2178 89:19-89:20 warning
+2178 90:20-90:21 warning
+2178 91:19-91:20 warning
+2178 93:8-93:9 warning
+2178 93:12-93:13 warning
+2128 98:30-98:32 warning
+2128 104:17-104:19 warning
+2128 105:5-105:7 warning
+2178 106:1-106:2 warning
+2128 106:10-106:12 warning
+2128 107:21-107:23 warning
+2128 108:24-108:26 warning
+2128 109:27-109:29 warning
+2178 110:29-110:30 warning
+2178 111:35-111:36 warning
+2178 112:29-112:30 warning
+2178 114:23-114:24 warning
+2128 115:27-115:29 warning
+2128 116:33-116:35 warning
+2128 117:24-117:26 warning
+2178 118:20-118:21 warning
+2128 119:11-119:13 warning
+2128 120:11-120:13 warning
+2178 121:7-121:8 warning
+2128 122:14-122:16 warning
+2178 123:10-123:11 warning
+2128 124:13-124:15 warning
+2178 125:9-125:10 warning
+2178 126:9-126:10 warning
+2128 126:19-126:21 warning
+2128 127:21-127:23 warning
+2128 128:18-128:20 warning
+2178 129:24-129:25 warning
+2128 130:28-130:30 warning
+2178 131:12-131:13 warning
+2128 131:37-131:39 warning
+=== arrays without an index 3|case.sh|2128,2178,2179
+#!/bin/bash
+foo $BASH
+BASH=b
+foo $BASHCOMPLETIONDIR
+BASHCOMPLETIONDIR=b
+foo $BASHISM
+BASHISM=b
+foo $BASHOPTS
+BASHOPTS=b
+foo $BASHPID
+BASHPID=b
+foo $BASHTESTERS
+BASHTESTERS=b
+foo $BASHVERS
+BASHVERS=b
+foo $BASH_ALIASES
+BASH_ALIASES=b
+foo $BASH_ARGC
+BASH_ARGC=b
+foo $BASH_ARGV
+BASH_ARGV=b
+foo $BASH_ARGV0
+BASH_ARGV0=b
+foo $BASH_CMDS
+BASH_CMDS=b
+foo $BASH_COMMAND
+BASH_COMMAND=b
+foo $BASH_DECLARED_VARIABLES
+BASH_DECLARED_VARIABLES=b
+foo $BASH_ENV
+BASH_ENV=b
+foo $BASH_EXECUTION_STRING
+BASH_EXECUTION_STRING=b
+foo $BASH_LINENO
+BASH_LINENO=b
+foo $BASH_LOADABLES_PATH
+BASH_LOADABLES_PATH=b
+foo $BASH_REMATCH
+BASH_REMATCH=b
+foo $BASH_SOURCE
+BASH_SOURCE=b
+foo $BASH_SUBSHELL
+BASH_SUBSHELL=b
+foo $BASH_TARGETS
+BASH_TARGETS=b
+foo $BASH_TSTOUT
+BASH_TSTOUT=b
+foo $BASH_VERSINFO
+BASH_VERSINFO=b
+foo $BASH_VERSION
+BASH_VERSION=b
+foo $BASH_XTRACEFD
+BASH_XTRACEFD=b
+foo $BATS_LAST_BASH_COMMAND
+BATS_LAST_BASH_COMMAND=b
+foo $BATS_LAST_BASH_LINENO
+BATS_LAST_BASH_LINENO=b
+foo $BATS_LAST_BASH_SOURCE
+BATS_LAST_BASH_SOURCE=b
+foo $BUGBASH
+BUGBASH=b
+foo $COMPREPLY
+COMPREPLY=b
+foo $COMP_WORDBREAKS
+COMP_WORDBREAKS=b
+foo $COMP_WORDS
+COMP_WORDS=b
+foo $COPROC
+COPROC=b
+foo $DEBUGBASH
+DEBUGBASH=b
+foo $DIRENV_BASH
+DIRENV_BASH=b
+foo $DIRSTACK
+DIRSTACK=b
+foo $ERR_BASH
+ERR_BASH=b
+foo $FUNCNAME
+FUNCNAME=b
+foo $GROUPS
+GROUPS=b
+foo $MAKE_BASH
+MAKE_BASH=b
+foo $MAPFILE
+MAPFILE=b
+foo $NETDATA_BASH_LOADABLES
+NETDATA_BASH_LOADABLES=b
+foo $PATH
+PATH=b
+foo $PIPESTATUS
+PIPESTATUS=b
+foo $PREV_BASH_OPTS
+PREV_BASH_OPTS=b
+foo $READARRAY
+READARRAY=b
+foo $REPLY
+REPLY=b
+---
+2128 16:5-16:18 warning
+2178 17:1-17:13 warning
+2128 18:5-18:15 warning
+2178 19:1-19:10 warning
+2128 20:5-20:15 warning
+2178 21:1-21:10 warning
+2128 24:5-24:15 warning
+2178 25:1-25:10 warning
+2128 34:5-34:17 warning
+2178 35:1-35:12 warning
+2128 38:5-38:18 warning
+2178 39:1-39:13 warning
+2128 40:5-40:17 warning
+2178 41:1-41:12 warning
+2128 48:5-48:19 warning
+2178 49:1-49:14 warning
+2128 62:5-62:15 warning
+2178 63:1-63:10 warning
+2128 66:5-66:16 warning
+2178 67:1-67:11 warning
+2128 68:5-68:12 warning
+2178 69:1-69:7 warning
+2128 74:5-74:14 warning
+2178 75:1-75:9 warning
+2128 78:5-78:14 warning
+2178 79:1-79:9 warning
+2128 80:5-80:12 warning
+2178 81:1-81:7 warning
+2128 84:5-84:13 warning
+2178 85:1-85:8 warning
+2128 90:5-90:16 warning
+2178 91:1-91:11 warning
+=== arrays without an index 4|case.sh|2128,2178,2179
+#!/bin/bash
+read -d x -a y; foo $y
+read -d "" -a y; foo $y
+read -r -d '' -a y; foo $y
+read -d '' -ra y; foo $y
+read -d $'\0' -a y; foo $y
+read -d "$x" -a y; foo $y
+read -p "a b" -a y; foo $y
+read -p "a $b" -a y; foo $y
+read -p $b -a y; foo $y
+read -p '' -a y; foo $y
+read -a y -d ''; foo $y
+read -a y -r; foo $y
+read -a y -- ; foo $y
+read -a y < x; foo $y
+read -n 1 -a y; foo $y
+read -n1 -a y; foo $y
+read -N 1 -a y; foo $y
+read -i x -a y; foo $y
+read -e -a y; foo $y
+read -s -a y; foo $y
+read -u 3 -a y; foo $y
+read -u3 -a y; foo $y
+read -z -a y; foo $y
+read -ar y; foo $y
+read -a -r y; foo $y
+read -ay; foo $y
+read -ray; foo $y
+read $x -a y; foo $y
+read "$x" -a y; foo $y
+read x -a y; foo $y
+read -a "$x"; foo $y
+read -d= -a y; foo $y
+read -d - -a y; foo $y
+read -d , -a y; foo $y
+read -d ' ' -a y; foo $y
+read -d "\n" -a y; foo $y
+read -a $x y; foo $y
+y=(a); read -d '' y; foo $y
+y=(a); read -d '' -r y; foo $y
+y=(a); read -r y z; foo $z $y
+y=(a); read -n1 y; foo $y
+y=(a); read -n 1 -s y; foo $y
+y=(a); read -t y; foo $y
+y=(a); read -t 1 y; foo $y
+y=(a); read -z y; foo $y
+y=(a); read -- y; foo $y
+y=(a); read y\?abc; foo $y
+y=(a); read y "$z"; foo $y
+y=(a); read -d ''; foo $y
+y=(a); read '' y; foo $y
+y=(a); getopts "a:" y; foo $y
+y=(a); getopts $x y; foo $y
+y=(a); let "z=1" "y=2"; foo $y
+y=(a); let "y = 2"; foo $y
+y=(a); let 'y+=2'; foo $y
+y=(a); let 'y++'; foo $y
+y=(a); let '++y'; foo $y
+y=(a); let 'z=y=1'; foo $y
+y=(a); let 'z+y'; foo $y
+y=(a); let "z$y=1"; foo $y
+y=(a); let z=y=1; foo $y
+y=(a); (( y[1]=2 )); foo $y
+y=(a); (( y[1]++ )); foo $y
+(( y[1]=2 )); foo $y
+(( y[1]++ )); foo $y
+echo $(( y[1]=2 )); foo $y
+y=(a); (( z = y = 1 )); foo $y
+y=(a); (( z + (y=1) )); foo $y
+y=(a); (( ++y )); foo $y
+printf -v y[1] a; foo $y
+printf -v "y[1]" a; foo $y
+printf -v "y[$i]" a; foo $y
+printf -v y a; foo $y; y=b
+for i in 1; do y[$i]=b; done; foo $y
+: ${y[1]:=a}; foo $y
+: ${y[1]=a}; foo $y
+y=(a); : ${y[1]=a}; foo $y
+exec {y[1]}>a; foo $y
+y=(a); exec {y}>&-; foo $y
+y=(a); exec {y}<&-; foo $y
+y=(a); exec {y}<&3; foo $y
+mapfile -t y z; foo $z $y
+y=(a); mapfile -t z; foo $y
+y=(a); y=b mapfile; foo $y
+mapfile -t < y; foo $MAPFILE
+mapfile -O 1 y; foo $y
+mapfile -s 1 y; foo $y
+mapfile -c 1 y; foo $y
+mapfile -d x y; foo $y
+mapfile -d x -t y; foo $y
+mapfile -td '' y; foo $y
+mapfile -td x y; foo $y
+mapfile $o y; foo $y
+mapfile -- y; foo $y
+command mapfile y; foo $y
+builtin mapfile y; foo $y
+command read -a y; foo $y
+command declare -a y; foo $y
+command export y; foo $y
+y=(a); command export y=b
+y=(a); command declare y=b; foo $y
+y=(a $y)
+z=(a); y=($z)
+y[$y]=a
+y=(a); y[0]=$y
+y=(a); declare y=$y
+declare -a y=($y)
+y=(a); foo "${y}x"
+y=(a); time foo $y
+y=([1]=$y)
+---
+2128 8:25-8:27 warning
+2128 9:26-9:28 warning
+2128 10:22-10:24 warning
+2128 11:22-11:24 warning
+2128 12:22-12:24 warning
+2128 13:19-13:21 warning
+2128 14:20-14:22 warning
+2128 15:20-15:22 warning
+2128 16:21-16:23 warning
+2128 17:20-17:22 warning
+2128 18:21-18:23 warning
+2128 19:21-19:23 warning
+2128 20:19-20:21 warning
+2128 21:19-21:21 warning
+2128 22:21-22:23 warning
+2128 23:20-23:22 warning
+2128 29:19-29:21 warning
+2128 30:21-30:23 warning
+2128 31:18-31:20 warning
+2128 32:19-32:21 warning
+2128 44:23-44:25 warning
+2128 48:25-48:27 warning
+2128 50:24-50:26 warning
+2128 60:23-60:25 warning
+2128 61:14-61:16 warning
+2128 61:25-61:27 warning
+2128 72:25-72:27 warning
+2128 73:26-73:28 warning
+2128 75:35-75:37 warning
+2128 76:19-76:21 warning
+2128 77:18-77:20 warning
+2128 78:25-78:27 warning
+2128 79:20-79:22 warning
+2128 80:25-80:27 warning
+2128 81:25-81:27 warning
+2128 83:24-83:26 warning
+2128 84:26-84:28 warning
+2128 85:25-85:27 warning
+2128 86:21-86:29 warning
+2128 87:21-87:23 warning
+2128 88:21-88:23 warning
+2128 89:21-89:23 warning
+2128 90:21-90:23 warning
+2128 91:24-91:26 warning
+2128 92:23-92:25 warning
+2128 93:22-93:24 warning
+2128 94:19-94:21 warning
+2128 95:19-95:21 warning
+2128 96:24-96:26 warning
+2128 97:24-97:26 warning
+2128 98:24-98:26 warning
+2128 99:27-99:29 warning
+2128 100:23-100:25 warning
+2128 102:33-102:35 warning
+2128 103:6-103:8 warning
+2128 104:11-104:13 warning
+2128 105:3-105:5 warning
+2128 106:13-106:15 warning
+2178 107:16-107:17 warning
+2128 107:18-107:20 warning
+2128 108:15-108:17 warning
+2128 109:13-109:17 warning
+2128 110:17-110:19 warning
+2128 111:8-111:10 warning
+=== arrays without an index 5|case.sh|2128,2178,2179
+#!/bin/bash
+run foo; echo $lines
+run foo; echo $output $status
+run foo; lines=b
+run -0 foo; echo $lines
+run; echo $lines
+lines=(a); run foo; echo $lines
+f() { run foo; }; echo $lines
+x=($x); foo $x
+x=("$x" a); foo $x
+declare x=(a) y=$x
+x=(a) x=b
+x=(a) x+=b y=$x
+x+=(a $x)
+f() { local x=(a) y=$x; }
+read -a x <<< "$(foo $x)"; foo $x
+x=(a); read x <<< "$x"; foo $x
+x=(a); foo $((x=1)) $x
+x=(a); foo $x $((x=1)) $x
+x=(a); foo $(x=b; foo $x) $x
+x=(a); (( x=$x )); foo $x
+x=(a); for x in $x; do foo $x; done
+x=(a); for ((x=$x;x<$x;x++)); do foo $x; done
+x=(a); [[ $x && $((x=1)) && $x ]]
+x=(a); { foo $x; } > $x
+{ x=(a); } > $x
+x=(a); x=b > $x
+{ read x; foo $x; } <<< $x
+x=(a); { read x; foo $x; } <<< $x
+x=(a); while read x; do foo $x; done <<< $x
+while read -a x; do foo $x; done <<< $x
+if x=(a); then foo; fi <<< $x
+x=(a) > $x
+---
+2128 2:15-2:21 warning
+2178 4:10-4:15 warning
+2128 5:18-5:24 warning
+2128 6:11-6:17 warning
+2128 7:26-7:32 warning
+2128 8:24-8:30 warning
+2128 9:13-9:15 warning
+2128 10:5-10:7 warning
+2128 10:17-10:19 warning
+2128 11:17-11:19 warning
+2178 12:7-12:8 warning
+2179 13:7-13:8 warning
+2128 13:14-13:16 warning
+2128 14:7-14:9 warning
+2128 15:21-15:23 warning
+2128 16:22-16:24 warning
+2128 16:32-16:34 warning
+2128 17:20-17:22 warning
+2128 19:12-19:14 warning
+2178 20:14-20:15 warning
+2128 20:23-20:25 warning
+2128 20:27-20:29 warning
+2128 21:13-21:15 warning
+2128 23:16-23:18 warning
+2128 24:11-24:13 warning
+2128 25:14-25:16 warning
+2128 25:22-25:24 warning
+2128 26:14-26:16 warning
+2178 27:8-27:9 warning
+2128 27:14-27:16 warning
+2128 28:25-28:27 warning
+2128 29:32-29:34 warning
+2128 30:42-30:44 warning
+2128 31:25-31:27 warning
+2128 32:28-32:30 warning
+2128 33:9-33:11 warning
+=== arrays without an index 6|case.sh|2128,2178,2179
+#!/bin/bash
+x=(a); [ -n "$x" ]; foo $x
+x=(a); [ -z "$x" ]; foo $x
+x=(a); [ -z $x ]; foo $x
+x=(a); [[ -z $x ]]; foo $x
+x=(a); [[ -n $x ]]; foo $x
+x=(a); [[ -v x ]]; foo $x
+x=(a); [ -v x ]; foo $x
+x=(a); test -v x; foo $x
+x=(a); test -n "$x"; foo $x
+x=(a); [ "$x" ]; foo $x
+x=(a); [[ "$x" ]]; foo $x
+x=(a); [ "$x" = a ]; foo $x
+x=(a); [ -f "$x" ]; foo $x
+x=(a); [ -n "a$x" ]; foo $x
+x=(a); [ -n "${x}" ]; foo $x
+x=(a); [ -n "${x[@]}" ]; foo $x
+x=(a); [ -n "${x[0]}" ]; foo $x
+x=(a); [ -n "${x:-}" ]; foo $x
+x=(a); [ -n "${x+a}" ]; foo $x
+x=(a); [ -z "${x-a}" ]; foo $x
+x=(a); [ ! -z "$x" ]; foo $x
+x=(a); [ a -a -n "$x" ]; foo $x
+x=(a); [ -n "$x" -a -n "$x" ]; foo $x
+x=(a); [ -n "$x" ]; x=b
+x=(a); [ -n "$x$y" ]; foo $x
+x=(a); [ -n "$y$x" ]; foo $x
+x=(a); [ -n "$x " ]; foo $x
+x=(a); [ -n "$(foo $x)" ]; foo $x
+x=(a); [[ -v x[0] ]]; foo $x
+x=(a); [[ -v "x" ]]; foo $x
+x=(a); [[ -o x ]]; foo $x
+x=(a); [[ -R x ]]; foo $x
+x=(a); [ -n $x ] && foo $x
+x=(a); [ -n "${#x}" ]; foo $x
+x=(a); [ -n "${#x[@]}" ]; foo $x
+x=(a); [ "${#x[@]}" -gt 0 ]; foo $x
+x=(a); [ -n "${x%a}" ]; foo $x
+x=(a); [ -n "${x[*]}" ]; foo $x
+x=(a); [ -n "${!x}" ]; foo $x
+x=(a); : ${x-a}; foo $x
+x=(a); : ${x+a}; foo $x
+x=(a); : ${x?a}; foo $x
+x=(a); [ -n "$x" ]; foo "${x[@]}"
+x="'a'"; [ -n "$x" ]; foo $x
+x="'a'"; [[ -v x ]]; foo $x
+x="'a'"; [ -z $x ]; foo $x
+[ -n "$x" ]; x=(a); foo $x
+[ -n "$BASH_SOURCE" ]; foo $BASH_SOURCE
+x="'a'"; { x=b; } > $x
+x="'a'"; { x=b; foo $x; } > $x
+x="'a'"; while read y; do x=b; done < $x
+x="'a'"; foo > $(x=b) $x
+---
+2128 2:14-2:16 warning
+2128 3:14-3:16 warning
+2128 4:13-4:15 warning
+2128 5:14-5:16 warning
+2128 6:14-6:16 warning
+2128 9:23-9:25 warning
+2128 10:17-10:19 warning
+2128 10:26-10:28 warning
+2128 11:11-11:13 warning
+2128 12:12-12:14 warning
+2128 13:11-13:13 warning
+2128 13:26-13:28 warning
+2128 14:14-14:16 warning
+2128 14:25-14:27 warning
+2128 15:15-15:17 warning
+2128 16:14-16:18 warning
+2128 22:16-22:18 warning
+2128 23:19-23:21 warning
+2128 24:14-24:16 warning
+2128 25:14-25:16 warning
+2128 26:14-26:16 warning
+2128 27:16-27:18 warning
+2128 28:14-28:16 warning
+2128 29:20-29:22 warning
+2128 29:32-29:34 warning
+2128 32:24-32:26 warning
+2128 33:24-33:26 warning
+2128 34:13-34:15 warning
+2128 37:34-37:36 warning
+2128 41:22-41:24 warning
+2128 42:22-42:24 warning
+2128 43:22-43:24 warning
+2128 44:14-44:16 warning
+2128 48:25-48:27 warning
+2128 49:7-49:19 warning
+2178 50:1-50:2 warning
+2178 50:12-50:13 warning
+2128 50:21-50:23 warning
+2178 51:1-51:2 warning
+2178 51:12-51:13 warning
+2128 51:21-51:23 warning
+2128 51:29-51:31 warning
+2178 52:1-52:2 warning
+2178 52:27-52:28 warning
+2128 52:39-52:41 warning
+2178 53:1-53:2 warning
+2178 53:18-53:19 warning
+2128 53:23-53:25 warning
+=== arrays without an index 2|case.sh|2128,2178,2179
+#!/bin/bash
+f() { local -a x; foo $x; }
+f() { local -A x; foo $x; }
+f() { local -a x=(); foo $x; }
+f() { local -r -a x; foo $x; }
+f() { local -ra x; foo $x; }
+f() { local -a x; x=b; }
+f() { local x=(); foo $x; }
+f() { readonly -a x; foo $x; }
+f() { declare -a x; foo $x; }
+f() { declare -g -a x; foo $x; }
+f() { typeset -ga x; foo $x; }
+declare -a x y; foo $y
+declare -a x=(a) y; foo $y
+declare y -a x; foo $y
+declare -a "x"; foo $x
+declare -a x=$y; foo $x
+declare -a x=$y; x=b
+declare +a x; foo $x
+declare -ia x; foo $x
+declare --a x; foo $x
+x=(a); declare x; foo $x
+x=(a); declare x=c; foo $x
+x=(a); declare -i x; foo $x
+x=(a); export x; foo $x
+x=(a); export x=c; foo $x
+x=(a); readonly x; foo $x
+x=(a); readonly -a x; foo $x
+x=(a); typeset x; foo $x
+x=(a); local -a x; foo $x
+f() { x=(a); local -a x; foo $x; }
+f() { x=(a); local x; foo $x; }
+x=(a); x=$x
+x=(a); x=${x[@]}; foo $x
+x=(a); x="$x b"
+x=(a); y=$x x=c
+x=(a); for x; do foo $x; done
+x=(a); for x in; do foo $x; done
+x=(a); select x in a; do foo $x; done
+x=(a); for ((x=1;x<1;x++)); do foo $x; done
+x=(a); foo $((x++)); foo $x
+x=(a); foo $((x+1)); foo $x
+x=(a); foo $((x=1)) $x
+x=(a); : ${x=1}; foo $x
+x=(a); : ${x:-1}; foo $x
+x=(a); read -r y x; foo $x
+x=(a); read -p x; foo $x
+x=(a); read -p x y; foo $x
+x=(a); read -a y x; foo $x
+x=(a); read -rp x y; foo $x
+x=(a); read -u 3 x; foo $x
+x=(a); read "x"; foo $x
+x=(a); read $x; foo $x
+x=(a); getopts x y; foo $x
+x=(a); let "x=1"; foo $x
+x=(a); let x++; foo $x
+x=(a); printf "-v" x a; foo $x
+x=(a); printf %s x; foo $x
+x=(a); command printf -v x a; foo $x
+x=(a); command read x; foo $x
+x=(a); exec {x}>a; foo $x
+x=(a); foo {x}>a; foo $x
+x=(a); coproc x { foo; }; foo $x
+coproc x { foo; }; foo $x
+coproc foo; foo $COPROC
+wait -p x; foo $x
+x=(a); wait -p x; foo $x
+x=(a); [[ a =~ b ]] && foo $BASH_REMATCH
+x=(a); eval x=b; foo $x
+x=(a); x=b eval foo; foo $x
+x=(a); alias x=b
+x=(a); env x=b foo; foo $x
+x=(a); DEFINE_string x a b; foo $x
+x=(a); set -A x b; foo $x
+x=(a); unset -n x; foo $x
+x=(a); trap 'x=b' 0; foo $x
+x=(a); . foo; foo $x
+x=(a); [ "$x" ]
+x=(a); foo "a$x"
+x=(a); foo $x[0]
+x=(a); foo $x[@]
+x=(a); foo "$x[1]"
+x=(a); echo "\$x"
+x=(a); : "${x}"
+x=(a); foo "`foo $x`"
+x=(a); foo <(foo $x)
+x=(a)
+x="a
+b"
+x=(a); xy=b
+x=(a); x=$(y); foo ${x[0]}
+x=(a); if x=b; then foo; fi
+while read -a x; do foo $x; done
+while read x; do x=(a); done; foo $x
+x=(a); while read x; do foo $x; done; foo $x
+x=(a); read -r x y; foo $y $x
+x=(a); IFS= read -r x; foo $x
+x=(a); mapfile y; foo $x
+mapfile y x; foo $x
+mapfile -u 3 x; foo $x
+mapfile -C foo x; foo $x
+mapfile -n 1 -t x; foo $x $1 $n
+mapfile -n1 x; foo $x
+mapfile "x"; foo $x
+mapfile -t "$x" y; foo $y
+read -a "x"; foo $x
+read -d '' -a x; foo $x
+read -ax; foo $x
+read -a; foo $REPLY
+read -r x -a y; foo $x $y
+read -t 1 -a x; foo $x
+---
+2128 4:26-4:28 warning
+2128 8:23-8:25 warning
+2128 10:25-10:27 warning
+2128 11:28-11:30 warning
+2128 12:26-12:28 warning
+2128 13:21-13:23 warning
+2128 14:25-14:27 warning
+2128 15:21-15:23 warning
+2128 16:21-16:23 warning
+2128 17:14-17:16 warning
+2128 17:22-17:24 warning
+2128 18:14-18:16 warning
+2178 18:18-18:19 warning
+2128 20:20-20:22 warning
+2128 21:20-21:22 warning
+2178 23:16-23:17 warning
+2128 23:25-23:27 warning
+2178 26:15-26:16 warning
+2128 26:24-26:26 warning
+2178 33:8-33:9 warning
+2128 33:10-33:12 warning
+2178 34:8-34:9 warning
+2128 34:23-34:25 warning
+2178 35:8-35:9 warning
+2128 35:11-35:13 warning
+2178 36:8-36:9 warning
+2128 36:10-36:12 warning
+2178 36:13-36:14 warning
+2128 42:26-42:28 warning
+2128 45:23-45:25 warning
+2128 47:23-47:25 warning
+2128 48:25-48:27 warning
+2128 49:25-49:27 warning
+2128 50:26-50:28 warning
+2128 53:13-53:15 warning
+2128 53:21-53:23 warning
+2128 54:25-54:27 warning
+2128 58:25-58:27 warning
+2128 59:35-59:37 warning
+2128 60:28-60:30 warning
+2128 63:31-63:33 warning
+2128 64:24-64:26 warning
+2128 65:17-65:24 warning
+2128 68:28-68:41 warning
+2128 69:22-69:24 warning
+2128 70:26-70:28 warning
+2128 72:25-72:27 warning
+2128 73:33-73:35 warning
+2128 74:24-74:26 warning
+2128 75:24-75:26 warning
+2128 76:26-76:28 warning
+2128 77:19-77:21 warning
+2128 78:11-78:13 warning
+2128 79:14-79:16 warning
+2128 80:12-80:14 warning
+2128 81:12-81:14 warning
+2128 82:13-82:15 warning
+2128 84:11-84:15 warning
+2128 85:18-85:20 warning
+2128 86:18-86:20 warning
+2178 88:1-88:2 warning
+2178 91:8-91:9 warning
+2178 92:11-92:12 warning
+2128 93:25-93:27 warning
+2128 94:35-94:37 warning
+2128 98:23-98:25 warning
+2128 99:18-99:20 warning
+2128 100:21-100:23 warning
+2128 101:23-101:25 warning
+2128 102:24-102:26 warning
+2128 103:20-103:22 warning
+2128 104:18-104:20 warning
+2128 105:13-105:15 warning
+2128 105:24-105:26 warning
+2128 106:18-106:20 warning
+2128 110:24-110:26 warning
+2128 111:21-111:23 warning
+=== names given to read|case.sh|2128
+#!/bin/bash
+y=(a); read -a y -d ''; foo $y
+y=(a); read -d '' -a y; foo $y
+y=(a); read -d '' -ra y; foo $y
+y=(a); read -d x -a y; foo $y
+y=(a); read -z -a y; foo $y
+y=(a); read -ar y; foo $y
+y=(a); read -ay; foo $y
+y=(a); read -a "$x" y; foo $y
+y=(a); read y -d '' -a z; foo $y
+y=(a); read y -z z; foo $y
+y=(a); read y -d '' z; foo $y
+y=(a); read -d '' -a z y; foo $y
+y=(a); read -a z -d '' y; foo $y
+y=(a); read -d '' y -a z; foo $y
+y=(a); read -t 1 -- y; foo $y
+y=(a); read -t 1 y z; foo $y
+y=(a); read y -t 1 z; foo $y
+y=(a); read y -r z; foo $y
+---
+2128 2:29-2:31 warning
+2128 8:22-8:24 warning
+2128 10:31-10:33 warning
+2128 11:25-11:27 warning
+2128 12:28-12:30 warning
+2128 15:31-15:33 warning
+=== search patterns and early quote ends 1|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+find . -name *.c
+find . -name a*
+find . -name $x*
+find . -name "$x"*
+find . -name "*"
+find . -name \*
+find . -name \*.c*
+find . -name a?
+find . -name [ab]
+find . -name [a
+find . -name {a,b}
+find . -name {a*,b}
+find . -name $x
+find . -name $(foo)*
+find . -iname *.c
+find . -path *.c
+find . -ipath *.c
+find . -wholename *.c
+find . -iwholename *.c
+find . -regex *.c
+find . -iregex .*c
+find . -lname *.c
+find . -ilname *.c
+find . -not -name *.c
+find . ! -name *.c -o -name *.d
+find *.c
+find . -newer *.c
+find . -type *.c
+find . -fstype *.c
+find . -exec foo *.c \;
+find . -exec find . -name *.c \;
+find . -exec grep *.c \;
+find . "-name" *.c
+find . -name "a" *.c
+find . -name *.c *.d
+/usr/bin/find . -name *.c
+sudo find . -name *.c
+command find . -name *.c
+exec find . -name *.c
+xargs find . -name *.c
+foo -name *.c
+find -name *.c
+find . -name "a"*"b"?
+find . -name '*'.c
+find . -name @(a|b)
+find . -name $x[a]
+find . -name *$x
+find . -$x *.c
+find . -xattrname *.c
+find . -user *.c
+find . -group *.c
+find . -path ./* -prune
+find . -samefile *
+find . -perm *
+find . -printf *
+find . -cnewer *
+find . -size *
+find . -name -name *.c
+find . -n *.c
+find . --name *.c
+find . -name ${x[*]}
+find . -name $*
+find . -name "${x}"[0-9]
+find $x -name *.c
+gfind . -name *.c
+find . -name *
+find . -name ?
+find . -name *.[ch]
+find . -name ./*.c
+find . -name /a/*.c
+---
+2061 2:14-2:17 warning
+2061 3:14-3:16 warning
+2061 4:14-4:17 warning
+2061 5:14-5:19 warning
+2061 8:14-8:19 warning
+2061 9:14-9:16 warning
+2061 10:14-10:18 warning
+2061 15:14-15:21 warning
+2061 16:15-16:18 warning
+2061 17:14-17:17 warning
+2061 18:15-18:18 warning
+2061 19:19-19:22 warning
+2061 20:20-20:23 warning
+2061 21:15-21:18 warning
+2061 22:16-22:19 warning
+2061 23:15-23:18 warning
+2061 24:16-24:19 warning
+2061 25:19-25:22 warning
+2061 26:16-26:19 warning
+2061 26:29-26:32 warning
+2061 32:27-32:30 warning
+2061 34:16-34:19 warning
+2061 36:14-36:17 warning
+2061 37:23-37:26 warning
+2061 43:12-43:15 warning
+2061 44:14-44:22 warning
+2061 46:14-46:20 warning
+2061 47:14-47:19 warning
+2061 48:14-48:17 warning
+2061 53:14-53:17 warning
+2061 59:20-59:23 warning
+2061 64:14-64:25 warning
+2061 65:15-65:18 warning
+2061 67:14-67:15 warning
+2061 68:14-68:15 warning
+2061 69:14-69:20 warning
+2061 70:14-70:19 warning
+2061 71:14-71:20 warning
+=== search patterns and early quote ends 2|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+find . -name ~/*
+bfs . -name *.c
+find . -okdir foo -name *.c \;
+busybox find . -name *.c
+"find" . -name *.c
+f\ind . -name *.c
+grep *.c x
+grep a* x
+grep a.*b x
+grep ^a*
+grep "a"* x
+grep $x* y
+grep a? x
+grep [ab] x
+grep [ab]c x
+grep [ab
+grep a[b] x
+grep -e a* x
+grep -e *a x
+grep -ea* x
+grep -v a* x
+grep -A 2 a* x
+grep -A2 a* x
+grep -m 1 a* x
+grep a b*
+grep a -- b*
+grep -- a* b
+grep -e a b*
+grep -e a -e b*
+grep -f a* b
+grep --file a* b
+grep --file=a* b
+grep --regexp a* b
+grep --regexp=a* b
+grep --include=*.c a
+grep --include *.c a
+grep --exclude=*.c a b*
+grep --color a* b
+grep -r a *
+grep -r *
+grep *
+egrep a* b
+fgrep a* b
+rgrep a* b
+zgrep a* b
+pgrep a*
+ggrep a* b
+git grep a*
+sudo grep a* b
+xargs grep a*
+find . -exec grep a* {} \;
+command grep a* b
+/bin/grep a* b
+grep a{1,2} b
+grep {a*,b} c
+grep @(a|b) c
+grep $x*
+grep '$x'*
+grep a\* b
+grep a\** b
+grep .* b
+grep "a" "b" c*
+grep $x a*
+grep "$@" a*
+grep ${x} a*
+grep -$x a*
+grep $(foo) a*
+grep "$x" a*
+grep -E a* b
+grep -E -o a* b
+---
+2061 2:14-2:17 warning
+2061 4:25-4:28 warning
+2061 6:16-6:19 warning
+2061 7:15-7:18 warning
+2062 8:6-8:9 warning
+2063 8:6-8:9 warning
+2062 9:6-9:8 warning
+2063 9:6-9:8 warning
+2062 10:6-10:10 warning
+2062 11:6-11:9 warning
+2062 12:6-12:10 warning
+2063 12:6-12:10 warning
+2062 13:6-13:9 warning
+2062 14:6-14:8 warning
+2062 15:6-15:10 warning
+2062 16:6-16:11 warning
+2062 18:6-18:10 warning
+2062 19:9-19:11 warning
+2063 19:9-19:11 warning
+2062 20:9-20:11 warning
+2063 20:9-20:11 warning
+2062 22:9-22:11 warning
+2063 22:9-22:11 warning
+2062 24:10-24:12 warning
+2063 24:10-24:12 warning
+2062 28:9-28:11 warning
+2063 28:9-28:11 warning
+2062 31:9-31:11 warning
+2063 31:9-31:11 warning
+2062 32:13-32:15 warning
+2063 32:13-32:15 warning
+2062 34:15-34:17 warning
+2063 34:15-34:17 warning
+2062 37:16-37:19 warning
+2062 39:14-39:16 warning
+2063 39:14-39:16 warning
+2062 41:9-41:10 warning
+2063 41:9-41:10 warning
+2062 42:6-42:7 warning
+2063 42:6-42:7 warning
+2062 54:11-54:13 warning
+2063 54:11-54:13 warning
+2062 57:6-57:12 warning
+2062 58:6-58:9 warning
+2062 59:6-59:11 warning
+2063 60:6-60:9 warning
+2062 61:6-61:10 warning
+2062 62:6-62:8 warning
+2062 67:10-67:12 warning
+2063 67:10-67:12 warning
+2062 70:9-70:11 warning
+2063 70:9-70:11 warning
+2062 71:12-71:14 warning
+=== search patterns and early quote ends 3|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep -Eo a[0-9]+ b
+grep -F a* b
+grep -q a* <<< b
+grep -c a[0-9]
+grep [0-9]
+grep -i -- a*
+grep foo.*
+grep a.*
+grep ^[a]
+grep ''*
+grep a*b*c d
+grep -d skip a* b
+grep -D skip a* b
+grep -C 3 a* b
+grep -B 3 a* b
+grep -m1 a* b
+grep -P a* b
+grep -P -A 3 a* b
+grep -w -A a* b
+grep --context 3 a* b
+grep --max-count 3 a* b
+grep -vf a* b*
+grep -ve a* b
+grep -ie 'a' b*
+grep -$x -e b a*
+grep -h a a*
+grep a* a*
+grep a* a* a*
+grep ${x}* b
+grep $* b
+grep ${x[@]} b*
+grep * b
+grep ? b
+grep a -e b*
+grep a -A b*
+"grep" a* b
+grep "*a" x
+grep '*a' x
+grep \*a x
+grep "a*" x
+grep "*" x
+grep "**" x
+grep "*." x
+grep "* a" x
+grep "$x*" y
+grep "*$x" y
+grep "*"$x y
+grep "*"a y
+grep '*'a y
+grep "^*a" y
+grep "a|*b" y
+grep -F "*a" y
+grep -E "*a" y
+grep -P "*a" y
+grep -e "*a" y
+grep -e"*a" y
+grep -v "*a" y
+grep -Fx "*a" y
+grep -xF "*a" y
+grep -rF "*a" y
+grep --fixed-strings "*a" y
+grep --fixed "*a" y
+grep -A 3 "*a" y
+grep a "*a" y
+grep -e a "*a" y
+grep -e a -e "*b" y
+grep -e "*a" -e "*b" y
+grep -f "*a" y
+grep --regexp="*a" y
+grep --regexp "*a" y
+---
+2062 2:10-2:17 warning
+2062 3:9-3:11 warning
+2062 4:9-4:11 warning
+2063 4:9-4:11 warning
+2062 5:9-5:15 warning
+2062 6:6-6:11 warning
+2062 7:12-7:14 warning
+2063 7:12-7:14 warning
+2062 8:6-8:11 warning
+2062 9:6-9:9 warning
+2062 10:6-10:10 warning
+2062 11:6-11:9 warning
+2063 11:6-11:9 warning
+2062 12:6-12:11 warning
+2062 17:10-17:12 warning
+2063 17:10-17:12 warning
+2062 18:9-18:11 warning
+2063 18:9-18:11 warning
+2062 20:12-20:14 warning
+2063 20:12-20:14 warning
+2062 23:10-23:12 warning
+2063 23:10-23:12 warning
+2062 24:10-24:12 warning
+2063 24:10-24:12 warning
+2062 28:6-28:8 warning
+2063 28:6-28:8 warning
+2062 29:6-29:8 warning
+2063 29:6-29:8 warning
+2062 30:6-30:11 warning
+2062 33:6-33:7 warning
+2063 33:6-33:7 warning
+2062 34:6-34:7 warning
+2062 37:8-37:10 warning
+2063 37:8-37:10 warning
+2063 38:6-38:10 warning
+2063 39:6-39:10 warning
+2063 40:6-40:9 warning
+2063 41:6-41:10 warning
+2063 42:6-42:9 warning
+2063 43:6-43:10 warning
+2063 44:6-44:10 warning
+2063 45:6-45:11 warning
+2063 47:6-47:11 warning
+2063 48:6-48:11 warning
+2063 49:6-49:10 warning
+2063 50:6-50:10 warning
+2026 50:9-50:10 info
+2063 54:9-54:13 warning
+2063 55:9-55:13 warning
+2063 56:9-56:13 warning
+2063 58:9-58:13 warning
+2063 63:14-63:18 warning
+2063 68:9-68:13 warning
+2063 69:9-69:13 warning
+2063 71:15-71:19 warning
+=== search patterns and early quote ends 4|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep "*a*" y
+grep "*a.b" y
+grep "*a?" y
+grep "?a" y
+grep "+a" y
+grep "a*b" y
+grep "ab*" y
+grep "foo*" y
+grep "foo*bar" y
+grep "foo* " y
+grep "foo*" y
+grep foo\* y
+grep "*.c" y
+grep "a*.c" y
+grep "*[a]" y
+grep "*\.c" y
+grep "\*a" y
+grep '\*a' y
+grep '*\*a' y
+fgrep "*a" y
+egrep "*a" y
+rgrep "*a" y
+zgrep "*a" y
+git grep "*a" y
+sudo grep "*a" y
+/bin/grep "*a" y
+xargs grep "*a" y
+command grep "*a" y
+find . -exec grep "*a" {} \;
+grep -- "*a" y
+grep -q "*a" y
+grep -e "*" y
+grep "* " y
+grep "*$" y
+grep "*a$" y
+grep "*a^" y
+grep "*a\\b" y
+grep "*a+" y
+grep "*a|b" y
+grep "*a(b)" y
+grep '*'
+grep '*'"a" y
+grep '*'"$x" y
+grep $'*a' y
+grep "*$(foo)" y
+grep "*a$x" y
+grep "$x" "*a"
+grep "cc*" y
+grep "a *" y
+grep "x*" y
+grep "ab *" y
+grep "ab*c" y
+grep "abc*" y
+grep "ab*c*" y
+grep "foo.*bar*" y
+grep "^foo*" y
+grep "foo*$" y
+grep "foo* bar" y
+grep "[a]*" y
+grep "foo\*" y
+grep "/foo*" y
+grep "foo-*" y
+grep "foo_*" y
+grep "foo9*" y
+grep "FOO*" y
+grep "foo* b" y
+grep -F "foo*" y
+grep -E "foo*" y
+grep -E "foo*|a" y
+grep "$x""foo*" y
+---
+2063 2:6-2:11 warning
+2063 3:6-3:12 warning
+2063 4:6-4:11 warning
+2063 14:6-14:11 warning
+2063 16:6-16:12 warning
+2063 17:6-17:12 warning
+2063 20:6-20:12 warning
+2063 27:11-27:15 warning
+2063 31:9-31:13 warning
+2063 32:9-32:13 warning
+2063 33:9-33:12 warning
+2063 34:6-34:10 warning
+2063 35:6-35:10 warning
+2063 36:6-36:11 warning
+2063 37:6-37:11 warning
+2063 38:6-38:13 warning
+2063 39:6-39:11 warning
+2063 40:6-40:12 warning
+2063 41:6-41:13 warning
+2063 42:6-42:9 warning
+2063 43:6-43:12 warning
+2063 44:6-44:13 warning
+2063 45:6-45:11 warning
+2063 46:6-46:15 warning
+2063 47:6-47:12 warning
+2063 51:6-51:10 warning
+=== search patterns and early quote ends 5|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep "foo*" "bar*"
+grep -e "foo*" y
+grep foo"*" y
+grep "foo"\* y
+grep "f*" y
+grep "oo*" y
+grep "aoo*" y
+grep "boo*" y
+tr [a-z] [A-Z]
+tr a-z [A-Z]
+tr [a] b
+tr a* b
+tr * b
+tr ? b
+tr [a b
+tr a] b
+tr [] b
+tr -d []
+tr -d []a]
+tr -d [:blank:]
+tr -d [:space:]
+tr "[a-z]" [A-Z]
+tr [a-z]* b
+tr $x[a] b
+tr "$x"* b
+tr a[b]c b
+tr -d a*
+tr -s [a]
+tr -cd [a]
+tr \[a\] b
+tr a$'\n'* b
+tr {a*,b} c
+tr @(a|b) c
+/bin/tr [a] b
+sudo tr [a] b
+command tr [a] b
+find . -exec tr [a] b \;
+xargs tr [a] b
+tr \* b
+tr '*' b
+tr ~/* a
+tr a b > [a]
+tr $* b
+tr ${x[*]} b
+tr [[:lower:]] b
+tr [a][b] c
+tr [a]?* c
+grep -o "*a" y
+grep -Eo "*a" y
+grep --only-matching "*a" y
+grep "*a" -o y
+grep "*a" -F y
+grep "*a" y -F
+grep "*a" --fixed-strings
+grep -P -o "*a" y
+grep -c "*a" y
+grep -l "*a" y
+grep -i "*a" y
+grep -w "*a" y
+grep -x "*a" y
+grep -n "*a" y
+grep -r "*a" y
+grep -h "*a" y
+grep -s "*a" y
+grep -L "*a" y
+grep -z "*a" y
+grep -Z "*a" y
+grep -a "*a" y
+grep -b "*a" y
+grep -y "*a" y
+---
+2063 6:6-6:10 warning
+2060 10:4-10:9 warning
+2060 10:10-10:15 warning
+2060 11:8-11:13 warning
+2060 12:4-12:7 warning
+2060 13:4-13:6 warning
+2060 14:4-14:5 warning
+2060 15:4-15:5 warning
+2060 18:4-18:6 warning
+2060 19:7-19:9 warning
+2060 20:7-20:11 warning
+2060 21:7-21:16 warning
+2060 22:7-22:16 warning
+2060 23:12-23:17 warning
+2060 24:4-24:10 warning
+2060 25:4-25:9 warning
+2060 26:4-26:9 warning
+2060 27:4-27:9 warning
+2060 28:7-28:9 warning
+2060 29:7-29:10 warning
+2060 30:8-30:11 warning
+2060 32:4-32:11 warning
+2060 34:4-34:10 warning
+2060 35:9-35:12 warning
+2060 42:4-42:7 warning
+2060 46:4-46:15 warning
+2060 47:4-47:10 warning
+2060 48:4-48:9 warning
+2063 57:9-57:13 warning
+2063 58:9-58:13 warning
+2063 59:9-59:13 warning
+2063 60:9-60:13 warning
+2063 61:9-61:13 warning
+2063 62:9-62:13 warning
+2063 63:9-63:13 warning
+2063 64:9-64:13 warning
+2063 65:9-65:13 warning
+2063 66:9-66:13 warning
+2063 67:9-67:13 warning
+2063 68:9-68:13 warning
+2063 69:9-69:13 warning
+2063 70:9-70:13 warning
+2063 71:9-71:13 warning
+=== search patterns and early quote ends 6|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep -U "*a" y
+grep -H "*a" y
+grep -R "*a" y
+grep -T "*a" y
+grep -I "*a" y
+grep -u "*a" y
+grep -V "*a" y
+grep -G "*a" y
+grep --only "*a" y
+grep --count "*a" y
+grep -A "*a" -o y
+grep "$(foo -o)" "*a"
+grep -e "*a" -- -F
+grep -A 3 -F "*a"
+grep -AF "*a"
+grep -eF "*a"
+grep $x -o "*a"
+grep --include="*.c" "*a" y
+grep --include "*.c" a y
+grep --exclude "*.c" a y
+grep --exclude-dir "*.c" a y
+grep --color=auto "*a" y
+grep "-*a" y
+grep -- "-*a" y
+grep '-'* y
+grep "-a*" y
+grep "1*" y
+grep "_*" y
+grep ".*" y
+grep "$*" y
+grep "^*" y
+grep " *" y
+grep "a" y*
+grep "\\**" y
+grep "/*" y
+grep "-*" y
+grep "=*" y
+grep ",*" y
+grep "]*" y
+grep ")*" y
+grep "(*" y
+grep "é*" y
+grep "A*" y
+grep "@*" y
+grep "\"*" y
+grep "'*" y
+grep '\*' y
+grep ':*' y
+grep '#*' y
+grep "a**" y
+grep "a*?" y
+grep "a*." y
+grep "a*a*" y
+grep "a* " y
+grep ^a* y
+grep $x y
+grep ${x}"*" y
+grep ""* y
+grep ''"*a" y
+grep "$x"'*' y
+grep "*"* y
+grep \** y
+grep {*,b} y
+grep "*"{a,b} y
+grep {a,b}"*" y
+grep $"*a" y
+grep $'\x2aa' y
+grep $'\t*' y
+grep *$x y
+grep ?* y
+---
+2063 2:9-2:13 warning
+2063 3:9-3:13 warning
+2063 4:9-4:13 warning
+2063 5:9-5:13 warning
+2063 6:9-6:13 warning
+2063 7:9-7:13 warning
+2063 8:9-8:13 warning
+2063 9:9-9:13 warning
+2063 10:13-10:17 warning
+2063 11:14-11:18 warning
+2063 14:9-14:13 warning
+2063 23:19-23:23 warning
+2063 28:6-28:10 warning
+2063 29:6-29:10 warning
+2063 32:6-32:10 warning
+2063 33:6-33:10 warning
+2063 36:6-36:10 warning
+2063 38:6-38:10 warning
+2063 39:6-39:10 warning
+2063 40:6-40:10 warning
+2063 41:6-41:10 warning
+2063 42:6-42:10 warning
+2063 43:6-43:10 warning
+2063 44:6-44:10 warning
+2063 45:6-45:10 warning
+2063 46:6-46:11 warning
+2063 47:6-47:10 warning
+2063 49:6-49:10 warning
+2063 50:6-50:10 warning
+2062 56:6-56:9 warning
+2062 59:6-59:9 warning
+2063 59:6-59:9 warning
+2063 60:6-60:12 warning
+2062 62:6-62:10 warning
+2063 62:6-62:10 warning
+2062 63:6-63:9 warning
+2063 63:6-63:9 warning
+2063 65:6-65:14 warning
+2063 66:6-66:14 warning
+2062 70:6-70:9 warning
+2063 70:6-70:9 warning
+2062 71:6-71:8 warning
+2063 71:6-71:8 warning
+=== search patterns and early quote ends 7|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+grep [*] y
+grep [a]* y
+grep ?a y
+grep *?a y
+grep "a"[*] y
+grep "a\\*" y
+grep [ab*] y
+grep "`foo`*" y
+grep $((1))* y
+grep $((1)) y*
+grep a"$x"* y
+grep ~* y
+grep ~/a* y
+grep <(foo)* y
+grep a*
+grep "\a*" y
+grep '\a*' y
+grep \a* y
+[[ $x ]] || 'a'b
+echo 'a'b
+echo 'a'b'c'
+echo 'a'b"c"
+echo 'a'b 'c'
+echo a'b'c'd'e
+echo a'b'c'd'
+echo a'b'c
+echo 'a'bc'd'
+echo 'a'1'd'
+echo 'a'b1'd'
+echo 'a'_'d'
+echo 'a'a_b'd'
+echo 'a'-'d'
+echo 'a'a-b'd'
+echo 'a'a.b'd'
+echo 'a''d'
+echo 'a'$x'd'
+echo 'a'a$x'd'
+echo 'a'a.'d'
+echo 'a'a/b'd'
+echo 'a'*'d'
+echo 'a'a*'d'
+echo 'a'A'd'
+echo 'a'é'd'
+echo 'a'\a'd'
+echo 'a'\''d'
+echo 'a'a\ b'd'
+echo ''a''
+echo 'a'a''
+echo ''a'b'
+echo ' 'a' '
+echo 'a b'c'd e'
+x='a'b'c'
+x='a'b
+x=$'a'b'c'
+x='a'b$'c'
+x=$'a'b$'c'
+x="'a'b'c'"
+x='a'b"d"'c'
+x='a'b'c'd'e'
+echo 'a'b'c'd'e' 
+sed 's/a'b'c/'
+sed -e 's/'a'/b/'
+awk '{print 'a'}'
+alias x='a'b'c'
+foo --x='a'b'c'
+foo 'a'b
+foo 'c'd'e'
+case 'a'b'c' in 'd'e'f') ;; esac
+[[ 'a'b'c' = 'd'e'f' ]]
+[ 'a'b'c' = 'd'e'f' ]
+for x in 'a'b'c'; do :; done
+---
+2062 2:6-2:9 warning
+2062 3:6-3:10 warning
+2062 4:6-4:8 warning
+2062 5:6-5:9 warning
+2063 5:6-5:9 warning
+2062 6:6-6:12 warning
+2062 8:6-8:11 warning
+2062 10:6-10:13 warning
+2062 12:6-12:12 warning
+2062 13:6-13:8 warning
+2063 13:6-13:8 warning
+2062 14:6-14:10 warning
+2062 15:6-15:13 warning
+2063 15:6-15:13 warning
+2062 16:6-16:8 warning
+2063 16:6-16:8 warning
+2062 19:6-19:9 warning
+2063 19:6-19:9 warning
+2026 20:16-20:17 info
+2026 21:9-21:10 info
+2026 22:9-22:10 info
+2026 23:9-23:10 info
+2026 24:9-24:10 info
+2026 25:10-25:11 info
+2026 25:14-25:15 info
+2026 26:10-26:11 info
+2026 27:10-27:11 info
+2026 28:9-28:11 info
+2026 29:9-29:10 info
+2026 30:9-30:11 info
+2026 38:9-38:10 info
+2026 42:9-42:10 info
+2026 43:9-43:10 info
+2026 44:9-44:10 info
+2026 45:9-45:11 info
+2026 48:8-48:9 info
+2026 49:9-49:10 info
+2026 50:8-50:9 info
+2026 51:9-51:10 info
+2026 52:11-52:12 info
+2026 53:6-53:7 info
+2026 54:6-54:7 info
+2026 56:6-56:7 info
+2026 59:6-59:7 info
+2026 60:6-60:7 info
+2026 60:10-60:11 info
+2026 61:9-61:10 info
+2026 61:13-61:14 info
+2026 62:10-62:11 info
+2026 63:12-63:13 info
+2026 64:14-64:15 info
+2026 65:12-65:13 info
+2026 66:12-66:13 info
+2026 67:8-67:9 info
+2026 68:8-68:9 info
+2026 69:9-69:10 info
+2026 69:20-69:21 info
+2026 70:7-70:8 info
+2026 70:17-70:18 info
+2026 71:6-71:7 info
+2026 71:16-71:17 info
+2026 72:13-72:14 info
+=== search patterns and early quote ends 8|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+x=('a'b'c')
+x['a'b'c']=1
+foo > 'a'b'c'
+foo <<< 'a'b'c'
+'a'b'c' foo
+eval 'a'b'c'
+echo "$(foo 'a'b'c')"
+echo ${x:-'a'b'c'}
+echo "${x:-'a'b'c'}"
+echo ${x#'a'b'c'}
+echo 'a'{b'c'
+echo 'a'{b}'c'
+echo {'a'b'c',d}
+echo 'a'{b,c}'c'
+echo 'a'if'c'
+echo 'a'[b]'c'
+echo 'a'b,'c'
+echo 'a'b:'c'
+echo 'a'b='c'
+echo 'a'b@'c'
+echo 'a'0x'c'
+echo 'a'~'c'
+echo 'a'ab~'c'
+echo 'a'%'c'
+echo 'a'
+b'c'd'e'
+x=*
+x=a*
+x=*.c
+x=$y*
+x="$y"*
+x="a*"
+x=a?
+x=[ab]
+x=[ab
+x=a[1]
+x={a,b}
+x={a*,b}
+x={1..3}
+x=a{1,2}
+x="a"{1,2}
+x=$y{1,2}
+x=(a*)
+x=(*)
+x=({a,b})
+x[1]=a*
+x+=a*
+x=a* foo
+x=a* y=b*
+local x=a*
+export x=a*
+declare x=a*
+declare -a x=a*
+readonly x=a*
+typeset x=a*
+local x={a,b}
+export x={a,b}
+x=a* foo *
+x=@(a|b)
+x=\*
+x='*'
+x=a\*
+x=a*b*c
+x=$(foo)*
+x=$(foo *)
+x=~/*
+x=$((1*2))
+x=1*2
+x=$y*2
+x=2*$y
+x=?
+---
+2026 2:7-2:8 info
+2026 4:10-4:11 info
+2026 5:12-5:13 info
+2026 6:4-6:5 info
+2026 7:9-7:10 info
+2026 8:16-8:17 info
+2026 9:14-9:15 info
+2026 10:15-10:16 info
+2026 11:13-11:14 info
+2026 14:10-14:11 info
+2026 16:9-16:11 info
+2026 21:9-21:10 info
+2026 22:9-22:11 info
+2026 27:5-27:6 info
+2125 28:3-28:4 warning
+2125 29:3-29:5 warning
+2125 30:3-30:6 warning
+2125 31:3-31:6 warning
+2125 32:3-32:8 warning
+2125 34:3-34:5 warning
+2125 35:3-35:7 warning
+2125 37:3-37:7 warning
+2125 38:3-38:8 warning
+2125 39:3-39:9 warning
+2125 40:3-40:9 warning
+2125 41:3-41:9 warning
+2125 42:3-42:11 warning
+2125 43:3-43:10 warning
+2125 47:6-47:8 warning
+2125 48:4-48:6 warning
+2125 49:3-49:5 warning
+2125 50:3-50:5 warning
+2125 50:8-50:10 warning
+2125 51:9-51:11 warning
+2125 52:10-52:12 warning
+2125 53:11-53:13 warning
+2125 54:14-54:16 warning
+2125 55:12-55:14 warning
+2125 56:11-56:13 warning
+2125 57:9-57:14 warning
+2125 58:10-58:15 warning
+2125 59:3-59:5 warning
+2125 60:3-60:9 warning
+2125 64:3-64:8 warning
+2125 65:3-65:10 warning
+2125 67:3-67:6 warning
+2125 69:3-69:6 warning
+2125 70:3-70:7 warning
+2125 71:3-71:7 warning
+2125 72:3-72:4 warning
+=== search patterns and early quote ends 9|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+x=a?b=c
+x=http://a?b
+x=http://a?b=$c
+x=${y}[0]
+x=$y[0]
+x=y[0]
+x=[
+x=[]
+x=[a]
+x=[$y]
+x=[*]
+x=[[:alpha:]]
+x=a[$y]
+x="$y"[a]
+x="$y"[
+IFS=?
+IFS=*
+x=!(a)
+x=+(a)
+env x=a*
+alias x=a*
+(( x=a*b ))
+x= *
+x=''*
+x=$'\n'*
+x=$*
+x=$?
+x=${y:-*}
+x=${y%*}
+x=$y$z*
+for x in a*; do :; done
+declare "x"=a*
+printf -v x *
+read x <<< *
+x=a*
+foo $x
+x=a*
+foo "$x"
+x=a*
+[[ y = $x ]]
+x=a*
+case y in $x) ;; esac
+x=[0-9]
+x={a}
+x={a,b
+x={$y,b}
+x={a..$y}
+x={a,b}*
+x=*{a,b}
+x=a,{b}
+x={,}
+x={a,}
+x={}
+x=$y{a}
+x[1]={a,b}
+x+={a,b}
+echo 'a'a[b
+echo 'a'a[b]
+echo 'a'a?
+echo 'a'a{b,c}
+echo 'a'a{b}
+echo 'a'a}
+echo 'a'a]
+echo 'a'\ab'd'
+echo 'a'a\b'd'
+echo 'a'a\ 
+echo 'a'a\'b
+echo 'a'a
+b
+echo 'a'a\\
+b
+echo 'a'\\
+b
+echo 'a'²
+echo 'a'٣
+echo 'a'a!
+echo 'a'a#
+---
+2125 2:3-2:8 warning
+2125 3:3-3:13 warning
+2125 4:3-4:16 warning
+2125 5:3-5:10 warning
+2125 6:3-6:8 warning
+2125 7:3-7:7 warning
+2125 10:3-10:6 warning
+2125 12:3-12:6 warning
+2125 13:3-13:14 warning
+2125 15:3-15:10 warning
+2125 17:5-17:6 warning
+2125 18:5-18:6 warning
+2125 19:3-19:7 warning
+2125 20:3-20:7 warning
+2125 25:3-25:6 warning
+2125 26:3-26:9 warning
+2125 31:3-31:8 warning
+2125 36:3-36:5 warning
+2125 38:3-38:5 warning
+2125 40:3-40:5 warning
+2125 42:3-42:5 warning
+2125 44:3-44:8 warning
+2125 47:3-47:9 warning
+2125 48:3-48:10 warning
+2125 49:3-49:9 warning
+2125 50:3-50:9 warning
+2125 52:3-52:6 warning
+2125 53:3-53:7 warning
+2125 56:6-56:11 warning
+2125 57:4-57:9 warning
+2026 58:9-58:10 info
+2026 59:9-59:10 info
+2026 60:9-60:10 info
+2026 61:9-61:10 info
+2026 62:9-62:10 info
+2026 63:9-63:10 info
+2026 65:9-65:12 info
+2026 66:9-66:12 info
+2026 69:9-69:10 info
+2026 75:9-75:10 info
+2026 76:9-76:10 info
+2026 77:9-77:10 info
+=== search patterns and early quote ends 10|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+echo 'a'a+
+echo 'a'a@(b)
+echo 'a'a@
+echo 'a'a^
+echo 'a'a`b`
+echo 'a'a$
+echo 'a'$
+echo 'a'a$'b'
+echo 'a'a$"b"
+echo 'a'a~
+echo 'a'a%b
+echo 'a'ab
+cd
+echo 'a'\n
+echo "x"'a'b
+echo $x'a'b
+[[ x =~ 'a'b ]]
+[[ x =~ 'a'b'c' ]]
+[[ x == 'a'b* ]]
+{ 'a'b; }
+x=${y//'a'b/c}
+x=${y//a/'a'b}
+x=$(('a'b))
+let 'a'b
+export 'a'b=c
+export a='a'b
+declare 'a'b
+read 'a'b
+test 'a'b
+unset 'a'b
+trap 'a'b 0
+printf '%s'a
+printf '%s'n x
+awk '{print $1'x'}'
+find . -name '*'c
+perl -e 'a'b'c'
+tr [$y] b
+grep [$y] b
+find . -name [$y]
+tr [] b
+grep [] b
+find . -name []
+tr []] b
+grep []] b
+find . -name []]
+x=[]]
+x=[]a]
+x=[!]
+x=[!]]
+x=[!a]
+x=[^a]
+x=[^]
+tr [!] b
+grep [!] b
+tr [^] b
+tr [ ] b
+tr [$] b
+x=[$]
+x=[a$y]
+tr [a$y] b
+tr [$ya] b
+tr [a-$y] b
+tr ["a"] b
+tr ['a'] b
+x=["a"]
+x=['a']
+x=["a"-z]
+x=[\a]
+x=[\]]
+x=[a"$y"]
+x=["$y"]
+---
+2026 2:9-2:10 info
+2026 3:9-3:10 info
+2026 4:9-4:10 info
+2026 6:9-6:10 info
+2026 7:9-7:10 info
+2026 9:9-9:10 info
+2026 10:9-10:10 info
+2026 13:9-13:11 info
+2026 15:9-15:11 info
+2026 16:12-16:13 info
+2026 17:11-17:12 info
+2026 18:12-18:13 info
+2026 19:12-19:13 info
+2026 20:12-20:13 info
+2026 21:6-21:7 info
+2026 23:13-23:14 info
+2026 27:13-27:14 info
+2026 28:12-28:13 info
+2026 29:9-29:10 info
+2026 30:9-30:10 info
+2026 31:10-31:11 info
+2026 32:9-32:10 info
+2026 33:12-33:13 info
+2026 34:12-34:13 info
+2026 35:16-35:17 info
+2026 36:17-36:18 info
+2026 37:12-37:13 info
+2060 38:4-38:8 warning
+2062 39:6-39:10 warning
+2061 40:14-40:18 warning
+2060 41:4-41:6 warning
+2062 42:6-42:8 warning
+2061 43:14-43:16 warning
+2060 44:4-44:7 warning
+2062 45:6-45:9 warning
+2061 46:14-46:17 warning
+2125 47:3-47:6 warning
+2125 48:3-48:7 warning
+2125 50:3-50:7 warning
+2125 51:3-51:7 warning
+2125 52:3-52:7 warning
+2060 54:4-54:7 warning
+2062 55:6-55:9 warning
+2060 56:4-56:7 warning
+2060 58:4-58:7 warning
+2060 61:4-61:9 warning
+2060 62:4-62:9 warning
+2060 63:4-63:10 warning
+2060 64:4-64:9 warning
+2060 65:4-65:9 warning
+2125 69:3-69:7 warning
+2125 70:3-70:7 warning
+=== search patterns and early quote ends 11|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+tr [${y}] b
+tr [a\]] b
+tr [\]] b
+tr [a/b] b
+x=[a/b]
+x=[a:b]
+x=[a,b]
+x=[a b]
+x=[[a]]
+x=[[]]
+x=[[a]
+x=[[:alpha:]
+x=[`a`]
+x=[{a,b}]
+x=[a=b]
+x=["a"b]
+x=[$'a']
+x=[a
+b]
+x=[!$y]
+x=[a]b]
+x=a]b
+x=a[b]c
+x=a[b]c[d
+x=a[b"c"]
+x=[a"]"b]
+x=[a*]
+x=[a?]
+x=[?
+x=[a|b]
+x=[a~b]
+x=[~]
+x=[-]
+x=[#]
+x=[%]
+x=[.]
+x=[@]
+x=[+]
+x=[\\]
+x=[é]
+x=[a'b'c]
+x=[a"b"c]
+x=[a-z"_"]
+grep '$*' y
+grep '\$*' y
+grep -- '-*' y
+grep '[*' y
+grep "a"'*' y
+grep @(a)* y
+grep a"$x"'*' y
+grep '?*' y
+grep '+*' y
+grep '|*' y
+grep $'a*' y
+grep '**a' y
+grep '*' -F
+grep -- '*a' -F
+grep -e '*a' --include=*.c
+x=1; grep '*a' $x
+grep "*a" "$(foo)" "-F"
+grep "*a" -"F"
+grep "*a" -$x"F"
+grep "*a" "-F$x"
+grep "*a" "-$x" -F
+grep "*a" $x -F
+grep "*a" 'x' -F
+grep '*'"$(foo)"
+grep $x'*a'
+grep ~'*'
+grep `foo`
+find . -name $'*'*
+---
+2060 2:4-2:10 warning
+2060 3:4-3:9 warning
+2060 4:4-4:8 warning
+2060 5:4-5:9 warning
+2125 6:3-6:8 warning
+2125 7:3-7:8 warning
+2125 8:3-8:8 warning
+2125 10:3-10:8 warning
+2125 11:3-11:7 warning
+2125 12:3-12:7 warning
+2125 13:3-13:13 warning
+2125 15:3-15:10 warning
+2125 16:3-16:8 warning
+2125 22:3-22:8 warning
+2125 24:3-24:8 warning
+2125 25:3-25:10 warning
+2125 28:3-28:7 warning
+2125 29:3-29:7 warning
+2125 30:3-30:5 warning
+2125 32:3-32:8 warning
+2125 33:3-33:6 warning
+2125 34:3-34:6 warning
+2125 35:3-35:6 warning
+2125 36:3-36:6 warning
+2125 37:3-37:6 warning
+2125 38:3-38:6 warning
+2125 39:3-39:6 warning
+2125 40:3-40:7 warning
+2125 41:3-41:6 warning
+2063 45:6-45:10 warning
+2063 47:9-47:13 warning
+2063 48:6-48:10 warning
+2063 49:6-49:12 warning
+2062 50:6-50:11 warning
+2063 50:6-50:11 warning
+2063 52:6-52:10 warning
+2063 53:6-53:10 warning
+2063 54:6-54:10 warning
+2063 55:6-55:11 warning
+2063 56:6-56:11 warning
+2063 58:9-58:13 warning
+2063 60:11-60:15 warning
+2063 68:6-68:17 warning
+2063 70:6-70:10 warning
+2061 72:14-72:19 warning
+=== search patterns and early quote ends 12|case.sh|2026,2125,2060,2061,2062,2063
+#!/bin/bash
+find . $'-name' *a
+find . -name{,} *a
+find . "$x" -name *a
+---
+2061 2:17-2:19 warning
+2061 4:19-4:21 warning

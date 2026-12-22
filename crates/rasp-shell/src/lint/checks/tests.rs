@@ -1,0 +1,26 @@
+mod alias;
+mod arith;
+mod compare;
+mod cond;
+mod first;
+mod flow;
+mod loops;
+mod misc;
+mod names;
+mod paths;
+mod status;
+mod words;
+
+use super::{Lint, Severity};
+
+pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    arith::run(lint);
+    compare::run(lint);
+    misc::run(lint);
+    words::run(lint);
+    status::run(lint);
+    alias::run(lint);
+    first::run(lint);
+    loops::run(lint);
+    paths::run(lint);
+}

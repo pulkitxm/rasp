@@ -26,12 +26,17 @@ pub(super) enum End {
     Broken,
 }
 
+pub(super) struct Shebang {
+    pub(super) line: String,
+    pub(super) stop: usize,
+}
+
 pub(super) struct Reading {
     pub(super) notes: Vec<Raw>,
     pub(super) directives: Directives,
     pub(super) end: End,
     pub(super) backquotes: Vec<(usize, usize, bool)>,
-    pub(super) shebang: Option<String>,
+    pub(super) shebang: Option<Shebang>,
     pub(super) repairs: Repairs,
 }
 
@@ -63,7 +68,7 @@ struct Reader {
     heredocs: Vec<Heredoc>,
     directives: Directives,
     backquotes: Vec<(usize, usize, bool)>,
-    shebang: Option<String>,
+    shebang: Option<Shebang>,
     commands_at: HashMap<usize, Fail>,
     literal_braces: HashSet<usize>,
     expansions: HashMap<usize, usize>,
@@ -95,6 +100,7 @@ pub(super) fn read(text: &str) -> Reading {
         repairs: Repairs::default(),
     };
     let end = reader.file();
+    reader.directives.annotated.sort_unstable();
     Reading {
         notes: reader.notes,
         directives: reader.directives,
@@ -356,7 +362,10 @@ impl Reader {
         }
         let body = self.at;
         self.rest_of_line();
-        self.shebang = Some(self.slice(body, self.at).iter().collect());
+        self.shebang = Some(Shebang {
+            line: self.slice(body, self.at).iter().collect(),
+            stop: self.offset(self.at),
+        });
         if indent > 0 {
             self.note_at(1114, start);
         }

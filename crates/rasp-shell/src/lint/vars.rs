@@ -1,0 +1,728 @@
+use std::borrow::Cow;
+use std::collections::HashSet;
+
+use super::flow::{is_assign_op, plain};
+use super::tree::{Id, Tree};
+use super::words::{assign_name, is_name, literal, param_name};
+use crate::ast::{
+    ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
+};
+use crate::token::Token;
+use crate::walk::Node;
+
+pub(super) struct Use<'a> {
+    pub(super) name: Cow<'a, str>,
+    pub(super) span: (usize, usize),
+    pub(super) safe: bool,
+    pub(super) at: Id,
+    pub(super) order: usize,
+}
+
+pub(super) struct Vars<'a> {
+    pub(super) assigned: Vec<Use<'a>>,
+    pub(super) read: Vec<Use<'a>>,
+    pub(super) guarded: HashSet<&'a str>,
+    pub(super) defaults: Vec<Use<'a>>,
+    pub(super) bats: bool,
+    maps: HashSet<&'a str>,
+    at: Id,
+    events: usize,
+}
+
+pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
+    let mut vars = Vars {
+        assigned: Vec::new(),
+        read: Vec::new(),
+        guarded: HashSet::new(),
+        defaults: Vec::new(),
+        bats: false,
+        maps: HashSet::new(),
+        at: 0,
+        events: 0,
+    };
+    for id in 0..tree.len() {
+        if let Node::Command(Command::Decl(decl)) = tree.node(id)
+            && has_flag(decl, 'A')
+        {
+            vars.maps.extend(decl.args.iter().filter_map(assign_name));
+        }
+    }
+    if (0..tree.len()).any(|id| matches!(tree.node(id), Node::Command(Command::TestDecl(_)))) {
+        vars.bats = true;
+        vars.guarded
+            .extend(["status", "output", "lines", "stderr", "stderr_lines"]);
+    }
+    vars.visit(tree, 0);
+    vars
+}
+
+fn flags(decl: &DeclClause) -> impl Iterator<Item = &str> {
+    decl.args
+        .iter()
+        .filter(|arg| arg.naked && arg.name.is_none())
+        .filter_map(|arg| arg.value.as_ref().and_then(plain))
+        .filter(|flag| flag.starts_with('-'))
+}
+
+fn has_flag(decl: &DeclClause, flag: char) -> bool {
+    flags(decl).any(|text| text.contains(flag))
+}
+
+fn names_in(text: &str) -> impl Iterator<Item = &str> {
+    text.split('$').skip(1).filter_map(|rest| {
+        let rest = rest.strip_prefix('{').unwrap_or(rest);
+        let stop = rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .unwrap_or(rest.len());
+        rest.get(..stop).filter(|name| is_name(name))
+    })
+}
+
+fn literals<'a>(word: &'a Word) -> impl Iterator<Item = &'a str> {
+    let part = |part: &'a WordPart| -> Vec<&'a str> {
+        match part {
+            WordPart::Lit(lit) => vec![lit.value.as_str()],
+            WordPart::Single(single) => vec![single.value.as_str()],
+            WordPart::Double(double) => double
+                .parts
+                .iter()
+                .filter_map(|part| match part {
+                    WordPart::Lit(lit) => Some(lit.value.as_str()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    word.parts.iter().flat_map(part)
+}
+
+pub(super) fn has_fallback(param: &ParamExp) -> bool {
+    param
+        .exp
+        .as_ref()
+        .is_some_and(|exp| guards(exp.op) || matches!(exp.op, Token::Assgn | Token::ColAssgn))
+}
+
+const fn guards(op: Token) -> bool {
+    matches!(
+        op,
+        Token::Plus
+            | Token::ColPlus
+            | Token::Minus
+            | Token::ColMinus
+            | Token::Quest
+            | Token::ColQuest
+            | Token::Assgn
+            | Token::ColAssgn
+    )
+}
+
+const fn compares_numbers(op: Token) -> bool {
+    matches!(
+        op,
+        Token::TsEql | Token::TsNeq | Token::TsLeq | Token::TsGeq | Token::TsLss | Token::TsGtr
+    )
+}
+
+pub(super) fn name_span(tree: &Tree<'_>, id: Id, assign: &Assign) -> (usize, usize) {
+    let (start, _) = tree.span(id);
+    let stop = assign
+        .name
+        .as_ref()
+        .map_or(start, |name| name.end.offset() as usize);
+    let stop = assign.index.as_ref().map_or(stop, |index| {
+        let after = index.end().offset() as usize;
+        tree.src
+            .get(after..)
+            .and_then(|rest| rest.find(']'))
+            .map_or(after, |gap| after + gap + 1)
+    });
+    (start, stop)
+}
+
+fn target(expr: &ArithmExpr) -> Option<&str> {
+    let ArithmExpr::Word(word) = expr else {
+        return None;
+    };
+    let name = match word.parts.as_slice() {
+        [WordPart::Lit(lit)] => lit.value.as_str(),
+        [WordPart::Param(param)] if param.naked_index() => param_name(param)?,
+        _ => return None,
+    };
+    is_name(name).then_some(name)
+}
+
+impl<'a> Vars<'a> {
+    fn assign(&mut self, name: impl Into<Cow<'a, str>>, span: (usize, usize)) {
+        let used = Use {
+            name: name.into(),
+            span,
+            safe: false,
+            at: self.at,
+            order: self.next_order(),
+        };
+        self.assigned.push(used);
+    }
+
+    const fn next_order(&mut self) -> usize {
+        self.events += 1;
+        self.events
+    }
+
+    fn read(&mut self, name: &'a str, span: (usize, usize), safe: bool) {
+        let used = Use {
+            name: name.into(),
+            span,
+            safe,
+            at: self.at,
+            order: self.next_order(),
+        };
+        self.read.push(used);
+    }
+
+    fn visit(&mut self, tree: &Tree<'a>, id: Id) {
+        let last = matches!(
+            tree.node(id),
+            Node::Part(WordPart::Param(_))
+                | Node::Assign(_)
+                | Node::Arithm(ArithmExpr::Binary(_))
+                | Node::Command(Command::Decl(_))
+        );
+        if !last {
+            self.node(tree, id);
+        }
+        if let Node::Command(Command::TestDecl(_)) = tree.node(id) {
+            for body in tree.children(id).skip(1) {
+                self.visit(tree, body);
+            }
+            return;
+        }
+        let redirect = |id: &Id| matches!(tree.node(*id), Node::Redirect(_));
+        for child in tree.children(id).filter(redirect) {
+            self.visit(tree, child);
+        }
+        for child in tree.children(id).filter(|id| !redirect(id)) {
+            self.visit(tree, child);
+        }
+        if last {
+            self.node(tree, id);
+        }
+    }
+
+    fn node(&mut self, tree: &Tree<'a>, id: Id) {
+        self.at = id;
+        match tree.node(id) {
+            Node::Part(part) => self.part(tree, id, part),
+            Node::Arithm(expr) => self.arithm(tree, id, expr),
+            Node::Assign(assign) => {
+                if let Some(Node::Command(Command::Call(call))) =
+                    tree.parent(id).map(|id| tree.node(id))
+                    && call.args.is_empty()
+                {
+                    self.assignment(tree, id, assign);
+                }
+            }
+            Node::Redirect(redir) => {
+                if let Some(fd) = &redir.fd
+                    && let Some(name) = fd
+                        .value
+                        .strip_prefix('{')
+                        .and_then(|fd| fd.strip_suffix('}'))
+                {
+                    if plain(&redir.word) == Some("-") {
+                        self.read(name, tree.span(id), false);
+                    } else {
+                        self.assign(name, tree.span(id));
+                    }
+                }
+            }
+            Node::Test(expr) => self.test(tree, id, expr),
+            Node::Command(cmd) => self.command(tree, id, cmd),
+            _ => {}
+        }
+    }
+
+    fn part(&mut self, tree: &Tree<'a>, id: Id, part: &'a WordPart) {
+        if let WordPart::Glob(glob) = part {
+            for name in names_in(&glob.pattern.value) {
+                self.read(name, tree.span(id), false);
+            }
+        }
+        let WordPart::Param(param) = part else {
+            return;
+        };
+        let numbered = |name: &&str| name.bytes().all(|byte| byte.is_ascii_digit());
+        let Some(name) = param_name(param).filter(|name| is_name(name) || numbered(name)) else {
+            return;
+        };
+        if param.names.is_some() {
+            return;
+        }
+        let nested = tree.ancestors(id).any(|id| {
+            matches!(tree.node(id), Node::Part(WordPart::Param(outer))
+                if !outer.naked_index()
+                    && (param_name(outer) != Some(name)
+                        || (outer.index.is_none()
+                            && outer.exp.as_ref().is_some_and(|exp| guards(exp.op)))))
+        });
+        let safe = nested || param.exp.as_ref().is_some_and(|exp| guards(exp.op));
+        if param.naked_index() && is_target(tree, id) {
+            return;
+        }
+        if param
+            .exp
+            .as_ref()
+            .is_some_and(|exp| matches!(exp.op, Token::Assgn | Token::ColAssgn))
+        {
+            _ = self.guarded.insert(name);
+            self.read(name, tree.span(id), safe);
+            let used = Use {
+                name: name.into(),
+                span: tree.span(id),
+                safe: false,
+                at: id,
+                order: self.next_order(),
+            };
+            self.defaults.push(used);
+            return;
+        }
+        self.read(name, tree.span(id), safe);
+    }
+
+    fn is_index(&self, tree: &Tree<'a>, id: Id) -> bool {
+        let mut inner = id;
+        for id in tree.ancestors(id) {
+            let owner = match tree.node(id) {
+                Node::Arithm(_) => {
+                    inner = id;
+                    continue;
+                }
+                Node::Assign(assign) => assign_name(assign),
+                Node::Part(WordPart::Param(param)) if param.slice.is_none() => param_name(param),
+                Node::Elem(_) => tree
+                    .ancestors(id)
+                    .find_map(|id| match tree.node(id) {
+                        Node::Assign(assign) => Some(assign),
+                        _ => None,
+                    })
+                    .and_then(assign_name),
+                _ => None,
+            };
+            return owner.is_some_and(|name| self.maps.contains(name))
+                && matches!(tree.node(inner), Node::Arithm(_));
+        }
+        false
+    }
+
+    fn arithm(&mut self, tree: &Tree<'a>, id: Id, expr: &'a ArithmExpr) {
+        match expr {
+            ArithmExpr::Word(word) => {
+                let quoted = matches!(
+                    word.parts.first(),
+                    Some(WordPart::Single(_) | WordPart::Double(_))
+                );
+                if quoted
+                    && let Some(id) = tree.parent(id)
+                    && matches!(tree.node(id), Node::Command(Command::Let(_)))
+                {
+                    self.quoted_sum(tree, word);
+                    return;
+                }
+                if let [WordPart::Lit(lit)] = word.parts.as_slice()
+                    && is_name(&lit.value)
+                    && !plain_target(tree, id)
+                    && !self.is_index(tree, id)
+                {
+                    let safe = tree.ancestors(id).any(|id| {
+                        matches!(tree.node(id), Node::Part(WordPart::Param(param)) if !param.naked_index())
+                    });
+                    let holder = tree
+                        .ancestors(id)
+                        .find(|id| matches!(tree.node(*id), Node::Part(_)));
+                    let span = match holder.map(|id| (id, tree.node(id))) {
+                        Some((id, Node::Part(WordPart::Param(param)))) if !param.short => {
+                            let (start, stop) = tree.span(id);
+                            (start + 2, stop - 1)
+                        }
+                        _ => tree.span(id),
+                    };
+                    self.read(&lit.value, span, safe);
+                }
+            }
+            ArithmExpr::Binary(expr) if is_assign_op(expr.op) => {
+                if let Some(name) = target(&expr.x) {
+                    let after = expr.x.end().offset() as usize;
+                    let gap = tree
+                        .src
+                        .get(after..)
+                        .and_then(|rest| rest.find(expr.op.text()))
+                        .unwrap_or_default();
+                    let start = after + gap;
+                    if expr.op != Token::Assgn {
+                        self.read(name, (expr.x.pos().offset() as usize, after), false);
+                    }
+                    self.assign(name, (start, start + expr.op.text().len()));
+                }
+            }
+            ArithmExpr::Unary(expr) if matches!(expr.op, Token::AddAdd | Token::SubSub) => {
+                if let Some(name) = target(&expr.x) {
+                    let span = (
+                        expr.x.pos().offset() as usize,
+                        expr.x.end().offset() as usize,
+                    );
+                    self.read(name, span, false);
+                    self.assign(name, span);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn quoted_sum(&mut self, tree: &Tree<'a>, word: &'a Word) {
+        let start = word.pos().offset() as usize + 1;
+        let Some(text) = literals(word).next() else {
+            return;
+        };
+        let end = word.end().offset() as usize;
+        let gap = tree.src.get(end..).map_or(0, |rest| {
+            rest.len() - rest.trim_start_matches([' ', '\t']).len()
+        });
+        if gap > 0 {
+            let size = text
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .unwrap_or(text.len());
+            if let Some(name) = text.get(..size).filter(|name| is_name(name)) {
+                self.assign(name, (start - 1, end + gap));
+            }
+            return;
+        }
+        let mut from = 0;
+        while let Some(rest) = text.get(from..).filter(|rest| !rest.is_empty()) {
+            let size = rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .unwrap_or(rest.len());
+            let (name, after) = rest.split_at_checked(size).unwrap_or_default();
+            let field = text.get(..from).is_some_and(|text| text.ends_with('.'));
+            if is_name(name) && !field {
+                let index = after
+                    .starts_with('[')
+                    .then(|| after.find(']'))
+                    .flatten()
+                    .and_then(|at| after.get(at + 1..));
+                let trimmed = index.unwrap_or(after).trim_start();
+                let at = start + from + size + (after.len() - trimmed.len());
+                let op = trimmed.trim_start_matches(['+', '-', '*', '/', '%', '&', '|', '^']);
+                let steps = trimmed.starts_with("++")
+                    || trimmed.starts_with("--")
+                    || text
+                        .get(..from)
+                        .is_some_and(|before| before.ends_with("++") || before.ends_with("--"));
+                let sets = steps || (op.starts_with('=') && !op.starts_with("=="));
+                if sets {
+                    let width = trimmed.len() - op.len() + 1;
+                    self.assign(name, (at, at + width));
+                }
+                if !sets || steps || op.len() < trimmed.len() {
+                    self.read(name, (start + from, start + from + size), false);
+                }
+            }
+            from += size.max(1);
+        }
+    }
+
+    fn assignment(&mut self, tree: &Tree<'a>, id: Id, assign: &'a Assign) {
+        let Some(name) = assign_name(assign) else {
+            return;
+        };
+        let (start, stop) = name_span(tree, id, assign);
+        if assign.append {
+            self.read(name, (start, stop), false);
+        }
+        self.assign(name, (start, stop));
+        if matches!(name, "PROMPT_COMMAND" | "PS1" | "PS2" | "PS3" | "PS4")
+            && let Some(word) = &assign.value
+        {
+            self.later((start, stop), word);
+        }
+    }
+
+    fn later(&mut self, span: (usize, usize), word: &'a Word) {
+        for name in literals(word).flat_map(names_in) {
+            self.read(name, span, false);
+        }
+    }
+
+    fn guard_word(&mut self, word: &'a Word) {
+        for part in &word.parts {
+            let parts = match part {
+                WordPart::Double(double) => double.parts.as_slice(),
+                part => std::slice::from_ref(part),
+            };
+            for part in parts {
+                if let WordPart::Param(param) = part
+                    && let Some(name) = param_name(param)
+                {
+                    _ = self.guarded.insert(name);
+                }
+            }
+        }
+    }
+
+    fn set_name(&mut self, word: &'a Word) {
+        if let Some(name) = plain(word) {
+            let name = name.split_once('[').map_or(name, |(name, _)| name);
+            if is_name(name) {
+                _ = self.guarded.insert(name);
+                self.read(
+                    name,
+                    (word.pos().offset() as usize, word.end().offset() as usize),
+                    false,
+                );
+            }
+        }
+    }
+
+    fn test(&mut self, tree: &Tree<'a>, id: Id, expr: &'a TestExpr) {
+        match expr {
+            TestExpr::Word(word) => {
+                let lone = tree.parent(id).is_some_and(|id| match tree.node(id) {
+                    Node::Test(TestExpr::Unary(expr)) => matches!(
+                        expr.op,
+                        Token::ExclMark | Token::TsEmpStr | Token::TsNempStr | Token::TsVarSet
+                    ),
+                    Node::Test(TestExpr::Binary(expr)) => {
+                        matches!(expr.op, Token::AndAnd | Token::OrOr)
+                    }
+                    _ => true,
+                });
+                if lone {
+                    self.guard_word(word);
+                }
+            }
+            TestExpr::Unary(expr) if expr.op == Token::TsVarSet => {
+                if let TestExpr::Word(word) = &expr.x {
+                    self.set_name(word);
+                }
+            }
+            TestExpr::Binary(expr) if compares_numbers(expr.op) => {
+                for side in [&expr.x, &expr.y] {
+                    if let TestExpr::Word(word) = side
+                        && let Some(name) = plain(word)
+                    {
+                        let name = name.split_once('[').map_or(name, |(name, _)| name);
+                        if is_name(name) {
+                            let start = word.pos().offset() as usize;
+                            self.read(name, (start, word.end().offset() as usize), false);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn command(&mut self, tree: &Tree<'a>, id: Id, cmd: &'a Command) {
+        match cmd {
+            Command::Call(call) => {
+                let words: Vec<(Id, &'a Word)> = tree.words(id).collect();
+                if let Some((_, first)) = words.first()
+                    && let Some(name) = literal(first)
+                    && !call.args.is_empty()
+                {
+                    self.call(tree, &name, words.get(1..).unwrap_or_default());
+                }
+            }
+            Command::Decl(decl) => self.declare(tree, id, decl),
+            Command::For(cmd) => {
+                if let Loop::Words(iter) = &cmd.header {
+                    let start = cmd.for_pos.offset() as usize;
+                    let keyword = if cmd.select { "select" } else { "for" };
+                    for name in &iter.names {
+                        self.assign(&name.value, (start, start + keyword.len()));
+                    }
+                }
+            }
+            Command::Coproc(cmd) => {
+                if let Some(name) = cmd.name.as_ref().and_then(plain) {
+                    _ = self.guarded.insert(name);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn declare(&mut self, tree: &Tree<'a>, id: Id, decl: &'a DeclClause) {
+        let variant = decl.variant.value.as_str();
+        let export = variant == "export";
+        if has_flag(decl, 'f') || has_flag(decl, 'F') {
+            return;
+        }
+        let print = has_flag(decl, 'p');
+        for child in tree.children(id) {
+            let Node::Assign(arg) = tree.node(child) else {
+                continue;
+            };
+            let span = tree.span(child);
+            if arg.name.is_none() {
+                if let Some(word) = &arg.value
+                    && let Some(name) = plain(word)
+                    && is_name(name)
+                {
+                    self.assign(name, span);
+                }
+                continue;
+            }
+            let Some(name) = assign_name(arg) else {
+                continue;
+            };
+            if arg.naked && export {
+                _ = self.guarded.insert(name);
+            }
+            if print || (arg.naked && export) {
+                self.read(name, span, false);
+                continue;
+            }
+            self.assignment(tree, child, arg);
+            if arg.naked
+                && let Some(used) = self.assigned.last_mut()
+            {
+                used.safe = true;
+            }
+            if export || has_flag(decl, 'x') {
+                self.read(name, span, false);
+            }
+        }
+    }
+
+    fn call(&mut self, tree: &Tree<'a>, name: &str, args: &[(Id, &'a Word)]) {
+        match name {
+            "[" => self.bracket(args),
+            "read" => self.read_command(tree, args),
+            "mapfile" | "readarray" => {
+                if let Some((id, word)) = operands(args, "dnOsuCc").next()
+                    && let Some(name) = plain(word).filter(|name| is_name(name))
+                {
+                    self.assign(name, tree.span(id));
+                }
+            }
+            "getopts" => {
+                if let Some((id, word)) = args.get(1)
+                    && let Some(name) = plain(word).filter(|name| is_name(name))
+                {
+                    self.assign(name, tree.span(*id));
+                }
+            }
+            "printf" => {
+                if let [(_, flag), (id, word), ..] = args
+                    && plain(flag) == Some("-v")
+                    && let Some(name) = plain(word)
+                {
+                    if is_name(name) {
+                        self.assign(name, tree.span(*id));
+                    } else if let Some((name, _)) = name.split_once('[') {
+                        _ = self.guarded.insert(name);
+                    }
+                }
+            }
+            "wait" => {
+                if let [(_, flag), (id, word), ..] = args
+                    && plain(flag) == Some("-p")
+                    && let Some(name) = plain(word).filter(|name| is_name(name))
+                {
+                    self.assign(name, tree.span(*id));
+                }
+            }
+            "run" => self.guarded.extend(["status", "output", "lines"]),
+            "trap" => {
+                if let Some((id, word)) = args.first() {
+                    self.later(tree.span(*id), word);
+                }
+            }
+            "alias" => {
+                for (id, word) in args {
+                    self.later(tree.span(*id), word);
+                }
+            }
+            _ if name.starts_with("DEFINE_") => {
+                if let Some((id, word)) = args.first()
+                    && let Some(name) = plain(word).filter(|name| is_name(name))
+                {
+                    self.assign(format!("FLAGS_{name}"), tree.span(*id));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn bracket(&mut self, args: &[(Id, &'a Word)]) {
+        let mut before = Some("[");
+        for (at, (_, word)) in args.iter().enumerate() {
+            let after = args.get(at + 1).and_then(|(_, word)| plain(word));
+            if matches!(
+                before,
+                Some("[" | "!" | "-a" | "-o" | "(" | "-n" | "-z" | "-v")
+            ) && matches!(after, None | Some("]" | "-a" | "-o" | ")"))
+            {
+                self.guard_word(word);
+                if before == Some("-v") {
+                    self.set_name(word);
+                }
+            }
+            before = plain(word);
+        }
+    }
+
+    fn read_command(&mut self, tree: &Tree<'a>, args: &[(Id, &'a Word)]) {
+        let array = args.iter().position(|(_, word)| {
+            plain(word).is_some_and(|flag| {
+                flag.starts_with('-')
+                    && flag.find(['a', 'd', 'i', 'n', 'N', 'p', 't', 'u']) == Some(flag.len() - 1)
+                    && flag.ends_with('a')
+            })
+        });
+        let targets: Vec<(Id, &'a Word)> = array.map_or_else(
+            || operands(args, "adinNptu").collect(),
+            |at| args.iter().skip(at + 1).take(1).copied().collect(),
+        );
+        for (id, word) in targets {
+            if let Some(name) = plain(word).filter(|name| is_name(name)) {
+                self.assign(name, tree.span(id));
+            }
+        }
+    }
+}
+
+fn is_target(tree: &Tree<'_>, id: Id) -> bool {
+    let word = tree.parent(id).and_then(|id| tree.parent(id));
+    word.is_some_and(|id| plain_target(tree, id))
+}
+
+fn plain_target(tree: &Tree<'_>, id: Id) -> bool {
+    let Some(parent) = tree.parent(id) else {
+        return false;
+    };
+    match tree.node(parent) {
+        Node::Arithm(ArithmExpr::Binary(expr)) => expr.op == Token::Assgn && id == parent + 1,
+        _ => false,
+    }
+}
+
+fn operands<'a, 'w>(
+    args: &'w [(Id, &'a Word)],
+    valued: &'w str,
+) -> impl Iterator<Item = (Id, &'a Word)> + 'w {
+    let mut skip = false;
+    args.iter()
+        .copied()
+        .filter(move |(_, word)| {
+            if std::mem::take(&mut skip) {
+                return false;
+            }
+            let Some(flag) = plain(word).and_then(|word| word.strip_prefix('-')) else {
+                return !matches!(word.parts.first(), Some(WordPart::Lit(lit)) if lit.value.starts_with('-'));
+            };
+            skip = flag.find(|c| valued.contains(c)) == flag.len().checked_sub(1) && !flag.is_empty();
+            false
+        })
+}
