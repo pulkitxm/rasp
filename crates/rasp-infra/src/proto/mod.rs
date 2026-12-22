@@ -47,12 +47,7 @@ fn settle(file: &File<'_>) -> Result<String, Diagnostic> {
     if current == file.tokens.source() {
         return Ok(current);
     }
-    let passes = if file.errors.is_empty() {
-        MAX_PASSES
-    } else {
-        1
-    };
-    for _ in 0..passes {
+    for _ in 0..MAX_PASSES {
         let printed = parse(&current).map_err(|_| unsettled())?;
         compare(file, &printed)?;
         let next = printer::print(&printed);
@@ -66,6 +61,9 @@ fn settle(file: &File<'_>) -> Result<String, Diagnostic> {
 
 pub fn format(text: &str) -> Result<String, Error> {
     let file = parse(text)?;
+    if let Some(error) = check::syntax_error(&file) {
+        return Err(file.error_at(error.span.start, error.message));
+    }
     let result = if is_corrupt(&file) {
         Err(Diagnostic {
             span: Span::at(0),
@@ -74,8 +72,5 @@ pub fn format(text: &str) -> Result<String, Error> {
     } else {
         find_unsafe(&file).map_or_else(|| settle(&file), Err)
     };
-    result.map_err(|refusal| {
-        let error = check(&file).into_iter().next().unwrap_or(refusal);
-        file.error_at(error.span.start, error.message)
-    })
+    result.map_err(|refusal| file.error_at(refusal.span.start, refusal.message))
 }

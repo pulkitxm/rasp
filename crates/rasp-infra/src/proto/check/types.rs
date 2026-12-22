@@ -65,7 +65,7 @@ impl Checker<'_> {
         } else if self.syntax() == Syntax::Proto2 && !place.in_oneof && matches!(ty, Type::Path(_))
         {
             let got = Noun::of_type(ty);
-            self.error(ty.span(self.tokens), format!("unexpected {got}"));
+            self.other(ty.span(self.tokens), format!("unexpected {got}"));
         }
         match ty {
             Type::Generic(generic) => self.map(place, generic),
@@ -80,8 +80,13 @@ impl Checker<'_> {
     }
 
     fn field_modifier(&mut self, place: FieldPlace, prefix: TokenId) {
+        let text = self.tokens.text(prefix);
+        let span = self.tokens.span(prefix);
+        if place.in_oneof {
+            self.error(span, format!("unexpected `{text}`"));
+            return;
+        }
         let allowed = match self.tokens.keyword(prefix) {
-            _ if place.in_oneof => false,
             Some(Keyword::Required) => self.syntax() == Syntax::Proto2,
             Some(Keyword::Optional) => !self.syntax().is_edition(),
             Some(Keyword::Repeated) => true,
@@ -91,8 +96,7 @@ impl Checker<'_> {
             }
         };
         if !allowed {
-            let text = self.tokens.text(prefix);
-            self.error(self.tokens.span(prefix), format!("unexpected `{text}`"));
+            self.other(span, format!("unexpected `{text}`"));
         }
     }
 

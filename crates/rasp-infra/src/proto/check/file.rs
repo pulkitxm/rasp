@@ -62,16 +62,16 @@ impl<'f> Checker<'f> {
             }
         };
         let Some(syntax) = Syntax::from_name(&name) else {
-            self.error(span, format!("unrecognized {what} value"));
+            self.other(span, format!("unrecognized {what} value"));
             return;
         };
         let keyword = self.tokens.span(decl.keyword);
         if syntax.is_edition() && !edition {
-            self.error(keyword, "editions must use the `edition` keyword");
+            self.other(keyword, "editions must use the `edition` keyword");
         }
         if !syntax.is_edition() && edition {
             let literal = self.tokens.slice(span);
-            self.error(keyword, format!("{literal} use the `syntax` keyword"));
+            self.other(keyword, format!("{literal} use the `syntax` keyword"));
         }
         if !quoted {
             let message = format!("the value of a {what} must be a string literal");
@@ -132,7 +132,7 @@ impl<'f> Checker<'f> {
         }
         let optional = self.import_modifiers(import);
         if !optional && self.import_option {
-            self.error(span, "import after `import option`");
+            self.other(span, "import after `import option`");
         }
     }
 
@@ -149,7 +149,7 @@ impl<'f> Checker<'f> {
             Some(Keyword::Weak) => {
                 if syntax >= Syntax::Edition2024 {
                     let name = syntax.name();
-                    self.error(span, format!("`import weak` is not supported in {name}"));
+                    self.other(span, format!("`import weak` is not supported in {name}"));
                 }
             }
             Some(Keyword::Option) => {
@@ -157,7 +157,7 @@ impl<'f> Checker<'f> {
                 optional = true;
                 if syntax < Syntax::Edition2024 {
                     let name = syntax.name();
-                    self.error(span, format!("`import option` is not supported in {name}"));
+                    self.other(span, format!("`import option` is not supported in {name}"));
                 }
             }
             _ => self.unexpected_modifier(*first, Noun::Import.within()),
