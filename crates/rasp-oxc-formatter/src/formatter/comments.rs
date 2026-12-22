@@ -197,10 +197,15 @@ impl<'a> Comments<'a> {
         self.unprinted_comments().first().map(|c| c.span)
     }
 
-    /// The comments before a keyword that starts with `character` behind a statement that ends at `end`,
-    /// with the ones on their own line before the statement's `;`, which the statement leaves unprinted.
     pub fn comments_before_keyword(&self, end: u32, character: u8) -> &'a [Comment] {
-        let start = self.first_unprinted_span().map_or(end, |span| span.start.min(end));
+        let before_semicolon = self.comments_before(end);
+        if before_semicolon
+            .iter()
+            .any(|comment| self.is_suppression_comment(comment) || self.has_type_cast_tag(comment))
+        {
+            return &[];
+        }
+        let start = before_semicolon.first().map_or(end, |comment| comment.span.start);
         self.comments_before_character(start, character)
     }
 

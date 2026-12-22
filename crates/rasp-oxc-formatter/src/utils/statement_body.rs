@@ -334,6 +334,20 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                     if if_stmt.consequent.span() == body_span
                         && if_stmt.alternate.as_ref().is_some_and(|alternate| {
                             let source = f.source_text();
+                            let has_comment_before_semicolon =
+                                f.comments().all_comments_before(body_span.end).last().is_some_and(
+                                    |comment| {
+                                        comment.span.start > body_span.start
+                                            && comment.preceded_by_newline()
+                                            && source
+                                                .slice_range(comment.span.end, body_span.end)
+                                                .trim()
+                                                == ";"
+                                    },
+                                );
+                            if has_comment_before_semicolon {
+                                return false;
+                            }
                             let mut gap_start = body_span.end;
                             f.comments()
                                 .all_comments_in_range(body_span.end, alternate.span().start)
@@ -341,9 +355,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                                     let before_else =
                                         !source.bytes_contain(gap_start, comment.span.start, b'e');
                                     gap_start = comment.span.end;
-                                    before_else
+                                    before_else && !comment.preceded_by_newline()
                                 })
-                                .any(|comment| comment.is_line() && !comment.preceded_by_newline())
+                                .any(Comment::is_line)
                         })
             );
             let has_own_line_comment = f

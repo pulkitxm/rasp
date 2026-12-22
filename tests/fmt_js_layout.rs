@@ -420,3 +420,13 @@ fn a_short_method_call_stays_on_the_line_of_a_comment_behind_the_operator() {
 fn jsx_in_a_decorator_has_one_pair_of_parentheses() {
     matches_prettier("jsx-in-decorator.tsx");
 }
+
+#[test]
+fn a_comment_before_while_goes_into_the_condition() {
+    matches_prettier("comments-before-while.js");
+}
+
+#[test]
+fn comments_around_the_semicolon_in_front_of_else_stay() {
+    matches_prettier("comments-before-semicolon-and-else.js");
+}

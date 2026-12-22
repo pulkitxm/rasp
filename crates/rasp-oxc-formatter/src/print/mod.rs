@@ -737,6 +737,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, DoWhileStatement<'a>> {
 
         // Lexical scan for the keyword's first byte: the gap holds only trivia and `while`
         let comments = f.context().comments().comments_before_keyword(body.span().end, b'w');
+        let same_line_count =
+            comments.iter().take_while(|comment| !comment.preceded_by_newline()).count();
+        let comments = &comments[..same_line_count];
         if write_comments_between_blocks(comments, f) {
             if is_block_body {
                 write!(f, space());
