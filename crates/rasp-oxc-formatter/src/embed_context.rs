@@ -197,6 +197,9 @@ pub struct JsxMarkup {
     /// The name of an element that is the host's markup children (Astro's template, an expression's roots):
     /// laid out as an element's children, it prints no tags of its own.
     pub children: &'static str,
+    /// The children stand in Markdown (MDX), where a line break is a space: a space between them wraps as one,
+    /// and an explicit `{" "}` prints as written where no text stands beside it (MDX drops the line break there).
+    pub in_markdown: bool,
     /// The elements whose direct text the host reads as written, by name (Astro's components, whose slot text its compiler compacts not:
     /// withastro/compiler-rs#216): their children keep the line break or none between a text and another child, as `<fbt>`'s do,
     /// and their edges as written.

@@ -17,6 +17,7 @@
 mod context;
 mod format;
 mod html_blocks;
+pub mod mdx;
 mod options;
 mod print;
 

@@ -12,7 +12,7 @@ use crate::{
     },
     utils::{
         jsx::{
-            JsxChild, JsxChildrenIterator, JsxRawSpace, JsxSpace, is_meaningful_jsx_text,
+            JsxChild, JsxChildrenIterator, JsxRawSpace, JsxSpace, JsxWhitespace, is_meaningful_jsx_text,
             is_whitespace_jsx_expression, is_whitespace_sensitive_element, jsx_split_children,
         },
         suppressed::FormatSuppressedNode,
@@ -57,7 +57,10 @@ impl FormatJsxChildList {
                 || host_raw_text::reads_raw_text(&element.opening_element.name, f)
         );
         let parent = children.parent();
+        let markdown = f.context().markup_in_markdown()
+            && matches!(parent, AstNodes::JSXElement(element) if host_markup::is_children(element, f));
         let mut children = jsx_split_children(children, f.context().comments());
+        let has_words = children.iter().any(|child| matches!(child, JsxChild::Word(_)));
 
         // Trim trailing new lines
         if let Some(JsxChild::EmptyLine | JsxChild::Newline) = children.last() {
@@ -107,7 +110,7 @@ impl FormatJsxChildList {
                             ) || word.is_single_character(),
                         }),
 
-                        Some(JsxChild::Newline | JsxChild::Whitespace | JsxChild::EmptyLine) => {
+                        Some(JsxChild::Newline | JsxChild::Whitespace(_) | JsxChild::EmptyLine) => {
                             None
                         }
 
@@ -129,7 +132,29 @@ impl FormatJsxChildList {
                 // * Whitespace after the opening tag and before a meaningful text: `<div> a`
                 // * Whitespace before the closing tag: `a </div>`
                 // * Whitespace before an opening tag: `a <div>`
-                JsxChild::Whitespace => {
+                // A Markdown host reads a line break as the space it stands for
+                JsxChild::Whitespace(written)
+                    if markdown && (has_words || *written == JsxWhitespace::Text) =>
+                {
+                    if last.is_some() && children_iter.peek().is_some() {
+                        multiline.write_separator(&soft_line_break_or_space(), f);
+                    }
+                }
+                JsxChild::Whitespace(_) if markdown => {
+                    if children_iter.peek().is_none() {
+                        multiline.write_separator_in_last_entry(&JsxRawSpace, f);
+                    } else {
+                        let space = format_with(|f| {
+                            write!(f, [JsxRawSpace, soft_line_break()]);
+                        });
+                        if last.is_none() {
+                            multiline.write_with_separator(&JsxRawSpace, &soft_line_break(), f);
+                        } else {
+                            multiline.write_separator(&space, f);
+                        }
+                    }
+                }
+                JsxChild::Whitespace(_) => {
                     flat.write(&JsxSpace, f);
 
                     // `<div>aaa </div>` or `<div> </div>`
@@ -290,7 +315,7 @@ impl FormatJsxChildList {
                             Some(ChildSeparator::EndOfText { is_soft_line_break: false })
                         }
 
-                        Some(JsxChild::Newline | JsxChild::Whitespace | JsxChild::EmptyLine) => {
+                        Some(JsxChild::Newline | JsxChild::Whitespace(_) | JsxChild::EmptyLine) => {
                             None
                         }
                         // Don't insert trailing line breaks
@@ -794,7 +819,10 @@ impl<'a> FormatSingleChild<'a, '_> {
     pub fn fmt_unindented(&self, f: &mut JsFormatter<'_, 'a>) {
         match &self.child {
             JsxChild::Word(word) => word.fmt(f),
-            JsxChild::Whitespace => JsxSpace.fmt(f),
+            JsxChild::Whitespace(JsxWhitespace::Expression) if f.context().markup_in_markdown() => {
+                JsxRawSpace.fmt(f);
+            }
+            JsxChild::Whitespace(_) => JsxSpace.fmt(f),
             JsxChild::NonText(non_text) => non_text.fmt(f),
             JsxChild::Newline | JsxChild::EmptyLine => {}
         }
@@ -807,7 +835,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSingleChild<'a, '_> {
             JsxChild::Word(word) => {
                 word.fmt(f);
             }
-            JsxChild::Whitespace => {
+            JsxChild::Whitespace(_) => {
                 JsxSpace.fmt(f);
             }
             JsxChild::NonText(non_text) => {

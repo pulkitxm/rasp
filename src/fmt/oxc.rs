@@ -21,7 +21,7 @@ use oxc_formatter_htmlish::{
     JsInVueTemplate,
 };
 use oxc_formatter_json::{JsonFormatOptions, JsonVariant};
-use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock};
+use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock, mdx};
 use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::YamlFormatOptions;
 use oxc_span::Span;
@@ -35,6 +35,7 @@ pub(crate) enum Language {
     Json(JsonVariant),
     Yaml,
     Markdown,
+    Mdx,
     Toml,
     Graphql,
     Html(HtmlishVariant),
@@ -181,6 +182,10 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
             oxc_formatter_markdown::format_with_session(&session(), text, settings.markdown)
                 .and_then(print)
         }
+        Language::Mdx => match mdx::format_with_session(&session(), text, settings.markdown) {
+            Ok(formatted) => print(formatted),
+            Err(reason) => return Err(anyhow!(reason)),
+        },
         Language::Toml => {
             oxc_formatter_toml::format(&allocator, text, settings.toml).and_then(print)
         }
@@ -344,6 +349,7 @@ fn dispatch<'a>(
             oxc_formatter_markdown::format_to_ir(session, text, settings.markdown, in_js_template)
                 .map_err(Into::into)
         }
+        Language::Mdx => return DispatchResponse::PreserveOriginal,
         Language::Toml => {
             oxc_formatter_toml::format_to_ir(session, text, settings.toml).map_err(Into::into)
         }
@@ -417,6 +423,21 @@ fn js_root_of(request: &DispatchRequest<'_, '_>) -> (JsRoot, JsEmbeddedIn) {
             root,
             JsEmbeddedIn {
                 in_html_attribute: true,
+                ..JsEmbeddedIn::default()
+            },
+        );
+    }
+    if request.parent_context_as::<mdx::MdxCode>() == Some(&mdx::MdxCode::Jsx) {
+        let markup = JsxMarkup {
+            children: mdx::JSX_ROOT,
+            in_markdown: true,
+            reads_raw_text: |_| false,
+            js_string_attributes: |_| false,
+        };
+        return (
+            JsRoot::Expression(expression(ExpressionLayout::Bare)),
+            JsEmbeddedIn {
+                jsx_markup: Some(markup),
                 ..JsEmbeddedIn::default()
             },
         );
@@ -530,6 +551,7 @@ fn astro_root(part: JsInAstroExpression) -> (JsRoot, JsEmbeddedIn) {
         markup_as_html,
         jsx_markup: Some(JsxMarkup {
             children: JsInAstroExpression::MARKUP_CHILDREN,
+            in_markdown: false,
             reads_raw_text: JsInAstroExpression::READS_RAW_TEXT,
             js_string_attributes: JsInAstroExpression::JS_STRING_ATTRIBUTES,
         }),

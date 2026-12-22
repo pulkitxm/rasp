@@ -117,7 +117,7 @@ impl Kind {
                 oxc::Language::Json(_) => Group::Json,
                 oxc::Language::Css(_) => Group::Css,
                 oxc::Language::Yaml => Group::Yaml,
-                oxc::Language::Markdown => Group::Markdown,
+                oxc::Language::Markdown | oxc::Language::Mdx => Group::Markdown,
                 oxc::Language::Toml => Group::Toml,
                 oxc::Language::Graphql => Group::Graphql,
                 oxc::Language::Html(_) => Group::Html,
@@ -154,7 +154,8 @@ const fn parsed_language(kind: Kind, parser: Parser) -> Result<oxc::Language, Pa
         (Parser::Css, _) => Language::Css(CssVariant::Css),
         (Parser::Scss, _) => Language::Css(CssVariant::Scss),
         (Parser::Less, _) => Language::Css(CssVariant::Less),
-        (Parser::Markdown | Parser::Mdx, _) => Language::Markdown,
+        (Parser::Markdown, _) => Language::Markdown,
+        (Parser::Mdx, _) => Language::Mdx,
         (Parser::Yaml, _) => Language::Yaml,
         (Parser::Graphql, _) => Language::Graphql,
         (Parser::Html, _) => Language::Html(HtmlishVariant::Html),
@@ -233,6 +234,7 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         }
         "md" | "markdown" | "livemd" | "mdown" | "mdwn" | "mkd" | "mkdn" | "mkdown" | "ronn"
         | "scd" | "workbook" => Language::Markdown,
+        "mdx" => Language::Mdx,
         "html" if name.ends_with(".component.html") => Language::Html(HtmlishVariant::Angular),
         "html" | "htm" | "hta" | "inc" => Language::Html(HtmlishVariant::Html),
         "xhtml" | "xht" => Language::Html(HtmlishVariant::Xhtml),

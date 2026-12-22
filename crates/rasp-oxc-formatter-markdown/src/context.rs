@@ -42,6 +42,7 @@ pub struct MarkdownFormatContext<'a> {
     in_js_template: bool,
     lazy_closing_fence: Cell<Option<(u32, Span)>>,
     outer_indent: Cell<Option<usize>>,
+    failure: Cell<Option<&'static str>>,
 }
 
 /// Whether text is printed as written, newlines included.
@@ -86,6 +87,7 @@ impl<'a> MarkdownFormatContext<'a> {
             in_js_template,
             lazy_closing_fence: Cell::new(None),
             outer_indent: Cell::new(None),
+            failure: Cell::new(None),
         }
     }
 
@@ -146,6 +148,14 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn in_js_template(&self) -> bool {
         self.in_js_template
+    }
+
+    pub fn fail(&self, reason: &'static str) {
+        self.failure.set(self.failure.get().or(Some(reason)));
+    }
+
+    pub fn failure(&self) -> Option<&'static str> {
+        self.failure.get()
     }
 
     pub fn lazy_closing_fence(&self) -> &Cell<Option<(u32, Span)>> {
