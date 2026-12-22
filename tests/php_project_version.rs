@@ -133,3 +133,20 @@ fn fmt_notices_a_new_mago_config() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("= new Foo()->bar()"), "{log}{text}");
 }
+
+#[test]
+fn lint_accepts_attributes_that_older_php_reads_as_comments() {
+    if !mago() {
+        return;
+    }
+    let source = "<?php\n\nfinal class Items implements \\Countable\n{\n    #[\\ReturnTypeWillChange]\n    public function count()\n    {\n        return 0;\n    }\n}\n";
+    let (_dir, root) = project(&[
+        (
+            "composer.json",
+            "{ \"require\": { \"php\": \"^7.1 || ^8.0\" } }\n",
+        ),
+        ("src/Items.php", source),
+    ]);
+    let found = rasp(&root, &["lint", "."]);
+    assert!(!found.contains("mago/semantics"), "{found}");
+}
