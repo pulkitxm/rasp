@@ -416,7 +416,14 @@ fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref()) && in_source_tree(start, dir)))
             || (!vendored && VENDORED.contains(&name.as_ref()))
-    }) || dir.join("pyvenv.cfg").is_file()
+    }) || is_virtualenv(dir)
+}
+
+fn is_virtualenv(dir: &Path) -> bool {
+    dir.join("pyvenv.cfg").is_file()
+        && ["bin", "Scripts", "lib", "Lib"]
+            .iter()
+            .any(|name| dir.join(name).is_dir())
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
