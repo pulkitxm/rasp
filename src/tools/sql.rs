@@ -103,7 +103,7 @@ fn unparsed(config: &FluffConfig, text: &str, error: &Unparsed) -> anyhow::Error
     }
     crate::fmt::LeftAlone::new(if chosen {
         format!(
-            "sqruff cannot parse it as {} ({place}: {reason}); if the file is right, list it in .sqruffignore",
+            "is not {} that sqruff can parse ({place}: {reason}); if the file is right, list it in .sqruffignore",
             config.dialect_kind().as_ref()
         )
     } else {

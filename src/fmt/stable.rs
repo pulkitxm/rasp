@@ -8,6 +8,7 @@ pub(crate) enum Settled {
     Clean,
     Becomes { text: String, seen: Vec<u128> },
     Never,
+    LeftAlone(String),
 }
 
 impl Settled {
@@ -128,7 +129,7 @@ mod tests {
         let settled = match settled {
             Ok(Settled::Clean) => Some(text.to_owned()),
             Ok(Settled::Becomes { text, .. }) => Some(text),
-            Ok(Settled::Never) => None,
+            Ok(Settled::Never | Settled::LeftAlone(_)) => None,
             Err(error) => panic!("{error:#}"),
         };
         (settled, runs)

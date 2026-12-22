@@ -241,7 +241,7 @@ fn valid_sql_that_sqruff_cannot_parse_is_skipped_and_named() {
     assert_eq!(ran.code, Some(0), "{}", ran.both());
     assert!(
         ran.stderr
-            .contains("warning: jt.sql sqruff cannot parse it as postgres (1:"),
+            .contains("warning: jt.sql is not postgres that sqruff can parse (1:"),
         "{}",
         ran.stderr
     );
@@ -478,6 +478,9 @@ mod closed {
         for report in [&json, &spell] {
             assert_eq!(report["filesChecked"], 1, "{report}");
         }
+        for report in [&json, &spell] {
+            assert_eq!(report["skipped"], serde_json::json!([]), "{report}");
+        }
         for report in [&json, &spell, &lint] {
             assert_eq!(report["summary"]["complete"], false, "{report}");
         }
@@ -550,6 +553,67 @@ mod closed {
         for ran in ran {
             assert_eq!(ran.code, Some(0), "{}", ran.both());
         }
+    }
+
+    #[test]
+    fn a_closed_file_that_was_selected_fails_whatever_the_ignore_files_say() {
+        let project = Project::new(&[
+            (".raspignore", b"fixtures/\n*.gen.js\n"),
+            ("sub/.raspignore", b"!keep.gen.js\n"),
+            ("sub/keep.gen.js", b"const a = 1;\n"),
+            ("fixtures/a.js", b"const a = 1;\n"),
+            ("tool", b"#!/usr/bin/env python3\nx = 1\n"),
+        ]);
+        let files = ["sub/keep.gen.js", "fixtures/a.js", "tool"];
+        if !files.iter().all(|name| close(&project.root().join(name))) {
+            return;
+        }
+        let mut wrong = Vec::new();
+        for (args, name) in [
+            (&["check", "sub"][..], files[0]),
+            (&["spell", "sub"], files[0]),
+            (&["fmt", "--check", "sub"], files[0]),
+            (&["check", "fixtures/a.js"], files[1]),
+            (&["spell", "fixtures/a.js"], files[1]),
+            (&["check", "tool"], files[2]),
+            (&["fmt", "--check", "tool"], files[2]),
+        ] {
+            let ran = project.rasp(args);
+            let text = ran.both();
+            if ran.code != Some(2) || !text.contains(name) || text.contains("no problems") {
+                wrong.push(format!("{args:?} exit {:?}\n{text}", ran.code));
+            }
+        }
+        for name in files {
+            open(&project.root().join(name));
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn only_a_command_that_judges_the_files_fails_for_a_closed_folder() {
+        let project = Project::new(&[
+            ("messages/en.json", b"{ \"a\": \"A\" }\n"),
+            ("src/a.tsx", b"export const A = 1;\n"),
+            ("src/shut/b.tsx", b"export const B = 1;\n"),
+        ]);
+        let folder = project.root().join("src/shut");
+        if !close(&folder) {
+            return;
+        }
+        let extract = project.rasp(&["i18n", "extract"]);
+        let deadcode = project.rasp(&["deadcode", "--no-exit-code"]);
+        let check = project.rasp(&["check"]);
+        open(&folder);
+        for ran in [extract, deadcode] {
+            assert_eq!(ran.code, Some(0), "{}", ran.both());
+            assert!(
+                ran.stderr.contains("warning: cannot read"),
+                "{}",
+                ran.both()
+            );
+        }
+        assert_eq!(check.code, Some(2), "{}", check.both());
     }
 
     #[cfg(feature = "python")]

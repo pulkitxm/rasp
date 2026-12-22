@@ -87,9 +87,9 @@ fn main() -> ExitCode {
         enter_real_folder();
     }
     match cli::run() {
-        Ok(code) => {
+        Ok(finished) => {
             footer::finish();
-            with_unread(code, is_gate(std::env::args_os().skip(1)))
+            with_unread(finished.code, finished.gate)
         }
         Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
         Err(error) => {
@@ -98,29 +98,6 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
-}
-
-const REPORTS: [&str; 10] = [
-    "loc",
-    "files",
-    "doctor",
-    "hook",
-    "mcp",
-    "init",
-    "new",
-    "plan",
-    "workspaces",
-    "env",
-];
-const GATES: [&str; 6] = ["check", "fmt", "lint", "spell", "deadcode", "i18n"];
-
-fn is_gate(args: impl Iterator<Item = std::ffi::OsString>) -> bool {
-    let args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
-    let command = args
-        .iter()
-        .find(|arg| REPORTS.contains(&arg.as_str()) || GATES.contains(&arg.as_str()));
-    command.is_none_or(|command| GATES.contains(&command.as_str()))
-        && !args.iter().any(|arg| arg == "--no-exit-code")
 }
 
 fn with_unread(code: ExitCode, gate: bool) -> ExitCode {

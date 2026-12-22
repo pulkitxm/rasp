@@ -244,7 +244,10 @@ fn a_file_with_a_syntax_error_fails_and_names_the_place() {
         ("end.rb", "x  =  1\nputs(x\n"),
         ("fine.rb", UGLY),
         ("endless.rb", "def x = 1\n"),
-        ("ascii.rb", "# encoding: US-ASCII\n# \u{e9}t\u{e9}\nputs  1\n"),
+        (
+            "ascii.rb",
+            "# encoding: US-ASCII\n# \u{e9}t\u{e9}\nputs  1\n",
+        ),
         ("not/configured.rb", "def x = 1\n"),
         ("not/.rubocop.yml", "AllCops:\n  TargetRubyVersion: 3.3\n"),
     ]);

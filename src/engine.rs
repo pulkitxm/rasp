@@ -945,7 +945,7 @@ fn cached_check(
             Some(Err(true)) => return Checked::Skipped("binary"),
             Some(Err(false)) => return Checked::Skipped("not UTF-8 text"),
             None => {
-                return match std::fs::metadata(path) {
+                return match std::fs::read(path) {
                     Err(error) => unreadable(path, &error),
                     Ok(_) => Checked::Skipped("changed while rasp was running"),
                 };
@@ -1143,7 +1143,7 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     if skip_by_name(rel) {
         return None;
     }
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = String::from_utf8(read_bytes(path)?).ok()?;
     let edits: Vec<Fix> = plan
         .for_file(rel)
         .analyze(rel, &text, Lang::detect(rel))

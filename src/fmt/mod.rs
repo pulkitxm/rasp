@@ -544,6 +544,7 @@ pub(crate) struct Failed {
     pub(crate) path: String,
     pub(crate) message: String,
     pub(crate) missing: Option<&'static str>,
+    pub(crate) unread: bool,
 }
 
 impl Failed {
@@ -554,6 +555,7 @@ impl Failed {
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
+            unread: false,
         }
     }
 }
@@ -572,6 +574,12 @@ impl LeftAlone {
     pub(crate) fn new(reason: impl Into<String>) -> Self {
         Self(reason.into())
     }
+
+    fn settled(error: anyhow::Error) -> Result<Settled> {
+        error
+            .downcast::<Self>()
+            .map(|Self(reason)| Settled::LeftAlone(reason))
+    }
 }
 
 impl std::fmt::Display for LeftAlone {
@@ -581,14 +589,6 @@ impl std::fmt::Display for LeftAlone {
 }
 
 impl std::error::Error for LeftAlone {}
-
-const UNREAD: &str = "cannot read it";
-
-impl Failed {
-    pub(crate) fn unread(&self) -> bool {
-        self.message.starts_with(UNREAD)
-    }
-}
 
 #[derive(Debug, Default)]
 pub(crate) struct Report {
@@ -629,6 +629,7 @@ impl Report {
                             path: engine::relative(root, &config.path),
                             message: config.reason,
                             missing: None,
+                            unread: false,
                         });
                     }
                 }
@@ -639,10 +640,15 @@ impl Report {
         self.failed.extend(
             crate::skipped::take_unread()
                 .into_iter()
+                .filter(|(path, _)| !broken.contains(path))
                 .map(|(path, reason)| Failed {
                     path: engine::relative(root, &path),
-                    message: format!("{UNREAD}: {reason}; {}", crate::skipped::advice(&path)),
+                    message: format!(
+                        "cannot read it: {reason}; {}",
+                        crate::skipped::advice(&path)
+                    ),
                     missing: None,
+                    unread: true,
                 }),
         );
         self.changed.sort_by(|a, b| a.path.cmp(&b.path));
@@ -767,6 +773,10 @@ fn settled_text(
         },
         Settled::Never => {
             resolver.warn(left_unformatted(rel, &stable::never()));
+            text.to_owned()
+        }
+        Settled::LeftAlone(reason) => {
+            resolver.warn(left_unformatted(rel, &reason));
             text.to_owned()
         }
     }
@@ -910,15 +920,20 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Skipped> {
             ..Skipped::new(rel, format!("is left out by its name ({reason})"))
         });
     }
-    if crate::python::is_python(path)
-        || crate::python::is_named(path, crate::python::Mode::Format)
-        || crate::cli::python_script(path)
+    let reason = crate::tools::missing_formatter(rel)
+        .or_else(|| asked.then(|| "has no formatter in rasp".to_owned()))?;
+    if crate::python::is_python(path) || crate::python::is_named(path, crate::python::Mode::Format)
     {
         return None;
     }
-    crate::tools::missing_formatter(rel)
-        .or_else(|| asked.then(|| "has no formatter in rasp".to_owned()))
-        .map(|reason| Skipped::new(rel, reason))
+    match crate::cli::python_script(path) {
+        Ok(true) => None,
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            crate::skipped::unread(path, &error);
+            None
+        }
+        _ => Some(Skipped::new(rel, reason)),
+    }
 }
 
 fn turned_off(rel: &str, settings: &discover::Resolved) -> FileOutcome {
@@ -962,6 +977,7 @@ fn uncached(
                     path: rel.to_owned(),
                     message: format!("{error:#}"),
                     missing: None,
+                    unread: false,
                 }),
             };
             return Some((outcome, None));
@@ -1012,6 +1028,7 @@ fn cached(
                     path: rel.to_owned(),
                     message: format!("{error:#}"),
                     missing: None,
+                    unread: false,
                 }),
             };
             return Some((outcome, None));
@@ -1083,6 +1100,7 @@ fn native(
             path: rel.to_owned(),
             message: format!("{error:#}"),
             missing: None,
+            unread: false,
         }),
     }
 }
@@ -1151,7 +1169,8 @@ fn external(
     let Some(text) = engine::read_source(path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| FileOutcome::unread(path, rel));
     };
-    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config));
+    let settled = stable::settle(&text, |text| crate::tools::format(tool, path, text, config))
+        .or_else(LeftAlone::settled);
     Some(match settled {
         Ok(settled) => {
             caches.store(tool, pending, &settled);
@@ -1232,7 +1251,10 @@ fn format_batch(
             let output = results
                 .next()
                 .unwrap_or_else(|| bail!("the formatter returned no result"));
-            match passes.step(output) {
+            match passes
+                .step(output)
+                .or_else(|error| LeftAlone::settled(error).map(Some))
+            {
                 Ok(Some(settled)) => {
                     caches.store(tool, pending, &settled);
                     outcomes.push((finish(path, rel, passes.original(), &settled, mode), None));
@@ -1251,6 +1273,9 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
         Settled::Clean => return FileOutcome::Clean,
         Settled::Never => {
             return FileOutcome::Skipped(Skipped::new(rel, stable::never()));
+        }
+        Settled::LeftAlone(reason) => {
+            return FileOutcome::Skipped(Skipped::new(rel, reason));
         }
         Settled::Becomes { text, .. } => text,
     };
@@ -1274,6 +1299,7 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
             path: rel.to_owned(),
             message: error.to_string(),
             missing: None,
+            unread: false,
         });
     }
     FileOutcome::Changed(Changed {

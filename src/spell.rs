@@ -418,7 +418,7 @@ mod checker {
                 let (policy, explicit) = (&resolved.policy, resolved.explicit);
                 let size = std::fs::metadata(path).map(|meta| meta.len());
                 if size.as_ref().is_err_and(is_gone) {
-                    leave_out(&rel, "removed while rasp was running");
+                    leave_out(&rel, REMOVED);
                     return Vec::new();
                 }
                 if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
@@ -432,11 +432,10 @@ mod checker {
                 }
                 let (left, cached): (Option<String>, Vec<Diagnostic>) = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
-                        if bytes.is_none() {
-                            _ = unread.fetch_add(1, Ordering::Relaxed);
-                        }
-                        let (left, source) =
-                            bytes.map_or((None, None), |bytes| readable(bytes, &resolved));
+                        let (left, source) = bytes.map_or_else(
+                            || (lost(path, &unread), None),
+                            |bytes| readable(bytes, &resolved),
+                        );
                         Some(Computed::keep((
                             left.map(str::to_owned),
                             diagnose(path, &rel, level, &resolved, source),
@@ -513,6 +512,16 @@ mod checker {
             size >> 20,
             super::MAX_BYTES >> 20
         )
+    }
+
+    const REMOVED: &str = "removed while rasp was running";
+
+    fn lost(path: &Path, unread: &AtomicUsize) -> Option<&'static str> {
+        let gone = path.symlink_metadata().as_ref().is_err_and(is_gone);
+        if !gone {
+            _ = unread.fetch_add(1, Ordering::Relaxed);
+        }
+        gone.then_some(REMOVED)
     }
 
     fn is_gone(error: &std::io::Error) -> bool {

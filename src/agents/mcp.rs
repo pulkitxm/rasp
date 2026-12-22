@@ -43,6 +43,10 @@ pub(super) fn answer(method: &str, params: &Value, cancelled: &AtomicBool) -> An
     })
 }
 
+pub(super) fn failed_schema(about: &str) -> Value {
+    json!({ "type": "array", "items": { "type": "string" }, "description": about })
+}
+
 pub(super) fn skipped_schema() -> Value {
     json!({
         "type": "array",
@@ -131,7 +135,7 @@ fn tools() -> Value {
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
                     "files_checked": { "type": "integer" },
-                    "failed": { "type": "array", "items": { "type": "string" }, "description": "What could not be read; these files were not checked" },
+                    "failed": failed_schema("What could not be read; these files were not checked"),
                     "skipped": skipped_schema()
                 },
                 "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed", "skipped"]
@@ -163,7 +167,7 @@ fn tools() -> Value {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
-                    "failed": { "type": "array", "items": { "type": "string" }, "description": "What could not be read; these files were not fixed" }
+                    "failed": failed_schema("What could not be read; these files were not fixed")
                 },
                 "required": ["dry_run", "files", "omitted", "failed"]
             },
@@ -231,9 +235,10 @@ fn tools() -> Value {
                     "diagnostics": { "type": "array", "items": diagnostic_schema() },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
-                    "locales": { "type": "array", "items": { "type": "object" } }
+                    "locales": { "type": "array", "items": { "type": "object" } },
+                    "failed": failed_schema("What could not be read, so it was not checked")
                 },
-                "required": ["diagnostics", "errors", "warnings", "locales"]
+                "required": ["diagnostics", "errors", "warnings", "locales", "failed"]
             },
             "annotations": read_only()
         },
@@ -255,9 +260,10 @@ fn tools() -> Value {
                 "properties": {
                     "items": { "type": "array", "items": { "type": "object" } },
                     "total": { "type": "integer" },
-                    "plural_categories": { "type": "object" }
+                    "plural_categories": { "type": "object" },
+                    "failed": failed_schema("What could not be read, so `items` can lack messages")
                 },
-                "required": ["items", "total", "plural_categories"]
+                "required": ["items", "total", "plural_categories", "failed"]
             },
             "annotations": read_only()
         },
@@ -499,10 +505,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         changed.push(json!({ "path": rel, "diff": diff }));
     }
     let (changed, omitted) = limited(changed);
-    let failed: Vec<String> = crate::skipped::failures("fix")
-        .into_iter()
-        .map(|failure| failure.message)
-        .collect();
+    let failed = crate::skipped::unread_so_far();
     Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted, "failed": failed }))
 }
 
@@ -547,6 +550,7 @@ fn i18n_project(args: &Value) -> Result<(PathBuf, config::Config), ToolError> {
 }
 
 fn tool_i18n_check(args: &Value) -> ToolResult {
+    let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = i18n_project(args)?;
     let usage = match args.get("usage") {
@@ -558,11 +562,13 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
         "diagnostics": report.outcome.diagnostics,
         "errors": report.outcome.count(Severity::Error),
         "warnings": report.outcome.count(Severity::Warn),
-        "locales": report.stats
+        "locales": report.stats,
+        "failed": crate::skipped::unread_so_far()
     }))
 }
 
 fn tool_i18n_missing(args: &Value) -> ToolResult {
+    let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = i18n_project(args)?;
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
@@ -588,7 +594,8 @@ fn tool_i18n_missing(args: &Value) -> ToolResult {
     Ok(json!({
         "items": items.iter().take(limit).collect::<Vec<_>>(),
         "total": items.len(),
-        "plural_categories": categories
+        "plural_categories": categories,
+        "failed": crate::skipped::unread_so_far()
     }))
 }
 

@@ -34,12 +34,11 @@ impl Skipped {
 
 fn enter(ledger: &Ledger, path: &Path, reason: &dyn std::fmt::Display) -> bool {
     let mut entries = ledger.lock().unwrap_or_else(PoisonError::into_inner);
-    if entries.contains_key(path) {
-        return false;
-    }
-    entries
-        .insert(path.to_path_buf(), reason.to_string())
-        .is_none()
+    let known = entries.len();
+    _ = entries
+        .entry(path.to_path_buf())
+        .or_insert_with(|| reason.to_string());
+    entries.len() > known
 }
 
 pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
@@ -80,6 +79,16 @@ pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
+pub(crate) fn unread_so_far() -> Vec<String> {
+    UNREAD
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter(|(path, _)| is_wanted(path))
+        .map(|(path, reason)| unread_message(path, reason))
+        .collect()
+}
+
 pub(crate) fn exclude(root: &Path, globs: globset::GlobSet) {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     drop(
@@ -95,6 +104,9 @@ pub(crate) fn limit_to(files: &HashSet<PathBuf>) {
 }
 
 fn is_wanted(path: &Path) -> bool {
+    if !path.is_dir() {
+        return true;
+    }
     let selected = ONLY
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -111,7 +123,7 @@ fn is_excluded(path: &Path) -> bool {
         .filter(|(root, _)| path.starts_with(root))
         .any(|(root, globs)| {
             let rel = crate::engine::relative(root, path);
-            globs.is_match(&rel) || (path.is_dir() && globs.is_match(format!("{rel}/x")))
+            globs.is_match(&rel) || globs.is_match(format!("{rel}/any-file-of-this-folder"))
         })
 }
 
@@ -120,12 +132,13 @@ fn is_in_raspignore(path: &Path) -> bool {
         .skip(1)
         .map(|dir| dir.join(".raspignore"))
         .filter(|rules| rules.is_file())
-        .any(|rules| {
-            ignore::gitignore::Gitignore::new(rules)
-                .0
-                .matched_path_or_any_parents(path, path.is_dir())
-                .is_ignore()
+        .map(|rules| {
+            let (rules, _) = ignore::gitignore::Gitignore::new(rules);
+            let matched = rules.matched_path_or_any_parents(path, true);
+            (!matched.is_none()).then(|| matched.is_ignore())
         })
+        .find_map(std::convert::identity)
+        .unwrap_or(false)
 }
 
 pub(crate) fn unread_message(path: &Path, reason: &str) -> String {

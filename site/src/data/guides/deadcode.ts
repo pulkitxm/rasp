@@ -208,7 +208,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--max-issues <N>",
-              text: "Exit `0` while the number of issues is at most `N`. Use it to hold a baseline while you clean up.",
+              text: "Exit `0` while the number of issues is at most `N` and rasp could read every file. Use it to hold a baseline while you clean up.",
             },
           ],
         },
@@ -424,7 +424,7 @@ const guide: CommandGuide = {
           code: "Unused files (1)\nsrc/legacy.ts: src/legacy.ts\nUnused dependencies (1)\npackage.json: left-pad\nUnlisted dependencies (1)\nsrc/index.ts: chalk\nUnused exports (1)\nsrc/price.ts: parsePrice, Region\nUnused exported types (1)\nsrc/price.ts: Currency",
         },
         { h3: "json" },
-        "One object with a key per language. The `js` value has knip's JSON shape: an `issues` array with one row per file and a list per issue type, each item with `name`, `line`, `col` and `pos`. The `python` and `rust` values are arrays of findings:",
+        "One object with a key per language. The `js` value has knip's JSON shape: an `issues` array with one row per file and a list per issue type, each item with `name`, `line`, `col` and `pos`. The `python` and `rust` values are arrays of findings. When rasp cannot read a file or a folder, `failed` lists one message for each:",
         {
           code: '{\n  "rust": [\n    {\n      "file": "Cargo.toml",\n      "line": 8,\n      "col": null,\n      "last_line": 8,\n      "code": "unused-dependency",\n      "kind": "dependencies",\n      "name": "serde",\n      "message": "unused dependency \'serde\' in [dependencies]",\n      "confidence": null\n    }\n  ]\n}',
         },
@@ -462,7 +462,7 @@ const guide: CommandGuide = {
               ["`1`", "Issues were found."],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, or a config it cannot parse.",
+                "rasp could not run: a path that does not exist, a config it cannot parse, or a file or folder it cannot read.",
               ],
             ],
           },

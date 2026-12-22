@@ -103,7 +103,7 @@ pub(crate) struct DeadcodeArgs {
     )]
     config: Option<PathBuf>,
     #[arg(long, help = "Exit 0 even when issues are found")]
-    no_exit_code: bool,
+    pub(crate) no_exit_code: bool,
     #[arg(
         long,
         value_name = "N",
@@ -392,6 +392,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let failed = !args.no_exit_code && errors > args.max_issues.unwrap_or(0) && !args.fix;
     if reporter == Reporter::Symbols
         && report.total() == 0
+        && crate::skipped::unread_so_far().is_empty()
         && std::io::IsTerminal::is_terminal(&std::io::stdout())
     {
         writeln!(

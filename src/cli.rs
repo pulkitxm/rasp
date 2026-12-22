@@ -265,8 +265,29 @@ pub(crate) struct CheckArgs {
     quiet: bool,
 }
 
-pub(crate) fn run() -> Result<ExitCode> {
+impl Command {
+    const fn is_gate(&self) -> bool {
+        match self {
+            Self::Check(_) | Self::Lint { .. } | Self::Spell(_) | Self::Fmt { .. } => true,
+            Self::Deadcode(args) => !args.no_exit_code,
+            Self::I18n { command } => matches!(command, i18n::I18nCommand::Check(_)),
+            _ => false,
+        }
+    }
+}
+
+pub(crate) struct Finished {
+    pub(crate) code: ExitCode,
+    pub(crate) gate: bool,
+}
+
+pub(crate) fn run() -> Result<Finished> {
     let cli = Cli::parse();
+    let gate = cli.command.as_ref().is_none_or(Command::is_gate);
+    dispatch(cli).map(|code| Finished { code, gate })
+}
+
+fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
         None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
         Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
@@ -1529,6 +1550,16 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
     Ok(2)
 }
 
+fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
+    let unread = crate::skipped::failures("lint");
+    for failure in &unread {
+        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+    }
+    let code = if unread.is_empty() { code } else { 2 };
+    failed.extend(unread);
+    Ok(code)
+}
+
 fn merged_lint(
     setup: &Setup,
     ruff: Option<python::Invocation>,
@@ -1552,12 +1583,7 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
-    let unread = crate::skipped::failures("lint");
-    let code = if unread.is_empty() { code } else { 2 };
-    for failure in &unread {
-        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
-    }
-    found.failed.extend(unread);
+    let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -1642,12 +1668,7 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
-    let unread = crate::skipped::failures("lint");
-    let code = if unread.is_empty() { code } else { 2 };
-    for failure in &unread {
-        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
-    }
-    found.failed.extend(unread);
+    let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -2143,19 +2164,18 @@ fn python_targets(
     python_only(invocation, rest, python::Mode::Format, overrides)
 }
 
-pub(crate) fn python_script(path: &Path) -> bool {
+pub(crate) fn python_script(path: &Path) -> std::io::Result<bool> {
     if path.extension().is_some() {
-        return false;
+        return Ok(false);
     }
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
-    };
+    std::fs::File::open(path).and_then(starts_python)
+}
+
+fn starts_python(file: std::fs::File) -> std::io::Result<bool> {
     let mut head = Vec::new();
-    if file.take(256).read_to_end(&mut head).is_err() {
-        return false;
-    }
+    _ = file.take(256).read_to_end(&mut head)?;
     let Some(command) = head.strip_prefix(b"#!") else {
-        return false;
+        return Ok(false);
     };
     let line = command
         .split(|byte| *byte == b'\n')
@@ -2172,7 +2192,7 @@ pub(crate) fn python_script(path: &Path) -> bool {
     } else {
         program
     };
-    interpreter.is_some_and(|name| name.starts_with("python"))
+    Ok(interpreter.is_some_and(|name| name.starts_with("python")))
 }
 
 fn python_only(
@@ -2190,7 +2210,7 @@ fn python_only(
                 || file.is_dir()
                 || python::is_python(file)
                 || python::is_named(file, mode)
-                || python_script(file)
+                || python_script(file).unwrap_or(false)
         });
     if kept.is_empty() {
         return None;
@@ -2447,7 +2467,7 @@ fn format_web(
     let native = native_report(prepared, flags, range, blocks).map(|native| match native {
         Native::Report(mut report) if captured.is_some() => {
             report.failed.retain(|failed| {
-                !failed.unread() || !python::is_python(&prepared.root.join(&failed.path))
+                !failed.unread || !python::is_python(&prepared.root.join(&failed.path))
             });
             Native::Report(report)
         }
@@ -2483,8 +2503,8 @@ fn format_web(
         Native::Stdin(code) => return Ok(code),
         Native::Report(report) => report,
     };
-    let explained =
-        ruff.is_some_and(|ruff| ruff.unexplained) && report.failed.iter().any(fmt::Failed::unread);
+    let explained = ruff.is_some_and(|ruff| ruff.unexplained)
+        && report.failed.iter().any(|failed| failed.unread);
     let others = others.map(|others| output::Others {
         failed: others.failed - usize::from(explained),
         files: others.files - usize::from(explained),
@@ -2589,7 +2609,7 @@ fn fmt_json(
             })
             .collect()
     });
-    if report.failed.iter().any(fmt::Failed::unread) {
+    if report.failed.iter().any(|failed| failed.unread) {
         items.retain(|item| item["code"] != "io" || !item["filename"].is_null());
     }
     for changed in &report.changed {
