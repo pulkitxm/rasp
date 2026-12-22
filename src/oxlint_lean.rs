@@ -37,6 +37,8 @@ impl Invocation {
         self.paths = paths;
     }
 
+    pub(crate) const fn allow_no_files(&mut self, _: &Path) {}
+
     pub(crate) fn as_json(&self, _: &[OsString]) -> Result<Self> {
         Ok(Self {
             paths: self.paths.clone(),
