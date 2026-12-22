@@ -4650,7 +4650,7 @@ dependencies = [
  "serde_yaml_ng",
  "unicode-ident",
  "unicode-segmentation",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
