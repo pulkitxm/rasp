@@ -4445,6 +4445,7 @@ dependencies = [
  "percent-encoding",
  "portable-pty",
  "quick-xml",
+ "rasp-go",
  "rasp-grep",
  "rasp-markup-fmt",
  "rasp-oxc-formatter",

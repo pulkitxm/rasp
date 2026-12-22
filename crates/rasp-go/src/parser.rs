@@ -16,7 +16,7 @@ use crate::source::{Lines, Pos};
 use crate::token::{LOWEST_PRECEDENCE, Token};
 
 const MAX_FILE_SIZE: usize = 1 << 29;
-const MAX_OPEN_BRACES: usize = 5000;
+const MAX_OPEN_BRACKETS: usize = 5000;
 
 #[derive(Debug)]
 pub(crate) enum ParseFailure {
@@ -80,7 +80,7 @@ struct Parser<'s, 'l> {
     in_rhs: bool,
     depth: usize,
     limit: usize,
-    braces: usize,
+    brackets: usize,
 }
 
 fn at(lines: &Lines, pos: Pos, message: String) -> SyntaxError {
@@ -115,7 +115,7 @@ pub(crate) fn parse_file<'s>(src: &'s str, lines: &Lines, limit: usize) -> Parse
         in_rhs: false,
         depth: 0,
         limit,
-        braces: 0,
+        brackets: 0,
     };
     parser.next()?;
     parser.file()
@@ -236,11 +236,13 @@ impl<'s> Parser<'s, '_> {
             ))
         })?;
         match token {
-            Token::LBrace if self.braces == MAX_OPEN_BRACES => {
+            Token::LParen | Token::LBrack | Token::LBrace if self.brackets == MAX_OPEN_BRACKETS => {
                 return Err(FormatError::TooDeep.into());
             }
-            Token::LBrace => self.braces += 1,
-            Token::RBrace => self.braces = self.braces.saturating_sub(1),
+            Token::LParen | Token::LBrack | Token::LBrace => self.brackets += 1,
+            Token::RParen | Token::RBrack | Token::RBrace => {
+                self.brackets = self.brackets.saturating_sub(1);
+            }
             _ => {}
         }
         self.pos = pos;

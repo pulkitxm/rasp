@@ -47,7 +47,6 @@ fn rasp(root: &Path, args: &[&str], go: Option<&Path>) -> std::process::Output {
     _ = command
         .args(args)
         .current_dir(root)
-        .env_remove("RASP_GOFMT")
         .env_remove("GITHUB_ACTIONS");
     match go {
         Some(go) => _ = command.env("RASP_GO", go),
@@ -108,14 +107,161 @@ fn fmt_matches_gofmt_simplify() {
     check_fmt("[fmt.go]\nsimplify = true\n", &["-s"]);
 }
 
+const FMT_DIRS: &[&str] = &["src/cmd/compile", "src/go", "src/net", "test"];
+
+const VARIANTS: &[fn(&str) -> String] = &[
+    str::to_owned,
+    |text| {
+        text.lines()
+            .map(|line| format!("{}\r\n", line.trim_start()))
+            .collect()
+    },
+    |text| {
+        text.replace(", ", ",")
+            .replace(" = ", "=")
+            .replace(" {\n", "{\n\n\n\n")
+    },
+    |text| {
+        text.replace('(', "( /* a */")
+            .replace("\n\t", "\n // b\n   ")
+    },
+];
+
+fn go_files(dir: &Path, files: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            go_files(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "go") {
+            files.push(path);
+        }
+    }
+}
+
+fn rejected(stderr: &[u8]) -> BTreeSet<String> {
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .filter_map(|line| Some(line.split_once(".go:")?.0.to_owned() + ".go"))
+        .collect()
+}
+
+fn settled_gofmt(gofmt: &Path, dir: &Path, flags: &[&str]) {
+    let run = |mode: &str| {
+        Command::new(gofmt)
+            .args(flags)
+            .args([mode, "."])
+            .current_dir(dir)
+            .output()
+            .unwrap()
+    };
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let mut unusable = rejected(&run("-l").stderr);
+    let mut first: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for _ in 0..10 {
+        let output = run("-l");
+        let changing: Vec<String> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        for name in rejected(&output.stderr) {
+            if unusable.insert(name.clone())
+                && let Some(source) = first.get(&name)
+            {
+                std::fs::write(dir.join(&name), source).unwrap();
+            }
+        }
+        if changing.is_empty() {
+            return;
+        }
+        for name in changing {
+            let source = read(&name);
+            _ = first.entry(name).or_insert(source);
+        }
+        drop(run("-w"));
+    }
+    for name in String::from_utf8(run("-l").stdout).unwrap().lines() {
+        std::fs::write(dir.join(name), &first[name]).unwrap();
+    }
+}
+
+fn check_go_tree(config: &str, flags: &[&str]) {
+    let (Some(gofmt), Some(go)) = (
+        official("RASP_PARITY_GOFMT", "gofmt"),
+        official("RASP_PARITY_GO", "go"),
+    ) else {
+        return;
+    };
+    let output = Command::new(go).args(["env", "GOROOT"]).output().unwrap();
+    let tree = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+    let mut files = Vec::new();
+    for dir in FMT_DIRS {
+        go_files(&tree.join(dir), &mut files);
+    }
+    let (_ours, ours) = project(&[("rasp.toml", config)]);
+    let (_theirs, theirs) = project(&[]);
+    let mut names = Vec::new();
+    for path in &files {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let variant = names.len() % VARIANTS.len();
+        let name = format!("file{}.go", names.len());
+        let text = VARIANTS[variant](&text);
+        std::fs::write(ours.join(&name), &text).unwrap();
+        std::fs::write(theirs.join(&name), &text).unwrap();
+        names.push((name, path));
+    }
+    assert!(names.len() >= 2000, "only {} Go files found", names.len());
+    settled_gofmt(&gofmt, &theirs, flags);
+    drop(rasp(&ours, &["fmt", "."], None));
+    let different: Vec<String> = names
+        .iter()
+        .filter(|(name, _)| {
+            std::fs::read(ours.join(name)).unwrap() != std::fs::read(theirs.join(name)).unwrap()
+        })
+        .map(|(name, path)| format!("{name} {}", path.display()))
+        .collect();
+    assert!(
+        different.is_empty(),
+        "{} of {} files differ from gofmt: {:#?}",
+        different.len(),
+        names.len(),
+        different.iter().take(20).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn fmt_matches_gofmt_on_the_go_tree() {
+    check_go_tree("", &[]);
+}
+
+#[test]
+fn fmt_matches_gofmt_simplify_on_the_go_tree() {
+    check_go_tree("[fmt.go]\nsimplify = true\n", &["-s"]);
+}
+
 #[test]
 fn fmt_reports_syntax_errors() {
-    if official("RASP_PARITY_GOFMT", "gofmt").is_none() {
-        return;
-    }
-    let (_dir, root) = project(&[("broken.go", "package main\nfunc {\n")]);
-    let output = rasp(&root, &["fmt", "--check", "broken.go"], None);
+    let source = "package main\nfunc {\n";
+    let (_dir, root) = project(&[("broken.go", source)]);
+    let output = rasp(&root, &["fmt", "broken.go"], None);
     assert!(!output.status.success(), "syntax errors fail");
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(
+        printed.contains("broken.go:2:6: expected 'IDENT', found '{'"),
+        "{printed}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("broken.go")).unwrap(),
+        source,
+        "a file with a syntax error is left as it was"
+    );
 }
 
 type Key = (String, u64, u64, String);

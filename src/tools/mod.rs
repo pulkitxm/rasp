@@ -758,10 +758,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&docker::HADOLINT],
     },
     Ecosystem {
-        name: "go",
-        tools: &[&golang::GOFMT],
-    },
-    Ecosystem {
         name: "swift",
         tools: &[&swift::SWIFTLINT],
     },
@@ -822,7 +818,10 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
 }
 
 const TOOLCHAINS: &[(&str, &str)] = &[
-    ("go", "go vet and go mod tidy from your Go toolchain"),
+    (
+        "go",
+        "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",
+    ),
     ("swift", "swift-format from your Swift toolchain"),
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),

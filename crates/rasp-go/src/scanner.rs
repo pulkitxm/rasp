@@ -6,6 +6,8 @@ use crate::unicode::{is_digit, is_letter};
 
 const BOM: char = '\u{FEFF}';
 
+const MAX_DIRECTIVE_NUMBER: u64 = 1 << 30;
+
 #[derive(Debug)]
 pub(crate) struct ScanError {
     pub(crate) offset: usize,
@@ -107,6 +109,46 @@ fn strip_carriage_returns(text: &str, block_comment: bool) -> Cow<'_, str> {
         }
     }
     Cow::Owned(out)
+}
+
+fn trailing_number(text: &str) -> Option<(usize, Option<u64>)> {
+    let start = text.rfind(':')? + 1;
+    let digits = &text[start..];
+    let number = digits
+        .bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| digits.parse().ok())
+        .flatten();
+    Some((start, number))
+}
+
+fn check_line_directive(start: usize, text: &str) -> Scan<()> {
+    let Some(directive) = text[2..].strip_prefix("line ") else {
+        return Ok(());
+    };
+    let start = start + 2 + "line ".len();
+    let valid = |number: u64| (1..=MAX_DIRECTIVE_NUMBER).contains(&number);
+    let invalid = |kind, at: usize, text: &str| {
+        error(
+            start + at,
+            format!("invalid {kind} number: {}", &text[at..]),
+        )
+    };
+    let Some((last, number)) = trailing_number(directive) else {
+        return Ok(());
+    };
+    let Some(number) = number else {
+        return invalid("line", last, directive);
+    };
+    match trailing_number(&directive[..last - 1]) {
+        Some((_, Some(_))) if !valid(number) => invalid("column", last, directive),
+        Some((line, Some(number))) if !valid(number) => {
+            invalid("line", line, &directive[..last - 1])
+        }
+        Some((_, Some(_))) => Ok(()),
+        _ if !valid(number) => invalid("line", last, directive),
+        _ => Ok(()),
+    }
 }
 
 impl<'s> Scanner<'s> {
@@ -352,6 +394,9 @@ impl<'s> Scanner<'s> {
             self.offset += 1 + length;
             let text = &self.src[start..self.offset];
             let text = text.strip_suffix('\r').unwrap_or(text);
+            if start == 0 || self.bytes[start - 1] == b'\n' {
+                check_line_directive(start, text)?;
+            }
             return Ok(strip_carriage_returns(text, false));
         }
         let Some(length) = memchr::memmem::find(rest, b"*/") else {
@@ -365,6 +410,7 @@ impl<'s> Scanner<'s> {
             }
             _ => self.insert_semicolon = semicolon_before,
         }
+        check_line_directive(start, &text[..text.len() - 2])?;
         Ok(strip_carriage_returns(text, true))
     }
 
