@@ -62,6 +62,11 @@ pub trait SourceTextExt {
     /// When that comment ends before `span.start`, its leading trivia is included in the count.
     fn get_lines_before(&self, span: Span, first_unprinted_comment: Option<Span>) -> usize;
 
+    /// Line breaks directly before a comment at `position`: `0`, `1`, or `2` when the line above is empty.
+    ///
+    /// Matches Prettier's `hasNewline` and `isPreviousLineEmpty`.
+    fn lines_before_comment(&self, position: u32) -> usize;
+
     /// Is the line after the one that ends at `end` empty? Separators, block comments and one line comment are skipped.
     ///
     /// Matches Prettier's `isNextLineEmptyAfterIndex`.
@@ -190,6 +195,17 @@ impl SourceTextExt for SourceText<'_> {
         }
 
         0
+    }
+
+    fn lines_before_comment(&self, position: u32) -> usize {
+        let text: &str = self;
+        let before = text[..position as usize].trim_end_matches([' ', '\t']);
+        let Some(line_above) =
+            before.strip_suffix("\r\n").or_else(|| before.strip_suffix(is_line_terminator))
+        else {
+            return 0;
+        };
+        1 + usize::from(line_above.trim_end_matches([' ', '\t']).ends_with(is_line_terminator))
     }
 
     fn is_next_line_empty(&self, end: u32) -> bool {
