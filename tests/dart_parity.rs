@@ -343,6 +343,8 @@ fn fmt_leaves_broken_dart_alone() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
 }
 
+const STUB: &str = "Future<void>  wait() async {\n  List<String> aLongVariableName =\n      await anotherLongObjectName.aLongMethodNameHere();\n}\n";
+
 const OLD: &[(&str, &str)] = &[
     (
         "pubspec.yaml",
@@ -356,6 +358,8 @@ const OLD: &[(&str, &str)] = &[
         "lib/model.dart",
         "class Model {\n  const Model({required final String name, this.other})  : _name = name;\n  final String _name;\n  final int? other;\n}\n",
     ),
+    ("lib/stub/pubspec.yaml", "name: stub\n"),
+    ("lib/stub/demo.dart", STUB),
 ];
 
 #[test]
@@ -366,7 +370,7 @@ fn fmt_uses_the_language_version_of_the_pubspec_before_pub_get() {
     let project = |resolved: bool| {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        std::fs::create_dir_all(root.join("lib")).unwrap();
+        std::fs::create_dir_all(root.join("lib/stub")).unwrap();
         for (rel, text) in OLD {
             std::fs::write(root.join(rel), text).unwrap();
         }
@@ -389,7 +393,7 @@ fn fmt_uses_the_language_version_of_the_pubspec_before_pub_get() {
         String::from_utf8_lossy(&output.stderr)
     );
     let (_resolved_dir, resolved) = project(true);
-    for (rel, original) in OLD.iter().filter(|(rel, _)| rel.starts_with("lib/")) {
+    for (rel, original) in OLD.iter().filter(|(rel, _)| !rel.ends_with("yaml")) {
         let got = std::fs::read_to_string(fresh.join(rel)).unwrap();
         assert_ne!(got, *original, "{rel} was reformatted");
         assert_eq!(
@@ -666,10 +670,6 @@ fn syntax_rules_check_files_outside_a_package() {
 
 const NESTED: &[(&str, &str)] = &[
     ("pubspec.yaml", "name: demo\nenvironment:\n  sdk: ^3.10.0\n"),
-    (
-        "analysis_options.yaml",
-        "analyzer:\n  exclude:\n    - plugins/**\n",
-    ),
     ("lib/main.dart", "void main() {\n  int count = 1;\n}\n"),
     (
         "example/pubspec.yaml",
@@ -744,5 +744,115 @@ fn lint_checks_files_outside_a_package() {
             ],
         ),
         ["app/lib/main.dart", "tips/map + set/main.dart"]
+    );
+}
+
+const EXCLUDED: &[(&str, &str)] = &[
+    ("pubspec.yaml", "name: app\nenvironment:\n  sdk: ^3.10.0\n"),
+    (
+        "analysis_options.yaml",
+        "analyzer:\n  exclude:\n    - vendored/**\n    - \"**/*.g.dart\"\nlinter:\n  rules:\n    - unnecessary_new\n",
+    ),
+    ("lib/main.dart", "Object made() => new Object();\n"),
+    ("lib/model.g.dart", "Object made() => new Object();\n"),
+    (
+        "vendored/camera/pubspec.yaml",
+        "name: camera\nenvironment:\n  sdk: ^3.10.0\n",
+    ),
+    (
+        "vendored/camera/analysis_options.yaml",
+        "linter:\n  rules:\n    - unnecessary_new\n",
+    ),
+    (
+        "vendored/camera/lib/main.dart",
+        "Object made() => new Object();\n",
+    ),
+    (
+        "example/pubspec.yaml",
+        "name: example\nenvironment:\n  sdk: ^3.10.0\n",
+    ),
+    (
+        "example/analysis_options.yaml",
+        "linter:\n  rules:\n    - unnecessary_new\n",
+    ),
+    ("example/lib/main.dart", "Object made() => new Object();\n"),
+    (
+        "example/lib/model.g.dart",
+        "Object made() => new Object();\n",
+    ),
+];
+
+#[test]
+fn an_outer_exclude_applies_to_nested_packages() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in EXCLUDED {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let want = analyze_findings(&dart, &root);
+    assert!(
+        want.iter()
+            .map(|key| key.0.as_str())
+            .eq(["example/lib/main.dart", "lib/main.dart"]),
+        "{want:?}"
+    );
+    assert_eq!(rasp_findings(&root, Some(&dart)), want);
+    assert_eq!(rasp_findings(&root, None), want);
+    drop(rasp(&root, Some(&dart), &["lint", "--fix", "."]));
+    for (rel, text) in EXCLUDED {
+        let changed = std::fs::read_to_string(root.join(rel)).unwrap() != *text;
+        assert_eq!(changed, want.iter().any(|key| key.0 == *rel), "{rel}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn packages_that_share_analyzer_plugins_are_analyzed_together() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let shared = root.join("shared");
+    for (rel, text) in [
+        (
+            "shared/analysis_options.yaml",
+            "plugins:\n  house_lints:\n    path: house_lints\n",
+        ),
+        ("shared/one/pubspec.yaml", "name: one\n"),
+        ("shared/one/lib/one.dart", "void one() {}\n"),
+        ("shared/two/pubspec.yaml", "name: two\n"),
+        ("shared/two/lib/two.dart", "void two() {}\n"),
+        ("alone/pubspec.yaml", "name: alone\n"),
+        ("alone/lib/alone.dart", "void alone() {}\n"),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let tools = tempfile::tempdir().unwrap();
+    let dart = tools.path().join("dart");
+    let log = tools.path().join("log");
+    std::fs::write(
+        &dart,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
+    drop(rasp(&root, Some(&dart), &["lint", "--no-cache", "."]));
+    let runs = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        runs.lines()
+            .filter(|line| line.starts_with("analyze"))
+            .collect::<Vec<_>>(),
+        [format!(
+            "analyze --format=machine {} {}",
+            root.join("alone").display(),
+            shared.display()
+        )]
     );
 }

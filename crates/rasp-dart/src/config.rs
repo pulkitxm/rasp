@@ -235,15 +235,27 @@ fn parse_version(text: &str) -> Option<Version> {
 }
 
 fn pubspec_version(directory: &Path) -> Result<Option<Version>, String> {
-    Ok(
-        nearest(directory, "pubspec.yaml")?.and_then(|(_, content)| {
-            let pubspec: Value = serde_yaml_ng::from_slice(&content).ok()?;
-            lower_bound(pubspec.get("environment")?.get("sdk")?.as_str()?)
-        }),
-    )
+    for directory in directory.ancestors() {
+        let content = read(&directory.join("pubspec.yaml"))?;
+        let version = content.as_deref().and_then(sdk_version);
+        if version.is_some() {
+            return Ok(version);
+        }
+    }
+    Ok(None)
+}
+
+fn sdk_version(pubspec: &[u8]) -> Option<Version> {
+    let pubspec: Value = serde_yaml_ng::from_slice(pubspec).ok()?;
+    lower_bound(pubspec.get("environment")?.get("sdk")?.as_str()?)
 }
 
 fn lower_bound(constraint: &str) -> Option<Version> {
+    let constraint = ['<', '>', '=', '^']
+        .iter()
+        .fold(constraint.to_owned(), |text, sign| {
+            text.replace(&format!("{sign} "), &sign.to_string())
+        });
     let version = constraint.split_whitespace().find_map(|part| {
         part.strip_prefix(">=")
             .or_else(|| part.strip_prefix(['^', '>']))
@@ -450,6 +462,8 @@ mod tests {
             ("^3.5.0", Some((3, 5))),
             (">=2.12.0 <4.0.0", Some((2, 12))),
             ("<4.0.0 >=2.17.6", Some((2, 17))),
+            (">= 3.0.0", Some((3, 0))),
+            ("< 4.0.0 >= 2.17.6", Some((2, 17))),
             (">=3.0.0-0 <4.0.0", Some((3, 0))),
             (">3.1.0", Some((3, 1))),
             ("3.2.1", Some((3, 2))),
