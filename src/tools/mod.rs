@@ -10,6 +10,7 @@ mod lint_cache;
 pub(crate) mod managed;
 mod mirror;
 pub(crate) mod php;
+pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
@@ -230,6 +231,32 @@ pub(crate) fn format(
     }
 }
 
+fn format_chosen(
+    files: &[(&Path, &str)],
+    chosen: impl Fn(&Path) -> bool,
+    format: impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
+) -> Result<Vec<Result<String>>> {
+    let (places, sources): (Vec<usize>, Vec<(&Path, &str)>) = files
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, (path, _))| chosen(path))
+        .unzip();
+    let mut results: Vec<Result<String>> = files
+        .iter()
+        .map(|(_, text)| Ok((*text).to_owned()))
+        .collect();
+    if sources.is_empty() {
+        return Ok(results);
+    }
+    for (place, result) in places.into_iter().zip(format(&sources)?) {
+        if let Some(slot) = results.get_mut(place) {
+            *slot = result;
+        }
+    }
+    Ok(results)
+}
+
 pub(crate) const BATCHED: [Formatter; 1] = [Formatter::Ktlint];
 
 pub(crate) fn format_all(
@@ -377,7 +404,10 @@ fn collect(
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rust::take_notes().into_iter().chain(swift::take_notes())
+    rust::take_notes()
+        .into_iter()
+        .chain(swift::take_notes())
+        .chain(project_formatter::take_notes())
 }
 
 fn reason(output: &Output) -> String {

@@ -144,6 +144,67 @@ fn matches_google_java_format_with_every_switch() {
 }
 
 #[test]
+fn follows_the_google_java_format_style_of_the_build() {
+    let Some(program) = official() else { return };
+    let source = "package demo;\npublic class App{void go( ){int x=1;}}\n";
+    let palantir = "spotless { java { palantirJavaFormat() } }\n";
+    let files = [
+        (
+            "gradle/build.gradle",
+            "spotless {\n  java {\n    googleJavaFormat('1.22.0')\n      .aosp()\n  }\n}\n",
+            true,
+        ),
+        (
+            "maven/pom.xml",
+            "<project><artifactId>spotless-maven-plugin</artifactId><googleJavaFormat>\n<version>1.7</version>\n<style>AOSP</style>\n</googleJavaFormat></project>\n",
+            true,
+        ),
+        (
+            "custom/build.gradle.kts",
+            "spotless {\n  java {\n    custom(\"google-java-format\") { Formatter(JavaFormatterOptions.builder().style(JavaFormatterOptions.Style.AOSP).build()) }\n  }\n}\n",
+            true,
+        ),
+        (
+            "google/build.gradle",
+            "spotless {\n  java {\n    googleJavaFormat()\n  }\n}\n",
+            false,
+        ),
+        (
+            "mentions/build.gradle",
+            "apply plugin: 'eclipse'\neclipse {\n  project { name = 'demo' }\n}\n// spotless { java { palantirJavaFormat() } }\ndependencies {\n  implementation(libs.palantirJavaFormat)\n  checkstyle 'io.spring.javaformat:spring-javaformat-checkstyle:0.0.47'\n}\n",
+            false,
+        ),
+        ("set/build.gradle", palantir, false),
+    ];
+    let (_dir, root) = project(&[], "");
+    std::fs::create_dir(root.join("plain")).unwrap();
+    std::fs::write(root.join("plain/App.java"), source).unwrap();
+    for (build, text, _) in files {
+        let build = root.join(build);
+        std::fs::create_dir_all(build.parent().unwrap()).unwrap();
+        std::fs::write(&build, text).unwrap();
+        std::fs::write(build.with_file_name("App.java"), source).unwrap();
+    }
+    std::fs::write(
+        root.join("set/rasp.toml"),
+        "[fmt.java]\nstyle = \"google\"\n",
+    )
+    .unwrap();
+    let output = rasp(&root, &["fmt", "."]);
+    let set = rasp(&root.join("set"), &["fmt", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && set.status.success(), "{stderr}");
+    for (build, _, aosp) in files.iter().copied().chain([("plain/pom.xml", "", false)]) {
+        let flags: &[&str] = if aosp { &["--aosp"] } else { &[] };
+        assert_eq!(
+            std::fs::read_to_string(root.join(build).with_file_name("App.java")).unwrap(),
+            once(&program, flags, source),
+            "{build}\n{stderr}"
+        );
+    }
+}
+
+#[test]
 fn a_broken_file_is_left_as_it_is() {
     let broken = "package demo;\nclass Broken {\n  int x = ;\n}\n";
     let files = [
