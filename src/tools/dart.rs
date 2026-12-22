@@ -132,6 +132,24 @@ fn package(file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
+    if !available() {
+        return Ok(0);
+    }
+    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
+    let wanted: BTreeSet<&PathBuf> = files.iter().collect();
+    let limits = crate::child::Limits::per_file(files.len());
+    let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
+    for package in packages {
+        fix_package(&package, &wanted, limits)?;
+    }
+    Ok(files
+        .iter()
+        .zip(before)
+        .filter(|(file, old)| std::fs::read(file).ok() != *old)
+        .count())
+}
+
 fn fixed(args: &[&str], package: &Path, limits: crate::child::Limits) -> Result<String> {
     let output = run(args, None, package, limits)?;
     if !output.status.success() {
@@ -265,24 +283,6 @@ fn fix_package(
     }
     kept?;
     applied.map(drop)
-}
-
-pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
-    if !available() {
-        return Ok(0);
-    }
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    let wanted: BTreeSet<&PathBuf> = files.iter().collect();
-    let limits = crate::child::Limits::per_file(files.len());
-    let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
-    for package in packages {
-        fix_package(&package, &wanted, limits)?;
-    }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
 }
 
 fn fields(line: &str) -> Vec<String> {
