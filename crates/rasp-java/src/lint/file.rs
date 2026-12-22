@@ -112,6 +112,21 @@ impl<'s> File<'s> {
         self.source[start..at as usize].trim().is_empty()
     }
 
+    pub fn offset_of(&self, text: &str) -> Option<u32> {
+        let at = text
+            .as_ptr()
+            .addr()
+            .checked_sub(self.source.as_ptr().addr())?;
+        let at = (at < self.source.len()).then_some(at)?;
+        u32::try_from(at).ok()
+    }
+
+    pub fn blank_lines(&self, end: u32, start: u32) -> usize {
+        (self.line_index(end.saturating_sub(1)) + 1..self.line_index(start))
+            .filter(|index| self.line_text(*index).trim().is_empty())
+            .count()
+    }
+
     pub fn token_index(&self, at: u32) -> usize {
         self.lexed.tokens.partition_point(|token| token.start < at)
     }
