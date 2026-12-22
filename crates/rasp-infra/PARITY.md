@@ -2,12 +2,12 @@
 
 Last update: 2026-12-22
 
-| Part                 | Official tool        | Files compared | Identical                             | Different                                  | Both reject    |
-| -------------------- | -------------------- | -------------- | ------------------------------------- | ------------------------------------------ | -------------- |
-| Terraform formatting | terraform fmt 1.17.3 | 16355          | 14585                                 | 1262, all proven bugs of the official tool | 508            |
-| Protobuf formatting  | buf format 1.76.0    | 13139          | 13129                                 | 8, all proven bugs of the official tool    | 2              |
-| Protobuf lint        | buf lint 1.76.0      | 20016          | see [Protobuf lint](#protobuf-lint)   | 171, most of them CEL, with a notice       | 0              |
-| Terraform lint       | tflint 0.66.0        | 19132          | see [Terraform lint](#terraform-lint) | 1, with a cause                            | 15 directories |
+| Part                 | Official tool        | Files compared | Identical                             | Different                                                   | Both reject    |
+| -------------------- | -------------------- | -------------- | ------------------------------------- | ----------------------------------------------------------- | -------------- |
+| Terraform formatting | terraform fmt 1.17.3 | 16355          | 14585                                 | 1262, all proven bugs of the official tool                  | 508            |
+| Protobuf formatting  | buf format 1.76.0    | 13139          | 13129                                 | 8, all proven bugs of the official tool                     | 2              |
+| Protobuf lint        | buf lint 1.76.0      | 20016          | see [Protobuf lint](#protobuf-lint)   | 0 findings; 3 configuration errors that buf words at random | 0              |
+| Terraform lint       | tflint 0.66.0        | 19132          | see [Terraform lint](#terraform-lint) | 1, with a cause                                             | 15 directories |
 
 Both formatters are wired into `rasp fmt`, and the Terraform lint into `rasp lint`. rasp no longer downloads Terraform and tflint. It downloads buf only for `buf lint`. `tests/terraform_parity.rs`, `tests/proto_parity.rs` and `tests/tflint_parity.rs` compare the results with the official binaries.
 
@@ -101,30 +101,45 @@ The module `buf` gives the findings of `buf lint --error-format=json`: path, fir
 | Input                                                                                            | Modules | Files | Identical modules | Identical findings | Different |
 | ------------------------------------------------------------------------------------------------ | ------- | ----- | ----------------- | ------------------ | --------- |
 | googleapis/googleapis, every package with the default rules                                      | 231     | 9336  | 231               | 88337              | 0         |
-| 56 other public repositories                                                                     | 694     | 4514  | 688               | 50211              | 111       |
-| Repositories with their own configuration, the lint test data of buf, and changed configurations | 979     | 6166  | 970               | 20901              | 60        |
+| 56 other public repositories                                                                     | 694     | 4514  | 694               | 50322              | 0         |
+| Repositories with their own configuration, the lint test data of buf, and changed configurations | 979     | 6166  | 976               | 20954              | 3         |
 | 252 small own cases for the compile checks                                                       | 252     | 252   | 252               | 1114               | 0         |
-| Real files with random changes of tokens                                                         | 2200    | 2200  | 2164              | 19892              | 39        |
+| Real files with random changes of tokens                                                         | 2200    | 2200  | 2195              | 19923              | 15        |
 | Random protovalidate rules                                                                       | 700     | 1400  | 700               | 26630              | 0         |
+| Random CEL expressions in rules, checked for syntax and types                                    | 600     | 1800  | 599               | 207997             | 1         |
+| Random rules with example values                                                                 | 346     | 420   | 346               | 37346              | 0         |
+| Random own CEL rules with example values, many with an error at run time                         | 95      | 143   | 78                | 691                | 17        |
+| Random `lint` and `breaking` settings for one or two modules, with wrong names and paths         | 2000    | 1166  | 2000              | 3690               | 0         |
 
 - The repositories are the ones listed below under "Protocol Buffers", with cncf/xds at `4d933fe32d2f` and cel.dev/expr `v0.27.0`. A changed configuration is a real module with a random `buf.yaml` of version v1beta1, v1 or v2: rules, categories, `except`, `ignore`, `ignore_only`, suffixes, `rpc_allow_*` and comment ignores.
 - The expected findings have 46 rules and `COMPILE`. Every rule of buf 1.76.0 that can report something occurs in them.
-- For 136 modules of the third row buf stops with an error. rasp stops with an error too, except in the 4 cases below.
+- For 136 modules of the third row and 1257 of the last row buf stops with an error. rasp stops with the same error, except in the 3 cases below, and except for the text of an unknown key.
+- 424 of the findings in the second row are from `PROTOVALIDATE`, 24 of them for example values. All of them are in the test data of buf and protovalidate: the other public repositories have 0, and the 34 files of them that import protovalidate are identical.
+- 54000 random CEL expressions were also evaluated with cel-go: 53463 give the same value, the same error or the same compile error.
 - Speed on the 231 modules of googleapis, one after the other on a busy machine: 9.9 s of processor time for rasp-infra, which includes reading the expected findings, and 135 s for `buf lint`, which includes 231 starts of the program.
 
 ### Differences
 
-| Cause                                                                                                                                                                             | Findings or modules | Kind                        |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------------------------- |
-| `PROTOVALIDATE` with a CEL expression that does not compile, or an example value that breaks its rule: rasp has no CEL, and says so in a notice                                   | 164 findings        | not covered                 |
-| An unknown rule in `breaking`: buf stops, rasp does not read this section                                                                                                         | 4 modules           | not covered                 |
-| More than one unknown rule in `ignore_only`: buf names one of them at random                                                                                                      | 3 modules           | buf changes from run to run |
-| Files with a syntax error from random changes: an error has another text (`definition` for `message field`, a name with a stray token inside), or is found by only one of the two | 36 files            | different text              |
+| Cause                                                                                                                                                  | Count            | Example                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- | -------------------------------------------------------------------------------------------------- |
+| More than one unknown rule in `ignore_only`: buf names one of them at random                                                                           | 3 modules        | `"IMPORT_USED"` or `"FIELD_NOT_REQUIRED" is not a known rule or category ID`                       |
+| Damaged syntax from random changes: another text, or an error found by only one of the two                                                             | 5 of 2200 files  | `extend google.protobuf. {`: buf names an empty message type, rasp the package                     |
+| A global name with a leading dot as the variable of a CEL macro                                                                                        | 1 of 600 modules | `[1, 2].filter(.this, true)`: buf reports the type `list(t.All)`, rasp `list(int)`                 |
+| Own CEL rules that need something from the list below: 9 with a list as the result, 4 with `getField`, 3 with a time zone, 1 with `bytes` as a map key | 17 of 95 modules | `[1, 2]` as a rule: buf stops with `resolved to an unexpected type []ref.Val`, rasp gives a notice |
+
+Only the first occurs outside random input, and only in the changed configurations.
+
+Two bugs of buf 1.76.0 are not copied:
+
+- It crashes with `assigning invalid type int32` for an example value of an enum or a wrapper type inside `repeated.items` or `map.values`. rasp checks the value.
+- It prints an example value of a message type as Go memory, such as `&{{} [] [] 0xc000012345}`, with an address that changes from run to run. rasp prints the fields, such as `seconds:4 nanos:5`. The comparison ignores this part of the message.
 
 ### What is covered
 
 - `buf.yaml` of version v1beta1, v1 and v2, `buf.work.yaml`, the default without a file, `modules` with `includes` and `excludes`, lint settings for each module, and imports between the modules of a workspace.
 - Every rule and category of each version, and comment ignores.
+- `PROTOVALIDATE`: the values of the rules, CEL expressions with syntax, types and constant values, and the example values, which are checked by evaluating the standard, predefined and own rules. Regular expressions have the syntax and the linear time of RE2.
+- The names of rules and categories in `lint` and `breaking` of all modules.
 - `COMPILE`: syntax errors, missing imports, import cycles, names, numbers and ranges, options and their values, features and editions, extensions, JSON names, visibility. When a module does not compile, only these findings are given, as in buf.
 - The files of Protocol Buffers that buf embeds. No process is started and nothing is downloaded.
 
@@ -134,17 +149,22 @@ Each of these gives a notice, not a finding:
 
 - Modules of the Buf registry in `deps` are not downloaded. What comes from them is unknown, and nothing is reported from an unknown: no missing import, no unknown name, no unused import.
 - `plugins` and `policies` in `buf.yaml` are not run.
-- CEL expressions and example values of protovalidate rules. The notice is given only for a file that has them.
+- Some example values, when the rule needs one of these. The notice is given only for a file with such a rule, and no file of the public repositories has one:
+  - a named time zone, such as `this.getHours("America/New_York")`: rasp has no time zone data. about 215 of the 54000 random expressions;
+  - `getField` on something that is not a message or a map, such as `getField(1, "a")`: about 230;
+  - a list, map or message as the result, or in the text of an error, such as `[1, "a"].join()`: about 40.
+- Files with imports that are not there: their `PROTOVALIDATE` rules are not checked.
 
 These have no notice:
 
-- `breaking` is not read.
+- `breaking` is read only to check its names and paths. `buf breaking` itself is not part of this.
+- About 12 of the 54000 random expressions give a value where cel-go gives an error, such as a map with a key of type `bytes`.
 - `json_name` of enum values with `pb.enumvalue.json`, exports of files with `STRICT` visibility, the values in `feature_support`, and string values that are not UTF-8.
 - Inputs that make protocompile report an internal error.
 
 ### Choices
 
-- The text of an error in the YAML syntax of a configuration is our own.
+- The text of an error in the YAML syntax of a configuration is our own, also for an unknown key: `lint: field foo not found` without the line. When `except` removes every rule, buf reports a bug in itself, and rasp says that no rules are left.
 - With an import cycle buf reports the cycle from a file that changes from run to run. rasp always starts at the first path.
 - The code is a port of buf and protocompile, which are under the Apache License 2.0. Where a rule of `PROTOVALIDATE` checks a pattern, the texts are those of the Go package `regexp/syntax`.
 - Size added to the binary: 1.2 MB on top of the formatter, without `regex` and `serde_yaml_ng`, which rasp already has.
