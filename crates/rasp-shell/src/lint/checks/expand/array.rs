@@ -6,19 +6,23 @@ use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
+use std::collections::HashMap;
+use std::ops::Range;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
+    let mut held = Held::new();
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Command(Command::Call(call)) => evaluated(lint, id, &call.args),
             Node::Part(WordPart::Param(param)) => match context(tree, lint.shell, id) {
                 Context::Quoted => {}
-                Context::Element => element(lint, id, param),
+                Context::Element => element(lint, id, param, &mut held),
                 _ => argument(lint, id, param),
             },
             Node::Part(WordPart::Cmd(_))
-                if context(tree, lint.shell, id) == Context::Element && splits(tree, id) =>
+                if context(tree, lint.shell, id) == Context::Element
+                    && splits(tree, id, &mut held) =>
             {
                 lint.at(
                     2207,
@@ -72,7 +76,7 @@ fn evaluated(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
             .children(word_id)
             .zip(&word.parts)
             .enumerate()
-            .filter(|(at, _)| !in_braces(&braces, *at))
+            .filter(|(at, _)| !braces.hold(*at))
             .map(|(_, part)| part);
         for (part_id, part) in parts {
             match part {
@@ -132,12 +136,12 @@ fn alone(tree: &Tree<'_>, id: Id) -> bool {
         .is_some_and(|id| matches!(tree.node(id), Node::Word(word) if word.parts.len() == 1))
 }
 
-fn element(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
+fn element(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp, held: &mut Held) {
     let numeric = param_name(param).is_some_and(|name| NUMERIC.contains(&name));
     if param.prefix != ParamPrefix::Length
         && !numeric
         && !alternative(param)
-        && splits(lint.tree, id)
+        && splits(lint.tree, id, held)
     {
         lint.at(
             2206,
@@ -148,13 +152,23 @@ fn element(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
     }
 }
 
-fn splits(tree: &Tree<'_>, id: Id) -> bool {
+type Held = HashMap<Id, Vec<Range<Id>>>;
+
+fn splits(tree: &Tree<'_>, id: Id, held: &mut Held) -> bool {
     let mut word = None;
     for around in tree.ancestors(id) {
         match tree.node(around) {
             Node::Word(found) => word = Some((around, found)),
             Node::Elem(elem) => {
-                return elem.index.is_none() && !word.is_some_and(|word| braced(tree, id, word));
+                let Some((word_id, word)) = word else {
+                    return elem.index.is_none();
+                };
+                let held = held
+                    .entry(word_id)
+                    .or_insert_with(|| braced(tree, word_id, word));
+                let at = held.partition_point(|parts| parts.end <= id);
+                return elem.index.is_none()
+                    && !held.get(at).is_some_and(|parts| parts.contains(&id));
             }
             _ => {}
         }
@@ -162,21 +176,43 @@ fn splits(tree: &Tree<'_>, id: Id) -> bool {
     true
 }
 
-fn braced(tree: &Tree<'_>, id: Id, (word_id, word): (Id, &Word)) -> bool {
-    let at = tree
-        .children(word_id)
-        .position(|part| (part..tree.after(part)).contains(&id));
-    at.is_some_and(|at| in_braces(&brace_parts(word), at))
+fn braced(tree: &Tree<'_>, word_id: Id, word: &Word) -> Vec<Range<Id>> {
+    let braces = brace_parts(word);
+    if braces.is_empty() {
+        return Vec::new();
+    }
+    tree.children(word_id)
+        .enumerate()
+        .filter(|(at, _)| braces.hold(*at))
+        .map(|(_, part)| part..tree.after(part))
+        .collect()
 }
 
-pub(super) fn in_braces(braces: &[(usize, usize)], at: usize) -> bool {
-    braces.iter().any(|(from, to)| (*from..=*to).contains(&at))
+#[derive(Default)]
+pub(super) struct Braces {
+    held: Vec<bool>,
+    edges: Vec<bool>,
 }
 
-pub(super) fn brace_parts(word: &Word) -> Vec<(usize, usize)> {
+impl Braces {
+    pub(super) const fn is_empty(&self) -> bool {
+        self.held.is_empty()
+    }
+
+    pub(super) fn hold(&self, at: usize) -> bool {
+        self.held.get(at).copied().unwrap_or_default()
+    }
+
+    pub(super) fn end_at(&self, at: usize) -> bool {
+        self.edges.get(at).copied().unwrap_or_default()
+    }
+}
+
+pub(super) fn brace_parts(word: &Word) -> Braces {
     let mut open: Vec<(usize, usize)> = Vec::new();
     let mut separators = 0;
-    let mut found = Vec::new();
+    let mut outer: Vec<(usize, usize)> = Vec::new();
+    let mut edges = Vec::new();
     for (at, part) in word.parts.iter().enumerate() {
         let WordPart::Lit(lit) = part else {
             continue;
@@ -195,7 +231,9 @@ pub(super) fn brace_parts(word: &Word) -> Vec<(usize, usize)> {
                     if let Some((from, before)) = open.pop()
                         && separators > before
                     {
-                        found.push((from, at));
+                        while outer.pop_if(|(start, _)| *start >= from).is_some() {}
+                        outer.push((from, at));
+                        edges.extend([from, at]);
                     }
                 }
                 _ => {}
@@ -203,5 +241,26 @@ pub(super) fn brace_parts(word: &Word) -> Vec<(usize, usize)> {
             last = c;
         }
     }
-    found
+    marked(word.parts.len(), &outer, &edges)
+}
+
+fn marked(count: usize, outer: &[(usize, usize)], edges: &[usize]) -> Braces {
+    if outer.is_empty() {
+        return Braces::default();
+    }
+    let mut braces = Braces {
+        held: vec![false; count],
+        edges: vec![false; count],
+    };
+    for (from, to) in outer {
+        if let Some(held) = braces.held.get_mut(*from..=*to) {
+            held.fill(true);
+        }
+    }
+    for at in edges {
+        if let Some(edge) = braces.edges.get_mut(*at) {
+            *edge = true;
+        }
+    }
+    braces
 }

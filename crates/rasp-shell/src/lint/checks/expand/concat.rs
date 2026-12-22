@@ -1,7 +1,7 @@
 use super::super::super::context::{Context, context};
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
-use super::array::{brace_parts, every_element, in_braces};
+use super::array::{Braces, brace_parts, every_element};
 use super::bracket::{Operand, operands};
 use super::{Lint, Severity};
 use crate::ast::{Command, SubstForm, TestExpr, Word, WordPart};
@@ -90,6 +90,7 @@ fn between(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
     if word.parts.iter().filter_map(double).nth(1).is_none() {
         return;
     }
+    let braces = brace_parts(word);
     for three in pieces(tree, id, word).windows(3) {
         let [before, middle, after] = three else {
             continue;
@@ -106,7 +107,7 @@ fn between(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
                 unquoted(lint, id);
                 continue;
             }
-            Some((at, _, WordPart::Lit(lit))) if !separates(word, at, &lit.value) => {
+            Some((at, _, WordPart::Lit(lit))) if !separates(&braces, at, &lit.value) => {
                 lit.value.as_str()
             }
             None => "",
@@ -125,10 +126,8 @@ fn between(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
     }
 }
 
-fn separates(word: &Word, at: usize, text: &str) -> bool {
-    brace_parts(word).into_iter().any(|(from, to)| {
-        (from..=to).contains(&at) && (at == from || at == to || text.contains(','))
-    })
+fn separates(braces: &Braces, at: usize, text: &str) -> bool {
+    braces.hold(at) && (braces.end_at(at) || text.contains(','))
 }
 
 fn unquoted(lint: &mut Lint<'_, '_>, id: Id) {
@@ -190,7 +189,7 @@ fn joined(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
         .children(id)
         .zip(&word.parts)
         .enumerate()
-        .filter(|(at, _)| !in_braces(&braces, *at))
+        .filter(|(at, _)| !braces.hold(*at))
         .flat_map(|(_, (part_id, part))| {
             let inner = double(part).map(|parts| tree.children(part_id).zip(parts));
             std::iter::once((part_id, part)).chain(inner.into_iter().flatten())
