@@ -84,7 +84,7 @@ fn every_name_rubocop_reads_is_formatted_and_linted() {
         "fastlane/Fastfile",
         "lib/tasks/a.thor",
     ];
-    let others = ["demo.spec", "db.schema"];
+    let others = ["demo.spec", "db.schema", "lib/l10n/app_en.arb"];
     let source = "x  =  1\nputs x\n";
     let files: Vec<_> = names
         .iter()

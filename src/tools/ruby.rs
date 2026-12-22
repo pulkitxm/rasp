@@ -10,7 +10,6 @@ use super::tool_key::Key;
 use crate::diagnostic::Severity;
 
 const EXTENSIONS: &[&str] = &[
-    "arb",
     "axlsx",
     "builder",
     "gemfile",
