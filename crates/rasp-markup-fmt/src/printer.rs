@@ -678,6 +678,17 @@ impl<'s> DocGen<'s> for Element<'s> {
             }
         }
 
+        if ctx.language == Language::Svelte && self.is_pug_template() && !self.children.is_empty() {
+            let code = self
+                .children
+                .iter()
+                .map(|child| child.raw)
+                .collect::<String>();
+            docs.push(format_preformatted_body(&code));
+            docs.push(Doc::text("</template>"));
+            return Doc::list(docs);
+        }
+
         let has_two_more_non_text_children =
             has_two_more_non_text_children(&self.children, ctx.language);
 
@@ -965,6 +976,21 @@ impl<'s> DocGen<'s> for Element<'s> {
         docs.push(Doc::text(format!("</{formatted_tag_name}>")));
 
         Doc::list(docs).group()
+    }
+}
+
+impl Element<'_> {
+    fn is_pug_template(&self) -> bool {
+        let value = |name| {
+            self.attrs.iter().find_map(|attr| match attr {
+                Attribute::Native(attr) if attr.name == name => attr.value.map(|(value, _)| value),
+                _ => None,
+            })
+        };
+        self.tag_name == "template"
+            && value("lang")
+                .or_else(|| value("type"))
+                .is_some_and(|lang| lang.strip_prefix("text/").unwrap_or(lang) == "pug")
     }
 }
 
@@ -2289,6 +2315,21 @@ fn reflow_owned<'i, 'o: 'i>(s: &'i str) -> impl Iterator<Item = Doc<'o>> + 'i {
             .map(|s| Doc::text(s.strip_suffix('\r').unwrap_or(s).to_owned())),
         Doc::empty_line(),
     )
+}
+
+fn format_preformatted_body<'o>(code: &str) -> Doc<'o> {
+    let blank = |c: char| c != '\n' && c.is_ascii_whitespace();
+    let code = code
+        .trim_start_matches(blank)
+        .strip_prefix('\n')
+        .unwrap_or(code);
+    let code = code
+        .trim_end_matches(blank)
+        .strip_suffix('\n')
+        .unwrap_or(code);
+    Doc::empty_line()
+        .concat(reflow_owned(code))
+        .append(Doc::hard_line())
 }
 
 fn reflow_with_indent<'i, 'o: 'i>(
