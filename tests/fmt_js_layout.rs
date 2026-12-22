@@ -205,3 +205,8 @@ fn fitting_elements_in_text_stay_on_one_line() {
 fn heritage_that_fits_on_its_own_line_stays_on_it() {
     matches_prettier("heritage-space.ts");
 }
+
+#[test]
+fn a_comment_after_extends_does_not_move_the_heritage() {
+    matches_prettier("interface-extends-comment.ts");
+}

@@ -1757,7 +1757,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceDeclaration<'a>> {
             || extends.as_ref().first().is_some_and(|first| {
                 (first.type_name.is_qualified_name() && first.type_arguments.is_none()) || {
                     let prev_span = type_parameters.as_ref().map_or(id.span(), GetSpan::span);
-                    f.comments().has_comment_in_range(prev_span.end, first.span().start)
+                    let (before_keyword, after_keyword) =
+                        f.context().comments().split_at_token_before(first.span().start);
+                    before_keyword.iter().any(|comment| comment.span.end > prev_span.end)
+                        || after_keyword
+                            .iter()
+                            .any(|comment| comment.is_line() || comment.preceded_by_newline())
                 }
             });
 
