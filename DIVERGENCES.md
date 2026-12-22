@@ -900,6 +900,10 @@ rasp prints:
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.
 
+## JavaScript: a template tag that is a statement stays on its line
+
+A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript reads the tag as a block inside a block, and Prettier 3.10.3 writes it over five lines. The generator no longer finds the tag then. rasp prints a block that starts with `{{` and ends with `}}` on the same line as written.
+
 With the source:
 
 ```text
@@ -1078,6 +1082,18 @@ text
 ---
 
 more
+
+{{ content }}
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+{
+  {
+    content;
+  }
+}
 ```
 
 ## Markdown: a list item that holds only dashes stays a list item

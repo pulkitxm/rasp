@@ -6,7 +6,7 @@ use crate::{
     ast_nodes::{AstNode, AstNodes},
     format_args,
     formatter::{prelude::*, trivia::FormatLeadingComments},
-    utils::is_dropped_statement,
+    utils::{is_dropped_statement, suppressed::FormatSuppressedNode},
     write,
 };
 
@@ -19,6 +19,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Statem
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BlockStatement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        if is_template_tag(self, f) {
+            return write!(f, FormatSuppressedNode(self.span));
+        }
         write!(f, "{");
 
         if is_empty_block(&self.body) {
@@ -32,6 +35,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BlockStatement<'a>> {
         }
         write!(f, "}");
     }
+}
+
+fn is_template_tag(block: &BlockStatement<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    let source = f.source_text().text_for(&block.span);
+    source.starts_with("{{")
+        && source.ends_with("}}")
+        && !source.contains('\n')
+        && matches!(&block.body[..], [Statement::BlockStatement(inner)] if !is_empty_block(&inner.body))
 }
 
 pub fn write_block_with_first_comments<'a>(
