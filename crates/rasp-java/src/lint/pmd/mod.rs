@@ -19,6 +19,7 @@ mod multithreading;
 mod paths;
 mod performance;
 mod printing;
+pub mod project;
 mod report;
 mod singletons;
 mod suppress;
