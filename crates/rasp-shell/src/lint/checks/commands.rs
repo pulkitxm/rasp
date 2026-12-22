@@ -260,7 +260,7 @@ pub(super) fn word_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
     (start, joined(tree, stop))
 }
 
-fn unaliased(tree: &Tree<'_>, id: Id, start: usize) -> usize {
+pub(super) fn unaliased(tree: &Tree<'_>, id: Id, start: usize) -> usize {
     let escaped = tree.span(id).0 == start
         && matches!(tree.node(id), Node::Command(Command::Call(call)) if call.assigns.is_empty())
         && tree

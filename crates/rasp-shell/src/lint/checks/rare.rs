@@ -2,6 +2,7 @@ use super::super::tree::Id;
 use super::super::vars::name_span;
 use super::super::words::literal;
 use super::commands::{Cmd, has_glob, stmt_span};
+use super::expand::glob_spans;
 use super::pipes::pipeline;
 use super::{Lint, Severity};
 use crate::ast::{CallExpr, Command, WordPart};
@@ -165,11 +166,20 @@ fn early_names(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
 fn replaced(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
     for part in tree.children(id) {
-        if matches!(tree.node(part), Node::Part(WordPart::Cmd(_))) {
-            lint.at(
+        let (start, stop) = tree.span(part);
+        let spans = match tree.node(part) {
+            Node::Part(WordPart::Cmd(_) | WordPart::Glob(_)) => vec![(start, stop)],
+            Node::Part(WordPart::Lit(_)) => glob_spans(tree.text((start, stop)))
+                .into_iter()
+                .map(|(from, to)| (start + from, start + to))
+                .collect(),
+            _ => Vec::new(),
+        };
+        for span in spans {
+            lint.span(
                 2014,
                 Severity::Info,
-                part,
+                span,
                 "This runs once, before `find` knows any file. Use `sh -c` to run it for each file.",
             );
         }

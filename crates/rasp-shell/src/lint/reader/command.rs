@@ -589,6 +589,9 @@ impl Reader {
         let mut last = None;
         let mut declares = DECLARING.contains(&text.as_str());
         let mut wrapped = None;
+        if declares && name.start > start && self.char_at(name.start - 1) == Some('\\') {
+            self.skip_word(name.start - 1, name.start);
+        }
         let mut traps = text == "trap";
         let mut sourcing = if matches!(text.as_str(), "." | "source") {
             Sourcing::Start

@@ -6,6 +6,7 @@ use super::super::tree::{Id, Tree};
 use super::super::vars::assigned;
 use super::super::words::{assign_name, is_name, literal};
 use super::commands::{Cmd, flagged, leading};
+use super::expand::pattern_place;
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Command, Loop, Redirect, TestExpr, Word, WordPart};
 use crate::lint::shell::Shell;
@@ -125,10 +126,8 @@ fn pattern(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     if flagged(cmd.rest(), &skips) {
         return;
     }
-    let first = cmd
-        .rest()
-        .iter()
-        .find(|(_, word)| !leading(word).starts_with('-'));
+    let texts: Vec<String> = cmd.rest().iter().map(|(_, word)| leading(word)).collect();
+    let first = pattern_place(texts.iter().map(String::as_str)).and_then(|at| cmd.rest().get(at));
     if let Some((id, word)) = first
         && literal(word).is_some_and(|text| like_file(&text))
     {

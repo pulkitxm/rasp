@@ -396,6 +396,12 @@ impl<'a> Arrays<'_, '_, 'a> {
                 let name = mapfile_name(args);
                 self.later(id, name, Change::Array);
             }
+            "compgen" => {
+                let args: Vec<_> = args.iter().map(|word| (id, word)).collect();
+                if let Some((_, name)) = crate::lint::vars::generated(&args) {
+                    self.later(id, name, Change::Array);
+                }
+            }
             "run" => {
                 self.later(id, "lines", Change::Array);
                 if args

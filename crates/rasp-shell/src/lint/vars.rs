@@ -112,6 +112,16 @@ fn flags(decl: &DeclClause) -> impl Iterator<Item = &str> {
         .filter(|flag| flag.starts_with('-'))
 }
 
+pub(super) fn generated<'a>(args: &[(Id, &'a Word)]) -> Option<(Id, &'a str)> {
+    let flag = args.iter().position(|(_, word)| {
+        plain(word).is_some_and(|flag| {
+            flag.starts_with('-') && !flag.starts_with("--") && flag.ends_with('V')
+        })
+    })?;
+    let (id, word) = args.get(flag + 1)?;
+    Some((*id, plain(word).filter(|name| is_name(name))?))
+}
+
 fn has_flag(decl: &DeclClause, flag: char) -> bool {
     flags(decl).any(|text| text.contains(flag))
 }
@@ -857,8 +867,17 @@ impl<'a> Vars<'a> {
         }
     }
 
-    fn declared_words(&mut self, tree: &Tree<'a>, args: &[(Id, &'a Word)]) {
-        let print = args.iter().any(|(_, word)| plain(word) == Some("-p"));
+    fn declared_words(&mut self, tree: &Tree<'a>, name: &str, args: &[(Id, &'a Word)]) {
+        let unset: &[char] = match name {
+            "local" => &[],
+            "export" => &['f', 'F'],
+            _ => &['f', 'F', 'p'],
+        };
+        let print = args.iter().any(|(_, word)| {
+            plain(word)
+                .and_then(|flags| flags.strip_prefix('-'))
+                .is_some_and(|flags| flags.contains(unset))
+        });
         for (id, word) in args.iter().filter(|_| !print) {
             self.declared_word(tree.span(*id).0, word);
         }
@@ -895,7 +914,7 @@ impl<'a> Vars<'a> {
                     && !matches!(name.as_str(), "trap" | "alias")
                 {
                     if name == "export" {
-                        self.declared_words(tree, args);
+                        self.declared_words(tree, &name, args);
                     } else {
                         self.call(tree, &name, args);
                     }
@@ -921,7 +940,7 @@ impl<'a> Vars<'a> {
                     }
                 }
             }
-            "declare" | "typeset" | "local" | "readonly" => self.declared_words(tree, args),
+            "declare" | "typeset" | "local" | "readonly" => self.declared_words(tree, name, args),
             "[" => self.bracket(args),
             "read" => self.read_command(tree, args),
             "mapfile" | "readarray" => {
@@ -929,6 +948,11 @@ impl<'a> Vars<'a> {
                     && let Some(name) = plain(word).filter(|name| is_name(name))
                 {
                     self.assign(name, tree.span(id));
+                }
+            }
+            "compgen" => {
+                if let Some((id, name)) = generated(args) {
+                    self.assign(name.to_owned(), tree.span(id));
                 }
             }
             "getopts" => {

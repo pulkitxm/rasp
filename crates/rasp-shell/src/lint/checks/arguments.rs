@@ -4,7 +4,7 @@ use crate::ast::{Command, ParamExp, Word, WordPart};
 use crate::lint::flow::func_names;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::vars::has_fallback;
-use crate::lint::words::{is_name, literal, param_name};
+use crate::lint::words::{literal, param_name};
 use crate::lint::{Lint, Severity};
 use crate::walk::Node;
 
@@ -23,11 +23,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 if reads_arguments(tree, id)
                     && !lint.directives.disables(2120, tree.span(id).0) =>
             {
-                readers.extend(
-                    func_names(func)
-                        .filter(|name| is_name(name))
-                        .map(|name| (name, id)),
-                );
+                readers.extend(func_names(func).map(|name| (name, id)));
             }
             Node::Command(Command::Call(call)) => {
                 if let Some(name) = call.args.first().and_then(literal) {
@@ -52,10 +48,11 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             format!("`{name}` reads arguments, but every call here passes none"),
         );
         for call in calls {
+            let (start, stop) = tree.command(call.id);
             lint.span(
                 2119,
                 Severity::Info,
-                tree.command(call.id),
+                (super::commands::unaliased(tree, call.id, start), stop),
                 format!("Pass \"$@\" to `{name}` if it should see the arguments of the script"),
             );
         }

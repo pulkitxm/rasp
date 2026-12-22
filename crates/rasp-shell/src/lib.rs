@@ -67,6 +67,16 @@ impl Formatter {
     }
 }
 
+#[must_use]
+pub fn same_script(before: &str, after: &str) -> bool {
+    let read = |text| {
+        parser::parse(text, Lang::Bash, parser::MAX_NESTING)
+            .ok()
+            .map(|file| signature(&file, true))
+    };
+    read(before).is_some_and(|tree| Some(tree) == read(after))
+}
+
 fn format_text(text: &str, lang: Lang, options: Options) -> Result<String, String> {
     if options.style.func_next_line && options.style.block_next_line {
         return Err(

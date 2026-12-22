@@ -81,13 +81,21 @@ fn unfinished(lint: &mut Lint<'_, '_>, id: Id) {
     }
 }
 
+pub(in super::super) fn pattern_place<'a>(texts: impl Iterator<Item = &'a str>) -> Option<usize> {
+    for (at, text) in texts.enumerate() {
+        if matches!(text, "--" | "-e") {
+            return Some(at + 1);
+        }
+        if !text.starts_with('-') || text.starts_with("--regex=") {
+            return Some(at);
+        }
+    }
+    None
+}
+
 fn searched(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
     let texts: Vec<String> = args.iter().map(searched_text).collect();
-    let mut ended = false;
-    let Some(at) = texts
-        .iter()
-        .position(|text| std::mem::replace(&mut ended, text == "--") || !text.starts_with('-'))
-    else {
+    let Some(at) = pattern_place(texts.iter().map(String::as_str)) else {
         return;
     };
     let (Some(text), Some(word)) = (texts.get(at), args.get(at)) else {

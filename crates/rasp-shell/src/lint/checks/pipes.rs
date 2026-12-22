@@ -63,7 +63,8 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id, pipefail: Option<bool>) {
             && grep_flags(call.rest()).is_some_and(|flags| {
                 flags.iter().any(|flag| {
                     matches!(flag.as_str(), "q" | "quiet")
-                        || (exits && matches!(flag.as_str(), "m" | "max-count"))
+                        || (matches!(flag.as_str(), "m" | "max-count" | "L")
+                            && (exits || super::status::guarded(tree, id)))
                 })
             })
         {
@@ -118,6 +119,11 @@ fn grep_flags(args: &[Arg<'_>]) -> Option<Vec<String>> {
     Some(found)
 }
 
+fn shows_plain_names(word: &Word) -> bool {
+    let text = leading(word);
+    text == "--N" || (!text.starts_with("--") && text.starts_with('-') && text.contains('N'))
+}
+
 fn shown(word: &Word) -> String {
     let parts = word.parts.iter();
     parts
@@ -145,7 +151,7 @@ fn pair_of(lint: &mut Lint<'_, '_>, left: &Cmd<'_>, right: Option<&Cmd<'_>>) {
             word,
             "Use `find ... -exec` or `find -print0 | xargs -0`. File names can hold spaces and newlines.",
         ),
-        (Some("ls"), _) => (
+        (Some("ls"), _) if !args.iter().any(|(_, word)| shows_plain_names(word)) => (
             2012,
             Severity::Info,
             whole,

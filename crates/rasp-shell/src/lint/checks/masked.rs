@@ -1,5 +1,6 @@
 use crate::ast::{Command, Word, WordPart};
 use crate::lint::flow::plain;
+use crate::lint::shell::Shell;
 use crate::lint::tree::Id;
 use crate::lint::vars::name_span;
 use crate::lint::words::{is_name, unescape};
@@ -10,7 +11,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     for id in 0..lint.tree.len() {
         let spans = match lint.tree.node(id) {
             Node::Command(Command::Decl(_)) => declared(lint, id),
-            Node::Command(Command::Call(call)) => called(&call.args, in_function(lint, id)),
+            Node::Command(Command::Call(call)) => called(&call.args, hides(lint, id)),
             _ => continue,
         };
         for span in spans {
@@ -24,10 +25,11 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     }
 }
 
-fn in_function(lint: &Lint<'_, '_>, id: Id) -> bool {
-    lint.tree
-        .ancestors(id)
-        .any(|id| matches!(lint.tree.node(id), Node::Command(Command::Func(_))))
+fn hides(lint: &Lint<'_, '_>, id: Id) -> bool {
+    let keyword = lint.shell == Shell::Ksh;
+    lint.tree.ancestors(id).any(|id| {
+        matches!(lint.tree.node(id), Node::Command(Command::Func(func)) if func.rsrv_word || !keyword)
+    })
 }
 
 fn declared(lint: &Lint<'_, '_>, id: Id) -> Vec<(usize, usize)> {
@@ -36,7 +38,7 @@ fn declared(lint: &Lint<'_, '_>, id: Id) -> Vec<(usize, usize)> {
     };
     let kind = cmd.variant.value.as_str();
     let flags = cmd.args.iter().filter(|arg| arg.name.is_none());
-    let fixed = in_function(lint, id) && fixes(kind, flags.filter_map(|arg| arg.value.as_ref()));
+    let fixed = hides(lint, id) && fixes(kind, flags.filter_map(|arg| arg.value.as_ref()));
     if fixed || !names_kind(kind) {
         return Vec::new();
     }
@@ -54,7 +56,7 @@ fn declared(lint: &Lint<'_, '_>, id: Id) -> Vec<(usize, usize)> {
         .collect()
 }
 
-fn called(args: &[Word], in_function: bool) -> Vec<(usize, usize)> {
+fn called(args: &[Word], hides: bool) -> Vec<(usize, usize)> {
     let mut words = args.iter();
     let mut first = words.next();
     if first.and_then(plain) == Some("builtin") {
@@ -64,7 +66,7 @@ fn called(args: &[Word], in_function: bool) -> Vec<(usize, usize)> {
         return Vec::new();
     };
     let kind = unescape(&kind.value, false);
-    if !names_kind(&kind) || (in_function && fixes(&kind, words.clone())) {
+    if !names_kind(&kind) || (hides && fixes(&kind, words.clone())) {
         return Vec::new();
     }
     words

@@ -8,6 +8,25 @@ pub(super) struct Disable {
     pub(super) to: u16,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Analysis {
+    #[default]
+    Full,
+    Local,
+    Off,
+}
+
+impl Analysis {
+    pub(super) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "true" | "full" => Some(Self::Full),
+            "local" => Some(Self::Local),
+            "false" | "none" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub(super) struct Directives {
     pub(super) shell: Option<Shell>,
@@ -15,14 +34,14 @@ pub(super) struct Directives {
     pub(super) enabled: Vec<String>,
     pub(super) annotated: Vec<usize>,
     pub(super) resolved: Vec<usize>,
-    pub(super) extended: Option<bool>,
+    pub(super) analysis: Option<Analysis>,
     pub(super) external: Option<bool>,
 }
 
 impl Directives {
     pub(super) fn add(&mut self, outer: &Self) {
         self.shell = self.shell.or(outer.shell);
-        self.extended = self.extended.or(outer.extended);
+        self.analysis = self.analysis.or(outer.analysis);
         self.disabled.extend(outer.disabled.iter().copied());
         self.enabled.extend(outer.enabled.iter().cloned());
     }

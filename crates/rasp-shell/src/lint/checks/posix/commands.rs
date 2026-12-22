@@ -173,6 +173,18 @@ impl Posix<'_, '_, '_> {
             Some("local") => self.only_sh(3043, span, "POSIX sh has no `local`."),
             Some("source") => {
                 self.not_busybox(3046, span, "POSIX sh has no `source`. Use `.`.");
+                let resolved = simple.name() == Some("source")
+                    && simple
+                        .args()
+                        .iter()
+                        .any(|arg| self.lint.directives.resolves(arg.start));
+                if resolved {
+                    self.not_busybox(
+                        3051,
+                        span,
+                        "Only some shells know `source`. Write `.` to read this file.",
+                    );
+                }
             }
             Some("let") if simple.name() != Some("builtin") => {
                 self.all(3039, span, "POSIX sh has no `let`. Use `$((..))`.");

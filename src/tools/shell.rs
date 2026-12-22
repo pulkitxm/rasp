@@ -216,11 +216,14 @@ fn check(
 
 fn found(path: String, finding: Finding, source: Option<&str>) -> Found {
     let code = finding.code;
-    let edits = finding.fix.iter().filter(|_| {
-        source
-            .and_then(|text| text.get(finding.start..finding.end))
-            .is_some_and(|text| keeps_meaning(code, text))
-    });
+    let keeps = !finding.fix.is_empty()
+        && source.is_some_and(|text| {
+            let fixed = text.get(finding.start..finding.end);
+            fixed.is_some_and(|fixed| {
+                keeps_meaning(code, text.get(..finding.start).unwrap_or_default(), fixed)
+            })
+        });
+    let edits = finding.fix.iter().filter(|_| keeps);
     let fixes = edits.map(|edit| Fix {
         start: edit.start,
         end: edit.end,
@@ -242,12 +245,27 @@ fn found(path: String, finding: Finding, source: Option<&str>) -> Found {
     }
 }
 
-fn keeps_meaning(code: u16, text: &str) -> bool {
+fn keeps_meaning(code: u16, before: &str, text: &str) -> bool {
     match code {
         2250 => true,
-        2006 => !text.starts_with("`(") && !text.contains(['\\', '#']) && !text.contains("case"),
+        2006 => !before.ends_with('$') && moves_out_of_backquotes(text),
         _ => false,
     }
+}
+
+fn moves_out_of_backquotes(text: &str) -> bool {
+    let Some(inner) = text
+        .strip_prefix('`')
+        .and_then(|text| text.strip_suffix('`'))
+    else {
+        return false;
+    };
+    !inner.starts_with('(')
+        && !inner.contains(['\\', '#', '`'])
+        && !inner.contains("case")
+        && !inner.contains("<<")
+        && rasp_shell::same_script(inner, inner)
+        && rasp_shell::same_script(text, &format!("$({inner})"))
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {

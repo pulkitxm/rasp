@@ -141,6 +141,41 @@ fn closed(units: &[Unit], fits: impl Fn(usize) -> bool) -> bool {
     false
 }
 
+pub(in super::super) fn glob_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut units = Vec::new();
+    let mut places = Vec::new();
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
+        places.push(at);
+        units.push(if c == '\\' {
+            Unit::Escaped(chars.next().map_or(c, |(_, c)| c))
+        } else {
+            Unit::Char(c)
+        });
+    }
+    places.push(text.len());
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(unit) = units.get(at) {
+        let stop = match unit {
+            Unit::Char('*' | '?') => Some(at),
+            Unit::Char('[') => match class(&units, at + 1) {
+                Class::Closed(stop) => Some(stop),
+                Class::Broken(_) => None,
+            },
+            _ => None,
+        };
+        if let Some(stop) = stop
+            && let (Some(from), Some(to)) = (places.get(at), places.get(stop + 1))
+        {
+            found.push((*from, *to));
+            at = stop;
+        }
+        at += 1;
+    }
+    found
+}
+
 pub(super) fn searched_text(word: &Word) -> String {
     let mut text = String::new();
     for unit in flat(word) {

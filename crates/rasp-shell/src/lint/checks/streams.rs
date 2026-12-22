@@ -2,7 +2,7 @@ use super::super::tree::{Id, Tree};
 use super::super::words::literal;
 use super::pipes::is_pipe;
 use super::{Lint, Severity};
-use crate::ast::{Command, Redirect, Stmt, SubstForm, WordPart};
+use crate::ast::{Command, Redirect, Stmt, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -191,8 +191,7 @@ pub(super) fn captured(lint: &mut Lint<'_, '_>, id: Id) {
     let Node::Part(WordPart::Cmd(subst)) = tree.node(id) else {
         return;
     };
-    let ([stmt], SubstForm::Parens | SubstForm::Backquotes) = (subst.stmts.as_slice(), subst.form)
-    else {
+    let [stmt] = subst.stmts.as_slice() else {
         return;
     };
     let mut last = stmt;

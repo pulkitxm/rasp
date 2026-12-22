@@ -1404,3 +1404,2546 @@ export D; readonly D; export D; trap "rm $D" EXIT
 #!/bin/bash
 readonly D=x; readonly; trap "rm $D" EXIT
 ---
+=== a function with a dash in its name 1|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; main() { f-g; }; main "$@"
+---
+2120 2:1-2:21 warning
+2119 2:32-2:35 info
+=== a function with a dash in its name 2|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; f-g
+---
+2120 2:1-2:21 warning
+2119 2:23-2:26 info
+=== a function with a dash in its name 3|case.sh|all
+#!/bin/bash
+f.g() { echo "$1"; }; f.g
+---
+2120 2:1-2:21 warning
+2119 2:23-2:26 info
+=== a function with a dash in its name 4|case.sh|all
+#!/bin/bash
+f:g() { echo "$1"; }; f:g
+---
+2120 2:1-2:21 warning
+2119 2:23-2:26 info
+=== a function with a dash in its name 5|case.sh|all
+#!/bin/bash
+f+g() { echo "$1"; }; f+g
+---
+2120 2:1-2:21 warning
+2119 2:23-2:26 info
+=== a function with a dash in its name 6|case.sh|all
+#!/bin/bash
+f/g() { echo "$1"; }; f/g
+---
+2120 2:1-2:21 warning
+2119 2:23-2:26 info
+=== a function with a dash in its name 7|case.sh|all
+#!/bin/bash
+f@g() { echo "$1"; }; f@g
+---
+2120 2:1-2:21 warning
+2119 2:23-2:26 info
+=== a function with a dash in its name 8|case.sh|all
+#!/bin/bash
+f,g() { echo "$1"; }; f,g
+---
+2120 2:1-2:21 warning
+2119 2:23-2:26 info
+=== a function with a dash in its name 9|case.sh|all
+#!/bin/bash
+f%g() { echo "$1"; }; f%g
+---
+1036 2:4-2:4 error
+1088 2:4-2:4 error
+=== a function with a dash in its name 10|case.sh|all
+#!/bin/bash
+f~g() { echo "$1"; }; f~g
+---
+1036 2:4-2:4 error
+1088 2:4-2:4 error
+=== a function with a dash in its name 11|case.sh|all
+#!/bin/bash
+-g() { echo "$1"; }; -g
+---
+2120 2:1-2:20 warning
+2215 2:22-2:24 warning
+2119 2:22-2:24 info
+=== a function with a dash in its name 12|case.sh|all
+#!/bin/bash
+1f() { echo "$1"; }; 1f
+---
+2120 2:1-2:20 warning
+2119 2:22-2:24 info
+=== a function with a dash in its name 13|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; "f-g"
+---
+2120 2:1-2:21 warning
+2119 2:23-2:28 info
+=== a function with a dash in its name 14|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; 'f-g'
+---
+2120 2:1-2:21 warning
+2119 2:23-2:28 info
+=== a function with a dash in its name 15|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; \f-g
+---
+2120 2:1-2:21 warning
+2119 2:24-2:27 info
+=== a function with a dash in its name 16|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; f-g 2>x
+---
+2120 2:1-2:21 warning
+2119 2:23-2:30 info
+=== a function with a dash in its name 17|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; f-g a
+---
+=== a function with a dash in its name 18|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; f-g "$@"
+---
+=== a function with a dash in its name 19|case.sh|all
+#!/bin/bash
+function f-g { echo "$1"; }; f-g
+---
+2120 2:1-2:28 warning
+2119 2:30-2:33 info
+=== a function with a dash in its name 20|case.sh|all
+#!/bin/bash
+function f-g() { echo "$1"; }; f-g
+---
+2120 2:1-2:30 warning
+2119 2:32-2:35 info
+=== a function with a dash in its name 21|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; x=$(f-g)
+---
+2120 2:1-2:21 warning
+2034 2:23-2:24 warning
+2119 2:27-2:30 info
+=== a function with a dash in its name 22|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; f-g | cat
+---
+2120 2:1-2:21 warning
+2119 2:23-2:26 info
+=== a function with a dash in its name 23|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; }; sudo f-g
+---
+2032 2:1-2:21 info
+2033 2:28-2:31 warning
+=== a function with a dash in its name 24|case.sh|all
+#!/bin/bash
+f-g() { echo "$1"; exit; }; f-g; echo
+---
+2120 2:1-2:27 warning
+2119 2:29-2:32 info
+2317 2:34-2:38 info
+=== a function with a dash in its name 25|case.sh|all
+#!/bin/bash
+f-g() { x=1; }; f-g | cat; echo $x
+---
+2086 2:33-2:35 info
+=== a function with a dash in its name 26|case.sh|all
+#!/bin/bash
+f-g() { exit 1; }; f-g; echo a
+---
+2317 2:25-2:31 info
+=== a function with a dash in its name 27|case.sh|all
+#!/bin/bash
+f-g() { exit 1; echo x; }; f-g
+---
+2317 2:17-2:23 info
+=== a function with a dash in its name 28|case.sh|all
+#!/bin/bash
+f-g() { x="a b"; }; f-g; echo $x
+---
+2086 2:31-2:33 info
+=== a function with a dash in its name 29|case.sh|all
+#!/bin/bash
+f-g() { echo hi; }
+---
+=== a function with a dash in its name 30|case.sh|all
+#!/bin/bash
+f-g() { echo hi; }; g() { f-g; }
+---
+=== a function with a dash in its name 31|case.sh|all
+#!/bin/bash
+f-g() { x=5; }; x=; f-g; echo $x
+---
+=== a function with a dash in its name 32|case.sh|all
+#!/bin/bash
+f_g() { x=5; }; x=; f_g; echo $x
+---
+=== a function with a dash in its name 33|case.sh|all
+#!/bin/bash
+alias f-g=x; f-g
+---
+=== an escaped declaration 1|case.sh|all
+#!/bin/bash
+\typeset -f foo >/dev/null
+---
+=== an escaped declaration 2|case.sh|all
+#!/bin/bash
+foo=1; \typeset -f foo >/dev/null
+---
+2034 2:1-2:4 warning
+=== an escaped declaration 3|case.sh|all
+#!/bin/bash
+\typeset -x hook; hook=a
+---
+=== an escaped declaration 4|case.sh|all
+#!/bin/bash
+\typeset -x hook=a
+---
+=== an escaped declaration 5|case.sh|all
+#!/bin/bash
+\typeset hook=a
+---
+2034 2:10-2:14 warning
+=== an escaped declaration 6|case.sh|all
+#!/bin/bash
+\typeset hook; hook=a
+---
+2034 2:16-2:20 warning
+=== an escaped declaration 7|case.sh|all
+#!/bin/bash
+\declare -x hook; hook=a
+---
+=== an escaped declaration 8|case.sh|all
+#!/bin/bash
+\export hook; hook=a
+---
+=== an escaped declaration 9|case.sh|all
+#!/bin/bash
+\export hook=a
+---
+=== an escaped declaration 10|case.sh|all
+#!/bin/bash
+\local -x hook; hook=a
+---
+2168 2:2-2:7 error
+=== an escaped declaration 11|case.sh|all
+#!/bin/bash
+\readonly hook=a
+---
+2034 2:11-2:15 warning
+=== an escaped declaration 12|case.sh|all
+#!/bin/bash
+\typeset -a foo; foo=(1 2); echo $foo
+---
+2128 2:34-2:38 warning
+2086 2:34-2:38 info
+=== an escaped declaration 13|case.sh|all
+#!/bin/bash
+\typeset -A foo; foo[a]=1; echo "${foo[a]}"
+---
+=== an escaped declaration 14|case.sh|all
+#!/bin/bash
+\typeset -i n; n=1; echo $n
+---
+=== an escaped declaration 15|case.sh|all
+#!/bin/bash
+"typeset" -x hook; hook=a
+---
+2034 2:20-2:24 warning
+=== an escaped declaration 16|case.sh|all
+#!/bin/bash
+'export' hook; hook=a
+---
+2034 2:16-2:20 warning
+=== an escaped declaration 17|case.sh|all
+#!/bin/bash
+command typeset -x hook; hook=a
+---
+2034 2:26-2:30 warning
+=== an escaped declaration 18|case.sh|all
+#!/bin/bash
+command export hook; hook=a
+---
+2034 2:22-2:26 warning
+=== an escaped declaration 19|case.sh|all
+#!/bin/bash
+builtin typeset -x hook; hook=a
+---
+2034 2:26-2:30 warning
+=== an escaped declaration 20|case.sh|all
+#!/bin/bash
+builtin export hook; hook=a
+---
+2034 2:22-2:26 warning
+=== an escaped declaration 21|case.sh|all
+#!/bin/bash
+builtin typeset -f foo
+---
+=== an escaped declaration 22|case.sh|all
+#!/bin/bash
+\typeset -F foo
+---
+=== an escaped declaration 23|case.sh|all
+#!/bin/bash
+\declare -p foo
+---
+2154 2:13-2:16 warning
+=== an escaped declaration 24|case.sh|all
+#!/bin/bash
+\typeset -p foo
+---
+2154 2:13-2:16 warning
+=== an escaped declaration 25|case.sh|all
+#!/bin/bash
+\typeset -xf foo
+---
+=== an escaped declaration 26|case.sh|all
+#!/bin/bash
+\typeset -fx foo
+---
+=== an escaped declaration 27|case.sh|all
+#!/bin/bash
+\typeset -gx foo; foo=1
+---
+=== an escaped declaration 28|case.sh|all
+#!/bin/bash
+\typeset +x foo; foo=1
+---
+2034 2:18-2:21 warning
+=== an escaped declaration 29|case.sh|all
+#!/bin/bash
+\typeset foo
+---
+2034 2:10-2:13 warning
+=== an escaped declaration 30|case.sh|all
+#!/bin/bash
+\typeset -r foo
+---
+2034 2:13-2:16 warning
+=== an escaped declaration 31|case.sh|all
+#!/bin/bash
+\typeset -x foo bar; foo=1; bar=2
+---
+=== an escaped declaration 32|case.sh|all
+#!/bin/bash
+f() { \typeset -x hook; hook=a; }
+---
+=== an escaped declaration 33|case.sh|all
+#!/bin/bash
+f() { \local hook; hook=a; }
+---
+2034 2:20-2:24 warning
+=== an escaped declaration 34|case.sh|all
+#!/bin/bash
+\typeset -n foo=bar; foo=1
+---
+2034 2:22-2:25 warning
+=== an escaped declaration 35|case.sh|all
+#!/bin/bash
+\typeset -f
+---
+=== a wider probe 1|case.sh|all
+#!/bin/bash
+wait -p pid; echo $pid
+---
+=== a wider probe 2|case.sh|all
+#!/bin/bash
+wait -n -p pid; echo $pid
+---
+=== a wider probe 3|case.sh|all
+#!/bin/bash
+compgen -V files -G '*'; echo "${files[@]}"
+---
+=== a wider probe 4|case.sh|all
+#!/bin/bash
+compgen -Vfiles -G '*'; echo "${files[@]}"
+---
+2154 2:31-2:42 warning
+=== a wider probe 5|case.sh|all
+#!/bin/bash
+compgen -A function -V fs; echo "$fs"
+---
+2128 2:34-2:37 warning
+=== a wider probe 6|case.sh|all
+#!/bin/bash
+coproc a=b echo x
+---
+=== a wider probe 7|case.sh|all
+#!/bin/bash
+coproc a=b
+---
+2034 2:8-2:9 warning
+=== a wider probe 8|case.sh|all
+#!/bin/bash
+coproc a=b { x; }
+---
+1083 2:12-2:12 warning
+2288 2:12-2:13 warning
+1089 2:17-2:17 error
+=== a wider probe 9|case.sh|all
+#!/bin/bash
+coproc a+=b echo x
+---
+2154 2:8-2:9 warning
+=== a wider probe 10|case.sh|all
+#!/bin/bash
+ls -N | foo
+---
+=== a wider probe 11|case.sh|all
+#!/bin/bash
+ls -N
+---
+=== a wider probe 12|case.sh|all
+#!/bin/bash
+ls | foo
+---
+2012 2:1-2:3 info
+=== a wider probe 13|case.sh|all
+#!/bin/bash
+ls -l | foo
+---
+2012 2:1-2:6 info
+=== a wider probe 14|case.sh|all
+#!/bin/bash
+ls -1N | foo
+---
+=== a wider probe 15|case.sh|all
+#!/bin/bash
+ls --literal | foo
+---
+2012 2:1-2:13 info
+=== a wider probe 16|case.sh|all
+#!/bin/bash
+ls -Nl x | foo
+---
+=== a wider probe 17|case.sh|all
+#!/bin/bash
+ls -q | foo
+---
+2012 2:1-2:6 info
+=== a wider probe 18|case.sh|all
+#!/bin/bash
+ls -b | foo
+---
+2012 2:1-2:6 info
+=== a wider probe 19|case.sh|all
+#!/bin/bash
+ls -Q | foo
+---
+2012 2:1-2:6 info
+=== a wider probe 20|case.sh|all
+#!/bin/bash
+ls --zero | foo
+---
+2012 2:1-2:10 info
+=== a wider probe 21|case.sh|all
+#!/bin/bash
+ls --quoting-style=literal | foo
+---
+2012 2:1-2:27 info
+=== a wider probe 22|case.sh|all
+#!/bin/bash
+ls -aN /x | grep y
+---
+2010 2:1-2:3 warning
+=== a wider probe 23|case.sh|all
+#!/bin/bash
+ls -N | grep x
+---
+2010 2:1-2:3 warning
+=== a wider probe 24|case.sh|all
+#!/bin/bash
+ls -N | xargs rm
+---
+2011 2:1-2:3 warning
+=== a wider probe 25|case.sh|all
+#!/bin/bash
+find . | du --exclude-from=/dev/fd/0
+---
+=== a wider probe 26|case.sh|all
+#!/bin/bash
+find . | du --exclude-from=/dev/stdin
+---
+=== a wider probe 27|case.sh|all
+#!/bin/bash
+find . | du --exclude-from=-
+---
+=== a wider probe 28|case.sh|all
+#!/bin/bash
+find . | du --exclude-from -
+---
+=== a wider probe 29|case.sh|all
+#!/bin/bash
+find . | du -X -
+---
+2216 2:10-2:17 warning
+=== a wider probe 30|case.sh|all
+#!/bin/bash
+find . | du -X x
+---
+2216 2:10-2:17 warning
+=== a wider probe 31|case.sh|all
+#!/bin/bash
+find . | du --exclude-from=x
+---
+=== a wider probe 32|case.sh|all
+#!/bin/bash
+find . | du --files0-from=-
+---
+=== a wider probe 33|case.sh|all
+#!/bin/bash
+find . | rm /dev/fd/0
+---
+2216 2:10-2:22 warning
+=== a wider probe 34|case.sh|all
+#!/bin/bash
+find . | rm /dev/stdin
+---
+2216 2:10-2:23 warning
+=== a wider probe 35|case.sh|all
+#!/bin/bash
+find . | cp /dev/stdin x
+---
+2216 2:10-2:25 warning
+=== a wider probe 36|case.sh|all
+#!/bin/bash
+find . | cp - x
+---
+2225 2:10-2:16 error
+2216 2:10-2:16 warning
+=== a wider probe 37|case.sh|all
+#!/bin/bash
+find . | ls /dev/fd/0
+---
+2216 2:10-2:22 warning
+=== a wider probe 38|case.sh|all
+#!/bin/bash
+find . | mv x/dev/fd/0 y
+---
+2216 2:10-2:25 warning
+=== a wider probe 39|case.sh|all
+#!/bin/bash
+( [[ ${v:=x} = y ]] )
+---
+=== a wider probe 40|case.sh|all
+#!/bin/bash
+( [ ${v:=x} = y ] )
+---
+2086 2:5-2:12 info
+=== a wider probe 41|case.sh|all
+#!/bin/bash
+( [[ ${v=x} = y ]] )
+---
+=== a wider probe 42|case.sh|all
+#!/bin/bash
+( [[ ${v:-x} = y ]] )
+---
+2234 2:1-2:22 style
+=== a wider probe 43|case.sh|all
+#!/bin/bash
+( [[ $((v=1)) = y ]] )
+---
+2034 2:10-2:11 warning
+=== a wider probe 44|case.sh|all
+#!/bin/bash
+( [[ $((v++)) = y ]] )
+---
+=== a wider probe 45|case.sh|all
+#!/bin/bash
+( [[ $(x) = y ]] )
+---
+2234 2:1-2:19 style
+=== a wider probe 46|case.sh|all
+#!/bin/bash
+( test "${v:=x}" )
+---
+=== a wider probe 47|case.sh|all
+#!/bin/bash
+( [[ ${v:?} ]] )
+---
+2234 2:1-2:17 style
+=== a wider probe 48|case.sh|all
+#!/bin/bash
+( (( v++ )) )
+---
+=== a wider probe 49|case.sh|all
+#!/bin/bash
+( [[ v=1 -eq 1 ]] )
+---
+2234 2:1-2:20 style
+2309 2:6-2:9 warning
+=== a wider probe 50|case.sh|all
+#!/bin/bash
+( [[ -v v ]] )
+---
+2234 2:1-2:15 style
+=== a wider probe 51|case.sh|all
+#!/bin/bash
+if ( [[ ${v:=x} = y ]] ); then a; fi
+---
+=== a wider probe 52|case.sh|all
+#!/bin/bash
+grep -- -foo bar*
+---
+=== a wider probe 53|case.sh|all
+#!/bin/bash
+grep -- -foo* bar*
+---
+2062 2:9-2:14 warning
+2022 2:9-2:14 info
+=== a wider probe 54|case.sh|all
+#!/bin/bash
+grep -e -foo bar*
+---
+=== a wider probe 55|case.sh|all
+#!/bin/bash
+grep -e foo* bar*
+---
+2062 2:9-2:13 warning
+2022 2:9-2:13 info
+=== a wider probe 56|case.sh|all
+#!/bin/bash
+grep -efoo* bar
+---
+=== a wider probe 57|case.sh|all
+#!/bin/bash
+grep -e foo* -- bar*
+---
+2062 2:9-2:13 warning
+2022 2:9-2:13 info
+=== a wider probe 58|case.sh|all
+#!/bin/bash
+grep -- foo* bar
+---
+2062 2:9-2:13 warning
+2022 2:9-2:13 info
+=== a wider probe 59|case.sh|all
+#!/bin/bash
+grep --regex=*.mp3 f
+---
+2062 2:6-2:19 warning
+=== a wider probe 60|case.sh|all
+#!/bin/bash
+grep --regexp=*.mp3 f
+---
+=== a wider probe 61|case.sh|all
+#!/bin/bash
+grep --regexp *.mp3 f
+---
+2062 2:15-2:20 warning
+2063 2:15-2:20 warning
+2035 2:15-2:16 info
+=== a wider probe 62|case.sh|all
+#!/bin/bash
+grep --regex *.mp3 f
+---
+2062 2:14-2:19 warning
+2063 2:14-2:19 warning
+2035 2:14-2:15 info
+=== a wider probe 63|case.sh|all
+#!/bin/bash
+grep --reg=*.mp3 f
+---
+=== a wider probe 64|case.sh|all
+#!/bin/bash
+grep -- '*foo' f
+---
+2063 2:9-2:15 warning
+=== a wider probe 65|case.sh|all
+#!/bin/bash
+grep -e '*foo' f
+---
+2063 2:9-2:15 warning
+=== a wider probe 66|case.sh|all
+#!/bin/bash
+grep --regexp='*foo' f
+---
+=== a wider probe 67|case.sh|all
+#!/bin/bash
+grep --regex='*foo' f
+---
+=== a wider probe 68|case.sh|all
+#!/bin/bash
+run0 foo '$x'
+---
+=== a wider probe 69|case.sh|all
+#!/bin/bash
+sudo foo '$x'
+---
+=== a wider probe 70|case.sh|all
+#!/bin/bash
+doas foo '$x'
+---
+=== a wider probe 71|case.sh|all
+#!/bin/bash
+run0 echo '$x'
+---
+=== a wider probe 72|case.sh|all
+#!/bin/bash
+run0 bash -c '$x'
+---
+=== a wider probe 73|case.sh|all
+#!/bin/bash
+run0 awk '$x'
+---
+=== a wider probe 74|case.sh|all
+#!/bin/bash
+sudo run0 foo '$x'
+---
+=== a wider probe 75|case.sh|all
+#!/bin/bash
+run foo '$x'
+---
+2016 2:9-2:13 info
+=== a wider probe 76|case.sh|all
+#!/bin/bash
+n=4; x+=n
+---
+2034 2:1-2:2 warning
+2324 2:6-2:7 warning
+=== a wider probe 77|case.sh|all
+#!/bin/bash
+n=4; x=1; x+=n
+---
+2034 2:1-2:2 warning
+2324 2:11-2:12 warning
+=== a wider probe 78|case.sh|all
+#!/bin/bash
+x+=n
+---
+=== a wider probe 79|case.sh|all
+#!/bin/bash
+x=1; x+=n
+---
+=== a wider probe 80|case.sh|all
+#!/bin/bash
+n=a; x+=n
+---
+2034 2:1-2:2 warning
+=== a wider probe 81|case.sh|all
+#!/bin/bash
+n=4; x+=" n"
+---
+2034 2:1-2:2 warning
+=== a wider probe 82|case.sh|all
+#!/bin/bash
+n=4; x+=m
+---
+2034 2:1-2:2 warning
+=== a wider probe 83|case.sh|all
+#!/bin/bash
+n=4; x+=$n
+---
+2324 2:6-2:7 warning
+=== a wider probe 84|case.sh|all
+#!/bin/bash
+n=4; x+=1
+---
+2034 2:1-2:2 warning
+2324 2:6-2:7 warning
+=== a wider probe 85|case.sh|all
+#!/bin/bash
+n=4; f() { x+=n; }
+---
+2034 2:1-2:2 warning
+=== a wider probe 86|case.sh|all
+#!/bin/bash
+n=4; x=a; x+=n
+---
+2034 2:1-2:2 warning
+2324 2:11-2:12 warning
+=== a wider probe 87|case.sh|all
+#!/bin/bash
+n=4; x+=(n)
+---
+2034 2:1-2:2 warning
+=== a wider probe 88|case.sh|all
+#!/bin/bash
+n=4; declare -i x; x+=n
+---
+2034 2:1-2:2 warning
+=== a wider probe 89|case.sh|all
+#!/bin/bash
+n=4; x+=-n
+---
+2034 2:1-2:2 warning
+=== a wider probe 90|case.sh|all
+#!/bin/bash
+n=4; x=; x+=n
+---
+2034 2:1-2:2 warning
+2324 2:10-2:11 warning
+=== a wider probe 91|case.sh|all
+#!/bin/bash
+f() { n=4; x+=n; }
+---
+2034 2:7-2:8 warning
+2324 2:12-2:13 warning
+=== a wider probe 92|case.sh|all
+#!/bin/bash
+for n in 1 2; do x+=n; done
+---
+2034 2:1-2:4 warning
+2324 2:18-2:19 warning
+=== a wider probe 93|case.sh|all
+#!/bin/bash
+n=4; x+=n; echo $x
+---
+2034 2:1-2:2 warning
+2324 2:6-2:7 warning
+2086 2:17-2:19 info
+=== a wider probe 94|case.sh|all
+#!/bin/bash
+n=$y; x+=n
+---
+2034 2:1-2:2 warning
+2154 2:3-2:5 warning
+=== a wider probe 95|case.sh|all
+#!/bin/bash
+n=4; export x+=n
+---
+2034 2:1-2:2 warning
+2324 2:13-2:14 warning
+=== a wider probe 96|case.sh|all
+#!/bin/bash
+n=4; x[0]+=n
+---
+2034 2:1-2:2 warning
+2324 2:6-2:10 warning
+=== a wider probe 97|case.sh|all
+#!/bin/bash
+set -o pipefail; if a | grep -m 2 b | c; then :; fi
+---
+2337 2:25-2:36 warning
+=== a wider probe 98|case.sh|all
+#!/bin/bash
+set -o pipefail; if a | grep -m 2 b; then :; fi
+---
+2337 2:25-2:36 warning
+=== a wider probe 99|case.sh|all
+#!/bin/bash
+set -o pipefail; a | grep -m 2 b | c
+---
+=== a wider probe 100|case.sh|all
+#!/bin/bash
+set -o pipefail; a | grep -m 2 b | c && d
+---
+2337 2:22-2:33 warning
+=== a wider probe 101|case.sh|all
+#!/bin/bash
+set -o pipefail; if a | grep -q b | c; then :; fi
+---
+2337 2:25-2:34 warning
+=== a wider probe 102|case.sh|all
+#!/bin/bash
+set -o pipefail; if a | grep -m2 b | c; then :; fi
+---
+2337 2:25-2:35 warning
+=== a wider probe 103|case.sh|all
+#!/bin/bash
+set -o pipefail; while a | grep -m 2 b | c; do :; done
+---
+2337 2:28-2:39 warning
+=== a wider probe 104|case.sh|all
+#!/bin/bash
+set -o pipefail; if a | b | grep -m 2 b | c; then :; fi
+---
+2337 2:29-2:40 warning
+=== a wider probe 105|case.sh|all
+#!/bin/bash
+set -o pipefail; if a | c | grep -q b; then :; fi
+---
+2337 2:29-2:38 warning
+=== a wider probe 106|case.sh|all
+#!/bin/bash
+set -o pipefail; if a | head -1 | c; then :; fi
+---
+=== a wider probe 107|case.sh|all
+#!/bin/bash
+set -o pipefail; if a | head -1; then :; fi
+---
+=== a wider probe 108|case.sh|all
+#!/bin/bash
+find . -execdir rm *.jpg \;
+---
+2014 2:20-2:21 info
+2035 2:20-2:21 info
+=== a wider probe 109|case.sh|all
+#!/bin/bash
+find . -exec rm *.jpg \;
+---
+2014 2:17-2:18 info
+2035 2:17-2:18 info
+=== a wider probe 110|case.sh|all
+#!/bin/bash
+find . -ok rm *.jpg \;
+---
+2014 2:15-2:16 info
+2035 2:15-2:16 info
+=== a wider probe 111|case.sh|all
+#!/bin/bash
+find . -okdir rm *.jpg \;
+---
+2014 2:18-2:19 info
+2035 2:18-2:19 info
+=== a wider probe 112|case.sh|all
+#!/bin/bash
+find . -execdir rm '*.jpg' \;
+---
+=== a wider probe 113|case.sh|all
+#!/bin/bash
+find . -execdir rm *.jpg +
+---
+2014 2:20-2:21 info
+2035 2:20-2:21 info
+=== a wider probe 114|case.sh|all
+#!/bin/bash
+find *.x -execdir rm {} \;
+---
+2035 2:6-2:7 info
+=== a wider probe 115|case.sh|all
+#!/bin/bash
+v=${ foo >> bar; }
+---
+2034 2:1-2:2 warning
+2327 2:3-2:19 warning
+2328 2:10-2:16 error
+=== a wider probe 116|case.sh|all
+#!/bin/bash
+v=${ foo > bar; }
+---
+2034 2:1-2:2 warning
+2327 2:3-2:18 warning
+2328 2:10-2:15 error
+=== a wider probe 117|case.sh|all
+#!/bin/bash
+v=$(foo >> bar)
+---
+2034 2:1-2:2 warning
+2327 2:3-2:16 warning
+2328 2:9-2:15 error
+=== a wider probe 118|case.sh|all
+#!/bin/bash
+v=${ foo >&2; }
+---
+2034 2:1-2:2 warning
+2327 2:3-2:16 warning
+2328 2:10-2:13 error
+=== a wider probe 119|case.sh|all
+#!/bin/bash
+v=${| foo > bar; }
+---
+2034 2:1-2:2 warning
+2327 2:3-2:19 warning
+2328 2:11-2:16 error
+=== a wider probe 120|case.sh|all
+#!/bin/bash
+v=${ foo > bar; bar; }
+---
+2034 2:1-2:2 warning
+=== a wider probe 121|case.sh|all
+#!/bin/bash
+v="${ foo > bar; }"
+---
+2034 2:1-2:2 warning
+2327 2:4-2:19 warning
+2328 2:11-2:16 error
+=== a wider probe 122|case.sh|all
+#!/bin/bash
+echo ${ foo > bar; }
+---
+2046 2:6-2:21 warning
+2327 2:6-2:21 warning
+2328 2:13-2:18 error
+=== a wider probe 123|case.sh|all
+#!/bin/bash
+s='a b'; x && f() { s=1; }; f; echo $s
+---
+2086 2:37-2:39 info
+=== a wider probe 124|case.sh|all
+#!/bin/bash
+s='a b'; f() { s=1; }; f; echo $s
+---
+=== a wider probe 125|case.sh|all
+#!/bin/bash
+s='a b'; if x; then f() { s=1; }; fi; f; echo $s
+---
+2086 2:47-2:49 info
+=== a wider probe 126|case.sh|all
+#!/bin/bash
+s='a b'; if x; then f() { s=1; }; else f() { s=2; }; fi; f; echo $s
+---
+=== a wider probe 127|case.sh|all
+#!/bin/bash
+s='a b'; if x; then f() { s=1; }; f; fi; echo $s
+---
+2086 2:47-2:49 info
+=== a wider probe 128|case.sh|all
+#!/bin/bash
+s=1; x && f() { s='a b'; }; f; echo $s
+---
+2086 2:37-2:39 info
+=== a wider probe 129|case.sh|all
+#!/bin/bash
+s='a b'; x && f() { s=1; }; f; g; echo $s
+---
+2086 2:40-2:42 info
+=== a wider probe 130|case.sh|all
+#!/bin/bash
+s='a b'; x || f() { s=1; }; f; echo $s
+---
+2086 2:37-2:39 info
+=== a wider probe 131|case.sh|all
+#!/bin/bash
+s='a b'; g() { f() { s=1; }; }; f; echo $s
+---
+2329 2:16-2:28 info
+2086 2:41-2:43 info
+=== a wider probe 132|case.sh|all
+#!/bin/bash
+s='a b'; g() { f() { s=1; }; }; g; f; echo $s
+---
+=== a wider probe 133|case.sh|all
+#!/bin/bash
+x && f() { exit; }; f; echo a
+---
+=== a wider probe 134|case.sh|all
+#!/bin/bash
+f() { exit; }; f; echo a
+---
+2317 2:19-2:25 info
+=== a wider probe 135|case.sh|all
+#!/bin/bash
+if x; then f() { exit; }; fi; f; echo a
+---
+=== a wider ksh probe 1|case.sh|2155
+#!/bin/ksh
+f() { typeset -r x=$(false); }
+---
+2155 2:18-2:19 warning
+=== a wider ksh probe 2|case.sh|2155
+#!/bin/ksh
+f() { typeset x=$(false); }
+---
+2155 2:15-2:16 warning
+=== a wider ksh probe 3|case.sh|2155
+#!/bin/ksh
+f() { typeset -i x=$(false); }
+---
+2155 2:18-2:19 warning
+=== a wider ksh probe 4|case.sh|2155
+#!/bin/ksh
+f() { readonly x=$(false); }
+---
+2155 2:16-2:17 warning
+=== a wider ksh probe 5|case.sh|2155
+#!/bin/ksh
+f() { local x=$(false); }
+---
+2155 2:13-2:14 warning
+=== a wider ksh probe 6|case.sh|2155
+#!/bin/ksh
+f() { export x=$(false); }
+---
+2155 2:14-2:15 warning
+=== a wider ksh probe 7|case.sh|2155
+#!/bin/ksh
+f() { typeset -rx x=$(false); }
+---
+2155 2:19-2:20 warning
+=== a wider ksh probe 8|case.sh|2155
+#!/bin/ksh
+typeset -r x=$(false)
+---
+2155 2:12-2:13 warning
+=== a wider ksh probe 9|case.sh|2155
+#!/bin/ksh
+typeset x=$(false)
+---
+2155 2:9-2:10 warning
+=== a wider ksh probe 10|case.sh|2155
+#!/bin/ksh
+f() { typeset -r x=$1; }
+---
+=== a wider ksh probe 11|case.sh|2155
+#!/bin/ksh
+function f { typeset -r x=$(false); }
+---
+=== a ksh function word 1|case.sh|2155
+#!/bin/ksh
+function f { typeset x=$(false); }
+---
+2155 2:22-2:23 warning
+=== a ksh function word 2|case.sh|2155
+#!/bin/ksh
+function f { local -r x=$(false); }
+---
+=== a ksh function word 3|case.sh|2155
+#!/bin/ksh
+function f { typeset -r x=$(false); g() { typeset -r x=$(false); }; }
+---
+=== a ksh function word 4|case.sh|2155
+#!/bin/ksh
+g() { function f { typeset -r x=$(false); }; }
+---
+=== a ksh function word 5|case.sh|2155
+#!/bin/ksh
+function f() { typeset -r x=$(false); }
+---
+=== a ksh function word 6|case.sh|2155
+#!/bin/ksh
+f() { local -r x=$(false); }
+---
+2155 2:16-2:17 warning
+=== a ksh function word 7|case.sh|2155
+#!/bin/ksh
+f() { \typeset -r x=$(false); }
+---
+2155 2:19-2:20 warning
+=== a ksh function word 8|case.sh|2155
+#!/bin/ksh
+function f { readonly x=$(false); }
+---
+2155 2:23-2:24 warning
+=== source in sh 1|case.sh|3046,3051
+#!/bin/sh
+source /dev/null
+---
+3046 2:1-2:17 warning
+3051 2:1-2:17 warning
+=== source in sh 2|case.sh|3046,3051
+#!/bin/sh
+source /dev/zero
+---
+3046 2:1-2:17 warning
+=== source in sh 3|case.sh|3046,3051
+#!/bin/sh
+. /dev/null
+---
+=== source in sh 4|case.sh|3046,3051
+#!/bin/sh
+source ./x
+---
+3046 2:1-2:11 warning
+=== source in sh 5|case.sh|3046,3051
+#!/bin/sh
+source x
+---
+3046 2:1-2:9 warning
+=== source in sh 6|case.sh|3046,3051
+#!/bin/sh
+source /dev/stdin
+---
+3046 2:1-2:18 warning
+=== source in sh 7|case.sh|3046,3051
+#!/bin/sh
+command source /dev/null
+---
+3046 2:1-2:25 warning
+=== source in sh 8|case.sh|3046,3051
+#!/bin/sh
+\source /dev/null
+---
+3046 2:2-2:18 warning
+3051 2:2-2:18 warning
+=== source in sh 9|case.sh|3046,3051
+#!/bin/sh
+source
+---
+3046 2:1-2:7 warning
+=== an early stop with pipefail 1|case.sh|2337
+#!/bin/bash
+set -o pipefail
+a | grep -m 2 b
+---
+=== an early stop with pipefail 2|case.sh|2337
+#!/bin/bash
+set -o pipefail
+a | grep -m 2 b | c
+---
+=== an early stop with pipefail 3|case.sh|2337
+#!/bin/bash
+set -o pipefail
+a | grep -q b
+---
+2337 3:5-3:14 warning
+=== an early stop with pipefail 4|case.sh|2337
+#!/bin/bash
+set -o pipefail
+a | grep -q b | c
+---
+2337 3:5-3:14 warning
+=== an early stop with pipefail 5|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -m 2 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail 6|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -m 2 b; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail 7|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -q b; then :; fi
+---
+2337 3:8-3:17 warning
+=== an early stop with pipefail 8|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -q b | c; then :; fi
+---
+2337 3:8-3:17 warning
+=== an early stop with pipefail 9|case.sh|2337
+#!/bin/bash
+set -o pipefail
+a | grep -m 2 b | c && d
+---
+2337 3:5-3:16 warning
+=== an early stop with pipefail 10|case.sh|2337
+#!/bin/bash
+set -o pipefail
+d && a | grep -m 2 b | c
+---
+=== an early stop with pipefail 11|case.sh|2337
+#!/bin/bash
+set -o pipefail
+d && a | grep -q b | c
+---
+2337 3:10-3:19 warning
+=== an early stop with pipefail 12|case.sh|2337
+#!/bin/bash
+set -o pipefail
+! a | grep -m 2 b | c
+---
+=== an early stop with pipefail 13|case.sh|2337
+#!/bin/bash
+set -o pipefail
+! a | grep -q b | c
+---
+2337 3:7-3:16 warning
+=== an early stop with pipefail 14|case.sh|2337
+#!/bin/bash
+set -o pipefail
+a | grep -L b | c
+---
+=== an early stop with pipefail 15|case.sh|2337
+#!/bin/bash
+set -o pipefail
+a | grep -l b | c
+---
+=== an early stop with pipefail 16|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -l b | c; then :; fi
+---
+=== an early stop with pipefail 17|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -L b | c; then :; fi
+---
+2337 3:8-3:17 warning
+=== an early stop with pipefail 18|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -h -m 2 b | c; then :; fi
+---
+2337 3:8-3:22 warning
+=== an early stop with pipefail 19|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep --max-count=2 b | c; then :; fi
+---
+2337 3:8-3:28 warning
+=== an early stop with pipefail 20|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep --max-count 2 b | c; then :; fi
+---
+2337 3:8-3:28 warning
+=== an early stop with pipefail 21|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep --silent b | c; then :; fi
+---
+=== an early stop with pipefail 22|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep --quiet b | c; then :; fi
+---
+2337 3:8-3:22 warning
+=== an early stop with pipefail 23|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep --files-with-matches b | c; then :; fi
+---
+=== an early stop with pipefail 24|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep --files-without-match b | c; then :; fi
+---
+=== an early stop with pipefail 25|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if grep -m 2 b | c; then :; fi
+---
+=== an early stop with pipefail 26|case.sh|2337
+#!/bin/bash
+set -o pipefail
+x=$(a | grep -m 2 b | c)
+---
+=== an early stop with pipefail 27|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if x=$(a | grep -m 2 b | c); then :; fi
+---
+2337 3:12-3:23 warning
+=== an early stop with pipefail 28|case.sh|2337
+#!/bin/bash
+set -o pipefail
+f() { a | grep -m 2 b | c; }
+---
+=== an early stop with pipefail 29|case.sh|2337
+#!/bin/bash
+set -o pipefail
+f() { a | grep -m 2 b; }; if f; then :; fi
+---
+=== an early stop with pipefail 30|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | egrep -m 2 b | c; then :; fi
+---
+2337 3:8-3:20 warning
+=== an early stop with pipefail 31|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | zgrep -m 2 b | c; then :; fi
+---
+=== an early stop with pipefail 32|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | command grep -m 2 b | c; then :; fi
+---
+=== an early stop with pipefail 33|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -m 0 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail 34|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -m 1 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail 35|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -m1 b | c; then :; fi
+---
+2337 3:8-3:18 warning
+=== an early stop with pipefail 36|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -qm1 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail 37|case.sh|2337
+#!/bin/bash
+set -o pipefail
+if a | grep -om1 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail and errexit 1|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+a | grep -m 2 b
+---
+2337 3:5-3:16 warning
+=== an early stop with pipefail and errexit 2|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+a | grep -m 2 b | c
+---
+2337 3:5-3:16 warning
+=== an early stop with pipefail and errexit 3|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+a | grep -q b
+---
+2337 3:5-3:14 warning
+=== an early stop with pipefail and errexit 4|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+a | grep -q b | c
+---
+2337 3:5-3:14 warning
+=== an early stop with pipefail and errexit 5|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -m 2 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail and errexit 6|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -m 2 b; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail and errexit 7|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -q b; then :; fi
+---
+2337 3:8-3:17 warning
+=== an early stop with pipefail and errexit 8|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -q b | c; then :; fi
+---
+2337 3:8-3:17 warning
+=== an early stop with pipefail and errexit 9|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+a | grep -m 2 b | c && d
+---
+2337 3:5-3:16 warning
+=== an early stop with pipefail and errexit 10|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+d && a | grep -m 2 b | c
+---
+2337 3:10-3:21 warning
+=== an early stop with pipefail and errexit 11|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+d && a | grep -q b | c
+---
+2337 3:10-3:19 warning
+=== an early stop with pipefail and errexit 12|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+! a | grep -m 2 b | c
+---
+2337 3:7-3:18 warning
+=== an early stop with pipefail and errexit 13|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+! a | grep -q b | c
+---
+2337 3:7-3:16 warning
+=== an early stop with pipefail and errexit 14|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+a | grep -L b | c
+---
+2337 3:5-3:14 warning
+=== an early stop with pipefail and errexit 15|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+a | grep -l b | c
+---
+=== an early stop with pipefail and errexit 16|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -l b | c; then :; fi
+---
+=== an early stop with pipefail and errexit 17|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -L b | c; then :; fi
+---
+2337 3:8-3:17 warning
+=== an early stop with pipefail and errexit 18|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -h -m 2 b | c; then :; fi
+---
+2337 3:8-3:22 warning
+=== an early stop with pipefail and errexit 19|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep --max-count=2 b | c; then :; fi
+---
+2337 3:8-3:28 warning
+=== an early stop with pipefail and errexit 20|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep --max-count 2 b | c; then :; fi
+---
+2337 3:8-3:28 warning
+=== an early stop with pipefail and errexit 21|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep --silent b | c; then :; fi
+---
+=== an early stop with pipefail and errexit 22|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep --quiet b | c; then :; fi
+---
+2337 3:8-3:22 warning
+=== an early stop with pipefail and errexit 23|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep --files-with-matches b | c; then :; fi
+---
+=== an early stop with pipefail and errexit 24|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep --files-without-match b | c; then :; fi
+---
+=== an early stop with pipefail and errexit 25|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if grep -m 2 b | c; then :; fi
+---
+=== an early stop with pipefail and errexit 26|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+x=$(a | grep -m 2 b | c)
+---
+2337 3:9-3:20 warning
+=== an early stop with pipefail and errexit 27|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if x=$(a | grep -m 2 b | c); then :; fi
+---
+2337 3:12-3:23 warning
+=== an early stop with pipefail and errexit 28|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+f() { a | grep -m 2 b | c; }
+---
+2337 3:11-3:22 warning
+=== an early stop with pipefail and errexit 29|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+f() { a | grep -m 2 b; }; if f; then :; fi
+---
+2337 3:11-3:22 warning
+=== an early stop with pipefail and errexit 30|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | egrep -m 2 b | c; then :; fi
+---
+2337 3:8-3:20 warning
+=== an early stop with pipefail and errexit 31|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | zgrep -m 2 b | c; then :; fi
+---
+=== an early stop with pipefail and errexit 32|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | command grep -m 2 b | c; then :; fi
+---
+=== an early stop with pipefail and errexit 33|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -m 0 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail and errexit 34|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -m 1 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail and errexit 35|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -m1 b | c; then :; fi
+---
+2337 3:8-3:18 warning
+=== an early stop with pipefail and errexit 36|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -qm1 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== an early stop with pipefail and errexit 37|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+if a | grep -om1 b | c; then :; fi
+---
+2337 3:8-3:19 warning
+=== a glob after find -exec 1|case.sh|2014
+#!/bin/bash
+find . -exec rm a?b [ab]c \;
+---
+2014 2:18-2:19 info
+2014 2:21-2:25 info
+=== a glob after find -exec 2|case.sh|2014
+#!/bin/bash
+find . -exec rm $x* \;
+---
+2014 2:19-2:20 info
+=== a glob after find -exec 3|case.sh|2014
+#!/bin/bash
+find . -exec rm "$(x)" \;
+---
+=== a glob after find -exec 4|case.sh|2014
+#!/bin/bash
+find . -exec rm +(x) \;
+---
+2014 2:17-2:21 info
+=== a glob after find -exec 5|case.sh|2014
+#!/bin/bash
+find . -exec rm {a,b} \;
+---
+=== a glob after find -exec 6|case.sh|2014
+#!/bin/bash
+find . -exec *x a \;
+---
+2014 2:14-2:15 info
+=== a glob after find -exec 7|case.sh|2014
+#!/bin/bash
+find . -exec sh -c 'x' *.y \;
+---
+2014 2:24-2:25 info
+=== a glob after find -exec 8|case.sh|2014
+#!/bin/bash
+find . -exec rm x/*/y* \;
+---
+2014 2:19-2:20 info
+2014 2:22-2:23 info
+=== a glob after find -exec 9|case.sh|2014
+#!/bin/bash
+find . -exec rm ~/x \;
+---
+=== a glob after find -exec 10|case.sh|2014
+#!/bin/bash
+find . -exec rm `x` \;
+---
+2014 2:17-2:20 info
+=== a glob after find -exec 11|case.sh|2014
+#!/bin/bash
+find . -exec rm "*" \;
+---
+=== a glob after find -exec 12|case.sh|2014
+#!/bin/bash
+find . -exec grep *.x {} \;
+---
+2014 2:19-2:20 info
+=== a glob after find -exec 13|case.sh|2014
+#!/bin/bash
+find . -exec rm "$x" \;
+---
+=== a glob after find -exec 14|case.sh|2014
+#!/bin/bash
+find . -exec rm $x \;
+---
+=== a glob after find -exec 15|case.sh|2014
+#!/bin/bash
+find . -exec rm <(x) \;
+---
+=== a glob after find -exec 16|case.sh|2014
+#!/bin/bash
+find . -name x -exec rm *.x \; -name *.y
+---
+2014 2:25-2:26 info
+=== a glob after find -exec 17|case.sh|2014
+#!/bin/bash
+sudo find . -exec rm *.x \;
+---
+=== a glob after find -exec 18|case.sh|2014
+#!/bin/bash
+/usr/bin/find . -exec rm *.x \;
+---
+2014 2:26-2:27 info
+=== a glob after find -exec 19|case.sh|2014
+#!/bin/bash
+find . -exec rm [ab]*c?d[!x] \;
+---
+2014 2:17-2:21 info
+2014 2:21-2:22 info
+2014 2:23-2:24 info
+2014 2:25-2:29 info
+=== a glob after find -exec 20|case.sh|2014
+#!/bin/bash
+find . -exec rm [[:alpha:]] \;
+---
+2014 2:17-2:28 info
+=== a glob after find -exec 21|case.sh|2014
+#!/bin/bash
+find . -exec rm \*a* \;
+---
+2014 2:20-2:21 info
+=== a glob after find -exec 22|case.sh|2014
+#!/bin/bash
+find . -exec rm "x"*'y' \;
+---
+2014 2:20-2:21 info
+=== a glob after find -exec 23|case.sh|2014
+#!/bin/bash
+find . -exec rm [a \;
+---
+=== a glob after find -exec 24|case.sh|2014
+#!/bin/bash
+find . -exec rm a] \;
+---
+=== a glob after find -exec 25|case.sh|2014
+#!/bin/bash
+find . -exec rm @(a|b)c \;
+---
+2014 2:17-2:23 info
+=== a glob after find -exec 26|case.sh|2014
+#!/bin/bash
+find . -exec rm [$x] \;
+---
+=== a glob after find -exec 27|case.sh|2014
+#!/bin/bash
+find . -exec rm []] \;
+---
+2014 2:17-2:20 info
+=== a glob after find -exec 28|case.sh|2014
+#!/bin/bash
+find . -exec rm a**b \;
+---
+2014 2:18-2:19 info
+2014 2:19-2:20 info
+=== a glob after find -exec 29|case.sh|2014
+#!/bin/bash
+find . -exec rm x=*.c \;
+---
+2014 2:19-2:20 info
+=== a glob after find -exec 30|case.sh|2014
+#!/bin/bash
+find . -exec rm é*.c \;
+---
+2014 2:18-2:19 info
+=== a glob after find -exec 31|case.sh|2014
+#!/bin/bash
+find . -exec rm ${x}*.c \;
+---
+2014 2:21-2:22 info
+=== a glob after find -exec 32|case.sh|2014
+#!/bin/bash
+find . -exec rm [a-z]$x \;
+---
+2014 2:17-2:22 info
+=== a glob after find -exec 33|case.sh|2014
+#!/bin/bash
+find . -exec rm [] \;
+---
+=== a glob after find -exec 34|case.sh|2014
+#!/bin/bash
+find . -exec rm [!] \;
+---
+=== a glob after find -exec 35|case.sh|2014
+#!/bin/bash
+find . -exec rm "$x"[a"b"c] \;
+---
+=== an assignment in a subshell test 1|case.sh|2233,2234,2235
+#!/bin/bash
+( [ "$(x=1)" ] )
+---
+2234 2:1-2:17 style
+=== an assignment in a subshell test 2|case.sh|2233,2234,2235
+#!/bin/bash
+( [ "$(echo ${v:=x})" ] )
+---
+=== an assignment in a subshell test 3|case.sh|2233,2234,2235
+#!/bin/bash
+( [ "${a:-${v:=x}}" ] )
+---
+=== an assignment in a subshell test 4|case.sh|2233,2234,2235
+#!/bin/bash
+( [ ${v:=x} ] && [ y ] )
+---
+=== an assignment in a subshell test 5|case.sh|2233,2234,2235
+#!/bin/bash
+( [ y ] && [ "$((v+=1))" ] )
+---
+=== an assignment in a subshell test 6|case.sh|2233,2234,2235
+#!/bin/bash
+( [ $((v + 1)) = 2 ] )
+---
+2234 2:1-2:23 style
+=== an assignment in a subshell test 7|case.sh|2233,2234,2235
+#!/bin/bash
+( [ ${v:+x} ] )
+---
+2234 2:1-2:16 style
+=== an assignment in a subshell test 8|case.sh|2233,2234,2235
+#!/bin/bash
+( [[ $((a[1]=2)) ]] )
+---
+=== an assignment in a subshell test 9|case.sh|2233,2234,2235
+#!/bin/bash
+( [[ $((++v)) ]] )
+---
+=== an assignment in a subshell test 10|case.sh|2233,2234,2235
+#!/bin/bash
+( [[ $((v--)) ]] )
+---
+=== an assignment in a subshell test 11|case.sh|2233,2234,2235
+#!/bin/bash
+( [[ $((v == 1)) ]] )
+---
+2234 2:1-2:22 style
+=== an assignment in a subshell test 12|case.sh|2233,2234,2235
+#!/bin/bash
+( [[ v++ -eq 1 ]] )
+---
+2234 2:1-2:20 style
+=== an assignment in a subshell test 13|case.sh|2233,2234,2235
+#!/bin/bash
+( [[ ${a[v=1]} ]] )
+---
+2234 2:1-2:20 style
+=== an assignment in a subshell test 14|case.sh|2233,2234,2235
+#!/bin/bash
+if ( [ ${v:=x} ] || [ y ] ); then x; fi
+---
+=== an assignment in a subshell test 15|case.sh|2233,2234,2235
+#!/bin/bash
+x ( [ ${v:=x} ] )
+---
+=== an assignment in a subshell test 16|case.sh|2233,2234,2235
+#!/bin/bash
+( [ -e x ] ) > "${v:=y}"
+---
+2234 2:1-2:13 style
+=== an assignment in a subshell test 17|case.sh|2233,2234,2235
+#!/bin/bash
+( [ -e x ]; )
+---
+2234 2:1-2:14 style
+=== an assignment in a subshell test 18|case.sh|2233,2234,2235
+#!/bin/bash
+( [ `x=1` ] )
+---
+2234 2:1-2:14 style
+=== an assignment in a subshell test 19|case.sh|2233,2234,2235
+#!/bin/bash
+( [ -e <(x=1) ] )
+---
+2234 2:1-2:18 style
+=== an assignment in a subshell test 20|case.sh|2233,2234,2235
+#!/bin/bash
+( [ $[v=1] ] )
+---
+=== an assignment in a subshell test 21|case.sh|2233,2234,2235
+#!/bin/bash
+( [ "${v=x}" ] ; [ y ])
+---
+=== where grep looks for its pattern 1|case.sh|2022,2062,2063
+#!/bin/bash
+grep -e -foo* bar
+---
+2062 2:9-2:14 warning
+=== where grep looks for its pattern 2|case.sh|2022,2062,2063
+#!/bin/bash
+grep -e foo -e bar* x
+---
+=== where grep looks for its pattern 3|case.sh|2022,2062,2063
+#!/bin/bash
+grep -e "foo" bar* x*
+---
+=== where grep looks for its pattern 4|case.sh|2022,2062,2063
+#!/bin/bash
+grep -f x* y*
+---
+2062 2:9-2:11 warning
+2063 2:9-2:11 warning
+=== where grep looks for its pattern 5|case.sh|2022,2062,2063
+#!/bin/bash
+grep -A 3 x* y
+---
+=== where grep looks for its pattern 6|case.sh|2022,2062,2063
+#!/bin/bash
+grep -A3 x* y
+---
+2062 2:10-2:12 warning
+2063 2:10-2:12 warning
+=== where grep looks for its pattern 7|case.sh|2022,2062,2063
+#!/bin/bash
+grep -m 1 x* y
+---
+=== where grep looks for its pattern 8|case.sh|2022,2062,2063
+#!/bin/bash
+grep -ie -foo* bar
+---
+=== where grep looks for its pattern 9|case.sh|2022,2062,2063
+#!/bin/bash
+grep -i -e x* bar
+---
+2062 2:12-2:14 warning
+2063 2:12-2:14 warning
+=== where grep looks for its pattern 10|case.sh|2022,2062,2063
+#!/bin/bash
+grep -ie x* bar
+---
+2062 2:10-2:12 warning
+2063 2:10-2:12 warning
+=== where grep looks for its pattern 11|case.sh|2022,2062,2063
+#!/bin/bash
+grep -e -- x* bar
+---
+=== where grep looks for its pattern 12|case.sh|2022,2062,2063
+#!/bin/bash
+grep -e'x' x* bar
+---
+2062 2:12-2:14 warning
+2063 2:12-2:14 warning
+=== where grep looks for its pattern 13|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regexp x* y*
+---
+2062 2:15-2:17 warning
+2063 2:15-2:17 warning
+=== where grep looks for its pattern 14|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regexp=x y*
+---
+2062 2:17-2:19 warning
+2063 2:17-2:19 warning
+=== where grep looks for its pattern 15|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex x y*
+---
+=== where grep looks for its pattern 16|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex y*
+---
+2062 2:14-2:16 warning
+2063 2:14-2:16 warning
+=== where grep looks for its pattern 17|case.sh|2022,2062,2063
+#!/bin/bash
+grep --file=x* y*
+---
+2062 2:16-2:18 warning
+2063 2:16-2:18 warning
+=== where grep looks for its pattern 18|case.sh|2022,2062,2063
+#!/bin/bash
+grep --file x* y*
+---
+2062 2:13-2:15 warning
+2063 2:13-2:15 warning
+=== where grep looks for its pattern 19|case.sh|2022,2062,2063
+#!/bin/bash
+grep --include=*.c x* y
+---
+2062 2:20-2:22 warning
+=== where grep looks for its pattern 20|case.sh|2022,2062,2063
+#!/bin/bash
+grep --color x* y
+---
+2062 2:14-2:16 warning
+2063 2:14-2:16 warning
+=== where grep looks for its pattern 21|case.sh|2022,2062,2063
+#!/bin/bash
+grep -- x* y*
+---
+2062 2:9-2:11 warning
+2063 2:9-2:11 warning
+=== where grep looks for its pattern 22|case.sh|2022,2062,2063
+#!/bin/bash
+grep -v -- x* y*
+---
+2062 2:12-2:14 warning
+2063 2:12-2:14 warning
+=== where grep looks for its pattern 23|case.sh|2022,2062,2063
+#!/bin/bash
+grep -- -x -- y*
+---
+=== where grep looks for its pattern 24|case.sh|2022,2062,2063
+#!/bin/bash
+grep -- -- y*
+---
+=== where grep looks for its pattern 25|case.sh|2022,2062,2063
+#!/bin/bash
+grep - y*
+---
+2062 2:8-2:10 warning
+2063 2:8-2:10 warning
+=== where grep looks for its pattern 26|case.sh|2022,2062,2063
+#!/bin/bash
+grep -E -e -a* b*
+---
+2062 2:12-2:15 warning
+2022 2:12-2:15 info
+=== where grep looks for its pattern 27|case.sh|2022,2062,2063
+#!/bin/bash
+grep -e -a -e b* c
+---
+=== where grep looks for its pattern 28|case.sh|2022,2062,2063
+#!/bin/bash
+grep -e * b
+---
+2062 2:9-2:10 warning
+2063 2:9-2:10 warning
+=== where grep looks for its pattern 29|case.sh|2022,2062,2063
+#!/bin/bash
+egrep -e -x b*
+---
+=== where grep looks for its pattern 30|case.sh|2022,2062,2063
+#!/bin/bash
+fgrep -e -x b*
+---
+=== where grep looks for its pattern 31|case.sh|2022,2062,2063
+#!/bin/bash
+grep -eb* -x c*
+---
+2062 2:14-2:16 warning
+2063 2:14-2:16 warning
+=== where grep looks for its pattern 32|case.sh|2022,2062,2063
+#!/bin/bash
+grep -v x*
+---
+2062 2:9-2:11 warning
+2063 2:9-2:11 warning
+=== where grep looks for its pattern 33|case.sh|2022,2062,2063
+#!/bin/bash
+grep x -v y*
+---
+=== where grep looks for its pattern 34|case.sh|2022,2062,2063
+#!/bin/bash
+grep -E 'x' y*
+---
+=== where grep looks for its pattern 35|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regexp=*.mp3 f
+---
+=== where grep looks for its pattern 36|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex=*.mp3 f
+---
+2062 2:6-2:19 warning
+=== where grep looks for its pattern 37|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex=*.mp3 f*
+---
+2062 2:6-2:19 warning
+=== where grep looks for its pattern 38|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex=x f*
+---
+=== where grep looks for its pattern 39|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex=foo* f*
+---
+2062 2:6-2:18 warning
+2022 2:6-2:18 info
+=== where grep looks for its pattern 40|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex=foo* f
+---
+2062 2:6-2:18 warning
+2022 2:6-2:18 info
+=== where grep looks for its pattern 41|case.sh|2022,2062,2063
+#!/bin/bash
+grep -v --regex=*.mp3 f
+---
+2062 2:9-2:22 warning
+=== where grep looks for its pattern 42|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex="x"* f
+---
+2062 2:6-2:18 warning
+2022 2:6-2:18 info
+=== where grep looks for its pattern 43|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex=[a] f
+---
+2062 2:6-2:17 warning
+=== where grep looks for its pattern 44|case.sh|2022,2062,2063
+#!/bin/bash
+grep --rege=*.mp3 f
+---
+=== where grep looks for its pattern 45|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regexx=*.mp3 f
+---
+=== where grep looks for its pattern 46|case.sh|2022,2062,2063
+#!/bin/bash
+grep x --regex=*.mp3 f
+---
+=== where grep looks for its pattern 47|case.sh|2022,2062,2063
+#!/bin/bash
+grep -e x --regex=*.mp3 f
+---
+=== where grep looks for its pattern 48|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex=*.mp3 --regex=*.mp4
+---
+2062 2:6-2:19 warning
+=== where grep looks for its pattern 49|case.sh|2022,2062,2063
+#!/bin/bash
+grep "--regex=*.mp3" f
+---
+=== where grep looks for its pattern 50|case.sh|2022,2062,2063
+#!/bin/bash
+grep --regex='*.mp3' f
+---
+=== where grep looks for its pattern 51|case.sh|2022,2062,2063
+#!/bin/bash
+grep -F --regex=*.mp3 f
+---
+2062 2:9-2:22 warning
+=== where grep looks for its pattern 52|case.sh|2022,2062,2063
+#!/bin/bash
+grep '--regex='*.mp3 f
+---
+2062 2:6-2:21 warning
+=== where grep looks for its pattern 53|case.sh|2022,2062,2063
+#!/bin/bash
+grep -- --regex=*.mp3 f
+---
+2062 2:9-2:22 warning
+=== readers and coprocesses 1|case.sh|all
+#!/bin/bash
+find . | du --exclude-from=- -s
+---
+=== readers and coprocesses 2|case.sh|all
+#!/bin/bash
+du --exclude-from=- < x
+---
+2217 2:1-2:24 warning
+=== readers and coprocesses 3|case.sh|all
+#!/bin/bash
+du --files0-from=- < x
+---
+2217 2:1-2:23 warning
+=== readers and coprocesses 4|case.sh|all
+#!/bin/bash
+find . | du --exclude=x
+---
+2216 2:10-2:24 warning
+=== readers and coprocesses 5|case.sh|all
+#!/bin/bash
+find . | du --exclude-fro=-
+---
+2216 2:10-2:28 warning
+=== readers and coprocesses 6|case.sh|all
+#!/bin/bash
+find . | du -sX -
+---
+2216 2:10-2:18 warning
+=== readers and coprocesses 7|case.sh|all
+#!/bin/bash
+find . | du
+---
+2216 2:10-2:12 warning
+=== readers and coprocesses 8|case.sh|all
+#!/bin/bash
+find . | sudo du --exclude-from=x
+---
+=== readers and coprocesses 9|case.sh|all
+#!/bin/bash
+ls -N | foo
+---
+=== readers and coprocesses 10|case.sh|all
+#!/bin/bash
+ls -aN | foo
+---
+=== readers and coprocesses 11|case.sh|all
+#!/bin/bash
+ls --N | foo
+---
+=== readers and coprocesses 12|case.sh|all
+#!/bin/bash
+ls -- -N | foo
+---
+=== readers and coprocesses 13|case.sh|all
+#!/bin/bash
+ls x -N | foo
+---
+=== readers and coprocesses 14|case.sh|all
+#!/bin/bash
+ls "-N" | foo
+---
+=== readers and coprocesses 15|case.sh|all
+#!/bin/bash
+ls -'N' | foo
+---
+=== readers and coprocesses 16|case.sh|all
+#!/bin/bash
+ls -I N | foo
+---
+2012 2:1-2:8 info
+=== readers and coprocesses 17|case.sh|all
+#!/bin/bash
+ls -w N | foo
+---
+2012 2:1-2:8 info
+=== readers and coprocesses 18|case.sh|all
+#!/bin/bash
+ls -N
+---
+=== readers and coprocesses 19|case.sh|all
+#!/bin/bash
+ls -N x | while read -r a; do b; done
+---
+2034 2:25-2:26 warning
+=== readers and coprocesses 20|case.sh|all
+#!/bin/bash
+ls -N | ls
+---
+2216 2:9-2:11 warning
+=== readers and coprocesses 21|case.sh|all
+#!/bin/bash
+/bin/ls -N | foo
+---
+=== readers and coprocesses 22|case.sh|all
+#!/bin/bash
+coproc a=b echo x
+---
+=== readers and coprocesses 23|case.sh|all
+#!/bin/bash
+coproc a=b
+---
+2034 2:8-2:9 warning
+=== readers and coprocesses 24|case.sh|all
+#!/bin/bash
+coproc a=b c=d echo x; echo "$c"
+---
+2154 2:30-2:32 warning
+=== readers and coprocesses 25|case.sh|all
+#!/bin/bash
+coproc a=b { x; }
+---
+1083 2:12-2:12 warning
+2288 2:12-2:13 warning
+1089 2:17-2:17 error
+=== readers and coprocesses 26|case.sh|all
+#!/bin/bash
+coproc a=b (x)
+---
+2034 2:8-2:9 warning
+1036 2:12-2:12 error
+1088 2:12-2:12 error
+=== readers and coprocesses 27|case.sh|all
+#!/bin/bash
+coproc a+=b echo x
+---
+2154 2:8-2:9 warning
+=== readers and coprocesses 28|case.sh|all
+#!/bin/bash
+coproc a=b; echo $a
+---
+2030 2:8-2:9 info
+2031 2:18-2:20 info
+2086 2:18-2:20 info
+=== readers and coprocesses 29|case.sh|all
+#!/bin/bash
+coproc echo a=b
+---
+=== readers and coprocesses 30|case.sh|all
+#!/bin/bash
+coproc a[1]=2 echo x
+---
+=== readers and coprocesses 31|case.sh|all
+#!/bin/bash
+coproc x a=b
+---
+=== readers and coprocesses 32|case.sh|all
+#!/bin/bash
+coproc 1=2 x
+---
+2270 2:8-2:11 error
+=== readers and coprocesses 33|case.sh|all
+#!/bin/bash
+coproc a=$(x) b
+---
+=== readers and coprocesses 34|case.sh|all
+#!/bin/bash
+coproc a=b while x; do y; done
+---
+1089 2:21-2:21 error
+=== readers and coprocesses 35|case.sh|all
+#!/bin/bash
+coproc a=(b c)
+---
+2034 2:8-2:9 warning
+=== readers and coprocesses 36|case.sh|all
+#!/bin/bash
+coproc a=(b c) x
+---
+=== readers and coprocesses 37|case.sh|all
+#!/bin/bash
+coproc a= b
+---
+1007 2:10-2:11 warning
+=== readers and coprocesses 38|case.sh|all
+#!/bin/bash
+coproc A=b
+---
+2034 2:8-2:9 warning
+=== readers and coprocesses 39|case.sh|all
+#!/bin/bash
+A=b coproc x
+---
+=== readers and coprocesses 40|case.sh|all
+#!/bin/bash
+compgen -V files -G '*'; echo "$files"
+---
+2128 2:32-2:38 warning
+=== readers and coprocesses 41|case.sh|all
+#!/bin/bash
+compgen -V files -G '*'
+---
+2034 2:12-2:17 warning
+=== readers and coprocesses 42|case.sh|all
+#!/bin/bash
+compgen -G '*' -V files; echo "${files[0]}"
+---
+=== readers and coprocesses 43|case.sh|all
+#!/bin/bash
+compgen -V "files" -G '*'; echo $files
+---
+2128 2:33-2:39 warning
+2086 2:33-2:39 info
+=== readers and coprocesses 44|case.sh|all
+#!/bin/bash
+compgen -W x -V files; for f in "${files[@]}"; do echo "$f"; done
+---
+=== readers and coprocesses 45|case.sh|all
+#!/bin/bash
+compgen -fV files; echo "${files[@]}"
+---
+=== readers and coprocesses 46|case.sh|all
+#!/bin/bash
+compgen -V $x; echo "${files[@]}"
+---
+2154 2:12-2:14 warning
+2086 2:12-2:14 info
+2154 2:22-2:33 warning
+=== readers and coprocesses 47|case.sh|all
+#!/bin/bash
+compgen -V files[0]; echo "${files[@]}"
+---
+2154 2:28-2:39 warning
+=== readers and coprocesses 48|case.sh|all
+#!/bin/bash
+wait -p pid; echo $pid
+---
+=== readers and coprocesses 49|case.sh|all
+#!/bin/bash
+wait -p pid $x; echo $pid
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== readers and coprocesses 50|case.sh|all
+#!/bin/bash
+wait -np pid; echo $pid
+---
+=== readers and coprocesses 51|case.sh|all
+#!/bin/bash
+wait -fnp pid; echo $pid
+---
+=== readers and coprocesses 52|case.sh|all
+#!/bin/bash
+wait -p pid -n; pid=$x; echo $pid
+---
+2154 2:21-2:23 warning
+2086 2:30-2:34 info
+=== readers and coprocesses 53|case.sh|all
+#!/bin/bash
+wait -ppid; echo $pid
+---
+2154 2:18-2:22 warning
+2086 2:18-2:22 info
+=== readers and coprocesses 54|case.sh|all
+#!/bin/bash
+wait -p pid -p q; echo $pid $q
+---
+2154 2:29-2:31 warning
+2086 2:29-2:31 info
+=== readers and coprocesses 55|case.sh|all
+#!/bin/bash
+pid="a b"; wait -p pid; echo $pid
+---
+=== readers and coprocesses 56|case.sh|all
+#!/bin/bash
+wait -p 'pid'; echo $pid
+---
+=== a name added as text 1|case.sh|2324
+#!/bin/bash
+n=4; f() { x+=n; }; f
+---
+=== a name added as text 2|case.sh|2324
+#!/bin/bash
+f() { x+=n; }; n=4; f
+---
+=== a name added as text 3|case.sh|2324
+#!/bin/bash
+n=4; f() { x+=$n; }
+---
+2324 2:12-2:13 warning
+=== a name added as text 4|case.sh|2324
+#!/bin/bash
+n=4; f() { x+=$n; }; f
+---
+2324 2:12-2:13 warning
+=== a name added as text 5|case.sh|2324
+#!/bin/bash
+f() { n=4; x+=n; }; f
+---
+2324 2:12-2:13 warning
+=== a name added as text 6|case.sh|2324
+#!/bin/bash
+n=4; f() { n=4; x+=n; }
+---
+2324 2:17-2:18 warning
+=== a name added as text 7|case.sh|2324
+#!/bin/bash
+n=4; (x+=n)
+---
+=== a name added as text 8|case.sh|2324
+#!/bin/bash
+n=4; y=$(x+=n)
+---
+=== a name added as text 9|case.sh|2324
+#!/bin/bash
+n=4; while a; do x+=n; done
+---
+2324 2:18-2:19 warning
+=== a name added as text 10|case.sh|2324
+#!/bin/bash
+n=4; exit; x+=n
+---
+=== a name added as text 11|case.sh|2324
+#!/bin/bash
+n=4; f() { n=a; }; f; x+=n
+---
+=== a name added as text 12|case.sh|2324
+#!/bin/bash
+n=4; if a; then n=b; fi; x+=n
+---
+2324 2:26-2:27 warning
+=== a name added as text 13|case.sh|2324
+#!/bin/bash
+n=4; . ./x; x+=n
+---
+2324 2:13-2:14 warning
+=== how far the analysis goes 1|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=full
+x() { exit; echo a; }; x; echo b
+---
+2317 3:13-3:19 info
+2317 3:27-3:33 info
+=== how far the analysis goes 2|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=none
+x() { exit; echo a; }; x; echo b
+---
+=== how far the analysis goes 3|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=local
+x() { exit; echo a; }; x; echo b
+---
+2317 3:13-3:19 info
+2317 3:27-3:33 info
+=== how far the analysis goes 4|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=true
+x() { exit; echo a; }; x; echo b
+---
+2317 3:13-3:19 info
+2317 3:27-3:33 info
+=== how far the analysis goes 5|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=false
+x() { exit; echo a; }; x; echo b
+---
+=== how far the analysis goes 6|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=TRUE
+x() { exit; echo a; }; x; echo b
+---
+1146 2:32-2:32 error
+2317 3:13-3:19 info
+2317 3:27-3:33 info
+=== how far the analysis goes 7|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=
+x() { exit; echo a; }; x; echo b
+---
+1073 2:1-2:1 error
+1072 2:32-2:32 error
+=== how far the analysis goes 8|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=0
+x() { exit; echo a; }; x; echo b
+---
+1073 2:1-2:1 error
+1072 2:32-2:32 error
+=== how far the analysis goes 9|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=on
+x() { exit; echo a; }; x; echo b
+---
+1146 2:32-2:32 error
+2317 3:13-3:19 info
+2317 3:27-3:33 info
+=== how far the analysis goes 10|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=full,none
+x() { exit; echo a; }; x; echo b
+---
+1125 2:36-2:36 error
+2317 3:13-3:19 info
+2317 3:27-3:33 info
+=== how far the analysis goes 11|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=full extended-analysis=none
+exit; echo a
+---
+2317 3:7-3:13 info
+=== how far the analysis goes 12|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=none extended-analysis=full
+exit; echo a
+---
+=== how far the analysis goes 13|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=local
+x="a b"; echo $x; n=4; n+=2; [ -e x ]; echo a; echo $?
+---
+2086 3:15-3:17 info
+2324 3:24-3:25 warning
+2320 3:53-3:55 warning
+=== how far the analysis goes 14|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=full
+x="a b"; echo $x; n=4; n+=2; [ -e x ]; echo a; echo $?
+---
+2086 3:15-3:17 info
+2324 3:24-3:25 warning
+2320 3:53-3:55 warning
+=== how far the analysis goes 15|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=none
+x="a b"; echo $x; n=4; n+=2; [ -e x ]; echo a; echo $?
+---
+2086 3:15-3:17 info
+=== how far the analysis goes 16|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=local
+x=1; echo $x; f() { y=1; echo $y; }; f; echo $y
+---
+=== how far the analysis goes 17|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=none
+x=1; echo $x; f() { y=1; echo $y; }; f; echo $y
+---
+2086 3:11-3:13 info
+2086 3:31-3:33 info
+2086 3:46-3:48 info
+=== how far the analysis goes 18|case.sh|all
+#!/bin/bash
+# shellcheck extended-analysis=full
+x=1; echo $x; f() { y=1; echo $y; }; f; echo $y
+---

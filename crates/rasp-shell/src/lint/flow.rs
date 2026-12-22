@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use super::directive::Analysis;
 use super::pages::Pages;
 use super::tree::{Id, Tree};
 use super::vars::leading_name;
@@ -124,6 +125,9 @@ struct Engine<'t, 'a> {
     memo: HashMap<u32, Vec<Seen>>,
     steps: usize,
     guessing: bool,
+    sources: bool,
+    scope: Id,
+    counted: RefCell<HashSet<(Id, usize)>>,
     flow: Flow<'a>,
 }
 
@@ -147,6 +151,8 @@ const fn concat(a: u16, b: u16) -> u16 {
         joined & VALUE
     }
 }
+
+const ABSENT: Id = Id::MAX;
 
 const fn is_count(value: u16) -> bool {
     value & NUMBER != 0 || value & VALUE == EMPTY
@@ -177,7 +183,7 @@ pub(super) fn has_braces(text: &str) -> bool {
         .is_some_and(|(inner, _)| inner.contains(',') || inner.contains(".."))
 }
 
-pub(super) fn analyse<'a>(tree: &Tree<'a>) -> Flow<'a> {
+pub(super) fn analyse<'a>(tree: &Tree<'a>, analysis: Analysis) -> Flow<'a> {
     let mut names = HashMap::new();
     for &name in NUMERIC {
         let next = names.len();
@@ -229,6 +235,9 @@ pub(super) fn analyse<'a>(tree: &Tree<'a>) -> Flow<'a> {
         memo: HashMap::new(),
         steps: 0,
         guessing: false,
+        sources: analysis == Analysis::Full,
+        scope: 0,
+        counted: RefCell::default(),
         flow: Flow::unknown(),
     };
     engine.run();
@@ -312,7 +321,7 @@ impl<'a> Engine<'_, 'a> {
                 .funcs
                 .iter()
                 .flat_map(|(_, set)| self.members(set))
-                .filter(|id| !self.flow.called.contains(id))
+                .filter(|id| *id != ABSENT && !self.flow.called.contains(id))
                 .collect();
             for id in last {
                 let set = self.set(vec![id]);
@@ -380,6 +389,9 @@ impl<'a> Engine<'_, 'a> {
             } else {
                 let mut ids = self.members(a);
                 ids.extend(self.members(b));
+                if a == 0 || b == 0 {
+                    ids.push(ABSENT);
+                }
                 ids.sort_unstable();
                 ids.dedup();
                 self.set(ids)
@@ -487,6 +499,9 @@ impl<'a> Engine<'_, 'a> {
         let Some(at) = self.names.get(name).copied().filter(|_| state.live) else {
             return;
         };
+        if value & NUMBER != 0 {
+            _ = self.counted.borrow_mut().insert((self.scope, at));
+        }
         _ = self.scoped(state, at);
         let old = state
             .locals
@@ -512,7 +527,9 @@ impl<'a> Engine<'_, 'a> {
     fn isolated(&mut self, id: Id, state: &State) {
         let left = self.left.take();
         let returned = self.returned();
+        let scope = std::mem::replace(&mut self.scope, id);
         self.children(id, &mut state.clone());
+        self.scope = scope;
         self.left = left;
         if let Some(frame) = self.frames.last_mut() {
             frame.returned = returned;
@@ -580,10 +597,27 @@ impl<'a> Engine<'_, 'a> {
                 *seen = join(*seen, value) | ((*seen | value) & PLACES);
                 self.children(id, state);
             }
+            WordPart::Lit(lit) if self.is_appended(id) => {
+                let value = self.get(state, &lit.value);
+                let here = self
+                    .names
+                    .get(lit.value.as_str())
+                    .is_some_and(|at| self.counted.borrow().contains(&(self.scope, *at)));
+                if here && state.live && value & NUMBER != 0 {
+                    _ = self.flow.values.insert(id, value & (VALUE | NUMBER));
+                }
+            }
             WordPart::Cmd(subst) if !subst.forks() => self.children(id, state),
             WordPart::Cmd(_) | WordPart::Proc(_) => self.isolated(id, state),
             _ => self.children(id, state),
         }
+    }
+
+    fn is_appended(&self, id: Id) -> bool {
+        let tree = self.tree;
+        let mut above = tree.ancestors(id).map(|id| tree.node(id));
+        matches!(above.next(), Some(Node::Word(word)) if word.parts.len() == 1)
+            && matches!(above.next(), Some(Node::Assign(assign)) if assign.append)
     }
 
     fn arithm(&mut self, id: Id, expr: &'a ArithmExpr, state: &mut State) {
@@ -1007,8 +1041,11 @@ impl<'a> Engine<'_, 'a> {
                 let value = state.slot(at).replace(at, old);
                 _ = inside.insert(at, value.unwrap_or(DIRTY));
             }
+            let sourced = |child: &Id| matches!(tree.node(*child), Node::Stmt(_));
             for child in tree.children(id).filter(|child| !assigns(child)) {
-                self.visit(child, state);
+                if self.sources || !sourced(&child) {
+                    self.visit(child, state);
+                }
             }
         }
         if let Some(name) = name {
@@ -1058,8 +1095,13 @@ impl<'a> Engine<'_, 'a> {
                 }
                 self.assigning(name, args, state);
             }
-            "read" | "mapfile" | "readarray" | "printf" | "wait" => {
+            "read" | "mapfile" | "readarray" | "printf" => {
                 self.assigning(name, args, state);
+            }
+            "wait" => {
+                if let Some(target) = waited(args) {
+                    self.put(state, target, CLEAN | NUMBER);
+                }
             }
             "builtin" => {
                 if let Some(name) = args.first().and_then(bare) {
@@ -1213,9 +1255,15 @@ impl<'a> Engine<'_, 'a> {
     fn run_all(&mut self, set: u32, start: &State) -> State {
         let mut result: Option<State> = None;
         for id in self.members(set) {
-            _ = self.flow.called.insert(id);
+            if id != ABSENT {
+                _ = self.flow.called.insert(id);
+            }
             let mut inner = start.clone();
-            if let Some(body) = self.body(id) {
+            let scope = std::mem::replace(&mut self.scope, id);
+            if let Some(body) = Some(id)
+                .filter(|id| *id != ABSENT)
+                .and_then(|id| self.body(id))
+            {
                 let tree = self.tree;
                 for part in tree.children(body) {
                     if !matches!(tree.node(part), Node::Redirect(_)) {
@@ -1223,6 +1271,7 @@ impl<'a> Engine<'_, 'a> {
                     }
                 }
             }
+            self.scope = scope;
             if let Some(returned) = self.returned() {
                 self.merge(&mut inner, returned);
             }
@@ -1234,6 +1283,17 @@ impl<'a> Engine<'_, 'a> {
         }
         result.unwrap_or_else(|| start.clone())
     }
+}
+
+fn waited(args: &[Word]) -> Option<&str> {
+    let flags = args.iter().position(|word| {
+        plain(word)
+            .and_then(|flag| flag.strip_prefix('-')?.strip_suffix('p'))
+            .is_some_and(|flags| flags.bytes().all(|flag| matches!(flag, b'f' | b'n')))
+    })?;
+    args.get(flags + 1)
+        .and_then(plain)
+        .filter(|name| is_name(name))
 }
 
 fn flags(decl: &DeclClause) -> String {

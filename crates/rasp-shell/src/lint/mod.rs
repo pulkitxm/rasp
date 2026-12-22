@@ -25,7 +25,7 @@ use crate::ast::File;
 use crate::error::ParseError;
 use crate::parser::{self, Lang};
 use depth::Depths;
-use directive::Directives;
+use directive::{Analysis, Directives};
 use fix::Edit;
 use flow::Flow;
 use reader::{End, Reading};
@@ -286,11 +286,12 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
             .into_iter()
             .filter(|raw| !broken || raw.code < 2000),
     );
+    let analysis = reading.directives.analysis.unwrap_or_default();
     if checked {
-        let flow = if reading.directives.extended.unwrap_or(true) {
-            flow::analyse(&tree)
-        } else {
+        let flow = if analysis == Analysis::Off {
             Flow::without_analysis(&tree)
+        } else {
+            flow::analyse(&tree, analysis)
         };
         let mut lint = Lint {
             tree: &tree,
@@ -303,7 +304,7 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
         checks::run(&mut lint);
         found = lint.found;
     }
-    let extended = reading.directives.extended.unwrap_or(true);
+    let extended = analysis != Analysis::Off;
     found.retain(|raw| {
         raw.start <= text.len()
             && (extended || !EXTENDED.contains(&raw.code))

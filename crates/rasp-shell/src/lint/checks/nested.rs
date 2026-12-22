@@ -4,8 +4,9 @@ use super::commands::{Cmd, stmt_span};
 use super::cond::is_test;
 use super::status::{guarded, is_last};
 use super::{Lint, Severity};
-use crate::ast::{Command, Stmt, WordPart};
+use crate::ast::{ArithmExpr, Command, Stmt, WordPart};
 use crate::lint::fix::Edit;
+use crate::lint::flow::is_assign_op;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -52,6 +53,29 @@ fn tests(tree: &Tree<'_>, stmt: Id) -> bool {
     }
 }
 
+fn assigns(tree: &Tree<'_>, id: Id) -> bool {
+    match tree.node(id) {
+        Node::Part(WordPart::Param(param)) => param
+            .exp
+            .as_ref()
+            .is_some_and(|exp| matches!(exp.op, Token::Assgn | Token::ColAssgn)),
+        Node::Arithm(expr) => {
+            let changes = match expr {
+                ArithmExpr::Binary(expr) => is_assign_op(expr.op),
+                ArithmExpr::Unary(expr) => matches!(expr.op, Token::AddAdd | Token::SubSub),
+                _ => false,
+            };
+            changes
+                && tree
+                    .ancestors(id)
+                    .map(|id| tree.node(id))
+                    .find(|node| !matches!(node, Node::Arithm(_)))
+                    .is_some_and(|node| matches!(node, Node::Part(WordPart::Arithm(_))))
+        }
+        _ => false,
+    }
+}
+
 fn subshell(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
     let Some(inside) = tree
@@ -60,7 +84,7 @@ fn subshell(lint: &mut Lint<'_, '_>, id: Id) {
     else {
         return;
     };
-    if !only_tests(tree, inside) {
+    if !only_tests(tree, inside) || tree.within(inside).any(|id| assigns(tree, id)) {
         return;
     }
     let Some(parent) = tree.parent(id) else {

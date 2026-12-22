@@ -1,4 +1,4 @@
-use super::super::directive::Disable;
+use super::super::directive::{Analysis, Disable};
 use super::super::shell::Shell;
 use super::{Fail, Reader, Res, is_space, is_wide_space};
 
@@ -250,20 +250,27 @@ impl Reader {
             value if value.is_empty() => Err(reader.fail()),
             value => Ok(value),
         })?;
-        let external = key == "external-sources";
+        if key == "extended-analysis" {
+            let analysis = Analysis::from_name(&value);
+            if analysis.is_none() {
+                self.note_at(1146, start);
+            }
+            if whole_file {
+                self.directives.analysis = self.directives.analysis.or(analysis);
+            }
+            return Ok(());
+        }
         let on = match value.as_str() {
             "true" => true,
             "false" => false,
             _ => {
-                self.note_at(if external { 1145 } else { 1146 }, start);
+                self.note_at(1145, start);
                 return Ok(());
             }
         };
-        if !external && whole_file {
-            _ = self.directives.extended.get_or_insert(on);
-        } else if external && self.config {
+        if self.config {
             _ = self.directives.external.get_or_insert(on);
-        } else if external && on {
+        } else if on {
             self.note_at(1144, start);
         }
         Ok(())

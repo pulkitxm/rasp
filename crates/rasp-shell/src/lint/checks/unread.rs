@@ -73,7 +73,7 @@ fn deaf(tree: &Tree<'_>, stmt: Id, input: bool) -> Option<Id> {
     let name = cmd.name.as_deref()?.rsplit('/').next()?;
     let asks = match name {
         "cp" | "mv" | "rm" => flagged(cmd.args(), &["i", "interactive"]),
-        "du" => input && flagged(cmd.args(), &["files0-from"]),
+        "du" => input && flagged(cmd.args(), &["exclude-from", "files0-from"]),
         _ => false,
     };
     (names::IGNORES_INPUT.contains(&name) && !asks).then_some(id)
