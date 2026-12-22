@@ -352,6 +352,21 @@ while (c)
 do b; /* c */ while (c)
 ";
 
+const TYPE_CASTS_IN_CONDITIONALS: &str = "a = b ? c : /** @type {É} */ (
+  /** @type {unknown} */ (d)
+);
+a = b ? /** @type {T} */ (
+  /** @type {unknown} */ (c)
+) : d;
+a = b ? c : /** @type {T} */ (
+  // c
+  (d)
+);
+a = b /* c */ ? c /* d */ : /** @type {T} */ (
+  d
+);
+";
+
 const COMMENTS_BEHIND_TYPE_ALIASES: &str = "type A = B
 /* o */;
 
@@ -610,6 +625,11 @@ fn a_suppression_behind_a_key_keeps_the_value() {
 fn every_comment_before_a_semicolon_prints_once() {
     assert_matches_prettier("semicolons.js", COMMENTS_BEFORE_A_SEMICOLON);
     assert_matches_prettier("loops.js", COMMENTS_AROUND_LOOP_BODIES);
+}
+
+#[test]
+fn a_type_cast_in_a_conditional_keeps_its_parentheses() {
+    assert_matches_prettier("casts.js", TYPE_CASTS_IN_CONDITIONALS);
 }
 
 #[test]
