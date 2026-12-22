@@ -440,7 +440,13 @@ impl Checker<'_, '_> {
                 if self.line(mark(self.file, *expr)) != self.line(start) {
                     self.operand_lines(start, *expr, levels.min());
                 }
-                let parent = self.parent(start, &levels.plus(self.by.basic));
+                let parent = Rc::new(Parent {
+                    same: levels.clone(),
+                    ..self
+                        .parent(start, &levels.plus(self.by.basic))
+                        .as_ref()
+                        .clone()
+                });
                 self.nested(*expr, &parent, Place::Plain);
             }
             Data::Return { expr: Some(expr) } | Data::Throw { expr } => {
