@@ -37,6 +37,12 @@ fn fields(line: &str) -> Vec<String> {
     fields
 }
 
+fn show(name: &str, [expected, missing, extra, unchecked]: [usize; 4]) {
+    println!(
+        "{name}: {expected} expected, {missing} missing, {extra} extra, {unchecked} reported as not checked"
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let report: Vec<serde_json::Value> =
@@ -48,8 +54,10 @@ fn main() {
     let mut expected: BTreeSet<Key> = BTreeSet::new();
     let mut files = Vec::new();
     let mut broken = BTreeSet::new();
-    for unit in &report {
-        collect(Path::new(unit["unit"].as_str().unwrap()), &mut files);
+    for unit in report.iter().filter(|unit| unit["error"].is_null()) {
+        for folder in unit["units"].as_array().unwrap() {
+            collect(Path::new(folder.as_str().unwrap()), &mut files);
+        }
         for line in unit["lints"].as_array().unwrap() {
             let fields = fields(line.as_str().unwrap());
             let rule = fields[2].to_lowercase();
@@ -71,6 +79,7 @@ fn main() {
     let mut actual: BTreeSet<Key> = BTreeSet::new();
     let start = std::time::Instant::now();
     let mut skipped = BTreeSet::new();
+    let mut unchecked: BTreeSet<(String, PathBuf)> = BTreeSet::new();
     for file in &files {
         let Ok(settings) = cache.settings(file) else {
             _ = skipped.insert(file.clone());
@@ -81,14 +90,19 @@ fn main() {
             continue;
         };
         match rasp_dart::lint::lint(&source, file, &settings.options, &settings, &libraries) {
-            Ok(linted) => actual.extend(linted.findings.into_iter().map(|finding| {
-                (
-                    finding.rule.to_owned(),
-                    file.clone(),
-                    finding.line,
-                    finding.column,
-                )
-            })),
+            Ok(linted) => {
+                for rule in linted.uncertain {
+                    _ = unchecked.insert((rule.to_owned(), file.clone()));
+                }
+                actual.extend(linted.findings.into_iter().map(|finding| {
+                    (
+                        finding.rule.to_owned(),
+                        file.clone(),
+                        finding.line,
+                        finding.column,
+                    )
+                }));
+            }
             Err(error) => {
                 if !broken.contains(file) {
                     println!("rejected {} {error}", file.display());
@@ -98,12 +112,14 @@ fn main() {
         }
     }
     expected.retain(|key| !skipped.contains(&key.1));
-    let mut counts: BTreeMap<&str, (usize, usize, usize)> = BTreeMap::new();
+    let mut counts: BTreeMap<&str, [usize; 4]> = BTreeMap::new();
     for key in &expected {
         let entry = counts.entry(&key.0).or_default();
-        entry.0 += 1;
-        if !actual.contains(key) {
-            entry.1 += 1;
+        entry[0] += 1;
+        if unchecked.contains(&(key.0.clone(), key.1.clone())) {
+            entry[3] += 1;
+        } else if !actual.contains(key) {
+            entry[1] += 1;
             if args.get(1).is_none_or(|rule| *rule == key.0) {
                 println!("missing {} {}:{}:{}", key.0, key.1.display(), key.2, key.3);
             }
@@ -111,7 +127,7 @@ fn main() {
     }
     for key in &actual {
         if !expected.contains(key) {
-            counts.entry(&key.0).or_default().2 += 1;
+            counts.entry(&key.0).or_default()[2] += 1;
             if args.get(1).is_none_or(|rule| *rule == key.0) {
                 println!("extra {} {}:{}:{}", key.0, key.1.display(), key.2, key.3);
             }
@@ -123,7 +139,12 @@ fn main() {
         skipped.len(),
         start.elapsed()
     );
-    for (rule, (expected, missing, extra)) in counts {
-        println!("{rule}: {expected} expected, {missing} missing, {extra} extra");
+    let mut total = [0; 4];
+    for (rule, counts) in counts {
+        for (sum, count) in total.iter_mut().zip(counts) {
+            *sum += count;
+        }
+        show(rule, counts);
     }
+    show("total", total);
 }

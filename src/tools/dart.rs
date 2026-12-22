@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use rasp_dart::config::{ConfigCache, Note, Settings};
+use rasp_dart::lint::Libraries;
 use rasp_dart::{Error, Options};
 
 use super::Found;

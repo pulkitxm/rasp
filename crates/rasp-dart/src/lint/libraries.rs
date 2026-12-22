@@ -49,6 +49,8 @@ pub struct Libraries {
     units: Cached<Option<Arc<Unit>>>,
     owners: Cached<Arc<Owners>>,
     exporting: Mutex<HashMap<(PathBuf, PathBuf), Answer>>,
+    #[cfg(test)]
+    reads: std::sync::atomic::AtomicUsize,
 }
 
 struct Reader<'a> {
@@ -202,7 +204,12 @@ fn read(path: &Path) -> Option<Unit> {
 
 impl Libraries {
     fn unit(&self, path: &Path) -> Option<Arc<Unit>> {
-        cached(&self.units, path, || read(path).map(Arc::new))
+        cached(&self.units, path, || {
+            #[cfg(test)]
+            self.reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            read(path).map(Arc::new)
+        })
     }
 
     pub(super) fn library_of(&self, path: &Path, owner: &Owner) -> Option<PathBuf> {
@@ -381,5 +388,63 @@ impl Libraries {
 
     pub fn may_export_print(&self, path: &Path, settings: &Settings) -> bool {
         self.exports_print(path.to_path_buf(), settings, None) != Ok(Answer::No)
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a test stops at the first problem")]
+mod tests {
+    use std::fmt::Write as _;
+
+    use super::Libraries;
+    use crate::config::ConfigCache;
+
+    fn reads(rule: &str) -> usize {
+        const FILES: usize = 30;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            root.join("pubspec.yaml"),
+            "name: app\nenvironment:\n  sdk: ^3.8.0\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("analysis_options.yaml"),
+            format!("linter:\n  rules:\n    - {rule}\n"),
+        )
+        .unwrap();
+        let mut sources = Vec::new();
+        for file in 0..FILES {
+            let mut source = String::new();
+            for other in (0..FILES).filter(|other| *other != file) {
+                writeln!(source, "import 'a{other}.dart';\nexport 'a{other}.dart';").unwrap();
+            }
+            writeln!(source, "part 'part_{file}.dart';").unwrap();
+            source.push_str("f() {\n  print(1);\n  print(2);\n}\n");
+            sources.push((root.join(format!("a{file}.dart")), source));
+            sources.push((
+                root.join(format!("part_{file}.dart")),
+                "part of app;\n\ng() {\n  print(1);\n}\n".to_owned(),
+            ));
+        }
+        for (path, source) in &sources {
+            std::fs::write(path, source).unwrap();
+        }
+        let cache = ConfigCache::default();
+        let libraries = Libraries::default();
+        for (path, source) in &sources {
+            let settings = cache.settings(path).unwrap();
+            let linted =
+                crate::lint::lint(source, path, &settings.options, &settings, &libraries).unwrap();
+            let print = rule == "avoid_print";
+            assert_eq!(!linted.findings.is_empty(), print, "{}", path.display());
+        }
+        libraries.reads.into_inner()
+    }
+
+    #[test]
+    fn a_run_reads_every_file_once_and_only_for_rules_that_are_on() {
+        assert_eq!(reads("avoid_print"), 60);
+        assert_eq!(reads("unnecessary_new"), 0);
     }
 }
