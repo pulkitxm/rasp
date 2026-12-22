@@ -1,0 +1,880 @@
+use sqruff_lib_core::dialects::init::DialectKind;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Word,
+    Quoted,
+    Symbol,
+    Raw,
+    Comment,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Token<'a> {
+    pub(super) kind: Kind,
+    pub(super) text: &'a str,
+    pub(super) start: usize,
+    pub(super) member: bool,
+    pub(super) complete: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Syntax {
+    dialect: DialectKind,
+    escapes: bool,
+}
+
+impl Syntax {
+    pub(super) fn readings(dialect: DialectKind) -> Vec<Self> {
+        let escapes: &[bool] = match dialect {
+            DialectKind::Ansi | DialectKind::Redshift | DialectKind::Athena => &[true, false],
+            DialectKind::Mysql
+            | DialectKind::Mariadb
+            | DialectKind::Bigquery
+            | DialectKind::Hive
+            | DialectKind::Sparksql
+            | DialectKind::Databricks
+            | DialectKind::Impala
+            | DialectKind::Clickhouse
+            | DialectKind::Snowflake
+            | DialectKind::Doris
+            | DialectKind::Starrocks => &[true],
+            _ => &[false],
+        };
+        escapes
+            .iter()
+            .map(|&escapes| Self { dialect, escapes })
+            .collect()
+    }
+
+    const fn postgres(self) -> bool {
+        matches!(
+            self.dialect,
+            DialectKind::Postgres
+                | DialectKind::Greenplum
+                | DialectKind::Redshift
+                | DialectKind::Materialize
+                | DialectKind::Duckdb
+                | DialectKind::Vertica
+        )
+    }
+
+    const fn mysql(self) -> bool {
+        matches!(
+            self.dialect,
+            DialectKind::Mysql | DialectKind::Mariadb | DialectKind::Doris | DialectKind::Starrocks
+        )
+    }
+
+    const fn hive(self) -> bool {
+        matches!(
+            self.dialect,
+            DialectKind::Hive
+                | DialectKind::Impala
+                | DialectKind::Sparksql
+                | DialectKind::Databricks
+        )
+    }
+
+    const fn ansi(self) -> bool {
+        matches!(self.dialect, DialectKind::Ansi)
+    }
+
+    const fn starts_account(self, byte: u8) -> bool {
+        byte == b'@' && (self.mysql() || self.ansi())
+    }
+
+    pub(super) const fn calls_need_brackets(self) -> bool {
+        self.mysql()
+    }
+
+    const fn nests_comments(self) -> bool {
+        matches!(
+            self.dialect,
+            DialectKind::Postgres
+                | DialectKind::Greenplum
+                | DialectKind::Redshift
+                | DialectKind::Materialize
+                | DialectKind::Duckdb
+                | DialectKind::Tsql
+                | DialectKind::Db2
+                | DialectKind::Clickhouse
+                | DialectKind::Sparksql
+                | DialectKind::Databricks
+        )
+    }
+
+    const fn word_sign(self, byte: u8) -> bool {
+        match byte {
+            b'$' => true,
+            b'#' => matches!(
+                self.dialect,
+                DialectKind::Tsql | DialectKind::Oracle | DialectKind::Db2
+            ),
+            b'@' => matches!(
+                self.dialect,
+                DialectKind::Tsql | DialectKind::Snowflake | DialectKind::Databricks
+            ),
+            _ => false,
+        }
+    }
+}
+
+const SYMBOLS: &[&str] = &[
+    "->>", "<=>", "#>>", "!~*", "||/", "<<=", ">>=", "<->", "...", "::", ":=", "->", "=>", "<=",
+    ">=", "<>", "!=", "||", "&&", "<<", ">>", "==", "**", "+=", "-=", "*=", "/=", "%=", "^=", "|=",
+    "&=", "!<", "!>", "..", "~*", "!~", "#>", "#-", "@>", "<@", "?|", "?&", "@@", "@?", "|/", "|>",
+    "//", "^@", "~~",
+];
+
+const PREFIXES: &[&str] = &[
+    "e", "n", "b", "x", "r", "br", "rb", "u&", "q", "nq", "_utf8",
+];
+
+const LINE_COMMANDS: &[&str] = &[
+    "accept", "break", "btitle", "clear", "col", "column", "connect", "conn", "def", "define",
+    "host", "pause", "prompt", "rem", "remark", "set", "show", "spool", "start", "ttitle",
+    "undefine", "whenever",
+];
+
+pub(super) struct Lexer<'a> {
+    text: &'a str,
+    syntax: Syntax,
+    at: usize,
+    line: bool,
+    opening: bool,
+    depth: usize,
+    head: Head,
+    previous: Previous,
+    spaced: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Head {
+    None,
+    Copy,
+    CopyFrom,
+    CopyInput,
+    CopiedRows,
+    Setting,
+    Create,
+    Script,
+    ScriptBody,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Previous {
+    Start,
+    Operand,
+    Dot,
+    Other,
+}
+
+const fn is_operator(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'~' | b'!'
+            | b'@'
+            | b'#'
+            | b'%'
+            | b'^'
+            | b'&'
+            | b'|'
+            | b'?'
+            | b'+'
+            | b'-'
+            | b'*'
+            | b'/'
+            | b'<'
+            | b'>'
+            | b'='
+    )
+}
+
+const fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
+}
+
+impl<'a> Lexer<'a> {
+    pub(super) const fn new(text: &'a str, syntax: Syntax) -> Self {
+        Self {
+            text,
+            syntax,
+            at: 0,
+            line: true,
+            opening: true,
+            depth: 0,
+            head: Head::None,
+            previous: Previous::Start,
+            spaced: false,
+        }
+    }
+
+    pub(super) const fn between_statements(&self) -> bool {
+        self.opening
+    }
+
+    fn byte(&self, at: usize) -> u8 {
+        self.text.as_bytes().get(at).copied().unwrap_or(0)
+    }
+
+    fn rest(&self, at: usize) -> &'a str {
+        self.text.get(at..).unwrap_or("")
+    }
+
+    fn starts(&self, at: usize, with: &str) -> bool {
+        self.text
+            .as_bytes()
+            .get(at..at + with.len())
+            .is_some_and(|found| found.eq_ignore_ascii_case(with.as_bytes()))
+    }
+
+    fn line_end(&self, at: usize) -> usize {
+        memchr::memchr2(b'\n', b'\r', self.rest(at).as_bytes())
+            .map_or(self.text.len(), |found| at + found)
+    }
+
+    fn word_end(&self, mut at: usize) -> usize {
+        loop {
+            let byte = self.byte(at);
+            if !(is_word(byte) || self.syntax.word_sign(byte)) {
+                return at;
+            }
+            at += 1;
+        }
+    }
+
+    fn after(&self, at: usize, found: &str) -> usize {
+        memchr::memmem::find(self.rest(at).as_bytes(), found.as_bytes())
+            .map_or(usize::MAX, |place| at + place + found.len())
+    }
+
+    fn quoted_end(&self, open: usize, escapes: bool) -> usize {
+        let quote = self.byte(open);
+        let bytes = self.text.as_bytes();
+        let mut at = open + 1;
+        loop {
+            let rest = bytes.get(at..).unwrap_or_default();
+            let found = if escapes {
+                memchr::memchr2(quote, b'\\', rest)
+            } else {
+                memchr::memchr(quote, rest)
+            };
+            let Some(found) = found else {
+                return usize::MAX;
+            };
+            at += found;
+            if self.byte(at) == quote && self.byte(at + 1) != quote {
+                return at + 1;
+            }
+            at += 2;
+        }
+    }
+
+    fn string_end(&self, open: usize, escapes: bool) -> usize {
+        let triple = match self.byte(open) {
+            b'\'' => "'''",
+            _ => "\"\"\"",
+        };
+        if self.syntax.dialect == DialectKind::Bigquery && self.starts(open, triple) {
+            let mut at = open + 3;
+            loop {
+                if at >= self.text.len() {
+                    return usize::MAX;
+                }
+                if self.starts(at, triple) {
+                    return at + 3;
+                }
+                at += if self.byte(at) == b'\\' { 2 } else { 1 };
+            }
+        }
+        self.quoted_end(open, escapes)
+    }
+
+    fn oracle_quote_end(&self, open: usize) -> usize {
+        let Some(mark) = self.rest(open + 1).chars().next() else {
+            return usize::MAX;
+        };
+        let close = match mark {
+            '[' => ']',
+            '(' => ')',
+            '{' => '}',
+            '<' => '>',
+            other => other,
+        };
+        self.after(open + 1 + mark.len_utf8(), &format!("{close}'"))
+    }
+
+    fn comment_end(&self, open: usize) -> usize {
+        if !self.syntax.nests_comments() {
+            return self.after(open + 2, "*/");
+        }
+        let bytes = self.text.as_bytes();
+        let mut depth = 1_usize;
+        let mut at = open + 2;
+        while let Some(found) = memchr::memchr2(b'*', b'/', bytes.get(at..).unwrap_or_default()) {
+            at += found;
+            if self.starts(at, "*/") {
+                depth -= 1;
+                at += 2;
+                if depth == 0 {
+                    return at;
+                }
+            } else if self.starts(at, "/*") {
+                depth += 1;
+                at += 2;
+            } else {
+                at += 1;
+            }
+        }
+        usize::MAX
+    }
+
+    fn dollar_end(&self, open: usize) -> Option<usize> {
+        let mut tag = open + 1;
+        while is_word(self.byte(tag)) {
+            tag += 1;
+        }
+        if self.byte(tag) != b'$' || self.byte(open + 1).is_ascii_digit() {
+            return None;
+        }
+        let end = self.after(tag + 1, self.text.get(open..=tag)?);
+        (end != usize::MAX).then_some(end)
+    }
+
+    fn is_line_comment(&self) -> bool {
+        let at = self.at;
+        let next = self.byte(at + 1);
+        match self.byte(at) {
+            b'-' if next == b'-' => !self.syntax.mysql() || matches!(self.byte(at + 2), 0..=b' '),
+            b'#' => match self.syntax.dialect {
+                DialectKind::Mysql
+                | DialectKind::Mariadb
+                | DialectKind::Doris
+                | DialectKind::Starrocks
+                | DialectKind::Bigquery
+                | DialectKind::Snowflake => true,
+                DialectKind::Clickhouse => matches!(next, b' ' | b'!'),
+                DialectKind::Ansi => self.line || !is_word(next) && next != b'#',
+                _ => false,
+            },
+            b'/' if next == b'/' => self.syntax.dialect == DialectKind::Snowflake,
+            _ => false,
+        }
+    }
+
+    fn line_is(&self, word: &str) -> bool {
+        let line = self.text.get(self.at..self.line_end(self.at)).unwrap_or("");
+        line.trim().eq_ignore_ascii_case(word)
+    }
+
+    fn whole_line(&self) -> Option<usize> {
+        let at = self.at;
+        let end = self.line_end(at);
+        let first = self.byte(at);
+        if first == b'\\' && !(self.syntax.mysql() && self.byte(at + 1) == b'N') {
+            return Some(end);
+        }
+        if !self.line {
+            return None;
+        }
+        let dialect = self.syntax.dialect;
+        if first == b'/'
+            && matches!(
+                dialect,
+                DialectKind::Oracle | DialectKind::Exasol | DialectKind::Ansi
+            )
+            && self.line_is("/")
+        {
+            return Some(end);
+        }
+        let word = self.text.get(at..self.word_end(at)).unwrap_or("");
+        if matches!(dialect, DialectKind::Tsql | DialectKind::Ansi)
+            && word.eq_ignore_ascii_case("go")
+        {
+            let count = self.text.get(at + 2..end).unwrap_or("").trim();
+            if count.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Some(end);
+            }
+        }
+        if dialect == DialectKind::Tsql && first == b':' && self.byte(at + 1).is_ascii_alphabetic()
+        {
+            return Some(end);
+        }
+        if (self.syntax.mysql() || self.syntax.ansi())
+            && word.eq_ignore_ascii_case("delimiter")
+            && self.byte(at + word.len()) == b' '
+        {
+            return Some(end);
+        }
+        if dialect == DialectKind::Oracle && self.opening && self.depth == 0 {
+            let next = self
+                .text
+                .get(at + word.len()..end)
+                .unwrap_or("")
+                .split_whitespace()
+                .next()
+                .unwrap_or("");
+            let statement = word.eq_ignore_ascii_case("set")
+                && ["transaction", "role", "constraint", "constraints"]
+                    .iter()
+                    .any(|name| next.eq_ignore_ascii_case(name));
+            let command = first == b'@'
+                || LINE_COMMANDS
+                    .iter()
+                    .any(|name| word.eq_ignore_ascii_case(name));
+            let separate = matches!(self.byte(at + word.len()), 0..=b' ') || first == b'@';
+            if command && separate && !statement {
+                return Some(end);
+            }
+        }
+        None
+    }
+
+    fn token(&mut self, kind: Kind, end: usize) -> Token<'a> {
+        let start = self.at;
+        let complete = end <= self.text.len();
+        let mut end = end.min(self.text.len());
+        while !self.text.is_char_boundary(end) {
+            end += 1;
+        }
+        let text = self.text.get(start..end).unwrap_or("");
+        let member = self.previous == Previous::Dot;
+        self.at = end;
+        if kind != Kind::Comment {
+            self.line = false;
+            self.opening = false;
+        }
+        Token {
+            kind,
+            text,
+            start,
+            member,
+            complete,
+        }
+    }
+
+    fn trimmed(&mut self, end: usize) -> Token<'a> {
+        let text = self.text.get(self.at..end).unwrap_or("");
+        let end = self.at + text.trim_end().len();
+        self.token(Kind::Raw, end)
+    }
+
+    fn setting(&mut self) -> Option<Token<'a>> {
+        let end = memchr::memchr(b';', self.rest(self.at).as_bytes())
+            .map_or(self.text.len(), |found| self.at + found);
+        let text = self.text.get(self.at..end)?;
+        self.head = Head::None;
+        let first = text
+            .split(|letter: char| !letter.is_alphanumeric())
+            .next()?;
+        if ["var", "variable"]
+            .iter()
+            .any(|word| first.eq_ignore_ascii_case(word))
+        {
+            return None;
+        }
+        let equals = text.find('=')?;
+        if equals == 0 {
+            return None;
+        }
+        self.head = Head::Setting;
+        Some(self.trimmed(self.at + equals))
+    }
+
+    fn follow_word(&mut self, word: &str, opening: bool) {
+        let is = |name: &str| word.eq_ignore_ascii_case(name);
+        self.head = match self.head {
+            _ if opening && is("copy") => Head::Copy,
+            _ if opening && is("set") && self.syntax.hive() => Head::Setting,
+            _ if opening && is("create") && self.syntax.dialect == DialectKind::Exasol => {
+                Head::Create
+            }
+            Head::Copy if is("from") => Head::CopyFrom,
+            Head::CopyFrom if is("stdin") => Head::CopyInput,
+            Head::CopyFrom => Head::Copy,
+            Head::Create if is("script") => Head::Script,
+            Head::Script if is("as") => Head::ScriptBody,
+            head => head,
+        };
+    }
+
+    fn skip_space(&mut self) {
+        let start = self.at;
+        while let Some(letter) = self.rest(self.at).chars().next() {
+            if !(letter.is_whitespace() || letter == '\u{feff}') {
+                break;
+            }
+            if matches!(letter, '\n' | '\r') {
+                self.line = true;
+            }
+            self.at += letter.len_utf8();
+        }
+        self.spaced = self.at > start;
+    }
+
+    fn script_body(&mut self) -> Token<'a> {
+        self.head = Head::None;
+        let mut end = self.at;
+        loop {
+            let stop = self.line_end(end);
+            if stop >= self.text.len()
+                || self
+                    .rest(stop)
+                    .trim_start()
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line.trim() == "/")
+            {
+                return self.trimmed(stop);
+            }
+            end = stop + 1;
+        }
+    }
+
+    fn copied_rows(&mut self) -> Option<Token<'a>> {
+        self.head = Head::None;
+        let start = self.line_end(self.at);
+        let mut end = start;
+        while end < self.text.len() {
+            end += 1;
+            let stop = memchr::memchr(b'\n', self.rest(end).as_bytes())
+                .map_or(self.text.len(), |found| end + found);
+            let line = self.text.get(end..stop).unwrap_or("");
+            end = stop;
+            if line.trim_end() == "\\." {
+                self.at = start;
+                return Some(self.token(Kind::Raw, end));
+            }
+        }
+        None
+    }
+
+    fn operator_end(&self) -> usize {
+        let at = self.at;
+        if self.syntax.postgres() {
+            let mut end = at;
+            while is_operator(self.byte(end))
+                && !(end > at && (self.starts(end, "--") || self.starts(end, "/*")))
+            {
+                end += 1;
+            }
+            let text = self.text.as_bytes().get(at..end).unwrap_or_default();
+            let special = text.iter().any(|byte| b"~!@#%^&|?".contains(byte));
+            if !special {
+                while end > at + 1 && matches!(self.byte(end - 1), b'+' | b'-') {
+                    end -= 1;
+                }
+            }
+            if end > at {
+                return end;
+            }
+        }
+        SYMBOLS
+            .iter()
+            .find(|symbol| self.starts(at, symbol))
+            .map_or(at + 1, |symbol| at + symbol.len())
+    }
+
+    fn number_end(&self) -> usize {
+        let mut at = self.at;
+        while self.byte(at).is_ascii_digit() || self.byte(at) == b'_' {
+            at += 1;
+        }
+        if self.byte(at) == b'.'
+            && self.byte(at + 1) != b'.'
+            && !self.byte(at + 1).is_ascii_alphabetic()
+        {
+            at += 1;
+            while self.byte(at).is_ascii_digit() || self.byte(at) == b'_' {
+                at += 1;
+            }
+        }
+        if matches!(self.byte(at), b'e' | b'E')
+            && matches!(self.byte(at + 1), b'+' | b'-')
+            && self.byte(at + 2).is_ascii_digit()
+        {
+            at += 2;
+        }
+        self.word_end(at)
+    }
+
+    fn placeholder_end(&self) -> Option<usize> {
+        let at = self.at;
+        let next = self.byte(at + 1);
+        let free = self.previous != Previous::Operand || self.spaced;
+        let closed = |open: &str, close: &str| {
+            self.starts(at, open)
+                .then(|| self.after(at, close))
+                .filter(|end| *end != usize::MAX)
+        };
+        match self.byte(at) {
+            b'{' => closed("{{", "}}")
+                .or_else(|| closed("{%", "%}"))
+                .or_else(|| closed("{#", "#}")),
+            b'$' if next == b'{' => closed("${", "}"),
+            b'$' if next == b'(' => closed("$(", ")"),
+            b':' if matches!(next, b'\'' | b'"') && self.syntax.postgres() && free => {
+                Some(self.quoted_end(at + 1, false)).filter(|end| *end != usize::MAX)
+            }
+            b':' if free
+                && (is_word(next) || next == b'@')
+                && self.syntax.dialect != DialectKind::Snowflake =>
+            {
+                Some(self.word_end(at + 1))
+            }
+            b'%' if free && next == b'(' => {
+                Some(self.word_end(self.after(at, ")"))).filter(|end| *end < self.text.len())
+            }
+            b'%' if free && matches!(next, b's' | b'd') && self.word_end(at + 1) == at + 2 => {
+                Some(at + 2)
+            }
+            b'&' if free && next.is_ascii_alphabetic() && !self.syntax.postgres() => {
+                Some(self.word_end(at + 1))
+            }
+            b'@' if self.syntax.dialect == DialectKind::Snowflake => {
+                let rest = self.rest(at);
+                let end = rest
+                    .find(|letter: char| letter.is_whitespace() || "();,".contains(letter))
+                    .unwrap_or(rest.len());
+                Some(at + end)
+            }
+            b'@' if !self.syntax.postgres()
+                && (is_word(next) || matches!(next, b'@' | b'`' | b'\'' | b'"')) =>
+            {
+                Some(match next {
+                    b'@' => self.word_end(at + 2),
+                    b'`' | b'\'' | b'"' => self.quoted_end(at + 1, false),
+                    _ => self.word_end(at + 1),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn word_token(&mut self) -> Token<'a> {
+        let at = self.at;
+        let mut end = if self.byte(at).is_ascii_digit() {
+            self.number_end()
+        } else {
+            self.word_end(at)
+        };
+        if self.syntax.starts_account(self.byte(end)) && is_word(self.byte(end + 1)) {
+            end = self.word_end(end + 1);
+            return self.token(Kind::Quoted, end);
+        }
+        let quote = self.byte(end);
+        if matches!(quote, b'\'' | b'"')
+            || (quote == b'&' && matches!(self.byte(end + 1), b'\'' | b'"'))
+        {
+            let end = end + usize::from(quote == b'&');
+            let prefix = self.text.get(at..end).unwrap_or("").to_ascii_lowercase();
+            if PREFIXES.contains(&prefix.as_str()) {
+                let oracle = prefix.ends_with('q') && self.syntax.dialect == DialectKind::Oracle;
+                if quote != b'"' || self.syntax.dialect == DialectKind::Bigquery {
+                    let close = if oracle {
+                        self.oracle_quote_end(end)
+                    } else {
+                        self.string_end(end, self.syntax.escapes || prefix == "e")
+                    };
+                    return self.token(Kind::Quoted, close);
+                }
+            }
+        }
+        if self.starts(at, "file://") {
+            let rest = self.rest(at);
+            end = at
+                + rest
+                    .find(|letter: char| letter.is_whitespace() || letter == ';')
+                    .unwrap_or(rest.len());
+        }
+        self.token(Kind::Word, end)
+    }
+
+    fn quoted_token(&mut self) -> Token<'a> {
+        let at = self.at;
+        let quote = self.byte(at);
+        let mut end = match quote {
+            b'`' => self.quoted_end(at, self.syntax.dialect == DialectKind::Bigquery),
+            b'"' if self.syntax.postgres() => self.quoted_end(at, false),
+            _ => self.string_end(at, self.syntax.escapes),
+        };
+        if end != usize::MAX && self.syntax.starts_account(self.byte(end)) {
+            end = match self.byte(end + 1) {
+                b'`' | b'\'' | b'"' => self.quoted_end(end + 1, false),
+                byte if is_word(byte) => self.word_end(end + 1),
+                _ => end,
+            };
+        }
+        self.token(Kind::Quoted, end)
+    }
+
+    fn bracketed_name(&self) -> Option<usize> {
+        if !matches!(self.syntax.dialect, DialectKind::Tsql | DialectKind::Sqlite) {
+            return None;
+        }
+        let mut at = self.at + 1;
+        loop {
+            let end = self.after(at, "]");
+            if end == usize::MAX {
+                return None;
+            }
+            if self.byte(end) != b']' {
+                return Some(end);
+            }
+            at = end + 1;
+        }
+    }
+
+    fn comment(&mut self) -> Option<Token<'a>> {
+        let at = self.at;
+        if self.is_line_comment() {
+            let end = self.line_end(at);
+            let hint = self.syntax.dialect == DialectKind::Oracle && self.starts(at, "--+");
+            return Some(if hint {
+                self.trimmed(end)
+            } else {
+                self.token(Kind::Comment, end)
+            });
+        }
+        if !self.starts(at, "/*") {
+            return None;
+        }
+        let end = self.comment_end(at);
+        let code = match self.byte(at + 2) {
+            b'!' => self.syntax.mysql() || self.syntax.ansi(),
+            b'M' => self.syntax.mysql() && self.byte(at + 3) == b'!',
+            b'+' => true,
+            _ => false,
+        };
+        Some(self.token(if code { Kind::Raw } else { Kind::Comment }, end))
+    }
+}
+
+impl<'a> Iterator for Lexer<'a> {
+    type Item = Token<'a>;
+
+    fn next(&mut self) -> Option<Token<'a>> {
+        if self.head == Head::CopiedRows
+            && let Some(rows) = self.copied_rows()
+        {
+            self.opening = true;
+            self.previous = Previous::Start;
+            return Some(rows);
+        }
+        self.skip_space();
+        if self.at >= self.text.len() {
+            return None;
+        }
+        if self.head == Head::ScriptBody {
+            let token = self.script_body();
+            self.previous = Previous::Other;
+            return Some(token);
+        }
+        if let Some(comment) = self.comment() {
+            return Some(comment);
+        }
+        if let Some(end) = self.whole_line() {
+            let token = self.trimmed(end);
+            self.opening = true;
+            self.previous = Previous::Start;
+            return Some(token);
+        }
+        if self.head == Head::Setting {
+            let value = self.previous == Previous::Other;
+            if value {
+                self.head = Head::None;
+                let end = memchr::memchr(b';', self.rest(self.at).as_bytes())
+                    .map_or(self.text.len(), |found| self.at + found);
+                if end > self.at {
+                    let token = self.trimmed(end);
+                    self.previous = Previous::Operand;
+                    return Some(token);
+                }
+            } else if self.byte(self.at) == b'=' {
+                self.previous = Previous::Other;
+                let end = self.at + 1;
+                return Some(self.token(Kind::Symbol, end));
+            } else if let Some(token) = self.setting() {
+                self.previous = Previous::Operand;
+                return Some(token);
+            }
+        }
+        let at = self.at;
+        let byte = self.byte(at);
+        let opening = self.opening;
+        if byte == b'$'
+            && let Some(end) = self.dollar_end(at)
+        {
+            let token = self.token(Kind::Quoted, end);
+            self.previous = Previous::Operand;
+            return Some(token);
+        }
+        if let Some(end) = self.placeholder_end() {
+            let token = self.token(Kind::Quoted, end);
+            self.previous = Previous::Operand;
+            return Some(token);
+        }
+        let decimal = byte == b'.'
+            && self.byte(at + 1).is_ascii_digit()
+            && (self.previous != Previous::Operand || self.spaced);
+        let token = match byte {
+            b'\'' | b'"' | b'`' => self.quoted_token(),
+            b'[' if self.bracketed_name().is_some() => {
+                let end = self.bracketed_name().unwrap_or(at + 1);
+                self.token(Kind::Quoted, end)
+            }
+            _ if decimal => {
+                let end = self.number_end();
+                self.token(Kind::Word, end)
+            }
+            _ if is_word(byte) || self.syntax.word_sign(byte) => self.word_token(),
+            b'#' if self.syntax.ansi()
+                && (is_word(self.byte(at + 1)) || self.byte(at + 1) == b'#') =>
+            {
+                let mut end = at;
+                while self.byte(end) == b'#' {
+                    end += 1;
+                }
+                let end = self.word_end(end);
+                self.token(Kind::Word, end)
+            }
+            _ => {
+                let end = self.operator_end();
+                self.token(Kind::Symbol, end)
+            }
+        };
+        self.previous = match (token.kind, token.text) {
+            (Kind::Symbol, ")" | "]" | "}") => {
+                self.depth = self.depth.saturating_sub(1);
+                Previous::Operand
+            }
+            (Kind::Symbol, "(" | "[" | "{") => {
+                self.depth += 1;
+                Previous::Other
+            }
+            (Kind::Symbol, ".") => Previous::Dot,
+            (Kind::Symbol, ";") => {
+                self.opening = true;
+                self.depth = 0;
+                Previous::Start
+            }
+            (Kind::Symbol, _) => Previous::Other,
+            _ => Previous::Operand,
+        };
+        if token.kind == Kind::Word && !token.member {
+            self.follow_word(token.text, opening);
+            if self.head == Head::Setting {
+                self.previous = Previous::Start;
+            }
+        }
+        if token.kind == Kind::Symbol && token.text == ";" {
+            self.head = if self.head == Head::CopyInput {
+                Head::CopiedRows
+            } else {
+                Head::None
+            };
+        }
+        Some(token)
+    }
+}

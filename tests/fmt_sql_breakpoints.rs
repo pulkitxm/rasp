@@ -29,7 +29,9 @@ fn a_comment_after_a_long_statement_stays_behind_it() {
     .unwrap();
     for args in [&["fmt", "--no-cache"][..], &["lint", "--fix"][..]] {
         std::fs::write(&path, MIGRATION).unwrap();
-        drop(run(dir.path(), args));
+        let output = run(dir.path(), args);
+        let expected = i32::from(args.contains(&"--fix"));
+        assert_eq!(output.status.code(), Some(expected), "{args:?}: {output:?}");
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             MIGRATION,

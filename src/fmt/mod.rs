@@ -40,6 +40,7 @@ pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config}
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
+pub(crate) use self::stable::Left;
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
 
@@ -585,6 +586,7 @@ enum FileOutcome {
     NotText(String),
     Unparsed(String, Parser),
     Unsettled(String),
+    Left(String, String),
     Stopped(String, String),
 }
 
@@ -667,6 +669,10 @@ fn settled_text(
             resolver.warn(stable::unsettled(rel));
             text.to_owned()
         }
+        Settled::Left(reason) => {
+            resolver.warn(stable::left(rel, &reason));
+            text.to_owned()
+        }
     }
 }
 
@@ -679,10 +685,10 @@ fn settle_external(
     config: &crate::config::FmtConfig,
 ) -> Result<Settled> {
     let format = |text: &str| crate::tools::format(tool, path, text, config);
-    let first = format(text)?;
-    if first == text {
-        return Ok(Settled::Clean);
-    }
+    let first = match stable::first(text, format)? {
+        Ok(first) => first,
+        Err(settled) => return Ok(settled),
+    };
     let caches = external_cache::Caches::open(root, vec![(tool, path.to_path_buf())], config);
     match caches.lookup_text(tool, rel, text) {
         external_cache::Cached::Known(settled) => Ok(settled),
@@ -718,7 +724,7 @@ pub(crate) fn run(
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected)?
+    let files: Vec<_> = crate::tools::in_scope(request.root, selected, None)?
         .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
@@ -801,6 +807,10 @@ pub(crate) fn run(
                     "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
                     parser.name()
                 ));
+                continue;
+            }
+            FileOutcome::Left(path, reason) => {
+                report.notes.push(stable::left(&path, &reason));
                 continue;
             }
             FileOutcome::Unsettled(path) => {
@@ -1137,6 +1147,7 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
         Settled::Never => return FileOutcome::Unsettled(rel.to_owned()),
+        Settled::Left(reason) => return FileOutcome::Left(rel.to_owned(), reason.clone()),
         Settled::Becomes { text, .. } => text,
     };
     let formatted = mode.range.map_or_else(

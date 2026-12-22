@@ -8,7 +8,19 @@ pub(crate) enum Settled {
     Clean,
     Becomes { text: String, seen: Vec<u128> },
     Never,
+    Left(String),
 }
+
+#[derive(Debug, Clone)]
+pub(crate) struct Left(pub(crate) String);
+
+impl std::fmt::Display for Left {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the file {}", self.0)
+    }
+}
+
+impl std::error::Error for Left {}
 
 impl Settled {
     pub(crate) fn covers(&self, content: u128) -> bool {
@@ -82,11 +94,28 @@ pub(crate) fn settle(
     text: &str,
     mut format: impl FnMut(&str) -> Result<String>,
 ) -> Result<Settled> {
-    let first = format(text)?;
-    if first == text {
-        return Ok(Settled::Clean);
+    match first(text, &mut format)? {
+        Ok(first) => resume(text, first, format),
+        Err(settled) => Ok(settled),
     }
-    resume(text, first, format)
+}
+
+pub(crate) fn first(
+    text: &str,
+    mut format: impl FnMut(&str) -> Result<String>,
+) -> Result<Result<String, Settled>> {
+    match format(text) {
+        Ok(first) if first == text => Ok(Err(Settled::Clean)),
+        Ok(first) => Ok(Ok(first)),
+        Err(error) => match error.downcast::<Left>() {
+            Ok(Left(reason)) => Ok(Err(Settled::Left(reason))),
+            Err(error) => Err(error),
+        },
+    }
+}
+
+pub(crate) fn left(rel: &str, reason: &str) -> String {
+    format!("{rel} {reason}, so it was left unformatted")
 }
 
 pub(crate) fn resume(

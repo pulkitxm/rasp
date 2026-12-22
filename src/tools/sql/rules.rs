@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::sync::LazyLock;
 
 use hashbrown::{HashMap, HashSet};
@@ -12,6 +13,56 @@ use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::{ErasedSegment, SegmentBuilder};
+
+use super::guard::Changes;
+
+struct Recording {
+    only_moves_text: fn(&str) -> bool,
+    changes: Changes,
+}
+
+thread_local! {
+    static RECORDING: RefCell<Option<Recording>> = const { RefCell::new(None) };
+}
+
+pub(super) fn start_recording(only_moves_text: fn(&str) -> bool) {
+    RECORDING.set(Some(Recording {
+        only_moves_text,
+        changes: Changes::default(),
+    }));
+}
+
+pub(super) fn take_recorded() -> Changes {
+    RECORDING
+        .take()
+        .map_or_else(Changes::default, |recording| recording.changes)
+}
+
+fn record(code: &str, dialect: DialectKind, results: &[LintResult]) {
+    RECORDING.with_borrow_mut(|recording| {
+        let Some(recording) = recording
+            .as_mut()
+            .filter(|recording| !(recording.only_moves_text)(code))
+        else {
+            return;
+        };
+        for fix in results.iter().flat_map(|result| &result.fixes) {
+            let (removed, edit) = match fix {
+                LintFix::Delete { anchor } => (Some(anchor), None),
+                LintFix::Replace { anchor, edit, .. } => (Some(anchor), Some(edit)),
+                LintFix::CreateBefore { edit, .. } | LintFix::CreateAfter { edit, .. } => {
+                    (None, Some(edit))
+                }
+            };
+            if let Some(removed) = removed {
+                recording.changes.remove(dialect, removed.raw());
+            }
+            for added in edit.into_iter().flatten() {
+                recording.changes.add(dialect, added.raw());
+            }
+        }
+    });
+}
 
 pub(super) static RULES: LazyLock<RuleSet> = LazyLock::new(|| {
     sqruff_lib::rules::rules()
@@ -93,16 +144,14 @@ impl Rule for Guarded {
             )),
             _ => self.0.eval(context),
         };
-        if self.code() == "LT05" {
-            for result in &mut results {
-                if result
-                    .fixes
-                    .iter()
-                    .any(|fix| moves_comment_of_statement(fix, &context.segment))
-                {
+        match self.code() {
+            "LT05" => keep_comments_of_statements(&mut results, &context.segment),
+            "LT09" if has_comment(&context.segment) => {
+                for result in &mut results {
                     result.fixes.clear();
                 }
             }
+            _ => {}
         }
         if results.is_empty() {
             return results;
@@ -115,31 +164,64 @@ impl Rule for Guarded {
                 .any(|anchor| verbatim.contains(&anchor.id()))
         });
         if self.code() == "LT01" {
-            let spacing = Spacing::new(&context.segment, &results);
+            let postgres = matches!(
+                context.dialect.name(),
+                DialectKind::Postgres
+                    | DialectKind::Greenplum
+                    | DialectKind::Redshift
+                    | DialectKind::Materialize
+                    | DialectKind::Duckdb
+                    | DialectKind::Vertica
+            );
+            let spacing = Spacing::new(&context.segment, &results, postgres);
             results.retain(|result| !result.fixes.iter().any(|fix| spacing.changes_a_token(fix)));
         }
+        record(self.code(), context.dialect.name(), &results);
         results
     }
 }
 
-fn moves_comment_of_statement(fix: &LintFix, root: &ErasedSegment) -> bool {
-    let LintFix::Delete { anchor } = fix else {
-        return false;
-    };
-    anchor.is_type(SyntaxKind::InlineComment)
-        && root
-            .get_raw_segments()
+fn has_comment(clause: &ErasedSegment) -> bool {
+    const COMMENTS: SyntaxSet = SyntaxSet::new(&[
+        SyntaxKind::Comment,
+        SyntaxKind::InlineComment,
+        SyntaxKind::BlockComment,
+    ]);
+    clause.descendant_type_set().intersects(&COMMENTS)
+}
+
+fn keep_comments_of_statements(results: &mut [LintResult], root: &ErasedSegment) {
+    let moved = |fix: &LintFix| matches!(fix, LintFix::Delete { anchor } if anchor.is_type(SyntaxKind::InlineComment));
+    if !results.iter().flat_map(|result| &result.fixes).any(moved) {
+        return;
+    }
+    let mut trailing = HashSet::new();
+    let mut ended = false;
+    for token in root.get_raw_segments() {
+        if ended && token.is_type(SyntaxKind::InlineComment) {
+            _ = trailing.insert(token.id());
+        }
+        if !token.raw().trim().is_empty() {
+            ended = token.raw() == ";";
+        }
+    }
+    for result in results {
+        if result
+            .fixes
             .iter()
-            .rev()
-            .skip_while(|segment| *segment != anchor)
-            .skip(1)
-            .find(|segment| !segment.raw().trim().is_empty())
-            .is_some_and(|segment| segment.raw() == ";")
+            .any(|fix| moved(fix) && trailing.contains(&fix.anchor().id()))
+        {
+            result.fixes.clear();
+        }
+    }
 }
 
 fn verbatim_parts(context: &RuleContext<'_>) -> HashSet<u32> {
     let kind = match context.dialect.name() {
-        DialectKind::Databricks | DialectKind::Sparksql => SyntaxKind::SetStatement,
+        DialectKind::Databricks
+        | DialectKind::Sparksql
+        | DialectKind::Hive
+        | DialectKind::Impala => SyntaxKind::SetStatement,
         DialectKind::Exasol => SyntaxKind::ScriptContent,
         _ => return HashSet::new(),
     };
@@ -166,10 +248,11 @@ struct Spacing {
     deleted: HashSet<u32>,
     spaced_after: HashSet<u32>,
     spaced_before: HashSet<u32>,
+    postgres: bool,
 }
 
 impl Spacing {
-    fn new(root: &ErasedSegment, results: &[LintResult]) -> Self {
+    fn new(root: &ErasedSegment, results: &[LintResult], postgres: bool) -> Self {
         let tokens: Vec<_> = root
             .get_raw_segments()
             .into_iter()
@@ -186,6 +269,7 @@ impl Spacing {
             deleted: HashSet::new(),
             spaced_after: HashSet::new(),
             spaced_before: HashSet::new(),
+            postgres,
         };
         for fix in results.iter().flat_map(|result| &result.fixes) {
             let anchors = match fix {
@@ -197,6 +281,31 @@ impl Spacing {
             _ = anchors.insert(fix.anchor().id());
         }
         spacing
+    }
+
+    fn splits_an_operator(&self, after: usize) -> bool {
+        let symbols = |token: &&ErasedSegment| {
+            let raw = token.raw();
+            !raw.is_empty() && raw.chars().all(|letter| POSTGRES_OPERATOR.contains(letter))
+        };
+        let (head, tail) = self.tokens.split_at(after);
+        let mut left: Vec<_> = head.iter().rev().take_while(symbols).collect();
+        left.reverse();
+        let left: String = left.iter().map(|token| token.raw().as_str()).collect();
+        let right = tail.iter().take_while(symbols);
+        let run = right.fold(left.clone(), |run, token| run + token.raw());
+        let mut start = 0;
+        while start < left.len() {
+            let rest = run.get(start..).unwrap_or("");
+            let special = rest.contains(|letter| "~!@#%^&|?".contains(letter));
+            let operator = if special {
+                rest
+            } else {
+                rest.trim_end_matches(['+', '-'])
+            };
+            start += operator.len().max(1);
+        }
+        start > left.len()
     }
 
     fn changes_a_token(&self, fix: &LintFix) -> bool {
@@ -227,6 +336,13 @@ impl Spacing {
             return false;
         };
         let joins = matches!(fix, LintFix::Delete { .. });
+        if self.postgres
+            && !joins
+            && self
+                .splits_an_operator(place + usize::from(matches!(fix, LintFix::CreateAfter { .. })))
+        {
+            return true;
+        }
         if joins
             && (self.spaced_after.contains(&left.id()) || self.spaced_before.contains(&right.id()))
         {
@@ -262,6 +378,7 @@ fn changes_an_account(left: &str, right: &str, last: char) -> bool {
             && (last.is_alphanumeric() || "_\"'`".contains(last)))
 }
 
+const POSTGRES_OPERATOR: &str = "~!@#%^&|?+-*/<>=";
 const OPERATOR: &str = "~!@#%^&|?+-*/<>=:";
 
 fn is_clickhouse_name(context: &RuleContext<'_>) -> bool {

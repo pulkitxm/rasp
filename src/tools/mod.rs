@@ -465,12 +465,16 @@ pub(crate) struct LintOptions {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+pub(crate) fn in_scope(
+    root: &Path,
+    files: Vec<PathBuf>,
+    stdin: Option<&str>,
+) -> Result<Vec<PathBuf>> {
     if files
         .iter()
         .any(|file| linter(file) == Some(Linter::Sqruff))
     {
-        sql::in_scope(root, files)
+        sql::in_scope(root, files, stdin)
     } else {
         Ok(files)
     }
@@ -481,7 +485,7 @@ pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>>
     clippy::unnecessary_wraps,
     reason = "the signature is the one of the build with SQL"
 )]
-pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>, _: Option<&str>) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
@@ -916,7 +920,7 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec())?;
+    let files = &in_scope(root, files.to_vec(), None)?;
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();

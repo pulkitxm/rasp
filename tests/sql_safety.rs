@@ -1,0 +1,228 @@
+#![cfg(feature = "sql")]
+
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for (rel, text) in files {
+        let path = dir.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .args(args)
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("RASP_CACHE_DIR", root.join(".cache"))
+        .env_remove("GITHUB_ACTIONS");
+    command
+}
+
+fn rasp(root: &Path, args: &[&str]) -> Output {
+    command(root, args).output().unwrap()
+}
+
+fn with_stdin(root: &Path, args: &[&str], text: &str) -> Output {
+    let mut child = command(root, args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), text.as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).replace('\\', "/")
+}
+
+fn read(root: &Path, rel: &str) -> String {
+    std::fs::read_to_string(root.join(rel)).unwrap()
+}
+
+fn config(dialect: &str, rules: &str) -> String {
+    let rules = if rules.is_empty() {
+        String::new()
+    } else {
+        format!("rules = {rules}\n")
+    };
+    format!("[sqruff]\ndialect = {dialect}\n{rules}")
+}
+
+fn squeezed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn formatted(dialect: &str, rules: &str, text: &str) -> Vec<String> {
+    [&["fmt", "."][..], &["lint", "--fix", "."]]
+        .into_iter()
+        .map(|args| {
+            let dir = project(&[(".sqruff", &config(dialect, rules)), ("a b/q.sql", text)]);
+            let output = rasp(dir.path(), args);
+            if args == ["fmt", "."] {
+                assert!(output.status.success(), "{text}: {}", stderr(&output));
+                let again = rasp(dir.path(), &["fmt", "--check", "."]);
+                assert!(again.status.success(), "{text} is not stable");
+            }
+            read(dir.path(), "a b/q.sql")
+        })
+        .collect()
+}
+
+#[test]
+fn a_column_after_a_comment_stays_a_column() {
+    for (dialect, text) in [
+        ("ansi", "SELECT -- c1\n    a\nFROM t;\n"),
+        ("ansi", "SELECT DISTINCT -- c1\n    a\nFROM t;\n"),
+        ("tsql", "SELECT TOP 5 -- c1\n    a\nFROM t;\n"),
+        ("mysql", "SELECT # c1\n    a\nFROM t;\n"),
+        ("ansi", "SELECT /* c1 */ -- c2\n    a\nFROM t;\n"),
+    ] {
+        for rules in ["all", "layout"] {
+            for result in formatted(dialect, rules, text) {
+                let lines: Vec<_> = result.lines().map(str::trim).collect();
+                assert!(lines.contains(&"a"), "{dialect} {rules}: {result}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_value_of_a_setting_is_kept() {
+    for (dialect, text) in [
+        ("hive", "SET mapreduce.job.queuename=etl-high;\n"),
+        ("impala", "SET REQUEST_POOL=etl-high;\n"),
+        ("sparksql", "SET spark.app.name=etl-high;\n"),
+    ] {
+        for result in formatted(dialect, "", text) {
+            assert!(result.contains("etl-high"), "{dialect}: {result}");
+        }
+    }
+}
+
+#[test]
+fn operator_names_of_postgres_are_kept() {
+    let create = "CREATE OPERATOR <~> (LEFTARG = box, RIGHTARG = box, FUNCTION = f);\n";
+    for (text, name) in [
+        ("SELECT a OPERATOR(public.<%) b FROM t;\n", "<%"),
+        ("SELECT a OPERATOR(pg_catalog.@>) b FROM t;\n", "@>"),
+        (create, "<~>"),
+    ] {
+        for result in formatted("postgres", "", text) {
+            assert!(result.contains(name), "{result}");
+        }
+    }
+}
+
+#[test]
+fn a_file_that_cannot_be_parsed_is_named() {
+    let broken = "SELECT  a   FROM {{ ref('x') }};\n";
+    let dir = project(&[("broken.sql", broken), ("good.sql", "SELECT  a   FROM t;\n")]);
+    for _ in 0..2 {
+        let output = rasp(dir.path(), &["fmt", "."]);
+        assert!(output.status.success(), "{}", stderr(&output));
+        let message = "broken.sql could not be parsed as ansi SQL at line 1, so it was left unformatted";
+        assert!(stderr(&output).contains(message), "{}", stderr(&output));
+        assert!(!stderr(&output).contains("good.sql"));
+    }
+    assert_eq!(read(dir.path(), "broken.sql"), broken);
+    assert_eq!(read(dir.path(), "good.sql"), "SELECT a FROM t;\n");
+    let output = rasp(dir.path(), &["lint", "--fix", "."]);
+    assert!(stderr(&output).contains("skipped broken.sql: it could not be parsed as ansi SQL"));
+    let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", "x.sql"], broken);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), broken);
+    assert!(stderr(&output).contains("x.sql could not be parsed"));
+}
+
+#[test]
+fn a_byte_order_mark_is_kept_and_the_file_is_formatted() {
+    for result in formatted("ansi", "", "\u{feff}SELECT  a   FROM t;\n") {
+        assert_eq!(result, "\u{feff}SELECT a FROM t;\n");
+    }
+    let dir = project(&[("a.sql", "\u{feff}SELECT a FROM t;\n")]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn a_fix_in_a_file_with_windows_line_endings_changes_nothing_else() {
+    for result in formatted("ansi", "", "SELECT  'a\r\nb'   FROM t;\r\nSELECT b\r\nFROM t;\r\n") {
+        assert_eq!(result, "SELECT 'a\r\nb' FROM t;\r\nSELECT b\r\nFROM t;\r\n");
+    }
+    for result in formatted("ansi", "", "SELECT a,b FROM t\r\n") {
+        assert!(!result.replace("\r\n", "").contains('\n'), "{result:?}");
+        assert_eq!(squeezed(&result), "SELECT a, b FROM t");
+    }
+}
+
+#[test]
+fn a_sqlfluffignore_that_cannot_be_read_stops_the_run() {
+    let messy = "SELECT  a   FROM t;\n";
+    let dir = project(&[
+        ("db/.sqlfluffignore", "old/\n[z-a]\n"),
+        ("db/old/a.sql", messy),
+    ]);
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        let output = rasp(dir.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(stderr(&output).contains("db/.sqlfluffignore"), "{}", stderr(&output));
+        assert_eq!(read(dir.path(), "db/old/a.sql"), messy);
+    }
+}
+
+#[test]
+fn the_size_limit_on_stdin_is_that_of_the_text() {
+    let large = format!("SELECT  a   FROM t;\n{}", "-- row\n".repeat(3000));
+    let small = "SELECT  a   FROM t;\n";
+    let dir = project(&[
+        (".sqruff", "[sqruff]\nlarge_file_skip_byte_limit = 1000\n"),
+        ("large.sql", &large),
+        ("small.sql", small),
+    ]);
+    let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", "large.sql"], small);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "SELECT a FROM t;\n");
+    for name in ["small.sql", "new.sql"] {
+        let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", name], &large);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), large);
+        assert!(stderr(&output).contains("21020 bytes is over"), "{}", stderr(&output));
+    }
+}
+
+#[test]
+fn a_size_limit_that_is_no_number_is_an_error() {
+    let dir = project(&[
+        (".sqruff", "[sqruff]\nlarge_file_skip_byte_limit = many\n"),
+        ("a.sql", "SELECT  a   FROM t;\n"),
+    ]);
+    for args in [&["fmt", "."][..], &["lint", "."]] {
+        let output = rasp(dir.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let message = "large_file_skip_byte_limit cannot be converted to an integer";
+        assert!(stderr(&output).contains(message), "{}", stderr(&output));
+    }
+}
+
+#[test]
+fn large_file_skip_fail_fails_the_run() {
+    let dir = project(&[
+        (
+            ".sqruff",
+            "[sqruff]\nlarge_file_skip_byte_limit = 5\nlarge_file_skip_fail = True\n",
+        ),
+        ("a.sql", "SELECT a FROM t;\n"),
+    ]);
+    for args in [&["fmt", "."][..], &["fmt", "--check", "."], &["lint", "."]] {
+        let output = rasp(dir.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        let shown = format!("{}{}", String::from_utf8_lossy(&output.stdout), stderr(&output));
+        assert!(shown.contains("17 bytes is over the large_file_skip_byte_limit of 5"), "{shown}");
+    }
+}
