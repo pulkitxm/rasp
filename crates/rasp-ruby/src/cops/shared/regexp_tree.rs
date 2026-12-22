@@ -88,6 +88,7 @@ struct Item {
     start: usize,
     parent: usize,
     children: Vec<usize>,
+    is_negative: bool,
     quantifier: Option<Suffix>,
 }
 
@@ -180,6 +181,10 @@ impl RegexpTree {
         })
     }
 
+    fn char_count(&self, text: &ops::Range<usize>) -> usize {
+        self.source[text.clone()].chars().count()
+    }
+
     fn walk<'t>(&'t self, root: Expression<'t>) -> impl Iterator<Item = Expression<'t>> {
         let mut pending = vec![root];
         iter::from_fn(move || {
@@ -226,6 +231,44 @@ impl<'t> Expression<'t> {
             text: &self.tree.source[suffix.text.clone()],
             start: suffix.start,
         })
+    }
+
+    #[must_use]
+    pub fn is_negative(self) -> bool {
+        self.item().is_negative
+    }
+
+    #[must_use]
+    pub fn only_child(self) -> Option<Self> {
+        let mut children = self.children();
+        children.next().filter(|_| children.next().is_none())
+    }
+
+    #[must_use]
+    pub fn is_misplaced(self) -> bool {
+        let before = 0..self.item().text.start;
+        self.start() != self.tree.char_count(&before)
+    }
+
+    #[must_use]
+    pub fn decorations_before_quantifier(self) -> usize {
+        let Some(quantifier) = self.quantifier() else {
+            return 0;
+        };
+        let items = &self.tree.items;
+        let mut id = self.id;
+        while items[items[id].parent].class == Class::ImplicitGroup {
+            id = items[id].parent;
+        }
+        items[items[id].parent]
+            .children
+            .iter()
+            .skip_while(|&&sibling| sibling != id)
+            .skip(1)
+            .map(|&sibling| &items[sibling])
+            .take_while(|item| item.class == Class::Decoration && item.start < quantifier.start)
+            .map(|item| self.tree.char_count(&item.text))
+            .sum()
     }
 
     #[must_use]
@@ -857,6 +900,7 @@ impl Parser {
             start,
             parent: 0,
             children: Vec::new(),
+            is_negative: false,
             quantifier: None,
         });
         self.items.len() - 1
@@ -1009,7 +1053,7 @@ impl Parser {
             Token::GroupClose => {
                 self.decrease_nesting()?;
             }
-            Token::SetNegate => {}
+            Token::SetNegate => self.items[self.node].is_negative = true,
             Token::SetRange => self.set_range(lexeme)?,
             Token::Intersection => self.operation(Class::Intersection, lexeme)?,
             Token::Alternation => self.operation(Class::Alternation, lexeme)?,
@@ -1090,6 +1134,16 @@ mod tests {
     fn moves_the_places_after_a_split_codepoint_list() {
         assert_found(r"\u{61 62}+[a]", Class::Set, &[(13, 0, "[a]")]);
         assert_found(r"\u{61 62}[a]", Class::Set, &[(9, 0, "[a]")]);
+    }
+
+    #[test]
+    fn counts_the_decorations_before_a_quantifier() {
+        let tree = RegexpTree::parse("[a] (?#b)+".to_owned(), true).unwrap();
+        let set = tree
+            .expressions()
+            .find(|expression| expression.class() == Class::Set)
+            .unwrap();
+        assert_eq!(set.decorations_before_quantifier(), 6);
     }
 
     #[test]
