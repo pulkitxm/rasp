@@ -190,7 +190,9 @@ fn config_without_removed_key(folder: &Path) -> Option<String> {
 }
 
 pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, bool)> {
-    let mut args = vec!["--quiet".to_owned(), "--allow-no-checks".to_owned()];
+    let mut args = ["--quiet", "--allow-no-checks", "--use-color=false"]
+        .map(str::to_owned)
+        .to_vec();
     if let Some(checks) = &options.checks {
         args.push(format!("--checks={checks}"));
     }
