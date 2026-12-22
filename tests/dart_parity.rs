@@ -407,7 +407,7 @@ fn part_and_library(dart: &Path, library: &str) {
         dart,
         &["lint", "--fix", "lib/library.dart", "lib/old.dart"],
     ));
-    assert_eq!(read("lib/library.dart"), library);
+    assert_eq!(read("lib/library.dart"), library.replace("new ", ""));
     assert_eq!(read("lib/part.dart"), part);
     drop(rasp(&root, dart, &["lint", "--fix", "."]));
     assert!(read("lib/library.dart").contains("import 'c.dart';"));
@@ -466,7 +466,7 @@ fn a_part_is_left_alone_when_its_library_would_swap_an_import() {
     let Some(dart) = official() else {
         return;
     };
-    let library = "import 'b.dart';\nimport 'unused.dart';\n\npart 'part.dart';\n";
+    let library = "import 'a.dart';\nimport 'b.dart';\n\npart 'part.dart';\n";
     for (part, name) in [
         (PART, ""),
         (
@@ -480,7 +480,7 @@ fn a_part_is_left_alone_when_its_library_would_swap_an_import() {
             TYPED,
             MAKER,
             ("lib/c.dart", "class C {}\n"),
-            ("lib/unused.dart", "class Unused {}\n"),
+            ("lib/a.dart", "class Unused {}\n"),
             ("lib/library.dart", &library),
             ("lib/part.dart", part),
         ]);
@@ -490,8 +490,37 @@ fn a_part_is_left_alone_when_its_library_would_swap_an_import() {
         assert_eq!(read("lib/part.dart"), part, "C is not imported");
         drop(rasp(&root, &dart, &["lint", "--fix", "."]));
         assert!(read("lib/library.dart").contains("import 'c.dart';"));
-        assert!(!read("lib/library.dart").contains("unused"));
+        assert!(!read("lib/library.dart").contains("a.dart"));
         assert!(read("lib/part.dart").contains("C x = make();"));
+    }
+}
+
+#[test]
+fn a_library_dart_fix_crashes_on_does_not_stop_the_other_fixes() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = tree(&[
+        PUBSPEC,
+        TYPED,
+        MAKER,
+        ("lib/c.dart", "class C {}\n"),
+        ("lib/unused.dart", "class Unused {}\n"),
+        (
+            "lib/library.dart",
+            "import 'b.dart';\nimport 'unused.dart';\n\npart 'part.dart';\n",
+        ),
+        ("lib/part.dart", PART),
+        ("lib/first.dart", "Object made() => new Object();\n"),
+        ("lib/second.dart", "Object made() => new Object();\n"),
+        ("lib/z.dart", "Object made() => new Object();\n"),
+    ]);
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    for rel in ["lib/first.dart", "lib/second.dart", "lib/z.dart"] {
+        assert_eq!(
+            std::fs::read_to_string(root.join(rel)).unwrap(),
+            "Object made() => Object();\n"
+        );
     }
 }
 
@@ -511,6 +540,10 @@ fn a_part_gets_the_fixes_that_need_nothing_from_its_library() {
         let (_dir, root) = tree(&[
             PUBSPEC,
             TYPED,
+            (
+                ".dart_tool/package_config.json",
+                r#"{"configVersion":2,"packages":[{"name":"demo","rootUri":"../","packageUri":"lib/","languageVersion":"3.10"}]}"#,
+            ),
             ("lib/library.dart", library),
             ("lib/src/a part.dart", &part),
         ]);
@@ -691,8 +724,12 @@ fn disturbed(root: &Path) -> Option<String> {
 }
 
 fn fixing(root: &Path, dart: &Path) -> std::process::Child {
+    fixing_file(root, dart, "lib/asked.dart")
+}
+
+fn fixing_file(root: &Path, dart: &Path, file: &str) -> std::process::Child {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--fix", "lib/asked.dart"])
+        .args(["lint", "--fix", file])
         .current_dir(root)
         .env("RASP_DART", dart)
         .env("RASP_NO_CACHE", "1")
@@ -839,6 +876,38 @@ fn a_server_that_fails_is_named_and_nothing_is_written() {
         std::fs::read_to_string(root.join("lib/a.dart")).unwrap(),
         "Object a() => Object();\n"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_comment_about_parts_does_not_load_the_package() {
+    const EACH: usize = 40 * 1024 * 1024;
+    let source = "// part of nothing\nObject a() => new Object();\n";
+    let (_dir, root) = tree(&[PUBSPEC, ("lib/a.dart", source)]);
+    for number in 0..8 {
+        std::fs::write(root.join(format!("lib/big{number}.dart")), "/".repeat(EACH)).unwrap();
+    }
+    let outside = tempfile::tempdir().unwrap();
+    let ready = outside.path().join("asked");
+    let dart = server(
+        outside.path(),
+        &format!(": > '{}'; sleep 60", ready.display()),
+    );
+    let mut child = fixing_file(&root, &dart, "lib/a.dart");
+    let peak = || {
+        std::fs::read_to_string(format!("/proc/{}/status", child.id()))
+            .unwrap()
+            .lines()
+            .find_map(|line| line.strip_prefix("VmHWM:"))
+            .and_then(|size| size.trim().strip_suffix(" kB")?.parse::<usize>().ok())
+            .unwrap()
+    };
+    while !ready.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let held = peak();
+    interrupt(&mut child);
+    assert!(held < 4 * EACH / 1024, "rasp held {held} kB");
 }
 
 #[cfg(unix)]

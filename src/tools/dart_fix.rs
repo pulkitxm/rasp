@@ -34,6 +34,7 @@ struct Params {
     #[serde(default)]
     errors: Vec<Problem>,
     analysis: Option<Analysis>,
+    message: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -99,12 +100,24 @@ fn compile_errors(problems: Vec<Problem>) -> BTreeMap<String, usize> {
     counts
 }
 
+#[derive(Debug)]
+struct Crashed;
+
+impl std::fmt::Display for Crashed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the Dart analysis server crashed while it made the fixes")
+    }
+}
+
+impl std::error::Error for Crashed {}
+
 struct Server {
     talk: Conversation,
     asked: u64,
     analyzing: bool,
     errors: CompileErrors,
     unanswered: BTreeSet<String>,
+    crashed: bool,
 }
 
 impl Server {
@@ -122,6 +135,7 @@ impl Server {
             analyzing: true,
             errors: HashMap::new(),
             unanswered: BTreeSet::new(),
+            crashed: false,
         };
         while server
             .next()
@@ -151,6 +165,10 @@ impl Server {
             let mut message: Message = serde_json::from_slice(&line)
                 .context("the Dart analysis server sent a message rasp cannot read")?;
             let params = std::mem::take(&mut message.params);
+            self.crashed |= message.event.as_deref() == Some("server.error")
+                && params
+                    .message
+                    .is_some_and(|message| message.contains("getting bulk fixes"));
             match (message.event.as_deref(), params.analysis, params.file) {
                 (Some("server.status"), Some(analysis), _) => self.analyzing = analysis.running,
                 (Some("analysis.errors"), _, Some(file)) => {
@@ -171,6 +189,9 @@ impl Server {
             .say(json!({"id": id, "method": method, "params": params}).to_string());
         loop {
             let message = self.next()?;
+            if std::mem::take(&mut self.crashed) {
+                return Err(Crashed.into());
+            }
             if message.id.as_ref() != Some(&id) {
                 continue;
             }
@@ -178,6 +199,24 @@ impl Server {
                 bail!("{method}: {}", refusal.message);
             }
             return Ok(message.result.unwrap_or_default());
+        }
+    }
+
+    fn fixes(&mut self, groups: &[Group]) -> Result<Vec<FileEdit>> {
+        let included: Vec<&String> = groups.iter().flatten().collect();
+        let asked = self.ask(
+            "edit.bulkFixes",
+            json!({"included": included, "updatePubspec": false}),
+        );
+        match (asked, groups) {
+            (Err(error), [_]) if error.is::<Crashed>() => Ok(Vec::new()),
+            (Err(error), _) if error.is::<Crashed>() => {
+                let (first, second) = groups.split_at(groups.len().div_ceil(2));
+                let mut edits = self.fixes(first)?;
+                edits.extend(self.fixes(second)?);
+                Ok(edits)
+            }
+            (asked, _) => asked.map(|answer| answer.edits),
         }
     }
 
@@ -316,18 +355,13 @@ fn broken(server: &Server, before: &CompileErrors) -> BTreeSet<String> {
 
 fn propose(
     server: &mut Server,
-    included: &[String],
+    groups: &[Group],
     wanted: &HashMap<String, Wanted>,
 ) -> Result<(Edited, CompileErrors)> {
     let mut fixed = Edited::new();
     let mut before = None;
     for _ in 0..PASSES {
-        let mut proposed = server
-            .ask(
-                "edit.bulkFixes",
-                json!({"included": included, "updatePubspec": false}),
-            )?
-            .edits;
+        let mut proposed = server.fixes(groups)?;
         proposed.retain(|change| wanted.contains_key(&key(&change.file)));
         if proposed.is_empty() {
             break;
@@ -479,19 +513,23 @@ fn resolved(from: &Path, uri: &str) -> Option<PathBuf> {
     Some(plain)
 }
 
-fn included(files: &[PathBuf]) -> Vec<String> {
+type Group = BTreeSet<String>;
+
+fn groups(files: &[PathBuf]) -> Vec<Group> {
     let mut libraries = Libraries(HashMap::new());
-    let mut included: BTreeSet<PathBuf> = files.iter().cloned().collect();
+    let mut groups: BTreeMap<PathBuf, Group> = BTreeMap::new();
     for file in files {
-        let mut part = file.clone();
-        while let Some(library) = libraries.holding(&part) {
-            if !included.insert(library.clone()) {
+        let mut group = Group::from([shown(file)]);
+        let mut top = file.clone();
+        while let Some(library) = libraries.holding(&top) {
+            if !group.insert(shown(&library)) {
                 break;
             }
-            part = library;
+            top = library;
         }
+        groups.entry(top).or_default().extend(group);
     }
-    included.iter().map(|file| shown(file)).collect()
+    groups.into_values().collect()
 }
 
 pub(super) fn fix(
@@ -511,7 +549,7 @@ pub(super) fn fix(
         })
         .collect();
     let mut server = Server::start(root, roots, limits)?;
-    let (mut fixed, before) = propose(&mut server, &included(files), &wanted)?;
+    let (mut fixed, before) = propose(&mut server, &groups(files), &wanted)?;
     verify(&mut server, &mut fixed, &before)?;
     drop(server);
     write(fixed)
