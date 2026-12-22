@@ -295,13 +295,11 @@ impl Checker<'_, '_> {
                 self.exact(token, levels);
             }
         }
-        let close = self.record_paren(class, from, open);
-        if let Some((open, close)) = close {
+        if let Some((open, close)) = self.record_paren(class, from, open) {
             self.close_paren(open, close, levels);
         }
-        let skip: Vec<(u32, u32)> = close.iter().map(|(_, at)| (*at, at + 1)).collect();
         let tokens = self.wrap_tokens(id, class.modifiers, open);
-        self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
+        self.wrapped_tokens(self.line_column(start), &tokens, &[], WRAP);
         self.body(id, class, open, levels);
     }
 

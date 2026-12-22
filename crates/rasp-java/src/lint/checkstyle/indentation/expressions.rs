@@ -237,7 +237,7 @@ impl Checker<'_, '_> {
             .next(self.end(select))
             .map_or(close, |token| token.start);
         self.exact_first(open, &own);
-        if self.line(open) == self.line(close) {
+        if self.line(open) == self.line(close) && !self.is_first(open) {
             return;
         }
         let skip = self.exclusions(expr);
@@ -461,7 +461,7 @@ impl Checker<'_, '_> {
         if let Some(first) = args.first()
             && !matches!(
                 self.file.data(*first),
-                Data::NewClass { .. } | Data::NewArray { .. } | Data::SwitchExpression { .. }
+                Data::NewClass { .. } | Data::NewArray { .. }
             )
             && self.is_first(mark(self.file, *first))
         {

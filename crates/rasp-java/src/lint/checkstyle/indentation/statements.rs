@@ -448,6 +448,7 @@ impl Checker<'_, '_> {
         self.header(start, &[variable, expr], body, levels);
         self.exact_first(self.start(variable), &inner);
         self.loop_type(variable);
+        self.at_least(self.variable_name(variable), levels.min() + WRAP);
         let own = self.is_first(self.start(variable));
         let level = inner.min() + if own { WRAP } else { 0 };
         if let Some(colon) = self.file.previous(self.start(expr)) {
