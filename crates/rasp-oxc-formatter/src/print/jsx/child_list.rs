@@ -133,7 +133,6 @@ impl FormatJsxChildList {
                 // * Whitespace after the opening tag and before a meaningful text: `<div> a`
                 // * Whitespace before the closing tag: `a </div>`
                 // * Whitespace before an opening tag: `a <div>`
-                // A Markdown host reads a line break as the space it stands for
                 JsxChild::Whitespace(written)
                     if markdown && (has_words || *written == JsxWhitespace::Text) =>
                 {

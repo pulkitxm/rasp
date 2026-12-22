@@ -134,12 +134,9 @@ pub fn is_whitespace_sensitive_element(name: &JSXElementName<'_>) -> bool {
     name.get_identifier_name().is_some_and(|name| name == "fbt")
 }
 
-/// What a [`JsxChild::Whitespace`] is written as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JsxWhitespace {
-    /// ` `
     Text,
-    /// `{" "}`
     Expression,
 }
 
