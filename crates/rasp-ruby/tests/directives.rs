@@ -111,3 +111,28 @@ fn unknown_cops_are_reported_when_no_extension_can_provide_them() {
         .collect();
     assert_eq!(lines, [1]);
 }
+
+#[test]
+fn directives_for_the_cops_of_an_extension_are_kept() {
+    let text = "x = 1 # rubocop:disable Minitest/MultipleAssertions\n\
+                y = 1 # rubocop:disable Minitest/MultipleAssertions, Layout/LineLength\n\
+                # rubocop:disable Minitest\nz = 1\n# rubocop:enable Minitest\n\
+                w = 1 # rubocop:disable Rails/Date\n";
+    let request = Request {
+        options: Options {
+            autocorrect: true,
+            ..Options::default()
+        },
+        ..Request::default()
+    };
+    let outcome = run("a.rb", text, &config("extension.yml"), request).unwrap();
+    assert_eq!(
+        outcome.output.as_deref(),
+        Some(
+            "x = 1 # rubocop:disable Minitest/MultipleAssertions\n\
+             y = 1 # rubocop:disable Minitest/MultipleAssertions\n\
+             # rubocop:disable Minitest\nz = 1\n# rubocop:enable Minitest\n\
+             w = 1 # rubocop:disable Rails/Date\n"
+        )
+    );
+}

@@ -6,3 +6,9 @@ AllCops:
 
 Lint/CopDirectiveSyntax:
   Enabled: true
+
+Lint/RedundantCopDisableDirective:
+  Enabled: true
+
+Lint/RedundantCopEnableDirective:
+  Enabled: true

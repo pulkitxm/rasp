@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use crate::comment_config::DisabledRange;
 use crate::config::similar;
 use crate::cop::{CopDef, Cx, Offense};
+use crate::cops::lint::cop_directive_syntax::may_be_provided;
 use crate::cops::{AllCops, names};
 use crate::directive::Directive;
 use crate::rewriter::Corrector;
@@ -80,6 +81,9 @@ struct Check<'c, 'a> {
 
 impl<'a> Check<'_, 'a> {
     fn note(&mut self, directive: Directive<'a>, redundant: Redundant) {
+        if redundant.is_unknown() && may_be_provided(self.cx, redundant.name()) {
+            return;
+        }
         let same = |found: &&mut (Directive<'a>, _)| found.0.comment == directive.comment;
         if let Some((_, cops)) = self.found.iter_mut().find(same) {
             cops.insert(redundant);

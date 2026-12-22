@@ -122,7 +122,7 @@ const EXTENSIONS: &[(&str, &[&str])] = &[
     ("rubocop-thread_safety", &["ThreadSafety"]),
 ];
 
-fn may_be_provided(cx: &Cx<'_>, name: &str) -> bool {
+pub(super) fn may_be_provided(cx: &Cx<'_>, name: &str) -> bool {
     cx.all.unsupported().iter().any(|item| match item {
         Unsupported::Cop(_) => false,
         Unsupported::RequiredFile(_) => true,
