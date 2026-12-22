@@ -4,6 +4,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
+use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
@@ -186,6 +187,8 @@ fn edition(path: &Path) -> Option<String> {
     Some(root.get("package")?.get("edition")?.as_str()?.to_owned())
 }
 
+const CONFIGS: [&str; 2] = [".rustfmt.toml", "rustfmt.toml"];
+
 fn piped(mut command: Command, stdin: &str) -> Result<Output> {
     crate::child::output(&mut command, Some(stdin), crate::child::Limits::per_file(1))
 }
@@ -209,7 +212,40 @@ pub(crate) fn format_identity(key: &mut Key, files: &[PathBuf]) -> Option<()> {
     Some(())
 }
 
+fn ignored_by_config(path: &Path) -> bool {
+    let Ok(path) = std::path::absolute(path) else {
+        return false;
+    };
+    let Some(config) = path
+        .ancestors()
+        .skip(1)
+        .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
+        .find(|config| {
+            std::fs::metadata(config).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+        })
+    else {
+        return false;
+    };
+    let patterns = crate::engine::read_text(&config)
+        .ok()
+        .and_then(|text| toml::from_str::<toml::Table>(&text).ok())
+        .and_then(|mut table| table.remove("ignore"));
+    let (Some(toml::Value::Array(patterns)), Some(dir)) = (patterns, config.parent()) else {
+        return false;
+    };
+    let mut ignore = GitignoreBuilder::new(dir);
+    for pattern in patterns.iter().filter_map(toml::Value::as_str) {
+        drop(ignore.add_line(None, pattern));
+    }
+    ignore
+        .build()
+        .is_ok_and(|ignore| ignore.matched_path_or_any_parents(&path, false).is_ignore())
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    if ignored_by_config(path) {
+        return Ok(text.to_owned());
+    }
     let dir = file_dir(path);
     let rustfmt = resolve(&dir).map_err(anyhow::Error::msg)?;
     let mut command = Command::new(&rustfmt);
@@ -300,7 +336,20 @@ fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Targets, Broken) {
 #[derive(Deserialize)]
 struct Event {
     reason: String,
+    #[serde(default)]
+    package_id: String,
     message: Option<Message>,
+}
+
+#[derive(Deserialize)]
+struct Suggested {
+    message: rustfix::diagnostics::Diagnostic,
+}
+
+#[derive(Default)]
+struct Fixes {
+    suggestions: Vec<(String, rustfix::Suggestion)>,
+    broken: BTreeSet<(String, String)>,
 }
 
 #[derive(Deserialize)]
@@ -392,13 +441,18 @@ fn stale_lockfile(root: &Path, lock: &Path) -> Found {
     }
 }
 
+fn compile_error(code: &str) -> bool {
+    code.strip_prefix('E')
+        .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 fn clippy(
     cargo: &Path,
     root: &Path,
     (workspace, target): (&Path, &Path),
-    fix: bool,
     online: bool,
     found: &mut Vec<Found>,
+    fixes: &mut Fixes,
 ) -> Result<()> {
     let lock = workspace.join("Cargo.lock");
     let had_lock = lock.is_file();
@@ -422,9 +476,6 @@ fn clippy(
     if let Some(target) = private_target(root, workspace, target) {
         _ = command.arg("--target-dir").arg(target);
     }
-    if fix {
-        _ = command.args(["--fix", "--allow-dirty", "--allow-staged", "--allow-no-vcs"]);
-    }
     let output = command
         .output()
         .with_context(|| format!("cannot run {}", cargo.display()))?;
@@ -443,6 +494,7 @@ fn clippy(
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let Ok(Event {
             reason,
+            package_id,
             message: Some(message),
         }) = serde_json::from_str::<Event>(line)
         else {
@@ -457,10 +509,23 @@ fn clippy(
         let Some(span) = message.spans.iter().find(|span| span.is_primary) else {
             continue;
         };
+        let path = crate::engine::relative(root, &workspace.join(&span.file_name));
         let code = message
             .code
             .as_ref()
             .map_or("rustc", |code| code.code.as_str());
+        if message.level == "error" && (code == "rustc" || compile_error(code)) {
+            _ = fixes.broken.insert((package_id.clone(), path.clone()));
+        }
+        if let Ok(Suggested { message }) = serde_json::from_str(line)
+            && let Some(suggestion) = rustfix::collect_suggestions(
+                &message,
+                &std::collections::HashSet::<String>::new(),
+                rustfix::Filter::MachineApplicableOnly,
+            )
+        {
+            fixes.suggestions.push((package_id, suggestion));
+        }
         let rule = code
             .strip_prefix("clippy::")
             .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
@@ -472,7 +537,7 @@ fn clippy(
             } else {
                 Severity::Warn
             },
-            path: crate::engine::relative(root, &workspace.join(&span.file_name)),
+            path,
             line: span.line_start,
             column: span.column_start,
             end_line: span.line_end,
@@ -491,26 +556,107 @@ pub(crate) fn available() -> bool {
     program("RASP_CARGO", "cargo").is_some()
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> usize {
+const FIX_PASSES: usize = 4;
+
+type Edits = BTreeMap<String, (String, String)>;
+
+pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
-        return 0;
+        return Ok(0);
     };
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for (workspace, target) in workspaces(&cargo, files).0 {
-        drop(clippy(
-            &cargo,
-            root,
-            (&workspace, &target),
-            true,
-            online,
-            &mut Vec::new(),
-        ));
-    }
-    files
+    let mut wanted: BTreeSet<String> = files
         .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    let mut fixed = BTreeSet::new();
+    for (workspace, target) in workspaces(&cargo, files).0 {
+        let paths = (workspace.as_path(), target.as_path());
+        let mut offered = Fixes::default();
+        if clippy(&cargo, root, paths, online, &mut Vec::new(), &mut offered).is_err() {
+            continue;
+        }
+        let known = offered.broken.clone();
+        for _ in 0..FIX_PASSES {
+            let mut edits = apply(root, &workspace, &wanted, offered)?;
+            offered = Fixes::default();
+            while !edits.is_empty() {
+                offered = Fixes::default();
+                clippy(&cargo, root, paths, online, &mut Vec::new(), &mut offered)?;
+                let new = &offered.broken - &known;
+                if new.is_empty() {
+                    break;
+                }
+                for path in culprits(&edits, &new) {
+                    if let Some((_, before)) = edits.remove(&path) {
+                        std::fs::write(root.join(&path), before)?;
+                    }
+                    _ = wanted.remove(&path);
+                }
+            }
+            fixed.extend(edits.into_keys());
+        }
+    }
+    Ok(fixed.len())
+}
+
+fn culprits(edits: &Edits, broken: &BTreeSet<(String, String)>) -> Vec<String> {
+    let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
+        edits
+            .iter()
+            .filter(|(path, (package, _))| guilty(package, path))
+            .map(|(path, _)| path.clone())
+            .collect()
+    };
+    let by_file = of(&|_, path| broken.iter().any(|(_, at)| at == path));
+    if !by_file.is_empty() {
+        return by_file;
+    }
+    let by_package = of(&|package, _| broken.iter().any(|(at, _)| at == package));
+    if !by_package.is_empty() {
+        return by_package;
+    }
+    of(&|_, _| true)
+}
+
+fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes) -> Result<Edits> {
+    let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
+    for (package, suggestion) in fixes.suggestions {
+        if fixes.broken.iter().any(|(at, _)| *at == package) {
+            continue;
+        }
+        let paths: BTreeSet<String> = suggestion
+            .solutions
+            .iter()
+            .flat_map(|solution| &solution.replacements)
+            .map(|replacement| workspace.join(&replacement.snippet.file_name))
+            .map(|path| crate::engine::relative(root, &path))
+            .collect();
+        if paths.len() > 1 {
+            continue;
+        }
+        for path in paths.into_iter().filter(|path| wanted.contains(path)) {
+            by_file
+                .entry(path)
+                .or_insert_with(|| (package.clone(), Vec::new()))
+                .1
+                .push(suggestion.clone());
+        }
+    }
+    let mut edits = Edits::new();
+    for (path, (package, suggestions)) in by_file {
+        let file = root.join(&path);
+        let text = std::fs::read_to_string(&file)?;
+        let mut code = rustfix::CodeFix::new(&text);
+        for suggestion in suggestions.iter().rev() {
+            drop(code.apply(suggestion));
+        }
+        let updated = code.finish()?;
+        if updated != text {
+            std::fs::write(&file, updated)?;
+            drop(edits.insert(path, (package, text)));
+        }
+    }
+    Ok(edits)
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
@@ -525,7 +671,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let (workspaces, mut broken) = workspaces(&cargo, files);
     for (workspace, target) in workspaces {
         let paths = (workspace.as_path(), target.as_path());
-        if let Err(error) = clippy(&cargo, root, paths, false, online, &mut linted.found) {
+        if let Err(error) = clippy(
+            &cargo,
+            root,
+            paths,
+            online,
+            &mut linted.found,
+            &mut Fixes::default(),
+        ) {
             broken.push((workspace.join("Cargo.toml"), error));
         }
     }
