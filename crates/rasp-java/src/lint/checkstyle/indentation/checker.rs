@@ -2,6 +2,8 @@ use super::levels::{Levels, WRAP};
 use crate::ast::{Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
@@ -34,6 +36,7 @@ pub(super) struct Checker<'a, 's> {
     pub tasks: Vec<Task>,
     heads: Vec<Head>,
     found: &'a mut Vec<Finding>,
+    before: usize,
 }
 
 impl<'a, 's> Checker<'a, 's> {
@@ -51,6 +54,7 @@ impl<'a, 's> Checker<'a, 's> {
             file,
             tasks: Vec::new(),
             heads,
+            before: found.len(),
             found,
         }
     }
@@ -78,12 +82,41 @@ impl<'a, 's> Checker<'a, 's> {
                 Task::Nested(id, parent) => self.nested_node(id, &parent),
             }
         }
+        self.one_per_line();
+    }
+
+    fn one_per_line(&mut self) {
+        let own = self.found.split_off(self.before);
+        let mut lines = BTreeMap::new();
+        for finding in own {
+            match lines.entry(finding.line) {
+                Entry::Vacant(entry) => {
+                    entry.insert(finding);
+                }
+                Entry::Occupied(mut entry) => {
+                    if finding.column < entry.get().column {
+                        entry.insert(finding);
+                    }
+                }
+            }
+        }
+        self.found.extend(lines.into_values());
     }
 
     fn top_line(&mut self, id: Id) {
-        let node = &self.file.ast[id];
-        self.exact(node.start, &Levels::one(0));
-        self.wrapped(node.start, node.end, &[], 4);
+        let end = self.end(id);
+        let mut start = self.start(id);
+        if let Data::Package { annotations, .. } = self.file.data(id) {
+            for id in annotations {
+                self.annotation(*id, WRAP);
+                start = self
+                    .file
+                    .next(self.end(*id))
+                    .map_or(start, |token| token.start);
+            }
+        }
+        self.exact_first(start, &Levels::one(0));
+        self.wrapped(start, end, &[], WRAP);
     }
 
     pub fn parent(&self, at: u32, levels: &Levels, step: i32) -> Rc<Parent> {
@@ -240,4 +273,16 @@ impl<'a, 's> Checker<'a, 's> {
 pub(super) fn is_skipped(skip: &[(u32, u32)], at: u32) -> bool {
     let index = skip.partition_point(|(start, _)| *start <= at);
     skip[..index].last().is_some_and(|(_, end)| at < *end)
+}
+
+pub(super) fn merged(mut ranges: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+    ranges.sort_unstable();
+    let mut merged: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
+    for (start, end) in ranges {
+        match merged.last_mut() {
+            Some(last) if start < last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    merged
 }

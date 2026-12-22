@@ -1,7 +1,7 @@
-use super::checker::{Checker, Parent, Task, is_skipped};
+use super::checker::{Checker, Parent, Task, is_skipped, merged};
 use super::levels::{Levels, STEP, WRAP};
 use crate::ast::{Data, Id};
-use crate::token::TokenKind;
+use crate::token::{Keyword, TokenKind};
 use std::rc::Rc;
 
 impl Checker<'_, '_> {
@@ -41,15 +41,7 @@ impl Checker<'_, '_> {
                 _ => true,
             }
         });
-        skip.sort_unstable();
-        let mut merged: Vec<(u32, u32)> = Vec::with_capacity(skip.len());
-        for (start, end) in skip {
-            match merged.last_mut() {
-                Some(last) if start < last.1 => last.1 = last.1.max(end),
-                _ => merged.push((start, end)),
-            }
-        }
-        merged
+        merged(skip)
     }
 
     pub fn new_start(&self, id: Id) -> u32 {
@@ -95,15 +87,7 @@ impl Checker<'_, '_> {
                 _ => true,
             }
         });
-        skip.sort_unstable();
-        let mut merged: Vec<(u32, u32)> = Vec::with_capacity(skip.len());
-        for (start, end) in skip {
-            match merged.last_mut() {
-                Some(last) if start < last.1 => last.1 = last.1.max(end),
-                _ => merged.push((start, end)),
-            }
-        }
-        merged
+        merged(skip)
     }
 
     pub fn nominal(&mut self, expr: Id, level: i32) {
@@ -196,6 +180,16 @@ impl Checker<'_, '_> {
         )
     }
 
+    fn is_constructor_call(&self, select: Id) -> bool {
+        self.file.next(self.start(select)).is_some_and(|token| {
+            token.end == self.end(select)
+                && matches!(
+                    token.kind,
+                    TokenKind::Keyword(Keyword::Super | Keyword::This)
+                )
+        })
+    }
+
     fn call_statement(&mut self, expr: Id, select: Id, args: &[Id], levels: &Levels) {
         let start = self.start(expr);
         let end = self.end(expr);
@@ -208,7 +202,7 @@ impl Checker<'_, '_> {
         let (chained, rooted) = receiver.map_or((false, None), |id| self.chain(id));
         let direct = rooted.is_some() && rooted == receiver;
         let base = self.line_column(start);
-        let levels = &if rooted.is_some() {
+        let levels = &if rooted.is_some() || self.is_constructor_call(select) {
             Levels::one(base)
         } else {
             levels.clone()
@@ -328,7 +322,11 @@ impl Checker<'_, '_> {
         pending.push((id, Rc::clone(parent), false));
         let start = self.start(root);
         let base = self.line_column(start);
-        let levels = if rooted {
+        let constructor = matches!(
+            self.file.data(root),
+            Data::MethodInvocation { select, .. } if self.is_constructor_call(*select)
+        );
+        let levels = if rooted || constructor {
             Levels::one(base)
         } else if self.line(start) == parent.line {
             parent.call.clone()
@@ -441,7 +439,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn mark(&self, id: Id) -> u32 {
+    pub fn mark(&self, id: Id) -> u32 {
         let after = |id: Id| {
             self.file
                 .next(self.end(id))
@@ -453,6 +451,7 @@ impl Checker<'_, '_> {
                 after(*target)
             }
             Data::Conditional { condition, .. } => after(*condition),
+            Data::Unary { expr, .. } if self.start(*expr) == self.start(id) => after(*expr),
             Data::MemberSelect { expr, .. }
             | Data::MemberReference { expr, .. }
             | Data::InstanceOf { expr, .. }
@@ -528,7 +527,7 @@ impl Checker<'_, '_> {
         let levels = if ty.is_some() || !self.is_first(open) {
             Levels::one(line)
         } else {
-            Levels::one(parent.levels.min())
+            Levels::one(parent.lambda.min() - WRAP)
         };
         self.array_body(id, items, open, &levels);
     }
@@ -573,10 +572,14 @@ impl Checker<'_, '_> {
                 ) {
                     self.exact_first(start, &inner);
                 }
-                let skip = self.handled(item);
+                let (skip, wrap) = if let Data::Annotation { .. } = self.file.data(item) {
+                    (self.array_ranges(item), 0)
+                } else {
+                    (self.handled(item), WRAP)
+                };
                 for token in self.first_tokens(start, self.end(item)) {
                     if !is_skipped(&skip, token.start) {
-                        self.at_least(token.start, inner.min() + WRAP);
+                        self.at_least(token.start, inner.min() + wrap);
                     }
                 }
                 self.nested(item, &parent);
