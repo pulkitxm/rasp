@@ -507,6 +507,17 @@ fn is_glued_number_head(values: &[ComponentValue<'_>], i: usize) -> bool {
     is_number_ish(&values[i]) && i + 1 < values.len() && is_word_glued_number(values, i + 1)
 }
 
+fn is_glued_hash_head(
+    values: &[ComponentValue<'_>],
+    i: usize,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    matches!(values[i], ComponentValue::HexColor(_))
+        && i + 1 < values.len()
+        && matches!(separator_between(values, i + 1, ctx, source), Separator::Word | Separator::Tight)
+}
+
 fn is_number_ish(value: &ComponentValue<'_>) -> bool {
     matches!(
         value,
@@ -651,9 +662,14 @@ pub(super) fn comma_group_is_multi(
     position: usize,
     f: &CssFormatter<'_, '_>,
 ) -> bool {
-    group.len() > 1
+    (group.len() > 1 && !is_one_word(group, f.context().source_text()))
         || matches!(group.first(), Some(ComponentValue::LessEscapedStr(_)))
         || (position > 0 && group.first().is_some_and(|value| starts_with_sign(value, f)))
+}
+
+fn is_one_word(group: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
+    (1..group.len())
+        .all(|i| base_separator(group, i, ValueContext::default(), source) == Separator::Word)
 }
 
 fn starts_with_sign(value: &ComponentValue<'_>, f: &CssFormatter<'_, '_>) -> bool {
@@ -1354,7 +1370,10 @@ fn write_led_comma_group<'a>(
                     }
                     // A word continuation or a glued number head prints raw, not normalized
                     // (`sandstone.10`, `[0.50]`, `1.20.3` must survive as-is).
-                    if is_word_continuation || is_glued_number_head(values, run_start + j) {
+                    if is_word_continuation
+                        || is_glued_number_head(values, run_start + j)
+                        || is_glued_hash_head(values, run_start + j, ctx, source)
+                    {
                         write!(f, text(source.text_for(&to_span(v.span()))));
                         continue;
                     }
@@ -1711,7 +1730,7 @@ fn base_separator(
     }
 
     if gap_empty && continues_word(prev, curr) {
-        return Separator::Word;
+        return if is_plain_word(curr) { Separator::Word } else { Separator::Tight };
     }
 
     // A word-glued number is part of ONE postcss word (`sandstone.10`); see `is_word_glued_number`.
@@ -1745,6 +1764,21 @@ fn base_separator(
     Separator::Line
 }
 
+fn is_plain_word(value: &ComponentValue<'_>) -> bool {
+    is_number_ish(value)
+        || matches!(
+            value,
+            ComponentValue::InterpolableIdent(InterpolableIdent::Literal(_))
+                | ComponentValue::HexColor(_)
+                | ComponentValue::LessPercentKeyword(_)
+                | ComponentValue::LessPropertyVariable(_)
+                | ComponentValue::LessVariable(_)
+                | ComponentValue::PostcssSimpleVar(_)
+                | ComponentValue::SassParentSelector(_)
+                | ComponentValue::SassVariable(_)
+        )
+}
+
 fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool {
     let is_dollar_variable = |value: &ComponentValue<'_>| {
         matches!(
@@ -1756,7 +1790,11 @@ fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool 
     };
     let is_word_part = is_number_ish(prev)
         || is_dollar_variable(prev)
-        || matches!(prev, ComponentValue::InterpolableIdent(_) | ComponentValue::HexColor(_));
+        || matches!(
+            prev,
+            ComponentValue::InterpolableIdent(InterpolableIdent::Literal(_))
+                | ComponentValue::HexColor(_)
+        );
     let is_percent =
         |value: &ComponentValue<'_>| matches!(value, ComponentValue::LessPercentKeyword(_));
     let extends_word = is_dollar_variable(curr)

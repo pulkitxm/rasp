@@ -247,33 +247,44 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
         Some(fm) => allocator.alloc_str(&blank_front_matter(source, fm.raw.len())),
         None => source,
     };
+    let parse_source = mask_urls(allocator, parse_source);
     let parse_source = match mask_selectors(parse_source) {
         Some(masked) => allocator.alloc_str(&masked),
         None => parse_source,
     };
 
-    PreparedSource { source, parse_source: mask_urls(allocator, parse_source), front_matter }
+    PreparedSource { source, parse_source, front_matter }
 }
 
 fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
-    let mut masked = None;
-    for (at, slashes) in source.match_indices("//") {
-        if is_in_url(source, at) {
-            masked
-                .get_or_insert_with(|| source.to_owned())
-                .replace_range(at..at + slashes.len(), "__");
+    if !source.contains("//") {
+        return source;
+    }
+    let mut masked = String::with_capacity(source.len());
+    let mut copied = 0;
+    for (open, _) in source.match_indices('(') {
+        if !source.as_bytes()[..open]
+            .last_chunk()
+            .is_some_and(|name: &[u8; 3]| name.eq_ignore_ascii_case(b"url"))
+        {
+            continue;
+        }
+        let address = source[open + 1..].trim_start();
+        let start = source.len() - address.len();
+        let rest = address
+            .trim_start_matches(|c: char| !c.is_whitespace() && !matches!(c, '"' | '\'' | '(' | ')'));
+        let end = source.len() - rest.len();
+        if rest.trim_start().starts_with(')') {
+            masked.push_str(&source[copied..start]);
+            masked.push_str(&source[start..end].replace("//", "__"));
+            copied = end;
         }
     }
-    masked.map_or(source, |masked| allocator.alloc_str(&masked))
-}
-
-fn is_in_url(source: &str, slashes: usize) -> bool {
-    let is_unquoted = |c: char| !c.is_whitespace() && !"\"'()".contains(c);
-    let (before, after) = source.split_at(slashes);
-    let start = before.trim_end_matches(is_unquoted).trim_end();
-    let end = after.trim_start_matches(is_unquoted).trim_start();
-    start.as_bytes().last_chunk().is_some_and(|name: &[u8; 4]| name.eq_ignore_ascii_case(b"url("))
-        && end.starts_with(')')
+    if copied == 0 {
+        return source;
+    }
+    masked.push_str(&source[copied..]);
+    allocator.alloc_str(&masked)
 }
 
 fn mask_selectors(source: &str) -> Option<String> {

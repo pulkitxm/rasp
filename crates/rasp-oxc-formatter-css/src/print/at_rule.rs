@@ -40,18 +40,23 @@ use crate::{
 pub(super) fn write_at_rule_name(span: oxc_span::Span, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let name = source.text_for(&span);
-    let is_variable = source.next_non_whitespace_byte(span.end) == Some(b':')
-        && !name.eq_ignore_ascii_case("page");
+    let rest = &source.as_str()[span.end as usize..];
     write!(f, "@");
-    if is_variable
-        || source.bytes_contain(span.end, span.end + 1, b'(')
-            && source.next_non_whitespace_byte(span.end + 1) == Some(b')')
+    if (sets_variable(rest) && !name.eq_ignore_ascii_case("page"))
+        || rest.strip_prefix('(').is_some_and(|args| args.trim_ascii_start().starts_with(')'))
         || matches!(f.options().variant, crate::options::CssVariant::Scss)
     {
         write!(f, text(name));
     } else {
         write_maybe_lowercase(name, f);
     }
+}
+
+fn sets_variable(rest: &str) -> bool {
+    let is_glued = rest.starts_with(':');
+    rest.trim_ascii_start()
+        .strip_prefix(':')
+        .is_some_and(|value| is_glued || value.starts_with(|c: char| c.is_ascii_whitespace()))
 }
 
 /// Mirrors Prettier's `css-atrule`.
