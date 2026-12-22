@@ -92,3 +92,12 @@ fn many_signed_numbers_on_one_line_format_in_linear_time() {
     let comments = "/* c */ ".repeat(120_000);
     assert_formats_in_time("comments.scss", &format!("$half: - 1 {comments}/ 2;\n"));
 }
+
+#[test]
+fn many_open_braces_of_a_fluid_template_are_paired_once() {
+    let open = "{a ".repeat(120_000);
+    assert_formats_in_time(
+        "a.html",
+        &format!("<f:section name=\"b\">\n  <p>{open}</p>\n</f:section>\n"),
+    );
+}
