@@ -20,6 +20,7 @@ pub mod preceding_following_alignment;
 pub mod punctuation;
 pub mod reparse;
 pub mod rescue_node;
+pub mod safe_assignment;
 pub mod single_line;
 pub mod surrounding_space;
 pub mod unused_argument;
