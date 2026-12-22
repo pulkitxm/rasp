@@ -748,7 +748,9 @@ fn write_token_comma_group_after<'a>(
         && tokens.len() > 1
         && matches!(&tokens[1].token, Token::LParen(_))
         && matches!(&tokens[0].token, Token::Ident(_))
-        && !source.text_for(&to_span(tokens[0].span)).eq_ignore_ascii_case("if");
+        && !["if", "and", "or", "not"]
+            .iter()
+            .any(|word| source.text_for(&to_span(tokens[0].span)).eq_ignore_ascii_case(word));
 
     let mut filler = f.fill();
     if let Some(head) = head {

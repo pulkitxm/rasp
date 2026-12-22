@@ -1,4 +1,8 @@
-use oxc_css_parser::{ParserBuilder, ParserOptions, TemplatePlaceholder, ast::Stylesheet};
+use oxc_css_parser::{
+    ParserBuilder, ParserOptions, TemplatePlaceholder,
+    ast::{AtRulePrelude, Statement, Stylesheet, UnknownAtRulePrelude},
+    token::Token,
+};
 
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_diagnostics::OxcDiagnostic;
@@ -449,6 +453,9 @@ fn parse_stylesheet<'a>(
     if let Some(error) = parser.recoverable_errors().first() {
         return Err(to_diagnostic(error));
     }
+    if let Some(span) = open_string(&stylesheet) {
+        return Err(OxcDiagnostic::error("Syntax error: unterminated string").with_label(span));
+    }
 
     let comments: &'a [CssComment] = ArenaVec::from_iter_in(
         parser.comments().iter().map(|c| CssComment {
@@ -460,6 +467,20 @@ fn parse_stylesheet<'a>(
     .into_arena_slice();
 
     Ok((stylesheet, comments))
+}
+
+fn open_string(stylesheet: &Stylesheet<'_>) -> Option<Span> {
+    let Some(Statement::AtRule(at_rule)) = stylesheet.statements.last() else {
+        return None;
+    };
+    let Some(AtRulePrelude::Unknown(unknown)) = &at_rule.prelude else {
+        return None;
+    };
+    let UnknownAtRulePrelude::TokenSeq(tokens) = &**unknown else {
+        return None;
+    };
+    let last = tokens.tokens.last()?;
+    matches!(last.token, Token::BadStr(_)).then(|| to_span(last.span))
 }
 
 fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
