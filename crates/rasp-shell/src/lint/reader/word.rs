@@ -107,14 +107,7 @@ impl Reader {
         } else if let Some(fail) = self.unclosed_braces.get(&offset) {
             Err(*fail)
         } else {
-            let outside = self.open_braces.len();
-            let read = self.attempt(Self::brace_expansion);
-            let open = self.open_braces.split_off(outside);
-            if let Err(fail) = read {
-                self.unclosed_braces
-                    .extend(open.into_iter().map(|offset| (offset, fail)));
-            }
-            read
+            self.attempt(Self::brace_expansion)
         };
         if let Err(fail) = read {
             if self.literal_braces.insert(offset) {
@@ -126,7 +119,6 @@ impl Reader {
     }
 
     pub(super) fn brace_expansion(&mut self) -> Res<()> {
-        self.open_braces.push(self.offset(self.at));
         self.at += 1;
         let mut split = false;
         loop {
@@ -136,7 +128,6 @@ impl Reader {
             match c {
                 '}' if split => {
                     self.at += 1;
-                    _ = self.open_braces.pop();
                     return Ok(());
                 }
                 ',' => {
@@ -147,7 +138,13 @@ impl Reader {
                     split = true;
                     self.at += 2;
                 }
-                '{' => self.brace_expansion()?,
+                '{' => {
+                    let offset = self.offset(self.at);
+                    if let Err(fail) = self.brace_expansion() {
+                        _ = self.unclosed_braces.insert(offset, fail);
+                        return Err(fail);
+                    }
+                }
                 '\'' => self.within(self.at, Self::single_quotes)?,
                 '"' => self.within(self.at, Self::double_quotes)?,
                 '$' if self.look(1).is_some_and(expands) => {
