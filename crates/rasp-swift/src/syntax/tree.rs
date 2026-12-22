@@ -45,6 +45,27 @@ impl<'a> RawNode<'a> {
         }
     }
 
+    fn first_present_token(&self) -> Option<&RawToken<'a>> {
+        match &self.data {
+            RawData::Token(token) => token.present.then_some(token),
+            RawData::Layout(children) => children
+                .iter()
+                .flatten()
+                .find_map(|child| child.first_present_token()),
+        }
+    }
+
+    fn last_present_token(&self) -> Option<&RawToken<'a>> {
+        match &self.data {
+            RawData::Token(token) => token.present.then_some(token),
+            RawData::Layout(children) => children
+                .iter()
+                .flatten()
+                .rev()
+                .find_map(|child| child.last_present_token()),
+        }
+    }
+
     pub fn write_to(&self, out: &mut String) {
         match &self.data {
             RawData::Token(token) => {
@@ -464,13 +485,17 @@ impl<'a> Syntax<'a> {
     }
 
     pub fn leading_trivia(self) -> Trivia<'a> {
-        self.first_token()
-            .map_or(&[], |token| token.raw_token().leading)
+        self.0
+            .raw
+            .first_present_token()
+            .map_or(&[], |token| token.leading)
     }
 
     pub fn trailing_trivia(self) -> Trivia<'a> {
-        self.last_token()
-            .map_or(&[], |token| token.raw_token().trailing)
+        self.0
+            .raw
+            .last_present_token()
+            .map_or(&[], |token| token.trailing)
     }
 
     pub fn with_leading_trivia(self, trivia: &[TriviaPiece<'a>]) -> Self {
