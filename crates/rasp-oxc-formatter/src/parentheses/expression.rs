@@ -430,7 +430,11 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, UnaryExpression<'_>> {
             // so format to `(!foo) instance Bar` to what is really happening
             // A user typing `!foo in bar` probably intended `!(foo instanceof Bar)`,
             // so format to `(!foo) in bar` to what is really happening
-            AstNodes::BinaryExpression(e) if e.operator().is_relational() => true,
+            AstNodes::BinaryExpression(e)
+                if e.operator().is_relational() || ends_with_instantiation(&self.argument) =>
+            {
+                true
+            }
             _ => unary_like_expression_needs_parens(UnaryLike::UnaryExpression(self)),
         }
     }
@@ -901,6 +905,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSTypeAssertion<'_>> {
                 matches!(binary.operator, BinaryOperator::ShiftLeft)
                     || (binary.operator == BinaryOperator::Exponential
                         && binary.left.span() == self.span())
+                    || ends_with_instantiation(&self.expression)
             }
             _ => type_cast_like_needs_parens(self.span(), self.parent(), f),
         }
@@ -984,7 +989,7 @@ fn class_extends_needs_parens_through_non_null(expression: &Expression<'_>) -> b
 }
 
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSInstantiationExpression<'_>> {
-    fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
+    fn needs_parentheses(&self, _f: &JsFormatter<'_, '_>) -> bool {
         let object = match self.parent() {
             parent if parent.is_member_object_span(self.span) => return true,
             // `(f<T>)!`, `(f<T>)<U>` and `(f<T>)<U>()`, since `f<T>!`, `f<T><U>` and `f<T><U>()` do not parse
@@ -997,52 +1002,27 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSInstantiationExpression<'_>> {
             AstNodes::NewExpression(expr) => &expr.callee,
             AstNodes::TaggedTemplateExpression(expr) => &expr.tag,
             parent if is_class_extends(self.span, parent) => return true,
-            _ => return is_followed_by_comparison_or_sign(self, f),
+            AstNodes::BinaryExpression(binary) => {
+                return binary.left.span() == self.span
+                    || !matches!(binary.operator, BinaryOperator::Instanceof | BinaryOperator::In);
+            }
+            _ => return false,
         };
 
         self.span == object.span()
     }
 }
 
-/// Whether the instantiation expression ends the left operand of `+`, `-`, `<` or `>`-led operators:
-/// TypeScript reads `f<T> + x` as `f < T > +x` and rejects `f<T> < x`,
-/// also when `f<T>` only ends that operand without parentheses (`(a + f<T>) - x`, `(<A>await f<T>) + x`).
-fn is_followed_by_comparison_or_sign(
-    node: &AstNode<'_, '_, TSInstantiationExpression<'_>>,
-    f: &JsFormatter<'_, '_>,
-) -> bool {
-    let mut span = node.span;
-    for ancestor in node.ancestors() {
-        if let AstNodes::BinaryExpression(expr) = ancestor
-            && expr.left.span() == span
-        {
-            return matches!(
-                expr.operator,
-                BinaryOperator::Addition
-                    | BinaryOperator::Subtraction
-                    | BinaryOperator::LessThan
-                    | BinaryOperator::GreaterThan
-                    | BinaryOperator::GreaterEqualThan
-                    | BinaryOperator::ShiftRight
-                    | BinaryOperator::ShiftRightZeroFill
-            );
-        }
-        // `f<T>` still ends these as the right or only operand, unless their own parentheses close it.
-        // Looser ones (`a && f<T>`, `yield f<T>`, ...) always print them before a binary operator.
-        if !matches!(
-            ancestor,
-            AstNodes::BinaryExpression(_)
-                | AstNodes::PrivateInExpression(_)
-                | AstNodes::UnaryExpression(_)
-                | AstNodes::AwaitExpression(_)
-                | AstNodes::TSTypeAssertion(_)
-        ) || prints_own_parens(ancestor, f)
-        {
-            return false;
-        }
-        span = ancestor.span();
+fn ends_with_instantiation(mut expression: &Expression<'_>) -> bool {
+    loop {
+        expression = match expression {
+            Expression::UnaryExpression(it) => &it.argument,
+            Expression::AwaitExpression(it) => &it.argument,
+            Expression::TSTypeAssertion(it) => &it.expression,
+            Expression::YieldExpression(it) if let Some(argument) = &it.argument => argument,
+            _ => return matches!(expression, Expression::TSInstantiationExpression(_)),
+        };
     }
-    false
 }
 
 fn binary_like_needs_parens(

@@ -1,0 +1,80 @@
+#![cfg(feature = "js")]
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+fn prettier() -> PathBuf {
+    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
+        return PathBuf::from(path);
+    }
+    let names: &[&str] = if cfg!(windows) {
+        &["prettier.cmd", "prettier.exe"]
+    } else {
+        &["prettier"]
+    };
+    std::env::var_os("PATH")
+        .map_or_default(|paths| {
+            std::env::split_paths(&paths)
+                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+                .collect::<Vec<_>>()
+        })
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
+}
+
+fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> String {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    let mut child = Command::new(program)
+        .args(prefix)
+        .args(["--stdin-filepath", name])
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("{}: {error}", program.display()));
+    child
+        .stdin
+        .take()
+        .unwrap_or_else(|| panic!("no stdin"))
+        .write_all(text.as_bytes())
+        .unwrap_or_else(|error| panic!("{error}"));
+    let output = child
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{} refused {name}: {}",
+        program.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn matches_prettier(name: &str) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/fmt_js_layout")
+        .join(name);
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+        .replace("\r\n", "\n");
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let expected = format_stdin(&prettier(), &[], name, &text);
+    let actual = format_stdin(rasp, &["fmt"], name, &text);
+    assert_eq!(actual, expected, "{name}");
+    let again = format_stdin(rasp, &["fmt"], name, &actual);
+    assert_eq!(again, actual, "{name} changes on a second run");
+    let windows = format_stdin(rasp, &["fmt"], name, &text.replace('\n', "\r\n"));
+    assert_eq!(windows.replace("\r\n", "\n"), expected, "{name} with CRLF");
+}
+
+#[test]
+fn an_operand_that_ends_in_type_arguments_keeps_its_parentheses() {
+    matches_prettier("instantiation-operands.ts");
+}
