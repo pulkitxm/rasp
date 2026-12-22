@@ -89,7 +89,7 @@ impl Checker<'_, '_> {
         &mut self,
         statements: &[Id],
         levels: &Levels,
-        mut line: Option<usize>,
+        line: Option<usize>,
         braced: bool,
     ) {
         let mut simple = line;
@@ -104,12 +104,10 @@ impl Checker<'_, '_> {
             }
         }
         for id in statements {
-            let here = Some(self.line(self.start(*id)));
             let block = braced && matches!(self.file.data(*id), Data::Block { .. });
-            if line != here && !block && !self.is_plain(*id) {
+            if !block && !self.is_plain(*id) {
                 self.statement_start(*id, levels);
             }
-            line = here;
         }
     }
 

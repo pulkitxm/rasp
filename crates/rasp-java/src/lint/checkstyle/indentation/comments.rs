@@ -36,6 +36,7 @@ pub(super) fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
 struct Ends<'a, 's> {
     file: &'a File<'s>,
     before: HashMap<u32, Id>,
+    braces: HashMap<u32, u32>,
     names: HashSet<u32>,
     opens: HashMap<u32, u32>,
 }
@@ -83,9 +84,19 @@ impl<'a, 's> Ends<'a, 's> {
                 before.insert(close.start, *last);
             }
         }
+        let mut braces = HashMap::new();
+        let mut open = Vec::new();
+        for token in &file.lexed.tokens {
+            match token.kind {
+                TokenKind::LeftBrace => open.push(token.start),
+                TokenKind::RightBrace => braces.extend(open.pop().map(|open| (token.start, open))),
+                _ => {}
+            }
+        }
         Self {
             file,
             before,
+            braces,
             names,
             opens,
         }
@@ -93,12 +104,17 @@ impl<'a, 's> Ends<'a, 's> {
 
     fn fits(&self, comment: u32, next: Token, column: usize) -> bool {
         let file = self.file;
+        if file.line_index(comment) == file.line_index(next.start) {
+            return true;
+        }
         let line = line_column(file, next.start);
         let last = self.before.get(&next.start).copied();
         match next.kind {
             TokenKind::RightBrace => {
                 let before = file.previous(comment);
-                if before.is_none_or(|token| token.kind == TokenKind::LeftBrace) {
+                let open = self.braces.get(&next.start).copied().unwrap_or_default();
+                if before.is_none_or(|token| file.line_index(token.start) == file.line_index(open))
+                {
                     return column >= line;
                 }
                 if last.is_some_and(|id| matches!(file.data(id), Data::Case { rule: false, .. })) {

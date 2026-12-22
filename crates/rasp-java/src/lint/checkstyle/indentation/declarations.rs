@@ -217,7 +217,7 @@ impl Checker<'_, '_> {
         let mut skip = Vec::new();
         for id in args {
             skip.extend(self.array_ranges(*id));
-            skip.extend(self.exclusions(*id));
+            skip.extend(self.switch_ends(*id));
         }
         let mut skip = merged(skip);
         if let Some(close) = self
@@ -236,6 +236,17 @@ impl Checker<'_, '_> {
             }
         }
         self.annotation_arrays(id);
+    }
+
+    fn switch_ends(&self, root: Id) -> Vec<(u32, u32)> {
+        let mut ends = Vec::new();
+        self.file.ast.walk(root, &mut |id, _| {
+            if let Data::SwitchExpression { .. } = self.file.data(id) {
+                ends.extend(self.right_brace(id).map(|at| (at, at + 1)));
+            }
+            true
+        });
+        ends
     }
 
     pub fn array_ranges(&self, root: Id) -> Vec<(u32, u32)> {
@@ -492,17 +503,35 @@ impl Checker<'_, '_> {
         let end = self
             .file
             .previous(self.end(id))
-            .filter(|token| token.kind == TokenKind::Semicolon)
+            .filter(|token| matches!(token.kind, TokenKind::Semicolon | TokenKind::Comma))
             .map_or(self.end(id), |token| token.start);
-        let tokens = match later {
-            Some(comma) => self.first_tokens(comma.start, end),
-            None => self.wrap_tokens(id, variable.modifiers, end),
+        let tokens = if later.is_some() {
+            self.later_tokens(start, name, end, variable.modifiers)
+        } else {
+            self.wrap_tokens(id, variable.modifiers, end)
         };
         self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
         if let Some(init) = variable.init {
             let parent = self.parent(name, levels);
             self.nested(init, &parent, Place::Result { switches: true });
         }
+    }
+
+    fn later_tokens(&self, start: u32, name: u32, end: u32, modifiers: Id) -> Vec<Token> {
+        let mut tokens = self.first_tokens(name, end);
+        if self.line(name) != self.line(start) {
+            let own = self.file.next(name);
+            tokens.splice(0..0, own);
+        }
+        let is_annotated = matches!(
+            self.file.data(modifiers),
+            Data::Modifiers { annotations, .. }
+                if annotations.first().is_some_and(|id| self.start(*id) == start)
+        );
+        if is_annotated && !tokens.is_empty() {
+            tokens.remove(0);
+        }
+        tokens
     }
 
     pub fn variable_name(&self, id: Id) -> u32 {
