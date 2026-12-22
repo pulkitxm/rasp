@@ -197,7 +197,7 @@ fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut V
         Ok(doc) => {
             summary::check(file, doc, &summary::GOOGLE, found);
             content::paragraphs(file, doc, PARAGRAPHS, found);
-            content::spacing(file, doc, found);
+            content::spacing(file, doc, false, found);
             content::single(file, doc, &[], false, found);
             content::descriptions(file, doc, &content::DESCRIBED, found);
             if is_ordered(file, id) {

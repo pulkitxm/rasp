@@ -152,7 +152,9 @@ pub fn descriptions(options: &mut Options<'_>) -> Check {
 }
 
 pub fn spacing(options: &mut Options<'_>) -> Check {
-    each(options, content::spacing)
+    each(options, |file, doc, found| {
+        content::spacing(file, doc, true, found);
+    })
 }
 
 pub fn single(options: &mut Options<'_>) -> Check {

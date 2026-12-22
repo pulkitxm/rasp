@@ -204,10 +204,13 @@ pub fn order(file: &File<'_>, doc: &Doc<'_>, order: &[&str], found: &mut Vec<Fin
     }
 }
 
-pub fn spacing(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
-    if let Some((index, block)) = doc.blocks().next()
-        && !follows_blank_line(doc, index)
-    {
+pub fn spacing(file: &File<'_>, doc: &Doc<'_>, reads_first_line: bool, found: &mut Vec<Finding>) {
+    let Some((index, block)) = doc.blocks().next() else {
+        return;
+    };
+    let stars = reads_first_line.then(|| follows_stars(doc, index));
+    let follows = stars.flatten();
+    if !follows.unwrap_or_else(|| follows_blank_line(doc, index)) {
         let message = "Put an empty line before the block tags";
         let rule = "RequireEmptyLineBeforeBlockTagGroup";
         found.push(line_finding(file, rule, block.start, message));
@@ -249,6 +252,19 @@ pub fn continuations(file: &File<'_>, doc: &Doc<'_>, offset: usize, found: &mut 
     for (index, _) in doc.blocks() {
         continuation(file, doc, index, offset, found);
     }
+}
+
+fn follows_stars(doc: &Doc<'_>, block: usize) -> Option<bool> {
+    let nodes = doc.nodes.get(1..block)?;
+    let (first, rest) = nodes.split_first().filter(|(it, _)| it.is_asterisk())?;
+    let mut lines = rest.iter().filter(|node| node.kind == Kind::Newline);
+    if lines.next().is_none() || lines.next().is_some() {
+        return None;
+    }
+    let [newline, star, space] = rest else {
+        return Some(false);
+    };
+    Some(newline.kind == Kind::Newline && star.kind == first.kind && space.kind == Kind::Text)
 }
 
 fn follows_blank_line(doc: &Doc<'_>, block: usize) -> bool {
