@@ -4,6 +4,8 @@ pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
 mod external_cache;
+#[cfg(feature = "js")]
+mod liquid_code;
 #[cfg(feature = "markup")]
 mod markup;
 mod node_config;
@@ -347,7 +349,7 @@ pub(crate) fn format_text(
     if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
         return Ok(text.to_owned());
     }
-    if is_qt_translation(path, text) {
+    if is_qt_translation(path, text) || is_machine_description(path, text) {
         return Ok(text.to_owned());
     }
     if depth_syntax(kind, path)
@@ -379,8 +381,9 @@ pub(crate) fn format_text(
             let format = |text: &str| oxc::format(options, language, text);
             match language {
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
-                    template::format_html(text, format)
+                    template::format_html(&name, text, format)
                 }
+                oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 _ => format(text),
             }
         }
@@ -393,6 +396,14 @@ pub(crate) fn format_text(
             })
         }
     }
+}
+
+fn is_machine_description(path: &Path, text: &str) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+        && [";", "/*", "(define_"]
+            .iter()
+            .any(|start| text.trim_start().starts_with(start))
+        && text.lines().any(|line| line.starts_with("(define_"))
 }
 
 fn is_qt_translation(path: &Path, text: &str) -> bool {
