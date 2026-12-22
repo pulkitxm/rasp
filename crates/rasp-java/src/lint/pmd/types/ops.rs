@@ -453,7 +453,7 @@ impl<'s> Engine<'_, 's> {
             (Shape::Infer(_), other) => {
                 if pure {
                     let bounds = self.bounds(t, BoundKind::Eq);
-                    return bounds.iter().any(|bound| self.same(*bound, s));
+                    return self.contains(&bounds, s);
                 }
                 match other {
                     Shape::Prim(_) => return false,
@@ -510,7 +510,10 @@ impl<'s> Engine<'_, 's> {
     }
 
     pub fn contains(&mut self, types: &[Ty], ty: Ty) -> bool {
-        types.contains(&ty) || types.iter().any(|known| self.same(*known, ty))
+        types.contains(&ty) || {
+            let canon = self.canon(ty);
+            types.iter().any(|known| self.canon(*known) == canon)
+        }
     }
 
     pub fn superclass(&mut self, ty: Ty) -> Option<Ty> {

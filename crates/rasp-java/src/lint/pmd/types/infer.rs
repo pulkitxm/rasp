@@ -43,7 +43,7 @@ pub type Attempt<T> = Result<T, Mismatch>;
 
 #[derive(Debug)]
 struct Unknown {
-    context: u32,
+    context: Option<u32>,
     base: Ty,
     bound: Ty,
     set: u32,
@@ -279,7 +279,9 @@ impl<'s> Engine<'_, 's> {
         {
             unknown.constrained = true;
         }
-        if kind != BoundKind::Upper || bound != Ty::OBJECT {
+        if let Some(context) = context
+            && (kind != BoundKind::Upper || bound != Ty::OBJECT)
+        {
             let context = self.root_of(context);
             let actions = &mut self.context_mut(context).actions;
             actions.push_back(Action::Check(var, kind, bound));
@@ -301,6 +303,19 @@ impl<'s> Engine<'_, 's> {
             context = parent;
         }
         context
+    }
+
+    pub fn unknown_count(&self) -> usize {
+        self.inference.unknowns.len()
+    }
+
+    pub fn leave_contexts(&mut self, contexts: usize, unknowns: usize) {
+        for at in unknowns..self.inference.unknowns.len() {
+            let root = self.inference.unknowns[at].context;
+            let root = root.map(|context| self.root_of(context));
+            self.inference.unknowns[at].context = root.filter(|root| (*root as usize) < contexts);
+        }
+        self.inference.contexts.truncate(contexts);
     }
 
     pub fn empty_context(&mut self) -> u32 {
@@ -334,7 +349,7 @@ impl<'s> Engine<'_, 's> {
         let set = next(self.inference.sets.len());
         self.inference.sets.push(BoundSet::default());
         self.inference.unknowns.push(Unknown {
-            context,
+            context: Some(context),
             base: param.var,
             bound: param.bound,
             set,
@@ -724,6 +739,9 @@ impl<'s> Engine<'_, 's> {
         };
         merged.set = set;
         let base = merged.base;
+        let Some(context) = context else {
+            return;
+        };
         let context = self.root_of(context);
         let context = self.context_mut(context);
         context.mapping.retain(|(from, _)| *from != base);

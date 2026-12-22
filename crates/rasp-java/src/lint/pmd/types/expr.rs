@@ -37,6 +37,7 @@ struct Marks {
     mirrors: usize,
     sites: usize,
     contexts: usize,
+    unknowns: usize,
 }
 
 impl<'s> Engine<'_, 's> {
@@ -460,20 +461,20 @@ impl<'s> Engine<'_, 's> {
             mirrors: self.inference.mirrors.len(),
             sites: self.inference.sites.len(),
             contexts: self.inference.contexts.len(),
+            unknowns: self.unknown_count(),
         };
         let ty = self.compute_poly(node);
+        self.leave_contexts(marks.contexts, marks.unknowns);
         let Inference {
             typing,
             mirrors,
             sites,
-            contexts,
             steps,
             ..
         } = &mut self.inference;
         typing.truncate(marks.typing);
         mirrors.truncate(marks.mirrors);
         sites.truncate(marks.sites);
-        contexts.truncate(marks.contexts);
         if marks.sites == 0 {
             *steps = 0;
         }
