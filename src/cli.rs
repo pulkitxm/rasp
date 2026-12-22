@@ -1995,6 +1995,7 @@ fn python_only(
             (!file.exists() && !oxlint::is_lintable(file))
                 || file.is_dir()
                 || python::is_python(file)
+                || python::is_named(file, mode)
                 || python_script(file)
         });
     if kept.is_empty() {
