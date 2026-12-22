@@ -61,7 +61,10 @@ pub fn parse(source: &str, options: &Options) -> Result<Ast> {
 pub fn format(source: &str, options: &Options) -> Result<String> {
     let ast = parse(source, options)?;
     let output = write(&ast, ast.root, options, false)?;
-    check::same_code(source, &output)?;
+    if output != source {
+        check::same_code(source, &output)?;
+        check::same_meaning(&ast, &parse(&output, options)?)?;
+    }
     Ok(output)
 }
 
