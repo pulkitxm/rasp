@@ -3147,7 +3147,7 @@ fn resolver(types: bool) -> Resolver {
     Resolver::new(ResolveOptions {
         extensions: [
             ".ts", ".tsx", ".d.ts", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".vue",
-            ".svelte", ".astro", ".mdx", ".node",
+            ".svelte", ".astro", ".mdx", ".gts", ".gjs", ".node",
         ]
         .map(str::to_owned)
         .to_vec(),

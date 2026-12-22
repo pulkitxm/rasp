@@ -140,7 +140,8 @@ pub(crate) struct Usage {
 }
 
 pub(crate) const SCRIPT_EXTENSIONS: &[&str] = &[
-    "js", "mjs", "cjs", "jsx", "ts", "tsx", "mts", "cts", "vue", "svelte", "astro", "mdx",
+    "js", "mjs", "cjs", "jsx", "ts", "tsx", "mts", "cts", "vue", "svelte", "astro", "mdx", "gjs",
+    "gts",
 ];
 
 fn text(value: JSStr<'_>) -> String {
@@ -157,6 +158,7 @@ fn source_type(path: &Path) -> SourceType {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext {
         "vue" | "svelte" | "astro" | "mdx" => SourceType::tsx(),
+        "gjs" | "gts" => SourceType::ts(),
         _ => SourceType::from_path(path).map_or_else(
             |_| SourceType::tsx(),
             |st| {
@@ -244,6 +246,24 @@ fn mdx_blocks(source: &str) -> Vec<(usize, usize)> {
     keep
 }
 
+fn without_templates(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("<template") {
+        let (before, template) = rest.split_at(start);
+        let end = template
+            .find("</template>")
+            .map_or(template.len(), |at| at + "</template>".len());
+        let (template, after) = template.split_at(end);
+        out.push_str(before);
+        out.push_str("null");
+        out.push_str(&blank(template.get(4..).unwrap_or(""), &[]));
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 pub(crate) fn script_source(path: &Path, source: &str) -> String {
     match path.extension().and_then(|e| e.to_str()) {
         Some("vue" | "svelte") => blank(source, &script_blocks(source)),
@@ -253,6 +273,7 @@ pub(crate) fn script_source(path: &Path, source: &str) -> String {
             blank(source, &keep)
         }
         Some("mdx") => blank(source, &mdx_blocks(source)),
+        Some("gjs" | "gts") => without_templates(source),
         _ => source.to_owned(),
     }
 }
