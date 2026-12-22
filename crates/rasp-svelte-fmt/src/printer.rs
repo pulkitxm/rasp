@@ -855,7 +855,7 @@ impl<'a> Printer<'a, '_> {
                 .is_some_and(|nodes| nodes.iter().any(|node| !node.is_blank_text()))
         };
         let has_pending = filled(&block.pending);
-        let has_then = filled(&block.then);
+        let has_then = filled(&block.then) || block.then.is_some() && block.value.is_some();
         let expression = self.js(block.expression, js);
         let value = self.pattern(block.value);
         let error = self.pattern(block.error);

@@ -1,5 +1,5 @@
 [package]
-name = "rasp-markup-fmt"
+name = "rasp-svelte-fmt"
 version.workspace = true
 edition = "2024"
 description = "The Svelte formatter of rasp, a port of prettier-plugin-svelte"
@@ -9,7 +9,7 @@ keywords = ["svelte", "formatter", "prettier"]
 categories = ["development-tools"]
 
 [lib]
-name = "markup_fmt"
+name = "rasp_svelte_fmt"
 path = "src/lib.rs"
 test = false
 doctest = false

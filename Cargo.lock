@@ -4529,7 +4529,7 @@ dependencies = [
  "quick-xml",
  "rasp-go",
  "rasp-grep",
- "rasp-markup-fmt",
+ "rasp-svelte-fmt",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",
  "rasp-oxc-formatter-css",
@@ -4619,7 +4619,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rasp-markup-fmt"
+name = "rasp-svelte-fmt"
 version = "0.1.6"
 dependencies = [
  "memchr",

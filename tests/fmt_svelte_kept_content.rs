@@ -146,3 +146,15 @@ fn an_ignored_element_without_a_closing_tag_stays_as_written() {
     let source = "<ul>\n  <!-- prettier-ignore -->\n  <li>b   c\n  <li>d</li>\n</ul>\n<ul>\n  <!-- prettier-ignore -->\n  <li>b   c\n</ul>\n";
     check("{}", source, source);
 }
+
+#[test]
+fn the_value_of_an_empty_then_block_is_kept() {
+    for source in [
+        "{#await load() then value}{/await}\n",
+        "{#await load()}wait{:then value}{/await}\n",
+        "{#await load()}wait{:then value}{:catch error}{error}{/await}\n",
+        "{#await load() then value}{:catch error}{error}{/await}\n",
+    ] {
+        check("{}", source, source);
+    }
+}
