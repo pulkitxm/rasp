@@ -104,6 +104,7 @@ pub enum LineMode {
     SoftOrSpace,
     /// See [crate::builders::soft_line_break] for documentation.
     Soft,
+    ExactSoft,
     /// See [crate::builders::hard_line_break] for documentation.
     Hard,
     /// See [crate::builders::Line::without_expand_parent] for documentation.

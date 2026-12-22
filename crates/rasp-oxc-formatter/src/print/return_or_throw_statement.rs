@@ -11,7 +11,7 @@ use crate::{
     },
     print::semicolon::{OptionalSemicolon, assignment_chain_leaf_end},
     utils::{
-        expression::LeftSide,
+        experimental_conditional::has_nested_conditional, expression::LeftSide,
         format_node_without_trailing_comments::format_content_without_comments_after,
     },
     write,
@@ -150,7 +150,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
             write!(f, [token("("), &block_indent(&argument), token(")")]);
         } else if is_cast_target(argument.span(), f) {
             write!(f, argument);
-        } else if argument.is_binaryish() {
+        } else if argument.is_binaryish() || is_nested_experimental_ternary(argument, f) {
             write!(
                 f,
                 [group(&format_args!(
@@ -165,6 +165,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
             write!(f, argument);
         }
     }
+}
+
+fn is_nested_experimental_ternary(argument: &Expression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    f.options().experimental_ternaries
+        && matches!(
+            argument,
+            Expression::ConditionalExpression(conditional) if has_nested_conditional(conditional, f)
+        )
 }
 
 /// Tests if the passed in argument has any leading comments. This is the case if

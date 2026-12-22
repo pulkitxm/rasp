@@ -538,14 +538,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EmptyStatement> {
     }
 }
 
-/// Returns `true` if the expression needs a leading semicolon to prevent ASI issues.
-///
-/// `verbatim` is set for a suppressed statement, whose printed form is the source text:
-/// that keeps source parens the reprint would drop, so a leading `(` is a hazard the AST checks below cannot see.
-fn expression_statement_needs_semicolon<'a>(
+fn takes_semicolon_guard<'a>(
     stmt: &AstNode<'_, 'a, ExpressionStatement<'a>>,
     f: &JsFormatter<'_, 'a>,
-    verbatim: bool,
 ) -> bool {
     // The embedded program omits its semicolon (`TopLevelSemicolons::Omitted`): no ASI guard either
     if f.context().top_level_semicolons() == TopLevelSemicolons::Omitted(stmt.span) {
@@ -577,6 +572,90 @@ fn expression_statement_needs_semicolon<'a>(
         // `label: (() => {})`
         | AstNodes::LabeledStatement(_)
     ) {
+        return false;
+    }
+
+    true
+}
+
+pub fn ternary_needs_semicolon_guard<'a>(
+    stmt: &AstNode<'_, 'a, ExpressionStatement<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    f.options().semicolons == Semicolons::AsNeeded
+        && takes_semicolon_guard(stmt, f)
+        && follows_open_statement(stmt)
+        && !expression_statement_needs_semicolon(stmt, f, false)
+}
+
+fn follows_open_statement(stmt: &AstNode<'_, '_, ExpressionStatement<'_>>) -> bool {
+    let (directives, statements) = match stmt.parent() {
+        AstNodes::Program(parent) => (parent.directives.len(), &parent.body),
+        AstNodes::FunctionBody(parent) => (parent.directives.len(), &parent.statements),
+        AstNodes::BlockStatement(parent) => (0, &parent.body),
+        AstNodes::StaticBlock(parent) => (0, &parent.body),
+        AstNodes::TSModuleBlock(parent) => (parent.directives.len(), &parent.body),
+        AstNodes::SwitchCase(parent) => (0, &parent.consequent),
+        _ => return true,
+    };
+    let previous = statements
+        .iter()
+        .take_while(|statement| statement.span().start < stmt.span().start)
+        .filter(|statement| !matches!(statement, Statement::EmptyStatement(_)))
+        .last();
+    previous.map_or(directives > 0, |previous| !ends_itself(previous))
+}
+
+fn declaration_ends_itself(declaration: &Declaration<'_>) -> bool {
+    match declaration {
+        Declaration::VariableDeclaration(variables) => {
+            variables.declarations.last().is_none_or(|last| last.init.is_none())
+        }
+        _ => true,
+    }
+}
+
+fn ends_itself(statement: &Statement<'_>) -> bool {
+    if let Some(declaration) = statement.as_declaration() {
+        return declaration_ends_itself(declaration);
+    }
+    match statement {
+        Statement::BlockStatement(_)
+        | Statement::SwitchStatement(_)
+        | Statement::TryStatement(_)
+        | Statement::DoWhileStatement(_)
+        | Statement::BreakStatement(_)
+        | Statement::ContinueStatement(_)
+        | Statement::DebuggerStatement(_)
+        | Statement::ImportDeclaration(_)
+        | Statement::ExportAllDeclaration(_)
+        | Statement::ExportNamedDeclaration(_)
+        | Statement::ExportFromDeclaration(_) => true,
+        Statement::ExportDeclaration(export) => declaration_ends_itself(&export.declaration),
+        Statement::ExportDefaultDeclaration(export) => !export.declaration.is_expression(),
+        Statement::IfStatement(statement) => {
+            ends_itself(statement.alternate.as_ref().unwrap_or(&statement.consequent))
+        }
+        Statement::ForStatement(statement) => ends_itself(&statement.body),
+        Statement::ForInStatement(statement) => ends_itself(&statement.body),
+        Statement::ForOfStatement(statement) => ends_itself(&statement.body),
+        Statement::WhileStatement(statement) => ends_itself(&statement.body),
+        Statement::WithStatement(statement) => ends_itself(&statement.body),
+        Statement::LabeledStatement(statement) => ends_itself(&statement.body),
+        _ => false,
+    }
+}
+
+/// Returns `true` if the expression needs a leading semicolon to prevent ASI issues.
+///
+/// `verbatim` is set for a suppressed statement, whose printed form is the source text:
+/// that keeps source parens the reprint would drop, so a leading `(` is a hazard the AST checks below cannot see.
+fn expression_statement_needs_semicolon<'a>(
+    stmt: &AstNode<'_, 'a, ExpressionStatement<'a>>,
+    f: &JsFormatter<'_, 'a>,
+    verbatim: bool,
+) -> bool {
+    if !takes_semicolon_guard(stmt, f) {
         return false;
     }
 

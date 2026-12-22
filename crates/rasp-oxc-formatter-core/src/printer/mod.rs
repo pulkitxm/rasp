@@ -146,11 +146,15 @@ impl<'a> Printer<'a> {
                     return Ok(());
                 }
 
-                if let LineMode::ExactLineBreaks(count) = line_mode {
+                let exact_count = match line_mode {
+                    LineMode::ExactLineBreaks(count) => Some(count.get()),
+                    LineMode::ExactSoft => Some(1),
+                    _ => None,
+                };
+                if let Some(count) = exact_count {
                     // Exactly `count` breaks, exempt from the collapsing and capping below (see `exact_line_breaks`).
                     // From mid-line the first break ends the current line;
                     // the rest (all of them from the start of a line) are blank lines, which carry no indention of their own.
-                    let count = count.get();
                     // A blank line is left behind from the start of a line always,
                     // mid-line only when a break remains after the line-ending one.
                     let leaves_blank = count > 1 || self.line_is_empty();
@@ -893,7 +897,7 @@ impl<'a> Printer<'a> {
                     self.state.pending_space = true;
                 }
             }
-            FormatElement::Line(LineMode::Soft) if mode.is_flat() => {}
+            FormatElement::Line(LineMode::Soft | LineMode::ExactSoft) if mode.is_flat() => {}
             _ => return false,
         }
         true
@@ -1371,7 +1375,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.state.pending_line_space = true;
                 Some(Fits::Maybe)
             }
-            FormatElement::Line(LineMode::Soft) if mode.is_flat() => Some(Fits::Maybe),
+            FormatElement::Line(LineMode::Soft | LineMode::ExactSoft) if mode.is_flat() => {
+                Some(Fits::Maybe)
+            }
             _ => None,
         }
     }

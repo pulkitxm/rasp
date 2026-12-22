@@ -19,6 +19,7 @@ use crate::{
         trivia::{DanglingIndentMode, FormatDanglingComments},
     },
     utils::{
+        experimental_conditional::has_comment_that_breaks,
         expression::as_call_expression_without_chain_wrappers,
         tailwindcss::tailwind_context_for_jsx_attribute,
     },
@@ -255,6 +256,9 @@ fn holds_dangling_comment(expression: &Expression<'_>, f: &JsFormatter<'_, '_>) 
             arrow.params.items.is_empty()
                 && arrow.params.rest.is_none()
                 && comments.has_comment_in_span(arrow.params.span)
+        }
+        Expression::ConditionalExpression(conditional) => {
+            f.options().experimental_ternaries && has_comment_that_breaks(conditional, f)
         }
         _ => false,
     }

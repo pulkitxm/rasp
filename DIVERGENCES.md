@@ -1332,3 +1332,86 @@ Berlin
 ```
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
+
+## JavaScript: a broken ternary does not become a call without semicolons
+
+With `experimentalTernaries: true`, a condition that does not fit on its line goes into parentheses. With `semi: false`, Prettier 3.10.3 prints that parenthesis at the start of a line without a `;` before it. The statement above it then becomes a call. rasp prints the `;` where the statement above would take the parenthesis.
+
+With the source:
+
+```text
+start();
+(a ? b : c) ? d : e;
+```
+
+Prettier prints the following, which calls the result of `start()`:
+
+```text
+start()
+(
+  a ? b : c
+) ?
+  d
+: e
+```
+
+rasp prints:
+
+```text
+start()
+;(
+  a ? b : c
+) ?
+  d
+: e
+```
+
+## JavaScript: comments in the condition of a ternary stay where they are
+
+With `experimentalTernaries: true`, Prettier 3.10.3 prints a comment inside an empty call or array of the condition a second time, and once more on every further run. rasp prints it once.
+
+With the source:
+
+```text
+const value = list(/* all */) ? some : none;
+```
+
+Prettier prints:
+
+```text
+const value =
+  list(/* all */) ? some
+    /* all */
+  : none;
+```
+
+rasp prints the line as it is.
+
+A type cast before a condition that Prettier puts into parentheses then covers the whole condition instead of its first name. rasp breaks such a condition without parentheses. With the source:
+
+```text
+check(/** @type {Host} */ (node).firstElementChild.shadowRoot.activeElement.isConnected ? node : null);
+```
+
+Prettier prints:
+
+```text
+check(
+  /** @type {Host} */ (
+    (node).firstElementChild.shadowRoot.activeElement.isConnected
+  ) ?
+    node
+  : null,
+);
+```
+
+rasp prints:
+
+```text
+check(
+  /** @type {Host} */ (node).firstElementChild.shadowRoot.activeElement
+    .isConnected ?
+    node
+  : null,
+);
+```
