@@ -26,6 +26,14 @@ const FILES: &[(&str, &str)] = &[
         "tests/main.tftest.hcl",
         "run \"plan\" {\ncommand=plan\n  assert {\n  condition=var.region!=\"\"\n  error_message=\"region\"\n  }\n}\n",
     ),
+    (
+        "tests/aws.tfmock.hcl",
+        "mock_resource \"aws_s3_bucket\" {\ndefaults={\n  arn=\"arn:aws:s3:::name\"\n}\n}\n",
+    ),
+    (
+        "find.tfquery.hcl",
+        "list \"aws_instance\" \"all\" {\nprovider=aws\n}\n",
+    ),
 ];
 
 fn project() -> (tempfile::TempDir, PathBuf) {

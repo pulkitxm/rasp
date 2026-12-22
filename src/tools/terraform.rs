@@ -104,7 +104,9 @@ pub(crate) static TFLINT: Tool = Tool {
 pub(crate) fn is_terraform(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| matches!(ext, "tf" | "tfvars"))
-        || name.ends_with(".tftest.hcl")
+        || [".tftest.hcl", ".tfmock.hcl", ".tfquery.hcl"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
