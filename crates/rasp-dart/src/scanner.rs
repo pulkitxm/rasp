@@ -8,7 +8,6 @@ const UNEXPECTED_SEPARATOR: &str =
     "digit separators ('_') in a number literal can only be placed between two digits";
 
 pub(crate) fn scan(source: &str, features: &Features) -> Result<Scanned> {
-    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     if u32::try_from(source.len()).is_err() {
         return Err(Error::unsupported(0, "the file is too large"));
     }

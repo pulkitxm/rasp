@@ -4,8 +4,7 @@ use super::arena::narrow;
 use super::splitter::{Splitter, State, value_of};
 
 pub(super) fn add(splitter: &mut Splitter, state: State) {
-    splitter.states.push(state);
-    let state = splitter.states.len() - 1;
+    let state = splitter.store(state);
     if try_overlap(splitter, state) {
         return;
     }
@@ -56,6 +55,9 @@ fn try_overlap(splitter: &mut Splitter, state: usize) -> bool {
             if overlaps(splitter, enqueued, state) {
                 if comparison == Ordering::Greater {
                     splitter.queue[index] = narrow(state);
+                    splitter.forget(enqueued);
+                } else {
+                    splitter.forget(state);
                 }
                 return true;
             }

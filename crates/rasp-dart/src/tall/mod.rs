@@ -149,8 +149,8 @@ pub(crate) fn format(
         },
         &mut output,
     );
-    if solver.timed_out {
-        return Err(Error::TimedOut);
+    if let Some(stopped) = solver.stopped {
+        return Err(stopped);
     }
     Ok(output.finish(!statement))
 }

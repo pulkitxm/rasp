@@ -58,6 +58,18 @@ def official(dart, folder):
     return folder.name, rejected, run.stderr[-2000:] if crashed else ""
 
 
+def wants(corpus):
+    include = re.compile(r"package:([a-z0-9_]+)/")
+    names = set()
+    for path in corpus.rglob("*.yaml"):
+        if path.name.startswith("analysis_options") and path.is_file():
+            text = path.read_text("utf-8", "replace")
+            for line in text.splitlines():
+                if line.startswith(("include:", "  - package:", "- package:")):
+                    names.update(include.findall(line))
+    return names
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("corpus", type=pathlib.Path)
@@ -105,6 +117,7 @@ def main():
             kind = status.split(" ")[0] + " only here"
             problems.append(f"{name}\t{status}")
         counts[kind] += 1
+    missing = wants(ours) - {f.name.rsplit("-", 1)[0] for f in ours.iterdir()}
     links = sum(1 for path in ours.rglob("*.dart") if path.is_symlink())
     counts["left out: symbolic link"] = links
     print(version.stdout.strip())
@@ -113,6 +126,8 @@ def main():
     for name, text in rejected["crashes"].items():
         print(f"stopped: {name}: {text.strip().splitlines()[0] if text.strip() else ''}")
     print("\n".join(problems[:200]))
+    if missing:
+        print(f"included packages that are not in the corpus: {' '.join(sorted(missing))}")
     sys.exit(bool(problems))
 
 

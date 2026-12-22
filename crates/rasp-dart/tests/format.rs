@@ -1,0 +1,53 @@
+use rasp_dart::{Error, Options, Version, format, parse};
+
+const SHORT: Version = Version::new(3, 6);
+const TALL: Version = Version::new(3, 7);
+
+#[track_caller]
+fn formats(language_version: Version, source: &str, expected: &str) {
+    let options = Options {
+        language_version,
+        ..Options::default()
+    };
+    assert_eq!(format(source, &options).as_deref(), Ok(expected));
+    assert_eq!(format(expected, &options).as_deref(), Ok(expected));
+}
+
+#[test]
+fn an_if_in_a_loop_moves_to_its_own_line_when_the_loop_is_long() {
+    formats(
+        SHORT,
+        "f() {\n  for (int i = min(start, _length - 1); i >= 0; i--) if (this[i] == element) return i;\n  while (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) if (bbbbbbbbbbbbbbbbbbbbbbbbbbbbb) return ccccc;\n  for (;;) if (a) b();\n}\n",
+        "f() {\n  for (int i = min(start, _length - 1); i >= 0; i--)\n    if (this[i] == element) return i;\n  while (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)\n    if (bbbbbbbbbbbbbbbbbbbbbbbbbbbbb) return ccccc;\n  for (;;) if (a) b();\n}\n",
+    );
+}
+
+#[test]
+fn a_formatted_file_keeps_its_byte_order_mark() {
+    for version in [SHORT, TALL] {
+        formats(version, "\u{feff}var a = 1;\n", "\u{feff}var a = 1;\n");
+        formats(version, "\u{feff}var  a = 1;\r\n", "var a = 1;\r\n");
+    }
+}
+
+#[test]
+fn a_byte_order_mark_counts_in_the_position_of_an_error() {
+    let offset = |source: &str| match parse(source, &Options::default()) {
+        Err(Error::Syntax { offset, .. }) => Some(offset),
+        _ => None,
+    };
+    assert_eq!(offset("var a = ;\n"), Some(8));
+    assert_eq!(offset("\u{feff}var a = ;\n"), Some(11));
+    assert_eq!(offset("\u{feff}var a = '\n"), offset("___var a = '\n"));
+}
+
+#[test]
+fn code_between_the_comments_stays_only_in_the_tall_style() {
+    let source = "f() {\n  // dart format off\n  var x   = [1,\n   2];\n  // dart format on\n  var   y = 2;\n}\n";
+    formats(TALL, source, &source.replace("var   y", "var y"));
+    formats(
+        SHORT,
+        source,
+        "f() {\n  // dart format off\n  var x = [1, 2];\n  // dart format on\n  var y = 2;\n}\n",
+    );
+}

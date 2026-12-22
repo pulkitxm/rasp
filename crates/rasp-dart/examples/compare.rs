@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 fn collect(path: &Path, files: &mut Vec<PathBuf>) {
     let mut entries: Vec<_> = std::fs::read_dir(path)
@@ -28,6 +28,8 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) {
         }
     }
 }
+
+const LIMIT: Duration = Duration::from_secs(10);
 
 fn check(source: &str, expected: &str, path: &Path, options: &rasp_dart::Options) -> String {
     let start = Instant::now();
@@ -96,7 +98,11 @@ fn main() {
                         cache.settings(path),
                     ) {
                         (Ok(source), Ok(expected), Ok(settings)) => {
-                            check(&source, &expected, relative, &settings.options)
+                            let options = rasp_dart::Options {
+                                deadline: Instant::now().checked_add(LIMIT),
+                                ..settings.options.clone()
+                            };
+                            check(&source, &expected, relative, &options)
                         }
                         (_, _, Err(error)) => {
                             format!("{}\t\t0\tconfig {error}", relative.display())

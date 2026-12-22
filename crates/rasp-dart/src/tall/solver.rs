@@ -6,6 +6,7 @@ use super::output::{Measure, Output};
 use super::piece::{PieceId, Pieces};
 use super::state::{State, UNSPLIT};
 use super::style::Style;
+use crate::{Error, MOST_MEMORY};
 
 const MAX_ATTEMPTS: usize = 10000;
 
@@ -41,6 +42,12 @@ impl Solution {
             bindings,
             expandable: Vec::new(),
         }
+    }
+
+    fn weight(&self) -> usize {
+        size_of::<Self>()
+            + self.bindings.capacity() * size_of::<Binding>()
+            + self.expandable.capacity() * size_of::<PieceId>()
     }
 
     fn total_cost(&self) -> u32 {
@@ -160,7 +167,8 @@ pub(super) struct Solver<'a> {
     cache: Vec<Option<usize>>,
     entries: Vec<CacheEntry>,
     deadline: Option<Instant>,
-    pub timed_out: bool,
+    held: usize,
+    pub stopped: Option<Error>,
 }
 
 impl<'a> Solver<'a> {
@@ -173,7 +181,8 @@ impl<'a> Solver<'a> {
             cache: vec![None; pieces.len()],
             entries: Vec::new(),
             deadline,
-            timed_out: false,
+            held: 0,
+            stopped: None,
         }
     }
 
@@ -225,7 +234,10 @@ impl<'a> Solver<'a> {
         let index = match self.cached(root) {
             Some(index) => index,
             None => {
+                let held = self.held;
                 let solution = self.solve(root);
+                self.held = held;
+                self.hold(solution.weight());
                 self.entries.push(CacheEntry {
                     indent: root.indent,
                     subsequent_indent: root.subsequent_indent,
@@ -264,9 +276,10 @@ impl<'a> Solver<'a> {
             if solution.is_valid && solution.overflow == 0 {
                 return solution;
             }
-            if self.is_out_of_time() {
+            if self.must_stop() {
                 return solution;
             }
+            self.held = self.held.saturating_sub(solution.weight());
             self.expand(root, &solution, &mut queue);
             let is_better = best.as_ref().is_none_or(|best| {
                 solution.is_valid && (!best.is_valid || solution.overflow < best.overflow)
@@ -283,15 +296,24 @@ impl<'a> Solver<'a> {
         best.unwrap_or_else(|| Solution::new(0, Vec::new()))
     }
 
-    fn is_out_of_time(&mut self) -> bool {
-        self.timed_out |= self.deadline.is_some_and(|end| Instant::now() >= end);
-        self.timed_out
+    fn must_stop(&mut self) -> bool {
+        if self.stopped.is_none() && self.deadline.is_some_and(|end| Instant::now() >= end) {
+            self.stopped = Some(Error::TimedOut);
+        }
+        self.stopped.is_some()
+    }
+
+    fn hold(&mut self, bytes: usize) {
+        self.held += bytes;
+        if self.held > MOST_MEMORY && self.stopped.is_none() {
+            self.stopped = Some(Error::TooLarge);
+        }
     }
 
     fn expand(&mut self, root: Root, parent: &Solution, queue: &mut Queue) {
         for (index, &piece) in parent.expandable.iter().enumerate() {
             for &state in self.pieces.meta(piece).states {
-                if self.is_out_of_time() {
+                if self.must_stop() {
                     return;
                 }
                 let mut bindings = Vec::with_capacity(parent.bindings.len() + index + 8);
@@ -308,6 +330,7 @@ impl<'a> Solver<'a> {
                 }
                 let solution = layout.run();
                 if !solution.is_dead_end {
+                    self.hold(solution.weight());
                     queue.push(solution);
                 }
             }

@@ -77,7 +77,7 @@ fn a_fresh_clone_is_formatted_like_a_project_with_packages() {
             ),
         ],
     );
-    let resolved = rasp(&root, &["fmt", "--check", "."]);
+    let resolved = rasp(&root, &["fmt", "--check", "lib", "other"]);
     let text = said(&resolved);
     assert!(resolved.status.success(), "{text}");
     assert!(!text.contains("package:strict"), "{text}");
@@ -96,7 +96,7 @@ fn a_damaged_list_of_packages_does_not_change_the_style() {
             ("lib/a.dart", old),
         ]);
         let root = dir.path().join("my app");
-        let output = rasp(&root, &["fmt", "--check"]);
+        let output = rasp(&root, &["fmt", "--check", "lib"]);
         let text = said(&output);
         assert!(output.status.success(), "{text}");
         let damaged = !packages.ends_with("]}");

@@ -22,9 +22,24 @@ pub enum Error {
     Unsupported { offset: usize, message: String },
     Unexpected(String),
     TimedOut,
+    TooLarge,
 }
 
 impl Error {
+    fn moved(self, by: usize) -> Self {
+        match self {
+            Self::Syntax { offset, message } => Self::Syntax {
+                offset: offset + by,
+                message,
+            },
+            Self::Unsupported { offset, message } => Self::Unsupported {
+                offset: offset + by,
+                message,
+            },
+            other => other,
+        }
+    }
+
     pub fn syntax(offset: u32, message: impl Into<String>) -> Self {
         Self::Syntax {
             offset: offset as usize,
@@ -47,6 +62,7 @@ impl fmt::Display for Error {
             | Self::Unsupported { message, .. }
             | Self::Unexpected(message) => f.write_str(message),
             Self::TimedOut => f.write_str("the file takes too long"),
+            Self::TooLarge => f.write_str("formatting the file takes too much memory"),
         }
     }
 }
@@ -55,12 +71,21 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+#[cfg(not(test))]
+const MOST_MEMORY: usize = 256 << 20;
+#[cfg(test)]
+const MOST_MEMORY: usize = 1 << 20;
 const MAX_EXTRA_PASSES: usize = 6;
 const STACK_SIZE: usize = 256 << 20;
 const STATEMENT_PREFIX: &str = "void foo() { ";
 
+const BYTE_ORDER_MARK: char = '\u{feff}';
+
 pub fn parse(source: &str, options: &Options) -> Result<Ast> {
-    parser::parse(scanner::scan(source, &options.features())?, options)
+    let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+    scanner::scan(text, &options.features())
+        .and_then(|scanned| parser::parse(scanned, options))
+        .map_err(|error| error.moved(source.len() - text.len()))
 }
 
 fn on_large_stack<T: Send>(work: impl FnOnce() -> Result<T> + Send) -> Result<T> {
@@ -84,8 +109,8 @@ pub fn format_once(source: &str, options: &Options) -> Result<String> {
 
 fn settle(source: &str, options: &Options) -> Result<String> {
     let mut output = pass(source, options)?;
-    if output == source {
-        return Ok(output);
+    if output == source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source) {
+        return Ok(source.to_owned());
     }
     for _ in 0..MAX_EXTRA_PASSES {
         let next = pass(&output, options)?;
@@ -158,5 +183,25 @@ fn write(ast: &Ast, node: NodeId, options: &Options, statement: bool) -> Result<
         tall::format(ast, node, options, version, line_ending, statement)
     } else {
         short::format(ast, node, options, line_ending, statement)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, Options, Version, format};
+
+    #[test]
+    fn deeply_nested_calls_stop_at_the_memory_limit() {
+        let depth = 100;
+        let source = format!(
+            "void main() {{\n  {}1{};\n}}\n",
+            "f(".repeat(depth),
+            ")".repeat(depth)
+        );
+        let options = Options {
+            language_version: Version::LATEST_SHORT_STYLE,
+            ..Options::default()
+        };
+        assert_eq!(format(&source, &options), Err(Error::TooLarge));
     }
 }

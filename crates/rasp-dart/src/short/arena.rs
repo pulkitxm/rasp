@@ -3,7 +3,7 @@ use std::time::Instant;
 use super::rule::{Rule, RuleKind};
 use super::splitter::Splitter;
 use super::writer::Layout;
-use crate::{Error, Options, Result};
+use crate::{Error, MOST_MEMORY, Options, Result};
 
 pub(super) const NONE: u32 = u32::MAX;
 
@@ -131,6 +131,7 @@ pub(super) struct Arena<'a> {
     pub(super) span_links: Vec<SpanLink>,
     pub(super) splitters: u32,
     pub(super) idle_splitters: Vec<Splitter>,
+    held: usize,
 }
 
 impl<'a> Arena<'a> {
@@ -161,6 +162,7 @@ impl<'a> Arena<'a> {
             span_links: Vec::with_capacity(tokens / 2),
             splitters: 0,
             idle_splitters: Vec::new(),
+            held: 0,
         }
     }
 
@@ -169,6 +171,18 @@ impl<'a> Arena<'a> {
             return Err(Error::TimedOut);
         }
         Ok(())
+    }
+
+    pub(super) fn hold(&mut self, bytes: usize) -> Result<()> {
+        self.held += bytes;
+        if self.held > MOST_MEMORY {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+
+    pub(super) fn release(&mut self, bytes: usize) {
+        self.held = self.held.saturating_sub(bytes);
     }
 
     pub(super) fn chunk(&self, id: ChunkId) -> &Chunk {

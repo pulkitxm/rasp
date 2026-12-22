@@ -7,6 +7,7 @@ use super::writer::Layout;
 use crate::Result;
 
 const MAX_ATTEMPTS: usize = 5000;
+const WEIGHT_PER_RULE: usize = 4 * size_of::<u32>();
 const SAME_INDENTATION_PENALTY: usize = 10_000;
 
 pub(super) const UNBOUND: u32 = 0;
@@ -85,6 +86,10 @@ impl State {
         }
     }
 
+    fn weight(&self) -> usize {
+        size_of::<Self>() + self.values.len() * WEIGHT_PER_RULE
+    }
+
     fn is_better_than(&self, other: &Self) -> bool {
         self.complete && (self.overflow, self.cost) < (other.overflow, other.cost)
     }
@@ -107,6 +112,8 @@ pub(super) struct Splitter {
     long_lines: Vec<(usize, usize)>,
     pub(super) constraints: Constraints,
     pub(super) states: Vec<State>,
+    vacant: Vec<usize>,
+    weight: usize,
     pub(super) queue: Vec<u32>,
     initial: Vec<u32>,
 }
@@ -156,6 +163,8 @@ impl Splitter {
         self.long_lines.clear();
         self.constraints.clear();
         self.states.clear();
+        self.vacant.clear();
+        self.weight = 0;
         self.queue.clear();
         self.initial.clear();
     }
@@ -278,12 +287,13 @@ impl Splitter {
         if initial.live.is_empty() {
             return Ok(initial.cost);
         }
-        self.states.push(initial);
-        self.queue.push(0);
-        let mut best = 0;
+        let mut best = self.store(initial);
+        self.queue.push(narrow(best));
+        let mut held = 0;
         let mut attempts = 0;
         while let Some(state) = queue::remove_first(self) {
             if self.states[state].is_better_than(&self.states[best]) {
+                self.forget(best);
                 best = state;
                 if self.states[best].overflow == 0 {
                     break;
@@ -295,9 +305,32 @@ impl Splitter {
             attempts += 1;
             arena.check_time()?;
             self.expand(arena, state)?;
+            if state != best {
+                self.forget(state);
+            }
+            arena.release(held);
+            held = self.weight;
+            arena.hold(held)?;
         }
+        arena.release(held);
         let solution = std::mem::take(&mut self.states[best].values);
         Ok(self.evaluate(arena, &solution)?.cost)
+    }
+
+    pub(super) fn store(&mut self, state: State) -> usize {
+        self.weight += state.weight();
+        if let Some(index) = self.vacant.pop() {
+            self.states[index] = state;
+            return index;
+        }
+        self.states.push(state);
+        self.states.len() - 1
+    }
+
+    pub(super) fn forget(&mut self, index: usize) {
+        self.weight -= self.states[index].weight();
+        self.states[index] = State::default();
+        self.vacant.push(index);
     }
 
     fn expand(&mut self, arena: &mut Arena<'_>, state: usize) -> Result<()> {

@@ -24,6 +24,7 @@ impl Arena<'_> {
         self.blocks[index].children = children;
         let layout = layout?;
         let cost = layout.cost;
+        self.hold(size_of::<Layout>() + layout.columns.capacity() * size_of::<Option<u32>>())?;
         self.blocks[index].layouts.push((column, layout));
         Ok(cost)
     }

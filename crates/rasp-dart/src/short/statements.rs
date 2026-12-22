@@ -177,9 +177,13 @@ impl<'a> Visitor<'a> {
             self.visit(branch);
             return;
         }
+        self.visit_indented(branch, has_else);
+    }
+
+    fn visit_indented(&mut self, branch: NodeId, always_split: bool) {
         self.builder.indent(super::indent::BLOCK);
         self.builder.start_rule();
-        if has_else {
+        if always_split {
             self.newline();
         } else {
             _ = self.builder.split(false, true);
@@ -196,7 +200,7 @@ impl<'a> Visitor<'a> {
                 self.space();
                 self.visit(body);
             }
-            _ => self.visit_if_branch(body, false),
+            _ => self.visit_indented(body, false),
         }
     }
 

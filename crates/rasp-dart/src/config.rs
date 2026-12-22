@@ -11,6 +11,7 @@ use crate::options::{Options, TrailingCommas, Version};
 
 const MAX_INCLUDE_DEPTH: usize = 64;
 const PACKAGE_CONFIG: &str = ".dart_tool/package_config.json";
+const OWN_FILES: [&str; 3] = ["analysis_options.yaml", "pubspec.yaml", ".dart_tool"];
 
 #[derive(Debug)]
 struct Package {
@@ -24,8 +25,13 @@ struct Package {
 struct Packages(Vec<Package>);
 
 impl Packages {
-    fn containing(&self, file: &Path) -> Option<&Package> {
-        let file = Url::from_file_path(file).ok()?;
+    fn has_root(&self, directory: &Path) -> bool {
+        Url::from_directory_path(directory)
+            .is_ok_and(|directory| self.0.iter().any(|package| package.root == directory))
+    }
+
+    fn containing(&self, directory: &Path) -> Option<&Package> {
+        let file = Url::from_directory_path(directory).ok()?;
         self.0
             .iter()
             .filter(|package| file.as_str().starts_with(package.root.as_str()))
@@ -106,57 +112,72 @@ fn cached<T: Clone>(cache: &Cached<T>, key: &Path, compute: impl FnOnce() -> T) 
 impl ConfigCache {
     pub fn settings(&self, file: &Path) -> Result<Arc<Settings>, String> {
         let file = std::path::absolute(file).map_err(|error| error.to_string())?;
-        let directory = file.parent().unwrap_or(&file).to_path_buf();
-        cached(&self.settings, &directory, || {
-            self.load(&file, &directory).map(Arc::new)
-        })
+        self.settings_of(file.parent().unwrap_or(&file))
     }
 
-    fn load(&self, file: &Path, directory: &Path) -> Result<Settings, String> {
-        let resolved = self.packages(directory)?;
-        let mut notes = BTreeSet::new();
-        let language_version = match resolved.packages().map(|found| found.containing(file)) {
-            Some(Some(package)) => package.version,
-            _ => pubspec_version(directory)?,
-        };
-        if let Resolved::Damaged(file) = &*resolved {
-            if language_version.is_none() {
-                return Err(format!("{} is damaged", file.display()));
-            }
-            _ = notes.insert(Note::DamagedPackages { file: file.clone() });
-        }
-        let found = find_options(directory, resolved.packages(), &mut notes)?;
-        let nearest = found.first().map(|(_, options)| options);
-        let mut options = Options {
-            language_version: language_version.unwrap_or(Version::LATEST),
-            ..Options::default()
-        };
-        if let Some(analysis) = nearest {
-            apply(analysis, &mut options);
-        }
-        Ok(Settings {
-            options,
-            rules: nearest.map_or_else(Rules::default, Rules::new),
-            notes,
-            excluded: found
+    fn settings_of(&self, directory: &Path) -> Result<Arc<Settings>, String> {
+        cached(&self.settings, directory, || {
+            let resolved = self.packages(directory)?;
+            let own = OWN_FILES
                 .iter()
-                .map(|(directory, options)| Excluded::new(directory, options))
-                .collect(),
+                .any(|name| std::fs::symlink_metadata(directory.join(name)).is_ok())
+                || resolved
+                    .packages()
+                    .is_some_and(|packages| packages.has_root(directory));
+            match directory.parent() {
+                Some(parent) if !own => self.settings_of(parent),
+                _ => load(directory, &resolved).map(Arc::new),
+            }
         })
     }
 
     fn packages(&self, directory: &Path) -> Result<Arc<Resolved>, String> {
         cached(&self.packages, directory, || {
-            let resolved = match nearest(directory, PACKAGE_CONFIG)? {
-                None => Resolved::Missing,
-                Some((file, content)) => match read_packages(&file, &content) {
-                    Some(packages) => Resolved::Read(packages),
-                    None => Resolved::Damaged(file),
-                },
+            let file = directory.join(PACKAGE_CONFIG);
+            let Some(content) = read(&file)? else {
+                return directory.parent().map_or_else(
+                    || Ok(Arc::new(Resolved::Missing)),
+                    |parent| self.packages(parent),
+                );
             };
-            Ok(Arc::new(resolved))
+            Ok(Arc::new(match read_packages(&file, &content) {
+                Some(packages) => Resolved::Read(packages),
+                None => Resolved::Damaged(file),
+            }))
         })
     }
+}
+
+fn load(directory: &Path, resolved: &Resolved) -> Result<Settings, String> {
+    let mut notes = BTreeSet::new();
+    let language_version = match resolved.packages().map(|found| found.containing(directory)) {
+        Some(Some(package)) => package.version,
+        _ => pubspec_version(directory)?,
+    };
+    if let Resolved::Damaged(file) = resolved {
+        if language_version.is_none() {
+            return Err(format!("{} is damaged", file.display()));
+        }
+        _ = notes.insert(Note::DamagedPackages { file: file.clone() });
+    }
+    let found = find_options(directory, resolved.packages(), &mut notes)?;
+    let nearest = found.first().map(|(_, options)| options);
+    let mut options = Options {
+        language_version: language_version.unwrap_or(Version::LATEST),
+        ..Options::default()
+    };
+    if let Some(analysis) = nearest {
+        apply(analysis, &mut options);
+    }
+    Ok(Settings {
+        options,
+        rules: nearest.map_or_else(Rules::default, Rules::new),
+        notes,
+        excluded: found
+            .iter()
+            .map(|(directory, options)| Excluded::new(directory, options))
+            .collect(),
+    })
 }
 
 fn apply(analysis: &Mapping, options: &mut Options) {
@@ -193,16 +214,6 @@ fn read(file: &Path) -> Result<Option<Vec<u8>>, String> {
         }
         Err(error) => Err(format!("cannot read {}: {error}", file.display())),
     }
-}
-
-fn nearest(directory: &Path, name: &str) -> Result<Option<(PathBuf, Vec<u8>)>, String> {
-    for directory in directory.ancestors() {
-        let file = directory.join(name);
-        if let Some(content) = read(&file)? {
-            return Ok(Some((file, content)));
-        }
-    }
-    Ok(None)
 }
 
 fn read_packages(file: &Path, content: &[u8]) -> Option<Packages> {
@@ -581,6 +592,39 @@ mod tests {
         assert!(!enabled.contains("file_names") && !enabled.contains("unnecessary_late"));
         assert!(settings.is_excluded(&file));
         assert!(!settings.is_excluded(&dir.path().join("test/main.dart")));
+    }
+
+    #[test]
+    fn folders_share_the_settings_of_their_package() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[
+                (
+                    PACKAGE_CONFIG,
+                    r#"{"configVersion":2,"packages":[
+                        {"name":"app","rootUri":"../","languageVersion":"3.9"},
+                        {"name":"bare","rootUri":"../lib/bare/","languageVersion":"3.1"}]}"#,
+                ),
+                (
+                    "lib/own/analysis_options.yaml",
+                    "formatter:\n  page_width: 99\n",
+                ),
+            ],
+        );
+        let cache = ConfigCache::default();
+        let settings = |name: &str| cache.settings(&dir.path().join(name)).unwrap();
+        assert!(Arc::ptr_eq(
+            &settings("a.dart"),
+            &settings("lib/src/deep/b.dart")
+        ));
+        assert_eq!(settings("lib/own/src/c.dart").options.page_width, 99);
+        let bare = settings("lib/bare/src/d.dart").options.language_version;
+        assert_eq!(bare, Version::new(3, 1));
+        assert_eq!(
+            settings("lib/d.dart").options.language_version,
+            Version::new(3, 9)
+        );
     }
 
     #[cfg(unix)]
