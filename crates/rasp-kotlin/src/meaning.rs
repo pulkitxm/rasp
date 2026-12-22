@@ -1,16 +1,20 @@
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::kind::{
-    ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, BLOCK, CLASS_BODY, CLOSING_QUOTE, COLON,
-    COMMA, COMMENTS, DOT_QUALIFIED_EXPRESSION, EQ, EXPECT_KEYWORD, FILE, FILE_ANNOTATION_LIST, FUN,
-    FUNCTION_LITERAL, IMPORT_DIRECTIVE, IMPORT_LIST, LABEL_QUALIFIER, LAMBDA_ARGUMENT, LBRACE,
+    ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BY_KEYWORD,
+    CALL_EXPRESSION, CLASS_BODY, CLOSING_QUOTE, COLON, COMMA, COMMENTS, CONSTRUCTOR_CALLEE, DOT,
+    DOT_QUALIFIED_EXPRESSION, EOL_COMMENT, EQ, EXPECT_KEYWORD, FILE, FILE_ANNOTATION_LIST,
+    FOR_KEYWORD, FUN, FUNCTION_LITERAL, IDENTIFIER, IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST,
+    LABEL, LABEL_QUALIFIER, LABELED_EXPRESSION, LAMBDA_ARGUMENT, LBRACE,
     LITERAL_STRING_TEMPLATE_ENTRY, LONG_STRING_TEMPLATE_ENTRY, LONG_TEMPLATE_ENTRY_END,
-    LONG_TEMPLATE_ENTRY_START, LPAR, MODIFIER_LIST, OPEN_QUOTE, PRIMARY_CONSTRUCTOR, RBRACE,
-    RETURN, RETURN_KEYWORD, RPAR, SCRIPT, SECONDARY_CONSTRUCTOR, SEMICOLON,
-    SHORT_STRING_TEMPLATE_ENTRY, SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE,
-    SUPER_TYPE_CALL_ENTRY, SUPER_TYPE_LIST, TYPE_REFERENCE, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST,
-    WHITE_SPACE,
+    LONG_TEMPLATE_ENTRY_START, LPAR, MODIFIER_LIST, OPEN_QUOTE, OPERATION_REFERENCE,
+    PACKAGE_DIRECTIVE, PERCEQ, PRIMARY_CONSTRUCTOR, RBRACE, REFERENCE_EXPRESSION, RETURN,
+    RETURN_KEYWORD, RPAR, SCRIPT, SECONDARY_CONSTRUCTOR, SEMICOLON, SHORT_STRING_TEMPLATE_ENTRY,
+    SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE, SUPER_EXPRESSION, SUPER_TYPE_CALL_ENTRY,
+    SUPER_TYPE_LIST, THROW, TYPE_REFERENCE, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST, WHITE_SPACE,
 };
+use crate::rules::ktlint_suppression::is_plain_directive;
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -19,6 +23,7 @@ struct Meaning {
     imports: Vec<String>,
     comments: Vec<String>,
     suppressions: Vec<String>,
+    ktlint_rules: BTreeSet<String>,
 }
 
 fn hash(value: impl Hash) -> u64 {
@@ -38,6 +43,95 @@ fn only_child(tree: &Tree, node: Node) -> Option<Node> {
     children.next().filter(|_| children.next().is_none())
 }
 
+fn label<'a>(tree: &'a Tree, owner: Node) -> Option<&'a str> {
+    let label = tree.find_child(owner, LABEL)?;
+    Some(tree.leaf_text(tree.find_child(label, IDENTIFIER)?))
+}
+
+fn lambda_label<'a>(tree: &'a Tree, literal: Node) -> Option<&'a str> {
+    let lambda = tree.parent(literal)?;
+    let parent = tree.parent(lambda)?;
+    if tree.kind(parent) == LABELED_EXPRESSION {
+        return label(tree, tree.find_child(parent, LABEL_QUALIFIER)?);
+    }
+    let argument = Some(parent)
+        .filter(|parent| matches!(tree.kind(*parent), LAMBDA_ARGUMENT | VALUE_ARGUMENT))?;
+    let call = tree
+        .parents(argument)
+        .find(|parent| tree.kind(*parent) != VALUE_ARGUMENT_LIST)
+        .filter(|call| tree.kind(*call) == CALL_EXPRESSION)?;
+    let callee = tree.find_child(call, REFERENCE_EXPRESSION)?;
+    Some(tree.leaf_text(tree.find_child(callee, IDENTIFIER)?))
+}
+
+fn is_in_expect_class(tree: &Tree, node: Node) -> bool {
+    tree.parents(node)
+        .any(|parent| tree.has_modifier(parent, EXPECT_KEYWORD))
+}
+
+fn comment_text(tree: &Tree, node: Node) -> String {
+    let text = tree.text(node);
+    let content: String = match (tree.kind(node), text.strip_prefix("//")) {
+        (EOL_COMMENT, Some(content)) => content.to_owned(),
+        _ => text
+            .strip_prefix("/*")
+            .and_then(|text| text.strip_suffix("*/").or(Some(text)))
+            .unwrap_or(&text)
+            .lines()
+            .map(|line| {
+                let line = line.trim_start();
+                line.strip_prefix('*').unwrap_or(line)
+            })
+            .collect(),
+    };
+    content
+}
+
+fn without_white_space(text: &str) -> String {
+    text.split_whitespace().collect()
+}
+
+fn margin(call: &str) -> Option<&str> {
+    let argument = call.strip_prefix("trimMargin(")?.strip_suffix(')')?.trim();
+    if argument.is_empty() {
+        return Some("|");
+    }
+    argument
+        .strip_prefix('"')?
+        .strip_suffix('"')
+        .filter(|prefix| !prefix.is_empty() && !prefix.contains(['$', '\\', '"']))
+}
+
+fn trimmed(text: &str, call: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let last = lines.len().saturating_sub(1);
+    let indent = lines
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.chars().take_while(|char| char.is_whitespace()).count())
+        .min()
+        .unwrap_or(0);
+    let margin = if call == "trimIndent()" {
+        None
+    } else {
+        Some(margin(call)?)
+    };
+    let mut out = String::new();
+    for (at, line) in lines.into_iter().enumerate() {
+        if (at == 0 || at == last) && line.trim().is_empty() {
+            continue;
+        }
+        match margin {
+            None => out.extend(line.chars().skip(indent)),
+            Some(prefix) => {
+                out.push_str(line.trim_start().strip_prefix(prefix).unwrap_or(line));
+            }
+        }
+        out.push('\n');
+    }
+    Some(out)
+}
+
 fn returned(tree: &Tree, node: Node) -> Option<Node> {
     tree.children(node)
         .filter(|child| is_code(tree, *child))
@@ -45,23 +139,33 @@ fn returned(tree: &Tree, node: Node) -> Option<Node> {
         .filter(|child| !matches!(tree.kind(*child), RETURN_KEYWORD | LABEL_QUALIFIER))
 }
 
-fn redundant_return(tree: &Tree, node: Node) -> Option<Node> {
+struct Redundant {
+    value: Node,
+    is_body: bool,
+}
+
+fn redundant_return(tree: &Tree, node: Node) -> Option<Redundant> {
     let block = tree
         .parent(node)
         .filter(|block| tree.kind(*block) == BLOCK)?;
     let owner = tree.parent(block)?;
-    let labelled = tree.has_child(node, LABEL_QUALIFIER);
+    let qualifier = tree.find_child(node, LABEL_QUALIFIER);
     let last = tree
         .children(block)
         .filter(|child| is_code(tree, *child) && !matches!(tree.kind(*child), RBRACE | SEMICOLON))
         .last()
         == Some(node);
-    let redundant = match tree.kind(owner) {
-        FUN => !labelled && only_child(tree, block) == Some(node),
-        FUNCTION_LITERAL => labelled && last,
+    let is_body = tree.kind(owner) == FUN;
+    let redundant = match (tree.kind(owner), qualifier) {
+        (FUN, None) => only_child(tree, block) == Some(node),
+        (FUNCTION_LITERAL, Some(qualifier)) => {
+            let name = label(tree, qualifier);
+            last && name.is_some() && name == lambda_label(tree, owner)
+        }
         _ => false,
     };
-    redundant.then(|| returned(tree, node)).flatten()
+    let value = returned(tree, node).filter(|_| redundant)?;
+    Some(Redundant { value, is_body })
 }
 
 impl Meaning {
@@ -79,29 +183,23 @@ impl Meaning {
     }
 
     fn string(&mut self, tree: &Tree, node: Node) {
-        let trimmed = tree
-            .parent(node)
-            .filter(|parent| tree.kind(*parent) == DOT_QUALIFIED_EXPRESSION)
-            .and_then(|parent| tree.last(parent))
-            .is_some_and(|call| {
-                let text = tree.text(call);
-                text == "trimIndent()" || text.starts_with("trimMargin(")
-            });
         let mut literal = String::new();
         for child in tree.children(node) {
             match tree.kind(child) {
                 OPEN_QUOTE | CLOSING_QUOTE => {}
-                LITERAL_STRING_TEMPLATE_ENTRY if trimmed => {
-                    literal.extend(tree.text(child).split_whitespace());
-                }
                 LITERAL_STRING_TEMPLATE_ENTRY => tree.write_text(child, &mut literal),
                 _ => {
-                    self.code.push(hash(std::mem::take(&mut literal)));
+                    literal.push('\0');
                     self.visit(tree, child);
                 }
             }
         }
-        self.code.push(hash(literal));
+        let trimmed = tree
+            .parent(node)
+            .filter(|parent| tree.kind(*parent) == DOT_QUALIFIED_EXPRESSION)
+            .and_then(|parent| tree.last(parent))
+            .and_then(|call| trimmed(&literal, &tree.text(call)));
+        self.code.push(hash(trimmed.unwrap_or(literal)));
     }
 
     fn template(&mut self, tree: &Tree, node: Node) {
@@ -118,25 +216,47 @@ impl Meaning {
                 && tree
                     .last(child)
                     .is_some_and(|call| tree.text(call) == "toString()");
-            match tree.first(child).filter(|_| converted) {
+            let receiver = tree
+                .first(child)
+                .filter(|receiver| converted && tree.kind(*receiver) != SUPER_EXPRESSION);
+            match receiver {
                 Some(receiver) => self.visit(tree, receiver),
                 None => self.visit(tree, child),
             }
         }
     }
 
+    fn expression_body(&mut self, tree: &Tree, body: Node) {
+        if tree.kind(body) != THROW {
+            self.code.push(hash("expression body"));
+        }
+    }
+
     fn function(&mut self, tree: &Tree, node: Node) {
         let mut skip = None;
+        let body = tree
+            .find_child(node, EQ)
+            .and_then(|equals| tree.next_code_sibling(equals));
+        let throws = body.is_some_and(|body| tree.kind(body) == THROW);
+        if throws && !tree.has_child(node, COLON) {
+            self.code.push(hash("no type"));
+        }
         for child in tree.children(node) {
             let kind = tree.kind(child);
             let unit = |node: Node| tree.kind(node) == TYPE_REFERENCE && tree.text(node) == "Unit";
             if kind == COLON {
-                skip = tree.next_code_sibling(child).filter(|next| unit(*next));
+                skip = tree
+                    .next_code_sibling(child)
+                    .filter(|next| (body.is_none() || throws) && unit(*next));
                 if skip.is_some() {
                     continue;
                 }
             }
-            if Some(child) != skip && kind != EQ {
+            if kind == EQ {
+                if let Some(body) = body {
+                    self.expression_body(tree, body);
+                }
+            } else if Some(child) != skip {
                 self.visit(tree, child);
             }
         }
@@ -148,21 +268,31 @@ impl Meaning {
             .into_iter()
             .flat_map(|list| tree.children(list))
             .filter(|child| tree.kind(*child) == VALUE_ARGUMENT);
+        let name = tree
+            .find_child(node, CONSTRUCTOR_CALLEE)
+            .map(|name| tree.text(name))
+            .unwrap_or_default();
+        if !matches!(&*name, "Suppress" | "SuppressWarnings") {
+            self.composite(tree, node);
+            return;
+        }
         let mut others = Vec::new();
         let mut ktlint = false;
         for argument in arguments {
             let text = tree.text(argument);
             if text.starts_with("\"ktlint") {
                 ktlint = true;
+                self.ktlint_rules.insert(rule_name(&text));
             } else {
                 others.push(text.into_owned());
             }
         }
-        if !ktlint {
-            self.composite(tree, node);
-        } else if !others.is_empty() {
-            others.sort_unstable();
-            self.code.push(hash(others));
+        others.sort_unstable();
+        if !others.is_empty() || !ktlint {
+            let target = tree
+                .find_child(node, ANNOTATION_TARGET)
+                .map(|target| tree.text(target));
+            self.code.push(hash((name, target, others)));
         }
     }
 
@@ -191,13 +321,9 @@ impl Meaning {
     }
 
     fn comment(&mut self, tree: &Tree, node: Node) {
-        let text: String = tree
-            .text(node)
-            .chars()
-            .filter(|character| !character.is_whitespace() && !matches!(character, '*' | '/'))
-            .collect();
-        if !text.is_empty() && !text.starts_with("ktlint-") {
-            self.comments.push(text);
+        let text = comment_text(tree, node);
+        if !is_plain_directive(&text) {
+            self.comments.push(without_white_space(&text));
         }
     }
 
@@ -230,7 +356,12 @@ impl Meaning {
             STRING_TEMPLATE => self.string(tree, node),
             LONG_STRING_TEMPLATE_ENTRY | SHORT_STRING_TEMPLATE_ENTRY => self.template(tree, node),
             RETURN => match redundant_return(tree, node) {
-                Some(value) => self.visit(tree, value),
+                Some(Redundant { value, is_body }) => {
+                    if is_body {
+                        self.expression_body(tree, value);
+                    }
+                    self.visit(tree, value);
+                }
                 None => self.composite(tree, node),
             },
             FUN => {
@@ -247,18 +378,7 @@ impl Meaning {
     }
 
     fn import(&mut self, tree: &Tree, node: Node) {
-        let mut text = String::new();
-        for leaf in tree
-            .descendants(node)
-            .filter(|child| tree.is_leaf_element(*child))
-        {
-            if tree.kind(leaf) == SEMICOLON || !is_code(tree, leaf) {
-                continue;
-            }
-            text.push(' ');
-            text.push_str(tree.leaf_text(leaf));
-        }
-        self.imports.push(text);
+        self.imports.push(import_text(tree, node));
     }
 
     fn of(tree: &Tree) -> Self {
@@ -269,6 +389,31 @@ impl Meaning {
         meaning.comments.sort_unstable();
         meaning
     }
+}
+
+fn import_text(tree: &Tree, node: Node) -> String {
+    let mut text = String::new();
+    for leaf in tree
+        .descendants(node)
+        .filter(|child| tree.is_leaf_element(*child))
+    {
+        if tree.kind(leaf) == SEMICOLON || !is_code(tree, leaf) {
+            continue;
+        }
+        text.push(' ');
+        text.push_str(tree.leaf_text(leaf));
+    }
+    text
+}
+
+fn rule_name(text: &str) -> String {
+    let id = text.trim_matches('"');
+    let id = id.strip_prefix("ktlint:").unwrap_or(id);
+    let id = id
+        .strip_prefix("standard:")
+        .or_else(|| id.strip_prefix("experimental:"))
+        .unwrap_or(id);
+    id.to_owned()
 }
 
 fn is_empty_body(tree: &Tree, node: Node) -> bool {
@@ -283,7 +428,7 @@ fn is_default_constructor(tree: &Tree, node: Node) -> bool {
         .all(|child| matches!(tree.kind(child), LPAR | RPAR));
     empty
         && tree.parent(node).is_some_and(|class| {
-            !tree.has_modifier(class, EXPECT_KEYWORD)
+            !is_in_expect_class(tree, node)
                 && tree
                     .find_child(class, CLASS_BODY)
                     .is_none_or(|body| !tree.has_child(body, SECONDARY_CONSTRUCTOR))
@@ -298,14 +443,93 @@ fn is_redundant_list(tree: &Tree, node: Node) -> bool {
             .is_some_and(|next| tree.kind(next) == LAMBDA_ARGUMENT)
 }
 
-pub fn same(before: &Tree, after: &Tree) -> bool {
-    let before = Meaning::of(before);
+const LOOP_OPERATORS: &[&str] = &["next", "hasNext"];
+
+fn import_names(tree: &Tree, node: Node) -> (Option<String>, Option<String>) {
+    let names: Vec<&str> = tree
+        .descendants(node)
+        .filter(|leaf| tree.kind(*leaf) == IDENTIFIER)
+        .map(|leaf| tree.leaf_text(leaf).trim_matches('`'))
+        .collect();
+    let mut names = names.into_iter().rev().map(str::to_owned);
+    let name = names.next();
+    let owner = names.next().filter(|_| !tree.has_child(node, IMPORT_ALIAS));
+    (name, owner)
+}
+
+type Uses<'a> = HashMap<&'a str, HashSet<Option<&'a str>>>;
+
+fn uses(tree: &Tree) -> Uses<'_> {
+    let plain = |leaf: Node| tree.leaf_text(leaf).trim_matches('`');
+    let mut uses = Uses::new();
+    for leaf in tree
+        .descendants(tree.root())
+        .filter(|node| tree.is_leaf_element(*node))
+    {
+        match tree.kind(leaf) {
+            FOR_KEYWORD => {
+                for name in LOOP_OPERATORS {
+                    uses.entry(name).or_default().insert(None);
+                }
+            }
+            PERCEQ => _ = uses.entry("remAssign").or_default().insert(None),
+            BY_KEYWORD => _ = uses.entry("provideDelegate").or_default().insert(None),
+            IDENTIFIER
+                if tree.is_any_kind(
+                    tree.parent(leaf),
+                    &[REFERENCE_EXPRESSION, OPERATION_REFERENCE],
+                ) && tree.find_parent(leaf, IMPORT_LIST).is_none()
+                    && tree.find_parent(leaf, PACKAGE_DIRECTIVE).is_none() =>
+            {
+                let owner = tree
+                    .prev_code_leaf(leaf)
+                    .filter(|dot| tree.kind(*dot) == DOT)
+                    .and_then(|dot| tree.prev_code_leaf(dot))
+                    .map(plain);
+                uses.entry(plain(leaf)).or_default().insert(owner);
+            }
+            _ => {}
+        }
+    }
+    uses
+}
+
+fn drops_used_import(before: &Tree, kept: &[String]) -> bool {
+    let uses = uses(before);
+    before
+        .descendants(before.root())
+        .filter(|node| before.kind(*node) == IMPORT_DIRECTIVE)
+        .filter(|node| kept.binary_search(&import_text(before, *node)).is_err())
+        .any(|node| match import_names(before, node) {
+            (Some(name), owner) => uses.get(name.as_str()).is_some_and(|owners| {
+                owners
+                    .iter()
+                    .any(|used| used.is_none() || *used != owner.as_deref())
+            }),
+            (None, _) => true,
+        })
+}
+
+pub fn difference(before_tree: &Tree, after: &Tree) -> Option<&'static str> {
+    let before = Meaning::of(before_tree);
     let after = Meaning::of(after);
-    before.code == after.code
-        && before.comments == after.comments
-        && before.suppressions == after.suppressions
-        && after
-            .imports
-            .iter()
-            .all(|import| before.imports.binary_search(import).is_ok())
+    let adds_import = || {
+        let is_known = |import: &String| before.imports.binary_search(import).is_ok();
+        !after.imports.iter().all(is_known)
+    };
+    if before.code != after.code {
+        Some("change what the code in this file does")
+    } else if before.comments != after.comments {
+        Some("change the text of a comment in this file")
+    } else if before.suppressions != after.suppressions
+        || !before.ktlint_rules.is_subset(&after.ktlint_rules)
+    {
+        Some("change what this file suppresses")
+    } else if before.imports != after.imports
+        && (adds_import() || drops_used_import(before_tree, &after.imports))
+    {
+        Some("remove an import this file uses")
+    } else {
+        None
+    }
 }

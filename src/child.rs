@@ -229,6 +229,22 @@ impl Limits {
         self.time.map(|time| time.as_secs())
     }
 
+    pub(crate) fn within(self) -> (Option<Duration>, Option<usize>) {
+        let memory = self.memory.map(|memory| memory.saturating_mul(MIB));
+        (
+            self.time,
+            memory.map(|memory| usize::try_from(memory).unwrap_or(usize::MAX)),
+        )
+    }
+
+    pub(crate) fn out_of_memory(self, tool: &str) -> anyhow::Error {
+        Stopped {
+            tool: tool.to_owned(),
+            reason: Reason::Memory(self.memory.unwrap_or_default()),
+        }
+        .into()
+    }
+
     pub(crate) fn timed_out(self, program: &Path) -> anyhow::Error {
         Stopped {
             tool: tool_name(program),

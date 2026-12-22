@@ -46,7 +46,7 @@ mod kdoc;
 mod kdoc_delimiter;
 mod kdoc_wrapping;
 mod keyword_spacing;
-mod ktlint_suppression;
+pub mod ktlint_suppression;
 mod lambda_return;
 mod max_line_length;
 mod mixed_condition_operators;

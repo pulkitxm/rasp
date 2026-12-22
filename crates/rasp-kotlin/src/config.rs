@@ -2,8 +2,11 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use regex::Regex;
+
+use crate::budget::{Budget, Limits};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CodeStyle {
@@ -146,6 +149,9 @@ pub struct Config {
     pub code_style: CodeStyle,
     pub file_path: String,
     pub only: Option<Vec<String>>,
+    pub limits: Limits,
+    pub(crate) budget: Budget,
+    pub(crate) keeps_notes: bool,
     properties: HashMap<String, String>,
     max_line_length_rule_enabled: bool,
 }
@@ -183,6 +189,9 @@ impl Config {
             code_style,
             file_path: String::new(),
             only: None,
+            limits: Limits::default(),
+            budget: Budget::default(),
+            keeps_notes: false,
             properties,
             max_line_length_rule_enabled: false,
         }
@@ -678,11 +687,33 @@ fn section_glob(rest: &str) -> Result<&str, String> {
         .ok_or_else(|| "glob pattern not closed".to_owned())
 }
 
-type Parsed = Result<Option<Arc<File>>, String>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigFailure {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl std::fmt::Display for ConfigFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.path.display(), self.message)
+    }
+}
+
+impl std::error::Error for ConfigFailure {}
+
+type Parsed = Result<Option<Arc<File>>, ConfigFailure>;
+
+type Stamp = Option<(Option<SystemTime>, u64)>;
 
 #[derive(Debug, Default)]
 pub struct Loader {
-    files: Mutex<HashMap<PathBuf, Parsed>>,
+    files: Mutex<HashMap<PathBuf, (Stamp, Parsed)>>,
+}
+
+fn stamp(path: &Path) -> Stamp {
+    std::fs::metadata(path)
+        .ok()
+        .map(|metadata| (metadata.modified().ok(), metadata.len()))
 }
 
 impl Loader {
@@ -692,14 +723,21 @@ impl Loader {
     }
 
     fn file(&self, path: &Path) -> Parsed {
-        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(file) = files.get(path) {
+        let stamp = stamp(path);
+        let files = || self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((known, file)) = files().get(path)
+            && *known == stamp
+        {
             return file.clone();
         }
+        let fail = |message: String| ConfigFailure {
+            path: path.to_path_buf(),
+            message,
+        };
         let parsed = match std::fs::read(path) {
             Ok(bytes) => File::parse(&String::from_utf8_lossy(&bytes))
                 .map(|file| Some(Arc::new(file)))
-                .map_err(|error| format!("{}: {error}", path.display())),
+                .map_err(fail),
             Err(error)
                 if matches!(
                     error.kind(),
@@ -710,14 +748,17 @@ impl Loader {
             {
                 Ok(None)
             }
-            Err(error) => Err(format!("{}: {error}", path.display())),
+            Err(error) => Err(fail(error.to_string())),
         };
-        files.insert(path.to_path_buf(), parsed.clone());
+        _ = files().insert(path.to_path_buf(), (stamp, parsed.clone()));
         parsed
     }
 
-    pub fn load(&self, path: &Path) -> Result<Config, String> {
-        let path = std::path::absolute(path).map_err(|error| error.to_string())?;
+    pub fn load(&self, path: &Path) -> Result<Config, ConfigFailure> {
+        let path = std::path::absolute(path).map_err(|error| ConfigFailure {
+            path: path.to_path_buf(),
+            message: error.to_string(),
+        })?;
         let mut configs = Vec::new();
         for dir in path.ancestors().skip(1) {
             if let Some(file) = self.file(&dir.join(".editorconfig"))? {

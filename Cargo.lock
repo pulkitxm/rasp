@@ -4631,6 +4631,7 @@ version = "0.1.6"
 dependencies = [
  "regex",
  "sha1",
+ "tempfile",
 ]
 
 [[package]]

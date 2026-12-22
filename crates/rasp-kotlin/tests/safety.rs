@@ -24,14 +24,18 @@ fn a_dropped_annotation_is_refused() {
 }
 
 #[test]
-fn a_joined_import_is_refused() {
-    refused(
-        "package a\n\nimport b.B\nimport b.C;class X : B()\n",
-        &[
-            ("ktlint_standard", "disabled"),
-            ("ktlint_standard_no-unused-imports", "enabled"),
-        ],
+fn a_joined_import_is_left_apart() {
+    let source = "package a\n\nimport b.B\nimport b.C;class X : B()\n";
+    let config = config(&[
+        ("ktlint_standard", "disabled"),
+        ("ktlint_standard_no-unused-imports", "enabled"),
+    ]);
+    assert!(
+        format_once(source, "A.kt", &config)
+            .unwrap()
+            .contains("Bclass")
     );
+    assert_eq!(format(source, "A.kt", &config).unwrap(), source);
 }
 
 #[test]

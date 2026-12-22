@@ -34,6 +34,7 @@ const LIST_ELEMENTS: &[Kind] = &[
 #[derive(Default)]
 pub struct KtlintSuppressionRule {
     only: Option<Vec<String>>,
+    keeps_notes: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -107,9 +108,7 @@ fn directive(tree: &Tree, node: Node) -> Option<Directive> {
         text.strip_suffix("*/").unwrap_or(text)
     }
     .trim();
-    let action = [Action::Disable, Action::Enable]
-        .into_iter()
-        .find(|action| content.starts_with(action.id()))?;
+    let action = directive_action(content)?;
     let at = text.find(action.id()).unwrap_or(0);
     Some(Directive {
         node,
@@ -117,6 +116,27 @@ fn directive(tree: &Tree, node: Node) -> Option<Directive> {
         action,
         rules: content[action.id().len()..].to_owned(),
     })
+}
+
+fn directive_action(text: &str) -> Option<Action> {
+    [Action::Disable, Action::Enable]
+        .into_iter()
+        .find(|action| text.starts_with(action.id()))
+}
+
+fn is_rule(id: &str) -> bool {
+    !id.starts_with("internal:") && rules::all().iter().any(|definition| definition.id == id)
+}
+
+fn names_only_rules(words: &str) -> bool {
+    words
+        .split_whitespace()
+        .all(|word| is_rule(&qualified(word)))
+}
+
+pub fn is_plain_directive(text: &str) -> bool {
+    let text = text.trim();
+    directive_action(text).is_some_and(|action| names_only_rules(&text[action.id().len()..]))
 }
 
 fn is_top_level(tree: &Tree, node: Node) -> bool {
@@ -398,14 +418,11 @@ fn insert_suppression(tree: &mut Tree, node: Node, ids: &[String], force_file: b
 
 impl KtlintSuppressionRule {
     fn known(&self, id: &str) -> bool {
-        rules::all().iter().any(|definition| {
-            definition.id == id
-                && !id.starts_with("internal:")
-                && self
-                    .only
-                    .as_ref()
-                    .is_none_or(|only| only.iter().any(|rule| rule == id))
-        })
+        is_rule(id)
+            && self
+                .only
+                .as_ref()
+                .is_none_or(|only| only.iter().any(|rule| rule == id))
     }
 
     fn visit_annotation(&self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
@@ -537,6 +554,7 @@ impl KtlintSuppressionRule {
 impl Rule for KtlintSuppressionRule {
     fn before_first_node(&mut self, config: &Config) {
         self.only.clone_from(&config.only);
+        self.keeps_notes = config.keeps_notes;
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
@@ -546,6 +564,9 @@ impl Rule for KtlintSuppressionRule {
         let Some(found) = directive(tree, node) else {
             return Ok(());
         };
+        if self.keeps_notes && !names_only_rules(&found.rules) {
+            return Ok(());
+        }
         let message = match found.action {
             Action::Enable => {
                 "Directive 'ktlint-enable' is obsolete after migrating to suppress annotations"

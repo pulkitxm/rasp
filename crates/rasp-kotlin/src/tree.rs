@@ -135,6 +135,11 @@ impl Tree {
         found
     }
 
+    #[must_use]
+    pub const fn memory(&self) -> usize {
+        self.buffer.capacity() + self.nodes.capacity() * size_of::<Data>() + self.offsets.memory()
+    }
+
     pub fn new_composite(&mut self, kind: Kind) -> Node {
         self.push(kind, false, 0, 0)
     }

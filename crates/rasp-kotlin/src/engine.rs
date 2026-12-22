@@ -5,10 +5,11 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::budget::{Budget, Limit};
 use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
 use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, PROPERTY_ACCESSOR, SEMICOLON};
-use crate::meaning::same;
+use crate::meaning::difference;
 use crate::parser::parse;
 use crate::rules::{self, Definition};
 use crate::suppression::Suppressions;
@@ -18,6 +19,17 @@ const MAX_FORMAT_RUNS: usize = 3;
 const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
 const STACK_SIZE: usize = 256 << 20;
+const RISKY: &[&str] = &[
+    "ktlint_standard_string-template-indent",
+    "ktlint_standard_function-expression-body",
+    "ktlint_standard_multiline-expression-wrapping",
+    "ktlint_standard_annotation",
+    "ktlint_standard_multiline-if-else",
+    "ktlint_standard_if-else-bracing",
+    "ktlint_standard_no-unused-imports",
+    "ktlint_standard_lambda-return",
+    WHEN_ENTRY_BRACING,
+];
 const WHEN_ENTRY_BRACING: &str = "ktlint_standard_when-entry-bracing";
 const TRY_SPACING: &str = "ktlint_standard_try-catch-finally-spacing";
 const INVALID: &str = "The ktlint rules would turn this file into code that is not valid Kotlin";
@@ -43,6 +55,7 @@ pub struct Failure {
     pub line: usize,
     pub column: usize,
     pub rule: Option<&'static str>,
+    pub limit: Option<Limit>,
     pub message: String,
 }
 
@@ -94,6 +107,10 @@ impl Emitter {
 
     pub const fn drops_repeats(&self) -> bool {
         self.seen.is_some()
+    }
+
+    const fn memory(&self) -> usize {
+        self.raw.capacity() * 2 * size_of::<Raw>()
     }
 
     pub const fn stop(&mut self) {
@@ -162,9 +179,12 @@ struct Active {
     rule: Box<dyn Rule>,
 }
 
-struct Broken {
-    rule: &'static str,
-    offset: Option<usize>,
+enum Broken {
+    Rule {
+        rule: &'static str,
+        offset: Option<usize>,
+    },
+    Limit(Limit),
 }
 
 struct Run<'a> {
@@ -173,6 +193,7 @@ struct Run<'a> {
     live: [Rc<[usize]>; 2],
     emitter: &'a mut Emitter,
     suppressions: &'a mut Suppressions,
+    budget: Budget,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -213,7 +234,7 @@ impl Run<'_> {
                 Phase::After => active.rule.after_visit(self.tree, node, self.emitter),
             };
             if result.is_err() || self.tree.has_crashed() {
-                return Err(Broken {
+                return Err(Broken::Rule {
                     rule: active.id,
                     offset: Some(self.tree.start(node)),
                 });
@@ -236,6 +257,9 @@ impl Run<'_> {
 
     fn visit(&mut self, node: Node) -> Result<bool, Broken> {
         self.tree.refresh_offsets();
+        self.budget
+            .spend(self.tree, self.emitter.memory())
+            .map_err(Broken::Limit)?;
         let [before, after] = self.live.clone();
         if !self.visit_node(node, &before, Phase::Before)? {
             return Ok(false);
@@ -264,7 +288,7 @@ impl Run<'_> {
                 self.emitter.rule = active.id;
                 let result = active.rule.after_last_node(self.tree, self.emitter);
                 if result.is_err() || self.tree.has_crashed() {
-                    return Err(Broken {
+                    return Err(Broken::Rule {
                         rule: active.id,
                         offset: None,
                     });
@@ -321,6 +345,7 @@ fn is_script(path: &str) -> bool {
 
 impl<'a> Session<'a> {
     fn new(source: &'a str, path: &str, config: &Config) -> Result<Self, Failure> {
+        config.budget.allows_source(source.len()).map_err(limited)?;
         let text = normalize(source);
         let mut tree = parse(&text, is_script(path));
         let locator = Locator::new(&text);
@@ -334,6 +359,7 @@ impl<'a> Session<'a> {
                 line,
                 column,
                 rule: None,
+                limit: None,
                 message: format!(
                     "Not a valid Kotlin file ({line}:{column} {})",
                     tree.error_message(error).unwrap_or_default().to_lowercase()
@@ -344,6 +370,7 @@ impl<'a> Session<'a> {
             return Err(broken("The code is nested too deeply to format"));
         }
         tree.refresh_offsets();
+        config.budget.check(&tree, 0).map_err(limited)?;
         let mut config = config.clone();
         config.file_path = path.to_owned();
         let selected: Vec<&'static Definition> = if config.rule_execution("ktlint") == Some(false) {
@@ -412,21 +439,26 @@ impl<'a> Session<'a> {
                 live: [Rc::clone(&live), live],
                 emitter,
                 suppressions: &mut self.suppressions,
+                budget: self.config.budget,
             };
-            if let Err(Broken { rule, offset }) = run.execute(&self.config) {
-                let (line, column) = match offset {
-                    Some(offset) if !emitter.autocorrect => self.locator.locate(offset),
-                    _ => (0, 0),
-                };
-                return Err(Failure {
-                    line,
-                    column,
-                    rule: Some(rule),
-                    message: format!(
-                        "Internal Error (rule '{rule}') at position '{line}:{column}'"
-                    ),
-                });
-            }
+            let Err(broken) = run.execute(&self.config) else {
+                continue;
+            };
+            let (rule, offset) = match broken {
+                Broken::Rule { rule, offset } => (rule, offset),
+                Broken::Limit(limit) => return Err(limited(limit)),
+            };
+            let (line, column) = match offset {
+                Some(offset) if !emitter.autocorrect => self.locator.locate(offset),
+                _ => (0, 0),
+            };
+            return Err(Failure {
+                line,
+                column,
+                rule: Some(rule),
+                limit: None,
+                message: format!("Internal Error (rule '{rule}') at position '{line}:{column}'"),
+            });
         }
         Ok(())
     }
@@ -560,7 +592,18 @@ fn broken(message: &str) -> Failure {
         line: 0,
         column: 0,
         rule: None,
+        limit: None,
         message: message.to_owned(),
+    }
+}
+
+fn limited(limit: Limit) -> Failure {
+    Failure {
+        limit: Some(limit),
+        ..broken(match limit {
+            Limit::Time => "The ktlint rules took longer than the time limit",
+            Limit::Memory => "The ktlint rules needed more than the memory limit",
+        })
     }
 }
 
@@ -575,6 +618,9 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
             return Err(broken("Formatting does not settle on one result"));
         }
         let next = format_once(&text, path, config).map_err(|failure| {
+            if failure.limit.is_some() {
+                return failure;
+            }
             broken(if failure.line > 0 {
                 INVALID
             } else {
@@ -590,10 +636,9 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
     let script = is_script(path);
     let before = parse(&normalize(source), script);
     let after = parse(&normalize(&settled), script);
-    if same(&before, &after) {
-        Ok(settled)
-    } else {
-        Err(broken(CHANGED))
+    match difference(&before, &after) {
+        None => Ok(settled),
+        Some(what) => Err(broken(&format!("The ktlint rules would {what}"))),
     }
 }
 
@@ -605,7 +650,7 @@ fn format_with_bars(source: &str, path: &str, config: &Config) -> Result<String,
     let formatted = format_stable(source, path, config);
     let is_kept = match &formatted {
         Ok(text) => keeps_bars(source, text),
-        Err(failure) => failure.line > 0 || !source.contains('|'),
+        Err(failure) => failure.limit.is_some() || failure.line > 0 || !source.contains('|'),
     };
     if is_kept {
         return formatted;
@@ -631,13 +676,29 @@ fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
     })
 }
 
-pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    let config = if COMMENT_BEFORE_HANDLER.is_match(source) {
-        Cow::Owned(config.without_rule(TRY_SPACING))
-    } else {
-        Cow::Borrowed(config)
+fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    let formatted = format_with_bars(source, path, config);
+    let Err(failure) = &formatted else {
+        return formatted;
     };
-    with_stack(|| format_with_bars(source, path, &config))?
+    if failure.limit.is_some() || failure.line > 0 || failure.rule.is_some() {
+        return formatted;
+    }
+    RISKY
+        .iter()
+        .find_map(|rule| format_with_bars(source, path, &config.without_rule(rule)).ok())
+        .map_or(formatted, Ok)
+}
+
+pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    let mut config = if COMMENT_BEFORE_HANDLER.is_match(source) {
+        config.without_rule(TRY_SPACING)
+    } else {
+        config.clone()
+    };
+    config.budget = Budget::new(config.limits);
+    config.keeps_notes = true;
+    with_stack(|| format_safely(source, path, &config))?
 }
 
 pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
@@ -645,6 +706,8 @@ pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<
         seen: Some(HashSet::new()),
         ..Emitter::default()
     };
-    with_stack(|| lint_into(emitter, source, path, config))
+    let mut config = config.clone();
+    config.budget = Budget::new(config.limits);
+    with_stack(|| lint_into(emitter, source, path, &config))
         .unwrap_or_else(|failure| (Vec::new(), Some(failure)))
 }

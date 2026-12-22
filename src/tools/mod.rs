@@ -886,7 +886,7 @@ fn run_fixers(
         }),
         (Linter::Swiftlint, &swift::fix),
         (Linter::Ktlint, &|root, files| {
-            let (fixed, kept) = kotlin::fix(root, files)?;
+            let (fixed, kept) = kotlin::fix(root, files);
             refused.borrow_mut().extend(kept);
             Ok(fixed)
         }),

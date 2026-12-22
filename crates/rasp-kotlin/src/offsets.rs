@@ -24,6 +24,10 @@ impl Offsets {
         self.keys.is_empty()
     }
 
+    pub const fn memory(&self) -> usize {
+        (self.keys.capacity() + self.starts.capacity() + self.shifts.capacity()) * size_of::<u32>()
+    }
+
     pub fn is_stale(&self) -> bool {
         self.keys.is_empty() || self.misses.get() > self.keys.len()
     }
@@ -54,7 +58,7 @@ impl Offsets {
         let mut at = key as usize;
         while let Some(shift) = self.shifts.get_mut(at) {
             *shift = shift.wrapping_add(by);
-            at += at & at.wrapping_neg();
+            at += at.isolate_lowest_one();
         }
     }
 

@@ -1,3 +1,4 @@
+mod budget;
 mod builder;
 mod config;
 mod engine;
@@ -13,5 +14,6 @@ mod rules;
 mod suppression;
 pub mod tree;
 
-pub use config::{Config, Loader};
+pub use budget::{Limit, Limits};
+pub use config::{Config, ConfigFailure, Loader};
 pub use engine::{Failure, Finding, format, format_once, lint, lint_once};
