@@ -9,6 +9,8 @@ mod custom_rules;
 pub mod file;
 mod kinds;
 #[cfg(test)]
+pub mod layout_testing;
+#[cfg(test)]
 mod marked;
 pub mod names;
 pub mod options;
@@ -18,6 +20,7 @@ pub mod rules;
 pub mod scopes;
 #[cfg(test)]
 mod testing;
+mod trivia;
 
 use std::borrow::Cow;
 use std::path::Path;
