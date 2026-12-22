@@ -13,8 +13,9 @@ The formatter is a port of google-java-format 2.0.0. The judge is the official
 
 ## What is compared
 
-55,411 `.java` files from the release source jars of 59 open source projects on Maven Central.
-`tests/corpus.txt` pins each jar by version and SHA-256. Every file is compared byte by byte in
+`.java` files from 112 release source jars of open source projects on Maven Central.
+`tests/corpus.txt` pins each jar by version and SHA-256. The formatter and PMD were compared on the
+first 59 jars, checkstyle on the different files of all of them. Every file is compared byte by byte in
 both styles. Release source jars are used in place of git checkouts, because the machine that runs
 the comparison can reach only this repository on GitHub. The jars do not hold the lint
 configuration files of the projects.
@@ -119,15 +120,23 @@ rasp mostly prints one line for such a place.
 
 |  Files | Rules that occur | Places, the same | Missing | Extra |
 | -----: | ---------------: | ---------------: | ------: | ----: |
-| 55,411 |               83 |        6,241,703 |       0 |     0 |
+| 78,432 |               83 |        8,772,105 |       0 |     0 |
 
 `@SuppressWarnings` and `CHECKSTYLE.OFF` comments are included. The largest rules: Indentation
-3,324,712, FileTabCharacter 1,004,211, LineLength 372,574, ParenPad 187,027, LeftCurlyEol 170,510.
+4,930,278, FileTabCharacter 1,499,895, LineLength 572,259, CustomImportOrder 203,534,
+MissingJavadocMethod 188,904.
 
 `tests/checkstyle` holds 36 synthetic files with the findings of the official binary, and the other
 `tests/checkstyle_*.rs` files hold small cases for each group of rules. `tests/token_columns.txt`,
 `tests/comment_columns.txt`, `tests/operator_columns.txt` and `tests/generic_columns.txt` hold 2,180
 layouts with every column the official binary accepts for a wrapped token or a comment.
+
+Corpus files were also changed at random places and compared:
+
+| Change                        | Files | Places, the same | Missing | Extra |
+| ----------------------------- | ----: | ---------------: | ------: | ----: |
+| Line breaks, all 83 rules     | 3,418 |          315,810 |       0 |     0 |
+| Comments, CommentsIndentation | 5,600 |           60,691 |       0 |     1 |
 
 ### Known differences
 
@@ -144,6 +153,9 @@ rasp is not exact yet:
 
 - Indentation, on a few layouts that no formatter writes, such as an annotation with its qualified name
   on three lines, or the parentheses of a record pattern on their own line in a switch expression.
+- CommentsIndentation, on a comment between two `->` rules that starts in the column of the whole
+  `switch`, when misplaced comments also follow that `switch`. The official tool then sometimes
+  accepts the first comment.
 - EmptyLineSeparator after a block comment between two members on one line, GenericWhitespace at
   `a.<A>super()`, and the line that is named for some broken doc comments.
 
