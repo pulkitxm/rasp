@@ -358,13 +358,46 @@ impl Reader {
         self.note(2296, start, stop);
     }
 
+    fn odd_slice(&mut self, colon: Option<usize>) {
+        let Some(colon) = colon.filter(|at| {
+            let next = self.char_at(at + 1);
+            !next.is_some_and(|c| matches!(c, '-' | '=' | '+' | '?'))
+        }) else {
+            return;
+        };
+        let stop = self.at;
+        let text = self.slice(colon + 1, stop);
+        let middle = colon + 1 + text.iter().position(|c| *c == ':').unwrap_or(text.len());
+        let first = Word {
+            start: colon + 1,
+            stop: middle,
+        };
+        let second = Word {
+            start: (middle + 1).min(stop),
+            stop,
+        };
+        let open = first.is_empty() || self.is_sum(first);
+        let sums = if middle == stop {
+            open && !first.is_empty()
+        } else {
+            open && !second.is_empty() && self.is_sum(second)
+        };
+        if !sums {
+            self.fill(colon, colon + 1, '%');
+        }
+    }
+
     fn parameter(&mut self) -> Res<()> {
         let start = self.at;
         self.unnamed();
         let flagged = matches!(self.peek(), Some('(' | '=' | '^' | '~'));
         let mut head = !flagged;
         let mut open = Vec::new();
+        let mut colon = None;
         while let Some(c) = self.peek() {
+            if head && c == ':' && open.is_empty() && self.at > start {
+                colon = Some(self.at);
+            }
             if head {
                 head = self.parameter_name(start, &mut open, c);
             }
@@ -374,6 +407,7 @@ impl Reader {
                         self.fill(index - 1, *index, '%');
                         self.mask_with(*index, self.at, '_');
                     }
+                    self.odd_slice(colon);
                     self.at += 1;
                     return Ok(());
                 }

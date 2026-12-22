@@ -404,6 +404,7 @@ impl Reader {
             self.blank_line(self.at);
         } else if self.peek() == Some('[') {
             self.note_at(1069, self.at);
+            self.plain_mark(self.at);
         } else if !self.keyword_ends(0) {
             return Err(self.fail_at(self.at + skipped));
         }

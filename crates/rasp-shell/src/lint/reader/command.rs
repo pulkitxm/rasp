@@ -171,8 +171,10 @@ impl Reader {
         if matches!(code, 1129 | 1130) {
             return false;
         }
-        if code == 1099 {
-            self.blank_line(after);
+        match code {
+            1099 => self.blank_line(after),
+            1069 => self.plain_mark(after),
+            _ => {}
         }
         self.at = after;
         true

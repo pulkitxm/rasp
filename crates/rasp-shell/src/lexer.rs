@@ -76,6 +76,10 @@ pub(crate) const fn is_name_start(byte: u8) -> bool {
 }
 
 pub(crate) const MASK: char = '\u{1}';
+const GLUED: [&str; 14] = [
+    "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "select", "case",
+    "in", "esac",
+];
 
 pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
@@ -989,6 +993,7 @@ impl Parser<'_> {
                     }
                 }
                 '{' if self.zsh_braces() => self.zsh_brace_depth += 1,
+                '[' if self.plain_here() && self.glued_keyword() => break,
                 '[' => {
                     if !saw_brack && self.splits_index() {
                         tok = Token::Lit;
@@ -1006,6 +1011,12 @@ impl Parser<'_> {
         }
         self.tok = tok;
         self.val = val;
+    }
+
+    fn glued_keyword(&self) -> bool {
+        self.lit
+            .strip_suffix('[')
+            .is_some_and(|word| GLUED.contains(&word))
     }
 
     fn splits_index(&self) -> bool {

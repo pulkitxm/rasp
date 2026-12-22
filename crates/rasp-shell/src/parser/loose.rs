@@ -178,6 +178,12 @@ impl Parser<'_> {
         })))
     }
 
+    pub(super) fn unknown_test(&self) -> Option<Token> {
+        let letters = self.val.strip_prefix('-').filter(|_| self.loose)?;
+        let named = !letters.is_empty() && letters.bytes().all(|b| b.is_ascii_alphabetic());
+        named.then_some(Token::TsExists)
+    }
+
     pub(super) fn empty_test(&self) -> bool {
         self.loose && self.rest().trim_start_matches([' ', '\t']).starts_with(']')
     }
