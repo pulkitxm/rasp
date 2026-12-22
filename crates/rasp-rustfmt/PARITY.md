@@ -133,7 +133,7 @@ Other differences:
 
 - For 47 files a second run of stable rustfmt changes its own output, for example `dom/canvas/imagedata.rs` in servo. rasp writes the text of the last run at once.
 - With `#![rustfmt::skip]` or `disable_all_formatting`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. rasp leaves the file untouched. That is the case for 4 files of nalgebra.
-- `tests/ui/closures/deeply-nested_closures.rs` of the compiler nests closures so deep that rustfmt runs for more than a minute. rasp reports `too complex to format` after 0.6 seconds.
+- `tests/ui/closures/deeply-nested_closures.rs` of the compiler nests closures so deep that rustfmt had not finished after 25 minutes. rasp reports `too complex to format` after 0.6 seconds.
 
 ## Safety
 
@@ -143,7 +143,16 @@ Other differences:
 
 ## Speed and size
 
-Being measured.
+285 packages of nushell, bevy, wasmtime, servo, polars, surrealdb, swc and tokio, 4.1 million lines, checked without writing and without rasp's result cache. Median of three runs on a 4-core Linux machine. rustfmt starts once per package on `src/lib.rs` and follows the modules from there to 8,575 files. rasp reads all 9,009 Rust files and 379 other files.
+
+| | rustfmt 1.11.0 | rasp |
+| --- | ---: | ---: |
+| One core | 91.5 s | 55.4 s |
+| Four cores, four rustfmt processes at a time | 40.2 s | 16.2 s |
+
+The time of rasp includes the check of the tokens and the extra runs until nothing changes. When nothing has changed since the last run, the result cache answers in 0.7 seconds.
+
+The formatter adds 1.7 MB to the binary, from 108.4 MB to 110.2 MB, measured with thin LTO on Linux x86-64.
 
 ## Options that are not stable
 
