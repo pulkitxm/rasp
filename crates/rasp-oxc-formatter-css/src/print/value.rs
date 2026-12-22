@@ -1662,6 +1662,16 @@ pub(super) fn write_key_value<'a>(
     }
 }
 
+fn comments_between(
+    comments: &[comments::CssComment],
+    start: u32,
+    end: u32,
+) -> &[comments::CssComment] {
+    let from = comments.partition_point(|c| c.span.start < start);
+    let to = comments.partition_point(|c| c.span.end <= end);
+    &comments[from..to.max(from)]
+}
+
 fn write_led_comma_group<'a>(
     lead: &'a [comments::CssComment],
     head: Option<PairHead<'_, 'a>>,
@@ -1676,14 +1686,18 @@ fn write_led_comma_group<'a>(
     // (Prettier's `didBreak` + `parts.unshift(hardline)`),
     // but a break after an inline comment doesn't count
     // (the comment-hardline branch runs before the grid check in Prettier)
+    let grid_comments: Vec<comments::CssComment> = if ctx.is_grid() {
+        f.context().comments().iter_before(upper_bound).copied().collect()
+    } else {
+        Vec::new()
+    };
     let grid_did_break = ctx.is_grid()
         && (1..values.len()).any(|i| {
             let start = values[i].span().start;
-            let mut node = (values[i - 1].span().end, false);
-            f.context()
-                .comments()
-                .iter_before(start)
-                .filter(|c| c.span.start >= values[i - 1].span().end)
+            let prev_end = values[i - 1].span().end;
+            let mut node = (prev_end, false);
+            comments_between(&grid_comments, prev_end, start)
+                .iter()
                 .map(|c| (c.span.start, c.span.end, c.inline))
                 .chain([(start, start, false)])
                 .any(|(next_start, next_end, inline)| {
@@ -1753,10 +1767,9 @@ fn write_led_comma_group<'a>(
             // (ignored by the fill builder for the first entry).
             let mut sep =
                 if i == 0 { Separator::Line } else { separator_between(values, i, ctx, source) };
-            let previous_comment = pending
-                .iter()
-                .rfind(|c| i > 0 && c.span.end <= values[i].span().start)
-                .filter(|c| !c.inline && c.span.start >= values[i - 1].span().end);
+            let gap_start = if i == 0 { values[0].span().start } else { values[i - 1].span().end };
+            let gap_comments = comments_between(&pending, gap_start, values[i].span().start);
+            let previous_comment = gap_comments.last().filter(|c| !c.inline);
             if let Some(comment) = previous_comment
                 && sep == Separator::Hard
                 && !source.bytes_contain(comment.span.end, values[i].span().start, b'\n')
@@ -1766,20 +1779,13 @@ fn write_led_comma_group<'a>(
             let mut after_line_comment = false;
             // An inline comment trailing the PREVIOUS run forces a break
             if i > 0 {
-                let prev_end = values[i - 1].span().end;
-                let start = values[i].span().start;
-                if pending
-                    .iter()
-                    .any(|c| c.inline && c.span.start >= prev_end && c.span.end <= start)
-                {
+                if gap_comments.iter().any(|c| c.inline) {
                     sep = Separator::Hard;
                     after_line_comment = ctx.in_args || ctx.in_list;
                 } else if ctx.is_grid()
-                    && let Some(comment) = pending
-                        .iter()
-                        .rfind(|c| c.span.start >= prev_end && c.span.end <= start && !c.inline)
+                    && let Some(comment) = gap_comments.last()
                 {
-                    sep = grid_separator(comment.span.end, start, source);
+                    sep = grid_separator(comment.span.end, values[i].span().start, source);
                 }
             }
             let run_end = run_end(values, i, ctx, source);
@@ -1792,10 +1798,12 @@ fn write_led_comma_group<'a>(
                 && values.len() > 1
                 && (i > 0 || lead.is_empty())
                 && !matches!(sep, Separator::Space)
-                && !pending.iter().any(|c| {
-                    c.span.end <= values.get(run_end).map_or(run_end_pos, |v| v.span().start)
-                        && c.span.start >= if i == 0 { start } else { values[i - 1].span().end }
-                })
+                && comments_between(
+                    &pending,
+                    gap_start,
+                    values.get(run_end).map_or(run_end_pos, |v| v.span().start),
+                )
+                .is_empty()
             {
                 let separator = format_with(move |f: &mut CssFormatter<'_, 'a>| match sep {
                     Separator::Hard => write!(f, hard_line_break()),
@@ -1894,9 +1902,9 @@ fn write_led_comma_group<'a>(
             if !is_last_run {
                 let next_start = values[run_end].span().start;
                 let mut prev_end = run_end_pos;
-                for &comment in pending.iter().filter(|c| {
-                    !c.inline && c.span.start >= run_end_pos && c.span.end <= next_start
-                }) {
+                for &comment in
+                    comments_between(&pending, run_end_pos, next_start).iter().filter(|c| !c.inline)
+                {
                     let entry = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                         if f.context().comments().peek().is_some_and(|c| c.span == comment.span) {
                             f.context().comments().take_before(comment.span.end);
