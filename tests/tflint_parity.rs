@@ -294,3 +294,68 @@ fn a_tflint_config_that_cannot_be_used_is_reported() {
         "{value}"
     );
 }
+
+fn failures(root: &Path, args: &[&str]) -> Vec<String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .args(args)
+        .current_dir(root)
+        .env_remove("RASP_TFLINT")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let failed = report["failed"].as_array().unwrap();
+    assert_eq!(report["summary"]["complete"], failed.is_empty(), "{report}");
+    failed
+        .iter()
+        .map(|failure| failure["message"].as_str().unwrap().replace('\\', "/"))
+        .collect()
+}
+
+#[test]
+fn a_tflint_config_that_does_not_parse_is_reported() {
+    if official().is_none() {
+        return;
+    }
+    let broken = "rule \"x\" {\n";
+    let (_dir, root) = project(None);
+    std::fs::write(root.join("modules/net/.tflint.hcl"), broken).unwrap();
+    let nested = failures(&root, &["."]);
+    assert_eq!(nested.len(), 1, "{nested:?}");
+    assert!(
+        nested[0].starts_with(
+            "tflint could not lint modules/net/.tflint.hcl: line 1: Unclosed configuration block"
+        ),
+        "{nested:?}"
+    );
+    let found = rasp_findings(&root);
+    assert!(
+        found.iter().any(|(path, ..)| path == "main.tf"),
+        "{found:?}"
+    );
+
+    let (_dir, root) = project(Some(broken));
+    let shared = failures(&root, &["."]);
+    assert_eq!(shared.len(), 1, "{shared:?}");
+    assert!(
+        shared[0].starts_with("tflint could not lint .tflint.hcl: line 1: "),
+        "{shared:?}"
+    );
+}
+
+#[test]
+fn a_file_beside_one_that_does_not_parse_is_not_reported_as_clean() {
+    if official().is_none() {
+        return;
+    }
+    let (_dir, root) = project(None);
+    std::fs::write(root.join("modules/net/broken.tf"), "variable \"a\" {\n").unwrap();
+    let failed = failures(&root, &["modules/net/main.tf"]);
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(
+        failed[0].starts_with("tflint could not lint modules/net/broken.tf: line 1: "),
+        "{failed:?}"
+    );
+    assert_eq!(failures(&root, &["main.tf"]), Vec::<String>::new());
+}

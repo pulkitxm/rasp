@@ -163,7 +163,7 @@ fn format_together(files: &[(&Path, &str)]) -> Result<Vec<Option<String>>> {
         &["fmt", "-no-color", "-list=false", "."].map(str::to_owned),
         None,
         Some(dir.path()),
-        crate::child::Limits::per_file(files.len()),
+        crate::child::Limits::per_batch(files.len()),
     )?;
     let reason = String::from_utf8_lossy(&output.stderr);
     let broken: Vec<usize> = reason.lines().filter_map(broken_file).collect();
@@ -440,6 +440,15 @@ fn lint_modules(
         };
         let (path, line, column, end_line, end_column) = position(root, range);
         if !wanted(&path) {
+            let stops = modules.contains(&dir_of(&path))
+                || config.is_some_and(|config| crate::engine::relative(root, config) == path);
+            if stops && linted.failed.iter().all(|failed| failed.path != path) {
+                linted.failed.push(FileFailure {
+                    tool: TFLINT.name,
+                    reason: format!("line {line}: {}", problem.text()),
+                    path,
+                });
+            }
             continue;
         }
         linted.found.push(Found {
