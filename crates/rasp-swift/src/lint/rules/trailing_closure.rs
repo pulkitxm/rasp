@@ -102,7 +102,7 @@ fn move_out(
             .called_expression()
             .end_position_before_trailing_trivia(),
     };
-    let closure_end = argument.expression().end_position();
+    let closure_end = argument.expression().end_position_before_trailing_trivia();
     let end = right.end_position_before_trailing_trivia();
     if !file.comments_between(start, position).is_empty()
         || !file.comments_between(closure_end, end).is_empty()
@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn what_follows_the_call_stays() {
         assert_eq!(
-            fixed(RULE, "a = b({ c }) ? d(e, f: { g }) : h // i"),
+            fixed(RULE, "a = b({ c } ) ? d(e, f: { g }) : h // i"),
             "a = b { c } ? d(e) { g } : h // i"
         );
     }
