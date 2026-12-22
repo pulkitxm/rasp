@@ -6,7 +6,7 @@ use oxc_css_parser::{
     ast::{
         AtRule, AtRulePrelude, ComponentValue, CustomMediaValue, Function, Ident, ImportPrelude,
         ImportPreludeHref, ImportPreludeSupports, ImportPreludeSupportsKind, InterpolableIdent,
-        InterpolableStr, KeyframesName, LessImportOptions, LessImportPrelude, MediaCondition,
+        InterpolableStr, LessImportOptions, LessImportPrelude, MediaCondition,
         MediaConditionAfterMediaType, MediaConditionKind, MediaFeature, MediaFeatureComparisonKind,
         MediaFeatureName, MediaInParens, MediaInParensKind, MediaQuery, MediaQueryList,
         NamespacePreludeUri, SassAtRootKind, SimpleBlock, SupportsAnd, SupportsCondition,
@@ -408,7 +408,7 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
                 }
             }
         }
-        AtRulePrelude::Keyframes(name) => write_keyframes_name(name, f),
+        AtRulePrelude::Keyframes(name) => value::write_verbatim(to_span(name.span()), f),
         AtRulePrelude::CustomSelector(custom) => {
             let custom_span = to_span(custom.custom_selector.span());
             let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
@@ -1151,14 +1151,6 @@ fn write_raw_str<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
     }
 }
 
-fn write_keyframes_name<'a>(name: &KeyframesName<'a>, f: &mut CssFormatter<'_, 'a>) {
-    match name {
-        KeyframesName::Str(InterpolableStr::Literal(str)) => value::write_str(str, f),
-        KeyframesName::LessEscapedStr(escaped) => value::write_less_escaped_str(escaped, f),
-        _ => value::write_verbatim(to_span(name.span()), f),
-    }
-}
-
 fn write_import_prelude<'a>(import: &ImportPrelude<'a>, f: &mut CssFormatter<'_, 'a>) {
     // Css mode only:
     // a comma-separated string list (`@import 'a', 'b'`) lands in the non-standard `modifiers` tail
@@ -1751,6 +1743,9 @@ fn write_media_query<'a>(query: &MediaQuery<'a>, f: &mut CssFormatter<'_, 'a>) {
                 }
             }
         }
+        _ if source.text_for(&to_span(query.span())).starts_with('~') => {
+            write_glued_word(to_span(query.span()), f);
+        }
         _ => value::write_verbatim(to_span(query.span()), f),
     }
 }
@@ -1841,7 +1836,7 @@ fn write_media_in_parens<'a>(in_parens: &MediaInParens<'a>, f: &mut CssFormatter
             write!(f, ")");
         };
     let written = f.context().source_text().text_for(&to_span(in_parens.span));
-    if written.starts_with("-moz-pref(") {
+    if written.starts_with("-moz-pref(") || written.starts_with('~') {
         value::write_adjusted_verbatim(written, f);
         return;
     }

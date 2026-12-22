@@ -13,13 +13,11 @@ pub fn mask_unread_words(source: &str, variant: CssVariant) -> Option<String> {
             })
             .collect(),
         CssVariant::Less => source
-            .match_indices(['[', '%'])
-            .filter_map(|(at, found)| {
-                if found == "[" {
-                    numbered_lookup(source, at)
-                } else {
-                    interpolated_step(source, at)
-                }
+            .match_indices(['[', '%', '~'])
+            .filter_map(|(at, found)| match found {
+                "[" => numbered_lookup(source, at),
+                "%" => interpolated_step(source, at),
+                _ => escaped_query(source, at),
             })
             .collect(),
         CssVariant::Css => Vec::new(),
@@ -29,7 +27,12 @@ pub fn mask_unread_words(source: &str, variant: CssVariant) -> Option<String> {
     }
     let mut masked = source.to_owned();
     for word in words {
-        masked.replace_range(word.clone(), &"_".repeat(word.len()));
+        let name = "_".repeat(word.len());
+        let is_escaped_string = source[word.start..].starts_with('~');
+        masked.replace_range(word.clone(), &name);
+        if is_escaped_string {
+            masked.replace_range(word.start..=word.start, "@");
+        }
     }
     Some(masked)
 }
@@ -90,6 +93,18 @@ fn numbered_lookup(source: &str, open: usize) -> Option<Range<usize>> {
         .ends_with(|c: char| c == ')' || c == '-' || c == '_' || c.is_ascii_alphanumeric());
     (digits > 0 && follows_value && key[digits..].starts_with(']'))
         .then_some(open + 1..open + 1 + digits)
+}
+
+fn escaped_query(source: &str, tilde: usize) -> Option<Range<usize>> {
+    let line = &source[source[..tilde].rfind('\n').map_or(0, |at| at + 1)..tilde];
+    let string = &source[tilde + 1..];
+    let quote = string.chars().next().filter(|quote| matches!(quote, '"' | '\''))?;
+    let len =
+        string[1..].find([quote, '\n']).filter(|&end| string[1 + end..].starts_with(quote))?;
+    let rule = line.rfind("@media ").or_else(|| line.rfind("@container "))?;
+    let is_in_block =
+        line[rule..].match_indices('{').any(|(at, _)| !line[..rule + at].ends_with('@'));
+    (!is_in_block).then_some(tilde..tilde + len + 3)
 }
 
 fn number_start(source: &str, end: usize) -> usize {

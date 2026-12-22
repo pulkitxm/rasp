@@ -30,6 +30,16 @@ const LESS: &str = "@keyframes a {
 }
 ";
 
+const QUERIES: &str = r#"@media ~"@{p}" { a { b: c; } }
+@media ~"screen and @{p}" and (min-width: 1px) { a { b: ~'c'; } }
+@media screen and ~"é" { a { b: c; } }
+@media ~'@{p}', print { a { b: c; } }
+@container ~"@{p}" { a { b: c; } }
+.a { @media ~"@{p}" { b: c; } }
+@keyframes ~'@{p}-a' { 0% { b: c; } }
+@keyframes 'a' { 0% { b: c; } }
+"#;
+
 const LOOKUPS: &str = ".t() {
   primary: .set-orange()[400];
   secondary: .set-black()[default];
@@ -44,6 +54,11 @@ fn a_call_with_an_interpolated_name_is_read_in_a_selector() {
 #[test]
 fn an_interpolated_keyframe_and_a_numbered_lookup_are_read_in_less() {
     assert_matches_prettier("input.less", LESS);
+}
+
+#[test]
+fn an_escaped_string_is_read_as_a_less_media_query() {
+    assert_matches_prettier("input.less", QUERIES);
 }
 
 fn rasp_fmt(name: &str, source: &str) -> (bool, String) {
