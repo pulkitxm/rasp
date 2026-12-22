@@ -78,8 +78,7 @@ pub(crate) fn format(path: &Path, text: &str, options: &GoFormat) -> Result<Stri
         crate::child::Limits::per_file(1),
     )?;
     if !output.status.success() {
-        let message = String::from_utf8_lossy(&output.stderr)
-            .trim()
+        let message = super::message::message(&String::from_utf8_lossy(&output.stderr))
             .replace("<standard input>", &path.display().to_string());
         bail!("{message}");
     }
@@ -229,7 +228,7 @@ fn tidy(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Option<Fo
         bail!(
             "go mod tidy failed in {}: {message}{}",
             module.display(),
-            offline_hint(online, &message)
+            offline_hint(online, &String::from_utf8_lossy(&output.stderr))
         );
     }
     Ok(Some(Found {

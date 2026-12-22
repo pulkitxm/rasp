@@ -8,6 +8,7 @@ pub(crate) mod kotlin;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
+mod message;
 mod mirror;
 pub(crate) mod php;
 pub(crate) mod proto;
@@ -367,7 +368,7 @@ fn collect(
 }
 
 fn reason(output: &Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let stderr = message::message(&String::from_utf8_lossy(&output.stderr));
     if !stderr.is_empty() {
         return stderr;
     }
