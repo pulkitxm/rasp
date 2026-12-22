@@ -4,6 +4,7 @@
 mod ast;
 pub mod config;
 mod ctx;
+mod doc;
 mod error;
 mod helpers;
 mod parser;
@@ -11,11 +12,12 @@ mod printer;
 mod state;
 mod svelte;
 
-use crate::{config::FormatOptions, ctx::Ctx, parser::Parser, printer::DocGen, state::State};
+use crate::{
+    config::FormatOptions, ctx::Ctx, doc::Doc, parser::Parser, printer::DocGen, state::State,
+};
 pub use crate::{ctx::Hints, error::*, parser::Language};
 use anyhow::Error;
 use std::{borrow::Cow, path::Path};
-use tiny_pretty::{IndentKind, PrintOptions};
 
 /// Format the given source code.
 ///
@@ -135,11 +137,11 @@ where
             let mut docs = Vec::new();
             for part in parts {
                 if !docs.is_empty() {
-                    docs.push(tiny_pretty::Doc::hard_line());
+                    docs.push(Doc::hard_line());
                 }
                 docs.push(part.doc(&mut ctx, &state));
             }
-            tiny_pretty::Doc::list(docs)
+            Doc::list(docs)
         }
         Err(ast) => ast.doc(&mut ctx, &state),
     };
@@ -147,19 +149,7 @@ where
         return Err(FormatError::External(ctx.external_formatter_errors));
     }
 
-    Ok(tiny_pretty::print(
-        &doc,
-        &PrintOptions {
-            indent_kind: if options.layout.use_tabs {
-                IndentKind::Tab
-            } else {
-                IndentKind::Space
-            },
-            line_break: options.layout.line_break.into(),
-            width: options.layout.print_width,
-            tab_size: options.layout.indent_width,
-        },
-    ))
+    Ok(doc::print(&doc, &options.layout))
 }
 
 /// Detect language from file extension.

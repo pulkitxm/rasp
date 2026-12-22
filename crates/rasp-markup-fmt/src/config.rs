@@ -59,15 +59,6 @@ pub enum LineBreak {
     Crlf,
 }
 
-impl From<LineBreak> for tiny_pretty::LineBreak {
-    fn from(value: LineBreak) -> Self {
-        match value {
-            LineBreak::Lf => tiny_pretty::LineBreak::Lf,
-            LineBreak::Crlf => tiny_pretty::LineBreak::Crlf,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "config_serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "config_serde", serde(default))]

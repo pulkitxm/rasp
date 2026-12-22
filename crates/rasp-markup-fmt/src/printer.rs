@@ -3,6 +3,7 @@ use crate::{
     ast::*,
     config::{Quotes, ScriptFormatter, VSlotStyle, VueComponentCase, WhitespaceSensitivity},
     ctx::{AttrExpr, Ctx, Hints},
+    doc::Doc,
     helpers,
     parser::parse_as_interpolated,
     state::State,
@@ -10,7 +11,6 @@ use crate::{
 use anyhow::Error;
 use itertools::{EitherOrBoth, Itertools};
 use std::borrow::Cow;
-use tiny_pretty::Doc;
 
 pub(super) trait DocGen<'s> {
     fn doc<F>(&self, ctx: &mut Ctx<'s, F>, state: &State<'s>) -> Doc<'s>
@@ -945,7 +945,10 @@ impl<'s> DocGen<'s> for Element<'s> {
                     ClosingTagLineBreakForEmpty::Never => {}
                 };
             }
-        } else if !is_whitespace_sensitive && has_two_more_non_text_children {
+        } else if ctx.language != Language::Svelte
+            && !is_whitespace_sensitive
+            && has_two_more_non_text_children
+        {
             state.indent_level += 1;
             docs.push(leading_ws.nest(ctx.indent_width));
             docs.push(
@@ -975,7 +978,7 @@ impl<'s> DocGen<'s> for Element<'s> {
                 state.indent_level += 1;
             }
             let children_doc = leading_ws.append(if ctx.language == Language::Svelte {
-                format_inline_children(&self.children, ctx, &state)
+                format_svelte_children(&self.children, ctx, &state)
             } else {
                 format_children_without_inserting_linebreak(&self.children, ctx, &state)
             });
@@ -1521,7 +1524,7 @@ impl<'s> DocGen<'s> for Root<'s> {
             format_children_with_inserting_linebreak(&self.children, ctx, state)
                 .append(Doc::hard_line())
         } else if ctx.language == Language::Svelte {
-            format_inline_children(&self.children, ctx, state).append(Doc::hard_line())
+            format_svelte_children(&self.children, ctx, state).append(Doc::hard_line())
         } else {
             format_children_without_inserting_linebreak(&self.children, ctx, state)
                 .append(Doc::hard_line())
@@ -2747,7 +2750,11 @@ fn format_children_without_inserting_linebreak<'s, F>(
 where
     F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
 {
-    format_inline_children(children, ctx, state).group()
+    if ctx.language == Language::Svelte {
+        format_svelte_children(children, ctx, state).group()
+    } else {
+        format_inline_children(children, ctx, state).group()
+    }
 }
 
 fn format_inline_children<'s, F>(
@@ -2763,9 +2770,8 @@ where
             .iter()
             .enumerate()
             .fold(
-                (Vec::with_capacity(children.len() * 2), true, false),
-                |(mut docs, is_prev_text_like, glue), (i, child)| {
-                    let glues = ctx.language == Language::Svelte;
+                (Vec::with_capacity(children.len() * 2), true),
+                |(mut docs, is_prev_text_like), (i, child)| {
                     if should_ignore_node(child, i, children, ctx) {
                         let raw = child.raw.trim_end_matches([' ', '\t']);
                         let last_line_break_removed = raw.strip_suffix(['\n', '\r']);
@@ -2779,18 +2785,14 @@ where
                         if !is_first && !is_last && is_all_ascii_whitespace(text_node.raw) {
                             match text_node.line_breaks {
                                 0 => {
-                                    let next = children.get(i + 1);
-                                    if ctx.language == Language::Svelte
-                                        && next.is_some_and(breaks_with_svelte_parent)
-                                        || !is_prev_text_like
-                                            && next.is_some_and(|next| {
-                                                !is_text_like(next, ctx.language)
-                                            })
+                                    if !is_prev_text_like
+                                        && children
+                                            .get(i + 1)
+                                            .is_some_and(|next| !is_text_like(next, ctx.language))
                                     {
                                         docs.push(Doc::line_or_space());
                                     } else {
                                         docs.push(Doc::soft_line());
-                                        return (docs, true, glues);
                                     }
                                 }
                                 1 => docs.push(Doc::hard_line()),
@@ -2799,7 +2801,7 @@ where
                                     docs.push(Doc::hard_line());
                                 }
                             }
-                            return (docs, true, false);
+                            return (docs, true);
                         }
 
                         if let Some(doc) =
@@ -2812,39 +2814,207 @@ where
                         {
                             docs.push(doc);
                         }
-                    } else if glue && matches!(child.kind, NodeKind::Element(..)) {
-                        _ = docs.pop();
-                        docs.push(
-                            Doc::line_or_space()
-                                .append(child.kind.doc(ctx, state))
-                                .group(),
-                        );
                     } else {
                         docs.push(child.kind.doc(ctx, state))
                     }
-                    (docs, is_text_like(child, ctx.language), false)
+                    (docs, is_text_like(child, ctx.language))
                 },
             )
             .0,
     )
 }
 
-const fn breaks_with_svelte_parent(node: &Node) -> bool {
-    matches!(
-        node.kind,
-        NodeKind::SvelteInterpolation(..) | NodeKind::SvelteAtTag(..) | NodeKind::Comment(..)
-    ) || is_svelte_block(node)
+fn is_svelte_element(node: &Node) -> bool {
+    matches!(&node.kind, NodeKind::Element(element) if helpers::is_svelte_regular_element(element.tag_name))
 }
 
-const fn is_svelte_block(node: &Node) -> bool {
-    matches!(
-        node.kind,
-        NodeKind::SvelteAwaitBlock(..)
-            | NodeKind::SvelteEachBlock(..)
-            | NodeKind::SvelteIfBlock(..)
-            | NodeKind::SvelteKeyBlock(..)
-            | NodeKind::SvelteSnippetBlock(..)
+fn is_svelte_block_element<'s, F>(node: &Node, ctx: &Ctx<'s, F>) -> bool
+where
+    F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
+{
+    matches!(&node.kind, NodeKind::Element(element)
+        if helpers::is_svelte_regular_element(element.tag_name)
+            && !ctx.is_whitespace_sensitive(element.tag_name))
+}
+
+fn is_blank(children: &[Node]) -> bool {
+    children.iter().all(
+        |child| matches!(&child.kind, NodeKind::Text(text) if text.raw.trim_ascii().is_empty()),
     )
+}
+
+fn count_line_breaks(whitespace: impl Iterator<Item = char>) -> usize {
+    whitespace
+        .take_while(char::is_ascii_whitespace)
+        .filter(|c| *c == '\n')
+        .count()
+}
+
+fn format_svelte_text<'s>(text: &str) -> Doc<'s> {
+    let leading = count_line_breaks(text.chars());
+    let blank_line = || [Doc::empty_line(), Doc::hard_line()];
+    if text.trim_ascii().is_empty() {
+        return match leading {
+            0 => Doc::line_or_space(),
+            1 => Doc::hard_line(),
+            _ => Doc::list(blank_line().into()),
+        };
+    }
+    let trailing = count_line_breaks(text.chars().rev());
+    let mut parts = Vec::new();
+    match leading {
+        0 if text.starts_with(|c: char| c.is_ascii_whitespace()) => {
+            parts.push(Doc::line_or_space());
+        }
+        0 => {}
+        1 => parts.push(Doc::hard_line()),
+        _ => parts.extend(blank_line()),
+    }
+    parts.extend(itertools::intersperse(
+        text.split_ascii_whitespace()
+            .map(|word| Doc::text(word.to_owned())),
+        Doc::line_or_space(),
+    ));
+    match trailing {
+        0 if text.ends_with(|c: char| c.is_ascii_whitespace()) => parts.push(Doc::line_or_space()),
+        0 => {}
+        1 => parts.push(Doc::hard_line()),
+        _ => parts.extend(blank_line()),
+    }
+    Doc::Fill(parts)
+}
+
+fn format_svelte_children<'s, F>(
+    children: &[Node<'s>],
+    ctx: &mut Ctx<'s, F>,
+    state: &State<'s>,
+) -> Doc<'s>
+where
+    F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
+{
+    let is_blank = |node: &Node<'s>| is_blank(std::slice::from_ref(node));
+    let first = children.iter().position(|node| !is_blank(node));
+    let last = children.iter().rposition(|node| !is_blank(node));
+    let (Some(first), Some(last)) = (first, last) else {
+        return Doc::nil();
+    };
+    let nodes = children
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| (first..=last).contains(i))
+        .map(|(i, node)| {
+            let text = match &node.kind {
+                NodeKind::Text(text) => Some(match (i == first, i == last) {
+                    (true, true) => text.raw.trim_ascii(),
+                    (true, false) => text.raw.trim_ascii_start(),
+                    (false, true) => text.raw.trim_ascii_end(),
+                    (false, false) => text.raw,
+                }),
+                _ => None,
+            };
+            (i, node, text)
+        })
+        .collect::<Vec<_>>();
+
+    let mut docs: Vec<Doc<'s>> = Vec::with_capacity(nodes.len() * 2);
+    let mut has_block = false;
+    let mut hugs_whitespace = false;
+    let mut last_text = "";
+    let mut ignores_range = false;
+    for (at, (i, node, text)) in nodes.iter().enumerate() {
+        let previous = at.checked_sub(1).and_then(|at| nodes.get(at));
+        let next = nodes.get(at + 1);
+        if let NodeKind::Comment(comment) = &node.kind
+            && state.is_root
+        {
+            match comment
+                .raw
+                .trim_ascii()
+                .strip_prefix(&*ctx.options.ignore_comment_directive)
+            {
+                Some("-start") => ignores_range = true,
+                Some("-end") => ignores_range = false,
+                _ => {}
+            }
+        }
+        if let Some(text) = *text {
+            hugs_whitespace = false;
+            let mut text = text;
+            if let (Some((_, previous, _)), Some((_, next, _))) = (previous, next) {
+                let previous_is_block = is_svelte_block_element(previous, ctx);
+                let next_is_block = is_svelte_block_element(next, ctx);
+                if text.starts_with(|c: char| c.is_ascii_whitespace())
+                    && !text.trim_ascii().is_empty()
+                    && count_line_breaks(text.chars()) == 0
+                {
+                    if previous_is_block {
+                        text = text.trim_ascii_start();
+                    } else if is_svelte_element(previous) {
+                        text = text.trim_ascii_start();
+                        let previous = docs.pop().unwrap_or(Doc::Nil);
+                        docs.push(previous.append(Doc::line_or_space()).group());
+                    }
+                }
+                let line_breaks = count_line_breaks(text.chars().rev());
+                if text.ends_with(|c: char| c.is_ascii_whitespace())
+                    && is_svelte_element(next)
+                    && line_breaks <= usize::from(next_is_block)
+                {
+                    hugs_whitespace = !previous_is_block || !text.trim_ascii().is_empty();
+                    text = text.trim_ascii_end();
+                }
+            }
+            if !text.is_empty() {
+                if ignores_range {
+                    docs.extend(reflow_raw(text));
+                } else {
+                    docs.push(format_svelte_text(text));
+                }
+            }
+            last_text = text;
+            continue;
+        }
+        let is_block = is_svelte_block_element(node, ctx);
+        has_block |= is_block;
+        if is_block
+            && previous.is_some_and(|(_, previous, text)| {
+                !is_svelte_block_element(previous, ctx)
+                    && !(text.is_some()
+                        && !hugs_whitespace
+                        && last_text.ends_with(|c: char| c.is_ascii_whitespace()))
+            })
+        {
+            docs.push(Doc::line_or_nil());
+        }
+        let doc = if ignores_range || should_ignore_node(node, *i, children, ctx) {
+            Doc::list(reflow_raw(node.raw).collect())
+        } else {
+            node.kind.doc(ctx, state)
+        };
+        docs.push(if hugs_whitespace && !is_block && is_svelte_element(node) {
+            Doc::line_or_space().append(doc).group()
+        } else {
+            doc
+        });
+        hugs_whitespace = false;
+        if is_block
+            && let Some((_, _, text)) = next
+            && text.is_none_or(|text| {
+                let after = nodes.get(at + 2);
+                (!text.trim_ascii().is_empty()
+                    || after.is_some_and(|(_, after, _)| {
+                        is_svelte_element(after) && !is_svelte_block_element(after, ctx)
+                    }))
+                    && count_line_breaks(text.chars()) == 0
+            })
+        {
+            docs.push(Doc::line_or_nil());
+        }
+    }
+    if has_block && nodes.len() > 1 {
+        docs.push(Doc::BreakParent);
+    }
+    Doc::list(docs)
 }
 
 const fn forces_svelte_break(node: &Node) -> bool {
