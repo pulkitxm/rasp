@@ -13,6 +13,7 @@ use oxc_formatter_core::{
     Interned, LineEnding, LineMode, PrintMode, PrintWidth, SessionServices, Tag, text_width,
 };
 
+use super::super::depth::{Syntax, is_too_deep};
 use super::super::options::Options;
 use super::{Settings, dispatcher, expression};
 
@@ -27,6 +28,9 @@ impl SvelteExpressions<'_> {
         kind: ExprKind,
         print: impl for<'a> FnOnce(&'a Allocator, &[FormatElement<'a>], &JsFormatOptions) -> Option<T>,
     ) -> Option<T> {
+        if is_too_deep(code, Syntax::Script { jsx: false }) {
+            return None;
+        }
         let mut settings = Settings::new(self.0, code);
         match kind {
             ExprKind::InAttribute => settings.js.quote_style = QuoteStyle::Single,

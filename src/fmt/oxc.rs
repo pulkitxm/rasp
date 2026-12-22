@@ -31,7 +31,7 @@ use oxc_span::Span;
 
 #[cfg(feature = "markup")]
 pub(super) use self::svelte::SvelteExpressions;
-use super::depth::{MAX_NESTING, Syntax, nesting};
+use super::depth::{Syntax, is_too_deep};
 use super::options::Options;
 use super::template;
 
@@ -115,6 +115,7 @@ impl Language {
             Self::Markdown => Syntax::Markdown,
             Self::Toml => Syntax::Toml,
             Self::Graphql => Syntax::Graphql,
+            Self::Html(HtmlishVariant::Astro) => Syntax::Astro,
             Self::Html(variant) => Syntax::Markup {
                 expressions: !matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml),
             },
@@ -397,9 +398,7 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
-    if nesting(text, language.syntax()) > MAX_NESTING
-        || breaks_template_tags(settings, request, language)
-    {
+    if is_too_deep(text, language.syntax()) || breaks_template_tags(settings, request, language) {
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
