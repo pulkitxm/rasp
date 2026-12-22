@@ -1,6 +1,8 @@
+mod closure_parameter_position;
 mod colon;
 mod comma;
 mod comment_spacing;
+mod control_statement;
 mod ids;
 mod line_length;
 mod opening_brace;
@@ -62,9 +64,11 @@ impl Rule {
 }
 
 pub static RULES: &[Rule] = &[
+    closure_parameter_position::RULE,
     colon::RULE,
     comma::RULE,
     comment_spacing::RULE,
+    control_statement::RULE,
     line_length::RULE,
     opening_brace::RULE,
     switch_case_alignment::RULE,
