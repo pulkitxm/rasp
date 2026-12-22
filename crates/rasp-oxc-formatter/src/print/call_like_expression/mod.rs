@@ -66,8 +66,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, NewExpression<'a>> {
         write!(f, ["new", space()]);
         if let Some(type_arguments) = self.type_arguments() {
             write!(f, [FormatBeforeOpener(&self.callee(), b'<'), type_arguments]);
+        } else if self.arguments.is_empty() {
+            write!(f, self.callee());
         } else {
-            write!(f, [self.callee()]);
+            write!(f, FormatBeforeOpener(&self.callee(), b'('));
         }
         write!(f, self.arguments());
     }
