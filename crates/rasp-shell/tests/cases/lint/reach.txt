@@ -1,0 +1,46 @@
+=== commands after the end|case.sh|2317,2329
+#!/bin/bash
+f() { return; a; { b; c; }; }
+f; if a; then exit 1; else exit 2; fi
+b   ; x=1; a | b; a && b; ! c; a & > x # last
+# shellcheck disable=SC2016
+d
+---
+2317 2:15-2:16 info
+2317 2:18-2:27 info
+2317 4:1-4:5 info
+2317 4:7-4:10 info
+2317 4:12-4:17 info
+2317 4:36-4:46 info
+=== ends reached through functions|case.sh|2317,2329
+#!/bin/bash
+die() { exit 1; } && a
+x() { die; b; }
+case $1 in a) (exit); 'exit'; c ;; *) \exit ;; b) d ;; esac
+x; y
+---
+2317 3:12-3:13 info
+2317 4:51-4:53 info
+2317 5:4-5:5 info
+=== functions that nothing calls|case.sh|2317,2329
+#!/bin/bash
+f() { a; } > x
+g() { h() { a; }; f; }
+i() { a; }; i; j() { a; }; trap j EXIT
+i() { b; }  
+exit
+---
+2329 2:1-2:12 info
+2329 3:1-3:23 info
+2329 4:16-4:26 info
+2329 5:1-5:13 info
+=== functions kept for other scripts|case.sh|2317,2329
+#!/bin/bash
+f() { g() { a; }; }
+h() { a; }
+h() { b; }
+(i() { a; })
+---
+2329 2:7-2:17 info
+2329 3:1-3:11 info
+2329 5:2-5:12 info

@@ -1,4 +1,4 @@
-use crate::ast::{Comment, File, Stmt, SubstForm, Word, WordPart};
+use crate::ast::{Command, Comment, File, Stmt, SubstForm, Word, WordPart};
 use crate::pos::Pos;
 use crate::walk::{Node, Visitor, walk_stmts};
 
@@ -36,6 +36,24 @@ const fn at(pos: Pos) -> usize {
 
 pub(super) const fn stmt_start(stmt: &Stmt) -> usize {
     at(stmt.position)
+}
+
+fn first_stmt(stmt: &Stmt) -> &Stmt {
+    match &stmt.cmd {
+        Some(Command::Binary(cmd)) => first_stmt(&cmd.x),
+        _ => stmt,
+    }
+}
+
+fn last_word(stmt: &Stmt) -> usize {
+    let command = stmt.cmd.as_ref().map_or(0, |cmd| match cmd {
+        Command::Binary(cmd) => last_word(&cmd.y),
+        _ => at(cmd.end()),
+    });
+    stmt.redirs
+        .iter()
+        .map(|redir| at(redir.word.end()))
+        .fold(command, usize::max)
 }
 
 const fn advance(column: usize, c: char) -> usize {
@@ -257,6 +275,46 @@ impl<'a> Tree<'a> {
         self.within(id)
             .map(|id| self.span(id).1)
             .fold(self.span(id).1, usize::max)
+    }
+
+    pub(super) fn statement(&self, id: Id) -> (usize, usize) {
+        let Node::Stmt(stmt) = self.node(id) else {
+            return self.span(id);
+        };
+        let stop = at(stmt.position).max(last_word(stmt));
+        (at(stmt.position), self.after_blanks(stop))
+    }
+
+    pub(super) fn function(&self, id: Id) -> (usize, usize) {
+        let (start, stop) = self.span(id);
+        let Node::Command(Command::Func(cmd)) = self.node(id) else {
+            return (start, stop);
+        };
+        let body = first_stmt(&cmd.body).cmd.as_ref();
+        (
+            start,
+            self.after_blanks(body.map_or(stop, |body| at(body.end()))),
+        )
+    }
+
+    fn after_blanks(&self, stop: usize) -> usize {
+        let rest = self.src.get(stop..).unwrap_or_default();
+        let mut tail = rest;
+        loop {
+            let next = tail.trim_start_matches([' ', '\t']);
+            let next = next.strip_prefix("\\\n").unwrap_or(next);
+            if next.len() == tail.len() {
+                break;
+            }
+            tail = next;
+        }
+        if tail.starts_with('#') {
+            tail = tail
+                .find('\n')
+                .and_then(|at| tail.get(at..))
+                .unwrap_or_default();
+        }
+        stop + rest.len() - tail.len()
     }
 
     pub(super) fn position(&self, offset: usize) -> (usize, usize) {
