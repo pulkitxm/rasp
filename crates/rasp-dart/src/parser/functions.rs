@@ -169,7 +169,11 @@ impl Parser {
         }
         let name = if field.is_some() {
             Some(self.declared_name()?)
-        } else if function_type && !kind.is_named() && !self.is_word() {
+        } else if function_type
+            && !kind.is_named()
+            && !self.is_word()
+            && !matches!(self.kind(), TokenKind::OpenParen | TokenKind::Lt)
+        {
             None
         } else {
             Some(self.scoped_name()?)

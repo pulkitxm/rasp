@@ -21,9 +21,7 @@ pub(super) const SELECTOR: u8 = 17;
 pub(super) fn precedence(kind: TokenKind) -> u8 {
     match kind {
         Eq | StarEq | SlashEq | TildeSlashEq | PercentEq | PlusEq | MinusEq | LtLtEq | GtGtEq
-        | GtGtGtEq | AmpEq | CaretEq | BarEq | AmpAmpEq | BarBarEq | QuestionQuestionEq => {
-            ASSIGNMENT
-        }
+        | GtGtGtEq | AmpEq | CaretEq | BarEq | QuestionQuestionEq => ASSIGNMENT,
         PeriodPeriod | QuestionPeriodPeriod => CASCADE,
         Question => CONDITIONAL,
         QuestionQuestion => IF_NULL,
@@ -182,6 +180,7 @@ pub(super) fn is_binary_operator(kind: TokenKind) -> bool {
             | QuestionQuestion
             | Slash
             | Star
+            | Tilde
             | TildeSlash
     )
 }
