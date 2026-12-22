@@ -1011,20 +1011,19 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
     };
     if let Some(map) = package.as_object_mut() {
         for key in package_keys {
-            if map.remove(key).is_some() {
+            if map.shift_remove(key).is_some() {
                 writeln!(out, "removed `{key}` from package.json")?;
             }
         }
         if prepare
             && let Some(scripts) = map.get_mut("scripts").and_then(Json::as_object_mut)
-            && scripts.remove("prepare").is_some()
+            && scripts.shift_remove("prepare").is_some()
         {
             writeln!(out, "removed the husky `prepare` script from package.json")?;
         }
     }
-    let mut text = serde_json::to_string_pretty(&package)?;
-    text.push('\n');
-    crate::write::replace(&path, text)?;
+    let bytes = std::fs::read(&path)?;
+    crate::engine::rewrite(&path, &bytes, &serde_json::to_string_pretty(&package)?)?;
     Ok(())
 }
 

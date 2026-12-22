@@ -826,6 +826,21 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+fn fixable(files: &[PathBuf]) -> Vec<PathBuf> {
+    files
+        .par_iter()
+        .filter(|file| linter(file).is_some())
+        .filter(|file| {
+            engine::read_bytes(file)
+                .and_then(engine::decode)
+                .is_none_or(|text| {
+                    !crate::keep::leaves_alone(file, &text, crate::keep::Change::Content)
+                })
+        })
+        .cloned()
+        .collect()
+}
+
 fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
     files
         .par_iter()
@@ -854,7 +869,7 @@ fn write_fixes(
         let absolute = root.join(&path);
         let text = std::fs::read_to_string(&absolute)?;
         let now = XxHash3_128::oneshot(text.as_bytes());
-        if before.get(&absolute).is_some_and(|digest| *digest != now) {
+        if before.get(&absolute) != Some(&now) {
             continue;
         }
         let count = fixes.len();
@@ -920,15 +935,16 @@ pub(crate) fn lint(
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
+    let fixable = if fix { fixable(files) } else { Vec::new() };
     if fix {
-        outcome.files_fixed += run_fixers(root, files, options.online, &mut unfixed);
+        outcome.files_fixed += run_fixers(root, &fixable, options.online, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     );
     let mut failures = Vec::new();
-    let before = if fix { digests(files) } else { HashMap::new() };
+    let before = digests(&fixable);
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
         write_fixes(root, &mut found, &before, &mut outcome)?;

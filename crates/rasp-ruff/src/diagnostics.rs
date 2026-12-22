@@ -234,6 +234,7 @@ pub(crate) fn lint_path(
                         return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
                     }
                 };
+                let fix_mode = kept_mode(path, &contents, fix_mode);
                 if matches!(fix_mode, flags::FixMode::Apply | flags::FixMode::Diff) {
                     let TomlFixerResult {
                         diagnostics,
@@ -316,6 +317,8 @@ pub(crate) fn lint_path(
     let settings = script.as_ref().map_or(settings, |script| {
         &script.settings(&project.settings).linter
     });
+
+    let fix_mode = kept_mode(path, source_kind.source_code(), fix_mode);
 
     // Lint the file.
     let (result, transformed, fixed) =
@@ -414,6 +417,12 @@ pub(crate) fn lint_path(
         fixed: FixMap::from_iter([(fs::relativize_path(path), fixed)]),
         notebook_indexes,
     })
+}
+
+fn kept_mode(path: &Path, text: &str, mode: flags::FixMode) -> flags::FixMode {
+    let kept = !matches!(mode, flags::FixMode::Generate)
+        && rasp_write::is_kept(path, text, rasp_write::Change::Content);
+    if kept { flags::FixMode::Generate } else { mode }
 }
 
 /// Generate `Diagnostic`s from source code content derived from stdin.

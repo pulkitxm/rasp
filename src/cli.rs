@@ -887,6 +887,7 @@ fn setup(raw: Vec<OsString>, gone: Gone) -> Result<Setup> {
     let cwd = std::env::current_dir()?.canonicalize()?;
     let loaded = config::load(&cwd, None)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
+    crate::keep::start(&root);
     let mut canonical = crate::canonical::Canonical::default();
     let scope: Vec<PathBuf> = targets(&extras.rest, &cwd)
         .into_iter()
@@ -2662,7 +2663,12 @@ fn format_stdin(
             }
         }
     };
-    let formatted = formatted.unwrap_or_else(|| text.clone());
+    let formatted = formatted
+        .filter(|formatted| {
+            *formatted == text
+                || !crate::keep::leaves_alone(&absolute, &text, crate::keep::Change::Layout)
+        })
+        .unwrap_or_else(|| text.clone());
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
         for note in resolver.notes().into_iter().chain(tools::take_notes()) {

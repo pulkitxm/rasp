@@ -1895,6 +1895,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 if let Some(range) = export.fix {
                     plan.exports.push(fix::Removal {
                         path: node.path.clone(),
+                        digest: node.module.digest,
                         kind,
                         range,
                     });

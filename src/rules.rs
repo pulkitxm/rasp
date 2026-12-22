@@ -7,6 +7,7 @@ use regex::Regex;
 use crate::comments;
 use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
+use crate::keep::{self, Literals};
 use crate::lang::Lang;
 
 #[derive(Debug)]
@@ -338,6 +339,7 @@ enum Place {
 
 struct Places {
     lexed: comments::Lexed,
+    literals: Literals,
     yaml_blocks: Vec<std::ops::Range<usize>>,
     outside: Place,
 }
@@ -361,6 +363,7 @@ impl Places {
         };
         Self {
             lexed: comments::lex(ctx.text, ctx.lang),
+            literals: Literals::find(ctx.path, ctx.text),
             yaml_blocks: if ctx.lang == Lang::Yaml {
                 yaml_blocks(ctx.text)
             } else {
@@ -377,7 +380,7 @@ impl Places {
             .get(..after)
             .and_then(<[_]>::last)
             .is_some_and(|block| block.contains(&at));
-        if in_block || self.lexed.in_string(at) {
+        if in_block || self.lexed.in_string(at) || self.literals.holds(at) {
             Place::Value
         } else if self.lexed.comment_at(at).is_some() {
             Place::Comment
@@ -398,7 +401,7 @@ fn opens_yaml_block(line: &str) -> bool {
             .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-'))
 }
 
-fn yaml_blocks(text: &str) -> Vec<std::ops::Range<usize>> {
+pub(crate) fn yaml_blocks(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut blocks = Vec::new();
     let mut open: Option<(usize, usize)> = None;
     let mut offset = 0;
@@ -843,6 +846,7 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let bytes = ctx.text.as_bytes();
+    let literals = LazyCell::new(|| Literals::find(ctx.path, ctx.text));
     let mut start = 0;
     for end in memchr::memchr_iter(b'\n', bytes).chain([bytes.len()]) {
         let line = ctx.text.get(start..end).unwrap_or("");
@@ -850,13 +854,17 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             let content = line.trim_end_matches('\r');
             let kept = content.trim_end_matches([' ', '\t']);
             if kept.len() < content.len() {
+                let finding = Finding::new(
+                    start + kept.len(),
+                    start + content.len(),
+                    "trailing whitespace",
+                );
                 out.push(
-                    Finding::new(
-                        start + kept.len(),
-                        start + content.len(),
-                        "trailing whitespace",
-                    )
-                    .with_fix(""),
+                    if literals.keeps_blank(ctx.text, start + kept.len()) {
+                        finding.without_fix(keep::VALUE)
+                    } else {
+                        finding.with_fix("")
+                    },
                 );
             }
         }
@@ -897,41 +905,50 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if text.is_empty() {
         return;
     }
-    if !text.ends_with('\n') {
-        let finding = Finding::new(text.len(), text.len(), "missing final newline");
-        let is_value = chomping_of_last_yaml_block(ctx).is_some_and(|chomping| chomping != "-");
-        out.push(if is_value {
-            finding
-        } else {
-            finding.with_fix("\n")
-        });
-        return;
-    }
-    if has_extension(ctx, PATCHES) {
-        return;
-    }
-    let trimmed = text.trim_end_matches(['\n', '\r']);
-    let newline = if text.ends_with("\r\n") { "\r\n" } else { "\n" };
-    if text.len() - trimmed.len() > newline.len() && !trimmed.is_empty() {
+    let chomping = || chomping_of_last_yaml_block(ctx);
+    let (finding, replacement, is_value) = if text.ends_with('\n') {
+        let trimmed = text.trim_end_matches(['\n', '\r']);
+        let newline = if text.ends_with("\r\n") { "\r\n" } else { "\n" };
+        if has_extension(ctx, PATCHES)
+            || trimmed.is_empty()
+            || text.len() - trimmed.len() <= newline.len()
+        {
+            return;
+        }
         let finding = Finding::new(
             trimmed.len(),
             text.len(),
             "extra blank lines at end of file",
         );
-        out.push(if chomping_of_last_yaml_block(ctx) == Some("+") {
-            finding
-        } else {
-            finding.with_fix(newline)
-        });
-    }
+        (finding, newline, chomping() == Some("+"))
+    } else {
+        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let finding = Finding::new(text.len(), text.len(), "missing final newline");
+        (finding, newline, chomping().is_some_and(|chomping| chomping != "-"))
+    };
+    let is_value = is_value
+        || (ctx.lang != Lang::Yaml && Literals::find(ctx.path, text).keeps_end(text));
+    out.push(if is_value {
+        finding.without_fix(keep::VALUE)
+    } else {
+        finding.with_fix(replacement)
+    });
 }
 
 pub(crate) fn no_crlf(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if has_extension(ctx, PATCHES) {
         return;
     }
+    let kept = LazyCell::new(|| {
+        Literals::find(ctx.path, ctx.text).keeps_carriage_returns(ctx.path, ctx.text)
+    });
     for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\r\n") {
-        out.push(Finding::new(at, at + 2, "CRLF line ending").with_fix("\n"));
+        let finding = Finding::new(at, at + 2, "CRLF line ending");
+        out.push(if *kept {
+            finding.without_fix(keep::VALUE)
+        } else {
+            finding.with_fix("\n")
+        });
     }
 }
 

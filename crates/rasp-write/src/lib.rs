@@ -1,11 +1,29 @@
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::Path;
-use std::sync::{PoisonError, RwLock, RwLockWriteGuard};
+use std::sync::{OnceLock, PoisonError, RwLock, RwLockWriteGuard};
 
 use tempfile::{NamedTempFile, TempPath};
 
 static WRITING: RwLock<()> = RwLock::new(());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Layout,
+    Content,
+}
+
+pub type Keeps = fn(&Path, &str, Change) -> bool;
+
+static KEEPS: OnceLock<Keeps> = OnceLock::new();
+
+pub fn keep_with(keeps: Keeps) {
+    _ = KEEPS.set(keeps);
+}
+
+pub fn is_kept(path: &Path, text: &str, change: Change) -> bool {
+    KEEPS.get().is_some_and(|keeps| keeps(path, text, change))
+}
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
     WRITING.write().unwrap_or_else(PoisonError::into_inner)

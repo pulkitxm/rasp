@@ -777,6 +777,7 @@ pub(crate) struct Plan {
     pub(crate) findings: Vec<Finding>,
     pub(crate) additions: Vec<(String, Message)>,
     pub(crate) files: BTreeMap<PathBuf, Vec<usize>>,
+    pub(crate) digests: BTreeMap<PathBuf, u128>,
     pub(crate) skipped: Vec<String>,
 }
 
@@ -804,12 +805,14 @@ pub(crate) fn plan(
     let mut findings = Vec::new();
     let mut additions = Vec::new();
     let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
+    let mut digests = BTreeMap::new();
     let mut skipped = Vec::new();
     for (path, rel) in files {
         let Some(syntax) = syntax_of(path) else {
             continue;
         };
         let source = std::fs::read_to_string(path).with_context(|| format!("cannot read {rel}"))?;
+        _ = digests.insert(path.clone(), crate::cache::content(source.as_bytes()));
         let candidates = match collect(path, &source, &options.attributes, &options.ignore) {
             Ok(c) => c,
             Err(error) if syntax == Syntax::Jsx => {
@@ -906,6 +909,7 @@ pub(crate) fn plan(
         findings,
         additions,
         files: by_file,
+        digests,
         skipped,
     })
 }
@@ -940,19 +944,23 @@ fn existing_parent(taken: &HashMap<String, String>, key: &str, separator: &str) 
 pub(crate) fn rewrite(plan: &Plan) -> Result<usize> {
     let mut written = 0;
     for (path, indexes) in &plan.files {
-        let mut source = std::fs::read_to_string(path)?;
+        let read = std::fs::read_to_string(path)?;
+        if plan.digests.get(path) != Some(&crate::cache::content(read.as_bytes())) {
+            bail!(
+                "{} changed while rasp was running, so it was left alone; run rasp again",
+                path.display()
+            );
+        }
+        let mut source = read.clone();
         let mut edits: Vec<&Finding> = indexes
             .iter()
             .filter_map(|i| plan.findings.get(*i))
             .collect();
         edits.sort_by_key(|f| std::cmp::Reverse(f.start));
         for finding in edits {
-            if source.get(finding.start..finding.end).is_none() {
-                bail!("{} changed while extracting", path.display());
-            }
             source.replace_range(finding.start..finding.end, &finding.replacement);
         }
-        crate::write::replace(path, source)?;
+        crate::engine::overwrite(path, read, source)?;
         written += 1;
     }
     Ok(written)

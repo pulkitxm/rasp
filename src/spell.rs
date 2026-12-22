@@ -264,6 +264,8 @@ mod checker {
         }
     }
 
+    const GIT_CRYPT: &[u8] = b"\0GITCRYPT\0";
+
     struct Source {
         text: String,
         raw: Option<Vec<u8>>,
@@ -277,12 +279,18 @@ mod checker {
     fn decode(bytes: Vec<u8>, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
         use content_inspector::ContentType;
 
+        if bytes.starts_with(GIT_CRYPT) {
+            return None;
+        }
         match content_inspector::inspect(&bytes) {
             ContentType::UTF_8 | ContentType::UTF_8_BOM => Some(utf8(bytes)),
             ContentType::UTF_16LE => utf16(encoding_rs::UTF_16LE, &bytes),
             ContentType::UTF_16BE => utf16(encoding_rs::UTF_16BE, &bytes),
             ContentType::BINARY | ContentType::UTF_32LE | ContentType::UTF_32BE => {
-                (explicit || policy.binary).then(|| utf8(bytes))
+                (explicit || policy.binary).then(|| Source {
+                    lossless: false,
+                    ..utf8(bytes)
+                })
             }
         }
     }
@@ -319,24 +327,28 @@ mod checker {
         })
     }
 
-    fn find(text: &str, resolved: &Resolved<'_>) -> Vec<Finding> {
-        find_in(text, text.as_bytes(), resolved)
+    fn find(rel: &str, text: &str, resolved: &Resolved<'_>) -> Vec<Finding> {
+        find_in(rel, text, text.as_bytes(), resolved)
     }
 
-    fn find_in(text: &str, raw: &[u8], resolved: &Resolved<'_>) -> Vec<Finding> {
+    fn find_in(rel: &str, text: &str, raw: &[u8], resolved: &Resolved<'_>) -> Vec<Finding> {
         let policy = &resolved.policy;
         let ignored: Vec<std::ops::Range<usize>> = policy
             .ignore
             .iter()
             .flat_map(|pattern| pattern.find_iter(text).map(|found| found.range()))
             .collect();
-        typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
+        let spans = std::cell::LazyCell::new(|| crate::keep::Spans::find(text));
+        let mut found: Vec<Finding> = typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
             .filter(|typo| {
                 let first = typo.byte_offset;
                 let last = (first + typo.typo.len()).saturating_sub(1);
                 !ignored
                     .iter()
                     .any(|range| range.contains(&first) || range.contains(&last))
+            })
+            .filter(|typo| {
+                !spans.sealed(typo.byte_offset, typo.byte_offset + typo.typo.len())
             })
             .filter_map(|typo| {
                 let start = typo.byte_offset;
@@ -349,7 +361,9 @@ mod checker {
                     }
                 })
             })
-            .collect()
+            .collect();
+        crate::keep::guard(rel, text, &mut found.iter_mut().collect::<Vec<_>>());
+        found
     }
 
     fn describe<'t>(typo: &'t typos::Typo<'t>) -> Option<(String, Option<&'t str>)> {
@@ -378,7 +392,7 @@ mod checker {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             return Vec::new();
         };
-        find(name, resolved)
+        find("", name, resolved)
             .into_iter()
             .map(|finding| format!("file name {}", finding.message))
             .collect()
@@ -424,7 +438,7 @@ mod checker {
                         ));
                     return Vec::new();
                 }
-                let cached: Vec<Diagnostic> = results
+                let mut cached: Vec<Diagnostic> = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let source = bytes
                             .filter(|_| policy.check_files && !engine::is_encrypted(&rel))
@@ -432,16 +446,22 @@ mod checker {
                         Some(Computed::keep(diagnose(path, &rel, level, &resolved, source)))
                     })
                     .unwrap_or_default();
+                if cached.iter().any(|d| d.fixable)
+                    && let Some(keep) = crate::keep::beside(path)
+                {
+                    engine::keep_all(&mut cached, keep);
+                }
                 if !request.fix || !cached.iter().any(|d| d.fixable) {
                     return cached;
                 }
                 let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
                     return cached;
                 };
-                let edits: Vec<_> = find(&text, &resolved)
+                let found: Vec<_> = find(&rel, &text, &resolved)
                     .into_iter()
-                    .filter_map(|f| f.fix)
+                    .map(|finding| (RULE.to_owned(), level, finding))
                     .collect();
+                let edits = engine::fixes(&text, &found);
                 let count = edits.len();
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
@@ -524,7 +544,7 @@ mod checker {
         else {
             return diagnostics;
         };
-        let mut found = find_in(&text, raw.as_deref().unwrap_or(text.as_bytes()), resolved);
+        let mut found = find_in(rel, &text, raw.as_deref().unwrap_or(text.as_bytes()), resolved);
         if !lossless {
             for finding in &mut found {
                 finding.fix = None;
@@ -552,6 +572,7 @@ mod checker {
                 config: 0,
             };
             let found = find(
+                "a.rs",
                 &format!("let {word} = 1;\nfn calculate() {{}}\n"),
                 &resolved,
             );

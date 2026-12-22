@@ -1151,6 +1151,9 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
 }
 
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
+    if crate::keep::leaves_alone(path, text, crate::keep::Change::Layout) {
+        return FileOutcome::Clean;
+    }
     let (added, removed) = line_changes(text, formatted);
     if mode.write
         && let Err(error) = engine::overwrite(path, text, formatted)

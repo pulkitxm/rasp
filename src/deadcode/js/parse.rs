@@ -109,6 +109,7 @@ pub(crate) struct ReExport {
 
 #[derive(Debug, Default)]
 pub(crate) struct Module {
+    pub(crate) digest: u128,
     pub(crate) imports: Vec<Import>,
     pub(crate) globs: Vec<ImportGlob>,
     pub(crate) exports: Vec<Export>,
@@ -315,6 +316,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, &source, source_type(path)).parse();
     let mut module = Module {
+        digest: crate::cache::content(raw.as_bytes()),
         lines: line_starts(&source),
         ..Module::default()
     };

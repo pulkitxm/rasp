@@ -229,6 +229,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let files = in_scope(root, files);
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
+    let others = others(&packages, &files);
     for package in packages {
         let output = run(
             &["fix", "--apply"],
@@ -244,11 +245,31 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
             );
         }
     }
+    for (file, old) in others {
+        if std::fs::read(&file).is_ok_and(|now| now != old) {
+            crate::write::replace(&file, old)?;
+        }
+    }
     Ok(files
         .iter()
         .zip(before)
         .filter(|(file, old)| std::fs::read(file).ok() != *old)
         .count())
+}
+
+fn others(packages: &BTreeSet<PathBuf>, files: &[PathBuf]) -> Vec<(PathBuf, Vec<u8>)> {
+    let asked: BTreeSet<&PathBuf> = files.iter().collect();
+    let starts: Vec<PathBuf> = packages.iter().cloned().collect();
+    let found: BTreeSet<PathBuf> = crate::engine::walk(&starts, true)
+        .into_iter()
+        .filter(|entry| !entry.is_dir && entry.path.extension().is_some_and(|ext| ext == "dart"))
+        .map(|entry| entry.path)
+        .filter(|path| !asked.contains(path))
+        .collect();
+    found
+        .into_iter()
+        .filter_map(|path| std::fs::read(&path).ok().map(|bytes| (path, bytes)))
+        .collect()
 }
 
 fn fields(line: &str) -> Vec<String> {

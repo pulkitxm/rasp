@@ -428,6 +428,11 @@ pub trait RuntimeFileSystem {
 
 pub struct OsFileSystem;
 
+pub(crate) fn may_fix(path: &Path, source_text: &str, messages: &[Message]) -> bool {
+    messages.iter().any(|message| !message.fixes.is_empty())
+        && !rasp_write::is_kept(path, source_text, rasp_write::Change::Content)
+}
+
 impl RuntimeFileSystem for OsFileSystem {
     /// Read the file at `path` from disk into `allocator`, as a [`Source`].
     fn read_source<'a>(
@@ -998,7 +1003,9 @@ impl Runtime {
                             me.directives_store.insert(path.to_path_buf(), disable_directives);
                         }
 
-                        if me.linter.options().fix.is_some() {
+                        if me.linter.options().fix.is_some()
+                            && may_fix(path, dep.source_text, &messages)
+                        {
                             let fix_result = Fixer::new(
                                 dep.source_text,
                                 messages,

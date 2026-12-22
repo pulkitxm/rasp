@@ -751,6 +751,27 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     Ok(text)
 }
 
+const MARK: &str = "\u{feff}";
+
+pub(crate) fn text_of(bytes: &[u8]) -> Result<&str, std::str::Utf8Error> {
+    std::str::from_utf8(bytes).map(|text| text.strip_prefix(MARK).unwrap_or(text))
+}
+
+pub(crate) fn like(read: &str, updated: &str) -> String {
+    let mark = if read.starts_with(MARK) { MARK } else { "" };
+    let first = read.split_inclusive('\n').next().unwrap_or("");
+    let newline = if first.ends_with("\r\n") { "\r\n" } else { "\n" };
+    let unix = updated.replace("\r\n", "\n");
+    let body = unix.trim_end_matches('\n').replace('\n', newline);
+    let end = if read.ends_with('\n') { newline } else { "" };
+    format!("{mark}{body}{end}")
+}
+
+pub(crate) fn rewrite(path: &Path, read: &[u8], updated: &str) -> std::io::Result<()> {
+    let before = std::str::from_utf8(read).map_err(std::io::Error::other)?;
+    overwrite(path, read, like(before, updated))
+}
+
 pub(crate) fn overwrite(
     path: &Path,
     read: impl AsRef<[u8]>,
@@ -759,6 +780,14 @@ pub(crate) fn overwrite(
     if std::fs::read(path)? != read.as_ref() {
         return Err(std::io::Error::other(
             "the file changed while rasp was running, so it was left alone; run rasp again",
+        ));
+    }
+    let (read, updated) = (read.as_ref(), updated.as_ref());
+    if let (Ok(before), Ok(after)) = (std::str::from_utf8(read), std::str::from_utf8(updated))
+        && crate::keep::damaged(before, after)
+    {
+        return Err(std::io::Error::other(
+            "the fix would change encrypted or signed text in it, so it was left alone",
         ));
     }
     crate::write::replace(path, updated)
@@ -891,17 +920,42 @@ fn cached_check(
             ))
         })?
     };
-    if fix
-        && found.iter().any(|d| d.fixable)
-        && let Some(fixed) = file.fix(path, rel)
-    {
-        return Some(fixed);
+    let mut found = found;
+    if found.iter().any(|d| d.fixable) {
+        if let Some(keep) = crate::keep::beside(path) {
+            keep_all(&mut found, keep);
+        } else if fix && let Some(fixed) = file.fix(path, rel) {
+            return Some(fixed);
+        }
     }
     Some(FileResult {
         diagnostics: found,
         fixes: 0,
         unsaved: None,
     })
+}
+
+pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) {
+    for diagnostic in diagnostics.iter_mut().filter(|d| d.fixable) {
+        diagnostic.fixable = false;
+        diagnostic.message = format!("{} ({})", diagnostic.message, keep.note());
+    }
+}
+
+pub(crate) fn fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
+    if found.iter().all(|(_, _, finding)| finding.fix.is_none()) {
+        return Vec::new();
+    }
+    let index = LineIndex::new(text);
+    let suppressed = suppressions(text, &index);
+    found
+        .iter()
+        .filter(|(rule, _, finding)| {
+            let (line, _) = index.position(text, finding.start);
+            !is_suppressed(&suppressed, line, rule)
+        })
+        .filter_map(|(_, _, finding)| finding.fix.clone())
+        .collect()
 }
 
 impl FilePlan<'_> {
@@ -931,7 +985,7 @@ impl FilePlan<'_> {
     fn fix(&self, path: &Path, rel: &str) -> Option<FileResult> {
         let text = decode(read_bytes(path)?)?;
         let found = self.analyze(rel, &text, Lang::detect(rel));
-        let edits: Vec<Fix> = found.iter().filter_map(|(_, _, f)| f.fix.clone()).collect();
+        let edits = fixes(&text, &found);
         let fixes = edits.len();
         let mut unsaved = None;
         if fixes > 0
@@ -1069,6 +1123,8 @@ impl FilePlan<'_> {
                 out.push((format!("custom/{}", custom.id), level, finding));
             }
         }
+        let mut findings: Vec<&mut Finding> = out.iter_mut().map(|(_, _, f)| f).collect();
+        crate::keep::guard(rel, text, &mut findings);
         out
     }
 }
@@ -1078,13 +1134,9 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
         return None;
     }
     let text = std::fs::read_to_string(path).ok()?;
-    let edits: Vec<Fix> = plan
-        .for_file(rel)
-        .analyze(rel, &text, Lang::detect(rel))
-        .into_iter()
-        .filter_map(|(_, _, finding)| finding.fix)
-        .collect();
-    if edits.is_empty() {
+    let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
+    let edits = fixes(&text, &found);
+    if edits.is_empty() || crate::keep::beside(path).is_some() {
         return None;
     }
     let updated = apply_fixes(&text, edits)?;

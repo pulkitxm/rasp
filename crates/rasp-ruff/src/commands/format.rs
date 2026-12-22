@@ -306,6 +306,15 @@ pub(crate) fn format_path(
 
     // Format the source.
     let format_result = match format_source(&unformatted, Some(path), settings, range)? {
+        FormattedSource::Formatted(_)
+            if rasp_write::is_kept(
+                path,
+                unformatted.source_code(),
+                rasp_write::Change::Layout,
+            ) =>
+        {
+            FormatResult::Unchanged
+        }
         FormattedSource::Formatted(formatted) => match mode {
             FormatMode::Write => {
                 let mut text = Vec::new();

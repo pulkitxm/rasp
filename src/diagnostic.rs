@@ -66,6 +66,14 @@ impl Finding {
         });
         self
     }
+
+    pub(crate) fn without_fix(mut self, reason: &str) -> Self {
+        self.fix = None;
+        self.message.push_str(" (");
+        self.message.push_str(reason);
+        self.message.push(')');
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

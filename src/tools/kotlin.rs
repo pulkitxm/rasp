@@ -449,8 +449,12 @@ pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Result<usize> {
         .collect();
     let mut fixed = 0;
     for ((file, text), again) in written.iter().zip(format_all(&written)?) {
-        if again.is_ok() {
-            crate::write::replace(file, text)?;
+        let read = sources.iter().find(|(source, _)| source == file);
+        if again.is_ok()
+            && let Some((_, read)) = read
+        {
+            crate::engine::overwrite(file, read, text)
+                .map_err(|error| crate::engine::Unsaved::new(file, error))?;
             fixed += 1;
         }
     }

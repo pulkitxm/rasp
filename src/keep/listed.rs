@@ -1,0 +1,175 @@
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
+use regex::Regex;
+
+use super::Keep;
+
+const LARGEST_LIST: u64 = 16 << 20;
+const DEPTH_WITHOUT_GIT: usize = 4;
+const SIGNATURES: &[&str] = &[
+    "asc",
+    "sig",
+    "sign",
+    "minisig",
+    "p7s",
+    "sigstore",
+    "sigstore.json",
+    "gpg",
+];
+const DIGESTS: &[&str] = &[
+    "md5",
+    "sha1",
+    "sha256",
+    "sha512",
+    "md5sum",
+    "sha1sum",
+    "sha256sum",
+    "sha512sum",
+    "b3",
+    "blake3",
+];
+
+type Listed = Arc<Folder>;
+
+#[derive(Debug, Default)]
+struct Folder {
+    names: HashSet<String>,
+    lists: Vec<HashSet<String>>,
+    top: bool,
+}
+
+static FOLDERS: LazyLock<Mutex<HashMap<PathBuf, Listed>>> = LazyLock::new(Mutex::default);
+
+static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:.*(?:md5|sha\d*|sha|b2|b3)sums?(?:\d+)?(?:\.txt|\.asc)?|.*checksums?(?:\.txt|\.json|\.sha256|\.md5)?|(?:tag)?manifest-(?:md5|sha\d+)\.txt|manifest\.(?:md5|sha\d+))$",
+    )
+    .ok()
+});
+
+static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{64}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=)(?:$|[^0-9A-Za-z])").ok()
+});
+
+pub(super) fn is_list(name: &str) -> bool {
+    LIST_NAME.as_ref().is_some_and(|re| re.is_match(name)) && !has_code_extension(name)
+}
+
+fn has_code_extension(name: &str) -> bool {
+    let lang = crate::lang::Lang::detect(name);
+    lang.is_code()
+}
+
+fn may_list_files(name: &str) -> bool {
+    is_list(name)
+        || matches!(
+            name,
+            "PKGBUILD" | "APKBUILD" | "Manifest" | "atlas.sum" | ".cargo-checksum.json" | "RECORD"
+        )
+        || Path::new(name).extension().is_some_and(|ext| {
+            DIGESTS
+                .iter()
+                .chain(&["hash", "sum"])
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+}
+
+pub(super) fn is_checksum_list(text: &str) -> bool {
+    let Some(digest) = DIGEST.as_ref() else {
+        return false;
+    };
+    let mut lines = text
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .take(50)
+        .peekable();
+    lines.peek().is_some()
+        && lines.all(|line| {
+            let line = line.trim_end();
+            digest.is_match(line) && line.split_whitespace().count() <= 4
+        })
+}
+
+fn list(path: &Path) -> Option<HashSet<String>> {
+    if std::fs::metadata(path).ok()?.len() > LARGEST_LIST {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    if !DIGEST.as_ref()?.is_match(&text) {
+        return None;
+    }
+    let mut names = HashSet::new();
+    let breaks = |c: char| {
+        c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | ',' | '=' | '*' | ':')
+    };
+    for word in text.split(breaks) {
+        let word = word.trim_start_matches("./");
+        if !word.is_empty() {
+            _ = names.insert(word.to_owned());
+        }
+    }
+    Some(names)
+}
+
+fn folder(dir: &Path) -> Listed {
+    let known = FOLDERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(dir)
+        .cloned();
+    known.unwrap_or_else(|| {
+        let mut found = Folder::default();
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if may_list_files(&name) {
+                found.lists.extend(list(&entry.path()));
+            }
+            found.top |= name == ".git";
+            _ = found.names.insert(name);
+        }
+        let found = Arc::new(found);
+        _ = FOLDERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(dir.to_path_buf(), Arc::clone(&found));
+        found
+    })
+}
+
+pub(crate) fn beside(path: &Path) -> Option<Keep> {
+    let path = std::path::absolute(path).ok()?;
+    let name = path.file_name()?.to_str()?;
+    let own = folder(path.parent()?);
+    let has = |ext: &&str| own.names.contains(&format!("{name}.{ext}"));
+    if SIGNATURES.iter().any(|ext| has(ext)) {
+        return Some(Keep::Signed);
+    }
+    if DIGESTS.iter().any(|ext| has(ext)) {
+        return Some(Keep::Listed);
+    }
+    let inside = path.ancestors().skip(1).any(|dir| dir.join(".git").exists());
+    let depth = if inside { usize::MAX } else { DEPTH_WITHOUT_GIT };
+    for dir in path.ancestors().skip(1).take(depth) {
+        let folder = folder(dir);
+        if !folder.lists.is_empty() {
+            let rel = crate::engine::relative(dir, &path);
+            if folder.lists.iter().any(|list| list.contains(&rel)) {
+                return Some(Keep::Listed);
+            }
+        }
+        if folder.top {
+            break;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+pub(super) fn patterns_compile() -> bool {
+    LIST_NAME.is_some() && DIGEST.is_some()
+}

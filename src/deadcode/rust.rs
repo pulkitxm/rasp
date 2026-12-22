@@ -297,7 +297,8 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
     let mut removed = 0;
     for (file, list) in by_file {
         let path = cwd.join(file);
-        let text = crate::engine::read_text(&path)?;
+        let bytes = std::fs::read(&path)?;
+        let text = crate::engine::text_of(&bytes)?;
         let mut doc: toml_edit::DocumentMut = text.parse()?;
         for finding in list {
             let section = finding
@@ -316,7 +317,7 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
                 removed += 1;
             }
         }
-        crate::write::replace(&path, doc.to_string())?;
+        crate::engine::rewrite(&path, &bytes, &doc.to_string())?;
     }
     Ok(removed)
 }

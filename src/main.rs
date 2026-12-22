@@ -34,6 +34,7 @@ mod github;
 mod hooks;
 mod i18n;
 mod jvm_package;
+mod keep;
 mod lang;
 mod loc;
 mod migrate;
@@ -88,6 +89,7 @@ fn main() -> ExitCode {
     }
     match cli::run() {
         Ok(code) => {
+            say_what_was_left();
             footer::finish();
             code
         }
@@ -96,6 +98,19 @@ fn main() -> ExitCode {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));
             ExitCode::from(2)
+        }
+    }
+}
+
+fn say_what_was_left() {
+    let notes = keep::take_notes();
+    let quiet = || {
+        std::env::args_os().any(|arg| ["-q", "--quiet", "-s", "--silent"].iter().any(|q| arg == *q))
+    };
+    if !notes.is_empty() && !quiet() {
+        let mut err = std::io::stderr().lock();
+        for note in notes {
+            drop(writeln!(err, "note: {note}"));
         }
     }
 }
