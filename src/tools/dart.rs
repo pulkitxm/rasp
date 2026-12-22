@@ -9,6 +9,7 @@ use rasp_dart::config::ConfigCache;
 use rasp_dart::{Error, Options};
 
 use super::Found;
+use super::lint_cache::Linted;
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
@@ -65,8 +66,9 @@ fn position(text: &str, offset: usize) -> (usize, usize) {
     (line, column)
 }
 
+static CONFIG: LazyLock<ConfigCache> = LazyLock::new(ConfigCache::default);
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    static CONFIG: LazyLock<ConfigCache> = LazyLock::new(ConfigCache::default);
     let settings = CONFIG.settings(path).map_err(anyhow::Error::msg)?;
     let limit = crate::child::Limits::per_file(1).time();
     let options = Options {
@@ -83,16 +85,15 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     })
 }
 
+fn package(file: &Path) -> Option<PathBuf> {
+    file.ancestors()
+        .skip(1)
+        .find(|dir| dir.join("pubspec.yaml").is_file())
+        .map(Path::to_path_buf)
+}
+
 fn packages(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| {
-            file.ancestors()
-                .skip(1)
-                .find(|dir| dir.join("pubspec.yaml").is_file())
-                .map(Path::to_path_buf)
-        })
-        .collect()
+    files.iter().filter_map(|file| package(file)).collect()
 }
 
 pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
@@ -176,9 +177,76 @@ fn finding(root: &Path, package: &Path, line: &str) -> Option<Found> {
     })
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
+fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
+    let settings = CONFIG.settings(file)?;
+    if settings.is_excluded(file) {
         return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+    let enabled = settings.rules.enabled();
+    let findings = match rasp_dart::lint::lint(&text, file, &settings, &enabled) {
+        Ok(findings) => findings,
+        Err(Error::Syntax { offset, message }) => {
+            let (line, column) = position(&text, offset);
+            return Ok(vec![Found {
+                rule: "dart/syntax_error".to_owned(),
+                severity: Severity::Error,
+                path: rel.to_owned(),
+                line,
+                column,
+                end_line: line,
+                end_column: column,
+                message,
+                fixes: Vec::new(),
+            }]);
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    Ok(findings
+        .into_iter()
+        .map(|finding| Found {
+            severity: match settings.rules.severity(finding.rule) {
+                rasp_dart::lint::Severity::Info => Severity::Warn,
+                _ => Severity::Error,
+            },
+            rule: format!("dart/{}", finding.rule),
+            path: rel.to_owned(),
+            line: finding.line,
+            column: finding.column,
+            end_line: finding.end_line,
+            end_column: finding.end_column,
+            message: finding.message,
+            fixes: Vec::new(),
+        })
+        .collect())
+}
+
+fn lint_syntax(root: &Path, files: &[PathBuf]) -> Linted {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let files: Vec<&PathBuf> = files
+        .iter()
+        .filter(|file| package(file).is_some())
+        .collect();
+    let results = super::run_bounded(files.clone(), cores, |file| {
+        syntax_findings(file, &crate::engine::relative(root, file))
+    });
+    let mut linted = Linted::from(Vec::new());
+    for (file, result) in files.into_iter().zip(results) {
+        match result.unwrap_or_else(|_| Err("the Dart rules stopped early".to_owned())) {
+            Ok(found) => linted.found.extend(found),
+            Err(reason) => linted.failed.push(super::FileFailure {
+                tool: "rasp",
+                path: crate::engine::relative(root, file),
+                reason,
+            }),
+        }
+    }
+    linted
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    if !available() {
+        return Ok(lint_syntax(root, files));
     }
     let wanted: BTreeSet<String> = files
         .iter()
@@ -200,5 +268,5 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
                 .filter(|item| wanted.contains(&item.path)),
         );
     }
-    Ok(found)
+    Ok(found.into())
 }

@@ -114,7 +114,7 @@ impl Linter<'_> {
         let Some(&first) = ast.list(unit.declarations).first() else {
             for comment in ast.comments_before(unit.eof) {
                 let text = ast.comment_text(comment);
-                if text.starts_with("///") || text.starts_with("/**") {
+                if text.starts_with("///") || comments::is_block(text) {
                     self.report(RULE, comment.offset, comment.end, MESSAGE);
                 }
             }
@@ -293,6 +293,19 @@ impl Linter<'_> {
             Node::DeclaredIdentifier(identifier) => {
                 self.lower_camel_case(VARIABLE, Some(identifier.name), false);
                 self.local_name(Some(identifier.name));
+            }
+            Node::DeclaredVariablePattern(pattern) => {
+                let is_implicit = ast.parent(node).is_some_and(|parent| {
+                    matches!(ast.node(parent), Node::PatternField(field)
+                        if field.name.is_some_and(|name| {
+                            matches!(ast.node(name), Node::PatternFieldName(name) if name.name.is_none())
+                        }))
+                });
+                if !is_implicit {
+                    self.lower_camel_case(CONSTANT, Some(pattern.name), false);
+                    self.lower_camel_case(VARIABLE, Some(pattern.name), false);
+                    self.local_name(Some(pattern.name));
+                }
             }
             Node::FormalParameterList(list) => self.parameter_names(node, list.parameters),
             Node::FunctionDeclaration(function) => {

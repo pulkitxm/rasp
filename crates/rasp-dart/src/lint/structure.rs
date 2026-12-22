@@ -53,7 +53,9 @@ impl Linter<'_> {
                         "Unnecessary '.new' constructor name.",
                     );
                 }
-                self.empty_constructor(constructor.body);
+                if constructor.factory_keyword.is_none() {
+                    self.empty_constructor(constructor.body);
+                }
             }
             Node::PrimaryConstructorBody(constructor) => self.empty_constructor(constructor.body),
             Node::FunctionDeclaration(function) => {
@@ -193,26 +195,25 @@ impl Linter<'_> {
 
     fn parameter(&mut self, parameter: NodeId) {
         let ast = self.ast;
-        let (name, suffix, default, is_nullable) = match ast.node(parameter) {
+        let (name, suffix, default, ty) = match ast.node(parameter) {
             Node::RegularFormalParameter(node) => (
                 node.name,
                 node.function_typed_suffix,
                 node.default_clause,
-                self.is_nullable(node.ty),
+                node.ty,
             ),
             Node::FieldFormalParameter(node) => (
                 Some(node.name),
                 node.function_typed_suffix,
                 node.default_clause,
-                node.ty.map_or_else(
-                    || self.is_nullable_field(parameter, ast.lexeme(node.name)),
-                    |ty| self.is_nullable(Some(ty)),
-                ),
+                node.ty,
             ),
+            Node::SuperFormalParameter(node) => {
+                (Some(node.name), node.function_typed_suffix, None, None)
+            }
             _ => return,
         };
         if suffix.is_some()
-            && matches!(ast.node(parameter), Node::RegularFormalParameter(_))
             && let Some(name) = name
         {
             self.report_node(
@@ -224,6 +225,12 @@ impl Linter<'_> {
                 ),
             );
         }
+        let is_nullable = match (ast.node(parameter), ty, name) {
+            (Node::FieldFormalParameter(_), None, Some(name)) => {
+                self.is_nullable_field(parameter, ast.lexeme(name))
+            }
+            _ => self.is_nullable(ty),
+        };
         let is_nullable = match suffix.map(|suffix| ast.node(suffix)) {
             Some(Node::FunctionTypedFormalParameterSuffix(suffix)) => suffix.question.is_some(),
             _ => is_nullable,

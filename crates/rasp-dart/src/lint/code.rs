@@ -104,22 +104,17 @@ impl Linter<'_> {
         let ast = self.ast;
         match ast.node(node) {
             Node::SimpleIdentifier(_) => Some(ast.text(node).to_owned()),
-            Node::ThisExpression(_) => Some("this".to_owned()),
             Node::ParenthesizedExpression(node) => self.path(node.expression),
             Node::PrefixedIdentifier(node) => Some(format!(
                 "{}.{}",
                 self.path(node.prefix)?,
                 self.path(node.identifier)?
             )),
-            Node::PropertyAccess(node) => {
-                let target = self.path(node.target?)?;
-                let name = self.path(node.property_name)?;
-                Some(if target == "this" {
-                    name
-                } else {
-                    format!("{target}.{name}")
-                })
-            }
+            Node::PropertyAccess(node) => Some(format!(
+                "{}.{}",
+                self.path(node.target?)?,
+                self.path(node.property_name)?
+            )),
             _ => None,
         }
     }
@@ -473,7 +468,12 @@ impl Linter<'_> {
         let is_nested = ast.parent(node).is_some_and(|parent| {
             let parent = ast.node(parent);
             parent.is_expression()
-                || matches!(parent, Node::ArgumentList(_) | Node::NamedArgument(_))
+                || matches!(
+                    parent,
+                    Node::ArgumentList(_)
+                        | Node::ExpressionFunctionBody(_)
+                        | Node::NamedArgument(_)
+                )
         });
         if is_nested {
             return;

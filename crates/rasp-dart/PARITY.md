@@ -63,8 +63,70 @@ The formatter adds 0.95 MB to a stripped release binary that already contains th
 
 ## Lints
 
-In progress, not used by `rasp lint` yet. The target is the part of the recommended set (`package:flutter_lints`, which includes `package:lints`) that can be decided from the syntax of one file.
+`rasp lint` runs `dart analyze` when a Dart SDK is installed, because most of its findings need types. Without an SDK it used to check nothing. Now it runs the rules below, which need only the syntax of one file, and prints a warning that the other rules did not run.
+
+The files are the same 32,872 files, with all rules of `package:flutter_lints` 6.0.0 and `package:lints` 6.1.0 turned on. A finding is the same when the rule, the line and the column are the same.
+
+|                                                       |        |
+| ----------------------------------------------------- | ------ |
+| Files compared                                        | 32,855 |
+| Findings of `dart analyze` for these rules            | 15,562 |
+| Missing in rasp                                       | 0      |
+| Extra in rasp                                         | 0      |
+| Files not compared (syntax errors or invalid options) | 17     |
+
+The rules are also compared on the dart_style test inputs that have no syntax error, and on small examples of every rule in `tests/fixtures/dart_lint`. Both run in `tests/dart_parity.rs`.
+
+| Rule                                            | Findings |
+| ----------------------------------------------- | -------- |
+| `constant_identifier_names`                     | 10374    |
+| `non_constant_identifier_names`                 | 2053     |
+| `use_function_type_syntax_for_parameters`       | 509      |
+| `no_leading_underscores_for_local_identifiers`  | 407      |
+| `unnecessary_new`                               | 377      |
+| `use_string_in_part_of_directives`              | 355      |
+| `unnecessary_library_name`                      | 289      |
+| `unintended_html_in_doc_comment`                | 212      |
+| `curly_braces_in_flow_control_structures`       | 114      |
+| `prefer_typing_uninitialized_variables`         | 109      |
+| `library_prefixes`                              | 99       |
+| `camel_case_types`                              | 78       |
+| `prefer_generic_function_type_aliases`          | 63       |
+| `unnecessary_const`                             | 56       |
+| `unnecessary_brace_in_string_interps`           | 48       |
+| `prefer_if_null_operators`                      | 47       |
+| `dangling_library_doc_comments`                 | 46       |
+| `file_names`                                    | 36       |
+| `avoid_init_to_null`                            | 35       |
+| `avoid_single_cascade_in_expression_statements` | 32       |
+| `unnecessary_string_escapes`                    | 32       |
+| `prefer_conditional_assignment`                 | 25       |
+| `avoid_shadowing_type_parameters`               | 24       |
+| `slash_for_doc_comments`                        | 19       |
+| `avoid_return_types_on_setters`                 | 18       |
+| `unnecessary_null_in_if_null_operators`         | 16       |
+| `no_leading_underscores_for_library_prefixes`   | 13       |
+| `empty_constructor_bodies`                      | 11       |
+| `provide_deprecation_message`                   | 11       |
+| `unnecessary_constructor_name`                  | 9        |
+| `camel_case_extensions`                         | 8        |
+| `prefer_adjacent_string_concatenation`          | 7        |
+| `empty_statements`                              | 6        |
+| `control_flow_in_finally`                       | 5        |
+| `empty_catches`                                 | 5        |
+| `unnecessary_late`                              | 5        |
+| `avoid_relative_lib_imports`                    | 3        |
+| `prefer_is_not_operator`                        | 3        |
+| `use_rethrow_when_possible`                     | 2        |
+| `avoid_empty_else`                              | 1        |
+
+### Decisions
+
+- `linter: rules:`, `analyzer: errors:`, `analyzer: exclude:`, `include:`, `// ignore:` and `// ignore_for_file:` work as in `dart analyze`.
+- An `include:` of `package:lints` or `package:flutter_lints` works before `pub get`: rasp knows those lists. The included files of other packages need `pub get`.
+- A file with a syntax error gives one `dart/syntax_error` finding. `dart analyze` often gives several.
+- A default value of a wrong type, such as `Unknown x = null` where the type `Unknown` does not exist, gives no `avoid_init_to_null` finding.
 
 ## Next
 
-- Finish the lint rules and use them in `rasp lint` when no Dart SDK is installed.
+- The other rules of the recommended set that can be decided from the syntax of one file, most used first.

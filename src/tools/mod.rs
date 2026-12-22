@@ -528,7 +528,7 @@ fn run_linter(
         Linter::Govet => golang::lint(root, files, options.online),
         Linter::Swiftlint => swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
-        Linter::Dart => dart::lint(root, files),
+        Linter::Dart => return dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
@@ -550,36 +550,44 @@ type Fixer = fn(&Path, &[PathBuf]) -> Result<usize>;
 struct Requirement {
     name: &'static str,
     install: &'static str,
+    without: &'static str,
     available: fn() -> bool,
 }
+
+const NOT_LINTED: &str = "were not linted";
 
 const JAVA: Requirement = Requirement {
     name: "Java",
     install: "install a JDK or set JAVA_HOME or RASP_JAVA",
+    without: NOT_LINTED,
     available: kotlin::available,
 };
 
 const DART: Requirement = Requirement {
     name: "the Dart SDK",
     install: "install it or set RASP_DART",
+    without: "were only checked with the syntax rules built into rasp",
     available: dart::available,
 };
 
 const RUBOCOP: Requirement = Requirement {
     name: "RuboCop",
     install: "run `gem install rubocop`",
+    without: NOT_LINTED,
     available: ruby::available,
 };
 
 const GO: Requirement = Requirement {
     name: "Go",
     install: "install Go or set RASP_GO",
+    without: NOT_LINTED,
     available: golang::available,
 };
 
 const CARGO: Requirement = Requirement {
     name: "cargo",
     install: "install Rust with rustup or set RASP_CARGO",
+    without: NOT_LINTED,
     available: rust::available,
 };
 
@@ -596,7 +604,7 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
 }
 
 fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
-    let mut skipped: BTreeMap<&'static str, (&'static str, BTreeSet<&'static str>)> =
+    let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
         BTreeMap::new();
     for engine in files.iter().filter_map(|file| linter(file)) {
         if let Some((needed, language)) = requirement(engine)
@@ -604,18 +612,20 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         {
             skipped
                 .entry(needed.name)
-                .or_insert_with(|| (needed.install, BTreeSet::new()))
+                .or_insert_with(|| (needed, BTreeSet::new()))
                 .1
                 .extend([language]);
         }
     }
     skipped
         .into_iter()
-        .map(|(name, (install, languages))| {
+        .map(|(name, (needed, languages))| {
             let languages: Vec<&str> = languages.into_iter().collect();
             format!(
-                "{name} is not installed, so {} files were not linted; {install}",
-                languages.join(" and ")
+                "{name} is not installed, so {} files {}; {}",
+                languages.join(" and "),
+                needed.without,
+                needed.install
             )
         })
         .collect()

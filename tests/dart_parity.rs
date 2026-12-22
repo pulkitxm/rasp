@@ -50,9 +50,10 @@ fn project() -> (tempfile::TempDir, PathBuf) {
 
 fn rasp(root: &Path, dart: Option<&Path>, args: &[&str]) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
-    if let Some(dart) = dart {
-        _ = command.env("RASP_DART", dart);
-    }
+    _ = match dart {
+        Some(dart) => command.env("RASP_DART", dart),
+        None => command.env_remove("RASP_DART").env("PATH", root),
+    };
     command
         .args(args)
         .current_dir(root)
@@ -300,13 +301,7 @@ fn fmt_matches_dart_format_in_the_newest_style() {
 #[test]
 fn fmt_needs_no_dart_sdk() {
     let (_dir, root) = project();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--check", "."])
-        .current_dir(&root)
-        .env("RASP_DART", root.join("missing"))
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap();
+    let output = rasp(&root, None, &["fmt", "--check", "."]);
     assert_eq!(output.status.code(), Some(1));
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
@@ -373,8 +368,8 @@ fn analyze_findings(dart: &Path, root: &Path) -> BTreeSet<Key> {
         .collect()
 }
 
-fn rasp_findings(root: &Path, dart: &Path) -> BTreeSet<Key> {
-    let output = rasp(root, Some(dart), &["lint", "--output-format", "json", "."]);
+fn rasp_findings(root: &Path, dart: Option<&Path>) -> BTreeSet<Key> {
+    let output = rasp(root, dart, &["lint", "--output-format", "json", "."]);
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -412,7 +407,7 @@ fn lint_matches_dart_analyze() {
         want.iter().any(|k| k.3 == "dart/invalid_assignment"),
         "errors are reported: {want:?}"
     );
-    assert_eq!(rasp_findings(&root, &dart), want);
+    assert_eq!(rasp_findings(&root, Some(&dart)), want);
 }
 
 #[test]
@@ -440,4 +435,117 @@ fn lint_fix_matches_dart_fix() {
         );
     }
     assert!(changed > 0, "dart fix changed something");
+}
+
+const UNRESOLVED_TYPE: &str = "SoundLoadOptions soundLoadOptions = null";
+
+fn write_rules(root: &Path) {
+    use std::fmt::Write as _;
+    let mut options = String::from("linter:\n  rules:\n");
+    for rule in rasp_dart::lint::RULES {
+        writeln!(options, "    - {rule}").unwrap();
+    }
+    std::fs::write(root.join("analysis_options.yaml"), options).unwrap();
+    std::fs::write(
+        root.join("pubspec.yaml"),
+        "name: demo\nenvironment:\n  sdk: ^3.13.0\n",
+    )
+    .unwrap();
+}
+
+fn assert_same_findings(dart: &Path, root: &Path) -> usize {
+    let is_known = |key: &Key| {
+        key.3
+            .strip_prefix("dart/")
+            .is_some_and(|rule| rasp_dart::lint::RULES.contains(&rule))
+    };
+    let all = analyze_findings(dart, root);
+    let found = rasp_findings(root, None);
+    let broken: BTreeSet<&String> = found
+        .iter()
+        .filter(|key| key.3 == "dart/syntax_error")
+        .map(|key| &key.0)
+        .collect();
+    let comparable = |keys: &BTreeSet<Key>| -> BTreeSet<Key> {
+        keys.iter()
+            .filter(|key| is_known(key) && !broken.contains(&key.0))
+            .cloned()
+            .collect()
+    };
+    let (want, got) = (comparable(&all), comparable(&found));
+    let missing: Vec<_> = want.difference(&got).collect();
+    let extra: Vec<_> = got.difference(&want).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing: {missing:#?}\nextra: {extra:#?}"
+    );
+    want.len()
+}
+
+#[test]
+fn syntax_rules_match_dart_analyze() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dart_lint");
+    let mut files = Vec::new();
+    collect(&fixture.join("lib"), &mut files);
+    for file in files {
+        let copy = root.join(file.strip_prefix(&fixture).unwrap());
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        _ = std::fs::copy(file, copy).unwrap();
+    }
+    write_rules(&root);
+    let count = assert_same_findings(&dart, &root);
+    assert!(count > 200, "{count} findings");
+    let found = rasp_findings(&root, None);
+    for rule in rasp_dart::lint::RULES {
+        assert!(
+            found.iter().any(|key| key.3 == format!("dart/{rule}")),
+            "{rule} has no example"
+        );
+    }
+}
+
+#[test]
+fn syntax_rules_match_dart_analyze_on_the_formatter_cases() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("lib")).unwrap();
+    for (index, source) in sources().iter().enumerate() {
+        if !source.contains(UNRESOLVED_TYPE) {
+            std::fs::write(root.join(format!("lib/case_{index}.dart")), source).unwrap();
+        }
+    }
+    write_rules(&root);
+    let count = assert_same_findings(&dart, &root);
+    assert!(count > 1000, "{count} findings");
+}
+
+#[test]
+fn lint_uses_the_syntax_rules_without_a_dart_sdk() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dart_lint");
+    let output = rasp(
+        &fixture,
+        None,
+        &["lint", "--no-cache", "lib/src/statements.dart"],
+    );
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(
+        text.contains(
+            "warning: the Dart SDK is not installed, so Dart files were only checked with the \
+             syntax rules built into rasp; install it or set RASP_DART"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("dart/curly_braces_in_flow_control_structures"),
+        "{text}"
+    );
 }

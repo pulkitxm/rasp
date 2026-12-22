@@ -7,6 +7,10 @@ pub(super) struct Doc {
     pub(super) is_block: bool,
 }
 
+pub(super) fn is_block(text: &str) -> bool {
+    text.starts_with("/**") && text != "/**/"
+}
+
 pub(super) fn find(ast: &Ast, token: TokenId) -> Option<Doc> {
     let all = ast.comments_before(token);
     let mut start = None;
@@ -18,7 +22,7 @@ pub(super) fn find(ast: &Ast, token: TokenId) -> Option<Doc> {
                 start = Some(index);
                 in_lines = true;
             }
-        } else if text.starts_with("/**") {
+        } else if is_block(text) {
             start = Some(index);
             in_lines = false;
         }
