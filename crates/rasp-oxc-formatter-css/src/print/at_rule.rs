@@ -461,7 +461,9 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
                     if i > 0 {
                         let comma = layers.comma_spans.get(i - 1).map(|sp| sp.start);
                         value::write_group_comma(comma, f);
-                        write!(f, space());
+                        if comma.is_none_or(|start| start + 1 != layer.span().start) {
+                            write!(f, space());
+                        }
                     }
                     let span = to_span(layer.span());
                     value::flush_value_comments(span.start, f);
