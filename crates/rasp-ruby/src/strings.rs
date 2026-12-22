@@ -3,14 +3,16 @@ pub(crate) struct Mode {
     pub(crate) interpolate: bool,
     pub(crate) regexp: bool,
     pub(crate) squiggly: bool,
+    pub(crate) words: bool,
     pub(crate) open: u8,
     pub(crate) close: u8,
+    pub(crate) version: u16,
 }
 
 pub(crate) const HEREDOC_DELIMITER: u8 = 0;
 
 impl Mode {
-    pub(crate) fn from_opening(opening: &str) -> Self {
+    pub(crate) fn from_opening(opening: &str, version: u16) -> Self {
         let bytes = opening.as_bytes();
         let last = bytes.last().copied().unwrap_or(b'"');
         if opening.starts_with("<<") {
@@ -18,8 +20,10 @@ impl Mode {
                 interpolate: last != b'\'',
                 regexp: false,
                 squiggly: opening.starts_with("<<~"),
+                words: false,
                 open: HEREDOC_DELIMITER,
                 close: HEREDOC_DELIMITER,
+                version,
             };
         }
         let interpolate = !matches!(
@@ -37,8 +41,10 @@ impl Mode {
             interpolate,
             regexp: last == b'/' && bytes.len() == 1 || opening.starts_with("%r"),
             squiggly: false,
+            words: matches!(bytes, [b'%', b'w' | b'W' | b'i' | b'I', ..]),
             open: last,
             close,
+            version,
         }
     }
 }
@@ -105,7 +111,8 @@ fn escape(text: &[u8], at: usize, end: usize, mode: Mode, value: &mut Vec<u8>) -
     let next = text[at + 1];
     let width = char_len(next).min(end - at - 1);
     let after = at + 1 + width;
-    let munged = next == b'\\'
+    let raw_heredoc = mode.version >= 33 && mode.close == HEREDOC_DELIMITER && !mode.interpolate;
+    let munged = (next == b'\\' && !raw_heredoc)
         || (mode.close != HEREDOC_DELIMITER && (next == mode.open || next == mode.close));
     if munged {
         if mode.regexp && b"$()*+.<>?[\\]^{|}".contains(&next) {
@@ -120,7 +127,8 @@ fn escape(text: &[u8], at: usize, end: usize, mode: Mode, value: &mut Vec<u8>) -
         }
         return after;
     }
-    if !mode.interpolate || (mode.regexp && !matches!(next, b'c' | b'C' | b'M')) {
+    let kept = mode.version < 31 || !matches!(next, b'c' | b'C' | b'M');
+    if !mode.interpolate || (mode.regexp && kept) {
         value.extend_from_slice(&text[at..after]);
         return after;
     }
@@ -129,6 +137,9 @@ fn escape(text: &[u8], at: usize, end: usize, mode: Mode, value: &mut Vec<u8>) -
     }
     let (byte, after) = byte_escape(text, at, end);
     match byte {
+        Some(byte) if mode.regexp && mode.version >= 33 => {
+            value.extend_from_slice(format!("\\x{byte:02X}").as_bytes());
+        }
         Some(byte) => value.push(byte),
         None => value.extend_from_slice(&text[at + 1..after]),
     }

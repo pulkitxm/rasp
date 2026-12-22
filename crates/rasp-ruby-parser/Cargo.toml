@@ -1,0 +1,27 @@
+[package]
+name = "rasp-ruby-parser"
+version.workspace = true
+edition = "2021"
+description = "The lib-ruby-parser Ruby parser, vendored for rasp with the syntax of Ruby 3.2 to 4.0 and a target version"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT"
+rust-version = "1.98"
+authors = ["Ilya Bylich <ibylich@gmail.com>"]
+keywords = ["ruby", "parser"]
+categories = ["development-tools"]
+
+[lib]
+name = "lib_ruby_parser"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+lib-ruby-parser-ast = "0.55.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+disallowed_macros = "allow"
+excessive_nesting = "allow"
+too_many_arguments = "allow"

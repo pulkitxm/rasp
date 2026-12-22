@@ -67,7 +67,7 @@ fn inspect_once(
     request: Request<'_>,
 ) -> Result<(Pass, u64), SyntaxError> {
     let src = Source::new(path, text.to_owned());
-    let parsed = parse(&src);
+    let parsed = parse(&src, config.target_ruby_version());
     if let Some(error) = parsed.error {
         return Err(error);
     }

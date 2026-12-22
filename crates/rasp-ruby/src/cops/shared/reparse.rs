@@ -74,7 +74,7 @@ impl<'a> Reparse<'a> {
             None => (cx.src.raw.as_str(), corrected),
         };
         let corrected = Source::new(cx.path(), (self.preprocess)(&corrected));
-        let corrected = parse(&corrected);
+        let corrected = parse(&corrected, cx.ruby);
         if corrected.error.is_some() {
             return false;
         }
@@ -84,7 +84,7 @@ impl<'a> Reparse<'a> {
         let preprocessed = (self.preprocess)(original);
         if preprocessed != original || original.contains("__LINE__") {
             let source = Source::new(cx.path(), preprocessed);
-            let parsed = parse(&source);
+            let parsed = parse(&source, cx.ruby);
             return self.parsed_tree(&parsed) == Some(corrected);
         }
         let id = scope.map(Node::id);

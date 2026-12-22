@@ -51,12 +51,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "alloc-from-pool"
-version = "1.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bee030c58cf5648ea793d06e5aa6039f913bfbf9f68a0635c76ba429d393fa6c"
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2859,16 +2853,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "803ec87c9cfb29b9d2633f20cba1f488db3fd53f2158b1024cbefb47ba05d413"
 
 [[package]]
-name = "lib-ruby-parser"
-version = "4.0.6+ruby-3.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a64ffd6ab03aa1e6a986b42260202e25fb8d197dd7be0de11088cca389f67ce"
-dependencies = [
- "alloc-from-pool",
- "lib-ruby-parser-ast",
-]
-
-[[package]]
 name = "lib-ruby-parser-ast"
 version = "0.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4819,11 +4803,19 @@ dependencies = [
 name = "rasp-ruby"
 version = "0.1.4"
 dependencies = [
+ "encoding_rs",
  "fancy-regex 0.21.0",
  "indexmap",
- "lib-ruby-parser",
+ "rasp-ruby-parser",
  "regex",
  "saphyr-parser",
+]
+
+[[package]]
+name = "rasp-ruby-parser"
+version = "0.1.4"
+dependencies = [
+ "lib-ruby-parser-ast",
 ]
 
 [[package]]

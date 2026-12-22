@@ -1,4 +1,5 @@
 use crate::source::{Source, to_u32};
+use crate::strings::Mode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Token {
@@ -7,21 +8,35 @@ pub struct Token {
     pub end: u32,
 }
 
-pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) -> Vec<Token> {
+pub(crate) fn normalize(
+    src: &Source,
+    raw: &[Token],
+    comments: &[(u32, u32)],
+    version: u16,
+) -> Vec<Token> {
+    let mut modes: Vec<Mode> = Vec::new();
     let mut out: Vec<Token> = Vec::with_capacity(raw.len() + comments.len());
     let mut at = 0;
     let mut last = 0;
     let mut open: Vec<Option<u32>> = Vec::new();
     let mut bodies: Vec<(u32, u32)> = Vec::new();
+    let mut interpolations = Vec::new();
     while at < raw.len() {
         let token = raw[at];
         if token.kind == "tNL" {
             let newline = newline(src, token, last);
-            if (newline.begin as usize) < src.len() {
+            if src.char(newline.begin as usize) == Some('\n') {
                 out.push(newline);
             }
             at += 1;
             continue;
+        }
+        if token.kind == "tSTRING_DBEG" {
+            interpolations.push((std::mem::take(&mut open), last));
+        } else if token.kind == "tSTRING_DEND"
+            && let Some(outer) = interpolations.pop()
+        {
+            (open, last) = outer;
         }
         let opens = matches!(token.kind, "tSTRING_BEG" | "tXSTRING_BEG");
         if opens && src.char(token.begin as usize) == Some('<') && token.end > token.begin + 2 {
@@ -41,14 +56,25 @@ pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) 
             last = token.end;
         }
         match token.kind {
+            kind if kind.ends_with("_BEG") || kind == "tSYMBEG" => {
+                let opening = src.slice(token.begin as usize, token.end as usize);
+                modes.push(Mode::from_opening(opening, version));
+            }
+            "tSTRING_END" | "tREGEXP_END" | "tLABEL_END" => {
+                modes.pop();
+            }
+            _ => {}
+        }
+        match token.kind {
             "EOF" | "END_OF_INPUT" => {}
             "tSTRING_BEG" => {
-                if let Some(end) = monolithic(src, &raw, at) {
+                if let Some(end) = monolithic(src, raw, at) {
                     out.push(Token {
                         kind: "tSTRING",
                         begin: token.begin,
                         end: raw[end].end,
                     });
+                    modes.pop();
                     open.pop();
                     last = if open.is_empty() { raw[end].end } else { last };
                     at = end + 1;
@@ -57,6 +83,7 @@ pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) 
                 out.push(token);
             }
             "tSYMBEG" if token.end - token.begin == 1 => {
+                modes.pop();
                 if let Some(name) = raw.get(at + 1) {
                     out.push(Token {
                         kind: "tSYMBOL",
@@ -89,32 +116,41 @@ pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) 
                 });
             }
             "tSTRING_CONTENT" => {
-                let end = match raw.get(at + 1) {
-                    Some(next) if next.begin >= token.begin && next.begin < token.end => next.begin,
-                    _ => token.end,
-                };
-                for (begin, end) in outside(&bodies, token.begin, end) {
-                    lines(
-                        src,
-                        Token {
-                            begin,
-                            end,
-                            ..token
-                        },
-                        &mut out,
-                    );
+                let mode = modes.last().copied();
+                let mut content = clipped(raw, at);
+                while let Some(next) = raw.get(at + 1)
+                    && next.kind == token.kind
+                    && next.begin == content.end
+                {
+                    at += 1;
+                    content.end = clipped(raw, at).end;
+                }
+                for (begin, end) in outside(&bodies, content.begin, content.end) {
+                    let part = Token {
+                        begin,
+                        end,
+                        ..content
+                    };
+                    lines(src, part, mode, &mut out);
                 }
             }
             "tUMINUS_NUM" => out.push(Token {
                 kind: "tUNARY_NUM",
                 ..token
             }),
+            "tBACK_REF" if version < 33 && at > 0 && raw[at - 1].kind == "tSTRING_DVAR" => {
+                out.push(Token {
+                    kind: "tGVAR",
+                    ..token
+                });
+            }
             "tCHAR" => out.push(Token {
                 kind: "tCHARACTER",
                 ..token
             }),
             "tINTEGER" | "tFLOAT" | "tRATIONAL" | "tIMAGINARY"
-                if matches!(src.char(token.begin as usize), Some('-' | '+')) =>
+                if matches!(src.char(token.begin as usize), Some('-' | '+'))
+                    && (version < 33 || token.kind == "tINTEGER") =>
             {
                 out.push(Token {
                     kind: "tUNARY_NUM",
@@ -152,7 +188,22 @@ fn outside(bodies: &[(u32, u32)], begin: u32, end: u32) -> Vec<(u32, u32)> {
     parts
 }
 
+fn clipped(raw: &[Token], at: usize) -> Token {
+    let token = raw[at];
+    let end = match raw.get(at + 1) {
+        Some(next) if next.begin >= token.begin && next.begin < token.end => next.begin,
+        _ => token.end,
+    };
+    Token { end, ..token }
+}
+
 fn newline(src: &Source, token: Token, last: u32) -> Token {
+    if token.begin == token.end {
+        return Token {
+            end: token.end + 1,
+            ..token
+        };
+    }
     let end = src.line_end(src.line_of(last as usize));
     let begin = to_u32(end);
     if begin >= token.begin || begin < last {
@@ -175,27 +226,39 @@ fn monolithic(src: &Source, raw: &[Token], at: usize) -> Option<usize> {
         end += 1;
     }
     let first = src.line_of(raw[at].begin as usize);
-    (raw[end].kind == "tSTRING_END" && src.line_of(raw[end].begin as usize) == first).then_some(end)
+    let last = src.line_of(raw[end].begin as usize);
+    let single = first == last
+        || (opening == '"' && end == at + 2 && (first..last).all(|line| continued(src.line(line))));
+    (raw[end].kind == "tSTRING_END" && single).then_some(end)
 }
 
 fn continued(line: &str) -> bool {
     line.chars().rev().take_while(|&c| c == '\\').count() % 2 == 1
 }
 
-fn lines(src: &Source, token: Token, out: &mut Vec<Token>) {
+fn lines(src: &Source, token: Token, mode: Option<Mode>, out: &mut Vec<Token>) {
+    let words = mode.is_some_and(|mode| mode.words);
+    let joins = words || mode.is_none_or(|mode| mode.interpolate);
     let mut begin = token.begin;
     while begin < token.end {
         let mut line = src.line_of(begin as usize);
-        while continued(src.line(line)) && src.line_start(line + 1) < token.end as usize {
+        while joins && continued(src.line(line)) && src.line_start(line + 1) < token.end as usize {
             line += 1;
         }
         let next = src.line_start(line + 1);
         let end = u32::try_from(next).unwrap_or(token.end).min(token.end);
-        out.push(Token {
-            kind: token.kind,
-            begin,
-            end,
-        });
+        let text = src.slice(begin as usize, end as usize);
+        if words
+            || !joins
+            || !text.trim_start().replace("\\\n", "").is_empty()
+            || !text.contains('\\')
+        {
+            out.push(Token {
+                kind: token.kind,
+                begin,
+                end,
+            });
+        }
         if end <= begin {
             break;
         }

@@ -82,7 +82,7 @@ mod tests {
 
     fn meaning(text: &str) -> u64 {
         let src = Source::new("a.rb", text.to_owned());
-        let parsed = parse(&src);
+        let parsed = parse(&src, 31);
         assert!(parsed.error.is_none());
         fingerprint(parsed.tree.root())
     }

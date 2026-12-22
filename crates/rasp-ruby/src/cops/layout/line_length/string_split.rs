@@ -118,23 +118,35 @@ pub fn delimiter<'a>(node: Node<'a>) -> Option<&'a str> {
         .filter(|quote| matches!(*quote, "'" | "\""))
 }
 
-pub fn following_breaks(node: Node<'_>, first: usize, delimiter: &str, max: usize) -> Vec<usize> {
+pub fn following_breaks(
+    node: Node<'_>,
+    first: usize,
+    delimiter: &str,
+    max: usize,
+    ruby: u16,
+) -> Vec<usize> {
     let mut breaks = vec![first];
     if node.loc(LocKey::End).is_none() {
         return breaks;
     }
     let mut position = first;
-    while let Some(next) = next_break(node, position, delimiter, max) {
+    while let Some(next) = next_break(node, position, delimiter, max, ruby) {
         position = next;
         breaks.push(position);
     }
     breaks
 }
 
-fn next_break(node: Node<'_>, position: usize, delimiter: &str, max: usize) -> Option<usize> {
+fn next_break(
+    node: Node<'_>,
+    position: usize,
+    delimiter: &str,
+    max: usize,
+    ruby: u16,
+) -> Option<usize> {
     let rest = node.range().with_begin(position).source();
     let source = Source::new("(string)", format!("{delimiter}{rest}"));
-    let parsed = parse(&source);
+    let parsed = parse(&source, ruby);
     let root = parsed.tree.root().filter(|root| root.is(Kind::Str))?;
     let next = break_position(root, node.src(), max)?;
     Some(position + next - 1)

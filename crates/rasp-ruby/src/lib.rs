@@ -1,11 +1,11 @@
 pub mod alignment;
 pub mod ast;
-mod captures;
 pub mod comment_config;
 pub mod config;
 pub mod cop;
 pub mod cops;
 pub mod directive;
+pub mod encoding;
 pub mod file;
 pub mod kind;
 pub mod meaning;

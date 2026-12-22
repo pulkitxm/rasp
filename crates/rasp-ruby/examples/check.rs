@@ -31,7 +31,7 @@ fn crc32(data: &[u8]) -> u32 {
 fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<String>> {
     let raw = fs::read_to_string(path).ok()?;
     let src = Source::new(path, raw);
-    let parsed = parse(&src);
+    let parsed = parse(&src, config.target_ruby_version());
     if parsed.error.is_some() {
         return None;
     }

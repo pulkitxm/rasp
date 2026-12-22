@@ -191,7 +191,7 @@ fn gemspec_version(path: &str) -> Result<Option<f64>, ConfigError> {
         return Ok(None);
     }
     let source = crate::source::Source::new(path, text);
-    let parsed = crate::parse::parse(&source);
+    let parsed = crate::parse::parse(&source, 27);
     if parsed.error.is_some() {
         return Ok(None);
     }

@@ -214,9 +214,13 @@ impl<'a> LineLength<'a> {
                 return;
             };
             let breaks = match self.strings.get(&line) {
-                Some(&node) => {
-                    string_split::following_breaks(node, range.begin_pos(), delimiter, check.max)
-                }
+                Some(&node) => string_split::following_breaks(
+                    node,
+                    range.begin_pos(),
+                    delimiter,
+                    check.max,
+                    check.cx.ruby,
+                ),
                 None => vec![range.begin_pos()],
             };
             for position in breaks {

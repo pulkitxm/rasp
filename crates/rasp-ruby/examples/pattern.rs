@@ -38,7 +38,7 @@ fn main() {
             continue;
         };
         let src = Source::new(path, raw);
-        let parsed = parse(&src);
+        let parsed = parse(&src, 31);
         let Some(root) = parsed.tree.root() else {
             continue;
         };

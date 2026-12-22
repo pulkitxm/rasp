@@ -32,6 +32,7 @@ members = [
   "crates/rasp-oxc-macros",
   "crates/rasp-oxlint",
   "crates/rasp-ruby",
+  "crates/rasp-ruby-parser",
 ]
 
 [workspace.package]

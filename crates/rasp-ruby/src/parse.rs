@@ -1,12 +1,11 @@
 use lib_ruby_parser::nodes;
-use lib_ruby_parser::source::{CommentType, Decoder, DecoderResult};
+use lib_ruby_parser::source::CommentType;
 use lib_ruby_parser::{Loc, Node as Ast, Parser, ParserOptions};
 
 use crate::ast::{LocKey as L, NO_PARENT, NodeData, Slot, Tree};
-use crate::captures;
 use crate::kind::Kind as K;
 use crate::source::{Source, to_u32};
-use crate::strings::{Dedenter, Mode, indent_of, pieces};
+use crate::strings::{Dedenter, Mode, Piece, indent_of, pieces};
 use crate::tokens::{self, Token};
 
 pub type SyntaxError = (usize, String);
@@ -29,16 +28,18 @@ struct Convert<'s> {
     locs: Vec<(L, u32, u32)>,
     words: bool,
     heredocs: Vec<(usize, usize)>,
+    version: u16,
+    inherited_then: Option<Span>,
 }
 
 #[must_use]
-pub fn parse<'s>(src: &'s Source) -> Parsed<'s> {
+pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
     let result = Parser::new(
         src.text.as_bytes().to_vec(),
         ParserOptions {
             buffer_name: src.path.clone(),
-            decoder: Some(Decoder::new(Box::new(|_, input| DecoderResult::Ok(input)))),
             record_tokens: true,
+            version,
         },
     )
     .do_parse();
@@ -62,24 +63,22 @@ pub fn parse<'s>(src: &'s Source) -> Parsed<'s> {
         locs: Vec::new(),
         words: false,
         heredocs: Vec::new(),
+        version,
+        inherited_then: None,
     };
-    let error = result
+    let mut error = result
         .diagnostics
         .iter()
         .find(|d| d.is_error())
         .map(|d| (convert.pos(d.loc.begin) as usize, d.render_message()));
-    let root = if error.is_none() {
+    let mut root = if error.is_none() {
         result.ast.as_ref().map(|ast| convert.node(ast))
     } else {
         None
     };
-    if let Some(root) = root {
-        captures::declare(
-            &mut convert.nodes,
-            &mut convert.slots,
-            &mut convert.locs,
-            root,
-        );
+    if version >= 33 && error.is_none() {
+        error = convert.invalid_retry();
+        root = root.filter(|_| error.is_none());
     }
     let comments = result
         .comments
@@ -102,8 +101,8 @@ pub fn parse<'s>(src: &'s Source) -> Parsed<'s> {
                 end,
             }
         })
-        .collect();
-    let tokens = tokens::normalize(src, raw, &comments);
+        .collect::<Vec<_>>();
+    let tokens = tokens::normalize(src, &raw, &comments, version);
     Parsed {
         tree: Tree {
             src,
@@ -168,6 +167,48 @@ impl Convert<'_> {
         Slot::Node(id)
     }
 
+    fn invalid_retry(&self) -> Option<(usize, String)> {
+        let retry = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| node.kind == K::Retry)
+            .find(|(id, _)| !self.retry_is_valid(*id))?
+            .1;
+        Some((
+            retry.expr?.0 as usize,
+            "Invalid retry without rescue".to_string(),
+        ))
+    }
+
+    fn retry_is_valid(&self, id: usize) -> bool {
+        let mut same_scope = true;
+        let mut in_definition = false;
+        let mut node = &self.nodes[id];
+        while node.parent != NO_PARENT {
+            let index = node.index;
+            node = &self.nodes[node.parent as usize];
+            match node.kind {
+                K::Defined => return true,
+                _ if in_definition => {}
+                K::Resbody if same_scope => return true,
+                K::Resbody
+                | K::Postexe
+                | K::Preexe
+                | K::Class
+                | K::Module
+                | K::Sclass
+                | K::Def
+                | K::Defs => in_definition = true,
+                K::Block | K::Numblock | K::Itblock if index > 0 => same_scope = false,
+                K::For if index != 1 => same_scope = false,
+                K::Ensure if index == 1 => same_scope = false,
+                _ => {}
+            }
+        }
+        false
+    }
+
     fn node(&mut self, ast: &Ast) -> u32 {
         match self.convert(ast) {
             Slot::Node(id) => id,
@@ -193,6 +234,30 @@ impl Convert<'_> {
 
     fn word(&self, loc: &Loc) -> Option<Span> {
         matches!(self.text(loc), "then" | ";" | "do").then(|| self.span(loc))
+    }
+
+    fn definition_name(&self, name: &str, loc: &Loc) -> Slot {
+        sym(if matches!(name, "!" | "~") {
+            self.text(loc)
+        } else {
+            name
+        })
+    }
+
+    fn opener(&self, begin: &Loc, after: &Ast) -> Option<Span> {
+        self.word(begin).or_else(|| {
+            (self.version >= 33)
+                .then(|| self.semicolon(after.expression().end))
+                .flatten()
+        })
+    }
+
+    fn semicolon(&self, start: usize) -> Option<Span> {
+        let rest = self.src.text.get(start..)?;
+        let at = start + rest.len() - rest.trim_ascii_start().len();
+        self.src.text[at..]
+            .starts_with(';')
+            .then(|| (self.pos(at), self.pos(at + 1)))
     }
 
     fn args(&mut self, args: Option<&Ast>) -> Slot {
@@ -455,13 +520,14 @@ impl Convert<'_> {
                 )
             }
             Ast::Numblock(n) => {
-                let children = vec![
-                    self.convert(&n.call),
-                    Slot::Int(n.numargs.to_string().into()),
-                    self.convert(&n.body),
-                ];
+                let (kind, argument) = if n.numargs == 0 {
+                    (K::Itblock, sym("it"))
+                } else {
+                    (K::Numblock, Slot::Int(n.numargs.to_string().into()))
+                };
+                let children = vec![self.convert(&n.call), argument, self.convert(&n.body)];
                 self.push(
-                    K::Numblock,
+                    kind,
                     self.s(&n.expression_l),
                     &[(L::Begin, self.s(&n.begin_l)), (L::End, self.s(&n.end_l))],
                     children,
@@ -663,19 +729,21 @@ impl Convert<'_> {
                 )
             }
             Ast::When(n) => {
+                let opener = n
+                    .patterns
+                    .last()
+                    .and_then(|last| self.opener(&n.begin_l, last));
                 let mut children = self.all(&n.patterns);
                 children.push(self.opt(n.body.as_deref()));
                 self.push(
                     K::When,
                     self.s(&n.expression_l),
-                    &[
-                        (L::Keyword, self.s(&n.keyword_l)),
-                        (L::Begin, self.word(&n.begin_l)),
-                    ],
+                    &[(L::Keyword, self.s(&n.keyword_l)), (L::Begin, opener)],
                     children,
                 )
             }
             Ast::InPattern(n) => {
+                let opener = self.opener(&n.begin_l, n.guard.as_deref().unwrap_or(&n.pattern));
                 let children = vec![
                     self.convert(&n.pattern),
                     self.opt(n.guard.as_deref()),
@@ -684,10 +752,7 @@ impl Convert<'_> {
                 self.push(
                     K::InPattern,
                     self.s(&n.expression_l),
-                    &[
-                        (L::Keyword, self.s(&n.keyword_l)),
-                        (L::Begin, self.word(&n.begin_l)),
-                    ],
+                    &[(L::Keyword, self.s(&n.keyword_l)), (L::Begin, opener)],
                     children,
                 )
             }
@@ -768,7 +833,7 @@ impl Convert<'_> {
             }
             Ast::Def(n) => {
                 let children = vec![
-                    sym(&n.name),
+                    self.definition_name(&n.name, &n.name_l),
                     self.args(n.args.as_deref()),
                     self.opt(n.body.as_deref()),
                 ];
@@ -787,7 +852,7 @@ impl Convert<'_> {
             Ast::Defs(n) => {
                 let children = vec![
                     self.convert(&n.definee),
-                    sym(&n.name),
+                    self.definition_name(&n.name, &n.name_l),
                     self.args(n.args.as_deref()),
                     self.opt(n.body.as_deref()),
                 ];
@@ -880,7 +945,7 @@ impl Convert<'_> {
                 if let (Some(begin), Some(end)) = (&n.begin_l, &n.end_l)
                     && let Some(mode) = self.opening(Some(begin))
                 {
-                    let split = pieces(self.src.text.as_bytes(), begin.end, end.begin, mode);
+                    let split = self.pieces(begin.end, end.begin, mode);
                     if split.len() != 1 {
                         let children = split
                             .into_iter()
@@ -894,7 +959,14 @@ impl Convert<'_> {
                         );
                     }
                 }
-                let value = Slot::Sym(String::from_utf8_lossy(n.name.as_raw()).into());
+                let name = String::from_utf8_lossy(n.name.as_raw());
+                let name = match (&*name, &n.begin_l) {
+                    (operator @ ("!@" | "~@"), Some(begin)) if self.text(begin) == ":" => {
+                        &operator[..1]
+                    }
+                    _ => &name,
+                };
+                let value = Slot::Sym(name.into());
                 self.push(
                     K::Sym,
                     self.s(&n.expression_l),
@@ -938,7 +1010,7 @@ impl Convert<'_> {
                 let span = self.s(&n.expression_l);
                 let scope = self.push(
                     K::Const,
-                    span,
+                    None,
                     &[(L::Name, None)],
                     vec![Slot::None, sym("Encoding")],
                 );
@@ -997,13 +1069,14 @@ impl Convert<'_> {
                     self.convert(&n.iteratee),
                     self.opt(n.body.as_deref()),
                 ];
+                let opener = self.opener(&n.begin_l, &n.iteratee);
                 self.push(
                     K::For,
                     self.s(&n.expression_l),
                     &[
                         (L::Keyword, self.s(&n.keyword_l)),
                         (L::In, self.s(&n.operator_l)),
-                        (L::Begin, self.word(&n.begin_l)),
+                        (L::Begin, opener),
                         (L::End, self.s(&n.end_l)),
                     ],
                     children,
@@ -1018,11 +1091,21 @@ impl Convert<'_> {
             ),
             Ast::Kwargs(n) => self.collection(K::Hash, &n.pairs, None, None, &n.expression_l),
             Ast::If(n) => {
-                let children = vec![
-                    self.convert(&n.cond),
-                    self.opt(n.if_true.as_deref()),
-                    self.opt(n.if_false.as_deref()),
-                ];
+                let inherited = self.inherited_then.take();
+                let then = self
+                    .word(&n.begin_l)
+                    .filter(|_| self.version < 33 || self.text(&n.begin_l) == "then")
+                    .or(inherited);
+                let opener = then.or_else(|| self.opener(&n.begin_l, &n.cond));
+                let cond = self.convert(&n.cond);
+                let if_true = self.opt(n.if_true.as_deref());
+                if n.else_l
+                    .as_ref()
+                    .is_some_and(|loc| self.text(loc) == "elsif")
+                {
+                    self.inherited_then = then.filter(|_| self.version >= 33);
+                }
+                let children = vec![cond, if_true, self.opt(n.if_false.as_deref())];
                 let (begin, whole) = self.span(&n.expression_l);
                 let end = if n.end_l.is_some() {
                     whole
@@ -1030,16 +1113,21 @@ impl Convert<'_> {
                     self.child_expr(&children[2])
                         .or_else(|| self.o(n.else_l.as_ref()))
                         .or_else(|| self.child_expr(&children[1]))
-                        .or_else(|| self.word(&n.begin_l))
+                        .or(opener)
                         .or_else(|| self.child_expr(&children[0]))
                         .map_or(whole, |span| span.1)
                 };
+                let keyword = self.span(&n.keyword_l);
+                let begin = opener
+                    .filter(|_| end < keyword.1)
+                    .map_or(begin, |span| span.0);
+                let end = end.max(keyword.1);
                 self.push(
                     K::If,
                     Some((begin, end)),
                     &[
                         (L::Keyword, self.s(&n.keyword_l)),
-                        (L::Begin, self.word(&n.begin_l)),
+                        (L::Begin, opener),
                         (L::Else, self.o(n.else_l.as_ref())),
                         (L::End, self.o(n.end_l.as_ref())),
                     ],
@@ -1126,6 +1214,9 @@ impl Convert<'_> {
                 n.name_l.as_ref(),
                 &n.expression_l,
             ),
+            Ast::Kwsplat(n) if matches!(*n.value, Ast::ForwardedArgs(_)) => {
+                self.leaf(K::ForwardedKwrestarg, &n.expression_l)
+            }
             Ast::Kwsplat(n) => {
                 let children = vec![self.convert(&n.value)];
                 self.push(
@@ -1156,10 +1247,7 @@ impl Convert<'_> {
             Ast::MatchNilPattern(n) => self.push(
                 K::MatchNilPattern,
                 self.s(&n.expression_l),
-                &[
-                    (L::Operator, self.s(&n.operator_l)),
-                    (L::Name, self.s(&n.name_l)),
-                ],
+                &[(L::Name, self.s(&n.name_l))],
                 Vec::new(),
             ),
             Ast::MatchPattern(n) => self.binary(
@@ -1313,7 +1401,15 @@ impl Convert<'_> {
                     self.opt(n.exc_var.as_deref()),
                     self.opt(n.body.as_deref()),
                 ];
-                let begin = n.begin_l.as_ref().and_then(|loc| self.word(loc));
+                let begin = if self.version < 33 || n.begin_l.is_none() {
+                    n.begin_l.as_ref().and_then(|loc| self.word(loc))
+                } else {
+                    let after = n.exc_var.as_deref().or(match n.exc_list.as_deref() {
+                        Some(Ast::Array(list)) => list.elements.last(),
+                        other => other,
+                    });
+                    self.semicolon(after.map_or(n.keyword_l.end, |last| last.expression().end))
+                };
                 let keyword = self.span(&n.keyword_l);
                 let end = self
                     .child_expr(&children[2])
@@ -1331,6 +1427,9 @@ impl Convert<'_> {
                     ],
                     children,
                 )
+            }
+            Ast::Splat(n) if matches!(n.value.as_deref(), Some(Ast::ForwardedArgs(_))) => {
+                self.leaf(K::ForwardedRestarg, &n.expression_l)
             }
             Ast::Splat(n) => {
                 let mut children = Vec::new();
@@ -1469,8 +1568,8 @@ impl Convert<'_> {
         end: Option<&Loc>,
         expr: &Loc,
     ) -> Slot {
+        let begin = begin.and_then(|loc| self.opener(loc, cond));
         let children = vec![self.convert(cond), self.opt(body)];
-        let begin = begin.and_then(|loc| self.word(loc));
         self.push(
             kind,
             self.s(expr),
@@ -1486,11 +1585,40 @@ impl Convert<'_> {
     fn opening(&self, begin: Option<&Loc>) -> Option<Mode> {
         begin
             .filter(|_| !self.words)
-            .map(|loc| Mode::from_opening(self.text(loc)))
+            .map(|loc| Mode::from_opening(self.text(loc), self.version))
+    }
+
+    fn pieces(&self, begin: usize, end: usize, mode: Mode) -> Vec<Piece> {
+        let Some(bytes) = self.src.binary() else {
+            return pieces(self.src.text.as_bytes(), begin, end, mode);
+        };
+        let mut pieces = pieces(
+            bytes,
+            self.pos(begin) as usize,
+            self.pos(end) as usize,
+            mode,
+        );
+        for piece in &mut pieces {
+            piece.begin = self.src.byte(piece.begin);
+            piece.end = self.src.byte(piece.end);
+        }
+        pieces
+    }
+
+    fn bytes(&self, value: &[u8]) -> Vec<u8> {
+        match std::str::from_utf8(value) {
+            Ok(text) if self.src.binary().is_some() && text.chars().all(|c| c <= '\u{ff}') => {
+                text.chars().map(|c| c as u8).collect()
+            }
+            _ => value.to_vec(),
+        }
     }
 
     fn split(&mut self, begin: usize, end: usize, mode: Mode) -> Vec<Slot> {
-        pieces(self.src.text.as_bytes(), begin, end, mode)
+        self.pieces(begin, end, mode)
+            .into_iter()
+            .filter(|piece| self.version < 33 || !piece.value.is_empty())
+            .collect::<Vec<_>>()
             .into_iter()
             .map(|piece| self.piece(piece.begin, piece.end, piece.value))
             .collect()
@@ -1508,7 +1636,7 @@ impl Convert<'_> {
         ];
         let expr = self.s(&n.expression_l);
         let whole = |this: &mut Self| {
-            let value = Slot::Str(n.value.as_raw().as_slice().into());
+            let value = Slot::Str(this.bytes(n.value.as_raw()).into());
             this.push(K::Str, expr, &locs, vec![value])
         };
         let (Some(begin), Some(end)) = (&n.begin_l, &n.end_l) else {
@@ -1525,14 +1653,21 @@ impl Convert<'_> {
         let parts: Vec<_> = runs
             .into_iter()
             .flatten()
-            .flat_map(|(begin, end)| pieces(self.src.text.as_bytes(), begin, end, mode))
+            .flat_map(|(begin, end)| self.pieces(begin, end, mode))
             .collect();
-        if let [piece] = &parts[..] {
+        if let [piece] = &parts[..]
+            && (self.version < 33
+                || !piece.value.is_empty()
+                || !self.text(&n.expression_l).contains('\n'))
+        {
             let value = Slot::Str(piece.value.as_slice().into());
             return self.push(K::Str, expr, &locs, vec![value]);
         }
         if parts.is_empty() {
             return whole(self);
+        }
+        if parts.iter().all(|piece| piece.value.is_empty()) {
+            return self.push(K::Dstr, expr, &locs, Vec::new());
         }
         let parts = parts
             .into_iter()
@@ -1641,11 +1776,9 @@ impl Convert<'_> {
             begin: begin.min(end.begin),
             end: end.begin,
         };
-        let locs = [
-            (L::HeredocBody, self.s(&body)),
-            (L::HeredocEnd, self.s(end)),
-        ];
-        let mode = Mode::from_opening(self.text(expr));
+        let mode = Mode::from_opening(self.text(expr), self.version);
+        let by_lines = mode.squiggly && mode.interpolate && self.version >= 33;
+        let mut body_begin = body.begin;
         let mut children = Vec::new();
         let mut dedenter = Dedenter {
             level: if mode.squiggly {
@@ -1664,7 +1797,11 @@ impl Convert<'_> {
                     continue;
                 }
             };
-            for piece in pieces(self.src.text.as_bytes(), begin, end, mode) {
+            if by_lines {
+                self.dedented_lines(begin, end, &mut dedenter, &mut children, &mut body_begin);
+                continue;
+            }
+            for piece in self.pieces(begin, end, mode) {
                 let value = if mode.squiggly {
                     let value = dedenter.dedent(&piece.value);
                     if value.is_empty() {
@@ -1674,16 +1811,84 @@ impl Convert<'_> {
                 } else {
                     piece.value
                 };
+                if value.is_empty() && self.version >= 33 {
+                    if children.is_empty() {
+                        body_begin = piece.end;
+                    }
+                    continue;
+                }
                 children.push(self.piece(piece.begin, piece.end, value));
             }
         }
         self.heredocs.push((body.begin, end.end + 1));
+        let body = Loc {
+            begin: body_begin,
+            end: body.end,
+        };
+        let locs = [
+            (L::HeredocBody, self.s(&body)),
+            (L::HeredocEnd, self.s(end)),
+        ];
         if kind == K::Dstr
             && let Some(str) = self.collapse(&children, self.s(expr), &locs)
         {
             return str;
         }
         self.push(kind, self.s(expr), &locs, children)
+    }
+
+    fn dedented_lines(
+        &mut self,
+        begin: usize,
+        end: usize,
+        dedenter: &mut Dedenter,
+        children: &mut Vec<Slot>,
+        body_begin: &mut usize,
+    ) {
+        let mode = Mode {
+            squiggly: false,
+            ..Mode::from_opening("<<~", self.version)
+        };
+        let mut previous: Option<Piece> = None;
+        let mut at = begin;
+        while at < end {
+            let text = &self.src.text.as_bytes()[at..end];
+            let stop = text
+                .iter()
+                .position(|&b| b == b'\n')
+                .map_or(end, |i| at + i + 1);
+            let value = self
+                .pieces(at, stop, mode)
+                .into_iter()
+                .flat_map(|piece| piece.value)
+                .collect::<Vec<_>>();
+            let value = dedenter.dedent(&value);
+            dedenter.at_line_begin = true;
+            if value.is_empty() {
+                if children.is_empty() && previous.is_none() && text[..stop - at].ends_with(b"\\\n")
+                {
+                    *body_begin = stop;
+                }
+            } else if let Some(piece) = &mut previous
+                && !piece.value.ends_with(b"\n")
+            {
+                piece.end = stop;
+                piece.value.extend(value);
+            } else {
+                let piece = Piece {
+                    begin: at,
+                    end: stop,
+                    value,
+                };
+                if let Some(piece) = previous.replace(piece) {
+                    children.push(self.piece(piece.begin, piece.end, piece.value));
+                }
+            }
+            at = stop;
+        }
+        if let Some(piece) = previous {
+            children.push(self.piece(piece.begin, piece.end, piece.value));
+        }
     }
 
     fn dedent_level(&self, parts: &[Ast], body: &Loc, mode: Mode) -> usize {
@@ -1700,7 +1905,10 @@ impl Convert<'_> {
                     && part.expression().begin < at
                     && at < part.expression().end
             });
-            let continued = mode.interpolate && at > body.begin && continues(&text[body.begin..at]);
+            let continued = self.version < 33
+                && mode.interpolate
+                && at > body.begin
+                && continues(&text[body.begin..at]);
             if !inside
                 && !continued
                 && let Some(found) = indent_of(&text[at..stop])

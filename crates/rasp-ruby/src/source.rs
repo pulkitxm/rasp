@@ -1,16 +1,38 @@
 use std::fmt;
 
+use crate::encoding::{self, Decoded, EncodingError};
+
 #[derive(Debug, Default)]
 pub struct Source {
     pub path: String,
     pub raw: String,
     pub text: String,
+    binary: Option<Vec<u8>>,
     offsets: Option<Vec<u32>>,
     line_starts: Vec<u32>,
     len: u32,
 }
 
 impl Source {
+    pub fn decode(path: &str, bytes: Vec<u8>) -> Result<Self, EncodingError> {
+        match encoding::decode(bytes)? {
+            Decoded::Text(text) => Ok(Self::new(path, text)),
+            Decoded::Binary(bytes) => {
+                let source = Self::new(path, encoding::latin_1(&bytes));
+                let binary = source.text.chars().map(|c| c as u8).collect();
+                Ok(Self {
+                    binary: Some(binary),
+                    ..source
+                })
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn binary(&self) -> Option<&[u8]> {
+        self.binary.as_deref()
+    }
+
     #[must_use]
     pub fn new(path: &str, raw: String) -> Self {
         let text = if raw.contains("\r\n") {
@@ -40,6 +62,7 @@ impl Source {
             path: path.to_owned(),
             raw,
             text,
+            binary: None,
             offsets,
             line_starts,
             len,
