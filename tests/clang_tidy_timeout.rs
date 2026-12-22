@@ -55,7 +55,7 @@ fn failed(value: &serde_json::Value) -> Vec<String> {
     })
 }
 
-fn report_only_the_slow_file_twice(limit: u64) -> Result<(), String> {
+fn problem_with_the_limit(limit: u64) -> Option<String> {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
@@ -97,22 +97,22 @@ fn report_only_the_slow_file_twice(limit: u64) -> Result<(), String> {
             (slow_runs == run, "the timed-out file was cached"),
         ] {
             if !holds {
-                return Err(format!(
+                return Some(format!(
                     "limit {limit}s, run {run}, {took:?}: {claim}: {value}"
                 ));
             }
         }
     }
-    Ok(())
+    None
 }
 
 #[test]
 fn a_file_past_the_time_limit_is_reported_alone_and_linted_again() {
     let mut problems = Vec::new();
     for limit in [2, 10, 40] {
-        match report_only_the_slow_file_twice(limit) {
-            Ok(()) => return,
-            Err(problem) => problems.push(problem),
+        match problem_with_the_limit(limit) {
+            None => return,
+            Some(problem) => problems.push(problem),
         }
     }
     panic!("{}", problems.join("\n"));
