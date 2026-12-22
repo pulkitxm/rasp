@@ -139,7 +139,7 @@ fn layout_corrections_match_rubocop_unless_they_change_the_code() {
             assert_eq!(got, want, "{file}");
         }
     }
-    assert!(refused < 5, "{shown}");
+    assert!(refused < 10, "{shown}");
 }
 
 #[test]

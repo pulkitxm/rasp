@@ -37,6 +37,7 @@ Other checks:
   offenses, all identical, and so are the results of `--fix-layout` and `--autocorrect`. rasp refuses the
   layout corrections of 4 snippets, because they reorder methods or change a string continuation
   (`Layout/ClassStructure`, `Layout/RedundantLineBreak`), so the code means something else.
+  It also leaves 3 files alone that hold nothing but an empty comment, because rasp never empties a file.
 - Each cop alone, with 8 sets of options, on the snippets of RuboCop's own test suite and on real
   files: 363697 results identical, 22 different. The 22 are corrections that break the code, see below.
   154 results of `Lint/ScriptPermission` are not usable, because the reference run changed the mode of
