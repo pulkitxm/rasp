@@ -10,6 +10,7 @@ pub mod file;
 pub mod kind;
 pub mod meaning;
 pub mod node;
+mod number;
 pub mod parse;
 pub mod pattern;
 mod regexp;

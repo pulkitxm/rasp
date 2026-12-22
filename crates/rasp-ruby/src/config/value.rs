@@ -2,6 +2,8 @@ use std::fmt;
 
 use indexmap::IndexMap;
 
+use crate::util::inspect;
+
 pub type Map = IndexMap<String, Value>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -143,7 +145,7 @@ impl Value {
     pub fn inspect(&self) -> String {
         match self {
             Self::Nil => "nil".to_owned(),
-            Self::Str(text) => inspect_str(text),
+            Self::Str(text) => inspect(text),
             Self::Sym(name) => inspect_sym(name),
             Self::Regexp(regexp) => {
                 let flags: String = regexp.flags().iter().filter(|f| f.0).map(|f| f.1).collect();
@@ -156,7 +158,7 @@ impl Value {
             Self::Map(map) => {
                 let pairs: Vec<String> = map
                     .iter()
-                    .map(|(key, value)| format!("{}=>{}", inspect_str(key), value.inspect()))
+                    .map(|(key, value)| format!("{}=>{}", inspect(key), value.inspect()))
                     .collect();
                 format!("{{{}}}", pairs.join(", "))
             }
@@ -192,7 +194,7 @@ pub(super) fn float_text(number: f64) -> String {
         .to_owned();
     }
     let magnitude = number.abs();
-    if number != 0.0 && !(1e-4..1e16).contains(&magnitude) {
+    if number != 0.0 && !(1e-4..1e15).contains(&magnitude) {
         let text = format!("{number:e}");
         let (digits, exponent) = text.split_once('e').unwrap_or((&text, "0"));
         let point = if digits.contains('.') { "" } else { ".0" };
@@ -204,38 +206,48 @@ pub(super) fn float_text(number: f64) -> String {
     format!("{number:?}")
 }
 
-fn inspect_str(text: &str) -> String {
-    let mut out = String::from("\"");
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            '\u{1b}' => out.push_str("\\e"),
-            '#' if chars
-                .peek()
-                .is_some_and(|next| matches!(next, '{' | '$' | '@')) =>
-            {
-                out.push_str("\\#");
-            }
-            c if c.is_ascii_control() => out.push_str(&format!("\\x{:02X}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+const fn is_special_global(c: char) -> bool {
+    matches!(
+        c,
+        '~' | '*'
+            | '$'
+            | '?'
+            | '!'
+            | '@'
+            | '/'
+            | '\\'
+            | ';'
+            | ','
+            | '.'
+            | '='
+            | ':'
+            | '<'
+            | '>'
+            | '"'
+            | '&'
+            | '`'
+            | '\''
+            | '+'
+    )
 }
 
 fn inspect_sym(name: &str) -> String {
-    let word = name.strip_suffix(['?', '!', '=']).unwrap_or(name);
-    let plain = word
-        .chars()
-        .next()
-        .is_some_and(|c| c == '_' || c.is_alphabetic())
-        && word.chars().all(|c| c == '_' || c.is_alphanumeric());
+    let is_word = |word: &str| {
+        word.chars().all(|c| c == '_' || c.is_alphanumeric())
+            && word.starts_with(|c: char| c == '_' || c.is_alphabetic())
+    };
+    let plain = if let Some(global) = name.strip_prefix('$') {
+        is_word(global)
+            || (!global.is_empty() && global.chars().all(|c| c.is_ascii_digit()))
+            || global
+                .strip_prefix('-')
+                .is_some_and(|flag| is_word(flag) && flag.chars().count() == 1)
+            || (global.chars().count() == 1 && global.contains(is_special_global))
+    } else if let Some(variable) = name.strip_prefix('@') {
+        is_word(variable.strip_prefix('@').unwrap_or(variable))
+    } else {
+        is_word(name.strip_suffix(['?', '!', '=']).unwrap_or(name))
+    };
     let operator = matches!(
         name,
         "==" | "!="
@@ -262,11 +274,14 @@ fn inspect_sym(name: &str) -> String {
             | "|"
             | "^"
             | "~"
+            | "`"
+            | "+@"
+            | "-@"
     );
     if plain || operator {
         format!(":{name}")
     } else {
-        format!(":{}", inspect_str(name))
+        format!(":{}", inspect(name))
     }
 }
 

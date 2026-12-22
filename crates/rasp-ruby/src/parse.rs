@@ -4,6 +4,7 @@ use lib_ruby_parser::{Loc, Node as Ast, Parser, ParserOptions};
 
 use crate::ast::{LocKey as L, NO_PARENT, NodeData, Slot, Tree};
 use crate::kind::Kind as K;
+use crate::number;
 use crate::regexp;
 use crate::source::{Source, to_u32};
 use crate::strings::{Dedenter, Mode, Piece, indent_of, pieces};
@@ -1059,12 +1060,12 @@ impl Convert<'_> {
             ),
             Ast::Complex(n) => self.numeric(
                 K::Complex,
-                Slot::Str(n.value.as_bytes().into()),
+                Slot::Str(number::complex(&n.value).into_bytes().into()),
                 &n.expression_l,
             ),
             Ast::Rational(n) => self.numeric(
                 K::Rational,
-                Slot::Str(n.value.as_bytes().into()),
+                Slot::Str(number::rational(&n.value).into_bytes().into()),
                 &n.expression_l,
             ),
             Ast::For(n) => {
