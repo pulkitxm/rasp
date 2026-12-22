@@ -544,6 +544,7 @@ impl Merged {
                 *first = (at, item.severity);
             }
         }
+        drop(spots);
     }
 
     fn into_found(self) -> Vec<Found> {
