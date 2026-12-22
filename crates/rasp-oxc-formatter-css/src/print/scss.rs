@@ -91,7 +91,7 @@ pub(super) fn top_level_value_breaks_hard<'a>(
         ComponentValue::LessList(list) if list.comma_spans.is_some() => list.elements,
         _ => return false,
     };
-    if elements.len() < 2 || ctx.decl_prop.is_some_and(|p| p.starts_with("--")) {
+    if elements.len() < 2 || ctx.is_custom_property() {
         return false;
     }
     let value_span = value.span();
@@ -119,13 +119,20 @@ pub(super) fn write_top_level_value<'a>(
     ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    let is_custom_property = ctx.decl_prop.is_some_and(|prop| prop.starts_with("--"));
+    if ctx.decl_prop == Some("$")
+        && let ComponentValue::SassList(list) = value
+        && is_single_item_list(list)
+    {
+        write_top_level_value(&list.elements[0], ctx, f);
+        value::write_group_comma(list_comma_start(list, 0), f);
+        return;
+    }
     let (elements, comma_spans, keep_trailing_comma) = match value {
         ComponentValue::SassList(list) => (
             list.elements,
             list.comma_spans,
             is_single_item_list(list)
-                || (is_custom_property
+                || (ctx.is_custom_property()
                     && list_comma_start(list, list.elements.len() - 1).is_some()),
         ),
         ComponentValue::LessList(list) => (list.elements, list.comma_spans, false),

@@ -196,7 +196,6 @@ fn ends_with_block(mut selectors: &str) -> bool {
     false
 }
 
-/// A fragment may hold declarations, so `a:hover b:focus` parses as the property `a`.
 fn selector_without_block(stylesheet: &Stylesheet<'_>, source: &str) -> Option<Span> {
     stylesheet.statements.iter().find_map(|statement| {
         let Statement::Declaration(declaration) = statement else { return None };

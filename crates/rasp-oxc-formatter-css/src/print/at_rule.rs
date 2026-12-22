@@ -159,7 +159,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
             && matches!(name_raw, "if" | "else" | "while"));
 
     if let Some(prelude) = &at_rule.prelude {
-        // postcss folds a no-gap prelude that is no paren and no string into the at-rule NAME
+        // postcss folds a no-gap prelude other than a paren or a string into the at-rule NAME
         // (`@page:first` stays tight); reproduce by checking the source gap.
         let name_end = at_rule.name.span().end;
         let prelude_span = to_span(prelude.span());
@@ -1920,11 +1920,13 @@ fn write_media_comparison(
     f: &mut CssFormatter<'_, '_>,
 ) {
     let source = f.context().source_text();
-    let is_spaced = |at: u32| {
+    let is_space_or_comment = |at: u32| {
         source.bytes_range(at, at + 1).iter().any(|b| b.is_ascii_whitespace() || *b == b'/')
     };
-    let (before, after) =
-        (is_spaced(comparison.span.start.saturating_sub(1)), is_spaced(comparison.span.end));
+    let (before, after) = (
+        is_space_or_comment(comparison.span.start.saturating_sub(1)),
+        is_space_or_comment(comparison.span.end),
+    );
     value::flush_trailing_value_comments(comparison.span.start, f);
     if before {
         write!(f, space());

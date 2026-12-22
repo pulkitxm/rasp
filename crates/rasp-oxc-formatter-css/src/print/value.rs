@@ -617,6 +617,10 @@ impl ValueContext<'_> {
         !self.in_args
             && self.decl_prop.is_some_and(|p| p == "grid" || p.starts_with("grid-template"))
     }
+
+    pub(super) fn is_custom_property(&self) -> bool {
+        self.decl_prop.is_some_and(|prop| prop.starts_with("--"))
+    }
 }
 
 /// Splits a flat component stream at top-level commas.
@@ -675,9 +679,8 @@ pub(super) fn write_declaration_value<'a>(
 
     let groups = split_comma_groups(values);
 
-    let is_custom_property = ctx.decl_prop.is_some_and(|prop| prop.starts_with("--"));
     let keep_trailing_comma = groups.last().is_some_and(|(_, comma)| comma.is_some())
-        && (is_custom_property || !matches!(f.options().variant, CssVariant::Scss));
+        && (ctx.is_custom_property() || !matches!(f.options().variant, CssVariant::Scss));
 
     if groups.len() == 1 {
         // Flattened to a single comma group
@@ -696,7 +699,7 @@ pub(super) fn write_declaration_value<'a>(
     let value_end = values[values.len() - 1].span().end;
     let has_comments =
         f.context().comments().iter_before(value_end).any(|c| c.span.start >= value_start);
-    let force_hard_line = !is_custom_property
+    let force_hard_line = !ctx.is_custom_property()
         && (groups
             .iter()
             .enumerate()
@@ -1214,7 +1217,7 @@ pub(super) fn write_comma_group<'a>(
     // Comments leading the FIRST value flush at this level, before any group/indent opens:
     // `//` comment's forced hardline inside `indent(&body)` would drop the value one level deeper
     // and break the fill run after it.
-    if ctx.in_args || ctx.decl_prop.is_some_and(|p| p.starts_with("--")) {
+    if ctx.in_args || ctx.is_custom_property() {
         let lead = f.context().comments().take_before(values[0].span().start);
         if !lead.is_empty() {
             write_led_comma_group(lead, values, ctx, f);
@@ -1628,6 +1631,9 @@ fn base_separator(
     if let Some(sep) = slash_separator(values, i, is_solidus) {
         return sep;
     }
+    if matches!(prev, ComponentValue::LessBinaryOperation(op) if is_comma(&op.right)) {
+        return Separator::Line;
+    }
 
     // Less lookups: `@var [@result]` loses the gap (`var [@lookup]` rule).
     // A `[...]` continues a lookup chain only when the chain HEAD is a Less value (`@config[@key][@key2]`);
@@ -1699,7 +1705,7 @@ fn base_separator(
         if matches!(raw_token(curr), Some(Token::Asterisk(_)))
             || matches!(raw_token(prev), Some(Token::Asterisk(_)))
         {
-            if gap_empty && is_wildcard_name(prev, source) {
+            if gap_empty && is_wildcard(prev, curr.span().end, source) {
                 return Separator::Tight;
             }
             return Separator::Line;
@@ -1832,10 +1838,13 @@ fn starts_with_glued_sign(value: &ComponentValue<'_>, source: SourceText<'_>) ->
     source.text_for(&to_span(value.span())).starts_with(['-', '+'])
 }
 
-fn is_wildcard_name(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+fn is_wildcard(value: &ComponentValue<'_>, asterisk_end: u32, source: SourceText<'_>) -> bool {
+    let ends_word = source.as_bytes()[asterisk_end as usize..]
+        .first()
+        .is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b',' | b')' | b'/' | b';'));
     let is_name = matches!(raw_token(value), Some(Token::Ident(_)))
         || matches!(value, ComponentValue::InterpolableIdent(InterpolableIdent::Literal(_)));
-    is_name && ends_with_minus(value, source)
+    ends_word && is_name && ends_with_minus(value, source)
 }
 
 fn ends_with_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
@@ -2302,8 +2311,8 @@ fn write_sass_binary<'a>(
                         if operand_end != op_span.start
                             || wordish
                             || division_spaces
-                            // `*` always spaces (it also ends its run above), but a wildcard (`--text-*`)
-                            || (op_text == "*" && !is_wildcard_name(operand, source))
+                            // `*` always spaces (it also ends its run above), except in a wildcard (`--text-*`)
+                            || (op_text == "*" && !is_wildcard(operand, op.span.end, source))
                             // A glued `/` stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
                             || (fuses_paren
                                 && !matches!(op_text, "/" | "-")
@@ -2576,7 +2585,7 @@ fn write_less_binary_operation<'a>(
         let source_after = !is_glued(op.op.span, op.right.span());
         if matches!(op.op.kind, LessOperationOperatorKind::Multiply)
             && !source_before
-            && left_operand.is_some_and(|left| is_wildcard_name(left, source))
+            && left_operand.is_some_and(|left| is_wildcard(left, op.op.span.end, source))
         {
             out.push_op(op.op.span, false, false, !is_comma(&op.right));
             push_operand(&op.right, source, out);

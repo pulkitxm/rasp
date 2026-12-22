@@ -50,3 +50,29 @@ fn a_wildcard_stays_part_of_its_name() {
         );
     }
 }
+
+#[test]
+fn names_after_a_wildcard_and_products_are_spaced() {
+    let project = tempfile::tempdir().unwrap();
+    let source = "a {\n  width: --value(--c-*,--d-*);\n  height: --value(--c-*,[d]);\n  margin: b(d-*2);\n}\n";
+    let expected = "a {\n  width: --value(--c-*, --d-*);\n  height: --value(--c-*, [d]);\n  margin: b(d- * 2);\n}\n";
+    for run in 0..2 {
+        for name in ["a.scss", "a.less"] {
+            let path = project.path().join(name);
+            if run == 0 {
+                std::fs::write(&path, source).unwrap();
+            }
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["fmt", "--no-cache"])
+                .current_dir(project.path())
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            assert_eq!(
+                std::fs::read_to_string(path).unwrap(),
+                expected,
+                "{name} {run}"
+            );
+        }
+    }
+}

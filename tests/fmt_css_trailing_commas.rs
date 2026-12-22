@@ -87,3 +87,32 @@ fn a_comma_that_makes_a_list_stays_in_scss() {
     assert_eq!(formatted("input.scss", source), expected);
     assert_eq!(formatted("input.scss", expected), expected);
 }
+
+#[test]
+fn a_comma_after_the_only_item_changes_nothing_before_it() {
+    let source = "$map: (a: b),;
+$fonts: \"A Font With A Long Name\" \"Another Font With A Long Name\" \"One More Font\",;
+$list: \"Inter\", // c
+;
+$items: b, c,;
+";
+    let expected = "$map: (
+  a: b,
+),;
+$fonts: \"A Font With A Long Name\" \"Another Font With A Long Name\"
+  \"One More Font\",;
+$list: \"Inter\", // c
+;
+$items: b, c;
+";
+    assert_eq!(formatted("input.scss", source), expected);
+    assert_eq!(formatted("input.scss", expected), expected);
+}
+
+#[test]
+fn a_comma_at_the_end_of_a_less_variable_is_dropped() {
+    let source = "@fonts: Inter,;\n@items: b, c,;\n";
+    let expected = "@fonts: Inter;\n@items: b, c;\n";
+    assert_eq!(formatted("input.less", source), expected);
+    assert_eq!(formatted("input.less", expected), expected);
+}
