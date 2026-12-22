@@ -78,6 +78,10 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    crate::fmt::on_large_stack(|| within_limits(root, files))?
+}
+
+fn within_limits(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     let ignore = IgnoreFile::new_from_root(root)
         .map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))?;
     let Ok(config) = config(root) else {
