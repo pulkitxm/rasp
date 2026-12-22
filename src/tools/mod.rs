@@ -276,6 +276,7 @@ pub(crate) fn format_all(
     let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
+        Formatter::ClangFormat => Ok(cfamily::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
