@@ -1,3 +1,5 @@
+mod watch;
+
 use std::io::{IsTerminal as _, Write as _};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
@@ -6,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use anyhow::Result;
-use rasp_crash::{Crash, Earlier};
+use rasp_crash::{Crash, Earlier, Suspect, Work};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::engine::{Problem, ToolFailure};
@@ -16,6 +18,9 @@ const RESTARTED: &str = "RASP_CRASH_RESTARTED";
 const DETAILS: &str = "RASP_CRASH_DETAILS";
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 const LONGEST_REASON: usize = 200;
+#[cfg(unix)]
+const LONGEST_EXIT: u32 = 20;
+const MOST_ROUNDS: usize = 5;
 
 static RESTARTS: AtomicBool = AtomicBool::new(false);
 static STUCK: AtomicBool = AtomicBool::new(false);
@@ -24,6 +29,8 @@ static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
+    #[cfg(unix)]
+    _ = nix::unistd::alarm::cancel();
     if std::env::var(RESTARTED).is_ok_and(|by| cfg!(not(unix)) || by == process()) {
         match std::env::var_os(STATE).and_then(|path| earlier(Path::new(&path))) {
             Some(earlier) => rasp_crash::recall(earlier),
@@ -31,6 +38,7 @@ pub(crate) fn watch() {
         }
     }
     std::panic::set_hook(Box::new(crashed));
+    rasp_crash::before_first(watch::start);
 }
 
 fn process() -> String {
@@ -79,23 +87,84 @@ fn crashed(info: &PanicHookInfo<'_>) {
     let again = work
         .as_ref()
         .is_some_and(|work| rasp_crash::left_out(work.engine, &work.path).is_some());
-    let restarts = RESTARTS.load(Ordering::Acquire)
-        && !STUCK.load(Ordering::Acquire)
-        && !again
-        && work.as_ref().is_some_and(|work| work.optional);
+    let restarts = !again && may_start_again(work.as_ref());
     if restarts && let Some(work) = &work {
-        CRASHED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Crash {
-                engine: work.engine.to_owned(),
-                path: work.path.clone(),
-                reason: reason.clone(),
-            });
+        blame(work, &reason);
     }
     if LEADING.swap(true, Ordering::AcqRel) {
         stay_here();
     }
+    let place = work.map_or_else(
+        || {
+            info.location()
+                .map_or_else(String::new, |at| format!("rasp crashed at {at}"))
+        },
+        |work| format!("{} crashed on {}", work.engine, shown(&work.path)),
+    );
+    leave(
+        restarts.then(|| (rasp_crash::suspects().to_vec(), rasp_crash::rounds())),
+        &format!("{place}: {reason}"),
+    )
+}
+
+fn may_start_again<'a>(open: impl IntoIterator<Item = &'a Work>) -> bool {
+    let mut open = open.into_iter().peekable();
+    RESTARTS.load(Ordering::Acquire)
+        && !STUCK.load(Ordering::Acquire)
+        && open.peek().is_some()
+        && open.all(|work| work.optional)
+}
+
+fn blame(work: &Work, reason: &str) {
+    CRASHED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(Crash {
+            engine: work.engine.to_owned(),
+            path: work.path.clone(),
+            reason: reason.to_owned(),
+        });
+}
+
+fn stopped_from_outside(open: &[Work], reason: &str) {
+    if LEADING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let restarts = may_start_again(open);
+    let files = open
+        .iter()
+        .map(|work| format!("{} on {}", work.engine, shown(&work.path)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match open {
+        [] => leave(None, &format!("rasp crashed: {reason}")),
+        [work] => {
+            blame(work, reason);
+            leave(
+                restarts.then(|| (rasp_crash::suspects().to_vec(), 0)),
+                &format!("{} crashed on {}: {reason}", work.engine, shown(&work.path)),
+            )
+        }
+        _ => {
+            let suspects = open
+                .iter()
+                .map(|work| Suspect {
+                    engine: work.engine.to_owned(),
+                    path: work.path.clone(),
+                })
+                .collect();
+            let rounds = rasp_crash::rounds() + 1;
+            leave(
+                (restarts && rounds <= MOST_ROUNDS).then_some((suspects, rounds)),
+                &format!("rasp crashed, {reason}, during one of these: {files}"),
+            )
+        }
+    }
+}
+
+fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
+    #[cfg(unix)]
+    _ = nix::unistd::alarm::set(LONGEST_EXIT);
     let _written = rasp_write::wait_and_block();
     crate::child::end_all();
     remove_folders();
@@ -104,25 +173,16 @@ fn crashed(info: &PanicHookInfo<'_>) {
     if std::io::stderr().is_terminal() {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }
-    let stuck = if restarts {
-        restart().map_or_else(
+    let stuck = again.map_or_else(String::new, |(suspects, rounds)| {
+        restart(suspects, rounds).map_or_else(
             |error| format!(", and rasp cannot start again without it: {error}"),
             |()| String::new(),
         )
-    } else {
-        String::new()
-    };
-    let place = work.map_or_else(
-        || {
-            info.location()
-                .map_or_else(String::new, |at| format!("rasp crashed at {at}"))
-        },
-        |work| format!("{} crashed on {}", work.engine, shown(&work.path)),
-    );
+    });
     say(&format!(
-        "rasp: {place}: {reason}{stuck}; please report it at {ISSUES}"
+        "rasp: {what}{stuck}; please report it at {ISSUES}"
     ));
-    end(2);
+    end(2)
 }
 
 fn stay_here() -> ! {
@@ -163,7 +223,7 @@ fn reason(info: &PanicHookInfo<'_>) -> String {
     }
 }
 
-fn restart() -> Result<()> {
+fn restart(suspects: Vec<Suspect>, rounds: usize) -> Result<()> {
     let mut crashes = rasp_crash::crashes().to_vec();
     for crash in CRASHED
         .lock()
@@ -182,6 +242,8 @@ fn restart() -> Result<()> {
         &mut file,
         &Earlier {
             crashes,
+            suspects,
+            rounds,
             kept: rasp_crash::all_kept(),
         },
     )?;

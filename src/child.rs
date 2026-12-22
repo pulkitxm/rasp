@@ -225,6 +225,10 @@ impl Limits {
         }
     }
 
+    pub(crate) const fn allowed(self) -> Option<Duration> {
+        self.time
+    }
+
     pub(crate) fn seconds(self) -> Option<u64> {
         self.time.map(|time| time.as_secs())
     }
@@ -284,6 +288,7 @@ pub(crate) fn output(
         .stderr(Stdio::piped());
     #[cfg(unix)]
     watch_signals();
+    rasp_crash::waits_for_a_child();
     let tool = tool_name(Path::new(command.get_program()));
     let mut needed = 0;
     loop {

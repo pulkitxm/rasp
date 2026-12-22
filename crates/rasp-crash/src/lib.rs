@@ -23,6 +23,7 @@ pub struct Work {
     pub engine: &'static str,
     pub path: PathBuf,
     pub optional: bool,
+    pub timed: bool,
     pub since: Instant,
 }
 
@@ -200,6 +201,7 @@ fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
             engine,
             path: path.to_path_buf(),
             optional,
+            timed: true,
             since: Instant::now(),
         });
     });
@@ -216,6 +218,14 @@ pub fn working(engine: &'static str, path: &Path) -> Option<Working> {
 
 pub fn reading(engine: &'static str, path: &Path) -> Working {
     start(engine, path, false)
+}
+
+pub fn waits_for_a_child() {
+    _ = WORK.try_with(|work| {
+        if let Some(work) = lock(work).last_mut() {
+            work.timed = false;
+        }
+    });
 }
 
 #[must_use]
