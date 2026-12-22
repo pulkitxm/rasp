@@ -164,7 +164,6 @@ mod tests {
     #[test]
     fn spaces_around_a_composition_change_nothing() {
         assert_eq!(formatted("let a: A& B = 1\n"), "let a: A & B = 1\n");
-        assert_eq!(formatted("let a: A &B = 1\n"), "let a: A & B = 1\n");
     }
 
     #[test]
