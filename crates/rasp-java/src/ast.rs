@@ -459,3 +459,255 @@ impl std::ops::IndexMut<Id> for Ast<'_> {
         &mut self.nodes[id.0 as usize]
     }
 }
+
+impl Data<'_> {
+    pub fn children(&self, visit: &mut dyn FnMut(Id)) {
+        let mut all = |ids: &[Id]| ids.iter().for_each(|id| visit(*id));
+        match self {
+            Self::CompilationUnit {
+                package,
+                imports,
+                types,
+                module,
+            } => {
+                all(package.as_slice());
+                all(imports);
+                all(types);
+                all(module.as_slice());
+            }
+            Self::Package {
+                annotations, name, ..
+            } => {
+                all(annotations);
+                all(&[*name]);
+            }
+            Self::Import { name, .. } | Self::Requires { name } | Self::Uses { name } => {
+                all(&[*name]);
+            }
+            Self::Module {
+                annotations,
+                name,
+                directives,
+                ..
+            } => {
+                all(annotations);
+                all(&[*name]);
+                all(directives);
+            }
+            Self::Exports { name, targets } | Self::Opens { name, targets } => {
+                all(&[*name]);
+                all(targets.as_deref().unwrap_or_default());
+            }
+            Self::Provides {
+                name,
+                implementations,
+            } => {
+                all(&[*name]);
+                all(implementations);
+            }
+            Self::Class(class) => {
+                all(&[class.modifiers]);
+                all(&class.type_params);
+                all(class.extends.as_slice());
+                all(&class.implements);
+                all(&class.permits);
+                all(&class.record_components);
+                all(&class.members);
+            }
+            Self::Method(method) => {
+                all(&[method.modifiers]);
+                all(method.return_type.as_slice());
+                all(&method.type_params);
+                all(&method.params);
+                all(method.receiver.as_slice());
+                all(&method.throws);
+                all(method.body.as_slice());
+                all(method.default_value.as_slice());
+            }
+            Self::Variable(variable) => {
+                all(&[variable.modifiers]);
+                all(variable.ty.as_slice());
+                all(variable.receiver_name.as_slice());
+                all(variable.init.as_slice());
+            }
+            Self::Modifiers { annotations, .. } => all(annotations),
+            Self::Annotation { ty, args, .. } | Self::ParameterizedType { ty, args } => {
+                all(&[*ty]);
+                all(args);
+            }
+            Self::TypeParameter {
+                annotations,
+                bounds,
+                ..
+            } => {
+                all(annotations);
+                all(bounds);
+            }
+            Self::Block { statements, .. } => all(statements),
+            Self::ExpressionStatement { expr }
+            | Self::ConstantCaseLabel { expr }
+            | Self::Throw { expr }
+            | Self::Yield { expr }
+            | Self::MemberSelect { expr, .. }
+            | Self::Parenthesized { expr }
+            | Self::Unary { expr, .. } => all(&[*expr]),
+            Self::If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                all(&[*condition, *then]);
+                all(otherwise.as_slice());
+            }
+            Self::While { condition, body } => all(&[*condition, *body]),
+            Self::DoWhile { body, condition } => all(&[*body, *condition]),
+            Self::For {
+                init,
+                condition,
+                update,
+                body,
+            } => {
+                all(init);
+                all(condition.as_slice());
+                all(update);
+                all(&[*body]);
+            }
+            Self::ForEach {
+                variable,
+                expr,
+                body,
+            } => all(&[*variable, *expr, *body]),
+            Self::Labeled { body, .. } => all(&[*body]),
+            Self::Switch { selector, cases } | Self::SwitchExpression { selector, cases } => {
+                all(&[*selector]);
+                all(cases);
+            }
+            Self::Case {
+                labels,
+                guard,
+                rule,
+                statements,
+                body,
+            } => {
+                all(labels);
+                all(guard.as_slice());
+                if *rule {
+                    all(body.as_slice());
+                } else {
+                    all(statements);
+                }
+            }
+            Self::PatternCaseLabel { pattern } => all(&[*pattern]),
+            Self::Synchronized { expr, block } => all(&[*expr, *block]),
+            Self::Try {
+                resources,
+                block,
+                catches,
+                finally,
+            } => {
+                all(resources);
+                all(&[*block]);
+                all(catches);
+                all(finally.as_slice());
+            }
+            Self::Catch { param, block } => all(&[*param, *block]),
+            Self::Return { expr } => all(expr.as_slice()),
+            Self::Assert { condition, detail } => {
+                all(&[*condition]);
+                all(detail.as_slice());
+            }
+            Self::MethodInvocation {
+                type_args,
+                select,
+                args,
+            } => {
+                all(type_args);
+                all(&[*select]);
+                all(args);
+            }
+            Self::NewClass {
+                enclosing,
+                type_args,
+                ty,
+                args,
+                body,
+            } => {
+                all(enclosing.as_slice());
+                all(&[*ty]);
+                all(type_args);
+                all(args);
+                all(body.as_slice());
+            }
+            Self::NewArray {
+                ty,
+                dimensions,
+                annotations,
+                dim_annotations,
+                initializers,
+            } => {
+                all(ty.as_slice());
+                all(dimensions);
+                all(initializers.as_deref().unwrap_or_default());
+                all(annotations);
+                dim_annotations.iter().for_each(|dim| all(dim));
+            }
+            Self::ArrayAccess { expr, index } => all(&[*expr, *index]),
+            Self::Lambda { params, body } => {
+                all(params);
+                all(&[*body]);
+            }
+            Self::MemberReference {
+                expr, type_args, ..
+            } => {
+                all(&[*expr]);
+                all(type_args);
+            }
+            Self::Assignment { target, value } | Self::CompoundAssignment { target, value, .. } => {
+                all(&[*target, *value]);
+            }
+            Self::Binary { left, right, .. } => all(&[*left, *right]),
+            Self::Conditional {
+                condition,
+                then,
+                otherwise,
+            } => all(&[*condition, *then, *otherwise]),
+            Self::TypeCast { ty, expr } => all(&[*ty, *expr]),
+            Self::InstanceOf { expr, target } => all(&[*expr, *target]),
+            Self::BindingPattern { variable } => all(&[*variable]),
+            Self::DeconstructionPattern {
+                deconstructor,
+                patterns,
+            } => {
+                all(&[*deconstructor]);
+                all(patterns);
+            }
+            Self::ArrayType { element } => all(&[*element]),
+            Self::AnnotatedType { annotations, ty } => {
+                all(annotations);
+                all(&[*ty]);
+            }
+            Self::UnionType { alternatives } => all(alternatives),
+            Self::IntersectionType { bounds } => all(bounds),
+            Self::Wildcard { bound, .. } => all(bound.as_slice()),
+            Self::EmptyStatement
+            | Self::DefaultCaseLabel
+            | Self::Break { .. }
+            | Self::Continue { .. }
+            | Self::Identifier { .. }
+            | Self::Literal { .. }
+            | Self::AnyPattern
+            | Self::PrimitiveType { .. } => {}
+        }
+    }
+
+    #[must_use]
+    pub fn doc(&self) -> Option<u32> {
+        match self {
+            Self::Package { doc, .. } | Self::Module { doc, .. } => *doc,
+            Self::Class(class) => class.doc,
+            Self::Method(method) => method.doc,
+            Self::Variable(variable) => variable.doc,
+            _ => None,
+        }
+    }
+}
