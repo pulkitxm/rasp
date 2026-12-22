@@ -196,32 +196,47 @@ pub(super) fn integer_of(tokens: &Tokens<'_>, expr: &Expr) -> Option<i128> {
     }
 }
 
-pub(super) fn canonical(tokens: &Tokens<'_>, path: Path) -> String {
-    let mut output = String::new();
-    push_path(tokens, path, &mut output);
-    output
+fn is_canonical(tokens: &Tokens<'_>, path: Path) -> bool {
+    let mut last = None;
+    for component in path.components(tokens) {
+        let Some(name) = component.name else {
+            return false;
+        };
+        let span = tokens.span(name);
+        let separator = component.separator.map(|at| tokens.span(at));
+        let is_joined = separator.is_none_or(|at| at.end == span.start);
+        let is_next = last.is_none_or(|last| separator.is_some_and(|at| at.start == last));
+        let is_tight = component.extension(tokens).is_none_or(|inner| {
+            let within = inner.span(tokens);
+            is_canonical(tokens, inner)
+                && within.start == span.start + 1
+                && within.end + 1 == span.end
+        });
+        if !is_joined || !is_next || !is_tight {
+            return false;
+        }
+        last = Some(span.end);
+    }
+    true
 }
 
-fn push_path(tokens: &Tokens<'_>, path: Path, output: &mut String) {
+pub(super) fn canonical(tokens: &Tokens<'_>, path: Path) -> String {
+    if is_canonical(tokens, path) {
+        return tokens.slice(path.span(tokens)).to_owned();
+    }
+    let mut output = String::new();
     for component in path.components(tokens) {
-        if component.name.is_none() {
+        let Some(name) = component.name else {
             continue;
+        };
+        if let Some(separator) = component.separator {
+            output.push_str(tokens.text(separator));
         }
-        if let Some(text @ ("." | "/")) = component.separator.map(|at| tokens.text(at)) {
-            output.push_str(text);
-        }
-        if let Some(inner) = component.extension(tokens) {
-            output.push('(');
-            push_path(tokens, inner, output);
-            output.push(')');
-        } else if let Some(name) = component.name {
-            match tokens.kind(name) {
-                TokenKind::Ident => output.push_str(tokens.text(name)),
-                TokenKind::Number => return,
-                _ => {}
-            }
+        if tokens.kind(name) == TokenKind::Ident {
+            output.push_str(tokens.text(name));
         }
     }
+    output
 }
 
 pub(super) fn generic_map(ty: &TypeExpr) -> Option<&GenericType> {

@@ -39,6 +39,7 @@ impl<'f> Checker<'f> {
         if def.signature.is_some() && kind != DefKind::Method {
             let signature = def.signature.as_ref().and_then(|sig| sig.span(self.tokens));
             let what = Noun::Signature;
+            let noun = self.sound_noun(def, noun);
             self.error(signature, format!("{noun} appears to have {what}"));
         }
         match kind {
@@ -54,6 +55,23 @@ impl<'f> Checker<'f> {
             DefKind::Option => self.option(def, noun, span),
             DefKind::Method => self.method(def, span),
         }
+    }
+
+    fn sound_noun(&self, def: &Def, noun: Noun) -> Noun {
+        let is_named = match (noun, &def.signature) {
+            (Noun::Option | Noun::CustomOption, _) => true,
+            (Noun::Extend, _) => def.name.is_some(),
+            (Noun::Method, None) => false,
+            (Noun::Method, Some(signature))
+                if signature.inputs.is_none() || signature.outputs.is_none() =>
+            {
+                false
+            }
+            _ => def
+                .name
+                .is_some_and(|name| name.ident(self.tokens).is_some()),
+        };
+        if is_named { noun } else { Noun::Def }
     }
 
     fn value_span(&self, def: &Def) -> Option<Span> {
@@ -73,6 +91,7 @@ impl<'f> Checker<'f> {
 
     fn def_options(&mut self, def: &Def, noun: Noun) {
         if let Some(options) = &def.options {
+            let noun = self.sound_noun(def, noun);
             self.has_options(noun, options.span(self.tokens));
         }
     }
@@ -134,7 +153,7 @@ impl<'f> Checker<'f> {
 
     fn field(&mut self, parent: Parent<'f>, def: &Def, noun: Noun, span: Span) {
         self.field_name(def, noun, span);
-        let tag = if noun == Noun::EnumValue && def.name.is_some() {
+        let tag = if self.sound_noun(def, noun) == Noun::EnumValue {
             Noun::EnumValue
         } else {
             Noun::FieldTag

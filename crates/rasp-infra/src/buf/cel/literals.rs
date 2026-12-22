@@ -227,6 +227,7 @@ impl Literals<'_> {
             ("timestamp", Constant::String(text)) => timestamp(text).is_some(),
             ("timestamp", Constant::Int(seconds)) => (MIN_SECONDS..=MAX_SECONDS).contains(seconds),
             ("matches", Constant::String(text)) => pattern::check(text).is_ok(),
+            ("duration" | "timestamp", Constant::Null) => false,
             _ => true,
         };
         if !valid {

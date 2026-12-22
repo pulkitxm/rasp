@@ -64,8 +64,8 @@ impl Syntax {
 
     fn name(self) -> &'static str {
         match self {
-            Self::Proto2 => "proto2",
-            Self::Proto3 => "proto3",
+            Self::Proto2 => "\"proto2\"",
+            Self::Proto3 => "\"proto3\"",
             Self::Edition2023 => "Edition 2023",
             Self::Edition2024 => "Edition 2024",
             Self::Edition2026 => "Edition 2026",
