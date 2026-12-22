@@ -1099,6 +1099,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
                 break;
             };
             offered = run;
+            for path in edits.keys() {
+                crate::unverified::settle(&root.join(path));
+            }
             fixed.extend(edits.into_keys());
         }
     }
@@ -1109,12 +1112,12 @@ fn restore(root: &Path, edits: Edits) -> Result<()> {
     let mut restored = Ok(());
     for (path, edit) in edits {
         let file = root.join(&path);
-        if std::fs::read(&file).is_ok_and(|now| now != edit.after.as_bytes()) {
-            continue;
+        if std::fs::read(&file).is_ok_and(|now| now == edit.after.as_bytes()) {
+            let written = crate::write::replace(&file, edit.before)
+                .with_context(|| format!("cannot put back {path}"));
+            restored = restored.and(written);
         }
-        let written = crate::write::replace(&file, edit.before)
-            .with_context(|| format!("cannot put back {path}"));
-        restored = restored.and(written);
+        crate::unverified::settle(&file);
     }
     restored
 }
@@ -1190,7 +1193,9 @@ fn apply(
     }
     let mut edits = Edits::new();
     for (path, edit) in pending {
-        let written = crate::engine::overwrite(&root.join(&path), &edit.before, &edit.after)
+        let file = root.join(&path);
+        crate::unverified::add(&file, &edit.before, &edit.after);
+        let written = crate::engine::overwrite(&file, &edit.before, &edit.after)
             .with_context(|| format!("cannot write {path}"));
         drop(edits.insert(path, edit));
         if written.is_err() {

@@ -666,8 +666,17 @@ fn kill_group(id: u32) {
     );
 }
 
-#[cfg(not(unix))]
-pub(crate) const fn watch_signals() {}
+#[cfg(windows)]
+pub(crate) fn watch_signals() {
+    const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
+    static WATCHING: std::sync::Once = std::sync::Once::new();
+    WATCHING.call_once(|| {
+        drop(ctrlc::set_handler(|| {
+            let _stopped = crate::unverified::stop_and_take_back();
+            std::process::exit(STATUS_CONTROL_C_EXIT.cast_signed());
+        }));
+    });
+}
 
 #[cfg(unix)]
 pub(crate) fn watch_signals() {
@@ -694,7 +703,7 @@ pub(crate) fn watch_signals() {
                                 drop(std::fs::remove_dir_all(folder));
                             }
                         }
-                        let _written = rasp_write::wait_and_block();
+                        let _stopped = crate::unverified::stop_and_take_back();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                     }
                 }),

@@ -7,13 +7,25 @@ use tempfile::{NamedTempFile, TempPath};
 
 static WRITING: RwLock<()> = RwLock::new(());
 
-pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
-    WRITING.write().unwrap_or_else(PoisonError::into_inner)
+#[derive(Debug)]
+pub struct Blocked(RwLockWriteGuard<'static, ()>);
+
+impl Blocked {
+    pub fn replace(&self, path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+        replace_now(path, contents.as_ref())
+    }
+}
+
+pub fn wait_and_block() -> Blocked {
+    Blocked(WRITING.write().unwrap_or_else(PoisonError::into_inner))
 }
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
-    let contents = contents.as_ref();
+    replace_now(path, contents.as_ref())
+}
+
+fn replace_now(path: &Path, contents: &[u8]) -> io::Result<()> {
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
         Err(error) if error.kind() == ErrorKind::NotFound => return create(path, contents),
