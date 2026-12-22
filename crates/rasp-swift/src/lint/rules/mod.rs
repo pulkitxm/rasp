@@ -2,6 +2,7 @@ mod attributes;
 mod blanket_disable_command;
 mod closure_end_indentation;
 mod closure_spacing;
+mod collection_alignment;
 mod comma;
 mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
@@ -31,6 +32,14 @@ mod legacy_hashing;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
 mod line_length;
+mod literal_expression_end_indentation;
+mod multiline_arguments;
+mod multiline_arguments_brackets;
+mod multiline_call_arguments;
+mod multiline_function_chains;
+mod multiline_literal_brackets;
+mod multiline_parameters;
+mod multiline_parameters_brackets;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
 mod operator_usage_whitespace;
@@ -52,6 +61,7 @@ mod unowned_variable_capture;
 mod untyped_error_in_catch;
 mod unused_control_flow_label;
 mod unused_enumerated;
+mod vertical_parameter_alignment_on_call;
 mod xctfail_message;
 mod yoda_condition;
 
@@ -118,6 +128,7 @@ pub static RULES: &[Rule] = &[
     blanket_disable_command::RULE,
     closure_end_indentation::RULE,
     closure_spacing::RULE,
+    collection_alignment::RULE,
     comma::RULE,
     contains_over_filter_count::RULE,
     contains_over_filter_is_empty::RULE,
@@ -146,6 +157,14 @@ pub static RULES: &[Rule] = &[
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
     line_length::RULE,
+    literal_expression_end_indentation::RULE,
+    multiline_arguments::RULE,
+    multiline_arguments_brackets::RULE,
+    multiline_call_arguments::RULE,
+    multiline_function_chains::RULE,
+    multiline_literal_brackets::RULE,
+    multiline_parameters::RULE,
+    multiline_parameters_brackets::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
     operator_usage_whitespace::RULE,
@@ -167,6 +186,7 @@ pub static RULES: &[Rule] = &[
     untyped_error_in_catch::RULE,
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
+    vertical_parameter_alignment_on_call::RULE,
     xctfail_message::RULE,
     yoda_condition::RULE,
 ];

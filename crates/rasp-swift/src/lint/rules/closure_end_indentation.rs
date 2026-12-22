@@ -1,11 +1,11 @@
 use super::Rule;
+use crate::lint::calls::called_node;
 use crate::lint::file::File;
-use crate::lint::layout::{indentation, starts_line};
+use crate::lint::layout::starts_line;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    ClosureExprSyntax, ForceUnwrapExprSyntax, FunctionCallExprSyntax, LabeledExprSyntax,
-    MemberAccessExprSyntax, OptionalChainingExprSyntax, SubscriptCallExprSyntax, Syntax,
+    ClosureExprSyntax, FunctionCallExprSyntax, LabeledExprSyntax, MemberAccessExprSyntax, Syntax,
     SyntaxCollection, SyntaxKind,
 };
 
@@ -21,14 +21,14 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let Some(anchor) = anchor(file, closure) else {
             continue;
         };
-        let expected = indentation(file, anchor);
+        let expected = file.indentation(anchor).len();
         let actual = position - file.line_start(position);
         if expected == actual {
             continue;
         }
         report.at(position, format!("expected {expected}, got {actual}"));
         let indent = " ".repeat(expected);
-        if indentation(file, position) == actual {
+        if file.indentation(position).len() == actual {
             report.edit(position, position - actual..position, indent);
         } else {
             report.edit(position, position..position, format!("\n{indent}"));
@@ -68,30 +68,12 @@ fn argument_start(file: &File<'_>, argument: LabeledExprSyntax<'_>) -> Option<us
 }
 
 fn chain_start(call: FunctionCallExprSyntax<'_>) -> Option<usize> {
-    let mut node = *call.called_expression();
-    loop {
-        node = match node.kind() {
-            SyntaxKind::MemberAccessExpr => {
-                let access = node.as_::<MemberAccessExprSyntax<'_>>()?;
-                let base = access.base()?;
-                if starts_line(access.period()) {
-                    return Some(access.period().start_position());
-                }
-                *base
-            }
-            SyntaxKind::FunctionCallExpr => {
-                node.child(FunctionCallExprSyntax::CALLED_EXPRESSION)?
-            }
-            SyntaxKind::SubscriptCallExpr => {
-                node.child(SubscriptCallExprSyntax::CALLED_EXPRESSION)?
-            }
-            SyntaxKind::OptionalChainingExpr => {
-                node.child(OptionalChainingExprSyntax::EXPRESSION)?
-            }
-            SyntaxKind::ForceUnwrapExpr => node.child(ForceUnwrapExprSyntax::EXPRESSION)?,
-            _ => return None,
-        };
-    }
+    std::iter::successors(called_node(*call), |node| called_node(*node))
+        .filter_map(|node| node.as_::<MemberAccessExprSyntax<'_>>())
+        .filter(|access| access.base().is_some())
+        .map(MemberAccessExprSyntax::period)
+        .find(|period| starts_line(*period))
+        .map(|period| period.start_position())
 }
 
 #[cfg(test)]

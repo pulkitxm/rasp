@@ -1,4 +1,3 @@
-use super::file::File;
 use crate::syntax::{TokenSyntax, Trivia, TriviaPiece};
 
 pub fn has_blank_line(trivia: Trivia<'_>) -> bool {
@@ -30,16 +29,6 @@ const fn newline_count(piece: TriviaPiece<'_>) -> Option<usize> {
         | TriviaPiece::Newlines(count) => Some(count),
         _ => None,
     }
-}
-
-pub fn indentation(file: &File<'_>, position: usize) -> usize {
-    let line = file.lines.get(file.line_number(position) - 1);
-    line.map_or(0, |line| {
-        line.text
-            .chars()
-            .take_while(|character| matches!(character, ' ' | '\t'))
-            .count()
-    })
 }
 
 pub fn starts_line(token: TokenSyntax<'_>) -> bool {

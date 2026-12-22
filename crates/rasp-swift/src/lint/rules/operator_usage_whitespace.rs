@@ -96,7 +96,7 @@ fn is_badly_spaced(
 fn has_wide_space(trivia: Trivia<'_>) -> bool {
     trivia
         .iter()
-        .any(|piece| matches!(piece, TriviaPiece::Spaces(2..) | TriviaPiece::Tabs(2..)))
+        .any(|piece| matches!(piece, TriviaPiece::Spaces(2..)))
 }
 
 fn has_newline(trivia: Trivia<'_>) -> bool {
