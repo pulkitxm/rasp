@@ -1,6 +1,8 @@
 pub mod commands;
 pub mod config;
 pub mod file;
+#[cfg(test)]
+mod marked;
 pub mod options;
 pub mod report;
 pub mod rules;

@@ -47,7 +47,9 @@ fn report(
     config: &Configuration,
     fixes: bool,
 ) -> std::io::Result<()> {
-    let source = std::fs::read_to_string(path)?;
+    let Ok(source) = String::from_utf8(std::fs::read(path)?) else {
+        return writeln!(out, "{path}\tfailed\tthe file is not valid UTF-8");
+    };
     if fixes {
         return match fix(Path::new(path), &source, config) {
             Ok(text) => std::fs::write(path, text),

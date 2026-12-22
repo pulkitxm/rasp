@@ -1,4 +1,5 @@
 mod comma;
+mod force_cast;
 mod ids;
 mod line_length;
 mod trailing_whitespace;
@@ -54,4 +55,9 @@ impl Rule {
     }
 }
 
-pub static RULES: &[Rule] = &[comma::RULE, line_length::RULE, trailing_whitespace::RULE];
+pub static RULES: &[Rule] = &[
+    comma::RULE,
+    force_cast::RULE,
+    line_length::RULE,
+    trailing_whitespace::RULE,
+];
