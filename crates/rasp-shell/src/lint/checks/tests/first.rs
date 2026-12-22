@@ -1,0 +1,427 @@
+use super::alias::command_span;
+use super::cond::{bracket_end, constant, source, split_tests};
+use super::words::flag_text;
+use super::{Lint, Severity};
+use crate::ast::{Command, ParamExp, ParamPrefix, Word, WordPart};
+use crate::lint::shell::Shell;
+use crate::lint::tree::Id;
+use crate::lint::words::{is_name, param_name, part_literal, unescape};
+use crate::walk::Node;
+
+const SPECIAL: [char; 8] = ['!', '@', '{', '}', '[', '*', '?', '+'];
+
+const EQUALS: &str = "A command cannot start with `=`. A line break or a name may be wrong.";
+
+pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    let tree = lint.tree;
+    let split = split_tests(tree);
+    for id in 0..tree.len() {
+        match tree.node(id) {
+            Node::Command(Command::Call(call)) if !split.contains(&id) => {
+                for id in tree.children(id).take(call.assigns.len()) {
+                    if let Node::Assign(assign) = tree.node(id)
+                        && let Some(value) = &assign.value
+                        && value.pos().offset() as usize > tree.span(id).0
+                        && matches!(value.parts.as_slice(), [WordPart::Lit(lit), ..] if lit.value.starts_with("=="))
+                    {
+                        compared(lint, tree.span(id));
+                    }
+                }
+                let mut words = tree.words(id);
+                let Some((first, word)) = words.next() else {
+                    continue;
+                };
+                let second = words.next();
+                if source(tree, first).starts_with('[') || indexed_twice(lint, first) {
+                    continue;
+                }
+                text(lint, first, word);
+                assignment(lint, id, first, word, second.is_none());
+                if let Some((second, _)) = second {
+                    operator(lint, Some(id), second);
+                }
+            }
+            Node::Command(Command::Decl(decl)) => {
+                let first = tree
+                    .children(id)
+                    .filter(|id| matches!(tree.node(*id), Node::Assign(_)))
+                    .nth(decl.assigns.len())
+                    .filter(|id| matches!(tree.node(*id), Node::Assign(assign) if assign.name.is_none()));
+                if let Some((word, _)) = first.and_then(|id| tree.words(id).next()) {
+                    operator(lint, None, word);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn start(text: &str, start: usize) -> usize {
+    let escaped = text
+        .strip_prefix('\\')
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'));
+    start + usize::from(escaped)
+}
+
+fn indexed_twice(lint: &mut Lint<'_, '_>, id: Id) -> bool {
+    let text = source(lint.tree, id);
+    let Some(open) = text.find('[') else {
+        return false;
+    };
+    let rest = text.get(open..).unwrap_or_default();
+    let Some(first) = bracket_end(rest) else {
+        return false;
+    };
+    let rest = rest.get(first..).unwrap_or_default();
+    let (Some(second), true) = (
+        rest.starts_with("[]")
+            .then_some(2)
+            .or_else(|| bracket_end(rest).filter(|_| rest.starts_with('['))),
+        text.get(..open).is_some_and(is_name),
+    ) else {
+        return false;
+    };
+    let mut after = rest.get(second..).unwrap_or_default();
+    while after.starts_with('[')
+        && let Some(end) = bracket_end(after)
+    {
+        after = after.get(end..).unwrap_or_default();
+    }
+    if !after.starts_with('=') && !after.starts_with("+=") {
+        return false;
+    }
+    let from = lint.tree.span(id).0 + open + first;
+    if lint.shell != Shell::Bash {
+        return true;
+    }
+    lint.span(
+        2180,
+        Severity::Warning,
+        (from + 1, from + second - 1),
+        "Arrays have one index only. Use an associative array with a joined key.",
+    );
+    true
+}
+
+fn text(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
+    if !word.parts.is_empty() && constant(word).is_some_and(|text| text.is_empty()) {
+        lint.at(
+            2286,
+            Severity::Error,
+            id,
+            "This runs a command with an empty name.",
+        );
+        return;
+    }
+    let mut parts = word.parts.iter().flat_map(|part| match part {
+        WordPart::Double(double) => double.parts.as_slice(),
+        _ => std::slice::from_ref(part),
+    });
+    let blank = parts.any(|part| match part {
+        WordPart::Lit(lit) => lit.value.replace("\\\n", "").contains(['\n', '\t']),
+        WordPart::Single(single) if single.dollar => ansi_blank(&single.value),
+        WordPart::Single(single) => single.value.contains(['\n', '\t']),
+        _ => false,
+    });
+    let mut whole = String::new();
+    flag_text(&word.parts, &mut whole);
+    if blank && !whole.ends_with(|c| " /.,#%()[]{}<>\"'\\".contains(c)) {
+        lint.at(
+            2289,
+            Severity::Error,
+            id,
+            "The name of this command contains a tab or a line break. A quote may be wrong.",
+        );
+    }
+}
+
+fn ansi_blank(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(at) = rest.find(['\\', '\n', '\t']) {
+        rest = rest.get(at..).unwrap_or_default();
+        let Some(escaped) = rest.strip_prefix('\\') else {
+            return true;
+        };
+        let digits = escaped.trim_start_matches('0');
+        let hex = escaped.strip_prefix('x').map(|hex| {
+            let len = hex
+                .bytes()
+                .take(2)
+                .take_while(u8::is_ascii_hexdigit)
+                .count();
+            u8::from_str_radix(hex.get(..len).unwrap_or_default(), 16).unwrap_or_default()
+        });
+        if escaped.starts_with(['n', 't'])
+            || (digits.starts_with("12") || digits.starts_with("11"))
+            || matches!(hex, Some(9 | 10))
+        {
+            return true;
+        }
+        let skip = escaped.chars().next().map_or(0, char::len_utf8);
+        rest = escaped.get(skip..).unwrap_or_default();
+    }
+    false
+}
+
+fn operator(lint: &mut Lint<'_, '_>, call: Option<Id>, id: Id) {
+    let tree = lint.tree;
+    let raw = source(tree, id);
+    let escaped = usize::from(raw.starts_with('\\'));
+    let text = raw.get(escaped..).unwrap_or_default();
+    if text.starts_with("==") {
+        if let Some(call) = call
+            && !text.starts_with("====")
+        {
+            lint.span(
+                2284,
+                Severity::Error,
+                command_span(tree, call),
+                "This runs a command. Use `[ x = y ]` to compare, or `x=y` to assign.",
+            );
+        }
+    } else if text.starts_with('=') {
+        let from = tree.span(id).0;
+        let end = chunk_end(raw, escaped + 1);
+        lint.span(
+            2283,
+            Severity::Error,
+            (from, from + end),
+            "This runs a command. Remove the spaces to assign, or use `[ ]` to compare.",
+        );
+    } else if text.starts_with("+=")
+        && let Some(call) = call
+    {
+        lint.span(
+            2285,
+            Severity::Error,
+            command_span(tree, call),
+            "This runs a command. Remove the spaces around `+=` to assign.",
+        );
+    }
+}
+
+pub(super) fn chunk_end(raw: &str, from: usize) -> usize {
+    raw.get(from..)
+        .and_then(|rest| rest.find(|c: char| SPECIAL.contains(&c) || "$\"'`(<>".contains(c)))
+        .map_or(raw.len(), |len| from + len)
+}
+
+struct Target<'w> {
+    before: &'w [WordPart],
+    text: String,
+    append: bool,
+    stop: usize,
+}
+
+fn target(word: &Word) -> Option<Target<'_>> {
+    let (index, lit, at) = word
+        .parts
+        .iter()
+        .enumerate()
+        .find_map(|(index, part)| match part {
+            WordPart::Lit(lit) => lit.value.find('=').map(|at| (index, lit, at)),
+            _ => None,
+        })?;
+    let text = unescape(lit.value.get(..at)?.trim_end_matches('\\'), false);
+    let append = text.ends_with('+');
+    Some(Target {
+        before: word.parts.get(..index)?,
+        text: text.strip_suffix('+').unwrap_or(&text).to_owned(),
+        append,
+        stop: lit.end.offset() as usize,
+    })
+}
+
+fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: bool) {
+    let Some(target) = target(word) else {
+        return;
+    };
+    let tree = lint.tree;
+    let raw = source(tree, id);
+    let plain = unescape(raw, false);
+    let word_span = (start(raw, tree.span(id).0), tree.span(id).1);
+    if let Some(rest) = plain.strip_prefix('!') {
+        if rest.starts_with('=') {
+            let span = (word_span.0 + 1, word_span.1);
+            lint.span(2275, Severity::Error, span, EQUALS);
+        }
+        return;
+    }
+    if target.before.is_empty() && target.text.is_empty() {
+        border(lint, call, id, &plain, alone);
+        return;
+    }
+    if plain.starts_with('-')
+        && target.before.is_empty()
+        && !target.append
+        && !target.text.contains(SPECIAL)
+    {
+        return;
+    }
+    let equal = word.parts.iter().any(|part| match part {
+        WordPart::Lit(lit) => lit.value.replace('\\', "").contains("=="),
+        _ => false,
+    });
+    if equal {
+        compared(lint, word_span);
+        return;
+    }
+    match target.before {
+        [] => literal_target(lint, &target, word_span),
+        [part @ WordPart::Param(param)] if target.text.is_empty() => {
+            let span = (part.pos().offset() as usize, part.end().offset() as usize);
+            param_target(lint, param, span, word_span);
+        }
+        _ => mixed_target(lint, &target, word_span),
+    }
+}
+
+fn compared(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    lint.span(
+        2272,
+        Severity::Error,
+        span,
+        "This does not compare anything. Use `[ x = y ]`.",
+    );
+}
+
+fn border(lint: &mut Lint<'_, '_>, call: Id, id: Id, text: &str, alone: bool) {
+    if !text.starts_with("===") {
+        lint.at(2275, Severity::Error, id, EQUALS);
+    } else if alone && text.len() > 3 && text.trim_start_matches('=').is_empty() {
+        lint.at(
+            2273,
+            Severity::Error,
+            id,
+            "This line of `=` runs as a command. It may be left from a merge.",
+        );
+    } else {
+        lint.span(
+            2274,
+            Severity::Error,
+            command_span(lint.tree, call),
+            "This line runs as a command. Start it with `#` to make it a comment.",
+        );
+    }
+}
+
+fn zero(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    let (code, message) = match lint.shell {
+        Shell::Bash => (2277, "`$0` cannot change this way. Set `BASH_ARGV0`."),
+        Shell::Ksh => (2278, "ksh cannot change `$0`."),
+        Shell::Dash | Shell::Busybox => (2279, "This shell cannot change `$0`."),
+        Shell::Sh => (2280, "A portable script cannot change `$0`."),
+    };
+    lint.span(code, Severity::Error, span, message);
+}
+
+fn positional(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    lint.span(
+        2270,
+        Severity::Error,
+        span,
+        "Positional parameters change with `set -- first second`.",
+    );
+}
+
+fn invalid(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    lint.span(
+        2276,
+        Severity::Error,
+        span,
+        "This runs a command, because the text before `=` is not a valid name.",
+    );
+}
+
+fn indirect(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    lint.span(
+        2271,
+        Severity::Error,
+        span,
+        "The name of a variable cannot come from an expansion. Use `declare`, `read` or an array.",
+    );
+}
+
+fn literal_target(lint: &mut Lint<'_, '_>, target: &Target<'_>, word: (usize, usize)) {
+    let text = target.text.as_str();
+    let chunk = (word.0, target.stop);
+    if text.chars().all(|c| c.is_ascii_digit()) && !target.append {
+        if text == "0" {
+            zero(lint, chunk);
+        } else {
+            positional(lint, chunk);
+        }
+    } else if is_name(text.trim_start_matches(|c: char| c.is_ascii_digit()))
+        && !is_name(text)
+        && !target.append
+    {
+        lint.span(
+            2282,
+            Severity::Error,
+            word,
+            "The name of a variable cannot start with a digit.",
+        );
+    } else if joined(text) && !is_name(text) {
+        indirect(lint, word);
+    } else if text.is_ascii() {
+        invalid(lint, word);
+    }
+}
+
+fn param_target(
+    lint: &mut Lint<'_, '_>,
+    param: &ParamExp,
+    span: (usize, usize),
+    word: (usize, usize),
+) {
+    let name = param_name(param).unwrap_or_default();
+    let changed = param.slice.is_some()
+        || param.repl.is_some()
+        || param.names.is_some()
+        || param.exp.is_some();
+    if param.prefix == ParamPrefix::Length || name == "#" {
+        invalid(lint, word);
+    } else if changed || param.prefix != ParamPrefix::None {
+        indirect(lint, word);
+    } else if name == "0" {
+        zero(lint, span);
+    } else if !name.is_empty() && name.chars().all(|c| c.is_ascii_digit()) {
+        positional(lint, span);
+    } else if is_name(name) {
+        lint.span(
+            2281,
+            Severity::Error,
+            span,
+            "The left side of an assignment has no `$`.",
+        );
+    } else {
+        indirect(lint, word);
+    }
+}
+
+fn joined(text: &str) -> bool {
+    let mut parts = text.split('+');
+    parts.next().is_some_and(is_name)
+        && parts.all(|part| {
+            !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+}
+
+fn mixed_target(lint: &mut Lint<'_, '_>, target: &Target<'_>, word: (usize, usize)) {
+    let mut name = String::new();
+    for part in target.before {
+        match part {
+            WordPart::Double(double) if double.dollar => name.push('_'),
+            WordPart::Single(single) if single.dollar => name.push('_'),
+            WordPart::Double(_) | WordPart::Single(_) | WordPart::Glob(_) => name.push('"'),
+            WordPart::Lit(lit) if lit.value.ends_with('+') => name.push('"'),
+            _ => name.push_str(part_literal(part, false).as_deref().unwrap_or("_")),
+        }
+    }
+    name.push_str(&target.text);
+    if joined(&name) {
+        indirect(lint, word);
+    } else {
+        invalid(lint, word);
+    }
+}

@@ -111,6 +111,7 @@ pub(crate) struct PendingHdoc {
 )]
 pub(crate) struct Parser<'s> {
     pub(crate) src: &'s str,
+    pub(crate) plain: &'s [usize],
     pub(crate) bsp: usize,
     pub(crate) r: char,
     pub(crate) w: u32,
@@ -161,13 +162,17 @@ pub(crate) struct Saved {
 }
 
 pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
+    parse_plain(src, lang, max_nodes, &[])
+}
+
+pub(crate) fn parse_plain(src: &str, lang: Lang, max_nodes: u32, plain: &[usize]) -> Res<File> {
     if u32::try_from(src.len()).is_err() || src.contains([EOF, ESC_NEWL]) {
         return Err(ParseError::new(
             Pos::NONE,
             "the file is too large or holds reserved code points".to_owned(),
         ));
     }
-    let mut parser = Parser::new(src, lang, max_nodes);
+    let mut parser = Parser::new(src, lang, max_nodes, plain);
     _ = parser.rune();
     parser.next()?;
     let (stmts, last) = parser.stmt_list(&[])?;
@@ -176,9 +181,10 @@ pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
 }
 
 impl<'s> Parser<'s> {
-    const fn new(src: &'s str, lang: Lang, max_nodes: u32) -> Self {
+    const fn new(src: &'s str, lang: Lang, max_nodes: u32, plain: &'s [usize]) -> Self {
         Self {
             src,
+            plain,
             bsp: 0,
             r: '\0',
             w: 0,

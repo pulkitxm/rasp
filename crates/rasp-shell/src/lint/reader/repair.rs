@@ -1,0 +1,102 @@
+use super::word::Word;
+use super::{Reader, is_name};
+
+#[derive(Default)]
+pub(in super::super) struct Repairs {
+    negations: Vec<usize>,
+    plain: Vec<usize>,
+    edits: Vec<(usize, usize, char)>,
+}
+
+impl Repairs {
+    pub(super) const fn lengths(&self) -> (usize, usize) {
+        (self.plain.len(), self.edits.len())
+    }
+
+    pub(super) fn truncate(&mut self, (plain, edits): (usize, usize)) {
+        self.plain.truncate(plain);
+        self.edits.truncate(edits);
+    }
+
+    pub(in super::super) fn negations(&self) -> Vec<usize> {
+        let mut plain = self.negations.clone();
+        plain.sort_unstable();
+        plain
+    }
+
+    pub(in super::super) fn plain(&self) -> Vec<usize> {
+        let mut plain = [self.negations.as_slice(), self.plain.as_slice()].concat();
+        plain.sort_unstable();
+        plain
+    }
+
+    pub(in super::super) fn apply(&self, text: &str) -> String {
+        let mut bytes = text.as_bytes().to_vec();
+        for (start, stop, fill) in &self.edits {
+            if let (Some(range), Ok(fill)) = (bytes.get_mut(*start..*stop), u8::try_from(*fill)) {
+                range.fill(fill);
+            }
+        }
+        String::from_utf8(bytes).unwrap_or_default()
+    }
+}
+
+impl Reader {
+    pub(super) fn plain_negation(&mut self, start: usize) {
+        self.repairs.negations.push(self.offset(start));
+    }
+
+    pub(super) fn plain_parentheses(&mut self, start: usize) {
+        self.repairs.plain.push(self.offset(start));
+    }
+
+    pub(super) fn fill(&mut self, start: usize, stop: usize, fill: char) {
+        let edit = (self.offset(start), self.offset(stop), fill);
+        self.repairs.edits.push(edit);
+    }
+
+    pub(super) fn blank(&mut self, start: usize, stop: usize) {
+        for at in start..stop {
+            if self.char_at(at) != Some('\n') {
+                self.fill(at, at + 1, ' ');
+            }
+        }
+    }
+
+    pub(super) fn mask(&mut self, start: usize, stop: usize, odd: impl Fn(char) -> bool) {
+        for at in start..stop {
+            if self.char_at(at).is_some_and(&odd) {
+                self.fill(at, at + 1, '_');
+            }
+        }
+    }
+
+    pub(super) fn mask_index(&mut self, start: usize, stop: usize) {
+        let index = self.slice(start, stop);
+        if index == ['-'] {
+            self.fill(start, stop, '0');
+            return;
+        }
+        if index
+            .iter()
+            .any(|c| matches!(c, '.' | ':' | '#' | '?' | '!'))
+            && !index
+                .iter()
+                .any(|c| matches!(c, '$' | '`' | '"' | '\'' | '\\'))
+        {
+            self.mask(start, stop, |c| !is_name(c));
+        }
+    }
+
+    pub(super) fn mask_assigned(&mut self, word: Word) {
+        let text = self.slice(word.start, word.stop);
+        let name = text.iter().position(|c| *c == '=').unwrap_or_default();
+        let plain = !text
+            .iter()
+            .take(name)
+            .any(|c| matches!(c, '[' | '"' | '\'' | '`' | '('));
+        if plain {
+            self.mask(word.start, word.start + name, |c| !is_name(c) && c != '+');
+        }
+    }
+}

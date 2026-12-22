@@ -2073,7 +2073,7 @@ set -o a=1
 set +a=1
 set a $x
 set a "$x"
-set a '' 
+set a ''
 set a > b c
 set a `x`
 set a-b=c
@@ -3275,7 +3275,7 @@ echo '' -e "\n"
 echo {a,"\n"}
 echo "$((1))\n"
 x="\n"; echo "$x"
-echo "\n"* 
+echo "\n"*
 "echo" "\n"
 \echo "\n"
 $x echo "\n"
@@ -5781,7 +5781,7 @@ x=$'a'b$'c'
 x="'a'b'c'"
 x='a'b"d"'c'
 x='a'b'c'd'e'
-echo 'a'b'c'd'e' 
+echo 'a'b'c'd'e'␠
 sed 's/a'b'c/'
 sed -e 's/'a'/b/'
 awk '{print 'a'}'
@@ -6047,7 +6047,7 @@ echo 'a'a}
 echo 'a'a]
 echo 'a'\ab'd'
 echo 'a'a\b'd'
-echo 'a'a\ 
+echo 'a'a\␠
 echo 'a'a\'b
 echo 'a'a
 b

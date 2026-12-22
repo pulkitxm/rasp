@@ -1,4 +1,4 @@
-use crate::ast::{Comment, File, Stmt, SubstForm, Word, WordPart};
+use crate::ast::{Command, File, Stmt, SubstForm, Word, WordPart};
 use crate::pos::Pos;
 use crate::walk::{Node, Visitor, walk_stmts};
 
@@ -15,6 +15,7 @@ pub(super) struct Entry<'a> {
 pub(super) struct Tree<'a> {
     pub(super) src: &'a str,
     lines: Vec<usize>,
+    blocks: Vec<usize>,
     entries: Vec<Entry<'a>>,
     backquotes: Vec<Backquote>,
 }
@@ -34,8 +35,38 @@ const fn at(pos: Pos) -> usize {
     pos.offset() as usize
 }
 
-pub(super) const fn stmt_start(stmt: &Stmt) -> usize {
-    at(stmt.position)
+const BLOCK: usize = 10;
+
+fn count_chars(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|byte| **byte & 0xC0 != 0x80).count()
+}
+
+fn blocks(text: &str) -> Vec<usize> {
+    let sizes = text.as_bytes().chunks(1 << BLOCK).map(count_chars);
+    std::iter::once(0)
+        .chain(sizes.scan(0, |total, size| {
+            *total += size;
+            Some(*total)
+        }))
+        .collect()
+}
+
+fn first_stmt(stmt: &Stmt) -> &Stmt {
+    match &stmt.cmd {
+        Some(Command::Binary(cmd)) => first_stmt(&cmd.x),
+        _ => stmt,
+    }
+}
+
+fn last_word(stmt: &Stmt) -> usize {
+    let command = stmt.cmd.as_ref().map_or(0, |cmd| match cmd {
+        Command::Binary(cmd) => last_word(&cmd.y),
+        _ => at(cmd.end()),
+    });
+    stmt.redirs
+        .iter()
+        .map(|redir| at(redir.word.end()))
+        .fold(command, usize::max)
 }
 
 pub(super) const fn advance(column: usize, c: char) -> usize {
@@ -129,6 +160,7 @@ impl<'a> Tree<'a> {
         let mut tree = Self {
             src,
             lines,
+            blocks: blocks(src),
             entries: builder.entries,
             backquotes: Vec::new(),
         };
@@ -136,6 +168,18 @@ impl<'a> Tree<'a> {
             .filter_map(|id| tree.backquote(id))
             .collect();
         tree
+    }
+
+    pub(super) fn with_backquotes(mut self, quotes: &[(usize, usize, bool)]) -> Self {
+        self.backquotes = quotes
+            .iter()
+            .map(|(start, stop, quoted)| Backquote {
+                start: *start,
+                stop: *stop,
+                quoted: *quoted,
+            })
+            .collect();
+        self
     }
 
     fn backquote(&self, id: Id) -> Option<Backquote> {
@@ -271,9 +315,64 @@ impl<'a> Tree<'a> {
             .fold(self.span(id).1, usize::max)
     }
 
+    pub(super) fn statement(&self, id: Id) -> (usize, usize) {
+        let Node::Stmt(stmt) = self.node(id) else {
+            return self.span(id);
+        };
+        let stop = at(stmt.position).max(last_word(stmt));
+        (at(stmt.position), self.after_blanks(stop))
+    }
+
+    pub(super) fn command(&self, id: Id) -> (usize, usize) {
+        let (start, stop) = self.span(id);
+        let Some(Node::Stmt(stmt)) = self.parent(id).map(|id| self.node(id)) else {
+            return (start, stop);
+        };
+        let first = stmt.redirs.iter().map(|redir| at(redir.pos()));
+        (first.fold(start, usize::min), last_word(stmt))
+    }
+
+    pub(super) fn function(&self, id: Id) -> (usize, usize) {
+        let (start, stop) = self.span(id);
+        let Node::Command(Command::Func(cmd)) = self.node(id) else {
+            return (start, stop);
+        };
+        let body = first_stmt(&cmd.body).cmd.as_ref();
+        (
+            start,
+            self.after_blanks(body.map_or(stop, |body| at(body.end()))),
+        )
+    }
+
+    fn after_blanks(&self, stop: usize) -> usize {
+        let rest = self.src.get(stop..).unwrap_or_default();
+        let mut tail = rest;
+        loop {
+            let next = tail.trim_start_matches([' ', '\t']);
+            let next = next.strip_prefix("\\\n").unwrap_or(next);
+            if next.len() == tail.len() {
+                break;
+            }
+            tail = next;
+        }
+        if tail.starts_with('#') {
+            tail = tail
+                .find('\n')
+                .and_then(|at| tail.get(at..))
+                .unwrap_or_default();
+        }
+        stop + rest.len() - tail.len()
+    }
+
     pub(super) fn position(&self, offset: usize) -> (usize, usize) {
         self.inside_backquotes(offset)
             .unwrap_or_else(|| self.plain_position(offset))
+    }
+
+    fn chars_before(&self, offset: usize) -> usize {
+        let block = offset >> BLOCK;
+        let inside = self.src.as_bytes().get(block << BLOCK..offset);
+        self.blocks.get(block).copied().unwrap_or_default() + inside.map_or(0, count_chars)
     }
 
     fn plain_position(&self, offset: usize) -> (usize, usize) {
@@ -283,21 +382,8 @@ impl<'a> Tree<'a> {
             .get(line.saturating_sub(1))
             .copied()
             .unwrap_or_default();
-        let column = self
-            .src
-            .get(start..offset)
-            .map_or(0, |text| text.chars().count());
+        let column = self.chars_before(offset) - self.chars_before(start);
         (line, column + 1)
-    }
-
-    pub(super) fn comments(&self) -> impl Iterator<Item = (Id, &'a Comment)> {
-        self.entries
-            .iter()
-            .enumerate()
-            .filter_map(|(id, entry)| match entry.node {
-                Node::Comment(comment) => Some((id, comment)),
-                _ => None,
-            })
     }
 
     pub(super) fn words(&self, id: Id) -> impl Iterator<Item = (Id, &'a Word)> {

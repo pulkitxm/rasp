@@ -1,4 +1,3 @@
-use super::super::super::shell::Shell;
 use super::super::super::tree::Id;
 use super::super::super::words::literal;
 use super::command::leading_text;
@@ -42,16 +41,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 command_span(tree, id),
                 "This `ln` has no destination, so the link is made in the current directory.",
             ),
-            "." if name == "." && matches!(lint.shell, Shell::Sh | Shell::Dash) => {
-                if let Some((word, _)) = tree.words(id).nth(2) {
-                    lint.at(
-                        2240,
-                        Severity::Warning,
-                        word,
-                        "`.` does not pass arguments to the script in this shell. Set variables instead.",
-                    );
-                }
-            }
             _ => {}
         }
     }

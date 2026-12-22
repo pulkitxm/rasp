@@ -2,15 +2,22 @@ mod checks;
 mod context;
 mod directive;
 mod flow;
+mod pages;
+mod reader;
 mod shell;
 mod tree;
+mod vars;
 mod words;
 
 use std::path::Path;
 
+use crate::ast::File;
+use crate::error::ParseError;
 use crate::parser::{self, Lang};
+use directive::Directives;
 use flow::Flow;
-use shell::{Shebang, Shell};
+use reader::{End, Reading};
+use shell::{Program, Shell};
 use tree::{Id, Tree};
 
 const DEEP_STACK: usize = 1 << 30;
@@ -45,6 +52,7 @@ struct Raw {
 struct Lint<'t, 'a> {
     tree: &'t Tree<'a>,
     flow: &'t Flow<'a>,
+    directives: &'t Directives,
     shell: Shell,
     found: Vec<Raw>,
 }
@@ -79,64 +87,88 @@ pub fn lint(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
             .spawn_scoped(scope, || run(path, text))
             .map_err(|error| error.to_string())?
             .join()
-            .unwrap_or_else(|_| Err("the shell linter panicked".to_owned()))
+            .map_err(|_| "the shell linter panicked".to_owned())
     })
 }
 
+#[derive(Default)]
 struct Header {
     shell: Option<Shell>,
     found: Vec<Raw>,
-    stop: bool,
+    foreign: bool,
+    ksh: bool,
 }
 
-fn header(text: &str) -> Header {
-    let mut header = Header {
-        shell: None,
-        found: Vec::new(),
-        stop: false,
-    };
-    let mut report = |code, stop, message: &str| {
-        header.found.push(Raw {
+impl Header {
+    fn report(&mut self, code: u16, span: (usize, usize), message: &str) {
+        self.found.push(Raw {
             code,
             severity: Severity::Error,
-            start: 0,
-            stop,
+            start: span.0,
+            stop: span.1,
             message: message.to_owned(),
         });
+    }
+}
+
+const UNNAMED: &str =
+    "No shell is named. Add a first line such as `#!/bin/sh` or a `shell` directive.";
+
+fn header(path: &Path, text: &str, reading: &Reading) -> Header {
+    let mut header = Header {
+        shell: reading.directives.shell,
+        ..Header::default()
     };
-    let line = text.lines().next().unwrap_or_default();
-    let Some(rest) = line.strip_prefix("#!") else {
+    let start = if text.starts_with('\u{feff}') { 3 } else { 0 };
+    let Some(shebang) = &reading.shebang else {
+        header.shell = header.shell.or_else(|| Shell::from_path(path));
+        if header.shell.is_none() {
+            header.report(2148, (0, 0), UNNAMED);
+        }
         return header;
     };
-    match shell::shebang(rest) {
-        Shebang::Missing => report(2148, line.len(), "The first line names no shell."),
-        Shebang::Unsupported => {
-            report(
+    let span = (start, shebang.stop);
+    let named = header.shell.is_some();
+    match shell::program(&shebang.line) {
+        Program::Known(shell) => {
+            header.ksh = shell == Shell::Ksh;
+            header.shell = header.shell.or(Some(shell));
+        }
+        _ if named => {}
+        Program::Missing => {
+            header.shell = Shell::from_path(path);
+            if header.shell.is_none() {
+                header.report(2148, (0, shebang.stop), UNNAMED);
+            }
+            return header;
+        }
+        Program::Unsupported => {
+            header.report(
                 1071,
-                0,
+                (0, 0),
                 "Only sh, bash, dash, ksh and BusyBox sh scripts are checked.",
             );
-            header.stop = true;
+            header.foreign = true;
         }
-        Shebang::Unknown => report(
+        Program::Unknown => header.report(
             1008,
-            0,
+            (0, 0),
             "The first line names a program that is not a known shell. Add a `shell` directive to name the dialect.",
         ),
-        Shebang::Known(shell) => header.shell = Some(shell),
     }
+    checks::shebang(&mut header, &shebang.line, span, named);
     header
 }
 
-fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
-    let header = header(text);
-    if header.stop {
-        let tree = Tree::new(text, &crate::ast::File::default()).position(0);
-        return Ok(header
-            .found
-            .into_iter()
-            .map(|raw| place(raw, tree, tree))
-            .collect());
+fn run(path: &Path, text: &str) -> Vec<Finding> {
+    let reading = reader::read(text);
+    let header = header(path, text, &reading);
+    if header.foreign {
+        let empty = File::default();
+        let tree = Tree::new(text, &empty);
+        let mut found = header.found;
+        found.retain(|raw| raw.code != 1071 || !reading.directives.disables(1071, 0));
+        return places(&tree, found);
     }
     let lang = if path
         .extension()
@@ -150,54 +182,76 @@ fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
     } else {
         Lang::Bash
     };
-    let file = parser::parse(text, lang, parser::MAX_NESTING)
-        .or_else(|error| {
-            if header.shell == Some(Shell::Ksh) {
-                parser::parse(text, Lang::Mksh, parser::MAX_NESTING)
-            } else {
-                Err(error)
-            }
-        })
-        .map_err(|error| error.to_string())?;
-    let tree = Tree::new(text, &file);
-    let flow = flow::analyse(&tree, lang == Lang::Bats);
-    let directives = directive::read(&tree);
-    let named = directives
-        .shell
-        .or(header.shell)
-        .or_else(|| Shell::from_path(path));
-    let mut lint = Lint {
-        tree: &tree,
-        flow: &flow,
-        shell: named.unwrap_or(Shell::Bash),
-        found: header.found,
+    let readable = match reading.end {
+        End::Whole => text,
+        End::Stopped(at) => text.get(..at).unwrap_or(text),
+        End::Broken => "",
     };
-    if named.is_none() && !text.starts_with("#!") {
-        lint.span(
-            2148,
-            Severity::Error,
-            (0, 0),
-            "No shell is named. Add a first line such as `#!/bin/sh` or a `shell` directive.",
-        );
+    let file = parse(readable, lang, header.ksh, &reading.repairs.negations()).or_else(|_| {
+        let repaired = reading.repairs.apply(readable);
+        parse(&repaired, lang, header.ksh, &reading.repairs.plain())
+    });
+    let checked = reading.end != End::Broken && file.is_ok();
+    let file = file.unwrap_or_default();
+    let mut tree = Tree::new(text, &file);
+    if !checked {
+        tree = tree.with_backquotes(&reading.backquotes);
     }
-    checks::run(&mut lint);
-    let mut found: Vec<Finding> = lint
-        .found
+    let broken = reading.end == End::Broken;
+    let mut found = reading.notes;
+    found.extend(
+        header
+            .found
+            .into_iter()
+            .filter(|raw| !broken || raw.code < 2000),
+    );
+    if checked {
+        let flow = flow::analyse(&tree, lang == Lang::Bats);
+        let mut lint = Lint {
+            tree: &tree,
+            flow: &flow,
+            directives: &reading.directives,
+            shell: header.shell.unwrap_or(Shell::Bash),
+            found,
+        };
+        checks::run(&mut lint);
+        found = lint.found;
+    }
+    found.retain(|raw| !reading.directives.disables(raw.code, raw.start));
+    places(&tree, found)
+}
+
+fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
+    let mut found: Vec<Finding> = found
         .into_iter()
-        .filter(|raw| {
-            !directives.disabled.iter().any(|off| {
-                (off.from..=off.to).contains(&raw.code)
-                    && (off.start..off.stop).contains(&raw.start)
-            })
-        })
         .map(|raw| {
-            let (start, stop) = (tree.position(raw.start), tree.position(raw.stop));
+            let stop = raw.stop
+                - usize::from(raw.code >= 2000 && ends_with_return(tree, raw.start, raw.stop));
+            let (start, stop) = (tree.position(raw.start), tree.position(stop));
             place(raw, start, stop)
         })
         .collect();
     found.sort_by_key(|found| (found.line, found.column, found.code));
     found.dedup();
-    Ok(found)
+    found
+}
+
+fn ends_with_return(tree: &Tree<'_>, start: usize, stop: usize) -> bool {
+    tree.text((start, stop)).ends_with('\r')
+        && tree
+            .src
+            .get(stop..)
+            .is_some_and(|rest| rest.starts_with('\n'))
+}
+
+fn parse(text: &str, lang: Lang, ksh: bool, plain: &[usize]) -> Result<File, ParseError> {
+    parser::parse_plain(text, lang, parser::MAX_NESTING, plain).or_else(|error| {
+        if ksh {
+            parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, plain)
+        } else {
+            Err(error)
+        }
+    })
 }
 
 fn place(raw: Raw, start: (usize, usize), stop: (usize, usize)) -> Finding {
