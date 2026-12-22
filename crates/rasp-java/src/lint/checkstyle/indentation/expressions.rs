@@ -1,5 +1,5 @@
 use super::checker::{Checker, Parent, Place, Task, is_skipped, merged};
-use super::levels::{Levels, STEP, WRAP};
+use super::levels::Levels;
 use crate::ast::{Data, Id};
 use crate::lint::File;
 use crate::token::{Keyword, TokenKind};
@@ -139,12 +139,12 @@ impl Checker<'_, '_> {
             .file
             .previous(end)
             .filter(|close| self.is_first(close.start) && !self.is_tabbed(close.start))
-            .map(|_| levels.plus(WRAP));
+            .map(|_| levels.plus(self.by.wrap));
         let add = |levels: Levels| match &extra {
             Some(extra) => levels.union(extra),
             None => levels,
         };
-        let levels = add(Levels::one(column + STEP).with(column + WRAP));
+        let levels = add(Levels::one(column + self.by.basic).with(column + self.by.wrap));
         let same = add(Levels::one(column));
         Parent {
             line: self.line(name),
@@ -161,7 +161,7 @@ impl Checker<'_, '_> {
         if let Data::MethodInvocation { select, args, .. } = self.file.data(expr)
             && let Data::Identifier { .. } = self.file.data(*select)
         {
-            let level = self.line_column(self.start(expr)) + STEP;
+            let level = self.line_column(self.start(expr)) + self.by.basic;
             for arg in args {
                 if !self.is_handled(*arg) {
                     self.at_least(self.start(*arg), level);
@@ -179,7 +179,7 @@ impl Checker<'_, '_> {
                 self.nested(expr, &own, Place::Plain);
             }
             _ => {
-                self.nominal_after(Some(start), expr, levels.min() + WRAP);
+                self.nominal_after(Some(start), expr, levels.min() + self.by.wrap);
                 self.nested(expr, &own, Place::Plain);
             }
         }
@@ -234,11 +234,11 @@ impl Checker<'_, '_> {
             .any(|at| self.is_first(*at))
         });
         let own = if moved {
-            levels.plus(WRAP)
+            levels.plus(self.by.wrap)
         } else {
             levels.clone()
         };
-        let shift = i32::from(direct && base < WRAP + WRAP);
+        let shift = i32::from(direct && base < self.by.wrap + self.by.wrap);
         self.at_least(dot, own.min() + shift);
         self.at_least(name, own.min());
         let open = self
@@ -250,12 +250,12 @@ impl Checker<'_, '_> {
             return;
         }
         let skip = self.exclusions(expr);
-        self.wrapped(start, close, &skip, WRAP);
+        self.wrapped(start, close, &skip, self.by.wrap);
         for arg in args {
             if self.is_handled(*arg) {
-                self.at_least(self.start(*arg), own.min() + STEP);
+                self.at_least(self.start(*arg), own.min() + self.by.basic);
             } else {
-                self.nominal(*arg, own.min() + STEP);
+                self.nominal(*arg, own.min() + self.by.basic);
             }
         }
         let allowed = match receiver.and_then(|id| self.last_call(id)) {
@@ -319,7 +319,7 @@ impl Checker<'_, '_> {
                 | Data::NewArray { .. }
                 | Data::Lambda { .. }
                 | Data::SwitchExpression { .. } => {
-                    let step = place.step(matches!(data, Data::SwitchExpression { .. }));
+                    let step = place.step(matches!(data, Data::SwitchExpression { .. }), self.by.wrap);
                     let parent = if step == 0 {
                         parent
                     } else {
@@ -329,9 +329,9 @@ impl Checker<'_, '_> {
                 }
                 Data::ArrayAccess { .. } => {
                     let parent = Rc::new(Parent {
-                        levels: parent.levels.plus(STEP),
-                        call: parent.call.plus(STEP),
-                        same: parent.same.plus(STEP),
+                        levels: parent.levels.plus(self.by.basic),
+                        call: parent.call.plus(self.by.basic),
+                        same: parent.same.plus(self.by.basic),
                         ..parent.as_ref().clone()
                     });
                     place.children(data, |child, place| {
@@ -408,11 +408,11 @@ impl Checker<'_, '_> {
         match self.file.data(root) {
             Data::NewClass { .. } | Data::NewArray { .. } => {
                 let start = self.new_start(root);
-                let parent = parent.shifted(place.receiver().step(false));
-                self.placed(start, &parent).plus(WRAP)
+                let parent = parent.shifted(place.receiver().step(false, self.by.wrap));
+                self.placed(start, &parent).plus(self.by.wrap)
             }
             Data::ArrayAccess { .. } | Data::SwitchExpression { .. } => {
-                pick(self.line(self.start(root))).plus(STEP)
+                pick(self.line(self.start(root))).plus(self.by.basic)
             }
             _ => pick(self.line(self.call_name(select))),
         }
@@ -467,7 +467,7 @@ impl Checker<'_, '_> {
             self.at_least(token.start, levels.min());
         }
         self.exact_first(self.next_token(self.end(*ty)), &levels);
-        let inner = self.parent(start, &levels.plus(WRAP));
+        let inner = self.parent(start, &levels.plus(self.by.wrap));
         if let Some(first) = args.first()
             && !matches!(
                 self.file.data(*first),
@@ -476,7 +476,7 @@ impl Checker<'_, '_> {
             && self.is_first(mark(self.file, *first))
         {
             for arg in args {
-                self.nominal(*arg, levels.min() + WRAP);
+                self.nominal(*arg, levels.min() + self.by.wrap);
             }
         }
         for arg in args {
@@ -487,9 +487,9 @@ impl Checker<'_, '_> {
             && let Some(open) = self.left_brace(*body)
         {
             let close = self.right_brace(*body);
-            let mut all = levels.clone().union(&levels.plus(STEP));
+            let mut all = levels.clone().union(&levels.plus(self.by.basic));
             if self.is_first(open) || close.is_none_or(|close| self.is_first(close)) {
-                all = all.with(levels.min() + WRAP);
+                all = all.with(levels.min() + self.by.wrap);
             }
             let inner = if self.is_first(open) {
                 self.braces(open, close, &all)
@@ -497,7 +497,7 @@ impl Checker<'_, '_> {
                 if let Some(close) = close {
                     self.exact_first(close, &all);
                 }
-                all.plus(STEP)
+                all.plus(self.by.basic)
             };
             self.members(&class.members, &inner);
         }
@@ -525,7 +525,7 @@ impl Checker<'_, '_> {
             .previous(self.start(body))
             .filter(|token| token.kind == TokenKind::Arrow);
         if let Some(arrow) = arrow {
-            self.at_least(arrow.start, levels.min() + WRAP);
+            self.at_least(arrow.start, levels.min() + self.by.wrap);
         }
         if let Data::Block { .. } = self.file.data(body) {
             let open = self.start(body);
@@ -535,12 +535,12 @@ impl Checker<'_, '_> {
             } else {
                 let levels = levels.with(self.line_column(open));
                 self.braces(open, close, &levels);
-                self.block_children(body, open, close, &levels.body(), true);
+                self.block_children(body, open, close, &levels.body(self.by), true);
             }
         } else {
             let inner = Rc::new(Parent {
                 same: levels.clone(),
-                ..self.parent(start, &levels.plus(WRAP)).as_ref().clone()
+                ..self.parent(start, &levels.plus(self.by.wrap)).as_ref().clone()
             });
             self.nested(body, &inner, Place::Plain);
         }
@@ -560,8 +560,8 @@ impl Checker<'_, '_> {
         let start = node.start;
         if !dimensions.is_empty() {
             let inner = Rc::new(Parent {
-                same: parent.same.plus(WRAP),
-                ..parent.shifted(WRAP)
+                same: parent.same.plus(self.by.wrap),
+                ..parent.shifted(self.by.wrap)
             });
             for dimension in dimensions {
                 self.nested(*dimension, &inner, Place::Plain);
@@ -578,7 +578,7 @@ impl Checker<'_, '_> {
         let levels = if ty.is_some() || !self.is_first(open) {
             Levels::one(line)
         } else {
-            Levels::one(parent.lambda.min() - WRAP)
+            Levels::one(parent.lambda.min() - self.by.wrap)
         };
         self.array_body(id, items, open, &levels);
     }
@@ -594,22 +594,22 @@ impl Checker<'_, '_> {
         let mut pending = vec![(id, items.to_vec(), open, levels.clone(), true)];
         while let Some((id, items, open, levels, outer)) = pending.pop() {
             let brace = if outer && self.is_first(open) {
-                levels.plus(STEP)
+                levels.plus(self.by.brace)
             } else {
                 levels.clone()
             };
-            let wrapped = brace.max() + WRAP;
+            let wrapped = brace.max() + self.by.wrap;
             let brace = brace.with(wrapped);
             self.exact_first(open, &brace);
             if let Some(close) = self.right_brace(id) {
                 self.exact_first(close, &brace);
             }
-            let mut inner = levels.plus(STEP).union(&levels.plus(WRAP));
+            let mut inner = levels.plus(self.by.array).union(&levels.plus(self.by.wrap));
             let first = self.first_inside(open, items.first().map(|item| self.start(*item)));
             if let Some(first) = first.filter(|at| self.line(*at) == self.line(open)) {
                 inner = inner
                     .with(self.column(first))
-                    .with(self.column(open) + WRAP);
+                    .with(self.column(open) + self.by.wrap);
             }
             let parent = self.parent(open, &inner);
             for item in items {
@@ -646,7 +646,7 @@ impl Checker<'_, '_> {
                 let (skip, wrap) = if let Data::Annotation { .. } = self.file.data(item) {
                     (self.array_ranges(item), 0)
                 } else {
-                    (handled, WRAP)
+                    (handled, self.by.wrap)
                 };
                 for token in self.first_tokens(start, end) {
                     if token.start != first && !is_skipped(&skip, token.start) {

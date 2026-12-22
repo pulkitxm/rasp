@@ -1,5 +1,5 @@
 use super::checker::{Checker, Parent, Place, Task, is_skipped, merged};
-use super::levels::{Levels, STEP, WRAP};
+use super::levels::Levels;
 use crate::ast::{Class, ClassKind, Data, Id, Method};
 use crate::token::{Keyword, Token, TokenKind};
 use std::rc::Rc;
@@ -59,7 +59,7 @@ impl Checker<'_, '_> {
             same: levels.clone(),
             call: levels.clone(),
             levels: levels.clone(),
-            lambda: Levels::one(self.line_column(self.start(id)) + WRAP),
+            lambda: Levels::one(self.line_column(self.start(id)) + self.by.wrap),
             extra: None,
             is_call: true,
         });
@@ -72,10 +72,10 @@ impl Checker<'_, '_> {
             let open = self.left_brace(*body).filter(|open| self.is_first(*open));
             let inner = match open {
                 Some(open) if levels.is_open() => {
-                    Levels::one(self.column(open) + STEP).with(levels.min() + WRAP)
+                    Levels::one(self.column(open) + self.by.basic).with(levels.min() + self.by.wrap)
                 }
-                Some(_) => levels.plus(STEP).union(&levels.plus(WRAP)),
-                None => levels.body(),
+                Some(_) => levels.plus(self.by.basic).union(&levels.plus(self.by.wrap)),
+                None => levels.body(self.by),
             };
             self.members(&class.members, &inner);
         }
@@ -295,7 +295,7 @@ impl Checker<'_, '_> {
             self.annotation_type(id, class, levels);
             return;
         }
-        self.annotations(class.modifiers, Some(WRAP));
+        self.annotations(class.modifiers, Some(self.by.wrap));
         self.declared_annotations(&class.record_components);
         let mark = self.class_mark(start, class);
         if (self.is_first(start) || mark != start) && !levels.has(self.line_column(start)) {
@@ -316,7 +316,7 @@ impl Checker<'_, '_> {
             self.close_paren(open, close, levels);
         }
         let tokens = self.wrap_tokens(id, class.modifiers, open);
-        self.wrapped_tokens(self.line_column(start), &tokens, &[], WRAP);
+        self.wrapped_tokens(self.line_column(start), &tokens, &[], self.by.wrap);
         self.body(id, class, open, levels);
     }
 
@@ -389,7 +389,7 @@ impl Checker<'_, '_> {
         if !self.is_qualified(start, method) {
             self.exact_first(start, levels);
         }
-        self.annotations(method.modifiers, Some(WRAP));
+        self.annotations(method.modifiers, Some(self.by.wrap));
         let from = self.after_annotations(id, method.modifiers);
         let base = self.line_column(start);
         let end = method.body.map_or(self.end(id), |body| self.start(body));
@@ -405,7 +405,7 @@ impl Checker<'_, '_> {
         if !method.constructor {
             skip.extend(open.map(|open| (open, open + 1)));
         }
-        self.wrapped_tokens(base, &tokens, &merged(skip), WRAP);
+        self.wrapped_tokens(base, &tokens, &merged(skip), self.by.wrap);
         if let (Some(open), Some(close), Some(_)) = (open, close, method.body) {
             self.close_paren(open, close, levels);
         }
@@ -415,7 +415,7 @@ impl Checker<'_, '_> {
                 header,
                 self.end(*last),
                 &[(header, header + 1)],
-                WRAP,
+                self.by.throws,
             );
         }
         self.declared_annotations(&method.params);
@@ -508,7 +508,7 @@ impl Checker<'_, '_> {
         let previous = self.file.previous(name);
         let later = previous.filter(|token| token.kind == TokenKind::Comma && token.start > start);
         if later.is_none() {
-            self.annotations(variable.modifiers, Some(WRAP));
+            self.annotations(variable.modifiers, Some(self.by.wrap));
         }
         let skip = variable.init.map_or_else(Vec::new, |init| {
             if let Data::NewArray { .. } = self.file.data(init) {
@@ -529,7 +529,7 @@ impl Checker<'_, '_> {
         } else {
             self.wrap_tokens(id, variable.modifiers, end)
         };
-        self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
+        self.wrapped_tokens(self.line_column(start), &tokens, &skip, self.by.wrap);
         if let Some(init) = variable.init {
             let parent = self.parent(name, levels);
             self.nested(init, &parent, Place::Result { switches: true });

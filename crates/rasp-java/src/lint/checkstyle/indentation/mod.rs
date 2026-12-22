@@ -6,9 +6,14 @@ mod statements;
 
 use super::Rule;
 use crate::lint::{File, Finding};
+pub use levels::Steps;
 
 pub(super) const RULES: &[Rule] = &[indentation];
 
 fn indentation(file: &File<'_>, found: &mut Vec<Finding>) {
-    checker::Checker::new(file, found).run();
+    check(file, Steps::GOOGLE, found);
+}
+
+pub fn check(file: &File<'_>, by: Steps, found: &mut Vec<Finding>) {
+    checker::Checker::new(file, by, found).run();
 }

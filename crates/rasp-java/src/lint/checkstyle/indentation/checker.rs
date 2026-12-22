@@ -1,4 +1,4 @@
-use super::levels::{Levels, WRAP};
+use super::levels::{Levels, Steps};
 use crate::ast::{Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
@@ -80,19 +80,19 @@ impl Place {
         }
     }
 
-    pub fn step(self, is_switch: bool) -> i32 {
+    pub fn step(self, is_switch: bool, wrap: i32) -> i32 {
         match self {
             Self::Plain => 0,
             Self::Result { switches } if is_switch && !switches => 0,
             Self::Choice { depth, assigned } if is_switch => {
                 if depth == 1 && assigned {
-                    WRAP
+                    wrap
                 } else {
                     0
                 }
             }
-            Self::Choice { depth, .. } => depth.saturating_mul(WRAP),
-            _ => WRAP,
+            Self::Choice { depth, .. } => depth.saturating_mul(wrap),
+            _ => wrap,
         }
     }
 
@@ -120,13 +120,14 @@ pub(super) struct Checker<'a, 's> {
     pub file: &'a File<'s>,
     pub tasks: Vec<Task>,
     pub arguments: Vec<(u32, u32)>,
+    pub by: Steps,
     heads: Vec<Head>,
     found: &'a mut Vec<Finding>,
     before: usize,
 }
 
 impl<'a, 's> Checker<'a, 's> {
-    pub fn new(file: &'a File<'s>, found: &'a mut Vec<Finding>) -> Self {
+    pub fn new(file: &'a File<'s>, by: Steps, found: &'a mut Vec<Finding>) -> Self {
         let heads = (0..file.line_count())
             .map(|index| {
                 let text = file.line_text(index);
@@ -140,6 +141,7 @@ impl<'a, 's> Checker<'a, 's> {
             file,
             tasks: Vec::new(),
             arguments: arguments(file),
+            by,
             heads,
             before: found.len(),
             found,
@@ -178,7 +180,7 @@ impl<'a, 's> Checker<'a, 's> {
                 Task::Nested(id, parent) => self.nested_node(id, &parent),
                 Task::Wrap(start, end, id) => {
                     let skip = self.exclusions(id);
-                    self.wrapped(start, end, &skip, WRAP);
+                    self.wrapped(start, end, &skip, self.by.wrap);
                 }
             }
             self.tasks[before..].reverse();
@@ -200,7 +202,7 @@ impl<'a, 's> Checker<'a, 's> {
         let mut start = self.start(id);
         if let Data::Package { annotations, .. } = self.file.data(id) {
             for id in annotations {
-                self.annotation(*id, WRAP);
+                self.annotation(*id, self.by.wrap);
                 start = self
                     .file
                     .next(self.end(*id))
@@ -208,7 +210,7 @@ impl<'a, 's> Checker<'a, 's> {
             }
         }
         self.exact_first(start, &Levels::one(0));
-        self.wrapped(start, end, &[], WRAP);
+        self.wrapped(start, end, &[], self.by.wrap);
     }
 
     pub fn parent(&self, at: u32, levels: &Levels) -> Rc<Parent> {
@@ -217,7 +219,7 @@ impl<'a, 's> Checker<'a, 's> {
             same: levels.clone(),
             call: levels.clone(),
             levels: levels.clone(),
-            lambda: Levels::one(self.line_column(at) + WRAP),
+            lambda: Levels::one(self.line_column(at) + self.by.wrap),
             extra: None,
             is_call: false,
         })

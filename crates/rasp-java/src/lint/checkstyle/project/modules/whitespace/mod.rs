@@ -1,6 +1,7 @@
 mod after;
 mod around;
 mod before;
+mod indent;
 mod no_after;
 mod pads;
 mod separators;
@@ -13,6 +14,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("EmptyForInitializerPad", pads::empty_for_initializer_pad),
     ("EmptyForIteratorPad", pads::empty_for_iterator_pad),
     ("GenericWhitespace", separators::generic_whitespace),
+    ("Indentation", indent::indentation),
     ("MethodParamPad", pads::method_param_pad),
     ("NoLineWrap", wrap::no_line_wrap),
     ("NoWhitespaceAfter", no_after::no_whitespace_after),
