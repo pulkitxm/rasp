@@ -5,6 +5,8 @@ pub(crate) mod discover;
 mod external_cache;
 #[cfg(feature = "markup")]
 mod markup;
+#[cfg(feature = "js")]
+mod mdx;
 mod node_config;
 pub(crate) mod options;
 #[cfg(feature = "js")]
@@ -528,10 +530,23 @@ enum FileOutcome {
     Config(ConfigError),
     NotText(String),
     Unparsed(String, Parser),
+    Kept(String, String),
     Stopped(String, String),
 }
 
 impl FileOutcome {
+    fn format_error(rel: &str, error: &anyhow::Error) -> Self {
+        #[cfg(feature = "js")]
+        if let Some(kept) = error.downcast_ref::<mdx::Kept>() {
+            return Self::Kept(rel.to_owned(), kept.to_string());
+        }
+        Self::Failed(Failed {
+            path: rel.to_owned(),
+            message: format!("{error:#}"),
+            missing: None,
+        })
+    }
+
     fn external_error(rel: &str, error: &anyhow::Error) -> Self {
         error.downcast_ref::<crate::child::Stopped>().map_or_else(
             || Self::Failed(Failed::external(rel, error)),
@@ -678,6 +693,12 @@ pub(crate) fn run(
                 }
                 continue;
             }
+            FileOutcome::Kept(path, reason) => {
+                report
+                    .notes
+                    .push(format!("{path} was left unformatted: {reason}"));
+                continue;
+            }
             FileOutcome::Stopped(path, reason) => {
                 report.notes.push(format!("skipped: {path} ({reason})"));
                 continue;
@@ -754,11 +775,7 @@ fn uncached(
     };
     let outcome = match format_with_blocks(path, kind, &text, &settings.options, mode) {
         Ok(formatted) => finish(path, rel, &text, &formatted, mode),
-        Err(error) => FileOutcome::Failed(Failed {
-            path: rel.to_owned(),
-            message: format!("{error:#}"),
-            missing: None,
-        }),
+        Err(error) => FileOutcome::format_error(rel, &error),
     };
     Some((outcome, trace))
 }
@@ -828,11 +845,7 @@ fn cached(
         };
         let outcome = match format_with_blocks(path, kind, &text, &settings.options, mode) {
             Ok(formatted) => finish(path, rel, &text, &formatted, mode),
-            Err(error) => FileOutcome::Failed(Failed {
-                path: rel.to_owned(),
-                message: format!("{error:#}"),
-                missing: None,
-            }),
+            Err(error) => FileOutcome::format_error(rel, &error),
         };
         let is_clean = matches!(outcome, FileOutcome::Clean);
         fresh = Some(outcome);

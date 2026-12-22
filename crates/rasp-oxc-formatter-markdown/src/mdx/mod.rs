@@ -21,20 +21,21 @@ use oxc_formatter_core::{
 
 use crate::{context::MarkdownFormatContext, options::MarkdownFormatOptions};
 
-pub use blocks::{JSX_ROOT, MdxCode};
 pub use self::{ast::*, parser::Parser};
+pub use blocks::{JSX_ROOT, Markup, MdxCode};
 
 pub fn format_with_session<'a>(
     session: &FormatSession<'a>,
     source_text: &'a str,
     options: MarkdownFormatOptions,
+    markup: Markup,
 ) -> Result<Formatted<'a, MarkdownFormatContext<'a>>, &'static str> {
     let (has_bom, stripped) = split_bom(source_text);
     let source = normalize_newlines_in(stripped, session.allocator());
     let mut root = parser::Parser::new(source).parse()?;
     preprocess::prepare(&mut root, source, usize::from(options.indent_width.value()))?;
 
-    let context = MarkdownFormatContext::new(options, source, &[], false);
+    let context = MarkdownFormatContext::new(options, source, &[], false).with_markup(markup);
     let session = session.with_new_tailwind_scope();
     let mut state = FormatState::new_with_session(context, session.clone());
     let mut buffer = Formatter::with_capacity((source.len() * 2 / 5).max(1024), &mut state);

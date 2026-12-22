@@ -578,11 +578,8 @@ impl Parser<'_> {
         if !self.in_link && is_email_text(first) {
             if let Some(len) = url(value) {
                 let decoded = decode(&value[..len], false);
-                let url = if value.starts_with("www.") {
-                    format!("http://{decoded}")
-                } else {
-                    decoded
-                };
+                let url =
+                    if value.starts_with("www.") { format!("http://{decoded}") } else { decoded };
                 return self.link_text(eater, len, (0, len), url, out);
             }
             if let Some(len) = email(value) {
@@ -616,9 +613,7 @@ impl Parser<'_> {
                 None => false,
             },
             b'`' => match code_span(value) {
-                Some((len, code)) => {
-                    self.push(eater, len, Kind::InlineCode(code.to_string()), out)
-                }
+                Some((len, code)) => self.push(eater, len, Kind::InlineCode(code.to_string()), out),
                 None => false,
             },
             b' ' => {
@@ -626,9 +621,7 @@ impl Parser<'_> {
                 end >= 2 && at(value, end) == b'\n' && self.push(eater, end + 1, Kind::Break, out)
             }
             b'$' => match inline_math(value) {
-                Some((len, math)) => {
-                    self.push(eater, len, Kind::InlineMath(math.to_string()), out)
-                }
+                Some((len, math)) => self.push(eater, len, Kind::InlineMath(math.to_string()), out),
                 None => false,
             },
             b'{' => {
@@ -636,9 +629,7 @@ impl Parser<'_> {
                     return self.push(eater, len, Kind::EsComment(comment.to_string()), out);
                 }
                 match liquid(value) {
-                    Some(len) => {
-                        self.push(eater, len, Kind::Liquid(value[..len].to_string()), out)
-                    }
+                    Some(len) => self.push(eater, len, Kind::Liquid(value[..len].to_string()), out),
                     None => false,
                 }
             }

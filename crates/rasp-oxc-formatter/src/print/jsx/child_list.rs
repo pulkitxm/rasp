@@ -12,8 +12,9 @@ use crate::{
     },
     utils::{
         jsx::{
-            JsxChild, JsxChildrenIterator, JsxRawSpace, JsxSpace, JsxWhitespace, is_meaningful_jsx_text,
-            is_whitespace_jsx_expression, is_whitespace_sensitive_element, jsx_split_children,
+            JsxChild, JsxChildrenIterator, JsxRawSpace, JsxSpace, JsxWhitespace,
+            is_meaningful_jsx_text, is_whitespace_jsx_expression, is_whitespace_sensitive_element,
+            jsx_split_children,
         },
         suppressed::FormatSuppressedNode,
     },

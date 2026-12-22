@@ -14,8 +14,7 @@ use oxc_formatter_core::{
 use crate::{
     options::ProseWrap,
     print::{
-        MarkdownFormatter, fence_run, format_with, max_run,
-        write_indented_lines, write_lines,
+        MarkdownFormatter, fence_run, format_with, max_run, write_indented_lines, write_lines,
     },
 };
 
@@ -33,6 +32,13 @@ pub const JSX_ROOT: &str = "rasp-mdx-root";
 pub enum MdxCode {
     Jsx,
     Esm,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Markup {
+    #[default]
+    Formatted,
+    AsWritten,
 }
 
 type Fmt<'b, 'a> = MarkdownFormatter<'b, 'a>;
@@ -158,12 +164,8 @@ pub fn write_root<'a>(root: &Node, f: &mut Fmt<'_, 'a>) {
 }
 
 fn phrasing<'a>(path: &Path<'_>, f: &Fmt<'_, 'a>) -> Vec<Piece> {
-    let mut phrasing = Phrasing {
-        source: source(f),
-        options: *f.options(),
-        pieces: Vec::new(),
-        failure: None,
-    };
+    let mut phrasing =
+        Phrasing { source: source(f), options: *f.options(), pieces: Vec::new(), failure: None };
     phrasing.children(path);
     if let Some(reason) = phrasing.failure {
         f.context().fail(reason);
@@ -241,7 +243,9 @@ fn write_code_or_raw<'a>(value: &str, code: MdxCode, path: &Path<'_>, f: &mut Fm
         MdxCode::Jsx => arena(&format!("<{JSX_ROOT}>{value}</{JSX_ROOT}>"), f),
         MdxCode::Esm => arena(value, f),
     };
-    let readable = f.session().formats_embedded_languages() && !value.contains(JSX_ROOT);
+    let kept = code == MdxCode::Jsx
+        && (f.context().markup() == Markup::AsWritten || value.contains(JSX_ROOT));
+    let readable = f.session().formats_embedded_languages() && !kept;
     let embedded = readable
         .then(|| {
             dispatch_ir(
@@ -288,8 +292,8 @@ fn write_block<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
         }
         Kind::ThematicBreak => {
             let list = path.ancestors().find(|ancestor| ancestor.node.is_list());
-            let first = path.index == 0
-                && path.parent.is_some_and(|parent| parent.node.kind == Kind::Root);
+            let first =
+                path.index == 0 && path.parent.is_some_and(|parent| parent.node.kind == Kind::Root);
             let stars = list.map_or(first, |list| list.same_list_index() % 2 == 0);
             write!(f, token(if stars { "***" } else { "---" }));
         }
@@ -304,8 +308,8 @@ fn write_block<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
         Kind::List { .. } => write_list(path, f),
         Kind::Code { .. } => write_code(node, f),
         Kind::Html(value) => {
-            let last = path.is_last()
-                && path.parent.is_some_and(|parent| parent.node.kind == Kind::Root);
+            let last =
+                path.is_last() && path.parent.is_some_and(|parent| parent.node.kind == Kind::Root);
             let value = arena(if last { trim_end(value) } else { value }, f);
             if value.starts_with("<!--") && value.ends_with("-->") {
                 write_indented_lines(value, f);
@@ -374,11 +378,11 @@ fn write_footnote<'a>(path: &Path<'_>, label: &str, f: &mut Fmt<'_, 'a>) {
     }
     let single_line = |node: &Node| node.position.start.line == node.position.end.line;
     let on_label_line = matches!(children.as_slice(), [only] if only.kind == Kind::Paragraph
-        && match f.options().prose_wrap {
-            ProseWrap::Never => true,
-            ProseWrap::Preserve => single_line(only),
-            ProseWrap::Always => false,
-        });
+    && match f.options().prose_wrap {
+        ProseWrap::Never => true,
+        ProseWrap::Preserve => single_line(only),
+        ProseWrap::Always => false,
+    });
     if on_label_line {
         write!(f, token(" "));
         write_children(path, f, &write_block);
@@ -417,9 +421,9 @@ fn write_code<'a>(node: &Node, f: &mut Fmt<'_, 'a>) {
     let info = [lang, meta];
     let backtick = info.iter().any(|part| part.as_ref().is_some_and(|part| part.contains('`')));
     let marker = if backtick || f.context().in_js_template() { b'~' } else { b'`' };
-    let embedded = lang.as_ref().and_then(|lang| {
-        crate::print::format_embedded(lang, meta.as_deref(), value, marker, f)
-    });
+    let embedded = lang
+        .as_ref()
+        .and_then(|lang| crate::print::format_embedded(lang, meta.as_deref(), value, marker, f));
     let (embedded, value) = match embedded {
         Some(_) if value.trim().is_empty() => (None, ""),
         embedded => (embedded, value),
@@ -457,8 +461,7 @@ fn write_list<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
             .collect();
         match numbers {
             Ok(numbers) => {
-                repeats =
-                    numbers[1] == 1 && (numbers[0] != 0 || numbers.get(2) == Some(&1));
+                repeats = numbers[1] == 1 && (numbers[0] != 0 || numbers.get(2) == Some(&1));
             }
             Err(reason) => f.context().fail(reason),
         }
@@ -584,8 +587,10 @@ fn write_table<'a>(path: &Path<'_>, align: &[Option<Align>], f: &mut Fmt<'_, 'a>
             .enumerate()
             .map(|(column, width)| {
                 let side = side(column);
-                let first = if matches!(side, Some(Align::Center | Align::Left)) { ':' } else { '-' };
-                let last = if matches!(side, Some(Align::Center | Align::Right)) { ':' } else { '-' };
+                let first =
+                    if matches!(side, Some(Align::Center | Align::Left)) { ':' } else { '-' };
+                let last =
+                    if matches!(side, Some(Align::Center | Align::Right)) { ':' } else { '-' };
                 format!("{first}{}{last}", "-".repeat(if compact { 1 } else { width - 2 }))
             })
             .collect();

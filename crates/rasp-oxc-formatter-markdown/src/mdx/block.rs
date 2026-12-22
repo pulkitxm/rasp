@@ -117,7 +117,9 @@ fn fenced_code(value: &str) -> Option<Fenced> {
     }
     let flag = decode_escaped(open.flag, true);
     let (lang, meta) = match flag.find([' ', '\t']) {
-        Some(at) => (flag[..at].to_string(), flag[at..].trim_start_matches([' ', '\t']).to_string()),
+        Some(at) => {
+            (flag[..at].to_string(), flag[at..].trim_start_matches([' ', '\t']).to_string())
+        }
         None => (flag, String::new()),
     };
     Some(Fenced {
@@ -357,8 +359,12 @@ fn definition(value: &str) -> Option<Definition<'_>> {
         index += 1;
     }
     index = skip_blank(value, index);
-    (index >= value.len() || at(value, index) == b'\n')
-        .then_some(Definition { len: index, label, url, title })
+    (index >= value.len() || at(value, index) == b'\n').then_some(Definition {
+        len: index,
+        label,
+        url,
+        title,
+    })
 }
 
 struct TableShape<'v> {
@@ -698,9 +704,8 @@ fn list_item_body(value: &str) -> (Vec<usize>, String) {
     };
     let bullet = marker_end + padding;
     let marker = &value[start..marker_end];
-    let small = marker
-        .strip_suffix('.')
-        .is_some_and(|digits| digits.trim_start_matches('0').len() <= 1);
+    let small =
+        marker.strip_suffix('.').is_some_and(|digits| digits.trim_start_matches('0').len() <= 1);
     let widened = marker.len() + usize::from(small && bullet % 2 == 1);
     let hanging =
         format!("{}{}{}", &value[..start], " ".repeat(widened), &value[marker_end..bullet]);
@@ -758,12 +763,9 @@ fn paragraph_end(value: &str) -> usize {
 
 fn es_syntax(value: &str) -> Option<(usize, bool)> {
     let end = value.find("\n\n").unwrap_or(value.len());
-    let keyword = |word: &str| value[..end].starts_with(word) && whitespace_len(&value[..end], 6) > 0;
-    if keyword("export") {
-        Some((end, true))
-    } else {
-        keyword("import").then_some((end, false))
-    }
+    let keyword =
+        |word: &str| value[..end].starts_with(word) && whitespace_len(&value[..end], 6) > 0;
+    if keyword("export") { Some((end, true)) } else { keyword("import").then_some((end, false)) }
 }
 
 impl Parser<'_> {
@@ -961,12 +963,8 @@ impl Parser<'_> {
             self.eat_str(eater, &trail);
         }
         self.in_block = outer;
-        let kind = Kind::List {
-            ordered: digits.is_some(),
-            start,
-            aligned: false,
-            indented_code: false,
-        };
+        let kind =
+            Kind::List { ordered: digits.is_some(), start, aligned: false, indented_code: false };
         out.push(Node::with(kind, position, children));
     }
 

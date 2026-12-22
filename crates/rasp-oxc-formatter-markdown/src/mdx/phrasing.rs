@@ -34,16 +34,8 @@ pub struct Phrasing<'s> {
 const fn is_unicode_space(c: char) -> bool {
     matches!(
         c,
-        ' ' | '\t'
-            | '\n'
-            | '\u{c}'
-            | '\r'
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
+        ' ' | '\t' | '\n' | '\u{c}' | '\r' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
     )
 }
 
@@ -94,10 +86,8 @@ fn newline_is_space(path: &Path<'_>) -> bool {
         previous.map(|node| &node.kind),
         Some(Kind::Word { trailing_punctuation: true, .. })
     );
-    let leading = matches!(
-        next.map(|node| &node.kind),
-        Some(Kind::Word { leading_punctuation: true, .. })
-    );
+    let leading =
+        matches!(next.map(|node| &node.kind), Some(Kind::Word { leading_punctuation: true, .. }));
     if trailing || leading {
         return false;
     }
@@ -399,9 +389,9 @@ impl Phrasing<'_> {
             let sentence = path.parent.filter(|_| path.index == 0)?;
             let previous = sentence.previous().filter(|node| is_fake_autolink(node));
             previous.or_else(|| {
-                let emphasis = sentence.parent.filter(|parent| {
-                    sentence.index == 0 && parent.node.kind == Kind::Emphasis
-                })?;
+                let emphasis = sentence
+                    .parent
+                    .filter(|parent| sentence.index == 0 && parent.node.kind == Kind::Emphasis)?;
                 emphasis.previous().filter(|node| is_fake_autolink(node))
             })
         };

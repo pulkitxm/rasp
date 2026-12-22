@@ -43,6 +43,7 @@ pub struct MarkdownFormatContext<'a> {
     lazy_closing_fence: Cell<Option<(u32, Span)>>,
     outer_indent: Cell<Option<usize>>,
     failure: Cell<Option<&'static str>>,
+    markup: crate::mdx::Markup,
 }
 
 /// Whether text is printed as written, newlines included.
@@ -88,6 +89,7 @@ impl<'a> MarkdownFormatContext<'a> {
             lazy_closing_fence: Cell::new(None),
             outer_indent: Cell::new(None),
             failure: Cell::new(None),
+            markup: crate::mdx::Markup::Formatted,
         }
     }
 
@@ -148,6 +150,15 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn in_js_template(&self) -> bool {
         self.in_js_template
+    }
+
+    #[must_use]
+    pub fn with_markup(self, markup: crate::mdx::Markup) -> Self {
+        Self { markup, ..self }
+    }
+
+    pub fn markup(&self) -> crate::mdx::Markup {
+        self.markup
     }
 
     pub fn fail(&self, reason: &'static str) {

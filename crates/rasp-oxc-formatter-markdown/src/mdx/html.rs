@@ -129,9 +129,9 @@ impl BlockClose {
 fn is_raw_text(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     ["<script", "<pre", "<style"].iter().any(|open| {
-        lower.strip_prefix(open).is_some_and(|rest| {
-            rest.chars().next().is_none_or(|c| c == '>' || is_whitespace(c))
-        })
+        lower
+            .strip_prefix(open)
+            .is_some_and(|rest| rest.chars().next().is_none_or(|c| c == '>' || is_whitespace(c)))
     })
 }
 

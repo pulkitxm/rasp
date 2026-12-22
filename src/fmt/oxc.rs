@@ -138,6 +138,22 @@ pub(crate) fn html_block_lines(markdown: &str) -> Vec<Range<usize>> {
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
+    if matches!(language, Language::Mdx) {
+        return super::mdx::format(
+            text,
+            &|text, markup| format_once(options, language, text, markup),
+            &|language, code| format(options, language, code).ok(),
+        );
+    }
+    format_once(options, language, text, mdx::Markup::Formatted)
+}
+
+fn format_once(
+    options: &Options,
+    language: Language,
+    text: &str,
+    markup: mdx::Markup,
+) -> Result<String> {
     let settings = &Arc::new(Settings::new(options, text));
     if text.trim().is_empty() {
         return Ok(String::new());
@@ -182,10 +198,12 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
             oxc_formatter_markdown::format_with_session(&session(), text, settings.markdown)
                 .and_then(print)
         }
-        Language::Mdx => match mdx::format_with_session(&session(), text, settings.markdown) {
-            Ok(formatted) => print(formatted),
-            Err(reason) => return Err(anyhow!(reason)),
-        },
+        Language::Mdx => {
+            match mdx::format_with_session(&session(), text, settings.markdown, markup) {
+                Ok(formatted) => print(formatted),
+                Err(reason) => return Err(super::mdx::kept(reason)),
+            }
+        }
         Language::Toml => {
             oxc_formatter_toml::format(&allocator, text, settings.toml).and_then(print)
         }

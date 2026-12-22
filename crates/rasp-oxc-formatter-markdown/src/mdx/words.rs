@@ -17,7 +17,9 @@ fn push_word(out: &mut Vec<Node>, value: &str, kind: WordKind) {
             (WordKind::NonCjk, WordKind::CjkPunctuation)
                 | (WordKind::CjkPunctuation, WordKind::NonCjk)
         );
-        if !latin_beside_punctuation && !previous.contains('\u{3000}') && !value.contains('\u{3000}')
+        if !latin_beside_punctuation
+            && !previous.contains('\u{3000}')
+            && !value.contains('\u{3000}')
         {
             out.push(Node::new(Kind::Whitespace(""), Position::default()));
         }
