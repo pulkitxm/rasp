@@ -1,3 +1,4 @@
+mod attribute_name_spacing;
 mod closure_parameter_position;
 mod colon;
 mod comma;
@@ -67,6 +68,7 @@ impl Rule {
 }
 
 pub static RULES: &[Rule] = &[
+    attribute_name_spacing::RULE,
     closure_parameter_position::RULE,
     colon::RULE,
     comma::RULE,
