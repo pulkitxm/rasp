@@ -319,7 +319,7 @@ const guide: CommandGuide = {
           },
         },
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
-        "Every file ends as formatted, failed or skipped, and rasp counts each. The skipped ones are files that are not UTF-8 text or hold a NUL byte, files over 10 MiB, lockfiles and minified files, SQL that is not in the configured dialect when `.sqruff` names none, a file whose formatter never settles, a language whose runtime is not installed, and a file you name that has no formatter. The total ends in `1 file skipped`, a warning says why, and `--output-format json` lists each with the code `skipped` and the severity `warning`. A file that does not parse is never skipped: rasp names it, prints where the parser stopped and exits 2.",
+        "Every file ends as formatted, failed or skipped, and rasp counts each. The skipped ones are files that are not UTF-8 text or hold a NUL byte, files over 10 MiB, lockfiles and minified files, SQL that needs another dialect when `.sqruff` names none, a file whose formatter never settles, a language whose runtime is not installed, and a file you name that has no formatter. The total ends in `1 file skipped`, a warning says why, and `--output-format json` lists each with the code `skipped` and the severity `warning`. Any other file that does not parse has failed: rasp names it, prints where the parser stopped and exits 2. SQL fails too as soon as a dialect is set, or when a bracket is never closed.",
       ],
     },
     {

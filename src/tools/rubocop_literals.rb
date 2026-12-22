@@ -111,6 +111,7 @@ end
 
 module SyntaxErrors
   MARK = 'rasp-syntax-error: '.freeze
+  OTHER = 'needs Ruby '.freeze
 
   class << self
     attr_accessor :first
@@ -121,8 +122,27 @@ module SyntaxErrors
       error = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
       place = error&.location
       message = error ? error.message.gsub(/\s+/, ' ') : source.parser_error.to_s
-      self.first = [place&.line || 1, (place&.column || 0) + 1, " #{message}"].join(':')
+      version = version_of(source)
+      self.first = if version
+                     "#{OTHER}#{version}"
+                   else
+                     [place&.line || 1, (place&.column || 0) + 1, " #{message}"].join(':')
+                   end
       warn "#{MARK}#{first}"
+    end
+
+    private
+
+    def version_of(source)
+      older, newer = RuboCop::TargetRuby.supported_versions.partition do |version|
+        version <= source.ruby_version
+      end
+      (newer + older.reverse).find do |version|
+        version != source.ruby_version &&
+          source.class.new(source.raw_source, version, source.path).valid_syntax?
+      rescue StandardError, LoadError
+        false
+      end
     end
   end
 end

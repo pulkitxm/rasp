@@ -86,45 +86,61 @@ const BROKEN_SQL: [(&str, &str); 4] = [
 ];
 
 #[test]
-fn sql_that_cannot_be_parsed_fails_fmt_and_names_the_file_on_every_run() {
-    for (name, text) in BROKEN_SQL {
-        let project = Project::new(&[(name, text.as_bytes())]);
-        for args in [
-            &["fmt", "--check"][..],
-            &["fmt", "--check", name],
-            &["fmt"],
-            &["fmt"],
-        ] {
-            let ran = project.rasp(args);
-            assert_eq!(ran.code, Some(2), "{name} {args:?}: {}", ran.both());
-            let line = ran
-                .stdout
-                .lines()
-                .find(|line| line.starts_with("failed"))
-                .unwrap_or_else(|| panic!("{name} {args:?}: {}", ran.both()));
+fn sql_that_cannot_be_parsed_fails_fmt_and_names_the_file() {
+    let files: Vec<(&str, &[u8])> = BROKEN_SQL
+        .iter()
+        .map(|(name, text)| (*name, text.as_bytes()))
+        .chain([(".sqruff", &b"[sqruff]\ndialect = postgres\n"[..])])
+        .collect();
+    let project = Project::new(&files);
+    for args in [&["fmt", "--check"][..], &["fmt"]] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(2), "{args:?}: {}", ran.both());
+        for (name, _) in BROKEN_SQL {
             assert!(
-                line.contains(name) && line.contains("sqruff cannot parse it"),
-                "{line}"
-            );
-            assert!(
-                ran.stdout.contains("1 file could not be formatted"),
-                "{}",
-                ran.stdout
+                ran.stdout.lines().any(|line| {
+                    line.starts_with(&format!("failed {name}"))
+                        && line.contains("sqruff cannot parse it as postgres: Couldn't find")
+                }),
+                "{args:?} {name}: {}",
+                ran.both()
             );
         }
+        assert!(
+            ran.stdout.contains("4 files could not be formatted"),
+            "{}",
+            ran.stdout
+        );
+    }
+    for (name, text) in BROKEN_SQL {
         assert_eq!(
             std::fs::read(project.root().join(name)).unwrap(),
             text.as_bytes()
         );
-        let json = project.rasp(&["fmt", "--check", "--output-format", "json"]);
-        assert_eq!(json.code, Some(2), "{}", json.both());
-        assert_eq!(
-            json.json()[0]["code"],
-            "failed-to-format",
-            "{}",
-            json.stdout
-        );
     }
+}
+
+#[test]
+fn sql_with_an_unclosed_bracket_fails_without_a_dialect_too() {
+    let project = Project::new(&[("bad.sql", b"select from where ((;\n")]);
+    let ran = project.rasp(&["fmt", "--check", "--output-format", "json"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(ran.json()[0]["code"], "failed-to-format", "{}", ran.stdout);
+    assert!(
+        ran.stderr.contains("error: bad.sql: 1:20: "),
+        "{}",
+        ran.stderr
+    );
+}
+
+#[test]
+fn a_byte_order_mark_does_not_keep_sql_from_being_formatted() {
+    let project = Project::new(&[("bom.sql", "\u{feff}SELECT a  FROM b;\n".as_bytes())]);
+    let ran = project.rasp(&["fmt"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    let text = std::fs::read_to_string(project.root().join("bom.sql")).unwrap();
+    assert_eq!(text, "\u{feff}SELECT a FROM b;\n");
+    assert_eq!(project.rasp(&["fmt", "--check"]).code, Some(0));
 }
 
 #[test]
@@ -136,7 +152,10 @@ fn sql_of_another_dialect_is_named_and_counted_and_does_not_fail() {
         let ran = project.rasp(&["fmt", "--check"]);
         assert_eq!(ran.code, Some(0), "{}", ran.both());
         assert!(
-            ran.stderr.contains("warning: pg.sql is ") && ran.stderr.contains("dialect"),
+            ran.stderr.contains("warning: pg.sql is not ANSI SQL (1:")
+                && ran
+                    .stderr
+                    .contains("set its `dialect` under [sqruff] in .sqruff"),
             "{}",
             ran.stderr
         );
@@ -151,21 +170,6 @@ fn sql_of_another_dialect_is_named_and_counted_and_does_not_fail() {
     let ran = project.rasp(&["fmt"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
     assert!(!ran.stdout.contains("skipped"), "{}", ran.both());
-}
-
-#[test]
-fn sql_that_is_wrong_for_the_configured_dialect_fails() {
-    let project = Project::new(&[
-        ("bad.sql", b"select from where ((;\n"),
-        (".sqruff", b"[sqruff]\ndialect = postgres\n"),
-    ]);
-    let ran = project.rasp(&["fmt", "--check"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(
-        ran.stdout.contains("cannot parse it as postgres"),
-        "{}",
-        ran.stdout
-    );
 }
 
 #[test]

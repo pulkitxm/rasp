@@ -138,6 +138,12 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
 
 fn syntax_error(error: &str) -> anyhow::Error {
+    if let Some(version) = error.strip_prefix("needs Ruby ") {
+        return crate::fmt::LeftAlone::new(format!(
+            "is written for Ruby {version}, which is not the version RuboCop reads it as; set `TargetRubyVersion: {version}` under AllCops in .rubocop.yml"
+        ))
+        .into();
+    }
     anyhow!("rubocop cannot parse it: {error}")
 }
 

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
@@ -44,6 +45,8 @@ fn linter(root: &Path, parse_errors: bool) -> Result<(Linter, FluffConfig)> {
     Ok((with_rules(&config, parse_errors)?, config))
 }
 
+const BOM: char = '\u{feff}';
+
 struct Unparsed {
     line: usize,
     column: usize,
@@ -56,8 +59,9 @@ fn fix_text(
     path: &Path,
     text: &str,
 ) -> Result<Result<String, Unparsed>> {
+    let body = text.trim_start_matches(BOM);
     let file = linter
-        .lint_string(text, Some(path.to_string_lossy().into_owned()), true)
+        .lint_string(body, Some(path.to_string_lossy().into_owned()), true)
         .map_err(|error| anyhow!("{}", error.value))?;
     let unparsable_ok = config
         .get("fix_even_unparsable", "core")
@@ -81,7 +85,8 @@ fn fix_text(
     if !file.has_fixes() {
         return Ok(Ok(text.to_owned()));
     }
-    Ok(Ok(file.fix_string()))
+    let bom = text.get(..text.len() - body.len()).unwrap_or_default();
+    Ok(Ok(format!("{bom}{}", file.fix_string())))
 }
 
 const DIALECTS: [DialectKind; 15] = [
@@ -102,30 +107,25 @@ const DIALECTS: [DialectKind; 15] = [
     DialectKind::Databricks,
 ];
 
-fn dialect_of(config: &FluffConfig, text: &str) -> Option<DialectKind> {
-    DIALECTS.into_iter().find(|dialect| {
-        let mut config = config.clone();
-        config.set_core_override("rule_allowlist", Value::Array(Vec::new()));
-        config.override_dialect(*dialect).is_ok()
-            && Linter::new(config, None, None, true).is_ok_and(|linter| {
-                let tables = Tables::default();
-                linter
-                    .parse_string(&tables, text, None)
-                    .is_ok_and(|parsed| parsed.violations.is_empty() && parsed.tree.is_some())
-            })
-    })
+fn reads(config: &FluffConfig, dialect: DialectKind, text: &str) -> bool {
+    let mut config = config.clone();
+    config.set_core_override("rule_allowlist", Value::Array(Vec::new()));
+    config.override_dialect(dialect).is_ok()
+        && Linter::new(config, None, None, true).is_ok_and(|linter| {
+            linter
+                .parse_string(&Tables::default(), text, None)
+                .is_ok_and(|parsed| parsed.violations.is_empty() && parsed.tree.is_some())
+        })
 }
 
 fn unparsed(config: &FluffConfig, text: &str, error: &Unparsed) -> anyhow::Error {
-    let configured = !config.get("dialect", "core").is_none();
-    let dialect = config.dialect_kind();
-    if configured {
+    let place = format!("{}:{}", error.line, error.column);
+    let reason = &error.reason;
+    if !config.get("dialect", "core").is_none() {
+        let dialect = config.dialect_kind();
         return anyhow!(
-            "{}:{}: sqruff cannot parse it as {}: {}",
-            error.line,
-            error.column,
-            dialect.as_ref(),
-            error.reason
+            "{place}: sqruff cannot parse it as {}: {reason}",
+            dialect.as_ref()
         );
     }
     if ["{{", "{%", "{#"].iter().any(|tag| text.contains(tag)) {
@@ -134,19 +134,17 @@ fn unparsed(config: &FluffConfig, text: &str, error: &Unparsed) -> anyhow::Error
         )
         .into();
     }
-    if let Some(found) = dialect_of(config, text) {
-        return crate::fmt::LeftAlone::new(format!(
-            "is {name} and no dialect is set; add `dialect = {name}` under [sqruff] in .sqruff",
-            name = found.as_ref()
-        ))
-        .into();
+    let unclosed = reason.contains("closing bracket")
+        && !DIALECTS
+            .into_par_iter()
+            .any(|dialect| reads(config, dialect, text));
+    if unclosed {
+        return anyhow!("{place}: sqruff cannot parse it: {reason}");
     }
-    anyhow!(
-        "{}:{}: sqruff cannot parse it: {}",
-        error.line,
-        error.column,
-        error.reason
-    )
+    crate::fmt::LeftAlone::new(format!(
+        "is not ANSI SQL ({place}: {reason}); set its `dialect` under [sqruff] in .sqruff"
+    ))
+    .into()
 }
 
 fn only_moves_text(code: &str) -> bool {
@@ -168,7 +166,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         .collect();
     config.set_core_override("rule_allowlist", Value::Array(allowed));
     fix_text(&with_rules(&config, true)?, &config, path, text)?
-        .map_err(|error| unparsed(&config, text, &error))
+        .map_err(|error| unparsed(&config, text.trim_start_matches(BOM), &error))
 }
 
 pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
@@ -299,7 +297,11 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 fn lint_file(linter: &Linter, file: &Path, rel: &str) -> Result<Vec<Found>> {
     let text = std::fs::read_to_string(file)?;
     let linted = linter
-        .lint_string(&text, Some(file.to_string_lossy().into_owned()), false)
+        .lint_string(
+            text.trim_start_matches(BOM),
+            Some(file.to_string_lossy().into_owned()),
+            false,
+        )
         .map_err(|error| anyhow!("{}", error.value))?;
     Ok(linted
         .violations()
