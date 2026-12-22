@@ -161,3 +161,56 @@ pub(super) fn loose_sum(expr: &ArithmExpr) -> bool {
 pub(super) fn plain_command(name: &str) -> bool {
     matches!(name, "exec" | "command" | "builtin" | "run")
 }
+
+pub(super) fn brace_spans(word: &Word) -> Vec<(usize, usize)> {
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    let mut separators = 0;
+    for part in &word.parts {
+        let WordPart::Lit(lit) = part else {
+            continue;
+        };
+        let start = lit.pos.offset() as usize;
+        let mut last = ' ';
+        for (at, c) in lit.value.char_indices() {
+            if last == '\\' {
+                last = ' ';
+                continue;
+            }
+            match c {
+                '{' => open.push((start + at, separators)),
+                ',' => separators += 1,
+                '.' if last == '.' => separators += 1,
+                '}' => {
+                    if let Some((from, before)) = open.pop()
+                        && separators > before
+                    {
+                        while found.pop_if(|(start, _)| *start >= from).is_some() {}
+                        found.push((from, start + at + 1));
+                    }
+                }
+                _ => {}
+            }
+            last = c;
+        }
+    }
+    found
+}
+
+pub(super) fn outside(spans: &[(usize, usize)], whole: (usize, usize)) -> Vec<(usize, usize)> {
+    let mut from = whole.0;
+    let mut out = Vec::new();
+    for (start, stop) in spans {
+        if *start >= whole.1 {
+            break;
+        }
+        if *start > from {
+            out.push((from, *start));
+        }
+        from = from.max(*stop);
+    }
+    if from < whole.1 {
+        out.push((from, whole.1));
+    }
+    out
+}

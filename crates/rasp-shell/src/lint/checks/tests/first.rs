@@ -7,7 +7,7 @@ use super::{Lint, Severity};
 use crate::ast::{Assign, Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
-use crate::lint::tree::Id;
+use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{is_name, param_name, part_literal, split_name, unescape};
 use crate::walk::Node;
 
@@ -67,6 +67,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     .nth(decl.assigns.len())
                     .and_then(|first| match tree.node(first) {
                         Node::Assign(assign) if nameless(assign) => Some(first),
+                        Node::Assign(assign) if escaped(tree, first, assign) => Some(first),
                         Node::Assign(assign) if assign.name.is_none() => {
                             tree.words(first).next().map(|(word, _)| word)
                         }
@@ -87,6 +88,11 @@ pub(super) fn nameless(assign: &Assign) -> bool {
             .name
             .as_ref()
             .is_some_and(|name| name.value.is_empty())
+}
+
+pub(super) fn escaped(tree: &Tree<'_>, id: Id, assign: &Assign) -> bool {
+    let text = tree.text(tree.span(id));
+    assign.name.is_some() && (text.starts_with("\\=") || text.starts_with("\\+="))
 }
 
 fn start(text: &str, start: usize) -> usize {
