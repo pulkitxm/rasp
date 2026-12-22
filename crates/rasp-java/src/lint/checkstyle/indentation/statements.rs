@@ -4,6 +4,13 @@ use crate::ast::{Data, Id};
 use crate::token::{Keyword, TokenKind};
 use std::rc::Rc;
 
+#[derive(Debug, Clone, Copy)]
+enum Condition {
+    Strong,
+    Plain,
+    Flat,
+}
+
 impl Checker<'_, '_> {
     pub fn braces(&mut self, open: u32, close: Option<u32>, levels: &Levels) -> Levels {
         if self.is_first(open) {
@@ -161,7 +168,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn condition(&mut self, start: u32, id: Id, levels: &Levels, strong: bool) {
+    fn condition(&mut self, start: u32, id: Id, levels: &Levels, kind: Condition) {
         let end = self.end(id);
         let inner = match self.file.data(id) {
             Data::Parenthesized { expr } => *expr,
@@ -170,14 +177,55 @@ impl Checker<'_, '_> {
         let open = self.start(id);
         if let Some(close) = self.file.previous(end).map(|token| token.start) {
             self.close_paren(open, close, levels);
-            if strong {
+            if let Condition::Strong = kind {
                 let skip = self.exclusions(inner);
                 self.wrapped(start, close, &skip, WRAP);
             }
-            self.nominal(inner, levels.min() + if strong { STEP } else { 0 });
+            let step = if let Condition::Flat = kind { 0 } else { STEP };
+            self.operand_lines(inner, levels.min() + step);
         }
         let parent = self.parent(start, &levels.plus(STEP));
         self.nested(inner, &parent, Place::Plain);
+    }
+
+    fn operand_lines(&mut self, expr: Id, level: i32) {
+        let start = self.start(expr);
+        if self.is_first(start) {
+            if !self.is_handled(expr) {
+                self.at_least(start, level);
+            }
+            self.nominal_after(Some(start), expr, level + WRAP);
+        } else {
+            self.nominal(expr, level);
+        }
+    }
+
+    fn catch_header(&mut self, start: u32, param: Id, block: Id, levels: &Levels) {
+        let open = self.token_in(start, self.start(block), TokenKind::LeftParen);
+        let close = open.and_then(|open| self.matching(open, self.start(block)));
+        if let (Some(open), Some(close)) = (open, close) {
+            self.close_paren(open, close, levels);
+        }
+        let at = self.start(param);
+        let annotated = match self.file.data(param) {
+            Data::Variable(variable) => matches!(
+                self.file.data(variable.modifiers),
+                Data::Modifiers { annotations, .. } if !annotations.is_empty()
+            ),
+            _ => false,
+        };
+        let inner = levels.plus(WRAP);
+        self.exact_first(at, &inner);
+        let mut level = inner.min();
+        if self.is_first(at) {
+            level += WRAP;
+        }
+        if annotated {
+            level = levels.min();
+        }
+        for token in self.first_tokens(at, self.end(param)) {
+            self.at_least(token.start, level);
+        }
     }
 
     pub fn statement(&mut self, id: Id, levels: &Levels) {
@@ -204,7 +252,7 @@ impl Checker<'_, '_> {
                 then,
                 otherwise,
             } => {
-                self.condition(start, *condition, levels, true);
+                self.condition(start, *condition, levels, Condition::Strong);
                 self.substatement(*then, levels);
                 if let Some(otherwise) = otherwise {
                     let from = self.end(*then);
@@ -220,14 +268,14 @@ impl Checker<'_, '_> {
                 }
             }
             Data::While { condition, body } => {
-                self.condition(start, *condition, levels, false);
+                self.condition(start, *condition, levels, Condition::Plain);
                 self.substatement(*body, levels);
             }
             Data::DoWhile { body, condition } => {
                 self.substatement(*body, levels);
                 let from = self.end(*body);
                 self.keyword(from, self.start(*condition), Keyword::While, levels);
-                self.condition(start, *condition, levels, false);
+                self.condition(start, *condition, levels, Condition::Flat);
             }
             Data::For {
                 init,
@@ -261,7 +309,7 @@ impl Checker<'_, '_> {
             }
             Data::Switch { selector, cases } => self.switch(id, *selector, cases, levels),
             Data::Synchronized { expr, block } => {
-                self.condition(start, *expr, levels, true);
+                self.condition(start, *expr, levels, Condition::Strong);
                 self.block(*block, levels);
             }
             Data::Try {
@@ -277,7 +325,7 @@ impl Checker<'_, '_> {
                 for id in catches {
                     self.exact_first(self.start(*id), levels);
                     if let Data::Catch { param, block } = self.file.data(*id) {
-                        self.header(self.start(*id), &[*param], *block, levels);
+                        self.catch_header(self.start(*id), *param, *block, levels);
                         self.block(*block, levels);
                     }
                 }
@@ -353,28 +401,31 @@ impl Checker<'_, '_> {
         let inner = levels.plus(STEP);
         self.header(start, &[variable, expr], body, levels);
         self.exact_first(self.start(variable), &inner);
+        let own = self.is_first(self.start(variable));
+        let level = inner.min() + if own { WRAP } else { 0 };
         if let Some(colon) = self.file.previous(self.start(expr)) {
-            self.at_least(colon.start, inner.min() + WRAP);
+            self.at_least(colon.start, level);
         }
-        self.nominal(expr, inner.min() + WRAP);
+        self.nominal(expr, level);
     }
 
     fn resource(&mut self, id: Id, levels: &Levels) {
         let start = self.start(id);
         self.at_least(start, levels.min() + WRAP);
         let skip = self.exclusions(id);
-        let from = match self.file.data(id) {
-            Data::Variable(variable) => self.wrap_start(id, variable.modifiers),
-            _ => start,
+        let end = self.end(id);
+        let tokens = match self.file.data(id) {
+            Data::Variable(variable) => self.wrap_tokens(id, variable.modifiers, end),
+            _ => self.first_tokens(start, end),
         };
-        self.wrapped_from(self.line_column(start), from, self.end(id), &skip, WRAP);
+        self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
         let parent = self.parent(start, levels);
         self.nested(id, &parent, Place::Plain);
     }
 
     pub fn switch(&mut self, id: Id, selector: Id, cases: &[Id], levels: &Levels) {
         let start = self.start(id);
-        self.condition(start, selector, levels, false);
+        self.condition(start, selector, levels, Condition::Flat);
         let close = self.right_brace(id);
         let mut inner = levels.plus(STEP);
         if let Some(open) = self.file.next(self.end(selector))

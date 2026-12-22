@@ -1,0 +1,26 @@
+1 1 1 17 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+6 1 6 15 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+7 1 7 23 UnnecessaryImport 4 Unused import 'java.util.List'
+9 1 9 14 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+14 1 14 29 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+20 9 20 10 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+20 12 20 26 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+23 14 23 31 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+24 9 24 22 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+25 13 25 14 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+26 9 26 26 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+31 9 31 20 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+34 5 34 24 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+36 13 36 14 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+43 5 43 10 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+44 5 44 6 UnnecessarySemicolon 3 Unnecessary semicolon
+47 9 47 17 UncommentedEmptyConstructor 3 Document empty constructor
+58 9 58 20 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+65 5 66 18 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+68 5 68 16 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+72 5 72 18 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+77 18 77 35 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+82 12 82 21 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+83 5 83 17 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+85 1 85 14 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field
+86 1 86 9 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field

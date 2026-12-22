@@ -3,7 +3,6 @@ use crate::ast::{Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
@@ -176,16 +175,7 @@ impl<'a, 's> Checker<'a, 's> {
         let own = self.found.split_off(self.before);
         let mut lines = BTreeMap::new();
         for finding in own {
-            match lines.entry(finding.line) {
-                Entry::Vacant(entry) => {
-                    entry.insert(finding);
-                }
-                Entry::Occupied(mut entry) => {
-                    if finding.column < entry.get().column {
-                        entry.insert(finding);
-                    }
-                }
-            }
+            lines.entry(finding.line).or_insert(finding);
         }
         self.found.extend(lines.into_values());
     }
@@ -299,7 +289,12 @@ impl<'a, 's> Checker<'a, 's> {
         skip: &[(u32, u32)],
         step: i32,
     ) {
-        for token in self.first_tokens(start, end) {
+        let tokens = self.first_tokens(start, end);
+        self.wrapped_tokens(base, &tokens, skip, step);
+    }
+
+    pub fn wrapped_tokens(&mut self, base: i32, tokens: &[Token], skip: &[(u32, u32)], step: i32) {
+        for token in tokens {
             if is_skipped(skip, token.start) {
                 continue;
             }

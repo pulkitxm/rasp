@@ -4522,6 +4522,7 @@ dependencies = [
 name = "rasp-java"
 version = "0.1.5"
 dependencies = [
+ "flate2",
  "unicode-ident",
 ]
 
