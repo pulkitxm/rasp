@@ -280,9 +280,9 @@ impl Checker<'_, '_> {
         }
         self.annotations(class.modifiers, Some(WRAP));
         self.declared_annotations(&class.record_components);
-        if self.is_first(start) && !levels.has(self.line_column(start)) {
-            let at = self.class_mark(start, class);
-            self.report(at, &levels.describe());
+        let mark = self.class_mark(start, class);
+        if self.is_first(start) || mark != start {
+            self.exact(mark, levels);
         }
         let Some(open) = self.left_brace(id) else {
             return;
