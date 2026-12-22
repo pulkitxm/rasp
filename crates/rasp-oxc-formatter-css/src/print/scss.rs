@@ -228,7 +228,14 @@ fn write_inline_map_item<'a>(
         write!(f, key);
         value::write_colon(item.colon_span.start, f);
         write!(f, space());
-        value::write_list_element(&item.value, value_ctx, f);
+        let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            value::write_list_element(&item.value, value_ctx, f);
+        });
+        if is_single_node_key(&item.key, f.context().source_text()) {
+            write!(f, body);
+        } else {
+            write!(f, indent(&body));
+        }
     } else {
         value::write_key_value(&key, item.colon_span.start, &item.value, value_ctx, f);
     }
@@ -397,7 +404,7 @@ pub(super) fn write_sass_map<'a>(
                 // NOTE: two more dedent skips are deliberately NOT matched here (both known divergences):
                 // - LEADING COMMENT (also changes the doc shape; trivia must not change layout)
                 // - `@if`/`@each`/... ancestor (an explicit prettier#16607 crash-guard, not doc shape: SAME source, different indent per context)
-                if key_is_block {
+                if key_is_block || !is_single_node_key(&item.key, f.context().source_text()) {
                     write!(f, indent(&body));
                 } else {
                     write!(f, body);
