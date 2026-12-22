@@ -132,6 +132,7 @@ class System:
             encoding="utf-8",
             errors="replace",
             timeout=600,
+            check=False,
         )
         return done, time.monotonic() - started
 
