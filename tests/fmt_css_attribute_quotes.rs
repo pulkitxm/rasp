@@ -92,6 +92,10 @@ fn assert_matches_prettier(name: &str, text: &str) -> String {
 fn an_attribute_value_with_an_escaped_quote_stays_as_written() {
     for name in ["a.css", "a.scss", "a.less"] {
         let once = assert_matches_prettier(name, CSS);
-        assert_eq!(assert_matches_prettier(name, &once), once, "{name} changed on a second pass");
+        assert_eq!(
+            assert_matches_prettier(name, &once),
+            once,
+            "{name} changed on a second pass"
+        );
     }
 }
