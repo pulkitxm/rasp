@@ -221,6 +221,66 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
     PreparedSource { source, parse_source, front_matter }
 }
 
+fn end_calls_with_mixins<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    variant: CssVariant,
+) -> &'a str {
+    if !matches!(variant, CssVariant::Less) || !source.contains(".(") {
+        return source;
+    }
+    let mut ended = None;
+    let mut open = Vec::new();
+    let mut rest = source;
+    while let Some(c) = rest.chars().next() {
+        let at = source.len() - rest.len();
+        let skipped = match c {
+            '\\' => rest[1..].chars().next().map(|escaped| 1 + escaped.len_utf8()),
+            '"' | '\'' => string_len(rest, c),
+            '/' if rest.starts_with("/*") => rest.find("*/").map(|end| end + 2),
+            '/' if rest.starts_with("//") && !source[..at].ends_with(':') => rest.find('\n'),
+            _ => Some(c.len_utf8()),
+        };
+        match c {
+            '(' | '{' => {
+                let is_mixin = source[..at]
+                    .strip_suffix('.')
+                    .is_some_and(|before| before.trim_end().ends_with(','));
+                if let Some(has_mixin) = open.last_mut() {
+                    *has_mixin |= is_mixin;
+                }
+                open.push(false);
+            }
+            ')' | '}' => {
+                let has_mixin = open.pop().unwrap_or(false);
+                let after = &source[at + 1..];
+                if has_mixin
+                    && after.starts_with(|c: char| c.is_ascii_whitespace())
+                    && !after.trim_start().starts_with([';', ',', ')', '}'])
+                {
+                    ended
+                        .get_or_insert_with(|| source.to_owned())
+                        .replace_range(at + 1..at + 2, ";");
+                }
+            }
+            _ => {}
+        }
+        rest = &rest[skipped.unwrap_or(rest.len())..];
+    }
+    ended.map_or(source, |ended| allocator.alloc_str(&ended))
+}
+
+fn string_len(source: &str, quote: char) -> Option<usize> {
+    let mut is_escaped = true;
+    for (at, c) in source.char_indices() {
+        if c == quote && !is_escaped {
+            return Some(at + 1);
+        }
+        is_escaped = at > 0 && c == '\\' && !is_escaped;
+    }
+    None
+}
+
 /// Parse the (already normalized, front-matter-blanked) source into an AST
 /// and collect comments, bailing out on any error.
 ///
@@ -242,6 +302,7 @@ fn parse_stylesheet<'a>(
             .with_label(Span::new(at, at + 2)));
     }
 
+    let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
     let mut parser = ParserBuilder::new(allocator, parse_source)
         .syntax(options.variant.to_css_syntax())
         .options(ParserOptions {
