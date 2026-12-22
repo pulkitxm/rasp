@@ -219,6 +219,7 @@ Prettier prints the following, which renders one paragraph without a box and one
 rasp prints the source.
 
 - A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
+- When such a block starts on the line right below a list item or a quote, outside of its indent, it gets a blank line before it. Prettier reads that line as more text of the item and moves the block into it.
 - In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
@@ -524,6 +525,26 @@ Prettier prints the following, and rasp prints the source:
 </ul>
 ```
 
+## HTML: pages of October CMS and Winter CMS stay as written
+
+A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`.
+
+With the source:
+
+```html
+title = "Blog post"
+url = "/blog/:slug"
+==
+<h1>{{ post.title }}</h1>
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```html
+title = "Blog post" url = "/blog/:slug" ==
+<h1>{{ post.title }}</h1>
+```
+
 ## Markdown: a code span line that would open a block stays indented
 
 Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
@@ -640,6 +661,33 @@ Prettier prints the following, which includes neither file:
 
 rasp prints the source as it is.
 
+## Markdown: code between highlight tags stays as written
+
+Jekyll shows the text between `{% highlight ruby %}` and `{% endhighlight %}` as code, and Hugo does the same with `{{< highlight go >}}`. Prettier 3.10.3 reads the lines between the tags as text: it removes their indentation and joins some of them. rasp keeps everything between the tags `highlight`, `codeblock`, `code` and `mermaid` and formats the text around them.
+
+With the source:
+
+```text
+{% highlight python %}
+def run():
+    if ready:
+        # start here
+        start()
+{% endhighlight %}
+```
+
+Prettier prints the following, which does not run as Python any more:
+
+```text
+{% highlight python %}
+def run():
+if ready: # start here
+start()
+{% endhighlight %}
+```
+
+rasp keeps the source.
+
 ## Markdown: the blocks inside a definition stay there
 
 Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.
@@ -721,6 +769,28 @@ typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rail
 
 `rasp spell` and `rasp check` do not read files that end in `.enc`, `.encrypted`, `.gpg`, `.pgp` or `.age`.
 
+## GCC machine descriptions named `.md` are left alone
+
+GCC keeps the description of each processor in `.md` files, which Prettier 3.10.3 reads as Markdown. It turns this:
+
+```text
+;; Registers from r0 to r15.
+(define_predicate "low_register_operand"
+  (and (match_code "reg")
+       (match_test "REGNO (op) <= 15")))
+```
+
+into this:
+
+```text
+;; Registers from r0 to r15.
+(define_predicate "low_register_operand"
+(and (match_code "reg")
+(match_test "REGNO (op) <= 15")))
+```
+
+rasp leaves a `.md` file alone when it starts with `;`, `/*` or `(define_` and has a line that starts with `(define_`.
+
 ## Notebooks: integers keep every digit
 
 ruff 0.17.7 writes a notebook again from numbers of 64 bits, so an integer in a saved output or in the metadata that does not fit is rounded. rasp puts the digits back.
@@ -732,6 +802,31 @@ With the source:
 ```
 
 ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
+
+## Markdown: a math block without an end gets none
+
+Prettier 3.10.3 reads a line with only `$$` as the start of a math block that runs to the end of its quote, its list item or the file, and writes a second `$$` there. On GitHub, and wherever `$$` has no meaning, the new line is text on the page. rasp adds no `$$`. When the block is cut off because its next lines lack the `>` or the indent, rasp prints the quote or list and the text directly below it as written.
+
+With the source:
+
+```text
+> $$
+a
+$$
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+> $$
+> $$
+
+a
+
+$$
+
+$$
+```
 
 ## Markdown: an HTML block below a list stays outside of it
 
@@ -1023,3 +1118,48 @@ Prettier prints:
 ```
 
 rasp prints such a value as it is written. In a description these spaces mean nothing, so rasp removes them as Prettier does.
+
+## Shader headers named `.sh` are left alone
+
+bgfx projects name the shared part of their shaders `.sh`. shfmt 3.15.0 reads this header as a shell script:
+
+```text
+uniform vec4 u_params[2];
+
+#define u_time u_params[0].x
+```
+
+and removes the semicolon, after which the shader no longer compiles:
+
+```text
+uniform vec4 u_params[2]
+
+#define u_time u_params[0].x
+```
+
+rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any here-document.
+
+## HTML: expressions of a Fluid template stay as written
+
+TYPO3 templates are HTML files with `<f:if>` elements and expressions such as `{f:translate(key: 'title')}`. Prettier 3.10.3 refuses a page with an expression between the attributes of an element, reads an expression in a `style` attribute as CSS and breaks others over several lines. rasp writes every expression back exactly as it was and lays out the page around it. It does so for files named `*.fluid.html` and for HTML files that use the `f:` namespace. In a `<script>`, a pair of braces with only a name or a call of a namespace in it counts as an expression.
+
+With the source:
+
+```html
+<f:section name="Main">
+<input name="{name}"{f:if(condition: value, then: ' checked="checked"')} />
+<iframe src="{url}" style="{f:if(condition: '{mode} == \'slider\'', then: 'height: 0px;')}"></iframe>
+</f:section>
+```
+
+Prettier refuses the page because of the second line. rasp prints:
+
+```html
+<f:section name="Main">
+  <input name="{name}" {f:if(condition: value, then: ' checked="checked"')} />
+  <iframe
+    src="{url}"
+    style="{f:if(condition: '{mode} == \'slider\'', then: 'height: 0px;')}"
+  ></iframe>
+</f:section>
+```
