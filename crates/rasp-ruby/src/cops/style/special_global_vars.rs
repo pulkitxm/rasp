@@ -54,7 +54,10 @@ fn preferred_names(style: &str, name: &str) -> Option<Vec<&'static str>> {
     let itself = english.iter().copied().find(|other| *other == name);
     Some(match style {
         "use_english_names" => itself.map_or_else(|| english.to_vec(), |name| vec![name]),
-        "use_builtin_english_names" if is_builtin(english[0]) => vec![english[0]],
+        "use_builtin_english_names" => {
+            let builtin = english.first().filter(|english| is_builtin(english));
+            vec![*builtin.unwrap_or(perl)]
+        }
         _ => vec![perl],
     })
 }
@@ -139,13 +142,13 @@ impl<'a> SpecialGlobalVars<'a> {
         let Some(preferred) = preferred_names(style, name) else {
             return;
         };
-        if preferred.contains(&name) {
+        let Some(&first) = preferred.first().filter(|_| !preferred.contains(&name)) else {
             return;
-        }
+        };
         let is_require_missing = style == "use_english_names"
             && cx.config.truthy("RequireEnglish")
             && !self.is_english_required
-            && !is_builtin(preferred[0]);
+            && !is_builtin(first);
         cx.add(node, message(style, name, &preferred), |fix| {
             let is_sole_part = |node: &Node<'a>| {
                 node.parent()
@@ -158,7 +161,7 @@ impl<'a> SpecialGlobalVars<'a> {
                 self.require_english(fix, target);
                 self.is_english_required = true;
             }
-            fix.replace(target, replacement(style, target, preferred[0]));
+            fix.replace(target, replacement(style, target, first));
         });
     }
 }

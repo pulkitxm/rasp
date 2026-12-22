@@ -22,7 +22,7 @@ struct TernaryParentheses<'a> {
 }
 
 fn without_parentheses(kind: Kind, mut children: Vec<Tree<'_>>) -> Tree<'_> {
-    if kind == Kind::Begin && children.len() == 1 && matches!(children[0], Tree::Node(..)) {
+    if kind == Kind::Begin && matches!(children[..], [Tree::Node(..)]) {
         children.remove(0)
     } else {
         Tree::Node(kind, children)

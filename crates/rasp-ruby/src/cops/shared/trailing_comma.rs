@@ -104,8 +104,8 @@ fn has_no_elements_on_same_line(node: Node<'_>) -> bool {
     let mut ranges: Vec<_> = elements(node).into_iter().map(Node::range).collect();
     ranges.push(end_location(node));
     !ranges
-        .windows(2)
-        .any(|pair| pair[0].last_line() == pair[1].line())
+        .array_windows()
+        .any(|[a, b]| a.last_line() == b.line())
 }
 
 fn is_split_onto_lines(node: Node<'_>) -> bool {

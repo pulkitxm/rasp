@@ -53,8 +53,7 @@ fn is_trivial_writer(cx: &Cx<'_>, node: Node<'_>) -> bool {
         body.is(Kind::Ivasgn) && body.node(1).is_some_and(|value| value.is(Kind::Lvar))
     });
     is_assigning_variable
-        && arguments.len() == 1
-        && arguments[0].is(Kind::Arg)
+        && matches!(arguments[..], [argument] if argument.is(Kind::Arg))
         && is_checked_name(cx, node)
         && !(cx.config.truthy("AllowDSLWriters") && !node.is_assignment_method())
 }

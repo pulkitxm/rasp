@@ -64,10 +64,12 @@ fn check_multiline<'a>(cx: &Cx<'a>, node: Node<'a>) {
         cx.abort();
         return;
     };
-    if styles.len() > 1 {
+    if let [style] = styles[..] {
+        if is_multiline_offense(cx, &children, style) {
+            cx.add(node, message(cx), |_| {});
+        }
+    } else {
         cx.add(node, "Inconsistent quote style.", |_| {});
-    } else if is_multiline_offense(cx, &children, styles[0]) {
-        cx.add(node, message(cx), |_| {});
     }
     cx.ignore_node(node);
 }
