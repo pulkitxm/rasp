@@ -76,7 +76,6 @@ struct Round {
     endless: Option<Vec<&'static str>>,
 }
 
-const DIRECTIVES: &str = "Style/DisableCopsWithinSourceCodeDirective";
 const CHECK: &str = "Lint/RedundantCopDisableDirective";
 
 impl Session<'_> {
@@ -98,8 +97,7 @@ impl Session<'_> {
                 .filter(|name| !self.config.status(name).is_true())
                 .collect()
         };
-        let forced = self.config.for_cop(DIRECTIVES).bool("Enabled") == Some(true);
-        let comments = CommentConfig::new(&file, &AllCops, &disabled, forced);
+        let comments = CommentConfig::new(&file, &AllCops, &disabled, self.config);
         Ok(visit(&file, &comments, self.config))
     }
 

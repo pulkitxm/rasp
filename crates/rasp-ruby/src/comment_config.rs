@@ -1,5 +1,6 @@
 use indexmap::IndexMap;
 
+use crate::config::Config;
 use crate::directive::{Directive, Registry, directives};
 use crate::file::SourceFile;
 use crate::kind::Kind;
@@ -7,6 +8,7 @@ use crate::source::RubyStr;
 
 const START: i64 = i64::MIN;
 const FOREVER: i64 = i64::MAX;
+const DIRECTIVE_COP: &str = "Style/DisableCopsWithinSourceCodeDirective";
 
 #[derive(Clone, Copy, Debug)]
 pub struct DisabledRange<'a> {
@@ -209,7 +211,7 @@ impl<'a> CommentConfig<'a> {
         file: &SourceFile<'a>,
         registry: &dyn Registry,
         disabled: &dyn Fn() -> Vec<&'static str>,
-        directive_cop_forced: bool,
+        config: &Config,
     ) -> Self {
         let all: Vec<_> = directives(file)
             .into_iter()
@@ -255,8 +257,8 @@ impl<'a> CommentConfig<'a> {
             }
         }
         let mut analyses = walk.analyses;
-        if directive_cop_forced {
-            _ = analyses.shift_remove("Style/DisableCopsWithinSourceCodeDirective");
+        if config.for_cop(DIRECTIVE_COP).bool("Enabled") == Some(true) {
+            _ = analyses.shift_remove(DIRECTIVE_COP);
         }
         Self {
             ranges: analyses
