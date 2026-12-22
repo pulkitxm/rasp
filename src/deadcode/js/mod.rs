@@ -3,6 +3,7 @@
     reason = "AST, glob and graph walks mirror nested node shapes"
 )]
 
+mod alias;
 pub(crate) mod config;
 pub(crate) mod fix;
 mod parse;
@@ -72,7 +73,7 @@ struct Ws {
     binaries: BTreeMap<String, BTreeSet<String>>,
     hosts: BTreeMap<String, BTreeSet<String>>,
     has_types: BTreeSet<String>,
-    entry: Patterns,
+    entry: Vec<Patterns>,
     project: Patterns,
     ignore: Patterns,
 }
@@ -295,6 +296,7 @@ fn source_candidates(dir: &Path, entry: &str) -> Vec<PathBuf> {
         if let Some(rest) = stem.strip_prefix(build) {
             stems.push(format!("src/{rest}"));
             stems.push(rest.to_owned());
+            stems.push(format!("src/lib/{rest}"));
             for sub in ["esm/", "cjs/", "src/", "types/"] {
                 if let Some(rest) = rest.strip_prefix(sub) {
                     stems.push(format!("src/{rest}"));
@@ -350,6 +352,7 @@ struct Used {
 struct Graph<'r> {
     root: PathBuf,
     resolvers: [&'r Resolver; 2],
+    mappings: Vec<alias::Mapping>,
     nodes: Vec<Node>,
     index: HashMap<PathBuf, usize>,
     workspace_dirs: Vec<(PathBuf, usize)>,
@@ -393,6 +396,11 @@ impl Graph<'_> {
         }
         if builtin {
             return Err(true);
+        }
+        for path in self.mappings.iter().flat_map(|m| m.apply(from, clean)) {
+            if let Ok(found) = self.resolvers[1].resolve_file(from, &path) {
+                return Ok(found.into_path_buf());
+            }
         }
         if let Some(name) = package_name(clean)
             && let Some(ws) = self.workspace_names.get(&name)
@@ -967,6 +975,23 @@ fn yaml_runs(value: &serde_yaml_ng::Value, out: &mut Vec<String>) {
     }
 }
 
+const COMPILERS: &[&str] = &[
+    "@mdx-js/esbuild",
+    "@mdx-js/loader",
+    "@mdx-js/mdx",
+    "@mdx-js/node-loader",
+    "@mdx-js/preact",
+    "@mdx-js/react",
+    "@mdx-js/rollup",
+    "@mdx-js/vue",
+    "less",
+    "node-sass",
+    "remark-mdx",
+    "sass",
+    "sass-embedded",
+    "stylus",
+];
+
 fn hook_scripts(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(read) = std::fs::read_dir(root.join(".husky")) {
@@ -1030,6 +1055,9 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
             _ => {}
         }
         let options = value.get("compilerOptions");
+        if options.and_then(|o| o.get("importHelpers")) == Some(&Json::Bool(true)) {
+            out.push("tslib".to_owned());
+        }
         if let Some(Json::Array(types)) = options.and_then(|o| o.get("types")) {
             for t in types.iter().filter_map(Json::as_str) {
                 out.push(t.to_owned());
@@ -1277,6 +1305,24 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             deps.extend(root_deps.iter().cloned());
         }
         ws.plugins = plugins::enabled(&deps, &ws.scope.plugins, &ws.dir, root, ws.rel == ".");
+        for plugin in &mut ws.plugins {
+            let files = config_matches(&ws.dir, &plugin.config);
+            let settings: Vec<Json> = files
+                .iter()
+                .filter(|path| is_script(path))
+                .filter_map(|path| {
+                    let text = crate::engine::read_text(path).ok()?;
+                    parse::config_object(path, &text)
+                })
+                .collect();
+            plugin.move_sources(&ws.dir, &settings);
+            ws.scope
+                .ignore_dependencies
+                .extend(plugin.ignore_dependencies.iter().cloned());
+            ws.scope
+                .ignore_unresolved
+                .extend(plugin.ignore_unresolved.iter().cloned());
+        }
         let mut entry: Vec<String> = ws.scope.entry.clone().map_or_else(
             || {
                 vec![
@@ -1299,16 +1345,19 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         if production && ws.scope.entry.is_some() && entry.iter().all(|e| !e.ends_with('!')) {
             entry = entry.into_iter().map(|e| format!("{e}!")).collect();
         }
-        let mut entry_patterns = expand(&entry, production);
+        ws.entry = vec![Patterns::new(&expand(&entry, production))];
         let mut project = ws.scope.project.clone().map_or_else(
             || vec![format!("**/*.{DEFAULT_EXTENSIONS}")],
             |p| expand(&p, false),
         );
         for plugin in &ws.plugins {
-            entry_patterns.extend(plugin.production.iter().cloned());
+            let mut patterns = Patterns::new(&plugin.production);
             if !production {
-                entry_patterns.extend(plugin.entry.iter().cloned());
+                for pattern in &plugin.entry {
+                    patterns.add(pattern);
+                }
             }
+            ws.entry.push(patterns);
             project.extend(plugin.project.iter().cloned());
             match plugin.name.as_str() {
                 "vue" | "nuxt" => project.push("**/*.vue".to_owned()),
@@ -1323,7 +1372,6 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 _ => {}
             }
         }
-        ws.entry = Patterns::new(&entry_patterns);
         ws.project = Patterns::new(&project);
         ws.ignore = Patterns::new(&ws.scope.ignore);
     }
@@ -1358,7 +1406,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     for (index, ws) in workspaces.iter().enumerate() {
         let files = owned.get(index).map_or_default(Vec::as_slice);
         for (path, rel) in files {
-            if ws.entry.matches(rel) {
+            if ws.entry.iter().any(|p| p.matches(rel)) {
                 _ = entries.insert(path.clone());
             }
             if ws.project.matches(rel)
@@ -1418,6 +1466,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
         for plugin in &ws.plugins {
+            config_texts.extend(plugin.dependencies.iter().map(|d| (index, d.clone())));
             for path in config_matches(&ws.dir, &plugin.config) {
                 if path.file_name().is_some_and(|n| n != "package.json") {
                     let text = std::fs::read_to_string(&path).unwrap_or_default();
@@ -1447,6 +1496,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
         config_texts.extend(css_dependencies(&ws.dir).into_iter().map(|d| (index, d)));
+        config_texts.extend(COMPILERS.iter().map(|name| (index, (*name).to_owned())));
         for reference in tsconfig_refs(&ws.dir) {
             config_texts.push((index, reference));
         }
@@ -1463,6 +1513,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     for (index, script, report) in ws_scripts {
         let parsed = scripts::parse(&script);
         if let Some(ws) = workspaces.get(index) {
+            if script.contains("vitest") && script.contains("--coverage") {
+                config_texts.push((index, "@vitest/coverage-v8".to_owned()));
+                config_texts.push((index, "@vitest/coverage-istanbul".to_owned()));
+            }
             for file in &parsed.files {
                 for path in source_candidates(&ws.dir, file)
                     .into_iter()
@@ -1480,6 +1534,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
 
     let primary = resolver(root, &config.root.paths, true);
     let fallback = resolver(root, &config.root.paths, false);
+    let mut mappings: Vec<alias::Mapping> = workspaces
+        .iter()
+        .flat_map(|ws| {
+            ws.plugins
+                .iter()
+                .flat_map(|plugin| &plugin.alias)
+                .map(|(key, targets)| alias::Mapping::new(&ws.dir, key, targets))
+        })
+        .collect();
+    alias::sort(&mut mappings);
     let workspace_names: HashMap<String, usize> = workspaces
         .iter()
         .enumerate()
@@ -1488,6 +1552,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut graph = Graph {
         root: root.to_path_buf(),
         resolvers: [&primary, &fallback],
+        mappings,
         nodes: Vec::new(),
         index: HashMap::new(),
         workspace_dirs,

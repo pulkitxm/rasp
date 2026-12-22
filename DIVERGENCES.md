@@ -2,6 +2,30 @@
 
 Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders.
 
+## YAML: indented front matter stays as written
+
+Prettier 3.10.3 removes the indent of the first line of the front matter, but not of the lines below it. A list whose items are indented then changes: the second item becomes part of the first one. rasp keeps front matter of several lines as written when its first line is indented.
+
+With the source:
+
+```text
+---
+ - first
+ - second
+---
+```
+
+Prettier prints the following, which is a list with the single item `first - second`:
+
+```text
+---
+- first
+  - second
+---
+```
+
+rasp prints the source.
+
 ## YAML: template values in double braces stay together
 
 Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
@@ -23,6 +47,31 @@ rasp prints:
 ```text
 replicas: {{ .Values.replicas }}
 ```
+
+## YAML: a text in front matter keeps its number of blank lines
+
+In YAML, the lines after `|+` or `>+` keep every blank line below them as part of the value. When such a text is the last entry of the front matter, or of a YAML block in a Vue file, Prettier 3.10.3 always prints exactly one blank line after it. A text without a blank line gains one, and a text with several loses all but one, so the value changes. rasp prints as many blank lines as the source has.
+
+With the source:
+
+```text
+---
+text: |+
+  a
+---
+```
+
+Prettier prints:
+
+```text
+---
+text: |+
+  a
+
+---
+```
+
+rasp prints the source as it is.
 
 ## Swift: the line after a shebang stays on its own line
 
@@ -50,6 +99,30 @@ rasp prints:
 // Prints a greeting.
 print("hi")
 ```
+
+## CSS: a variable of another language keeps its capitals
+
+Some projects keep Less or PostCSS code in `.css` files, where `@name: value` sets a variable. Prettier 3.10.3 writes the names of at-rules in small letters. It leaves a variable alone when a space, a quote or a `#` follows the colon, but not when a word follows it directly or a space comes before the colon. The uses of the variable keep their capitals, so they no longer find it.
+
+With the source:
+
+```css
+@mainColor:red;
+a {
+  color: @mainColor;
+}
+```
+
+Prettier prints:
+
+```css
+@maincolor:red;
+a {
+  color: @mainColor;
+}
+```
+
+rasp prints the source. Real at-rules such as `@Media` still get small letters.
 
 ## Markdown: MkDocs pages keep what their renderer reads
 
@@ -118,6 +191,147 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## PHP: the project's oldest PHP version decides the syntax
+
+mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
+
+```json
+{ "require": { "php": "^8.1" } }
+```
+
+```php
+// input
+$a = (new Foo())->bar();
+
+// mago fmt
+$a = new Foo()->bar();
+
+// rasp fmt
+$a = (new Foo())->bar();
+```
+
+The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
+
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
+
+## Kotlin: the semicolon of an empty `else` is not dropped
+
+ktlint 2.0.0 removes the semicolon that ends an `else` without a body. The next statement then becomes that body. rasp leaves such a file as written and reports that it could not be formatted.
+
+With the source:
+
+```text
+fun close(done: Boolean) {
+    if (done) save() else;
+    exit()
+}
+```
+
+ktlint prints the following, which only calls `exit` when `done` is false:
+
+```text
+fun close(done: Boolean) {
+    if (done) save() else
+    exit()
+}
+```
+
+## EditorConfig: a comment can follow a section header
+
+Prettier 3.10.3 ignores a whole `.editorconfig` when a comment follows a section header, as in `[*.md] # docs`. rasp reads the section and leaves out the comment.
+
+## SQL: a comment after a long statement stays behind it
+
+When a line with a comment at its end is longer than `max_line_length`, sqruff 0.44.0 moves the comment above the line. After a finished statement that puts the comment in front of the statement it follows. Migrations of drizzle are split at the comment `--> statement-breakpoint`, so statements that ran one by one then run together.
+
+With the source:
+
+```sql
+CREATE UNIQUE INDEX groups_external_id ON groups (external_id);--> statement-breakpoint
+CREATE UNIQUE INDEX users_external_id ON users (external_id);
+```
+
+sqruff prints:
+
+```sql
+--> statement-breakpoint
+CREATE UNIQUE INDEX groups_external_id ON groups (external_id);
+CREATE UNIQUE INDEX users_external_id ON users (external_id);
+```
+
+rasp leaves such a comment where it is, in `rasp fmt` and in `rasp lint --fix`. The long line is still reported as `LT05`. Comments inside a statement move as in sqruff.
+
+## A bracketed query after WITH does not stop LT08
+
+sqruff 0.44.0 crashes in LT08 when the query after `WITH` is in brackets and
+nothing follows it:
+
+```sql
+WITH a AS (SELECT 1 AS x)
+
+(SELECT x FROM a)
+```
+
+rasp gives the rule only the opening bracket of that query, so the tables are
+still checked and the file is linted and formatted.
+
+## LT06 leaves Oracle functions alone
+
+In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,
+and LT06 crashes on every call, such as `SELECT MAX(a) FROM t`. rasp skips LT06
+for a call the rule cannot read, so the other rules still run.
+
+## SQL text that a space would change keeps its spacing
+
+LT01 of sqruff 0.44.0 puts spaces around and between operator characters even
+where they are part of a name or a value, takes a word apart from a quote or a
+number next to it, and removes spaces where that makes another operator or
+another word:
+
+```sql
+SET path = s3a://bucket/path-to/data;
+CREATE USER 'a'@'localhost' IDENTIFIED BY 'b';
+SELECT 'abc' ^@ 'a';
+SELECT ~ ~5;
+SELECT x'00ff' FROM t;
+SELECT a MULTISET EXCEPT b FROM t;
+DELIMITER ;
+```
+
+sqruff writes `s3a: / / bucket / path - to / data`, `'a' @ 'localhost'`,
+`^ @'a'`, `~~5`, `x '00ff'`, `MULTISETEXCEPT` and `DELIMITER;`, which is another
+setting, an account name some servers refuse, a syntax error, another operator,
+a column with an alias, an unknown word and a command without its argument.
+rasp neither reports nor fixes a space where the fix would join two words, take
+a word apart from the number or the quote it belongs to, or change such an `@`
+or two operator characters. The same goes for everything inside the `SET`
+statements of Spark and Databricks and the script bodies of Exasol.
+
+## ClickHouse engines and types keep their case
+
+ClickHouse reads the names of engines and types letter by letter, but CP01 of
+sqruff 0.44.0 treats some of them as keywords. It turns `ENGINE = MySQL(...)`
+into `ENGINE = MYSQL(...)` and `Tuple(Int8, Int8)` into `TUPLE(Int8, Int8)`,
+which ClickHouse does not know. rasp leaves these names alone.
+
+## LT07 reports every closing bracket
+
+When several tables of one `WITH` clause close on the line of their last
+column, sqruff reports one of them, and which one changes from run to run:
+
+```sql
+WITH a AS (
+    SELECT 1 AS x),
+
+b AS (
+    SELECT 2 AS x)
+
+SELECT x FROM a
+```
+
+rasp reports all of them, here on lines 2 and 5. `rasp fmt` and
+`rasp lint --fix` correct all of them, as sqruff does.
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.
@@ -169,6 +383,32 @@ A `style` attribute that contains a tag stays as written, and so does a page who
 
 An HTML code block in a Markdown file stays as written when formatting it would change a tag.
 
+## HTML: pages with server code stay as written
+
+Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
+
+With the source:
+
+```html
+<ul>
+% for item in items:
+% if item.shown:
+<li>${item.name}</li>
+% endif
+% endfor
+</ul>
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```html
+<ul>
+  % for item in items: % if item.shown:
+  <li>${item.name}</li>
+  % endif % endfor
+</ul>
+```
+
 ## Markdown: a code span line that would open a block stays indented
 
 Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
@@ -189,9 +429,31 @@ which renders one item, Prettier prints the following on its second run, which r
 
 rasp prints the source as it is.
 
+## SCSS: a number in a string inside `#{}` keeps its digits
+
+When a string holds an interpolation that repeats the string's own quotes, Prettier 3.10.3 takes the inner string for bare code and rewrites a number in it. In Sass the inner text is a string, so its value changes.
+
+With the source:
+
+```scss
+a {
+  b: "size-#{f(".50")}";
+}
+```
+
+Prettier prints:
+
+```scss
+a {
+  b: "size-#{f("0.5")}";
+}
+```
+
+rasp prints the source.
+
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
-Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
+Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so with Hugo and markdown-it it is part of the text. GitHub ends the list or the quote there. rasp reads the line as text, so the lines after it stay in the item, and keeps a tag that starts left of the text of its item at the column of the outer list or quote it reaches, so that both show the page as before.
 
 With the source:
 
@@ -210,12 +472,51 @@ Prettier prints the following, which moves `b` out of the list:
 b
 ```
 
-rasp prints:
+rasp keeps the source.
+
+## Markdown: a code block with an include line stays as written
+
+MkDocs with the snippets extension replaces a line such as `--8<-- "docs/a.html"` in a code block with the text of that file. The line has to stay on its own, but Prettier 3.10.3 formats the block as HTML, and `--8<-- "docs/a.py"` is valid Python too. rasp leaves a block with such a line as it is.
+
+With the source:
+
+````text
+```html
+--8<-- "docs/a.html"
+--8<-- "docs/b.html"
+```
+````
+
+Prettier prints the following, which includes neither file:
+
+````text
+```html
+--8<-- "docs/a.html" --8<-- "docs/b.html"
+```
+````
+
+rasp prints the source as it is.
+
+## Markdown: the blocks inside a definition stay there
+
+Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.
+
+With the source:
 
 ```text
-- a
-  <br>
-  b
+term
+: def
+
+  second paragraph
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+term
+: def
+
+second paragraph
 ```
 
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
@@ -239,6 +540,18 @@ into this, where the first comment has swallowed `#ifndef OP`:
 ```
 
 rasp formats none of these files.
+
+## Notebooks: integers keep every digit
+
+ruff 0.17.7 writes a notebook again from numbers of 64 bits, so an integer in a saved output or in the metadata that does not fit is rounded. rasp puts the digits back.
+
+With the source:
+
+```json
+{ "id": 123456789012345678901234567890 }
+```
+
+ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
 
 ## Markdown: an HTML block below a list stays outside of it
 
@@ -273,6 +586,50 @@ rasp prints:
  b
 </p>
 ```
+
+## CSS, SCSS and Less: a comment inside a statement stays where it was written
+
+Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.
+
+With the source:
+
+```text
+a {
+  .m() // about m
+    !important;
+}
+```
+
+Prettier prints the following, where `!important;` is part of the comment:
+
+```text
+a {
+  .m() // about m !important;
+}
+```
+
+rasp prints:
+
+```text
+a {
+  .m() // about m
+  !important;
+}
+```
+
+rasp also puts one space around a comment where Prettier copies the spaces of the source, for example before a `;`, after `!important`, inside a media query and next to an operator. A comment after a map or before a map's `:` does not move the map one level in:
+
+```scss
+$sizes: (
+  small: 1px,
+) /* in px */;
+```
+
+The files in `tests/fixtures/css-comment-positions` list the positions: a comment at `|` prints as in Prettier, one at `¦` prints as described here.
+
+## PHP: an empty file stays empty
+
+mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
 ## C and C++: one run gives the settled layout
 
