@@ -37,7 +37,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         read(root, file, project)
     })
     .into_iter()
-    .map(|result| result.map_err(|_| failed("it panicked".to_owned()))?)
+    .map(|result| result.map_err(|_| failed("it panicked"))?)
     .collect::<Result<Vec<Workflow>>>()?;
     let scripts: Vec<Script> = workflows
         .iter()
@@ -61,7 +61,7 @@ fn cores() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
 }
 
-fn failed(reason: String) -> anyhow::Error {
+fn failed(reason: impl std::fmt::Display) -> anyhow::Error {
     anyhow::anyhow!("actionlint failed: {reason}")
 }
 
@@ -99,6 +99,23 @@ fn found(workflow: Workflow, issues: &[Vec<Issue>]) -> Vec<Found> {
         .collect()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Task<'a> {
+    dialect: &'static str,
+    excluded: &'a [u32],
+    text: &'a str,
+}
+
+impl<'a> From<&'a Script> for Task<'a> {
+    fn from(script: &'a Script) -> Self {
+        Self {
+            dialect: dialect(script.dialect),
+            excluded: &script.excluded,
+            text: &script.text,
+        }
+    }
+}
+
 struct Shellcheck<'a> {
     root: &'a Path,
 }
@@ -125,70 +142,61 @@ impl Shellcheck<'_> {
         if scripts.is_empty() {
             return Ok(issues);
         }
-        let dir = tempfile::tempdir().context("cannot create a directory for the scripts")?;
-        let mut groups: BTreeMap<(&str, &[u32]), BTreeMap<&str, Vec<usize>>> = BTreeMap::new();
+        let mut uses: BTreeMap<Task<'_>, Vec<usize>> = BTreeMap::new();
         for (index, script) in scripts.iter().enumerate() {
-            groups
-                .entry((dialect(script.dialect), &script.excluded))
-                .or_default()
-                .entry(&script.text)
-                .or_default()
-                .push(index);
+            uses.entry(Task::from(script)).or_default().push(index);
         }
-        let mut runs = Vec::new();
-        for ((dialect, excluded), texts) in &groups {
-            let texts: Vec<(&&str, &Vec<usize>)> = texts.iter().collect();
-            for chunk in texts.chunks(SCRIPTS_PER_RUN) {
-                let mut paths = Vec::new();
-                for (text, uses) in chunk {
-                    let name = uses.first().map_or_else(String::new, usize::to_string);
-                    let path = dir.path().join(name);
-                    std::fs::write(&path, text)
-                        .with_context(|| format!("cannot write {}", path.display()))?;
-                    paths.push(path);
-                }
-                runs.push((*dialect, *excluded, paths, chunk.to_vec()));
-            }
+        let dir = tempfile::tempdir().context("cannot create a directory for the scripts")?;
+        let mut tasks = Vec::new();
+        for (index, task) in uses.keys().enumerate() {
+            let path = dir.path().join(index.to_string());
+            std::fs::write(&path, task.text)
+                .with_context(|| format!("cannot write {}", path.display()))?;
+            tasks.push((*task, path));
         }
-        let results = run_bounded(runs, cores(), |(dialect, excluded, paths, chunk)| {
-            self.run(dialect, excluded, &paths)
-                .map(|found| (chunk, found))
-        });
-        for result in results {
-            let (chunk, found) = result.map_err(|_| anyhow::anyhow!("shellcheck panicked"))??;
-            for ((_, uses), own) in chunk.into_iter().zip(found) {
-                for index in uses {
-                    if let Some(slot) = issues.get_mut(*index) {
-                        slot.clone_from(&own);
-                    }
+        let runs = tasks
+            .chunk_by(|(a, _), (b, _)| (a.dialect, a.excluded) == (b.dialect, b.excluded))
+            .flat_map(|same| same.chunks(SCRIPTS_PER_RUN))
+            .collect();
+        let mut results = Vec::new();
+        for result in run_bounded(runs, cores(), |run| self.run(run)) {
+            results.extend(result.map_err(|_| anyhow::anyhow!("shellcheck panicked"))??);
+        }
+        for (indexes, found) in uses.values().zip(results) {
+            for index in indexes {
+                if let Some(slot) = issues.get_mut(*index) {
+                    slot.clone_from(&found);
                 }
             }
         }
         Ok(issues)
     }
 
-    fn run(&self, dialect: &str, excluded: &[u32], paths: &[PathBuf]) -> Result<Vec<Vec<Issue>>> {
-        let excluded: Vec<String> = excluded.iter().map(u32::to_string).collect();
-        let mut args: Vec<String> = ["--norc", "-f", "json", "-x", "--shell", dialect, "-e"]
+    fn run(&self, tasks: &[(Task<'_>, PathBuf)]) -> Result<Vec<Vec<Issue>>> {
+        let Some((first, _)) = tasks.first() else {
+            return Ok(Vec::new());
+        };
+        let excluded: Vec<String> = first.excluded.iter().map(u32::to_string).collect();
+        let mut args = ["--norc", "-f", "json", "-x", "--shell", first.dialect, "-e"]
             .map(str::to_owned)
             .to_vec();
         args.push(excluded.join(","));
-        args.extend(paths.iter().map(|path| path.display().to_string()));
+        args.extend(tasks.iter().map(|(_, path)| path.display().to_string()));
         let output = run_tool(
             &shell::SHELLCHECK,
             &args,
             None,
             Some(self.root),
-            crate::child::Limits::per_file(paths.len()),
+            crate::child::Limits::per_file(tasks.len()),
         )?;
         if output.status.code().is_none_or(|code| code > 1) {
             bail!("shellcheck failed: {}", super::reason(&output));
         }
         let comments: Vec<Comment> =
             serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
-        let mut issues = vec![Vec::new(); paths.len()];
+        let mut issues = vec![Vec::new(); tasks.len()];
         for comment in comments {
-            let own = paths.iter().position(|path| *path == comment.file);
+            let own = tasks.iter().position(|(_, path)| *path == comment.file);
             if let Some(slot) = own.and_then(|index| issues.get_mut(index)) {
                 slot.push(Issue {
                     code: comment.code,

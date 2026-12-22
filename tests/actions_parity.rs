@@ -222,7 +222,7 @@ fn workflows(root: &Path) -> Vec<String> {
     let mut files: Vec<String> = std::fs::read_dir(root.join(".github/workflows"))
         .unwrap()
         .map(|entry| entry.unwrap())
-        .filter(|entry| entry.file_type().unwrap().is_file())
+        .filter(|entry| !entry.file_type().unwrap().is_dir())
         .map(|entry| {
             format!(
                 ".github/workflows/{}",
