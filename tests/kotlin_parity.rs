@@ -232,7 +232,7 @@ fn a_ktlint_setting_formats_a_project_whose_build_names_ktfmt() {
             !formats,
             "{stderr}"
         );
-        for (rel, original) in FILES.iter().filter(|(rel, _)| rel.ends_with(".kt")) {
+        for (rel, original) in FILES.iter().filter(|(rel, _)| rel.starts_with("src")) {
             let got = std::fs::read_to_string(root.join(rel)).unwrap();
             assert_eq!(got != *original, formats, "{rel}\n{stderr}");
         }
