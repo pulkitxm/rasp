@@ -424,7 +424,7 @@ fn a_crash_in_loc_and_schema_leaves_out_one_file() {
         ("schema.json", "{\"type\":\"object\"}"),
         (
             "rasp.toml",
-            "[schema.schemas]\n\"schema.json\" = [\"*.data.json\"]\n",
+            "[[schema.mappings]]\nfiles = \"*.data.json\"\nschema = \"schema.json\"\n",
         ),
         ("a.data.json", "[]"),
         ("b.data.json", "[]"),
@@ -442,8 +442,9 @@ fn a_crash_in_loc_and_schema_leaves_out_one_file() {
     );
     assert_left_out(&output, "the schema check", "a.data.json");
     assert!(stdout(&output).contains("b.data.json"), "{}", text(&output));
-    assert!(
-        !stdout(&output).contains("a.data.json"),
+    assert_eq!(
+        json(&output)["summary"]["complete"],
+        false,
         "{}",
         text(&output)
     );

@@ -710,6 +710,7 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         diagnostics,
         files_checked,
         duration: started.elapsed(),
+        failed: crate::crash::failures().collect(),
         ..Outcome::default()
     };
     crate::env::finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
