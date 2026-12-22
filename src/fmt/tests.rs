@@ -566,6 +566,28 @@ fn svelte_keeps_identifiers_attributes_and_comments_that_end_in_multibyte_charac
     assert_eq!(format_default("multibyte.svelte", &out), out);
 }
 
+#[test]
+#[cfg(all(feature = "markup", feature = "js"))]
+fn svelte_attribute_expressions_break_when_the_attribute_passes_the_print_width() {
+    let flat = include_str!("../../tests/fixtures/svelte-attribute-width/input.svelte");
+    let expected = include_str!("../../tests/fixtures/svelte-attribute-width/prettier.svelte");
+    for semi in [true, false] {
+        let options = Options {
+            semi: Some(semi),
+            single_quote: Some(true),
+            ..Options::default()
+        };
+        let formatted = format_text(Path::new("a.svelte"), Kind::Svelte, flat, &options)
+            .unwrap_or_else(|e| panic!("{e:#}"));
+        let expected = if semi {
+            expected.to_owned()
+        } else {
+            expected.replace("let a = 1;", "let a = 1")
+        };
+        assert_eq!(formatted, expected, "semi {semi}");
+    }
+}
+
 #[cfg(feature = "js")]
 struct Shape {
     name: &'static str,

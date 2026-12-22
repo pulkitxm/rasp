@@ -9,10 +9,16 @@ use markup_fmt::config::{
 
 use super::options::{EndOfLine, Options, WhitespaceSensitivity as Sensitivity};
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct At {
+    pub(super) width: usize,
+    pub(super) column: usize,
+}
+
 pub(super) fn format_svelte(
     text: &str,
     options: &Options,
-    embedded: &dyn Fn(&str, &str) -> Option<String>,
+    embedded: &dyn Fn(&str, &str, Option<At>) -> Option<String>,
 ) -> Result<String> {
     let indent = options.svelte_indent_script_and_style.unwrap_or(true);
     let format = FormatOptions {
@@ -45,7 +51,11 @@ pub(super) fn format_svelte(
         },
     };
     markup_fmt::format_text(text, Language::Svelte, &format, |code, hints| {
-        Ok(embedded(hints.ext, code).map_or(Cow::Borrowed(code), Cow::Owned))
+        let at = hints.start_column.map(|column| At {
+            width: hints.print_width,
+            column,
+        });
+        Ok(embedded(hints.ext, code, at).map_or(Cow::Borrowed(code), Cow::Owned))
     })
     .map_err(|e| anyhow!("{e:?}"))
 }

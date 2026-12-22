@@ -1203,7 +1203,8 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                         .and_then(|s| s.strip_suffix('}'))
                         .filter(|s| !s.contains('{'))
                     {
-                        let formatted_expr = ctx.format_expr(expr, false, value_start);
+                        let formatted_expr =
+                            ctx.format_attr_expr(expr, value_start, Some(self.name), state);
                         return match self.name.split_once(':') {
                             Some((_, name))
                                 if matches!(ctx.options.svelte_directive_shorthand, Some(true))
@@ -1460,11 +1461,11 @@ impl<'s> DocGen<'s> for SvelteAtTag<'s> {
 }
 
 impl<'s> DocGen<'s> for SvelteAttribute<'s> {
-    fn doc<F>(&self, ctx: &mut Ctx<'s, F>, _: &State<'s>) -> Doc<'s>
+    fn doc<F>(&self, ctx: &mut Ctx<'s, F>, state: &State<'s>) -> Doc<'s>
     where
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
-        let expr_code = ctx.format_expr(self.expr.0, false, self.expr.1);
+        let expr_code = ctx.format_attr_expr(self.expr.0, self.expr.1, self.name, state);
         let expr = Doc::char('{')
             .concat(reflow_with_indent(&expr_code, true))
             .append(Doc::char('}'));

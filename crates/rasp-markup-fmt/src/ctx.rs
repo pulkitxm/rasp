@@ -142,6 +142,71 @@ where
         attr: bool,
         start: usize,
     ) -> Result<String, Error> {
+        self.try_format_expr_within(code, attr, start, self.print_width, None)
+    }
+
+    pub(crate) fn format_attr_expr(
+        &mut self,
+        code: &str,
+        start: usize,
+        name: Option<&str>,
+        state: &State,
+    ) -> String {
+        let indent = (state.indent_level as usize + 1) * self.indent_width;
+        let print_width = self.print_width.saturating_sub(indent);
+        let prefix = name.map_or(0, |name| name.chars().count() + "=".len()) + "{".len();
+        if let Some(object) = self.format_attr_object(code, start, print_width, prefix) {
+            return object;
+        }
+        match self.try_format_expr_within(code, false, start, print_width, Some(prefix)) {
+            Ok(formatted) => formatted,
+            Err(e) => {
+                self.external_formatter_errors.push(e);
+                code.to_owned()
+            }
+        }
+    }
+
+    fn format_attr_object(
+        &mut self,
+        code: &str,
+        start: usize,
+        print_width: usize,
+        prefix: usize,
+    ) -> Option<String> {
+        let code = code.trim_ascii();
+        if !(code.starts_with('{') && code.ends_with('}')) {
+            return None;
+        }
+        let wrapped = format!("({code})");
+        let formatted = self
+            .try_format_with_external_formatter(
+                &wrapped,
+                Hints {
+                    start_column: Some(prefix.saturating_sub("()".len())),
+                    print_width,
+                    indent_level: 0,
+                    attr: false,
+                    ext: "tsx",
+                },
+                start,
+            )
+            .ok()?;
+        let object = formatted
+            .trim_matches(|c: char| c.is_ascii_whitespace() || c == ';')
+            .strip_prefix('(')?
+            .strip_suffix(')')?;
+        (object.starts_with('{') && object.ends_with('}')).then(|| object.to_owned())
+    }
+
+    fn try_format_expr_within(
+        &mut self,
+        code: &str,
+        attr: bool,
+        start: usize,
+        print_width: usize,
+        start_column: Option<usize>,
+    ) -> Result<String, Error> {
         let code = code.trim_ascii();
         if code.is_empty() {
             Ok(String::new())
@@ -158,7 +223,10 @@ where
             let formatted = self.try_format_with_external_formatter(
                 wrapped,
                 Hints {
-                    print_width: self.print_width,
+                    start_column: start_column.map(|column| {
+                        column.saturating_sub(if will_add_brackets { "[]".len() } else { 0 })
+                    }),
+                    print_width,
                     indent_level: 0,
                     attr,
                     ext: "tsx",
@@ -190,6 +258,7 @@ where
             let formatted = self.format_with_external_formatter(
                 &wrapped,
                 Hints {
+                    start_column: None,
                     print_width: self.print_width,
                     indent_level: state.indent_level,
                     attr: false,
@@ -221,6 +290,7 @@ where
             let formatted = self.format_with_external_formatter(
                 &wrapped,
                 Hints {
+                    start_column: None,
                     print_width: self.print_width,
                     indent_level: 0,
                     attr: true,
@@ -248,6 +318,7 @@ where
             let formatted = self.format_with_external_formatter(
                 &wrapped,
                 Hints {
+                    start_column: None,
                     print_width: self.print_width,
                     indent_level: 0,
                     attr: false,
@@ -293,6 +364,7 @@ where
         self.try_format_with_external_formatter(
             code,
             Hints {
+                start_column: None,
                 print_width: self.print_width,
                 indent_level: state.indent_level,
                 attr: false,
@@ -312,6 +384,7 @@ where
         self.format_with_external_formatter(
             code,
             Hints {
+                start_column: None,
                 print_width: self
                     .print_width
                     .saturating_sub((state.indent_level as usize) * self.indent_width)
@@ -332,6 +405,7 @@ where
         self.format_with_external_formatter(
             code,
             Hints {
+                start_column: None,
                 print_width: u16::MAX as usize,
                 indent_level: state.indent_level,
                 attr: true,
@@ -352,6 +426,7 @@ where
         self.format_with_external_formatter(
             code,
             Hints {
+                start_column: None,
                 print_width: self
                     .print_width
                     .saturating_sub((state.indent_level as usize) * self.indent_width)
@@ -378,6 +453,7 @@ where
         self.format_with_external_formatter(
             code,
             Hints {
+                start_column: None,
                 print_width: self
                     .print_width
                     .saturating_sub((state.indent_level as usize) * self.indent_width),
@@ -464,6 +540,7 @@ pub struct Hints<'s> {
     pub attr: bool,
     /// Fake file extension.
     pub ext: &'s str,
+    pub start_column: Option<usize>,
 }
 
 fn trim_delim<'a>(user_input: &str, formatted: &'a str, start: char, end: char) -> &'a str {

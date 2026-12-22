@@ -366,7 +366,9 @@ pub(crate) fn format_text(
         #[cfg(feature = "markup")]
         Kind::Svelte => {
             let _ = path;
-            markup::format_svelte(text, options, &|ext, code| embedded(options, ext, code))
+            markup::format_svelte(text, options, &|ext, code, at| {
+                embedded(options, ext, code, at)
+            })
         }
     }
 }
@@ -386,15 +388,32 @@ fn json_in_yaml_config(path: &Path, options: &Options, text: &str) -> Option<Str
 }
 
 #[cfg(feature = "markup")]
-fn embedded(options: &Options, ext: &str, code: &str) -> Option<String> {
+fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) -> Option<String> {
     #[cfg(feature = "js")]
     {
         let language = oxc::Language::embedded(ext)?;
-        oxc::format(options, language, code).ok()
+        match at {
+            Some(at) => {
+                let prints_no_semicolon = options.semi == Some(false)
+                    && !code.starts_with(['[', '(', '`', '+', '-', '/', '<']);
+                let narrowed = Options {
+                    print_width: Some(u16::try_from(at.width).unwrap_or(u16::MAX)),
+                    ..*options
+                };
+                oxc::format_from_column(
+                    &narrowed,
+                    language,
+                    code,
+                    u32::try_from(at.column + usize::from(prints_no_semicolon)).unwrap_or(0),
+                )
+                .ok()
+            }
+            None => oxc::format(options, language, code).ok(),
+        }
     }
     #[cfg(not(feature = "js"))]
     {
-        let _ = (options, ext, code);
+        let _ = (options, ext, code, at);
         None
     }
 }

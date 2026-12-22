@@ -130,6 +130,15 @@ impl Settings {
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
+    format_from_column(options, language, text, 0)
+}
+
+pub(crate) fn format_from_column(
+    options: &Options,
+    language: Language,
+    text: &str,
+    column: u32,
+) -> Result<String> {
     let settings = &Arc::new(Settings::new(options, text));
     if text.trim().is_empty() {
         return Ok(String::new());
@@ -157,7 +166,7 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
             let source = Source::from_str(text, source_type, &allocator);
             oxc_formatter::format_with_session(&session, source, settings.js.clone())
                 .result
-                .and_then(print)
+                .and_then(|formatted| print_from(formatted, column))
         }
         Language::Json(variant) => {
             oxc_formatter_json::format(&allocator, text, settings.json_options(variant))
@@ -254,8 +263,15 @@ fn describe(error: &OxcDiagnostic, text: &str) -> String {
 }
 
 fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDiagnostic> {
+    print_from(formatted, 0)
+}
+
+fn print_from<C: FormatContext>(
+    formatted: Formatted<'_, C>,
+    column: u32,
+) -> Result<String, OxcDiagnostic> {
     formatted
-        .print()
+        .print_from_column(column)
         .map(Printed::into_code)
         .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
