@@ -1,4 +1,4 @@
-use super::super::super::super::javadoc::{Doc, Kind as Part, content, has_empty_lines, is_space};
+use super::super::super::super::javadoc::{Kind as Part, content, has_empty_lines, is_space};
 use super::super::super::super::tree::Kind;
 use super::super::super::Check;
 use super::super::super::options::Options;

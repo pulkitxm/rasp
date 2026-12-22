@@ -1,5 +1,5 @@
 use super::super::super::super::javadoc::{Doc, content, summary as summaries};
-use super::super::super::super::tree::Kind;
+use super::super::super::super::tree::{Kind, Ref};
 use super::super::super::Check;
 use super::super::super::options::Options;
 use super::super::super::source::{Found, Source};
@@ -14,7 +14,7 @@ pub fn each(
     options: &mut Options<'_>,
     check: impl Fn(&File<'_>, &Doc<'_>, &mut Vec<Finding>) + Send + Sync + 'static,
 ) -> Check {
-    every(options, move |source, comment, doc, found| {
+    every(options, move |_, comment, doc, found| {
         if !comment.is_repeated {
             found.add(|file, found| check(file, doc, found));
         }
@@ -60,14 +60,35 @@ pub fn order(options: &mut Options<'_>) -> Check {
         Kind::RecordDef,
         Kind::VariableDef,
     ];
-    let targets = options.kinds("target", &default, &[]);
+    let more = [
+        Kind::AnnotationDef,
+        Kind::AnnotationFieldDef,
+        Kind::EnumConstantDef,
+    ];
+    let targets = options.kinds("target", &default, &more);
     every(options, move |source, comment, doc, found| {
-        let owner = source.kind(comment.owner);
-        if targets.has(owner) {
+        if targets.has(source.kind(comment.owner)) && is_direct(source, comment.owner) {
             let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
             found.add(|file, found| content::order(file, doc, &tags, found));
         }
     })
+}
+
+fn is_direct(source: &Source<'_, '_>, owner: Ref) -> bool {
+    if source.kind(owner) == Kind::EnumConstantDef {
+        return source.annotations(owner).next().is_none();
+    }
+    let modifiers = source.child(owner, Kind::Modifiers);
+    if modifiers.is_some_and(|modifiers| source.has_children(modifiers)) {
+        return true;
+    }
+    let is_type = matches!(
+        source.kind(owner),
+        Kind::MethodDef | Kind::CtorDef | Kind::VariableDef | Kind::AnnotationFieldDef
+    );
+    let class = source.child(owner, Kind::Type);
+    let class = class.and_then(|class| source.first(class));
+    !is_type || !source.has(owner, Kind::TypeParameters) && !source.is(class, Kind::Dot)
 }
 
 pub fn alignment(options: &mut Options<'_>) -> Check {

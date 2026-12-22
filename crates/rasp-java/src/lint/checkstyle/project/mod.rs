@@ -206,7 +206,7 @@ impl Config {
                 message,
                 is_tree: shared.is_tree,
                 tab_width: shared.tab_width,
-                reads_text: matches!(name, "Regexp" | "RegexpSinglelineJava"),
+                reads_text: matches!(name, "NoCodeInFile" | "Regexp" | "RegexpSinglelineJava"),
                 check,
             });
         }
