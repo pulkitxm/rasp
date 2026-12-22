@@ -310,8 +310,15 @@ fn is_aligned(list: &List<'_>, next: Option<&Block<'_>>, f: &MarkdownFormatter<'
     };
     let indent_width = f.options().list_indent_width();
 
+    let wide = |item: &ListItem<'_>| {
+        let after = source.as_bytes().get(item.marker.end as usize..).unwrap_or_default();
+        item.padding > 1
+            && !(after.first() == Some(&b'\t')
+                && after.get(1).is_some_and(|next| !next.is_ascii_whitespace()))
+    };
+
     let first = &list.children[0];
-    if first.padding > 1 {
+    if wide(first) {
         return true;
     }
     let Some(first_start) = item_start(first) else { return false };
@@ -326,7 +333,7 @@ fn is_aligned(list: &List<'_>, next: Option<&Block<'_>>, f: &MarkdownFormatter<'
     if at_tab_stop(first_start) {
         return true;
     }
-    second.padding > 1
+    wide(second)
 }
 
 /// Pads the prefix so the content starts at a tab stop
