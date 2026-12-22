@@ -227,3 +227,14 @@ a { @include a-mixin-with-a-name-that-is-longer-than-the-width-of-a-line-in-this
 ",
     );
 }
+
+#[test]
+fn the_argument_of_a_pseudo_element_breaks_like_the_one_of_a_pseudo_class() {
+    check(
+        "a.css",
+        ":host(.fab-vertical-top.fab-edge) ::slotted(ion-fab-button.fab-button-small.fab-button-large) { a: b; }
+a::part(the-name-of-the-first-part the-name-of-the-second-part the-name-of-the-third-part) { a: b; }
+a::part(b   c)::slotted( d ) { a: b; }
+",
+    );
+}

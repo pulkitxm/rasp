@@ -672,8 +672,7 @@ fn write_pseudo_element<'a>(pseudo: &PseudoElementSelector<'a>, f: &mut CssForma
     let name_span = to_span(pseudo.name.span());
     write_maybe_lowercase(source.text_for(&name_span), f);
     if let Some(arg) = &pseudo.arg {
-        write!(f, "(");
-        match &arg.kind {
+        let write_argument = |f: &mut CssFormatter<'_, 'a>| match &arg.kind {
             PseudoElementSelectorArgKind::CompoundSelector(compound) => {
                 write_compound_selector(compound, f);
             }
@@ -684,19 +683,26 @@ fn write_pseudo_element<'a>(pseudo: &PseudoElementSelector<'a>, f: &mut CssForma
             PseudoElementSelectorArgKind::Ident(ident) => write_interpolable_ident(ident, f),
             // CSS Shadow Parts allows `::part(tab active)`: idents joined by one space
             PseudoElementSelectorArgKind::IdentList(list) => {
-                for (i, ident) in list.idents.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, " ");
+                let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
+                    for (i, ident) in list.idents.iter().enumerate() {
+                        if i > 0 {
+                            write!(f, soft_line_break_or_space());
+                        }
+                        write_interpolable_ident(ident, f);
                     }
-                    write_interpolable_ident(ident, f);
+                });
+                if list.idents.len() > 1 {
+                    write!(f, group(&indent(&body)));
+                } else {
+                    write!(f, &body);
                 }
             }
             PseudoElementSelectorArgKind::TokenSeq(seq) => {
                 let span = to_span(seq.span());
                 write!(f, text(source.text_for(&span)));
             }
-        }
-        write!(f, ")");
+        };
+        write_pseudo_args_group(write_argument, f);
     }
 }
 
