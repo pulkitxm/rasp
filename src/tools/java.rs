@@ -313,10 +313,11 @@ fn choose(root: &Path, options: &JavaLint) -> Choice {
         });
     };
     let text = std::fs::read_to_string(&config).unwrap_or_default();
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
     let rules = match options.engine {
         Engine::Checkstyle => checkstyle::project::Module::parse(&text)
             .ok_or_else(Vec::new)
-            .and_then(|rules| checkstyle::project::Config::new(&rules))
+            .and_then(|rules| checkstyle::project::Config::with_files(&rules, &read))
             .map(Rules::Checkstyle),
         Engine::Pmd => pmd::project::Ruleset::parse(&text)
             .ok_or_else(Vec::new)
@@ -365,10 +366,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
 }
 
 fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
+    let paths: Vec<String> = files.iter().map(|file| slashed(file)).collect();
+    let firsts = match rules {
+        Rules::Checkstyle(config) => config.firsts(paths.iter().map(String::as_str)),
+        _ => vec![false; files.len()],
+    };
     let runs: Vec<std::thread::Result<Result<Vec<Found>>>> = crate::fmt::on_large_stacks(|| {
-        files
-            .par_iter()
-            .map(|file| std::panic::catch_unwind(|| check(root, file, rules)))
+        (files.par_iter(), firsts)
+            .into_par_iter()
+            .map(|(file, is_first)| {
+                let run = || check(root, file, rules, is_first);
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+            })
             .collect()
     })?;
     let mut linted = Linted::from(Vec::new());
@@ -393,11 +402,15 @@ fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
     Ok(linted)
 }
 
-fn check(root: &Path, file: &Path, rules: &Rules) -> Result<Vec<Found>> {
+fn slashed(file: &Path) -> String {
+    file.to_string_lossy().replace('\\', "/")
+}
+
+fn check(root: &Path, file: &Path, rules: &Rules, is_first: bool) -> Result<Vec<Found>> {
     let bytes = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
     let text = String::from_utf8_lossy(&bytes);
     let path = crate::engine::relative(root, file);
-    let full = file.to_string_lossy().replace('\\', "/");
+    let full = slashed(file);
     let found = match rules {
         Rules::Google => checkstyle::check(&full, &text).map(|findings| {
             let findings = findings.into_iter();
@@ -408,7 +421,12 @@ fn check(root: &Path, file: &Path, rules: &Rules) -> Result<Vec<Found>> {
                 })
                 .collect()
         }),
-        Rules::Checkstyle(config) => config.check(&full, &text).map(|findings| {
+        Rules::Checkstyle(config) => if is_first {
+            config.check_first(&full, &text)
+        } else {
+            config.check(&full, &text)
+        }
+        .map(|findings| {
             let findings = findings.into_iter();
             findings
                 .map(|finding| {

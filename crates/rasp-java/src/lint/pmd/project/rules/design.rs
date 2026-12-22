@@ -1,11 +1,17 @@
+mod beans;
 mod classes;
 mod complexity;
 mod conditionals;
 mod counts;
+mod demeter;
 mod exceptions;
+mod fields;
+mod internal;
 mod members;
 mod metrics;
+mod packages;
 
+use super::super::super::{dataflow, design};
 use super::super::Build;
 use crate::lint::checkstyle::project::Options;
 
@@ -38,6 +44,11 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
     ("ExcessiveParameterList", counts::parameters),
     ("ExcessivePublicCount", counts::public_members),
     ("GodClass", classes::god),
+    ("ImmutableField", fields::immutable),
+    ("InternalApiUsage", internal::used),
+    ("InvalidJavaBean", beans::invalid),
+    ("LawOfDemeter", demeter::law),
+    ("LoosePackageCoupling", packages::loose),
     ("MutableStaticState", members::mutable_static),
     ("NPathComplexity", complexity::paths),
     ("NcssCount", complexity::statements),
@@ -50,10 +61,12 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
         "SimplifyBooleanExpressions",
         conditionals::compared_to_boolean,
     ),
+    ("SingularField", dataflow::singular_fields),
     ("SwitchDensity", conditionals::switch_density),
     ("TooManyFields", counts::fields),
     ("TooManyMethods", counts::methods),
     ("UseObjectForClearerAPI", counts::strings),
+    ("UselessOverridingMethod", design::useless_overriding),
 ];
 
 fn positive(options: &mut Options<'_>, name: &'static str, default: usize) -> usize {

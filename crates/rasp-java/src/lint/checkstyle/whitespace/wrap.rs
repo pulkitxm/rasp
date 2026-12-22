@@ -21,7 +21,9 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
             }
             TokenKind::Keyword(Keyword::InstanceOf) => (
                 "OperatorWrapNL",
-                !alone && sheet.breaks_between(index, index + 1),
+                !alone
+                    && (sheet.breaks_between(index, index + 1)
+                        || breaks_in_pattern_type(sheet, index)),
             ),
             TokenKind::DoubleColon => {
                 if !alone && breaks_before_name(sheet, index) {
@@ -71,6 +73,34 @@ fn breaks_before_operand(sheet: &Sheet<'_, '_>, operator: usize) -> bool {
             return false;
         }
     }
+}
+
+fn breaks_in_pattern_type(sheet: &Sheet<'_, '_>, operator: usize) -> bool {
+    let mut is_split = false;
+    let mut breaks = false;
+    let mut depth = 0_usize;
+    let mut before = TokenKind::Dot;
+    for index in operator + 1.. {
+        let Some(token) = sheet.token(index) else {
+            return false;
+        };
+        is_split |= index > operator + 1 && sheet.breaks_between(index - 1, index);
+        match token.kind {
+            TokenKind::Operator => match sheet.file.token_text(token) {
+                "<" => depth += 1,
+                text if depth > 0 => depth = depth.saturating_sub(text.matches('>').count()),
+                _ => return false,
+            },
+            TokenKind::Dot if depth == 0 => breaks = is_split,
+            TokenKind::Identifier if depth == 0 && before != TokenKind::Dot => return breaks,
+            TokenKind::LeftParen => return breaks,
+            TokenKind::Identifier | TokenKind::LeftBracket | TokenKind::RightBracket => {}
+            _ if depth > 0 => {}
+            _ => return false,
+        }
+        before = token.kind;
+    }
+    false
 }
 
 fn breaks_before_name(sheet: &Sheet<'_, '_>, colons: usize) -> bool {

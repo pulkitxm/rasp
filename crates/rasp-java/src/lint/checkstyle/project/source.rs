@@ -7,6 +7,7 @@ use std::cell::OnceCell;
 pub struct Source<'f, 's> {
     pub file: &'f File<'s>,
     pub tree: Tree,
+    pub is_first: bool,
     readers: &'f [Reader],
     comments: OnceCell<Comments<'s>>,
 }
@@ -22,6 +23,7 @@ impl<'f, 's> Source<'f, 's> {
         Self {
             file,
             tree: Tree::new(file),
+            is_first: false,
             readers,
             comments: OnceCell::new(),
         }
@@ -322,6 +324,10 @@ impl<'f> Found<'f> {
             rule: "",
             message: message.into(),
         });
+    }
+
+    pub fn add(&mut self, check: impl FnOnce(&File<'_>, &mut Vec<Finding>)) {
+        check(self.file, &mut self.findings);
     }
 
     pub fn run(&mut self, rule: fn(&File<'_>, &mut Vec<Finding>)) {

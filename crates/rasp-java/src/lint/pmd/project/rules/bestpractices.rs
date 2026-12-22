@@ -89,6 +89,9 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
     ("UnnecessaryVarargsArrayCreation", |_| {
         plain(varargs::explicit_arrays)
     }),
+    ("UnnecessaryWarningSuppression", |_| {
+        plain(classes::unnecessary_suppressions)
+    }),
     ("UnusedAssignment", assignments::unused),
     ("UseEnumCollections", |_| {
         plain(replacements::enum_collections)

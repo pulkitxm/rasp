@@ -129,6 +129,20 @@ pub fn empty_bodies(options: &mut Options<'_>) -> Check {
 fn empty(file: &File<'_>, allows_comments: bool, found: &mut Vec<Violation>) {
     let is_empty = |id: Id| is_empty(file, id, allows_comments);
     for (id, node) in file.nodes() {
+        if !matches!(
+            &node.data,
+            Data::Synchronized { .. }
+                | Data::Switch { .. }
+                | Data::Block { .. }
+                | Data::If { .. }
+                | Data::While { .. }
+                | Data::For { .. }
+                | Data::DoWhile { .. }
+                | Data::ForEach { .. }
+                | Data::Try { .. }
+        ) {
+            continue;
+        }
         let span = tree::span(file, id);
         let (message, span) = match &node.data {
             Data::Synchronized { block, .. } if is_empty(*block) => {

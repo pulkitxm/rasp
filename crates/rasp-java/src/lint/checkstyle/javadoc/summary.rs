@@ -3,9 +3,40 @@ use super::tree::{Doc, Kind, Node, is_blank, is_space};
 use crate::lint::{File, Finding};
 
 const RULE: &str = "SummaryJavadoc";
-const LONGEST_START: usize = 2000;
 
-pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
+pub struct Forbidden<'t> {
+    pub is_forbidden: &'t dyn Fn(&str) -> bool,
+    pub longest: usize,
+    pub reads_sentence: bool,
+}
+
+impl Forbidden<'_> {
+    fn has(&self, doc: &Doc<'_>, first: usize, last: usize) -> bool {
+        (self.is_forbidden)(&plain(doc, first, last, self.longest))
+    }
+
+    fn has_return(&self, doc: &Doc<'_>, index: usize) -> bool {
+        let last = doc.nodes[index].last;
+        let text = || format!("Returns {}", plain(doc, index + 1, last, self.longest));
+        self.reads_sentence && (self.is_forbidden)(&text())
+    }
+
+    fn has_first(&self, doc: &Doc<'_>) -> bool {
+        if self.reads_sentence {
+            (self.is_forbidden)(&sentence(doc))
+        } else {
+            self.has(doc, 1, doc.description())
+        }
+    }
+}
+
+pub const GOOGLE: Forbidden<'static> = Forbidden {
+    is_forbidden: &is_forbidden,
+    longest: 2000,
+    reads_sentence: false,
+};
+
+pub fn check(file: &File<'_>, doc: &Doc<'_>, forbidden: &Forbidden<'_>, found: &mut Vec<Finding>) {
     let links = links(doc);
     let mut report = |at: u32, message: &str| {
         let mut finding = file.finding(RULE, at, message.to_owned());
@@ -20,14 +51,19 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
     let summaries = summaries(doc);
     for index in summaries
         .iter()
-        .filter(|index| !is_good_summary(doc, **index))
+        .filter(|index| !is_good_summary(doc, **index, forbidden))
     {
         let message = "Write a full sentence that ends with a period in `{@summary}`";
         report(doc.nodes[*index].start, message);
     }
     let returns = returns(doc);
-    for (at, _) in returns.iter().filter(|(_, filled)| !filled) {
-        report(*at, "Say what is returned in `{@return}`");
+    for (index, is_filled) in &returns {
+        let at = doc.nodes[*index].start;
+        if !is_filled {
+            report(at, "Say what is returned in `{@return}`");
+        } else if forbidden.has_return(doc, *index) {
+            report(at, "Start `{@return}` with a different phrase");
+        }
     }
     if !summaries.is_empty() || !returns.is_empty() || is_inherited(doc) {
         return;
@@ -35,7 +71,7 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
     if !has_sentence(doc) {
         let message = "Start the comment with a summary sentence that ends with a period";
         report(start, message);
-    } else if is_forbidden(&plain(doc, 1, doc.description())) {
+    } else if forbidden.has_first(doc) {
         report(
             start,
             "Start the summary with a capitalized fragment, not with a filler phrase",
@@ -102,7 +138,7 @@ fn summaries(doc: &Doc<'_>) -> Vec<usize> {
     found
 }
 
-fn is_good_summary(doc: &Doc<'_>, summary: usize) -> bool {
+fn is_good_summary(doc: &Doc<'_>, summary: usize, forbidden: &Forbidden<'_>) -> bool {
     let end = doc.nodes[summary].last;
     let mut index = summary + 1;
     let mut good = false;
@@ -118,7 +154,7 @@ fn is_good_summary(doc: &Doc<'_>, summary: usize) -> bool {
         }
         index += 1;
     }
-    good && !is_forbidden(&plain(doc, summary + 1, end))
+    good && !forbidden.has(doc, summary + 1, end)
 }
 
 fn is_inherited(doc: &Doc<'_>) -> bool {
@@ -133,7 +169,7 @@ fn is_inherited(doc: &Doc<'_>) -> bool {
     false
 }
 
-fn returns(doc: &Doc<'_>) -> Vec<(u32, bool)> {
+fn returns(doc: &Doc<'_>) -> Vec<(usize, bool)> {
     let is_return = |node: &Node| node.kind == Kind::Inline && doc.tag(node) == "return";
     if !doc.nodes.iter().any(is_return) {
         return Vec::new();
@@ -154,7 +190,7 @@ fn returns(doc: &Doc<'_>) -> Vec<(u32, bool)> {
         .filter(|(_, node)| is_return(node))
         .map(|(index, node)| {
             let end = before.get(node.last).copied().unwrap_or(filled);
-            (node.start, end > before[index] + 1)
+            (index, end > before[index] + 1)
         })
         .collect()
 }
@@ -212,11 +248,59 @@ fn ends_token(text: &str) -> bool {
     })
 }
 
-fn plain(doc: &Doc<'_>, first: usize, last: usize) -> String {
+fn sentence_end(text: &str, ends_in_tag: bool) -> Option<usize> {
+    let mut dots = text.match_indices('.').map(|(at, _)| at);
+    dots.find(|at| {
+        let next = text[at + 1..].chars().next();
+        next.is_none_or(|c| is_space(c) || ends_in_tag && c == '}')
+    })
+}
+
+fn sentence(doc: &Doc<'_>) -> String {
+    let last = doc.description();
+    let end = doc.nodes.get(last).map_or(doc.end, |block| block.start);
+    let mut text = String::new();
+    let mut at = doc.start;
+    for node in doc.nodes.get(1..last).unwrap_or_default() {
+        let is_break = matches!(node.kind, Kind::Newline | Kind::Asterisk);
+        if !is_break && node.kind != Kind::Text {
+            continue;
+        }
+        let inside = if is_break { " " } else { doc.text(node) };
+        for (part, is_tag) in [(doc.between(at, node.start), true), (inside, false)] {
+            let end = sentence_end(part, is_tag);
+            collapse(&mut text, &part[..end.unwrap_or(part.len())]);
+            if end.is_some() {
+                text.truncate(text.trim_end().len());
+                return text;
+            }
+        }
+        at = node.end;
+    }
+    let rest = doc.between(at, end);
+    collapse(
+        &mut text,
+        &rest[..sentence_end(rest, true).unwrap_or(rest.len())],
+    );
+    text.truncate(text.trim_end().len());
+    text
+}
+
+fn collapse(text: &mut String, part: &str) {
+    for c in part.chars() {
+        if !is_space(c) {
+            text.push(c);
+        } else if !text.is_empty() && !text.ends_with(' ') {
+            text.push(' ');
+        }
+    }
+}
+
+fn plain(doc: &Doc<'_>, first: usize, last: usize, longest: usize) -> String {
     let mut text = String::new();
     let mut index = first;
     while let Some(node) = doc.nodes.get(index).filter(|_| index < last) {
-        if text.len() > LONGEST_START {
+        if text.len() > longest {
             break;
         }
         let is_break = matches!(
@@ -224,7 +308,7 @@ fn plain(doc: &Doc<'_>, first: usize, last: usize) -> String {
             Kind::Newline | Kind::NameNewline | Kind::Asterisk
         );
         let part = if is_break { " " } else { doc.text(node) };
-        for c in part.chars().take(LONGEST_START) {
+        for c in part.chars().take(longest) {
             if !is_space(c) {
                 text.push(c);
             } else if !text.is_empty() && !text.ends_with(' ') {

@@ -1,6 +1,7 @@
 mod annotations;
 mod blocks;
 mod coding;
+mod comments;
 mod design;
 mod headers;
 mod imports;
@@ -18,6 +19,7 @@ pub(super) const GROUPS: &[&[(&str, Build)]] = &[
     annotations::CHECKS,
     blocks::CHECKS,
     coding::CHECKS,
+    comments::CHECKS,
     design::CHECKS,
     headers::CHECKS,
     imports::CHECKS,

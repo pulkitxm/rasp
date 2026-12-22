@@ -55,4 +55,8 @@ class Text {
   String k3 = "\u0600\u06dd\u070f\u061c";
   String k4 = "\u2066\u2067\u2068\u2069";
   String k5 = "\u00a0\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b\u3164\uffa0\ufe00";
+  String l1 = "\\u0041\u0080";
+  String l2 = "\\u0009\u0080";
+  String l3 = "\uu00a0";
+  String l4 = "\uu0080";
 }

@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<ruleset name="p" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+<description>x</description>
+<rule ref="category/java/bestpractices.xml/AssertStatementInTest"></rule>
+<rule ref="category/java/bestpractices.xml/ControlFlowInTest"><properties><property name="allowLoops" value="false"/></properties></rule>
+<rule ref="category/java/bestpractices.xml/JUnit4SuitesShouldUseSuiteAnnotation"></rule>
+<rule ref="category/java/bestpractices.xml/JUnitJupiterTestShouldBePackagePrivate"></rule>
+<rule ref="category/java/bestpractices.xml/JUnitUseExpected"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestAssertionsShouldIncludeMessage"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestContainsTooManyAsserts"><properties><property name="maximumAsserts" value="2"/><property name="extraAssertMethodNames" value="foo,bar"/></properties></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestShouldIncludeAssert"><properties><property name="extraAssertMethodNames" value="foo"/></properties></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestShouldUseAfterAnnotation"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestShouldUseBeforeAnnotation"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestShouldUseTestAnnotation"><properties><property name="testClassPattern" value="^Te.*"/></properties></rule>
+</ruleset>

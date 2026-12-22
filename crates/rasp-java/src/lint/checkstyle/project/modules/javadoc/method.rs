@@ -183,11 +183,14 @@ impl Settings {
                         found.text(start, format!("There is no parameter `{name}`"));
                     }
                 }
+                Tag::Other if source.kind(at) == Kind::AnnotationFieldDef => {
+                    found.line(0, "An annotation element throws nothing");
+                }
                 Tag::Other => {}
             }
         }
         let is_element = source.kind(at) == Kind::AnnotationFieldDef;
-        if is_inherited || !is_element && source.is_annotated(at, &self.annotations) {
+        if !is_element && (is_inherited || source.is_annotated(at, &self.annotations)) {
             return;
         }
         if returns && !returned && !self.allows_missing_return {

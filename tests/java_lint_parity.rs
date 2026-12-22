@@ -226,6 +226,62 @@ fn built_in_rules_match_pmd() {
     assert_same(&found, &want);
 }
 
+const OWN_CHECKSTYLE: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+  "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <property name="severity" value="warning"/>
+  <module name="SuppressionFilter">
+    <property name="file" value="config/suppressions.xml"/>
+  </module>
+  <module name="LineLength">
+    <property name="max" value="90"/>
+  </module>
+  <module name="TreeWalker">
+    <module name="NeedBraces">
+      <property name="severity" value="error"/>
+    </module>
+    <module name="MagicNumber"/>
+    <module name="MethodLength">
+      <property name="max" value="20"/>
+      <property name="countEmpty" value="false"/>
+    </module>
+    <module name="FinalParameters">
+      <property name="id" value="Parameters"/>
+    </module>
+  </module>
+</module>
+"#;
+
+const SUPPRESSIONS: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+  "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+<suppressions>
+  <suppress checks="MagicNumber" files="Box\.java"/>
+  <suppress id="Parameters" files="cases" lines="1-60"/>
+</suppressions>
+"#;
+
+#[test]
+fn built_in_rules_match_checkstyle_with_a_file_of_the_project() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
+        return;
+    };
+    let mut files = cases("checkstyle");
+    let sources = names(&files);
+    for (name, text) in [
+        ("checkstyle.xml", OWN_CHECKSTYLE),
+        ("config/suppressions.xml", SUPPRESSIONS),
+    ] {
+        files.push((name.to_owned(), text.as_bytes().to_vec()));
+    }
+    let (_dir, root) = project(&files, None);
+    let want = checkstyle(&official, &root, "checkstyle.xml", &sources);
+    assert!(want.len() >= 100, "{}", want.len());
+    let found = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
+    assert_same(&found, &want);
+}
+
 #[test]
 fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
     let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
@@ -256,19 +312,54 @@ fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
     assert_same(&rasp_findings(&root, &official.java, "checkstyle/"), &want);
 }
 
-fn own_pmd_rules() -> (String, Vec<u8>) {
-    (
-        "pmd.xml".to_owned(),
-        concat!(
-            "<?xml version=\"1.0\"?>\n",
-            "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\">\n",
-            "  <description>Own rules</description>\n",
-            "  <rule ref=\"category/java/codestyle.xml/ShortVariable\"/>\n",
-            "</ruleset>\n",
-        )
-        .as_bytes()
-        .to_vec(),
-    )
+const PMD_RULES: &str = r#"<?xml version="1.0"?>
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Own rules</description>
+  <rule ref="rulesets/java/quickstart.xml">
+    <exclude name="ControlStatementBraces"/>
+  </rule>
+  <rule ref="category/java/errorprone.xml/AssignmentInOperand">
+    <priority>1</priority>
+    <properties>
+      <property name="allowIncrementDecrement" value="true"/>
+    </properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/ShortVariable"/>
+  <rule ref="category/java/bestpractices.xml/SystemPrintln"/>
+  <exclude-pattern>.*/Naming.*</exclude-pattern>
+</ruleset>
+"#;
+
+const OWN_PMD_RULE: &str = r#"<?xml version="1.0"?>
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Own rules</description>
+  <rule name="OwnRule" language="java" message="A method"
+    class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+    <priority>3</priority>
+    <properties>
+      <property name="xpath"><value>//MethodDeclaration</value></property>
+    </properties>
+  </rule>
+</ruleset>
+"#;
+
+fn pmd_file(rules: &str) -> (String, Vec<u8>) {
+    ("pmd.xml".to_owned(), rules.as_bytes().to_vec())
+}
+
+#[test]
+fn built_in_rules_match_pmd_with_a_ruleset_of_the_project() {
+    let Some(official) = official("RASP_PARITY_PMD") else {
+        return;
+    };
+    let mut files = cases("pmd");
+    let sources = names(&files);
+    files.push(pmd_file(PMD_RULES));
+    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
+    let want = pmd(&official, &root, "pmd.xml", &sources);
+    assert!(want.len() >= 300, "{}", want.len());
+    let found = rasp_findings(&root, Path::new("no-java-here"), "pmd/");
+    assert_same(&found, &want);
 }
 
 #[test]
@@ -278,7 +369,7 @@ fn a_pmd_file_of_the_project_runs_pmd() {
     };
     let mut files = cases("pmd");
     let sources = names(&files);
-    files.push(own_pmd_rules());
+    files.push(pmd_file(OWN_PMD_RULE));
     let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
     let want = pmd(&official, &root, "pmd.xml", &sources);
     assert!(want.len() >= 10, "{}", want.len());
@@ -294,7 +385,7 @@ fn pmd_reads_a_path_with_a_comma() {
     let files = [
         (FILES[1].0.to_owned(), FILES[1].1.as_bytes().to_vec()),
         (named.to_owned(), FILES[1].1.as_bytes().to_vec()),
-        own_pmd_rules(),
+        pmd_file(OWN_PMD_RULE),
     ];
     let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
     let found = rasp_findings(&root, &java, "pmd/");

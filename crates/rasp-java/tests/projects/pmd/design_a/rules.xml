@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<ruleset name="x" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"><description>x</description>
+<rule ref="category/java/design.xml/AvoidDeeplyNestedIfStmts"><properties><property name="problemDepth" value="2"/></properties></rule>
+<rule ref="category/java/design.xml/AvoidRethrowingException"></rule>
+<rule ref="category/java/design.xml/AvoidThrowingNewInstanceOfSameException"></rule>
+<rule ref="category/java/design.xml/AvoidThrowingNullPointerException"></rule>
+<rule ref="category/java/design.xml/AvoidThrowingRawExceptionTypes"></rule>
+<rule ref="category/java/design.xml/AvoidUncheckedExceptionsInSignatures"></rule>
+<rule ref="category/java/design.xml/CollapsibleIfStatements"></rule>
+<rule ref="category/java/design.xml/ExceptionAsFlowControl"></rule>
+<rule ref="category/java/design.xml/ExcessiveImports"><properties><property name="minimum" value="2"/></properties></rule>
+<rule ref="category/java/design.xml/ExcessiveParameterList"><properties><property name="minimum" value="4"/></properties></rule>
+<rule ref="category/java/design.xml/ExcessivePublicCount"><properties><property name="minimum" value="3"/></properties></rule>
+<rule ref="category/java/design.xml/MutableStaticState"></rule>
+<rule ref="category/java/design.xml/PublicMemberInNonPublicType"></rule>
+<rule ref="category/java/design.xml/SignatureDeclareThrowsException"></rule>
+<rule ref="category/java/design.xml/SimplifyBooleanExpressions"></rule>
+<rule ref="category/java/design.xml/SwitchDensity"><properties><property name="minimum" value="3"/></properties></rule>
+<rule ref="category/java/design.xml/TooManyFields"><properties><property name="maxfields" value="3"/></properties></rule>
+<rule ref="category/java/design.xml/TooManyMethods"><properties><property name="maxmethods" value="2"/></properties></rule>
+<rule ref="category/java/design.xml/UseObjectForClearerAPI"></rule>
+</ruleset>

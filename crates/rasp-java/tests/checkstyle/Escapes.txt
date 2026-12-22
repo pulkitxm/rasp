@@ -64,3 +64,6 @@
 53 15 IllegalTokenText
 54 15 AvoidEscapedUnicodeCharacters
 57 15 AvoidEscapedUnicodeCharacters
+58 15 AvoidEscapedUnicodeCharacters
+59 15 IllegalTokenText
+60 15 AvoidEscapedUnicodeCharacters

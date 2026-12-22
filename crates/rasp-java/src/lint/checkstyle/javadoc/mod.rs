@@ -1,9 +1,9 @@
 mod comments;
-mod content;
+pub(super) mod content;
 mod method;
 mod missing;
 mod scan;
-mod summary;
+pub(super) mod summary;
 pub(super) mod tree;
 
 use super::Rule;
@@ -12,9 +12,9 @@ use crate::lint::{File, Finding};
 use crate::token::{Keyword, TokenKind};
 use std::collections::{HashMap, HashSet};
 
-pub(super) use comments::is_javadoc;
+pub(super) use comments::{has_empty_lines, is_javadoc};
 pub(super) use content::is_empty;
-pub(super) use tree::{Doc, Kind, Node};
+pub(super) use tree::{Doc, Kind, Node, is_blank, is_space};
 
 pub(super) const RULES: &[Rule] = &[check];
 
@@ -171,7 +171,7 @@ fn repeated<'s>(
     match shared {
         Ok(doc) => {
             if let Ok(own) = parse() {
-                content::alignment(file, &own, &[], found);
+                content::alignment(file, &own, &[], 1, found);
             }
             if let Some(method) = checked(file, id) {
                 method::check(file, doc, id, method, &mut more);
@@ -195,10 +195,16 @@ fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut V
     let method = checked(file, id);
     match doc {
         Ok(doc) => {
-            summary::check(file, doc, found);
-            content::paragraphs(file, doc, found);
-            content::blocks(file, doc, is_ordered(file, id), found);
-            content::alignment(file, doc, &doc.nodes, found);
+            summary::check(file, doc, &summary::GOOGLE, found);
+            content::paragraphs(file, doc, PARAGRAPHS, found);
+            content::spacing(file, doc, false, found);
+            content::single(file, doc, &[], false, found);
+            content::descriptions(file, doc, &content::DESCRIBED, found);
+            if is_ordered(file, id) {
+                content::order(file, doc, &ORDER, found);
+            }
+            content::continuations(file, doc, CONTINUATIONS, found);
+            content::alignment(file, doc, &doc.nodes, 1, found);
             content::asterisks(file, doc, found);
             if let Some(method) = method {
                 method::check(file, doc, id, method, found);
@@ -212,6 +218,18 @@ fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut V
         }
     }
 }
+
+const CONTINUATIONS: content::Continuations = content::Continuations {
+    offset: 4,
+    skips_first: false,
+};
+
+const PARAGRAPHS: content::Paragraphs = content::Paragraphs {
+    allows_line: false,
+    reports_all: false,
+};
+
+const ORDER: [&str; 4] = ["param", "return", "throws", "deprecated"];
 
 const UNREADABLE: &str = "The Javadoc comment has a syntax error here";
 
