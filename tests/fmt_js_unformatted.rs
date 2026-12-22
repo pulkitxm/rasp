@@ -1,0 +1,244 @@
+#![cfg(feature = "js")]
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const BLANK_LINES: &str = "'use strict'
+
+;
+call(first
+,
+second
+, third);
+call(first,
+
+second);
+call(first
+
+, second);
+call(first, // é
+
+second);
+statement() /* 日本 */
+
+;
+if (a) statement()
+
+;
+type A = B
+
+;
+let x = 1
+
+;
+class C {
+  a() {} /* c */
+
+  b() {}
+  ;
+
+  c = 1
+
+  ;
+  d() {}
+  [k: string]: any
+
+  ;
+  e(): void
+
+  ;
+  f(): void
+}
+type T = [a
+
+, b,
+
+c];
+o = { a
+
+, b, c
+
+:1, d: 2 /* d */,
+
+e };
+l = [a
+
+, b,
+
+, c
+
+, d];
+n = [1000
+
+, 2000,
+
+3000, 4000];
+function f(a
+
+, b,
+
+c) {}
+switch (a) { case 1: b()
+
+;
+case 2:
+
+case 3: }
+interface I { a: 1
+
+; b: 2;
+
+c: 3 }
+";
+
+const NARROW_MEMBERS: &str = "class A extends B {
+  #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = 1;
+  a(b) {
+    if (this.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) {}
+    call(this.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, b);
+    call(b.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, b);
+    call(b.#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, b);
+    call(super.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, b);
+    this.a = this.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;
+    const c = this.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;
+    new this.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa();
+    return this.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;
+  }
+}
+";
+
+const COMMENTS_BEHIND_SEMICOLONS: &str = "const a = 1
+;// trailing
+b()
+
+;// also trailing
+c() ;/* block */
+/* next */
+d()
+  ;/* last */
+";
+
+const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
+const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
+this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
+res.status(401).json({
+ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
+";
+
+fn prettier() -> PathBuf {
+    if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
+        return PathBuf::from(path);
+    }
+    let names: &[&str] = if cfg!(windows) {
+        &["prettier.cmd", "prettier.exe"]
+    } else {
+        &["prettier"]
+    };
+    std::env::var_os("PATH")
+        .map_or_default(|paths| {
+            std::env::split_paths(&paths)
+                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+                .collect::<Vec<_>>()
+        })
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("prettier must be installed to run the parity tests"))
+}
+
+fn run(program: &Path, prefix: &[&str], options: &str, name: &str, text: &str) -> Output {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(root.join(".prettierrc"), options).unwrap_or_else(|error| panic!("{error}"));
+    let mut child = Command::new(program)
+        .args(prefix)
+        .args(["--stdin-filepath", name])
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("{}: {error}", program.display()));
+    child
+        .stdin
+        .take()
+        .unwrap_or_else(|| panic!("no stdin"))
+        .write_all(text.as_bytes())
+        .unwrap_or_else(|error| panic!("{error}"));
+    child
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn format_stdin(
+    program: &Path,
+    prefix: &[&str],
+    options: &str,
+    name: &str,
+    text: &str,
+) -> String {
+    let output = run(program, prefix, options, name, text);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{} refused {name}: {}",
+        program.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn assert_same(options: &str, name: &str, text: &str) {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let expected = format_stdin(&prettier(), &[], options, name, text);
+    let actual = format_stdin(rasp, &["fmt"], options, name, text);
+    assert_eq!(actual, expected, "{name} with {options}");
+    let again = format_stdin(rasp, &["fmt"], options, name, &actual);
+    assert_eq!(again, actual, "{name} with {options} changes on a second run");
+}
+
+fn assert_matches_prettier(name: &str, text: &str) {
+    for options in [
+        r#"{"endOfLine":"auto"}"#,
+        r#"{"endOfLine":"auto","printWidth":40,"semi":false}"#,
+    ] {
+        assert_same(options, name, text);
+        assert_same(options, name, &text.replace('\n', "\r\n"));
+        assert_same(options, name, &format!("\u{feff}{}", text.trim_end()));
+    }
+}
+
+#[test]
+fn only_a_blank_line_after_a_node_stays_a_blank_line() {
+    assert_matches_prettier("blank.ts", BLANK_LINES);
+}
+
+#[test]
+fn a_member_of_this_breaks_before_the_dot() {
+    assert_matches_prettier("members.ts", NARROW_MEMBERS);
+}
+
+#[test]
+fn a_comment_behind_a_semicolon_stays_on_its_line() {
+    assert_matches_prettier("semicolons.ts", COMMENTS_BEHIND_SEMICOLONS);
+}
+
+#[test]
+fn a_chain_of_two_calls_prints_as_in_the_second_run_of_prettier() {
+    let options = r#"{"endOfLine":"auto"}"#;
+    let first = format_stdin(&prettier(), &[], options, "chain.ts", SHORT_CHAINS);
+    let second = format_stdin(&prettier(), &[], options, "chain.ts", &first);
+    assert_ne!(first, second, "Prettier settles in one run now");
+    for source in [SHORT_CHAINS, &first, &second] {
+        let actual = format_stdin(
+            Path::new(env!("CARGO_BIN_EXE_rasp")),
+            &["fmt"],
+            options,
+            "chain.ts",
+            source,
+        );
+        assert_eq!(actual, second);
+    }
+}
