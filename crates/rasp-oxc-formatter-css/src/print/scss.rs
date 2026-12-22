@@ -507,15 +507,16 @@ pub(super) fn write_sass_map<'a>(
             if joined.is_empty() {
                 write!(f, pair);
             } else {
-                let item_span = item.span();
-                let item_width = item_span.end - item_span.start;
+                let written = source.text_for(&to_span(item.span()));
+                let item_width = written.bytes().filter(|byte| !byte.is_ascii_whitespace()).count();
+                let item_width = u32::try_from(item_width).unwrap_or(u32::MAX / 2);
                 let indent_width = u32::from(f.options().indent_width.value());
                 let line_width = u32::from(f.options().line_width.value());
                 let separator_after = move |comment: &comments::CssComment, next_width: u32| {
                     let is_multiline =
                         source.bytes_contain(comment.span.start, comment.span.end, b'\n');
                     let width = comment.span.end - comment.span.start + 1 + next_width;
-                    let fits = indent_width + width + 1 <= line_width;
+                    let fits = indent_width + width < line_width;
                     format_with(move |f: &mut CssFormatter<'_, 'a>| match (is_multiline, fits) {
                         (false, _) => write!(f, soft_line_break_or_space()),
                         (true, true) => write!(f, space()),
