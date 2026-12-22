@@ -15,7 +15,12 @@ mod svelte;
 use crate::{
     config::FormatOptions, ctx::Ctx, doc::Doc, parser::Parser, printer::DocGen, state::State,
 };
-pub use crate::{ctx::Hints, error::*, parser::Language};
+pub use crate::{
+    ctx::Hints,
+    doc::{AsWritten, Expressions, FlatExpr, Place},
+    error::*,
+    parser::Language,
+};
 use anyhow::Error;
 use std::{borrow::Cow, path::Path};
 
@@ -60,7 +65,33 @@ pub fn format_text<F>(
 where
     F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
 {
-    format_source(code, language, options, external_formatter, true)
+    format_source(
+        code,
+        language,
+        options,
+        external_formatter,
+        &AsWritten,
+        true,
+    )
+}
+
+pub fn format_svelte<F>(
+    code: &str,
+    options: &FormatOptions,
+    expressions: &dyn Expressions,
+    external_formatter: F,
+) -> Result<String, FormatError>
+where
+    F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
+{
+    format_source(
+        code,
+        Language::Svelte,
+        options,
+        external_formatter,
+        expressions,
+        true,
+    )
 }
 
 fn format_source<F>(
@@ -68,6 +99,7 @@ fn format_source<F>(
     language: Language,
     options: &FormatOptions,
     external_formatter: F,
+    expressions: &dyn Expressions,
     reorder: bool,
 ) -> Result<String, FormatError>
 where
@@ -113,7 +145,14 @@ where
             })
             .collect::<Vec<_>>()
             .join("\n");
-        return format_source(&canonical, language, options, external_formatter, false);
+        return format_source(
+            &canonical,
+            language,
+            options,
+            external_formatter,
+            expressions,
+            false,
+        );
     }
 
     let mut ctx = Ctx {
@@ -124,6 +163,7 @@ where
         options: &options.language,
         external_formatter,
         external_formatter_errors: Default::default(),
+        expressions,
     };
 
     let state = State {
@@ -149,7 +189,7 @@ where
         return Err(FormatError::External(ctx.external_formatter_errors));
     }
 
-    Ok(doc::print(&doc, &options.layout))
+    Ok(doc::print(&doc, &options.layout, expressions))
 }
 
 /// Detect language from file extension.

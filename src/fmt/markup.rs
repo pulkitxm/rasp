@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::num::NonZeroUsize;
 
 use anyhow::{Result, anyhow};
-use markup_fmt::Language;
+use markup_fmt::Expressions;
 use markup_fmt::config::{
     ClosingTagLineBreakForEmpty, FormatOptions, LanguageOptions, LayoutOptions, LineBreak, Quotes,
     WhitespaceSensitivity,
@@ -22,6 +22,7 @@ pub(super) fn format_svelte(
     text: &str,
     options: &Options,
     embedded: &Embedded<'_>,
+    expressions: &dyn Expressions,
 ) -> Result<String> {
     let indent = options.svelte_indent_script_and_style.unwrap_or(true);
     let format = FormatOptions {
@@ -54,7 +55,7 @@ pub(super) fn format_svelte(
             ..LanguageOptions::default()
         },
     };
-    let formatted = markup_fmt::format_text(text, Language::Svelte, &format, |code, hints| {
+    let formatted = markup_fmt::format_svelte(text, &format, expressions, |code, hints| {
         let at = hints.start_column.map(|column| At {
             width: hints.print_width,
             column,

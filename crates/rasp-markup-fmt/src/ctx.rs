@@ -1,6 +1,7 @@
 use crate::{
     Language,
     config::{LanguageOptions, Quotes, WhitespaceSensitivity},
+    doc::{Doc, Expr, Expressions},
     helpers,
     state::State,
 };
@@ -26,6 +27,7 @@ where
     pub(crate) options: &'b LanguageOptions,
     pub(crate) external_formatter: F,
     pub(crate) external_formatter_errors: Vec<Error>,
+    pub(crate) expressions: &'b dyn Expressions,
 }
 
 impl<'b, F> Ctx<'b, F>
@@ -124,6 +126,16 @@ where
         } else {
             proceeded
         }
+    }
+
+    pub(crate) fn embed_expr<'d>(&self, code: &str) -> Option<Doc<'d>> {
+        let code = code.trim_ascii();
+        self.expressions.flat(code).map(|flat| {
+            Doc::Expr(Box::new(Expr {
+                code: code.to_owned(),
+                flat,
+            }))
+        })
     }
 
     pub(crate) fn format_expr(&mut self, code: &str, attr: bool, start: usize) -> String {

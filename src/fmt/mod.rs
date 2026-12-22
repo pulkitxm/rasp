@@ -393,9 +393,12 @@ pub(crate) fn format_text(
         #[cfg(feature = "markup")]
         Kind::Svelte => {
             let _ = path;
-            markup::format_svelte(text, options, &|ext, code, at| {
-                embedded(options, ext, code, at)
-            })
+            markup::format_svelte(
+                text,
+                options,
+                &|ext, code, at| embedded(options, ext, code, at),
+                &oxc::SvelteExpressions(options),
+            )
         }
     }
 }

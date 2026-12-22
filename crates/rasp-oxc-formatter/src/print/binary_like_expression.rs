@@ -196,6 +196,9 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
             // but for a pipe chain, which indents its pipes as Prettier does
             parent if f.context().is_embedded_root(parent) => {
                 !self.is_pipe(f)
+                    && !f.context().expression_root().is_some_and(|root| {
+                        matches!(root.layout, crate::ExpressionLayout::Statement)
+                    })
                     && !matches!(self, Self::BinaryExpression(binary) if binary.operator == BinaryOperator::BitwiseOR)
             }
             // A pipe's left side, laid out as the same code without the pipe

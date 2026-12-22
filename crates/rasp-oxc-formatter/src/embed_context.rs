@@ -144,16 +144,21 @@ pub struct ExpressionRoot {
 pub enum ExpressionLayout {
     /// No wrapper; the host lays it out (Vue's `{{ }}`).
     Bare,
+    Statement,
     /// In a group.
     Group,
     /// An object or an array (a string or a template literal too, with `literals`) hugs the delimiters, in a group;
     /// another expression goes on its own indented lines when it breaks.
-    Hug { literals: bool },
+    Hug {
+        literals: bool,
+    },
     /// As a JSX expression container's content between its braces (Astro's `{a}` and `a={b}`):
     /// an expression the container inlines (a call, an arrow, an object, a template literal, ...;
     /// a conditional or a binary too, in a `child`'s) hugs them, in a group, unless a comment leads or trails it;
     /// another goes on its own indented lines when it breaks.
-    JsxContainer { child: bool },
+    JsxContainer {
+        child: bool,
+    },
     /// As a JSX spread attribute's argument, after its `...` (Astro's `{...a}`): in a group, in parens where JSX's is
     /// (a conditional, a binary, `as`: `{...(a ? b : c)}`).
     JsxSpread,

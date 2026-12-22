@@ -1254,6 +1254,56 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
         let name = Doc::text(self.name);
+        let is_type_params = self.name == "generics"
+            && state
+                .current_tag_name
+                .is_some_and(|name| name.eq_ignore_ascii_case("script"));
+        let svelte_parts = self
+            .value
+            .filter(|_| {
+                ctx.language == Language::Svelte
+                    && !ctx.options.strict_svelte_attr
+                    && !is_type_params
+            })
+            .map(|(value, start)| parse_as_interpolated(value, start, ctx.language, true));
+        let lone_expr = svelte_parts.as_ref().and_then(|(texts, exprs)| {
+            exprs
+                .first()
+                .filter(|_| exprs.len() == 1 && texts.iter().all(|text| text.is_empty()))
+                .copied()
+        });
+        if let Some((texts, exprs)) = svelte_parts
+            && lone_expr.is_none()
+        {
+            let quote = Doc::char(if texts.iter().any(|text| text.contains('"')) {
+                '\''
+            } else {
+                '"'
+            });
+            let is_element_class = self.name == "class"
+                && state
+                    .current_tag_name
+                    .is_some_and(helpers::is_svelte_regular_element);
+            let mut docs = vec![name, Doc::char('='), quote.clone()];
+            for (i, text) in texts.iter().enumerate() {
+                let expr = exprs.get(i);
+                docs.extend(reflow_owned(&if is_element_class {
+                    Cow::from(collapse_class_spaces(text, expr.is_none()))
+                } else {
+                    Cow::from(*text)
+                }));
+                if let Some((expr, _)) = expr {
+                    docs.push(Doc::char('{'));
+                    match ctx.embed_expr(expr) {
+                        Some(expr) => docs.push(expr),
+                        None => docs.extend(reflow_owned(expr)),
+                    }
+                    docs.push(Doc::char('}'));
+                }
+            }
+            docs.push(quote);
+            return Doc::list(docs);
+        }
         if let Some((value, value_start)) = self.value {
             let value = match ctx.language {
                 Language::Vue => {
@@ -1267,20 +1317,11 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                         Cow::from(value)
                     }
                 }
-                Language::Svelte
-                    if state
-                        .current_tag_name
-                        .is_some_and(|name| name.eq_ignore_ascii_case("script"))
-                        && self.name == "generics" =>
-                {
+                Language::Svelte if is_type_params => {
                     Cow::from(ctx.format_type_params(value, value_start))
                 }
-                Language::Svelte if !ctx.options.strict_svelte_attr => {
-                    if let Some(expr) = value
-                        .strip_prefix('{')
-                        .and_then(|s| s.strip_suffix('}'))
-                        .filter(|s| !s.contains('{'))
-                    {
+                Language::Svelte => {
+                    if let Some((expr, value_start)) = lone_expr {
                         let AttrExpr {
                             code: formatted_expr,
                             keeps_source_indent,
@@ -1331,18 +1372,7 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
             let mut docs = Vec::with_capacity(5);
             docs.push(name);
             docs.push(Doc::char('='));
-            if ctx.language == Language::Svelte && !self.name.eq_ignore_ascii_case("style") {
-                quote = compute_attr_value_quote(&value, self.quote, ctx);
-                let is_element_class = self.name == "class"
-                    && state
-                        .current_tag_name
-                        .is_some_and(helpers::is_svelte_regular_element);
-                docs.extend(reflow_owned(&if is_element_class {
-                    Cow::from(collapse_svelte_class(&value))
-                } else {
-                    value
-                }));
-            } else if helpers::should_be_space_separated(self.name, state.current_tag_name) {
+            if helpers::should_be_space_separated(self.name, state.current_tag_name) {
                 quote = compute_attr_value_quote(&value, self.quote, ctx);
                 let value = value.trim();
                 let maybe_line_break = if value.contains('\n') {
@@ -1369,11 +1399,7 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                     parse_as_interpolated(&value, value_start, ctx.language, true);
                 const PLACEHOLDER: &str = "_mnk0430_";
                 let joined = statics.join(PLACEHOLDER);
-                let formatted = if ctx.language == Language::Svelte {
-                    joined
-                } else {
-                    ctx.format_style_attr(&joined, value_start, state)
-                };
+                let formatted = ctx.format_style_attr(&joined, value_start, state);
                 quote = compute_attr_value_quote(&formatted, self.quote, ctx);
                 docs.push(Doc::text(
                     formatted
@@ -3223,16 +3249,6 @@ where
             &ctx.format_stmt_header(fake_keyword, code),
             true,
         ))
-}
-
-fn collapse_svelte_class(value: &str) -> String {
-    let (statics, dynamics) = parse_as_interpolated(value, 0, Language::Svelte, true);
-    statics
-        .iter()
-        .enumerate()
-        .map(|(i, text)| collapse_class_spaces(text, i == dynamics.len()))
-        .interleave(dynamics.iter().map(|(expr, _)| format!("{{{expr}}}")))
-        .collect()
 }
 
 fn collapse_class_spaces(text: &str, is_last: bool) -> String {

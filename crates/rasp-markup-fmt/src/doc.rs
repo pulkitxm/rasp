@@ -15,6 +15,44 @@ pub(crate) enum Doc<'a> {
     Group(Vec<Doc<'a>>),
     List(Vec<Doc<'a>>),
     Fill(Vec<Doc<'a>>),
+    Expr(Box<Expr>),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Expr {
+    pub(crate) code: String,
+    pub(crate) flat: FlatExpr,
+}
+
+#[derive(Clone, Debug)]
+pub struct FlatExpr {
+    pub text: String,
+    pub width_to_first_line: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Place {
+    pub levels: usize,
+    pub column: usize,
+    pub trailing: usize,
+}
+
+pub trait Expressions {
+    fn flat(&self, code: &str) -> Option<FlatExpr>;
+    fn placed(&self, code: &str, place: Place) -> Option<String>;
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AsWritten;
+
+impl Expressions for AsWritten {
+    fn flat(&self, _: &str) -> Option<FlatExpr> {
+        None
+    }
+
+    fn placed(&self, _: &str, _: Place) -> Option<String> {
+        None
+    }
 }
 
 impl<'a> Doc<'a> {
@@ -139,9 +177,14 @@ impl<'d, 'a> Action<'d, 'a> {
     }
 }
 
-pub(crate) fn print(doc: &Doc<'_>, layout: &LayoutOptions) -> String {
+pub(crate) fn print(
+    doc: &Doc<'_>,
+    layout: &LayoutOptions,
+    expressions: &dyn Expressions,
+) -> String {
     let mut printer = Printer {
         layout,
+        expressions,
         column: 0,
         pending_space: false,
         pending_indent: 0,
@@ -153,6 +196,7 @@ pub(crate) fn print(doc: &Doc<'_>, layout: &LayoutOptions) -> String {
 
 struct Printer<'p> {
     layout: &'p LayoutOptions,
+    expressions: &'p dyn Expressions,
     column: usize,
     pending_space: bool,
     pending_indent: usize,
@@ -202,7 +246,7 @@ impl Printer<'_> {
                     let flat = action.mode(Mode::Flat);
                     let mode = if action.mode == Mode::Flat
                         || self
-                            .column_after(flat.docs(docs).collect(), &actions, false)
+                            .column_after(self.column, flat.docs(docs).collect(), &actions, false)
                             .is_some()
                     {
                         Mode::Flat
@@ -216,6 +260,7 @@ impl Printer<'_> {
                     item: Item::Fill(parts),
                     ..action
                 }),
+                Doc::Expr(expr) => self.push_expr(expr, action, &actions),
             }
         }
     }
@@ -230,8 +275,13 @@ impl Printer<'_> {
             return;
         };
         let fits = |docs: &'d [Doc<'a>]| {
-            self.column_after(action.mode(Mode::Flat).docs(docs).collect(), &[], true)
-                .is_some()
+            self.column_after(
+                self.column,
+                action.mode(Mode::Flat).docs(docs).collect(),
+                &[],
+                true,
+            )
+            .is_some()
         };
         let mode = |fits| if fits { Mode::Flat } else { Mode::Break };
         let content_fits = fits(std::slice::from_ref(content));
@@ -248,6 +298,37 @@ impl Printer<'_> {
             actions.push(action.mode(mode(separator_fits)).doc(separator));
         }
         actions.push(action.mode(mode(content_fits)).doc(content));
+    }
+
+    fn push_expr<'d, 'a>(&mut self, expr: &Expr, action: Action<'d, 'a>, rest: &[Action<'d, 'a>]) {
+        let trailing = self
+            .column_after(0, vec![], rest, false)
+            .unwrap_or(self.layout.print_width + 1);
+        let flat = expr.flat.text.as_str();
+        let fits = !flat.contains('\n')
+            && self.column + flat.width() + trailing <= self.layout.print_width;
+        let placed = if action.mode == Mode::Flat || fits {
+            None
+        } else {
+            self.expressions.placed(
+                &expr.code,
+                Place {
+                    levels: action.indent / self.layout.indent_width.max(1),
+                    column: self.column,
+                    trailing,
+                },
+            )
+        };
+        let mut lines = placed.as_deref().unwrap_or(flat).split('\n');
+        self.push_text(lines.next().unwrap_or_default());
+        for line in lines {
+            let text = line.trim_start_matches('\t');
+            let tabs = line.len() - text.len();
+            self.out.push_str(self.line_break());
+            self.out.extend(std::iter::repeat_n('\t', tabs));
+            self.column = tabs * self.layout.indent_width;
+            self.push_text(text);
+        }
     }
 
     fn push_text(&mut self, text: &str) {
@@ -284,11 +365,11 @@ impl Printer<'_> {
 
     fn column_after<'d, 'a>(
         &self,
+        mut column: usize,
         mut actions: Vec<Action<'d, 'a>>,
         rest: &[Action<'d, 'a>],
         hard_line_fits: bool,
     ) -> Option<usize> {
-        let mut column = self.column;
         let mut pending_space = false;
         let mut rest = rest.iter().rev();
         while column <= self.layout.print_width
@@ -319,6 +400,19 @@ impl Printer<'_> {
                     }
                     Doc::Group(docs) | Doc::List(docs) | Doc::Fill(docs) => {
                         actions.extend(action.docs(docs));
+                    }
+                    Doc::Expr(expr) => {
+                        column += usize::from(std::mem::take(&mut pending_space));
+                        if let Some(width) = expr.flat.width_to_first_line
+                            && !flat
+                        {
+                            column += width;
+                            return (column <= self.layout.print_width).then_some(column);
+                        }
+                        if flat && expr.flat.text.contains('\n') {
+                            return None;
+                        }
+                        column += expr.flat.text.width();
                     }
                 },
             }

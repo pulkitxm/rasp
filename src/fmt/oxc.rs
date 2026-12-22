@@ -1,3 +1,6 @@
+#[cfg(feature = "markup")]
+mod svelte;
+
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -26,6 +29,8 @@ use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
 
+#[cfg(feature = "markup")]
+pub(super) use self::svelte::SvelteExpressions;
 use super::depth::{MAX_NESTING, Syntax, nesting};
 use super::options::Options;
 use super::template;
