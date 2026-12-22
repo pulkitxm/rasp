@@ -7,6 +7,7 @@ mod switch_case_alignment;
 mod trailing_comma;
 mod trailing_semicolon;
 mod trailing_whitespace;
+mod vertical_whitespace;
 
 use super::file::File;
 use super::options::{Options, Severity};
@@ -68,4 +69,5 @@ pub static RULES: &[Rule] = &[
     trailing_comma::RULE,
     trailing_semicolon::RULE,
     trailing_whitespace::RULE,
+    vertical_whitespace::RULE,
 ];
