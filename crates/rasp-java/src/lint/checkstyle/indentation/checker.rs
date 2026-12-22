@@ -161,12 +161,15 @@ impl<'a, 's> Checker<'a, 's> {
         _ = module;
         let types: Vec<Id> = types.clone();
         self.members(&types, &Levels::one(0));
+        self.tasks.reverse();
         while let Some(task) = self.tasks.pop() {
+            let before = self.tasks.len();
             match task {
                 Task::Statement(id, levels) => self.statement(id, &levels),
                 Task::Member(id, levels) => self.member(id, &levels),
                 Task::Nested(id, parent) => self.nested_node(id, &parent),
             }
+            self.tasks[before..].reverse();
         }
         self.one_per_line();
     }
