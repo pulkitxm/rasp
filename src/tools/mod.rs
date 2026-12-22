@@ -1050,8 +1050,8 @@ mod tests {
             end_column: 6,
             rule: "shellcheck/SC2006".to_owned(),
             message: String::new(),
-            severity: crate::rules::Severity::Warn,
-            fixes: vec![crate::rules::Fix {
+            severity: super::Severity::Warn,
+            fixes: vec![super::Fix {
                 start: 2,
                 end: 5,
                 replacement: replacement.to_owned(),
