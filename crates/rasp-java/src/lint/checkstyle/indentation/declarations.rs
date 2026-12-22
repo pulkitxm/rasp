@@ -75,7 +75,7 @@ impl Checker<'_, '_> {
                     Levels::one(self.column(open) + STEP).with(levels.min() + WRAP)
                 }
                 Some(_) => levels.plus(STEP).union(&levels.plus(WRAP)),
-                None => levels.plus(STEP),
+                None => levels.body(),
             };
             self.members(&class.members, &inner);
         }

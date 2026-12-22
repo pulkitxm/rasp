@@ -229,25 +229,34 @@ impl Checker<'_, '_> {
         self.nested(inner, &parent, Place::Plain);
     }
 
-    fn starts_with_call(&self, expr: Id) -> bool {
-        let first = match self.file.data(expr) {
-            Data::Binary { left, .. } => *left,
-            Data::InstanceOf { expr, .. } => *expr,
-            Data::Conditional { condition, .. } => *condition,
-            _ => expr,
-        };
-        matches!(
-            self.file.data(first),
-            Data::MethodInvocation { .. } | Data::ArrayAccess { .. } | Data::NewClass { .. }
-        )
+    fn after_leading_call(&self, expr: Id) -> Option<Id> {
+        let mut id = expr;
+        loop {
+            let first = match self.file.data(id) {
+                Data::Binary { left, .. } => *left,
+                Data::InstanceOf { expr, .. } => *expr,
+                Data::Conditional { condition, .. } => *condition,
+                _ => id,
+            };
+            if let Data::MethodInvocation { .. }
+            | Data::ArrayAccess { .. }
+            | Data::NewClass { .. } = self.file.data(first)
+            {
+                return Some(id);
+            }
+            if first == id {
+                return None;
+            }
+            id = first;
+        }
     }
 
     fn operand_lines(&mut self, expr: Id, level: i32) {
         let start = self.start(expr);
         if !self.is_first(start) {
             self.nominal(expr, level);
-        } else if self.starts_with_call(expr) {
-            let operator = mark(self.file, expr);
+        } else if let Some(first) = self.after_leading_call(expr) {
+            let operator = mark(self.file, first);
             self.at_least(operator, level);
             self.nominal_after(Some(operator), expr, level + WRAP);
         } else {
@@ -356,14 +365,14 @@ impl Checker<'_, '_> {
             Data::Labeled { body, .. } => {
                 let inner = levels.clone().union(&levels.plus(STEP));
                 let at = self.start(*body);
-                if !self.is_first(at) {
-                    self.exact(at, &inner);
-                }
                 if let Data::Block { .. } = self.file.data(*body) {
-                    self.block(*body, &inner);
+                    self.exact(at, &inner);
+                    self.braced_block(*body, &inner);
                 } else {
                     if self.is_first(at) {
                         self.statement_start(*body, &inner);
+                    } else {
+                        self.exact(at, &inner);
                     }
                     self.tasks.push(Task::Statement(*body, inner));
                 }
@@ -454,7 +463,12 @@ impl Checker<'_, '_> {
             }
             let own = self.line(at) != self.line(start);
             let level = inner.min() + if own { WRAP } else { 0 };
-            self.nominal_after(Some(at), *first, level);
+            let operator = self.after_leading_call(*first).filter(|_| own);
+            let known = operator.map_or(at, |id| mark(self.file, id));
+            if operator.is_some() {
+                self.at_least(known, inner.min());
+            }
+            self.nominal_after(Some(known), *first, level);
             for id in others {
                 if let Some(comma) = self.file.previous(self.start(*id)) {
                     self.at_least(comma.start, level);

@@ -38,8 +38,11 @@ impl Checker<'_, '_> {
                     }
                     true
                 }
-                Data::SwitchExpression { .. } => {
-                    skip.extend(self.right_brace(id).map(|at| (at, at + 1)));
+                Data::SwitchExpression { selector, .. } => {
+                    let open = self.file.next(self.end(*selector));
+                    let open = open.map(|token| token.start);
+                    let braces = open.into_iter().chain(self.right_brace(id));
+                    skip.extend(braces.map(|at| (at, at + 1)));
                     true
                 }
                 Data::Case { body, .. } => {

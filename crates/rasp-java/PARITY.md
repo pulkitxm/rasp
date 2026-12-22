@@ -113,19 +113,18 @@ would give wrong results without a word. `tests/java_lint_parity.rs` compares bo
 
 The rules of `google_checks.xml` are written from the public description of the rules and from the
 output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
-The comparison is the set of file, line, column and rule. The official tool prints 50,688 lines more than
-there are places, because it reports some places twice for one rule, such as a `<p>` with two faults.
+The comparison is the set of file, line, column and rule. The official tool prints more lines than there
+are places, because it reports some places twice for one rule, such as a `<p>` with two faults.
 rasp mostly prints one line for such a place.
 
 |  Files | Rules that occur | Places, the same | Missing | Extra |
 | -----: | ---------------: | ---------------: | ------: | ----: |
-| 47,715 |               83 |        5,131,202 |       0 |     0 |
+| 55,411 |               83 |        6,241,703 |       0 |     0 |
 
 `@SuppressWarnings` and `CHECKSTYLE.OFF` comments are included. The largest rules: Indentation
-2,722,029, FileTabCharacter 1,075,839, LineLength 345,661, ParenPad 185,091, MissingJavadocMethod
-109,386.
+3,324,712, FileTabCharacter 1,004,211, LineLength 372,574, ParenPad 187,027, LeftCurlyEol 170,510.
 
-`tests/checkstyle` holds 30 synthetic files with the findings of the official binary, and the other
+`tests/checkstyle` holds 36 synthetic files with the findings of the official binary, and the other
 `tests/checkstyle_*.rs` files hold small cases for each group of rules.
 
 ### Known differences
@@ -145,8 +144,6 @@ rasp is not exact yet:
   parameter list that starts on the line after the method name, `int f()` with `[]` on the next line,
   the `)` of a `try` on its own line, a switch inside `new int[...]`, and some links of a call chain
   that starts with a field.
-- CommentsIndentation: the accepted columns of a comment before a wrapped `.b(this::c)`, after the last
-  group of a switch that ends with a block, and of the second comment after a wrapped last field.
 - EmptyLineSeparator after a block comment between two members on one line, GenericWhitespace at
   `a.<A>super()`, and the line that is named for some broken doc comments.
 
