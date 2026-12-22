@@ -151,7 +151,7 @@ impl LintCommand {
         };
 
         RAYON_INIT.get_or_init(|| {
-            rayon::ThreadPoolBuilder::new().num_threads(thread_count).build_global().unwrap();
+            drop(rayon::ThreadPoolBuilder::new().num_threads(thread_count).build_global());
         });
     }
 }
