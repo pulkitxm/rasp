@@ -98,6 +98,8 @@ Files given together: when a script sources another file of the same call, the o
 
 The 12 optional checks (`enable=`, off by default) are written too. With all of them on, 14,163 of 14,168 files are the same, and 8 of 687,752 findings differ (5 missing, 3 extra).
 
+Large inputs: 124 odd shapes (long lists, deep nesting, unclosed quotes and brackets) with 16,000 repeats each take less than a second. 57,544 damaged pieces of the files, read as sh, bash, ksh, mksh, bats and zsh, gave no crash, no slow case and no formatting that changes on a second run.
+
 Speed: in an earlier run on an idle machine all files took 4.9 s with four threads. This is not measured again with the current code.
 
 Fixes: `rasp lint --fix` and the diff that the official tool prints give the same bytes on 3,991 of 4,000 files taken at random, 2,009 of which change. In 6 of the other 9 the official diff adds a newline at the end of the file, 1 is not UTF-8 and rasp does not change it, and 2 are bats files that were copied to a `.sh` name, which is fixed.
