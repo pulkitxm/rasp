@@ -266,12 +266,6 @@ fn format_groups<K: Ord + Copy>(
     Ok(results)
 }
 
-pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rust::take_notes()
-        .into_iter()
-        .chain(project_formatter::take_notes())
-}
-
 pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
 
 pub(crate) fn format_all(
@@ -425,7 +419,10 @@ fn collect(
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rust::take_notes().into_iter().chain(swift::take_notes())
+    rust::take_notes()
+        .into_iter()
+        .chain(swift::take_notes())
+        .chain(project_formatter::take_notes())
 }
 
 fn reason(output: &Output) -> String {
