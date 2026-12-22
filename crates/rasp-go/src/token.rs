@@ -1,3 +1,5 @@
+use crate::swar;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Token {
     Illegal,
@@ -176,33 +178,16 @@ impl Token {
         &PADDED[self as usize]
     }
 
+    pub fn short_keyword(word: u64) -> Self {
+        let (keyword, token) = KEYWORDS[keyword_slot(word)];
+        if keyword == word { token } else { Self::Ident }
+    }
+
     pub fn lookup(name: &str) -> Self {
         match name {
-            "break" => Self::Break,
-            "case" => Self::Case,
-            "chan" => Self::Chan,
-            "const" => Self::Const,
-            "continue" => Self::Continue,
-            "default" => Self::Default,
-            "defer" => Self::Defer,
-            "else" => Self::Else,
             "fallthrough" => Self::Fallthrough,
-            "for" => Self::For,
-            "func" => Self::Func,
-            "go" => Self::Go,
-            "goto" => Self::Goto,
-            "if" => Self::If,
-            "import" => Self::Import,
             "interface" => Self::Interface,
-            "map" => Self::Map,
-            "package" => Self::Package,
-            "range" => Self::Range,
-            "return" => Self::Return,
-            "select" => Self::Select,
-            "struct" => Self::Struct,
-            "switch" => Self::Switch,
-            "type" => Self::Type,
-            "var" => Self::Var,
+            _ if name.len() <= swar::WORD => Self::short_keyword(swar::load(name.as_bytes(), 0)),
             _ => Self::Ident,
         }
     }
@@ -337,3 +322,50 @@ const PADDED: [[u8; LONGEST_TOKEN]; ALL.len()] = {
     }
     table
 };
+
+const KEYWORD_SLOTS: usize = 32;
+const KEYWORD_SPREAD: u64 = 0x59C6_D398_6B2B_AA93;
+
+const fn keyword_slot(word: u64) -> usize {
+    (word.wrapping_mul(KEYWORD_SPREAD) >> (u64::BITS - KEYWORD_SLOTS.trailing_zeros())) as usize
+}
+
+const KEYWORDS: [(u64, Token); KEYWORD_SLOTS] = {
+    let mut table = [(0, Token::Ident); KEYWORD_SLOTS];
+    let mut index = Token::Break as usize;
+    while index < ALL.len() {
+        let text = ALL[index].as_str().as_bytes();
+        if text.len() <= swar::WORD {
+            let mut word = 0;
+            let mut byte = 0;
+            while byte < text.len() {
+                word |= (text[byte] as u64) << (byte * 8);
+                byte += 1;
+            }
+            table[keyword_slot(word)] = (word, ALL[index]);
+        }
+        index += 1;
+    }
+    table
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_keyword_is_found() {
+        for (index, token) in ALL.iter().enumerate() {
+            assert_eq!(*token as usize, index);
+            let text = token.as_str();
+            assert!(token.padded_str().starts_with(text.as_bytes()));
+            if index >= Token::Break as usize {
+                assert_eq!(Token::lookup(text), *token);
+                assert_eq!(Token::lookup(&format!("{text}x")), Token::Ident);
+                assert_eq!(Token::lookup(&text[1..]), Token::Ident);
+            }
+        }
+        assert_eq!(Token::lookup(""), Token::Ident);
+        assert_eq!(Token::lookup("x"), Token::Ident);
+    }
+}

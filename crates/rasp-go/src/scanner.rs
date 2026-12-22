@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::mem;
 
 use crate::source::{Lines, Pos};
+use crate::swar;
 use crate::token::Token;
 use crate::unicode::{is_digit, is_letter};
 
@@ -270,20 +271,23 @@ impl<'s> Scanner<'s> {
     }
 
     fn skip_whitespace(&mut self) {
-        while let Some(byte) = self.bytes.get(self.offset) {
-            match byte {
-                b' ' | b'\t' | b'\r' => self.offset += 1,
-                b'\n' if !self.insert_semicolon => {
-                    self.offset += 1;
-                    self.start_line(self.offset);
-                }
-                _ => break,
+        loop {
+            let blanks = swar::blank_length(swar::load(self.bytes, self.offset));
+            self.offset += blanks;
+            if blanks == swar::WORD {
+                continue;
             }
+            if self.insert_semicolon || self.bytes.get(self.offset) != Some(&b'\n') {
+                return;
+            }
+            self.offset += 1;
+            self.start_line(self.offset);
         }
     }
 
     pub(crate) fn scan(&mut self) -> Scan<Token> {
-        if let Some(newline) = self.pending_newline.take() {
+        if let Some(newline) = self.pending_newline {
+            self.pending_newline = None;
             self.start = newline;
             self.automatic_semicolon = true;
             return Ok(Token::Semicolon);
@@ -379,30 +383,37 @@ impl<'s> Scanner<'s> {
     }
 
     fn identifier(&mut self, start: usize) -> Token {
-        let bytes = self.bytes;
-        let mut offset = self.offset;
-        loop {
-            while bytes
-                .get(offset)
-                .is_some_and(|byte| IDENT_BYTE[usize::from(*byte)])
-            {
-                offset += 1;
-            }
-            self.offset = offset;
-            if self.peek() < 0x80 {
-                break;
-            }
-            match self.char() {
-                Some(c) if is_letter(c) || is_digit(c) => offset += c.len_utf8(),
-                _ => break,
-            }
-        }
-        let token = Token::lookup(&self.src[start..self.offset]);
+        let word = swar::load(self.bytes, start);
+        let length = swar::identifier_length(word);
+        self.offset = start + length;
+        let token = if length < swar::WORD && self.peek() < 0x80 {
+            Token::short_keyword(swar::first_bytes(word, length))
+        } else {
+            self.long_identifier();
+            Token::lookup(&self.src[start..self.offset])
+        };
         self.insert_semicolon = matches!(
             token,
             Token::Ident | Token::Break | Token::Continue | Token::Fallthrough | Token::Return
         );
         token
+    }
+
+    fn long_identifier(&mut self) {
+        loop {
+            let length = swar::identifier_length(swar::load(self.bytes, self.offset));
+            self.offset += length;
+            if length == swar::WORD {
+                continue;
+            }
+            if self.peek() < 0x80 {
+                return;
+            }
+            match self.char() {
+                Some(c) if is_letter(c) || is_digit(c) => self.offset += c.len_utf8(),
+                _ => return,
+            }
+        }
     }
 
     fn operator(&mut self, first: u8) -> Option<Token> {

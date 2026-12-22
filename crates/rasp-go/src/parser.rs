@@ -206,6 +206,15 @@ impl<'s> Parser<'s> {
     }
 
     fn take_exprs(&mut self, start: usize) -> &'s mut [Expr<'s>] {
+        let count = self.exprs.len() - start;
+        if count == 0 {
+            return &mut [];
+        }
+        if count == 1
+            && let Some(x) = self.exprs.pop()
+        {
+            return self.arena.alloc_with(|| [x]);
+        }
         self.arena.alloc_slice_fill_iter(self.exprs.drain(start..))
     }
 
@@ -225,7 +234,7 @@ impl<'s> Parser<'s> {
         rbrack: Pos,
     ) -> Expr<'s> {
         if let [index] = args {
-            return Expr::Index(self.arena.alloc(IndexExpr {
+            return Expr::Index(self.arena.alloc_with(|| IndexExpr {
                 start: x.pos(),
                 x,
                 lbrack,
@@ -233,7 +242,7 @@ impl<'s> Parser<'s> {
                 rbrack,
             }));
         }
-        Expr::IndexList(self.arena.alloc(IndexListExpr {
+        Expr::IndexList(self.arena.alloc_with(|| IndexListExpr {
             start: x.pos(),
             x,
             lbrack,
@@ -438,8 +447,14 @@ impl<'s> Parser<'s> {
     }
 
     fn shared_name(&mut self) -> Parse<&'s Ident<'s>> {
-        let name = self.name()?;
-        Ok(self.arena.alloc(name))
+        if self.tok != Token::Ident {
+            return self.fail_expected(self.pos, "'IDENT'");
+        }
+        let pos = self.pos;
+        let name = self.scanner.source_text();
+        let ident = self.arena.alloc_with(|| Ident { pos, name });
+        self.next()?;
+        Ok(ident)
     }
 
     fn ident(&mut self) -> Parse<Expr<'s>> {
@@ -506,7 +521,7 @@ impl<'s> Parser<'s> {
         }
         self.next()?;
         let sel = self.name()?;
-        Ok(Expr::Selector(self.arena.alloc(SelectorExpr {
+        Ok(Expr::Selector(self.arena.alloc_with(|| SelectorExpr {
             start: ident.pos,
             x: Expr::Ident(ident),
             sel,
@@ -517,7 +532,7 @@ impl<'s> Parser<'s> {
         if len.is_none() {
             self.expr_level += 1;
             if self.tok == Token::Ellipsis {
-                len = Some(Expr::Ellipsis(self.arena.alloc(Ellipsis {
+                len = Some(Expr::Ellipsis(self.arena.alloc_with(|| Ellipsis {
                     pos: self.pos,
                     elt: None,
                 })));
@@ -532,7 +547,7 @@ impl<'s> Parser<'s> {
         }
         let _ = self.expect(Token::RBrack)?;
         let elt = self.typ()?;
-        Ok(Expr::Array(self.arena.alloc(ArrayType {
+        Ok(Expr::Array(self.arena.alloc_with(|| ArrayType {
             lbrack,
             len,
             elt,
@@ -631,7 +646,7 @@ impl<'s> Parser<'s> {
                     return self.fail(self.pos, "cannot parenthesize embedded type");
                 }
                 let x = self.qualified_ident(None)?;
-                Expr::Star(self.arena.alloc(StarExpr { star, x }))
+                Expr::Star(self.arena.alloc_with(|| StarExpr { star, x }))
             }
             Token::LParen => return self.fail(self.pos, "cannot parenthesize embedded type"),
             _ => return self.fail_expected(self.pos, "field name or embedded type"),
@@ -651,7 +666,7 @@ impl<'s> Parser<'s> {
     }
 
     fn basic_lit(&mut self) -> Parse<&'s mut BasicLit<'s>> {
-        let lit = self.arena.alloc(BasicLit {
+        let lit = self.arena.alloc_with(|| BasicLit {
             pos: self.pos,
             end: self.scanner.end(),
             kind: self.tok,
@@ -671,7 +686,7 @@ impl<'s> Parser<'s> {
         }
         let list = self.take_fields(start);
         let closing = self.expect(Token::RBrace)?;
-        Ok(Expr::Struct(self.arena.alloc(StructType {
+        Ok(Expr::Struct(self.arena.alloc_with(|| StructType {
             pos,
             fields: FieldList {
                 opening,
@@ -684,7 +699,9 @@ impl<'s> Parser<'s> {
     fn dots_type(&mut self) -> Parse<Expr<'s>> {
         let pos = self.expect(Token::Ellipsis)?;
         let elt = Some(self.typ()?);
-        Ok(Expr::Ellipsis(self.arena.alloc(Ellipsis { pos, elt })))
+        Ok(Expr::Ellipsis(
+            self.arena.alloc_with(|| Ellipsis { pos, elt }),
+        ))
     }
 
     fn param_decl(&mut self, name: Option<&'s Ident<'s>>, type_sets: bool) -> Parse<Param<'s>> {
@@ -1021,7 +1038,7 @@ impl<'s> Parser<'s> {
             let op_pos = self.pos;
             self.next()?;
             let x = self.typ()?;
-            return Ok(Expr::Unary(self.arena.alloc(UnaryExpr {
+            return Ok(Expr::Unary(self.arena.alloc_with(|| UnaryExpr {
                 op_pos,
                 op: Token::Tilde,
                 x,
@@ -1066,7 +1083,7 @@ impl<'s> Parser<'s> {
         }
         let list = self.take_fields(start);
         let closing = self.expect(Token::RBrace)?;
-        Ok(Expr::Interface(self.arena.alloc(InterfaceType {
+        Ok(Expr::Interface(self.arena.alloc_with(|| InterfaceType {
             pos,
             methods: FieldList {
                 opening,
@@ -1082,7 +1099,11 @@ impl<'s> Parser<'s> {
         let key = self.typ()?;
         let _ = self.expect(Token::RBrack)?;
         let value = self.typ()?;
-        Ok(Expr::Map(self.arena.alloc(MapType { pos, key, value })))
+        Ok(Expr::Map(self.arena.alloc_with(|| MapType {
+            pos,
+            key,
+            value,
+        })))
     }
 
     fn chan_type(&mut self) -> Parse<Expr<'s>> {
@@ -1102,7 +1123,7 @@ impl<'s> Parser<'s> {
             dir = ChanDir::Recv;
         }
         let value = self.typ()?;
-        Ok(Expr::Chan(self.arena.alloc(ChanType {
+        Ok(Expr::Chan(self.arena.alloc_with(|| ChanType {
             begin,
             arrow,
             dir,
@@ -1154,7 +1175,7 @@ impl<'s> Parser<'s> {
             Token::Mul => {
                 let star = self.expect(Token::Mul)?;
                 let x = self.typ()?;
-                Expr::Star(self.arena.alloc(StarExpr { star, x }))
+                Expr::Star(self.arena.alloc_with(|| StarExpr { star, x }))
             }
             Token::Func => {
                 let typ = self.func_type()?;
@@ -1168,7 +1189,7 @@ impl<'s> Parser<'s> {
                 self.next()?;
                 let x = self.typ()?;
                 let rparen = self.expect(Token::RParen)?;
-                Expr::Paren(self.arena.alloc(ParenExpr { lparen, x, rparen }))
+                Expr::Paren(self.arena.alloc_with(|| ParenExpr { lparen, x, rparen }))
             }
             _ => {
                 self.depth -= 1;
@@ -1210,7 +1231,9 @@ impl<'s> Parser<'s> {
         self.expr_level += 1;
         let body = self.block()?;
         self.expr_level -= 1;
-        Ok(Expr::FuncLit(self.arena.alloc(FuncLit { typ, body })))
+        Ok(Expr::FuncLit(
+            self.arena.alloc_with(|| FuncLit { typ, body }),
+        ))
     }
 
     fn operand(&mut self) -> Parse<Expr<'s>> {
@@ -1226,7 +1249,7 @@ impl<'s> Parser<'s> {
                 let x = self.rhs()?;
                 self.expr_level -= 1;
                 let rparen = self.expect(Token::RParen)?;
-                Ok(Expr::Paren(self.arena.alloc(ParenExpr {
+                Ok(Expr::Paren(self.arena.alloc_with(|| ParenExpr {
                     lparen,
                     x,
                     rparen,
@@ -1249,7 +1272,7 @@ impl<'s> Parser<'s> {
             Some(self.typ()?)
         };
         let rparen = self.expect(Token::RParen)?;
-        Ok(Expr::TypeAssert(self.arena.alloc(TypeAssertExpr {
+        Ok(Expr::TypeAssert(self.arena.alloc_with(|| TypeAssertExpr {
             start: x.pos(),
             x,
             lparen,
@@ -1306,7 +1329,7 @@ impl<'s> Parser<'s> {
         if count == 2 && max.is_none() {
             return self.fail(colons[1], "final index required in 3-index slice");
         }
-        Ok(Expr::Slice(self.arena.alloc(SliceExpr {
+        Ok(Expr::Slice(self.arena.alloc_with(|| SliceExpr {
             start: x.pos(),
             x,
             lbrack,
@@ -1336,7 +1359,7 @@ impl<'s> Parser<'s> {
         self.expr_level -= 1;
         let rparen = self.expect_closing(Token::RParen, "argument list")?;
         let args = self.take_exprs(start);
-        Ok(Expr::Call(self.arena.alloc(CallExpr {
+        Ok(Expr::Call(self.arena.alloc_with(|| CallExpr {
             start: fun.pos(),
             fun,
             lparen,
@@ -1361,7 +1384,7 @@ impl<'s> Parser<'s> {
         let colon = self.pos;
         self.next()?;
         let value = self.element_value()?;
-        Ok(Expr::KeyValue(self.arena.alloc(KeyValueExpr {
+        Ok(Expr::KeyValue(self.arena.alloc_with(|| KeyValueExpr {
             start: key.pos(),
             key,
             colon,
@@ -1386,7 +1409,7 @@ impl<'s> Parser<'s> {
         let rbrace = self.expect_closing(Token::RBrace, "composite literal")?;
         self.depth -= 1;
         let elts = self.take_exprs(start);
-        Ok(Expr::CompositeLit(self.arena.alloc(CompositeLit {
+        Ok(Expr::CompositeLit(self.arena.alloc_with(|| CompositeLit {
             start: typ.as_ref().map_or(lbrace, Expr::pos),
             typ,
             lbrace,
@@ -1410,7 +1433,7 @@ impl<'s> Parser<'s> {
                         Token::Ident => {
                             let sel = self.name()?;
                             let start = x.pos();
-                            Expr::Selector(self.arena.alloc(SelectorExpr { start, x, sel }))
+                            Expr::Selector(self.arena.alloc_with(|| SelectorExpr { start, x, sel }))
                         }
                         Token::LParen => self.type_assertion(x)?,
                         _ => return self.fail_expected(self.pos, "selector or type assertion"),
@@ -1453,7 +1476,7 @@ impl<'s> Parser<'s> {
             Token::Add | Token::Sub | Token::Not | Token::Xor | Token::And | Token::Tilde => {
                 self.next()?;
                 let x = self.unary_expr()?;
-                Expr::Unary(self.arena.alloc(UnaryExpr { op_pos: pos, op, x }))
+                Expr::Unary(self.arena.alloc_with(|| UnaryExpr { op_pos: pos, op, x }))
             }
             Token::Arrow => {
                 self.next()?;
@@ -1462,13 +1485,13 @@ impl<'s> Parser<'s> {
                         self.reassociate(chan, pos)?;
                         Expr::Chan(chan)
                     }
-                    x => Expr::Unary(self.arena.alloc(UnaryExpr { op_pos: pos, op, x })),
+                    x => Expr::Unary(self.arena.alloc_with(|| UnaryExpr { op_pos: pos, op, x })),
                 }
             }
             Token::Mul => {
                 self.next()?;
                 let x = self.unary_expr()?;
-                Expr::Star(self.arena.alloc(StarExpr { star: pos, x }))
+                Expr::Star(self.arena.alloc_with(|| StarExpr { star: pos, x }))
             }
             _ => self.primary_expr(None)?,
         };
@@ -1575,11 +1598,13 @@ impl<'s> Parser<'s> {
             }
             let lhs = self.take_exprs(start);
             let rhs = self.expr_list(true)?;
-            return Ok(Simple::Stmt(Stmt::Assign(self.arena.alloc(AssignStmt {
-                lhs,
-                tok_pos,
-                tok,
-                rhs,
+            return Ok(Simple::Stmt(Stmt::Assign(self.arena.alloc_with(|| {
+                AssignStmt {
+                    lhs,
+                    tok_pos,
+                    tok,
+                    rhs,
+                }
             }))));
         }
         let x = self.single_expr(start)?;
@@ -1590,7 +1615,7 @@ impl<'s> Parser<'s> {
                     return self.fail(tok_pos, "illegal label declaration");
                 }
                 let stmt = self.stmt()?;
-                Stmt::Labeled(self.arena.alloc(LabeledStmt {
+                Stmt::Labeled(self.arena.alloc_with(|| LabeledStmt {
                     label: x,
                     colon: tok_pos,
                     stmt,
@@ -1599,7 +1624,7 @@ impl<'s> Parser<'s> {
             Token::Arrow => {
                 self.next()?;
                 let value = self.rhs()?;
-                Stmt::Send(self.arena.alloc(SendStmt {
+                Stmt::Send(self.arena.alloc_with(|| SendStmt {
                     chan: x,
                     arrow: tok_pos,
                     value,
@@ -1607,7 +1632,7 @@ impl<'s> Parser<'s> {
             }
             Token::Inc | Token::Dec => {
                 self.next()?;
-                Stmt::IncDec(self.arena.alloc(IncDecStmt { x, tok_pos, tok }))
+                Stmt::IncDec(self.arena.alloc_with(|| IncDecStmt { x, tok_pos, tok }))
             }
             _ => Stmt::Expr(self.arena.alloc(x)),
         }))
@@ -1655,7 +1680,9 @@ impl<'s> Parser<'s> {
             results = self.expr_list(true)?;
         }
         let _ = self.expect_semi()?;
-        Ok(Stmt::Return(self.arena.alloc(ReturnStmt { pos, results })))
+        Ok(Stmt::Return(
+            self.arena.alloc_with(|| ReturnStmt { pos, results }),
+        ))
     }
 
     fn branch_stmt(&mut self, tok: Token) -> Parse<Stmt<'s>> {
@@ -1667,7 +1694,7 @@ impl<'s> Parser<'s> {
             label = Some(self.ident()?);
         }
         let _ = self.expect_semi()?;
-        Ok(Stmt::Branch(self.arena.alloc(BranchStmt {
+        Ok(Stmt::Branch(self.arena.alloc_with(|| BranchStmt {
             pos,
             tok,
             label,
@@ -1746,7 +1773,7 @@ impl<'s> Parser<'s> {
             let _ = self.expect_semi()?;
         }
         self.depth -= 1;
-        Ok(Stmt::If(self.arena.alloc(IfStmt {
+        Ok(Stmt::If(self.arena.alloc_with(|| IfStmt {
             pos,
             init,
             cond,
@@ -1766,7 +1793,7 @@ impl<'s> Parser<'s> {
         }
         let colon = self.expect(Token::Colon)?;
         let body = self.stmt_list()?;
-        Ok(Stmt::Case(self.arena.alloc(CaseClause {
+        Ok(Stmt::Case(self.arena.alloc_with(|| CaseClause {
             pos,
             list,
             colon,
@@ -1832,7 +1859,7 @@ impl<'s> Parser<'s> {
         };
         let body = self.clauses(Self::case_clause)?;
         Ok(match tag {
-            Some(assign) if guard => Stmt::TypeSwitch(self.arena.alloc(TypeSwitchStmt {
+            Some(assign) if guard => Stmt::TypeSwitch(self.arena.alloc_with(|| TypeSwitchStmt {
                 pos,
                 init,
                 assign,
@@ -1843,7 +1870,7 @@ impl<'s> Parser<'s> {
                     Some(stmt) => Some(self.condition(stmt, "switch expression")?),
                     None => None,
                 };
-                Stmt::Switch(self.arena.alloc(SwitchStmt {
+                Stmt::Switch(self.arena.alloc_with(|| SwitchStmt {
                     pos,
                     init,
                     tag,
@@ -1870,7 +1897,7 @@ impl<'s> Parser<'s> {
                 self.next()?;
                 let rhs = self.rhs()?;
                 let rhs = self.arena.alloc([rhs]);
-                comm = Some(Stmt::Assign(self.arena.alloc(AssignStmt {
+                comm = Some(Stmt::Assign(self.arena.alloc_with(|| AssignStmt {
                     lhs,
                     tok_pos,
                     tok,
@@ -1881,7 +1908,7 @@ impl<'s> Parser<'s> {
                 comm = Some(if tok == Token::Arrow {
                     self.next()?;
                     let value = self.rhs()?;
-                    Stmt::Send(self.arena.alloc(SendStmt {
+                    Stmt::Send(self.arena.alloc_with(|| SendStmt {
                         chan: x,
                         arrow: tok_pos,
                         value,
@@ -1895,7 +1922,7 @@ impl<'s> Parser<'s> {
         }
         let colon = self.expect(Token::Colon)?;
         let body = self.stmt_list()?;
-        Ok(Stmt::Comm(self.arena.alloc(CommClause {
+        Ok(Stmt::Comm(self.arena.alloc_with(|| CommClause {
             pos,
             comm,
             colon,
@@ -1906,7 +1933,9 @@ impl<'s> Parser<'s> {
     fn select_stmt(&mut self) -> Parse<Stmt<'s>> {
         let pos = self.expect(Token::Select)?;
         let body = self.clauses(Self::comm_clause)?;
-        Ok(Stmt::Select(self.arena.alloc(SelectStmt { pos, body })))
+        Ok(Stmt::Select(
+            self.arena.alloc_with(|| SelectStmt { pos, body }),
+        ))
     }
 
     fn for_stmt(&mut self) -> Parse<Stmt<'s>> {
@@ -1954,7 +1983,7 @@ impl<'s> Parser<'s> {
                 return self.fail_expected(extra.pos(), "at most 2 expressions");
             }
             let mut lhs = lhs.iter_mut().map(Expr::take);
-            return Ok(Stmt::Range(self.arena.alloc(RangeStmt {
+            return Ok(Stmt::Range(self.arena.alloc_with(|| RangeStmt {
                 pos,
                 key: lhs.next(),
                 value: lhs.next(),
@@ -1968,7 +1997,7 @@ impl<'s> Parser<'s> {
             Some(stmt) => Some(self.condition(stmt, "boolean or range expression")?),
             None => None,
         };
-        Ok(Stmt::For(self.arena.alloc(ForStmt {
+        Ok(Stmt::For(self.arena.alloc_with(|| ForStmt {
             pos,
             init,
             cond,
@@ -2049,7 +2078,7 @@ impl<'s> Parser<'s> {
         if self.tok == Token::Ident {
             name = Some(self.ident()?);
         } else if self.tok == Token::Period {
-            name = Some(Expr::Ident(self.arena.alloc(Ident {
+            name = Some(Expr::Ident(self.arena.alloc_with(|| Ident {
                 pos: self.pos,
                 name: ".",
             })));
@@ -2065,7 +2094,7 @@ impl<'s> Parser<'s> {
         }
         let path = self.basic_lit()?;
         let comment = self.expect_semi()?;
-        Ok(Spec::Import(self.arena.alloc(ImportSpec {
+        Ok(Spec::Import(self.arena.alloc_with(|| ImportSpec {
             doc,
             name,
             path: *path,
@@ -2090,7 +2119,7 @@ impl<'s> Parser<'s> {
             values = self.expr_list(true)?;
         }
         let comment = self.expect_semi()?;
-        Ok(Spec::Value(self.arena.alloc(ValueSpec {
+        Ok(Spec::Value(self.arena.alloc_with(|| ValueSpec {
             doc,
             names,
             typ,
@@ -2145,7 +2174,7 @@ impl<'s> Parser<'s> {
             }
         };
         let comment = self.expect_semi()?;
-        Ok(Spec::Type(self.arena.alloc(TypeSpec {
+        Ok(Spec::Type(self.arena.alloc_with(|| TypeSpec {
             doc,
             name,
             type_params,
