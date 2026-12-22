@@ -105,3 +105,8 @@ fn leading_objects_keep_their_own_parentheses() {
 fn blank_lines_between_comments_after_a_yaml_anchor_stay() {
     matches_prettier("yaml-anchor-comments.yaml");
 }
+
+#[test]
+fn comments_after_the_parentheses_of_a_called_function_lead_the_arguments() {
+    matches_prettier("comment-before-arguments.js");
+}
