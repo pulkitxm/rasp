@@ -1,4 +1,4 @@
-use super::{annotations, is_override};
+use super::{MARKERS, SHORT_MARKER, annotations, is_marked};
 use crate::ast::{Class, ClassKind, Data, Flags, Id, Method, Variable};
 use crate::lint::{File, Finding};
 use crate::token::TokenKind;
@@ -162,11 +162,14 @@ impl Names<'_, '_> {
         for id in &method.params {
             self.variable(*id, Role::Parameter);
         }
-        if method.constructor || is_override(self.file, method.modifiers) {
+        if method.constructor {
             return;
         }
-        self.abbreviation(method.name);
-        if owner == ClassKind::Annotation {
+        let in_annotation = owner == ClassKind::Annotation;
+        if in_annotation || !is_marked(self.file, method.modifiers, &[SHORT_MARKER]) {
+            self.abbreviation(method.name);
+        }
+        if in_annotation || is_marked(self.file, method.modifiers, &MARKERS) {
             return;
         }
         let valid = if self.is_test(method.modifiers) {

@@ -108,6 +108,8 @@ class Methods {
   @Override public void Over_ride(int AAA) {}
   @java.lang.Override public void Over_ride(int AAA) {}
   @x.Override public void Over_ride() {}
+  @java.lang.Override public void overRIDE() {}
+  @Override() public void overRIDE() {}
   @Test void foo_barBaz() {}
   @Test void foo_BarBaz() {}
   @Test void foo_b() {}
@@ -120,11 +122,11 @@ class Methods {
 }
 "#;
     let expected = "\
-AbbreviationAsWordInName 5:21 8:8 12:39 13:49 20:14
-AnnotationLocationMethodsAndCtors 22:3 23:3
-GoogleMethodName 4:21 6:8 7:8 8:8 10:8 14:27 16:14 17:14 19:14 23:22
+AbbreviationAsWordInName 5:21 8:8 12:39 13:49 15:35 22:14
+AnnotationLocationMethodsAndCtors 24:3 25:3
+GoogleMethodName 4:21 6:8 7:8 8:8 10:8 14:27 18:14 19:14 21:14 25:22
 MethodTypeParameterName 4:4 4:11
-OverloadMethodsDeclarationOrder 20:3
+OverloadMethodsDeclarationOrder 22:3
 ParameterName 4:33 4:46 4:54 4:66 5:21 12:39 13:49
 ";
     assert_eq!(findings("methods/a/Methods.java", source), expected);

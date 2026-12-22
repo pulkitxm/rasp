@@ -27,7 +27,8 @@ pub(super) const RULES: &[Rule] = &[
     modifiers::annotation_location,
 ];
 
-const MARKERS: [&str; 2] = ["Override", "java.lang.Override"];
+const SHORT_MARKER: &str = "Override";
+const MARKERS: [&str; 2] = [SHORT_MARKER, "java.lang.Override"];
 
 fn annotations<'f>(file: &'f File<'_>, modifiers: Id) -> &'f [Id] {
     match file.data(modifiers) {
@@ -40,7 +41,7 @@ fn annotations<'f>(file: &'f File<'_>, modifiers: Id) -> &'f [Id] {
     }
 }
 
-fn is_override(file: &File<'_>, modifiers: Id) -> bool {
+fn is_marked(file: &File<'_>, modifiers: Id, markers: &[&str]) -> bool {
     annotations(file, modifiers).iter().any(|id| {
         let Data::Annotation { ty, .. } = file.data(*id) else {
             return false;
@@ -48,7 +49,7 @@ fn is_override(file: &File<'_>, modifiers: Id) -> bool {
         let node = &file.ast[*ty];
         let tokens = file.tokens(node.start, node.end).iter();
         let name: String = tokens.map(|token| file.token_text(*token)).collect();
-        MARKERS.contains(&name.as_str())
+        markers.contains(&name.as_str())
     })
 }
 
