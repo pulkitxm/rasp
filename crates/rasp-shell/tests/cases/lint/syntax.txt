@@ -10173,3 +10173,286 @@ echo "$zz"
 1083 3:8-3:8 warning
 1047 5:1-5:1 error
 1056 5:1-5:1 error
+=== class 1494|case.sh|all
+#!/bin/bash
+[ $a = *[[:space:]] ]
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2081 2:8-2:20 error
+=== class 1495|case.sh|all
+#!/bin/bash
+[[ $a == *[[:space:]] ]] && b
+---
+2154 2:4-2:6 warning
+=== class 1496|case.sh|all
+#!/bin/bash
+[[ $a == *[[:alpha:]_] ]]
+---
+2154 2:4-2:6 warning
+=== class 1497|case.sh|all
+#!/bin/bash
+[[ $a == *[[:alpha:]-] ]]
+---
+2154 2:4-2:6 warning
+=== class 1498|case.sh|all
+#!/bin/bash
+[[ $a == *[a[:alpha:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1499|case.sh|all
+#!/bin/bash
+[[ $a == *[[:x:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1500|case.sh|all
+#!/bin/bash
+[[ $a == *[[:SPACE:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1501|case.sh|all
+#!/bin/bash
+[[ $a == *[[:space]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1502|case.sh|all
+#!/bin/bash
+[[ $a == *[[x]] ]]
+---
+1073 2:1-2:1 error
+1020 2:16-2:16 error
+1072 2:16-2:16 error
+=== class 1503|case.sh|all
+#!/bin/bash
+[[ $a == *[x[]] ]]
+---
+1073 2:1-2:1 error
+1020 2:16-2:16 error
+1072 2:16-2:16 error
+=== class 1504|case.sh|all
+#!/bin/bash
+[ $a = *[[:space:]]]
+---
+1073 2:1-2:1 error
+1020 2:21-2:21 error
+1072 2:21-2:21 error
+=== class 1505|case.sh|all
+#!/bin/bash
+[[ $a == *[[:space:]]]]
+---
+1073 2:1-2:1 error
+1020 2:24-2:24 error
+1072 2:24-2:24 error
+=== class 1506|case.sh|all
+#!/bin/bash
+[[ $a == *[a[:space:]]]]
+---
+1073 2:1-2:1 error
+1020 2:25-2:25 error
+1072 2:25-2:25 error
+=== class 1507|case.sh|all
+#!/bin/bash
+[[ $a == *[[:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1508|case.sh|all
+#!/bin/bash
+[[ $a == *[[:;:]] ]]
+---
+1073 2:1-2:1 error
+1072 2:14-2:14 error
+=== class 1509|case.sh|all
+#!/bin/bash
+[[ $a == *[a[:b:]c[:d:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1510|case.sh|all
+#!/bin/bash
+[[ $a == *[a[:b:]c[:d:]]] ]]
+---
+1073 2:1-2:1 error
+1020 2:26-2:26 error
+1072 2:26-2:26 error
+=== class 1511|case.sh|all
+#!/bin/bash
+[[ $a == [a[:b:]]x[c[:d:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1512|case.sh|all
+#!/bin/bash
+[[ $a == [[:a:][:b:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1513|case.sh|all
+#!/bin/bash
+[[ $a == [[:a:]][[:b:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1514|case.sh|all
+#!/bin/bash
+[[ $a == [![:a:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1515|case.sh|all
+#!/bin/bash
+[[ $a == [^[:a:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1516|case.sh|all
+#!/bin/bash
+[[ $a == [][:a:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1517|case.sh|all
+#!/bin/bash
+[[ $a == \[[:a:]] ]]
+---
+2154 2:4-2:6 warning
+2101 2:12-2:17 warning
+=== class 1518|case.sh|all
+#!/bin/bash
+[[ $a == \[a[:a:]] ]]
+---
+2154 2:4-2:6 warning
+2101 2:13-2:18 warning
+=== class 1519|case.sh|all
+#!/bin/bash
+[[ $a == "["[:a:]] ]]
+---
+2154 2:4-2:6 warning
+2101 2:13-2:18 warning
+=== class 1520|case.sh|all
+#!/bin/bash
+[[ $a == [:a:]] ]]
+---
+1073 2:1-2:1 error
+1020 2:16-2:16 error
+1072 2:16-2:16 error
+=== class 1521|case.sh|all
+#!/bin/bash
+[[ $a == ["x"[:a:]] ]]
+---
+2154 2:4-2:6 warning
+2101 2:14-2:19 warning
+=== class 1522|case.sh|all
+#!/bin/bash
+[[ $a == [$x[:a:]] ]]
+---
+2154 2:4-2:6 warning
+1087 2:11-2:11 error
+2154 2:11-2:13 warning
+2101 2:13-2:18 warning
+=== class 1523|case.sh|all
+#!/bin/bash
+[[ $a == [\ [:a:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1524|case.sh|all
+#!/bin/bash
+[[ $a == *([[:a:]]) ]]
+---
+2154 2:4-2:6 warning
+=== class 1525|case.sh|all
+#!/bin/bash
+[[ $a == *[[:space:]] || b ]]
+---
+2154 2:4-2:6 warning
+2078 2:26-2:27 error
+=== class 1526|case.sh|all
+#!/bin/bash
+[[ ( $a == *[[:space:]] ) ]]
+---
+2154 2:6-2:8 warning
+=== class 1527|case.sh|all
+#!/bin/bash
+[[ $a == "$b"[[:space:]] ]]
+---
+2154 2:4-2:6 warning
+2154 2:11-2:13 warning
+=== class 1528|case.sh|all
+#!/bin/bash
+[[ *[[:space:]] == $a ]]
+---
+2203 2:4-2:16 error
+2053 2:20-2:22 warning
+2154 2:20-2:22 warning
+=== class 1529|case.sh|all
+#!/bin/bash
+[[ -f *[[:space:]] ]]
+---
+2144 2:7-2:19 error
+=== class 1530|case.sh|all
+#!/bin/bash
+[[ $a == \ [[:space:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1531|case.sh|all
+#!/bin/bash
+[[ $a == *[[=a=]] ]]
+---
+1073 2:1-2:1 error
+1020 2:18-2:18 error
+1072 2:18-2:18 error
+=== class 1532|case.sh|all
+#!/bin/bash
+[[ $a == *[[.a.]] ]]
+---
+1073 2:1-2:1 error
+1020 2:18-2:18 error
+1072 2:18-2:18 error
+=== class 1533|case.sh|all
+#!/bin/bash
+[[ $a == [x[:a] ]]
+---
+2154 2:4-2:6 warning
+=== class 1534|case.sh|all
+#!/bin/bash
+[[ $a == [x[:a ]]
+---
+2154 2:4-2:6 warning
+=== class 1535|case.sh|all
+#!/bin/bash
+[[ $a == [[:a:] ]]
+---
+2154 2:4-2:6 warning
+2101 2:11-2:16 warning
+=== class 1536|case.sh|all
+#!/bin/bash
+[[ $a == [[:a:] ] ]]
+---
+2154 2:4-2:6 warning
+2101 2:11-2:16 warning
+1033 2:17-2:17 error
+1070 2:19-2:19 error
+1140 2:19-2:19 error
+=== class 1537|case.sh|all
+#!/bin/bash
+[[ $a == []] ]]
+---
+2154 2:4-2:6 warning
+=== class 1538|case.sh|all
+#!/bin/bash
+[[ $a == []a[:b:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1539|case.sh|all
+#!/bin/bash
+[[ $a == [!]a[:b:]] ]]
+---
+2154 2:4-2:6 warning
+=== class 1540|case.sh|all
+#!/bin/bash
+[[ $a == [[:a:]b]c] ]]
+---
+1073 2:1-2:1 error
+1020 2:20-2:20 error
+1072 2:20-2:20 error
+=== class 1541|case.sh|all
+#!/bin/bash
+[ $a = [[:a:]] -o b ]
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2081 2:8-2:15 error
+2166 2:16-2:18 warning
+2078 2:19-2:20 error

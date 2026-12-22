@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::super::depth::in_brackets;
 use super::super::tree::{Id, Tree};
-use super::super::words::{assign_name, unescape};
+use super::super::words::{assign_name, param_name, unescape};
 use super::commands::Cmd;
 use super::pipes::pipeline;
 use super::{Lint, Severity};
@@ -171,6 +171,16 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
                 }
             }
         }
+        if let Node::Part(WordPart::Param(param)) = tree.node(id)
+            && param.simple()
+            && let Some(name) = param_name(param).filter(|name| !matches!(*name, "?" | "*"))
+            && let Some(targets) = targets.get_mut(name)
+            && clashes(tree, id, targets)
+        {
+            let (start, stop) = tree.span(id);
+            let start = start + if param.short { 1 } else { 2 };
+            found.push((start, stop.min(start + name.len())));
+        }
         let text = match tree.node(id) {
             Node::Word(word) => key(tree, word),
             Node::Assign(assign) if assign.naked && assign.index.is_none() => {
@@ -245,7 +255,8 @@ fn clashes(tree: &Tree<'_>, id: Id, targets: &mut [Target]) -> bool {
 }
 
 fn opposed(tree: &Tree<'_>, id: Id, op: Token) -> bool {
-    let placed = tree.parent(id).is_some_and(|parent| match tree.node(parent) {
+    let name = matches!(tree.node(id), Node::Part(WordPart::Param(_)));
+    let placed = name || tree.parent(id).is_some_and(|parent| match tree.node(parent) {
         Node::Redirect(other) if other.op == Token::RdrIn => writes(op),
         Node::Redirect(other) if writes(other.op) => op == Token::RdrIn,
         Node::Command(_) | Node::Redirect(_) | Node::List("in") | Node::Test(_) | Node::CaseItem(_) => true,

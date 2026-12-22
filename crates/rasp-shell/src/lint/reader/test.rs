@@ -747,8 +747,18 @@ impl Reader {
         let negated = usize::from(matches!(self.look(1), Some('!' | '^')));
         let plain = |c: &char| !ends_word(*c) && !matches!(c, ']' | '"' | '\'' | '$' | '`' | '\\');
         let until = |from: usize| {
-            let rest = self.rest().iter().skip(from + 1);
-            let length = from + rest.take_while(|c| plain(c)).count();
+            let mut length = from;
+            let mut named = false;
+            while let Some(c) = self.look(length + 1) {
+                if c == ']' && named {
+                    named = false;
+                } else if !plain(&c) {
+                    break;
+                } else {
+                    named |= c == '[' && self.look(length + 2) == Some(':');
+                }
+                length += 1;
+            }
             (self.look(length + 1) == Some(']')).then_some(length)
         };
         let bracket = until(negated).filter(|length| *length == negated);

@@ -1,7 +1,7 @@
 use super::super::super::context::{Context, context, split_element};
 use super::super::super::flow::{NUMERIC, plain};
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::{literal, param_name};
+use super::super::super::words::{indirect, literal, param_name};
 use super::flat::named_argument;
 use super::{Lint, Severity, continues, mark};
 use crate::ast::{Command, ParamExp, ParamPrefix, Word, WordPart};
@@ -216,6 +216,7 @@ fn element(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp, held: &mut Held) {
     if param.prefix != ParamPrefix::Length
         && !numeric
         && !alternative(param)
+        && !indirect(lint.tree, id, param)
         && splits(lint.tree, id, held)
     {
         mark(

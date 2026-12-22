@@ -420,7 +420,11 @@ fn elements(lint: &mut Lint<'_, '_>, id: Id, array: &ArrayExpr) {
             "Spaces separate the elements of an array, not commas.",
         );
     }
-    for elem in &array.elems {
+    let tree = lint.tree;
+    let part = tree
+        .parent(id)
+        .is_some_and(|id| matches!(tree.node(id), Node::Assign(assign) if assign.index.is_some()));
+    for elem in array.elems.iter().filter(|_| !part) {
         let at = elem
             .index
             .as_ref()

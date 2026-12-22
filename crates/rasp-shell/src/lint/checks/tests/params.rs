@@ -3,7 +3,7 @@ use super::{Lint, Severity};
 use crate::ast::{Assign, BinaryTest, Command, Lit, ParamExp, SubstForm, TestExpr, WordPart};
 use crate::lint::shell::Shell;
 use crate::lint::tree::Id;
-use crate::lint::words::is_name;
+use crate::lint::words::{expands, is_name};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -125,12 +125,14 @@ fn head(lint: &mut Lint<'_, '_>, whole: Span, param: &ParamExp, content: &str) {
     match first {
         WordPart::Param(inner) => {
             let text = lint.tree.text((span.0 + 2, span.1 - 1));
-            let plain = inner.short
-                || text.chars().count() == 1
-                || text
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
-            let code = if plain { 2298 } else { 2299 };
+            let named = |c: char| c.is_alphanumeric() || c == '_';
+            let quoted = text.starts_with(['"', '`']) && expands(nested(inner));
+            let changes = !inner.short
+                && text.chars().count() > 1
+                && text.starts_with(|c| named(c) || "#!@*?-$".contains(c))
+                && !text.chars().all(named)
+                || quoted;
+            let code = if changes { 2299 } else { 2298 };
             error(
                 lint,
                 code,

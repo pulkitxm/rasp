@@ -159,6 +159,21 @@ pub(super) fn param_name(param: &ParamExp) -> Option<&str> {
     (!base.is_empty()).then_some(base)
 }
 
+pub(super) fn indirect(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
+    let text = tree.text(tree.span(id));
+    let quoted = matches!(&param.nested, Some(WordPart::Double(outer))
+        if matches!(outer.parts.first(), Some(WordPart::Double(first)) if expands(&first.parts)));
+    text.starts_with("${$") && text != "${$}" || text.starts_with("${`") || quoted
+}
+
+pub(super) fn expands(parts: &[WordPart]) -> bool {
+    parts.iter().any(|part| match part {
+        WordPart::Double(double) => expands(&double.parts),
+        WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_) => true,
+        _ => false,
+    })
+}
+
 pub(super) fn is_field(param: &ParamExp) -> bool {
     let name = param.param.as_ref();
     name.is_some_and(|name| name.value.contains(MASK))

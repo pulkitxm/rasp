@@ -1,7 +1,7 @@
 use super::super::context::{Context, context, split_element};
 use super::super::flow::CLEAN;
 use super::super::tree::{Id, Tree};
-use super::super::words::{is_field, is_name, literal, param_name, plain_command};
+use super::super::words::{indirect, is_field, is_name, literal, param_name, plain_command};
 use super::wording::Enabled;
 use super::{Lint, Severity};
 use crate::ast::{Command, ParamExp, ParamPrefix, WordPart};
@@ -17,10 +17,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             let context = context(tree, lint.shell, id);
             let split = matches!(context, Context::Argument | Context::Redirect)
                 || context == Context::Element && split_element(tree, lint.shell, id);
-            let text = tree.text(tree.span(id));
-            let indirect = text.starts_with("${$") && text != "${$}";
             if split
-                && !indirect
+                && !indirect(tree, id, param)
                 && splits(tree, param)
                 && !assigned_name(tree, id, param)
                 && (lint.flow.value(id) != CLEAN || safe && named(param))

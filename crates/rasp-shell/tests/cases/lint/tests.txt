@@ -7914,3 +7914,896 @@ test $x =~ '(AAT){2}'
 \export x=$y
 ---
 2154 2:11-2:13 warning
+=== mixed 311|case.sh|all
+#!/bin/bash
+b ${tree} >tree
+---
+2154 2:3-2:10 warning
+2086 2:3-2:10 info
+2094 2:5-2:9 info
+2094 2:12-2:16 info
+=== mixed 312|case.sh|all
+#!/bin/bash
+b ${tree:-x} >tree
+---
+2086 2:3-2:13 info
+=== mixed 313|case.sh|all
+#!/bin/bash
+b ${#tree} >tree
+---
+2154 2:3-2:11 warning
+=== mixed 314|case.sh|all
+#!/bin/bash
+b ${tree[1]} >tree
+---
+2154 2:3-2:13 warning
+2086 2:3-2:13 info
+=== mixed 315|case.sh|all
+#!/bin/bash
+b ${a[$tree]} >tree
+---
+2154 2:3-2:14 warning
+2086 2:3-2:14 info
+2094 2:8-2:12 info
+2094 2:16-2:20 info
+=== mixed 316|case.sh|all
+#!/bin/bash
+b ${a:-$tree} >tree
+---
+2086 2:3-2:14 info
+2094 2:9-2:13 info
+2094 2:16-2:20 info
+=== mixed 317|case.sh|all
+#!/bin/bash
+b ${a%$tree} >tree
+---
+2154 2:3-2:13 warning
+2086 2:3-2:13 info
+2295 2:7-2:12 info
+2094 2:8-2:12 info
+2094 2:15-2:19 info
+=== mixed 318|case.sh|all
+#!/bin/bash
+b $(( $tree )) >tree
+---
+2154 2:7-2:12 warning
+2004 2:7-2:12 style
+2094 2:8-2:12 info
+2094 2:17-2:21 info
+=== mixed 319|case.sh|all
+#!/bin/bash
+b $((a[$tree])) >tree
+---
+2154 2:6-2:14 warning
+2154 2:8-2:13 warning
+2004 2:8-2:13 style
+2094 2:9-2:13 info
+2094 2:18-2:22 info
+=== mixed 320|case.sh|all
+#!/bin/bash
+b $(c $tree) >tree
+---
+2046 2:3-2:13 warning
+2154 2:7-2:12 warning
+2086 2:7-2:12 info
+2094 2:8-2:12 info
+2094 2:15-2:19 info
+=== mixed 321|case.sh|all
+#!/bin/bash
+b "$(c "x $tree")" >tree
+---
+2154 2:11-2:16 warning
+2094 2:12-2:16 info
+2094 2:21-2:25 info
+=== mixed 322|case.sh|all
+#!/bin/bash
+b `c $tree` >tree
+---
+2046 2:3-2:12 warning
+2006 2:3-2:12 style
+2154 2:6-2:11 warning
+2086 2:6-2:11 info
+2094 2:7-2:11 info
+2094 2:14-2:18 info
+=== mixed 323|case.sh|all
+#!/bin/bash
+b <(c $tree) >tree
+---
+2154 2:7-2:12 warning
+2086 2:7-2:12 info
+2094 2:8-2:12 info
+2094 2:15-2:19 info
+=== mixed 324|case.sh|all
+#!/bin/bash
+b $1 >1
+---
+2086 2:3-2:5 info
+2094 2:4-2:5 info
+2210 2:6-2:8 warning
+2094 2:7-2:8 info
+=== mixed 325|case.sh|all
+#!/bin/bash
+b $@ >@
+---
+2068 2:3-2:5 error
+2094 2:4-2:5 info
+2094 2:7-2:8 info
+=== mixed 326|case.sh|all
+#!/bin/bash
+b $? >?
+---
+=== mixed 327|case.sh|all
+#!/bin/bash
+b x$y"tree" >tree
+---
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+=== mixed 328|case.sh|all
+#!/bin/bash
+b x${y}z >y
+---
+2154 2:4-2:8 warning
+2086 2:4-2:8 info
+2094 2:6-2:7 info
+2094 2:11-2:12 info
+=== mixed 329|case.sh|all
+#!/bin/bash
+x=$tree b >tree
+---
+2154 2:3-2:8 warning
+2094 2:4-2:8 info
+2094 2:12-2:16 info
+=== mixed 330|case.sh|all
+#!/bin/bash
+x=$tree >tree
+---
+2034 2:1-2:2 warning
+2154 2:3-2:8 warning
+=== mixed 331|case.sh|all
+#!/bin/bash
+x=$tree y=$(c) >tree
+---
+2034 2:1-2:2 warning
+2154 2:3-2:8 warning
+2034 2:9-2:10 warning
+=== mixed 332|case.sh|all
+#!/bin/bash
+x=($tree) >tree
+---
+2034 2:1-2:2 warning
+2154 2:4-2:9 warning
+2206 2:4-2:9 warning
+=== mixed 333|case.sh|all
+#!/bin/bash
+declare x=$tree >tree
+---
+2034 2:9-2:10 warning
+2154 2:11-2:16 warning
+2094 2:12-2:16 info
+2094 2:18-2:22 info
+=== mixed 334|case.sh|all
+#!/bin/bash
+export x=$tree >tree
+---
+2154 2:10-2:15 warning
+2094 2:11-2:15 info
+2094 2:17-2:21 info
+=== mixed 335|case.sh|all
+#!/bin/bash
+b | c $tree >tree
+---
+2154 2:7-2:12 warning
+2086 2:7-2:12 info
+2094 2:8-2:12 info
+2094 2:14-2:18 info
+=== mixed 336|case.sh|all
+#!/bin/bash
+b $tree | c >tree
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2094 2:14-2:18 info
+=== mixed 337|case.sh|all
+#!/bin/bash
+b <tree | c >$tree
+---
+2094 2:4-2:8 info
+2154 2:14-2:19 warning
+2086 2:14-2:19 info
+2094 2:15-2:19 info
+=== mixed 338|case.sh|all
+#!/bin/bash
+b <$tree | c >tree
+---
+2154 2:4-2:9 warning
+2086 2:4-2:9 info
+2094 2:5-2:9 info
+2094 2:15-2:19 info
+=== mixed 339|case.sh|all
+#!/bin/bash
+b <$tree >tree
+---
+2154 2:4-2:9 warning
+2086 2:4-2:9 info
+2094 2:5-2:9 info
+2094 2:11-2:15 info
+=== mixed 340|case.sh|all
+#!/bin/bash
+b >$tree >tree
+---
+2261 2:3-2:4 error
+2154 2:4-2:9 warning
+2086 2:4-2:9 info
+2094 2:5-2:9 info
+2261 2:10-2:11 error
+2094 2:11-2:15 info
+=== mixed 341|case.sh|all
+#!/bin/bash
+b <x$tree >tree
+---
+2154 2:5-2:10 warning
+2086 2:5-2:10 info
+2094 2:6-2:10 info
+2094 2:12-2:16 info
+=== mixed 342|case.sh|all
+#!/bin/bash
+$tree b >tree
+---
+2154 2:1-2:6 warning
+2094 2:2-2:6 info
+2094 2:10-2:14 info
+=== mixed 343|case.sh|all
+#!/bin/bash
+b --out="$tree" >tree
+---
+2154 2:10-2:15 warning
+2094 2:11-2:15 info
+2094 2:18-2:22 info
+=== mixed 344|case.sh|all
+#!/bin/bash
+b $tree >>tree
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2094 2:11-2:15 info
+=== mixed 345|case.sh|all
+#!/bin/bash
+b $tree 2>tree
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2094 2:11-2:15 info
+=== mixed 346|case.sh|all
+#!/bin/bash
+b $tree 2>&1 >tree
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2069 2:9-2:13 warning
+2094 2:15-2:19 info
+=== mixed 347|case.sh|all
+#!/bin/bash
+b $tree $tree >tree
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2086 2:9-2:14 info
+2094 2:10-2:14 info
+2094 2:16-2:20 info
+=== mixed 348|case.sh|all
+#!/bin/bash
+b $tree >tree >tree
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2261 2:9-2:10 error
+2094 2:10-2:14 info
+2261 2:15-2:16 error
+2094 2:16-2:20 info
+=== mixed 349|case.sh|all
+#!/bin/bash
+echo $tree >tree
+---
+2154 2:6-2:11 warning
+2086 2:6-2:11 info
+=== mixed 350|case.sh|all
+#!/bin/bash
+{ b $tree; } >tree
+---
+2154 2:5-2:10 warning
+2086 2:5-2:10 info
+2094 2:6-2:10 info
+2094 2:15-2:19 info
+=== mixed 351|case.sh|all
+#!/bin/bash
+{ echo $tree; } >tree
+---
+2154 2:8-2:13 warning
+2086 2:8-2:13 info
+=== mixed 352|case.sh|all
+#!/bin/bash
+for i in $tree; do b; done >tree
+---
+2034 2:1-2:4 warning
+2154 2:10-2:15 warning
+2094 2:11-2:15 info
+2094 2:29-2:33 info
+=== mixed 353|case.sh|all
+#!/bin/bash
+case $tree in a) ;; esac >tree
+---
+2154 2:6-2:11 warning
+2094 2:7-2:11 info
+2094 2:27-2:31 info
+=== mixed 354|case.sh|all
+#!/bin/bash
+case a in $tree) ;; esac >tree
+---
+2194 2:6-2:7 warning
+2154 2:11-2:16 warning
+2254 2:11-2:16 warning
+2094 2:12-2:16 info
+2094 2:27-2:31 info
+=== mixed 355|case.sh|all
+#!/bin/bash
+if $tree; then a; fi >tree
+---
+2154 2:4-2:9 warning
+2094 2:5-2:9 info
+2094 2:23-2:27 info
+=== mixed 356|case.sh|all
+#!/bin/bash
+[ $tree ] >tree
+---
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2094 2:12-2:16 info
+=== mixed 357|case.sh|all
+#!/bin/bash
+[[ $tree ]] >tree
+---
+2094 2:5-2:9 info
+2094 2:14-2:18 info
+=== mixed 358|case.sh|all
+#!/bin/bash
+[[ $x = $tree ]] >tree
+---
+2154 2:4-2:6 warning
+2053 2:9-2:14 warning
+2154 2:9-2:14 warning
+2094 2:10-2:14 info
+2094 2:19-2:23 info
+=== mixed 359|case.sh|all
+#!/bin/bash
+b $tree <tree
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2094 2:10-2:14 info
+=== mixed 360|case.sh|all
+#!/bin/bash
+cat $tree <tree >y
+---
+2154 2:5-2:10 warning
+2086 2:5-2:10 info
+2094 2:6-2:10 info
+2094 2:12-2:16 info
+=== mixed 361|case.sh|all
+#!/bin/bash
+b <<< $tree >tree
+---
+2154 2:7-2:12 warning
+2086 2:7-2:12 info
+2094 2:8-2:12 info
+2094 2:14-2:18 info
+=== mixed 362|case.sh|all
+#!/bin/bash
+b <<E >tree
+$tree
+E
+---
+2094 2:8-2:12 info
+2154 3:1-3:6 warning
+2094 3:2-3:6 info
+=== mixed 363|case.sh|all
+#!/bin/bash
+f() { b $tree; } >tree
+---
+2154 2:9-2:14 warning
+2086 2:9-2:14 info
+2094 2:10-2:14 info
+2094 2:19-2:23 info
+=== mixed 364|case.sh|all
+#!/bin/bash
+b $tree && c >tree
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+=== mixed 365|case.sh|all
+#!/bin/bash
+b $tree >tree || c
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2094 2:10-2:14 info
+=== mixed 366|case.sh|all
+#!/bin/bash
+b $tree >tree &
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2094 2:10-2:14 info
+=== mixed 367|case.sh|all
+#!/bin/bash
+b $tree.c >tree
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2094 2:4-2:8 info
+2094 2:12-2:16 info
+=== mixed 368|case.sh|all
+#!/bin/bash
+b $tree >tree.c
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+=== mixed 369|case.sh|all
+#!/bin/bash
+b $tree >$treec
+---
+2154 2:3-2:8 warning
+2086 2:3-2:8 info
+2154 2:10-2:16 warning
+2086 2:10-2:16 info
+=== mixed 370|case.sh|all
+#!/bin/bash
+b $a >"a"
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+=== mixed 371|case.sh|all
+#!/bin/bash
+b $a >'a'
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+=== mixed 372|case.sh|all
+#!/bin/bash
+b ${a}/x >a
+---
+2154 2:3-2:7 warning
+2086 2:3-2:7 info
+2094 2:5-2:6 info
+2094 2:11-2:12 info
+=== mixed 373|case.sh|all
+#!/bin/bash
+b -o $a/$b >b
+---
+2094 2:1-2:2 info
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+2094 2:10-2:11 info
+2094 2:13-2:14 info
+=== mixed 374|case.sh|all
+#!/bin/bash
+grep x $file > file
+---
+2154 2:8-2:13 warning
+2086 2:8-2:13 info
+2094 2:9-2:13 info
+2094 2:16-2:20 info
+=== mixed 375|case.sh|all
+#!/bin/bash
+sort $out | uniq > out
+---
+2154 2:6-2:10 warning
+2086 2:6-2:10 info
+2094 2:7-2:10 info
+2094 2:20-2:23 info
+=== mixed 376|case.sh|all
+#!/bin/bash
+b $* >*
+---
+2048 2:3-2:5 warning
+2086 2:3-2:5 info
+=== mixed 377|case.sh|all
+#!/bin/bash
+b $# >\#
+---
+2094 2:4-2:5 info
+2094 2:7-2:9 info
+=== mixed 378|case.sh|all
+#!/bin/bash
+b <<E >tree
+x ${tree}y $(c $tree)
+E
+---
+2094 2:8-2:12 info
+2154 3:3-3:10 warning
+2094 3:5-3:9 info
+2086 3:16-3:21 info
+2094 3:17-3:21 info
+=== mixed 379|case.sh|all
+#!/bin/bash
+cat <<E >tree
+$tree
+E
+---
+2094 2:10-2:14 info
+2154 3:1-3:6 warning
+2094 3:2-3:6 info
+=== mixed 380|case.sh|all
+#!/bin/bash
+echo <<E >tree
+$tree
+E
+---
+2217 2:1-2:15 warning
+2154 3:1-3:6 warning
+=== mixed 381|case.sh|all
+#!/bin/bash
+(( x = $tree )) >tree
+---
+2034 2:6-2:7 warning
+2154 2:8-2:13 warning
+2004 2:8-2:13 style
+2094 2:9-2:13 info
+2094 2:18-2:22 info
+=== mixed 382|case.sh|all
+#!/bin/bash
+for ((i=$tree;;)); do b; done >tree
+---
+2034 2:8-2:9 warning
+2154 2:9-2:14 warning
+2004 2:9-2:14 style
+2094 2:10-2:14 info
+2094 2:32-2:36 info
+=== mixed 383|case.sh|all
+#!/bin/bash
+echo ${${a}/b}
+---
+2298 2:8-2:12 error
+=== mixed 384|case.sh|all
+#!/bin/bash
+echo ${${(M)a}/b}
+---
+2298 2:8-2:15 error
+2296 2:10-2:14 error
+=== mixed 385|case.sh|all
+#!/bin/bash
+echo ${${"$a"}%b}
+---
+2299 2:8-2:15 error
+2301 2:10-2:14 error
+=== mixed 386|case.sh|all
+#!/bin/bash
+echo ${"$a"%b}
+---
+2301 2:8-2:12 error
+=== mixed 387|case.sh|all
+#!/bin/bash
+echo ${"$(a)"##b}
+---
+2301 2:8-2:14 error
+=== mixed 388|case.sh|all
+#!/bin/bash
+echo ${`a`}
+---
+2082 2:6-2:12 error
+2006 2:8-2:11 style
+=== mixed 389|case.sh|all
+#!/bin/bash
+i=(${${a}})
+---
+2034 2:1-2:2 warning
+2082 2:4-2:11 error
+=== mixed 390|case.sh|all
+#!/bin/bash
+i=(${$(a)})
+---
+2034 2:1-2:2 warning
+2082 2:4-2:11 error
+=== mixed 391|case.sh|all
+#!/bin/bash
+i=(${$(a)%b})
+---
+2034 2:1-2:2 warning
+2300 2:6-2:10 error
+=== mixed 392|case.sh|all
+#!/bin/bash
+i=(x${${a}})
+---
+2034 2:1-2:2 warning
+2082 2:5-2:12 error
+=== mixed 393|case.sh|all
+#!/bin/bash
+i=(${"$a"})
+---
+2034 2:1-2:2 warning
+2301 2:6-2:10 error
+=== mixed 394|case.sh|all
+#!/bin/bash
+i=(${"$a"%b})
+---
+2034 2:1-2:2 warning
+2301 2:6-2:10 error
+=== mixed 395|case.sh|all
+#!/bin/bash
+i=(${`a`})
+---
+2034 2:1-2:2 warning
+2082 2:4-2:10 error
+2006 2:6-2:9 style
+=== mixed 396|case.sh|all
+#!/bin/bash
+i=(${$a})
+---
+2034 2:1-2:2 warning
+2082 2:4-2:9 error
+=== mixed 397|case.sh|all
+#!/bin/bash
+i=(${a$b})
+---
+2034 2:1-2:2 warning
+2082 2:4-2:10 error
+2154 2:4-2:10 warning
+2206 2:4-2:10 warning
+=== mixed 398|case.sh|all
+#!/bin/bash
+i=(${$((a))})
+---
+2034 2:1-2:2 warning
+2082 2:4-2:13 error
+=== mixed 399|case.sh|all
+#!/bin/bash
+i=(${$})
+---
+2034 2:1-2:2 warning
+=== mixed 400|case.sh|all
+#!/bin/bash
+echo ${${(M)a[1]}%b}
+---
+2298 2:8-2:18 error
+2296 2:10-2:17 error
+=== mixed 401|case.sh|all
+#!/bin/bash
+echo ${${a.b}%b}
+---
+2299 2:8-2:14 error
+=== mixed 402|case.sh|all
+#!/bin/bash
+echo ${${@}%b}
+---
+2298 2:8-2:12 error
+=== mixed 403|case.sh|all
+#!/bin/bash
+echo ${${-}%b}
+---
+2298 2:8-2:12 error
+=== mixed 404|case.sh|all
+#!/bin/bash
+echo ${${@:1}%b}
+---
+2299 2:8-2:14 error
+=== mixed 405|case.sh|all
+#!/bin/bash
+echo ${${*%c}%b}
+---
+2299 2:8-2:14 error
+=== mixed 406|case.sh|all
+#!/bin/bash
+echo ${${?%c}%b}
+---
+2299 2:8-2:14 error
+=== mixed 407|case.sh|all
+#!/bin/bash
+echo ${${$%c}%b}
+---
+2299 2:8-2:14 error
+=== mixed 408|case.sh|all
+#!/bin/bash
+echo ${${-%c}%b}
+---
+2299 2:8-2:14 error
+=== mixed 409|case.sh|all
+#!/bin/bash
+echo ${${.a}%b}
+---
+2298 2:8-2:13 error
+2296 2:10-2:12 error
+=== mixed 410|case.sh|all
+#!/bin/bash
+echo ${${(M)${a}}%b}
+---
+2298 2:8-2:18 error
+2296 2:10-2:13 error
+=== mixed 411|case.sh|all
+#!/bin/bash
+echo ${${=a}%b}
+---
+2298 2:8-2:13 error
+=== mixed 412|case.sh|all
+#!/bin/bash
+echo ${${~a}%b}
+---
+2298 2:8-2:13 error
+2296 2:10-2:12 error
+=== mixed 413|case.sh|all
+#!/bin/bash
+echo ${${"a"}%b}
+---
+2298 2:8-2:14 error
+2297 2:10-2:13 error
+=== mixed 414|case.sh|all
+#!/bin/bash
+echo ${${(M)}%c}
+---
+2298 2:8-2:14 error
+2296 2:10-2:13 error
+=== mixed 415|case.sh|all
+#!/bin/bash
+i=(${${${a}#c}%b})
+---
+2034 2:1-2:2 warning
+2299 2:6-2:15 error
+2298 2:8-2:12 error
+=== mixed 416|case.sh|all
+#!/bin/bash
+x=${${a}b}
+---
+2034 2:1-2:2 warning
+2082 2:3-2:11 error
+=== mixed 417|case.sh|all
+#!/bin/bash
+echo "${"$a"%b}"
+---
+2301 2:9-2:13 error
+=== mixed 418|case.sh|all
+#!/bin/bash
+c[1]=(a+=(b))
+---
+2034 2:1-2:5 warning
+1036 2:10-2:10 error
+=== mixed 419|case.sh|all
+#!/bin/bash
+c[1]=(a+=b)
+---
+2034 2:1-2:5 warning
+=== mixed 420|case.sh|all
+#!/bin/bash
+c[1]=(a=b)
+---
+2034 2:1-2:5 warning
+=== mixed 421|case.sh|all
+#!/bin/bash
+c[1]+=(a+=(b))
+---
+1036 2:11-2:11 error
+=== mixed 422|case.sh|all
+#!/bin/bash
+c=(a+=(b))
+---
+2034 2:1-2:2 warning
+2191 2:6-2:7 warning
+1036 2:7-2:7 error
+=== mixed 423|case.sh|all
+#!/bin/bash
+c=([1]=(a+=(b)))
+---
+2034 2:1-2:2 warning
+1036 2:12-2:12 error
+=== mixed 424|case.sh|all
+#!/bin/bash
+declare c[1]=(a+=(b))
+---
+2034 2:9-2:13 warning
+1036 2:18-2:18 error
+=== mixed 425|case.sh|all
+#!/bin/bash
+c[1]=(a+=() b)
+---
+2034 2:1-2:5 warning
+1036 2:10-2:10 error
+=== mixed 426|case.sh|all
+#!/bin/bash
+c[1]=(1=2)
+---
+2034 2:1-2:5 warning
+=== mixed 427|case.sh|all
+#!/bin/bash
+c[1]=(=2)
+---
+2034 2:1-2:5 warning
+=== mixed 428|case.sh|all
+#!/bin/bash
+c[1]=("$a"=2)
+---
+2034 2:1-2:5 warning
+2154 2:8-2:10 warning
+=== mixed 429|case.sh|all
+#!/bin/bash
+c[1]=(a=2 [1]= 3)
+---
+2034 2:1-2:5 warning
+=== mixed 430|case.sh|all
+#!/bin/bash
+c=(a=2 [1]= 3)
+---
+2034 2:1-2:2 warning
+2192 2:12-2:12 warning
+=== mixed 431|case.sh|all
+#!/bin/bash
+c=(a+=2)
+---
+2034 2:1-2:2 warning
+2191 2:6-2:8 warning
+=== mixed 432|case.sh|all
+#!/bin/bash
+c=(1=2)
+---
+2034 2:1-2:2 warning
+2191 2:4-2:7 warning
+=== mixed 433|case.sh|all
+#!/bin/bash
+c[1]=(a,b)
+---
+2034 2:1-2:5 warning
+2054 2:6-2:11 warning
+=== mixed 434|case.sh|all
+#!/bin/bash
+c[1]=([2]= b)
+---
+2034 2:1-2:5 warning
+=== mixed 435|case.sh|all
+#!/bin/bash
+declare -A c[1]=(1=2)
+---
+2034 2:12-2:16 warning
+=== mixed 436|case.sh|all
+#!/bin/bash
+echo ${${`a`}%b}
+---
+2082 2:8-2:14 error
+2299 2:8-2:14 error
+2006 2:10-2:13 style
+=== mixed 437|case.sh|all
+#!/bin/bash
+echo ${${"$(a)"}%b}
+---
+2299 2:8-2:17 error
+2301 2:10-2:16 error
+=== mixed 438|case.sh|all
+#!/bin/bash
+echo ${${"$a"b}%b}
+---
+2299 2:8-2:16 error
+2301 2:10-2:14 error
+=== mixed 439|case.sh|all
+#!/bin/bash
+echo ${${"b"$a}%b}
+---
+2299 2:8-2:16 error
+2297 2:10-2:13 error
+=== mixed 440|case.sh|all
+#!/bin/bash
+echo ${${"b $a"}%b}
+---
+2299 2:8-2:17 error
+2301 2:10-2:16 error
+=== mixed 441|case.sh|all
+#!/bin/bash
+echo ${${"b"}%b}
+---
+2298 2:8-2:14 error
+2297 2:10-2:13 error
