@@ -1,0 +1,374 @@
+/*! Passes that add or remove single tokens and the Objective-C header guess, ported from
+`clang/lib/Format/Format.cpp` of LLVM 23.1.8.
+Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+Translated to Rust and changed for rasp. */
+
+use crate::analyzer::{Analyzer, Context};
+use crate::annotator::TokenAnnotator;
+use crate::kinds::{Kind, Kw, ObjC, TT};
+use crate::line::Line;
+use crate::replacements::{Replacement, Replacements};
+use crate::style::{EnumTrailingCommaStyle, FormatStyle};
+use crate::token::{OptTok, Tok};
+
+const FOUNDATION_IDENTIFIERS: [&str; 75] = [
+    "CGFloat",
+    "CGPoint",
+    "CGPointMake",
+    "CGPointZero",
+    "CGRect",
+    "CGRectEdge",
+    "CGRectInfinite",
+    "CGRectMake",
+    "CGRectNull",
+    "CGRectZero",
+    "CGSize",
+    "CGSizeMake",
+    "CGVector",
+    "CGVectorMake",
+    "FOUNDATION_EXPORT",
+    "FOUNDATION_EXTERN",
+    "NSAffineTransform",
+    "NSArray",
+    "NSAttributedString",
+    "NSBlockOperation",
+    "NSBundle",
+    "NSCache",
+    "NSCalendar",
+    "NSCharacterSet",
+    "NSCountedSet",
+    "NSData",
+    "NSDataDetector",
+    "NSDecimal",
+    "NSDecimalNumber",
+    "NSDictionary",
+    "NSEdgeInsets",
+    "NSError",
+    "NSErrorDomain",
+    "NSHashTable",
+    "NSIndexPath",
+    "NSIndexSet",
+    "NSInteger",
+    "NSInvocationOperation",
+    "NSLocale",
+    "NSMapTable",
+    "NSMutableArray",
+    "NSMutableAttributedString",
+    "NSMutableCharacterSet",
+    "NSMutableData",
+    "NSMutableDictionary",
+    "NSMutableIndexSet",
+    "NSMutableOrderedSet",
+    "NSMutableSet",
+    "NSMutableString",
+    "NSNumber",
+    "NSNumberFormatter",
+    "NSObject",
+    "NSOperation",
+    "NSOperationQueue",
+    "NSOperationQueuePriority",
+    "NSOrderedSet",
+    "NSPoint",
+    "NSPointerArray",
+    "NSQualityOfService",
+    "NSRange",
+    "NSRect",
+    "NSRegularExpression",
+    "NSSet",
+    "NSSize",
+    "NSString",
+    "NSTimeZone",
+    "NSUInteger",
+    "NSURL",
+    "NSURLComponents",
+    "NSURLQueryItem",
+    "NSUUID",
+    "NSValue",
+    "NS_ASSUME_NONNULL_BEGIN",
+    "UIImage",
+    "UIView",
+];
+
+fn replace_token(tok: Tok<'_>, next: Option<Tok<'_>>, result: &mut Replacements, text: &str) {
+    let start = match next {
+        Some(next) if next.newlines_before.get() == 0 && next.is_not(Kind::Eof) => {
+            next.ws_start.set(tok.ws_start.get());
+            next.ws_end.set(tok.ws_end.get());
+            tok.loc.get()
+        }
+        _ => tok.ws_start.get(),
+    };
+    let _ = result.add(Replacement::range(start, tok.end_loc(), text));
+}
+
+fn unfinalized<'a>(line: Line<'a>) -> impl Iterator<Item = Tok<'a>> {
+    std::iter::successors(Some(line.first), |tok| tok.nxt()).take_while(|tok| !tok.finalized.get())
+}
+
+#[derive(Default)]
+pub struct ParensRemover;
+
+impl Analyzer for ParensRemover {
+    fn analyze<'a>(
+        &mut self,
+        _context: &Context<'a, '_>,
+        _style: &mut FormatStyle,
+        lines: &[Line<'a>],
+    ) -> (Replacements, u32) {
+        let mut result = Replacements::default();
+        remove_parens(lines, &mut result);
+        (result, 0)
+    }
+}
+
+fn remove_parens(lines: &[Line<'_>], result: &mut Replacements) {
+    for line in lines {
+        remove_parens(&line.children.borrow(), result);
+        if !line.affected.get() {
+            continue;
+        }
+        for tok in unfinalized(line) {
+            if tok.optional.get() && tok.is((Kind::LParen, Kind::RParen)) {
+                replace_token(tok, tok.nxt(), result, " ");
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct BracesInserter;
+
+impl Analyzer for BracesInserter {
+    fn analyze<'a>(
+        &mut self,
+        _context: &Context<'a, '_>,
+        _style: &mut FormatStyle,
+        lines: &[Line<'a>],
+    ) -> (Replacements, u32) {
+        let mut result = Replacements::default();
+        insert_braces(lines, &mut result);
+        (result, 0)
+    }
+}
+
+fn insert_braces(lines: &[Line<'_>], result: &mut Replacements) {
+    let mut opening_brace_surplus = 0_usize;
+    for line in lines {
+        insert_braces(&line.children.borrow(), result);
+        if !line.affected.get() && opening_brace_surplus == 0 {
+            continue;
+        }
+        for tok in unfinalized(line) {
+            let brace_count = tok.brace_count.get();
+            if brace_count == 0 {
+                continue;
+            }
+            let brace = if brace_count < 0 {
+                if !line.affected.get() {
+                    break;
+                }
+                opening_brace_surplus += 1;
+                if tok.is(Kind::Comment) { "\n{" } else { "{" }.to_owned()
+            } else {
+                if opening_brace_surplus == 0 {
+                    break;
+                }
+                let brace_count =
+                    usize::from(brace_count.unsigned_abs()).min(opening_brace_surplus);
+                opening_brace_surplus -= brace_count;
+                format!("\n{}", "}".repeat(brace_count))
+            };
+            tok.brace_count.set(0);
+            let _ = result.add(Replacement::new(tok.end_loc(), 0, brace));
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct BracesRemover;
+
+impl Analyzer for BracesRemover {
+    fn analyze<'a>(
+        &mut self,
+        _context: &Context<'a, '_>,
+        _style: &mut FormatStyle,
+        lines: &[Line<'a>],
+    ) -> (Replacements, u32) {
+        let mut result = Replacements::default();
+        remove_braces(lines, &mut result);
+        (result, 0)
+    }
+}
+
+fn remove_braces(lines: &[Line<'_>], result: &mut Replacements) {
+    for (index, line) in lines.iter().enumerate() {
+        remove_braces(&line.children.borrow(), result);
+        if !line.affected.get() {
+            continue;
+        }
+        let next_line = lines.get(index + 1);
+        for tok in unfinalized(line) {
+            if !tok.optional.get() || tok.is_none_of((Kind::LBrace, Kind::RBrace)) {
+                continue;
+            }
+            let next = tok.nxt().or_else(|| next_line.map(|line| line.first));
+            replace_token(tok, next, result, "");
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct SemiRemover;
+
+impl Analyzer for SemiRemover {
+    fn analyze<'a>(
+        &mut self,
+        _context: &Context<'a, '_>,
+        style: &mut FormatStyle,
+        lines: &[Line<'a>],
+    ) -> (Replacements, u32) {
+        let mut result = Replacements::default();
+        remove_semi(&TokenAnnotator::new(style), lines, &mut result);
+        (result, 0)
+    }
+}
+
+fn remove_semi<'a>(annotator: &TokenAnnotator<'_>, lines: &[Line<'a>], result: &mut Replacements) {
+    let is_preceded_by_function_r_brace = |tok: Tok<'_>| {
+        tok.prev()
+            .filter(|previous| previous.is(Kind::RBrace))
+            .is_some_and(|r_brace| r_brace.matching().is(TT::FunctionLBrace))
+    };
+    for (index, &line) in lines.iter().enumerate() {
+        remove_semi(annotator, &line.children.borrow(), result);
+        if !line.affected.get() {
+            continue;
+        }
+        annotator.calculate_formatting_information(line);
+        let next_line = lines.get(index + 1);
+        for tok in unfinalized(line) {
+            if tok.is_not(Kind::Semi)
+                || (!tok.optional.get() && !is_preceded_by_function_r_brace(tok))
+            {
+                continue;
+            }
+            let next = tok.nxt().or_else(|| next_line.map(|line| line.first));
+            replace_token(tok, next, result, "");
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct EnumTrailingCommaEditor;
+
+impl Analyzer for EnumTrailingCommaEditor {
+    fn analyze<'a>(
+        &mut self,
+        _context: &Context<'a, '_>,
+        style: &mut FormatStyle,
+        lines: &[Line<'a>],
+    ) -> (Replacements, u32) {
+        let mut result = Replacements::default();
+        edit_enum_trailing_comma(style.enum_trailing_comma, lines, &mut result);
+        (result, 0)
+    }
+}
+
+fn edit_enum_trailing_comma(
+    style: EnumTrailingCommaStyle,
+    lines: &[Line<'_>],
+    result: &mut Replacements,
+) {
+    let mut in_enum_braces = false;
+    let mut before_r_brace: Option<Tok<'_>> = None;
+    for line in lines {
+        edit_enum_trailing_comma(style, &line.children.borrow(), result);
+        for tok in unfinalized(line) {
+            if tok.is_not(TT::EnumRBrace) {
+                if tok.is(TT::EnumLBrace) {
+                    in_enum_braces = true;
+                } else if in_enum_braces && tok.is_not(Kind::Comment) {
+                    before_r_brace = line.affected.get().then_some(tok);
+                }
+                continue;
+            }
+            in_enum_braces = false;
+            let Some(before) =
+                before_r_brace.filter(|before| !before.has_enum_trailing_comma_handled.get())
+            else {
+                continue;
+            };
+            if before.is(Kind::Comma) {
+                if style == EnumTrailingCommaStyle::Remove {
+                    replace_token(before, before.nxt(), result, "");
+                }
+            } else if style == EnumTrailingCommaStyle::Insert {
+                let _ = result.add(Replacement::new(before.end_loc(), 0, ","));
+            }
+            before.has_enum_trailing_comma_handled.set(true);
+            before_r_brace = None;
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct ObjCHeaderStyleGuesser {
+    pub is_objc: bool,
+}
+
+impl Analyzer for ObjCHeaderStyleGuesser {
+    fn analyze<'a>(
+        &mut self,
+        _context: &Context<'a, '_>,
+        _style: &mut FormatStyle,
+        lines: &[Line<'a>],
+    ) -> (Replacements, u32) {
+        self.is_objc = guess_is_objc(lines);
+        (Replacements::default(), 0)
+    }
+}
+
+fn guess_is_objc(lines: &[Line<'_>]) -> bool {
+    lines.iter().any(|line| {
+        let first = line.first.text.get();
+        if first.starts_with('#') || first == "__pragma" || first == "_Pragma" {
+            return false;
+        }
+        std::iter::successors(Some(line.first), |tok| tok.nxt()).any(is_objc_token)
+            || guess_is_objc(&line.children.borrow())
+    })
+}
+
+fn is_objc_token(tok: Tok<'_>) -> bool {
+    (tok.prev().is(Kind::At)
+        && (tok.is_not(ObjC::None) || tok.is((Kind::NumericConstant, Kind::LSquare, Kind::LBrace))))
+        || (tok.kind.get().is_any_identifier()
+            && FOUNDATION_IDENTIFIERS
+                .binary_search(&tok.text.get())
+                .is_ok())
+        || tok.is(TT::ObjCStringLiteral)
+        || tok.is((
+            Kw::NsClosedEnum,
+            Kw::NsEnum,
+            Kw::NsErrorEnum,
+            Kw::NsOptions,
+            TT::ObjCBlockLBrace,
+            TT::ObjCBlockLParen,
+            TT::ObjCDecl,
+            TT::ObjCForIn,
+            TT::ObjCMethodExpr,
+            TT::ObjCMethodSpecifier,
+            TT::ObjCProperty,
+            TT::ObjCSelector,
+        ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FOUNDATION_IDENTIFIERS;
+
+    #[test]
+    fn foundation_identifiers_are_sorted() {
+        assert!(FOUNDATION_IDENTIFIERS.is_sorted());
+    }
+}

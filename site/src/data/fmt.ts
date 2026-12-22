@@ -19,6 +19,12 @@ export const engines = [
       "Biome's own formatter crates (biome_js_formatter and friends), so output matches the Biome CLI",
   },
   {
+    files:
+      "C, C++, CUDA and Objective-C++: .c, .h, .cc, .cpp, .cxx, .c++, .hpp, .hh, .hxx, .h++, .ipp, .inl, .mm, .cu, .cuh",
+    engine:
+      "rasp-cfamily, a Rust port of clang-format 23.1.8, with .clang-format discovery",
+  },
+  {
     files: "Python",
     engine: "ruff format, with ruff.toml and pyproject.toml discovery",
   },

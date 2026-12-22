@@ -4479,6 +4479,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-cfamily"
+version = "0.1.5"
+dependencies = [
+ "regex",
+ "rustc-hash",
+ "tempfile",
+ "typed-arena",
+]
+
+[[package]]
 name = "rasp-cli"
 version = "0.1.5"
 dependencies = [
@@ -4542,6 +4552,7 @@ dependencies = [
  "process-wrap",
  "proptest",
  "quick-xml",
+ "rasp-cfamily",
  "rasp-go",
  "rasp-grep",
  "rasp-markup-fmt",

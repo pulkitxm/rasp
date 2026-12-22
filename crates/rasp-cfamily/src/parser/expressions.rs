@@ -1,0 +1,438 @@
+/*! Lambdas, braced lists, parentheses and square brackets, ported from
+`clang/lib/Format/UnwrappedLineParser.cpp` of LLVM 23.1.8.
+Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+Translated to Rust and changed for rasp. */
+
+use crate::kinds::{Kind, TT};
+use crate::style::RemoveParenthesesStyle;
+use crate::token::{BlockKind, OptTok, Tok};
+
+use super::UnwrappedLineParser;
+
+struct ParenContext<'a> {
+    l_paren: Tok<'a>,
+    r_paren: Tok<'a>,
+    previous: Tok<'a>,
+    is_kept: bool,
+    seen_equal: bool,
+}
+
+impl<'a> UnwrappedLineParser<'a, '_> {
+    pub(super) fn try_to_parse_lambda(&mut self) -> bool {
+        if !self.is_cpp {
+            self.next_token();
+            return false;
+        }
+        let l_square = self.format_tok;
+        if !self.try_to_parse_lambda_introducer() {
+            return false;
+        }
+
+        let mut arrow: Option<Tok<'a>> = None;
+        let mut in_template_parameter_list = false;
+
+        while self.format_tok.is_not(Kind::LBrace) {
+            if self.format_tok.is_type_name(&self.lang) || self.format_tok.is_attribute() {
+                self.next_token();
+                continue;
+            }
+            match self.format_tok.kind.get() {
+                Kind::LParen => {
+                    self.parse_parens(TT::PointerOrReference, false);
+                }
+                Kind::LSquare => self.parse_square(false),
+                Kind::Less => {
+                    if self.format_tok.prev().is(Kind::RSquare) {
+                        in_template_parameter_list = true;
+                    }
+                    self.next_token();
+                }
+                Kind::KwAuto
+                | Kind::KwClass
+                | Kind::KwStruct
+                | Kind::KwUnion
+                | Kind::KwTemplate
+                | Kind::KwTypename
+                | Kind::Amp
+                | Kind::Star
+                | Kind::KwConst
+                | Kind::KwConstexpr
+                | Kind::KwConsteval
+                | Kind::Comma
+                | Kind::Greater
+                | Kind::Identifier
+                | Kind::NumericConstant
+                | Kind::Coloncolon
+                | Kind::KwMutable
+                | Kind::KwNoexcept
+                | Kind::KwStatic => self.next_token(),
+                Kind::Plus
+                | Kind::Minus
+                | Kind::Exclaim
+                | Kind::Tilde
+                | Kind::Slash
+                | Kind::Percent
+                | Kind::Lessless
+                | Kind::Pipe
+                | Kind::Pipepipe
+                | Kind::Ampamp
+                | Kind::Caret
+                | Kind::Equalequal
+                | Kind::Exclaimequal
+                | Kind::Greaterequal
+                | Kind::Lessequal
+                | Kind::Question
+                | Kind::Colon
+                | Kind::Ellipsis
+                | Kind::KwTrue
+                | Kind::KwFalse => {
+                    if arrow.is_none() && !in_template_parameter_list {
+                        return true;
+                    }
+                    self.next_token();
+                }
+                Kind::Arrow => {
+                    arrow = Some(self.format_tok);
+                    self.next_token();
+                }
+                Kind::KwRequires => self.parse_requires_clause(),
+                Kind::Equal => {
+                    if !in_template_parameter_list {
+                        return true;
+                    }
+                    self.next_token();
+                }
+                _ => return true,
+            }
+        }
+
+        self.format_tok.set_finalized_type(TT::LambdaLBrace);
+        l_square.set_finalized_type(TT::LambdaLSquare);
+        if let Some(arrow) = arrow {
+            arrow.set_finalized_type(TT::LambdaArrow);
+        }
+
+        self.nested_lambdas.push(self.line.seen_decltype_auto);
+        self.parse_child_block();
+        self.nested_lambdas.pop();
+
+        true
+    }
+
+    fn try_to_parse_lambda_introducer(&mut self) -> bool {
+        let left_square = self.format_tok;
+        let previous = left_square.prev();
+        self.next_token();
+        if let Some(previous) = previous {
+            let before_previous = previous.previous_non_comment();
+            if previous.is(Kind::Star)
+                && before_previous.is_some_and(|tok| tok.is_type_name(&self.lang))
+            {
+                return false;
+            }
+            if previous.closes_scope() {
+                if previous.is_not(Kind::RParen) {
+                    return false;
+                }
+                if before_previous.is_none_or_not((Kind::Greater, Kind::RParen)) {
+                    return false;
+                }
+            }
+            if previous.has_ident.get()
+                && previous.is_none_of((
+                    Kind::KwReturn,
+                    Kind::KwCoAwait,
+                    Kind::KwCoYield,
+                    Kind::KwCoReturn,
+                ))
+            {
+                return false;
+            }
+        }
+        if left_square.is_cpp_structured_binding(self.is_cpp) {
+            return false;
+        }
+        if self.format_tok.is(Kind::LSquare) || self.format_tok.kind.get().is_literal() {
+            return false;
+        }
+        if self.format_tok.is(Kind::RSquare)
+            && self.tokens.peek_next_non_comment().is(Kind::Greater)
+        {
+            return false;
+        }
+        self.parse_square(true);
+        true
+    }
+
+    pub(super) fn try_to_parse_braced_list(&mut self) -> bool {
+        if self.format_tok.is(BlockKind::Unknown) {
+            self.calculate_brace_types(false);
+        }
+        if self.format_tok.is(BlockKind::Block) {
+            return false;
+        }
+        self.next_token();
+        self.parse_braced_list(false, false);
+        true
+    }
+
+    pub(super) fn parse_braced_list(&mut self, is_angle_bracket: bool, is_enum: bool) -> bool {
+        let mut has_error = false;
+        let closer = if is_angle_bracket {
+            Kind::Greater
+        } else {
+            Kind::RBrace
+        };
+        loop {
+            if self.format_tok.is(closer) {
+                if is_enum {
+                    self.format_tok.block_kind.set(BlockKind::Block);
+                    if !self.style.allow_short_enums_on_a_single_line {
+                        self.add_unwrapped_line();
+                    }
+                }
+                self.next_token();
+                return !has_error;
+            }
+            match self.format_tok.kind.get() {
+                Kind::LSquare => {
+                    self.try_to_parse_lambda();
+                }
+                Kind::LParen => {
+                    self.parse_parens(TT::Unknown, false);
+                }
+                Kind::LBrace => {
+                    self.format_tok.block_kind.set(BlockKind::BracedInit);
+                    if !is_angle_bracket
+                        && let Some(previous) = self.format_tok.prev()
+                        && previous.is(Kind::Greater)
+                    {
+                        previous.set_finalized_type(TT::TemplateCloser);
+                    }
+                    self.next_token();
+                    self.parse_braced_list(false, false);
+                }
+                Kind::Less => {
+                    self.next_token();
+                    if is_angle_bracket {
+                        self.parse_braced_list(true, false);
+                    }
+                }
+                Kind::Semi => {
+                    has_error = true;
+                    if !is_enum {
+                        return false;
+                    }
+                    self.next_token();
+                }
+                Kind::Comma => {
+                    self.next_token();
+                    if is_enum && !self.style.allow_short_enums_on_a_single_line {
+                        self.add_unwrapped_line();
+                    }
+                }
+                Kind::KwRequires => self.parse_requires_expression(),
+                _ => self.next_token(),
+            }
+            if self.eof() {
+                return false;
+            }
+        }
+    }
+
+    pub(super) fn parse_parens(
+        &mut self,
+        star_and_amp_token_type: TT,
+        mut in_macro_call: bool,
+    ) -> bool {
+        let l_paren = self.format_tok;
+        let previous = l_paren.prev();
+        let mut seen_comma = false;
+        let mut seen_equal = false;
+        let mut might_be_fold_expr = false;
+        let mut excess_less = 0u32;
+        self.next_token();
+        let might_be_stmt_expr = self.format_tok.is(Kind::LBrace);
+        if !in_macro_call && previous.is(TT::FunctionLikeMacro) {
+            in_macro_call = true;
+        }
+        loop {
+            match self.format_tok.kind.get() {
+                Kind::LParen => {
+                    let token_type = if excess_less == 0 {
+                        star_and_amp_token_type
+                    } else {
+                        TT::Unknown
+                    };
+                    if self.parse_parens(token_type, in_macro_call) {
+                        seen_equal = true;
+                    }
+                }
+                Kind::RParen => {
+                    let r_paren = self.format_tok;
+                    self.next_token();
+                    if let Some(previous) = previous {
+                        self.finish_parens(&ParenContext {
+                            l_paren,
+                            r_paren,
+                            previous,
+                            is_kept: might_be_stmt_expr
+                                || might_be_fold_expr
+                                || seen_comma
+                                || in_macro_call,
+                            seen_equal,
+                        });
+                    }
+                    return seen_equal;
+                }
+                Kind::RBrace => return seen_equal,
+                Kind::LSquare => {
+                    self.try_to_parse_lambda();
+                }
+                Kind::LBrace => {
+                    if !self.try_to_parse_braced_list() {
+                        self.parse_child_block();
+                    }
+                }
+                Kind::At => {
+                    self.next_token();
+                    if self.format_tok.is(Kind::LBrace) {
+                        self.next_token();
+                        self.parse_braced_list(false, false);
+                    }
+                }
+                Kind::Comma => {
+                    seen_comma = true;
+                    self.next_token();
+                }
+                Kind::Ellipsis => {
+                    might_be_fold_expr = true;
+                    self.next_token();
+                }
+                Kind::Equal => {
+                    seen_equal = true;
+                    self.next_token();
+                }
+                Kind::KwRequires => self.parse_requires_expression(),
+                Kind::Less => {
+                    excess_less += 1;
+                    self.next_token();
+                }
+                Kind::Greater => {
+                    excess_less = excess_less.saturating_sub(1);
+                    self.next_token();
+                }
+                Kind::Star | Kind::Amp | Kind::Ampamp => {
+                    if star_and_amp_token_type != TT::Unknown && excess_less == 0 {
+                        self.format_tok.set_finalized_type(star_and_amp_token_type);
+                    }
+                    self.next_token();
+                }
+                _ => self.next_token(),
+            }
+            if self.eof() {
+                return seen_equal;
+            }
+        }
+    }
+
+    fn finish_parens(&self, context: &ParenContext<'a>) {
+        let ParenContext {
+            l_paren,
+            r_paren,
+            previous,
+            ..
+        } = *context;
+        if self.are_parens_optional(context) {
+            l_paren.optional.set(true);
+            r_paren.optional.set(true);
+        } else if previous.is(TT::TypenameMacro) {
+            l_paren.set_finalized_type(TT::TypeDeclarationParen);
+            r_paren.set_finalized_type(TT::TypeDeclarationParen);
+        } else if previous.is(Kind::Greater) && r_paren.prev().is_tok(l_paren) {
+            previous.set_finalized_type(TT::TemplateCloser);
+        } else if self.format_tok.is(Kind::LBrace)
+            && previous.is(Kind::Amp)
+            && previous.prev().is_none()
+        {
+            self.format_tok.block_kind.set(BlockKind::BracedInit);
+        }
+    }
+
+    fn are_parens_optional(&self, context: &ParenContext<'a>) -> bool {
+        let previous = context.previous;
+        if self.style.remove_parentheses == RemoveParenthesesStyle::Leave
+            || context.is_kept
+            || self.line.in_macro_body
+            || context
+                .r_paren
+                .previous_non_comment()
+                .is_tok(context.l_paren)
+        {
+            return false;
+        }
+        let double_parens = previous.is(Kind::LParen) && self.format_tok.is(Kind::RParen);
+        if double_parens {
+            let is_excluded = previous.previous_non_comment().is_some_and(|tok| {
+                tok.is_one_of((Kind::KwUuAttribute, Kind::KwDecltype))
+                    || (context.seen_equal
+                        && (tok.is_one_of((Kind::KwIf, Kind::KwWhile))
+                            || tok.ends_sequence((Kind::KwConstexpr, Kind::KwIf))))
+            });
+            return !is_excluded;
+        }
+        let comma_separated = previous.is_one_of((Kind::LParen, Kind::Comma))
+            && self.format_tok.is_one_of((Kind::Comma, Kind::RParen));
+        if comma_separated
+            && !previous.ends_sequence((Kind::Comma, Kind::Ellipsis))
+            && !(self.format_tok.is(Kind::Comma)
+                && self.tokens.peek_next_token().is(Kind::Ellipsis))
+        {
+            return true;
+        }
+        let is_decltype_auto = self
+            .nested_lambdas
+            .last()
+            .copied()
+            .unwrap_or(self.is_decltype_auto_function);
+        self.style.remove_parentheses == RemoveParenthesesStyle::ReturnStatement
+            && !is_decltype_auto
+            && previous.is_one_of((Kind::KwReturn, Kind::KwCoReturn))
+            && self.format_tok.is(Kind::Semi)
+    }
+
+    pub(super) fn parse_square(&mut self, lambda_introducer: bool) {
+        if !lambda_introducer && self.try_to_parse_lambda() {
+            return;
+        }
+        loop {
+            match self.format_tok.kind.get() {
+                Kind::LParen => {
+                    self.parse_parens(TT::Unknown, false);
+                }
+                Kind::RSquare => {
+                    self.next_token();
+                    return;
+                }
+                Kind::RBrace => return,
+                Kind::LSquare => self.parse_square(false),
+                Kind::LBrace => {
+                    if !self.try_to_parse_braced_list() {
+                        self.parse_child_block();
+                    }
+                }
+                Kind::At | Kind::Colon => {
+                    self.next_token();
+                    if self.format_tok.is(Kind::LBrace) {
+                        self.next_token();
+                        self.parse_braced_list(false, false);
+                    }
+                }
+                _ => self.next_token(),
+            }
+            if self.eof() {
+                return;
+            }
+        }
+    }
+}

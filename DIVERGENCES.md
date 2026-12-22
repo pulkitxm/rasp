@@ -446,3 +446,35 @@ rasp prints:
  b
 </p>
 ```
+
+## C and C++: one run gives the settled layout
+
+clang-format 23.1.8 can change its own output when it runs again, for about 1 file in 140 of large open source projects. rasp repeats the formatting until nothing changes and writes that text, which is also what clang-format prints once it settles. Where clang-format switches between two layouts for ever, rasp always takes the same one of the two.
+
+## C and C++: code that clang-format would change is left alone
+
+clang-format 23.1.8 can print other code than it read. Outside CUDA files it splits the CUDA operator `<<<`:
+
+```text
+int i = a <<< b;
+```
+
+becomes
+
+```text
+int i = a < < < b;
+```
+
+With `SpaceBeforeAssignmentOperators: false` it joins the `&` qualifier of a member function with the `=` after it:
+
+```text
+A &operator=(const A &) & = delete;
+```
+
+becomes
+
+```text
+A &operator=(const A &) &= delete;
+```
+
+rasp compares the tokens, comments and includes before and after. When the code would change, it reports the file and leaves it as it is.
