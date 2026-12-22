@@ -384,6 +384,8 @@ mod checker {
             .collect()
     }
 
+    const ENGINE: &str = "spell";
+
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
@@ -402,6 +404,16 @@ mod checker {
                 let count = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if count.is_multiple_of(64) {
                     progress(count);
+                }
+                if rasp_crash::left_out(ENGINE, path).is_some() {
+                    return Vec::new();
+                }
+                let _working = rasp_crash::working(ENGINE, path);
+                let before: Option<usize> =
+                    rasp_crash::kept(ENGINE, path).and_then(|fixes| fixes.parse().ok());
+                if let Some(before) = before {
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                    _ = fixes_applied.fetch_add(before, Ordering::Relaxed);
                 }
                 let rel = engine::relative(request.root, path);
                 let level = plan.engine_level(RULE, &rel);
@@ -460,8 +472,11 @@ mod checker {
                 else {
                     return cached;
                 };
-                _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                if before.is_none() {
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                }
                 _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
+                rasp_crash::keep(ENGINE, path, (before.unwrap_or(0) + count).to_string());
                 diagnose(
                     path,
                     &rel,

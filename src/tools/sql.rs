@@ -18,6 +18,8 @@ pub(crate) fn is_sql(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("sql"))
 }
 
+const ENGINE: &str = "sqruff";
+
 fn quiet() {
     if log::max_level() > log::LevelFilter::Warn {
         log::set_max_level(log::LevelFilter::Warn);
@@ -168,6 +170,10 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let (linter, config) = linter(root, true)?;
     let mut fixed = 0;
     for file in files {
+        if rasp_crash::left_out(ENGINE, file).is_some() {
+            continue;
+        }
+        let _working = rasp_crash::working(ENGINE, file);
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
@@ -189,12 +195,24 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut linted = Linted::default();
     for file in files {
         let path = crate::engine::relative(root, file);
+        if let Some(reason) = rasp_crash::left_out(ENGINE, file) {
+            rasp_crash::tell(ENGINE, file);
+            linted.failed.push(FileFailure {
+                tool: ENGINE,
+                path,
+                reason,
+                crashed: true,
+            });
+            continue;
+        }
+        let _working = rasp_crash::working(ENGINE, file);
         match lint_file(&linter, file, &path) {
             Ok(found) => linted.found.extend(found),
             Err(error) => linted.failed.push(FileFailure {
-                tool: "sqruff",
+                tool: ENGINE,
                 path,
                 reason: format!("{error:#}"),
+                crashed: false,
             }),
         }
     }

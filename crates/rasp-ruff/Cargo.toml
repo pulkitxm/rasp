@@ -17,6 +17,7 @@ test = false
 doctest = false
 
 [dependencies]
+rasp-crash = { version = "=0.1.6", path = "../rasp-crash" }
 rasp-write = { version = "=0.1.6", path = "../rasp-write" }
 anyhow = { version = "1.0.80", default-features = false, features = ["std"] }
 bitflags = { version = "2.5.0", default-features = false }

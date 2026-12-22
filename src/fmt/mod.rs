@@ -117,6 +117,25 @@ impl Kind {
         }
     }
 
+    const fn engine(self) -> &'static str {
+        match self {
+            Self::External(tool) => tool.name(),
+            _ => match self.group() {
+                Group::Script => "the JavaScript formatter",
+                Group::Json => "the JSON formatter",
+                Group::Css => "the CSS formatter",
+                Group::Yaml => "the YAML formatter",
+                Group::Toml => "the TOML formatter",
+                Group::Graphql => "the GraphQL formatter",
+                Group::Markdown => "the Markdown formatter",
+                Group::Html => "the HTML formatter",
+                Group::Svelte => "the Svelte formatter",
+                Group::Python => "ruff format",
+                Group::External => "the formatter",
+            },
+        }
+    }
+
     pub(crate) const fn group(self) -> Group {
         match self {
             #[cfg(feature = "python")]
@@ -755,6 +774,18 @@ pub(crate) fn run(
                     if count.is_multiple_of(64) {
                         progress(count);
                     }
+                    if let Some(message) = rasp_crash::left_out(kind.engine(), path) {
+                        rasp_crash::tell(kind.engine(), path);
+                        return Some((
+                            FileOutcome::Failed(Failed {
+                                path: rel.clone(),
+                                message,
+                                missing: None,
+                            }),
+                            None,
+                        ));
+                    }
+                    let _working = rasp_crash::working(kind.engine(), path);
                     if let Kind::External(formatter) = kind {
                         return external(&caches, *formatter, path, rel, resolver.external(), mode)
                             .map(|outcome| (outcome, None));
@@ -932,15 +963,15 @@ fn cached(
         )
     );
     let mut fresh = None;
-    let clean = results.get_or_compute(path, &key, |bytes| {
+    let is_clean = results.get_or_compute(path, &key, |bytes| {
         let Some(text) = bytes.and_then(engine::decode) else {
             fresh = Some(FileOutcome::NotText(rel.to_owned()));
             return Some(crate::cache::Computed::skip(false));
         };
         let outcome = native(path, rel, kind, &text, &settings.options, mode);
-        let is_clean = matches!(outcome, FileOutcome::Clean);
+        let settled = matches!(outcome, FileOutcome::Clean);
         fresh = Some(outcome);
-        Some(if is_clean {
+        Some(if settled {
             crate::cache::Computed::keep(true)
         } else {
             crate::cache::Computed::skip(false)
@@ -949,7 +980,7 @@ fn cached(
     match fresh {
         Some(outcome @ FileOutcome::NotText(_)) => Some((outcome, None)),
         Some(outcome) => Some((outcome, trace)),
-        None if clean => Some((FileOutcome::Clean, trace)),
+        None if is_clean => Some((clean(path, rel, mode), trace)),
         None => None,
     }
 }
@@ -1026,7 +1057,7 @@ fn external(
     mode: &Mode,
 ) -> Option<FileOutcome> {
     let pending = match caches.lookup(tool, path, rel) {
-        external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
+        external_cache::Cached::Known(Settled::Clean) => return Some(clean(path, rel, mode)),
         external_cache::Cached::Known(settled) => {
             if let Some(text) = engine::read_source(path, rel) {
                 return Some(finish(path, rel, &text, &settled, mode));
@@ -1077,7 +1108,7 @@ fn format_batch(
     for (path, rel, _) in files {
         let pending = match caches.lookup(tool, path, rel) {
             external_cache::Cached::Known(Settled::Clean) => {
-                outcomes.push((FileOutcome::Clean, None));
+                outcomes.push((clean(path, rel, mode), None));
                 continue;
             }
             external_cache::Cached::Known(settled) => {
@@ -1133,9 +1164,26 @@ fn format_batch(
     outcomes
 }
 
+const WRITTEN: &str = "formatted";
+
+fn clean(path: &Path, rel: &str, mode: &Mode) -> FileOutcome {
+    let before = rasp_crash::kept(WRITTEN, path)
+        .filter(|_| mode.write)
+        .and_then(|lines| lines.split_once(' '))
+        .and_then(|(added, removed)| Some((added.parse().ok()?, removed.parse().ok()?)));
+    before.map_or(FileOutcome::Clean, |(added, removed)| {
+        FileOutcome::Changed(Changed {
+            path: rel.to_owned(),
+            added,
+            removed,
+            diff: None,
+        })
+    })
+}
+
 fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {
     let formatted = match settled {
-        Settled::Clean => return FileOutcome::Clean,
+        Settled::Clean => return clean(path, rel, mode),
         Settled::Never => return FileOutcome::Unsettled(rel.to_owned()),
         Settled::Becomes { text, .. } => text,
     };
@@ -1144,7 +1192,7 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
         |span| splice_range(text, formatted, span),
     );
     if formatted == text {
-        FileOutcome::Clean
+        clean(path, rel, mode)
     } else {
         changed(path, rel, text, &formatted, mode)
     }
@@ -1160,6 +1208,9 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
             message: error.to_string(),
             missing: None,
         });
+    }
+    if mode.write {
+        rasp_crash::keep(WRITTEN, path, format!("{added} {removed}"));
     }
     FileOutcome::Changed(Changed {
         path: rel.to_owned(),

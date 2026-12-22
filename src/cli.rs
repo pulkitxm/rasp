@@ -9,6 +9,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::agents::{self, hook};
 use crate::config;
+use crate::crash;
 use crate::diagnostic::Severity;
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
@@ -762,7 +763,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         fix: args.fix,
         rule_filter: args.rules.clone(),
     };
-    let outcome = run(&request, &|done| spinner.files(done))?;
+    let mut outcome = run(&request, &|done| spinner.files(done))?;
     spinner.finish();
     let mut err = std::io::stderr().lock();
     for note in &outcome.notes {
@@ -772,6 +773,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         writeln!(err, "rasp: {}", failure.message)?;
     }
     drop(err);
+    outcome.failed.extend(crash::failures());
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     if args.quiet {
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
@@ -1453,7 +1455,7 @@ fn engine_reports(
     let external = run_external(setup, external)?;
     let mut codes = Vec::new();
     if let Some(external) = &external {
-        codes.push(external.settle(setup)?);
+        codes.push(crash::once("external notes", || external.settle(setup))?);
     }
     if let Some(script) = script {
         let args: Vec<OsString> = [OsString::from("--format"), OsString::from("json")]
@@ -1537,6 +1539,7 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
+    found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -1621,6 +1624,7 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
+    found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -1718,6 +1722,9 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
+                    || error
+                        .downcast_ref::<tools::FileFailure>()
+                        .is_some_and(|file| file.crashed)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -1825,8 +1832,10 @@ fn unreadable_failures(
 
 fn say_unreadable(configs: &[Unreadable], root: &Path, undone: &str) -> Result<()> {
     let mut err = std::io::stderr().lock();
-    for config in configs {
-        writeln!(err, "error: {}", config.message(root, undone))?;
+    for message in configs.iter().map(|config| config.message(root, undone)) {
+        if crash::first_time("unreadable config", Path::new(&message)) {
+            writeln!(err, "error: {message}")?;
+        }
     }
     Ok(())
 }
@@ -1881,7 +1890,12 @@ fn lint_with(
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let (external, incomplete) = lint_external(&setup)?;
+    let mut incomplete = None;
+    let external = crash::once("external", || {
+        let (code, unfinished) = lint_external(&setup)?;
+        incomplete = unfinished;
+        Ok(code)
+    })?;
     let quiet = setup
         .extras
         .rest
@@ -1904,12 +1918,14 @@ fn lint_with(
     {
         codes.push(if std::env::var_os(LINT_JSON).is_some() {
             script.accept_no_files();
-            let mut json = Vec::new();
-            let code = setup.forgiven(script_report(&setup, script, &mut json)?);
-            std::io::stdout().lock().write_all(&json)?;
-            code
+            crash::once("oxlint", || {
+                let mut json = Vec::new();
+                let code = setup.forgiven(script_report(&setup, script, &mut json)?);
+                std::io::stdout().lock().write_all(&json)?;
+                Ok(code)
+            })?
         } else {
-            setup.settle(oxlint::run(script)?)
+            crash::once("oxlint", || Ok(setup.settle(oxlint::run(script)?)))?
         });
     }
     if let Some(first) = ruff {
@@ -1917,6 +1933,9 @@ fn lint_with(
         setup.extras.rest = engine_args(&setup.extras.rest).0;
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
+            if invocation.stdin {
+                crash::runs_once();
+            }
             codes.push(python::run(invocation)?);
         }
     }
@@ -2206,7 +2225,11 @@ fn without_too_deep(
     if level >= LogLevel::Error {
         let cwd = std::env::current_dir()?;
         let mut err = std::io::stderr().lock();
-        for path in &found.too_deep {
+        for path in found
+            .too_deep
+            .iter()
+            .filter(|path| crash::first_time("too deep", path))
+        {
             writeln!(
                 err,
                 "error: Failed to format {}: nested more than {} levels deep, too deep to format",
@@ -2326,6 +2349,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         native = !invocation.stdin && invocation.range.is_none();
         if invocation.stdin {
+            crash::runs_once();
             codes.push(python::run(invocation)?);
         } else {
             let summarized = native && !flags.diff;
@@ -2339,12 +2363,14 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             codes.push(code);
             let captured = match invocation {
                 Some(invocation) if summarized => {
-                    let captured = ruff_capture::run_captured(&invocation, terse)?;
+                    let captured = crash::once("ruff format", || {
+                        ruff_capture::run_captured(&invocation, terse)
+                    })?;
                     codes.push(captured.code);
                     Some(captured)
                 }
                 Some(invocation) => {
-                    codes.push(python::run(invocation)?);
+                    codes.push(crash::once("ruff format", || python::run(invocation))?);
                     None
                 }
                 None => None,
@@ -2623,6 +2649,7 @@ fn format_stdin(
     range: Option<fmt::Span>,
     level: LogLevel,
 ) -> Result<u8> {
+    crash::runs_once();
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let text = match String::from_utf8(bytes) {

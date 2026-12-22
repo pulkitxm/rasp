@@ -65,6 +65,27 @@ pub(crate) enum Formatter {
     Sqruff,
 }
 
+impl Formatter {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Shfmt => "shfmt",
+            Self::Gofmt => "gofmt",
+            Self::SwiftFormat => "swift-format",
+            Self::Ktlint => "ktlint",
+            Self::Dart => "dart format",
+            Self::Terraform => "terraform fmt",
+            Self::Rustfmt => "rustfmt",
+            Self::ClangFormat => "clang-format",
+            Self::GoogleJavaFormat => "google-java-format",
+            Self::Buf => "buf format",
+            Self::Mago => "mago format",
+            Self::Rubocop => "rubocop",
+            #[cfg(feature = "sql")]
+            Self::Sqruff => "sqruff fix",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Linter {
     Shellcheck,
@@ -117,6 +138,7 @@ pub(crate) struct FileFailure {
     pub(crate) tool: &'static str,
     pub(crate) path: String,
     pub(crate) reason: String,
+    pub(crate) crashed: bool,
 }
 
 impl std::fmt::Display for FileFailure {
@@ -658,6 +680,7 @@ fn lint_batches(
             tool,
             path: rel.clone(),
             reason,
+            crashed: false,
         })
     };
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);

@@ -4533,6 +4533,7 @@ dependencies = [
  "process-wrap",
  "proptest",
  "quick-xml",
+ "rasp-crash",
  "rasp-go",
  "rasp-grep",
  "rasp-markup-fmt",
@@ -4598,6 +4599,13 @@ dependencies = [
  "win32job",
  "winapi-util",
  "zip",
+]
+
+[[package]]
+name = "rasp-crash"
+version = "0.1.6"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -4839,6 +4847,7 @@ dependencies = [
  "oxc_syntax",
  "papaya",
  "phf 0.14.0",
+ "rasp-crash",
  "rasp-oxc-config",
  "rasp-oxc-macros",
  "rasp-write",
@@ -4916,6 +4925,7 @@ dependencies = [
  "log",
  "notify",
  "path-absolutize 4.0.1",
+ "rasp-crash",
  "rasp-write",
  "rayon",
  "regex",

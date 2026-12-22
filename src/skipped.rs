@@ -14,7 +14,7 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(path.to_path_buf());
-    if first {
+    if first && crate::crash::first_time("skipped", path) {
         drop(writeln!(
             std::io::stderr().lock(),
             "warning: skipped {}: {reason}",

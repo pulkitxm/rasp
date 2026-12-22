@@ -426,6 +426,8 @@ pub trait RuntimeFileSystem {
     fn write_file(&self, path: &Path, content: &str) -> Result<(), std::io::Error>;
 }
 
+const ENGINE: &str = "oxlint";
+
 pub struct OsFileSystem;
 
 impl RuntimeFileSystem for OsFileSystem {
@@ -938,6 +940,7 @@ impl Runtime {
                         let mut new_source_text = Cow::from(dep.source_text);
 
                         let path = Path::new(&module_to_lint.path);
+                        let _working = rasp_crash::working(ENGINE, path);
 
                         assert_eq!(
                             module_to_lint.section_module_records.len(),
@@ -1297,10 +1300,12 @@ impl Runtime {
         if SourceType::from_path(Path::new(path))
             .as_ref()
             .is_err_and(|_| !LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext))
+            || rasp_crash::left_out(ENGINE, Path::new(path)).is_some()
         {
             return None;
         }
 
+        let _working = rasp_crash::working(ENGINE, Path::new(path));
         let allocator_guard = self.allocator_pool.get();
 
         if paths.contains(path) {

@@ -321,6 +321,7 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         tool: "buf",
         path,
         reason,
+        crashed: false,
     };
     let mut annotations = match annotate(dir, &[], wanted.len())? {
         Ok(annotations) => annotations,

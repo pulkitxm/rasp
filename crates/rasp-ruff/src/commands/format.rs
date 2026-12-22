@@ -13,7 +13,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use ruff_db::diagnostic::{
     Annotation, Diagnostic, DiagnosticId, DisplayDiagnosticConfig, Severity, Span,
 };
-use ruff_linter::message::{RenderContext, create_panic_diagnostic, render_diagnostics};
+use ruff_linter::message::{RenderContext, render_diagnostics};
 use ruff_linter::settings::types::OutputFormat;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
@@ -22,7 +22,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 use tracing::debug;
 
-use ruff_db::panic::{PanicError, catch_unwind};
 use ruff_diagnostics::{Edit, Fix, SourceMap};
 use ruff_linter::fs;
 use ruff_linter::logging::{DisplayParseError, LogLevel};
@@ -151,26 +150,19 @@ pub(crate) fn format(
                     let cache = caches.get(cache_root);
 
                     Some(
-                        match catch_unwind(|| {
-                            format_path(
-                                path,
-                                project,
-                                config_arguments,
-                                source_type,
-                                mode,
-                                cli.range,
-                                cache,
-                            )
-                        }) {
-                            Ok(inner) => inner.map(|result| FormatPathResult {
-                                path: resolved_file.path().to_path_buf(),
-                                result,
-                            }),
-                            Err(error) => Err(FormatCommandError::Panic(
-                                Some(resolved_file.path().to_path_buf()),
-                                Box::new(error),
-                            )),
-                        },
+                        format_or_leave_out(
+                            path,
+                            project,
+                            config_arguments,
+                            source_type,
+                            mode,
+                            cli.range,
+                            cache,
+                        )
+                        .map(|result| FormatPathResult {
+                            path: resolved_file.path().to_path_buf(),
+                            result,
+                        }),
                     )
                 }
                 Err(err) => Some(Err(FormatCommandError::Ignore(err.clone()))),
@@ -250,6 +242,31 @@ pub(crate) fn format(
     }
 }
 
+const ENGINE: &str = "ruff format";
+
+fn format_or_leave_out(
+    path: &Path,
+    project: &Project,
+    overrides: &ConfigArguments,
+    source_type: SourceType,
+    mode: FormatMode,
+    range: Option<FormatRange>,
+    cache: Option<&Cache>,
+) -> Result<FormatResult, FormatCommandError> {
+    if let Some(reason) = rasp_crash::left_out(ENGINE, path) {
+        rasp_crash::tell(ENGINE, path);
+        return Err(FormatCommandError::Crashed(path.to_path_buf(), reason));
+    }
+    let _working = rasp_crash::working(ENGINE, path);
+    let result = format_path(path, project, overrides, source_type, mode, range, cache)?;
+    Ok(match result {
+        FormatResult::Unchanged if rasp_crash::kept(ENGINE, path).is_some() => {
+            FormatResult::Formatted
+        }
+        result => result,
+    })
+}
+
 /// Format the file at the given [`Path`].
 #[tracing::instrument(level = "debug", skip_all, fields(path = %path.display()))]
 pub(crate) fn format_path(
@@ -315,6 +332,7 @@ pub(crate) fn format_path(
                 rasp_write::replace(path, text).map_err(|err| {
                     FormatCommandError::Write(Some(path.to_path_buf()), err.into())
                 })?;
+                rasp_crash::keep(ENGINE, path, String::new());
 
                 // Formatting can change script metadata or turn `#/// script` into a valid
                 // opening marker. The rewritten file may now use different settings.
@@ -862,7 +880,7 @@ pub(crate) enum FormatCommandError {
         source_file: SourceFile,
         notebook_index: Option<NotebookIndex>,
     },
-    Panic(Option<PathBuf>, Box<PanicError>),
+    Crashed(PathBuf, String),
     Read(Option<PathBuf>, SourceError),
     Format(Option<PathBuf>, FormatModuleError),
     Write(Option<PathBuf>, SourceError),
@@ -899,8 +917,8 @@ impl FormatCommandError {
             }
             Self::Configuration(path, _) => Some(path),
             Self::Parse { error, .. } => error.path(),
-            Self::Panic(path, _)
-            | Self::Read(path, _)
+            Self::Crashed(path, _) => Some(path),
+            Self::Read(path, _)
             | Self::Format(path, _)
             | Self::Write(path, _)
             | Self::RangeFormatNotSupported(path) => path.as_deref(),
@@ -932,8 +950,8 @@ impl From<&FormatCommandError> for Diagnostic {
                     error.error(),
                 );
             }
-            FormatCommandError::Panic(path, panic_error) => {
-                return create_panic_diagnostic(panic_error, path.as_deref());
+            FormatCommandError::Crashed(_, reason) => {
+                Diagnostic::new(DiagnosticId::Panic, Severity::Fatal, reason)
             }
             FormatCommandError::Read(_, source_error)
             | FormatCommandError::Write(_, source_error) => {
@@ -1057,29 +1075,13 @@ impl Display for FormatCommandError {
                     )
                 }
             }
-            Self::Panic(path, err) => {
-                let message = r"This indicates a bug in Ruff. If you could open an issue at:
-
-    https://github.com/astral-sh/ruff/issues/new?title=%5BFormatter%20panic%5D
-
-...with the relevant file contents, the `pyproject.toml` settings, and the following stack trace, we'd be very appreciative!
-";
-                if let Some(path) = path {
-                    write!(
-                        f,
-                        "{}{}{} {message}\n{err}",
-                        "Panicked while formatting ".bold(),
-                        fs::relativize_path(path).bold(),
-                        ":".bold()
-                    )
-                } else {
-                    write!(
-                        f,
-                        "{} {message}\n{err}",
-                        "Panicked while formatting.".bold()
-                    )
-                }
-            }
+            Self::Crashed(path, reason) => write!(
+                f,
+                "{}{}{} {reason}",
+                "Failed to format ".bold(),
+                fs::relativize_path(path).bold(),
+                ":".bold()
+            ),
         }
     }
 }

@@ -134,23 +134,6 @@ pub fn run(args: Args) -> Result<ExitStatus> {
 
     {
         ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
-        let default_panic_hook = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            writeln!(
-                io::stderr().lock(),
-                r#"
-{}{} {} If you could open an issue at:
-
-    https://github.com/astral-sh/ruff/issues/new?title=%5BPanic%5D
-
-...quoting the executed command, along with the relevant file contents and `pyproject.toml` settings, we'd be very appreciative!
-"#,
-                "error".red().bold(),
-                ":".bold(),
-                "Ruff crashed.".bold(),
-            ).ok();
-            default_panic_hook(info);
-        }));
     }
 
     // Don't set up logging for the server command, as it has its own logging setup
@@ -475,17 +458,6 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
             .max()
             .unwrap_or(Severity::Info);
         if max_severity.is_fatal() {
-            // When a panic/fatal error is reported, prompt the user to open an issue on github.
-            // Printing the message here instead of attaching it to the diagnostic ensures that we
-            // only print it once instead of repeating it for each diagnostic. Prints to stderr to
-            // prevent the message from being captured by tools parsing the normal output.
-            let message = "Panic during linting indicates a bug in Ruff. If you could open an issue at:
-
-https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
-
-...with the relevant file contents, the `pyproject.toml` settings, and the stack trace above, we'd be very appreciative!
-";
-            error!("{message}");
             return Ok(ExitStatus::Error);
         }
         if cli.diff {

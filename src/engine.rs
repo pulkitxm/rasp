@@ -866,6 +866,8 @@ struct FileResult {
     unsaved: Option<Unsaved>,
 }
 
+const ENGINE: &str = "check";
+
 fn cached_check(
     results: &ResultCache,
     (path, state): (&Path, std::io::Result<FileState>),
@@ -873,9 +875,10 @@ fn cached_check(
     plan: &Plan,
     fix: bool,
 ) -> Option<FileResult> {
-    if skip_by_name(rel) {
+    if skip_by_name(rel) || rasp_crash::left_out(ENGINE, path).is_some() {
         return None;
     }
+    let _working = rasp_crash::working(ENGINE, path);
     let state = state
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
@@ -899,9 +902,15 @@ fn cached_check(
     }
     Some(FileResult {
         diagnostics: found,
-        fixes: 0,
+        fixes: fixed_before(path),
         unsaved: None,
     })
+}
+
+fn fixed_before(path: &Path) -> usize {
+    rasp_crash::kept(ENGINE, path)
+        .and_then(|fixes| fixes.parse().ok())
+        .unwrap_or(0)
 }
 
 impl FilePlan<'_> {
@@ -939,6 +948,8 @@ impl FilePlan<'_> {
         {
             match overwrite(path, &text, &updated) {
                 Ok(()) => {
+                    let fixes = fixes + fixed_before(path);
+                    rasp_crash::keep(ENGINE, path, fixes.to_string());
                     return Some(FileResult {
                         diagnostics: self.check(rel, &updated),
                         fixes,
@@ -950,7 +961,7 @@ impl FilePlan<'_> {
         }
         Some(FileResult {
             diagnostics: to_diagnostics(rel, &text, found),
-            fixes: 0,
+            fixes: fixed_before(path),
             unsaved,
         })
     }

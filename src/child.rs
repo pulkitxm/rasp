@@ -666,6 +666,21 @@ fn kill_group(id: u32) {
     );
 }
 
+pub(crate) fn end_all() {
+    if let Ok(running) = RUNNING.lock() {
+        running
+            .values()
+            .filter_map(|running| running.pid)
+            .for_each(kill_group);
+    }
+    if let Ok(folders) = DETACHED.lock() {
+        for folder in folders.iter() {
+            end_detached(folder);
+            drop(std::fs::remove_dir_all(folder));
+        }
+    }
+}
+
 #[cfg(not(unix))]
 pub(crate) const fn watch_signals() {}
 
@@ -682,18 +697,7 @@ pub(crate) fn watch_signals() {
                 .name("rasp-signals".to_owned())
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
-                        if let Ok(running) = RUNNING.lock() {
-                            running
-                                .values()
-                                .filter_map(|running| running.pid)
-                                .for_each(kill_group);
-                        }
-                        if let Ok(folders) = DETACHED.lock() {
-                            for folder in folders.iter() {
-                                end_detached(folder);
-                                drop(std::fs::remove_dir_all(folder));
-                            }
-                        }
+                        end_all();
                         let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                     }

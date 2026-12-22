@@ -15,6 +15,7 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scri
 
 [workspace]
 members = [
+  "crates/rasp-crash",
   "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-markup-fmt",
@@ -63,6 +64,7 @@ dialoguer = { version = "0.12", default-features = false }
 grep-searcher = "0.1.18"
 rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
+rasp-crash = { version = "=0.1.6", path = "crates/rasp-crash" }
 rasp-write = { version = "=0.1.6", path = "crates/rasp-write" }
 ignore = "0.4"
 indicatif = "0.18"
@@ -315,3 +317,10 @@ strip = "symbols"
 
 [profile.dev]
 debug = 1
+
+[profile.crash]
+inherits = "release"
+codegen-units = 16
+lto = "off"
+opt-level = 1
+strip = "none"

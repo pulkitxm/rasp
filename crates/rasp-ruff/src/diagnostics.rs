@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use colored::Colorize;
 use log::{debug, warn};
-use ruff_db::diagnostic::Diagnostic;
+use ruff_db::diagnostic::{Diagnostic, DiagnosticId, LintName, SecondaryCode};
 use ruff_linter::codes::Rule;
 use ruff_linter::linter::{FixTable, FixerResult, LinterResult, ParseSource, lint_fix, lint_only};
 use ruff_linter::package::PackageRoot;
@@ -150,6 +150,49 @@ impl FixMap {
     }
 }
 
+pub(crate) const ENGINE: &str = "ruff";
+const FIXES: &str = "ruff fixes";
+
+fn keep_fixes(path: &Path, fixed: &FixTable) {
+    let mut lines: Vec<String> = fixed
+        .iter()
+        .map(|(id, code, count)| {
+            format!("{} {} {count}", id.as_str(), code.map_or("-", |code| code.as_str()))
+        })
+        .collect();
+    lines.extend(rasp_crash::kept(FIXES, path).map(str::to_owned));
+    rasp_crash::keep(FIXES, path, lines.join("\n"));
+}
+
+fn earlier_fixes(path: &Path) -> FixTable {
+    let mut fixed = FixTable::default();
+    for line in rasp_crash::kept(FIXES, path).into_iter().flat_map(str::lines) {
+        let mut parts = line.split(' ');
+        if let (Some(name), Some(code), Some(Ok(count))) =
+            (parts.next(), parts.next(), parts.next().map(str::parse::<usize>))
+        {
+            let code = (code != "-").then(|| SecondaryCode::new(code.to_owned()));
+            *fixed
+                .entry(DiagnosticId::Lint(LintName::of(name)))
+                .or_default(code.as_ref()) += count;
+        }
+    }
+    fixed
+}
+
+impl Diagnostics {
+    pub(crate) fn with_earlier_fixes(self, path: &Path) -> Self {
+        let earlier = earlier_fixes(path);
+        if earlier.is_empty() {
+            return self;
+        }
+        self + Self {
+            fixed: FixMap::from_iter([(fs::relativize_path(path), earlier)]),
+            ..Self::default()
+        }
+    }
+}
+
 impl FromIterator<(String, FixTable)> for FixMap {
     fn from_iter<T: IntoIterator<Item = (String, FixTable)>>(iter: T) -> Self {
         Self(
@@ -245,6 +288,7 @@ pub(crate) fn lint_path(
                         match fix_mode {
                             flags::FixMode::Apply => {
                                 rasp_write::replace(path, transformed.as_bytes())?;
+                                keep_fixes(path, &fixed);
                             }
                             flags::FixMode::Diff => {
                                 write!(
@@ -336,9 +380,10 @@ pub(crate) fn lint_path(
                 if !fixed.is_empty() {
                     match fix_mode {
                         flags::FixMode::Apply => {
-                            let mut fixed = Vec::new();
-                            transformed.write(&mut fixed)?;
-                            rasp_write::replace(path, fixed)?;
+                            let mut contents = Vec::new();
+                            transformed.write(&mut contents)?;
+                            rasp_write::replace(path, contents)?;
+                            keep_fixes(path, &fixed);
                         }
                         flags::FixMode::Diff => {
                             write!(
