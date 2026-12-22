@@ -1076,3 +1076,316 @@ f5() {
 2320 5:21-5:23 warning
 2320 10:21-10:23 warning
 2320 24:21-24:23 warning
+
+=== the status of echo in repeated loops 1|case.sh|all
+#!/bin/bash
+echo a; while b; do [ $? = 0 ] && c; done
+---
+2181 2:23-2:25 style
+=== the status of echo in repeated loops 2|case.sh|all
+#!/bin/bash
+for i in 1 2; do [ $? = 0 ]; echo a; done
+---
+2034 2:1-2:4 warning
+2181 2:20-2:22 style
+=== the status of echo in repeated loops 3|case.sh|all
+#!/bin/bash
+for i in 1 2; do [ $? = 0 ]; x=1; echo a; done
+---
+2034 2:1-2:4 warning
+2320 2:20-2:22 warning
+2181 2:20-2:22 style
+2034 2:30-2:31 warning
+=== the status of echo in repeated loops 4|case.sh|all
+#!/bin/bash
+x=1; for i in 1 2; do [ $? = 0 ]; x=1; echo a; done
+---
+2034 2:6-2:9 warning
+2181 2:25-2:27 style
+2034 2:35-2:36 warning
+=== the status of echo in repeated loops 5|case.sh|all
+#!/bin/bash
+x=1; for i in 1 2; do [ $? = 0 ]; x=2; echo a; done
+---
+2034 2:6-2:9 warning
+2181 2:25-2:27 style
+2034 2:35-2:36 warning
+=== the status of echo in repeated loops 6|case.sh|all
+#!/bin/bash
+x=1; for i in 1 2; do [ $? = 0 ]; x=$((x+1)); echo a; done
+---
+2034 2:6-2:9 warning
+2181 2:25-2:27 style
+=== the status of echo in repeated loops 7|case.sh|all
+#!/bin/bash
+f() { x=1; }; for i in 1 2; do [ $? = 0 ]; f; echo a; done
+---
+2034 2:7-2:8 warning
+2034 2:15-2:18 warning
+2181 2:34-2:36 style
+=== the status of echo in repeated loops 8|case.sh|all
+#!/bin/bash
+f() { local x=1; }; for i in 1 2; do [ $? = 0 ]; f; echo a; done
+---
+2034 2:13-2:14 warning
+2034 2:21-2:24 warning
+2181 2:40-2:42 style
+=== the status of echo in repeated loops 9|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; f; done
+---
+2034 2:9-2:12 warning
+2320 2:28-2:30 warning
+2181 2:28-2:30 style
+=== the status of echo in repeated loops 10|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; x=1; f; done
+---
+2034 2:9-2:12 warning
+2181 2:28-2:30 style
+2034 2:38-2:39 warning
+=== the status of echo in repeated loops 11|case.sh|all
+#!/bin/bash
+echo a; x=1; for i in 1 2; do [ $? = 0 ]; x="a b"; f; done
+---
+2034 2:14-2:17 warning
+2181 2:33-2:35 style
+2034 2:43-2:44 warning
+=== the status of echo in repeated loops 12|case.sh|all
+#!/bin/bash
+echo a; while read -r l; do [ $? = 0 ]; f; done
+---
+2034 2:23-2:24 warning
+2181 2:31-2:33 style
+=== the status of echo in repeated loops 13|case.sh|all
+#!/bin/bash
+echo a; for ((i=0;i<3;i++)); do [ $? = 0 ]; f; done
+---
+2320 2:35-2:37 warning
+2181 2:35-2:37 style
+=== the status of echo in repeated loops 14|case.sh|all
+#!/bin/bash
+unset x; echo a; for i in 1 2; do [ $? = 0 ]; unset x; f; done
+---
+2034 2:18-2:21 warning
+2320 2:37-2:39 warning
+2181 2:37-2:39 style
+=== the status of echo in repeated loops 15|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; (x=1); f; done
+---
+2034 2:9-2:12 warning
+2320 2:28-2:30 warning
+2181 2:28-2:30 style
+2034 2:39-2:40 warning
+=== the status of echo in repeated loops 17|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; g && x=1; f; done
+---
+2034 2:9-2:12 warning
+2181 2:28-2:30 style
+2034 2:43-2:44 warning
+=== the status of echo in repeated loops 18|case.sh|all
+#!/bin/bash
+g() { echo a; for i in 1 2; do [ $? = 0 ]; x=1; f; done; }; x=1; g
+---
+2034 2:15-2:18 warning
+2181 2:34-2:36 style
+2034 2:61-2:62 warning
+=== the status of echo in repeated loops 19|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; g() { :; }; f; done
+---
+2034 2:9-2:12 warning
+2181 2:28-2:30 style
+=== the status of echo in repeated loops 20|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do for j in 1 2; do [ $? = 0 ]; x=1; f; done; done
+---
+2034 2:9-2:12 warning
+2034 2:26-2:29 warning
+2181 2:45-2:47 style
+2034 2:55-2:56 warning
+=== the status of echo in repeated loops 21|case.sh|all
+#!/bin/bash
+printf a; until b; do [ $? = 0 ]; read -r x; done
+---
+2181 2:25-2:27 style
+2034 2:43-2:44 warning
+=== the status of echo in repeated loops 22|case.sh|all
+#!/bin/bash
+x=a; printf b; for i in 1; do [ $? = 0 ]; x=c; d; done
+---
+2034 2:16-2:19 warning
+2043 2:25-2:26 warning
+2181 2:33-2:35 style
+2034 2:43-2:44 warning
+=== the status of echo in repeated loops 23|case.sh|all
+#!/bin/bash
+x=1; printf b; for i in 1; do [ $? = 0 ]; x=c; d; done
+---
+2034 2:16-2:19 warning
+2043 2:25-2:26 warning
+2181 2:33-2:35 style
+2034 2:43-2:44 warning
+=== the status of echo in repeated loops 24|case.sh|all
+#!/bin/bash
+x="a b"; printf b; for i in 1; do [ $? = 0 ]; x=c; d; done
+---
+2034 2:20-2:23 warning
+2043 2:29-2:30 warning
+2181 2:37-2:39 style
+2034 2:47-2:48 warning
+=== the status of echo in repeated loops 25|case.sh|all
+#!/bin/bash
+echo a; for ((;i<3;i++)); do [ $? = 0 ]; f; done
+---
+2181 2:32-2:34 style
+=== the status of echo in repeated loops 26|case.sh|all
+#!/bin/bash
+echo a; for ((i=0;i<3;)); do [ $? = 0 ]; ((i++)); f; done
+---
+2320 2:32-2:34 warning
+2181 2:32-2:34 style
+=== the status of echo in repeated loops 27|case.sh|all
+#!/bin/bash
+echo a; for ((i=0;i<3;i++)); do [ $? = 0 ]; j=2; f; done
+---
+2181 2:35-2:37 style
+2034 2:45-2:46 warning
+=== the status of echo in repeated loops 28|case.sh|all
+#!/bin/bash
+echo a; for ((i=0,j=1;i<3;i++,j++)); do [ $? = 0 ]; f; done
+---
+2320 2:43-2:45 warning
+2181 2:43-2:45 style
+=== the status of echo in repeated loops 29|case.sh|all
+#!/bin/bash
+g() { :; }; echo a; for i in 1 2; do [ $? = 0 ]; g() { :; }; f; done
+---
+2034 2:21-2:24 warning
+2181 2:40-2:42 style
+=== the status of echo in repeated loops 30|case.sh|all
+#!/bin/bash
+g() { :; }; echo a; for i in 1 2; do [ $? = 0 ]; g() { a; }; f; done
+---
+2034 2:21-2:24 warning
+2181 2:40-2:42 style
+=== the status of echo in repeated loops 31|case.sh|all
+#!/bin/bash
+echo a; while b; do [ $? = 0 ]; x=1; f; done
+---
+2181 2:23-2:25 style
+2034 2:33-2:34 warning
+=== the status of echo in repeated loops 32|case.sh|all
+#!/bin/bash
+echo a; while [ $? = 0 ]; do x=1; f; done
+---
+2181 2:17-2:19 style
+2034 2:30-2:31 warning
+=== the status of echo in repeated loops 33|case.sh|all
+#!/bin/bash
+f; for i in 1 2; do [ $? = 0 ]; echo a; done
+---
+2034 2:4-2:7 warning
+2181 2:23-2:25 style
+=== the status of echo in repeated loops 34|case.sh|all
+#!/bin/bash
+f; for i in 1 2; do [ $? = 0 ]; x=1; echo a; done
+---
+2034 2:4-2:7 warning
+2181 2:23-2:25 style
+2034 2:33-2:34 warning
+=== the status of echo in repeated loops 35|case.sh|all
+#!/bin/bash
+while [ $? = 0 ]; do x=1; echo a; done
+---
+2320 2:9-2:11 warning
+2181 2:9-2:11 style
+2034 2:22-2:23 warning
+=== the status of echo in repeated loops 36|case.sh|all
+#!/bin/bash
+i=1; echo a; for i in 1 2; do [ $? = 0 ]; i=3; f; done
+---
+2320 2:33-2:35 warning
+2181 2:33-2:35 style
+2034 2:43-2:44 warning
+=== the status of echo in repeated loops 37|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; i=3; f; done
+---
+2320 2:28-2:30 warning
+2181 2:28-2:30 style
+2034 2:38-2:39 warning
+=== the status of echo in repeated loops 38|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; ((x++)); f; done
+---
+2034 2:9-2:12 warning
+2181 2:28-2:30 style
+=== the status of echo in repeated loops 39|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; : ${x:=1}; f; done
+---
+2034 2:9-2:12 warning
+2320 2:28-2:30 warning
+2181 2:28-2:30 style
+2223 2:40-2:47 info
+=== the status of echo in repeated loops 40|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; let x=1; f; done
+---
+2034 2:9-2:12 warning
+2181 2:28-2:30 style
+2219 2:38-2:45 style
+2034 2:43-2:44 warning
+=== the status of echo in repeated loops 41|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; getopts a x; f; done
+---
+2034 2:9-2:12 warning
+2320 2:28-2:30 warning
+2181 2:28-2:30 style
+2034 2:48-2:49 warning
+=== the status of echo in repeated loops 42|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; printf -v x a; f; done
+---
+2034 2:9-2:12 warning
+2181 2:28-2:30 style
+2034 2:48-2:49 warning
+=== the status of echo in repeated loops 43|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; export x; f; done
+---
+2034 2:9-2:12 warning
+2320 2:28-2:30 warning
+2181 2:28-2:30 style
+=== the status of echo in repeated loops 44|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; export x=1; f; done
+---
+2034 2:9-2:12 warning
+2181 2:28-2:30 style
+=== the status of echo in repeated loops 45|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; if a; then x=1; fi; f; done
+---
+2034 2:9-2:12 warning
+2181 2:28-2:30 style
+2034 2:49-2:50 warning
+=== the status of echo in repeated loops 46|case.sh|all
+#!/bin/bash
+x=1; echo a; for i in 1 2; do [ $? = 0 ]; if a; then x=1; fi; f; done
+---
+2034 2:14-2:17 warning
+2320 2:33-2:35 warning
+2181 2:33-2:35 style
+2034 2:54-2:55 warning
+=== the status of echo in repeated loops 47|case.sh|all
+#!/bin/bash
+echo a; for i in 1 2; do [ $? = 0 ]; x[1]=1; f; done
+---
+2034 2:9-2:12 warning
+2181 2:28-2:30 style
+2034 2:38-2:42 warning

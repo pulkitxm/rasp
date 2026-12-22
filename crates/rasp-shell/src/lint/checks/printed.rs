@@ -12,7 +12,6 @@ use crate::walk::Node;
 
 const PRINTED: u8 = 1;
 const OTHER: u8 = 2;
-const LOOPS: usize = 50;
 
 struct Status<'t, 'a> {
     tree: &'t Tree<'a>,
@@ -21,7 +20,8 @@ struct Status<'t, 'a> {
     pending: Vec<Id>,
     uses: HashMap<Id, u8>,
     quiet: usize,
-    budget: usize,
+    repeats: HashMap<Id, bool>,
+    passes: HashMap<(Id, u8), u8>,
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -39,7 +39,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         pending: Vec::new(),
         uses: HashMap::new(),
         quiet: 0,
-        budget: LOOPS,
+        repeats: HashMap::new(),
+        passes: HashMap::new(),
     };
     for id in 0..tree.len() {
         if let Node::Command(Command::Func(func)) = tree.node(id) {
@@ -170,12 +171,7 @@ impl Status<'_, '_> {
             }
             Command::If(_) => self.branch(id, state),
             Command::While(_) => {
-                let after = self.named(id, "cond", state);
-                let after = self.named(id, "do", after);
-                if self.repeats(id, state, after) {
-                    let after = self.named(id, "cond", state | after);
-                    _ = self.named(id, "do", after);
-                }
+                _ = self.passes(id, state);
                 OTHER
             }
             Command::For(_) => {
@@ -184,11 +180,7 @@ impl Status<'_, '_> {
                         _ = self.words(child, state);
                     }
                 }
-                let mut after = self.named(id, "do", state);
-                if self.repeats(id, state, after) {
-                    after |= self.named(id, "do", state | after);
-                }
-                state | after
+                state | self.passes(id, state)
             }
             Command::Case(_) => self.case(id, state),
             Command::Block(_) => self.named(id, "block", state),
@@ -224,12 +216,25 @@ impl Status<'_, '_> {
         }
     }
 
-    fn repeats(&mut self, id: Id, state: u8, after: u8) -> bool {
-        if state != PRINTED || after & OTHER == 0 || self.budget == 0 {
-            return false;
+    fn passes(&mut self, id: Id, state: u8) -> u8 {
+        if let Some(after) = self.passes.get(&(id, state)) {
+            return *after;
         }
-        self.budget -= 1;
-        changes(self.tree, &self.bodies, id)
+        let mut after = self.pass(id, state);
+        if state | after != state {
+            let (tree, bodies) = (self.tree, &self.bodies);
+            let repeats = self.repeats.entry(id);
+            if *repeats.or_insert_with(|| changes(tree, bodies, id)) {
+                after |= self.pass(id, state | after);
+            }
+        }
+        _ = self.passes.insert((id, state), after);
+        after
+    }
+
+    fn pass(&mut self, id: Id, state: u8) -> u8 {
+        let state = self.named(id, "cond", state);
+        self.named(id, "do", state)
     }
 
     fn arguments(&mut self, id: Id, state: u8) -> u8 {
@@ -256,7 +261,9 @@ impl Status<'_, '_> {
                 .ancestors(id)
                 .any(|id| matches!(self.tree.node(id), Node::Command(Command::Func(_))));
             let after = bodies.first().filter(|_| inside);
-            if let Some(body) = before.or(after) {
+            if let Some(body) = before.or(after)
+                && !self.tree.within(*body).contains(&id)
+            {
                 let entered = self.entered.entry(*body).or_default();
                 if *entered | state != *entered {
                     *entered |= state;

@@ -440,6 +440,12 @@ impl Parser<'_> {
             self.tok.text().clone_into(&mut self.val);
             self.tok = Token::LitWord;
         }
+        if self.wide && self.tok == Token::RightBrack {
+            let empty = self.new_literal(self.pos, String::new());
+            return Ok(ArithmExpr::Word(Word {
+                parts: vec![WordPart::Lit(empty)],
+            }));
+        }
         self.follow_arithm(Token::LeftBrack, lpos)
     }
 

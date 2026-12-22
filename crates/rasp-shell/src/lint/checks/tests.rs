@@ -1,5 +1,5 @@
 mod alias;
-mod arith;
+pub(super) mod arith;
 mod compare;
 mod cond;
 mod depth;

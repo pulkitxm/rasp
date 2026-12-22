@@ -134,7 +134,21 @@ impl Reader {
     }
 
     pub(super) fn sees_keyword(&self, word: &str) -> bool {
-        self.sees(word) && self.look(word.len()).is_none_or(ends_keyword)
+        self.sees(word) && self.keyword_ends(word.len())
+    }
+
+    pub(super) fn keyword_ends(&self, length: usize) -> bool {
+        match self.after_continuations(length) {
+            0 => self.look(length).is_none_or(ends_keyword),
+            skipped => self
+                .look(length + skipped)
+                .is_some_and(|c| is_space(c) || matches!(c, '\n' | '#')),
+        }
+    }
+
+    pub(super) fn after_continuations(&self, from: usize) -> usize {
+        let rest = self.slice(self.at + from, self.end_at());
+        2 * rest.chunks(2).take_while(|c| *c == ['\\', '\n']).count()
     }
 
     pub(super) fn keyword(&mut self, word: &str) -> bool {
@@ -147,7 +161,7 @@ impl Reader {
             Some('[') => 1069,
             Some('!') => 1129,
             Some(':') => 1130,
-            Some(c) if !ends_keyword(c) => return false,
+            Some(_) if !self.keyword_ends(word.len()) => return false,
             _ => 0,
         };
         if code > 0 {
@@ -187,6 +201,10 @@ impl Reader {
                 self.at += 2;
                 _ = self.space();
                 self.at
+            }
+            Some(c) if c.is_ascii_digit() => {
+                let rest = self.rest().iter();
+                self.at + rest.take_while(|c| c.is_ascii_digit()).count()
             }
             _ => {
                 if self.closing_word().is_some_and(|word| self.keyword(word)) {
@@ -448,7 +466,7 @@ impl Reader {
             }
         } else if let Some(word) = ["-a", "-o", "and", "or"]
             .iter()
-            .find(|word| self.sees(word) && self.look(word.len()).is_none_or(ends_word))
+            .find(|word| self.sees(word))
         {
             self.note(1139, start, start + word.len());
         } else if self.peek() != Some('#')
@@ -580,10 +598,8 @@ impl Reader {
 
     pub(super) fn keyword_as_word(&mut self, words: &[&str]) {
         if words.iter().any(|word| {
-            self.sees(word)
-                && (self.look(word.len()).is_none_or(ends_word)
-                    || self.look(word.len()) == Some('\\')
-                        && self.look(word.len() + 1).is_none_or(|c| c == '\n'))
+            let skipped = self.after_continuations(word.len());
+            self.sees(word) && self.look(word.len() + skipped).is_none_or(ends_word)
         }) {
             self.note_at(1010, self.at);
         }
@@ -767,6 +783,11 @@ impl Reader {
         if self.peek() == Some('(') {
             return self.array();
         }
+        let start = self.at;
+        if self.comment() {
+            self.blank(start, self.at);
+            return Ok(());
+        }
         self.checked_word().map(|_| ())
     }
 
@@ -803,9 +824,12 @@ impl Reader {
         }
         let before = self.slice(0, start);
         let stop = before.iter().rposition(|c| !matches!(c, '=' | '+'));
-        let named = before.iter().take(stop.map_or(0, |at| at + 1));
-        let from = named.clone().rposition(|c| !is_name(*c));
-        let name: String = named.skip(from.map_or(0, |at| at + 1)).collect();
+        let named = before.get(..=stop.unwrap_or(0)).unwrap_or_default();
+        let from = named
+            .iter()
+            .rposition(|c| !is_name(*c))
+            .map_or(0, |at| at + 1);
+        let name: String = named.iter().skip(from).collect();
         self.within(start, |reader| {
             reader.at += 1;
             loop {

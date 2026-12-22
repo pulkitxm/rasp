@@ -279,7 +279,7 @@ fn script(path: &Path, text: &str, reading: Reading) -> Vec<Finding> {
         let flow = if reading.directives.extended.unwrap_or(true) {
             flow::analyse(&tree, lang == Lang::Bats)
         } else {
-            Flow::unknown()
+            Flow::without_analysis(&tree)
         };
         let mut lint = Lint {
             tree: &tree,

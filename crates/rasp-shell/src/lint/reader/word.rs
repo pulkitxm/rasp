@@ -12,6 +12,10 @@ pub(super) const fn ends_word(c: char) -> bool {
         || matches!(c, '\n' | '\r' | '|' | '&' | ';' | '<' | '>' | '(' | ')')
 }
 
+const fn expands(c: char) -> bool {
+    is_name(c) || matches!(c, '@' | '*' | '#' | '?' | '-' | '$' | '!' | '(' | '{' | '[')
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Word {
     pub(super) start: usize,
@@ -127,9 +131,9 @@ impl Reader {
                 '{' => self.brace_expansion()?,
                 '\'' => self.single_quotes()?,
                 '"' => self.double_quotes()?,
-                '$' => self.dollar(false)?,
+                '$' if self.look(1).is_some_and(expands) => self.dollar(false)?,
                 '\\' => self.at += 2,
-                '}' | '`' | ' ' | '\t' | '\n' | '\r' => return Err(self.fail()),
+                '$' | '}' | '`' | ' ' | '\t' | '\n' | '\r' => return Err(self.fail()),
                 _ => self.at += 1,
             }
         }

@@ -1,6 +1,6 @@
 # Shell parity
 
-Date: 2026-12-22. Formatter: matches, not wired in. Linter: 285 of 292 codes match on every file, not wired in.
+Date: 2026-12-22. Formatter: matches, not wired in. Linter: 318 of 318 codes match on every file, not wired in.
 
 Official tools: shfmt 3.15.0, shellcheck 0.12.0.
 
@@ -62,46 +62,41 @@ The official binary runs on each of the 14,203 files with `--norc`. It reports 2
 
 | Result               | Codes |
 | -------------------- | ----: |
-| Same on every file   |   285 |
-| Some findings differ |     7 |
+| Same on every file   |   318 |
+| Some findings differ |     0 |
 | Not written yet      |     0 |
 
-Findings of the official tool: 210,003. Same: 209,999 (99.998 %). Extra: 12. Files with the same findings: 14,058 of 14,070.
+Findings of the official tool: 211,106. Same: 211,106 (100.0 %). Extra: 0. Files with the same findings: 14,168 of 14,168.
 
 The codes that differ, and the largest ones:
 
 | Code   | Official |    Same | Missing | Extra |
 | ------ | -------: | ------: | ------: | ----: |
-| SC2034 |   11,724 |  11,723 |       1 |     1 |
-| SC2128 |      341 |     341 |       0 |     4 |
-| SC3037 |      289 |     287 |       2 |     0 |
-| SC2320 |       68 |      68 |       0 |     1 |
-| SC2102 |       39 |      39 |       0 |     5 |
-| SC2183 |       19 |      19 |       0 |     1 |
-| SC2079 |        2 |       1 |       1 |     0 |
-| SC2086 |  130,843 | 130,843 |       0 |     0 |
-| SC2016 |    9,536 |   9,536 |       0 |     0 |
-| SC1091 |    7,698 |   7,698 |       0 |     0 |
-| SC2006 |    6,404 |   6,404 |       0 |     0 |
-| SC2154 |    4,505 |   4,505 |       0 |     0 |
-| SC2046 |    4,171 |   4,171 |       0 |     0 |
-| SC2329 |    3,670 |   3,670 |       0 |     0 |
-| SC2155 |    2,470 |   2,470 |       0 |     0 |
-| SC2003 |    2,186 |   2,186 |       0 |     0 |
+| SC2086 |  130,922 | 130,922 |       0 |     0 |
+| SC2034 |   11,788 |  11,788 |       0 |     0 |
+| SC2016 |    9,579 |   9,579 |       0 |     0 |
+| SC1091 |    7,702 |   7,702 |       0 |     0 |
+| SC2006 |    6,434 |   6,434 |       0 |     0 |
+| SC2154 |    4,520 |   4,520 |       0 |     0 |
+| SC2046 |    4,179 |   4,179 |       0 |     0 |
+| SC2329 |    3,678 |   3,678 |       0 |     0 |
+| SC2155 |    2,471 |   2,471 |       0 |     0 |
+| SC2003 |    2,187 |   2,187 |       0 |     0 |
 | SC3043 |    1,818 |   1,818 |       0 |     0 |
-| SC2004 |    1,814 |   1,814 |       0 |     0 |
+| SC2004 |    1,816 |   1,816 |       0 |     0 |
 | SC2181 |    1,524 |   1,524 |       0 |     0 |
-| SC2268 |    1,361 |   1,361 |       0 |     0 |
+| SC2268 |    1,362 |   1,362 |       0 |     0 |
 | SC2162 |    1,017 |   1,017 |       0 |     0 |
-| SC2164 |    1,009 |   1,009 |       0 |     0 |
 
 Flaws of the official tool found on the way:
 
 - After `{ a; } # shellcheck disable=SC2086` (any compound command with such a comment on its last line) it stops reading and says nothing about the rest of the file.
 
-Of the 318 codes, 292 appear in the files that both tools can read. The counts leave out 133 files: 35 where the official binary needs more than 5 GB of memory or 40 seconds, mostly large `configure` scripts, and 98 it cannot read. rasp-shell cannot read 8 more yet.
+The counts leave out 35 files, mostly large `configure` scripts, where the official binary needs more than 5 GB of memory or 40 seconds. Files with a syntax error are compared too, with the errors both tools report.
 
-All files take 4.9 s with four threads.
+Each file is compared alone. Files that `source` each other and are given in one call are not compared yet.
+
+Speed: in an earlier run on an idle machine all files took 4.9 s with four threads. This is not measured again with the current code.
 
 ## Safety
 
@@ -124,8 +119,8 @@ Not measured yet.
 
 ## Next
 
-1. Size.
-2. The last differences, then the codes that never appear in these files, compared on changed copies of them.
-3. Replacements for the codes where the official tool offers one.
-4. The 133 files the official tool cannot read, and `.shellcheckrc`.
-5. Wire both into rasp when every file matches.
+1. Files given together: follow `source` between them, as the official tool does.
+2. `.shellcheckrc`, compared on the projects that have one, and the optional checks.
+3. Documented codes that never appear in these files (SC2036 is one that is missing), and changed copies of the files, to find differences these files do not show.
+4. Size and speed.
+5. Wire both into rasp.

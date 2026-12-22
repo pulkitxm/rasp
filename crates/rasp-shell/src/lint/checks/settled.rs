@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use super::super::flow::{is_assign_op, plain};
+use super::super::flow::{func_names, is_assign_op, plain};
 use super::super::tree::{Id, Tree};
 use super::super::words::{assign_name, literal};
 use super::commands::Cmd;
@@ -126,9 +126,27 @@ pub(super) fn changes(tree: &Tree<'_>, bodies: &Bodies<'_>, repeated: Id) -> boo
     let before = found.values.clone();
     found.entered.clear();
     found.gather(tree.within(repeated), false);
-    for name in names(tree, repeated) {
-        _ = found.values.remove(name);
+    let mut own = Walk {
+        tree,
+        bodies,
+        entered: HashSet::new(),
+        values: HashMap::new(),
+    };
+    if let Node::Command(Command::For(cmd)) = tree.node(repeated)
+        && let Loop::CStyle(header) = &cmd.header
+        && header.init.is_some()
+        && let Some(init) = tree
+            .children(repeated)
+            .find(|id| matches!(tree.node(*id), Node::List("expr")))
+    {
+        own.gather(tree.within(init), false);
     }
+    for name in names(tree, repeated) {
+        own.put(Some(name), UNKNOWN, false);
+    }
+    found
+        .values
+        .retain(|name, _| !own.values.contains_key(name));
     found.values.iter().any(|(name, after)| {
         before
             .get(name)
@@ -146,7 +164,7 @@ fn names<'a>(tree: &Tree<'a>, id: Id) -> Vec<&'a str> {
     }
 }
 
-impl Walk<'_, '_> {
+impl<'a> Walk<'_, 'a> {
     fn gather(&mut self, ids: std::ops::Range<Id>, maybe: bool) {
         let tree = self.tree;
         let mut id = ids.start;
@@ -162,6 +180,13 @@ impl Walk<'_, '_> {
                     _ => false,
                 };
             if apart {
+                if let Node::Command(Command::Func(func)) = tree.node(id) {
+                    let mut new = UNKNOWN;
+                    new.text = u64::try_from(id).ok();
+                    for name in func_names(func) {
+                        self.put(Some(&format!("{name}()")), new, maybe);
+                    }
+                }
                 id = tree.after(id);
                 continue;
             }
@@ -217,7 +242,7 @@ impl Walk<'_, '_> {
             Node::Command(Command::Call(call)) if call.args.is_empty() => {}
             Node::Command(Command::Decl(cmd)) => {
                 if assign.naked {
-                    if matches!(cmd.variant.value.as_str(), "export" | "readonly") {
+                    if cmd.variant.value == "export" {
                         return;
                     }
                     new = old.unwrap_or(UNKNOWN);
@@ -263,6 +288,24 @@ impl Walk<'_, '_> {
         }
     }
 
+    fn locals(&self, body: Id) -> Vec<&'a str> {
+        self.tree
+            .within(body)
+            .filter(|id| {
+                matches!(
+                    self.tree.node(*id),
+                    Node::Command(Command::Decl(cmd))
+                        if matches!(cmd.variant.value.as_str(), "local" | "declare" | "typeset")
+                )
+            })
+            .flat_map(|id| self.tree.children(id))
+            .filter_map(|id| match self.tree.node(id) {
+                Node::Assign(assign) => assign_name(assign),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn call(&mut self, id: Id, maybe: bool) {
         let cmd = Cmd::new(self.tree, id);
         let Some(name) = cmd.name.as_deref() else {
@@ -279,14 +322,43 @@ impl Walk<'_, '_> {
             }
             return;
         }
-        let body = self
-            .bodies
-            .get(name)
-            .and_then(|bodies| bodies.iter().rev().find(|body| **body < id));
+        if name == "printf" {
+            let mut words = cmd.args().iter().map(|(_, word)| plain(word));
+            if words.next().flatten() == Some("-v") {
+                self.put(words.next().flatten(), UNKNOWN, maybe);
+            }
+            return;
+        }
+        if name == "wait" {
+            let mut words = cmd.args().iter().map(|(_, word)| plain(word));
+            if words.any(|word| word == Some("-p")) {
+                self.put(words.next().flatten(), UNKNOWN, maybe);
+            }
+            return;
+        }
+        let inside = self
+            .tree
+            .ancestors(id)
+            .any(|id| matches!(self.tree.node(id), Node::Command(Command::Func(_))));
+        let body = self.bodies.get(name).and_then(|bodies| {
+            let before = bodies.iter().rev().find(|body| **body < id);
+            before.or_else(|| bodies.first().filter(|_| inside))
+        });
         if let Some(body) = body.copied()
             && self.entered.insert(body)
         {
+            let before: Vec<_> = self
+                .locals(body)
+                .into_iter()
+                .map(|name| (name, self.values.get(name).copied()))
+                .collect();
             self.gather(self.tree.within(body), maybe);
+            for (name, old) in before {
+                match old {
+                    Some(old) => _ = self.values.insert(name.to_owned(), old),
+                    None => _ = self.values.remove(name),
+                }
+            }
         }
     }
 }
