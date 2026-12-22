@@ -144,7 +144,7 @@ fn has_sentence(doc: &Doc<'_>) -> bool {
                     return true;
                 }
                 if text.contains('.') {
-                    return has_later_sentence(doc, index + 1);
+                    return has_any_sentence(doc);
                 }
                 started |= !is_blank(text);
             }
@@ -153,9 +153,9 @@ fn has_sentence(doc: &Doc<'_>) -> bool {
     false
 }
 
-fn has_later_sentence(doc: &Doc<'_>, first: usize) -> bool {
-    let mut at = doc.nodes[first - 1].end;
-    for node in doc.nodes.get(first..).unwrap_or_default() {
+fn has_any_sentence(doc: &Doc<'_>) -> bool {
+    let mut at = doc.start;
+    for node in &doc.nodes {
         if node.kind == Kind::Text {
             if ends_token(doc.between(at, node.start)) || ends_sentence(doc.text(node)) {
                 return true;

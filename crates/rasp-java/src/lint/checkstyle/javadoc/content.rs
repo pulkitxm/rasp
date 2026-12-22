@@ -37,13 +37,14 @@ pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding
     };
     let mut newline = None;
     let mut started = false;
-    for (index, node) in doc.nodes.iter().enumerate().take(doc.description()) {
+    for (index, node) in doc.nodes.iter().enumerate() {
+        let described = index < doc.description();
         let parent = doc.nodes[node.parent].kind;
         let visible = !node.in_closed && !node.in_inline;
         match node.kind {
             Kind::Newline => {
                 let loose =
-                    parent == Kind::Element(Shape::Unclosed) || (node.parent == 0 && index != 0);
+                    parent == Kind::Element(Shape::Unclosed) || (node.parent == 0 && described);
                 if loose && doc.is_blank_line(index) && starts_with_text(doc, index) {
                     report(
                         node.start,
@@ -55,7 +56,7 @@ pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding
                 }
             }
             Kind::Element(Shape::Closed | Shape::Unclosed)
-                if !node.in_closed && doc.element(node).eq_ignore_ascii_case("p") =>
+                if described && !node.in_closed && doc.element(node).eq_ignore_ascii_case("p") =>
             {
                 let separated = !node.in_inline
                     && newline.is_some_and(|newline| {
