@@ -3,6 +3,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+
 const STYLES: &[&str] = &[
     "BasedOnStyle: LLVM\n",
     "BasedOnStyle: Google\n",
@@ -128,26 +130,10 @@ fn fmt_matches_clang_format_in_every_style() {
             files.push((path, text));
         }
     }
-    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let chunk = files.len().div_ceil(threads);
-    let expected: Vec<(String, usize)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = files
-            .chunks(chunk)
-            .map(|files| {
-                let clang_format = &clang_format;
-                scope.spawn(move || {
-                    files
-                        .iter()
-                        .map(|(path, text)| settled(clang_format, path, text))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        workers
-            .into_iter()
-            .flat_map(|worker| worker.join().unwrap())
-            .collect()
-    });
+    let expected: Vec<(String, usize)> = files
+        .par_iter()
+        .map(|(path, text)| settled(&clang_format, path, text))
+        .collect();
 
     let output = rasp(&root, &["fmt", "."]);
     assert!(output.status.success(), "{}", printed(&output));

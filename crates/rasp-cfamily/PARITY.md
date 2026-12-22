@@ -52,6 +52,8 @@ A comment on the same line after the `}` of a namespace is replaced by `// names
 
 None known.
 
+The checks of clang-tidy are a separate study: [CLANG_TIDY.md](CLANG_TIDY.md).
+
 ## Repositories
 
 The files of each repository are picked by the hash of their path, up to 120 per repository.
