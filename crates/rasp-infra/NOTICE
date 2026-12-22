@@ -1,0 +1,17 @@
+rasp-infra
+Copyright (c) 2026 Pulkit
+
+The module `proto` (the files under `src/proto`) is derived from these projects,
+which are licensed under the Apache License, Version 2.0 (see LICENSE-APACHE):
+
+- protocompile v0.14.2-0.20261126171244-e0dc630fbef2
+  https://github.com/bufbuild/protocompile
+  Copyright 2020-2026 Buf Technologies, Inc.
+- buf v1.76.0
+  https://github.com/bufbuild/buf
+  Copyright 2020-2026 Buf Technologies, Inc.
+
+The code was changed: it was rewritten in Rust, keeps only the behaviour of
+`buf format`, and refuses files whose code or comments would not survive.
+The files of this module are distributed under the Apache License, Version 2.0.
+Everything else in this crate is under the MIT License.
