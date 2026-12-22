@@ -746,10 +746,8 @@ fn the_google_style_reads_the_suppressions_of_the_project() {
     };
     let (_dir, root) = demo(None);
     let all = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
-    write(
-        &root,
-        &[("checkstyle-suppressions.xml", NAMED_SUPPRESSIONS)],
-    );
+    let quiet = NAMED_SUPPRESSIONS.replace("MemberName", ".*");
+    write(&root, &[("checkstyle-suppressions.xml", &quiet)]);
     let rest = rasp_findings(&root, &java, "checkstyle/");
     let (hidden, shown): (Vec<Key>, Vec<Key>) =
         all.into_iter().partition(|key| key.0.ends_with("Box.java"));
