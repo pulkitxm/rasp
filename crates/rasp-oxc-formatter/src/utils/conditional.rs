@@ -134,6 +134,10 @@ fn format_trailing_comments<'a>(
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
 
+            // A type cast comment stays with its parentheses: `a ? b : /** @type {T} */ (`
+            if f.comments().is_type_cast_comment_followed_by_paren(comment) {
+                return &comments[..index_before_operator.unwrap_or(index)];
+            }
             start = start.min(comment.span.start);
 
             // `a /* c1 */ /* c2 */ ? b : c`
