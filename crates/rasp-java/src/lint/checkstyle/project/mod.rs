@@ -23,6 +23,7 @@ use std::collections::HashSet;
 use std::path::Path;
 pub use suppressions::Suppressions;
 pub use xml::expanded;
+pub(in crate::lint) use xpath::{Word, regular, words};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Module {

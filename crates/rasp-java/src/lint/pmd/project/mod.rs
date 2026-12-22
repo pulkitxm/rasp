@@ -1,3 +1,4 @@
+mod hiding;
 mod rules;
 mod table;
 mod xml;
@@ -7,6 +8,7 @@ use std::collections::BTreeMap;
 use super::{File, GROUPS, Violation, suppress};
 use crate::lint::checkstyle::project::{Options, Pattern};
 use crate::token::SyntaxError;
+use hiding::Hiding;
 use rules::builder;
 use table::{ENTRIES, QUICKSTART};
 
@@ -55,6 +57,7 @@ struct Rule {
     priority: u8,
     message: Option<String>,
     hiding: Option<Pattern>,
+    places: Option<Hiding>,
     check: Option<Check>,
 }
 
@@ -176,6 +179,18 @@ impl Config {
         let (hiding, properties): (Vec<_>, Vec<_>) = properties
             .into_iter()
             .partition(|(name, _)| name == "violationSuppressRegex");
+        let (paths, properties): (Vec<_>, Vec<_>) = properties
+            .into_iter()
+            .partition(|(name, _)| name == "violationSuppressXPath");
+        let paths = paths.into_iter().next_back();
+        let places = paths.filter(|(_, text)| !text.trim().is_empty());
+        let places = places.and_then(|(name, text)| {
+            let places = Hiding::parse(original.name, &text);
+            if places.is_none() {
+                missing.push(format!("{}.{name}", entry.name));
+            }
+            places
+        });
         let hiding: Vec<Pattern> = hiding
             .iter()
             .filter(|(_, text)| !text.is_empty())
@@ -213,6 +228,7 @@ impl Config {
             priority: reference.priority.unwrap_or(original.priority),
             message: message.filter(|message| !message.contains('{')),
             hiding: hiding.into_iter().last(),
+            places,
             check,
         };
         _ = self.rules.insert(entry.name, (original.name, rule));
@@ -258,7 +274,13 @@ impl Config {
                 let hiding = rule.hiding.as_ref();
                 hiding.is_some_and(|hiding| hiding.is_match(&violation.message))
             };
-            all.extend(found.filter(|violation| !is_hidden(violation)));
+            let mut found: Vec<Violation> =
+                found.filter(|violation| !is_hidden(violation)).collect();
+            if let Some(places) = rule.places.as_ref().filter(|_| !found.is_empty()) {
+                let hides = places.hides(&file);
+                found.retain(|violation| !hides(violation.start));
+            }
+            all.append(&mut found);
         }
         suppress::filter(&file, &mut all);
         all.sort();

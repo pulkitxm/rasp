@@ -1,6 +1,6 @@
 use super::super::super::tree::Kind;
 use super::super::pattern::Pattern;
-use words::{Word, words};
+pub use words::{Word, words};
 
 mod words;
 
@@ -553,7 +553,7 @@ fn function(name: &str, given: [Option<Expr>; 3]) -> Option<Expr> {
     }
 }
 
-fn regular(pattern: &str) -> Option<Pattern> {
+pub fn regular(pattern: &str) -> Option<Pattern> {
     let mut chars = pattern.chars().peekable();
     let mut in_class = false;
     let mut before = ' ';
