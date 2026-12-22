@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use rasp_ci::actions::{Analysis, Project, analyze};
-use rasp_ci::shell::{Issue, Script, ShellLinter as _};
+use rasp_ci::shell::{Issue, Script};
 
+use super::Found;
+use super::lint_cache::Linted;
 use super::shell_scripts::Shellcheck;
-use super::{Found, cores, run_bounded};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_workflow(path: &Path) -> bool {
@@ -23,37 +25,39 @@ struct Workflow {
     analysis: Analysis,
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut projects: BTreeMap<Option<&Path>, Option<Project>> = BTreeMap::new();
     for file in files {
-        if let std::collections::btree_map::Entry::Vacant(slot) = projects.entry(file.parent()) {
+        if let Entry::Vacant(slot) = projects.entry(file.parent()) {
             _ = slot.insert(Project::find(file).map_err(failed)?);
         }
     }
-    let workflows = run_bounded(files.iter().collect(), cores(), |file| {
-        let project = projects.get(&file.parent()).and_then(Option::as_ref);
-        read(root, file, project)
-    })
-    .into_iter()
-    .map(|result| result.map_err(|_| failed("it panicked"))?)
-    .collect::<Result<Vec<Workflow>>>()?;
-    let scripts: Vec<Script> = workflows
+    let workflows = files
         .iter()
-        .flat_map(|workflow| workflow.analysis.scripts().iter().cloned())
+        .map(|file| {
+            let project = projects.get(&file.parent()).and_then(Option::as_ref);
+            read(root, file, project)
+        })
+        .collect::<Result<Vec<Workflow>>>()?;
+    let scripts: Vec<&[Script]> = workflows
+        .iter()
+        .map(|workflow| workflow.analysis.scripts())
         .collect();
     let shellcheck = Shellcheck {
+        linter: "actionlint",
         root,
         follow_sources: true,
     };
-    let mut issues = shellcheck.lint(&scripts).map_err(failed)?.into_iter();
-    Ok(workflows
-        .into_iter()
-        .flat_map(|workflow| {
-            let count = workflow.analysis.scripts().len();
-            let own: Vec<Vec<Issue>> = issues.by_ref().take(count).collect();
-            found(workflow, &own)
-        })
-        .collect())
+    let (issues, unchecked) = shellcheck.check_files(&scripts);
+    Ok(Linted {
+        found: workflows
+            .into_iter()
+            .zip(issues)
+            .flat_map(|(workflow, issues)| found(workflow, &issues))
+            .collect(),
+        unchecked,
+        ..Linted::default()
+    })
 }
 
 fn failed(reason: impl std::fmt::Display) -> anyhow::Error {

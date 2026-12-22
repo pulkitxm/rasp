@@ -671,7 +671,7 @@ fn a_polyglot_monorepo_moves_from_lefthook() {
 
     let init = mono.rasp(&["init"], 0);
     assert!(init.contains("shell: shellcheck"), "{init}");
-    assert!(init.contains("dockerfile: hadolint"), "{init}");
+    assert!(init.contains("dockerfile: shellcheck"), "{init}");
     assert!(init.contains("github-actions: shellcheck"), "{init}");
 
     let workspaces = mono.rasp(&["workspaces"], 0);

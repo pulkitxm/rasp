@@ -126,15 +126,22 @@ impl std::fmt::Display for FileFailure {
 impl std::error::Error for FileFailure {}
 
 #[derive(Debug)]
-struct Crashed(String);
+pub(crate) struct ScriptsUnchecked {
+    pub(crate) tool: &'static str,
+    linter: &'static str,
+}
 
-impl std::fmt::Display for Crashed {
+impl std::fmt::Display for ScriptsUnchecked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        write!(
+            f,
+            "{} could not check the scripts that {} found",
+            self.tool, self.linter
+        )
     }
 }
 
-impl std::error::Error for Crashed {}
+impl std::error::Error for ScriptsUnchecked {}
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
@@ -353,7 +360,9 @@ fn collect(
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
             Ok(Ok(linted)) => {
-                if let Some(ready) = prepared.remove(&linter) {
+                if let Some(ready) = prepared.remove(&linter)
+                    && linted.unchecked.is_none()
+                {
                     ready.finish(&linted);
                 }
                 found.extend(linted.found);
@@ -363,6 +372,7 @@ fn collect(
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
                 );
+                failures.extend(linted.unchecked.map(|error| (linter, error)));
             }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
@@ -464,10 +474,7 @@ fn lint_batches(
     check: impl Fn(&[String]) -> Result<Vec<Found>> + Sync,
 ) -> Result<lint_cache::Linted> {
     let failure = |rel: &String, error: anyhow::Error| -> Result<FileFailure> {
-        let reason = match error.downcast::<Crashed>() {
-            Ok(crashed) => crashed.0,
-            Err(error) => error.downcast::<crate::child::Stopped>()?.to_string(),
-        };
+        let reason = error.downcast::<crate::child::Stopped>()?.to_string();
         Ok(FileFailure {
             tool,
             path: rel.clone(),
@@ -491,7 +498,7 @@ fn lint_batches(
             linted.failed.push(failure(rel, error)?);
             continue;
         }
-        if !error.is::<Crashed>() && !error.is::<crate::child::Stopped>() {
+        if !error.is::<crate::child::Stopped>() {
             return Err(error);
         }
         let alone = run_bounded(rels.iter().collect(), cores().div_ceil(2), |rel| {
@@ -528,7 +535,7 @@ fn run_linter(
     let found = match linter {
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
-        Linter::Actionlint => actions::lint(root, files),
+        Linter::Actionlint => return actions::lint(root, files),
         Linter::Govet => golang::lint(root, files, options.online),
         Linter::Swiftlint => swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
@@ -737,6 +744,11 @@ pub(crate) fn lint(
         .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| (needed.available)()))
         .count();
     outcome.duration = started.elapsed();
+    let mut reported = BTreeSet::new();
+    failures.retain(|(_, error)| {
+        error.downcast_ref::<managed::NotInstalled>().is_none()
+            || reported.insert(format!("{error:#}"))
+    });
     outcome.failed = failures
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
@@ -759,7 +771,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "dockerfile",
-        tools: &[&docker::HADOLINT],
+        tools: &[&shell::SHELLCHECK],
     },
     Ecosystem {
         name: "go",

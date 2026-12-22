@@ -74,7 +74,6 @@ fn rasp_report(root: &Path, no_cache: &str) -> serde_json::Value {
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
         .env("RASP_NO_CACHE", no_cache)
-        .env_remove("RASP_HADOLINT")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -148,30 +147,35 @@ fn lint_respects_hadolint_config_and_rasp_rules() {
 }
 
 #[test]
-fn a_dockerfile_that_crashes_hadolint_keeps_the_other_files_findings() {
+fn a_dockerfile_that_crashes_hadolint_is_linted() {
     let Some(hadolint) = official() else {
         return;
     };
     let (_dir, root) = project();
-    let want = hadolint_findings(&hadolint, &root);
+    let mut want = hadolint_findings(&hadolint, &root);
     std::fs::write(
         root.join("Dockerfile.build"),
-        "FROM alpine:3 AS build_x\nFROM build_${A}${B} AS build\n",
+        "FROM alpine AS build_x\nFROM build_${A}${B} AS build\n",
     )
     .unwrap();
+    let crash = Command::new(&hadolint)
+        .arg("Dockerfile.build")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&crash.stderr).contains("Data.Text.breakOn: empty input"),
+        "{crash:?}"
+    );
+    assert!(want.insert((
+        "Dockerfile.build".to_owned(),
+        1,
+        1,
+        "hadolint/DL3006".to_owned()
+    )));
     for no_cache in ["", "", "1"] {
         let report = rasp_report(&root, no_cache);
         assert_eq!(findings(&report), want);
-        assert_eq!(report["summary"]["complete"], false, "{report}");
-        let failed: Vec<&str> = report["failed"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|failure| failure["message"].as_str().unwrap())
-            .collect();
-        assert_eq!(
-            failed,
-            ["hadolint could not lint Dockerfile.build: Data.Text.breakOn: empty input"]
-        );
+        assert_eq!(report["summary"]["complete"], true, "{report}");
     }
 }

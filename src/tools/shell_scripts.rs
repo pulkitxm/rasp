@@ -3,17 +3,18 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use rasp_ci::Severity;
-use rasp_ci::shell::{Dialect, Issue, Script, ShellLinter};
+use rasp_ci::shell::{Dialect, Issue, Script};
 use serde::Deserialize;
 
+use super::managed::NotInstalled;
 use super::shell::SHELLCHECK;
-use super::{cores, run_bounded, run_tool};
+use super::{ScriptsUnchecked, cores, run_bounded, run_tool};
 
 const SCRIPTS_PER_RUN: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Task<'a> {
-    dialect: &'static str,
+    dialect: Option<&'static str>,
     excluded: &'a [u32],
     text: &'a str,
 }
@@ -21,7 +22,7 @@ struct Task<'a> {
 impl<'a> From<&'a Script> for Task<'a> {
     fn from(script: &'a Script) -> Self {
         Self {
-            dialect: dialect(script.dialect),
+            dialect: script.dialect.map(dialect),
             excluded: &script.excluded,
             text: &script.text,
         }
@@ -29,6 +30,7 @@ impl<'a> From<&'a Script> for Task<'a> {
 }
 
 pub(super) struct Shellcheck<'a> {
+    pub(super) linter: &'static str,
     pub(super) root: &'a Path,
     pub(super) follow_sources: bool,
 }
@@ -43,13 +45,31 @@ struct Comment {
     message: String,
 }
 
-impl ShellLinter for Shellcheck<'_> {
-    fn lint(&self, scripts: &[Script]) -> Result<Vec<Vec<Issue>>, String> {
-        self.check(scripts).map_err(|error| format!("{error:#}"))
-    }
-}
-
 impl Shellcheck<'_> {
+    pub(super) fn check_files(
+        &self,
+        files: &[&[Script]],
+    ) -> (Vec<Vec<Vec<Issue>>>, Option<anyhow::Error>) {
+        match self.check(&files.concat()) {
+            Ok(issues) => {
+                let mut issues = issues.into_iter();
+                let of_file = |scripts: &&[Script]| issues.by_ref().take(scripts.len()).collect();
+                (files.iter().map(of_file).collect(), None)
+            }
+            Err(error) => {
+                let error = if error.is::<NotInstalled>() {
+                    error
+                } else {
+                    error.context(ScriptsUnchecked {
+                        tool: SHELLCHECK.name,
+                        linter: self.linter,
+                    })
+                };
+                (vec![Vec::new(); files.len()], Some(error))
+            }
+        }
+    }
+
     fn check(&self, scripts: &[Script]) -> Result<Vec<Vec<Issue>>> {
         let mut issues = vec![Vec::new(); scripts.len()];
         if scripts.is_empty() {
@@ -90,10 +110,9 @@ impl Shellcheck<'_> {
             return Ok(Vec::new());
         };
         let excluded: Vec<String> = first.excluded.iter().map(u32::to_string).collect();
-        let mut args = ["--norc", "-f", "json", "--shell", first.dialect, "-e"]
-            .map(str::to_owned)
-            .to_vec();
-        args.push(excluded.join(","));
+        let mut args = ["--norc", "-f", "json"].map(str::to_owned).to_vec();
+        args.push(format!("--exclude={}", excluded.join(",")));
+        args.extend(first.dialect.map(|dialect| format!("--shell={dialect}")));
         if self.follow_sources {
             args.push("-x".to_owned());
         }

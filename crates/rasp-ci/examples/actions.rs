@@ -24,7 +24,7 @@ struct Found {
 
 impl Shellcheck {
     fn run(&self, script: &Script) -> Result<Vec<Issue>, String> {
-        let dialect = match script.dialect {
+        let dialect = match script.dialect.unwrap_or(Dialect::Sh) {
             Dialect::Sh => "sh",
             Dialect::Bash => "bash",
             Dialect::Dash => "dash",
