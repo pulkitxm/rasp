@@ -11,6 +11,7 @@ mod multiple_closures_with_trailing_closure;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
 mod optional_data_string_conversion;
+mod shorthand_operator;
 mod static_over_final_class;
 mod trailing_whitespace;
 mod xctfail_message;
@@ -79,6 +80,7 @@ pub static RULES: &[Rule] = &[
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
     optional_data_string_conversion::RULE,
+    shorthand_operator::RULE,
     static_over_final_class::RULE,
     trailing_whitespace::RULE,
     xctfail_message::RULE,
