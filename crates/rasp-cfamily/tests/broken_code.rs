@@ -157,6 +157,7 @@ fn problem(path: &Path, text: &str) -> Option<String> {
     let limits = Limits {
         time: Some(Duration::from_secs(60)),
         memory: Some(1024),
+        stack: None,
     };
     let once = match format(path, text, limits) {
         Ok(Outcome::Formatted(once)) => once,

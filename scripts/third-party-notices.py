@@ -161,7 +161,9 @@ def collect():
     packages = sorted(
         linked_packages(), key=lambda package: (package["name"], package["version"])
     )
-    by_repository = {link: read(ROOT / file) for link, file in SAME_REPOSITORY.items()}
+    by_repository = {
+        (link, "MIT"): read(ROOT / file) for link, file in SAME_REPOSITORY.items()
+    }
     exact = {}
     bare = []
     for package in packages:
@@ -173,9 +175,10 @@ def collect():
         if len(files) == 1:
             exact.setdefault(package["license"], files[0])
             if repository(package):
-                by_repository.setdefault(repository(package), files[0])
+                source = (repository(package), package["license"])
+                by_repository.setdefault(source, files[0])
     for package in bare:
-        text = by_repository.get(repository(package)) or standard_text(package, exact)
+        text = by_repository.get((repository(package), package["license"])) or standard_text(package, exact)
         add(f"{package['name']} {package['version']}", package["license"], text)
 
     for path in sorted(ROOT.glob("crates/*/LICENSE*")):

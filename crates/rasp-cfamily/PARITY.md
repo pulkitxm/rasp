@@ -41,7 +41,7 @@ rasp does more work in that time: it formats a changed file again until nothing 
 clang-format is not stable: its output can change when it runs again. rasp repeats the formatting until nothing changes, so a second run never changes a file.
 
 - 50 of the 7,202 files and 64 snippets need more than one run. In all of them the result is the text that clang-format itself settles on.
-- On two of these files (`rb.h` in redis and `dc395x.h` in linux) clang-format switches between two layouts for ever. rasp takes the one that sorts first.
+- On two of these files (`rb.h` in redis and `dc395x.h` in linux) clang-format switches between two layouts for ever. rasp takes the shorter one, or the one that sorts first when both have the same length.
 - On one snippet clang-format never settles. rasp reports it and leaves it as it is.
 
 Before a file is written, rasp compares the tokens, comments and includes before and after. This refused no real file. It refused 27 snippets, all of them mistakes of clang-format 23.1.8 that change the code:
@@ -81,7 +81,7 @@ A second set of 19,983 files comes from the source packages of 145 projects in U
 
 The refused file is `src/init.c` of mimalloc. It has a comment inside a broken `#if` line, and clang-format pulls words of the comment into the condition.
 
-100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. `tests/broken_code.rs` repeats this with a new seed every night.
+100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. Every night `tests/broken_code.rs` breaks the C, C++ and Objective-C files of its fixtures 100,000 times with a new seed.
 
 ## Causes of differences
 

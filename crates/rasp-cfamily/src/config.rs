@@ -5,7 +5,7 @@ Translated to Rust and changed for rasp. */
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, is_separator};
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
@@ -412,10 +412,10 @@ fn load_config(
 }
 
 fn expand_tilde(path: &str) -> String {
-    let home = std::env::var("HOME").ok().filter(|home| !home.is_empty());
+    let home = std::env::home_dir().filter(|home| !home.as_os_str().is_empty());
     match (path.strip_prefix('~'), home) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
-            format!("{home}{rest}")
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(is_separator) => {
+            format!("{}{rest}", home.display())
         }
         _ => path.to_owned(),
     }

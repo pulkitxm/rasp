@@ -28,6 +28,7 @@ fn main() {
                 .unwrap_or(120),
         )),
         memory: Some(4096),
+        stack: None,
     };
     std::thread::scope(|scope| {
         for _ in 0..threads.parse().unwrap_or(4) {

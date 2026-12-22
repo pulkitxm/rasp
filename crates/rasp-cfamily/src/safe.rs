@@ -24,7 +24,7 @@ impl fmt::Display for Failure {
 }
 
 pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failure> {
-    contained(|| {
+    contained(limits.stack.unwrap_or(budget::STACK), || {
         budget::start(limits);
         let result = settle(path, code);
         budget::spent().map_or_else(
@@ -34,10 +34,13 @@ pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failur
     })
 }
 
-fn contained<T: Send>(work: impl FnOnce() -> Result<T, Failure> + Send) -> Result<T, Failure> {
+fn contained<T: Send>(
+    stack: usize,
+    work: impl FnOnce() -> Result<T, Failure> + Send,
+) -> Result<T, Failure> {
     thread::scope(|scope| {
         thread::Builder::new()
-            .stack_size(budget::STACK)
+            .stack_size(stack)
             .spawn_scoped(scope, work)
             .map_err(|error| Failure::Refused(error.to_string()))?
             .join()
@@ -90,7 +93,10 @@ fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, Strin
             return Ok(next);
         }
         if let Some(at) = seen.iter().position(|text| *text == next) {
-            return Ok(seen.drain(at..).min().unwrap_or(next));
+            return Ok(seen
+                .drain(at..)
+                .min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)))
+                .unwrap_or(next));
         }
         if !touches_only_comment_space(style, &current, &next) {
             drifts_from = None;
@@ -119,7 +125,7 @@ mod tests {
     fn a_crash_is_a_failure_of_one_file() {
         let empty: Vec<u8> = Vec::new();
         assert_eq!(
-            contained(|| Ok(empty[1])),
+            contained(1 << 20, || Ok(empty[1])),
             Err(Failure::Refused(
                 "the formatter stopped on this file, it is left as it is".to_owned()
             ))

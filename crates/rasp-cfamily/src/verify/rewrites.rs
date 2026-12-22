@@ -1,10 +1,9 @@
 use super::comments::sorted_words;
-use super::{Item, describe, trailing_commas_may_change};
+use super::{Item, describe, describe_change, trailing_commas_may_change};
+use crate::budget::is_too_deep_to_lay_out;
 use crate::style::{
     FormatStyle, QualifierAlignmentStyle, RemoveParenthesesStyle, SortUsingDeclarationsOptions,
 };
-
-const MAX_DEPTH: usize = 1000;
 
 pub(super) fn difference<'a>(
     style: &FormatStyle,
@@ -18,7 +17,7 @@ pub(super) fn difference<'a>(
         return compared(&without_braces(&left), &without_braces(&right)).or_else(|| {
             match (braced(&left), braced(&right)) {
                 (Some(left), Some(right)) => compared(&left, &right),
-                _ => Some("the braces are nested too deep to compare".to_owned()),
+                _ => Some("the braces are nested too deep".to_owned()),
             }
         });
     }
@@ -27,7 +26,7 @@ pub(super) fn difference<'a>(
 
 fn compared(left: &[Item<'_>], right: &[Item<'_>]) -> Option<String> {
     if let Some((a, b)) = left.iter().zip(right).find(|(a, b)| a != b) {
-        return Some(format!("{} became {}", describe(a), describe(b)));
+        return Some(describe_change(a, b));
     }
     let extra = left.get(right.len()).or_else(|| right.get(left.len()))?;
     Some(format!("{} is only on one side", describe(extra)))
@@ -462,7 +461,6 @@ fn braced<'a>(items: &[Item<'a>]) -> Option<Vec<Item<'a>>> {
             .collect(),
         at: 0,
         out: Vec::with_capacity(items.len()),
-        depth: 0,
     };
     while braces.at < braces.items.len() {
         braces.token()?;
@@ -474,7 +472,6 @@ struct Braces<'a> {
     items: Vec<Item<'a>>,
     at: usize,
     out: Vec<Item<'a>>,
-    depth: usize,
 }
 
 impl Braces<'_> {
@@ -509,8 +506,7 @@ impl Braces<'_> {
     }
 
     fn token(&mut self) -> Option<()> {
-        self.depth += 1;
-        if self.depth > MAX_DEPTH {
+        if is_too_deep_to_lay_out() {
             return None;
         }
         self.copy_directives();
@@ -534,7 +530,6 @@ impl Braces<'_> {
             }
             _ => self.copy(),
         }
-        self.depth -= 1;
         Some(())
     }
 

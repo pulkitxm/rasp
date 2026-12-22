@@ -47,6 +47,15 @@ fn a_comment_that_a_person_wrote_stays() {
         "// a::f() must stay inline",
         "// a (since 2.0)",
         "// a = 3",
+        "// }}}",
+        "/* }}} */",
+        "// @}",
+        "/* @} */",
+        "// ---------",
+        "// :-)",
+        "// \u{1f680}",
+        "// namespace a }}}",
+        "// namespace a <-- !!!",
     ] {
         kept(LLVM, "namespace a", &format!("}} {comment}"));
         kept(LLVM, "namespace", &format!("}} {comment}"));

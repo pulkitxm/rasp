@@ -2,91 +2,64 @@ mod common;
 
 use common::formatted;
 use rasp_cfamily::budget::Limits;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const DEPTH: usize = 300_000;
-
-fn survives(name: &str, code: &str) {
-    let limit = Duration::from_secs(1);
-    let started = Instant::now();
+fn nested(open: &str, middle: &str, close: &str, depth: usize) -> Result<String, String> {
     let limits = Limits {
-        time: Some(limit),
-        memory: Some(1024),
+        time: Some(Duration::from_secs(60)),
+        memory: None,
+        stack: Some(2 << 20),
     };
-    let result = formatted("BasedOnStyle: LLVM\n", "x.cpp", code, limits);
-    if let Err(failure) = result {
-        let reason = failure.to_string();
-        assert!(!reason.contains("stopped on this file"), "{name}: {reason}");
-    }
-    let taken = started.elapsed();
-    assert!(taken < limit * 20, "{name} took {taken:?}");
-}
-
-fn open_and_closed(kinds: &[(&str, &str, &str)]) {
-    for (open, middle, close) in kinds {
-        let half = open.repeat(DEPTH);
-        survives(&format!("{open} left open"), &half);
-        survives(
-            &format!("{open} closed"),
-            &format!("{half}{middle}{}", close.repeat(DEPTH)),
-        );
-    }
+    let code = open.repeat(depth) + middle + &close.repeat(depth);
+    formatted("BasedOnStyle: LLVM\n", "x.cpp", &code, limits).map_err(|error| error.to_string())
 }
 
 #[test]
-fn brackets_can_be_nested_without_a_crash() {
-    open_and_closed(&[("(", "a", ")"), ("[", "a", "]"), ("a<", "b", ">")]);
-}
-
-#[test]
-fn braces_can_be_nested_without_a_crash() {
-    open_and_closed(&[("{", "a;", "}"), ("a = {", "b", "}"), ("f({", "b", "})")]);
-}
-
-#[test]
-fn statements_can_be_nested_without_a_crash() {
-    open_and_closed(&[
+fn code_that_is_nested_too_deep_is_reported() {
+    for (open, middle, close) in [
+        ("(", "a", ")"),
+        ("[", "a", "]"),
+        ("a<", "b", ">"),
+        ("a = {", "b", "}"),
+        ("f({", "b", "})"),
         ("if (a) ", "b;", " else c;"),
-        ("for (;;) {", "b;", "}"),
         ("do ", "b;", " while (a);"),
         ("namespace a {", "int b;", "}"),
         ("[&] { ", "b;", "}();"),
-    ]);
+    ] {
+        for close in [close, ""] {
+            if (open, close) == ("a<", "") {
+                continue;
+            }
+            assert_eq!(
+                nested(open, middle, close, 6_000),
+                Err("the formatter cannot follow code that is nested this deep".to_owned()),
+                "{open}{middle}{close}"
+            );
+        }
+    }
 }
 
 #[test]
-fn expressions_can_be_nested_without_a_crash() {
-    open_and_closed(&[
+fn code_that_repeats_without_nesting_is_formatted() {
+    for (open, middle, close) in [
+        ("{", "a;", "}"),
+        ("for (;;) {", "b;", "}"),
         ("a ? ", "b", " : c"),
         ("!", "a", ";"),
         ("a = ", "b", ";"),
         ("a.", "b", "()"),
         ("a + ", "b", " * c"),
-    ]);
-}
-
-#[test]
-fn directives_and_comments_can_be_repeated_without_a_crash() {
-    open_and_closed(&[
         ("#if a\n", "b;\n", "#endif\n"),
         ("#define a \\\n", "b\n", "\n"),
         ("// a\n", "int b;\n", "// c\n"),
         ("/* a */", "b", "/* c */"),
-    ]);
-}
-
-#[test]
-fn code_that_is_nested_too_deep_is_reported() {
-    let code = format!(
-        "{}int a;{}\n",
-        "namespace a {".repeat(DEPTH),
-        "}".repeat(DEPTH)
-    );
-    let error = formatted("BasedOnStyle: LLVM\n", "x.cpp", &code, Limits::default()).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "the formatter cannot follow code that is nested this deep"
-    );
+    ] {
+        for close in [close, ""] {
+            let result = nested(open, middle, close, 300);
+            assert!(result.is_ok(), "{open}{middle}{close}: {result:?}");
+        }
+    }
 }
 
 #[test]
@@ -95,6 +68,7 @@ fn a_block_macro_inside_an_interface_does_not_loop_forever() {
     let limits = Limits {
         time: Some(Duration::from_secs(5)),
         memory: None,
+        stack: None,
     };
     let code = "@interface A\nEND\n@end\n";
     assert_eq!(

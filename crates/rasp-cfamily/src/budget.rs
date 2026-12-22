@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 pub struct Limits {
     pub time: Option<Duration>,
     pub memory: Option<u64>,
+    pub stack: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,8 +29,6 @@ impl fmt::Display for Spent {
 const TICKS_PER_CLOCK: u32 = 256;
 
 pub const STACK: usize = 256 << 20;
-const PARSER_STACK: usize = STACK / 4;
-const LAYOUT_STACK: usize = STACK / 4 * 3;
 
 #[derive(Debug)]
 struct Budget {
@@ -38,17 +37,19 @@ struct Budget {
     ticks: Cell<u32>,
     bytes: Cell<u64>,
     bottom: Cell<usize>,
+    stack: Cell<usize>,
     spent: Cell<Option<Spent>>,
 }
 
 thread_local! {
     static BUDGET: Budget = const {
         Budget {
-            limits: Cell::new(Limits { time: None, memory: None }),
+            limits: Cell::new(Limits { time: None, memory: None, stack: None }),
             started: Cell::new(None),
             ticks: Cell::new(0),
             bytes: Cell::new(0),
             bottom: Cell::new(0),
+            stack: Cell::new(STACK),
             spent: Cell::new(None),
         }
     };
@@ -62,6 +63,7 @@ pub fn start(limits: Limits) {
         budget.ticks.set(0);
         budget.bytes.set(0);
         budget.bottom.set(bottom);
+        budget.stack.set(limits.stack.unwrap_or(STACK));
         budget.spent.set(None);
     });
 }
@@ -135,10 +137,11 @@ fn stack_position() -> usize {
 }
 
 #[inline]
-fn uses_more_than(limit: usize) -> bool {
+fn uses_more_quarters_than(quarters: usize) -> bool {
     let position = stack_position();
     BUDGET.with(|budget| {
         let bottom = budget.bottom.get();
+        let limit = budget.stack.get() / 4 * quarters;
         let is_over = bottom != 0 && bottom.abs_diff(position) > limit;
         if is_over && budget.spent.get().is_none() {
             budget.spent.set(Some(Spent::Nesting));
@@ -150,11 +153,11 @@ fn uses_more_than(limit: usize) -> bool {
 #[inline]
 #[must_use]
 pub fn is_too_deep_to_parse() -> bool {
-    uses_more_than(PARSER_STACK)
+    uses_more_quarters_than(1)
 }
 
 #[inline]
 #[must_use]
 pub fn is_too_deep_to_lay_out() -> bool {
-    uses_more_than(LAYOUT_STACK)
+    uses_more_quarters_than(3)
 }

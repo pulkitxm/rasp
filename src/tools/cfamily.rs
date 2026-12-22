@@ -616,6 +616,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         rasp_cfamily::budget::Limits {
             time: limits.time,
             memory: limits.memory,
+            stack: None,
         },
     );
     match formatted {

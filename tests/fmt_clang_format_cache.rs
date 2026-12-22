@@ -13,6 +13,7 @@ fn passes(root: &Path, cache: Option<&Path>, home: &Path) -> (Option<i32>, Strin
         .args(["fmt", "--check", "."])
         .current_dir(root)
         .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("NO_COLOR", "1")
         .env_remove("GITHUB_ACTIONS");
     _ = match cache {
@@ -105,7 +106,6 @@ fn an_edit_of_a_config_two_steps_away_is_seen() {
     assert_eq!(code, Some(1), "{text}");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_edit_of_an_inherited_config_is_seen_in_the_home_folder() {
     follows(

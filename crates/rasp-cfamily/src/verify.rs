@@ -90,6 +90,18 @@ fn describe(item: &Item<'_>) -> String {
     }
 }
 
+fn describe_change(before: &Item<'_>, after: &Item<'_>) -> String {
+    match (before, after) {
+        (Item::Includes(left, old), Item::Includes(right, new))
+        | (Item::Usings(left, old), Item::Usings(right, new))
+            if left == right =>
+        {
+            format!("the comments {} became {}", shown(old), shown(new))
+        }
+        _ => format!("{} became {}", describe(before), describe(after)),
+    }
+}
+
 fn has_line_break(gap: &str) -> bool {
     let mut escaped = false;
     for c in gap.chars() {

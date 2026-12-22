@@ -30,6 +30,7 @@ jobs:
           PROPTEST_RNG_SEED: ${{ github.run_id }}
         run: cargo test --locked --test fuzz_fmt
       - name: Break C, C++ and Objective-C files with a new seed
+        if: ${{ !cancelled() }}
         env:
           RASP_BROKEN_COUNT: 100000
           RASP_BROKEN_SEED: ${{ github.run_id }}

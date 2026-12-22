@@ -10,32 +10,58 @@ pub fn name_parts(name: &str) -> Vec<&str> {
         .collect()
 }
 
+const UNNAMED: [&str; 2] = ["anonymous", "unnamed"];
+
+fn label_words(comment: &str) -> Option<Vec<&str>> {
+    let text = comment.strip_prefix("//").unwrap_or_else(|| {
+        let text = comment.strip_prefix("/*").unwrap_or(comment);
+        text.strip_suffix("*/").unwrap_or(text)
+    });
+    let text = text.trim();
+    text.strip_suffix(['.', ';'])
+        .unwrap_or(text)
+        .split_whitespace()
+        .map(|word| {
+            let bare = [('(', ')'), ('<', '>'), ('{', '}')]
+                .iter()
+                .find_map(|&(open, close)| word.strip_prefix(open)?.strip_suffix(close))
+                .filter(|bare| UNNAMED.contains(bare))
+                .unwrap_or(word);
+            let is_name = bare
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':'));
+            let name = bare.trim_matches(':');
+            (is_name && !name.is_empty()).then_some(name)
+        })
+        .collect()
+}
+
 pub fn labels_only_a_namespace(comment: &str, macros: &[String], name: &[&str]) -> bool {
     if labels_a_macro(comment, macros) {
         return true;
     }
+    let Some(words) = label_words(comment) else {
+        return false;
+    };
     let mut follows_keyword = false;
     let mut may_be_old_name = true;
-    comment
-        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != ':')
-        .map(|word| word.trim_matches(':'))
-        .filter(|word| !word.is_empty())
-        .all(|word| {
-            let after_keyword = std::mem::take(&mut follows_keyword);
-            if word.eq_ignore_ascii_case("namespace") || macros.iter().any(|name| name == word) {
-                follows_keyword = true;
-                return true;
-            }
-            let is_filler = ["end", "of", "anonymous", "unnamed"]
-                .iter()
-                .any(|filler| word.eq_ignore_ascii_case(filler));
-            if is_filler || name_parts(word).iter().all(|part| name.contains(part)) {
-                return true;
-            }
-            after_keyword
-                && std::mem::take(&mut may_be_old_name)
-                && !NOTES.iter().any(|note| word.starts_with(note))
-        })
+    words.into_iter().all(|word| {
+        let after_keyword = std::mem::take(&mut follows_keyword);
+        if word.eq_ignore_ascii_case("namespace") || macros.iter().any(|name| name == word) {
+            follows_keyword = true;
+            return true;
+        }
+        let is_filler = ["end", "of"]
+            .iter()
+            .chain(&UNNAMED)
+            .any(|filler| word.eq_ignore_ascii_case(filler));
+        if is_filler || name_parts(word).iter().all(|part| name.contains(part)) {
+            return true;
+        }
+        after_keyword
+            && std::mem::take(&mut may_be_old_name)
+            && !NOTES.iter().any(|note| word.starts_with(note))
+    })
 }
 
 fn labels_a_macro(comment: &str, macros: &[String]) -> bool {
@@ -144,6 +170,9 @@ mod tests {
             "// end anonymous namespace",
             "// a::b",
             "// b",
+            "// namespace (anonymous)",
+            "// namespace <unnamed>",
+            "// end namespace a;",
             "// SUITE(old)",
             "// SUITE(\"an old name\").",
         ] {
@@ -157,6 +186,20 @@ mod tests {
             "// namespace a, see b.h",
             "// namespace is too large",
             "// old",
+            "// }}}",
+            "/* }}} */",
+            "// @}",
+            "//!< @}",
+            "/** @} */",
+            "// ---------",
+            "// :-)",
+            "// ::",
+            "// \u{1f680}",
+            "//////",
+            "/// namespace a",
+            "// namespace a }}}",
+            "// namespace a <-- !!!",
+            "// namespace a?",
             "// ends the größe part",
             "// SUITE(a) runs (twice)",
         ] {

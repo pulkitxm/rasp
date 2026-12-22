@@ -128,6 +128,7 @@ fn hostile_nesting_stops_at_the_limits() {
     let second = Limits {
         time: Some(Duration::from_secs(1)),
         memory: None,
+        stack: None,
     };
     assert_eq!(
         safe_with(llvm, &code, second),
@@ -136,6 +137,7 @@ fn hostile_nesting_stops_at_the_limits() {
     let small = Limits {
         time: None,
         memory: Some(1),
+        stack: None,
     };
     assert_eq!(
         safe_with(llvm, &"int a;\n".repeat(20_000), small),
