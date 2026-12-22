@@ -1,0 +1,17 @@
+[package]
+name = "rasp-ruby"
+version.workspace = true
+edition = "2024"
+description = "RuboCop's cops and their autocorrection in Rust, driven by the project's own .rubocop.yml"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT"
+rust-version = "1.98"
+keywords = ["ruby", "rubocop", "lint", "formatter"]
+categories = ["development-tools"]
+
+[dependencies]
+lib-ruby-parser = "=4.0.6"
+regex = "1.13"
+
+[lints.rust]
+unsafe_code = "forbid"
