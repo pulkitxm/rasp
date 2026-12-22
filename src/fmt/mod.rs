@@ -4,6 +4,8 @@ pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
 mod external_cache;
+#[cfg(feature = "js")]
+mod liquid_code;
 #[cfg(feature = "markup")]
 mod markup;
 mod node_config;
@@ -225,7 +227,7 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         "css" | "wxss" | "pcss" | "postcss" => Language::Css(CssVariant::Css),
         "scss" => Language::Css(CssVariant::Scss),
         "less" => Language::Css(CssVariant::Less),
-        "yml" | "yaml" | "mir" | "reek" | "rviz" | "sublime-syntax" | "syntax" => Language::Yaml,
+        "yml" | "yaml" | "mir" | "reek" | "rviz" | "sublime-syntax" => Language::Yaml,
         _ if matches!(
             name,
             ".clang-format"
@@ -347,7 +349,7 @@ pub(crate) fn format_text(
     if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
         return Ok(text.to_owned());
     }
-    if is_xml(path, text) {
+    if is_qt_translation(path, text) || is_machine_description(path, text) {
         return Ok(text.to_owned());
     }
     if depth_syntax(kind, path)
@@ -379,8 +381,9 @@ pub(crate) fn format_text(
             let format = |text: &str| oxc::format(options, language, text);
             match language {
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
-                    template::format_html(text, format)
+                    template::format_html(&name, text, format)
                 }
+                oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 _ => format(text),
             }
         }
@@ -395,19 +398,25 @@ pub(crate) fn format_text(
     }
 }
 
-fn is_xml(path: &Path, text: &str) -> bool {
-    let starts: &[&str] = match path.extension().and_then(|ext| ext.to_str()) {
-        Some("ts") => &[
+fn is_machine_description(path: &Path, text: &str) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+        && [";", "/*", "(define_"]
+            .iter()
+            .any(|start| text.trim_start().starts_with(start))
+        && text.lines().any(|line| line.starts_with("(define_"))
+}
+
+fn is_qt_translation(path: &Path, text: &str) -> bool {
+    path.extension().is_some_and(|ext| ext == "ts")
+        && [
             "<?xml",
             "<!DOCTYPE TS",
             "<TS version=",
             "<TS language=",
             "<TS sourcelanguage=",
-        ],
-        Some("tsx") => &["<?xml"],
-        _ => &[],
-    };
-    starts.iter().any(|start| text.starts_with(start))
+        ]
+        .iter()
+        .any(|start| text.starts_with(start))
 }
 
 #[cfg(feature = "js")]
@@ -579,6 +588,9 @@ enum FileOutcome {
 
 impl FileOutcome {
     fn external_error(rel: &str, error: &anyhow::Error) -> Self {
+        if let Some(config) = error.downcast_ref::<ConfigError>() {
+            return Self::Config(config.clone());
+        }
         error.downcast_ref::<crate::child::Stopped>().map_or_else(
             || Self::Failed(Failed::external(rel, error)),
             |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
