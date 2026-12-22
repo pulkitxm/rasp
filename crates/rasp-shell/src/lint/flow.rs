@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::pages::Pages;
 use super::tree::{Id, Tree};
-use super::words::{assign_name, is_name, literal, param_name, unescape};
+use super::words::{assign_name, compares, is_name, literal, param_name, unescape};
 use crate::ast::{ArithmExpr, Assign, Command, FuncDecl, Loop, Word, WordPart};
 use crate::lexer::is_number;
 use crate::token::Token;
@@ -638,7 +638,7 @@ impl<'a> Engine<'_, 'a> {
 
     fn assign(&mut self, id: Id, assign: &'a Assign, state: &mut State) {
         self.children(id, state);
-        if assign.naked {
+        if assign.naked || compares(assign) {
             return;
         }
         if let Some(name) = assign_name(assign) {

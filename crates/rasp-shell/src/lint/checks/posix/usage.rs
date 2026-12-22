@@ -26,10 +26,11 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                         .exprs
                         .last()
                         .map_or(0, |expr| expr.end().offset() as usize);
-                    if span.1 <= end
-                        && let Some(ArithmExpr::Word(word)) = cmd.exprs.last()
-                    {
-                        span.1 = let_stop(tree.src, word).unwrap_or(span.1);
+                    if span.1 <= end {
+                        span.1 = match cmd.exprs.last() {
+                            Some(ArithmExpr::Word(word)) => let_stop(tree.src, word).unwrap_or(end),
+                            _ => end,
+                        };
                     }
                     arithmetic(lint, span);
                 }

@@ -8,7 +8,7 @@ use crate::ast::{Assign, Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{is_name, param_name, part_literal, split_name, unescape};
+use crate::lint::words::{compares, is_name, param_name, part_literal, split_name, unescape};
 use crate::walk::Node;
 
 const SPECIAL: [char; 8] = ['!', '@', '{', '}', '[', '*', '?', '+'];
@@ -25,9 +25,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                         invalid(lint, tree.span(id));
                     }
                     if let Node::Assign(assign) = tree.node(id)
-                        && let Some(value) = &assign.value
-                        && value.pos().offset() as usize > tree.span(id).0
-                        && matches!(value.parts.as_slice(), [WordPart::Lit(lit), ..] if lit.value.starts_with("=="))
+                        && compares(assign)
                     {
                         compared(lint, tree.span(id));
                     }
@@ -182,7 +180,7 @@ fn operator(lint: &mut Lint<'_, '_>, call: Id, id: Id) {
         lint.span(
             2283,
             Severity::Error,
-            (from, from + end),
+            (from, lint.tree.joined(from + end)),
             "This runs a command. Remove the spaces to assign, or use `[ ]` to compare.",
         );
     } else if raw.starts_with("+=") || raw.starts_with("\\+=") {
@@ -265,7 +263,7 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
     let raw = source(tree, id);
     let plain = unescape(raw, false);
     let word_span = (start(raw, tree.span(id).0), tree.joined(tree.span(id).1));
-    let bare = tree.span(call).0 == tree.span(id).0;
+    let bare = tree.leads(call);
     if !bare && plain.starts_with('!') {
         invalid(lint, word_span);
         return;
@@ -324,7 +322,7 @@ fn compared(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
 fn border(lint: &mut Lint<'_, '_>, call: Id, id: Id, text: &str, alone: bool) {
     if !text.starts_with("===") {
         lint.at(2275, Severity::Error, id, EQUALS);
-    } else if alone && text.len() > 3 && text.trim_start_matches('=').is_empty() {
+    } else if alone && (4..=12).contains(&text.len()) && text.trim_start_matches('=').is_empty() {
         lint.at(
             2273,
             Severity::Error,
@@ -403,7 +401,9 @@ fn literal_target(
             word,
             "The name of a variable cannot start with a digit.",
         );
-    } else if joined(text) && !target.append && !is_name(text) {
+    } else if (joined(text) && !target.append && !is_name(text))
+        || (target.append && is_name(text) && !lint.tree.text(word).contains("\\+="))
+    {
         indirect(lint, word);
     } else {
         invalid(lint, word);

@@ -334,8 +334,7 @@ impl Reader {
         if self.bracket_width('(') > 0 {
             return self.parentheses(double);
         }
-        if self.peek().is_some_and(is_dash) && self.look(1).is_some_and(|c| c.is_ascii_alphabetic())
-        {
+        if self.peek().is_some_and(is_dash) && self.look(1).is_some_and(char::is_alphabetic) {
             return self.unary_test(double);
         }
         let left = self.operand_word(double)?;
@@ -444,7 +443,7 @@ impl Reader {
             self.note_at(1100, start);
         }
         self.at += 1;
-        _ = self.eat_while(|c| c.is_ascii_alphabetic());
+        _ = self.eat_while(char::is_alphabetic);
         if self.peek() == Some(']') {
             self.note_at(1035, self.at);
             self.note_at(1019, self.at);
@@ -603,8 +602,7 @@ impl Reader {
         if OPERATORS.iter().any(|op| self.eat(op)) || self.escaped_comparison() {
             return true;
         }
-        if self.peek().is_some_and(is_dash) && self.look(1).is_some_and(|c| c.is_ascii_alphabetic())
-        {
+        if self.peek().is_some_and(is_dash) && self.look(1).is_some_and(char::is_alphabetic) {
             if self.joins() {
                 self.at -= 2;
                 return false;
@@ -643,7 +641,7 @@ impl Reader {
     fn quoted_operator(&self, from: usize) -> usize {
         if self.char_at(from) == Some('-') {
             let letters = self.slice(from + 1, self.end_at()).iter();
-            return 1 + letters.take_while(|c| c.is_ascii_alphabetic()).count();
+            return 1 + letters.take_while(|c| c.is_alphabetic()).count();
         }
         let sign = OPERATORS.iter().find(|op| {
             let text = self.slice(from, from + op.len());

@@ -405,6 +405,9 @@ impl Reader {
             self.plain_mark(start - 2);
         }
         let flagged = matches!(self.peek(), Some('(' | '=' | '^' | '~'));
+        if matches!(self.peek(), Some('@' | '*' | '?')) && self.look(1) == Some('(') {
+            self.extended_glob()?;
+        }
         let mut head = !flagged;
         let mut open = Vec::new();
         let mut slice = None;

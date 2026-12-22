@@ -3,6 +3,8 @@ use super::{Fail, Reader, Res, is_name, is_name_start, is_space};
 
 pub(super) const CLOSING_WORDS: &[&str] = &["then", "elif", "else", "fi", "do", "done", "esac"];
 
+const OPENERS: [&str; 7] = ["if", "while", "until", "for", "select", "case", "function"];
+
 impl Reader {
     fn tried(&self, words: &[&str]) -> usize {
         words
@@ -607,6 +609,9 @@ impl Reader {
         let head = self.at;
         self.at += 6;
         if !self.space() || self.peek() == Some('(') {
+            if matches!(self.peek(), None | Some('\n' | ';')) {
+                self.plain_sign(head, self.at);
+            }
             self.at = head;
             return Ok(false);
         }
@@ -621,30 +626,35 @@ impl Reader {
             }
         })?;
         let start = self.at;
-        let mut read = self.noting(Self::compound);
+        let mut read = self.peek() != Some('[') && self.noting(Self::compound);
         if read {
             self.after_compound(start)?;
         } else {
             read = self.noting(Self::function) || self.noting(Self::named_compound);
         }
         if !read {
-            self.plain_brace(start);
-            let mut second = start;
-            _ = self.attempt(|reader| {
-                _ = reader.word()?;
-                _ = reader.space();
-                second = reader.at;
-                Err::<(), _>(reader.fail())
-            });
-            self.plain_brace(second);
+            self.opener_as_word();
+            _ = self.eat_while(|c| !ends_word(c));
+            if self.space() {
+                self.opener_as_word();
+            }
+            self.at = start;
             self.within(start, Self::simple)?;
         }
         Ok(true)
     }
 
-    fn plain_brace(&mut self, at: usize) {
-        if self.char_at(at) == Some('{') && self.char_at(at + 1).is_none_or(char::is_whitespace) {
-            self.plain_sign(at, at + 1);
+    fn opener_as_word(&mut self) {
+        let keyword = OPENERS.iter().find(|word| self.sees_keyword(word));
+        let length = if self.sees("[[") {
+            2
+        } else if self.sees("{") && self.keyword_ends(1) {
+            1
+        } else {
+            keyword.map_or(0, |word| word.len())
+        };
+        if length > 0 {
+            self.plain_sign(self.at, self.at + length);
         }
     }
 
@@ -672,7 +682,7 @@ impl Reader {
             return Err(self.fail());
         }
         let body = self.at;
-        if !self.compound()? {
+        if self.peek() == Some('[') || !self.compound()? {
             return Err(self.fail());
         }
         self.after_compound(body)?;

@@ -136,6 +136,11 @@ pub(super) fn assign_name(assign: &Assign) -> Option<&str> {
     is_name(&name.value).then_some(name.value.as_str())
 }
 
+pub(super) fn compares(assign: &Assign) -> bool {
+    let first = assign.value.as_ref().and_then(|word| word.parts.first());
+    !assign.append && matches!(first, Some(WordPart::Lit(lit)) if lit.value.starts_with("=="))
+}
+
 pub(super) fn split_name(assign: &Assign) -> bool {
     assign.name.as_ref().is_some_and(|name| {
         let len = (name.end.offset() - name.pos.offset()) as usize;

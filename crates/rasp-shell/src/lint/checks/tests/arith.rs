@@ -266,7 +266,7 @@ fn decimal(lint: &mut Lint<'_, '_>, id: Id) {
     if lint.shell != Shell::Ksh
         && number.starts_with(|c: char| c.is_ascii_digit())
         && text.contains('.')
-        && !text.contains(['$', '`'])
+        && (text.starts_with('\'') || !text.contains(['$', '`']))
     {
         whole_only(lint, lint.tree.span(id));
     }
