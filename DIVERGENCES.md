@@ -288,6 +288,61 @@ res.status(401).json({
 });
 ```
 
+## JavaScript: a comment never ends up inside another comment
+
+With the source:
+
+```ts
+interface Props {
+  zone? // first
+  : string; /**
+   * second
+   */
+  tooltip: string;
+}
+```
+
+Prettier 3.10.3 prints the first comment into the second one:
+
+```ts
+interface Props {
+  zone?: string; /** // first
+   * second
+   */
+  tooltip: string;
+}
+```
+
+rasp starts the second comment on a line of its own:
+
+```ts
+interface Props {
+  zone?: string; // first
+  /**
+   * second
+   */
+  tooltip: string;
+}
+```
+
+## TypeScript: a comment of several lines stays inside the brackets of an array type
+
+With the source:
+
+```ts
+type A = number[/* one
+two */];
+```
+
+Prettier 3.10.3 prints the following, which is no valid TypeScript, because a `[` on a later line does not continue the type:
+
+```ts
+type A = number /* one
+two */[];
+```
+
+rasp leaves the comment where it is.
+
 ## JavaScript: `lint --fix` keeps a regex test on a value that may not be a string
 
 oxlint 1.98.0 rewrites `/^touch/.test(event.type)` (`unicorn/prefer-string-starts-ends-with`). The regex returns `false` for `undefined`, `null` and numbers, and `startsWith` throws an error for them:
