@@ -994,6 +994,10 @@ impl Parser<'_> {
                 }
                 '{' if self.zsh_braces() => self.zsh_brace_depth += 1,
                 '[' if self.plain_here() && self.glued_keyword() => break,
+                ']' if self.closes_glued_test() => {
+                    _ = self.rune();
+                    break;
+                }
                 '[' => {
                     if !saw_brack && self.splits_index() {
                         tok = Token::Lit;
@@ -1011,6 +1015,10 @@ impl Parser<'_> {
         }
         self.tok = tok;
         self.val = val;
+    }
+
+    fn closes_glued_test(&self) -> bool {
+        matches!(self.lit.as_str(), "]" | "]]") && self.plain.binary_search(&self.bsp).is_ok()
     }
 
     fn glued_keyword(&self) -> bool {

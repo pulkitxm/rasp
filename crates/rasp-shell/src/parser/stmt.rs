@@ -501,6 +501,7 @@ impl Parser<'_> {
                     return Err(self.unexpected_in_call(&args));
                 }
                 _ if self.stop_token() => break,
+                Token::LitWord if self.loose && self.plain_token() && self.val != "[" => break,
                 Token::LitWord => {
                     let mut word = Word {
                         parts: vec![WordPart::Lit(self.cur_lit()?)],

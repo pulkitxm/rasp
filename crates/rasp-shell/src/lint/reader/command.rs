@@ -488,6 +488,8 @@ impl Reader {
             self.note_at(1010, start);
             if start > 0 && self.char_at(start - 1) == Some(' ') {
                 self.fill(start - 1, start, ';');
+            } else {
+                self.plain_mark(start);
             }
         } else if let Some(word) = ["-a", "-o", "and", "or"]
             .iter()
