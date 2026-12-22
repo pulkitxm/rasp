@@ -582,9 +582,14 @@ fn svelte_attribute_expressions_break_when_the_attribute_passes_the_print_width(
         let expected = if semi {
             expected.to_owned()
         } else {
-            expected.replace("let a = 1;", "let a = 1")
+            expected
+                .replace("let a = 1;", "let a = 1")
+                .replace("submitEverything(event);", "submitEverything(event)")
         };
         assert_eq!(formatted, expected, "semi {semi}");
+        let again = format_text(Path::new("a.svelte"), Kind::Svelte, &formatted, &options)
+            .unwrap_or_else(|e| panic!("{e:#}"));
+        assert_eq!(again, expected, "second pass, semi {semi}");
     }
 }
 

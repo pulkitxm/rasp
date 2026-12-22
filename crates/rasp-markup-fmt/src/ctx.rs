@@ -143,6 +143,7 @@ where
         start: usize,
     ) -> Result<String, Error> {
         self.try_format_expr_within(code, attr, start, self.print_width, None)
+            .map(|expr| expr.code)
     }
 
     pub(crate) fn format_attr_expr(
@@ -151,18 +152,24 @@ where
         start: usize,
         name: Option<&str>,
         state: &State,
-    ) -> String {
+    ) -> AttrExpr {
         let indent = (state.indent_level as usize + 1) * self.indent_width;
         let print_width = self.print_width.saturating_sub(indent);
         let prefix = name.map_or(0, |name| name.chars().count() + "=".len()) + "{".len();
         if let Some(object) = self.format_attr_object(code, start, print_width, prefix) {
-            return object;
+            return AttrExpr {
+                code: object,
+                keeps_source_indent: false,
+            };
         }
         match self.try_format_expr_within(code, false, start, print_width, Some(prefix)) {
             Ok(formatted) => formatted,
             Err(e) => {
                 self.external_formatter_errors.push(e);
-                code.to_owned()
+                AttrExpr {
+                    code: code.to_owned(),
+                    keeps_source_indent: true,
+                }
             }
         }
     }
@@ -179,19 +186,19 @@ where
             return None;
         }
         let wrapped = format!("({code})");
-        let formatted = self
-            .try_format_with_external_formatter(
-                &wrapped,
-                Hints {
-                    start_column: Some(prefix.saturating_sub("()".len())),
-                    print_width,
-                    indent_level: 0,
-                    attr: false,
-                    ext: "tsx",
-                },
-                start,
-            )
-            .ok()?;
+        let Ok(Cow::Owned(formatted)) = self.try_format_with_external_formatter(
+            &wrapped,
+            Hints {
+                start_column: Some(prefix.saturating_sub("()".len())),
+                print_width,
+                indent_level: 0,
+                attr: false,
+                ext: "tsx",
+            },
+            start,
+        ) else {
+            return None;
+        };
         let object = formatted
             .trim_matches(|c: char| c.is_ascii_whitespace() || c == ';')
             .strip_prefix('(')?
@@ -206,10 +213,13 @@ where
         start: usize,
         print_width: usize,
         start_column: Option<usize>,
-    ) -> Result<String, Error> {
+    ) -> Result<AttrExpr, Error> {
         let code = code.trim_ascii();
         if code.is_empty() {
-            Ok(String::new())
+            Ok(AttrExpr {
+                code: String::new(),
+                keeps_source_indent: false,
+            })
         } else {
             // Trim original code before sending it to the external formatter.
             // This makes sure the code will be trimmed
@@ -233,6 +243,7 @@ where
                 },
                 start,
             )?;
+            let keeps_source_indent = will_add_brackets || matches!(formatted, Cow::Borrowed(_));
             let mut formatted =
                 formatted.trim_matches(|c: char| c.is_ascii_whitespace() || c == ';');
             formatted = trim_delim(code, formatted, '[', ']');
@@ -240,7 +251,10 @@ where
             if will_add_brackets {
                 formatted = formatted.trim_ascii_end().trim_end_matches(',');
             }
-            Ok(formatted.trim_ascii().to_owned())
+            Ok(AttrExpr {
+                code: formatted.trim_ascii().to_owned(),
+                keeps_source_indent,
+            })
         }
     }
 
@@ -541,6 +555,11 @@ pub struct Hints<'s> {
     /// Fake file extension.
     pub ext: &'s str,
     pub start_column: Option<usize>,
+}
+
+pub(crate) struct AttrExpr {
+    pub(crate) code: String,
+    pub(crate) keeps_source_indent: bool,
 }
 
 fn trim_delim<'a>(user_input: &str, formatted: &'a str, start: char, end: char) -> &'a str {

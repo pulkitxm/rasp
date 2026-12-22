@@ -392,24 +392,17 @@ fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) ->
     #[cfg(feature = "js")]
     {
         let language = oxc::Language::embedded(ext)?;
-        match at {
-            Some(at) => {
-                let prints_no_semicolon = options.semi == Some(false)
-                    && !code.starts_with(['[', '(', '`', '+', '-', '/', '<']);
-                let narrowed = Options {
-                    print_width: Some(u16::try_from(at.width).unwrap_or(u16::MAX)),
-                    ..*options
-                };
-                oxc::format_from_column(
-                    &narrowed,
-                    language,
-                    code,
-                    u32::try_from(at.column + usize::from(prints_no_semicolon)).unwrap_or(0),
-                )
-                .ok()
-            }
-            None => oxc::format(options, language, code).ok(),
-        }
+        let (options, column) = at.map_or((*options, 0), |at| {
+            let prints_no_semicolon = options.semi == Some(false)
+                && !code.starts_with(['[', '(', '`', '+', '-', '/', '<']);
+            let narrowed = Options {
+                print_width: Some(u16::try_from(at.width.max(1)).unwrap_or(u16::MAX)),
+                ..*options
+            };
+            let column = at.column + usize::from(prints_no_semicolon);
+            (narrowed, u32::try_from(column).unwrap_or(0))
+        });
+        oxc::format_from_column(&options, language, code, column).ok()
     }
     #[cfg(not(feature = "js"))]
     {

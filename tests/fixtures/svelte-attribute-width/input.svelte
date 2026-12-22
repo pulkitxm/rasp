@@ -61,3 +61,15 @@
   id="arr81"
   class={['aaaa', 'fffffffffffffffffffffffffffffffffffffffffffffffffffffffffff']}
 />
+
+<div class="outer">
+  <section id="nested">
+    <Comp
+      id="deep"
+      onclick={() => submitEverything(firstArgument, secondArgument, thirdArgument)}
+      animate={{ opacity: 1, translateX: firstArgument, translateY: secondArgument, z: 1 }}
+      label={isOpen ? 'close the panel and return to the list' : 'open the panel to edit'}
+      onkeydown={(event) => { if (event.key === 'Enter') { submitEverything(event) } }}
+    />
+  </section>
+</div>

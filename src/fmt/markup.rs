@@ -16,10 +16,12 @@ pub(super) struct At {
     pub(super) column: usize,
 }
 
+type Embedded<'a> = dyn Fn(&str, &str, Option<At>) -> Option<String> + 'a;
+
 pub(super) fn format_svelte(
     text: &str,
     options: &Options,
-    embedded: &dyn Fn(&str, &str, Option<At>) -> Option<String>,
+    embedded: &Embedded<'_>,
 ) -> Result<String> {
     let indent = options.svelte_indent_script_and_style.unwrap_or(true);
     let format = FormatOptions {
