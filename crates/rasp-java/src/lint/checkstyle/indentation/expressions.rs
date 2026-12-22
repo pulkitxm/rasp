@@ -1,4 +1,4 @@
-use super::checker::{Checker, Parent, Task, is_skipped, merged};
+use super::checker::{Checker, Parent, Place, Task, is_skipped, merged};
 use super::levels::{Levels, STEP, WRAP};
 use crate::ast::{Data, Id};
 use crate::token::{Keyword, TokenKind};
@@ -14,9 +14,17 @@ impl Checker<'_, '_> {
         self.visit(root, |id| {
             let node = &self.file.ast[id];
             match &node.data {
-                Data::NewClass { .. } | Data::Block { .. } => {
-                    skip.push((self.new_start(id), node.end));
-                    matches!(node.data, Data::NewClass { .. })
+                Data::Block { .. } => {
+                    skip.push((node.start, node.end));
+                    false
+                }
+                Data::NewClass { body, .. } => {
+                    let start = self.new_start(id);
+                    skip.push((start, start + 1));
+                    if let Some(open) = body.and_then(|body| self.left_brace(body)) {
+                        skip.push((open, node.end));
+                    }
+                    true
                 }
                 Data::NewArray { ty, .. } => {
                     if ty.is_some() {
@@ -132,7 +140,6 @@ impl Checker<'_, '_> {
             line: self.line(name),
             call: same.clone(),
             same,
-            direct: levels.clone(),
             lambda: levels.clone(),
             levels,
             extra,
@@ -153,19 +160,15 @@ impl Checker<'_, '_> {
 
     pub fn expression_statement(&mut self, expr: Id, levels: &Levels) {
         let start = self.start(expr);
-        let step = match self.file.data(expr) {
-            Data::Assignment { .. } => WRAP,
-            _ => 0,
-        };
-        let own = self.parent(start, levels, step);
+        let own = self.parent(start, levels);
         match self.file.data(expr) {
             Data::MethodInvocation { select, args, .. } => {
                 self.call_statement(expr, *select, args, levels);
-                self.nested(expr, &own);
+                self.nested(expr, &own, Place::Plain);
             }
             _ => {
                 self.nominal_after(Some(start), expr, levels.min() + WRAP);
-                self.nested(expr, &own);
+                self.nested(expr, &own, Place::Plain);
             }
         }
     }
@@ -199,18 +202,19 @@ impl Checker<'_, '_> {
             Data::MemberSelect { expr, .. } => Some(*expr),
             _ => None,
         };
-        let (chained, rooted) = receiver.map_or((false, None), |id| self.chain(id));
+        let (second, rooted) = receiver.map_or((None, None), |id| self.chain(select, id));
         let direct = rooted.is_some() && rooted == receiver;
         let base = self.line_column(start);
-        let levels = &if rooted.is_some() || self.is_constructor_call(select) {
-            Levels::one(base)
-        } else {
-            levels.clone()
-        };
-        let dot = receiver
-            .and_then(|id| self.file.next(self.end(id)))
-            .map_or(name, |token| token.start);
-        let moved = chained && (self.is_first(dot) || self.is_first(name));
+        let levels =
+            &if rooted.is_some() || self.is_constructor_call(select) || !self.is_first(start) {
+                Levels::one(base)
+            } else {
+                levels.clone()
+            };
+        let dot = self.call_dot(select);
+        let moved = second.is_some_and(|select| {
+            self.is_first(self.call_dot(select)) || self.is_first(self.call_name(select))
+        });
         let own = if moved {
             levels.plus(WRAP)
         } else {
@@ -235,73 +239,101 @@ impl Checker<'_, '_> {
                 self.nominal(*arg, own.min() + STEP);
             }
         }
-        let allowed = if chained { own.with(base) } else { own };
+        let allowed = match receiver.and_then(|id| self.last_call(id)) {
+            Some(before) => own.with(self.line_column(before)),
+            None => own,
+        };
         self.close_paren(open, close, &allowed);
     }
 
-    fn chain(&self, receiver: Id) -> (bool, Option<Id>) {
+    fn last_call(&self, receiver: Id) -> Option<u32> {
         let mut id = receiver;
-        let mut chained = false;
+        loop {
+            id = match self.file.data(id) {
+                Data::MethodInvocation { select, .. } => return Some(self.call_name(*select)),
+                Data::MemberSelect { expr, .. } => *expr,
+                _ => return None,
+            }
+        }
+    }
+
+    fn call_dot(&self, select: Id) -> u32 {
+        match self.file.data(select) {
+            Data::MemberSelect { expr, .. } => self
+                .file
+                .next(self.end(*expr))
+                .map_or(self.start(select), |token| token.start),
+            _ => self.call_name(select),
+        }
+    }
+
+    fn chain(&self, last: Id, receiver: Id) -> (Option<Id>, Option<Id>) {
+        let mut id = receiver;
+        let mut latest = last;
+        let mut second = None;
         loop {
             id = match self.file.data(id) {
                 Data::MethodInvocation { select, .. } => {
-                    chained = true;
+                    second = Some(latest);
+                    latest = *select;
                     *select
                 }
                 Data::MemberSelect { expr, .. } => *expr,
                 Data::ArrayAccess { .. }
                 | Data::NewClass { .. }
                 | Data::NewArray { .. }
-                | Data::SwitchExpression { .. } => return (chained, Some(id)),
-                _ => return (chained, None),
+                | Data::SwitchExpression { .. } => return (second, Some(id)),
+                _ => return (second, None),
             }
         }
     }
 
-    pub fn nested(&mut self, root: Id, parent: &Rc<Parent>) {
-        let direct = if parent.direct == parent.levels {
-            Rc::clone(parent)
-        } else {
-            Rc::new(Parent {
-                levels: parent.direct.clone(),
-                ..parent.as_ref().clone()
-            })
-        };
-        let mut pending = vec![(root, Rc::clone(parent), true)];
-        while let Some((id, parent, is_direct)) = pending.pop() {
-            match self.file.data(id) {
-                Data::MethodInvocation { .. } => self.call_chain(id, &parent, &mut pending),
+    pub fn nested(&mut self, root: Id, parent: &Rc<Parent>, place: Place) {
+        let mut pending = vec![(root, Rc::clone(parent), place)];
+        while let Some((id, parent, place)) = pending.pop() {
+            let data = self.file.data(id);
+            match data {
+                Data::MethodInvocation { .. } => {
+                    self.call_chain(id, &parent, place, &mut pending);
+                }
                 Data::NewClass { .. }
                 | Data::NewArray { .. }
                 | Data::Lambda { .. }
                 | Data::SwitchExpression { .. } => {
-                    let parent = if is_direct {
-                        Rc::clone(&direct)
-                    } else {
+                    let step = place.step(matches!(data, Data::SwitchExpression { .. }));
+                    let parent = if step == 0 {
                         parent
+                    } else {
+                        Rc::new(parent.shifted(step))
                     };
                     self.tasks.push(Task::Nested(id, parent));
                 }
-                data => {
-                    let is_direct = is_direct
-                        && matches!(
-                            data,
-                            Data::Conditional { .. }
-                                | Data::Assignment { .. }
-                                | Data::Parenthesized { .. }
-                        );
-                    data.children(&mut |child| {
-                        pending.push((child, Rc::clone(&parent), is_direct));
+                Data::ArrayAccess { .. } => {
+                    let parent = Rc::new(Parent {
+                        levels: parent.levels.plus(STEP),
+                        call: parent.call.plus(STEP),
+                        ..parent.as_ref().clone()
+                    });
+                    place.children(data, |child, place| {
+                        pending.push((child, Rc::clone(&parent), place));
                     });
                 }
+                _ => place.children(data, |child, place| {
+                    pending.push((child, Rc::clone(&parent), place));
+                }),
             }
         }
     }
 
-    fn call_chain(&self, root: Id, parent: &Rc<Parent>, pending: &mut Vec<(Id, Rc<Parent>, bool)>) {
+    fn call_chain(
+        &self,
+        root: Id,
+        parent: &Rc<Parent>,
+        place: Place,
+        pending: &mut Vec<(Id, Rc<Parent>, Place)>,
+    ) {
         let mut links = Vec::new();
         let mut id = root;
-        let mut rooted = false;
         loop {
             id = match self.file.data(id) {
                 Data::MethodInvocation { select, args, .. } => {
@@ -309,52 +341,48 @@ impl Checker<'_, '_> {
                     *select
                 }
                 Data::MemberSelect { expr, .. } => *expr,
-                Data::ArrayAccess { .. }
-                | Data::NewClass { .. }
-                | Data::NewArray { .. }
-                | Data::SwitchExpression { .. } => {
-                    rooted = true;
-                    break;
-                }
                 _ => break,
             }
         }
-        pending.push((id, Rc::clone(parent), false));
-        let start = self.start(root);
-        let base = self.line_column(start);
-        let constructor = matches!(
-            self.file.data(root),
-            Data::MethodInvocation { select, .. } if self.is_constructor_call(*select)
-        );
-        let levels = if rooted || constructor {
-            Levels::one(base)
-        } else if self.line(start) == parent.line {
-            parent.call.clone()
-        } else {
-            parent.levels.clone()
-        };
-        let first = links.last().map(|link| link.0);
-        for (id, select, args) in links {
-            if args.is_empty() {
-                continue;
-            }
-            let chained = first != Some(id);
-            let mut own = levels.clone();
-            if chained {
-                let dot = match self.file.data(select) {
-                    Data::MemberSelect { expr, .. } => self.file.next(self.end(*expr)),
-                    _ => None,
-                };
-                let name = self.call_name(select);
-                if self.is_first(name) || dot.is_some_and(|dot| self.is_first(dot.start)) {
-                    own = own.plus(WRAP);
-                }
-                own = own.with(base);
-            }
-            let inner = Rc::new(self.call_parent(select, self.end(id), &own));
+        let inside = is_skipped(&self.arguments, self.start(root));
+        let mut before: Option<Rc<Parent>> = None;
+        for (call, select, args) in links.into_iter().rev() {
+            let name = self.line(self.call_name(select));
+            let levels = match &before {
+                Some(before) if inside && name != before.line => before.levels.clone(),
+                Some(before) => before.same.clone(),
+                None => self.receiver_levels(id, select, parent, place),
+            };
+            let here = Rc::new(self.call_parent(select, self.end(call), &levels));
             for arg in args {
-                pending.push((*arg, Rc::clone(&inner), false));
+                pending.push((*arg, Rc::clone(&here), Place::Plain));
             }
+            before = Some(here);
+        }
+        pending.push((id, Rc::clone(parent), place.receiver()));
+    }
+
+    fn receiver_levels(&self, root: Id, select: Id, parent: &Parent, place: Place) -> Levels {
+        if self.is_constructor_call(select) {
+            return Levels::one(self.line_column(self.start(select)));
+        }
+        let pick = |line: usize| {
+            if line == parent.line || !parent.is_call {
+                parent.call.clone()
+            } else {
+                parent.levels.clone()
+            }
+        };
+        match self.file.data(root) {
+            Data::NewClass { .. } | Data::NewArray { .. } => {
+                let start = self.new_start(root);
+                let parent = parent.shifted(place.receiver().step(false));
+                self.placed(start, &parent).plus(WRAP)
+            }
+            Data::ArrayAccess { .. } | Data::SwitchExpression { .. } => {
+                pick(self.line(self.start(root))).plus(STEP)
+            }
+            _ => pick(self.line(self.call_name(select))),
         }
     }
 
@@ -404,21 +432,25 @@ impl Checker<'_, '_> {
         let levels = self.placed(start, parent);
         self.at_least(start, levels.min());
         if let Some(enclosing) = enclosing {
-            self.nested(*enclosing, parent);
+            self.nested(*enclosing, parent, Place::Plain);
         }
         for token in self.first_tokens(self.start(*ty), self.end(*ty)) {
             self.at_least(token.start, levels.min());
         }
-        let inner = self.parent(start, &levels.plus(WRAP), 0);
+        let inner = self.parent(start, &levels.plus(WRAP));
         if let Some(first) = args.first()
-            && self.line(self.mark(*first)) != self.line(start)
+            && !matches!(
+                self.file.data(*first),
+                Data::NewClass { .. } | Data::NewArray { .. } | Data::SwitchExpression { .. }
+            )
+            && self.is_first(self.mark(*first))
         {
             for arg in args {
                 self.nominal(*arg, levels.min() + WRAP);
             }
         }
         for arg in args {
-            self.nested(*arg, &inner);
+            self.nested(*arg, &inner, Place::Plain);
         }
         if let Some(body) = body
             && let Data::Class(class) = self.file.data(*body)
@@ -496,9 +528,9 @@ impl Checker<'_, '_> {
         } else {
             let inner = Rc::new(Parent {
                 same: levels.clone(),
-                ..self.parent(start, &levels.plus(WRAP), 0).as_ref().clone()
+                ..self.parent(start, &levels.plus(WRAP)).as_ref().clone()
             });
-            self.nested(body, &inner);
+            self.nested(body, &inner, Place::Plain);
         }
     }
 
@@ -515,7 +547,7 @@ impl Checker<'_, '_> {
         };
         let start = node.start;
         for dimension in dimensions {
-            self.nested(*dimension, parent);
+            self.nested(*dimension, parent, Place::Plain);
         }
         if ty.is_some() {
             self.at_least(start, parent.levels.min());
@@ -553,7 +585,7 @@ impl Checker<'_, '_> {
                 let column = self.column(self.start(*first));
                 inner = inner.with(column).with(self.column(open) + WRAP);
             }
-            let parent = self.parent(open, &inner, 0);
+            let parent = self.parent(open, &inner);
             for item in items {
                 if let Data::NewArray {
                     ty: None,
@@ -582,7 +614,7 @@ impl Checker<'_, '_> {
                         self.at_least(token.start, inner.min() + wrap);
                     }
                 }
-                self.nested(item, &parent);
+                self.nested(item, &parent, Place::Plain);
             }
         }
     }
