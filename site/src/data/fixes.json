@@ -271,7 +271,8 @@
       "kind": "high memory",
       "problem": "the memory limit did not cover processes a tool starts, such as actionlint's shellcheck",
       "repos": ["nvm-sh/nvm"],
-      "prs": []
+      "prs": [342],
+      "open": true
     },
     {
       "issue": 331,
