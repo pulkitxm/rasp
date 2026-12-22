@@ -557,6 +557,19 @@ fn stop_ends_it_and_the_next_run_starts_another() {
 }
 
 #[test]
+fn stop_says_when_a_daemon_does_not_react() {
+    let project = Project::warmed(&["check"]);
+    let pid = i32::try_from(project.status()["pid"].as_i64().unwrap()).unwrap();
+    let pid = nix::unistd::Pid::from_raw(pid);
+    let signal = |signal| nix::sys::signal::kill(pid, signal).unwrap();
+    signal(nix::sys::signal::Signal::SIGSTOP);
+    let stopped = project.warm(&["daemon", "stop"]);
+    signal(nix::sys::signal::Signal::SIGCONT);
+    assert_eq!(stopped.code, Some(1), "{stopped:?}");
+    assert!(stopped.stdout.contains("stops soon"), "{stopped:?}");
+}
+
+#[test]
 fn stop_does_not_wait_for_a_run_in_the_background() {
     let project = Project::new();
     project.write("big.txt", &"some words here\n".repeat(600_000));

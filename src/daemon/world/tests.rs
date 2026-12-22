@@ -266,3 +266,20 @@ fn folders_that_only_rasp_looks_into_are_part_of_the_world() {
         assert!(world.file(&scene.top.join(file)).is_some(), "{file}");
     }
 }
+
+#[test]
+fn an_ignore_file_written_without_a_trace_in_the_times_is_seen_for_a_minute() {
+    let scene = Scene::new();
+    scene.write("src/.gitignore", "x");
+    let mut world = scene.settled();
+    assert!(world.sweep());
+    let path = scene.top.join("src/.gitignore");
+    scene.write("src/.gitignore", "y");
+    for rules in &mut world.rules {
+        if rules.path.ends_with("src/.gitignore") {
+            rules.stamp = super::Stamp::at(&path);
+            rules.loose = false;
+        }
+    }
+    assert!(!world.sweep());
+}

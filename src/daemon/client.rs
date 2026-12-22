@@ -177,13 +177,13 @@ fn query<T>(
 pub(crate) fn stop(root: &Path) -> Stopped {
     let mut stopped = Stopped::NoneRan;
     for socket in place::top(root).map_or_else(Default::default, Place::every) {
-        let told = query(&socket, &Ask::Stop, |reply| {
-            matches!(reply, Reply::Stopping).then_some(())
-        });
-        if told.is_none() {
+        if matches!(wire::connect(&socket), Line::Dead) {
             continue;
         }
         let deadline = Instant::now() + STOPPING;
+        _ = query(&socket, &Ask::Stop, |reply| {
+            matches!(reply, Reply::Stopping).then_some(())
+        });
         while socket.exists() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }

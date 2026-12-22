@@ -7,7 +7,7 @@ const guide: CommandGuide = {
     {
       title: "How it works",
       blocks: [
-        "The first `rasp check` in a project runs in full. When that run took 60 ms or longer, rasp starts a daemon for the project as it exits. The daemon works out the same answer once more in the background and keeps it in memory.",
+        "The first `rasp check` in a project runs in full. When that run took 60 ms or longer, rasp starts a daemon for the project as it exits. The daemon works out the same answer once more in the background, comparing the content of every file with the result cache, and keeps it in memory.",
         "Every later `rasp check` asks the daemon first. The daemon then compares the size, times and inode of every file and folder with what it remembers, on several cores, and replies in one of three ways:",
         {
           list: [
@@ -50,7 +50,7 @@ const guide: CommandGuide = {
           list: [
             "After 30 minutes without a request. It forgets an answer that nobody asked for in 15 minutes when the next change comes.",
             "When the rasp binary is replaced by an update. The new binary never talks to the old daemon and starts its own. On Linux a running program cannot be overwritten in place, so put the new file next to it and rename it, as `cargo install` and package managers do, or run `rasp daemon stop` first.",
-            "When the project folder is moved or deleted.",
+            "When the project folder or its `.git` is moved or deleted.",
             "With `rasp daemon stop` or `rasp cache clean`.",
           ],
         },

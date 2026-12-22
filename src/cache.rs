@@ -379,6 +379,7 @@ pub(crate) struct ResultCache {
     dir: Option<PathBuf>,
     root: PathBuf,
     namespace: u128,
+    by_content: bool,
     shards: Box<[Mutex<Shard>]>,
 }
 
@@ -436,8 +437,15 @@ impl ResultCache {
             dir,
             root,
             namespace,
+            by_content: false,
             shards: (0..SHARDS).map(|_| Mutex::default()).collect(),
         }
+    }
+
+    #[cfg(unix)]
+    pub(crate) const fn by_content(mut self) -> Self {
+        self.by_content = true;
+        self
     }
 
     pub(crate) fn off() -> Self {
@@ -556,6 +564,7 @@ impl ResultCache {
         let stamp = Stamp::of(path, &meta);
         if let Some(entry) = &known
             && entry.namespace == self.namespace
+            && !self.by_content
             && stamp.known()
             && entry.stamp == stamp
             && let Some(value) = entry.value().filter(&valid)

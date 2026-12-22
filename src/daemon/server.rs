@@ -338,6 +338,7 @@ impl Server {
     fn outdated(&self) -> bool {
         place::installed_build() != place::build()
             || world::identity(&self.top) != Some(self.identity)
+            || !self.top.join(".git").exists()
             || world::identity(&self.place.socket) != Some(self.socket)
             || self.state().asked.elapsed() >= idle()
     }

@@ -44,7 +44,7 @@ pub(super) fn run() -> Result<ExitCode> {
         .chain(starts)
         .collect();
     let files = engine::kept_files(request.root, entries, request.config)?;
-    let results = engine::result_cache(&request, "check");
+    let results = engine::result_cache(&request, "check").by_content();
     let mut outcome = engine::check_files(&request, &plan, &files, &results, &|_| {});
     outcome.duration = started.elapsed();
     print(&Shadow {

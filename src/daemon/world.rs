@@ -268,6 +268,7 @@ struct Rules {
     path: Box<Path>,
     stamp: Option<Stamp>,
     loose: bool,
+    young: bool,
     moved: u64,
     content: Option<u128>,
 }
@@ -278,6 +279,7 @@ impl Rules {
         Self {
             stamp,
             loose: stamp.is_some_and(|stamp| stamp.loose(clock)),
+            young: stamp.is_some_and(|stamp| stamp.young(clock)),
             moved: 0,
             content: content(&path),
             path: path.into(),
@@ -286,13 +288,15 @@ impl Rules {
 
     fn sweep(&mut self, clock: &Clock, version: u64) -> bool {
         let stamp = Stamp::at(&self.path);
-        if self.loose || stamp != self.stamp {
+        let moved = self.loose || stamp != self.stamp;
+        let read = moved || self.young;
+        if moved {
             self.stamp = stamp;
             self.loose = stamp.is_some_and(|stamp| stamp.loose(clock));
             self.moved = version;
-            return content(&self.path) == self.content;
         }
-        true
+        self.young = stamp.is_some_and(|stamp| stamp.young(clock));
+        !read || content(&self.path) == self.content
     }
 }
 
