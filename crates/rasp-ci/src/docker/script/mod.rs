@@ -204,7 +204,7 @@ impl<'a> Reader<'a> {
 
     fn closing_word(&self) -> bool {
         const CLOSING: [&str; 8] = ["then", "elif", "else", "fi", "do", "done", "esac", "}"];
-        CLOSING.iter().any(|word| self.keyword(word))
+        self.starts_with("}\"") || CLOSING.iter().any(|word| self.keyword(word))
     }
 
     fn keyword(&self, word: &str) -> bool {

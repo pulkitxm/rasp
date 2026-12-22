@@ -114,7 +114,13 @@ fn from_rule(sources: &Sources<'_>, index: usize, from: &str) -> Option<&'static
         .iter()
         .take(earlier)
         .any(|stage| stage.image.alias.as_deref() == Some(from));
-    let numbered = from.parse::<usize>().is_ok_and(|number| number < declared);
+    let digits = from
+        .split(|character: char| !character.is_ascii_digit())
+        .next()
+        .unwrap_or_default();
+    let numbered = digits
+        .parse::<usize>()
+        .is_ok_and(|number| number < declared);
     (!named && !numbered).then_some("DL3022")
 }
 

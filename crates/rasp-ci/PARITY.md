@@ -67,15 +67,34 @@ hadolint is GPL-3.0, so this linter is written from its public documentation, th
 
 Last run: 2026-12-22. A file counts as identical when the rule, line, column and level of every finding match.
 
-| Input                                                                                                   | Files | Findings    | Identical | hadolint crashes | Different |
-| ------------------------------------------------------------------------------------------------------- | ----- | ----------- | --------- | ---------------- | --------- |
-| Files named like a Dockerfile in 346 public repositories, commits in `parity/corpus.tsv`                | 7,699 | 25,806      | 7,698     | 1                | 0         |
-| The same for 89 repositories that were fetched only after the rules were finished, `parity/holdout.tsv` | 700 | not counted | 700 | 0 | 0 |
-| Randomly mutated real Dockerfiles, seeds 301, 302, 401 and 402 | 4,000 | not counted | 3,999 | 0 | 1 |
+| Input                                                                                         | Files  | Findings    | Identical | hadolint crashes | Different |
+| --------------------------------------------------------------------------------------------- | ------ | ----------- | --------- | ---------------- | --------- |
+| Files named like a Dockerfile in 346 public repositories, commits in `parity/corpus.tsv`      | 7,699  | 25,806      | 7,698     | 1                | 0         |
+| The same for 89 more repositories, fetched after the linter was written, `parity/holdout.tsv` | 700    | 2,975       | 700       | 0                | 0         |
+| Randomly mutated real Dockerfiles, seeds 601 and 602, not used for any fix                    | 3,000  | not counted | 2,999     | 1                | 0         |
+| Random instructions made from Dockerfile syntax, seeds 11 to 13                               | 15,000 | not counted | 14,983    | 10               | 7         |
 
-The first run on the 700 new files found one difference, a missing DL3014, which is fixed. The mutated file that differs has a syntax error in `ADD --ke`: both report DL1000 on line 3, hadolint at column 5 and rasp-ci at column 9. The smallest case is `ADD --ke` at the end of a file.
+The first run on the 700 new files had one difference, a wrong count of `-q` in DL3014, which is fixed. The last two rows come from `parity/docker_mutate.py` and `parity/docker_grammar.py`. On its first run the last row had 11 differences; one cause, `COPY --from=1password/op`, was fixed after it. The random instructions found errors that no real file showed, such as unknown `ADD` flags, registries with a slash and `COPY --from` with the number of its own stage. They are fixed and are test cases in `tests/dockerfiles.rs`.
 
 The repositories use their real hadolint config files. `rasp lint` itself was compared on the same 7,699 files: 7,687 are identical, one crashes hadolint, and 11 are Go and Markdown files with names such as `dockerfile.go`, which rasp does not treat as Dockerfiles. `tests/docker_parity.rs` compares three written Dockerfiles that trigger more than 50 rules, and every version of them with one line removed or two lines swapped.
+
+hadolint contains a ShellCheck of its own. rasp gives the scripts to the shellcheck 0.12.0 binary instead. No difference on the real files comes from that.
+
+### Open differences
+
+All of them come from input that no real file of the comparison has.
+
+| Cause                                                                                    | Example                                        |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| A bracket test without a blank after `[` and without a separator before `then`           | `RUN if [-f ] then (a)fi&cd`                   |
+| `!` directly before a command name                                                       | `RUN !cd ""`                                   |
+| A file descriptor directly followed by a word                                            | `RUN a&apt-get>&-t install`, `RUN &>&s sudo a` |
+| Carriage returns at the start of a heredoc body                                          | `RUN <<E`, then `\r\rsudo a`                   |
+| Unfinished heredocs in `COPY` and `RUN`                                                  | `COPY <<E  <<E` without a body                 |
+| A shell name alone after the heredoc word                                                | `RUN <<E bash` after `SHELL ["a"]`             |
+| A `# syntax=` comment that ends with the escape character between two `RUN` instructions | only rasp-ci reports DL3059                    |
+| A no-break space in the path of `SHELL`                                                  |                                                |
+| The column of the syntax error after a stray backslash                                   | `HEALTHCHECK NONE\"`                           |
 
 ### Speed and size
 
@@ -91,11 +110,15 @@ The Dockerfile linter adds 0.32 MB to the binary. hadolint is no longer download
 
 ### Proven bugs of hadolint
 
-| Bug                                                                                                                       | Files | Example                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| hadolint stops with `Data.Text.breakOn: empty input` and reports nothing for any file of the run. rasp-ci lints the file. | 1     | `dani-garcia/vaultwarden`, `docker/Dockerfile.alpine`. Smallest case: `FROM alpine AS build_x` followed by `FROM build_${A}${B} AS build` |
+hadolint stops with an error and reports nothing for any file of the run. rasp-ci reports the findings of such files.
+
+| Dockerfile                                            | Error of hadolint                                         | Real file                                             |
+| ----------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| `FROM a:1 AS b1`, then `FROM b${A}${B}`               | `Data.Text.breakOn: empty input`                          | `dani-garcia/vaultwarden`, `docker/Dockerfile.alpine` |
+| `FROM a:1`, then `WORKDIR a`, a path of one character | `Data.Text.Internal.Fusion.Common.index: Index too large` | none                                                  |
+| `FROM a:1`, then `COPY []` or `ADD []`                | `Prelude.last: empty list`                                | none                                                  |
 
 ## Next
 
-1. The column of the syntax error in the mutated file above.
-2. The `port-ci-ready` branch.
+1. The open differences above.
+2. Replace the managed shellcheck with the built-in shell linter when it is ready. The interface is `src/shell.rs`.

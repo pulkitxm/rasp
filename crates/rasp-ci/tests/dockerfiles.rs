@@ -818,6 +818,22 @@ const SHELL_SYNTAX: &[Case] = &[
     ("", "FROM a:1\nRUN \\sudo a\n", &["DL3004 2:1 error"]),
     ("", "FROM a:1\nRUN exec sudo a\n", &["DL3004 2:1 error"]),
     ("", "FROM a:1\nRUN env sudo a\n", &[]),
+    (
+        "",
+        "FROM a:1\nRUN echo ${ sudo a; }\n",
+        &["DL3004 2:1 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nRUN echo \"${ a | b; }\"\n",
+        &["DL4006 2:1 warning"],
+    ),
+    ("", "FROM a:1\nRUN sudo ${ a}\n", &[]),
+    (
+        "",
+        "FROM a:1\nRUN [\\\na ]; sudo b\n",
+        &["DL3004 2:1 error"],
+    ),
 ];
 
 const SHELLS: &[Case] = &[
@@ -982,6 +998,45 @@ const PRAGMAS: &[Case] = &[
     ),
 ];
 
+const COPIES: &[Case] = &[
+    ("", "FROM a:1\nCOPY --from=0 /b /c\n", &[]),
+    (
+        "",
+        "FROM a:1\nCOPY --from=1 /b /c\n",
+        &["DL3022 2:1 warning"],
+    ),
+    ("", "FROM a:1\nADD -- a /b\n", &["DL1000 2:5 error"]),
+    ("", "FROM a:1\nADD --a b /c\n", &["DL1000 2:5 error"]),
+    ("", "FROM a:1\nCOPY -- a /b/\n", &[]),
+    ("", "FROM a:1\nCOPY --a=b c /d\n", &["DL1000 2:12 error"]),
+    ("", "FROM a:1\nCOPY --link=no a /b\n", &["DL3021 2:1 error"]),
+    ("", "FROM a:1\nADD --checksum a /b\n", &["DL1000 2:5 error"]),
+    ("", "FROM a:1\nCOPY [\"a\nb\", \"/c\"]\n", &[]),
+    ("", "FROM a:1\nCOPY <<E\n /a\nb\nE\n", &[]),
+    ("", "FROM a:1\nCOPY <<E\nRUN a\n", &["DL1000 4:1 error"]),
+    ("", "FROM a:1\nCOPY a\n", &["DL1000 2:7 error"]),
+    (
+        "",
+        "FROM a:1\nRUN --mount=type=cache,target=\"/a, b\" c\n",
+        &[],
+    ),
+    (
+        "",
+        "FROM a:1\nRUN --mount=type=cache,target=\"/a c\n",
+        &["DL1000 3:1 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nRUN --mount=type=cache c\n",
+        &["DL1000 2:23 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nRUN --mount=type=tmpfs,target=/a,uid=1 c\n",
+        &["DL1000 2:39 error"],
+    ),
+];
+
 const PACKAGES: &[Case] = &[
     (
         "",
@@ -1119,6 +1174,116 @@ const CONFIGURATIONS: &[Case] = &[
         "override:\n  warning: [DL1000]\n",
         "FROM\n",
         &["DL1000 1:5 error"],
+    ),
+];
+
+const FORMS: &[Case] = &[
+    (
+        "",
+        "FROM a:1\nCOPY a /b\nFROM b:1\nCOPY --from=1password/op /a /b\n",
+        &[],
+    ),
+    (
+        "",
+        "FROM a:1\nCOPY --from=1password/op /a /b\n",
+        &["DL3022 2:1 warning"],
+    ),
+    ("", "FROM a:1\nADD --x a /b\n", &["DL1000 2:5 error"]),
+    (
+        "",
+        "FROM a:1\nADD --chown=q --x a /b\n",
+        &["DL1000 2:15 error"],
+    ),
+    ("", "FROM a:1\nADD --linkx a /b\n", &["DL3020 2:1 error"]),
+    ("", "FROM a:1\nADD --link=yes a /b\n", &["DL3020 2:1 error"]),
+    ("", "FROM a:1\nADD --link--x a /b\n", &["DL1000 2:11 error"]),
+    ("", "FROM a:1\nADD -x /b\n", &["DL3020 2:1 error"]),
+    ("", "FROM a:1\nADD --=x a /b\n", &["DL1000 2:5 error"]),
+    ("", "FROM a:1\nCOPY --x /b\n", &[]),
+    ("", "FROM a:1\nCOPY --x= a /b\n", &["DL1000 2:11 error"]),
+    (
+        "",
+        "FROM a:1\nCOPY --chown= --link a /b\n",
+        &["DL1000 2:22 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nCOPY --foo=1 --link=x a /b\n",
+        &["DL1000 2:20 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nCOPY --link --link=x /b\n",
+        &["DL1000 2:19 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nCOPY --link\\\n/a /b\n",
+        &["DL1000 3:1 error"],
+    ),
+    ("", "FROM a:1\nCOPY --from=0 a /b\n", &[]),
+    (
+        "",
+        "FROM a:1\nCOPY --from=1 a /b\n",
+        &["DL3022 2:1 warning"],
+    ),
+    (
+        "",
+        "FROM a:1\nCOPY a /b\nFROM b:1\nCOPY --from=1 a /b\n",
+        &[],
+    ),
+    (
+        "",
+        "COPY --from=0 a /b\n",
+        &["DL3022 1:1 warning", "DL3061 1:1 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nFROM --platform=x --chown=q a\n",
+        &["DL1000 2:19 error"],
+    ),
+    (
+        "",
+        "FROM a:1\nHEALTHCHECK --x\\\n a b\n",
+        &["DL1000 3:3 error"],
+    ),
+    ("", "FROM a:1\nEXPOSE 80 \\ 81\n", &["DL1000 2:13 error"]),
+    ("", "FROM a:1\nCMD [\"a\"]\\ b\n", &["DL1000 2:12 error"]),
+    ("", "FROM a:1\nCOPY <<E\na b c\n", &["DL1000 4:1 error"]),
+    (
+        "",
+        "FROM a:1\nENV A=1 B=$A\\\n  C=2\n",
+        &["DL3044 2:1 error"],
+    ),
+    ("", "FROM a:1\nENV A=1 B=$A\\\nC=2\n", &[]),
+    ("", "FROM a:1\nENV A=1 B=x\\\n  C=2 D=$C\n", &[]),
+    ("", "FROM a:1\nENV A=${x} =b\n", &["DL3044 2:1 error"]),
+    ("", "# escape=`\nFROM a:1\nCMD [\"C:\\\", \"x\"]\n", &[]),
+    ("", "# escape=`\nFROM a:1\nCMD [\"C:\\\\\", \"x\"]\n", &[]),
+    (
+        "",
+        "# escape=`\nFROM a:1\nCMD [\"a\\\"b\"]\n",
+        &["DL3025 3:1 warning"],
+    ),
+    ("", "# escape=`\nFROM a:1\nCMD [\"a`\"b\"]\n", &[]),
+    ("trustedRegistries:\n  - a/b.c\n", "FROM a/b.c/d:1\n", &[]),
+    ("trustedRegistries:\n  - a.b.c\n", "FROM a.b.c/d:1\n", &[]),
+    ("trustedRegistries:\n  - a.b:5\n", "FROM a.b:5/c:1\n", &[]),
+    (
+        "trustedRegistries:\n  - b.c\n",
+        "FROM a/b.c/d:1\n",
+        &["DL3026 1:1 error"],
+    ),
+    ("trustedRegistries:\n  - docker.io\n", "FROM a./b:1\n", &[]),
+    (
+        "trustedRegistries:\n  - docker.io\n",
+        "FROM a:5000/b\n",
+        &[],
+    ),
+    (
+        "trustedRegistries:\n  - localhost\n",
+        "FROM localhost/a:1\n",
+        &["DL3026 1:1 error"],
     ),
 ];
 
@@ -1263,6 +1428,16 @@ fn durations_and_ports_match() {
 #[test]
 fn pragmas_match() {
     check(PRAGMAS);
+}
+
+#[test]
+fn copies_and_mounts_match() {
+    check(COPIES);
+}
+
+#[test]
+fn flags_registries_and_joined_values_match() {
+    check(FORMS);
 }
 
 #[test]
