@@ -290,13 +290,16 @@ pub fn stopped() -> &'static [String] {
 }
 
 #[must_use]
-pub fn left_out(engine: &str, path: &Path) -> Option<String> {
-    let known = KNOWN.get()?;
-    if let Some(crash) = known
-        .crashes
+pub fn crash_of(engine: &str, path: &Path) -> Option<&'static Crash> {
+    crashes()
         .iter()
         .find(|crash| crash.engine == engine && crash.path == path)
-    {
+}
+
+#[must_use]
+pub fn left_out(engine: &str, path: &Path) -> Option<String> {
+    let known = KNOWN.get()?;
+    if let Some(crash) = crash_of(engine, path) {
         return Some(format!("{engine} crashed: {}", crash.reason));
     }
     known

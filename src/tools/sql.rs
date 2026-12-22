@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
@@ -28,7 +28,69 @@ fn quiet() {
 }
 
 fn config(root: &Path) -> Result<FluffConfig> {
-    FluffConfig::from_path(root, None, false, None).map_err(|error| anyhow!("{}", error.value))
+    reading_settings(root, || {
+        FluffConfig::from_path(root, None, false, None).map_err(|error| anyhow!("{}", error.value))
+    })
+}
+
+fn reading_settings<T>(root: &Path, read: impl FnOnce() -> Result<T>) -> Result<T> {
+    let place = [".sqruff", ".sqlfluff"]
+        .iter()
+        .map(|name| root.join(name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| root.to_path_buf());
+    if let Some(crash) = rasp_crash::crash_of(ENGINE, &place) {
+        rasp_crash::tell(ENGINE, &place);
+        bail!(
+            "sqruff cannot use the settings in {}: it crashed: {}",
+            crate::engine::relative(root, &place),
+            crash.reason
+        );
+    }
+    let _working = rasp_crash::working(ENGINE, &place);
+    read()
+}
+
+fn check_own_settings(config: &FluffConfig, text: &str) -> Result<()> {
+    if !text.contains("-- sqlfluff:") && !text.contains("-- sqruff:") {
+        return Ok(());
+    }
+    let mut own = config.clone();
+    if own.process_raw_file_for_config(text).is_err() {
+        return Ok(());
+    }
+    let sections = |config: &FluffConfig| config.raw.get("rules").cloned().unwrap_or_default();
+    let written = sections(&own);
+    let known = sections(config);
+    let cleared = |section: &str| {
+        written
+            .as_map()
+            .and_then(|written| written.get(section))
+            .is_none_or(|section| section.as_map().is_none())
+    };
+    let broken: Vec<&String> = known
+        .as_map()
+        .into_iter()
+        .flatten()
+        .filter(|(section, options)| options.as_map().is_some() && cleared(section))
+        .map(|(section, _)| section)
+        .collect();
+    if broken.is_empty() {
+        return Ok(());
+    }
+    drop(own.raw.insert("rules".to_owned(), known.clone()));
+    let used = with_rules(&own, false)?;
+    let used = used.rules().map_err(|error| anyhow!("{}", error.value))?;
+    match used
+        .iter()
+        .find(|rule| broken.iter().any(|section| *section == rule.config_ref()))
+    {
+        Some(rule) => bail!(
+            "a setting in the file names no option of {rule}: write `-- sqlfluff:rules:{rule}:OPTION:VALUE`",
+            rule = rule.config_ref()
+        ),
+        None => Ok(()),
+    }
 }
 
 fn with_rules(config: &FluffConfig, parse_errors: bool) -> Result<Linter> {
@@ -42,10 +104,12 @@ fn with_rules(config: &FluffConfig, parse_errors: bool) -> Result<Linter> {
 fn linter(root: &Path, parse_errors: bool) -> Result<(Linter, FluffConfig)> {
     quiet();
     let config = config(root)?;
-    Ok((with_rules(&config, parse_errors)?, config))
+    let linter = reading_settings(root, || with_rules(&config, parse_errors))?;
+    Ok((linter, config))
 }
 
 fn fix_text(linter: &Linter, config: &FluffConfig, path: &Path, text: &str) -> Result<String> {
+    check_own_settings(config, text)?;
     let file = linter
         .lint_string(text, Some(path.to_string_lossy().into_owned()), true)
         .map_err(|error| anyhow!("{}", error.value))?;
@@ -195,7 +259,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 }
 
 fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let (linter, _) = linter(root, false)?;
+    let (linter, config) = linter(root, false)?;
     let mut linted = Linted::default();
     for file in files {
         let path = crate::engine::relative(root, file);
@@ -210,7 +274,7 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             continue;
         }
         let _working = rasp_crash::working(ENGINE, file);
-        match lint_file(&linter, file, &path) {
+        match lint_file(&linter, &config, file, &path) {
             Ok(found) => linted.found.extend(found),
             Err(error) => linted.failed.push(FileFailure {
                 tool: ENGINE,
@@ -223,8 +287,9 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-fn lint_file(linter: &Linter, file: &Path, rel: &str) -> Result<Vec<Found>> {
+fn lint_file(linter: &Linter, config: &FluffConfig, file: &Path, rel: &str) -> Result<Vec<Found>> {
     let text = std::fs::read_to_string(file)?;
+    check_own_settings(config, &text)?;
     let linted = linter
         .lint_string(&text, Some(file.to_string_lossy().into_owned()), false)
         .map_err(|error| anyhow!("{}", error.value))?;
