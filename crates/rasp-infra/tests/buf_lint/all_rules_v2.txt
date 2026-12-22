@@ -1,0 +1,77 @@
+-- buf.yaml --
+version: v2
+lint:
+  use:
+    - STANDARD
+    - COMMENTS
+    - UNARY_RPC
+    - STABLE_PACKAGE_NO_IMPORT_UNSTABLE
+    - FIELD_NOT_REQUIRED
+  enum_zero_value_suffix: _NONE
+  service_suffix: Api
+-- pay/v1/pay.proto --
+syntax = "proto2";
+
+package pay.v1;
+
+import public "pay/v1/money.proto";
+import weak "pay/v1beta1/early.proto";
+
+// A payment.
+message Payment {
+  required string id = 1;
+  optional Money total = 2; // is this 日本 enough
+  /* 日本 */ optional pay.v1beta1.Early early = 3;
+}
+
+enum Kind {
+  option allow_alias = true;
+  KIND_NONE = 0;
+  KIND_CARD = 1;
+  KIND_CASH = 1;
+}
+
+service PaymentService {
+  rpc Pay(stream Payment) returns (Money);
+}
+-- pay/v1/money.proto --
+syntax = "proto2";
+
+package pay.v1;
+
+option go_package = "example.com/pay";
+
+message Money {
+	optional int64 units = 1; optional	string 	currencyCode = 2;
+}
+-- pay/v1beta1/early.proto --
+syntax = "proto2";
+
+package pay.v1beta1;
+
+message Early {}
+-- want --
+pay/v1/money.proto:5:1-5:39: PACKAGE_SAME_GO_PACKAGE: Files in package "pay.v1" have both values "example.com/pay" and no value for option "go_package" and all values must be equal.
+pay/v1/money.proto:7:1-9:2: COMMENT_MESSAGE: Message "Money" should have a non-empty comment for documentation.
+pay/v1/money.proto:8:5-8:30: COMMENT_FIELD: Field "units" should have a non-empty comment for documentation.
+pay/v1/money.proto:8:31-8:66: COMMENT_FIELD: Field "currencyCode" should have a non-empty comment for documentation.
+pay/v1/money.proto:8:49-8:61: FIELD_LOWER_SNAKE_CASE: Field name "currencyCode" should be lower_snake_case, such as "currency_code".
+pay/v1/pay.proto:1:1-1:1: PACKAGE_SAME_GO_PACKAGE: Files in package "pay.v1" have both values "example.com/pay" and no value for option "go_package" and all values must be equal.
+pay/v1/pay.proto:5:1-5:36: IMPORT_NO_PUBLIC: Import "pay/v1/money.proto" must not be public.
+pay/v1/pay.proto:6:1-6:39: STABLE_PACKAGE_NO_IMPORT_UNSTABLE: This file is in stable package "pay.v1", so it should not depend on "pay/v1beta1/early.proto" from unstable package "pay.v1beta1".
+pay/v1/pay.proto:10:3-10:26: COMMENT_FIELD: Field "id" should have a non-empty comment for documentation.
+pay/v1/pay.proto:10:19-10:21: FIELD_NOT_REQUIRED: Field named "id" should not be required.
+pay/v1/pay.proto:11:3-11:28: COMMENT_FIELD: Field "total" should have a non-empty comment for documentation.
+pay/v1/pay.proto:12:14-12:51: COMMENT_FIELD: Field "early" should have a non-empty comment for documentation.
+pay/v1/pay.proto:15:1-20:2: COMMENT_ENUM: Enum "Kind" should have a non-empty comment for documentation.
+pay/v1/pay.proto:16:3-16:29: ENUM_NO_ALLOW_ALIAS: Enum option "allow_alias" on enum "Kind" must be false.
+pay/v1/pay.proto:17:3-17:17: COMMENT_ENUM_VALUE: Enum value "KIND_NONE" should have a non-empty comment for documentation.
+pay/v1/pay.proto:18:3-18:17: COMMENT_ENUM_VALUE: Enum value "KIND_CARD" should have a non-empty comment for documentation.
+pay/v1/pay.proto:19:3-19:17: COMMENT_ENUM_VALUE: Enum value "KIND_CASH" should have a non-empty comment for documentation.
+pay/v1/pay.proto:22:1-24:2: COMMENT_SERVICE: Service "PaymentService" should have a non-empty comment for documentation.
+pay/v1/pay.proto:22:9-22:23: SERVICE_SUFFIX: Service name "PaymentService" should be suffixed with "Api".
+pay/v1/pay.proto:23:3-23:43: COMMENT_RPC: RPC "Pay" should have a non-empty comment for documentation.
+pay/v1/pay.proto:23:3-23:43: RPC_NO_CLIENT_STREAMING: RPC "Pay" is client streaming.
+pay/v1/pay.proto:23:18-23:25: RPC_REQUEST_STANDARD_NAME: RPC request type "Payment" should be named "PayRequest" or "PaymentServicePayRequest".
+pay/v1/pay.proto:23:36-23:41: RPC_RESPONSE_STANDARD_NAME: RPC response type "Money" should be named "PayResponse" or "PaymentServicePayResponse".
+pay/v1beta1/early.proto:5:1-5:17: COMMENT_MESSAGE: Message "Early" should have a non-empty comment for documentation.

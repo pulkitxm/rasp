@@ -1,0 +1,124 @@
+-- buf.yaml --
+version: v2
+modules:
+  - path: app
+    lint:
+      use: [PROTOVALIDATE]
+  - path: deps
+    lint:
+      use: [ENUM_PASCAL_CASE]
+-- app/order.proto --
+syntax = "proto3";
+package app;
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+message Order {
+  option (buf.validate.message).oneof = {fields: ["id", "none"]};
+  string id = 1 [
+    (buf.validate.field).string.min_len = 5,
+    (buf.validate.field).string.max_len = 3,
+    (buf.validate.field).string.prefix = "日本日本",
+    (buf.validate.field).cel = {id: "a b"}
+  ];
+  int32 count = 2 [(buf.validate.field).int32 = {gte: 3, lte: 3}];
+  int32 wrong = 3 [(buf.validate.field).string.pattern = "a"];
+  string pattern = 4 [(buf.validate.field).string.pattern = "a(b"];
+  repeated string list = 5 [(buf.validate.field).repeated = {
+    min_items: 3
+    max_items: 2
+    items: {string: {pattern: "[z-a]"}}
+  }];
+  map<string, int32> map = 6 [(buf.validate.field).map.keys.required = true];
+  google.protobuf.Timestamp at = 7 [(buf.validate.field).timestamp = {const: {seconds: -62135596801}, within: {seconds: -1}}];
+  // buf:lint:ignore PROTOVALIDATE
+  string ignored = 8 [(buf.validate.field).string = {min_len: 2, max_len: 1}];
+  oneof one {
+    string x = 9 [(buf.validate.field).required = true, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
+  }
+}
+-- deps/buf/validate/validate.proto --
+syntax = "proto2";
+package buf.validate;
+import "google/protobuf/descriptor.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/duration.proto";
+extend google.protobuf.MessageOptions { optional MessageRules message = 1159; }
+extend google.protobuf.FieldOptions { optional FieldRules field = 1159; }
+message Rule {
+  optional string id = 1;
+  optional string message = 2;
+  optional string expression = 3;
+}
+message MessageRules {
+  repeated MessageOneofRule oneof = 4;
+}
+message MessageOneofRule {
+  repeated string fields = 1;
+}
+enum Ignore {
+  IGNORE_UNSPECIFIED = 0;
+  IGNORE_IF_ZERO_VALUE = 1;
+  IGNORE_ALWAYS = 3;
+}
+message FieldRules {
+  repeated Rule cel = 23;
+  optional bool required = 25;
+  optional Ignore ignore = 27;
+  oneof type {
+    Int32Rules int32 = 3;
+    StringRules string = 14;
+    RepeatedRules repeated = 18;
+    MapRules map = 19;
+    TimestampRules timestamp = 22;
+  }
+}
+message Int32Rules {
+  optional int32 const = 1;
+  oneof less {
+    int32 lt = 2;
+    int32 lte = 3;
+  }
+  oneof more {
+    int32 gt = 4;
+    int32 gte = 5;
+  }
+}
+message StringRules {
+  optional uint64 min_len = 2;
+  optional uint64 max_len = 3;
+  optional string pattern = 6;
+  optional string prefix = 7;
+}
+message RepeatedRules {
+  optional uint64 min_items = 1;
+  optional uint64 max_items = 2;
+  optional FieldRules items = 4;
+}
+message MapRules {
+  optional FieldRules keys = 4;
+}
+message TimestampRules {
+  optional google.protobuf.Timestamp const = 2;
+  optional google.protobuf.Duration within = 9;
+}
+-- want --
+app/order.proto:6:3-6:66: PROTOVALIDATE: Message "Order" has a (buf.validate.message).oneof entry that references field "none", which is not defined in the message.
+app/order.proto:8:5-8:44: PROTOVALIDATE: Field "id" has value 5 for (buf.validate.field).string.min_len, which must be lower than value 3 for (buf.validate.field).string.max_len.
+app/order.proto:9:5-9:44: PROTOVALIDATE: Field "id" has value 3 for (buf.validate.field).string.max_len, which must be higher than value 5 for (buf.validate.field).string.min_len.
+app/order.proto:10:5-10:52: PROTOVALIDATE: Field "id" has a (buf.validate.field).string.prefix of length 4, exceeding its max_len (3). It is impossible for a string to contain "日本日本" while having less than or equal to 4 UTF-8 characters.
+app/order.proto:11:5-11:43: PROTOVALIDATE: Field "id" has an empty (buf.validate.field).cel.expression. Expressions should always be specified.
+app/order.proto:11:5-11:43: PROTOVALIDATE: Field "id" has invalid characters for (buf.validate.field).cel.id. IDs must contain only characters a-z, A-Z, 0-9, '.', '_', '-'.
+app/order.proto:13:50-13:56: PROTOVALIDATE: Field "count" has equal (buf.validate.field).int32.gte and (buf.validate.field).int32.lte, use (buf.validate.field).int32.const instead.
+app/order.proto:13:58-13:64: PROTOVALIDATE: Field "count" has equal (buf.validate.field).int32.gte and (buf.validate.field).int32.lte, use (buf.validate.field).int32.const instead.
+app/order.proto:14:20-14:61: PROTOVALIDATE: Field "wrong" is of type int32 but has (buf.validate.field).string rules.
+app/order.proto:15:23-15:66: PROTOVALIDATE: Field "pattern" has a (buf.validate.field).string.pattern that fails to compile: error parsing regexp: missing closing ): `a(b`.
+app/order.proto:17:5-17:17: PROTOVALIDATE: Field "list" has value 3 for (buf.validate.field).repeated.min_items, which must be lower than value 2 for (buf.validate.field).repeated.max_items.
+app/order.proto:18:5-18:17: PROTOVALIDATE: Field "list" has value 2 for (buf.validate.field).repeated.max_items, which must be higher than value 3 for (buf.validate.field).repeated.min_items.
+app/order.proto:19:22-19:38: PROTOVALIDATE: Field "list" has a (buf.validate.field).repeated.items.string.pattern that fails to compile: error parsing regexp: invalid character class range: `z-a`.
+app/order.proto:21:31-21:76: PROTOVALIDATE: Field "map" has (buf.validate.field).map.keys.required on map key rules, which is unenforceable. The (buf.validate.field).map.keys.required constraint cannot be applied to map keys.
+app/order.proto:22:79-22:100: PROTOVALIDATE: Field "at" has an invalid (buf.validate.field).timestamp.const: proto: timestamp (seconds:-62135596801) before 0001-01-01.
+app/order.proto:22:112-22:123: PROTOVALIDATE: Field "at" must have a positive (buf.validate.field).timestamp.within (seconds:-1).
+app/order.proto:26:19-26:55: PROTOVALIDATE: Field "x" has (buf.validate.field).required but is in a oneof (one). Oneof fields must not have (buf.validate.field).required.
+app/order.proto:26:19-26:55: PROTOVALIDATE: Field "x" has both (buf.validate.field).required and (buf.validate.field).ignore=IGNORE_IF_ZERO_VALUE. A field cannot be empty if it is required.
+app/order.proto:26:57-26:107: PROTOVALIDATE: Field "x" has (buf.validate.field).ignore=IGNORE_IF_ZERO_VALUE and tracks presence. This is the same as the default and the ignore option can be removed.
+app/order.proto:26:57-26:107: PROTOVALIDATE: Field "x" has both (buf.validate.field).required and (buf.validate.field).ignore=IGNORE_IF_ZERO_VALUE. A field cannot be empty if it is required.
