@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use indexmap::IndexMap;
 
 use crate::directive::{Directive, Registry, directives};
 use crate::file::SourceFile;
@@ -35,11 +35,11 @@ impl Analysis<'_> {
     }
 }
 
-type Analyses<'a> = BTreeMap<String, Analysis<'a>>;
+type Analyses<'a> = IndexMap<String, Analysis<'a>>;
 
 #[derive(Debug, Default)]
 pub struct CommentConfig<'a> {
-    pub ranges: BTreeMap<String, Vec<DisabledRange<'a>>>,
+    pub ranges: IndexMap<String, Vec<DisabledRange<'a>>>,
     pub detached: Vec<Directive<'a>>,
     pub opt_in: Vec<String>,
     pub directives: Vec<Directive<'a>>,
@@ -256,7 +256,7 @@ impl<'a> CommentConfig<'a> {
         }
         let mut analyses = walk.analyses;
         if directive_cop_forced {
-            analyses.remove("Style/DisableCopsWithinSourceCodeDirective");
+            _ = analyses.shift_remove("Style/DisableCopsWithinSourceCodeDirective");
         }
         Self {
             ranges: analyses
