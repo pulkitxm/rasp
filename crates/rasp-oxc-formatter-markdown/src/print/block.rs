@@ -7,7 +7,7 @@ use oxc_formatter_core::{
         soft_line_break_or_space, space, space_align, text, token,
     },
     format_args,
-    spec::{is_suppression_marker, parse_front_matter},
+    spec::{is_suppression_marker, parse_page_front_matter},
     write,
 };
 use oxc_markdown_parser::{
@@ -236,10 +236,19 @@ pub fn double_gap(
         return !after_definition && !multi_line;
     }
 
-    // A nested list after a paragraph / code / HTML block keeps its blank line
+    // A nested list keeps its blank line after a block whose last line it would otherwise continue
     if matches!(node, Block::List(_))
         && matches!(parent, Parent::ListItem { .. })
-        && matches!(previous, Block::CodeBlock(_) | Block::Paragraph(_) | Block::HtmlBlock(_))
+        && matches!(
+            previous,
+            Block::CodeBlock(_)
+                | Block::Paragraph(_)
+                | Block::HtmlBlock(_)
+                | Block::Liquid(_)
+                | Block::MathBlock(_)
+                | Block::Definition(_)
+                | Block::ContainerDirective(_)
+        )
         && !adjacent
     {
         return true;
@@ -437,7 +446,7 @@ fn front_matter_risk(
     }
     let source = f.context().source_text().as_str();
     let head = &source[siblings[0].span().start as usize..];
-    parse_front_matter(head).is_some()
+    parse_page_front_matter(head).is_some()
         || (head.starts_with("---")
             && siblings.iter().skip(1).any(|b| matches!(b, Block::ThematicBreak(_))))
 }
@@ -532,7 +541,7 @@ fn write_html_block<'a>(
     if is_last_in_root {
         value = value.trim_end_matches(['\n', ' ', '\t']);
     }
-    if after_list && !value.trim_start().starts_with("<!--") {
+    if after_list {
         let indent = value.len() - value.trim_start_matches(' ').len();
         value = &value[indent.saturating_sub(1)..];
     }
