@@ -35,6 +35,11 @@ fn config_file(root: &Path, options: &TerraformLint) -> Result<Option<PathBuf>> 
     Ok(default.is_file().then_some(default))
 }
 
+fn in_hidden_dir(file: &str) -> bool {
+    file.rsplit_once('/')
+        .is_some_and(|(dir, _)| dir.split('/').any(|part| part.starts_with('.')))
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> Result<Vec<Found>> {
     let config = config_file(root, options)?;
     let text = config
@@ -46,6 +51,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let selected: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
+        .filter(|file| !in_hidden_dir(file))
         .collect();
     let modules: BTreeSet<PathBuf> = selected
         .iter()

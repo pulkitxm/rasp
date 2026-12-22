@@ -24,6 +24,7 @@ const FILES: &[(&str, &str)] = &[
         "modules/net/main.tf",
         "variable \"cidr\" {}\n\noutput \"id\" {\n  value = \"x\"\n}\n",
     ),
+    (".hidden/main.tf", "variable \"unused\" {}\n"),
 ];
 
 fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
@@ -80,7 +81,8 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
-        .env_remove("RASP_TFLINT")
+        .env("RASP_OFFLINE", "1")
+        .env("RASP_TOOLS_DIR", root.join("no-tools"))
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -158,7 +160,8 @@ fn a_module_that_does_not_parse_is_a_finding_and_the_rest_is_still_linted() {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(&root)
-        .env_remove("RASP_TFLINT")
+        .env("RASP_OFFLINE", "1")
+        .env("RASP_TOOLS_DIR", root.join("no-tools"))
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
