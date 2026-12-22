@@ -24,7 +24,11 @@ def dockerfiles(repo):
         folders[:] = sorted(folder for folder in folders if folder != ".git")
         for name in names:
             path = os.path.join(root, name)
-            if is_dockerfile(name) and os.path.isfile(path) and not os.path.islink(path):
+            if (
+                is_dockerfile(name)
+                and os.path.isfile(path)
+                and not os.path.islink(path)
+            ):
                 found.append(os.path.relpath(path, repo))
     return sorted(found)
 

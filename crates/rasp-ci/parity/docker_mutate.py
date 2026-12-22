@@ -10,7 +10,18 @@ from pathlib import Path
 
 HADOLINT = os.environ.get("HADOLINT", os.path.expanduser("~/parity/bin/hadolint"))
 WHITESPACE = [" ", "  ", "\t", "\r\n", "\n", "\n\n", " \n", "\u00a0", "\ufeff"]
-SYMBOLS = list("\\`'\"$#(){}[]<>|&;=:@/,.-!*?~%^+") + ["${", "$(", "<<", "&&", "||", "\\\n", "é", "漢", "a", "1"]
+SYMBOLS = list("\\`'\"$#(){}[]<>|&;=:@/,.-!*?~%^+") + [
+    "${",
+    "$(",
+    "<<",
+    "&&",
+    "||",
+    "\\\n",
+    "é",
+    "漢",
+    "a",
+    "1",
+]
 
 
 def drop_lines(text, rng):
@@ -66,12 +77,19 @@ def reference(folder, names):
         return reference(folder, names[:middle]) | reference(folder, names[middle:])
     found = {name: [] for name in names}
     for item in findings:
-        found[item["file"]].append([item["code"], item["line"], item["column"], item["level"]])
+        found[item["file"]].append(
+            [item["code"], item["line"], item["column"], item["level"]]
+        )
     return found
 
 
 def main():
-    corpus, linter, count, seed = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+    corpus, linter, count, seed = (
+        Path(sys.argv[1]),
+        sys.argv[2],
+        int(sys.argv[3]),
+        int(sys.argv[4]),
+    )
     keep = Path(sys.argv[5]) if len(sys.argv) > 5 else None
     rng = random.Random(seed)
     files = sorted(path for path in corpus.glob("**/*ockerfile*") if path.is_file())
@@ -90,7 +108,9 @@ def main():
         with ThreadPoolExecutor(2) as pool:
             for part in pool.map(lambda part: reference(folder, part), parts):
                 expected.update(part)
-        output = subprocess.run([linter, "check", *names], cwd=folder, capture_output=True, check=True)
+        output = subprocess.run(
+            [linter, "check", *names], cwd=folder, capture_output=True, check=True
+        )
         causes = Counter()
         different = crashed = 0
         for name, found in zip(names, json.loads(output.stdout)):
@@ -110,7 +130,9 @@ def main():
                 target = keep / f"{seed}-{name}"
                 target.write_bytes(Path(folder, name).read_bytes())
                 print(target.name, sorted(theirs - ours)[:3], sorted(ours - theirs)[:3])
-    print(f"{count} mutated files, {crashed} crash the reference, {different} different")
+    print(
+        f"{count} mutated files, {crashed} crash the reference, {different} different"
+    )
     for kind, times in causes.most_common(25):
         print(times, kind)
 

@@ -5,7 +5,7 @@ How the built-in linters compare with the official tools. Both linters are linte
 | Linter         | Reference         | Status                                                            |
 | -------------- | ----------------- | ----------------------------------------------------------------- |
 | GitHub Actions | actionlint 1.7.12 | every rule done, identical on every file, runs inside `rasp lint` |
-| Dockerfile     | hadolint 2.16.1   | in progress                                                       |
+| Dockerfile     | hadolint 2.16.1   | every rule done, identical on every file, runs inside `rasp lint` |
 
 ## GitHub Actions
 
@@ -17,6 +17,8 @@ Last run: 2026-12-22. A file counts as identical only when the rule, line, colum
 | The same workflows without shellcheck                                                                  | 8,181  | 5,117    | 8,171     | 10                                | 0         |
 | actionlint's own test data and test projects                                                           | 282    | 731      | 280       | 2                                 | 0         |
 | Randomly mutated real workflows, seeds 1 to 3                                                          | 12,000 | 16,755   | 11,891    | 109                               | 0         |
+
+On 108 further repositories that were fetched only after the rules were finished (`parity/holdout.tsv`), all 1,113 workflows are identical without shellcheck, with 584 findings.
 
 10,490 of the findings are shellcheck findings inside `run:` steps. Repositories use their real `actionlint.yaml` files, 35 of them.
 
@@ -61,9 +63,37 @@ python3 crates/rasp-ci/parity/actions.py CORPUS --actionlint ACTIONLINT --shellc
 
 ## Dockerfile
 
-No results yet.
+hadolint is GPL-3.0, so this linter is written from its public documentation, the Dockerfile reference and the output of the official binary. No source, test or message text of hadolint was read or copied for it: the rule codes, lines, columns and levels are the same, the messages are its own.
+
+Last run: 2026-12-22. A file counts as identical when the rule, line, column and level of every finding match.
+
+| Input                                                                                                   | Files | Findings    | Identical | hadolint crashes | Different |
+| ------------------------------------------------------------------------------------------------------- | ----- | ----------- | --------- | ---------------- | --------- |
+| Files named like a Dockerfile in 346 public repositories, commits in `parity/corpus.tsv`                | 7,699 | 25,806      | 7,698     | 1                | 0         |
+| The same for 89 repositories that were fetched only after the rules were finished, `parity/holdout.tsv` | 700   | not counted | 699       | 0                | 1         |
+| Randomly mutated real Dockerfiles, seeds 101 and 102                                                    | 3,000 | not counted | 2,994     | 0                | 6         |
+
+The repositories use their real hadolint config files. `rasp lint` itself was compared on the same 7,699 files: 7,687 are identical, one crashes hadolint, and 11 are Go and Markdown files with names such as `dockerfile.go`, which rasp does not treat as Dockerfiles. `tests/docker_parity.rs` compares three written Dockerfiles that trigger more than 50 rules, and every version of them with one line removed or two lines swapped.
+
+### Speed and size
+
+2,243 Dockerfiles of 70 repositories on 4 cores, two processes at a time.
+
+| Run                                                    | Wall time | CPU time |
+| ------------------------------------------------------ | --------- | -------- |
+| rasp-ci with the official shellcheck for `RUN` scripts | 20.8 s    | 40.9 s   |
+| hadolint                                               | 35.5 s    | 72.1 s   |
+| rasp-ci without shellcheck, one thread                 | 0.16 s    | 0.16 s   |
+
+The Dockerfile linter adds 0.32 MB to the binary. hadolint is no longer downloaded.
+
+### Proven bugs of hadolint
+
+| Bug                                                                                                                       | Files | Example                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| hadolint stops with `Data.Text.breakOn: empty input` and reports nothing for any file of the run. rasp-ci lints the file. | 1     | `dani-garcia/vaultwarden`, `docker/Dockerfile.alpine`. Smallest case: `FROM alpine AS build_x` followed by `FROM build_${A}${B} AS build` |
 
 ## Next
 
-1. Finish the Dockerfile linter and compare it with hadolint.
-2. Wire it into rasp and remove the hadolint download.
+1. The 6 mutated files, the one holdout file and the two fixture versions without a first `FROM` that still differ.
+2. The `port-ci-ready` branch.
