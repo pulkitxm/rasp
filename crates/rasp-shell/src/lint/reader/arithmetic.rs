@@ -168,7 +168,7 @@ impl Reader {
             }
             Err(_) if !matches!(self.slice(start, stop), ['*' | '@' | '-']) => {
                 self.repairs.force();
-                self.mask_bare(start, stop);
+                self.mask_with(start, stop, MASK);
                 Ok(())
             }
             _ => {
@@ -182,7 +182,17 @@ impl Reader {
         let whole = self.slice(start, stop);
         if !matches!(whole, [] | ['*' | '@' | '-']) && !self.is_sum(Word { start, stop }) {
             self.repairs.force();
-            self.mask_with(start, stop, '0');
+            let bare = self.bare(start, stop);
+            for at in &bare {
+                let named = bare.binary_search(&(at - 1)).is_err()
+                    && is_name(self.char_at(at - 1).unwrap_or(' '));
+                let fill = match self.char_at(*at) {
+                    Some('\n') => continue,
+                    Some(c) if named && at + 1 < stop && !is_name(c) => '+',
+                    _ => '0',
+                };
+                self.fill(*at, at + 1, fill);
+            }
         }
     }
 
