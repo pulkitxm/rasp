@@ -4,6 +4,7 @@ mod implicit_optional_initialization;
 mod line_length;
 mod syntactic_sugar;
 mod trailing_whitespace;
+mod unneeded_synthesized_initializer;
 
 use super::file::File;
 use super::options::{Options, Severity};
@@ -62,4 +63,5 @@ pub static RULES: &[Rule] = &[
     line_length::RULE,
     syntactic_sugar::RULE,
     trailing_whitespace::RULE,
+    unneeded_synthesized_initializer::RULE,
 ];
