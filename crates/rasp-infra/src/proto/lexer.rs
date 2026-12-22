@@ -2,6 +2,7 @@ use super::chars::{
     continues_ident, continues_number, is_digit, is_format, is_space, starts_ident,
 };
 use super::keyword::Keyword;
+use super::noun::Noun;
 use super::number::{Number, Problem};
 use super::text::{Escape, scan_escape};
 use super::token::{Span, TokenId, TokenKind, Tokens};
@@ -220,21 +221,37 @@ impl<'a> Lexer<'a> {
                 length += 1;
             }
         }
-        self.push(length, TokenKind::Number, None);
+        let token = self.push(length, TokenKind::Number, None);
         let number = Number::parse(rest.get(..length).unwrap_or_default());
         let span = |from: usize, to: usize| Span {
             start: start + from,
             end: start + to,
         };
+        let what = Noun::of_token(&self.tokens, token);
+        let base = match number.base {
+            2 => "binary",
+            8 => "octal",
+            16 => "hexadecimal",
+            _ => "decimal",
+        };
         let (span, message) = match number.problem {
             None => return,
-            Some(Problem::MissingDigits) => (span(0, number.prefix), "missing digits in number"),
-            Some(Problem::ExtraPoint(at)) => (span(at, at), "extra decimal point in number"),
-            Some(Problem::FractionalExponent(at)) => {
-                (span(at, length), "non-integer exponent in number")
+            Some(Problem::MissingDigits) => (
+                span(0, number.prefix),
+                format!("missing digits in {base} {what}"),
+            ),
+            Some(Problem::ExtraPoint(at)) => {
+                (span(at, at), format!("extra decimal point in {what}"))
             }
-            Some(Problem::BadDigit(at)) => (span(at, at), "invalid digit in number"),
-            Some(Problem::Unexpected) => (span(0, length), "unexpected characters in number"),
+            Some(Problem::FractionalExponent(at)) => {
+                (span(at, length), format!("non-integer exponent in {what}"))
+            }
+            Some(Problem::BadDigit(at)) => {
+                (span(at, at), format!("invalid digit in {base} {what}"))
+            }
+            Some(Problem::Unexpected) => {
+                (span(0, length), format!("unexpected characters in {what}"))
+            }
         };
         self.error(span, message);
     }

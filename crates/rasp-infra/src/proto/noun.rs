@@ -64,6 +64,7 @@ nouns! {
     Array = "array expression",
     Dict = "message expression",
     DictField = "message field value",
+    TypeName = "type name",
     Type = "type",
     TypeParams = "type parameters",
     MapKey = "map key type",
@@ -161,9 +162,9 @@ impl Noun {
         }
     }
 
-    pub(super) fn of_type(tokens: &Tokens<'_>, ty: &Type) -> Self {
+    pub(super) fn of_type(ty: &Type) -> Self {
         match ty {
-            Type::Path(path) => Self::of_path(tokens, *path),
+            Type::Path(_) => Self::TypeName,
             Type::Prefixed(_) | Type::Generic(_) => Self::Type,
         }
     }

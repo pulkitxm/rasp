@@ -41,7 +41,7 @@ impl Checker<'_> {
             ty => {
                 let ty = ty.without_prefixes();
                 if !matches!(ty, Type::Path(_)) {
-                    let got = Noun::of_type(self.tokens, ty);
+                    let got = Noun::of_type(ty);
                     self.unexpected(ty.span(self.tokens), got, what.within());
                 }
             }
@@ -64,7 +64,7 @@ impl Checker<'_> {
             }
         } else if self.syntax() == Syntax::Proto2 && !place.in_oneof && matches!(ty, Type::Path(_))
         {
-            let got = Noun::of_type(self.tokens, ty);
+            let got = Noun::of_type(ty);
             self.error(ty.span(self.tokens), format!("unexpected {got}"));
         }
         match ty {

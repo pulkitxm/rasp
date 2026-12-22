@@ -18,7 +18,7 @@ const RULES: Rules = Rules {
 };
 
 fn describe(tokens: &Tokens<'_>, ty: &Type) -> (Span, Noun) {
-    (ty.span(tokens), Noun::of_type(tokens, ty))
+    (ty.span(tokens), Noun::of_type(ty))
 }
 
 impl List for Parameters {
