@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 const EFFORT_PER_BYTE: usize = 64;
 const NOTE_WORDS: [&[u8]; 6] = [b"prompt", b"pro", b"remark", b"rem", b"host", b"define"];
+const LISTS_OF_STATEMENTS: [&[u8]; 2] = [b"rule", b"macro"];
 const NOTE_SIGNS: &[u8] = br"\.:@!";
 
 pub(super) fn never_closed(text: &str) -> bool {
@@ -12,6 +13,7 @@ struct Readings<'a> {
     text: &'a [u8],
     open: BTreeMap<usize, usize>,
     effort: usize,
+    lists_statements: bool,
 }
 
 impl<'a> Readings<'a> {
@@ -20,6 +22,13 @@ impl<'a> Readings<'a> {
             text,
             open: BTreeMap::from([(0, 0)]),
             effort: text.len().saturating_mul(EFFORT_PER_BYTE),
+            lists_statements: text
+                .split(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
+                .any(|word| {
+                    LISTS_OF_STATEMENTS
+                        .iter()
+                        .any(|list| word.eq_ignore_ascii_case(list))
+                }),
         }
     }
 
@@ -46,7 +55,7 @@ impl<'a> Readings<'a> {
             b'\'' | b'"' | b'`' => return self.string(at, byte, depth),
             b'(' => self.reach(at + 1, depth + 1),
             b')' => self.reach(at + 1, depth.saturating_sub(1)),
-            b';' if depth > 0 => {}
+            b';' if depth > 0 && !self.lists_statements => {}
             b';' => {
                 if let Some(data) = self.end_of_data(at) {
                     self.reach(data, depth);
@@ -123,7 +132,7 @@ impl<'a> Readings<'a> {
         self.text.get(at..).unwrap_or_default()
     }
 
-    fn spend(&mut self, bytes: usize) {
+    const fn spend(&mut self, bytes: usize) {
         self.effort = self.effort.saturating_sub(bytes);
     }
 
@@ -242,9 +251,7 @@ impl<'a> Readings<'a> {
             .and_then(|end| before.get(end..))
             .unwrap_or(before)
             .to_ascii_lowercase();
-        if memchr::memmem::find(&statement, b"stdin").is_none() {
-            return None;
-        }
+        _ = memchr::memmem::find(&statement, b"stdin")?;
         Some(self.find(at, b"\n\\.").unwrap_or(self.text.len()))
     }
 }
@@ -301,6 +308,8 @@ mod tests {
             "select q'[it's (]' from dual;",
             "select nq'!it's (!' from dual;",
             "select a) from b;",
+            "create rule r as on insert to t do also (select 1; select 2);",
+            "CREATE MACRO m AS (select 1; select 2;);",
             "'",
             "$",
             "[",
