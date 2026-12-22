@@ -124,7 +124,7 @@ impl Checker<'_, '_> {
         match self.file.data(id) {
             Data::Assert { .. } | Data::EmptyStatement | Data::Class(_) => {}
             Data::Labeled { body, .. } => {
-                let label = levels.clone().with(levels.min() - self.by.basic);
+                let label = levels.clone().union(&levels.plus(-self.by.basic));
                 self.exact(self.start(id), &label);
                 if !self.is_first(self.start(*body)) {
                     let inner = levels.clone().union(&levels.plus(self.by.basic));
@@ -370,7 +370,8 @@ impl Checker<'_, '_> {
                     self.exact(at, &inner);
                     self.braced_block(*body, &inner);
                 } else {
-                    if self.is_first(at) {
+                    let is_label = matches!(self.file.data(*body), Data::Labeled { .. });
+                    if self.is_first(at) && !is_label {
                         self.statement_start(*body, &inner);
                     } else {
                         self.exact(at, &inner);
