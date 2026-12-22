@@ -651,7 +651,7 @@ pub(super) fn split_comma_groups<'b, 'a>(
             start = i + 1;
         }
     }
-    // A trailing comma would leave an empty last group; Prettier drops it
+    // A trailing comma ends the last group instead of leaving an empty one
     if groups.is_empty() || start < values.len() {
         groups.push((&values[start..], None));
     }
@@ -675,9 +675,16 @@ pub(super) fn write_declaration_value<'a>(
 
     let groups = split_comma_groups(values);
 
+    let is_custom_property = ctx.decl_prop.is_some_and(|prop| prop.starts_with("--"));
+    let keep_trailing_comma = groups.last().is_some_and(|(_, comma)| comma.is_some())
+        && (is_custom_property || !matches!(f.options().variant, CssVariant::Scss));
+
     if groups.len() == 1 {
         // Flattened to a single comma group
         write_comma_group(groups[0].0, ctx, f);
+        if keep_trailing_comma {
+            write_group_comma(groups[0].1, f);
+        }
         return;
     }
 
@@ -689,14 +696,14 @@ pub(super) fn write_declaration_value<'a>(
     let value_end = values[values.len() - 1].span().end;
     let has_comments =
         f.context().comments().iter_before(value_end).any(|c| c.span.start >= value_start);
-    let force_hard_line = !ctx.decl_prop.is_some_and(|p| p.starts_with("--"))
+    let force_hard_line = !is_custom_property
         && (groups
             .iter()
             .enumerate()
             .any(|(position, (g, _))| comma_group_is_multi(g, position, f))
             || has_comments);
 
-    write_value_groups(&groups, ctx, force_hard_line, false, f);
+    write_value_groups(&groups, ctx, force_hard_line, keep_trailing_comma, f);
 }
 
 pub(super) fn comma_group_is_multi(
@@ -890,8 +897,7 @@ pub(super) fn line_comment_run_end(
 
 /// Top-level comma-group list layout, shared between flat component streams and SCSS comma lists.
 /// Each group comes paired with the start of its trailing comma (see [`split_comma_groups`] / [`write_group_comma`]).
-/// `keep_trailing_comma`: the last group's comma is written too (see [`scss::is_single_item_list`]);
-/// only a one-group list sets it, so it matters to the fill branch alone.
+/// `keep_trailing_comma`: the last group's comma is written too (see [`scss::is_single_item_list`]).
 pub(super) fn write_value_groups<'a>(
     groups: &[(&[ComponentValue<'a>], Option<u32>)],
     ctx: ValueContext<'a>,
@@ -935,7 +941,7 @@ pub(super) fn write_value_groups<'a>(
                 } else {
                     write_led_comma_group(lead, group_values, gctx, f);
                 }
-                if !is_last {
+                if !is_last || keep_trailing_comma {
                     write_group_comma(comma, f);
                 }
             }

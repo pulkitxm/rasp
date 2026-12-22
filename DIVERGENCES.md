@@ -649,6 +649,34 @@ rasp prints:
 | [a\|b](/types/a\|b.html "c\|d") | yes      |
 ```
 
+## CSS: a comma at the end of a value stays
+
+A custom property can hold the first part of a list, comma included. Without the comma, the values that `var()` joins are no longer a list. In SCSS, `$list: a,` is a list of one item, and `append()` joins the next item with a comma only then. Prettier 3.10.3 removes that comma.
+
+With the source:
+
+```scss
+$fonts: "Inter",;
+
+a {
+  --shadow: 0 0 1px red,;
+  box-shadow: var(--shadow) 0 0 2px blue;
+}
+```
+
+Prettier prints:
+
+```scss
+$fonts: "Inter";
+
+a {
+  --shadow: 0 0 1px red;
+  box-shadow: var(--shadow) 0 0 2px blue;
+}
+```
+
+rasp prints the source.
+
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
 Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so with Hugo and markdown-it it is part of the text. GitHub ends the list or the quote there. rasp reads the line as text, so the lines after it stay in the item, and keeps a tag that starts left of the text of its item at the column of the outer list or quote it reaches, so that both show the page as before.

@@ -119,11 +119,14 @@ pub(super) fn write_top_level_value<'a>(
     ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    let is_custom_property = ctx.decl_prop.is_some_and(|prop| prop.starts_with("--"));
     let (elements, comma_spans, keep_trailing_comma) = match value {
         ComponentValue::SassList(list) => (
             list.elements,
             list.comma_spans,
-            is_single_item_list(list) && ctx.decl_prop != Some("$"),
+            is_single_item_list(list)
+                || (is_custom_property
+                    && list_comma_start(list, list.elements.len() - 1).is_some()),
         ),
         ComponentValue::LessList(list) => (list.elements, list.comma_spans, false),
         _ => {
