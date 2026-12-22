@@ -6,7 +6,7 @@ use std::rc::Rc;
 use super::model::{
     ClassId, ClassTy, Engine, FieldId, FieldOrigin, MethodId, Origin, Shape, Sig, Ty, access,
 };
-use super::source::{FrameKind, NONE, Source, class_node, dotted};
+use super::source::{FrameKind, NONE, Source, class_node, dotted, has_more_names};
 use crate::ast::{Data, Id};
 
 pub use chain::{Group, Scope};
@@ -574,6 +574,11 @@ impl<'s> Engine<'_, 's> {
                 }
                 Meaning::TypeVar(_) => Meaning::Field,
                 Meaning::Package if count - pending.len() > LONGEST => Meaning::Package,
+                Meaning::Package
+                    if prefix.is_empty() && has_more_names(self.file, *expr, LONGEST) =>
+                {
+                    Meaning::Package
+                }
                 Meaning::Package => {
                     if prefix.is_empty() {
                         prefix = dotted(self.file, *expr);
