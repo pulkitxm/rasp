@@ -124,7 +124,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
         .run(&mut stdout, &mut stderr);
     stdout.flush()?;
     stderr.flush()?;
-    Ok(exit_code(result))
+    Ok(u8::from(result.report() != ExitCode::SUCCESS))
 }
 
 pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> {
@@ -141,7 +141,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> 
         anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stdout).trim());
     }
     out.append(&mut stdout);
-    Ok(exit_code(result))
+    Ok(u8::from(result.report() != ExitCode::SUCCESS))
 }
 
 const fn could_not_run(result: &CliRunResult) -> bool {
@@ -158,14 +158,6 @@ const fn could_not_run(result: &CliRunResult) -> bool {
             | CliRunResult::InvalidOptionSeverityWithoutRuleName
             | CliRunResult::TsGoLintError
     )
-}
-
-fn exit_code(result: CliRunResult) -> u8 {
-    if could_not_run(&result) {
-        2
-    } else {
-        u8::from(result.report() != ExitCode::SUCCESS)
-    }
 }
 
 fn runner(command: LintCommand) -> CliRunner {
