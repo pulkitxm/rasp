@@ -1270,8 +1270,8 @@ For a few files, a second run of rustfmt changes its own output. rasp formats su
 
 ## Rust: a macro gets the tokens that were written
 
-rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens, such as `stringify!`, then gives another result. rasp keeps both spellings inside a macro call and changes them everywhere else, as rustfmt does.
+rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens, such as `stringify!`, then gives another result. rasp leaves a macro call as it was written when formatting would change its tokens, apart from commas, `vec!(..)` to `vec![..]` and the case of hexadecimal numbers.
 
-## Rust: a file that opts out keeps its line endings
+## Rust: a file that opts out is left untouched
 
-With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. rasp leaves the file untouched.
+With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. It also formats a file with `#![rustfmt::skip]` when a module with `#[cfg_attr(.., path = "..")]` leads to it. rasp leaves the file untouched in both cases.

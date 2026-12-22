@@ -14,21 +14,34 @@ Each file is formatted with the `rustfmt.toml` and the edition that apply to it 
 
 | Source | Files | Identical | Refused by both | Left alone by rasp | Other |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 1,000 packages of 706 repositories, from crates.io | 28,190 | 28,168 | 17 | 1 | 4 |
-| Rust 1.100.1 source tree without its `vendor` folder: compiler, library, tests, rustfmt, cargo, clippy, rust-analyzer | 52,612 | 50,895 | 1,621 | 91 | 5 |
+| 1,000 packages of 706 repositories, from crates.io | 28,190 | 28,167 | 17 | 1 | 5 |
+| Rust 1.100.1 source tree without its `vendor` folder: compiler, library, tests, rustfmt, cargo, clippy, rust-analyzer | 52,612 | 50,891 | 1,621 | 90 | 10 |
 | 25 made-up `rustfmt.toml` files that together set every stable option, 600 real files each | 15,000 | 14,984 | 7 | 8 | 1 |
 
 "Refused by both" are files with a syntax error or that are not UTF-8. "Left alone by rasp" are files that rustfmt would damage, see below. The other files:
 
 - 5 files, such as `src/p521_32.rs` of fiat-crypto, took rustfmt more than 60 seconds, so there is nothing to compare with. rasp formats them.
+- 6 files, one of bigdecimal and five tests of the compiler such as `tests/ui/macros/stringify.rs`, have macro calls whose tokens rustfmt changes, for example `m!(0 . 1)` to `m!(0.1)`. rasp keeps those calls as they are.
 - 4 files of nalgebra start with `#![rustfmt::skip]` and have Windows line endings, which rustfmt changes when it reads from standard input and rasp does not.
 - `tests/ui/span/auxiliary/transitive_dep_three.rs` of the compiler defines a macro in a macro. Every run of rustfmt moves the inner one further to the right.
 
 ## Result against nightly rustfmt 1.11.0
 
-Unstable options were compared with the rustfmt of nightly-2026-09-25: 14 made-up `rustfmt.toml` files that together set the unstable options, on 1,000 real files each.
+14 made-up `rustfmt.toml` files that together set the unstable options, on 1,000 real files each. Release 1.100.1 has no nightly of its own, and the nightlies before and after it differ from the release and from each other, even without unstable options. So the files were compared with the rustfmt of nightly-2026-10-10, and those that differ with that of nightly-2026-09-25.
 
-@N
+| | Files |
+| --- | ---: |
+| All | 14,000 |
+| Identical to nightly-2026-10-10 | 13,826 |
+| Identical to nightly-2026-09-25 only | 83 |
+| Different from both | 37 |
+| Refused by both | 8 |
+| Left alone by rasp | 43 |
+| rustfmt took more than 60 seconds | 3 |
+
+In 35 of the 37, the nightlies use other widths than the release inside `macro_rules!`: with only the stable options of the same `rustfmt.toml`, rasp and the release give the same text for them, and the nightlies do not. In one, an attribute in a macro is wrapped by `format_strings` with those other widths. In the last one, rustfmt moves a macro inside a macro further to the right in every run. For 5 of the 43 files that rasp leaves alone, rustfmt never settles either. In the other 38, rasp found that a token, a string or a comment would change. Three of them were examined by hand and are damaged by rustfmt: a `where` ends up behind `//`, a closing brace ends up behind a comment, and line endings inside a string change.
+
+`blank_lines_lower_bound` above `blank_lines_upper_bound` makes rustfmt add lines in every run. rasp reports that formatting never settles and leaves the files alone.
 
 rustfmt's own test files, with the options written in them: 1,805 of 1,820 match, 6 are files that rustfmt damages, and 9 test features outside formatting one file, such as options inherited from a parent module. 37 more files test formatting a range of lines with an option of rustfmt. `rasp fmt --range` works differently: it formats the file and takes over the changes in the range.
 
@@ -42,7 +55,7 @@ One package of each of 705 repositories, formatted in a copy with `cargo fmt` un
 
 The 706 repositories are those behind the most downloaded packages of crates.io, with at most 6 packages each. Their files come from the published packages, which record the commit they were built from, and not from a clone. A package leaves out the `rustfmt.toml` in the root of its repository, so project configuration is covered by the Rust source tree, by the packages that include their own file and by the made-up files. These are the 100 repositories with the most files.
 
-| Repository | Packages | Commits | Files | Identical | Refused by both | Left alone by rasp | rustfmt gave up |
+| Repository | Packages | Commits | Files | Identical | Refused by both | Left alone by rasp | Other |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
 | wasm-bindgen/wasm-bindgen | 6 | c93b8ae84 | 1771 | 1771 | 0 | 0 | 0 |
 | awslabs/aws-sdk-rust | 4 | 2637d645c | 1749 | 1749 | 0 | 0 | 0 |
@@ -144,11 +157,11 @@ The 706 repositories are those behind the most downloaded packages of crates.io,
 | r-efi/r-efi | 1 | c0371abfe | 68 | 68 | 0 | 0 | 0 |
 | rustcrypto/hashes | 6 | 0bdea4f91, 2f00175af, 9efc7ca34 and 2 more | 67 | 67 | 0 | 0 | 0 |
 | bitvecto-rs/bitvec | 1 | f90d81cac | 66 | 66 | 0 | 0 | 0 |
-| 606 smaller repositories | 725 | | 9,095 | 9,088 | 2 | 1 | 4 |
+| 606 smaller repositories | 725 | | 9,095 | 9,087 | 2 | 1 | 5 |
 
 ## Bugs in rustfmt
 
-rasp compares the tokens and the comments of the file before and after. When something is missing, was added or no longer parses, it leaves the file as it was and names the place. Of the 80,802 files in the first two rows above it left 92 alone, 91 of them in the Rust source tree, most of them compiler tests. These are the kinds of damage:
+rasp compares the tokens and the comments of the file before and after. When something is missing, was added or no longer parses, it leaves the file as it was and names the place. Of the 80,802 files in the first two rows above it left 91 alone, 90 of them in the Rust source tree, most of them compiler tests. These are the kinds of damage:
 
 | Bug | Example | rustfmt writes |
 | --- | --- | --- |
@@ -171,7 +184,7 @@ With `hard_tabs = true`, rustfmt also turns the spaces that indent the later lin
 Other differences:
 
 - For some files a second run of stable rustfmt changes its own output, for example `dom/canvas/imagedata.rs` in servo. rasp writes the text of the last run at once.
-- `m!(& &x, ((1)))` becomes `m!(&&x, (1))` in rustfmt, which a macro can tell apart. rasp keeps the tokens of a macro call. None of the files above has such a call.
+- `m!(& &x, ((1)))` becomes `m!(&&x, (1))` in rustfmt, which a macro can tell apart. rasp leaves a macro call as it was written when its tokens would change, apart from commas, `vec!(..)` to `vec![..]` and the case of hexadecimal numbers.
 - `#[cfg_attr(test, macro_use)] mod macros;` keeps its place, because the modules below it can use its macros. rustfmt sorts it.
 - `cargo fmt` keeps the Windows line endings of a tidy file and changes those of a file it has to write. So does rasp, except with `newline_style = "Unix"`, where it changes both.
 - When `Cargo.toml` is broken or no workspace sets the edition it inherits, `cargo fmt` stops. rasp reports the file and formats the rest of the project.
