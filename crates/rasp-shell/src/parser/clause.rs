@@ -38,7 +38,14 @@ impl Parser<'_> {
         let mut args = Vec::new();
         self.naked_index = true;
         self.next()?;
-        while !self.stop_token() && !self.peek_redir() {
+        while !self.stop_token() {
+            if self.peek_redir() {
+                if !self.wide {
+                    break;
+                }
+                self.do_redirect(stmt)?;
+                continue;
+            }
             args.push(self.decl_arg(&variant)?);
         }
         self.naked_index = false;
@@ -100,7 +107,7 @@ impl Parser<'_> {
         let coproc = self.pos;
         self.enter_node()?;
         self.next()?;
-        let mut name = if is_compound(self.tok, &self.val) {
+        let mut name = if is_compound(self.tok, &self.val) && !self.plain_sign() {
             None
         } else {
             self.get_word()?
@@ -150,7 +157,14 @@ impl Parser<'_> {
         let old = self.pre_nested(quote::ARITHM_EXPR_LET);
         self.next()?;
         let mut exprs = Vec::new();
-        while !self.stop_token() && !self.peek_redir() {
+        while !self.stop_token() {
+            if self.peek_redir() {
+                if !self.wide {
+                    break;
+                }
+                self.do_redirect(stmt)?;
+                continue;
+            }
             let Some(expr) = self.arithm_expr(true)? else {
                 break;
             };

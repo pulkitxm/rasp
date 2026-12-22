@@ -90,7 +90,7 @@ impl Parser<'_> {
 
     fn open_block(&mut self) -> Res<Option<Block>> {
         let lbrace = self.pos;
-        if self.is_word("{") {
+        if self.is_word("{") && !self.plain_sign() {
             self.next()?;
             return self.block_body(lbrace).map(Some);
         }

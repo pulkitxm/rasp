@@ -265,7 +265,7 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
     let raw = source(tree, id);
     let plain = unescape(raw, false);
     let word_span = (start(raw, tree.span(id).0), tree.joined(tree.span(id).1));
-    let bare = tree.span(call).0 == tree.span(id).0;
+    let bare = tree.leads(call);
     if !bare && plain.starts_with('!') {
         invalid(lint, word_span);
         return;
@@ -324,7 +324,7 @@ fn compared(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
 fn border(lint: &mut Lint<'_, '_>, call: Id, id: Id, text: &str, alone: bool) {
     if !text.starts_with("===") {
         lint.at(2275, Severity::Error, id, EQUALS);
-    } else if alone && text.len() > 3 && text.trim_start_matches('=').is_empty() {
+    } else if alone && (4..=12).contains(&text.len()) && text.trim_start_matches('=').is_empty() {
         lint.at(
             2273,
             Severity::Error,

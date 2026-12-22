@@ -660,7 +660,9 @@ impl<'a> Vars<'a> {
             }
             Command::Coproc(cmd) => {
                 if let Some(name) = cmd.name.as_ref().and_then(plain) {
-                    _ = self.guarded.insert(name.into());
+                    self.at = tree.parent(id).unwrap_or(id);
+                    self.assign(name, tree.span(id));
+                    self.at = id;
                 }
             }
             _ => {}
