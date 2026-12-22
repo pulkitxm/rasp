@@ -1,4 +1,5 @@
 mod comma;
+mod deployment_target;
 mod for_where;
 mod force_cast;
 mod force_try;
@@ -64,6 +65,7 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     comma::RULE,
+    deployment_target::RULE,
     for_where::RULE,
     force_cast::RULE,
     force_try::RULE,
