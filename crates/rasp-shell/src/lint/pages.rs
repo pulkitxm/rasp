@@ -25,9 +25,7 @@ impl<T: Copy> Pages<T> {
     pub(super) fn replace(&mut self, at: usize, value: Option<T>) -> Option<T> {
         let page = at >> BITS;
         if self.pages.len() <= page {
-            if value.is_none() {
-                return None;
-            }
+            _ = value.as_ref()?;
             self.pages.resize(page + 1, None);
         }
         let page = self.pages.get_mut(page)?;

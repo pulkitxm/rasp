@@ -1,4 +1,3 @@
-use super::super::directive::body;
 use super::super::tree::{Id, Tree};
 use super::super::words::{assign_name, literal, param_name};
 use super::commands::stmt_span;
@@ -127,10 +126,10 @@ pub(super) fn replaced(lint: &mut Lint<'_, '_>, id: Id, survives: bool) {
     let last = if repeats {
         Some(stmts.len())
     } else {
-        stmts.iter().rposition(|id| !harmless(tree, *id))
+        stmts.iter().rposition(|id| !harmless(lint, *id))
     };
     for stmt in stmts.iter().take(last.unwrap_or_default()) {
-        if let Some(cmd) = call_of(tree, *stmt).filter(|_| plain(tree, *stmt))
+        if let Some(cmd) = call_of(tree, *stmt).filter(|_| plain(lint, *stmt))
             && cmd.first().as_deref() == Some("exec")
             && cmd.words.len() > 1
         {
@@ -145,24 +144,15 @@ pub(super) fn replaced(lint: &mut Lint<'_, '_>, id: Id, survives: bool) {
     }
 }
 
-fn plain(tree: &Tree<'_>, id: Id) -> bool {
-    matches!(tree.node(id), Node::Stmt(stmt)
+fn plain(lint: &Lint<'_, '_>, id: Id) -> bool {
+    matches!(lint.tree.node(id), Node::Stmt(stmt)
         if !stmt.negated && !stmt.background && !stmt.coprocess && !stmt.disown)
-        && !annotated(tree, id)
+        && !lint.directives.annotates(lint.tree.span(id).0)
 }
 
-fn annotated(tree: &Tree<'_>, id: Id) -> bool {
-    tree.children(id)
-        .any(|id| matches!(tree.node(id), Node::Comment(comment) if body(&comment.text).is_some()))
-        && tree
-            .children(0)
-            .find(|id| matches!(tree.node(*id), Node::Stmt(_)))
-            != Some(id)
-}
-
-fn harmless(tree: &Tree<'_>, id: Id) -> bool {
-    plain(tree, id)
-        && call_of(tree, id).is_some_and(|cmd| {
+fn harmless(lint: &Lint<'_, '_>, id: Id) -> bool {
+    plain(lint, id)
+        && call_of(lint.tree, id).is_some_and(|cmd| {
             cmd.words.is_empty()
                 || matches!(
                     cmd.name.as_deref(),

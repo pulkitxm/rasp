@@ -16,12 +16,6 @@ pub(super) enum Program {
     Known(Shell),
 }
 
-pub(super) struct Shebang<'a> {
-    pub(super) start: usize,
-    pub(super) stop: usize,
-    pub(super) line: &'a str,
-}
-
 const FOREIGN: &[&str] = &[
     "awk", "csh", "expect", "fish", "perl", "python", "ruby", "tcsh", "zsh",
 ];
@@ -49,57 +43,6 @@ impl Shell {
             _ => None,
         }
     }
-}
-
-fn after_path(rest: &str) -> Option<&str> {
-    let path = rest.trim_start_matches([' ', '\t']);
-    path.starts_with('/').then_some(path)
-}
-
-fn shebang_text(line: &str) -> Option<&str> {
-    let text = line.trim_start_matches([' ', '\t']);
-    if let Some(comment) = text.strip_prefix('#') {
-        return comment.strip_prefix('!').or_else(|| {
-            after_path(
-                comment
-                    .strip_prefix([' ', '\t'])?
-                    .trim_start_matches([' ', '\t'])
-                    .strip_prefix('!')?,
-            )
-        });
-    }
-    let bang = line.strip_prefix('!')?;
-    bang.strip_prefix('#').or_else(|| after_path(bang))
-}
-
-pub(super) fn find(text: &str) -> Option<Shebang<'_>> {
-    let start = if text.starts_with('\u{feff}') { 3 } else { 0 };
-    let mut at = start;
-    for whole in text.get(start..)?.split_inclusive('\n') {
-        let line = whole.trim_end_matches(['\n', '\r']);
-        if let Some(found) = shebang_text(line) {
-            return Some(Shebang {
-                start,
-                stop: at + line.len(),
-                line: found,
-            });
-        }
-        let blank = line.trim_start();
-        if !blank.is_empty() && !blank.starts_with('#') {
-            return None;
-        }
-        at += whole.len();
-    }
-    None
-}
-
-pub(super) fn header_comments(text: &str, at: usize) -> impl Iterator<Item = &str> {
-    text.get(at..)
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim_start)
-        .take_while(|line| line.is_empty() || line.starts_with('#'))
-        .filter_map(|line| line.strip_prefix('#'))
 }
 
 fn env_program<'a>(words: impl Iterator<Item = &'a str>) -> Option<&'a str> {

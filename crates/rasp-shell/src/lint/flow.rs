@@ -815,10 +815,9 @@ impl<'a> Engine<'_, 'a> {
     fn make_local(&self, state: &mut State, name: &str) {
         if let Some(at) = self.names.get(name).filter(|_| state.live)
             && !self.frames.is_empty()
+            && state.locals.get(*at).is_none()
         {
-            if state.locals.get(*at).is_none() {
-                state.locals.insert(*at, EMPTY);
-            }
+            state.locals.insert(*at, EMPTY);
         }
     }
 
@@ -891,8 +890,7 @@ impl<'a> Engine<'_, 'a> {
         if let Some(name) = name {
             let set = invoked(&call.args)
                 .and_then(|name| self.names.get(name.as_str()))
-                .map(|at| self.func(state, *at))
-                .unwrap_or_default();
+                .map_or(0, |at| self.func(state, *at));
             if ends(&call.args) || set == 0 {
                 self.builtin(&name, &call.args, state);
             } else {

@@ -1,0 +1,338 @@
+use super::{Reader, Res, is_name, is_name_start, is_space, is_wide_space};
+
+pub(super) const QUOTES_SINGLE: [char; 2] = ['\u{2018}', '\u{2019}'];
+pub(super) const QUOTES_DOUBLE: [char; 2] = ['\u{201c}', '\u{201d}'];
+const LETTERS: &str = "ntr";
+const PLAIN_ESCAPES: &str = "|&;<>()$`\\\"' \t\n*?[]#~{},+@!.";
+
+pub(super) const fn ends_word(c: char) -> bool {
+    is_space(c)
+        || is_wide_space(c)
+        || matches!(c, '\n' | '\r' | '|' | '&' | ';' | '<' | '>' | '(' | ')')
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Word {
+    pub(super) start: usize,
+    pub(super) stop: usize,
+}
+
+impl Word {
+    pub(super) const fn is_empty(self) -> bool {
+        self.start == self.stop
+    }
+}
+
+impl Reader {
+    pub(super) fn text_of(&self, word: Word) -> String {
+        self.slice(word.start, word.stop).iter().collect()
+    }
+
+    pub(super) fn word(&mut self) -> Res<Word> {
+        self.word_until(|_| false)
+    }
+
+    pub(super) fn word_until(&mut self, stops: impl Fn(char) -> bool) -> Res<Word> {
+        let start = self.at;
+        while let Some(c) = self.peek() {
+            if stops(c) || !self.part(c)? {
+                break;
+            }
+        }
+        Ok(Word {
+            start,
+            stop: self.at,
+        })
+    }
+
+    pub(super) fn part(&mut self, c: char) -> Res<bool> {
+        match c {
+            '\'' => self.single_quotes()?,
+            '"' => self.double_quotes()?,
+            '`' => self.backquotes(false)?,
+            '$' => self.dollar(false)?,
+            '\\' => self.escape(),
+            '{' => self.open_brace(),
+            '}' => {
+                self.note_at(1083, self.at);
+                self.at += 1;
+            }
+            '?' | '*' | '+' | '!' | '@' if self.look(1) == Some('(') => self.extended_glob()?,
+            '<' | '>' if self.look(1) == Some('(') => self.process()?,
+            _ if ends_word(c) => return Ok(false),
+            _ => {
+                if QUOTES_SINGLE.contains(&c) || QUOTES_DOUBLE.contains(&c) {
+                    self.note(1110, self.at, self.at + 1);
+                }
+                self.at += 1;
+            }
+        }
+        Ok(true)
+    }
+
+    fn escape(&mut self) {
+        let start = self.at;
+        self.at += 1;
+        let Some(c) = self.peek() else {
+            return;
+        };
+        self.at += 1;
+        if c == '\n' {
+            return;
+        }
+        if c == ' ' && self.peek().is_none_or(|next| next == '\n') {
+            self.note_at(1101, start);
+        } else if LETTERS.contains(c) {
+            self.note_at(1012, start);
+        } else if !PLAIN_ESCAPES.contains(c) && c != '\r' {
+            self.note_at(1001, start);
+        }
+    }
+
+    fn open_brace(&mut self) {
+        let start = self.at;
+        if self.sees("{}") {
+            self.at += 2;
+            return;
+        }
+        let offset = self.offset(start);
+        if self.literal_braces.contains(&offset) || self.attempt(Self::brace_expansion).is_err() {
+            _ = self.literal_braces.insert(offset);
+            self.note_at(1083, start);
+            self.at = start + 1;
+        }
+    }
+
+    fn brace_expansion(&mut self) -> Res<()> {
+        self.at += 1;
+        let mut split = false;
+        loop {
+            let Some(c) = self.peek() else {
+                return Err(self.fail());
+            };
+            match c {
+                '}' if split => {
+                    self.at += 1;
+                    return Ok(());
+                }
+                ',' => {
+                    split = true;
+                    self.at += 1;
+                }
+                '.' if self.look(1) == Some('.') => {
+                    split = true;
+                    self.at += 2;
+                }
+                '{' => self.brace_expansion()?,
+                '\'' => self.single_quotes()?,
+                '"' => self.double_quotes()?,
+                '$' => self.dollar(false)?,
+                '\\' => self.at += 2,
+                '}' | '`' | ' ' | '\t' | '\n' | '\r' => return Err(self.fail()),
+                _ => self.at += 1,
+            }
+        }
+    }
+
+    pub(super) fn extended_glob(&mut self) -> Res<()> {
+        self.at += 1;
+        let start = self.at - 1;
+        self.within(start, |reader| {
+            reader.at += 1;
+            loop {
+                let Some(c) = reader.peek() else {
+                    return Err(reader.fail());
+                };
+                match c {
+                    ')' => {
+                        reader.at += 1;
+                        return Ok(());
+                    }
+                    '(' => reader.group()?,
+                    ' ' | '\t' | '\n' | '\r' | ';' | '&' | '|' | '<' | '>' => reader.at += 1,
+                    _ => {
+                        if !reader.part(c)? {
+                            reader.at += 1;
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    pub(super) fn group(&mut self) -> Res<()> {
+        self.at -= 1;
+        self.extended_glob()
+    }
+
+    fn process(&mut self) -> Res<()> {
+        let start = self.at;
+        self.within(start, |reader| {
+            reader.at += 2;
+            reader.commands_until_paren()
+        })
+    }
+
+    pub(super) fn commands_until_paren(&mut self) -> Res<()> {
+        self.all_space()?;
+        if self.peek() != Some(')') {
+            self.list()?;
+        }
+        self.all_space()?;
+        if self.eat(")") {
+            Ok(())
+        } else {
+            Err(self.stuck())
+        }
+    }
+
+    fn commands_in_braces(&mut self) -> Res<()> {
+        _ = self.eat("|");
+        self.all_space()?;
+        self.list()?;
+        self.all_space()?;
+        if self.eat("}") {
+            Ok(())
+        } else {
+            Err(self.stuck())
+        }
+    }
+
+    pub(super) fn dollar(&mut self, quoted: bool) -> Res<()> {
+        let start = self.at;
+        let Some(next) = self.look(1) else {
+            self.at += 1;
+            return Ok(());
+        };
+        match next {
+            '(' | '{' | '[' => {
+                self.bracketed(next)?;
+                self.spans(start);
+                Ok(())
+            }
+            '\'' if !quoted => self.within(start, Self::escaped_quotes),
+            '"' if !quoted => {
+                self.at += 1;
+                let notes = self.notes.len();
+                self.double_quotes()?;
+                self.forget(notes, &[1078, 1079]);
+                Ok(())
+            }
+            _ => {
+                self.variable(next);
+                Ok(())
+            }
+        }
+    }
+
+    pub(super) fn spans(&mut self, start: usize) {
+        let (start, stop) = (self.offset(start), self.offset(self.at));
+        _ = self.expansions.insert(start, stop);
+    }
+
+    fn bracketed(&mut self, open: char) -> Res<()> {
+        let start = self.at;
+        match open {
+            '(' if self.look(2) == Some('(') => self.arithmetic_or_commands(),
+            '(' => self.within(start, |reader| {
+                reader.at += 2;
+                reader.commands_until_paren()
+            }),
+            '{' => self.within(start, |reader| {
+                reader.at += 2;
+                if matches!(reader.peek(), Some(' ' | '\t' | '\n' | '|')) {
+                    return reader.commands_in_braces();
+                }
+                reader.parameter()
+            }),
+            _ => self.within(start, |reader| {
+                reader.at += 2;
+                reader.arithmetic_sequence()?;
+                if reader.eat("]") {
+                    Ok(())
+                } else {
+                    Err(reader.fail())
+                }
+            }),
+        }
+    }
+
+    fn variable(&mut self, next: char) {
+        let start = self.at;
+        self.at += 1;
+        if next.is_ascii_digit() {
+            self.at += 1;
+            if self.peek().is_some_and(|c| c.is_ascii_digit()) {
+                self.note_at(1037, start);
+            }
+        } else if is_name_start(next) {
+            _ = self.eat_while(is_name);
+            if self.peek() == Some('[') {
+                self.note_at(1087, start);
+            }
+        } else if matches!(next, '@' | '*' | '#' | '?' | '-' | '$' | '!') {
+            self.at += 1;
+        }
+    }
+
+    fn parameter_name(&mut self, start: usize, open: &mut usize, c: char) -> bool {
+        let at = self.at;
+        match c {
+            '[' => {
+                *open += 1;
+                if self.look(1) == Some('-') && self.look(2) == Some(']') {
+                    self.fill(at + 1, at + 2, '0');
+                }
+            }
+            ']' => {
+                *open = open.saturating_sub(1);
+                if *open == 0 && self.look(1) == Some('[') {
+                    self.fill(at, at + 2, '_');
+                } else if *open == 0 && self.look(1) == Some('.') {
+                    self.at += 1;
+                    let stop = at + 1 + self.eat_while(|c| is_name(c) || c == '.');
+                    self.at = at;
+                    self.fill(at, stop - 1, '_');
+                    self.fill(stop - 1, stop, ']');
+                }
+            }
+            _ if *open > 0 || is_name(c) => {}
+            '.' => self.fill(at, at + 1, '_'),
+            '@' if self.look(1).is_some_and(is_name) && self.look(2).is_some_and(is_name) => {
+                self.fill(at, at + 1, '_');
+            }
+            '!' | '#' if at == start => {}
+            _ => return false,
+        }
+        true
+    }
+
+    fn parameter(&mut self) -> Res<()> {
+        let start = self.at;
+        let flagged = matches!(self.peek(), Some('(' | '=' | '^' | '~'));
+        let mut head = !flagged;
+        let mut open = 0_usize;
+        while let Some(c) = self.peek() {
+            if head {
+                head = self.parameter_name(start, &mut open, c);
+            }
+            match c {
+                '}' => {
+                    if flagged {
+                        self.fill(start, self.at, '_');
+                    }
+                    self.at += 1;
+                    return Ok(());
+                }
+                '\'' => self.single_quotes()?,
+                '"' => self.double_quotes()?,
+                '`' => self.backquotes(false)?,
+                '$' => self.dollar(false)?,
+                '\\' => self.at += 2,
+                _ => self.at += 1,
+            }
+        }
+        self.at = self.end_at();
+        Err(self.fail())
+    }
+}
