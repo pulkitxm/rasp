@@ -24,7 +24,7 @@ use oxc_css_parser::{
         SassInterpolatedIdent, SassInterpolatedIdentElement, SassUnaryOperatorKind, Str, Url,
         UrlValue,
     },
-    token::Token,
+    token::{Token, TokenWithSpan},
 };
 use oxc_formatter_core::{
     Format, SourceText, arena_cow_str,
@@ -96,6 +96,51 @@ pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
 fn write_dimension<'a>(dimension: &Dimension<'a>, f: &mut CssFormatter<'_, 'a>) {
     write_number(&dimension.value, f);
     print_unit(f.context().source_text().text_for(&to_span(dimension.unit.span)), f);
+}
+
+/// A color in lowercase, any other `#name` as written.
+fn write_hash<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
+    write!(f, "#");
+    if matches!(raw.len(), 3 | 4 | 6 | 8) && raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        let lower = raw.cow_to_ascii_lowercase();
+        write!(f, text(arena_cow_str(&lower, f)));
+    } else {
+        write!(f, text(raw));
+    }
+}
+
+/// A token of a value `oxc-css-parser` gives no structure (`(0.50 1PX)`), as the parsed value of its kind prints.
+fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let source = f.context().source_text();
+    let span = to_span(tok.span);
+    let bytes = source.as_str().as_bytes();
+    let is_word_byte = |at: u32| {
+        bytes.get(at as usize).is_some_and(|b| b.is_ascii_alphanumeric() || b"._%".contains(b))
+    };
+    match &tok.token {
+        // Part of one word (`a.50`, `1.50.2`)
+        Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
+            if is_word_byte(tok.span.start.wrapping_sub(1)) || is_word_byte(tok.span.end) =>
+        {
+            write_verbatim_value(span, f);
+        }
+        Token::Number(_) => {
+            write!(f, text(arena_cow_str(&print_css_number(source.text_for(&span)), f)));
+        }
+        Token::Dimension(_) => {
+            let dimension = tok.dimension(source.as_str()).unwrap();
+            write!(f, text(arena_cow_str(&print_css_number(dimension.value.raw), f)));
+            print_unit(dimension.unit.raw, f);
+        }
+        Token::Percentage(_) => {
+            let percentage = tok.percentage(source.as_str()).unwrap();
+            write!(f, text(arena_cow_str(&print_css_number(percentage.value.raw), f)));
+            write!(f, "%");
+        }
+        Token::Hash(_) => write_hash(&source.text_for(&span)[1..], f),
+        Token::Str(_) => write_str_raw(source.text_for(&span), f),
+        _ => write_verbatim_value(span, f),
+    }
 }
 
 /// Prettier's `printUnit`.
@@ -651,14 +696,24 @@ pub(super) fn ends_word(value: &ComponentValue<'_>) -> bool {
 /// (The raw-slice twin of this rule lives in `adjust_numbers_and_strings`; keep them in sync.)
 fn is_word_glued_number(values: &[ComponentValue<'_>], i: usize) -> bool {
     i > 0
-        && is_number_ish(&values[i])
-        && (is_word_like(&values[i - 1]) || is_number_ish(&values[i - 1]))
+        && is_number_or_token(&values[i])
+        && (is_word_like(&values[i - 1])
+            || is_number_or_token(&values[i - 1])
+            || matches!(raw_token(&values[i - 1]), Some(Token::Ident(_))))
         && is_glued(values[i - 1].span(), values[i].span())
 }
 
 /// A number followed by a glued number: the head of a word run (`1.20` of `1.20.3`).
 fn is_glued_number_head(values: &[ComponentValue<'_>], i: usize) -> bool {
-    is_number_ish(&values[i]) && i + 1 < values.len() && is_word_glued_number(values, i + 1)
+    is_number_or_token(&values[i]) && i + 1 < values.len() && is_word_glued_number(values, i + 1)
+}
+
+fn is_number_or_token(value: &ComponentValue<'_>) -> bool {
+    is_number_ish(value)
+        || matches!(
+            raw_token(value),
+            Some(Token::Number(_) | Token::Dimension(_) | Token::Percentage(_))
+        )
 }
 
 fn is_glued_hash_head(
@@ -2171,16 +2226,9 @@ pub(super) fn write_component_value<'a>(
             write_number(&ratio.denominator, f);
         }
         ComponentValue::HexColor(hex) => {
-            write!(f, "#");
-            if matches!(hex.raw.len(), 3 | 4 | 6 | 8)
-                && hex.raw.bytes().all(|byte| byte.is_ascii_hexdigit())
-            {
-                let lower = hex.raw.cow_to_ascii_lowercase();
-                write!(f, text(arena_cow_str(&lower, f)));
-            } else {
-                write!(f, text(hex.raw));
-            }
+            write_hash(hex.raw, f);
         }
+        ComponentValue::TokenWithSpan(tok) => write_token(tok, f),
         ComponentValue::InterpolableIdent(InterpolableIdent::Literal(ident)) => {
             let raw = source.text_for(&to_span(ident.span));
             if is_wide_keyword(raw) {
