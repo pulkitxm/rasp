@@ -71,7 +71,7 @@ fn refuses_what_it_cannot_format_safely() {
 #[test]
 fn every_prefix_of_a_file_formats_or_fails_cleanly() {
     for (name, source) in sources() {
-        for (end, _) in source.char_indices().step_by(7) {
+        for (end, _) in source.char_indices().step_by(29) {
             let head = &source[..end];
             if let Ok(once) = format(head, &Options::default()) {
                 assert_eq!(

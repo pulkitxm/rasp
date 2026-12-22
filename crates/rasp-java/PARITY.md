@@ -45,6 +45,30 @@ On those files the output of rasp differs from one run of the official tool. Cau
 After formatting, the tokens, the values of the strings and the text of all comments are compared
 with the input. A file that fails this check is left as it is. No file of the corpus fails it.
 
+### Settled output
+
+On the files where the official tool is not stable, it was run again and again until nothing
+changed, and the result was compared with one run of rasp.
+
+| Style  | Files | Identical | The official tool never settles |
+| ------ | ----: | --------: | ------------------------------: |
+| Google |   521 |       519 |                               2 |
+
+AOSP style is being compared.
+
+### Parser
+
+The lexer and the parser give the same tokens, comments, tree and positions as the parser of
+JDK 25 on all 47,715 files. Input that is refused, so the file is left as it is: unicode escapes
+outside strings, characters and comments, a byte order mark, and invisible characters in names.
+
+## State in rasp
+
+`rasp fmt` uses this crate. The download of google-java-format, its jar and the `runtime` option
+are removed. `tests/java_format_parity.rs` compares rasp with the official tool in CI, with the
+default options and with each of the five switches. Java lint still uses the official checkstyle
+and PMD.
+
 ## Not measured yet
 
 - Speed against the official tool on a quiet machine.
@@ -52,7 +76,5 @@ with the input. A file that fails this check is left as it is. No file of the co
 
 ## Next
 
-1. Compare the second run with the official tool applied until it settles.
-2. Generated edge cases, not only real files.
-3. Wire the formatter into rasp and remove the download.
-4. The default rules of PMD and checkstyle.
+1. Compare the four switches on a sample of the corpus.
+2. The default rules of checkstyle and PMD.

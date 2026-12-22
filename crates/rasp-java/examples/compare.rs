@@ -7,16 +7,19 @@ use std::time::Instant;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [style, sources, expected, list, out] = args.as_slice() else {
-        println!("usage: compare google|aosp SOURCES EXPECTED LIST OUT");
+        println!("usage: compare google|aosp[+SWITCH] SOURCES EXPECTED LIST OUT");
         return;
     };
     let options = Options {
-        style: if style == "aosp" {
+        style: if style.starts_with("aosp") {
             Style::Aosp
         } else {
             Style::Google
         },
-        ..Options::default()
+        sort_imports: !style.contains("+skip-sorting-imports"),
+        remove_unused_imports: !style.contains("+skip-removing-unused-imports"),
+        reflow_long_strings: !style.contains("+skip-reflowing-long-strings"),
+        format_javadoc: !style.contains("+skip-javadoc-formatting"),
     };
     let list = std::fs::read_to_string(list).unwrap_or_default();
     let files: Vec<&str> = list.lines().collect();

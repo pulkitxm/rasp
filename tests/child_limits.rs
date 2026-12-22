@@ -95,7 +95,15 @@ fn a_batched_kotlin_format_past_the_time_limit_skips_its_files() {
     }
     std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let slow = fake(tools.path(), "slowjava", slow_body());
+    let slow = fake(
+        tools.path(),
+        "slowjava",
+        &if cfg!(windows) {
+            format!("if \"%1\"==\"-version\" exit /b 0\r\n{}", slow_body())
+        } else {
+            format!("[ \"$1\" = -version ] && exit 0\n{}", slow_body())
+        },
+    );
     let started = Instant::now();
     let output = rasp_with(dir.path(), "RASP_JAVA", &slow)
         .env("RASP_KTLINT", &slow)
