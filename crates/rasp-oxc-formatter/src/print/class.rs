@@ -360,6 +360,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
         });
 
         let group_mode = should_group(self, f);
+        let is_assigned = matches!(self.parent(), AstNodes::AssignmentExpression(_));
 
         let format_heritage_clauses = format_with(|f| {
             if let Some(extends) = super_class {
@@ -384,7 +385,19 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                     let has_trailing_line_comments = comments.iter().any(Comment::is_line);
 
                     if type_arguments.is_none() && implements.is_empty() {
-                        FormatNodeWithoutTrailingComments(&extends).fmt(f);
+                        let format_extends = FormatNodeWithoutTrailingComments(&extends);
+                        if is_assigned {
+                            write!(
+                                f,
+                                group(&format_args!(
+                                    if_group_breaks(&token("(")),
+                                    soft_block_indent(&format_extends),
+                                    if_group_breaks(&token(")"))
+                                ))
+                            );
+                        } else {
+                            format_extends.fmt(f);
+                        }
                         // Line comments are handled separately to ensure proper placement
                         if !has_trailing_line_comments {
                             FormatTrailingComments::Comments(comments).fmt(f);
@@ -506,7 +519,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
 /// Heritage clauses are grouped when:
 /// 1. Superclass and/or implements are more than one
 /// 2. Superclass is a member expression and has no type arguments
-///    (an assignment's class too, DIVERGENCES.md#assignment-class-heritage)
+///    (but not in an assignment)
 /// 3. Implements is a qualified name and has no type arguments
 /// 4. There are comments in the heritage clause area
 /// 5. There are trailing line comments after type parameters
@@ -518,7 +531,8 @@ fn should_group<'a>(class: &AstNode<'_, 'a, Class<'a>>, f: &JsFormatter<'_, 'a>)
     }
 
     if heritage.is_some_and(|heritage| {
-        heritage.type_arguments.is_none()
+        !matches!(class.parent(), AstNodes::AssignmentExpression(_))
+            && heritage.type_arguments.is_none()
             && is_member_expression_without_chain_wrappers(&heritage.expression)
     }) || class.implements.first().is_some_and(|implements| {
         implements.type_arguments.is_none() && implements.expression.is_qualified_name()

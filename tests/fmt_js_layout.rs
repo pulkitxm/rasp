@@ -165,3 +165,8 @@ fn comments_before_annotated_unions_have_their_own_line() {
 fn first_signatures_of_arrow_chains_are_indented() {
     matches_prettier("arrow-chain-indent.ts");
 }
+
+#[test]
+fn assigned_classes_wrap_a_broken_superclass() {
+    matches_prettier("assigned-class-heritage.js");
+}
