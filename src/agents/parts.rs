@@ -400,10 +400,19 @@ fn settings(target: Target) -> Vec<Part> {
             ("TaskStart", "session-start"),
         ]
         .into_iter()
-        .map(|(name, event)| Part::Owned {
-            file: format!(".clinerules/hooks/{name}"),
-            content: format!("#!/bin/sh\nexec rasp hook cline {event}\n"),
-            executable: true,
+        .flat_map(|(name, event)| {
+            [
+                Part::Owned {
+                    file: format!(".clinerules/hooks/{name}"),
+                    content: format!("#!/bin/sh\nexec rasp hook cline {event}\n"),
+                    executable: true,
+                },
+                Part::Owned {
+                    file: format!(".clinerules/hooks/{name}.ps1"),
+                    content: format!("rasp hook cline {event}\nexit $LASTEXITCODE\n"),
+                    executable: false,
+                },
+            ]
         })
         .collect(),
         Target::Zed => vec![Part::Json(Settings::server(
