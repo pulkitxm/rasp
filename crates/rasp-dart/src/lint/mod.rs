@@ -14,7 +14,6 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::ast::{Ast, NodeId};
-use crate::config::Settings;
 use crate::options::{Options, Version};
 use crate::token::TokenId;
 use crate::{Result, parse};
@@ -74,24 +73,24 @@ impl<'a> Linter<'a> {
 pub fn lint(
     source: &str,
     path: &Path,
-    settings: &Settings,
+    options: &Options,
     enabled: &BTreeSet<String>,
 ) -> Result<Vec<Finding>> {
     crate::on_large_stack(|| {
-        let ast = parse(source, &settings.options)?;
+        let ast = parse(source, options)?;
         let mut linter = Linter {
             ast: &ast,
             path,
-            options: &settings.options,
+            options,
             language_version: ast
                 .language_version
-                .map_or(settings.options.language_version, |found| {
+                .map_or(options.language_version, |found| {
                     Version::new(found.major, found.minor)
                 }),
             enabled,
             findings: Vec::new(),
         };
-        linter.run();
+        linter.run()?;
         let ignored = ignore::Ignored::new(&ast);
         let mut findings = linter.findings;
         findings.retain(|finding| !ignored.contains(finding.rule, finding.line));

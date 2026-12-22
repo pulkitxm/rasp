@@ -1,0 +1,120 @@
+import argparse
+import collections
+import concurrent.futures
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+NEWEST = (3, 14)
+UNPARSED = re.compile(r"^line \d+, column \d+ of (.+?): ", re.MULTILINE)
+
+
+def lower_bound(pubspec):
+    text = re.sub(r"\s+#.*", "", pubspec.read_text("utf-8", "replace"))
+    sdk = re.search(r"^environment:\s*\n(?:[ \t]+.*\n|\s*\n)*?[ \t]+sdk:(.*)$", text, re.MULTILINE)
+    found = sdk and re.search(r"(?:>=?|\^|^)\s*(\d+)\.(\d+)", sdk[1].strip(" \t\"'"))
+    return min((int(found[1]), int(found[2])), NEWEST) if found else None
+
+
+def package_name(pubspec):
+    found = re.search(r"^name:\s*[\"']?(\w+)", pubspec.read_text("utf-8", "replace"), re.MULTILINE)
+    return found[1] if found else None
+
+
+def configure(root):
+    pubspecs = [p for p in root.rglob("pubspec.yaml") if "/." not in str(p.relative_to(root))]
+    top = {package_name(p): p.parent for p in pubspecs if p.parent.parent == root}
+    for pubspec in pubspecs:
+        name = package_name(pubspec)
+        packages = []
+        for other, folder in {**top, name: pubspec.parent}.items():
+            version = lower_bound(folder / "pubspec.yaml")
+            if other is None or version is None and other != name:
+                continue
+            entry = {
+                "name": other,
+                "rootUri": os.path.relpath(folder, pubspec.parent / ".dart_tool"),
+                "packageUri": "lib/",
+            }
+            if version:
+                entry["languageVersion"] = f"{version[0]}.{version[1]}"
+            packages.append(entry)
+        tool = pubspec.parent / ".dart_tool"
+        tool.mkdir(exist_ok=True)
+        config = {"configVersion": 2, "packages": packages}
+        (tool / "package_config.json").write_text(json.dumps(config))
+
+
+def official(dart, folder):
+    run = subprocess.run(
+        [dart, "format", "."], cwd=folder, capture_output=True, text=True, timeout=1800
+    )
+    rejected = {str((folder / name).resolve()) for name in UNPARSED.findall(run.stderr)}
+    crashed = run.returncode not in (0, 65)
+    return folder.name, rejected, run.stderr[-2000:] if crashed else ""
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("corpus", type=pathlib.Path)
+    parser.add_argument("work", type=pathlib.Path)
+    parser.add_argument("--dart", default="dart")
+    parser.add_argument("--compare", default="target/release/examples/compare")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count())
+    options = parser.parse_args()
+    version = subprocess.run([options.dart, "--version"], capture_output=True, text=True)
+    if version.returncode:
+        sys.exit("the comparison did not run: there is no Dart SDK")
+    ours = (options.work / "ours").resolve()
+    theirs = (options.work / "official").resolve()
+    rejections = options.work / "rejected.json"
+    if not rejections.is_file():
+        shutil.copytree(options.corpus, ours, symlinks=True)
+        configure(ours)
+        shutil.copytree(ours, theirs, symlinks=True)
+        folders = sorted(folder for folder in theirs.iterdir() if folder.is_dir())
+        with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
+            results = list(pool.map(lambda folder: official(options.dart, folder), folders))
+        rejected = {
+            "files": sorted(os.path.relpath(f, theirs) for _, files, _ in results for f in files),
+            "crashes": {name: text for name, _, text in results if text},
+        }
+        rejections.write_text(json.dumps(rejected, indent=1))
+    rejected = json.loads(rejections.read_text())
+    run = subprocess.run(
+        [options.compare, ours, theirs], capture_output=True, text=True, check=True
+    )
+    (options.work / "report.tsv").write_text(run.stdout)
+    refused = set(rejected["files"])
+    counts = collections.Counter()
+    problems = []
+    for line in run.stdout.splitlines():
+        name, _, _, status = line.split("\t")
+        package = name.split("/")[0]
+        if status == "same":
+            kind = "both reject" if name in refused else "identical"
+        elif status.startswith("rejected") and name in refused:
+            kind = "both reject"
+        elif package in rejected["crashes"]:
+            kind = "left out: dart format stopped with an error in this package"
+        else:
+            kind = status.split(" ")[0] + " only here"
+            problems.append(f"{name}\t{status}")
+        counts[kind] += 1
+    links = sum(1 for path in ours.rglob("*.dart") if path.is_symlink())
+    counts["left out: symbolic link"] = links
+    print(version.stdout.strip())
+    for kind, count in sorted(counts.items()):
+        print(f"{count:7} {kind}")
+    for name, text in rejected["crashes"].items():
+        print(f"stopped: {name}: {text.strip().splitlines()[0] if text.strip() else ''}")
+    print("\n".join(problems[:200]))
+    sys.exit(bool(problems))
+
+
+if __name__ == "__main__":
+    main()

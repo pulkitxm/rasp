@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -39,10 +39,33 @@ impl Packages {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Note {
+    MissingInclude { include: String, file: PathBuf },
+    DamagedPackages { file: PathBuf },
+}
+
+#[derive(Debug)]
+enum Resolved {
+    Missing,
+    Damaged(PathBuf),
+    Read(Packages),
+}
+
+impl Resolved {
+    fn packages(&self) -> Option<&Packages> {
+        match self {
+            Self::Read(packages) => Some(packages),
+            Self::Missing | Self::Damaged(_) => None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Settings {
     pub options: Options,
     pub rules: Rules,
+    pub notes: BTreeSet<Note>,
     excluded: Vec<Excluded>,
 }
 
@@ -60,7 +83,7 @@ type Cached<T> = Mutex<HashMap<PathBuf, T>>;
 
 #[derive(Debug, Default)]
 pub struct ConfigCache {
-    packages: Cached<Result<Option<Arc<Packages>>, String>>,
+    packages: Cached<Result<Arc<Resolved>, String>>,
     settings: Cached<Result<Arc<Settings>, String>>,
 }
 
@@ -90,45 +113,48 @@ impl ConfigCache {
     }
 
     fn load(&self, file: &Path, directory: &Path) -> Result<Settings, String> {
-        let packages = self.packages(directory)?;
-        let language_version = match &packages {
-            Some(packages) => packages
-                .containing(file)
-                .and_then(|package| package.version),
-            None if nearest(directory, PACKAGE_CONFIG)?.is_none() => pubspec_version(directory)?,
-            None => None,
-        }
-        .unwrap_or(Version::LATEST);
-        let formatter = match find_options(directory, packages.as_deref()) {
-            Ok(options) => options,
-            Err(OptionsError::Unresolved) => Mapping::new(),
-            Err(OptionsError::Invalid(message)) => return Err(message),
+        let resolved = self.packages(directory)?;
+        let mut notes = BTreeSet::new();
+        let language_version = match resolved.packages().map(|found| found.containing(file)) {
+            Some(Some(package)) => package.version,
+            _ => pubspec_version(directory)?,
         };
-        let lint = lint_options(directory, packages.as_deref())?;
+        if let Resolved::Damaged(file) = &*resolved {
+            if language_version.is_none() {
+                return Err(format!("{} is damaged", file.display()));
+            }
+            _ = notes.insert(Note::DamagedPackages { file: file.clone() });
+        }
+        let found = find_options(directory, resolved.packages(), &mut notes)?;
+        let nearest = found.first().map(|(_, options)| options);
         let mut options = Options {
-            language_version,
+            language_version: language_version.unwrap_or(Version::LATEST),
             ..Options::default()
         };
-        apply(&formatter, &mut options);
-        let rules = lint
-            .first()
-            .map_or_else(Rules::default, |(_, options)| Rules::new(options));
+        if let Some(analysis) = nearest {
+            apply(analysis, &mut options);
+        }
         Ok(Settings {
             options,
-            rules,
-            excluded: lint
+            rules: nearest.map_or_else(Rules::default, Rules::new),
+            notes,
+            excluded: found
                 .iter()
                 .map(|(directory, options)| Excluded::new(directory, options))
                 .collect(),
         })
     }
 
-    fn packages(&self, directory: &Path) -> Result<Option<Arc<Packages>>, String> {
+    fn packages(&self, directory: &Path) -> Result<Arc<Resolved>, String> {
         cached(&self.packages, directory, || {
-            let nearest = nearest(directory, PACKAGE_CONFIG)?;
-            Ok(nearest
-                .and_then(|(file, content)| read_packages(&file, &content))
-                .map(Arc::new))
+            let resolved = match nearest(directory, PACKAGE_CONFIG)? {
+                None => Resolved::Missing,
+                Some((file, content)) => match read_packages(&file, &content) {
+                    Some(packages) => Resolved::Read(packages),
+                    None => Resolved::Damaged(file),
+                },
+            };
+            Ok(Arc::new(resolved))
         })
     }
 }
@@ -270,37 +296,16 @@ fn lower_bound(constraint: &str) -> Option<Version> {
     Some(Version::new(major, minor))
 }
 
-#[derive(Clone, Copy)]
-enum Unknown {
-    Fails,
-    IsSkipped,
-}
-
-enum OptionsError {
-    Unresolved,
-    Invalid(String),
-}
-
-fn find_options(directory: &Path, packages: Option<&Packages>) -> Result<Mapping, OptionsError> {
-    match nearest(directory, "analysis_options.yaml").map_err(OptionsError::Invalid)? {
-        Some((file, _)) => read_options(&file, packages, Unknown::Fails, 0),
-        None => Ok(Mapping::new()),
-    }
-}
-
-fn lint_options(
+fn find_options(
     directory: &Path,
     packages: Option<&Packages>,
+    notes: &mut BTreeSet<Note>,
 ) -> Result<Vec<(PathBuf, Mapping)>, String> {
     let mut found = Vec::new();
     for directory in directory.ancestors() {
         let file = directory.join("analysis_options.yaml");
-        if file.is_file() {
-            match read_options(&file, packages, Unknown::IsSkipped, 0) {
-                Ok(options) => found.push((directory.to_path_buf(), options)),
-                Err(OptionsError::Unresolved) => {}
-                Err(OptionsError::Invalid(message)) => return Err(message),
-            }
+        if let Some(options) = read_options(&file, packages, notes, 0)? {
+            found.push((directory.to_path_buf(), options));
         }
         if !found.is_empty() && directory.join("pubspec.yaml").is_file() {
             break;
@@ -312,58 +317,48 @@ fn lint_options(
 fn read_options(
     file: &Path,
     packages: Option<&Packages>,
-    unknown: Unknown,
+    notes: &mut BTreeSet<Note>,
     depth: usize,
-) -> Result<Mapping, OptionsError> {
+) -> Result<Option<Mapping>, String> {
     if depth > MAX_INCLUDE_DEPTH {
-        return Err(OptionsError::Invalid(format!(
-            "{} includes itself",
-            file.display()
-        )));
+        return Err(format!("{} includes itself", file.display()));
     }
-    let Some(content) = read(file).map_err(OptionsError::Invalid)? else {
-        return Ok(Mapping::new());
+    let Some(content) = read(file)? else {
+        return Ok(None);
     };
     let value: Value = serde_yaml_ng::from_slice(&content)
-        .map_err(|error| OptionsError::Invalid(format!("{}: {error}", file.display())))?;
+        .map_err(|error| format!("{}: {error}", file.display()))?;
     let Value::Mapping(mut options) = value else {
-        return Ok(Mapping::new());
+        return Ok(Some(Mapping::new()));
     };
     let includes = match options.shift_remove("include") {
-        None | Some(Value::Null) => return Ok(options),
-        Some(Value::String(include)) => vec![include],
-        Some(Value::Sequence(includes)) => includes
-            .into_iter()
-            .map(|include| match include {
-                Value::String(include) => Ok(include),
-                _ => Err(OptionsError::Unresolved),
-            })
-            .collect::<Result<_, _>>()?,
-        Some(_) => return Err(OptionsError::Unresolved),
+        Some(Value::Sequence(includes)) => includes,
+        Some(include) => vec![include],
+        None => Vec::new(),
     };
     let mut merged = Mapping::new();
-    for include in includes {
-        let path = match Url::parse(&include) {
+    for include in includes.iter().filter_map(Value::as_str) {
+        let path = match Url::parse(include) {
             Ok(uri) if uri.scheme() == "package" => {
-                let path = packages.and_then(|packages| packages.resolve(&uri));
-                match (path, unknown) {
-                    (Some(path), _) => path,
-                    (None, Unknown::Fails) => return Err(OptionsError::Unresolved),
-                    (None, Unknown::IsSkipped) => {
-                        merge_mapping(&mut merged, shipped(&include).unwrap_or_default());
-                        continue;
-                    }
-                }
+                packages.and_then(|packages| packages.resolve(&uri))
             }
-            _ => file.parent().unwrap_or(file).join(&include),
+            _ => Some(file.parent().unwrap_or(file).join(include)),
         };
-        merge_mapping(
-            &mut merged,
-            read_options(&path, packages, unknown, depth + 1)?,
-        );
+        let included = match path {
+            Some(path) => read_options(&path, packages, notes, depth + 1)?,
+            None => None,
+        };
+        if let Some(options) = included.or_else(|| shipped(include)) {
+            merge_mapping(&mut merged, options);
+        } else {
+            _ = notes.insert(Note::MissingInclude {
+                include: include.to_owned(),
+                file: file.to_path_buf(),
+            });
+        }
     }
     merge_mapping(&mut merged, options);
-    Ok(merged)
+    Ok(Some(merged))
 }
 
 fn merge_mapping(defaults: &mut Mapping, overrides: Mapping) {
@@ -413,8 +408,6 @@ fn promote(list: Vec<Value>) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use super::*;
 
     fn write(root: &Path, files: &[(&str, &str)]) {
@@ -505,21 +498,62 @@ mod tests {
     }
 
     #[test]
-    fn uses_defaults_when_an_include_is_unknown() {
+    fn keeps_the_own_options_when_an_include_is_unknown() {
         let dir = tempfile::tempdir().unwrap();
         write(
             dir.path(),
-            &[(
-                "analysis_options.yaml",
-                "include: package:missing/base.yaml\nformatter:\n  page_width: 100\n",
-            )],
+            &[
+                (
+                    "analysis_options.yaml",
+                    "include: [package:missing/base.yaml, own.yaml, gone.yaml]\nformatter:\n  page_width: 120\nlinter:\n  rules: [b]\n",
+                ),
+                (
+                    "own.yaml",
+                    "include: package:flutter_lints/flutter.yaml\nformatter:\n  trailing_commas: preserve\n",
+                ),
+            ],
         );
         let settings = ConfigCache::default()
             .settings(&dir.path().join("main.dart"))
             .unwrap();
-        assert_eq!(settings.options.page_width, 80);
-        assert_eq!(settings.options.language_version, Version::LATEST);
-        assert!(settings.rules.enabled().is_empty());
+        assert_eq!(settings.options.page_width, 120);
+        assert_eq!(settings.options.trailing_commas, TrailingCommas::Preserve);
+        assert!(settings.rules.enabled().contains("b"));
+        let file = dir.path().join("analysis_options.yaml");
+        assert_eq!(
+            settings.notes,
+            ["package:missing/base.yaml", "gone.yaml"]
+                .map(|include| Note::MissingInclude {
+                    include: include.to_owned(),
+                    file: file.clone(),
+                })
+                .into()
+        );
+    }
+
+    #[test]
+    fn the_pubspec_gives_the_version_when_the_packages_do_not() {
+        for content in [
+            r#"{"configVersion":2,"packages":["#,
+            r#"{"configVersion":9,"packages":[]}"#,
+            r#"{"configVersion":2,"packages":[]}"#,
+            r#"{"configVersion":2,"packages":[{"name":"b","rootUri":"../../b","languageVersion":"3.9"}]}"#,
+            "",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            write(dir.path(), &[(PACKAGE_CONFIG, content)]);
+            let settings = || ConfigCache::default().settings(&dir.path().join("lib/a.dart"));
+            let damaged = !content.ends_with("]}");
+            let nothing = content.contains("9,");
+            assert_eq!(settings().is_err(), damaged || nothing, "{content}");
+            write(
+                dir.path(),
+                &[("pubspec.yaml", "environment:\n  sdk: ^3.0.0\n")],
+            );
+            let settings = settings().unwrap();
+            assert_eq!(settings.options.language_version, Version::new(3, 0));
+            assert_eq!(!settings.notes.is_empty(), damaged || nothing, "{content}");
+        }
     }
 
     #[test]

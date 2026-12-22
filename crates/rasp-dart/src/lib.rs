@@ -46,7 +46,7 @@ impl fmt::Display for Error {
             Self::Syntax { message, .. }
             | Self::Unsupported { message, .. }
             | Self::Unexpected(message) => f.write_str(message),
-            Self::TimedOut => f.write_str("formatting takes too long"),
+            Self::TimedOut => f.write_str("the file takes too long"),
         }
     }
 }

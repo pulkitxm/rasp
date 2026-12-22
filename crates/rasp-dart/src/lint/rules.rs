@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use super::names::{
     is_file_name, is_just_underscores, is_library_prefix, is_lower_camel_case, is_upper_camel_case,
@@ -6,8 +7,10 @@ use super::names::{
 use super::references::WILDCARDS;
 use super::{Linter, comments};
 use crate::ast::{Ast, Node, NodeId, NodeList, VariableDeclarationList};
-use crate::parse;
 use crate::token::{TokenId, TokenKind};
+use crate::{Error, Result, parse};
+
+const NODES_PER_CHECK: u32 = 256;
 
 pub const RULES: &[&str] = &[
     "avoid_empty_else",
@@ -76,12 +79,22 @@ pub(super) fn directives(ast: &Ast) -> impl Iterator<Item = NodeId> + '_ {
 }
 
 impl Linter<'_> {
-    pub(super) fn run(&mut self) {
+    pub(super) fn run(&mut self) -> Result<()> {
         let root = self.ast.root;
         self.unit(root);
         self.private_types();
         let mut stack = vec![root];
+        let mut visited = 0_u32;
         while let Some(node) = stack.pop() {
+            visited += 1;
+            if visited.is_multiple_of(NODES_PER_CHECK)
+                && self
+                    .options
+                    .deadline
+                    .is_some_and(|deadline| Instant::now() >= deadline)
+            {
+                return Err(Error::TimedOut);
+            }
             self.ast
                 .for_each_child(node, &mut |child| stack.push(child));
             self.documentation(node);
@@ -91,6 +104,7 @@ impl Linter<'_> {
             self.expressions(node);
             self.references(node);
         }
+        Ok(())
     }
 
     pub(super) fn is_null(&self, node: NodeId) -> bool {

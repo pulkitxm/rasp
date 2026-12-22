@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::{LazyLock, OnceLock};
-use std::time::Instant;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use rasp_dart::config::ConfigCache;
+use rasp_dart::config::{ConfigCache, Note, Settings};
 use rasp_dart::{Error, Options};
 
 use super::Found;
@@ -67,16 +67,83 @@ fn position(text: &str, offset: usize) -> (usize, usize) {
 }
 
 static CONFIG: LazyLock<ConfigCache> = LazyLock::new(ConfigCache::default);
+static NOTES: LazyLock<Mutex<BTreeSet<Note>>> = LazyLock::new(Mutex::default);
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let settings = CONFIG.settings(path).map_err(anyhow::Error::msg)?;
+fn settings(path: &Path) -> Result<Arc<Settings>, String> {
+    let settings = CONFIG.settings(path)?;
+    if !settings.notes.is_empty() {
+        NOTES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(settings.notes.iter().cloned());
+    }
+    Ok(settings)
+}
+
+fn shown(file: &Path) -> String {
+    let current = std::env::current_dir().unwrap_or_default();
+    file.strip_prefix(&current)
+        .unwrap_or(file)
+        .display()
+        .to_string()
+}
+
+pub(crate) fn take_notes() -> Vec<String> {
+    let notes = std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner));
+    let mut includes: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    let mut damaged = Vec::new();
+    for note in notes {
+        match note {
+            Note::MissingInclude { include, file } => {
+                includes.entry(include).or_default().push(file)
+            }
+            Note::DamagedPackages { file } => damaged.push(file),
+        }
+    }
+    let all = |files: &[PathBuf]| match files {
+        [file] => shown(file),
+        [file, others @ ..] => format!("{} and {} more", shown(file), others.len()),
+        [] => String::new(),
+    };
+    let mut notes: Vec<String> = includes
+        .iter()
+        .map(|(include, files)| {
+            let remedy = if include.starts_with("package:") {
+                "; run `dart pub get` to use them"
+            } else {
+                ""
+            };
+            format!(
+                "`{include}` was not found, so its settings are missing for Dart files (included by {}){remedy}",
+                all(files)
+            )
+        })
+        .collect();
+    if !damaged.is_empty() {
+        notes.push(format!(
+            "{} cannot be read, so the language version of Dart files comes from pubspec.yaml; run `dart pub get` to write it again",
+            all(&damaged)
+        ));
+    }
+    notes
+}
+
+fn limited(options: &Options) -> (Options, Option<Duration>) {
     let limit = crate::child::Limits::per_file(1).time_limit();
     let options = Options {
         deadline: limit.and_then(|limit| Instant::now().checked_add(limit)),
-        ..settings.options.clone()
+        ..options.clone()
     };
+    (options, limit)
+}
+
+pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    let settings = settings(path).map_err(anyhow::Error::msg)?;
+    let (options, limit) = limited(&settings.options);
     rasp_dart::format(text, &options).map_err(|error| match (error, limit) {
-        (Error::TimedOut, Some(limit)) => crate::child::Stopped::after("dart format", limit).into(),
+        (Error::TimedOut, Some(limit)) => {
+            crate::child::Stopped::after("the Dart formatter", limit).into()
+        }
         (Error::Syntax { offset, message } | Error::Unsupported { offset, message }, _) => {
             let (line, column) = position(text, offset);
             anyhow::anyhow!("line {line}, column {column}: {message}")
@@ -270,13 +337,14 @@ fn analyzed(output: &Output) -> Result<String> {
 }
 
 fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
-    let settings = CONFIG.settings(file)?;
+    let settings = settings(file)?;
     if settings.is_excluded(file) {
         return Ok(Vec::new());
     }
     let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
     let enabled = settings.rules.enabled();
-    let findings = match rasp_dart::lint::lint(&text, file, &settings, &enabled) {
+    let (options, limit) = limited(&settings.options);
+    let findings = match rasp_dart::lint::lint(&text, file, &options, &enabled) {
         Ok(findings) => findings,
         Err(Error::Syntax { offset, message }) => {
             let (line, column) = position(&text, offset);
@@ -292,7 +360,14 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
                 fixes: Vec::new(),
             }]);
         }
-        Err(error) => return Err(error.to_string()),
+        Err(error) => {
+            return Err(match (error, limit) {
+                (Error::TimedOut, Some(limit)) => {
+                    crate::child::Stopped::after("the Dart rules", limit).to_string()
+                }
+                (error, _) => error.to_string(),
+            });
+        }
     };
     Ok(findings
         .into_iter()

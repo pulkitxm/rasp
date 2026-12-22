@@ -80,7 +80,7 @@ fn main() {
             continue;
         };
         let enabled = settings.rules.enabled();
-        match rasp_dart::lint::lint(&source, file, &settings, &enabled) {
+        match rasp_dart::lint::lint(&source, file, &settings.options, &enabled) {
             Ok(findings) => actual.extend(findings.into_iter().map(|finding| {
                 (
                     finding.rule.to_owned(),

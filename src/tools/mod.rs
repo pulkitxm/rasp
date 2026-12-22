@@ -553,6 +553,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+        .chain(dart::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -993,6 +994,7 @@ pub(crate) fn lint(
         .collect();
     let mut warnings = missing_runtimes(files);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
+    warnings.extend(dart::take_notes());
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }
