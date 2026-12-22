@@ -988,12 +988,13 @@ pub(crate) fn lint(
             found = collect(root, config, files, options, jobs, &mut failures);
         }
     }
+    let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
     for (linter, error) in unfixed {
         if error.is::<engine::Unsaved>() {
             failures.push((linter, error));
             continue;
         }
-        if failures.iter().any(|(failed, _)| *failed == linter) {
+        if broken.contains(&linter) {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {

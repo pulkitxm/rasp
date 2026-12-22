@@ -298,7 +298,7 @@ pub(crate) fn output(
 pub(crate) fn converse<T: Send>(
     command: &mut Command,
     limits: Limits,
-    talk: impl Fn(ChildStdin, BufReader<ChildStdout>) -> anyhow::Result<T> + Sync,
+    talk: impl FnOnce(ChildStdin, BufReader<ChildStdout>) -> anyhow::Result<T> + Send,
 ) -> anyhow::Result<T> {
     _ = command
         .stdin(Stdio::piped())
@@ -307,40 +307,31 @@ pub(crate) fn converse<T: Send>(
     #[cfg(unix)]
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
-    let mut needed = 0;
-    loop {
-        let slot = admit(&tool, false, needed);
-        let mut child = start(command, slot)?;
-        let pipes = child.take_stdin().zip(child.take_stdout());
-        let stderr = drain(child.take_stderr());
-        let answered = AtomicBool::new(false);
-        let (waited, talked) = thread::scope(|scope| {
-            let talking = scope.spawn(|| {
-                let talked = pipes.map(|(input, output)| talk(input, BufReader::new(output)));
-                answered.store(true, Ordering::Release);
-                talked
-            });
-            let waited = supervise(&mut child, limits, slot, &tool, Some(&answered));
-            if !matches!(waited, Ok(Ok(_))) {
-                child.kill();
-            }
-            (waited, talking.join().ok().flatten())
+    let slot = admit(&tool, false, 0);
+    let mut child = start(command, slot)?;
+    let pipes = child.take_stdin().zip(child.take_stdout());
+    let stderr = drain(child.take_stderr());
+    let answered = AtomicBool::new(false);
+    let (waited, talked) = thread::scope(|scope| {
+        let talking = scope.spawn(|| {
+            let talked = pipes.map(|(input, output)| talk(input, BufReader::new(output)));
+            answered.store(true, Ordering::Release);
+            talked
         });
-        release(slot);
-        let stderr = stderr.join().unwrap_or_default();
-        return match (talked, waited?) {
-            (Some(Ok(answer)), _) => Ok(answer),
-            (_, Err(End::Crowded(rss))) => {
-                needed = rss;
-                continue;
-            }
-            (_, Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),
-            (Some(Err(error)), _) => match String::from_utf8_lossy(&stderr).trim() {
-                "" => Err(error),
-                said => Err(anyhow::anyhow!("{error:#}: {said}")),
-            },
-            (None, _) => Err(anyhow::anyhow!("{tool} stopped before it answered")),
-        };
+        let waited = supervise(&mut child, limits, slot, &tool, Some(&answered));
+        child.kill();
+        (waited, talking.join().ok().flatten())
+    });
+    release(slot);
+    let stderr = stderr.join().unwrap_or_default();
+    match (talked, waited?) {
+        (Some(Ok(answer)), _) => Ok(answer),
+        (_, Err(End::Stopped(reason))) => Err(Stopped { tool, reason }.into()),
+        (Some(Err(error)), _) => match String::from_utf8_lossy(&stderr).trim() {
+            "" => Err(error),
+            said => Err(anyhow::anyhow!("{error:#}: {said}")),
+        },
+        (None, _) => Err(anyhow::anyhow!("{tool} stopped before it answered")),
     }
 }
 

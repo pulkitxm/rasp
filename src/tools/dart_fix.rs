@@ -69,7 +69,9 @@ impl Server {
         let id = self.asked.to_string();
         let request = serde_json::json!({ "id": id, "method": method, "params": params });
         let ended = || format!("the Dart analysis server ended before it answered {method}");
-        writeln!(self.requests, "{request}").with_context(ended)?;
+        self.requests
+            .write_all(format!("{request}\n").as_bytes())
+            .with_context(ended)?;
         self.requests.flush().with_context(ended)?;
         let mut line = Vec::new();
         loop {
@@ -106,7 +108,6 @@ impl Server {
     }
 }
 
-#[derive(Clone)]
 struct Text {
     before: String,
     now: String,
@@ -197,7 +198,7 @@ fn corrected(server: &mut Server, packages: &[PathBuf], mut texts: Texts) -> Res
     Ok(texts)
 }
 
-fn converse(dart: &Path, packages: &[PathBuf], texts: &Texts) -> Result<Texts> {
+fn converse(dart: &Path, packages: &[PathBuf], texts: Texts) -> Result<Texts> {
     let mut command = Command::new(dart);
     _ = command.args([
         "language-server",
@@ -214,7 +215,7 @@ fn converse(dart: &Path, packages: &[PathBuf], texts: &Texts) -> Result<Texts> {
             answers,
             asked: 0,
         };
-        corrected(&mut server, packages, texts.clone())
+        corrected(&mut server, packages, texts)
     })
 }
 
@@ -233,7 +234,7 @@ fn fix_packages(
     if texts.is_empty() {
         return;
     }
-    match converse(dart, packages, &texts) {
+    match converse(dart, packages, texts) {
         Ok(texts) => fixed.save(texts.into_iter().map(|(path, text)| Corrected {
             path,
             after: text.after().into_bytes(),
@@ -255,17 +256,34 @@ fn fix_packages(
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Pubspec {
+    name: String,
     dependencies: Option<serde_yaml_ng::Mapping>,
     dev_dependencies: Option<serde_yaml_ng::Mapping>,
 }
 
+#[derive(Deserialize)]
+struct Resolved {
+    packages: Vec<ResolvedPackage>,
+}
+
+#[derive(Deserialize)]
+struct ResolvedPackage {
+    name: String,
+}
+
+fn knows(dir: &Path, package: &str) -> bool {
+    std::fs::read(dir.join(".dart_tool/package_config.json"))
+        .ok()
+        .and_then(|config| serde_json::from_slice::<Resolved>(&config).ok())
+        .is_some_and(|config| config.packages.iter().any(|found| found.name == package))
+}
+
 fn missing(package: &Path) -> Option<&'static str> {
-    let resolved = |dir: &Path| dir.join(".dart_tool/package_config.json").is_file();
-    if package.ancestors().any(resolved) {
-        return None;
-    }
     let text = crate::engine::read_text(package.join("pubspec.yaml")).ok()?;
     let pubspec: Pubspec = serde_yaml_ng::from_str(&text).unwrap_or_default();
+    if package.ancestors().any(|dir| knows(dir, &pubspec.name)) {
+        return None;
+    }
     let dependencies: serde_yaml_ng::Mapping = pubspec
         .dependencies
         .into_iter()
@@ -295,7 +313,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut packages: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     for file in in_scope(root, files) {
         let file = dunce::simplified(&file).to_path_buf();
-        if let Some(package) = package(&file) {
+        if let Some(package) = package(&file).filter(|_| file.to_str().is_some()) {
             packages.entry(package).or_default().push(file);
         }
     }

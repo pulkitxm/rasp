@@ -6,6 +6,10 @@ module Corrections
   class << self
     attr_accessor :dir
 
+    def open?
+      Dir.exist?(dir)
+    end
+
     def write(path, source)
       source = source.b
       source = source.gsub("\n".b, "\r\n".b) if Gem.win_platform?
@@ -33,23 +37,7 @@ module Corrections
 
   class Target < File
     def self.write(path, source, *)
-      Corrections.write(path, source)
-    end
-
-    def self.open(path, mode = 'r', *rest, **options)
-      return super(path, mode, *rest, **options) unless mode == 'w'
-
-      yield Page.new(path)
-    end
-  end
-
-  class Page
-    def initialize(path)
-      @path = path
-    end
-
-    def write(source)
-      Corrections.write(@path, source)
+      Corrections.open? ? Corrections.write(path, source) : super
     end
   end
 
@@ -61,7 +49,7 @@ module Corrections
 
   module Util
     def replace_file_contents(path, contents)
-      Corrections.write(path, contents)
+      Corrections.open? ? Corrections.write(path, contents) : super
     end
   end
 end

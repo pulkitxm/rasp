@@ -102,13 +102,20 @@ fn run(
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
+    settings: Option<(&str, &Path)>,
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let rubocop = rubocop().context("RuboCop is not installed; run `gem install rubocop`")?;
     let mut command = Command::new(rubocop);
-    _ = command.args(args).current_dir(dir);
+    _ = command.args(args).envs(settings).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", rubocop.display()))
+}
+
+fn asks_for_a_server(dir: &Path) -> bool {
+    let options = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
+    let options = options + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
+    options.contains("--server")
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
@@ -436,11 +443,16 @@ fn run_correction(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let script = tempfile::Builder::new().suffix(".rb").tempfile()?;
-    std::fs::write(script.path(), KEEP_LITERALS)?;
-    let mut guarded = vec!["--require".to_owned(), script.path().display().to_string()];
+    let own = tempfile::tempdir()?;
+    let script = own.path().join("literals.rb");
+    std::fs::write(&script, KEEP_LITERALS)?;
+    let mut guarded = vec!["--require".to_owned(), script.display().to_string()];
+    if asks_for_a_server(dir) {
+        guarded.push("--no-server".to_owned());
+    }
     guarded.extend_from_slice(args);
-    run(&guarded, stdin, dir, limits)
+    let no_server = Some(("RUBOCOP_CACHE_ROOT", own.path()));
+    run(&guarded, stdin, dir, no_server, limits)
 }
 
 #[derive(Deserialize)]
@@ -567,6 +579,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             &args,
             None,
             root,
+            None,
             crate::child::Limits::per_file(chunk.len()),
         )?;
         let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {

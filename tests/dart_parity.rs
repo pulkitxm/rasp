@@ -712,6 +712,54 @@ fn lint_fix_asks_for_the_packages_that_a_fix_depends_on() {
 }
 
 #[test]
+fn lint_fix_names_every_package_that_is_not_ready() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let source = "Object made() => new Object();\n";
+    let config = r#"{"configVersion":2,"packages":[{"name":"demo","rootUri":"../","packageUri":"lib/"},{"name":"member","rootUri":"../member/","packageUri":"lib/"}]}"#;
+    let named = |name: &str, dependency: &str| {
+        let pubspec = PUBSPEC.replace("demo", name);
+        format!("{pubspec}dependencies:\n  {dependency}\n")
+    };
+    let (_dir, root) = demo(&[
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - unnecessary_new\n",
+        ),
+        ("pubspec.yaml", &named("demo", "path: any")),
+        (".dart_tool/package_config.json", config),
+        ("lib/main.dart", source),
+        ("member/pubspec.yaml", &named("member", "path: any")),
+        ("member/lib/main.dart", source),
+        ("example/pubspec.yaml", &named("example", "path: any")),
+        ("example/lib/main.dart", source),
+        (
+            "app/pubspec.yaml",
+            &named("app", "flutter:\n    sdk: flutter"),
+        ),
+        ("app/lib/main.dart", source),
+    ]);
+    let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    for wanted in [
+        "run `dart pub get` first in example:",
+        "run `flutter pub get` first in app:",
+    ] {
+        assert!(said.contains(wanted), "{said}");
+    }
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(!shown.contains("could not run"), "{shown}");
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    for ready in ["lib/main.dart", "member/lib/main.dart"] {
+        assert_eq!(read(ready), "Object made() => Object();\n", "{ready}");
+    }
+    for unready in ["example/lib/main.dart", "app/lib/main.dart"] {
+        assert_eq!(read(unready), source, "{unready}");
+    }
+}
+
+#[test]
 fn lint_fix_leaves_text_that_is_not_utf8_alone_and_fixes_the_rest() {
     let Some(dart) = official() else {
         return;
@@ -745,6 +793,7 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
     let source = "Object made() => new Object();\n";
     for (server, reason) in [
         ("exit 3", "ended before it answered"),
+        ("sleep 60 & exit 3", "ended before it answered"),
         (
             "read -r line; echo '{\"id\":\"1\"}'; echo oops >&2; exit 0",
             "oops",
@@ -771,7 +820,9 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
         )
         .unwrap();
         std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = std::time::Instant::now();
         let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+        assert!(started.elapsed().as_secs() < 30, "{server}");
         let said = String::from_utf8_lossy(&output.stderr);
         assert!(
             said.contains("could not fix its files") && said.contains(reason),

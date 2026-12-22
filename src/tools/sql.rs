@@ -179,7 +179,10 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
                 before: text.into_bytes(),
                 after: after.into_bytes(),
             }]),
-            Err(error) => fixed.fail(error),
+            Err(error) => {
+                let path = crate::engine::relative(root, file);
+                fixed.fail(error.context(format!("cannot fix {path}")));
+            }
         }
     }
     Ok(fixed)

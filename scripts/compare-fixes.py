@@ -180,7 +180,9 @@ def compare(rasp, language, name):
         shutil.copytree(ours, theirs, symlinks=True)
         before = texts(ours, suffix)
         said = run([rasp, "lint", "--fix", "."], ours, **{variable: os.environ[tool]})
-        official(theirs)
+        tool_said = official(theirs)
+        if tool_said.returncode not in (0, 1):
+            raise SystemExit(f"{language} {name}: the tool failed: {tool_said.stderr[-500:]}")
         got, wanted = texts(ours, suffix), texts(theirs, suffix)
         fixed = sum(wanted[path] != text for path, text in before.items())
         other = [path for path in before if got[path] != wanted[path]]
@@ -208,7 +210,7 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for result in pool.map(lambda job: compare(rasp, *job), jobs):
             language, name, files, fixed, other, again, warnings = result
-            different += len(other)
+            different += len(other) + again + (not fixed)
             print(
                 f"{language:5}{name:12}{files:6} files {fixed:5} fixed by the tool"
                 f" {len(other):4} different {again:4} changed by a second run",
