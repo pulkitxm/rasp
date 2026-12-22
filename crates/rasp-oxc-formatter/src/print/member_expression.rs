@@ -26,14 +26,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ComputedMemberExpression<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, StaticMemberExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_non_computed_member(self.object(), self.optional(), self.property(), f);
+        write_non_computed_member(self.object(), self.optional(), self.property(), false, f);
     }
 }
 
 /// `a.#b` is laid out the same as `a.b`.
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, PrivateFieldExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_non_computed_member(self.object(), self.optional(), self.field(), f);
+        write_non_computed_member(self.object(), self.optional(), self.field(), true, f);
     }
 }
 
@@ -42,6 +42,7 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
     object: AstNode<'b, 'a, Expression<'a>>,
     optional: bool,
     property: AstNode<'b, 'a, P>,
+    property_is_private: bool,
     f: &mut JsFormatter<'_, 'a>,
 ) where
     AstNode<'b, 'a, P>: Format<'a, JsFormatContext<'a>>,
@@ -57,7 +58,15 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
     // The member expression itself
     let member = property.parent();
 
-    match layout(&object, property_start, member, is_member_chain, object_is_cast_target, f) {
+    match layout(
+        &object,
+        property_start,
+        property_is_private,
+        member,
+        is_member_chain,
+        object_is_cast_target,
+        f,
+    ) {
         StaticMemberLayout::NoBreak => {
             let format_no_break = format_with(|f| write!(f, [operator_token(optional), property]));
 
@@ -107,6 +116,7 @@ fn operator_token(optional: bool) -> &'static str {
 fn layout<'a>(
     object: &Expression<'a>,
     property_start: u32,
+    property_is_private: bool,
     member: &AstNodes<'_, 'a>,
     is_member_chain: bool,
     object_is_cast_target: bool,
@@ -139,17 +149,11 @@ fn layout<'a>(
         _ => parent.is_member_expression(),
     };
 
-    // A single-level member is not split when its object is a single word (an identifier, `this` or `super`):
-    // the break would leave the word alone on its line for a single property.
-    // A longer path (`a.b.c`) can break into a list of properties instead.
-    // NOTE: `import.meta` and `new.target` cannot break inside either, so the same reasoning applies to them.
-    // They are not included yet, and break like Prettier (`import.meta` + break + `.resolve(...)`).
+    // `a.b` stays together unless it is the object of another member; `this.b`, `super.b` and `a.#b` can break.
     if !is_nested
         && !object_is_cast_target
-        && matches!(
-            object,
-            Expression::Identifier(_) | Expression::ThisExpression(_) | Expression::Super(_)
-        )
+        && !property_is_private
+        && matches!(object, Expression::Identifier(_))
     {
         return StaticMemberLayout::NoBreak;
     }
