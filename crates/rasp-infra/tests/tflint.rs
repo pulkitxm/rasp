@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use rasp_infra::tflint::{Report, lint, modules};
+use rasp_infra::tflint::{Plugin, Report, has_rule, lint, modules};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Level {
@@ -585,19 +585,27 @@ fn check_rules(root: &Path, config: &str, expected: &dyn Fn(&str) -> bool) -> Ou
 #[test]
 fn names_the_plugins_that_do_not_run() -> Outcome {
     let root = directory("plugins", &[("main.tf", "variable \"a\" {}\n")])?;
-    let report = run(
-        &root,
-        "plugin \"aws\" {\n  enabled = true\n  version = \"0.1.0\"\n  source  = \"github.com/a/b\"\n}\nplugin \"google\" {\n  enabled = false\n}\nrule \"aws_instance_invalid_type\" {\n  enabled = true\n}\n",
-    )?;
-    assert_eq!(report.notices.len(), 2, "{:?}", report.notices);
-    assert!(report.notices.iter().any(|notice| notice.contains("`aws`")));
-    assert!(
-        report
-            .notices
-            .iter()
-            .any(|notice| notice.contains("`aws_instance_invalid_type`"))
-    );
+    let aws = "plugin \"aws\" {\n  enabled = true\n  version = \"0.1.0\"\n  source  = \"github.com/a/b\"\n}\n";
+    let google = "plugin \"google\" {\n  enabled = false\n}\n";
+    let rule = "rule \"aws_instance_invalid_type\" {\n  enabled = true\n}\n";
+    let report = run(&root, &format!("{aws}{google}{rule}"))?;
+    let plugin = Plugin {
+        name: "aws".to_owned(),
+        config: ".tflint.hcl".to_owned(),
+    };
+    assert_eq!(report.plugins, [plugin]);
+    assert_eq!(report.notices, [""; 0]);
     assert_eq!(report.findings.len(), 3);
+    let report = run(&root, &format!("{google}{rule}"))?;
+    assert_eq!(report.plugins, []);
+    let expected = [
+        ".tflint.hcl:4:1 error",
+        "main.tf:1:1 terraform_required_version",
+        "main.tf:1:1 terraform_typed_variables",
+        "main.tf:1:1 terraform_unused_declarations",
+    ];
+    assert_eq!(found(&report), expected);
+    assert!(has_rule("terraform_typed_variables") && !has_rule("aws_instance_invalid_type"));
     Ok(())
 }
 

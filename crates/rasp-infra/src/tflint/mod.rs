@@ -11,6 +11,7 @@ mod source;
 mod types;
 mod value;
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use config::Config;
@@ -40,10 +41,33 @@ pub struct Finding {
     pub message: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unchecked {
+    pub dir: String,
+    pub cause: Finding,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plugin {
+    pub name: String,
+    pub config: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
     pub findings: Vec<Finding>,
     pub notices: Vec<String>,
+    pub unchecked: Vec<Unchecked>,
+    pub plugins: Vec<Plugin>,
+}
+
+#[must_use]
+pub fn has_rule(name: &str) -> bool {
+    rules::RULES.iter().any(|rule| rule.name == name)
+}
+
+fn slashed(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
 }
 
 fn nowhere(message: String) -> Finding {
@@ -85,7 +109,10 @@ pub fn lint(
     config: Option<(&Path, &str)>,
 ) -> Result<Report, Error> {
     let shared = config
-        .map(|(path, text)| Config::read(path, text))
+        .map(|(path, text)| {
+            let shown = slashed(path.strip_prefix(root).unwrap_or(path));
+            Config::read(path, text).map(|config| (shown, config))
+        })
         .transpose()?;
     let mut report = Report::default();
     for dir in modules {
@@ -95,61 +122,103 @@ pub fn lint(
             None => match local_config(root, &dir) {
                 Ok(config) => Some(config),
                 Err(finding) => {
+                    report.unchecked.push(Unchecked {
+                        dir: slashed(&dir),
+                        cause: finding.clone(),
+                    });
                     report.findings.push(finding);
                     continue;
                 }
             },
         };
-        let config = own.as_ref().or(shared.as_ref());
-        if let Some(config) = config {
-            note(config, &mut report.notices);
-            report.findings.extend(inspect(root, &dir, config));
+        if let Some((shown, config)) = own.as_ref().or(shared.as_ref()) {
+            note(shown, config, &mut report);
+            inspect(root, &dir, (shown, config), &mut report);
         }
     }
     Ok(report)
 }
 
-fn local_config(root: &Path, dir: &Path) -> Result<Config, Finding> {
+fn local_config(root: &Path, dir: &Path) -> Result<(String, Config), Finding> {
     for name in [".tflint.hcl", ".tflint.json"] {
         let path = dir.join(name);
-        let Ok(text) = std::fs::read_to_string(root.join(&path)) else {
-            continue;
+        let shown = slashed(&path);
+        let text = match std::fs::read(root.join(&path)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(Finding {
+                    path: shown,
+                    ..nowhere(format!("the file cannot be read: {error}"))
+                });
+            }
+            Ok(bytes) => source::decode(&shown, bytes)?,
         };
-        return Config::read(&path, &text).map_err(|error| Finding {
-            path: path.display().to_string().replace('\\', "/"),
-            line: error.line,
-            column: error.column,
-            end_line: error.line,
-            end_column: error.column,
-            ..nowhere(error.message)
-        });
+        return match Config::read(&path, &text) {
+            Ok(config) => Ok((shown, config)),
+            Err(error) => Err(Finding {
+                path: shown,
+                line: error.line,
+                column: error.column,
+                end_line: error.line,
+                end_column: error.column,
+                ..nowhere(error.message)
+            }),
+        };
     }
-    Ok(Config::default())
+    Ok((String::new(), Config::default()))
 }
 
-fn note(config: &Config, notices: &mut Vec<String>) {
-    let plugins = config
-        .plugins
-        .iter()
-        .map(|name| format!("the rules of the tflint plugin `{name}` are not run"));
-    let rules = config
-        .unknown_rules()
-        .into_iter()
-        .map(|name| format!("the tflint rule `{name}` is not run"));
-    for notice in plugins.chain(rules) {
-        if !notices.contains(&notice) {
-            notices.push(notice);
+fn note(shown: &str, config: &Config, report: &mut Report) {
+    for name in &config.plugins {
+        let plugin = Plugin {
+            name: name.clone(),
+            config: shown.to_owned(),
+        };
+        if !report.plugins.contains(&plugin) {
+            report.plugins.push(plugin);
+        }
+    }
+    if !config.plugins.is_empty() {
+        return;
+    }
+    for (name, line, column) in &config.unknown {
+        let finding = Finding {
+            path: shown.to_owned(),
+            line: *line,
+            column: *column,
+            end_line: *line,
+            end_column: *column,
+            ..nowhere(format!(
+                "the rule `{name}` does not exist, and no plugin that could have it is enabled"
+            ))
+        };
+        if !report.findings.contains(&finding) {
+            report.findings.push(finding);
         }
     }
 }
 
-fn inspect(root: &Path, dir: &Path, config: &Config) -> Vec<Finding> {
-    let mut findings = check(root, dir, config).unwrap_or_else(|errors| errors);
+fn inspect(root: &Path, dir: &Path, (shown, config): (&str, &Config), report: &mut Report) {
+    let checked = check(root, dir, config).map_err(|mut errors| {
+        for error in &mut errors {
+            if error.path.is_empty() {
+                shown.clone_into(&mut error.path);
+            }
+        }
+        report
+            .unchecked
+            .extend(errors.first().map(|cause| Unchecked {
+                dir: slashed(dir),
+                cause: cause.clone(),
+            }));
+        errors
+    });
+    let mut findings = checked.unwrap_or_else(|errors| errors);
     findings.sort_by(|a, b| {
         (&a.path, a.line, a.column, a.rule).cmp(&(&b.path, b.line, b.column, b.rule))
     });
     findings.dedup();
-    findings
+    report.findings.append(&mut findings);
 }
 
 fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<Finding>> {
@@ -177,7 +246,7 @@ fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<F
     };
     fail(calls.check(&module, &scope))?;
     fail(module.check_versions(&scope))?;
-    let directory = dir.display().to_string().replace('\\', "/");
+    let directory = slashed(dir);
     let mut findings = rules::run(&module, config, &scope, &directory);
     findings.retain(|finding| {
         !config.is_ignorable(finding.rule)

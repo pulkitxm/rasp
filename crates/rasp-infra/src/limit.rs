@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn an_inner_limit_ends_before_the_outer_one() {
         let outer = within(Some(Duration::from_mins(1)), || {
-            let inner = within(Some(Duration::ZERO), || look());
+            let inner = within(Some(Duration::ZERO), look);
             (inner.is_err(), look())
         });
         assert_eq!(outer, Ok((true, false)));

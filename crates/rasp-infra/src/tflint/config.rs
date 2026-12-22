@@ -4,7 +4,6 @@ use std::path::Path;
 use regex::Regex;
 
 use super::eval::constant;
-use super::rules::RULES;
 use super::source::Source;
 use super::value::{Type, Value, convert};
 use crate::Error;
@@ -44,6 +43,7 @@ pub(super) struct Config {
     pub(super) varfiles: Vec<String>,
     pub(super) variables: Vec<String>,
     pub(super) plugins: Vec<String>,
+    pub(super) unknown: Vec<(String, usize, usize)>,
 }
 
 impl Default for Config {
@@ -57,6 +57,7 @@ impl Default for Config {
             varfiles: Vec::new(),
             variables: Vec::new(),
             plugins: Vec::new(),
+            unknown: Vec::new(),
         }
     }
 }
@@ -207,8 +208,14 @@ impl Reader<'_> {
         let name = self.label(block)?;
         let enabled = self.enabled(block)?;
         let ignorable = self.flag(block, "ignorable")?.unwrap_or(true);
-        if name.starts_with("terraform_") && !RULES.iter().any(|rule| rule.name == name) {
-            return Err(self.error(block.name.span, format!("the rule `{name}` does not exist")));
+        if !super::has_rule(name) {
+            if name.starts_with("terraform_") {
+                return Err(
+                    self.error(block.name.span, format!("the rule `{name}` does not exist"))
+                );
+            }
+            let (line, column) = self.source.position(block.name.span.start);
+            config.unknown.push((name.to_owned(), line, column));
         }
         let mut blocks = BTreeMap::new();
         for item in &block.body.items {
@@ -457,17 +464,6 @@ impl Config {
             None => Some(&rule.options),
             Some(name) => rule.blocks.get(name),
         }
-    }
-
-    pub(super) fn unknown_rules(&self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .rules
-            .iter()
-            .filter(|(name, rule)| rule.enabled && !name.starts_with("terraform_"))
-            .map(|(name, _)| name.clone())
-            .collect();
-        names.sort();
-        names
     }
 }
 
