@@ -1,4 +1,5 @@
 use std::ffi::OsStr;
+use std::fs::File;
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -53,68 +54,97 @@ pub(super) struct Place {
 }
 
 fn project(top: &Path) -> String {
-    let text = format!("{:?}", (top, view()));
-    format!("{:016x}", XxHash3_64::oneshot(text.as_bytes()))
-}
-
-#[cfg(target_os = "linux")]
-fn view() -> impl std::fmt::Debug {
-    (
-        std::fs::read_link("/proc/self/ns/mnt").ok(),
-        nix::unistd::getegid(),
-        nix::unistd::getgroups().ok(),
+    format!(
+        "{:016x}-",
+        XxHash3_64::oneshot(top.as_os_str().as_encoded_bytes())
     )
 }
 
+#[cfg(target_os = "linux")]
+fn view() -> Option<impl std::fmt::Debug> {
+    const RIGHTS: [&str; 5] = ["Uid:", "Gid:", "Groups:", "CapEff:", "Seccomp:"];
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let mut lines = status.lines();
+    if lines.any(|line| line.strip_prefix("NoNewPrivs:").map(str::trim) == Some("1")) {
+        return None;
+    }
+    let rights: Vec<String> = status
+        .lines()
+        .filter(|line| RIGHTS.iter().any(|name| line.starts_with(name)))
+        .map(str::to_owned)
+        .collect();
+    let spaces = ["mnt", "user"].map(|name| std::fs::read_link(format!("/proc/self/ns/{name}")));
+    let [Ok(mounts), Ok(users)] = spaces else {
+        return None;
+    };
+    Some((rights, mounts, users))
+}
+
 #[cfg(not(target_os = "linux"))]
-fn view() -> impl std::fmt::Debug {
-    nix::unistd::getegid()
+fn view() -> Option<impl std::fmt::Debug> {
+    Some((nix::unistd::getuid(), nix::unistd::getegid()))
 }
 
 impl Place {
     pub(super) fn of(top: &Path) -> Option<Self> {
+        let text = format!("{:?}", (view()?, build()));
         let dir = private_dir()?;
-        let name = format!("{}-{}", project(top), build());
+        let name = format!(
+            "{}{:016x}",
+            project(top),
+            XxHash3_64::oneshot(text.as_bytes())
+        );
         Some(Self {
             socket: dir.join(format!("{name}.sock")),
             lock: dir.join(format!("{name}.lock")),
         })
     }
 
-    pub(super) fn sweep(&self) {
-        let others = self
-            .lock
-            .parent()
-            .and_then(|dir| std::fs::read_dir(dir).ok())
-            .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| path.extension() == Some(OsStr::new("lock")) && *path != self.lock);
-        for lock in others {
-            if std::fs::File::open(&lock).is_ok_and(|file| file.try_lock().is_ok()) {
+    pub(super) fn holds(&self, lock: &File) -> bool {
+        let path = std::fs::symlink_metadata(&self.lock);
+        lock.metadata().is_ok_and(|held| {
+            path.is_ok_and(|path| (path.dev(), path.ino()) == (held.dev(), held.ino()))
+        })
+    }
+
+    pub(super) fn sweep(&self, top: &Path) -> usize {
+        let project = project(top);
+        let mut alive = 0;
+        for lock in entries("lock").filter(|path| *path != self.lock) {
+            let Ok(file) = File::open(&lock) else {
+                continue;
+            };
+            if file.try_lock().is_ok() {
                 drop(std::fs::remove_file(lock.with_extension("sock")));
-                drop(std::fs::remove_file(lock));
+                drop(std::fs::remove_file(&lock));
+            } else if belongs(&lock, &project) {
+                alive += 1;
             }
         }
+        alive
     }
 
     pub(super) fn every(top: &Path) -> Vec<PathBuf> {
         let project = project(top);
-        private_dir()
-            .and_then(|dir| std::fs::read_dir(dir).ok())
-            .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.extension() == Some(OsStr::new("sock"))
-                    && path
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with(&project))
-            })
+        entries("sock")
+            .filter(|path| belongs(path, &project))
             .collect()
     }
+}
+
+fn entries(extension: &'static str) -> impl Iterator<Item = PathBuf> {
+    private_dir()
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(move |path| path.extension() == Some(OsStr::new(extension)))
+}
+
+fn belongs(path: &Path, project: &str) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with(project))
 }
 
 fn private_dir() -> Option<PathBuf> {

@@ -26,6 +26,9 @@ const MOST_REST: u32 = 5;
 const TICK: Duration = Duration::from_secs(15);
 const IDLE: Duration = Duration::from_mins(30);
 const FORGET: Duration = Duration::from_mins(15);
+const MOST_DAEMONS: usize = 4;
+const RETRY: Duration = Duration::from_mins(1);
+const SLOW: &str = "comparing the files takes longer than a command waits";
 const OTHER_CONFIG: &str = "the settings are not the ones of the project folder";
 const OUTSIDE: &str = "a folder it checks is ignored";
 const FAILED: &str = "the run in the background failed or printed a warning";
@@ -59,7 +62,7 @@ impl Base {
 enum Kept {
     Wanted,
     Answer(Base),
-    Failed(u64),
+    Failed(u64, Instant),
     OtherConfig,
     Outside,
 }
@@ -77,6 +80,7 @@ struct State {
     version: u64,
     swept: Option<Instant>,
     pace: Duration,
+    slow: bool,
     overdue: bool,
     known: Vec<Known>,
     asked: Instant,
@@ -118,7 +122,12 @@ impl State {
         let now = Instant::now();
         if let Some(known) = self.known.iter_mut().find(|known| known.job == job) {
             known.used = now;
-            if matches!(known.kept, Kept::OtherConfig) {
+            let again = match known.kept {
+                Kept::OtherConfig => true,
+                Kept::Failed(_, when) => when.elapsed() >= RETRY,
+                Kept::Wanted | Kept::Answer(_) | Kept::Outside => false,
+            };
+            if again {
                 known.kept = Kept::Wanted;
             }
             return;
@@ -199,11 +208,7 @@ impl Server {
                 only,
                 patience,
             } => {
-                let line = if self.state().pace < patience {
-                    self.check(&job, top, only, arrived)?
-                } else {
-                    None
-                };
+                let line = self.check(&job, top, only, arrived, patience)?;
                 let missed = line.is_none();
                 match line {
                     Some(line) => std::io::Write::write_all(&mut &*stream, &line)?,
@@ -225,10 +230,12 @@ impl Server {
         top: (u64, u64),
         only: Option<Vec<PathBuf>>,
         arrived: Instant,
+        patience: Duration,
     ) -> Result<Option<Vec<u8>>> {
         let mut state = self.state();
         state.asked = arrived;
-        let found = if top == self.identity {
+        state.slow = state.pace >= patience;
+        let found = if top == self.identity && !state.slow {
             Self::found(&mut state, job, only, arrived)?
         } else {
             None
@@ -315,10 +322,13 @@ impl Server {
             missed: state.missed,
             watching: state.watching,
             refused: state.refused.clone().or_else(|| {
+                if state.slow {
+                    return Some(SLOW.to_owned());
+                }
                 state.known.iter().find_map(|known| match known.kept {
                     Kept::OtherConfig => Some(OTHER_CONFIG.to_owned()),
                     Kept::Outside => Some(OUTSIDE.to_owned()),
-                    Kept::Failed(_) => Some(FAILED.to_owned()),
+                    Kept::Failed(..) => Some(FAILED.to_owned()),
                     Kept::Wanted | Kept::Answer(_) => None,
                 })
             }),
@@ -453,7 +463,7 @@ impl Server {
             .filter(|known| match &known.kept {
                 Kept::Wanted => true,
                 Kept::OtherConfig | Kept::Outside => false,
-                Kept::Failed(version) => world.touched_since(*version).next().is_some(),
+                Kept::Failed(version, _) => world.touched_since(*version).next().is_some(),
                 Kept::Answer(base) => {
                     world
                         .touched_since(base.version)
@@ -495,7 +505,7 @@ impl Server {
             (Ok(shadow), Some(world)) => {
                 base(shadow, world, version).map_or(Kept::Outside, Kept::Answer)
             }
-            _ => Kept::Failed(version),
+            _ => Kept::Failed(version, Instant::now()),
         };
         if let Some(known) = known.iter_mut().find(|known| known.job == *job) {
             known.kept = kept;
@@ -591,7 +601,7 @@ fn watches() -> usize {
     std::fs::read_to_string("/proc/sys/fs/inotify/max_user_watches")
         .ok()
         .and_then(|most| most.trim().parse::<usize>().ok())
-        .map_or(usize::MAX, |most| most >> 2)
+        .map_or(usize::MAX, |most| most >> 4)
 }
 
 fn read(pipe: Option<impl Read>) -> Vec<u8> {
@@ -610,14 +620,17 @@ pub(super) fn serve() -> Result<ExitCode> {
     let (Some(place), Some(identity)) = (Place::of(&top), world::identity(&top)) else {
         bail!("no private folder for the daemon socket");
     };
-    if remote(&top) {
+    if !dependable(&top) {
         bail!("the project is on a file system without dependable times");
     }
     let lock = File::create(&place.lock)?;
-    if lock.try_lock().is_err() {
+    if lock.try_lock().is_err() || !place.holds(&lock) {
         return Ok(ExitCode::SUCCESS);
     }
-    place.sweep();
+    if place.sweep(&top) >= MOST_DAEMONS {
+        drop(std::fs::remove_file(&place.lock));
+        bail!("other daemons run for this project");
+    }
     drop(std::fs::remove_file(&place.socket));
     let listener = UnixListener::bind(&place.socket)?;
     let Some(socket) = world::identity(&place.socket) else {
@@ -638,6 +651,7 @@ pub(super) fn serve() -> Result<ExitCode> {
             refused_until: None,
             swept: None,
             pace: Duration::ZERO,
+            slow: false,
             overdue: false,
             known: Vec::new(),
             asked: now,
@@ -688,26 +702,24 @@ fn close_inherited() {
 }
 
 #[cfg(target_os = "linux")]
-fn remote(top: &Path) -> bool {
-    const NFS: &str = "6969";
-    const SMB: &str = "517b";
-    const SMB2: &str = "fe534d42";
-    const CIFS: &str = "ff534d42";
-    const FUSE: &str = "65735546";
-    const PLAN9: &str = "1021997";
-    const TMPFS: &str = "1021994";
-    nix::sys::statfs::statfs(top).map_or(true, |stats| {
+fn dependable(top: &Path) -> bool {
+    const BCACHEFS: &str = "ca451a4e";
+    const BTRFS: &str = "9123683e";
+    const EXT: &str = "ef53";
+    const F2FS: &str = "f2f52010";
+    const OVERLAY: &str = "794c7630";
+    const XFS: &str = "58465342";
+    const ZFS: &str = "2fc12fc1";
+    nix::sys::statfs::statfs(top).is_ok_and(|stats| {
         let kind = format!("{:x}", stats.filesystem_type().0);
-        [NFS, SMB, SMB2, CIFS, FUSE, PLAN9, TMPFS].contains(&kind.as_str())
+        [BCACHEFS, BTRFS, EXT, F2FS, OVERLAY, XFS, ZFS].contains(&kind.as_str())
     })
 }
 
 #[cfg(not(target_os = "linux"))]
-fn remote(top: &Path) -> bool {
-    nix::sys::statfs::statfs(top).map_or(true, |stats| {
-        ["nfs", "smbfs", "afpfs", "webdav", "osxfuse", "macfuse"]
-            .contains(&stats.filesystem_type_name())
-    })
+fn dependable(top: &Path) -> bool {
+    nix::sys::statfs::statfs(top)
+        .is_ok_and(|stats| ["apfs", "hfs", "ufs", "zfs"].contains(&stats.filesystem_type_name()))
 }
 
 #[cfg(test)]

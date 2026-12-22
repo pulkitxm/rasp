@@ -61,6 +61,7 @@ impl Scene {
                 refused_until: None,
                 swept: None,
                 pace: Duration::ZERO,
+                slow: false,
                 overdue: false,
                 known: vec![Known {
                     job: self.job(),
@@ -141,4 +142,41 @@ fn a_file_that_was_only_there_for_a_moment_does_not_end_the_answers() {
     let begun = version(&server);
     assert!(server.keep(&scene.job(), Ok(scene.shadow(&["a.ts", "b.ts"])), begun));
     assert!(answered(&server));
+}
+
+#[test]
+fn a_run_that_cannot_wait_for_the_comparison_counts_and_says_so() {
+    let scene = Scene::new();
+    let server = scene.server();
+    let begun = version(&server);
+    assert!(server.keep(&scene.job(), Ok(scene.shadow(&["a.ts", "b.ts"])), begun));
+    let ask = |patience| {
+        let arrived = Instant::now();
+        let found = server
+            .check(&scene.job(), server.identity, None, arrived, patience)
+            .unwrap();
+        assert_eq!(server.state().asked, arrived);
+        found.is_some()
+    };
+    server.state().pace = Duration::from_millis(300);
+    assert!(!ask(Duration::from_millis(250)));
+    let status = server.status();
+    assert_eq!((status.served, status.missed), (0, 1));
+    assert_eq!(status.refused.as_deref(), Some(super::SLOW));
+    assert!(ask(Duration::from_secs(20)));
+    assert_eq!(server.status().refused, None);
+}
+
+#[test]
+fn a_failed_run_in_the_background_is_tried_again_later() {
+    let scene = Scene::new();
+    let server = scene.server();
+    let failed = |when| {
+        let mut state = server.state();
+        state.known.first_mut().unwrap().kept = Kept::Failed(1, when);
+        state.want(scene.job());
+        matches!(state.known.first().unwrap().kept, Kept::Wanted)
+    };
+    assert!(!failed(Instant::now()));
+    assert!(failed(Instant::now().checked_sub(super::RETRY).unwrap()));
 }

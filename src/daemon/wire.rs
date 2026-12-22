@@ -41,6 +41,7 @@ fn key(request: &Request<'_>) -> String {
         &request.rule_filter,
         request.config,
         crate::cache::dir_inside(request.root),
+        crate::cache::base_dir(request.root),
     );
     let text = format!("{parts:?}");
     format!("{:032x}", crate::cache::content(text.as_bytes()))

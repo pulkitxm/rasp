@@ -92,6 +92,7 @@ impl Project {
             .current_dir(&self.cwd)
             .env("HOME", self.home.path())
             .env("XDG_CACHE_HOME", self.home.path())
+            .env("TMPDIR", self.home.path())
             .env("RASP_DAEMON_AFTER_MS", "0")
             .env("RASP_DAEMON_WAIT_MS", "20000")
             .env_remove("RASP_NO_DAEMON")
@@ -483,8 +484,54 @@ fn a_shared_or_foreign_socket_folder_is_not_used() {
     let dir = project.home.path().join("rasp/daemon");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
-    drop(project.warm(&["check"]));
+    project.warm_up(&["check"]);
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    let own = std::fs::read_dir(project.home.path())
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("rasp-"))
+        .count();
+    assert_eq!(own, 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_sandboxed_run_neither_asks_nor_starts_a_daemon() {
+    let project = Project::warmed(&["check"]);
+    let served = project.status()["served"].clone();
+    let sandboxed = |project: &Project| {
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| {
+                nix::sys::prctl::set_no_new_privs().unwrap();
+                project.warm(&["check"])
+            });
+            run.join().unwrap()
+        })
+    };
+    drop(sandboxed(&project));
+    assert_eq!(project.status()["served"], served);
+    drop(project.warm(&["daemon", "stop"]));
+    drop(sandboxed(&project));
+    let left = std::fs::read_dir(project.home.path().join("rasp/daemon")).unwrap();
+    assert_eq!(left.count(), 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_daemon_keeps_little_of_the_first_environment() {
+    let project = Project::new();
+    drop(
+        project
+            .command(&["check"])
+            .env("SECRET_OF_THE_SHELL", "x")
+            .output(),
+    );
+    project.warm_up(&["check"]);
+    let pid = project.status()["pid"].to_string();
+    let env = std::fs::read(format!("/proc/{pid}/environ")).unwrap();
+    let env = String::from_utf8_lossy(&env);
+    assert!(env.contains("XDG_CACHE_HOME="), "{env}");
+    assert!(!env.contains("SECRET_OF_THE_SHELL"), "{env}");
 }
 
 #[test]
@@ -512,8 +559,8 @@ fn stop_ends_it_and_the_next_run_starts_another() {
 #[test]
 fn stop_does_not_wait_for_a_run_in_the_background() {
     let project = Project::new();
-    project.write("big.txt", &"some words here\n".repeat(200_000));
-    for name in 0..40 {
+    project.write("big.txt", &"some words here\n".repeat(600_000));
+    for name in 0..12 {
         drop(std::fs::copy(
             project.path("big.txt"),
             project.path(&format!("big{name}.txt")),

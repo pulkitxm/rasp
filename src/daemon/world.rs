@@ -501,7 +501,10 @@ impl World {
             dirs.push(dir);
         }
         for ancestor in top.ancestors().skip(1) {
-            let named = IGNORE_FILES.iter().map(|name| ancestor.join(name));
+            let named = IGNORE_FILES
+                .iter()
+                .chain(&[".git/config"])
+                .map(|name| ancestor.join(name));
             rules.extend(
                 named
                     .chain(exclude_files(ancestor)?)
@@ -655,7 +658,11 @@ fn absolute(top: &Path, base: &Path, path: &Path) -> PathBuf {
 fn exclude_files(dir: &Path) -> Result<Vec<PathBuf>, Refusal> {
     let git = dir.join(".git");
     if !git.is_file() {
-        return Ok(vec![git.join("info/exclude")]);
+        let mut found = vec![git.join("info/exclude")];
+        if !git.is_dir() {
+            found.push(git);
+        }
+        return Ok(found);
     }
     let text = std::fs::read_to_string(&git).unwrap_or_default();
     let mut found = vec![git];

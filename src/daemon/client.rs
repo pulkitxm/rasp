@@ -88,6 +88,17 @@ fn ask(request: &Request<'_>, top: &Path, stream: &UnixStream) -> Result<Reply<O
     wire::receive(stream, patience)
 }
 
+const INHERITED: [&str; 8] = [
+    "HOME",
+    "PATH",
+    "RASP_CACHE_DIR",
+    "RASP_CACHE_MAX_SIZE",
+    "RASP_DAEMON_IDLE_SECS",
+    "RAYON_NUM_THREADS",
+    "TMPDIR",
+    "XDG_CACHE_HOME",
+];
+
 fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome>> {
     let check = |files: &[PathBuf]| -> Result<Outcome> {
         let plan = Plan::new(request.config, &request.rule_filter)?;
@@ -130,12 +141,11 @@ fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome
 
 fn start(top: &Path, request: &Request<'_>) -> Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
-    _ = command.env_remove(crate::child::SPAWNED);
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"GIT_") {
-            _ = command.env_remove(name);
-        }
-    }
+    _ = command.env_clear().envs(
+        INHERITED
+            .iter()
+            .filter_map(|name| Some((name, std::env::var_os(name)?))),
+    );
     let mut child = command
         .args(["daemon", "serve"])
         .current_dir(top)

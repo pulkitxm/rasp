@@ -99,7 +99,7 @@ fn a_file_stays_touched_until_its_last_change_is_old() {
 
 #[test]
 fn every_change_of_structure_is_seen() {
-    let steps: [(&str, Step); 11] = [
+    let steps: [(&str, Step); 12] = [
         ("new file", |s| s.write("src/c.ts", "")),
         ("deleted file", |s| {
             fs::remove_file(s.top.join("a.ts")).unwrap();
@@ -112,6 +112,7 @@ fn every_change_of_structure_is_seen() {
         }),
         ("new ignore file", |s| s.write("src/.gitignore", "")),
         ("exclude", |s| s.write(".git/info/exclude", "a.ts")),
+        ("worktree above", |s| s.write("../.git", "gitdir: /x")),
         ("parent ignore", |s| s.write("../.raspignore", "a.ts")),
         ("file to folder", |s| {
             fs::remove_file(s.top.join("a.ts")).unwrap();
