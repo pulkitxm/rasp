@@ -356,3 +356,8 @@ fn comments_beside_types_labels_and_properties() {
 fn line_break_beside_a_comment_in_an_interpolation() {
     matches_prettier("template-line-break-comment.ts");
 }
+
+#[test]
+fn a_waiting_comment_is_not_printed_inside_a_multi_line_comment() {
+    matches_prettier("comment-inside-comment.ts");
+}

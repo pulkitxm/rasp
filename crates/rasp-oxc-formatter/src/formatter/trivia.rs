@@ -554,6 +554,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
             None
         };
 
+        // A comment still waiting for the end of the line would be printed inside this one
+        if formatted_jsdoc.is_some()
+            || (comment.is_multiline_block()
+                && is_alignable_comment(f.source_text().text_for(&comment.span)))
+        {
+            write!(f, line_suffix_boundary());
+        }
+
         if let Some(formatted) = formatted_jsdoc {
             write!(f, [formatted]);
         } else {
