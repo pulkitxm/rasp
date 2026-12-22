@@ -90,6 +90,9 @@ fn chains(length: usize) -> Vec<String> {
     vec![
         field(&format!("a{}", repeated(" + a"))),
         field(&format!("a{}", repeated(" && a == b"))),
+        field(&format!("a{}", repeated(" < a"))),
+        field(&format!("a{}", repeated(".a < b"))),
+        field(&format!("f(a{})", repeated(" < a, a"))),
         field(&format!("a{}", repeated(".b()"))),
         field(&format!("a{}", repeated(".b"))),
         field(&format!("a{}", repeated("[0]"))),

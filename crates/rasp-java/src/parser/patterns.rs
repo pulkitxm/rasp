@@ -95,7 +95,7 @@ impl Parser<'_, '_> {
                 }
                 Tag::LeftParen => depth += 1,
                 Tag::RightParen if depth > 0 => depth -= 1,
-                Tag::Comma if depth > 0 => {}
+                Tag::Comma if depth > 0 || angles > 0 => {}
                 Tag::LeftBracket if self.tag_at(at + 1) == Tag::RightBracket => at += 1,
                 Tag::Identifier | Tag::Underscore | Tag::Dot | Tag::Question => {}
                 Tag::Key(Keyword::Super | Keyword::Extends) => {}
@@ -116,12 +116,6 @@ impl Parser<'_, '_> {
     }
 
     fn has_generic_array(&self, range: std::ops::Range<usize>) -> bool {
-        range.clone().any(|at| {
-            self.tag_at(at).closing_angles() > 0 && self.tag_at(at + 1) == Tag::LeftBracket
-        }) && self.angles_close_before_brackets(range)
-    }
-
-    fn angles_close_before_brackets(&self, range: std::ops::Range<usize>) -> bool {
         let mut depth = 0_usize;
         for at in range {
             let tag = self.tag_at(at);
@@ -130,7 +124,10 @@ impl Parser<'_, '_> {
             }
             let closing = tag.closing_angles();
             depth = depth.saturating_sub(closing);
-            if closing > 0 && depth == 0 && self.tag_at(at + 1) == Tag::LeftBracket {
+            if closing > 0
+                && depth == 0
+                && matches!(self.tag_at(at + 1), Tag::LeftBracket | Tag::At)
+            {
                 return true;
             }
         }
