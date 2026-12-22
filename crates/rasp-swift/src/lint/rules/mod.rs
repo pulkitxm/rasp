@@ -11,6 +11,7 @@ mod redundant_discardable_let;
 mod redundant_void_return;
 mod syntactic_sugar;
 mod trailing_whitespace;
+mod unneeded_break_in_switch;
 mod unneeded_synthesized_initializer;
 mod unused_closure_parameter;
 mod void_return;
@@ -79,6 +80,7 @@ pub static RULES: &[Rule] = &[
     redundant_void_return::RULE,
     syntactic_sugar::RULE,
     trailing_whitespace::RULE,
+    unneeded_break_in_switch::RULE,
     unneeded_synthesized_initializer::RULE,
     unused_closure_parameter::RULE,
     void_return::RULE,
