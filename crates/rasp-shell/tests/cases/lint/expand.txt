@@ -3463,3 +3463,630 @@ echo "$x"-e - "\n"
 2028 22:13-22:17 info
 2028 23:13-23:17 info
 2028 24:15-24:19 info
+=== quotes in values|case.sh|2089,2090
+#!/bin/bash
+x="a 'b'"; foo $x
+x="a \"b\""; foo $x
+x='a "b"'; foo $x
+x='a b'; foo $x
+x="'a'"; foo $x
+x="it's"; foo $x
+x="it's a"; foo $x
+x='"'; foo $x
+x='a\ b'; foo $x
+x='a\b'; foo $x
+x="a\\ b"; foo $x
+x="a \$b"; foo $x
+x='a $b'; foo $x
+x='`a`'; foo $x
+x="a 'b'"; foo "$x"
+x="a 'b'"; eval $x
+x="a 'b'"; eval foo $x
+x="a 'b'"; eval "foo $x"
+x="a 'b'"; echo $x
+x="a 'b'"; printf $x
+x="a 'b'"; $x
+x="a 'b'"; $x foo
+x="a 'b'"; y=$x; foo $y
+x="a 'b'"; y="$x"; foo $y
+x="a 'b'"; y=" $x"; foo $y
+x="a 'b'"; export x
+x="a 'b'"; export x; foo $x
+export x="a 'b'"; foo $x
+export x="a 'b'"
+local x="a 'b'"; foo $x
+x+=" 'b'"; foo $x
+x="a 'b'"; [ $x ]
+x="a 'b'"; [[ $x ]]
+x="a 'b'"; for i in $x; do :; done
+x="a 'b'"; case $x in a) ;; esac
+x="a 'b'"; foo > $x
+x="a 'b'"; foo $x $x
+x="a 'b'"; foo a$x
+x="a 'b'"; foo ${x}
+x="a 'b'"; foo ${x%a}
+x="a 'b'"; foo ${x:-b}
+x="a 'b'"; foo ${#x}
+x="a 'b'"; x=c; foo $x
+x=c; x="a 'b'"; foo $x
+x="a 'b'"; if foo; then x=c; fi; foo $x
+if foo; then x="a 'b'"; fi; foo $x
+foo $x; x="a 'b'"
+f() { foo $x; }; x="a 'b'"; f
+f() { x="a 'b'"; }; f; foo $x
+f() { x="a 'b'"; }; foo $x
+(x="a 'b'"); foo $x
+x="a 'b'"; (foo $x)
+x="a 'b'" foo $x
+x=("a 'b'"); foo ${x[@]}
+x=("a 'b'"); foo $x
+x=$(foo 'a b'); foo $x
+x="$(foo 'a "b"')"; foo $x
+x="a 'b' $(foo)"; foo $x
+x="a '$y'"; foo $x
+x="--a='$y'"; foo $x
+x="--a=\"$y\""; foo $x
+x='a='\''b'\'''; foo $x
+x=a\'b; foo $x
+x=a\"b; foo $x
+x=a\ b; foo $x
+x=a\\\ b; foo $x
+x="a 'b'"; sudo $x
+x="a 'b'"; sh -c $x
+x="a 'b'"; sh -c "$x"
+x="a 'b'"; ssh h $x
+x="a 'b'"; set -- $x
+x="a 'b'"; unset x; foo $x
+x="a 'b'"; x="$x c"; foo $x
+x="a 'b'"; x+=c; foo $x
+x="a 'b'"; read x; foo $x
+x="a 'b'"; foo x
+x="a 'b'"; foo `echo $x`
+x="a 'b'"; foo "$(echo $x)"
+x="a 'b'"; foo "$(bar $x)"
+x="a 'b'"; echo a > $x
+x="a 'b'"; find . $x
+x="a 'b'"; xargs $x
+x="a 'b'"; foo | bar $x
+x="a 'b'"; y=($x)
+x="a 'b'"; y=(a $x)
+x="a 'b'"; y=("$x")
+x="a 'b'"; command $x
+x="a 'b'"; exec $x
+x="a 'b'"; : $x
+x="a 'b'"; test $x
+x="a 'b'"; readonly x
+x="a 'b'"; typeset x
+x="a 'b'"; declare -x x
+x="a 'b'"; export x y
+for x in "a 'b'"; do foo $x; done
+for x in a b "'c'"; do foo $x; done
+read x <<< "a 'b'"; foo $x
+printf -v x "a 'b'"; foo $x
+x="its' a"; foo $x
+x="a/'b"; foo $x
+x="a='b"; foo $x
+x="a,'b"; foo $x
+x="a('b"; foo $x
+x="a:'b"; foo $x
+x="a''b"; foo $x
+x="a',"; foo $x
+x="a'"; foo $x
+x="'"; foo $x
+x="a
+'b"; foo $x
+x="a'
+b"; foo $x
+x="a	'b"; foo $x
+x="a'	b"; foo $x
+x='a\'; foo $x
+x='a\	b'; foo $x
+x='\\ '; foo $x
+x='a
+b'; foo $x
+x="a\\"; foo $x
+x="b"'"'; foo $x
+x=a"\""; foo $x
+x=$y"'"; foo $x
+x="$y"\'; foo $x
+x="$y'"; foo $x
+x="$y's"; foo $x
+x=$'a "b"'; foo $x
+x=$"a 'b'"; foo $x
+x="a 'b' 'c'$y'd'"; foo $x
+x="a 'b'"; x=("c"); foo $x
+x="a 'b'"; x=$(foo); foo $x
+x="a 'b'"; x[1]=c; foo $x
+x="a 'b'"; for x in a; do foo $x; done
+x="a 'b'"; for x in a $y; do foo $x; done
+x="a 'b'"; for x; do foo $x; done
+x="a 'b'"; (( x=1 )); foo $x
+x="a 'b'"; let x=1; foo $x
+x="a 'b'"; local x; foo $x
+x="a 'b'"; declare x=; foo $x
+x="a 'b'"; printf -v x a; foo $x
+x="a 'b'"; read -r x; foo $x
+x="a 'b'"; getopts a x; foo $x
+x="a 'b'"; mapfile x; foo $x
+x="a 'b'"; ${x:=c}; foo $x
+: ${x:="a 'b'"}; foo $x
+: "${x:="a 'b'"}"; foo $x
+x="a 'b'"; y=$x; x=c; foo $y
+x="a 'b'"; y=${x}; foo $y
+x="a 'b'"; y=${x%c}; foo $y
+x="a 'b'"; y=${x:-c}; foo $y
+x="a 'b'"; y=$(echo $x); foo $y
+x="a 'b'"; y="$(echo "$x")"; foo $y
+x="a 'b'"; y=($x); foo $y
+x="a 'b'"; y+=$x; foo $y
+x="a 'b'"; y="$z $x"; foo $y
+x="a 'b'"; y="${z:-$x}"; foo $y
+x="a 'b'"; y="${#x}"; foo $y
+x="a 'b'"; y="${x+a}"; foo $y
+x="a 'b'"; foo ${x+a}
+x="a 'b'"; foo ${y+$x}
+x="a 'b'"; foo ${y:-$x}
+x="a 'b'"; foo ${!x}
+x="a 'b'"; foo ${x/a/b}
+x="a 'b'"; foo ${x[0]}
+x="a 'b'"; foo ${x[@]}
+x="a 'b'"; foo ${y[$x]}
+x="a 'b'"; x="a 'b'" foo; foo $x
+x=c; x="a 'b'" foo; foo $x
+x="a 'b'"; x=c foo $x
+x="a 'b'"; echo "$x" $x
+x="a 'b'"; echo | while read x; do foo $x; done
+x="a 'b'" y=$x; foo $y
+x="a 'b'"; [ -n $x ]
+x="a 'b'"; [ $x = b ]
+x="a 'b'"; foo $x > y
+x="a 'b'"; foo <<< $x
+x="a 'b'"; foo {$x,b}
+x="a 'b'"; export "x"
+x="a 'b'"; export $x
+x="a 'b'"; export -n x
+x="a 'b'"; export -p x
+x="a 'b'"; declare x
+x="a 'b'"; declare -gx x
+x="a 'b'"; declare -rx x
+x="a 'b'"; declare +x x
+x="a 'b'"; typeset -x x
+x="a 'b'"; local -x x
+x="a 'b'"; export x=c; foo $x
+x="a 'b'"; export y=$x; foo $y
+x="a 'b'"; readonly -x x
+x="a 'b'"; sudo -u x foo $x
+x="a 'b'"; for i in $x; do foo $i; done
+x="a 'b'"; for i in "$x"; do foo $i; done
+x="a 'b'"; for i in a "$x c"; do foo $i; done
+for i in "'a'" "'b'"; do foo $i; done
+for i in "'a'" "b"; do foo $i; done
+for i in "'a'" $y; do foo $i; done
+select i in "'a'"; do foo $i; done
+x="a 'b'"; echo $((x))
+x="a 'b'"; echo $(($x))
+x="a 'b'"; alias foo=$x
+x="a 'b'"; trap $x 0
+x="a 'b'"; trap "$x" 0
+x="'a'"; x="$x"; foo $x
+x="'a'"; y=$x; z=$y; foo $z
+x="'a'"; coproc foo $x
+x="'a'"; time foo $x
+x="'a'"; ! foo $x
+x="'a'"; foo $x &
+x="'a'"; foo "$x"$x
+x="'a'"; foo ""$x""
+x="'a'"; foo -a=$x
+x="'a'"; foo $x"b"
+x="'a'"; foo ~$x
+y="'a'"; x="$y 'b'"; foo $x
+y="'a'"; x="$y"'b"'; foo $x
+z="'c'"; y="'a'"; x="$y$z"; foo $x
+printf -v x '%s' "'a'"; foo $x
+printf -v x "'a'" b; foo $x
+printf -v x %s a "'b'"; foo $x
+x="'a'"; printf -v x; foo $x
+x="'a'"; printf -v "x" b; foo $x
+x="'a'"; unset x; x+=b; foo $x
+f() { local x="'a'"; }; x=b; f; foo $x
+x="'a'"; f() { x=b; }; foo $x
+x="'a'"; if a; then x=b; else foo $x; fi
+if a; then x="'a'"; else x=b; fi; foo $x
+if a; then x=b; else x="'a'"; fi; foo $x
+x="'a'"; x=("'b'"); foo $x
+x+=("'b'"); foo $x
+declare x="'a'"; foo $x
+readonly x="'a'"; foo $x
+typeset -i x="'a'"; foo $x
+x="'a'"; foo $x; foo $x; y=$x; foo $y
+x="a 'b'"; foo ${x}'c'
+export X="'a'"; export X
+X="'a'" ; export Y X
+X="'a'" ; export X=$X
+X="'a'" ; readonly X; export X
+a="'x'"; b="$a" foo $a; foo $b
+a="'x'" foo; foo $a
+IFS="'"; foo $IFS
+set "'a'"; foo $1
+x="'a'"; foo "$(y=$x; foo $y)" $y
+x="${y:-"'a'"}"; foo $x
+x="${y:-'a'}"; foo $x
+x=${y:-\"a\"}; foo $x
+x="a$(echo "'b'")"; foo $x
+x=a*"'b'"; foo $x
+x={"'a'",b}; foo $x
+x="'a'"{b,c}; foo $x
+case a in b) x="'a'";; esac; foo $x
+x="'a'"; { foo $x; }
+x="'a'"; case $y in b) foo $x;; esac
+x="'a'"; [[ $(foo $x) ]]
+x="'a'"; exec 3< $x
+x="'a'"; cat 3<&$x
+x="'a'"; ${x}
+x="'a'"; a$x
+x="'a'"; eval foo; command eval $x
+x="'a'"; \eval $x
+x="'a'"; builtin eval $x
+x="'a'"; exec eval $x
+x="'a'"; eval > $x
+x="'a'"; eval $(foo $x)
+x="'a'"; foo $x; eval $x
+eval "$x"; x="'a'"; foo $x
+x="a
+ b"; y=a"b"\\
+\\"c"; foo $y
+---
+2089 2:4-2:9 warning
+2090 2:16-2:18 warning
+2089 3:4-3:11 warning
+2090 3:18-3:20 warning
+2089 4:3-4:10 warning
+2090 4:16-4:18 warning
+2089 6:4-6:7 warning
+2090 6:14-6:16 warning
+2089 9:3-9:6 warning
+2090 9:12-9:14 warning
+2089 10:3-10:9 warning
+2090 10:15-10:17 warning
+2089 12:4-12:9 warning
+2090 12:16-12:18 warning
+2089 20:4-20:9 warning
+2090 20:17-20:19 warning
+2089 21:4-21:9 warning
+2090 21:19-21:21 warning
+2089 22:4-22:9 warning
+2090 22:12-22:14 warning
+2089 23:4-23:9 warning
+2090 23:12-23:14 warning
+2089 24:4-24:9 warning
+2090 24:22-24:24 warning
+2089 25:4-25:9 warning
+2090 25:24-25:26 warning
+2089 26:4-26:9 warning
+2090 26:25-26:27 warning
+2089 27:4-27:9 warning
+2090 27:19-27:20 warning
+2089 28:4-28:9 warning
+2090 28:19-28:20 warning
+2090 28:26-28:28 warning
+2089 29:11-29:16 warning
+2090 29:23-29:25 warning
+2089 31:10-31:15 warning
+2090 31:22-31:24 warning
+2089 32:5-32:9 warning
+2090 32:16-32:18 warning
+2089 33:4-33:9 warning
+2090 33:14-33:16 warning
+2089 37:4-37:9 warning
+2090 37:18-37:20 warning
+2089 38:4-38:9 warning
+2090 38:16-38:18 warning
+2090 38:19-38:21 warning
+2089 39:4-39:9 warning
+2090 39:17-39:19 warning
+2089 40:4-40:9 warning
+2090 40:16-40:20 warning
+2089 41:4-41:9 warning
+2090 41:16-41:22 warning
+2089 42:4-42:9 warning
+2090 42:16-42:23 warning
+2089 45:9-45:14 warning
+2090 45:21-45:23 warning
+2089 47:17-47:22 warning
+2090 47:33-47:35 warning
+2090 48:5-48:7 warning
+2089 48:12-48:17 warning
+2090 49:11-49:13 warning
+2089 50:10-50:15 warning
+2090 50:28-50:30 warning
+2089 51:10-51:15 warning
+2090 51:25-51:27 warning
+2089 52:5-52:10 warning
+2090 52:18-52:20 warning
+2089 53:4-53:9 warning
+2090 53:17-53:19 warning
+2090 54:15-54:17 warning
+2090 55:18-55:25 warning
+2090 56:18-56:20 warning
+2089 59:4-59:10 warning
+2090 59:23-59:25 warning
+2089 60:4-60:7 warning
+2090 60:17-60:19 warning
+2089 61:4-61:9 warning
+2090 61:19-61:21 warning
+2089 62:4-62:10 warning
+2090 62:21-62:23 warning
+2089 63:7-63:9 warning
+2090 63:22-63:24 warning
+2089 65:3-65:7 warning
+2090 65:13-65:15 warning
+2089 67:3-67:9 warning
+2090 67:15-67:17 warning
+2089 68:4-68:9 warning
+2090 68:17-68:19 warning
+2089 69:4-69:9 warning
+2090 69:18-69:20 warning
+2089 71:4-71:9 warning
+2090 71:18-71:20 warning
+2089 72:4-72:9 warning
+2090 72:19-72:21 warning
+2089 73:4-73:9 warning
+2090 73:25-73:27 warning
+2089 74:4-74:9 warning
+2090 74:26-74:28 warning
+2089 76:4-76:9 warning
+2090 76:24-76:26 warning
+2089 78:4-78:9 warning
+2090 78:22-78:24 warning
+2089 79:4-79:9 warning
+2090 79:24-79:26 warning
+2089 80:4-80:9 warning
+2090 80:23-80:25 warning
+2089 81:4-81:9 warning
+2090 81:21-81:23 warning
+2089 82:4-82:9 warning
+2090 82:19-82:21 warning
+2089 83:4-83:9 warning
+2090 83:18-83:20 warning
+2089 84:4-84:9 warning
+2090 84:22-84:24 warning
+2089 88:4-88:9 warning
+2090 88:20-88:22 warning
+2089 89:4-89:9 warning
+2090 89:17-89:19 warning
+2089 90:4-90:9 warning
+2090 90:14-90:16 warning
+2089 91:4-91:9 warning
+2090 91:17-91:19 warning
+2089 94:4-94:9 warning
+2090 94:23-94:24 warning
+2089 95:4-95:9 warning
+2090 95:19-95:20 warning
+2090 95:21-95:22 warning
+2089 96:11-96:16 warning
+2090 96:26-96:28 warning
+2089 97:15-97:18 warning
+2090 97:28-97:30 warning
+2090 98:25-98:27 warning
+2089 99:14-99:19 warning
+2090 99:26-99:28 warning
+2089 100:4-100:10 warning
+2090 100:17-100:19 warning
+2089 101:4-101:8 warning
+2090 101:15-101:17 warning
+2089 102:4-102:8 warning
+2090 102:15-102:17 warning
+2089 108:4-108:6 warning
+2090 108:13-108:15 warning
+2089 109:4-109:5 warning
+2090 109:12-109:14 warning
+2089 110:4-111:3 warning
+2090 111:10-111:12 warning
+2089 112:4-113:2 warning
+2090 113:9-113:11 warning
+2089 118:3-118:8 warning
+2090 118:14-118:16 warning
+2089 122:6-122:9 warning
+2090 122:15-122:17 warning
+2089 123:5-123:7 warning
+2090 123:14-123:16 warning
+2090 124:14-124:16 warning
+2090 125:15-125:17 warning
+2090 126:14-126:16 warning
+2090 127:15-127:17 warning
+2089 128:3-128:11 warning
+2090 128:17-128:19 warning
+2089 130:4-130:13 warning
+2090 130:25-130:27 warning
+2089 131:4-131:9 warning
+2090 131:25-131:27 warning
+2090 135:34-135:36 warning
+2089 136:4-136:9 warning
+2090 136:26-136:28 warning
+2089 137:4-137:9 warning
+2090 137:27-137:29 warning
+2089 138:4-138:9 warning
+2090 138:25-138:27 warning
+2089 139:4-139:9 warning
+2090 139:25-139:27 warning
+2089 142:4-142:9 warning
+2090 142:27-142:29 warning
+2089 143:4-143:9 warning
+2090 143:29-143:31 warning
+2089 144:4-144:9 warning
+2090 144:27-144:29 warning
+2089 145:4-145:9 warning
+2090 145:12-145:19 warning
+2089 146:9-146:14 warning
+2090 146:22-146:24 warning
+2089 147:10-147:15 warning
+2090 147:24-147:26 warning
+2089 148:4-148:9 warning
+2090 148:27-148:29 warning
+2089 149:4-149:9 warning
+2090 149:24-149:26 warning
+2089 152:4-152:9 warning
+2090 152:21-152:23 warning
+2089 155:4-155:9 warning
+2090 155:23-155:25 warning
+2089 156:4-156:9 warning
+2090 156:27-156:29 warning
+2089 160:4-160:9 warning
+2090 160:16-160:22 warning
+2089 163:4-163:9 warning
+2090 163:16-163:21 warning
+2089 164:4-164:9 warning
+2090 164:16-164:24 warning
+2089 165:4-165:9 warning
+2090 165:16-165:23 warning
+2089 166:4-166:9 warning
+2090 166:16-166:23 warning
+2089 168:4-168:9 warning
+2090 168:31-168:33 warning
+2089 170:4-170:9 warning
+2090 170:20-170:22 warning
+2089 171:4-171:9 warning
+2090 171:22-171:24 warning
+2089 172:4-172:9 warning
+2090 172:40-172:42 warning
+2089 173:4-173:9 warning
+2090 173:21-173:23 warning
+2089 174:4-174:9 warning
+2090 174:17-174:19 warning
+2089 175:4-175:9 warning
+2090 175:14-175:16 warning
+2089 176:4-176:9 warning
+2090 176:16-176:18 warning
+2089 177:4-177:9 warning
+2090 177:20-177:22 warning
+2089 178:4-178:9 warning
+2090 178:17-178:19 warning
+2089 180:4-180:9 warning
+2090 180:19-180:21 warning
+2089 181:4-181:9 warning
+2090 181:22-181:23 warning
+2089 182:4-182:9 warning
+2090 182:22-182:23 warning
+2089 184:4-184:9 warning
+2090 184:24-184:25 warning
+2089 185:4-185:9 warning
+2090 185:24-185:25 warning
+2089 187:4-187:9 warning
+2090 187:23-187:24 warning
+2089 188:4-188:9 warning
+2090 188:21-188:22 warning
+2089 190:4-190:9 warning
+2090 190:29-190:31 warning
+2089 192:4-192:9 warning
+2090 192:26-192:28 warning
+2089 193:4-193:9 warning
+2090 193:32-193:34 warning
+2089 194:4-194:9 warning
+2090 194:34-194:36 warning
+2089 195:4-195:9 warning
+2090 195:38-195:40 warning
+2089 196:11-196:14 warning
+2090 196:30-196:32 warning
+2089 197:11-197:14 warning
+2090 197:28-197:30 warning
+2089 198:11-198:14 warning
+2090 198:27-198:29 warning
+2089 199:14-199:17 warning
+2090 199:27-199:29 warning
+2089 202:4-202:9 warning
+2090 202:22-202:24 warning
+2089 203:4-203:9 warning
+2090 203:17-203:19 warning
+2089 205:4-205:7 warning
+2090 205:22-205:24 warning
+2089 206:4-206:7 warning
+2090 206:26-206:28 warning
+2089 207:4-207:7 warning
+2090 207:21-207:23 warning
+2089 208:4-208:7 warning
+2090 208:19-208:21 warning
+2089 209:4-209:7 warning
+2090 209:16-209:18 warning
+2089 210:4-210:7 warning
+2090 210:14-210:16 warning
+2089 211:4-211:7 warning
+2090 211:18-211:20 warning
+2089 212:4-212:7 warning
+2090 212:16-212:18 warning
+2089 213:4-213:7 warning
+2090 213:17-213:19 warning
+2089 214:4-214:7 warning
+2090 214:14-214:16 warning
+2089 215:4-215:7 warning
+2090 215:15-215:17 warning
+2089 216:4-216:7 warning
+2090 216:26-216:28 warning
+2089 217:4-217:7 warning
+2090 217:26-217:28 warning
+2089 218:13-218:16 warning
+2090 218:33-218:35 warning
+2089 219:19-219:22 warning
+2090 219:29-219:31 warning
+2089 220:14-220:17 warning
+2090 220:26-220:28 warning
+2089 221:19-221:22 warning
+2090 221:29-221:31 warning
+2089 229:25-229:28 warning
+2090 229:39-229:41 warning
+2089 230:4-230:7 warning
+2090 230:25-230:27 warning
+2090 231:17-231:19 warning
+2089 232:12-232:15 warning
+2090 232:22-232:24 warning
+2089 233:13-233:16 warning
+2090 233:23-233:25 warning
+2089 234:15-234:18 warning
+2090 234:25-234:27 warning
+2089 235:4-235:7 warning
+2090 235:14-235:16 warning
+2090 235:22-235:24 warning
+2090 235:36-235:38 warning
+2089 236:4-236:9 warning
+2090 236:16-236:20 warning
+2089 237:11-237:14 warning
+2090 237:24-237:25 warning
+2089 238:4-238:7 warning
+2090 238:20-238:21 warning
+2089 240:4-240:7 warning
+2090 240:30-240:31 warning
+2089 241:4-241:7 warning
+2090 241:21-241:23 warning
+2090 242:18-242:20 warning
+2089 243:6-243:7 warning
+2090 243:14-243:18 warning
+2089 245:4-245:7 warning
+2090 245:27-245:29 warning
+2090 245:32-245:34 warning
+2089 250:6-250:9 warning
+2090 250:16-250:18 warning
+2089 252:4-252:7 warning
+2090 252:19-252:21 warning
+2089 253:17-253:20 warning
+2090 253:34-253:36 warning
+2089 254:4-254:7 warning
+2090 254:16-254:18 warning
+2089 255:4-255:7 warning
+2090 255:28-255:30 warning
+2089 256:4-256:7 warning
+2090 256:19-256:21 warning
+2089 257:4-257:7 warning
+2090 257:18-257:20 warning
+2089 258:4-258:7 warning
+2090 258:17-258:19 warning
+2089 259:4-259:7 warning
+2090 259:10-259:14 warning
+2089 260:4-260:7 warning
+2090 260:11-260:13 warning
+2089 265:4-265:7 warning
+2090 265:17-265:19 warning
+2089 266:4-266:7 warning
+2090 266:21-266:23 warning
+2089 267:4-267:7 warning
+2090 267:14-267:16 warning
+2089 268:15-268:18 warning
+2090 268:25-268:27 warning
