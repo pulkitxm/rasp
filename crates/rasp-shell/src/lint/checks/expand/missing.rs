@@ -36,6 +36,12 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 command_span(tree, id),
                 "This `mv` has no destination.",
             ),
+            "cp" if alone(tree, id, args) => lint.span(
+                2225,
+                Severity::Error,
+                command_span(tree, id),
+                "This `cp` has no destination.",
+            ),
             "ln" if alone(tree, id, args) => lint.span(
                 2226,
                 Severity::Warning,
