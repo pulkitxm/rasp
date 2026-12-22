@@ -116,7 +116,7 @@ pub fn lint(
         .transpose()?;
     let mut report = Report::default();
     for dir in modules {
-        let dir = module::normal(dir);
+        let dir = normal(dir);
         let own = match &shared {
             Some(_) => None,
             None => match local_config(root, &dir) {
