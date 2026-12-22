@@ -112,7 +112,7 @@ COMMANDS = {
     "fmt --check, 70 files": ("tree", ["fmt", "--check"]),
     "lint, 1 TypeScript file": ("ts", ["lint"]),
     "lint, 1 Python file": ("py", ["lint"]),
-    "lint, 70 files": ("tree", ["lint"]),
+    "lint, 30 files": ("tree", ["lint", "app", "db", "web"]),
     "spell, 70 files": ("tree", ["spell"]),
 }
 
@@ -177,6 +177,7 @@ def instructions(binary, fixtures, home, fixture, args):
         "NO_COLOR": "1",
         "RASP_NO_CACHE": "1",
         "RAYON_NUM_THREADS": "1",
+        "HTTPS_PROXY": "http://127.0.0.1:9",
     }
     command = [
         "valgrind",
