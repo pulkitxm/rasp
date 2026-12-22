@@ -68,8 +68,11 @@ impl Dump<'_, '_> {
             return (node.start, node.end);
         };
         let from = data.ty.map_or(node.start, |ty| {
-            let end = self.file.ast[ty].end;
-            if end > node.end { node.start } else { end }
+            let mut ty = ty;
+            while let Data::ArrayType { element, .. } = self.file.data(ty) {
+                ty = *element;
+            }
+            self.file.ast[ty].end
         });
         let from = from.max(self.file.ast[data.modifiers].end);
         let tokens = self.file.tokens(from.max(node.start), node.end);
@@ -232,6 +235,9 @@ impl Dump<'_, '_> {
             Data::ParameterizedType { ty, .. } | Data::AnnotatedType { ty, .. } => *ty == node,
             Data::NewClass { ty, .. } => *ty == node && self.is_constant(parent),
             Data::ArrayType { .. } => matches!(self.file.data(node), Data::ArrayType { .. }),
+            Data::NewArray { ty, .. } => {
+                *ty == Some(node) && matches!(self.file.data(node), Data::ArrayType { .. })
+            }
             _ => false,
         }
     }
