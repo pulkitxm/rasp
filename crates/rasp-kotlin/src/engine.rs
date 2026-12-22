@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use crate::config::{CodeStyle, Config, EndOfLine};
-use crate::ext::{Crash, Flow};
+use crate::ext::Flow;
 use crate::kind::{ERROR_ELEMENT, FILE};
 use crate::meaning::same;
 use crate::parser::parse;
@@ -177,7 +177,7 @@ impl Run<'_> {
                 Phase::Before => active.rule.before_visit(self.tree, node, self.emitter),
                 Phase::After => active.rule.after_visit(self.tree, node, self.emitter),
             };
-            if let Err(Crash) = result {
+            if result.is_err() || self.tree.has_crashed() {
                 return Err(Broken {
                     rule: active.id,
                     offset: Some(self.tree.start(node)),
@@ -227,7 +227,8 @@ impl Run<'_> {
         if self.visit(root)? {
             for active in &mut self.rules {
                 self.emitter.rule = active.id;
-                if let Err(Crash) = active.rule.after_last_node(self.tree, self.emitter) {
+                let result = active.rule.after_last_node(self.tree, self.emitter);
+                if result.is_err() || self.tree.has_crashed() {
                     return Err(Broken {
                         rule: active.id,
                         offset: None,
@@ -318,6 +319,13 @@ impl<'a> Session<'a> {
                 .filter(|definition| enabled(definition, &config))
                 .collect()
         };
+        if !selected.is_empty()
+            && let Some(value) = config.invalid_indent_size()
+        {
+            return Err(broken(&format!(
+                "The indent_size in .editorconfig must be a whole number above 0, not `{value}`"
+            )));
+        }
         let max_line_length = "standard:max-line-length";
         let explicit = "ktlint_standard_max-line-length";
         config.set_max_line_length_rule_enabled(if config.has(explicit) {

@@ -51,3 +51,30 @@ fn an_invalid_file_is_refused_with_its_position() {
     let error = format("fun main( {\n", "A.kt", &config(&[])).unwrap_err();
     assert_eq!((error.line, error.column), (1, 10));
 }
+
+#[test]
+fn an_invalid_indent_size_is_refused() {
+    for value in ["0", "-1", "abc"] {
+        let error = format("val a=1\n", "A.kt", &config(&[("indent_size", value)])).unwrap_err();
+        assert!(error.message.contains(value), "{}", error.message);
+    }
+    for value in ["tab", "unset", "2"] {
+        assert_eq!(
+            format("val a=1\n", "A.kt", &config(&[("indent_size", value)])).unwrap(),
+            "val a = 1\n"
+        );
+    }
+}
+
+#[test]
+fn a_changed_operator_and_a_changed_string_are_refused() {
+    let experimental = [("ktlint_experimental", "enabled")];
+    refused(
+        "fun f(x: Int) =\n    when (x) {\n        1 -> a\n            || b\n        2 -> {\n            true\n        }\n        else -> false\n    }\n",
+        &experimental,
+    );
+    refused(
+        "fun f(x: Int) =\n    when (x) {\n        1 -> \"\"\"\n            |line\n            \"\"\".trimIndent()\n        2 -> {\n            \"a\"\n        }\n        else -> \"b\"\n    }\n",
+        &experimental,
+    );
+}

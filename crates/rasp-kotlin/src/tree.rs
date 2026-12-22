@@ -35,6 +35,7 @@ pub struct Tree {
     starts: Vec<u32>,
     starts_version: Option<u64>,
     errors: Vec<(Node, &'static str)>,
+    crashed: bool,
 }
 
 #[must_use]
@@ -61,6 +62,7 @@ impl Tree {
             starts: Vec::new(),
             starts_version: None,
             errors: Vec::new(),
+            crashed: false,
         };
         tree.root = tree.new_composite(FILE);
         tree
@@ -177,6 +179,14 @@ impl Tree {
     #[must_use]
     pub fn kind(&self, node: Node) -> Kind {
         self.data(node).kind
+    }
+
+    pub(crate) const fn crash(&mut self) {
+        self.crashed = true;
+    }
+
+    pub(crate) const fn has_crashed(&self) -> bool {
+        self.crashed
     }
 
     #[must_use]

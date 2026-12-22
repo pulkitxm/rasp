@@ -259,6 +259,11 @@ impl Config {
         IndentConfig::new(self.indent_style(), size)
     }
 
+    pub(crate) fn invalid_indent_size(&self) -> Option<&str> {
+        self.property("indent_size")
+            .filter(|value| *value != "tab" && positive_int(value).is_none())
+    }
+
     const fn default_max_line_length(&self) -> usize {
         match self.code_style {
             CodeStyle::KtlintOfficial => 140,

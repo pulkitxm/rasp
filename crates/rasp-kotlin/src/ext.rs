@@ -515,9 +515,11 @@ impl Tree {
                 .filter(|parent| self.first(*parent) == Some(node))
             {
                 self.upsert_white_space_before(parent, text);
-            } else {
+            } else if self.is_leaf_element(node) {
                 let space = self.new_white_space(text);
                 self.insert_before(node, space);
+            } else {
+                self.crash();
             }
             return;
         }
@@ -549,9 +551,11 @@ impl Tree {
                 .filter(|parent| self.last(*parent) == Some(node))
             {
                 self.upsert_white_space_after(parent, text);
-            } else {
+            } else if self.is_leaf_element(node) {
                 let space = self.new_white_space(text);
                 self.insert_after(node, space);
+            } else {
+                self.crash();
             }
             return;
         }
