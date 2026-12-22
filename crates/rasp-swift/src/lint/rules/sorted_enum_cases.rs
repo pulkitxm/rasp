@@ -3,7 +3,7 @@ use crate::lint::attributes::{attribute_name, attributes};
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::syntax::{EnumCaseDeclSyntax, EnumDeclSyntax, Syntax, SyntaxCollection};
+use crate::syntax::{EnumCaseDeclSyntax, EnumDeclSyntax, Syntax, SyntaxCollection, SyntaxKind};
 
 pub const RULE: Rule = Rule::warning("sorted_enum_cases", check).opt_in();
 
@@ -11,7 +11,7 @@ const REASON: &str = "Enum cases should be sorted";
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     for declaration in file.nodes::<EnumDeclSyntax<'_>>() {
-        if is_in_frozen_enum(*declaration) {
+        if is_skipped(*declaration) {
             continue;
         }
         let cases = declaration
@@ -32,21 +32,33 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             .elements()
             .iter()
             .map(|element| (element.start_position(), element.name().text()));
-        if case.elements().len() > 1 && !is_in_frozen_enum(*case) {
+        if case.elements().len() > 1 && !is_skipped(*case) {
             check_order(elements, report);
         }
     }
 }
 
-fn is_in_frozen_enum(node: Syntax<'_>) -> bool {
+fn is_skipped(node: Syntax<'_>) -> bool {
     std::iter::once(node)
         .chain(node.ancestors())
-        .filter_map(Syntax::as_::<EnumDeclSyntax<'_>>)
-        .any(|declaration| {
-            attributes(declaration.attributes())
-                .filter_map(attribute_name)
-                .any(|name| name == "frozen")
+        .any(|node| match node.kind() {
+            SyntaxKind::ActorDecl
+            | SyntaxKind::ClassDecl
+            | SyntaxKind::ExtensionDecl
+            | SyntaxKind::FunctionDecl
+            | SyntaxKind::InitializerDecl
+            | SyntaxKind::ProtocolDecl
+            | SyntaxKind::StructDecl
+            | SyntaxKind::SubscriptDecl
+            | SyntaxKind::VariableDecl => true,
+            _ => node.as_::<EnumDeclSyntax<'_>>().is_some_and(is_frozen),
         })
+}
+
+fn is_frozen(declaration: EnumDeclSyntax<'_>) -> bool {
+    attributes(declaration.attributes())
+        .filter_map(attribute_name)
+        .any(|name| name == "frozen")
 }
 
 fn check_order<'a>(names: impl Iterator<Item = (usize, &'a str)>, report: &mut Report<'_, '_>) {
@@ -87,6 +99,12 @@ mod tests {
     #[test]
     fn cases_in_a_compiler_condition_are_only_compared_within_a_line() {
         let source = "enum A {\n  case c\n  #if B\n  case ↓b, ↓a\n  case a\n  #endif\n}";
+        assert_marked(RULE, "", source);
+    }
+
+    #[test]
+    fn only_enums_in_enums_are_looked_into() {
+        let source = "enum A { enum B { case ↓b, ↓a } }\nstruct C { enum D { case b, a } }";
         assert_marked(RULE, "", source);
     }
 }
