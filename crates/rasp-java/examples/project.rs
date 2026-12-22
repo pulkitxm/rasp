@@ -29,14 +29,21 @@ fn wanted(gold: &str, names: &BTreeSet<String>) -> BTreeMap<String, Places> {
     wanted
 }
 
-fn keep(group: &Module, only: &[String], names: &mut BTreeSet<String>) -> Module {
+fn load(rules: &str, root: &Module) -> Result<Config, Vec<String>> {
+    let folder = Path::new(rules).parent().unwrap_or(Path::new(""));
+    Config::with_files(root, &|name| {
+        std::fs::read_to_string(folder.join(name)).ok()
+    })
+}
+
+fn keep(rules: &str, group: &Module, only: &[String], names: &mut BTreeSet<String>) -> Module {
     let mut kept = Module {
         children: Vec::new(),
         ..group.clone()
     };
     for module in &group.children {
         if module.name == "TreeWalker" {
-            kept.children.push(keep(module, only, names));
+            kept.children.push(keep(rules, module, only, names));
             continue;
         }
         if !only.is_empty() && !only.contains(&module.name) {
@@ -55,7 +62,7 @@ fn keep(group: &Module, only: &[String], names: &mut BTreeSet<String>) -> Module
         } else {
             alone
         };
-        match Config::new(&alone) {
+        match load(rules, &alone) {
             Ok(_) => {
                 let ids = module.properties.iter().filter(|(name, _)| name == "id");
                 names.extend(ids.map(|(_, id)| id.clone()));
@@ -76,7 +83,7 @@ fn main() {
     };
     let mut names = BTreeSet::new();
     let root = Module::parse(&read(rules)).unwrap_or_default();
-    let Ok(config) = Config::new(&keep(&root, only, &mut names)) else {
+    let Ok(config) = load(rules, &keep(rules, &root, only, &mut names)) else {
         println!("the rules do not load together");
         return;
     };

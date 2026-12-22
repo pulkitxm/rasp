@@ -148,7 +148,7 @@ impl Config {
     fn module(&mut self, module: &Module, shared: &Shared<'_>, missing: &mut Vec<String>) {
         let name = short_name(&module.name);
         if let Some(is_allowed) = filters::is_allowed(name, shared.is_tree) {
-            let mut options = Options::new(&module.properties);
+            let mut options = Options::with_files(&module.properties, shared.files);
             let filter = filters::build(name, &mut options, shared.severity, shared.files);
             self.filters.push(filter);
             let unknown = options.unknown().into_iter();
@@ -162,7 +162,7 @@ impl Config {
             missing.push(name.to_owned());
             return;
         };
-        let mut options = Options::new(&module.properties);
+        let mut options = Options::with_files(&module.properties, shared.files);
         let id = options.given("id").map(str::to_owned);
         let severity = options
             .given("severity")
