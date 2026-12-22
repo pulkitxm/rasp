@@ -99,8 +99,10 @@ impl<'f, 's> Source<'f, 's> {
     }
 
     pub fn annotations(&self, declaration: Ref) -> impl Iterator<Item = String> {
-        let modifiers = self.child(declaration, Kind::Modifiers).into_iter();
-        let all = modifiers.flat_map(|modifiers| self.tree.children(modifiers));
+        let lists = self.tree.children(declaration);
+        let lists =
+            lists.filter(|at| matches!(self.kind(*at), Kind::Modifiers | Kind::Annotations));
+        let all = lists.flat_map(|list| self.tree.children(list));
         let all = all.filter(|at| self.kind(*at) == Kind::Annotation);
         all.filter_map(|at| {
             let name = |at: &Ref| matches!(self.kind(*at), Kind::Ident | Kind::Dot);
@@ -168,6 +170,10 @@ impl<'f> Found<'f> {
             rule: "",
             message: message.into(),
         });
+    }
+
+    pub fn add(&mut self, check: impl FnOnce(&File<'_>, &mut Vec<Finding>)) {
+        check(self.file, &mut self.findings);
     }
 
     pub fn run(&mut self, rule: fn(&File<'_>, &mut Vec<Finding>)) {

@@ -1,4 +1,4 @@
-use super::super::super::super::javadoc::{Doc, Kind, Node};
+use super::super::super::super::javadoc::{Doc, Kind, Node, is_blank, is_space};
 use std::collections::HashSet;
 
 pub fn argument<'s>(doc: &Doc<'s>, block: usize) -> Option<&'s str> {
@@ -17,6 +17,18 @@ pub fn content<'s>(doc: &Doc<'s>, block: usize) -> &'s str {
         _ => "",
     });
     texts.find(|text| !text.is_empty()).unwrap_or_default()
+}
+
+pub fn written<'s>(doc: &Doc<'s>, block: usize) -> &'s str {
+    let children = doc.children(block).filter(|(_, node)| match node.kind {
+        Kind::Newline | Kind::NameNewline | Kind::Asterisk | Kind::Stars => false,
+        Kind::Text => !is_blank(doc.text(node)),
+        _ => true,
+    });
+    let node = &doc.nodes[block];
+    let start = node.start + 1 + u32::try_from(doc.tag(node).len()).unwrap_or(0);
+    let end = children.last().map_or(start, |(_, last)| last.end);
+    doc.between(start, end).trim_start_matches(is_space)
 }
 
 pub fn is_inline(doc: &Doc<'_>, node: &Node, name: &str) -> bool {

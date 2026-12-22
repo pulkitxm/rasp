@@ -1,6 +1,7 @@
 use super::super::super::super::javadoc::{Doc, Docs, is_javadoc};
 use super::super::super::super::tree::{Kind, Ref};
 use super::super::super::source::Source;
+use crate::token::Comment as Raw;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -92,6 +93,12 @@ impl<'s> Comments<'s> {
         let javadocs = comments.filter(|(_, it)| is_javadoc(source.file.text(it.start, it.end)));
         let wrong = javadocs.filter(|(index, _)| !self.docs.is_valid(*index));
         wrong.map(|(_, comment)| comment.start).collect()
+    }
+
+    pub fn documented(&self, source: &Source<'_, '_>) -> Vec<Raw> {
+        let comments = source.file.lexed.comments.iter().enumerate();
+        let valid = comments.filter(|(index, _)| self.docs.is_valid(*index));
+        valid.map(|(_, comment)| *comment).collect()
     }
 
     pub fn of(&self, source: &Source<'_, 's>, declaration: Ref) -> Option<&Comment<'s>> {
