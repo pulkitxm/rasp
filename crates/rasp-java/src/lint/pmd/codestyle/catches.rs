@@ -1,5 +1,6 @@
 use super::super::report::{Kind, report};
 use super::super::tree;
+use super::super::types::{MethodId, Ty};
 use super::super::typing::is_exactly;
 use super::super::{File, Violation};
 use crate::ast::{Data, Id};
@@ -15,7 +16,10 @@ pub fn identical(file: &File<'_>, found: &mut Vec<Violation>) {
         };
         let mut kinds: Vec<Id> = Vec::new();
         for catch in catches {
-            let Some(same) = kinds.iter().find(|kind| is_same(file, *catch, **kind)) else {
+            let Some(same) = kinds
+                .iter()
+                .find(|kind| is_same(file, *catch, **kind) && calls_same(file, *catch, **kind))
+            else {
                 kinds.push(*catch);
                 continue;
             };
@@ -62,6 +66,65 @@ fn is_same(file: &File<'_>, one: Id, two: Id) -> bool {
                 .get(index)
                 .is_some_and(|other| file.token_text(*other) == expected)
         })
+}
+
+fn calls_same(file: &File<'_>, one: Id, two: Id) -> bool {
+    let calls = |catch: Id| {
+        let inside = tree::descendants(file, catch, true).into_iter();
+        let mut calls: Vec<Id> = inside
+            .filter(|id| {
+                matches!(
+                    file.data(*id),
+                    Data::MethodInvocation { .. } | Data::NewClass { .. }
+                )
+            })
+            .collect();
+        calls.sort_unstable();
+        calls
+    };
+    let (calls, others) = (calls(one), calls(two));
+    calls.len() == others.len()
+        && calls
+            .into_iter()
+            .zip(others)
+            .all(|(one, two)| overrides_same(file, one, two))
+}
+
+fn overrides_same(file: &File<'_>, one: Id, two: Id) -> bool {
+    let types = file.types();
+    let (one, two) = (types.call(one).sig, types.call(two).sig);
+    if one.sym == two.sym {
+        return true;
+    }
+    if one.sym == MethodId::UNRESOLVED || two.sym == MethodId::UNRESOLVED {
+        return false;
+    }
+    let name = types.method(one.sym).name;
+    let is_same = |(left, right): (&Ty, &Ty)| {
+        let index = one.vars.iter().position(|param| param.var == *left);
+        left == right
+            || index
+                .and_then(|index| two.vars.get(index))
+                .is_some_and(|param| param.var == *right)
+    };
+    if types.method(two.sym).name != name
+        || one.params.len() != two.params.len()
+        || one.vars.len() != two.vars.len()
+        || !one.params.iter().zip(two.params.iter()).all(is_same)
+    {
+        return false;
+    }
+    types.supertypes(two.owner).iter().any(|above| {
+        types.is_assignable(one.owner, *above)
+            && types.class_of(*above).is_some_and(|class| {
+                let methods = types.declared_methods(class);
+                methods.into_iter().any(|(method, params)| {
+                    method == one.sym
+                        || (params.is_empty() && one.params.is_empty())
+                            && types.method(method).name == name
+                })
+            })
+    })
 }
 
 pub fn extends_object(file: &File<'_>, found: &mut Vec<Violation>) {
