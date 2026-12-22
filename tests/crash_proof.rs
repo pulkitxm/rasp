@@ -701,7 +701,7 @@ fn a_doctor_score_without_ruff_is_partial_and_does_not_pass() {
     assert_eq!(whole["partial"], false, "{whole}");
     let output = project.rasp(&["doctor", "--format", "json"], "ruff=b.py");
     let report = json(&output);
-    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
     assert_eq!(report["partial"], true, "{report}");
     assert_eq!(report["summary"]["gate"]["passed"], false, "{report}");
     let reasons = report["summary"]["gate"]["reasons"].to_string();
