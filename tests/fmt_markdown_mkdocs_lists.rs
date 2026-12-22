@@ -91,12 +91,17 @@ fn pages_of_a_mkdocs_site_nest_lists_by_four_spaces() {
             "docs_dir: ./pages\nmarkdown_extensions:\n  - pymdownx.emoji:\n      emoji_index: !!python/name:material.extensions.emoji.twemoji\n",
             "site/pages/page.md",
         ),
-        ("zensical.toml", "[project]\nsite_name = \"Demo\"\n", "docs/page.md"),
+        (
+            "zensical.toml",
+            "[project]\nsite_name = \"Demo\"\n",
+            "docs/page.md",
+        ),
         (
             "zensical.toml",
             "[project]\ndocs_dir = \"pages\"\n",
             "pages/guide/page.md",
         ),
+        ("zensical.toml", "docs_dir = \"text\"\n", "text/page.md"),
         ("mkdocs.de.yml", "docs_dir: docs/de\n", "docs/de/page.md"),
         ("zensical-fr.yaml", "docs_dir: docs/fr\n", "docs/fr/page.md"),
     ] {
