@@ -437,6 +437,31 @@ A `style` attribute that contains a tag stays as written, and so does a page who
 
 An HTML code block in a Markdown file stays as written when formatting it would change a tag.
 
+## HTML: expressions of a Fluid template stay as written
+
+TYPO3 templates are HTML files with `<f:if>` elements and expressions such as `{f:translate(key: 'title')}`. Prettier 3.10.3 refuses a page with an expression between the attributes of an element, reads an expression in a `style` attribute as CSS and breaks others over several lines. rasp writes every expression back exactly as it was and lays out the page around it. It does so for files named `*.fluid.html` and for HTML files that use the `f:` namespace. In a `<script>`, a pair of braces with only a name or a call of a namespace in it counts as an expression.
+
+With the source:
+
+```html
+<f:section name="Main">
+<input name="{name}"{f:if(condition: value, then: ' checked="checked"')} />
+<iframe src="{url}" style="{f:if(condition: '{mode} == \'slider\'', then: 'height: 0px;')}"></iframe>
+</f:section>
+```
+
+Prettier refuses the page because of the second line. rasp prints:
+
+```html
+<f:section name="Main">
+  <input name="{name}" {f:if(condition: value, then: ' checked="checked"')} />
+  <iframe
+    src="{url}"
+    style="{f:if(condition: '{mode} == \'slider\'', then: 'height: 0px;')}"
+  ></iframe>
+</f:section>
+```
+
 ## HTML: pages with server code stay as written
 
 Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
