@@ -4,6 +4,7 @@ mod force_try;
 mod ids;
 mod implicit_getter;
 mod line_length;
+mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
 mod trailing_whitespace;
 
@@ -64,6 +65,7 @@ pub static RULES: &[Rule] = &[
     force_try::RULE,
     implicit_getter::RULE,
     line_length::RULE,
+    no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
     trailing_whitespace::RULE,
 ];
