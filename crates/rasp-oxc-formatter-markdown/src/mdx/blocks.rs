@@ -329,6 +329,10 @@ fn write_block(path: &Path<'_>, f: &mut Fmt<'_, '_>) {
             }
         }
         Kind::Jsx(value) => write_jsx(value, path, f),
+        Kind::Expression(value) => {
+            let value = arena(value, f);
+            write_raw(value, path, f);
+        }
         Kind::Import(value) | Kind::Export(value) => {
             write_code_or_raw(value, value, Some(MdxCode::Esm), path, f);
         }

@@ -59,6 +59,7 @@ pub enum Kind {
     Text { value: String, mergeable: bool },
     Break,
     EsComment(String),
+    Expression(String),
     Liquid(String),
     WikiLink(String),
     Link { url: String, title: Option<String> },

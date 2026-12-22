@@ -22,7 +22,7 @@ use crate::{
 
 use super::{
     MarkdownFormatter, blockquote, code, column_of, format_with, inline, join_pieces, line_shape,
-    link, list, python_block, table, with_depth, write_indented_lines, write_lines, write_verbatim,
+    link, list, python_block, table, with_depth, write_indented_lines, write_verbatim,
 };
 
 /// What contains the blocks being written; the gap policy depends on it.

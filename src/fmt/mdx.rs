@@ -6,13 +6,11 @@ use anyhow::{Result, anyhow};
 use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
 use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
-use oxc_allocator::Allocator;
 use oxc_formatter_core::spec::{cjk, parse_front_matter, split_bom};
-use oxc_formatter_markdown::mdx::Markup;
-use oxc_parser::Parser;
-use oxc_span::SourceType;
+use oxc_formatter_markdown::mdx::{Markup, Script};
 
 use super::oxc::Language;
+use super::same_js::{self, Code};
 
 const PASSES: usize = 4;
 
@@ -164,31 +162,66 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
     if expected == found {
         return true;
     }
-    let (
-        Item::Fence { lang, meta, code },
-        Item::Fence {
-            lang: found_lang,
-            meta: found_meta,
-            code: found_code,
-        },
-    ) = (expected, found)
-    else {
-        return false;
-    };
-    let language = match lang.as_deref() {
+    match (expected, found) {
+        (
+            Item::Fence { lang, meta, code },
+            Item::Fence {
+                lang: found_lang,
+                meta: found_meta,
+                code: found_code,
+            },
+        ) => {
+            lang == found_lang
+                && meta == found_meta
+                && fence_language(lang.as_deref()).is_some_and(|language| {
+                    format_code(language, code)
+                        .zip(format_code(language, found_code))
+                        .is_some_and(|(expected, found)| expected == found)
+                })
+        }
+        (Item::Code(kind, expected), Item::Code(found_kind, found)) => {
+            kind == found_kind && same_code(*kind, expected, found, format_code)
+        }
+        (
+            Item::Element { name, attributes },
+            Item::Element {
+                name: found_name,
+                attributes: found_attributes,
+            },
+        ) => {
+            name == found_name
+                && attributes.len() == found_attributes.len()
+                && attributes
+                    .iter()
+                    .zip(found_attributes)
+                    .all(|(expected, found)| same_attribute(expected, found, format_code))
+        }
+        _ => false,
+    }
+}
+
+fn fence_language(lang: Option<&str>) -> Option<Language> {
+    match lang {
         Some("toml") => Some(Language::Toml),
         lang => lang.and_then(Language::embedded),
-    };
-    let Some(language) = language else {
-        return false;
-    };
-    lang == found_lang
-        && meta == found_meta
-        && format_code(language, code)
-            .zip(format_code(language, found_code))
-            .is_some_and(|(expected, found)| {
-                code_in_any_order(&expected) == code_in_any_order(&found)
-            })
+    }
+}
+
+fn same_code(code: Code, expected: &str, found: &str, format_code: FormatCode<'_>) -> bool {
+    let script = Language::embedded("jsx");
+    same_js::same(code, expected, found, &|code| format_code(script?, code))
+}
+
+fn same_attribute(expected: &Attribute, found: &Attribute, format_code: FormatCode<'_>) -> bool {
+    match (expected, found) {
+        (Attribute::Spread(expected), Attribute::Spread(found)) => {
+            same_code(Code::Spread, expected, found, format_code)
+        }
+        (Attribute::Code(name, expected), Attribute::Code(found_name, found)) => {
+            name == found_name && same_code(Code::Expression, expected, found, format_code)
+        }
+        _ => expected == found,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -205,10 +238,8 @@ fn incomplete() -> MdxSignal {
     )
 }
 
-fn parses(code: &str) -> MdxSignal {
-    let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, code, SourceType::jsx()).parse();
-    if parsed.diagnostics.is_empty() {
+fn signal(script: Script, code: &str) -> MdxSignal {
+    if script.reads(code) {
         MdxSignal::Ok
     } else {
         incomplete()
@@ -219,11 +250,12 @@ fn parses_expression(code: &str, kind: &MdxExpressionKind, braces: Braces) -> Md
     if braces == Braces::Balanced && code.matches('{').count() > code.matches('}').count() {
         return incomplete();
     }
-    match kind {
-        MdxExpressionKind::AttributeExpression => parses(&format!("({{{code}}})")),
-        MdxExpressionKind::Expression => parses(&format!("[{code}]")),
-        MdxExpressionKind::AttributeValueExpression => parses(&format!("({code})")),
-    }
+    let script = match kind {
+        MdxExpressionKind::AttributeExpression => Script::Spread,
+        MdxExpressionKind::Expression => Script::Expression,
+        MdxExpressionKind::AttributeValueExpression => Script::AttributeValue,
+    };
+    signal(script, code)
 }
 
 fn readable(source: &str) -> String {
@@ -270,7 +302,7 @@ fn outline_with(source: &str, braces: Braces) -> Result<Vec<Item>, String> {
             gfm_task_list_item: true,
             ..Constructs::mdx()
         },
-        mdx_esm_parse: Some(Box::new(parses)),
+        mdx_esm_parse: Some(Box::new(|code| signal(Script::Module, code))),
         mdx_expression_parse: Some(Box::new(move |code, kind| {
             parses_expression(code, kind, braces)
         })),
@@ -304,6 +336,19 @@ enum Item {
     },
     Leaf(String),
     Text(String),
+    Code(Code, String),
+    Element {
+        name: Option<String>,
+        attributes: Vec<Attribute>,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Attribute {
+    Flag(String),
+    Text(String, String),
+    Code(String, String),
+    Spread(String),
 }
 
 #[derive(Default)]
@@ -318,49 +363,32 @@ fn is_wide(c: Option<char>) -> bool {
     c.is_some_and(|c| cjk::is_cjk(c) && !cjk::is_hangul(c))
 }
 
-fn code(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for line in value.split_inclusive('\n') {
-        let mut chars = line.chars().peekable();
-        while let Some(c) = chars.next() {
-            let escapes_quote = c == '\\' && matches!(chars.peek(), Some('"' | '\'' | '`'));
-            if !(escapes_quote || c.is_whitespace() || ";,()'\"`".contains(c)) {
-                out.extend(c.to_lowercase());
-            }
-        }
-        let has_comment = line
-            .match_indices("//")
-            .any(|(at, _)| !line.get(..at).unwrap_or_default().ends_with(':'));
-        if has_comment && line.ends_with('\n') {
-            out.push('\n');
-        }
-    }
-    out
-}
-
-fn code_in_any_order(value: &str) -> String {
-    let mut chars: Vec<char> = code(value).chars().collect();
-    chars.sort_unstable();
-    chars.into_iter().collect()
-}
-
 fn words(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn attribute(attribute: &AttributeContent) -> String {
-    match attribute {
-        AttributeContent::Expression(spread) => format!("{{{}}}", code(&spread.value)),
-        AttributeContent::Property(property) => {
-            let value = property.value.as_ref().map(|value| match value {
-                AttributeValue::Expression(expression) => code_in_any_order(&expression.value),
-                AttributeValue::Literal(literal) => {
-                    code_in_any_order(&literal.replace("&quot;", "\"").replace("&apos;", "'"))
-                }
-            });
-            format!("{}={value:?}", property.name)
+fn attribute(attribute: &AttributeContent) -> Attribute {
+    let property = match attribute {
+        AttributeContent::Expression(spread) => return Attribute::Spread(spread.value.clone()),
+        AttributeContent::Property(property) => property,
+    };
+    let name = property.name.clone();
+    let text = match &property.value {
+        None => return Attribute::Flag(name),
+        Some(AttributeValue::Literal(literal)) => literal.clone(),
+        Some(AttributeValue::Expression(expression)) => {
+            match same_js::string_value(&expression.value) {
+                Some(text) => text,
+                None => return Attribute::Code(name, expression.value.clone()),
+            }
         }
-    }
+    };
+    let text = if same_js::holds_class_names(&name) {
+        same_js::class_names(&text)
+    } else {
+        text
+    };
+    Attribute::Text(name, text)
 }
 
 const fn is_block(node: &Node) -> bool {
@@ -496,8 +524,8 @@ impl Outline {
         }
     }
 
-    fn open(&mut self, node: &Node, name: String, block: bool) {
-        self.items.push(Item::Open(name));
+    fn open(&mut self, node: &Node, opening: Item, block: bool) {
+        self.items.push(opening);
         if block {
             self.edge();
         }
@@ -533,15 +561,18 @@ impl Outline {
                 self.fence(fence.lang.as_deref(), fence.meta.as_deref(), &fence.value);
             }
             Node::MdxjsEsm(module) => {
-                let module = format!("module {}", code_in_any_order(&module.value));
-                self.leaf(module);
+                self.flush();
+                self.items
+                    .push(Item::Code(Code::Module, module.value.clone()));
             }
             Node::MdxFlowExpression(markdown::mdast::MdxFlowExpression { value, .. })
             | Node::MdxTextExpression(markdown::mdast::MdxTextExpression { value, .. }) => {
                 if matches!(value.trim(), "\" \"" | "' '") {
                     self.space = true;
                 } else {
-                    self.leaf(format!("{{{}}}", code(value)));
+                    self.flush();
+                    self.items
+                        .push(Item::Code(Code::Expression, value.clone()));
                 }
             }
             Node::Image(image) => self.leaf(format!(
@@ -576,10 +607,13 @@ impl Outline {
                 attributes,
                 ..
             }) => {
-                let attributes: Vec<String> = attributes.iter().map(attribute).collect();
-                self.open(node, format!("<{name:?} {attributes:?}>"), false);
+                let element = Item::Element {
+                    name: name.clone(),
+                    attributes: attributes.iter().map(attribute).collect(),
+                };
+                self.open(node, element, false);
             }
-            _ => self.open(node, self.container(node), block),
+            _ => self.open(node, Item::Open(self.container(node)), block),
         }
         if block {
             self.edge();

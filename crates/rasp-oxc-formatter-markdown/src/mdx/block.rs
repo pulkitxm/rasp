@@ -6,6 +6,7 @@ use super::{
     entity::decode_escaped,
     html,
     parser::{Eater, Parser},
+    script::{Script, expression_end, markup_across, module_end, tag_end},
 };
 
 const TAB: usize = 4;
@@ -231,7 +232,11 @@ fn html_block(value: &str) -> Option<(html::BlockClose, bool, usize)> {
         return None;
     }
     let end = line_end(value, start + 1);
-    let (close, interrupts) = html::block_open(&value[start..end])?;
+    let (close, interrupts) = html::block_open(&value[start..end]).or_else(|| {
+        let tag = tag_end(value, start)?;
+        (paragraph_end(value) < tag && is_blank(&value[tag..line_end(value, tag)]))
+            .then_some((html::BlockClose::EmptyLine, false))
+    })?;
     Some((close, interrupts, end))
 }
 
@@ -239,6 +244,7 @@ fn html_len(value: &str) -> Option<usize> {
     let (close, _, first_end) = html_block(value)?;
     let start = skip_blank(value, 0);
     let mut index = first_end;
+    let mut scanned = start;
     if close.test(&value[start..first_end]) {
         return Some(index);
     }
@@ -246,6 +252,12 @@ fn html_len(value: &str) -> Option<usize> {
         let next = line_end(value, index + 1);
         let line = &value[index + 1..next];
         if close.test(line) {
+            if close == html::BlockClose::EmptyLine
+                && let Some(end) = markup_across(value, &mut scanned, index)
+            {
+                index = line_end(value, end);
+                continue;
+            }
             if !line.is_empty() {
                 index = next;
             }
@@ -787,10 +799,21 @@ fn paragraph_end(value: &str) -> usize {
 }
 
 fn es_syntax(value: &str) -> Option<(usize, bool)> {
-    let end = value.find("\n\n").unwrap_or(value.len());
-    let keyword =
-        |word: &str| value[..end].starts_with(word) && whitespace_len(&value[..end], 6) > 0;
-    if keyword("export") { Some((end, true)) } else { keyword("import").then_some((end, false)) }
+    let export = value.starts_with("export ");
+    (export || value.starts_with("import "))
+        .then(|| module_end(value))
+        .flatten()
+        .map(|end| (end, export))
+}
+
+fn expression_block(value: &str) -> Option<(usize, usize)> {
+    let start = skip_blank(value, 0);
+    if at(value, start) != b'{' {
+        return None;
+    }
+    let end = expression_end(value, start, Script::Expression)?;
+    let line = line_end(value, end);
+    (paragraph_end(value) < end && is_blank(&value[end..line])).then_some((start, end))
 }
 
 impl Parser<'_> {
@@ -834,6 +857,23 @@ impl Parser<'_> {
         let blank = blank_line(value);
         if blank > 0 {
             self.eat(eater, blank);
+            return;
+        }
+        if !self.in_block
+            && let Some((len, export)) = es_syntax(value)
+        {
+            let position = self.eat(eater, len);
+            let code = value[..len].to_string();
+            out.push(Node::new(
+                if export { Kind::Export(code) } else { Kind::Import(code) },
+                position,
+            ));
+            return;
+        }
+        if let Some((start, end)) = expression_block(value) {
+            self.eat(eater, start);
+            let position = self.eat(eater, end - start);
+            out.push(Node::new(Kind::Expression(value[start..end].to_string()), position));
             return;
         }
         if let Some(code) = indented_code(value) {
@@ -895,17 +935,6 @@ impl Parser<'_> {
         }
         if let Some(shape) = table(value) {
             self.table(eater, shape, out);
-            return;
-        }
-        if !self.in_block
-            && let Some((len, export)) = es_syntax(value)
-        {
-            let position = self.eat(eater, len);
-            let code = value[..len].to_string();
-            out.push(Node::new(
-                if export { Kind::Export(code) } else { Kind::Import(code) },
-                position,
-            ));
             return;
         }
         let content = value[..paragraph_end(value)].trim_end_matches('\n');

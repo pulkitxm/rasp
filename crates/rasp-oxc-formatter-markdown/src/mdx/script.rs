@@ -1,0 +1,186 @@
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{Expression, ObjectPropertyKind, Program, Statement};
+use oxc_parser::Parser;
+use oxc_span::{GetSpan, SourceType};
+use oxc_syntax::identifier::{is_identifier_part, is_identifier_start};
+
+use super::chars::{at, find, is_blank, line_end, skip_byte, skip_whitespace, whitespace_len};
+
+const ATTEMPTS: usize = 64;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Script {
+    Module,
+    Expression,
+    AttributeValue,
+    Spread,
+}
+
+impl Script {
+    pub fn reads(self, code: &str) -> bool {
+        match self {
+            Self::Module => program(code, |program| {
+                program.directives.is_empty()
+                    && program.body.iter().all(Statement::is_module_declaration)
+            }),
+            Self::Expression => is_expression(code) || program(code, |program| program.is_empty()),
+            Self::AttributeValue => is_expression(code),
+            Self::Spread => program(&format!("({{{code}\n}})"), |program| {
+                let [Statement::ExpressionStatement(statement)] = program.body.as_slice() else {
+                    return false;
+                };
+                matches!(statement.expression.without_parentheses(), Expression::ObjectExpression(object)
+                    if matches!(object.properties.as_slice(), [ObjectPropertyKind::SpreadProperty(_)]))
+            }),
+        }
+    }
+}
+
+fn program(code: &str, accepts: impl FnOnce(&Program<'_>) -> bool) -> bool {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, code, SourceType::jsx()).parse();
+    parsed.diagnostics.is_empty() && accepts(&parsed.program)
+}
+
+fn is_expression(code: &str) -> bool {
+    let wrapped = format!("({code}\n)");
+    program(&wrapped, |program| {
+        matches!(program.body.as_slice(), [Statement::ExpressionStatement(statement)]
+            if matches!(statement.expression, Expression::ParenthesizedExpression(_))
+                && statement.expression.span().size() as usize == wrapped.len())
+    })
+}
+
+pub fn expression_end(value: &str, open: usize, script: Script) -> Option<usize> {
+    let start = open + 1;
+    let rest = value.as_bytes().get(start..)?;
+    [true, false].into_iter().find_map(|balanced| {
+        let mut depth = 0usize;
+        memchr::memchr2_iter(b'{', b'}', rest)
+            .filter(|&at| {
+                if rest[at] == b'{' {
+                    depth += 1;
+                    return false;
+                }
+                let closes = depth == 0;
+                depth = depth.saturating_sub(1);
+                closes == balanced
+            })
+            .take(ATTEMPTS)
+            .find(|&at| script.reads(&value[start..start + at]))
+            .map(|at| start + at + 1)
+    })
+}
+
+pub fn module_end(value: &str) -> Option<usize> {
+    let ends = std::iter::successors(Some(blank_from(value, 0)), |&end| {
+        (end < value.len()).then(|| blank_from(value, end + 1))
+    });
+    let balanced = |code: &str| {
+        let count = |open: u8, close: u8| {
+            memchr::memchr_iter(open, code.as_bytes()).count()
+                == memchr::memchr_iter(close, code.as_bytes()).count()
+        };
+        count(b'{', b'}')
+            && count(b'(', b')')
+            && count(b'[', b']')
+            && memchr::memchr_iter(b'`', code.as_bytes()).count().is_multiple_of(2)
+    };
+    let read = |expected: bool| {
+        ends.clone()
+            .filter(|&end| balanced(&value[..end]) == expected)
+            .take(ATTEMPTS)
+            .find(|&end| Script::Module.reads(&value[..end]))
+    };
+    read(true).or_else(|| read(false))
+}
+
+fn blank_from(value: &str, from: usize) -> usize {
+    let mut end = line_end(value, from);
+    while end < value.len() {
+        let next = line_end(value, end + 1);
+        if is_blank(&value[end + 1..next]) {
+            break;
+        }
+        end = next;
+    }
+    end
+}
+
+fn name_end(value: &str, start: usize) -> Option<usize> {
+    let name = value.get(start..)?;
+    if !name.starts_with(is_identifier_start) {
+        return None;
+    }
+    let len = name
+        .find(|c: char| !is_identifier_part(c) && !matches!(c, '-' | '.' | ':'))
+        .unwrap_or(name.len());
+    Some(start + len)
+}
+
+pub fn tag_end(value: &str, open: usize) -> Option<usize> {
+    if at(value, open) != b'<' || whitespace_len(value, open + 1) > 0 {
+        return None;
+    }
+    let closing = at(value, open + 1) == b'/';
+    let start = if closing { skip_whitespace(value, open + 2) } else { open + 1 };
+    if at(value, start) == b'>' {
+        return Some(start + 1);
+    }
+    let mut index = name_end(value, start)?;
+    loop {
+        index = skip_whitespace(value, index);
+        match at(value, index) {
+            b'>' => return Some(index + 1),
+            _ if closing => return None,
+            b'/' => {
+                let end = skip_whitespace(value, index + 1);
+                return (at(value, end) == b'>').then_some(end + 1);
+            }
+            b'{' => index = expression_end(value, index, Script::Spread)?,
+            _ => {
+                index = name_end(value, index)?;
+                let equals = skip_whitespace(value, index);
+                if at(value, equals) == b'=' {
+                    let start = skip_whitespace(value, equals + 1);
+                    index = match at(value, start) {
+                        quote @ (b'"' | b'\'') => find(value, start + 1, quote)? + 1,
+                        b'{' => expression_end(value, start, Script::AttributeValue)?,
+                        _ => return None,
+                    };
+                }
+            }
+        }
+    }
+}
+
+pub fn markup_across(value: &str, scanned: &mut usize, limit: usize) -> Option<usize> {
+    while *scanned < limit {
+        let index = *scanned;
+        let end = match at(value, index) {
+            b'{' => expression_end(value, index, Script::Expression),
+            b'<' => tag_end(value, index),
+            b'`' => {
+                let after = skip_byte(value, index, b'`');
+                Some(code_span_end(value, after, after - index, limit).unwrap_or(after))
+            }
+            b'\\' => Some(index + 2),
+            _ => None,
+        };
+        *scanned = end.unwrap_or(index + 1);
+        if *scanned > limit && matches!(at(value, index), b'{' | b'<') {
+            return Some(*scanned);
+        }
+    }
+    None
+}
+
+fn code_span_end(value: &str, mut index: usize, count: usize, limit: usize) -> Option<usize> {
+    loop {
+        let start = find(value, index, b'`').filter(|&start| start < limit)?;
+        index = skip_byte(value, start, b'`');
+        if index - start == count {
+            return Some(index);
+        }
+    }
+}

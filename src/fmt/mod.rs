@@ -10,6 +10,8 @@ mod liquid_code;
 mod markup;
 #[cfg(feature = "js")]
 mod mdx;
+#[cfg(feature = "js")]
+mod same_js;
 mod node_config;
 pub(crate) mod options;
 #[cfg(feature = "js")]

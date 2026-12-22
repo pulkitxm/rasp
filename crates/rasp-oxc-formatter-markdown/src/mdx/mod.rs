@@ -9,6 +9,7 @@ mod parser;
 mod path;
 mod phrasing;
 mod preprocess;
+mod script;
 mod words;
 
 use oxc_formatter_core::{
@@ -22,6 +23,7 @@ use oxc_formatter_core::{
 use crate::{context::MarkdownFormatContext, options::MarkdownFormatOptions};
 
 pub use blocks::{JSX_ROOT, Markup, MdxCode};
+pub use script::Script;
 
 #[expect(clippy::missing_errors_doc)]
 pub fn format_with_session<'a>(

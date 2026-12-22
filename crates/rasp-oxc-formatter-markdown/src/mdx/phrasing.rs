@@ -522,13 +522,9 @@ impl Phrasing<'_> {
             }
             Kind::Liquid(value) => self.lines(value, &Piece::Break),
             Kind::EsComment(value) => {
-                let raw = self.raw(path).to_string();
-                if raw.contains('\n') {
-                    self.lines(&raw, &Piece::Literal);
-                } else {
-                    self.text(&format!("{{/* {value} */}}"));
-                }
+                self.text(&format!("{{/* {value} */}}"));
             }
+            Kind::Expression(value) => self.lines(value, &Piece::Literal),
             Kind::InlineMath(_) => {
                 let raw = self.raw(path).to_string();
                 self.text(&raw);

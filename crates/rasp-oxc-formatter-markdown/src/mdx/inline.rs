@@ -4,6 +4,7 @@ use super::{
     entity::{decode, decode_escaped, is_escapable, pieces},
     html,
     parser::{Eater, Parser},
+    script::{Script, expression_end, tag_end},
 };
 
 fn starts_ignoring_case(value: &str, prefix: &str) -> bool {
@@ -619,8 +620,14 @@ impl Parser<'_> {
                 None => false,
             },
             b'{' => {
-                if let Some((len, comment)) = es_comment(value) {
+                if let Some((len, comment)) = es_comment(value)
+                    && !comment.contains('\n')
+                {
                     return self.push(eater, len, Kind::EsComment(comment.to_string()), out);
+                }
+                if let Some(len) = expression_end(value, 0, Script::Expression) {
+                    let kind = Kind::Expression(value[..len].to_string());
+                    return self.push(eater, len, kind, out);
                 }
                 match liquid(value) {
                     Some(len) => self.push(eater, len, Kind::Liquid(value[..len].to_string()), out),
@@ -648,12 +655,7 @@ impl Parser<'_> {
             let url = decode(&link, false);
             return self.link_text(eater, end + 1, (start, end), url, out);
         }
-        if value.len() < 3
-            || !(at(value, 1).is_ascii_alphabetic() || matches!(at(value, 1), b'?' | b'!' | b'/'))
-        {
-            return false;
-        }
-        let Some(len) = html::tag(value) else { return false };
+        let Some(len) = html::tag(value).or_else(|| tag_end(value, 0)) else { return false };
         if !self.in_link && starts_ignoring_case(value, "<a ") {
             self.in_link = true;
         } else if self.in_link && starts_ignoring_case(value, "</a>") {
