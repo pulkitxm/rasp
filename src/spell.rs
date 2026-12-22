@@ -384,7 +384,8 @@ mod checker {
         let storage = typos_cli::policy::ConfigStorage::new();
         let speller = Speller::new(&storage, request.root, &request.paths)?;
         let groups = speller.groups(request)?;
-        let scopes = engine::scopes(request, &groups, "spell")?;
+        let shared = crate::cache::ResultCache::open(request.root, "spell", 0);
+        let scopes = engine::scopes(request, &groups, "spell", &shared)?;
         let files = engine::scoped_files(&scopes);
         let done = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
@@ -426,7 +427,7 @@ mod checker {
                     .results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let source = bytes
-                            .filter(|_| policy.check_files)
+                            .filter(|_| policy.check_files && !engine::is_encrypted(&rel))
                             .and_then(|bytes| decode(bytes, *explicit, policy));
                         Some(Computed::keep(diagnose(path, &rel, level, &resolved, source)))
                     })
