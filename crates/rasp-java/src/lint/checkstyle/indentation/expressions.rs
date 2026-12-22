@@ -626,16 +626,27 @@ impl Checker<'_, '_> {
                     self.file.data(item),
                     Data::NewClass { .. } | Data::NewArray { .. } | Data::SwitchExpression { .. }
                 );
-                if is_new || !is_skipped(&handled, start) {
-                    self.exact_first(start, &inner);
+                let end = self.end(item);
+                let first = if is_new {
+                    start
+                } else {
+                    self.file
+                        .tokens(start, end)
+                        .iter()
+                        .map(|token| token.start)
+                        .find(|at| !is_skipped(&handled, *at))
+                        .unwrap_or(end)
+                };
+                if first < end {
+                    self.exact_first(first, &inner);
                 }
                 let (skip, wrap) = if let Data::Annotation { .. } = self.file.data(item) {
                     (self.array_ranges(item), 0)
                 } else {
                     (handled, WRAP)
                 };
-                for token in self.first_tokens(start, self.end(item)) {
-                    if !is_skipped(&skip, token.start) {
+                for token in self.first_tokens(start, end) {
+                    if token.start != first && !is_skipped(&skip, token.start) {
                         self.at_least(token.start, inner.min() + wrap);
                     }
                 }
