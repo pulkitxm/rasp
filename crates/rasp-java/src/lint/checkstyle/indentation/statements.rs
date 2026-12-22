@@ -1,0 +1,357 @@
+use super::checker::{Checker, Parent, Task};
+use super::levels::{Levels, STEP, WRAP};
+use crate::ast::{Data, Id};
+use crate::token::{Keyword, TokenKind};
+
+impl Checker<'_, '_> {
+    pub fn braces(&mut self, open: u32, close: Option<u32>, levels: &Levels) -> Levels {
+        if self.is_first(open) {
+            let brace = levels.plus(STEP);
+            self.exact(open, &brace);
+            if let Some(close) = close {
+                self.exact_first(close, &brace);
+            }
+            return if brace.is_open() {
+                Levels::one(self.column(open) + STEP).with(brace.min() + STEP)
+            } else {
+                brace.clone().union(&brace.plus(STEP))
+            };
+        }
+        if let Some(close) = close {
+            self.exact_first(close, levels);
+        }
+        levels.body()
+    }
+
+    fn block(&mut self, id: Id, levels: &Levels) {
+        let open = self.start(id);
+        let close = self.right_brace(id);
+        let inner = self.braces(open, close, levels);
+        self.block_children(id, open, close, &inner);
+    }
+
+    pub fn block_children(&mut self, id: Id, open: u32, close: Option<u32>, levels: &Levels) {
+        let Data::Block { statements, .. } = self.file.data(id) else {
+            return;
+        };
+        let checked = close.is_none_or(|close| self.line(close) != self.line(open));
+        self.statements(statements, levels, checked);
+    }
+
+    pub fn statements(&mut self, statements: &[Id], levels: &Levels, checked: bool) {
+        let mut line = None;
+        for id in statements {
+            let start = self.start(*id);
+            let here = self.line(start);
+            if checked && line != Some(here) {
+                self.statement_start(*id, levels);
+            }
+            line = Some(here);
+            self.tasks.push(Task::Statement(*id, levels.clone()));
+        }
+    }
+
+    fn statement_start(&mut self, id: Id, levels: &Levels) {
+        match self.file.data(id) {
+            Data::Assert { .. } => {}
+            _ => self.exact(self.start(id), levels),
+        }
+    }
+
+    fn substatement(&mut self, id: Id, levels: &Levels) {
+        if let Data::Block { .. } = self.file.data(id) {
+            self.block(id, levels);
+        } else {
+            let inner = levels.body();
+            if self.is_first(self.start(id)) {
+                self.statement_start(id, &inner);
+            }
+            self.tasks.push(Task::Statement(id, inner));
+        }
+    }
+
+    fn own_line(&self, at: u32, levels: &Levels) -> Parent {
+        Parent {
+            line: self.line(at),
+            levels: levels.clone(),
+            lambda: Levels::one(self.line_column(at) + WRAP),
+        }
+    }
+
+    fn keyword(&mut self, from: u32, to: u32, keyword: Keyword, levels: &Levels) {
+        if let Some(at) = self.token_in(from, to, TokenKind::Keyword(keyword)) {
+            self.exact_first(at, levels);
+        }
+    }
+
+    fn condition(&mut self, start: u32, id: Id, levels: &Levels, strong: bool) {
+        let end = self.end(id);
+        let inner = match self.file.data(id) {
+            Data::Parenthesized { expr } => *expr,
+            _ => id,
+        };
+        let open = self.start(id);
+        if let Some(close) = self.file.previous(end).map(|token| token.start) {
+            self.close_paren(open, close, levels);
+            if strong {
+                let skip = self.exclusions(inner);
+                self.wrapped(start, close, &skip, WRAP);
+            }
+            self.nominal(inner, levels.min() + if strong { STEP } else { 0 });
+        }
+        let parent = self.own_line(start, &levels.plus(STEP));
+        self.nested(inner, &parent);
+    }
+
+    pub fn statement(&mut self, id: Id, levels: &Levels) {
+        let start = self.start(id);
+        let end = self.end(id);
+        match self.file.data(id) {
+            Data::ExpressionStatement { expr } => self.expression_statement(*expr, levels),
+            Data::Variable(_) => self.variable(id, levels),
+            Data::Class(_) => self.class(id, levels),
+            Data::Block { .. } => {
+                let close = self.right_brace(id);
+                if let Some(close) = close {
+                    self.exact_first(close, levels);
+                }
+                let inner = if levels.is_open() {
+                    Levels::one(self.column(start) + STEP).with(levels.min() + STEP)
+                } else {
+                    levels.plus(STEP)
+                };
+                self.block_children(id, start, close, &inner);
+            }
+            Data::If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                self.condition(start, *condition, levels, true);
+                self.substatement(*then, levels);
+                if let Some(otherwise) = otherwise {
+                    let from = self.end(*then);
+                    let to = self.start(*otherwise);
+                    self.keyword(from, to, Keyword::Else, levels);
+                    if let Data::If { .. } = self.file.data(*otherwise)
+                        && !self.is_first(to)
+                    {
+                        self.tasks.push(Task::Statement(*otherwise, levels.clone()));
+                    } else {
+                        self.substatement(*otherwise, levels);
+                    }
+                }
+            }
+            Data::While { condition, body } => {
+                self.condition(start, *condition, levels, false);
+                self.substatement(*body, levels);
+            }
+            Data::DoWhile { body, condition } => {
+                self.substatement(*body, levels);
+                let from = self.end(*body);
+                self.keyword(from, self.start(*condition), Keyword::While, levels);
+                self.condition(start, *condition, levels, false);
+            }
+            Data::For {
+                init,
+                condition,
+                update,
+                body,
+            } => {
+                let parts: Vec<Id> = init
+                    .iter()
+                    .chain(condition)
+                    .chain(update)
+                    .copied()
+                    .collect();
+                self.header(start, &parts, *body, levels);
+                self.substatement(*body, levels);
+            }
+            Data::ForEach {
+                variable,
+                expr,
+                body,
+            } => {
+                self.header(start, &[*variable, *expr], *body, levels);
+                self.substatement(*body, levels);
+            }
+            Data::Labeled { body, .. } => {
+                let inner = levels.clone().union(&levels.plus(STEP));
+                self.exact_first(self.start(*body), &inner);
+                self.tasks.push(Task::Statement(*body, inner));
+            }
+            Data::Switch { selector, cases } => self.switch(id, *selector, cases, levels),
+            Data::Synchronized { expr, block } => {
+                self.condition(start, *expr, levels, true);
+                self.block(*block, levels);
+            }
+            Data::Try {
+                resources,
+                block,
+                catches,
+                finally,
+            } => {
+                for id in resources {
+                    self.resource(*id, levels);
+                }
+                self.block(*block, levels);
+                for id in catches {
+                    self.exact_first(self.start(*id), levels);
+                    if let Data::Catch { param, block } = self.file.data(*id) {
+                        self.header(self.start(*id), &[*param], *block, levels);
+                        self.block(*block, levels);
+                    }
+                }
+                if let Some(finally) = finally {
+                    let from = catches.last().map_or(self.end(*block), |id| self.end(*id));
+                    self.keyword(from, self.start(*finally), Keyword::Finally, levels);
+                    self.block(*finally, levels);
+                }
+            }
+            Data::Return { expr: Some(expr) } => {
+                self.nominal(*expr, levels.min() + WRAP);
+                self.return_call(*expr);
+                let parent = self.own_line(start, &levels.plus(WRAP));
+                self.nested(*expr, &parent);
+            }
+            Data::Throw { expr } => {
+                self.nominal(*expr, levels.min() + WRAP);
+                let parent = self.own_line(start, &levels.plus(WRAP));
+                self.nested(*expr, &parent);
+            }
+            Data::Yield { expr } => {
+                self.nominal(*expr, levels.min() + WRAP);
+                let parent = self.own_line(start, &levels.plus(WRAP));
+                self.nested(*expr, &parent);
+            }
+            Data::Assert { condition, detail } => {
+                let parent = self.own_line(start, levels);
+                for id in std::iter::once(condition).chain(detail) {
+                    self.nested(*id, &parent);
+                }
+            }
+            _ => _ = end,
+        }
+    }
+
+    fn header(&mut self, start: u32, parts: &[Id], body: Id, levels: &Levels) {
+        let mut skip = Vec::new();
+        for id in parts {
+            skip.extend(self.exclusions(*id));
+        }
+        skip.sort_unstable();
+        let open = self.token_in(start, self.start(body), TokenKind::LeftParen);
+        let close = open.and_then(|open| self.matching(open, self.start(body)));
+        if let (Some(open), Some(close)) = (open, close) {
+            self.close_paren(open, close, levels);
+            self.wrapped(start, close, &skip, WRAP);
+        }
+        let parent = self.own_line(start, &levels.plus(WRAP));
+        for id in parts {
+            self.nested(*id, &parent);
+        }
+    }
+
+    fn resource(&mut self, id: Id, levels: &Levels) {
+        let start = self.start(id);
+        self.at_least(start, levels.min() + WRAP);
+        let skip = self.exclusions(id);
+        self.wrapped(start, self.end(id), &skip, WRAP);
+        let parent = self.own_line(start, &levels.plus(WRAP));
+        self.nested(id, &parent);
+    }
+
+    pub fn switch(&mut self, id: Id, selector: Id, cases: &[Id], levels: &Levels) {
+        let start = self.start(id);
+        self.condition(start, selector, levels, false);
+        let close = self.right_brace(id);
+        let mut inner = levels.plus(STEP);
+        if let Some(open) = self.file.next(self.end(selector))
+            && open.kind == TokenKind::LeftBrace
+        {
+            if self.is_first(open.start) {
+                let brace = levels.plus(STEP);
+                self.exact(open.start, &brace);
+                if let Some(close) = close {
+                    self.exact_first(close, &brace);
+                }
+                inner = brace;
+            } else if let Some(close) = close {
+                self.exact_first(close, levels);
+            }
+        }
+        for case in cases {
+            self.case(*case, &inner);
+        }
+    }
+
+    fn case(&mut self, id: Id, levels: &Levels) {
+        let Data::Case {
+            labels,
+            guard,
+            rule,
+            statements,
+            body,
+        } = self.file.data(id)
+        else {
+            return;
+        };
+        let start = self.start(id);
+        self.exact_first(start, levels);
+        let head_end = guard
+            .iter()
+            .chain(labels.last())
+            .next()
+            .map_or(start, |id| self.end(*id));
+        let mark = if *rule {
+            TokenKind::Arrow
+        } else {
+            TokenKind::Operator
+        };
+        for token in self.first_tokens(start, head_end) {
+            self.at_least(token.start, levels.min() + WRAP);
+        }
+        let own = self.own_line(start, &levels.plus(WRAP));
+        for id in labels.iter().chain(guard) {
+            self.nested(*id, &own);
+        }
+        let Some(first) = (if *rule {
+            body.as_ref()
+        } else {
+            statements.first()
+        }) else {
+            return;
+        };
+        if *rule {
+            let arrow = self
+                .file
+                .tokens(head_end, self.start(*first))
+                .iter()
+                .find(|token| token.kind == mark)
+                .map(|token| token.start);
+            if let Some(arrow) = arrow {
+                self.at_least(arrow, levels.min() + WRAP);
+            }
+            if let Data::Block { .. } = self.file.data(*first) {
+                self.block(*first, levels);
+            } else {
+                let inner = levels.plus(WRAP);
+                self.exact_first(self.start(*first), &inner);
+                self.tasks.push(Task::Statement(*first, inner));
+            }
+        } else if let ([only], Data::Block { .. }) = (statements.as_slice(), self.file.data(*first))
+            && !self.is_first(self.start(*first))
+        {
+            self.block(*only, levels);
+        } else {
+            let inner = levels.plus(STEP);
+            for id in statements {
+                let start = self.start(*id);
+                if self.is_first(start) {
+                    self.statement_start(*id, &inner);
+                }
+                self.tasks.push(Task::Statement(*id, inner.clone()));
+            }
+        }
+    }
+}

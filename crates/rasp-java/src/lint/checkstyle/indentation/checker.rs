@@ -1,0 +1,224 @@
+use super::levels::Levels;
+use crate::ast::{Data, Id};
+use crate::lint::{File, Finding};
+use crate::token::{Token, TokenKind};
+
+#[derive(Debug, Clone)]
+pub(super) struct Parent {
+    pub line: usize,
+    pub levels: Levels,
+    pub lambda: Levels,
+}
+
+#[derive(Debug)]
+pub(super) enum Task {
+    Statement(Id, Levels),
+    Member(Id, Levels),
+    Nested(Id, Parent),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Head {
+    at: u32,
+    column: i32,
+}
+
+pub(super) struct Checker<'a, 's> {
+    pub file: &'a File<'s>,
+    pub tasks: Vec<Task>,
+    heads: Vec<Head>,
+    found: &'a mut Vec<Finding>,
+}
+
+impl<'a, 's> Checker<'a, 's> {
+    pub fn new(file: &'a File<'s>, found: &'a mut Vec<Finding>) -> Self {
+        let heads = (0..file.line_count())
+            .map(|index| {
+                let text = file.line_text(index);
+                let blank = text.len() - text.trim_start().len();
+                let at = u32::try_from(file.line_start(index) + blank).unwrap_or(u32::MAX);
+                let column = i32::try_from(file.column(at)).unwrap_or(i32::MAX) - 1;
+                Head { at, column }
+            })
+            .collect();
+        Self {
+            file,
+            tasks: Vec::new(),
+            heads,
+            found,
+        }
+    }
+
+    pub fn run(&mut self) {
+        let Data::CompilationUnit {
+            package,
+            imports,
+            types,
+            module,
+        } = self.file.data(self.file.root)
+        else {
+            return;
+        };
+        for id in package.iter().chain(imports) {
+            self.top_line(*id);
+        }
+        _ = module;
+        let types: Vec<Id> = types.clone();
+        self.members(&types, &Levels::one(0));
+        while let Some(task) = self.tasks.pop() {
+            match task {
+                Task::Statement(id, levels) => self.statement(id, &levels),
+                Task::Member(id, levels) => self.member(id, &levels),
+                Task::Nested(id, parent) => self.nested_node(id, &parent),
+            }
+        }
+    }
+
+    fn top_line(&mut self, id: Id) {
+        let node = &self.file.ast[id];
+        self.exact(node.start, &Levels::one(0));
+        self.wrapped(node.start, node.end, &[], 4);
+    }
+
+    pub fn start(&self, id: Id) -> u32 {
+        self.file.ast[id].start
+    }
+
+    pub fn end(&self, id: Id) -> u32 {
+        self.file.ast[id].end
+    }
+
+    pub fn line(&self, at: u32) -> usize {
+        self.file.line_index(at)
+    }
+
+    pub fn line_column(&self, at: u32) -> i32 {
+        self.heads.get(self.line(at)).map_or(0, |head| head.column)
+    }
+
+    pub fn column(&self, at: u32) -> i32 {
+        i32::try_from(self.file.column(at)).unwrap_or(i32::MAX) - 1
+    }
+
+    pub fn is_first(&self, at: u32) -> bool {
+        self.heads
+            .get(self.line(at))
+            .is_some_and(|head| head.at == at)
+    }
+
+    pub fn report(&mut self, at: u32, expected: &str) {
+        let actual = self.line_column(at);
+        let message = format!("Indent by {expected} columns instead of {actual}");
+        self.found
+            .push(self.file.finding("Indentation", at, message));
+    }
+
+    pub fn exact(&mut self, at: u32, levels: &Levels) {
+        if !levels.has(self.line_column(at)) {
+            self.report(at, &levels.describe());
+        }
+    }
+
+    pub fn exact_first(&mut self, at: u32, levels: &Levels) {
+        if self.is_first(at) {
+            self.exact(at, levels);
+        }
+    }
+
+    pub fn at_least(&mut self, at: u32, level: i32) {
+        if self.is_first(at) && self.line_column(at) < level {
+            self.report(at, &format!("at least {level}"));
+        }
+    }
+
+    pub fn first_tokens(&self, start: u32, end: u32) -> Vec<Token> {
+        let mut line = self.line(start);
+        let mut all = Vec::new();
+        let last = self.line(end.saturating_sub(1).max(start));
+        while line < last {
+            line += 1;
+            let begin = u32::try_from(self.file.line_start(line)).unwrap_or(u32::MAX);
+            let index = self.file.token_index(begin);
+            if let Some(token) = self.file.lexed.tokens.get(index)
+                && token.start < end
+            {
+                line = self.line(token.start);
+                all.push(*token);
+            }
+        }
+        all
+    }
+
+    pub fn wrapped(&mut self, start: u32, end: u32, skip: &[(u32, u32)], step: i32) {
+        self.wrapped_from(self.line_column(start), start, end, skip, step);
+    }
+
+    pub fn wrapped_from(
+        &mut self,
+        base: i32,
+        start: u32,
+        end: u32,
+        skip: &[(u32, u32)],
+        step: i32,
+    ) {
+        for token in self.first_tokens(start, end) {
+            if is_skipped(skip, token.start) {
+                continue;
+            }
+            let closes = matches!(token.kind, TokenKind::RightParen);
+            let level = if closes { base } else { base + step };
+            if self.column(token.start) < level {
+                self.report(token.start, &format!("at least {level}"));
+            }
+        }
+    }
+
+    pub fn token_in(&self, start: u32, end: u32, kind: TokenKind) -> Option<u32> {
+        self.file
+            .tokens(start, end)
+            .iter()
+            .find(|token| token.kind == kind)
+            .map(|token| token.start)
+    }
+
+    pub fn left_brace(&self, id: Id) -> Option<u32> {
+        self.file.body_start(id)
+    }
+
+    pub fn right_brace(&self, id: Id) -> Option<u32> {
+        let end = self.end(id);
+        self.file
+            .previous(end)
+            .filter(|token| token.kind == TokenKind::RightBrace)
+            .map(|token| token.start)
+    }
+
+    pub fn close_paren(&mut self, open: u32, close: u32, levels: &Levels) {
+        if self.is_first(close) {
+            let levels = levels.clone().with(self.column(open) + 1);
+            self.exact(close, &levels);
+        }
+    }
+
+    pub fn matching(&self, open: u32, end: u32) -> Option<u32> {
+        let mut depth = 0_usize;
+        for token in self.file.tokens(open, end) {
+            match token.kind {
+                TokenKind::LeftParen => depth += 1,
+                TokenKind::RightParen => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some(token.start);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+pub(super) fn is_skipped(skip: &[(u32, u32)], at: u32) -> bool {
+    let index = skip.partition_point(|(start, _)| *start <= at);
+    skip[..index].last().is_some_and(|(_, end)| at < *end)
+}
