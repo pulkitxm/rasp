@@ -49,6 +49,7 @@ pub mod nil_receiver_checker;
 pub mod ordered_gem_node;
 pub mod parentheses_corrector;
 pub mod pattern_matching_help;
+pub mod percent_array;
 pub mod percent_literal;
 pub mod preceding_following_alignment;
 pub mod preferred_delimiters;
