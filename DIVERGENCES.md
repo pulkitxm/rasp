@@ -449,7 +449,7 @@ rasp prints:
 
 ## Kotlin: the semicolon of an empty `else` is not dropped
 
-ktlint 1.8.0 removes the semicolon that ends an `else` without a body. The next statement then becomes that body. rasp leaves such a file as written and reports that it could not be formatted.
+ktlint 2.0.0 removes the semicolon that ends an `else` without a body. The next statement then becomes that body. rasp leaves such a file as written and reports that it could not be formatted.
 
 With the source:
 
