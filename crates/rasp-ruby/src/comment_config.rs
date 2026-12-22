@@ -105,6 +105,104 @@ pub fn statement_scope_after(file: &SourceFile<'_>, line: usize) -> Option<(usiz
     Some((code, last))
 }
 
+struct Walk<'a, 'r> {
+    registry: &'r dyn Registry,
+    analyses: Analyses<'a>,
+    stack: Vec<Analyses<'a>>,
+}
+
+impl<'a> Walk<'a, '_> {
+    fn push(&mut self, directive: Directive<'a>, at: i64) {
+        self.stack.push(self.analyses.clone());
+        for (sign, name) in directive.signed_args() {
+            for cop in expand(self.registry, name) {
+                let analysis = self.analyses.entry(cop).or_default();
+                match (sign, analysis.start) {
+                    ('-', None) => analysis.start = Some((at, Some(directive))),
+                    ('+', Some(_)) => {
+                        analysis.close(at);
+                        analysis.start = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn pop(&mut self, at: i64) {
+        let Some(saved) = self.stack.pop() else {
+            return;
+        };
+        for (cop, analysis) in &mut self.analyses {
+            analysis.close(at - 1);
+            analysis.start = saved
+                .get(cop)
+                .and_then(|old| old.start)
+                .map(|(_, directive)| (at, directive));
+        }
+    }
+
+    fn targets(&self, directive: Directive<'a>) -> Vec<(char, String)> {
+        if directive.is_next() {
+            return directive
+                .signed_args()
+                .into_iter()
+                .flat_map(|(sign, name)| {
+                    expand(self.registry, name)
+                        .into_iter()
+                        .map(move |cop| (sign, cop))
+                })
+                .collect();
+        }
+        let sign = if directive.is_disable_next() {
+            '-'
+        } else {
+            '+'
+        };
+        directive
+            .cop_names(self.registry)
+            .into_iter()
+            .map(|name| (sign, self.registry.qualified_cop_name(&name)))
+            .collect()
+    }
+
+    fn next(&mut self, directive: Directive<'a>, (first, last): (i64, i64)) {
+        for (sign, cop) in self.targets(directive) {
+            let analysis = self.analyses.entry(cop).or_default();
+            if sign == '-' {
+                analysis.ranges.push(DisabledRange {
+                    first,
+                    last,
+                    directive: Some(directive),
+                });
+            } else if let Some((_, start)) = analysis.start {
+                analysis.close(first - 1);
+                analysis.start = Some((last + 1, start));
+            }
+        }
+    }
+
+    fn plain(&mut self, directive: Directive<'a>, at: i64, is_line_only: bool) {
+        for name in directive.cop_names(self.registry) {
+            let analysis = self
+                .analyses
+                .entry(self.registry.qualified_cop_name(&name))
+                .or_default();
+            let start = directive.is_disabled().then_some((at, Some(directive)));
+            if !is_line_only {
+                analysis.close(at);
+                analysis.start = start;
+            } else if start.is_some() {
+                analysis.ranges.push(DisabledRange {
+                    first: at,
+                    last: at,
+                    directive: Some(directive),
+                });
+            }
+        }
+    }
+}
+
 impl<'a> CommentConfig<'a> {
     #[must_use]
     pub fn new(
@@ -122,110 +220,41 @@ impl<'a> CommentConfig<'a> {
         }
         let mut detached = Vec::new();
         let mut opt_in: Vec<String> = Vec::new();
-        let mut stack: Vec<Analyses<'a>> = Vec::new();
-        let mut analyses: Analyses<'a> = disabled()
+        let analyses = disabled()
             .into_iter()
             .map(|name| {
-                (
-                    name.to_owned(),
-                    Analysis {
-                        ranges: Vec::new(),
-                        start: Some((START, None)),
-                    },
-                )
+                let start = Some((START, None));
+                let ranges = Vec::new();
+                (name.to_owned(), Analysis { ranges, start })
             })
             .collect();
-        for directive in &all {
-            opt_in.extend(opted_in(directive, registry));
+        let mut walk = Walk {
+            registry,
+            analyses,
+            stack: Vec::new(),
+        };
+        for &directive in &all {
+            opt_in.extend(opted_in(&directive, registry));
             let line = directive.line();
             let at = signed(line);
             if directive.is_push() {
-                stack.push(analyses.clone());
-                for (sign, name) in directive.signed_args() {
-                    for cop in expand(registry, name) {
-                        let analysis = analyses.entry(cop).or_default();
-                        if sign == '-' && analysis.start.is_none() {
-                            analysis.start = Some((at, Some(*directive)));
-                        } else if sign == '+' && analysis.start.is_some() {
-                            analysis.close(at);
-                            analysis.start = None;
-                        }
-                    }
-                }
+                walk.push(directive, at);
             } else if directive.is_pop() {
-                if let Some(saved) = stack.pop() {
-                    for (cop, analysis) in &mut analyses {
-                        analysis.close(at - 1);
-                        analysis.start = saved
-                            .get(cop)
-                            .and_then(|old| old.start)
-                            .map(|(_, directive)| (at, directive));
-                    }
-                }
+                walk.pop(at);
             } else if directive.is_disable_next()
                 || directive.is_next()
                 || directive.is_enable_next()
             {
-                let Some((first, last)) = statement_scope_after(file, line) else {
-                    detached.push(*directive);
-                    continue;
-                };
-                let (first, last) = (signed(first), signed(last));
-                let targets: Vec<(char, String)> = if directive.is_next() {
-                    directive
-                        .signed_args()
-                        .into_iter()
-                        .flat_map(|(sign, name)| {
-                            expand(registry, name)
-                                .into_iter()
-                                .map(move |cop| (sign, cop))
-                        })
-                        .collect()
-                } else {
-                    let sign = if directive.is_disable_next() {
-                        '-'
-                    } else {
-                        '+'
-                    };
-                    directive
-                        .cop_names(registry)
-                        .into_iter()
-                        .map(|name| (sign, registry.qualified_cop_name(&name)))
-                        .collect()
-                };
-                for (sign, cop) in targets {
-                    let analysis = analyses.entry(cop).or_default();
-                    if sign == '-' {
-                        analysis.ranges.push(DisabledRange {
-                            first,
-                            last,
-                            directive: Some(*directive),
-                        });
-                    } else if let Some((_, start)) = analysis.start {
-                        analysis.close(first - 1);
-                        analysis.start = Some((last + 1, start));
-                    }
+                match statement_scope_after(file, line) {
+                    Some((first, last)) => walk.next(directive, (signed(first), signed(last))),
+                    None => detached.push(directive),
                 }
             } else {
-                for name in directive.cop_names(registry) {
-                    let analysis = analyses
-                        .entry(registry.qualified_cop_name(&name))
-                        .or_default();
-                    if !file.is_comment_only_line(line) || directive.is_single_line() {
-                        if directive.is_disabled() {
-                            analysis.ranges.push(DisabledRange {
-                                first: at,
-                                last: at,
-                                directive: Some(*directive),
-                            });
-                        }
-                    } else {
-                        analysis.close(at);
-                        analysis.start = directive.is_disabled().then_some((at, Some(*directive)));
-                    }
-                }
+                let is_line_only = !file.is_comment_only_line(line) || directive.is_single_line();
+                walk.plain(directive, at, is_line_only);
             }
         }
+        let mut analyses = walk.analyses;
         if directive_cop_forced {
             analyses.remove("Style/DisableCopsWithinSourceCodeDirective");
         }

@@ -295,7 +295,7 @@ impl<'a> SourceFile<'a> {
         let mut index = 0;
         let mut body = 0;
         while let Some(token) = tokens.get(index) {
-            out.push(token.clone());
+            out.push(*token);
             index += 1;
             let text = token.range(self.src).source();
             if !matches!(token.kind, "tSTRING_BEG" | "tXSTRING_BEG") || !text.starts_with("<<") {

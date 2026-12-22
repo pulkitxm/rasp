@@ -175,6 +175,8 @@ impl<'a> Deref for Cx<'a> {
     }
 }
 
+type Fix<'a, 'f> = Box<dyn FnOnce(&mut Corrector<'a>) + 'f>;
+
 impl<'a> Cx<'a> {
     #[must_use]
     pub fn new(
@@ -274,7 +276,7 @@ impl<'a> Cx<'a> {
         range: Range<'a>,
         message: String,
         severity: Option<Severity>,
-        fix: Option<(&mut Corrector<'a>, Box<dyn FnOnce(&mut Corrector<'a>) + '_>)>,
+        fix: Option<(&mut Corrector<'a>, Fix<'a, '_>)>,
     ) -> bool {
         if self.aborted.get() || !self.seen.borrow_mut().insert((range.begin, range.end)) {
             return false;

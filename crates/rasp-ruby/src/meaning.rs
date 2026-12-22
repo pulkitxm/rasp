@@ -19,12 +19,10 @@ fn text_parts<'a>(node: Node<'a>, out: &mut Vec<Child<'a>>) {
             continue;
         };
         let only = part.child(0).node();
-        if part.is(Kind::Dstr) {
-            text_parts(part, out);
-        } else if part.is(Kind::Begin)
+        let is_wrapped = part.is(Kind::Begin)
             && part.child_count() == 1
-            && only.is_some_and(|n| n.is_any(&[Kind::Str, Kind::Dstr]))
-        {
+            && only.is_some_and(|n| n.is_any(&[Kind::Str, Kind::Dstr]));
+        if part.is(Kind::Dstr) || is_wrapped {
             text_parts(part, out);
         } else {
             out.push(child);
