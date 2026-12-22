@@ -5,7 +5,7 @@ use crate::lint::declarations::{qualified_name, type_declarations};
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::syntax::{Syntax, TypeAliasDeclSyntax};
+use crate::syntax::{MacroDeclSyntax, Syntax, TypeAliasDeclSyntax};
 
 pub const RULE: Rule = Rule::warning("file_name", check).opt_in();
 
@@ -78,8 +78,12 @@ fn without_match(text: &str, pattern: &str) -> String {
 }
 
 fn named_declarations<'a>(file: &File<'a>) -> impl Iterator<Item = (Syntax<'a>, &'a str)> {
+    let macros = file
+        .nodes::<MacroDeclSyntax<'_>>()
+        .map(|declaration| (*declaration, declaration.name().text()));
     type_declarations(file)
         .map(|declaration| (declaration.node, file.text(declaration.name)))
+        .chain(macros)
         .chain(
             file.nodes::<TypeAliasDeclSyntax<'_>>()
                 .map(|alias| (*alias, alias.name().text())),

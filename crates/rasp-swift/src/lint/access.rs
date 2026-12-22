@@ -60,7 +60,13 @@ pub struct AccessScopes {
 
 struct AccessScope {
     level: AccessLevel,
-    gives_level_to_members: bool,
+    members: MemberLevel,
+}
+
+enum MemberLevel {
+    Own,
+    OwnOrInherited,
+    Inherited,
 }
 
 impl AccessScopes {
@@ -74,10 +80,11 @@ impl AccessScopes {
     pub fn enter(&mut self, declaration: TypeDeclaration<'_>) {
         self.scopes.push(AccessScope {
             level: self.level(declaration.modifiers),
-            gives_level_to_members: matches!(
-                declaration.node.kind(),
-                SyntaxKind::ExtensionDecl | SyntaxKind::ProtocolDecl
-            ),
+            members: match declaration.node.kind() {
+                SyntaxKind::ExtensionDecl => MemberLevel::OwnOrInherited,
+                SyntaxKind::ProtocolDecl => MemberLevel::Inherited,
+                _ => MemberLevel::Own,
+            },
         });
     }
 
@@ -96,12 +103,11 @@ impl AccessScopes {
         let Some(parent) = self.scopes.last() else {
             return explicit.unwrap_or(AccessLevel::Internal);
         };
-        if parent.gives_level_to_members {
-            return explicit.unwrap_or(parent.level);
-        }
-        match explicit {
-            Some(level) if !self.is_effective => level,
-            level => level.unwrap_or(AccessLevel::Internal).min(parent.level),
+        match (&parent.members, explicit) {
+            (MemberLevel::Inherited, _) | (MemberLevel::OwnOrInherited, None) => parent.level,
+            (MemberLevel::OwnOrInherited, Some(level)) => level,
+            (MemberLevel::Own, Some(level)) if !self.is_effective => level,
+            (MemberLevel::Own, level) => level.unwrap_or(AccessLevel::Internal).min(parent.level),
         }
     }
 }

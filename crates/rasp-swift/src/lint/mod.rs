@@ -55,10 +55,12 @@ pub fn lint(
             );
         };
         for rule in config.enabled_rules() {
-            let report = run(rule, file, &config.options(rule));
-            keep(&rule.identifiers(), report.violations);
+            let mut violations = run(rule, file, &config.options(rule)).violations;
+            violations.retain(|violation| can_be_reported(&source, violation));
+            keep(&rule.identifiers(), violations);
         }
-        for (rule, violations) in custom_rules::check(file, config.enabled_custom_rules()) {
+        for (rule, mut violations) in custom_rules::check(file, config.enabled_custom_rules()) {
+            violations.retain(|violation| can_be_reported(&source, violation));
             keep(&[&rule.id, CUSTOM_RULES], violations);
         }
         if let Some(severity) = superfluous {
@@ -88,6 +90,12 @@ pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, 
         text = text.replace('\n', "\r\n");
     }
     Ok(text)
+}
+
+fn can_be_reported(source: &str, violation: &Violation) -> bool {
+    let is_empty = source.is_empty() || source == "\n";
+    let is_shebang = violation.location.line == 1 && source.starts_with("#!");
+    !is_empty && !is_shebang
 }
 
 fn run<'r, 'a>(rule: &Rule, file: &'r File<'a>, options: &Options) -> Report<'r, 'a> {

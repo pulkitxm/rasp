@@ -1,10 +1,12 @@
 use super::Rule;
 use crate::lint::access::AccessLevel;
-use crate::lint::declarations::{TypeDeclaration, members_with_conditional};
+use crate::lint::declarations::{TypeDeclaration, direct_members, members_with_conditional};
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::syntax::ExtensionDeclSyntax;
+use crate::syntax::{
+    ExtensionDeclSyntax, IfConfigDeclSyntax, MemberBlockItemListSyntax, SyntaxCollection,
+};
 
 pub const RULE: Rule = Rule::warning("extension_access_modifier", check).opt_in();
 
@@ -16,10 +18,23 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let is_nested = extension
             .ancestors()
             .any(|node| TypeDeclaration::new(node).is_some());
-        if extension.inheritance_clause().is_none() && !is_nested {
+        if extension.inheritance_clause().is_none()
+            && !is_nested
+            && !has_nested_condition(extension.member_block().members())
+        {
             check_extension(extension, report);
         }
     }
+}
+
+fn has_nested_condition(members: MemberBlockItemListSyntax<'_>) -> bool {
+    let conditions = |members| {
+        direct_members(members).filter_map(|member| member.as_::<IfConfigDeclSyntax<'_>>())
+    };
+    conditions(members)
+        .flat_map(|condition| condition.clauses().iter())
+        .filter_map(|clause| clause.elements()?.as_::<MemberBlockItemListSyntax<'_>>())
+        .any(|members| conditions(members).next().is_some())
 }
 
 fn check_extension(extension: ExtensionDeclSyntax<'_>, report: &mut Report<'_, '_>) {
@@ -63,6 +78,12 @@ mod tests {
         let source = "extension A { public func b() {}; #c }\n";
         assert!(positions(RULE, source).is_empty());
         let source = "extension A { public func b() {}; private(set) var c = 1 }\n";
+        assert!(positions(RULE, source).is_empty());
+    }
+
+    #[test]
+    fn nested_conditions_are_not_judged() {
+        let source = "extension A {\n#if B\n#if C\npublic func d() {}\n#endif\n#endif\n}\n";
         assert!(positions(RULE, source).is_empty());
     }
 

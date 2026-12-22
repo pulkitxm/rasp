@@ -19,11 +19,13 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let start = modifier.start_position();
         let end = modifier.end_position_before_trailing_trivia();
         report.at(start, REASON);
-        if modifier.name().is_keyword(Keyword::Open) {
-            report.edit(start, start..end, "public");
-        } else {
-            report.edit(start, start..end_of_blanks(file.source, end), "");
-        }
+        let end_of_blanks = end_of_blanks(file.source, end);
+        let replacement = match modifier.name().keyword() {
+            Some(Keyword::Open) if end_of_blanks > end => "public ",
+            Some(Keyword::Open) => "public",
+            _ => "",
+        };
+        report.edit(start, start..end_of_blanks, replacement);
     }
 }
 

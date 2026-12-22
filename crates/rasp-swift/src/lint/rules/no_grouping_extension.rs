@@ -21,6 +21,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     }
     for extension in file.nodes::<ExtensionDeclSyntax<'_>>() {
         if extension.generic_where_clause().is_none()
+            && !extension.ancestors().any(hides_types)
             && types.contains(file.text(*extension.extended_type()))
         {
             report.at(extension.extension_keyword().start_position(), REASON);
@@ -35,12 +36,19 @@ fn is_groupable(node: Syntax<'_>) -> bool {
             | SyntaxKind::ClassDecl
             | SyntaxKind::EnumDecl
             | SyntaxKind::StructDecl
-    ) && !node.ancestors().any(|ancestor| {
-        matches!(
-            ancestor.kind(),
-            SyntaxKind::AccessorBlock | SyntaxKind::ClosureExpr | SyntaxKind::CodeBlock
-        )
-    })
+    ) && !node.ancestors().any(hides_types)
+}
+
+fn hides_types(node: Syntax<'_>) -> bool {
+    matches!(
+        node.kind(),
+        SyntaxKind::AccessorBlock
+            | SyntaxKind::ClosureExpr
+            | SyntaxKind::CodeBlock
+            | SyntaxKind::ProtocolDecl
+    ) || node
+        .as_::<ExtensionDeclSyntax<'_>>()
+        .is_some_and(|extension| extension.generic_where_clause().is_some())
 }
 
 #[cfg(test)]
@@ -54,6 +62,12 @@ mod tests {
         let source = "extension A { extension B { class C {} } }\nextension A.B.C {}\n";
         assert_eq!(positions(RULE, source), [(2, 1)]);
         assert!(positions(RULE, "struct A { class B {} }\nextension B {}\n").is_empty());
+    }
+
+    #[test]
+    fn types_of_constrained_extensions_are_ignored() {
+        let source = "extension A where B: C { struct D {} }\nextension A.D {}\n";
+        assert!(positions(RULE, source).is_empty());
     }
 
     #[test]
