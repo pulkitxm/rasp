@@ -15,7 +15,7 @@ pub fn is_python_block(paragraph: &Paragraph<'_>, f: &MarkdownFormatter<'_, '_>)
 pub fn write_python_block<'a>(paragraph: &'a Paragraph<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     let lines: Vec<&'a str> = lines(paragraph, f)
         .into_iter()
-        .map(|(indent, line)| &*f.allocator().alloc_str(&format!("{}{line}", " ".repeat(indent))))
+        .map(|(indent, line)| f.allocator().alloc_str(&format!("{}{line}", " ".repeat(indent))))
         .collect();
     write_lines(lines, exact_line_breaks(1), f);
 }
@@ -64,7 +64,7 @@ pub fn write_inner_code<'a>(
             if text.is_empty() {
                 text
             } else {
-                &*f.allocator().alloc_str(&format!("{}{text}", " ".repeat(indent)))
+                f.allocator().alloc_str(&format!("{}{text}", " ".repeat(indent)))
             }
         })
         .collect();
