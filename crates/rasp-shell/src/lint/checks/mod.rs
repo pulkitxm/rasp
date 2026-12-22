@@ -2,6 +2,7 @@ mod arguments;
 mod arith;
 mod calls;
 mod cases;
+mod checked;
 mod commands;
 mod cond;
 mod expand;
@@ -51,6 +52,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     tests::run(lint);
     optional::run(lint);
     ignored::run(lint);
+    checked::run(lint);
 }
 
 pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), named: bool) {

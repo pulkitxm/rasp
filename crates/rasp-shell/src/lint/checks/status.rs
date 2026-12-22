@@ -143,6 +143,10 @@ pub(super) fn stops_on_error(tree: &Tree<'_>) -> bool {
     turns_on(tree, 'e', "errexit")
 }
 
+pub(super) fn sets_errexit(cmd: &Cmd<'_>) -> bool {
+    sets(cmd, "errexit")
+}
+
 pub(super) fn takes_globs_literally(tree: &Tree<'_>) -> bool {
     turns_on(tree, 'f', "noglob")
 }
@@ -161,27 +165,29 @@ fn turns_on(tree: &Tree<'_>, letter: char, option: &str) -> bool {
 }
 
 pub(super) fn has_option(tree: &Tree<'_>, option: &str) -> bool {
+    (0..tree.len()).any(|id| {
+        matches!(tree.node(id), Node::Command(Command::Call(_)))
+            && sets(&Cmd::new(tree, id), option)
+    })
+}
+
+fn sets(cmd: &Cmd<'_>, option: &str) -> bool {
     let short = match option {
         "errexit" => Some("e"),
         "noglob" => Some("f"),
         _ => None,
     };
-    (0..tree.len()).any(|id| {
-        matches!(tree.node(id), Node::Command(Command::Call(_))) && {
-            let cmd = Cmd::new(tree, id);
-            let long = match cmd.name.as_deref() {
-                Some("set") => "o",
-                Some("shopt") => "s",
-                _ => return false,
-            };
-            (long == "o" && short.is_some_and(|flag| cmd.has_flag(flag)))
-                || (cmd.has_flag(long)
-                    && cmd
-                        .args()
-                        .iter()
-                        .any(|(_, word)| literal(word).is_some_and(|text| text == option)))
-        }
-    })
+    let long = match cmd.name.as_deref() {
+        Some("set") => "o",
+        Some("shopt") => "s",
+        _ => return false,
+    };
+    (long == "o" && short.is_some_and(|flag| cmd.has_flag(flag)))
+        || (cmd.has_flag(long)
+            && cmd
+                .args()
+                .iter()
+                .any(|(_, word)| literal(word).is_some_and(|text| text == option)))
 }
 
 pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id) {
