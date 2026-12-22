@@ -133,7 +133,7 @@ impl<'f> Checker<'f> {
                 let text = self.tokens.text(prefix);
                 let name = self.syntax().name();
                 let message = format!("`{text}` is not supported in {name}");
-                self.error(self.tokens.span(prefix), message);
+                self.other(self.tokens.span(prefix), message);
             }
         }
         self.unexpected_value(def, noun);
@@ -190,12 +190,12 @@ impl<'f> Checker<'f> {
             .is_some_and(char::is_uppercase);
         if !capitalized {
             let span = def.name.map(|name| name.span(self.tokens));
-            self.error(span, "group names must start with an uppercase letter");
+            self.other(span, "group names must start with an uppercase letter");
         }
         if self.syntax() != Syntax::Proto2 {
             let ty = def.ty.as_ref().map(Type::without_prefixes);
             let span = ty.map(|ty| ty.span(self.tokens));
-            self.error(span, "group syntax is not supported");
+            self.other(span, "group syntax is not supported");
         }
     }
 
@@ -264,7 +264,7 @@ impl<'f> Checker<'f> {
         };
         if depth == MAX_MESSAGE_DEPTH {
             let message = format!("message nesting depth must be less than {MAX_MESSAGE_DEPTH}");
-            self.error(span, message);
+            self.other(span, message);
         }
     }
 }

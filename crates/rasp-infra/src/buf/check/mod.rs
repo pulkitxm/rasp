@@ -11,7 +11,7 @@ mod name;
 mod rpc;
 mod validate;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::cel::Engine;
 use super::config::Lint;
@@ -51,15 +51,14 @@ pub(super) struct Checker<'p, 'a> {
     local: BTreeSet<usize>,
     hits: BTreeSet<Hit>,
     unchecked: BTreeSet<usize>,
-    failure: Option<String>,
-    garbled: bool,
+    faults: BTreeMap<usize, (usize, String)>,
     built: BTreeSet<(usize, usize)>,
 }
 
 pub(super) struct Outcome {
     pub(super) hits: BTreeSet<Hit>,
     pub(super) unchecked: BTreeSet<usize>,
-    pub(super) failure: Option<String>,
+    pub(super) faults: BTreeMap<usize, (usize, String)>,
 }
 
 impl<'p, 'a> Checker<'p, 'a> {
@@ -94,8 +93,7 @@ impl<'p, 'a> Checker<'p, 'a> {
             local: local.iter().copied().collect(),
             hits: BTreeSet::new(),
             unchecked: BTreeSet::new(),
-            failure: None,
-            garbled: false,
+            faults: BTreeMap::new(),
             built: BTreeSet::new(),
         }
     }
@@ -171,11 +169,7 @@ impl<'p, 'a> Checker<'p, 'a> {
         Outcome {
             hits: self.hits,
             unchecked: self.unchecked,
-            failure: match self.failure {
-                Some(message) => Some(format!("unexpected error from protovalidate: {message}")),
-                None if self.garbled => Some("string field contains invalid UTF-8".to_owned()),
-                None => None,
-            },
+            faults: self.faults,
         }
     }
 }

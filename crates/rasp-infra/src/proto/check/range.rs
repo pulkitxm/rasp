@@ -39,7 +39,7 @@ impl<'f> Checker<'f> {
                     if !self.syntax().is_edition() {
                         let message =
                             format!("cannot use {}s in {within} in syntax mode", Noun::Ident);
-                        self.error(expr.span(self.tokens), message);
+                        self.other(expr.span(self.tokens), message);
                     }
                 }
                 Expr::Path(_) => {}
@@ -66,7 +66,7 @@ impl<'f> Checker<'f> {
     fn reserved_name(&mut self, parent: Parent<'f>, expr: &Expr, name: &[u8]) {
         let span = expr.span(self.tokens);
         if self.syntax().is_edition() {
-            self.error(
+            self.other(
                 span,
                 "cannot use string literals in reserved range in editions mode",
             );
@@ -76,7 +76,7 @@ impl<'f> Checker<'f> {
             } else {
                 Noun::Field
             };
-            self.error(
+            self.other(
                 span,
                 format!("reserved {what} name is not a valid identifier"),
             );

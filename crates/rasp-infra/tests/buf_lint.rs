@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use rasp_infra::buf::{COMPILE, Disk, Memory, Report, inputs, lint};
+use rasp_infra::buf::{COMPILE, Disk, Memory, Report, Unchecked, has_rule, inputs, lint};
 
 fn sections(text: &str) -> Vec<(String, String)> {
     let mut output: Vec<(String, String)> = Vec::new();
@@ -47,7 +47,11 @@ fn compare(name: &str, text: &str) -> Outcome {
     assert_eq!(last, "want");
     let memory: Memory = files.iter().cloned().collect();
     let report = lint(&memory, ".")?;
-    assert_eq!(show(&report), expected, "{name}");
+    let mut official = report.clone();
+    if expected.contains(": COMPILE: ") {
+        official.findings.retain(|finding| finding.rule == COMPILE);
+    }
+    assert_eq!(show(&official), expected, "{name}");
 
     let root = std::env::temp_dir().join(format!("rasp-buf-lint-{}-{name}", std::process::id()));
     for (path, content) in &files {
@@ -163,7 +167,7 @@ fn says_which_rule_names_are_wrong() {
 }
 
 #[test]
-fn says_that_plugins_and_policies_are_not_run() {
+fn names_the_files_with_plugins_or_policies() {
     let files = memory(&[
         (
             "buf.yaml",
@@ -173,13 +177,9 @@ fn says_that_plugins_and_policies_are_not_run() {
     ]);
     let report = lint(&files, ".").unwrap();
     assert_eq!(show(&report), "");
-    assert_eq!(
-        notices(&report),
-        [
-            ("buf.yaml", "The check plugins of this file are not run."),
-            ("buf.yaml", "The policies of this file are not checked."),
-        ]
-    );
+    assert_eq!(notices(&report), []);
+    assert_eq!(report.plugins, ["buf.yaml"]);
+    assert!(has_rule("ENUM_PASCAL_CASE") && !has_rule("STANDARD") && !has_rule("MY_RULE"));
 }
 
 #[test]
@@ -213,12 +213,18 @@ fn checks_the_examples() {
         "m/a/v1/a.proto:5:62-5:74: PROTOVALIDATE: \"a\" is an example value but does not satisfy rule \"string.min_len\": must be at least 2 characters\n"
     );
     assert_eq!(notices(&report), []);
-    let failure = check(
+    let report = check(
         "string: {example: \"a\"}, cel: {id: \"x\", expression: \"size(this) / int(size(this) - 1) == 1\"}",
-    );
+    )
+    .unwrap();
     assert_eq!(
-        failure.unwrap_err(),
-        "Failed with code unknown: unexpected error from protovalidate: runtime error: error evaluating x: division by zero"
+        report.unchecked,
+        [Unchecked {
+            path: "m/a/v1/a.proto".to_owned(),
+            cause: "m/a/v1/a.proto".to_owned(),
+            line: 5,
+            message: "unexpected error from protovalidate: runtime error: error evaluating x: division by zero".to_owned(),
+        }]
     );
     let report = check(
         "string: {example: \"a\"}, cel: {id: \"x\", expression: \"timestamp(0).getHours(this) == 1\"}",
@@ -259,7 +265,7 @@ fn finds_every_configured_directory() {
         ("two/x/buf.yaml", "version: v1\n"),
         ("two/x/b.proto", ""),
     ]);
-    assert_eq!(inputs(&files).unwrap(), ["one", "two"]);
+    assert_eq!(inputs(&files), ["one", "two"]);
 }
 
 #[test]

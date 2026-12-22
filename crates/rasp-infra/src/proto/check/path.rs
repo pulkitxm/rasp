@@ -72,7 +72,7 @@ impl Checker<'_> {
         let large = (limits.max_bytes > 0 && bytes > limits.max_bytes)
             || (limits.max_components > 0 && count > limits.max_components);
         if valid && large {
-            self.error(path.span(tokens), format!("path {place} is too large"));
+            self.other(path.span(tokens), format!("path {place} is too large"));
         }
         valid
     }

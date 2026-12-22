@@ -31,17 +31,122 @@ fn reject(input: &str, line: usize, column: usize, message: &str) {
 #[test]
 fn sorts_the_header() {
     check(
-        "message A {}\noption java_package=\"x\";\nimport \"b.proto\";\noption (z.ext) = true;\nimport public \"a.proto\"; // why\npackage foo.bar;\noption go_package = \"y\";\nsyntax=\"proto3\";\n",
+        "syntax=\"proto3\";\nmessage A {}\noption java_package=\"x\";\nimport \"b.proto\";\noption (z.ext) = true;\nimport public \"a.proto\"; // why\npackage foo.bar;\noption go_package = \"y\";\n",
         "syntax = \"proto3\";\npackage foo.bar;\n\nimport public \"a.proto\"; // why\nimport \"b.proto\";\n\noption go_package = \"y\";\noption java_package = \"x\";\noption (z.ext) = true;\nmessage A {}\n",
     );
 }
 
 #[test]
-fn keeps_the_official_order_of_malformed_option_names() {
-    check(
-        "option (a).b = 1;\noption (,a).b = 2;\n",
-        "option (a).b = 1;\noption (,a).b = 2;\n",
-    );
+fn leaves_files_with_syntax_errors_alone() {
+    let cases = [
+        (
+            "option (a).b = 1;\noption (,a).b = 2;\n",
+            (2, 8),
+            "unexpected `(...)` after extension name",
+        ),
+        (
+            "message A {\n  optional int32 a = ;\n}\n",
+            (2, 3),
+            "missing message field tag in declaration",
+        ),
+        (
+            "message A { optional int32 a = 1 }\n",
+            (1, 34),
+            "unexpected `}` after definition",
+        ),
+        (
+            "message A {\n optional int32 a = 1;\n",
+            (1, 11),
+            "encountered unmatched `{` delimiter",
+        ),
+        (
+            "message A { optional int32 a = 1; }}\n",
+            (1, 36),
+            "encountered unmatched `}` delimiter",
+        ),
+        (
+            "syntax = \"proto3\"\nmessage A {}\n",
+            (2, 1),
+            "unexpected `message` after `syntax` declaration",
+        ),
+        (
+            "message A {}\nsyntax = \"proto3\";\n",
+            (2, 1),
+            "unexpected `syntax` declaration",
+        ),
+        (
+            "message A { optional int32 a = 1 [deprecated = true,]; }\n",
+            (1, 52),
+            "unexpected trailing `,` in compact options",
+        ),
+        (
+            "message A { optional int32 a = 1 [b]; }\n",
+            (1, 34),
+            "compact options cannot be empty",
+        ),
+        (
+            "message A { option (a) = {b c: 1}; }\n",
+            (1, 27),
+            "unexpected identifier in message expression",
+        ),
+        (
+            "message A { reserved 1 to; }\n",
+            (1, 26),
+            "unexpected `;` after `to`",
+        ),
+        (
+            "service S { rpc A(B); }\n",
+            (1, 18),
+            "missing method return type in service method",
+        ),
+        (
+            "option (a) = \"\\q\";\n",
+            (1, 15),
+            "invalid escape sequence",
+        ),
+        (
+            "option (a) = 0b1;\n",
+            (1, 14),
+            "unsupported base for integer literal",
+        ),
+    ];
+    for (input, (line, column), message) in cases {
+        reject(input, line, column, message);
+    }
+}
+
+#[test]
+fn formats_files_with_errors_that_are_not_about_syntax() {
+    let bodies = [
+        ("syntax = \"proto3\";", "group B = 1 {}"),
+        ("syntax = \"proto3\";", "required int32 a = 1;"),
+        ("syntax = \"proto3\";", "reserved foo;"),
+        (
+            "syntax = \"proto3\";",
+            "optional string a = 1 [default = \"a\"];",
+        ),
+        ("syntax = \"proto3\";", "Unknown b = 1;"),
+        ("syntax = \"proto3\";", "string a = 1;"),
+        ("syntax = \"proto3\";", "string a = 0;"),
+        ("syntax = \"proto2\";", "int32 a = 1;"),
+        ("syntax = \"proto4\";", "int32 a = 1;"),
+        ("edition = \"2023\";", "reserved \"foo\";"),
+        ("edition = \"2024\";", "int32 a = 1;"),
+        ("edition = \"2030\";", "reserved foo;"),
+        ("import \"missing.proto\";", "optional int32 a = 1;"),
+    ];
+    for (header, body) in bodies {
+        let gap = if header.starts_with("import") {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        let expected = format!("{header}{gap}message A {{\n  {body}\n  {body}\n}}\n");
+        check(
+            &format!("{header} message A {{ {body} {body} }}\n"),
+            &expected,
+        );
+    }
 }
 
 #[test]
