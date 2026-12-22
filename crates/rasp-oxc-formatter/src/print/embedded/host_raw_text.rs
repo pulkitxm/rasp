@@ -113,13 +113,11 @@ pub fn trim_edges(
         return false;
     }
     if let Some((start, end)) = text_edges(element) {
-        if matches!(end, RawEdge::Spaced)
-            && matches!(children.last(), Some(JsxChild::Whitespace(_)))
-        {
+        if matches!(end, RawEdge::Spaced) && matches!(children.last(), Some(JsxChild::Whitespace)) {
             children.pop();
         }
         if matches!(start, RawEdge::Spaced)
-            && matches!(children.first(), Some(JsxChild::Whitespace(_)))
+            && matches!(children.first(), Some(JsxChild::Whitespace))
         {
             children.remove(0);
         }

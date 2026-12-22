@@ -5,8 +5,6 @@ pub(crate) mod discover;
 mod external_cache;
 #[cfg(feature = "markup")]
 mod markup;
-#[cfg(feature = "js")]
-mod mdx;
 mod node_config;
 pub(crate) mod options;
 #[cfg(feature = "js")]
@@ -129,7 +127,7 @@ impl Kind {
                 oxc::Language::Json(_) => Group::Json,
                 oxc::Language::Css(_) => Group::Css,
                 oxc::Language::Yaml => Group::Yaml,
-                oxc::Language::Markdown | oxc::Language::Mdx => Group::Markdown,
+                oxc::Language::Markdown => Group::Markdown,
                 oxc::Language::Toml => Group::Toml,
                 oxc::Language::Graphql => Group::Graphql,
                 oxc::Language::Html(_) => Group::Html,
@@ -166,8 +164,7 @@ const fn parsed_language(kind: Kind, parser: Parser) -> Result<oxc::Language, Pa
         (Parser::Css, _) => Language::Css(CssVariant::Css),
         (Parser::Scss, _) => Language::Css(CssVariant::Scss),
         (Parser::Less, _) => Language::Css(CssVariant::Less),
-        (Parser::Markdown, _) => Language::Markdown,
-        (Parser::Mdx, _) => Language::Mdx,
+        (Parser::Markdown | Parser::Mdx, _) => Language::Markdown,
         (Parser::Yaml, _) => Language::Yaml,
         (Parser::Graphql, _) => Language::Graphql,
         (Parser::Html, _) => Language::Html(HtmlishVariant::Html),
@@ -246,7 +243,6 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         }
         "md" | "markdown" | "livemd" | "mdown" | "mdwn" | "mkd" | "mkdn" | "mkdown" | "ronn"
         | "workbook" => Language::Markdown,
-        "mdx" => Language::Mdx,
         "html" if name.ends_with(".component.html") => Language::Html(HtmlishVariant::Angular),
         "html" | "htm" | "hta" => Language::Html(HtmlishVariant::Html),
         "xhtml" | "xht" => Language::Html(HtmlishVariant::Xhtml),
@@ -347,10 +343,7 @@ pub(crate) fn format_text(
     text: &str,
     options: &Options,
 ) -> Result<String> {
-    if options.require_pragma == Some(true)
-        && !ignores_require_pragma(kind)
-        && !has_pragma(kind, text)
-    {
+    if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
         return Ok(text.to_owned());
     }
     if is_qt_translation(path, text) {
@@ -387,13 +380,6 @@ pub(crate) fn format_text(
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
                     template::format_html(text, format)
                 }
-                oxc::Language::Yaml => format(text).or_else(|error| {
-                    if template::has_erb(text) {
-                        Ok(text.to_owned())
-                    } else {
-                        Err(error)
-                    }
-                }),
                 _ => format(text),
             }
         }
@@ -453,13 +439,7 @@ fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) ->
     }
 }
 
-fn has_pragma(kind: Kind, text: &str) -> bool {
-    #[cfg(feature = "js")]
-    if matches!(kind, Kind::Oxc(oxc::Language::Mdx)) {
-        return mdx::has_pragma(text);
-    }
-    #[cfg(not(feature = "js"))]
-    let _ = kind;
+fn has_pragma(text: &str) -> bool {
     let head = text.trim_start();
     let end = head
         .find("*/")
@@ -585,22 +565,10 @@ enum FileOutcome {
     NotText(String),
     Unparsed(String, Parser),
     Unsettled(String),
-    Kept(String),
     Stopped(String, String),
 }
 
 impl FileOutcome {
-    fn format_error(rel: &str, error: &anyhow::Error) -> Self {
-        if let Some(note) = kept_note(rel, error) {
-            return Self::Kept(note);
-        }
-        Self::Failed(Failed {
-            path: rel.to_owned(),
-            message: format!("{error:#}"),
-            missing: None,
-        })
-    }
-
     fn external_error(rel: &str, error: &anyhow::Error) -> Self {
         error.downcast_ref::<crate::child::Stopped>().map_or_else(
             || Self::Failed(Failed::external(rel, error)),
@@ -625,42 +593,6 @@ pub(crate) fn unified_diff(rel: &str, before: &str, after: &str) -> String {
         .context_radius(3)
         .header(&format!("a/{rel}"), &format!("b/{rel}"))
         .to_string()
-}
-
-pub(crate) fn kept_note(rel: &str, error: &anyhow::Error) -> Option<String> {
-    #[cfg(feature = "js")]
-    {
-        error
-            .downcast_ref::<mdx::Kept>()
-            .map(|kept| format!("{rel} was left unformatted: {kept}"))
-    }
-    #[cfg(not(feature = "js"))]
-    {
-        let _ = (rel, error);
-        None
-    }
-}
-
-fn check_range(
-    kind: Kind,
-    options: &Options,
-    text: &str,
-    settled: &Settled,
-    range: Option<Span>,
-) -> Result<()> {
-    #[cfg(feature = "js")]
-    if let (
-        Kind::Oxc(oxc::Language::Mdx),
-        Some(span),
-        Settled::Becomes {
-            text: formatted, ..
-        },
-    ) = (kind, range, settled)
-    {
-        return oxc::check_mdx(options, text, &splice_range(text, formatted, span));
-    }
-    let _ = (kind, options, text, settled, range);
-    Ok(())
 }
 
 pub(crate) fn format_file(
@@ -690,7 +622,6 @@ pub(crate) fn format_file(
             format_text(path, kind, text, &settings.options)
         })
     })??;
-    check_range(kind, &settings.options, text, &settled, range)?;
     Ok(Some(settled_text(resolver, rel, text, settled, range)))
 }
 
@@ -833,10 +764,6 @@ pub(crate) fn run(
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
                 report.notes.extend(not_text_note(request.root, &path));
-                continue;
-            }
-            FileOutcome::Kept(note) => {
-                report.notes.push(note);
                 continue;
             }
             FileOutcome::Stopped(path, reason) => {
@@ -1009,16 +936,15 @@ fn native(
     options: &Options,
     mode: &Mode,
 ) -> FileOutcome {
-    let settled = stable::settle(text, |text| {
+    match stable::settle(text, |text| {
         format_with_blocks(path, kind, text, options, mode)
-    })
-    .and_then(|settled| {
-        check_range(kind, options, text, &settled, mode.range)?;
-        Ok(settled)
-    });
-    match settled {
+    }) {
         Ok(settled) => finish(path, rel, text, &settled, mode),
-        Err(error) => FileOutcome::format_error(rel, &error),
+        Err(error) => FileOutcome::Failed(Failed {
+            path: rel.to_owned(),
+            message: format!("{error:#}"),
+            missing: None,
+        }),
     }
 }
 

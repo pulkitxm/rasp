@@ -101,7 +101,7 @@ pub struct XxxInMarkdownCodeBlock {
 /// returns the IR and the longest `fence_char` run it prints (the fence must outnumber it).
 /// `None` keeps the block verbatim: embedded languages not formatted, an unknown language, a failed parse,
 /// or a block whose line numbers carry meaning (`apps/oxfmt/DIVERGENCES.md#line-ranged-code-block`).
-pub fn format_embedded<'a>(
+fn format_embedded<'a>(
     lang: &str,
     meta: Option<&str>,
     value: &'a str,

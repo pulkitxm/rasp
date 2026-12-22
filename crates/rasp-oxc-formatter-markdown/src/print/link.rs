@@ -169,12 +169,16 @@ pub fn write_definition<'a>(definition: &'a Definition<'a>, f: &mut MarkdownForm
     );
 }
 
+/// `[label]`: the cooked label with whitespace collapsed and `\`,
+/// `[`, `]` escaped (escaping the raw text would double its escapes on every run).
 fn print_label<'a>(pieces: &[Segment], f: &MarkdownFormatter<'_, 'a>) -> &'a str {
     let raw = join_pieces(pieces, f);
+    let joined = decode::decode(raw, true);
+    // Decoding frees at least the byte each re-added escape costs, so the raw length bounds the output
     let mut out = StringBuilder::with_capacity_in(raw.len() + 2, f.allocator());
     out.push('[');
     let mut in_ws = false;
-    for c in raw.chars() {
+    for c in joined.chars() {
         if super::is_split_whitespace(c) {
             if !in_ws {
                 out.push(' ');
@@ -183,6 +187,9 @@ fn print_label<'a>(pieces: &[Segment], f: &MarkdownFormatter<'_, 'a>) -> &'a str
             continue;
         }
         in_ws = false;
+        if matches!(c, '\\' | '[' | ']') {
+            out.push('\\');
+        }
         out.push(c);
     }
     out.push(']');
