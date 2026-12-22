@@ -151,10 +151,7 @@ fn safe_corrections_match_rubocop() {
     let (_ours, ours, _) = project();
     let (_theirs, theirs, _) = project();
     drop(rasp(&ours, &["lint", "--fix", "."]));
-    let guard = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/src/tools/rubocop_literals.rb"
-    );
+    let guard = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tools/rubocop_literals.rb");
     drop(rubocop(
         &program,
         &theirs,

@@ -291,7 +291,11 @@ fn note_fallback(error: &anyhow::Error) {
     let reason = format!("{error:#}");
     note(format!(
         "rasp used its built-in cops, because the installed RuboCop could not run: {}",
-        reason.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default()
+        reason
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default()
     ));
 }
 
@@ -540,12 +544,20 @@ impl Split {
         if self.installed.is_empty() {
             return Ok(None);
         }
-        let files: Vec<PathBuf> = self.installed.iter().map(|(file, _)| file.clone()).collect();
+        let files: Vec<PathBuf> = self
+            .installed
+            .iter()
+            .map(|(file, _)| file.clone())
+            .collect();
         let error = match run(&files) {
             Ok(done) => return Ok(Some(done)),
             Err(error) => error,
         };
-        if self.installed.iter().all(|(_, fallback)| fallback.is_none()) {
+        if self
+            .installed
+            .iter()
+            .all(|(_, fallback)| fallback.is_none())
+        {
             return Err(error);
         }
         note_fallback(&error);

@@ -291,12 +291,8 @@ impl Config {
             Options::default(),
             Environment::from_process(),
         );
-        loader::Loader::new(
-            &context,
-            &mut Vec::new(),
-            &mut loader::defaults(&context),
-        )
-        .default_config()
+        loader::Loader::new(&context, &mut Vec::new(), &mut loader::defaults(&context))
+            .default_config()
     }
 
     pub fn for_file(path: &Path) -> Result<Arc<Self>, ConfigError> {

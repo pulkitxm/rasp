@@ -86,7 +86,10 @@ fn rules(output: &Output) -> Vec<(String, u64)> {
 const JSON: [&str; 4] = ["lint", "--output-format", "json", "."];
 
 fn count(output: &Output, rule: &str) -> usize {
-    rules(output).iter().filter(|(found, _)| found == rule).count()
+    rules(output)
+        .iter()
+        .filter(|(found, _)| found == rule)
+        .count()
 }
 
 #[track_caller]
@@ -313,7 +316,10 @@ fn each_gem_of_a_repository_keeps_its_own_ruby_version() {
 fn a_config_that_rubocop_refuses_is_reported_once_with_exit_code_2() {
     for (config, reason) in [
         ("AllCops: [", "expected node"),
-        ("Style/TrailingComma:\n  Enabled: false\n", "has been removed"),
+        (
+            "Style/TrailingComma:\n  Enabled: false\n",
+            "has been removed",
+        ),
         ("inherit_from: nowhere.yml\n", "nowhere.yml"),
         ("inherit_gem:\n  no-such-gem: a.yml\n", "no-such-gem"),
         (
@@ -395,7 +401,12 @@ fn what_needs_ruby_is_named_once_and_the_rest_is_checked() {
         assert_eq!(errors.matches(named).count(), 1, "{errors}");
         let output = project.rasp(&["fmt", "."]);
         assert!(output.status.success(), "{}", shown(&output));
-        assert_eq!(shown(&output).matches(named).count(), 1, "{}", shown(&output));
+        assert_eq!(
+            shown(&output).matches(named).count(),
+            1,
+            "{}",
+            shown(&output)
+        );
         assert_eq!(project.read("a.rb"), NEAT);
         assert_eq!(project.read("b.rb"), NEAT);
     }
@@ -456,7 +467,9 @@ fn a_locked_version_that_is_not_used_is_named() {
 #[test]
 fn plugins_change_the_settings_of_the_built_in_cops() {
     let signature = "# typed: true\n# frozen_string_literal: true\n\n#: (String) -> void\ndef foo(name)\n  puts name\nend\n";
-    let lets: String = (0..30).map(|at| format!("  let(:a{at}) {{ {at} }}\n")).collect();
+    let lets: String = (0..30)
+        .map(|at| format!("  let(:a{at}) {{ {at} }}\n"))
+        .collect();
     let spec = format!("# frozen_string_literal: true\n\nRSpec.describe Foo do\n{lets}end\n");
     let project = Project::new(&[
         (
@@ -496,7 +509,10 @@ fn templates_and_newer_ruby_are_left_alone_without_a_failure() {
     let text = shown(&output);
     assert!(output.status.success(), "{text}");
     assert!(text.contains("model.rb is a template"), "{text}");
-    assert!(text.contains("newer.rb needs a newer Ruby than 2.7"), "{text}");
+    assert!(
+        text.contains("newer.rb needs a newer Ruby than 2.7"),
+        "{text}"
+    );
     assert_eq!(project.read("lib/templates/model.rb"), template);
     assert_eq!(project.read("lib/newer.rb"), newer);
     assert_eq!(project.rasp(&["fmt", "."]).status.code(), Some(2));
@@ -538,8 +554,8 @@ fn with_fake_rubocop(files: &[(&str, &str)]) -> Project {
     let bin = project.root.join("bin");
     let mode = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(bin.join("rubocop"), mode).unwrap();
-    project.path = std::env::join_paths([bin.as_path(), Path::new("/bin"), Path::new("/usr/bin")])
-        .unwrap();
+    project.path =
+        std::env::join_paths([bin.as_path(), Path::new("/bin"), Path::new("/usr/bin")]).unwrap();
     project
 }
 

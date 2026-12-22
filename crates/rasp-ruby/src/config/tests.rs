@@ -173,7 +173,11 @@ fn yaml_accepts_the_layouts_libyaml_accepts() {
 #[test]
 fn erb_that_needs_ruby_is_named_and_the_rest_is_followed() {
     let text = "AllCops:\n  Exclude: <%= Dir['*'] %>\nLayout/LineLength:\n  Max: <%= 90 + 0 %>\n  Enabled: <%= RUBY_VERSION >= '1.9' %>\nStyle/For:\n  Enabled: false\n";
-    let config = single("erb", &text.replace("<%= 90 + 0 %>", "<%= 'xx'.nil? ? 1 : 90 %>")).config();
+    let config = single(
+        "erb",
+        &text.replace("<%= 90 + 0 %>", "<%= 'xx'.nil? ? 1 : 90 %>"),
+    )
+    .config();
     assert_eq!(config.for_cop("Layout/LineLength").int("Max"), Some(90));
     assert_eq!(config.status("Style/For"), Enabled::False);
     assert_eq!(
@@ -214,7 +218,11 @@ fn a_plugin_changes_the_settings_of_other_cops() {
 
 #[test]
 fn a_pattern_that_cannot_be_read_is_named() {
-    let config = single("pattern", "Layout/LineLength:\n  AllowedPatterns: ['(', 'a']\n").config();
+    let config = single(
+        "pattern",
+        "Layout/LineLength:\n  AllowedPatterns: ['(', 'a']\n",
+    )
+    .config();
     assert_eq!(
         config.unsupported(),
         [Unsupported::Pattern {

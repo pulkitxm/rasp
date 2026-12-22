@@ -1,11 +1,10 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use fancy_regex::{Regex, RegexBuilder};
-
 use super::ConfigError;
 use super::fnmatch::{expand_braces, fnmatch, has_glob};
 use super::value::{Regexp, Value};
+use crate::ruby_regex::Regexp as Regex;
 
 pub(crate) fn slashes(path: &Path) -> String {
     let text = path.to_string_lossy();
@@ -164,7 +163,7 @@ impl Pattern {
     fn matches(&self, path: &str, cwd: &str) -> bool {
         match self {
             Self::Text(text) => string_matches(text, path, cwd),
-            Self::Regexp { regex, .. } => regex.is_match(path).unwrap_or(false),
+            Self::Regexp { regex, .. } => regex.is_match(path),
         }
     }
 }
@@ -265,37 +264,15 @@ fn names_hidden(pattern: &str) -> bool {
 }
 
 fn compile(regexp: &Regexp) -> Result<Regex, String> {
-    let mut source = String::new();
-    let mut chars = regexp.source.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            source.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('Z') => source.push_str(r"(?:\n?\z)"),
-            Some('h') => source.push_str("[0-9a-fA-F]"),
-            Some('H') => source.push_str("[^0-9a-fA-F]"),
-            Some('d') => source.push_str("[0-9]"),
-            Some('D') => source.push_str("[^0-9]"),
-            Some('w') => source.push_str("[0-9A-Za-z_]"),
-            Some('W') => source.push_str("[^0-9A-Za-z_]"),
-            Some('s') => source.push_str(r"[ \t\r\n\f\v]"),
-            Some('S') => source.push_str(r"[^ \t\r\n\f\v]"),
-            Some(next) => {
-                source.push('\\');
-                source.push(next);
-            }
-            None => return Err("trailing backslash".to_owned()),
-        }
-    }
-    RegexBuilder::new(&source)
-        .multi_line(true)
-        .dot_matches_new_line(regexp.multiline)
-        .case_insensitive(regexp.ignore_case)
-        .ignore_whitespace(regexp.extended)
-        .build()
-        .map_err(|error| error.to_string())
+    let flags: String = [
+        (regexp.ignore_case, 'i'),
+        (regexp.multiline, 'm'),
+        (regexp.extended, 'x'),
+    ]
+    .into_iter()
+    .filter_map(|(is_set, flag)| is_set.then_some(flag))
+    .collect();
+    Regex::compile(&regexp.source, &flags)
 }
 
 pub(super) fn glob(pattern: &str, cwd: &str) -> Vec<String> {

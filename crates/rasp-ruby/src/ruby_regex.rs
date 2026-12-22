@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use fancy_regex::Regex;
+use fancy_regex::{Regex, RegexBuilder};
+
+const SIZE_LIMIT: usize = 256 << 20;
 
 #[derive(Clone, Debug)]
 pub struct Regexp(Regex);
@@ -19,12 +21,77 @@ fn build(text: &str, flags: &str) -> Result<Regex, String> {
     }
     out.push(')');
     translate(text, flags.contains('x'), &mut out);
-    Regex::new(&out).map_err(|error| error.to_string())
+    RegexBuilder::new(&out)
+        .delegate_size_limit(SIZE_LIMIT)
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+#[derive(Clone, Copy)]
+struct Mode {
+    extended: bool,
+    ascii: bool,
+}
+
+fn options(rest: &str) -> Option<(&str, bool)> {
+    let end = rest.find([':', ')'])?;
+    let names = &rest[..end];
+    let known = names.chars().all(|c| "mixadu-".contains(c));
+    (known && !names.is_empty()).then(|| (names, rest[end..].starts_with(')')))
+}
+
+fn applied(names: &str, mode: Mode) -> (String, Mode) {
+    let (on, off) = names.split_once('-').unwrap_or((names, ""));
+    let kept = |names: &str| -> String {
+        let names = names.chars().filter(|c| "mix".contains(*c));
+        names.map(|c| if c == 'm' { 's' } else { c }).collect()
+    };
+    let (set, unset) = (kept(on), kept(off));
+    let ascii = on.chars().rfind(|c| "adu".contains(*c));
+    let mode = Mode {
+        extended: (mode.extended || on.contains('x')) && !off.contains('x'),
+        ascii: ascii.map_or(mode.ascii, |c| c == 'a'),
+    };
+    let dash = if unset.is_empty() { "" } else { "-" };
+    (format!("{set}{dash}{unset}"), mode)
+}
+
+fn property(rest: &str) -> Option<(bool, &str, usize)> {
+    let inner = rest.strip_prefix('{')?;
+    let end = inner.find('}')?;
+    let name = &inner[..end];
+    let (negated, name) = name
+        .strip_prefix('^')
+        .map_or((false, name), |name| (true, name));
+    Some((negated, name, end + 2))
+}
+
+fn property_class(name: &str) -> Option<&'static str> {
+    let plain: String = name
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '_' | '-'))
+        .flat_map(char::to_lowercase)
+        .collect();
+    Some(match plain.as_str() {
+        "alnum" => class("alnum", false),
+        "blank" => class("blank", false),
+        "graph" => class("graph", false),
+        "print" => class("print", false),
+        "word" => class("word", false),
+        "xdigit" => class("xdigit", false),
+        "xposixpunct" => class("punct", false),
+        _ => return None,
+    })
 }
 
 fn translate(text: &str, extended: bool, out: &mut String) {
     let mut chars = text.chars().peekable();
     let mut depth = 0_usize;
+    let mut mode = Mode {
+        extended,
+        ascii: false,
+    };
+    let mut outer = Vec::new();
     while let Some(c) = chars.next() {
         match c {
             '\\' => {
@@ -32,6 +99,28 @@ fn translate(text: &str, extended: bool, out: &mut String) {
                     out.push('\\');
                     return;
                 };
+                if matches!(next, 'p' | 'P') {
+                    let rest: String = chars.clone().take(64).collect();
+                    if let Some((negated, name, length)) = property(&rest) {
+                        let negated = negated != (next == 'P');
+                        match property_class(name) {
+                            Some(class) => {
+                                out.push_str(if negated { "[^" } else { "[" });
+                                out.push_str(class);
+                                out.push(']');
+                            }
+                            None => {
+                                out.push_str(if negated { "\\P{" } else { "\\p{" });
+                                out.push_str(name);
+                                out.push('}');
+                            }
+                        }
+                        for _ in 0..length {
+                            _ = chars.next();
+                        }
+                        continue;
+                    }
+                }
                 match (next, depth > 0) {
                     ('w', false) => out.push_str("[A-Za-z0-9_]"),
                     ('w', true) => out.push_str("A-Za-z0-9_"),
@@ -46,6 +135,7 @@ fn translate(text: &str, extended: bool, out: &mut String) {
                     ('h', true) => out.push_str("0-9a-fA-F"),
                     ('H', _) => out.push_str("[^0-9a-fA-F]"),
                     ('R', false) => out.push_str("(?:\\r\\n|[\\n\\x0b\\x0c\\r])"),
+                    ('X', false) => out.push_str("(?>\\r\\n|\\P{M}\\p{M}*|\\p{M}+)"),
                     ('Z', _) => out.push_str("(?=\\n?\\z)"),
                     ('b', true) => out.push_str("\\x08"),
                     ('e', _) => out.push_str("\\x1b"),
@@ -65,7 +155,7 @@ fn translate(text: &str, extended: bool, out: &mut String) {
                     let name: String =
                         std::iter::from_fn(|| chars.next_if(|&c| c != ']')).collect();
                     _ = chars.next();
-                    posix(&name, out);
+                    posix(&name, mode.ascii, out);
                 } else {
                     depth += 1;
                     out.push('[');
@@ -81,49 +171,87 @@ fn translate(text: &str, extended: bool, out: &mut String) {
                 depth -= 1;
                 out.push(']');
             }
-            ' ' if depth > 0 && extended => out.push_str("\\x20"),
-            '#' if depth > 0 && extended => out.push_str("\\#"),
+            ' ' if depth > 0 && mode.extended => out.push_str("\\x20"),
+            '#' if depth > 0 && mode.extended => out.push_str("\\#"),
             '&' if depth > 0 => {
                 out.push('&');
             }
-            '(' if depth == 0 && chars.peek() == Some(&'?') => {
+            '(' if depth == 0 => {
                 out.push('(');
                 let rest: String = chars.clone().take(12).collect();
-                let options = rest[1..]
-                    .find([':', ')'])
-                    .map(|end| &rest[1..=end])
-                    .filter(|o| o.chars().all(|c| "mix-".contains(c)) && o.contains('m'));
-                if let Some(options) = options {
-                    out.push('?');
-                    out.push_str(&options.replace('m', "s"));
-                    for _ in 0..=options.len() {
-                        _ = chars.next();
+                let found = rest.strip_prefix('?').and_then(options);
+                let Some((names, for_the_rest)) = found else {
+                    outer.push(mode);
+                    continue;
+                };
+                let (names, inner) = applied(names, mode);
+                if for_the_rest {
+                    if names.is_empty() {
+                        out.push_str("?:");
                     }
+                } else {
+                    outer.push(mode);
                 }
+                mode = inner;
+                if !names.is_empty() {
+                    out.push('?');
+                    out.push_str(&names);
+                }
+                let skipped = rest.find([':', ')']).unwrap_or(0);
+                for _ in 0..skipped {
+                    _ = chars.next();
+                }
+                if for_the_rest {
+                    _ = chars.next();
+                    out.push(')');
+                } else if names.is_empty() {
+                    out.push('?');
+                }
+            }
+            ')' if depth == 0 => {
+                out.push(')');
+                mode = outer.pop().unwrap_or(mode);
             }
             _ => out.push(c),
         }
     }
 }
 
-fn posix(name: &str, out: &mut String) {
+fn class(name: &str, ascii: bool) -> &'static str {
+    match (name, ascii) {
+        ("alpha", false) => "\\p{Alphabetic}",
+        ("alpha", true) => "a-zA-Z",
+        ("digit", false) => "\\p{Nd}",
+        ("digit", true) => "0-9",
+        ("alnum", false) => "\\p{Alphabetic}\\p{Nd}",
+        ("alnum", true) => "a-zA-Z0-9",
+        ("upper", false) => "\\p{Uppercase}",
+        ("upper", true) => "A-Z",
+        ("lower", false) => "\\p{Lowercase}",
+        ("lower", true) => "a-z",
+        ("space", false) => "\\p{White_Space}",
+        ("space", true) => "\\x20\\t\\r\\n\\x0b\\x0c",
+        ("blank", false) => "\\p{Zs}\\t",
+        ("blank", true) => "\\x20\\t",
+        ("punct", false) => "\\p{P}$+<=>\\^`|\\x7e",
+        ("punct", true) => "\\x21-/:-@\\[-`{-\\x7e",
+        ("word", false) => "\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}",
+        ("word", true) => "a-zA-Z0-9_",
+        ("cntrl", false) => "\\p{Cc}",
+        ("cntrl", true) => "\\x00-\\x1f\\x7f",
+        ("xdigit", _) => "0-9a-fA-F",
+        ("graph", false) => "\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}\\p{Cf}\\p{Co}",
+        ("print", false) => "\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}\\p{Cf}\\p{Co}\\p{Zs}",
+        ("print", true) => "\\x20-\\x7e",
+        _ => "\\x21-\\x7e",
+    }
+}
+
+fn posix(name: &str, ascii: bool, out: &mut String) {
     let (negated, name) = name
         .strip_prefix(":^")
         .map_or((false, name.trim_start_matches(':')), |rest| (true, rest));
-    let class = match name.trim_end_matches(':') {
-        "alpha" => "\\p{Alphabetic}",
-        "digit" => "\\p{Nd}",
-        "alnum" => "\\p{Alphabetic}\\p{Nd}",
-        "upper" => "\\p{Uppercase}",
-        "lower" => "\\p{Lowercase}",
-        "space" => "\\p{White_Space}",
-        "blank" => "\\p{Zs}\\t",
-        "punct" => "\\p{P}\\p{S}",
-        "word" => "\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}",
-        "cntrl" => "\\p{Cc}",
-        "xdigit" => "0-9a-fA-F",
-        _ => "\\x21-\\x7e",
-    };
+    let class = class(name.trim_end_matches(':'), ascii);
     if negated {
         out.push_str("[^");
         out.push_str(class);
@@ -201,4 +329,52 @@ macro_rules! regexes {
         $(static $name: std::sync::LazyLock<$crate::ruby_regex::Regexp> =
             std::sync::LazyLock::new(|| $crate::ruby_regex::Regexp::new($text, concat!($($flags)?)));)*
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Regexp;
+
+    fn matches(pattern: &str, text: &str) -> bool {
+        Regexp::compile(pattern, "").unwrap().is_match(text)
+    }
+
+    #[test]
+    fn classes_hold_the_characters_that_ruby_puts_there() {
+        for line in include_str!("ruby_regex_classes.txt").lines() {
+            let mut parts = line.split('\t');
+            let pattern = parts.next().unwrap();
+            let regexp = Regexp::compile(pattern, "").unwrap();
+            let (mut count, mut hash) = (0_u32, 0_u32);
+            for code in (0..0x300).chain(0x370..0x800).chain(0x2000..0x2100) {
+                let text = char::from_u32(code).unwrap().to_string();
+                if regexp.is_match(&text) {
+                    count += 1;
+                    hash = hash.wrapping_mul(31).wrapping_add(code);
+                }
+            }
+            assert_eq!(line, format!("{pattern}\t{count}\t{hash}"));
+        }
+    }
+
+    #[test]
+    fn patterns_that_ruby_accepts_compile() {
+        let long = "e\u{301}".repeat(500);
+        assert!(matches(r"\A\p{^Alpha}{300}\z", &"1".repeat(300)));
+        assert!(matches(r"(?a)x{100}", &"x".repeat(100)));
+        assert!(matches(r"\A\X{500}\z", &long));
+        assert!(!matches(r"\A\X{501}\z", &long));
+        assert!(matches(r"\A\p{L}{400}\z", &"é".repeat(400)));
+        assert!(matches(r"\A[[:word:]]{1,1000}\z", &"é".repeat(1000)));
+        assert!(matches(r"\A(?u:\w)[[:alpha:]]\z", "aé"));
+        assert!(!matches(r"\A(?a:[[:alpha:]])\z", "é"));
+        assert!(matches(r"\A(?a:x)[[:alpha:]]\z", "xé"));
+        assert!(matches(r"(?i-mx:AB)c", "abc"));
+        assert!(!matches(r"(?i:AB)C", "abc"));
+        assert!(matches(r"a(?m).b", "a\nb"));
+        assert!(!matches(r"a.b(?m)", "a\nb"));
+        assert!(matches(r"(?x) a [ ] b (?-x) c", "a b c"));
+        assert!(Regexp::compile("(", "").is_err());
+        assert!(Regexp::compile(r"\p{Nonsense}", "").is_err());
+    }
 }

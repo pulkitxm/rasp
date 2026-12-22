@@ -326,7 +326,9 @@ pub fn lint(path: &str, bytes: Vec<u8>, config: &Config) -> Result<Linted, Error
     let path = &slashes(Path::new(path));
     let source = match Source::decode(path, bytes) {
         Ok(source) => source,
-        Err(error @ EncodingError::Unsupported(_)) => return Err(Error::Encoding(error.to_string())),
+        Err(error @ EncodingError::Unsupported(_)) => {
+            return Err(Error::Encoding(error.to_string()));
+        }
         Err(error) => {
             let source = Source::new(path, String::new());
             let mut message = format!("{}.", error.to_string().to_lowercase());

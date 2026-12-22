@@ -416,7 +416,7 @@ rasp reports all of them, here on lines 2 and 5. `rasp fmt` and
 
 ## Ruby: `lint --fix` leaves out corrections that change the program
 
-Some corrections that RuboCop 1.93.0 calls safe delete code or change what it does. rasp reports these findings and leaves the code as written.
+Some corrections that RuboCop 1.93.0 calls safe delete code or change what it does. rasp reports these findings and leaves the code as written, with its built-in cops and with an installed RuboCop alike.
 
 The specification below loses its assertion, and the settings file for Compass, which reads the local variables, loses its settings:
 

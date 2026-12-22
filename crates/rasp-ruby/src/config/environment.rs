@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use super::erb::{self, Scope};
 use super::path::{basename, dirname, expand, find_upwards, join, names, slashes};
 use super::yaml;
-use super::erb::{self, Scope};
 
 const DOTFILE: &str = ".rubocop.yml";
 const NEWEST_RUBY: &str = "4.0.0";

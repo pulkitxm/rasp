@@ -181,8 +181,10 @@ impl Run<'_> {
         if node.is(Kind::Send) && node.node(0).is_none() {
             if node.sym(1) == Some("_rasp_text")
                 && let Some(Child::Int(index)) = node.node(2).map(|at| at.child(0))
-                && let Some(Part::Text(text)) =
-                    index.parse::<usize>().ok().and_then(|at| self.parts.get(at))
+                && let Some(Part::Text(text)) = index
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|at| self.parts.get(at))
             {
                 self.out.push_str(text);
                 return;
@@ -309,7 +311,9 @@ impl Run<'_> {
             (Data::Text(text), "include?", [Data::Text(other)]) => {
                 Some(Data::Bool(text.contains(other.as_str())))
             }
-            (Data::Text(text), "+", [Data::Text(other)]) => Some(Data::Text(format!("{text}{other}"))),
+            (Data::Text(text), "+", [Data::Text(other)]) => {
+                Some(Data::Text(format!("{text}{other}")))
+            }
             (Data::Environment, "[]", [Data::Text(name)]) => Some(self.variable(name)),
             (Data::Environment, "fetch", [Data::Text(name)]) => {
                 Some(self.variable(name)).filter(|value| *value != Data::Nil)
@@ -339,9 +343,7 @@ impl Run<'_> {
     ) -> Option<Option<Data>> {
         let path = |name: &str| expand(name, self.scope.cwd);
         let data = match (constant.trim_start_matches("::"), method, arguments) {
-            ("File", "exist?", [Data::Text(name)]) => {
-                Data::Bool(Path::new(&path(name)).exists())
-            }
+            ("File", "exist?", [Data::Text(name)]) => Data::Bool(Path::new(&path(name)).exists()),
             ("File", "file?", [Data::Text(name)]) => Data::Bool(Path::new(&path(name)).is_file()),
             ("File" | "Dir", "directory?", [Data::Text(name)])
             | ("Dir", "exist?", [Data::Text(name)]) => Data::Bool(Path::new(&path(name)).is_dir()),
@@ -474,7 +476,10 @@ mod tests {
         assert_known("a: <%= ENV.fetch('CI', nil) ? 1 : 2 %>\n", "a: 1\n");
         assert_known("a: <%= File.exist?('Cargo.toml') %>\n", "a: true\n");
         assert_known("a: <%= File.exist?(\"no/such\") %>\n", "a: false\n");
-        assert_known("a: <%= RUBY_VERSION.to_f > 1 %><%# note %> <%% b\n", "a: true <% b\n");
+        assert_known(
+            "a: <%= RUBY_VERSION.to_f > 1 %><%# note %> <%% b\n",
+            "a: true <% b\n",
+        );
     }
 
     #[test]
@@ -490,14 +495,18 @@ mod tests {
 
     #[test]
     fn unknown_code_is_named_and_left_out() {
-        let (text, unknown) = rendered("a: <%= `git  ls-files` %>\nb: 1\n<% if foo? %>c: 1\n<% end %>d: 2\n");
+        let (text, unknown) =
+            rendered("a: <%= `git  ls-files` %>\nb: 1\n<% if foo? %>c: 1\n<% end %>d: 2\n");
         assert_eq!(text, "a: \nb: 1\nd: 2\n");
         assert_eq!(unknown, ["`git ls-files`", "foo?"]);
     }
 
     #[test]
     fn code_that_prints_nothing_needs_no_answer() {
-        assert_known("# <% File.write('a', 'b') %>\na: <% require 'c' %>1\n", "# \na: 1\n");
+        assert_known(
+            "# <% File.write('a', 'b') %>\na: <% require 'c' %>1\n",
+            "# \na: 1\n",
+        );
         let (text, unknown) = rendered("a: 1\n<% %w[b c].each do |name| %>x: 1\n<% end %>");
         assert_eq!(text, "a: 1\n");
         assert_eq!(unknown, ["%w[b c].each do |name|"]);

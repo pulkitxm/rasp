@@ -43,7 +43,11 @@ fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<Stri
     };
     let mut out = Vec::new();
     for result in investigate(&file, defs, config, &comments, options) {
-        let CopResult { offenses, corrector, .. } = result;
+        let CopResult {
+            offenses,
+            corrector,
+            ..
+        } = result;
         let mut text = Vec::new();
         for o in offenses {
             let status = match o.status {
