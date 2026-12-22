@@ -109,6 +109,7 @@ static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
 struct Running {
     pid: Option<u32>,
     tool: String,
+    filter: bool,
     rss: u64,
 }
 
@@ -191,12 +192,29 @@ pub(crate) fn output(
     let tool = std::path::Path::new(command.get_program())
         .file_stem()
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
-    let slot = admit(&tool);
+    let mut needed = 0;
+    loop {
+        let slot = admit(&tool, stdin.is_some(), needed);
+        match attempt(command, stdin, limits, slot, &tool)? {
+            Ok(output) => return Ok(output),
+            Err(End::Crowded(rss)) => needed = needed.max(rss),
+            Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
+        }
+    }
+}
+
+fn attempt(
+    command: &mut Command,
+    stdin: Option<&str>,
+    limits: Limits,
+    slot: u64,
+    tool: &str,
+) -> std::io::Result<Result<Output, End>> {
     let mut child = match crate::tools::managed::spawn(command) {
         Ok(child) => child,
         Err(error) => {
             release(slot);
-            return Err(error.into());
+            return Err(error);
         }
     };
     if let Some(running) = RUNNING
@@ -212,7 +230,7 @@ pub(crate) fn output(
     });
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
-    let waited = supervise(&mut child, limits, slot, &tool);
+    let waited = supervise(&mut child, limits, slot, tool);
     if !matches!(waited, Ok(Ok(_))) {
         kill_tree(&mut child);
         drop(child.wait());
@@ -223,14 +241,16 @@ pub(crate) fn output(
     }
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
-    match waited? {
-        Ok(status) => Ok(Output {
-            status,
-            stdout,
-            stderr,
-        }),
-        Err(reason) => Err(Stopped { tool, reason }.into()),
-    }
+    Ok(waited?.map(|status| Output {
+        status,
+        stdout,
+        stderr,
+    }))
+}
+
+enum End {
+    Stopped(Reason),
+    Crowded(u64),
 }
 
 fn supervise(
@@ -238,7 +258,7 @@ fn supervise(
     limits: Limits,
     slot: u64,
     tool: &str,
-) -> std::io::Result<Result<ExitStatus, Reason>> {
+) -> std::io::Result<Result<ExitStatus, End>> {
     let started = Instant::now();
     let watched = limits.memory.is_some() || budget().is_some();
     let mut system = watched.then(sysinfo::System::new);
@@ -249,7 +269,7 @@ fn supervise(
             return Ok(Ok(status));
         }
         if let Some(limit) = limits.time.filter(|limit| started.elapsed() >= *limit) {
-            return Ok(Err(Reason::Time(limit)));
+            return Ok(Err(End::Stopped(Reason::Time(limit))));
         }
         if let Some(system) = system.as_mut()
             && measured.elapsed() >= MEMORY_EVERY
@@ -266,7 +286,10 @@ fn supervise(
                 .memory
                 .filter(|limit| rss > limit.saturating_mul(MIB))
             {
-                return Ok(Err(Reason::Memory(limit)));
+                return Ok(Err(End::Stopped(Reason::Memory(limit))));
+            }
+            if gives_way(slot) {
+                return Ok(Err(End::Crowded(rss)));
             }
         }
         thread::sleep(Duration::from_millis(10));
@@ -288,15 +311,27 @@ fn budget() -> Option<u64> {
     )
 }
 
-fn admit(tool: &str) -> u64 {
+fn gives_way(slot: u64) -> bool {
+    let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    let used = running
+        .values()
+        .map(|running| running.rss)
+        .fold(0_u64, u64::saturating_add);
+    let newest = running.iter().rfind(|(_, running)| running.filter);
+    running.len() > 1
+        && newest.is_some_and(|(newest, _)| *newest == slot)
+        && budget().is_some_and(|budget| used > budget)
+}
+
+fn admit(tool: &str, filter: bool, needed: u64) -> u64 {
     let slot = SLOTS.fetch_add(1, Ordering::Relaxed);
-    while !try_admit(slot, tool) {
+    while !try_admit(slot, tool, filter, needed) {
         thread::sleep(ADMIT_EVERY);
     }
     slot
 }
 
-fn try_admit(slot: u64, tool: &str) -> bool {
+fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
     let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
     let fitting = {
         let peaks = PEAKS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -304,7 +339,7 @@ fn try_admit(slot: u64, tool: &str) -> bool {
             .values()
             .map(|running| (running.tool.as_str(), running.rss))
             .collect();
-        fits(&live, &peaks, tool, budget())
+        fits(&live, &peaks, tool, needed, budget())
     };
     if fitting {
         drop(running.insert(
@@ -312,6 +347,7 @@ fn try_admit(slot: u64, tool: &str) -> bool {
             Running {
                 pid: None,
                 tool: tool.to_owned(),
+                filter,
                 rss: 0,
             },
         ));
@@ -324,6 +360,7 @@ fn fits(
     live: &[(&str, u64)],
     peaks: &BTreeMap<String, u64>,
     tool: &str,
+    needed: u64,
     budget: Option<u64>,
 ) -> bool {
     let Some(budget) = budget else {
@@ -340,7 +377,7 @@ fn fits(
         .iter()
         .map(|(tool, rss)| (*rss).max(estimate(tool)))
         .fold(0_u64, u64::saturating_add);
-    reserved.saturating_add(estimate(tool)) <= budget
+    reserved.saturating_add(estimate(tool).max(needed)) <= budget
 }
 
 fn record(slot: u64, tool: &str, rss: u64) {
@@ -350,6 +387,9 @@ fn record(slot: u64, tool: &str, rss: u64) {
         .get_mut(&slot)
     {
         running.rss = rss;
+        if running.filter {
+            return;
+        }
     }
     _ = PEAKS
         .lock()
@@ -428,17 +468,19 @@ mod tests {
     fn a_child_starts_only_while_the_running_ones_and_it_fit_the_budget() {
         let mut peaks = BTreeMap::new();
         let budget = Some(2048 * MIB);
-        assert!(fits(&[], &peaks, "clang-tidy", Some(MIB)));
+        assert!(fits(&[], &peaks, "clang-tidy", 0, Some(MIB)));
         assert!(fits(
             &[("clang-tidy", 50 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             budget
         ));
         assert!(fits(
             &[("clang-tidy", 50 * MIB), ("clang-tidy", 50 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             budget
         ));
         assert!(!fits(
@@ -449,12 +491,14 @@ mod tests {
             ],
             &peaks,
             "clang-tidy",
+            0,
             budget
         ));
         assert!(!fits(
             &[("clang-tidy", 1200 * MIB), ("clang-tidy", 300 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             budget
         ));
         _ = peaks.insert("clang-tidy".to_owned(), 1500 * MIB);
@@ -462,15 +506,27 @@ mod tests {
             &[("clang-tidy", 100 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             budget
         ));
-        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", budget));
+        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", 0, budget));
         assert!(fits(
             &[("clang-tidy", 4096 * MIB), ("clang-tidy", 4096 * MIB)],
             &peaks,
             "clang-tidy",
+            0,
             None
         ));
+    }
+
+    #[test]
+    fn a_child_that_gave_way_waits_for_the_memory_it_had_reached() {
+        let peaks = BTreeMap::new();
+        let budget = Some(4096 * MIB);
+        let live = [("clang-format", 2048 * MIB)];
+        assert!(fits(&live, &peaks, "clang-format", 0, budget));
+        assert!(!fits(&live, &peaks, "clang-format", 2100 * MIB, budget));
+        assert!(fits(&[], &peaks, "clang-format", 9000 * MIB, budget));
     }
 
     #[test]
@@ -478,8 +534,8 @@ mod tests {
         let peaks = BTreeMap::from([("java".to_owned(), 40 * MIB)]);
         let budget = Some(3 * LEAST_JAVA);
         let running = [("java", 0), ("java", 40 * MIB), ("java", 0)];
-        assert!(fits(&running[..2], &peaks, "java", budget));
-        assert!(!fits(&running, &peaks, "java", budget));
-        assert!(fits(&[], &peaks, "java", Some(MIB)));
+        assert!(fits(&running[..2], &peaks, "java", 0, budget));
+        assert!(!fits(&running, &peaks, "java", 0, budget));
+        assert!(fits(&[], &peaks, "java", 0, Some(MIB)));
     }
 }
