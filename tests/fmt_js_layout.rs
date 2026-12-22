@@ -195,3 +195,8 @@ fn broken_return_types_break_curried_arguments() {
 fn unions_in_extends_break_before_a_line_comment() {
     matches_prettier("extends-union-comment.ts");
 }
+
+#[test]
+fn fitting_elements_in_text_stay_on_one_line() {
+    matches_prettier("group-remeasure.tsx");
+}
