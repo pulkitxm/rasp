@@ -351,7 +351,12 @@ pub fn inspect(text: &str) -> String {
             '\x07' => out.push_str("\\a"),
             '\x1b' => out.push_str("\\e"),
             '#' if matches!(chars.peek(), Some('{' | '$' | '@')) => out.push_str("\\#"),
-            c if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') => {
+            c if c.is_ascii_control() => {
+                _ = write!(out, "\\x{:02X}", u32::from(c));
+            }
+            c if c.is_control()
+                || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{feff}') =>
+            {
                 _ = write!(out, "\\u{:04X}", u32::from(c));
             }
             c => out.push(c),
