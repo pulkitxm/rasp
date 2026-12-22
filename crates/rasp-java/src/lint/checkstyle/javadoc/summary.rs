@@ -3,9 +3,24 @@ use super::tree::{Doc, Kind, Node, is_blank, is_space};
 use crate::lint::{File, Finding};
 
 const RULE: &str = "SummaryJavadoc";
-const LONGEST_START: usize = 2000;
 
-pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
+pub struct Forbidden<'t> {
+    pub is_forbidden: &'t dyn Fn(&str) -> bool,
+    pub longest: usize,
+}
+
+impl Forbidden<'_> {
+    fn has(&self, doc: &Doc<'_>, first: usize, last: usize) -> bool {
+        (self.is_forbidden)(&plain(doc, first, last, self.longest))
+    }
+}
+
+pub const GOOGLE: Forbidden<'static> = Forbidden {
+    is_forbidden: &is_forbidden,
+    longest: 2000,
+};
+
+pub fn check(file: &File<'_>, doc: &Doc<'_>, forbidden: &Forbidden<'_>, found: &mut Vec<Finding>) {
     let links = links(doc);
     let mut report = |at: u32, message: &str| {
         let mut finding = file.finding(RULE, at, message.to_owned());
@@ -20,7 +35,7 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
     let summaries = summaries(doc);
     for index in summaries
         .iter()
-        .filter(|index| !is_good_summary(doc, **index))
+        .filter(|index| !is_good_summary(doc, **index, forbidden))
     {
         let message = "Write a full sentence that ends with a period in `{@summary}`";
         report(doc.nodes[*index].start, message);
@@ -35,7 +50,7 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
     if !has_sentence(doc) {
         let message = "Start the comment with a summary sentence that ends with a period";
         report(start, message);
-    } else if is_forbidden(&plain(doc, 1, doc.description())) {
+    } else if forbidden.has(doc, 1, doc.description()) {
         report(
             start,
             "Start the summary with a capitalized fragment, not with a filler phrase",
@@ -102,7 +117,7 @@ fn summaries(doc: &Doc<'_>) -> Vec<usize> {
     found
 }
 
-fn is_good_summary(doc: &Doc<'_>, summary: usize) -> bool {
+fn is_good_summary(doc: &Doc<'_>, summary: usize, forbidden: &Forbidden<'_>) -> bool {
     let end = doc.nodes[summary].last;
     let mut index = summary + 1;
     let mut good = false;
@@ -118,7 +133,7 @@ fn is_good_summary(doc: &Doc<'_>, summary: usize) -> bool {
         }
         index += 1;
     }
-    good && !is_forbidden(&plain(doc, summary + 1, end))
+    good && !forbidden.has(doc, summary + 1, end)
 }
 
 fn is_inherited(doc: &Doc<'_>) -> bool {
@@ -212,11 +227,11 @@ fn ends_token(text: &str) -> bool {
     })
 }
 
-fn plain(doc: &Doc<'_>, first: usize, last: usize) -> String {
+fn plain(doc: &Doc<'_>, first: usize, last: usize, longest: usize) -> String {
     let mut text = String::new();
     let mut index = first;
     while let Some(node) = doc.nodes.get(index).filter(|_| index < last) {
-        if text.len() > LONGEST_START {
+        if text.len() > longest {
             break;
         }
         let is_break = matches!(
@@ -224,7 +239,7 @@ fn plain(doc: &Doc<'_>, first: usize, last: usize) -> String {
             Kind::Newline | Kind::NameNewline | Kind::Asterisk
         );
         let part = if is_break { " " } else { doc.text(node) };
-        for c in part.chars().take(LONGEST_START) {
+        for c in part.chars().take(longest) {
             if !is_space(c) {
                 text.push(c);
             } else if !text.is_empty() && !text.ends_with(' ') {

@@ -324,3 +324,25 @@ pub(super) fn class_name(module: &str) -> String {
     let package = known.map_or("", |(package, _)| *package);
     format!("{ROOT}{package}{module}Check")
 }
+
+const FILE_MODULES: [&str; 15] = [
+    "FileLength",
+    "FileTabCharacter",
+    "Header",
+    "JavadocPackage",
+    "LineEnding",
+    "LineLength",
+    "MultiFileRegexpHeader",
+    "NewlineAtEndOfFile",
+    "OrderedProperties",
+    "RegexpHeader",
+    "RegexpMultiline",
+    "RegexpOnFilename",
+    "RegexpSingleline",
+    "Translation",
+    "UniqueProperties",
+];
+
+pub fn is_in_place(module: &str, is_tree: bool) -> bool {
+    FILE_MODULES.contains(&module) != is_tree
+}
