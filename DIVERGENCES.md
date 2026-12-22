@@ -309,6 +309,31 @@ a {
 
 rasp prints the source.
 
+## Markdown: a formula that closes behind its last line gains no fence
+
+GitHub and MathJax end a formula at the next `$$`, wherever it stands. Prettier 3.10.3 looks for a line that starts with `$$`. When it finds none, it takes the rest of the page for the formula and adds `$$` at its end, which then shows up on the page.
+
+With the source:
+
+```md
+$$x = 1 \\
+y = 2$$
+
+Text.
+```
+
+Prettier prints:
+
+```text
+$$ x = 1 \
+y = 2$$
+
+Text.
+$$
+```
+
+rasp prints the source. As in Prettier, the text below such a formula stays as written.
+
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
 Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.

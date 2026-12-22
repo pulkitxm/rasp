@@ -10,8 +10,9 @@ use oxc_formatter_core::{
     spec::{is_suppression_marker, parse_front_matter},
     write,
 };
-use oxc_markdown_parser::ast::{
-    Block, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Liquid, MathBlock,
+use oxc_markdown_parser::{
+    Segment, Span,
+    ast::{Block, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Liquid, MathBlock},
 };
 
 use crate::{context::MarkdownFormatContext, options::ProseWrap};
@@ -456,18 +457,46 @@ fn write_html_block<'a>(
 /// `$$` fences are normalized; the content is verbatim.
 fn write_math_block<'a>(math: &'a MathBlock<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     write!(f, token("$$"));
+    let closed = has_closing_fence(math, f);
     if let Some(meta) = math.meta {
         let raw = f.context().slice(meta);
-        write!(f, [token(" "), text(raw)]);
+        let gap = if closed { " " } else { "" };
+        write!(f, [token(gap), text(raw)]);
     }
-    write!(f, hard_line_break());
-    if !math.lines.is_empty() {
-        write_indented_lines(join_pieces(&math.lines, f), f);
+    let lines = if closed { &math.lines[..] } else { trim_blank_end(math, f) };
+    if !lines.is_empty() {
+        write!(f, hard_line_break());
+        write_indented_lines(join_pieces(lines, f), f);
+    }
+    if !closed {
+        return;
+    }
+    if lines.is_empty() {
+        write!(f, hard_line_break());
+    } else {
         // As for code: a trailing blank line must survive
         // (`hard_line_break` would print nothing after it)
         write!(f, exact_line_breaks(1));
     }
     write!(f, token("$$"));
+}
+
+fn has_closing_fence(math: &MathBlock<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let end = math.lines.last().map_or(math.span.start, |line| line.span.end);
+    f.context()
+        .slice(Span::new(end, math.span.end))
+        .split_once('\n')
+        .is_some_and(|(_, last)| last.contains("$$"))
+}
+
+fn trim_blank_end<'b>(math: &'b MathBlock<'_>, f: &MarkdownFormatter<'_, '_>) -> &'b [Segment] {
+    let source = f.context().source_text().as_str();
+    let end = math
+        .lines
+        .iter()
+        .rposition(|line| !line.span.slice(source).trim().is_empty())
+        .map_or(0, |last| last + 1);
+    &math.lines[..end]
 }
 
 /// A `{% %}` / `{{ }}` tag standing alone is verbatim, line by line.
