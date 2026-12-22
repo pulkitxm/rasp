@@ -306,6 +306,38 @@ fn lint_matches_cargo_clippy() {
 }
 
 #[test]
+fn fmt_uses_the_workspace_edition_for_a_test_kept_beside_the_crates() {
+    let Some(cargo) = cargo() else {
+        return;
+    };
+    let shared = "use std::{u16::MAX, thread::sleep, thread::Builder};\n";
+    let files = [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"member\"]\nresolver = \"3\"\n\n[workspace.package]\nedition = \"2024\"\n",
+        ),
+        (
+            "member/Cargo.toml",
+            "[package]\nname = \"member\"\nversion = \"0.1.0\"\nedition.workspace = true\n\n[[test]]\nname = \"shared\"\npath = \"../tests/shared.rs\"\n",
+        ),
+        ("member/src/lib.rs", ""),
+        ("tests/shared.rs", shared),
+    ];
+    let (_expected_dir, expected) = project_with("shared-expected", &files);
+    assert!(
+        official(&cargo, &expected, &["fmt", "--all"])
+            .status
+            .success()
+    );
+    let (_dir, root) = project_with("shared", &files);
+    drop(rasp(&root, &["fmt", "tests"]));
+    assert_eq!(
+        std::fs::read_to_string(root.join("tests/shared.rs")).unwrap(),
+        std::fs::read_to_string(expected.join("tests/shared.rs")).unwrap()
+    );
+}
+
+#[test]
 fn fmt_uses_the_edition_a_workspace_root_package_inherits_from_itself() {
     if cargo().is_none() {
         return;
@@ -383,8 +415,10 @@ fn lint_fix_writes_only_the_files_it_was_given() {
     );
     std::fs::write(root.join(".gitignore"), "/target\n/src/generated.rs\n").unwrap();
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    let opened = std::fs::File::open(root.join("src/asked.rs")).unwrap();
     drop(rasp(&root, &["lint", "--fix", "src/asked.rs"]));
     assert_ne!(read("src/asked.rs"), UNTIDY);
+    assert_eq!(std::io::read_to_string(opened).unwrap(), UNTIDY);
     assert_eq!(read("src/other.rs"), UNTIDY);
     assert_eq!(read("src/generated.rs"), UNTIDY);
     drop(rasp(&root, &["lint", "--fix", "."]));
