@@ -5,6 +5,7 @@ import concurrent.futures
 import json
 import os
 import pathlib
+import random
 import re
 import shutil
 import subprocess
@@ -100,32 +101,26 @@ def official_format(kind, folder, tools):
         got = run([tools["terraform"], "fmt", "-no-color", "-recursive", "."], want, 300)
         failed = got is None or got.returncode != 0
         files = files_of(want, TERRAFORM)
-        command = [tools["terraform"], "fmt", "-no-color", "-"]
     else:
         for config in files_of(want, re.compile(r"^buf\.(yaml|work\.yaml|mod|lock)$")).values():
             config.unlink()
         got = run([tools["buf"], "format", "-w", "."], want, 300)
         failed = got is None or got.returncode != 0
         files = files_of(want, re.compile(r"\.proto$"))
-        command = [tools["buf"], "format"]
     seconds = time.monotonic() - start
     rejected = []
     if failed:
         for path, file in files.items():
-            source = folder / "source" / path
-            with source.open("rb") as text:
-                arguments = command if kind == "terraform" else [*command, source]
-                got = subprocess.run(
-                    [str(argument) for argument in arguments],
-                    stdin=text,
-                    capture_output=True,
-                    timeout=60,
-                    check=False,
-                )
-            if got.returncode:
-                rejected.append(path)
+            shutil.copyfile(folder / "source" / path, file)
+            if kind == "terraform":
+                failed = run([tools["terraform"], "fmt", "-no-color", file], want, 60).returncode != 0
             else:
-                file.write_bytes(got.stdout)
+                got = run([tools["buf"], "format", file], want, 60)
+                failed = got.returncode != 0
+                if not failed:
+                    file.write_bytes(got.stdout)
+            if failed:
+                rejected.append(path)
     result = {"rejected": rejected, "seconds": seconds}
     done.write_text(json.dumps(result))
     return want, result
@@ -263,8 +258,19 @@ def rasp_format(kind, folder, tools):
     if second is None or second.returncode != first.returncode:
         unstable.append("the exit code")
     shown = (first.stdout + first.stderr).decode(errors="replace")
-    rejected = [path for path in paths if re.search(rf"(?m)^(error: )?{re.escape(path)}[ :]", shown)]
+    known = set(paths)
+    places = {
+        path: [int(line or 0), int(column or 0)]
+        for path, line, column in re.findall(r"(?m)^failed (.+?)  (?:(\d+):(\d+): )?", shown)
+    }
+    rejected = {path: place for path, place in places.items() if path in known}
     return got_folder, {"rejected": rejected, "seconds": seconds, "unstable": unstable}
+
+
+def syntax_error(path, place, folder, tools):
+    got = run([tools["buf"], "build", folder / "source" / path, "--error-format=json", "-o", os.devnull], folder, 60)
+    rows = [json.loads(line) for line in got.stderr.decode(errors="replace").splitlines() if line.startswith("{")]
+    return any([row.get("start_line", 1), row.get("start_column", 1)] == place for row in rows)
 
 
 def compare_format(kind, folder, tools, report):
@@ -278,6 +284,9 @@ def compare_format(kind, folder, tools, report):
             counts["both reject"] += 1
         elif any(reject):
             kind_of = "only the official tool rejects" if reject[0] else "only rasp rejects"
+            if reject[1] and kind == "protobuf" and syntax_error(path, rasp["rejected"][path], folder, tools):
+                counts["only rasp rejects, buf build names an error at the same place"] += 1
+                continue
             counts[kind_of] += 1
             differences.append([kind_of, path])
         elif (want / path).read_bytes() == (got / path).read_bytes():
@@ -332,8 +341,65 @@ def compare_lint(kind, folder, tools, report):
     report["lint"] = {"counts": total, "differences": differences, "seconds": seconds}
 
 
+PIECE = re.compile(r"\w+|\s+|[^\w\s]")
+EXTRA = {
+    "terraform": ["/* c */", "# c\n", "// c\n", "\n", "\t", "{", "}", "(", ")", "[", "]", '"', "${", "%{", ",", "=", "null", "0", "\r\n"],
+    "protobuf": ["/* c */", "// c\n", "\n", "\t", "{", "}", "(", ")", "[", "]", '"', ";", ",", "=", "option", "0", "\r\n"],
+}
+
+
+def changed(text, extra, chance):
+    pieces = PIECE.findall(text)
+    for _ in range(chance.randint(1, 4)):
+        if not pieces:
+            break
+        at = chance.randrange(len(pieces))
+        action = chance.randrange(5)
+        if action == 0:
+            del pieces[at]
+        elif action == 1:
+            pieces.insert(at, pieces[at])
+        elif action == 2:
+            pieces.insert(at, chance.choice(extra))
+        elif action == 3:
+            other = chance.randrange(len(pieces))
+            pieces[at], pieces[other] = pieces[other], pieces[at]
+        else:
+            pieces.insert(at, chance.choice(pieces))
+    return "".join(pieces)
+
+
+def random_repository(entry, work):
+    kind, seed, count = entry["kind"], entry["seed"], entry["count"]
+    folder = work / "random" / f"{kind}-{seed}-{count}"
+    if (folder / "ready").exists():
+        return folder
+    shutil.rmtree(folder, ignore_errors=True)
+    chance = random.Random(f"{kind}-{seed}")
+    ending = "tf" if kind == "terraform" else "proto"
+    known = [item for item in json.loads(CORPUS.read_text()) if item["kind"] == kind]
+    done = 0
+    while done < count:
+        source = fetch(chance.choice(known), work) / "source"
+        files = [path for path in sorted(source.rglob(f"*.{ending}")) if path.stat().st_size < 20000]
+        if not files:
+            continue
+        try:
+            text = chance.choice(files).read_bytes().decode()
+        except UnicodeDecodeError:
+            continue
+        target = folder / "source" / f"case{done:05}"
+        target.mkdir(parents=True)
+        (target / f"main.{ending}").write_bytes(changed(text, EXTRA[kind], chance).encode())
+        if kind == "protobuf":
+            (target / "buf.yaml").write_text("version: v2\n")
+        done += 1
+    (folder / "ready").touch()
+    return folder
+
+
 def check(entry, work, tools):
-    folder = fetch(entry, work)
+    folder = random_repository(entry, work) if "seed" in entry else fetch(entry, work)
     report = {"module": entry["module"], "kind": entry["kind"]}
     pattern = LINTED if entry["kind"] == "terraform" else re.compile(r"\.proto$")
     report["files"] = len(files_of(folder / "source", pattern))
@@ -351,6 +417,8 @@ def main():
     parser.add_argument("--kind", choices=["terraform", "protobuf"])
     parser.add_argument("--only", help="a part of the module path")
     parser.add_argument("--shard", default="1/1", help="which part of the list to run, such as 2/8")
+    parser.add_argument("--random", type=int, metavar="SEED", help="compare files of the repositories with random changes instead")
+    parser.add_argument("--count", type=int, default=200, help="how many changed files of each kind")
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     parser.add_argument("--fetch", action="store_true", help="only download")
     parser.add_argument("--report", type=pathlib.Path, help="where to write every difference as JSON")
@@ -368,6 +436,12 @@ def main():
         for entry in json.loads(CORPUS.read_text())
         if options.kind in (None, entry["kind"]) and (options.only or "") in entry["module"]
     ]
+    if options.random is not None:
+        entries = [
+            {"kind": kind, "module": f"{kind} files with random changes", "seed": options.random, "count": options.count}
+            for kind in ("terraform", "protobuf")
+            if options.kind in (None, kind)
+        ]
     part, parts = map(int, options.shard.split("/"))
     entries = entries[part - 1 :: parts]
     job = (lambda entry: fetch(entry, work)) if options.fetch else (lambda entry: check(entry, work, tools))
