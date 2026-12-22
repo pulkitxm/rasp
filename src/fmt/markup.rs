@@ -54,12 +54,17 @@ pub(super) fn format_svelte(
             ..LanguageOptions::default()
         },
     };
-    markup_fmt::format_text(text, Language::Svelte, &format, |code, hints| {
+    let formatted = markup_fmt::format_text(text, Language::Svelte, &format, |code, hints| {
         let at = hints.start_column.map(|column| At {
             width: hints.print_width,
             column,
         });
         Ok(embedded(hints.ext, code, at).map_or(Cow::Borrowed(code), Cow::Owned))
     })
-    .map_err(|e| anyhow!("{e:?}"))
+    .map_err(|e| anyhow!("{e:?}"))?;
+    Ok(if formatted.contains('\0') && !text.contains('\0') {
+        formatted.replace('\0', "")
+    } else {
+        formatted
+    })
 }
