@@ -1,6 +1,6 @@
 # Shell parity
 
-Date: 2026-12-22. Formatter: matches, used by `rasp fmt`. Linter: 318 of 318 codes match on every file, used by `rasp lint` and for the scripts in GitHub workflows. rasp downloads neither shfmt nor shellcheck any more.
+Date: 2026-12-22. Formatter: matches, used by `rasp fmt`. Linter: every code found in the files matches on every file, used by `rasp lint` and for the scripts in GitHub workflows. rasp downloads neither shfmt nor shellcheck any more.
 
 Official tools: shfmt 3.15.0, shellcheck 0.12.0.
 
@@ -100,7 +100,7 @@ The 12 optional checks (`enable=`, off by default) are written too. With all of 
 
 Speed: in an earlier run on an idle machine all files took 4.9 s with four threads. This is not measured again with the current code.
 
-Fixes: `rasp lint --fix` and the diff that the official tool prints give the same bytes on 300 of 300 files taken at random, 150 of which change.
+Fixes: `rasp lint --fix` and the diff that the official tool prints give the same bytes on 3,991 of 4,000 files taken at random, 2,009 of which change. In 6 of the other 9 the official diff adds a newline at the end of the file, 1 is not UTF-8 and rasp does not change it, and 2 are bats files that were copied to a `.sh` name, which is fixed.
 
 `SHELLCHECK_OPTS` is not read. Use `.shellcheckrc`.
 
