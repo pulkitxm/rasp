@@ -27,7 +27,7 @@ pub use text::string_value;
 pub use token::{Cursor, Span, TokenId, TokenKind, Tokens};
 
 use crate::Error;
-use guard::{compare, find_unknown};
+use guard::{compare, find_unsafe};
 use tree::{Decl, DefKind, Diagnostic, File};
 
 const MAX_PASSES: usize = 4;
@@ -44,6 +44,9 @@ fn settle(file: &File<'_>) -> Result<String, Diagnostic> {
         message: "formatting does not settle on one result".to_owned(),
     };
     let mut current = printer::print(file);
+    if current == file.tokens.source() {
+        return Ok(current);
+    }
     for _ in 0..MAX_PASSES {
         let printed = parse(&current).map_err(|_| unsettled())?;
         compare(file, &printed)?;
@@ -64,7 +67,7 @@ pub fn format(text: &str) -> Result<String, Error> {
             message: "parse failed".to_owned(),
         })
     } else {
-        find_unknown(&file).map_or_else(|| settle(&file), Err)
+        find_unsafe(&file).map_or_else(|| settle(&file), Err)
     };
     result.map_err(|refusal| {
         let error = check(&file).into_iter().next().unwrap_or(refusal);

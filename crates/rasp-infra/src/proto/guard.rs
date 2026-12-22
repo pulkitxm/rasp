@@ -46,18 +46,23 @@ struct Roles<'t, 'a> {
     roles: Vec<Role>,
 }
 
-pub(super) fn find_unknown(file: &File<'_>) -> Option<Diagnostic> {
+pub(super) fn find_unsafe(file: &File<'_>) -> Option<Diagnostic> {
     let tokens = &file.tokens;
-    tokens
-        .ids()
-        .find(|id| {
-            tokens.kind(*id) == TokenKind::Unrecognized
-                && (id.0 > 0 || tokens.text(*id) != BYTE_ORDER_MARK)
-        })
-        .map(|id| Diagnostic {
+    let unknown = tokens.ids().find(|id| {
+        tokens.kind(*id) == TokenKind::Unrecognized
+            && (id.0 > 0 || tokens.text(*id) != BYTE_ORDER_MARK)
+    });
+    if let Some(id) = unknown {
+        return Some(Diagnostic {
             span: tokens.leaf_span(id),
             message: "unrecognized character".to_owned(),
-        })
+        });
+    }
+    let lone = |decl: &Decl| matches!(decl, Decl::Body(_)).then(|| decl.span(tokens));
+    file.decls.iter().find_map(lone).map(|span| Diagnostic {
+        span,
+        message: "a block without a declaration".to_owned(),
+    })
 }
 
 impl Roles<'_, '_> {
@@ -200,23 +205,25 @@ impl<'a> Meaning<'a> {
         };
         roles.decls(&file.decls);
         let roles = roles.roles;
-        let mut bounds: Vec<usize> = file
+        let mut starts: Vec<_> = file
             .decls
             .iter()
-            .filter_map(|decl| tokens.starting_at(decl.span(tokens).start))
-            .map(|id| id.0)
+            .filter_map(|decl| {
+                let start = tokens.starting_at(decl.span(tokens).start)?;
+                Some((rank(decl), start.0))
+            })
             .collect();
-        if let Some(first) = bounds.first_mut() {
-            *first = 0;
+        match starts.first_mut() {
+            Some(first) => first.1 = 0,
+            None => starts.push((Rank::Body, 0)),
         }
-        bounds.push(tokens.len());
-        let mut parts: Vec<_> = file
-            .decls
+        let ends = starts.iter().skip(1).map(|(_, start)| *start);
+        let mut parts: Vec<_> = starts
             .iter()
-            .zip(bounds.iter().zip(bounds.iter().skip(1)))
-            .map(|(decl, (start, end))| Part {
-                rank: rank(decl),
-                words: (*start..*end)
+            .zip(ends.chain([tokens.len()]))
+            .map(|((rank, start), end)| Part {
+                rank: *rank,
+                words: (*start..end)
                     .filter_map(|index| word(tokens, TokenId(index), *roles.get(index)?))
                     .collect(),
             })

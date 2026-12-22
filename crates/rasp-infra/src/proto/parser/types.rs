@@ -124,6 +124,7 @@ impl Parser<'_> {
                 .leaf_span(cursor.peek().unwrap_or(TokenId(0)))
                 .start;
             self.too_deep.get_or_insert(start);
+            modifiers.truncate(MAX_DEPTH);
         }
         let Some(type_path) = type_path.or_else(|| modifiers.pop().map(Path::token)) else {
             return (None, None);

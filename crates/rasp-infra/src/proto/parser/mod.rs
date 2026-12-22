@@ -36,7 +36,7 @@ pub fn parse(text: &str) -> Result<File<'_>, Error> {
     while !cursor.is_done() {
         decls.extend(parser.decl(&mut cursor, Noun::TopLevel));
     }
-    let too_deep = parser.too_deep;
+    let too_deep = parser.too_deep.or_else(|| find_too_deep(&parser.tokens));
     let file = File {
         tokens: parser.tokens,
         decls,
@@ -49,6 +49,22 @@ pub fn parse(text: &str) -> Result<File<'_>, Error> {
         }
         None => Ok(file),
     }
+}
+
+fn find_too_deep(tokens: &Tokens<'_>) -> Option<usize> {
+    let mut depth = 0_usize;
+    let deep = tokens.ids().find(|id| {
+        let (open, close) = tokens.ends(*id);
+        if open != close {
+            depth = if *id == open {
+                depth.saturating_add(1)
+            } else {
+                depth.saturating_sub(1)
+            };
+        }
+        depth > 2 * MAX_DEPTH
+    });
+    deep.map(|id| tokens.leaf_span(id).start)
 }
 
 impl Parser<'_> {
