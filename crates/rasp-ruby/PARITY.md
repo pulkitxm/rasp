@@ -3,7 +3,7 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 11:45 UTC.
+Last update: 2026-12-22, 12:20 UTC.
 
 ## State
 
@@ -14,7 +14,7 @@ is no longer used or needed. Every file is identical, except where RuboCop break
 | -------------------------------------------- | -------------- | --------- | --------- |
 | `--fix-layout` output, whole projects        | 11526          | 11523     | 3         |
 | Offenses of all cops, whole projects         | 11526          | 11526     | 0         |
-| `--autocorrect` output and offenses          | 11526          | 11525     | 1         |
+| `--autocorrect` output and offenses          | 11526          | 11522     | 4         |
 | A second `--fix-layout` run on the result    | 11526          | 11526     | 0         |
 | A second `--autocorrect` run on the result   | 11525          | 11525     | 0         |
 | Redundant directives in made-up files, below | 885            | 868       | 17        |
@@ -24,8 +24,8 @@ reports 196848 offenses, and with `--autocorrect` it reports 359350. The offense
 column, and the corrected files byte by byte. 56 offenses of the plugins rubocop-minitest and
 rubocop-rspec are not compared, and neither is the text of the 14 files that they correct.
 
-The 4 files that differ in the first and third row and the 17 of the last row are bugs of RuboCop, see the
-causes below.
+The 3 files that differ in the first row, the same 3 and 1 more in the third row, and the 17 of the last
+row are bugs of RuboCop, see the causes below. The full comparison ran on the finished code.
 
 Other checks:
 
@@ -86,15 +86,15 @@ Both sides ran with `--ignore-unrecognized-cops`, because cops of plugins are no
 
 ## Causes of the differences
 
-rasp-ruby leaves these files as they were, because RuboCop's result means something else than the input
-or is not valid. The edits themselves are identical.
+RuboCop's result means something else than the input here, or is not valid. rasp-ruby reports the same
+offenses but does not apply these corrections.
 
 - 1 file with `--autocorrect`, `spec/extensions/json_serializer_spec.rb` of sequel: RuboCop leaves code
-  that the Ruby version of the project, 2.0, cannot parse, and stops halfway through its corrections.
+  that the Ruby version of the project, 2.0, cannot parse, and stops halfway through its corrections. rasp-ruby leaves the file as it was.
   `Style/BlockDelimiters` makes `f [a.b({}) do |x| ... end]` from braces, which is an error before Ruby
   2.4, and RuboCop then reports the syntax error in its own result.
 
-- 1 file with `--fix-layout`, `test/manpage_test.rb` of asciidoctor: `Layout/HeredocIndentation` changes the text of a
+- 1 file with `--fix-layout` and `--autocorrect`, `test/manpage_test.rb` of asciidoctor: `Layout/HeredocIndentation` changes the text of a
   `<<~` here-document that mixes spaces and tabs. This program prints `"a\n\tb\n"` before and
   `"     a\nb\n"` after `rubocop -x`, where `\t` stands for a tab:
 
@@ -106,7 +106,7 @@ or is not valid. The edits themselves are identical.
   puts x.inspect
   ```
 
-- 2 files of sequel with `--fix-layout`, `spec/extensions/provenance_spec.rb` and
+- 2 files of sequel with `--fix-layout` and `--autocorrect`, `spec/extensions/provenance_spec.rb` and
   `spec/extensions/unused_associations_spec.rb`: `Layout/TrailingWhitespace` removes spaces inside a
   multi-line regular expression and inside a here-document. In the first file a line ends in a
   backslash and a space, so removing the space also joins two lines of the expression. RuboCop
@@ -151,8 +151,9 @@ too, 6 of them are templates.
 - The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml`, and a remote configuration that is not in the cache.
 - The options file `.rubocop` and the variable `RUBOCOP_OPTS`. rasp names the options that had no effect.
-- A file with syntax errors whose target version is Ruby 3.3 or later: RuboCop uses another parser there, so
-  the positions and messages differ in most files. The file is reported and left alone in the same way.
+- A file with syntax errors whose target version is Ruby 3.3 or later: RuboCop uses another parser there.
+  The first error is the same in 158 of 174 files, the later ones mostly differ. The file is reported and
+  left alone in the same way.
 - Code that is nested more than 1000 levels deep is left as it is, with a message.
 - Regular expressions that Ruby rejects and rasp-ruby accepts: a look-behind of variable length, a
   group that calls itself without end, and an escape that starts a range backwards (`[b-\u{41}]`).
@@ -175,5 +176,4 @@ less; the exact number needs a release build.
 
 ## Next
 
-1. The position of the first syntax error for Ruby 3.3 and later.
-2. Cops of plugins.
+Cops of plugins, which is not part of this work.
