@@ -85,6 +85,10 @@ fn method_anchor(file: &File<'_>, id: Id) -> u32 {
 }
 
 fn raw_column(file: &File<'_>, at: u32) -> usize {
-    let start = file.line_start(file.line_index(at));
+    let index = file.line_index(at);
+    let start = file.line_start(index);
+    if file.is_plain(index) {
+        return at as usize - start;
+    }
     file.source[start..at as usize].chars().count()
 }
