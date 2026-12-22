@@ -1508,8 +1508,8 @@ pub(super) fn write_at_rule_value<'a>(span: Span, f: &mut CssFormatter<'_, 'a>) 
         return false;
     }
     let source = context.source_text().text_for(&span).trim();
-    let is_control = context.at_rule_scope().get() == AtRuleScope::Control;
-    if !is_control && has_no_comment_before(span.end, f) && is_single(source) {
+    let scope = context.at_rule_scope().get();
+    if scope != AtRuleScope::Control && is_single(source) && has_no_comment_before(span.end, f) {
         write!(f, space());
         write_single(source, f);
         return true;
@@ -1518,14 +1518,9 @@ pub(super) fn write_at_rule_value<'a>(span: Span, f: &mut CssFormatter<'_, 'a>) 
         Some(joined) => f.allocator().alloc_str(&joined),
         None => source,
     };
-    let Some(node) = parse(source, f.options().variant, f.allocator()) else {
+    let Some(node) = parse_params(source, span, f) else {
         return false;
     };
-    if !holds_all_comments(&node, span, f) {
-        return false;
-    }
-    context.comments().take_before(span.end);
-    let scope = context.at_rule_scope().get();
     let root = ValueRoot { source, place: Place::AtRule, scope, property: None };
     let content = format_with(|f: &mut CssFormatter<'_, 'a>| {
         write!(f, space());
@@ -1540,6 +1535,35 @@ pub(super) fn write_at_rule_value<'a>(span: Span, f: &mut CssFormatter<'_, 'a>) 
     });
     write!(f, group(&content));
     true
+}
+
+pub(super) fn write_module_params(span: Span, f: &mut CssFormatter<'_, '_>) -> bool {
+    if f.context().template_placeholder().is_some() {
+        return false;
+    }
+    let source = f.context().source_text().text_for(&span).trim();
+    let Some(node) = parse_params(source, span, f) else {
+        return false;
+    };
+    let scope = f.context().at_rule_scope().get();
+    write!(f, space());
+    write_node(
+        &node,
+        None,
+        ValueRoot { source, place: Place::AtRule, scope, property: None },
+        false,
+        f,
+    );
+    true
+}
+
+fn parse_params<'a>(source: &'a str, span: Span, f: &CssFormatter<'_, 'a>) -> Option<Node<'a>> {
+    let node = parse(source, f.options().variant, f.allocator())?;
+    if !holds_all_comments(&node, span, f) {
+        return None;
+    }
+    f.context().comments().take_before(span.end);
+    Some(node)
 }
 
 fn join_split_tokens(source: &str) -> Option<String> {

@@ -118,6 +118,13 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         }
         return;
     }
+    if matches!(at_rule.prelude, Some(AtRulePrelude::SassUse(_) | AtRulePrelude::SassForward(_)))
+        && at_rule.block.is_none()
+        && value_tree::write_module_params(oxc_span::Span::new(name_span.end, region_end), f)
+    {
+        write!(f, ";");
+        return;
+    }
 
     if let Some(prelude) = &at_rule.prelude {
         // Prettier's parser hands at-rule params to sub-parsers

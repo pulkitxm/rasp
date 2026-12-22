@@ -238,3 +238,20 @@ a::part(b   c)::slotted( d ) { a: b; }
 ",
     );
 }
+
+#[test]
+fn the_parameters_of_a_module_rule_are_printed_like_a_value() {
+    check(
+        "a.scss",
+        "@use \"theme\" with ($background: #f0f1eb,
+  $main: \"'Palatino Linotype', 'Book Antiqua', Palatino, FreeSerif, serif, sans-serif\",
+  $hover: color.scale($the-active-color-of-the-page, $lightness: 25.0%, $saturation: 10%),
+  $shadow: #{0 1px 0 #ccc,
+  0 2px 0 #c9c9c9},
+  $shadows: (0 1px 0 #ccc, 0 2px 0 #c9c9c9));
+@use   'a'   as   b;
+@forward   \"library\"   show   border, $border-color,$border-width, $border-style, $border-radius-of-the-page;
+@forward 'a' as b-*;
+",
+    );
+}
