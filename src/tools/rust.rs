@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
@@ -273,29 +273,40 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     }
     if formatted != text
         && formatted == text.replace("\r\n", "\n")
-        && keeps_line_endings(&rustfmt, &dir)
+        && keeps_line_endings(&rustfmt, path)
     {
         return Ok(text.to_owned());
     }
     Ok(formatted)
 }
 
-fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
-    static KEEPS: LazyLock<Mutex<HashMap<PathBuf, bool>>> = LazyLock::new(Mutex::default);
-    *KEEPS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .entry(dir.to_path_buf())
-        .or_insert_with(|| {
-            Command::new(rustfmt)
-                .args(["--print-config", "current", "."])
-                .env("RUSTUP_AUTO_INSTALL", "0")
-                .current_dir(dir)
-                .output()
-                .is_ok_and(|output| {
-                    String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
-                })
-        })
+type LineEndings = HashMap<(PathBuf, Option<PathBuf>), Arc<OnceLock<bool>>>;
+
+fn keeps_line_endings(rustfmt: &Path, file: &Path) -> bool {
+    static KEEPS: LazyLock<Mutex<LineEndings>> = LazyLock::new(Mutex::default);
+    let file = canonical(file);
+    let config = file
+        .ancestors()
+        .skip(1)
+        .flat_map(|dir| CONFIGS.map(|name| dir.join(name)))
+        .find(|config| config.is_file());
+    let known = Arc::clone(
+        KEEPS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry((rustfmt.to_path_buf(), config))
+            .or_default(),
+    );
+    *known.get_or_init(|| {
+        Command::new(rustfmt)
+            .args(["--print-config", "current"])
+            .arg(&file)
+            .env("RUSTUP_AUTO_INSTALL", "0")
+            .output()
+            .is_ok_and(|output| {
+                String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
+            })
+    })
 }
 
 fn drops_a_comment(before: &str, after: &str) -> bool {
