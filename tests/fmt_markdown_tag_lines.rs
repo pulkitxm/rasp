@@ -55,10 +55,31 @@ fn a_tag_line_outside_a_list_or_a_quote_stays_there_with_the_lines_below_it() {
 }
 
 #[test]
-fn a_tag_line_inside_an_outer_list_or_a_quote_continues_the_text() {
+fn a_tag_line_stays_in_the_outer_item_or_quote_it_belongs_to() {
+    for source in [
+        "> - a\n> <br>\n> b\n",
+        "- a\n  - b\n  <br>\n  c\n",
+        "- a\n  - b\n  <br>\nc\n",
+        "- a\n  - b\n  <br>\n  <img src=\"c\">\n\n- d\n",
+        "1. a\n   - b\n   - c\n   <br/>\n\n2. d\n",
+        "- a\n  > b\n  <br>\n  c\n",
+        "> - a\n>   - b\n>   <br>\n>   c\n",
+        "- a\n  - b\n    - c\n    <br>\n  <br>\n",
+    ] {
+        assert_eq!(formatted(source), source, "{source:?}");
+    }
     for (source, expected) in [
-        ("> - a\n> <br>\n> b\n", "> - a\n>   <br>\n>   b\n"),
-        ("- a\n  - b\n  <br>\n  c\n", "- a\n  - b\n    <br>\n    c\n"),
+        ("- a\n <br>\n- b\n", "- a\n<br>\n- b\n"),
+        (
+            "4. a:\n    - b\n    - c <br/>\n    <img src=\"d\" />\n\n5. e\n",
+            "4. a:\n   - b\n   - c <br/>\n   <img src=\"d\" />\n\n5. e\n",
+        ),
+        (
+            "*   a\n    *   b\n    <br>\n    _c_\n\n    d\n",
+            "- a\n  - b\n  <br>\n  _c_\n\n  d\n",
+        ),
+        ("- a\n    <br>\n", "- a\n  <br>\n"),
+        ("1. a\n<br>\n   b\n", "1. a\n<br>\nb\n"),
     ] {
         assert_eq!(formatted(source), expected, "{source:?}");
     }
