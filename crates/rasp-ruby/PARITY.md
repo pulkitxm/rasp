@@ -3,7 +3,7 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 07:40 UTC.
+Last update: 2026-12-22, 07:50 UTC.
 
 ## State
 
@@ -13,15 +13,15 @@ Last update: 2026-12-22, 07:40 UTC.
 | Layout offenses, whole projects       | 11526          | 11526     | 0         |
 | A second run on the result            | 11526          | 11526     | 0         |
 | Redundant directives, see below       | 885            | 868       | 17        |
-| Lint offenses of the ported cops      | 6873           | 6873      | 0         |
+| Lint offenses of the ported cops      | 8290           | 8290      | 0         |
 
 All 100 Layout cops, the 98 other Lint cops that are on by default and the two cops for redundant
-directives are ported. The rest of Lint, Style and the other departments are in work. Nothing is wired
+directives are ported. Of Style 28 cops are ported. The rest of Lint, Style and the other departments are in work. Nothing is wired
 into rasp's commands.
 
-The Lint row covers 35 projects with the cops, options and versions they really use: 9692 offenses with
-the same cop, line and column. RuboCop reports 35910 more offenses there from cops that are not
-ported yet, and they are not counted. The other 4 projects follow when RuboCop has finished on them. The
+The Lint row covers 38 projects with the cops, options and versions they really use: 95006 offenses with
+the same cop, line and column. RuboCop reports 101880 more offenses there from cops that were
+not ported then, and they are not counted. Rails follows when RuboCop has finished on it. The
 corrections of the Lint cops are compared on the snippets below, not on whole projects yet.
 
 RuboCop changes 1227 of the 11526 files and corrects 129352 of 133597 offenses. The offenses are
