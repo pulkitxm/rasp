@@ -91,3 +91,10 @@ fn svelte_allow_shorthand_false_writes_the_value() {
     assert_eq!(rasp(&source, config), LONG);
     assert_eq!(rasp(LONG, config), LONG, "second run");
 }
+
+#[test]
+fn svelte_allow_shorthand_false_keeps_spreads() {
+    let config = r#"{"svelteAllowShorthand": false}"#;
+    let source = "<A {...x} b={c} {...rest()} d={d} {@attach e} />\n";
+    assert_eq!(rasp(source, config), source);
+}

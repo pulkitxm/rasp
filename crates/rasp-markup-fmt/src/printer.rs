@@ -473,10 +473,22 @@ impl<'s> DocGen<'s> for Element<'s> {
             _ => Cow::from(self.tag_name),
         };
         let is_root = state.is_root;
+        let is_page_title = state.in_svelte_head && tag_name == "title";
         let mut state = State {
             current_tag_name: Some(tag_name),
             is_root: false,
             in_svg: tag_name.eq_ignore_ascii_case("svg"),
+            in_svelte_head: tag_name == "svelte:head"
+                || state.in_svelte_head
+                    && matches!(
+                        tag_name,
+                        "svelte:boundary"
+                            | "svelte:component"
+                            | "svelte:element"
+                            | "svelte:fragment"
+                            | "svelte:self"
+                            | "slot"
+                    ),
             indent_level: state.indent_level,
         };
 
@@ -536,21 +548,15 @@ impl<'s> DocGen<'s> for Element<'s> {
 
         match &*self.attrs {
             attrs if has_svelte_bracket => docs.push(
-                Doc::list(
-                    attrs
-                        .iter()
-                        .flat_map(|attr| [Doc::line_or_space(), attr.doc(ctx, &state)])
-                        .collect(),
-                )
-                .nest(ctx.indent_width)
-                .append(
-                    if is_empty_inline && !ctx.options.closing_bracket_same_line {
-                        Doc::line_or_nil()
-                    } else {
-                        Doc::nil()
-                    },
-                )
-                .group(),
+                format_attributes(attrs, ctx, &state)
+                    .append(
+                        if is_empty_inline && !ctx.options.closing_bracket_same_line {
+                            Doc::line_or_nil()
+                        } else {
+                            Doc::nil()
+                        },
+                    )
+                    .group(),
             ),
             [] => {
                 if self_closing && (self.void_element || is_empty) {
@@ -616,30 +622,8 @@ impl<'s> DocGen<'s> for Element<'s> {
                             .collect(),
                     )
                     .nest(ctx.indent_width)
-                } else if let Some(max) = ctx.options.max_attrs_per_line {
-                    Doc::line_or_space()
-                        .concat(itertools::intersperse(
-                            self.attrs.chunks(max.into()).map(|chunk| {
-                                Doc::list(
-                                    itertools::intersperse(
-                                        chunk.iter().map(|attr| attr.doc(ctx, &state)),
-                                        Doc::line_or_space(),
-                                    )
-                                    .collect(),
-                                )
-                                .group()
-                            }),
-                            Doc::hard_line(),
-                        ))
-                        .nest(ctx.indent_width)
                 } else {
-                    Doc::list(
-                        self.attrs
-                            .iter()
-                            .flat_map(|attr| [Doc::line_or_space(), attr.doc(ctx, &state)])
-                            .collect(),
-                    )
-                    .nest(ctx.indent_width)
+                    format_attributes(&self.attrs, ctx, &state)
                 };
 
                 let bracket_same_line = ctx.options.closing_bracket_same_line
@@ -720,8 +704,7 @@ impl<'s> DocGen<'s> for Element<'s> {
         {
             (Doc::hard_line(), Doc::hard_line())
         } else if svelte_edges {
-            let is_inline =
-                !helpers::is_component(tag_name) && !tag_name.eq_ignore_ascii_case("title");
+            let is_inline = !helpers::is_component(tag_name) && !is_page_title;
             format_svelte_edge_ws(&self.children, is_inline)
         } else if is_whitespace_sensitive {
             (
@@ -1668,7 +1651,9 @@ impl<'s> DocGen<'s> for SvelteAttribute<'s> {
                     }
                 }
             }
-        } else if matches!(ctx.options.svelte_attr_shorthand, Some(false)) {
+        } else if matches!(ctx.options.svelte_attr_shorthand, Some(false))
+            && is_identifier(&expr_code)
+        {
             let name = Doc::text(expr_code.clone()).append(Doc::char('='));
             if ctx.options.strict_svelte_attr {
                 name.append(format_attr_value(
@@ -3192,6 +3177,49 @@ fn format_ws_sensitive_trailing_ws<'s>(children: &[Node<'s>]) -> Doc<'s> {
         Doc::nil()
     }
 }
+
+fn format_attributes<'s, F>(
+    attrs: &[Attribute<'s>],
+    ctx: &mut Ctx<'s, F>,
+    state: &State<'s>,
+) -> Doc<'s>
+where
+    F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
+{
+    let Some(max) = ctx.options.max_attrs_per_line else {
+        return Doc::list(
+            attrs
+                .iter()
+                .flat_map(|attr| [Doc::line_or_space(), attr.doc(ctx, state)])
+                .collect(),
+        )
+        .nest(ctx.indent_width);
+    };
+    Doc::line_or_space()
+        .concat(itertools::intersperse(
+            attrs.chunks(max.into()).map(|chunk| {
+                Doc::list(
+                    itertools::intersperse(
+                        chunk.iter().map(|attr| attr.doc(ctx, state)),
+                        Doc::line_or_space(),
+                    )
+                    .collect(),
+                )
+                .group()
+            }),
+            Doc::hard_line(),
+        ))
+        .nest(ctx.indent_width)
+}
+
+fn is_identifier(code: &str) -> bool {
+    !code.starts_with(|c: char| c.is_ascii_digit())
+        && !code.is_empty()
+        && code
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '$'))
+}
+
 fn svelte_shorthand_directive(attr: &str) -> Option<&str> {
     match attr.split_once(':')? {
         ("bind" | "class" | "let", name) => Some(name),

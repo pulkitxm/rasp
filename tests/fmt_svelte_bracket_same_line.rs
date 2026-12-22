@@ -110,3 +110,19 @@ fn an_empty_block_element_ends_on_its_own_line_with_bracket_same_line() {
     assert_eq!(format(config, source), expected);
     assert_eq!(format(config, expected), expected);
 }
+
+#[test]
+fn an_empty_element_keeps_one_attribute_per_line() {
+    let source = "<button class=\"a\" onclick={b}></button>\n\n<span c></span>\n";
+    assert_eq!(
+        format(r#"{"singleAttributePerLine": true}"#, source),
+        "<button\n  class=\"a\"\n  onclick={b}\n></button>\n\n<span c></span>\n"
+    );
+    assert_eq!(
+        format(
+            r#"{"singleAttributePerLine": true, "bracketSameLine": true}"#,
+            source
+        ),
+        "<button\n  class=\"a\"\n  onclick={b}></button>\n\n<span c></span>\n"
+    );
+}

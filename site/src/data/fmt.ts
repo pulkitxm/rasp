@@ -61,7 +61,7 @@ export const prettierOptions: { option: string; support: string }[] = [
   {
     option: "astroCompressHTML",
     support:
-      "Astro, as prettier-plugin-astro: jsx, html or none. The default follows the project: compressHTML of astro.config, else the astro version in package.json (jsx from 7, html from 3, none before)",
+      "Astro, as prettier-plugin-astro: jsx, html (or true) or none (or false). The default follows the project: compressHTML of astro.config, else the astro version in package.json (jsx from 7, html from 3, none before)",
   },
   {
     option: "astroAllowShorthand",
@@ -81,7 +81,7 @@ export const prettierOptions: { option: string; support: string }[] = [
   {
     option: "svelteAllowShorthand",
     support:
-      "Svelte: {src} for src={src}, on by default as in prettier-plugin-svelte",
+      "Svelte: {src} for src={src}, on by default as in prettier-plugin-svelte; false writes {src} as src={src}",
   },
   {
     option: "embeddedLanguageFormatting",

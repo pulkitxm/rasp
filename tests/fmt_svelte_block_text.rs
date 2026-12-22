@@ -82,3 +82,25 @@ fn a_block_element_with_only_text_goes_on_one_line_when_it_fits() {
     assert_eq!(rasp(source), expected);
     assert_eq!(rasp(expected), expected, "second run");
 }
+
+#[test]
+fn only_the_title_of_the_page_loses_its_edge_spaces() {
+    let source = "\
+<svg><title>{t} </title></svg>
+<title>{t} </title>
+<svelte:head>
+  {#if x}<title>{t} </title>{/if}
+  <svelte:boundary><title>{t} </title></svelte:boundary>
+</svelte:head>
+";
+    let expected = "\
+<svg><title>{t} </title></svg>
+<title>{t} </title>
+<svelte:head>
+  {#if x}<title>{t}</title>{/if}
+  <svelte:boundary><title>{t}</title></svelte:boundary>
+</svelte:head>
+";
+    assert_eq!(rasp(source), expected);
+    assert_eq!(rasp(expected), expected, "second run");
+}

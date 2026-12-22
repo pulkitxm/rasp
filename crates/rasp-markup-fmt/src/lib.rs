@@ -170,6 +170,7 @@ where
         current_tag_name: None,
         is_root: true,
         in_svg: false,
+        in_svelte_head: false,
         indent_level: 0,
     };
     let doc = match tree {
