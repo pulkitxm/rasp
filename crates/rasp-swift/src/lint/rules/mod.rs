@@ -9,6 +9,7 @@ mod identifier_name;
 mod ids;
 mod large_tuple;
 mod line_length;
+mod mark;
 mod nesting;
 mod orphaned_doc_comment;
 mod todo;
@@ -78,6 +79,7 @@ pub static RULES: &[Rule] = &[
     identifier_name::RULE,
     large_tuple::RULE,
     line_length::RULE,
+    mark::RULE,
     nesting::RULE,
     orphaned_doc_comment::RULE,
     todo::RULE,
