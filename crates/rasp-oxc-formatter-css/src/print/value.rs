@@ -2652,7 +2652,7 @@ fn fill_sass_binary<'a>(
         // Media feature values (`ValueContext::no_break`) are flat text and never break
         // (Prettier's `media-value`).
         let separator = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            if ctx.no_break || follows_comparison {
+            if ctx.no_break || ctx.in_url || follows_comparison {
                 write!(f, text(" "));
             } else {
                 write!(f, soft_line_break_or_space());
