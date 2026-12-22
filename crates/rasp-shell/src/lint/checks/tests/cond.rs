@@ -126,7 +126,7 @@ fn double_chain<'a>(tree: &Tree<'a>, id: Id, expr: &'a TestExpr) -> Option<Chain
         TestExpr::Unary(expr) => {
             let start = expr.op_pos.offset() as usize;
             let rest = tree.src.get(start..)?;
-            let text = rest.get(..rest.find([' ', '\t', '\n', '\\'])?)?;
+            let text = rest.get(..rest.find([' ', '\t', '\n', '\\', '"', '\'', '$', '`'])?)?;
             only(Cond::Unary(
                 op(text, start),
                 operand(tree, inner_word(tree, child?)?)?,
@@ -561,6 +561,7 @@ pub(super) fn constant(word: &Word) -> Option<String> {
                 }
             }
             WordPart::Single(single) if single.dollar => return None,
+            WordPart::Double(double) if double.dollar => return None,
             _ => out.push_str(&part_literal(part, false)?),
         }
     }

@@ -1,6 +1,7 @@
 use super::{BASH_ZSH, Parser, fail, follow_err_exp, quote, show};
 use crate::ast::{BinaryTest, Command, ParenTest, Stmt, TestClause, TestExpr, UnaryTest};
 use crate::error::{Res, quoted};
+use crate::pos::Pos;
 use crate::token::Token;
 
 fn unary_op(val: &str) -> Option<Token> {
@@ -80,9 +81,10 @@ impl Parser<'_> {
         };
         stmt.comments.append(&mut self.acc_coms);
         let right = if self.loose && self.is_word("]") {
-            let right = self.pos;
+            let close = self.pos;
             self.next()?;
-            right
+            let before = close.offset().saturating_sub(1);
+            Pos::new(before, close.line(), close.col().saturating_sub(1))
         } else {
             self.matched_rsrv(left, Token::DblLeftBrack, Token::DblRightBrack)?
         };

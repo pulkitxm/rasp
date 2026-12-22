@@ -256,8 +256,8 @@ impl Reader {
             }
             if !double {
                 self.repairs.force();
-                self.fill(self.at, self.at + 1, ' ');
             }
+            self.fill(self.at, self.at + 1, ' ');
             _ = self.newline()?;
         }
     }

@@ -435,7 +435,7 @@ impl Parser<'_> {
                 self.time_clause(stmt)?;
             }
             "coproc" if self.lang.is_bash() && !(self.loose && self.plain_token()) => {
-                self.coproc_clause(stmt)?
+                self.coproc_clause(stmt)?;
             }
             "@test" if self.lang == Lang::Bats && !self.plain_token() => self.test_decl(stmt)?,
             _ => {}

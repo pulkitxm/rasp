@@ -134,6 +134,9 @@ impl Reader {
         self.list()?;
         self.all_space()?;
         if self.eat("}") {
+            if self.peek().is_some_and(char::is_alphanumeric) {
+                self.plain_mark(self.at);
+            }
             return Ok(());
         }
         self.note_at(1056, self.at);
@@ -261,6 +264,7 @@ impl Reader {
         _ = self.space();
         if self.peek() == Some(';') && self.look(1) != Some(';') {
             self.note_at(1059, self.at);
+            self.fill(self.at, self.at + 1, ' ');
             self.at += 1;
         }
         self.all_space()?;
@@ -285,7 +289,7 @@ impl Reader {
             return self.within(start, |reader| {
                 reader.for_arithmetic()?;
                 _ = reader.space();
-                _ = reader.eat(";");
+                _ = !reader.sees(";;") && reader.eat(";");
                 reader.all_space()?;
                 reader.loop_body(head)
             });
@@ -344,7 +348,8 @@ impl Reader {
         let named = self.at;
         self.all_space()?;
         self.miscased(&["in"]);
-        if self.sees("in") && !self.look(2).is_some_and(is_name) {
+        let split = self.slice(named, self.at).contains(&'\n');
+        if !split && self.sees("in") && !self.look(2).is_some_and(is_name) {
             self.at += 2;
             self.end_of_in()?;
             self.loop_words()?;
@@ -352,7 +357,7 @@ impl Reader {
             return Err(self.stuck());
         } else if self.eat(";") {
             self.all_space()?;
-        } else if !self.slice(named, self.at).contains(&'\n') {
+        } else if !split {
             return Err(self.fail_at(self.at + self.tried(&["in"])));
         }
         self.do_group(head, 6)
@@ -428,6 +433,9 @@ impl Reader {
             let start = self.at;
             if self.sees_keyword("do") {
                 self.note_at(1063, start);
+                if start > 0 && self.char_at(start - 1).is_some_and(is_space) {
+                    self.fill(start - 1, start, ';');
+                }
                 return Ok(());
             }
             if self.sees("DO") && self.look(2).is_none_or(ends_word) {
@@ -570,6 +578,7 @@ impl Reader {
         }
         if self.peek() == Some('{') {
             self.note_at(1095, self.at);
+            self.plain_mark(self.at);
         }
         let after = self.at;
         _ = self.space();

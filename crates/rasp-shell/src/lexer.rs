@@ -963,19 +963,30 @@ impl Parser<'_> {
                     break;
                 }
                 '"' | '\'' | '$' => {
-                    tok = Token::Lit;
+                    if self.quote != quote::TEST_EXPR || !self.plain_here() {
+                        tok = Token::Lit;
+                    }
                     break;
                 }
+                '{' if self.loose && self.plain_here() => break,
                 '?' | '*' | '+' | '@' | '!' => {
                     if self.extended_glob() {
                         tok = Token::Lit;
                         break;
                     }
                 }
+                '=' | '~' if self.quote == quote::TEST_EXPR && self.next_plain() => {
+                    _ = self.rune();
+                    break;
+                }
                 '=' => {
                     if self.eql_offs.is_none() {
                         self.eql_offs = Some(self.lit.len().saturating_sub(1));
                     }
+                }
+                ']' | '}' if self.ends_glued() => {
+                    _ = self.rune();
+                    break;
                 }
                 '}' => {
                     if self.quote == quote::SUB_CMD_BRACES && self.lit.len() == 1 {
@@ -994,10 +1005,6 @@ impl Parser<'_> {
                 }
                 '{' if self.zsh_braces() => self.zsh_brace_depth += 1,
                 '[' if self.plain_here() && self.glued_keyword() => break,
-                ']' if self.closes_glued_test() => {
-                    _ = self.rune();
-                    break;
-                }
                 '[' => {
                     if !saw_brack && self.splits_index() {
                         tok = Token::Lit;
@@ -1017,8 +1024,12 @@ impl Parser<'_> {
         self.val = val;
     }
 
-    fn closes_glued_test(&self) -> bool {
-        matches!(self.lit.as_str(), "]" | "]]") && self.plain.binary_search(&self.bsp).is_ok()
+    fn next_plain(&self) -> bool {
+        self.plain.binary_search(&self.bsp).is_ok()
+    }
+
+    fn ends_glued(&self) -> bool {
+        matches!(self.lit.as_str(), "]" | "]]" | "}") && self.next_plain()
     }
 
     fn glued_keyword(&self) -> bool {
