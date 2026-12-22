@@ -2,7 +2,7 @@ use super::scan::{Event, Scanner, Shape};
 use crate::lint::File;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
+pub enum Kind {
     Root,
     Text,
     Newline,
@@ -19,7 +19,7 @@ pub(super) enum Kind {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Node {
+pub struct Node {
     pub kind: Kind,
     pub start: u32,
     pub end: u32,
@@ -35,7 +35,7 @@ impl Node {
     }
 }
 
-pub(super) struct Doc<'s> {
+pub struct Doc<'s> {
     pub start: u32,
     pub end: u32,
     pub nodes: Vec<Node>,
@@ -47,11 +47,11 @@ fn offset(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 
-pub(super) fn is_blank(text: &str) -> bool {
+pub fn is_blank(text: &str) -> bool {
     text.chars().all(is_space)
 }
 
-pub(super) fn is_space(c: char) -> bool {
+pub fn is_space(c: char) -> bool {
     matches!(c, '\u{1c}'..='\u{1f}')
         || c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}')
 }
