@@ -331,7 +331,7 @@ const EM_DASH: &str = "\u{2014}";
 
 static KEPT_IN_PROSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?ms)^[ \t>]*```.*?(?:^[ \t>]*```|\z)|^[ \t>]*~~~.*?(?:^[ \t>]*~~~|\z)|(?-s:``.+?``|`[^`\n]+`|\]\([^)\n]*\)|\[\[[^\]\n]*\]\]|https?://\S+)",
+        r"(?ms)^[ \t>]*```.*?(?:^[ \t>]*```|\z)|^[ \t>]*~~~.*?(?:^[ \t>]*~~~|\z)|(?-s:``.+?``|`[^`\n]+`|\]\([^)\n]*\)|\[\[[^\]\n]*\]\]|</?[a-zA-Z][^<>]*>|https?://\S+)",
     )
     .ok()
 });
@@ -641,6 +641,7 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let mut chars = ctx.text.char_indices().peekable();
     let mut last = None;
     let mut last_visible = None;
+    let mut next_visible = (0, None);
     while let Some((at, c)) = chars.next() {
         let before = last.replace(c);
         if !is_invisible(c) || (at == 0 && c == '\u{FEFF}') {
@@ -656,14 +657,17 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             end,
             format!("invisible character U+{:04X}", u32::from(c)),
         );
-        let next_visible = || {
+        if at >= next_visible.0 {
             let after = ctx.text.get(end..).unwrap_or("");
-            after.chars().find(|&next| !is_invisible(next))
-        };
+            next_visible = after
+                .char_indices()
+                .find(|&(_, next)| !is_invisible(next))
+                .map_or((ctx.text.len(), None), |(by, next)| (end + by, Some(next)));
+        }
         let fixable = match places.at(at) {
-            Place::Comment => !holds_apart(last_visible, next_visible()),
+            Place::Comment => !holds_apart(last_visible, next_visible.1),
             Place::Prose => {
-                !holds_apart(last_visible, next_visible()) && !comments::is_within(&kept, at)
+                !holds_apart(last_visible, next_visible.1) && !comments::is_within(&kept, at)
             }
             Place::Code => !may_be_in_a_name(ctx.lang, c),
             Place::Value => false,

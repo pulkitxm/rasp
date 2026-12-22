@@ -13,8 +13,11 @@ const DEEPEST: usize = 200;
 enum Literals {
     Quoted,
     Rust,
+    Python,
     Triple,
-    RawTriple,
+    Kotlin,
+    Swift,
+    Css,
     Cpp,
     CSharp,
     Go,
@@ -119,8 +122,10 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                     Lang::Rust => Literals::Rust,
                     Lang::C | Lang::Cpp => Literals::Cpp,
                     Lang::CSharp => Literals::CSharp,
-                    Lang::Kotlin => Literals::RawTriple,
-                    Lang::Java | Lang::Swift => Literals::Triple,
+                    Lang::Kotlin => Literals::Kotlin,
+                    Lang::Java => Literals::Triple,
+                    Lang::Swift => Literals::Swift,
+                    Lang::Css | Lang::Scss => Literals::Css,
                     Lang::Go => Literals::Go,
                     _ => Literals::Quoted,
                 },
@@ -152,7 +157,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 nested: false,
                 quotes: b"\"'",
                 hash_needs_space: false,
-                literals: Literals::Triple,
+                literals: Literals::Python,
                 escapes_outside_strings: false,
                 javascript: false,
             },
@@ -292,6 +297,7 @@ impl Lexer<'_> {
                 if !(rust || syntax.quotes == CLIKE.quotes)
                     || byte != b'\''
                     || !is_identifier_before(bytes, i)
+                    || (syntax.literals == Literals::Cpp && is_encoding_before(bytes, i))
                 {
                     let multiline = byte == b'`' || (byte == b'"' && !syntax.javascript);
                     i = self.string(i, skip_quoted(bytes, i, byte, multiline));
@@ -337,11 +343,20 @@ impl Lexer<'_> {
             Literals::Quoted => None,
             Literals::Rust => rust_literal(bytes, i),
             Literals::Triple => triple_string(bytes, i, true),
-            Literals::RawTriple => triple_string(bytes, i, false),
-            Literals::Cpp => cpp_raw_string(bytes, i),
-            Literals::CSharp => {
-                verbatim_string(bytes, i).or_else(|| triple_string(bytes, i, false))
+            Literals::Python => {
+                triple_string(bytes, i, true).or_else(|| hole_string(bytes, i, Hole::Python))
             }
+            Literals::Kotlin => {
+                triple_string(bytes, i, false).or_else(|| hole_string(bytes, i, Hole::Kotlin))
+            }
+            Literals::Swift => raw_swift_string(bytes, i)
+                .or_else(|| triple_string(bytes, i, true))
+                .or_else(|| hole_string(bytes, i, Hole::Swift)),
+            Literals::Css => bare_url(bytes, i),
+            Literals::Cpp => cpp_raw_string(bytes, i),
+            Literals::CSharp => verbatim_string(bytes, i)
+                .or_else(|| triple_string(bytes, i, false))
+                .or_else(|| hole_string(bytes, i, Hole::CSharp)),
             Literals::Go => (bytes.get(i) == Some(&b'`'))
                 .then(|| position(bytes, i + 1, b"`").map_or(bytes.len(), |close| close + 1)),
         }
@@ -455,6 +470,11 @@ fn starts_regex(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
     let Some(&previous) = before.get(last) else {
         return true;
     };
+    if matches!(previous, b'+' | b'-')
+        && last.checked_sub(1).and_then(|at| before.get(at)) == Some(&previous)
+    {
+        return false;
+    }
     if b"(,=:[!&|?{};+-*%>~^".contains(&previous) {
         return true;
     }
@@ -494,7 +514,140 @@ fn skip_regex(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
-fn position(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+fn is_encoding_before(bytes: &[u8], i: usize) -> bool {
+    let before = bytes.get(..i).unwrap_or(&[]);
+    [&b"u8"[..], b"L", b"u", b"U"]
+        .into_iter()
+        .any(|prefix| before.ends_with(prefix) && !is_identifier_before(bytes, i - prefix.len()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hole {
+    Python,
+    Kotlin,
+    Swift,
+    CSharp,
+}
+
+impl Hole {
+    const fn marks(self) -> (&'static [u8], u8, u8) {
+        match self {
+            Self::Python | Self::CSharp => (b"{", b'{', b'}'),
+            Self::Kotlin => (b"${", b'{', b'}'),
+            Self::Swift => (b"\\(", b'(', b')'),
+        }
+    }
+
+    fn opens_at(self, bytes: &[u8], quote: usize) -> bool {
+        let before = bytes.get(..quote).unwrap_or(&[]);
+        match self {
+            Self::Kotlin | Self::Swift => true,
+            Self::CSharp => before.ends_with(b"$"),
+            Self::Python => {
+                let letters = before
+                    .iter()
+                    .rev()
+                    .take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_')
+                    .count();
+                let prefix = before.get(quote - letters..).unwrap_or(&[]);
+                letters <= 2 && prefix.iter().any(|byte| b"fFtT".contains(byte))
+            }
+        }
+    }
+}
+
+fn hole_string(bytes: &[u8], start: usize, hole: Hole) -> Option<usize> {
+    let quote = *bytes.get(start)?;
+    let is_quote = quote == b'"' || (quote == b'\'' && hole == Hole::Python);
+    (is_quote && hole.opens_at(bytes, start)).then(|| skip_holes(bytes, start, hole, 0))
+}
+
+fn skip_holes(bytes: &[u8], start: usize, hole: Hole, depth: usize) -> usize {
+    let quote = bytes.get(start).copied().unwrap_or(b'"');
+    let (open, _, _) = hole.marks();
+    let mut i = start + 1;
+    while let Some(&byte) = bytes.get(i) {
+        let rest = bytes.get(i..).unwrap_or(&[]);
+        if rest.starts_with(open) {
+            let is_doubled =
+                matches!(hole, Hole::Python | Hole::CSharp) && rest.get(1) == Some(&b'{');
+            i = if is_doubled || depth >= DEEPEST {
+                i + 2
+            } else {
+                skip_hole(bytes, i + open.len(), hole, depth + 1)
+            };
+        } else if byte == b'\\' {
+            i += 2;
+        } else if byte == quote {
+            return i + 1;
+        } else if byte == b'\n' {
+            return i;
+        } else {
+            i += 1;
+        }
+    }
+    bytes.len()
+}
+
+fn skip_hole(bytes: &[u8], from: usize, hole: Hole, depth: usize) -> usize {
+    let (_, open, close) = hole.marks();
+    let mut nested = 0_usize;
+    let mut i = from;
+    while let Some(&byte) = bytes.get(i) {
+        if byte == close {
+            if nested == 0 {
+                return i + 1;
+            }
+            nested -= 1;
+        } else if byte == open {
+            nested += 1;
+        } else if matches!(byte, b'"' | b'\'') {
+            i = triple_string(bytes, i, hole != Hole::Kotlin).unwrap_or_else(|| {
+                if (byte == b'"' || hole == Hole::Python) && hole.opens_at(bytes, i) {
+                    skip_holes(bytes, i, hole, depth)
+                } else {
+                    skip_quoted(bytes, i, byte, false)
+                }
+            });
+            continue;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+fn raw_swift_string(bytes: &[u8], start: usize) -> Option<usize> {
+    let rest = bytes.get(start..)?;
+    let hashes = rest.iter().take_while(|byte| **byte == b'#').count();
+    if hashes == 0 || rest.get(hashes) != Some(&b'"') {
+        return None;
+    }
+    let quotes = if rest.get(hashes..)?.starts_with(b"\"\"\"") {
+        3
+    } else {
+        1
+    };
+    let close = [b"\"".repeat(quotes), b"#".repeat(hashes)].concat();
+    Some(
+        position(bytes, start + hashes + quotes, &close).map_or(bytes.len(), |at| at + close.len()),
+    )
+}
+
+fn bare_url(bytes: &[u8], start: usize) -> Option<usize> {
+    let rest = bytes.get(start..)?;
+    if !rest.get(..4)?.eq_ignore_ascii_case(b"url(") {
+        return None;
+    }
+    let first = rest.iter().skip(4).find(|byte| !byte.is_ascii_whitespace());
+    if matches!(first, Some(b'"' | b'\'')) {
+        return None;
+    }
+    let line = rest.iter().take_while(|byte| **byte != b'\n').count();
+    let close = rest.get(..line)?.iter().position(|byte| *byte == b')')?;
+    Some(start + close + 1)
+}
+
+pub(crate) fn position(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
     memchr::memmem::find(bytes.get(from..)?, needle).map(|at| from + at)
 }
 
@@ -702,6 +855,50 @@ mod tests {
             strings(src, Lang::JavaScript).contains(&"/x\\/[/]y/"),
             "regex"
         );
+    }
+
+    #[test]
+    fn strings_inside_an_interpolation_belong_to_the_string() {
+        for (lang, text) in [
+            (Lang::Python, "f\"{d[\"q\"]}{{\""),
+            (Lang::Python, "rf'{d['}']:>{w}}'"),
+            (Lang::Kotlin, "\"${f(\"${g(\"}\")}\")}\""),
+            (Lang::Swift, "\"\\(f(\"q)\"))\""),
+            (Lang::CSharp, "\"{f(\"q\")}\""),
+        ] {
+            let text = if lang == Lang::CSharp {
+                format!("x = ${text} ;")
+            } else {
+                format!("x = {text} ;")
+            };
+            let found = strings(&text, lang);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(text.ends_with(&format!("{} ;", found[0])), "{found:?}");
+        }
+        assert_eq!(strings("x = \"{\" + \"}\"", Lang::Python).len(), 2);
+    }
+
+    #[test]
+    fn prefixed_and_raw_literals_do_not_flip_the_lexer() {
+        assert_eq!(
+            strings("a = L'\"' + u8'\"' + 1'000 + \"b\";", Lang::Cpp),
+            ["'\"'", "'\"'", "\"b\""]
+        );
+        assert_eq!(
+            strings("a = #\"\\\"# + \"b\"", Lang::Swift),
+            ["#\"\\\"#", "\"b\""]
+        );
+        assert_eq!(strings("a++ / 2; t = '/ q'", Lang::JavaScript), ["'/ q'"]);
+        assert_eq!(bodies("a { b: url(//c/d) } // e", Lang::Scss), ["// e"]);
+    }
+
+    #[test]
+    fn hostile_interpolations_neither_overflow_nor_hang() {
+        for lang in [Lang::Python, Lang::Kotlin, Lang::Swift, Lang::CSharp] {
+            for piece in ["f\"{", "\"${", "\"\\(", "$\"{", "{\"", "url("] {
+                drop(lex(&piece.repeat(50_000), lang));
+            }
+        }
     }
 
     #[test]

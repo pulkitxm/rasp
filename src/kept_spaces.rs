@@ -36,7 +36,7 @@ struct YamlBlock<'a> {
 
 const PROSE: &[&str] = &["txt", "rst", "adoc"];
 
-fn is_strict(lang: Lang) -> bool {
+const fn is_strict(lang: Lang) -> bool {
     lang.is_js_family()
         || matches!(
             lang,
@@ -204,6 +204,7 @@ struct OpenBlock<'a> {
 fn yaml_blocks(text: &str) -> Vec<YamlBlock<'_>> {
     let mut blocks = Vec::new();
     let mut open: Option<OpenBlock<'_>> = None;
+    let mut above = None;
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
         let content = line.trim_end_matches(['\n', '\r']);
@@ -226,7 +227,16 @@ fn yaml_blocks(text: &str) -> Vec<YamlBlock<'_>> {
             block.end = start;
             blocks.extend(open.take().map(|open| open.block));
         }
-        open = opened(content, code, offset);
+        let is_alone = code.starts_with(['|', '>', '&', '!']);
+        let parent = if is_alone {
+            above
+        } else {
+            parent_of(content, code)
+        };
+        open = opened(code, parent, offset);
+        if !is_alone && !code.is_empty() && !code.starts_with('#') {
+            above = parent;
+        }
     }
     blocks.extend(open.map(|open| YamlBlock {
         end: text.len(),
@@ -235,22 +245,25 @@ fn yaml_blocks(text: &str) -> Vec<YamlBlock<'_>> {
     blocks
 }
 
-fn opened<'a>(content: &'a str, code: &'a str, start: usize) -> Option<OpenBlock<'a>> {
-    if code.starts_with('#') || !code.contains(['|', '>']) {
-        return None;
-    }
-    let found = YAML_BLOCK.as_ref()?.captures(code)?;
-    let part = |group: usize| found.get(group).map_or("", |part| part.as_str());
-    let has_width = !part(1).is_empty() || !part(4).is_empty();
+fn parent_of(content: &str, code: &str) -> Option<usize> {
     let mut rest = code;
     while let Some(item) = rest.strip_prefix("- ").map(str::trim_start)
         && !item.starts_with(['|', '>', '&', '!'])
     {
         rest = item;
     }
+    (!content.starts_with("---")).then(|| content.len() - rest.len())
+}
+
+fn opened(code: &str, parent: Option<usize>, start: usize) -> Option<OpenBlock<'_>> {
+    if code.starts_with('#') || !code.contains(['|', '>']) {
+        return None;
+    }
+    let found = YAML_BLOCK.as_ref()?.captures(code)?;
+    let part = |group: usize| found.get(group).map_or("", |part| part.as_str());
+    let has_width = !part(1).is_empty() || !part(4).is_empty();
     Some(OpenBlock {
-        parent: (!content.starts_with("---") && !content.starts_with(['|', '>', '&', '!']))
-            .then(|| content.len() - rest.len()),
+        parent,
         block: YamlBlock {
             start,
             end: start,

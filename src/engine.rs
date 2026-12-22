@@ -1138,19 +1138,25 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
 
 pub(crate) fn apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
     edits.sort_by(|a, b| b.start.cmp(&a.start).then(b.end.cmp(&a.end)));
-    let mut result = text.to_owned();
     let mut floor = usize::MAX;
-    for edit in edits {
-        if edit.end > floor
-            || edit.start > edit.end
-            || !result.is_char_boundary(edit.start)
-            || !result.is_char_boundary(edit.end)
-        {
-            continue;
+    edits.retain(|edit| {
+        let applies = edit.end <= floor
+            && edit.start <= edit.end
+            && text.is_char_boundary(edit.start)
+            && text.is_char_boundary(edit.end);
+        if applies {
+            floor = edit.start;
         }
-        result.replace_range(edit.start..edit.end, &edit.replacement);
-        floor = edit.start;
+        applies
+    });
+    let mut result = String::with_capacity(text.len());
+    let mut from = 0;
+    for edit in edits.iter().rev() {
+        result.push_str(text.get(from..edit.start).unwrap_or(""));
+        result.push_str(&edit.replacement);
+        from = edit.end;
     }
+    result.push_str(text.get(from..).unwrap_or(""));
     (result != text).then_some(result)
 }
 

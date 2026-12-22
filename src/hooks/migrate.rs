@@ -931,6 +931,8 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                 None
             } else if local {
                 local_entry(spec, &id, &args, pass_filenames && !always).map(Mapped::Command)
+            } else if runs_something_else(spec, &id) {
+                None
             } else {
                 known_pre_commit(&id, &args)
             };
@@ -989,6 +991,38 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     Ok(())
 }
 
+fn runs_something_else(spec: &Yaml, id: &str) -> bool {
+    let has_plugins = matches!(id, "flake8" | "eslint")
+        && yaml_list(spec, "additional_dependencies")
+            .iter()
+            .any(|dependency| dependency.split(['@', '=', '<', '>', '~']).next() != Some(id));
+    has_plugins || spec.get("entry").is_some() || spec.get("language").is_some()
+}
+
+fn means_the_same_in_a_shell(entry: &str) -> bool {
+    let mut open = None;
+    let mut is_escaped = false;
+    for c in entry.chars() {
+        if std::mem::take(&mut is_escaped) {
+            continue;
+        }
+        match (open, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => open = None,
+            (Some('\''), _) => {}
+            (Some(_), '$' | '`' | '\\')
+            | (
+                None,
+                '$' | '`' | ';' | '&' | '|' | '<' | '>' | '(' | ')' | '*' | '?' | '[' | '{' | '~'
+                | '#' | '!' | '\n',
+            ) => return false,
+            (None, '\'' | '"') => open = Some(c),
+            (None, '\\') => is_escaped = true,
+            _ => {}
+        }
+    }
+    open.is_none()
+}
+
 fn local_entry(spec: &Yaml, id: &str, args: &[String], with_files: bool) -> Option<String> {
     let language = yaml_str(spec, "language")?;
     if !matches!(
@@ -998,6 +1032,9 @@ fn local_entry(spec: &Yaml, id: &str, args: &[String], with_files: bool) -> Opti
         return None;
     }
     let mut run = yaml_str(spec, "entry").unwrap_or_else(|| id.to_owned());
+    if !means_the_same_in_a_shell(&run) {
+        return None;
+    }
     for arg in args {
         run.push(' ');
         run.push_str(&super::run::quote(arg));

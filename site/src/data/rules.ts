@@ -127,7 +127,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
       legend: "`<U+202E>` and `<U+200B>` stand for the invisible characters.",
     },
     fix: [
-      "`rasp --fix` deletes the characters. A byte order mark at the very start of a file is left alone, and so are the joiners and zero-width spaces named above. A character inside a string, or in JSON, YAML, TOML and other data files, is reported and left for you, since it is part of a value.",
+      "`rasp --fix` deletes the characters. A byte order mark at the very start of a file is left alone, and so are the joiners and zero-width spaces named above.",
+      "A character that may be there on purpose is reported and left for you: inside a string, in JSX and HTML text, in JSON, YAML, TOML and other data files, in a name or a word of a language that allows it there (such as Swift, C, CSS, PHP and shell), and in a comment or in Markdown next to punctuation, where it may keep two characters apart, as in `@<U+200B>name`.",
     ],
   },
   "debug-leftovers": {
@@ -187,7 +188,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: [
       "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style.",
-      "When a YAML file ends in a `|` or `>` block, its last line breaks are part of the value. A fix that would change the value is left for you.",
+      "When a YAML file ends in a `|` or `>` block, or a file ends inside a heredoc or a string, its last line breaks are part of the value. A fix that would change the value is left for you.",
     ],
     notes: [
       "A file with blank lines at the end is reported as `extra blank lines at end of file`. In a patch (`.patch`, `.diff`) such a line belongs to the change, so it is not reported.",
@@ -328,7 +329,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
         "src/a.ts:1:11: warning [no-smart-quotes] curly quote in code\nsrc/a.ts:1:17: warning [no-smart-quotes] curly quote in code",
     },
     fix: [
-      "`rasp --fix` replaces single curly quotes with `'` and double curly quotes with `\"`. Curly quotes inside a string are reported and left for you.",
+      "`rasp --fix` replaces single curly quotes with `'` and double curly quotes with `\"`. Only code in which a curly quote is always an error is changed: JavaScript, TypeScript, Python, Rust, Go, Java, Kotlin, Swift, C, C++ and C#, and comments. Curly quotes inside a string, in JSX and HTML text, or in a language where they are part of a word, such as shell, PHP and CSS, are reported and left for you.",
     ],
     notes: [
       "The `recommended` preset turns this rule off, so the example shows the `strict` preset. `rasp check --rule no-smart-quotes` runs it at its strict level whatever the preset.",

@@ -8,6 +8,14 @@ use std::time::{Duration, Instant};
 const JAVA: &str = r#"#!/bin/sh
 case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
+case "$*" in *Broken.java*) touch "$LOG.broken" ;; esac
+if [ -e "$LOG.broken" ]; then
+  echo 'Exception in thread "main" java.lang.NoClassDefFoundError: a/B' >&2; exit 1
+fi
+case "$*" in *Thrown.java*)
+  echo "[WARN] Thrown.java:1:1: Unused @throws tag for 'java.lang.OutOfMemoryError'. [Rule]"
+  echo "Audit done."; exit 0 ;;
+esac
 case "$*" in *Slow.java*) sleep 30 ;; esac
 case "$*" in *Crash.java*)
   for file in "$@"; do
@@ -124,4 +132,22 @@ fn a_large_file_runs_alone_so_that_its_time_limit_is_its_own() {
         .lines()
         .any(|run| run.ends_with(" Large.java") && !run.contains("A.java"));
     assert!(alone, "{runs}");
+}
+
+#[test]
+fn a_finding_that_names_an_error_is_no_crash() {
+    let (value, _) = lint(&[("Thrown.java", "class Thrown {}\n")]);
+    assert_eq!(linted(&value), ["Thrown.java"], "{value}");
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+}
+
+#[test]
+fn a_java_that_never_works_is_started_twice_and_reported_once() {
+    let names: Vec<String> = (0..40).map(|n| format!("Broken{n}.java")).collect();
+    let mut files: Vec<(&str, &str)> = names.iter().map(|name| (&**name, "class A {}\n")).collect();
+    files.push(("Broken.java", "class A {}\n"));
+    let (value, runs) = lint(&files);
+    assert_eq!(runs.lines().count(), 2, "{runs}");
+    assert_eq!(value["failed"].as_array().unwrap().len(), 1, "{value}");
+    assert_eq!(value["summary"]["complete"], false, "{value}");
 }

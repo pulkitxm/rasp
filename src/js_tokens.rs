@@ -4,9 +4,10 @@ use oxc_parser::config::TokensParserConfig;
 use oxc_span::{SourceType, Span};
 
 use crate::comments::{Comment, Lexed};
-use crate::fmt::depth::{Syntax, nesting};
+use crate::fmt::on_large_stack;
 
 const DEEPEST: usize = 100;
+const LONGEST_CHAIN: usize = 20_000;
 
 #[derive(Debug)]
 pub(crate) struct Script {
@@ -18,12 +19,45 @@ const fn bounds(span: Span) -> (usize, usize) {
     (span.start as usize, span.end as usize)
 }
 
+fn may_recurse_deeply(text: &str) -> bool {
+    let mut open = vec![0_usize];
+    let (mut tokens, mut branches) = (0_usize, 0_usize);
+    let mut last = b' ';
+    for &byte in text.as_bytes() {
+        let is_word = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$');
+        match byte {
+            b'(' | b'[' | b'{' => open.push(0),
+            b')' | b']' | b'}' if open.len() > 1 => tokens -= open.pop().unwrap_or(0),
+            b',' | b';' => tokens -= open.last_mut().map_or(0, std::mem::take),
+            _ if byte.is_ascii_whitespace() || (is_word(byte) && is_word(last)) => {}
+            _ => {
+                branches += usize::from(byte == b'e' && matches!(last, b';' | b'}'));
+                tokens += 1;
+                if let Some(level) = open.last_mut() {
+                    *level += 1;
+                }
+            }
+        }
+        if !byte.is_ascii_whitespace() || is_word(last) {
+            last = byte;
+        }
+        if open.len() > DEEPEST || tokens > LONGEST_CHAIN || branches > LONGEST_CHAIN {
+            return true;
+        }
+    }
+    false
+}
+
 pub(crate) fn lex(text: &str, path: &str) -> Option<Script> {
-    let source_type = SourceType::from_path(path).ok()?;
-    let jsx = source_type.is_javascript() || source_type.is_jsx();
-    if nesting(text, Syntax::Script { jsx }) > DEEPEST {
+    if may_recurse_deeply(text) {
         return None;
     }
+    on_large_stack(|| parse(text, path)).ok().flatten()
+}
+
+fn parse(text: &str, path: &str) -> Option<Script> {
+    let source_type = SourceType::from_path(path).ok()?;
+    let jsx = source_type.is_javascript() || source_type.is_jsx();
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, text, source_type.with_jsx(jsx))
         .with_config(TokensParserConfig)
@@ -75,7 +109,7 @@ mod tests {
         let parts = |spans: &[(usize, usize)]| -> Vec<String> {
             spans
                 .iter()
-                .map(|&(start, end)| text[start..end].to_owned())
+                .map(|&(start, end)| text.get(start..end).unwrap().to_owned())
                 .collect()
         };
         assert_eq!(
@@ -91,7 +125,27 @@ mod tests {
         assert!(lex("const a = ;\n", "a.js").is_none());
         let deep = format!("a = {}{};\n", "(".repeat(100_000), ")".repeat(100_000));
         assert!(lex(&deep, "a.js").is_none());
-        let long = format!("a = 1{};\n", " + 1".repeat(100_000));
-        assert!(lex(&long, "a.js").is_some());
+        for (start, chain, end) in [
+            ("a = ", "class extends ", "b {};"),
+            ("a = ", "b ** ", "b;"),
+            ("let a: ", "keyof ", "b;"),
+            ("a = ", "b = ", "b;"),
+            ("a = ", "!", "b;"),
+            ("a = ", "b ? (c, d) : ", "b;"),
+            ("", "if (a) b; else ", "c;"),
+            ("", "if (a) { b } else ", "c;"),
+            ("", "for (;;) ", "c;"),
+            ("a = ", "() => ", "b;"),
+            ("a = ", "b + ", "b;"),
+        ] {
+            for times in [100, 4_000, 9_000, 100_000] {
+                drop(lex(
+                    &format!("{start}{}{end}\n", chain.repeat(times)),
+                    "a.ts",
+                ));
+            }
+        }
+        let list = format!("a = [{}];\n", "{ b: 'c' },\n".repeat(50_000));
+        assert!(lex(&list, "a.js").is_some());
     }
 }

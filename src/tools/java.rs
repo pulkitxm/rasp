@@ -618,8 +618,10 @@ fn run_chunks(
     run: impl Fn(&[String]) -> Result<Linted> + Sync,
 ) -> Result<Linted> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let probe = std::sync::OnceLock::new();
+    let works = || *probe.get_or_init(|| can_run(&run));
     let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| {
-        run_halves(tool, sources, &run)
+        run_halves(tool, sources, &run, &works)
     });
     let mut linted = Linted::default();
     for run in runs {
@@ -645,15 +647,19 @@ const CRASHES: &[&str] = &[
     "Exception in thread",
     "java.lang.OutOfMemoryError",
     "java.lang.StackOverflowError",
-    "A fatal error has been detected by the Java Runtime Environment",
 ];
+const FATAL: &str = "A fatal error has been detected by the Java Runtime Environment";
 
 fn crash(output: &Output) -> Option<Crashed> {
-    let text = [&output.stderr, &output.stdout].map(|bytes| String::from_utf8_lossy(bytes));
-    let line = text
-        .iter()
-        .flat_map(|text| text.lines())
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stderr
+        .lines()
         .find(|line| CRASHES.iter().any(|crash| line.contains(crash)))
+        .or_else(|| {
+            let mut lines = stderr.lines().chain(stdout.lines());
+            lines.find(|line| line.starts_with('#') && line.contains(FATAL))
+        })
         .map(|line| line.trim_start_matches(['#', ' ']).to_owned());
     if line.is_none() && output.status.code().is_some() {
         return None;
@@ -661,21 +667,36 @@ fn crash(output: &Output) -> Option<Crashed> {
     Some(Crashed(line.unwrap_or_else(|| super::reason(output))))
 }
 
+fn can_run(run: &impl Fn(&[String]) -> Result<Linted>) -> bool {
+    let probe = || -> Result<Linted> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Probe.java");
+        std::fs::write(&path, "class Probe {}\n")?;
+        run(&[path.to_string_lossy().into_owned()])
+    };
+    probe().is_ok()
+}
+
 fn run_halves(
     tool: &'static str,
     sources: &[String],
     run: &impl Fn(&[String]) -> Result<Linted>,
+    works: &impl Fn() -> bool,
 ) -> Result<Linted> {
     let reason = match run(sources) {
         Ok(linted) => return Ok(linted),
         Err(error) => {
             let stopped = error.downcast_ref::<crate::child::Stopped>();
             let crashed = error.downcast_ref::<Crashed>();
-            match (stopped, crashed) {
+            let reason = match (stopped, crashed) {
                 (Some(stopped), _) => stopped.to_string(),
                 (_, Some(crashed)) => crashed.to_string(),
                 _ => return Err(error),
+            };
+            if !works() {
+                return Err(error);
             }
+            reason
         }
     };
     let mut linted = Linted::default();
@@ -688,7 +709,7 @@ fn run_halves(
         return Ok(linted);
     }
     for half in sources.chunks(sources.len().div_ceil(2)) {
-        let half = run_halves(tool, half, run)?;
+        let half = run_halves(tool, half, run, works)?;
         linted.found.extend(half.found);
         linted.failed.extend(half.failed);
     }
@@ -868,8 +889,10 @@ fn checkstyle_until_stopped(
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stopped = stopped_on(&stderr, sources);
-    let finished = matched || stdout.contains("Audit done.");
+    let is_done = stdout.contains("Audit done.");
+    let finished = matched || is_done;
     if stopped.is_none()
+        && !is_done
         && let Some(crashed) = crash(&output)
     {
         return Err(crashed.into());

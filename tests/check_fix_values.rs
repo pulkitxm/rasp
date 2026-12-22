@@ -96,6 +96,23 @@ fn values_a_program_reads_are_reported_and_kept() {
         ),
         ("w.sh", "echo \u{201C}a b\u{201D}\n", "no-smart-quotes"),
         ("x.html", "<p>it\u{2019}s</p>\n", "no-smart-quotes"),
+        (
+            "y.kt",
+            "val a = \"${f(\"http://a \u{2014} b\")}\"\n",
+            "no-em-dash",
+        ),
+        (
+            "z.py",
+            "a = f\"{d[\"\u{201C}q\u{201D}\"]}\"\n",
+            "no-smart-quotes",
+        ),
+        ("z.rb", "a = b =~ /# one \u{2014} two/\n", "no-em-dash"),
+        ("z.scss", "a { b: url(//c/d \u{2014} e) }\n", "no-em-dash"),
+        (
+            "z.md",
+            "a <b title=\"one \u{2014} two\">c</b>\n",
+            "no-em-dash",
+        ),
         ("k.sh", "echo a \u{2014} b\n", "no-em-dash"),
     ] {
         let (after, out) = fixed(name, text);

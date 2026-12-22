@@ -86,6 +86,19 @@ fn hooks_that_rasp_would_run_in_another_way_stay_with_pre_commit() {
             remote("{id: ruff-check, args: [--config, tools/ruff.toml]}"),
         ),
         ("flake8", remote("{id: flake8, args: ['--ignore=E501']}")),
+        (
+            "flake8",
+            remote("{id: flake8, additional_dependencies: [flake8-bugbear]}"),
+        ),
+        ("black", remote("{id: black, entry: black --check}")),
+        (
+            "tidy",
+            local("{id: tidy, name: x, entry: echo a && rm b, language: system}"),
+        ),
+        (
+            "home",
+            local("{id: home, name: x, entry: 'echo \"$HOME\"', language: system}"),
+        ),
         ("codespell", remote("{id: codespell, args: [-L, word]}")),
         (
             "mixed-line-ending",
@@ -202,4 +215,23 @@ fn a_hook_id_that_is_used_twice_runs_through_pre_commit_once() {
         "repos:\n  - repo: https://example.com/hooks\n    rev: v1\n    hooks:\n      - {id: ruff, args: [--config, a.toml]}\n      - {id: ruff, args: [--config, b.toml]}\n",
     );
     assert_eq!(commands.len(), 1, "{text}");
+}
+
+#[test]
+fn an_entry_that_a_shell_reads_the_same_way_is_migrated() {
+    for (entry, run) in [
+        ("cargo test --all", "cargo test --all {files}"),
+        (
+            "bash -c 'a && b \"$@\"' --",
+            "bash -c 'a && b \"$@\"' -- {files}",
+        ),
+        ("tool --name \"a b\"", "tool --name \"a b\" {files}"),
+    ] {
+        let hook = format!(
+            "id: t\n        name: t\n        language: system\n        entry: {}",
+            serde_json::to_string(entry).unwrap()
+        );
+        let (commands, text) = migrated(&local(&hook));
+        assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
+    }
 }

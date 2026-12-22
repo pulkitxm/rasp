@@ -1,8 +1,9 @@
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::comments::{Comment, Lexed};
+use crate::comments::{Comment, Lexed, position as find};
 use crate::lang::Lang;
 
 #[derive(Clone, Copy)]
@@ -47,6 +48,7 @@ enum Heredoc {
     Ruby,
     Php,
     Terraform,
+    Dollar,
 }
 
 struct Interpolation {
@@ -220,6 +222,11 @@ const MYSQL: Grammar = Grammar {
     ..SQL
 };
 
+const POSTGRES: Grammar = Grammar {
+    heredoc: Some(Heredoc::Dollar),
+    ..SQL
+};
+
 const TOML: Grammar = Grammar {
     quotes: &[
         quote("\"\"\"", "\"\"\"").escaped_by(b'\\'),
@@ -259,6 +266,10 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Option<Lexed> {
 
 fn sql(text: &str) -> Lexed {
     let mut found = scan(text, 0, &SQL);
+    if text.contains('$') {
+        found.strings.extend(scan(text, 0, &POSTGRES).strings);
+        join(&mut found.strings);
+    }
     if memchr::memmem::find(text.as_bytes(), b"\\'").is_some()
         || memchr::memmem::find(text.as_bytes(), b"\\\"").is_some()
     {
@@ -301,14 +312,23 @@ fn scan(text: &str, from: usize, grammar: &Grammar) -> Lexed {
 }
 
 const DEEPEST: usize = 200;
+const LONGEST_ARITHMETIC: usize = 1024;
+const RUBY_KEYWORDS: &[&[u8]] = &[
+    b"if", b"unless", b"when", b"and", b"or", b"not", b"while", b"until", b"return", b"then",
+    b"else", b"elsif", b"do", b"in", b"puts", b"yield", b"begin", b"case", b"raise",
+];
 
 struct Scanner<'a> {
     text: &'a str,
     bytes: &'a [u8],
     grammar: &'a Grammar,
     heredocs: Vec<Tag<'a>>,
+    lines: Option<HashSet<&'a str>>,
+    absent: HashSet<(&'a str, bool)>,
     found: Lexed,
     depth: usize,
+    last: Option<usize>,
+    has_no_more_slashes: bool,
 }
 
 struct Tag<'a> {
@@ -317,8 +337,18 @@ struct Tag<'a> {
     certain: bool,
 }
 
+static DOLLAR: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$").ok());
+
 static HEREDOC: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r#"^<<<?([-~]?)([ \t]*)(\\?["'`]?)([\p{L}_][\p{L}\p{N}_.-]*)["'`]?"#).ok()
+});
+
+static SHELL_HEREDOC: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r#"^<<(-?)([ \t]*)(?:'([^'\n]+)'|"([^"\n]+)"|\\?([^\s'"`\\$;&|<>()#=][^\s'"`;&|<>()]*))"#,
+    )
+    .ok()
 });
 
 impl<'a> Scanner<'a> {
@@ -328,8 +358,12 @@ impl<'a> Scanner<'a> {
             bytes: text.as_bytes(),
             grammar,
             heredocs: Vec::new(),
+            lines: None,
+            absent: HashSet::new(),
             found: Lexed::default(),
             depth: 0,
+            last: None,
+            has_no_more_slashes: false,
         }
     }
 
@@ -345,6 +379,7 @@ impl<'a> Scanner<'a> {
         let mut i = from;
         while let Some(&byte) = self.bytes.get(i) {
             if self.grammar.escape == Some(byte) {
+                self.last = Some(i);
                 i += 2;
                 continue;
             }
@@ -360,8 +395,14 @@ impl<'a> Scanner<'a> {
                 i = end;
                 continue;
             }
+            if let Some(end) = self.special(i) {
+                i = end;
+                self.last = end.checked_sub(1);
+                continue;
+            }
             if let Some(quote) = self.quote(i) {
                 i = self.string(i, quote);
+                self.last = i.checked_sub(1);
                 continue;
             }
             if byte == b'\n' && !self.heredocs.is_empty() {
@@ -384,9 +425,173 @@ impl<'a> Scanner<'a> {
                     open -= 1;
                 }
             }
+            if !byte.is_ascii_whitespace() {
+                self.last = Some(i);
+            }
             i += 1;
         }
         self.bytes.len()
+    }
+
+    fn special(&mut self, at: usize) -> Option<usize> {
+        match self.grammar.heredoc? {
+            Heredoc::Shell => self.arithmetic(at),
+            Heredoc::Ruby => self.ruby_literal(at),
+            Heredoc::Dollar => self.dollar_string(at),
+            Heredoc::Php | Heredoc::Terraform => None,
+        }
+    }
+
+    fn arithmetic(&self, at: usize) -> Option<usize> {
+        if !self.starts(at, "((") {
+            return None;
+        }
+        let body = self.bytes.get(at..)?.iter().take(LONGEST_ARITHMETIC);
+        let mut open = 0_usize;
+        for (index, byte) in body.enumerate() {
+            match byte {
+                b'(' => open += 1,
+                b')' if open == 2 => {
+                    return self.starts(at + index, "))").then_some(at + index + 2);
+                }
+                b')' => open -= 1,
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn dollar_string(&mut self, at: usize) -> Option<usize> {
+        if self.bytes.get(at) != Some(&b'$') {
+            return None;
+        }
+        let tag = DOLLAR.as_ref()?.find(self.text.get(at..)?)?.as_str();
+        let end = find(self.bytes, at + tag.len(), tag.as_bytes())
+            .map_or(self.bytes.len(), |close| close + tag.len());
+        self.found.strings.push((at, end));
+        Some(end)
+    }
+
+    fn ruby_literal(&mut self, at: usize) -> Option<usize> {
+        let next = self.bytes.get(at + 1).copied();
+        match self.bytes.get(at)? {
+            b'$' if next.is_some_and(|byte| byte.is_ascii_punctuation()) => Some(at + 2),
+            b'=' if at == 0 && self.starts(0, "=begin") => {
+                let end = find(self.bytes, 0, b"\n=end").map_or(self.bytes.len(), |end| end + 5);
+                self.found.comments.push(Comment {
+                    start: 0,
+                    end,
+                    body: self.text.get(..end).unwrap_or("").trim().to_owned(),
+                });
+                Some(end)
+            }
+            b'?' if self.is_operand(at) => {
+                let next = next.filter(|byte| !byte.is_ascii_whitespace())?;
+                let width = if next == b'\\' { 3 } else { 2 };
+                let is_word = self
+                    .bytes
+                    .get(at + width)
+                    .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
+                (!is_word && next.is_ascii()).then(|| {
+                    self.found.strings.push((at, at + width));
+                    at + width
+                })
+            }
+            b'/' if !self.has_no_more_slashes && self.is_operand(at) => self.ruby_regex(at),
+            b'%' if self.is_operand(at) => self.percent_literal(at),
+            _ => None,
+        }
+    }
+
+    fn ruby_regex(&mut self, at: usize) -> Option<usize> {
+        let (comments, strings) = (self.found.comments.len(), self.found.strings.len());
+        let end = self.string(at, quote("/", "/").escaped_by(b'\\').interpolated());
+        if end < self.bytes.len() || (end > at + 1 && self.bytes.last() == Some(&b'/')) {
+            return Some(end);
+        }
+        self.found.comments.truncate(comments);
+        self.found.strings.truncate(strings);
+        self.has_no_more_slashes = true;
+        None
+    }
+
+    fn percent_literal(&mut self, at: usize) -> Option<usize> {
+        let kind = *self.bytes.get(at + 1)?;
+        let (open_at, delimiters) = if b"qQwWiIrsx".contains(&kind) {
+            (at + 2, &b"([{<|!/^,:;-+~'\"@#$%&*."[..])
+        } else {
+            (at + 1, &b"([{<|!"[..])
+        };
+        let open = *self
+            .bytes
+            .get(open_at)
+            .filter(|byte| delimiters.contains(byte))?;
+        let close = match open {
+            b'(' => b')',
+            b'[' => b']',
+            b'{' => b'}',
+            b'<' => b'>',
+            _ => open,
+        };
+        let mut nested = 0_usize;
+        let mut i = open_at + 1;
+        while let Some(&byte) = self.bytes.get(i) {
+            if byte == b'\\' {
+                i += 1;
+            } else if byte == close {
+                if nested == 0 {
+                    break;
+                }
+                nested -= 1;
+            } else if byte == open {
+                nested += 1;
+            }
+            i += 1;
+        }
+        let end = (i + 1).min(self.bytes.len());
+        self.found.strings.push((at, end));
+        Some(end)
+    }
+
+    fn is_operand(&self, at: usize) -> bool {
+        let Some(last) = self.last else {
+            return true;
+        };
+        let gap = self.bytes.get(last + 1..at).unwrap_or(&[]);
+        if gap.contains(&b'\n') {
+            return true;
+        }
+        let Some(&previous) = self.bytes.get(last) else {
+            return true;
+        };
+        if matches!(previous, b':' | b'.') {
+            return !gap.is_empty();
+        }
+        if b"(,=[!&|?{;+-*%>~^<".contains(&previous) {
+            return true;
+        }
+        let is_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_' || !byte.is_ascii();
+        if !is_word(&previous) {
+            return false;
+        }
+        let before = self.bytes.get(..=last).unwrap_or(&[]);
+        let start = before
+            .iter()
+            .rposition(|byte| !is_word(byte))
+            .map_or(0, |start| start + 1);
+        let word = before.get(start..).unwrap_or(&[]);
+        if word == b"def" {
+            return false;
+        }
+        if RUBY_KEYWORDS.contains(&word) {
+            return true;
+        }
+        let next = self.bytes.get(at + 1).copied().unwrap_or(b' ');
+        !word.first().is_some_and(u8::is_ascii_digit)
+            && !gap.is_empty()
+            && !next.is_ascii_whitespace()
+            && next != b'='
+            && !(self.bytes.get(at) == Some(&b'?') && matches!(next, b'\'' | b'"'))
     }
 
     fn quote(&self, at: usize) -> Option<Quote> {
@@ -427,7 +632,8 @@ impl<'a> Scanner<'a> {
         if self.starts(at, "#[") {
             return None;
         }
-        Some(find(self.bytes, at, b"?>").map_or(line, |close| close.min(line)))
+        let comment = self.bytes.get(..line).unwrap_or(self.bytes);
+        Some(find(comment, at, b"?>").unwrap_or(line))
     }
 
     fn string(&mut self, start: usize, quote: Quote) -> usize {
@@ -455,6 +661,14 @@ impl<'a> Scanner<'a> {
                 self.found.strings.push((segment, i));
                 return i;
             }
+            if self.grammar.heredoc == Some(Heredoc::Shell)
+                && quote.interpolates
+                && self.starts(i, "$((")
+                && let Some(end) = self.arithmetic(i + 1)
+            {
+                i = end;
+                continue;
+            }
             if quote.interpolates
                 && self.depth < DEEPEST
                 && let Some(inner) = self
@@ -465,6 +679,7 @@ impl<'a> Scanner<'a> {
             {
                 self.found.strings.push((segment, i + inner.open.len()));
                 self.depth += 1;
+                self.last = Some(i + inner.open.len() - 1);
                 let waiting = std::mem::take(&mut self.heredocs);
                 i = self.code(i + inner.open.len(), Some(inner));
                 self.heredocs = waiting;
@@ -484,8 +699,14 @@ impl<'a> Scanner<'a> {
             return None;
         }
         let is_triple = self.starts(at, "<<<");
+        if kind == Heredoc::Dollar {
+            return Some(at + 2);
+        }
         if is_triple != (kind == Heredoc::Php) {
             return Some(at + if is_triple { 3 } else { 2 });
+        }
+        if kind == Heredoc::Shell {
+            return Some(self.shell_heredoc(at).unwrap_or(at + 2));
         }
         let found = HEREDOC
             .as_ref()
@@ -506,10 +727,32 @@ impl<'a> Scanner<'a> {
         Some(at + found.get(0).map_or(2, |all| all.len()))
     }
 
+    fn shell_heredoc(&mut self, at: usize) -> Option<usize> {
+        let found = SHELL_HEREDOC.as_ref()?.captures(self.text.get(at..)?)?;
+        let quoted = found.get(3).or_else(|| found.get(4));
+        let name = quoted.or_else(|| found.get(5))?.as_str();
+        let is_spaced = found.get(2).is_some_and(|spaces| !spaces.is_empty());
+        let is_number = name.starts_with(|c: char| c.is_ascii_digit());
+        self.heredocs.push(Tag {
+            name,
+            indented: found.get(1).is_some_and(|dash| !dash.is_empty()),
+            certain: quoted.is_some() || (!is_spaced && !is_number),
+        });
+        Some(at + found.get(0)?.len())
+    }
+
     fn heredoc_bodies(&mut self, from: usize) -> usize {
         let kind = self.grammar.heredoc;
         let mut start = from;
         for tag in std::mem::take(&mut self.heredocs) {
+            let key = (tag.name, tag.indented);
+            let text = self.text;
+            let lines = self
+                .lines
+                .get_or_insert_with(|| text.lines().map(str::trim).collect());
+            if !tag.certain && (self.absent.contains(&key) || !lines.contains(tag.name)) {
+                continue;
+            }
             let mut at = start;
             let mut close = None;
             for line in self.text.get(start..).unwrap_or("").split_inclusive('\n') {
@@ -533,7 +776,7 @@ impl<'a> Scanner<'a> {
                     self.found.strings.push((start, self.bytes.len()));
                     return self.bytes.len();
                 }
-                None => {}
+                None => _ = self.absent.insert(key),
             }
         }
         start
@@ -554,10 +797,6 @@ fn closes(line: &str, tag: &Tag<'_>, kind: Option<Heredoc>) -> bool {
             rest.is_empty()
         }
     })
-}
-
-fn find(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
-    memchr::memmem::find(bytes.get(from..)?, needle).map(|at| from + at)
 }
 
 #[cfg(test)]
@@ -624,6 +863,86 @@ mod tests {
         let ruby = "a = \"x #{b[\"c\"]} d\" # e\n";
         assert_eq!(strings(ruby, Lang::Ruby), ["\"x #{", "\"c\"", "} d\""]);
         assert_eq!(comments(ruby, Lang::Ruby), ["# e"]);
+    }
+
+    #[test]
+    fn a_shell_heredoc_may_end_with_any_word() {
+        for (open, close) in [
+            ("<<!", "!"),
+            ("<<'---'", "---"),
+            ("<<\"a b\"", "a b"),
+            ("<<1", "1"),
+            ("<<\\EOF", "EOF"),
+            ("<<-%%", "\t%%"),
+        ] {
+            let text = format!("cat {open}\nx # y \n{close}\n# z\n");
+            assert_eq!(strings(&text, Lang::Shell), ["x # y \n"], "{open}");
+            assert_eq!(comments(&text, Lang::Shell), ["# z"], "{open}");
+        }
+    }
+
+    #[test]
+    fn a_shift_without_spaces_is_no_heredoc() {
+        for text in [
+            "x=$((1<<n))\n# one\n",
+            "((mask=1<<bit))\n# one\n",
+            "echo \"$((1<<n))\"\n# one\n",
+            "x=$(((a+1)<<n))\n# one\n",
+        ] {
+            assert_eq!(comments(text, Lang::Shell), ["# one"], "{text}");
+        }
+        assert_eq!(
+            strings("((cat <<E); b)\na \nE\n", Lang::Shell),
+            ["a \n"],
+            "a nested subshell"
+        );
+    }
+
+    #[test]
+    fn ruby_patterns_and_percent_literals_hold_quotes_and_hashes() {
+        for (text, expected) in [
+            ("x = line =~ /^#[a-z]'/ # c\n", vec!["/^#[a-z]'/"]),
+            ("y = %w[#a [b] c'] # c\n", vec!["%w[#a [b] c']"]),
+            ("z = ?# # c\n", vec!["?#"]),
+            ("z = [?\", ?\\'] # c\n", vec!["?\"", "?\\'"]),
+            ("a = b / 2 + c / d # c\n", vec![]),
+            ("a.gsub(/\"/, '') # c\n", vec!["/\"/", "''"]),
+            ("a.split /'/ # c\n", vec!["/'/"]),
+            ("a = b % c; d = %q(one (two)) # c\n", vec!["%q(one (two))"]),
+            ("def /(other) = 1 # c\n", vec![]),
+            ("d = a ? 'b' : \"c\" # c\n", vec!["'b'", "\"c\""]),
+            ("d = $' + $/ # c\n", vec![]),
+            ("[1, 2].inject(:/) # c\n", vec![]),
+        ] {
+            assert_eq!(strings(text, Lang::Ruby), expected, "{text}");
+            assert_eq!(comments(text, Lang::Ruby), ["# c"], "{text}");
+        }
+        assert_eq!(
+            comments("=begin\nit's\n=end\na = 1 # b\n", Lang::Ruby),
+            ["=begin\nit's\n=end", "# b"]
+        );
+    }
+
+    #[test]
+    fn a_dollar_quoted_body_is_one_string() {
+        let text = "select $$ it's $$, $a$ $$ ' $a$, 'b' where c = $1;\n";
+        assert_eq!(strings(text, Lang::Sql).last(), Some(&"'b'"));
+    }
+
+    #[test]
+    fn many_openers_that_never_close_take_linear_time() {
+        let started = std::time::Instant::now();
+        let tags: String = (0..30_000).map(|n| format!("x <<A{n}\n")).collect();
+        drop(lex(&tags, Lang::Ruby));
+        let same = "x <<A\n".repeat(100_000);
+        drop(lex(&same, Lang::Ruby));
+        drop(lex(&"/ a /b\n".repeat(50_000), Lang::Ruby));
+        drop(lex(&"((".repeat(30_000), Lang::Shell));
+        drop(lex(
+            &format!("<?php\n{}", "// a\n".repeat(60_000)),
+            Lang::Php,
+        ));
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 
     #[test]
