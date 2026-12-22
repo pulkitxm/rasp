@@ -5,11 +5,12 @@ use crate::hcl::ast::{Expr, ExprKind, Operator, Part, Step};
 use crate::text::Span;
 use crate::tflint::eval::Evaluator;
 use crate::tflint::expression::walk;
+use crate::tflint::source::Source;
 
 fn each<'a>(
     report: &mut Report<'_, '_, 'a>,
     json: bool,
-    mut check: impl FnMut(&Expr<'a>, &str) -> Option<Span>,
+    mut check: impl FnMut(&Expr<'a>, &Source) -> Option<Span>,
     message: &str,
 ) {
     let mut found = Vec::new();
@@ -20,13 +21,8 @@ fn each<'a>(
         if file.source.is_json() && !json {
             continue;
         }
-        let text = if file.source.is_json() {
-            &file.source.shadow
-        } else {
-            &file.source.text
-        };
         walk(value, &mut |expr| {
-            found.extend(check(expr, text).map(|span| (index, span)));
+            found.extend(check(expr, file.source).map(|span| (index, span)));
         });
     }
     for (index, span) in found {
@@ -34,14 +30,33 @@ fn each<'a>(
     }
 }
 
+fn splat(expr: &Expr<'_>) -> bool {
+    match &expr.kind {
+        ExprKind::Access(_, Step::AttributeSplat) => true,
+        ExprKind::Access(base, _) => splat(base),
+        _ => false,
+    }
+}
+
 pub(super) fn index(report: &mut Report<'_, '_, '_>) {
-    let check = |expr: &Expr<'_>, text: &str| {
-        let ExprKind::Access(base, Step::LegacyIndex(_) | Step::AttributeSplat) = &expr.kind else {
-            return None;
+    let check = |expr: &Expr<'_>, source: &Source| {
+        let base = match &expr.kind {
+            ExprKind::Access(base, Step::LegacyIndex(_)) if !source.is_json() || !splat(base) => {
+                base
+            }
+            ExprKind::Access(base, Step::AttributeSplat) if !source.is_json() => base,
+            _ => return None,
+        };
+        let text = if source.is_json() {
+            &source.shadow
+        } else {
+            &source.text
         };
         let between = text.get(base.span.end..expr.span.end)?;
         let dot = between.rfind('.')?;
-        Some(Span::new(base.span.end + dot, expr.span.end))
+        let start = base.span.end + dot;
+        let raw = source.text.as_bytes().get(start) == Some(&b'.');
+        raw.then(|| Span::new(start, expr.span.end))
     };
     each(
         report,
@@ -52,7 +67,7 @@ pub(super) fn index(report: &mut Report<'_, '_, '_>) {
 }
 
 pub(super) fn interpolation(report: &mut Report<'_, '_, '_>) {
-    let check = |expr: &Expr<'_>, _: &str| match &expr.kind {
+    let check = |expr: &Expr<'_>, _: &Source| match &expr.kind {
         ExprKind::Template(template)
             if !template.heredoc && matches!(template.parts[..], [Part::Interpolation(_)]) =>
         {
@@ -69,7 +84,7 @@ pub(super) fn interpolation(report: &mut Report<'_, '_, '_>) {
 }
 
 pub(super) fn lookup(report: &mut Report<'_, '_, '_>) {
-    let check = |expr: &Expr<'_>, _: &str| match &expr.kind {
+    let check = |expr: &Expr<'_>, _: &Source| match &expr.kind {
         ExprKind::Call(call) if call.name.text == "lookup" && call.arguments.len() == 2 => {
             Some(expr.span)
         }
@@ -88,7 +103,7 @@ fn is_empty_list(expr: &Expr<'_>) -> bool {
 }
 
 pub(super) fn empty_list(report: &mut Report<'_, '_, '_>) {
-    let check = |expr: &Expr<'_>, _: &str| match &expr.kind {
+    let check = |expr: &Expr<'_>, _: &Source| match &expr.kind {
         ExprKind::Binary(Operator::Equal | Operator::NotEqual, parts)
             if parts.iter().any(is_empty_list) =>
         {

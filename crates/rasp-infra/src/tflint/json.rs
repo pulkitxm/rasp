@@ -1,15 +1,14 @@
+use super::json_reader::{decode, string_length};
 use crate::hcl::ast::{Attribute, Block, Body, Expr, ExprKind, Item, Label, Name, Part, Template};
 use crate::hcl::{lexer, parser};
 use crate::text::Span;
 
-const MAX_DEPTH: usize = 128;
-
-type Problem = (Span, String);
+pub(super) type Problem = (Span, String);
 
 #[derive(Debug)]
 pub(super) struct Member<'a> {
-    name: Name<'a>,
-    value: Json<'a>,
+    pub(super) name: Name<'a>,
+    pub(super) value: Json<'a>,
 }
 
 #[derive(Debug)]
@@ -35,7 +34,7 @@ impl Json<'_> {
     }
 }
 
-const fn first(span: Span) -> Span {
+pub(super) const fn first(span: Span) -> Span {
     Span::new(span.start, span.start + 1)
 }
 
@@ -48,8 +47,7 @@ pub(super) fn shadow(text: &str) -> String {
         let length = string_length(tail);
         let (body, tail) = tail.split_at_checked(length).unwrap_or((tail, ""));
         if body.contains('\\') {
-            let decoded = serde_json::from_str::<String>(&format!("\"{body}\""))
-                .unwrap_or_else(|_| body.to_owned());
+            let decoded = decode(body).unwrap_or_else(|_| body.to_owned());
             let padding = body.len().saturating_sub(decoded.len());
             output.push_str(&decoded);
             output.extend(std::iter::repeat_n('\0', padding));
@@ -63,182 +61,6 @@ pub(super) fn shadow(text: &str) -> String {
     }
     output.push_str(rest);
     output
-}
-
-fn string_length(text: &str) -> usize {
-    let mut escaped = false;
-    text.bytes()
-        .position(|byte| {
-            let ends = !escaped && matches!(byte, b'"' | b'\n');
-            escaped = !escaped && byte == b'\\';
-            ends
-        })
-        .unwrap_or(text.len())
-}
-
-struct Reader<'a> {
-    text: &'a str,
-    shadow: &'a str,
-    at: usize,
-    depth: usize,
-}
-
-pub(super) fn parse<'a>(text: &'a str, shadow: &'a str) -> Result<Json<'a>, Vec<Problem>> {
-    let mut reader = Reader {
-        text,
-        shadow,
-        at: 0,
-        depth: 0,
-    };
-    let value = reader.value()?;
-    reader.blank();
-    if reader.at < text.len() {
-        return Err(vec![reader.wrong("expected the end of the file")]);
-    }
-    if matches!(value, Json::Array(..) | Json::Object(..)) {
-        Ok(value)
-    } else {
-        Err(vec![(
-            value.span(),
-            "the root must be an object".to_owned(),
-        )])
-    }
-}
-
-impl<'a> Reader<'a> {
-    fn rest(&self) -> &'a str {
-        self.text.get(self.at..).unwrap_or_default()
-    }
-
-    fn blank(&mut self) {
-        let rest = self.rest();
-        self.at += rest.len() - rest.trim_start_matches([' ', '\t', '\r', '\n']).len();
-    }
-
-    fn wrong(&self, message: &str) -> Problem {
-        (Span::new(self.at, self.at), message.to_owned())
-    }
-
-    fn eat(&mut self, text: &str) -> bool {
-        self.blank();
-        let found = self.rest().starts_with(text);
-        self.at += if found { text.len() } else { 0 };
-        found
-    }
-
-    fn value(&mut self) -> Result<Json<'a>, Vec<Problem>> {
-        self.blank();
-        let start = self.at;
-        if self.depth >= MAX_DEPTH {
-            return Err(vec![self.wrong("the code is nested too deeply")]);
-        }
-        if self.eat("{") {
-            return self.object(start);
-        }
-        if self.eat("[") {
-            return self.array(start);
-        }
-        if self.rest().starts_with('"') {
-            let name = self.string()?;
-            return Ok(Json::Text(name.text, name.span));
-        }
-        let rest = self.rest();
-        let length = rest
-            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.' | '_')))
-            .unwrap_or(rest.len());
-        let word = rest.get(..length).unwrap_or_default();
-        let span = Span::new(start, start + length);
-        let value = match word {
-            "null" => Json::Null(span),
-            "true" => Json::Bool(true, span),
-            "false" => Json::Bool(false, span),
-            _ if serde_json::from_str::<serde_json::Number>(word).is_ok() => {
-                Json::Number(word, span)
-            }
-            _ => return Err(vec![(span, "expected a JSON value".to_owned())]),
-        };
-        self.at = span.end;
-        Ok(value)
-    }
-
-    fn string(&mut self) -> Result<Name<'a>, Vec<Problem>> {
-        let start = self.at;
-        let body = self.text.get(start + 1..).unwrap_or_default();
-        let length = string_length(body);
-        let raw = body.get(..length).unwrap_or_default();
-        let end = start + 1 + length;
-        let span = Span::new(start, end + 1);
-        if !body.get(length..).unwrap_or_default().starts_with('"') {
-            return Err(vec![(
-                first(span),
-                "this string has no closing quote".to_owned(),
-            )]);
-        }
-        if let Err(error) = serde_json::from_str::<String>(&format!("\"{raw}\"")) {
-            let at = (start + error.column()).saturating_sub(1);
-            return Err(vec![(
-                Span::new(at, at + 1),
-                "this string is not valid".to_owned(),
-            )]);
-        }
-        self.at = span.end;
-        let text = self.shadow.get(start + 1..end).unwrap_or_default();
-        Ok(Name {
-            text: text.trim_end_matches('\0'),
-            span,
-        })
-    }
-
-    fn array(&mut self, start: usize) -> Result<Json<'a>, Vec<Problem>> {
-        self.depth += 1;
-        let mut items = Vec::new();
-        while !self.eat("]") {
-            items.push(self.value()?);
-            if self.eat(",") {
-                continue;
-            }
-            if self.eat("]") {
-                break;
-            }
-            return Err(vec![self.wrong("expected `,` or `]`")]);
-        }
-        self.depth -= 1;
-        Ok(Json::Array(items, Span::new(start, self.at)))
-    }
-
-    fn object(&mut self, start: usize) -> Result<Json<'a>, Vec<Problem>> {
-        self.depth += 1;
-        let open = (
-            Span::new(start, start + 1),
-            "this object is not closed".to_owned(),
-        );
-        let mut members = Vec::new();
-        while !self.eat("}") {
-            self.blank();
-            if !self.rest().starts_with('"') {
-                return Err(vec![open, self.wrong("expected a quoted name")]);
-            }
-            let name = self.string()?;
-            if !self.eat(":") {
-                return Err(vec![open, self.wrong("expected `:`")]);
-            }
-            let value = self.value()?;
-            members.push(Member { name, value });
-            if self.eat(",") {
-                self.blank();
-                if self.rest().starts_with('}') {
-                    return Err(vec![open, self.wrong("a trailing comma is not allowed")]);
-                }
-                continue;
-            }
-            if self.eat("}") {
-                break;
-            }
-            return Err(vec![open, self.wrong("expected `,` or `}`")]);
-        }
-        self.depth -= 1;
-        Ok(Json::Object(members, Span::new(start, self.at)))
-    }
 }
 
 pub(super) fn terraform(path: &[&str]) -> Option<usize> {
@@ -302,9 +124,14 @@ impl<'a> Converter<'a> {
 
     fn fill(&mut self, value: &Json<'a>, path: &[&str], schema: Schema, items: &mut Vec<Item<'a>>) {
         match value {
-            Json::Array(values, _) => {
+            Json::Array(values, _) if path != ["locals"] => {
                 for value in values {
-                    self.fill(value, path, schema, items);
+                    if path.is_empty() && !matches!(value, Json::Object(..)) {
+                        self.errors
+                            .push((first(value.span()), "expected an object".to_owned()));
+                    } else {
+                        self.fill(value, path, schema, items);
+                    }
                 }
             }
             Json::Object(members, _) => {
@@ -312,7 +139,8 @@ impl<'a> Converter<'a> {
                     self.member(member, path, schema, items);
                 }
             }
-            Json::Null(_) => {}
+            Json::Null(_) if path != ["locals"] => {}
+            _ if matches!(path.first(), Some(&("output" | "moved" | "import"))) => {}
             _ => self.errors.push((
                 value.span(),
                 "expected an object or a list of objects".to_owned(),
@@ -333,7 +161,23 @@ impl<'a> Converter<'a> {
         let mut inner: Vec<&str> = path.to_vec();
         inner.push(member.name.text);
         let Some(labels) = schema(&inner) else {
-            let value = self.expression(&member.value);
+            let value = if matches!(
+                inner[..],
+                ["variable", "default"] | ["variable" | "output", "description"]
+            ) {
+                literal(&member.value)
+            } else {
+                self.expression(&member.value)
+            };
+            let again = items.iter().any(
+                |item| matches!(item, Item::Attribute(known) if known.name.text == member.name.text),
+            );
+            if again {
+                self.errors.push((
+                    member.name.span,
+                    format!("the argument `{}` is set more than once", member.name.text),
+                ));
+            }
             items.push(Item::Attribute(Attribute {
                 name: member.name,
                 value,
@@ -359,12 +203,10 @@ impl<'a> Converter<'a> {
         if missing == 0 {
             let bodies = match value {
                 Json::Array(values, _) => values.iter().collect(),
+                Json::Null(_) => Vec::new(),
                 other => vec![other],
             };
             for value in bodies {
-                if matches!(value, Json::Null(_)) {
-                    continue;
-                }
                 let body = self.body(value, path, schema);
                 items.push(Item::Block(Block {
                     name,
@@ -377,17 +219,28 @@ impl<'a> Converter<'a> {
             return;
         }
         match value {
-            Json::Array(values, _) => {
+            Json::Array(values, span) => {
+                let mut found = false;
                 for value in values {
-                    self.blocks(
-                        name,
-                        value,
-                        (missing, labels.clone()),
-                        (path, schema, items),
-                    );
+                    if let Json::Object(members, _) = value {
+                        if !members.is_empty() {
+                            found = true;
+                            self.blocks(
+                                name,
+                                value,
+                                (missing, labels.clone()),
+                                (path, schema, items),
+                            );
+                        }
+                    } else {
+                        self.unnamed(name, value.span());
+                    }
+                }
+                if !found {
+                    self.unnamed(name, *span);
                 }
             }
-            Json::Object(members, _) => {
+            Json::Object(members, _) if !members.is_empty() => {
                 for member in members {
                     let mut labels = labels.clone();
                     labels.push(Label {
@@ -403,57 +256,78 @@ impl<'a> Converter<'a> {
                     );
                 }
             }
-            Json::Null(_) => {}
-            _ => self.errors.push((
-                value.span(),
-                "expected an object with one name for each block".to_owned(),
-            )),
+            _ => self.unnamed(name, value.span()),
         }
     }
 
-    pub(super) fn expression(&self, value: &Json<'a>) -> Expr<'a> {
-        let kind = match value {
-            Json::Null(_) => ExprKind::Null,
-            Json::Bool(value, _) => ExprKind::Bool(*value),
-            Json::Number(text, _) => ExprKind::Number(text),
-            Json::Text(text, span) => return self.template(text, *span),
-            Json::Array(items, _) => {
-                ExprKind::Tuple(items.iter().map(|item| self.expression(item)).collect())
-            }
-            Json::Object(members, _) => ExprKind::Object(
-                members
-                    .iter()
-                    .map(|member| {
-                        (
-                            self.template(member.name.text, member.name.span),
-                            self.expression(&member.value),
-                        )
-                    })
-                    .collect(),
-            ),
-        };
-        Expr {
-            span: value.span(),
-            kind,
+    fn unnamed(&mut self, block: Name<'a>, span: Span) {
+        if block.text == "output" {
+            return;
         }
+        self.errors.push((
+            first(span),
+            "expected an object with one name for each block".to_owned(),
+        ));
+    }
+
+    fn expression(&self, value: &Json<'a>) -> Expr<'a> {
+        build(value, &|text, span| self.template(text, span))
     }
 
     fn template(&self, text: &'a str, span: Span) -> Expr<'a> {
-        let inside = Span::new(span.start + 1, span.start + 1 + text.len());
-        let plain = vec![Part::Literal(Name { text, span: inside })];
-        let parts = if text.contains("${") || text.contains("%{") {
-            lexer::lex_template(self.shadow, inside)
-                .and_then(|tokens| parser::parse_template(self.shadow, &tokens))
-                .unwrap_or(plain)
-        } else {
-            plain
-        };
-        Expr {
-            span,
-            kind: ExprKind::Template(Template {
-                heredoc: true,
-                parts,
-            }),
+        let plain = plain(text, span);
+        if !text.contains("${") && !text.contains("%{") {
+            return plain;
         }
+        let inside = Span::new(span.start + 1, span.start + 1 + text.len());
+        let parts = lexer::lex_template(self.shadow, inside)
+            .and_then(|tokens| parser::parse_template(self.shadow, &tokens));
+        parts.map_or(plain, |parts| whole(parts, span))
+    }
+}
+
+fn build<'a>(value: &Json<'a>, text: &dyn Fn(&'a str, Span) -> Expr<'a>) -> Expr<'a> {
+    let kind = match value {
+        Json::Null(_) => ExprKind::Null,
+        Json::Bool(value, _) => ExprKind::Bool(*value),
+        Json::Number(digits, _) => ExprKind::Number(digits),
+        Json::Text(content, span) => return text(content, *span),
+        Json::Array(items, _) => {
+            ExprKind::Tuple(items.iter().map(|item| build(item, text)).collect())
+        }
+        Json::Object(members, _) => ExprKind::Object(
+            members
+                .iter()
+                .map(|member| {
+                    (
+                        text(member.name.text, member.name.span),
+                        build(&member.value, text),
+                    )
+                })
+                .collect(),
+        ),
+    };
+    Expr {
+        span: value.span(),
+        kind,
+    }
+}
+
+fn literal<'a>(value: &Json<'a>) -> Expr<'a> {
+    build(value, &plain)
+}
+
+fn plain(text: &str, span: Span) -> Expr<'_> {
+    let inside = Span::new(span.start + 1, span.start + 1 + text.len());
+    whole(vec![Part::Literal(Name { text, span: inside })], span)
+}
+
+const fn whole(parts: Vec<Part<'_>>, span: Span) -> Expr<'_> {
+    Expr {
+        span,
+        kind: ExprKind::Template(Template {
+            heredoc: true,
+            parts,
+        }),
     }
 }

@@ -26,6 +26,7 @@ struct Parser<'a, 't> {
     at: usize,
     multiline: Vec<bool>,
     depth: usize,
+    errors: usize,
     faults: Vec<Fault>,
     recovering: bool,
 }
@@ -99,6 +100,7 @@ impl<'a, 't> Parser<'a, 't> {
             at: 0,
             multiline: vec![false],
             depth: 0,
+            errors: 0,
             faults: Vec::new(),
             recovering: false,
         }
@@ -175,6 +177,7 @@ impl<'a, 't> Parser<'a, 't> {
     }
 
     fn report(&mut self, span: Span, message: impl Into<String>) {
+        self.errors += 1;
         self.faults.push(Fault {
             span,
             message: message.into(),
@@ -369,7 +372,11 @@ impl<'a, 't> Parser<'a, 't> {
                             return Err(self.fail(part.span, "this block label is never closed"));
                         }
                         _ => {
-                            _ = self.fail_always(part.span, "a block label must be a plain string");
+                            let failed =
+                                self.fail_always(part.span, "a block label must be a plain string");
+                            if part.kind == Kind::Invalid {
+                                return Err(failed);
+                            }
                             _ = self.recover(Kind::TemplateEnd);
                         }
                     }
@@ -380,8 +387,11 @@ impl<'a, 't> Parser<'a, 't> {
     }
 
     fn check_escapes(&mut self, span: Span) {
-        self.recovering |= span.text(self.source).contains('\n');
-        self.faults.extend(escapes(self.source, span));
+        let faults = escapes(self.source, span);
+        let broken = span.text(self.source).contains('\n');
+        self.recovering |= broken;
+        self.errors += faults.len() + usize::from(broken);
+        self.faults.extend(faults);
     }
 
     fn block(&mut self, name: Name<'a>) -> Result<Block<'a>> {
@@ -444,7 +454,8 @@ impl<'a, 't> Parser<'a, 't> {
     fn single(&mut self) -> Result<Attribute<'a>> {
         let token = self.peek();
         if token.kind != Kind::Ident {
-            let message = self.found("an argument, `}` or a new line");
+            self.at += 1;
+            let message = "expected an argument, `}` or a new line";
             return Err(self.fail_always(token.span, message));
         }
         self.at += 1;
@@ -461,16 +472,21 @@ impl<'a, 't> Parser<'a, 't> {
             let token = self.current();
             return Err(self.fail(token.span, "the code is nested too deeply"));
         }
+        let before = self.errors;
+        let span = self.current().span;
         self.depth += 1;
         let result = self.checked(Self::conditional);
         self.depth -= 1;
+        if self.errors == before {
+            return Ok(result.unwrap_or(unknown(span)));
+        }
         result
     }
 
     fn checked<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        let before = self.faults.len();
+        let before = self.errors;
         let result = parse(self)?;
-        if self.recovering && self.faults.len() > before {
+        if self.recovering && self.errors > before {
             return Err(Failed);
         }
         Ok(result)
@@ -651,7 +667,11 @@ impl<'a, 't> Parser<'a, 't> {
                 if self.recovering {
                     return Ok(unknown(token.span));
                 }
-                return Err(self.wanted("a value"));
+                let failed = self.wanted("a value");
+                if token.kind == Kind::Dot {
+                    return Ok(unknown(token.span));
+                }
+                return Err(failed);
             }
         };
         Ok(Expr {
@@ -661,9 +681,9 @@ impl<'a, 't> Parser<'a, 't> {
     }
 
     fn paren(&mut self) -> Result<(Expr<'a>, Token)> {
-        let before = self.faults.len();
+        let before = self.errors;
         let inner = self.expression();
-        self.recovering |= self.faults.len() > before;
+        self.recovering |= self.errors > before;
         let inner = self.closed(Kind::CloseParen, inner)?;
         self.close_paren("`)`").map(|close| (inner, close))
     }
@@ -885,7 +905,7 @@ impl<'a, 't> Parser<'a, 't> {
         let heredoc = open.kind == Kind::OpenHeredoc;
         let parts = self.whole_parts(!heredoc);
         let close = self.current();
-        if close.kind != Kind::End {
+        if !matches!(close.kind, Kind::End | Kind::Invalid) {
             self.at += 1;
         } else if !self.recovering {
             return Err(self.wanted("the end of the string"));
