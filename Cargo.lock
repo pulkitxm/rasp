@@ -4458,6 +4458,7 @@ dependencies = [
  "portable-pty",
  "process-wrap",
  "quick-xml",
+ "rasp-go",
  "rasp-grep",
  "rasp-markup-fmt",
  "rasp-oxc-formatter",
@@ -4516,6 +4517,14 @@ dependencies = [
  "win32job",
  "winapi-util",
  "zip",
+]
+
+[[package]]
+name = "rasp-go"
+version = "0.1.5"
+dependencies = [
+ "memchr",
+ "unicode-general-category",
 ]
 
 [[package]]
