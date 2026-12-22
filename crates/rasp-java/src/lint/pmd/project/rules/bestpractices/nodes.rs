@@ -71,3 +71,7 @@ pub fn dotted(file: &File<'_>, name: Id) -> String {
     parts.reverse();
     parts.join(".")
 }
+
+pub fn is_marked_unused(name: &str) -> bool {
+    name.starts_with("ignored") || name.starts_with("unused") || name == "_"
+}

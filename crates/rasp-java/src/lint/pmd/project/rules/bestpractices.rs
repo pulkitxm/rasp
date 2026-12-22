@@ -1,8 +1,10 @@
 mod arrays;
+mod assignments;
 mod calls;
 mod classes;
 mod frameworks;
 mod imports;
+mod internal;
 mod loops;
 mod nodes;
 mod reassigning;
@@ -53,6 +55,9 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
     }),
     ("JUnitUseExpected", |_| plain(tests::use_expected)),
     ("LabeledStatement", loops::labels),
+    ("MethodReturnsInternalArray", |_| {
+        plain(internal::exposed_arrays)
+    }),
     ("OnDemandImport", imports::on_demand),
     ("RelianceOnDefaultCharset", |_| {
         plain(calls::default_charset)
@@ -84,6 +89,7 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
     ("UnnecessaryVarargsArrayCreation", |_| {
         plain(varargs::explicit_arrays)
     }),
+    ("UnusedAssignment", assignments::unused),
     ("UseEnumCollections", |_| {
         plain(replacements::enum_collections)
     }),
