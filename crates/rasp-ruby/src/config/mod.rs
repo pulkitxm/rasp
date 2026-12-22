@@ -63,6 +63,9 @@ impl Config {
             &self.empty
         }
     }
+    pub fn cop_relevant_file(&self, _name: &str, _path: &str) -> bool {
+        true
+    }
     pub fn cop_enabled(&self, name: &str) -> bool {
         self.for_cop(name).bool("Enabled") == Some(true)
     }

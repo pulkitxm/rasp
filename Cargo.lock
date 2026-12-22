@@ -4835,7 +4835,6 @@ dependencies = [
  "lib-ruby-parser",
  "regex",
  "saphyr-parser",
- "unicode-width",
 ]
 
 [[package]]

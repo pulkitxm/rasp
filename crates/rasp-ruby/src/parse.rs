@@ -9,12 +9,14 @@ use crate::source::{Source, to_u32};
 use crate::strings::{Dedenter, Mode, indent_of, pieces};
 use crate::tokens::{self, Token};
 
+pub type SyntaxError = (usize, String);
+
 #[derive(Debug)]
 pub struct Parsed<'s> {
     pub tree: Tree<'s>,
     pub tokens: Vec<Token>,
     pub comments: Vec<(u32, u32)>,
-    pub error: Option<(usize, String)>,
+    pub error: Option<SyntaxError>,
 }
 
 type Span = (u32, u32);

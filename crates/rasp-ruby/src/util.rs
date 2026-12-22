@@ -1,10 +1,9 @@
-use unicode_width::UnicodeWidthChar;
-
 use crate::ast::Node;
 use crate::cop::Cx;
 use crate::rewriter::{Corrector, Ranged};
 use crate::source::{Range, RubyStr, Source, is_space};
 use crate::tokens::Token;
+use crate::width::display_width;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -165,11 +164,6 @@ pub fn signed(value: usize) -> i64 {
 #[must_use]
 pub fn spaces(count: usize) -> String {
     " ".repeat(count)
-}
-
-#[must_use]
-pub fn display_width(text: &str) -> usize {
-    text.chars().map(|c| c.width().unwrap_or(0)).sum()
 }
 
 #[must_use]

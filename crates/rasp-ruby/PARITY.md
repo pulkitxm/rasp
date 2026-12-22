@@ -7,12 +7,12 @@ Last update: 2026-12-22, 05:30 UTC.
 
 ## State
 
-| Part | Files compared | Identical | Different |
-| --- | --- | --- | --- |
-| Syntax tree and node locations | 4000 | 3998 | 2 |
-| Tokens and comments | 4000 | 3980 | 20 |
-| `--fix-layout` output | 0 | 0 | 0 |
-| Lint offenses | 0 | 0 | 0 |
+| Part                           | Files compared | Identical | Different |
+| ------------------------------ | -------------- | --------- | --------- |
+| Syntax tree and node locations | 4000           | 3998      | 2         |
+| Tokens and comments            | 4000           | 3980      | 20        |
+| `--fix-layout` output          | 0              | 0         | 0         |
+| Lint offenses                  | 0              | 0         | 0         |
 
 Nothing is wired into rasp's commands. No cop is ported yet.
 
