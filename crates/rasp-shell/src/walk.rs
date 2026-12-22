@@ -254,7 +254,12 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
 
     fn part(&mut self, part: &'a WordPart) {
         match part {
-            WordPart::Lit(_) | WordPart::Single(_) | WordPart::Glob(_) => {}
+            WordPart::Lit(_) | WordPart::Single(_) => {}
+            WordPart::Glob(glob) => {
+                for part in glob.word.iter().flat_map(|word| &word.parts) {
+                    self.node(Node::Part(part));
+                }
+            }
             WordPart::Double(part) => {
                 for part in &part.parts {
                     self.node(Node::Part(part));

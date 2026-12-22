@@ -42,6 +42,7 @@ fn declared(lint: &Lint<'_, '_>, id: Id) -> Vec<(usize, usize)> {
     }
     lint.tree
         .children(id)
+        .skip(cmd.assigns.len())
         .filter_map(|id| match lint.tree.node(id) {
             Node::Assign(assign)
                 if !assign.naked && assign.value.as_ref().is_some_and(substitutes) =>

@@ -838,6 +838,7 @@ pub(crate) struct ExtGlob {
     pub(crate) op_pos: Pos,
     pub(crate) op: Token,
     pub(crate) pattern: Lit,
+    pub(crate) word: Option<Word>,
 }
 
 #[derive(Debug)]
