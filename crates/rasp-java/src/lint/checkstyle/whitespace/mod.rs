@@ -13,6 +13,7 @@ mod wrap;
 
 use super::Rule;
 use crate::lint::{File, Finding};
+pub(super) use empty_lines::Settings;
 pub use sheet::Sheet;
 
 pub(super) const RULES: &[Rule] = &[whitespace];
@@ -49,4 +50,8 @@ pub(super) fn case_colon(file: &File<'_>, found: &mut Vec<Finding>) {
     before::check(&Sheet::new(file), &mut all);
     all.retain(|finding| finding.rule == "NoWhitespaceBeforeCaseDefaultColon");
     found.append(&mut all);
+}
+
+pub(super) fn empty_lines(file: &File<'_>, settings: &Settings, found: &mut Vec<Finding>) {
+    empty_lines::check_with(&Sheet::new(file), settings, found);
 }

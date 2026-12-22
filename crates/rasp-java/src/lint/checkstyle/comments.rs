@@ -50,10 +50,18 @@ impl Wanted {
 }
 
 fn comments_indentation(file: &File<'_>, found: &mut Vec<Finding>) {
+    check(file, true, true, found);
+}
+
+pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<Finding>) {
     let comments = &file.lexed.comments;
     let mut places = None;
     for (index, comment) in comments.iter().enumerate() {
         if !file.is_first_on_line(comment.start) {
+            continue;
+        }
+        let is_line = file.text(comment.start, comment.end).starts_with("//");
+        if !(if is_line { lines } else { blocks }) {
             continue;
         }
         let Some(next) = file.next(comment.end) else {
