@@ -19,6 +19,7 @@ mod format;
 mod html_blocks;
 mod options;
 mod print;
+mod tag_lines;
 
 pub use crate::{
     context::MarkdownFormatContext,

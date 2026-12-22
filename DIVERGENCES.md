@@ -57,3 +57,32 @@ which renders one item, Prettier prints the following on its second run, which r
 ```
 
 rasp prints the source as it is.
+
+## Markdown: a tag line directly below a list item or a quote continues its text
+
+Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
+
+With the source:
+
+```text
+- a
+<br>
+b
+```
+
+Prettier prints the following, which moves `b` out of the list:
+
+```text
+- a
+<br>
+
+b
+```
+
+rasp prints:
+
+```text
+- a
+  <br>
+  b
+```
