@@ -586,7 +586,7 @@ fn stop_does_not_wait_for_a_run_in_the_background() {
     let mut client = project.command(&slow).spawn().unwrap();
     std::thread::sleep(whole / 8);
     client.kill().unwrap();
-    drop(client.wait().unwrap());
+    _ = client.wait().unwrap();
     std::thread::sleep(whole / 8);
     let begun = Instant::now();
     let stopped = project.warm(&["daemon", "stop"]);
