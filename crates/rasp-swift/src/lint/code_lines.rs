@@ -1,0 +1,82 @@
+use super::file::{File, Line};
+use super::options::Levels;
+use super::report::Report;
+use crate::syntax::{Syntax, TokenSyntax};
+
+pub struct CodeLines {
+    up_to: Vec<usize>,
+}
+
+impl CodeLines {
+    pub fn new(file: &File<'_>) -> Self {
+        let mut count = 0;
+        let up_to = lines_with_code(file, |_| true)
+            .into_iter()
+            .map(|has_code| {
+                count += usize::from(has_code);
+                count
+            })
+            .collect();
+        Self { up_to }
+    }
+
+    fn between(&self, left_brace: usize, right_brace: usize) -> usize {
+        let start = (left_brace + 1).min(right_brace.saturating_sub(1));
+        let end = right_brace.saturating_sub(1).max(left_brace + 1);
+        let count = |line: usize| self.up_to.get(line).copied().unwrap_or_default();
+        count(end) - start.checked_sub(1).map_or(0, count)
+    }
+}
+
+pub fn lines_with_code(file: &File<'_>, is_code: impl Fn(&TokenSyntax<'_>) -> bool) -> Vec<bool> {
+    let mut has_code = vec![false; file.lines.len() + 2];
+    let mut line = 1;
+    for token in &file.tokens {
+        if token.is_present() && is_code(token) {
+            line = line_at(&file.lines, line, token.start_position());
+            let end = token.end_position_before_trailing_trivia();
+            let end = line_at(&file.lines, line, end);
+            has_code[line..=end].fill(true);
+        }
+    }
+    has_code
+}
+
+fn line_at(lines: &[Line<'_>], known: usize, position: usize) -> usize {
+    known
+        + lines[known..]
+            .iter()
+            .take_while(|line| line.start <= position)
+            .count()
+}
+
+pub struct Body<'a> {
+    pub kind: &'static str,
+    pub keyword: TokenSyntax<'a>,
+    pub block: Syntax<'a>,
+}
+
+impl Body<'_> {
+    pub fn check(
+        &self,
+        file: &File<'_>,
+        lines: &CodeLines,
+        levels: Levels,
+        report: &mut Report<'_, '_>,
+    ) {
+        let left_brace = file.line_number(self.block.start_position());
+        let right_brace = file.line_number(self.block.end_position_before_trailing_trivia());
+        let count = lines.between(left_brace, right_brace);
+        if let Some((severity, limit)) = levels.severity_above(count) {
+            let kind = self.kind;
+            report.at_with(
+                self.keyword.start_position(),
+                severity,
+                format!(
+                    "{kind} body should span {limit} lines or less excluding comments and \
+                     whitespace: currently spans {count} lines"
+                ),
+            );
+        }
+    }
+}

@@ -1,5 +1,6 @@
 mod balanced_xctest_lifecycle;
 mod blanket_disable_command;
+mod closure_body_length;
 mod comma;
 mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
@@ -159,6 +160,7 @@ impl Rule {
 pub static RULES: &[Rule] = &[
     balanced_xctest_lifecycle::RULE,
     blanket_disable_command::RULE,
+    closure_body_length::RULE,
     comma::RULE,
     contains_over_filter_count::RULE,
     contains_over_filter_is_empty::RULE,

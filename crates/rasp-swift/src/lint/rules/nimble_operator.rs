@@ -1,11 +1,12 @@
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
+use crate::lint::quick::called_name;
 use crate::lint::report::Report;
 use crate::operators::{PrecedenceGroup, infix_precedence_group};
 use crate::syntax::{
-    BinaryOperatorExprSyntax, DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax,
-    InfixOperatorExprSyntax, MemberAccessExprSyntax, Syntax, SyntaxCollection, SyntaxKind,
+    BinaryOperatorExprSyntax, ExprSyntax, FunctionCallExprSyntax, InfixOperatorExprSyntax,
+    MemberAccessExprSyntax, Syntax, SyntaxCollection, SyntaxKind,
 };
 
 pub const RULE: Rule = Rule::warning("nimble_operator", check).opt_in();
@@ -141,13 +142,6 @@ impl<'a> Expectation<'a> {
         );
         report.edit(position, end_of_operand..end, close);
     }
-}
-
-fn called_name<'a>(call: FunctionCallExprSyntax<'a>) -> Option<&'a str> {
-    let called = call
-        .called_expression()
-        .as_::<DeclReferenceExprSyntax<'_>>()?;
-    Some(called.base_name().text())
 }
 
 fn can_be_an_operation(node: Syntax<'_>) -> bool {

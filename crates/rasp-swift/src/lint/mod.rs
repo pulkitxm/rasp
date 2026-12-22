@@ -1,6 +1,7 @@
 pub mod access;
 pub mod attributes;
 pub mod calls;
+pub mod code_lines;
 pub mod commands;
 pub mod config;
 pub mod config_file;

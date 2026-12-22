@@ -1,4 +1,5 @@
 use super::Rule;
+use crate::lint::attributes::has_attribute;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::quick::{called_name, can_contain_specs};
@@ -56,6 +57,9 @@ impl Visitor<'_, '_, '_> {
     }
 
     fn visit_variable(&mut self, variable: VariableDeclSyntax<'_>) {
+        if has_attribute(variable.attributes(), "TestState") {
+            return;
+        }
         let Some(group) = self.open_group(*variable) else {
             return;
         };
@@ -220,6 +224,17 @@ mod tests {
         assert_eq!(
             positions(RULE, "describe { let a = 1, b = { c() } }\n"),
             [(1, 27)]
+        );
+    }
+
+    #[test]
+    fn states_of_tests_are_allowed() {
+        assert_eq!(
+            positions(
+                RULE,
+                "describe { @TestState var a = b(); @C var d = e() }\n"
+            ),
+            [(1, 47)]
         );
     }
 
