@@ -94,10 +94,15 @@ pub fn write_definition_list(
     index: usize,
     f: &mut MarkdownFormatter<'_, '_>,
 ) -> Option<usize> {
-    let source = f.context().source_text().as_str();
-    let end = definition_end(siblings, index, source)?;
-    let span = Span::new(siblings[index].span().start, siblings[end].span().end);
-    let column = column_of(source, span.start);
+    let end = definition_end(siblings, index, f)?;
+    let column = column_of(f.context().source_text().as_str(), siblings[index].span().start);
+    write_kept_blocks(&siblings[index..=end], column, f);
+    Some(end)
+}
+
+pub fn write_kept_blocks(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFormatter<'_, '_>) {
+    let [first, ..] = blocks else { return };
+    let span = Span::new(first.span().start, blocks[blocks.len() - 1].span().end);
     let lines = f.context().slice(span).trim_end_matches('\n').split('\n').enumerate();
     write_lines(
         lines.map(|(index, line)| {
@@ -107,10 +112,14 @@ pub fn write_definition_list(
         exact_line_breaks(1),
         f,
     );
-    Some(end)
 }
 
-fn definition_end(siblings: &[Block<'_>], index: usize, source: &str) -> Option<usize> {
+pub fn definition_end(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> Option<usize> {
+    let source = f.context().source_text().as_str();
     let Block::Paragraph(paragraph) = &siblings[index] else { return None };
     let mut start = paragraph.span.start as usize;
     let marker = paragraph
