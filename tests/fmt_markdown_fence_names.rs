@@ -29,7 +29,7 @@ fn code_blocks_with_less_common_names_are_formatted() {
             "{\"a\":1}",
             "{\n  \"a\": 1\n}",
         ),
-        ("graphqls", "{a b}", "{\n  a\n  b\n}"),
+        ("graphqls", "query  { a }", "query {\n  a\n}"),
         ("htm xht", "<p >a</p>", "<p>a</p>"),
         ("mkd mdown", "* a", "- a"),
         ("pcss wxss less-css", "a{b:c}", "a {\n  b: c;\n}"),

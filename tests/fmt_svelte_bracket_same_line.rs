@@ -74,3 +74,39 @@ fn a_self_closing_tag_ends_on_its_own_line_by_default() {
 ";
     assert_eq!(format("{}", SOURCE), expected);
 }
+
+#[test]
+fn an_empty_block_element_ends_on_its_own_line_with_bracket_same_line() {
+    let source = "\
+<div class=\"a\"></div>
+<div class=\"a rather long list of classes\" style=\"width: 10px\" title=\"a title\"></div>
+<div
+  class=\"a rather long list of classes\"
+  style=\"width: 10px; height: 100px\"
+  title=\"a title\"
+></div>
+<p
+  onclick={() => {
+    go();
+  }}
+></p>
+";
+    let expected = "\
+<div class=\"a\"></div>
+<div class=\"a rather long list of classes\" style=\"width: 10px\" title=\"a title\">
+</div>
+<div
+  class=\"a rather long list of classes\"
+  style=\"width: 10px; height: 100px\"
+  title=\"a title\">
+</div>
+<p
+  onclick={() => {
+    go();
+  }}>
+</p>
+";
+    let config = "{ \"bracketSameLine\": true }";
+    assert_eq!(format(config, source), expected);
+    assert_eq!(format(config, expected), expected);
+}

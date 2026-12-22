@@ -32,6 +32,7 @@ pub(super) fn format_svelte(
     }
     let indent = options.svelte_indent_script_and_style.unwrap_or(true);
     let shorthand = Some(options.svelte_allow_shorthand.unwrap_or(true));
+    let bracket_same_line = options.bracket_same_line.unwrap_or(false);
     let format = FormatOptions {
         layout: LayoutOptions {
             print_width: usize::from(options.print_width_or(80)),
@@ -46,8 +47,12 @@ pub(super) fn format_svelte(
             quotes: Quotes::Double,
             script_indent: indent,
             style_indent: indent,
-            closing_bracket_same_line: options.bracket_same_line.unwrap_or(false),
-            closing_tag_line_break_for_empty: ClosingTagLineBreakForEmpty::Never,
+            closing_bracket_same_line: bracket_same_line,
+            closing_tag_line_break_for_empty: if bracket_same_line {
+                ClosingTagLineBreakForEmpty::Fit
+            } else {
+                ClosingTagLineBreakForEmpty::Never
+            },
             max_attrs_per_line: options
                 .single_attribute_per_line
                 .unwrap_or(false)
