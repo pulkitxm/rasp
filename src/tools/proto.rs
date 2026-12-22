@@ -30,31 +30,35 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         let wanted = modules.entry(module(root, file)).or_default();
         let _ = wanted.insert(crate::engine::relative(root, file));
     }
+    let project = buf::Disk::new(root);
     let mut found = Vec::new();
     for (dir, wanted) in modules {
-        let report = buf::lint(&buf::Disk::new(&dir), ".")
-            .map_err(|error| anyhow!("{}: {error}", dir.display()))?;
-        let relative = |path: &str| crate::engine::relative(root, &dir.join(path));
+        let input = crate::engine::relative(root, &dir);
+        let input = if input.is_empty() { "." } else { &input };
+        let report = buf::lint(&project, input).map_err(|error| anyhow!("{input}: {error}"))?;
         let notices: Vec<String> = report
             .notices
             .iter()
-            .map(|notice| format!("{}: {}", relative(&notice.path), notice.message))
+            .map(|notice| format!("{}: {}", notice.path, notice.message))
             .collect();
         super::notes(&notices);
-        found.extend(report.findings.into_iter().filter_map(|finding| {
-            let path = relative(&finding.path);
-            wanted.contains(&path).then(|| Found {
-                rule: format!("buf/{}", finding.rule),
-                severity: Severity::Error,
-                path,
-                line: finding.range.start_line.max(1),
-                column: finding.range.start_column.max(1),
-                end_line: finding.range.end_line.max(1),
-                end_column: finding.range.end_column.max(1),
-                message: finding.message,
-                fixes: Vec::new(),
-            })
-        }));
+        found.extend(
+            report
+                .findings
+                .into_iter()
+                .filter(|finding| wanted.contains(&finding.path))
+                .map(|finding| Found {
+                    rule: format!("buf/{}", finding.rule),
+                    severity: Severity::Error,
+                    path: finding.path,
+                    line: finding.range.start_line.max(1),
+                    column: finding.range.start_column.max(1),
+                    end_line: finding.range.end_line.max(1),
+                    end_column: finding.range.end_column.max(1),
+                    message: finding.message,
+                    fixes: Vec::new(),
+                }),
+        );
     }
     Ok(found)
 }
