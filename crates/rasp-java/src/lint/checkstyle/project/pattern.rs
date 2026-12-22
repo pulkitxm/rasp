@@ -37,6 +37,12 @@ impl Pattern {
         matches!(whole, Some(Ok(true)))
     }
 
+    pub fn groups<'t>(&self, text: &'t str) -> Option<Vec<Option<&'t str>>> {
+        let captures = self.0.as_ref()?.0.captures(text).ok()??;
+        let groups = captures.iter().map(|group| Some(group?.as_str()));
+        Some(groups.collect())
+    }
+
     pub fn group(&self, text: &str, group: usize) -> Option<(usize, usize)> {
         let captures = self.0.as_ref()?.0.captures(text).ok()??;
         captures
@@ -76,11 +82,18 @@ fn translate(java: &str, is_dot_all: bool, is_multiline: bool) -> Option<String>
             '$' if depth == 0 && !is_multiline => {
                 out.push_str(&format!("(?=(?:\\r\\n|[{LINE_END}])?\\z)"));
             }
+            '{' if depth == 0 && !is_count(chars.clone()) => return None,
             '*' | '+' | '?' | '}' if depth == 0 && chars.peek() == Some(&'+') => return None,
             _ => out.push(c),
         }
     }
     (depth == 0).then_some(out)
+}
+
+fn is_count(chars: impl Iterator<Item = char>) -> bool {
+    let count: String = chars.take_while(|c| *c != '}').collect();
+    count.starts_with(|c: char| c.is_ascii_digit())
+        && count.chars().all(|c| c.is_ascii_digit() || c == ',')
 }
 
 fn escape(

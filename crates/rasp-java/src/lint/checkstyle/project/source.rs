@@ -80,6 +80,16 @@ impl<'f, 's> Source<'f, 's> {
             .is_some_and(|modifiers| self.has(modifiers, modifier))
     }
 
+    pub fn dotted(&self, name: Ref) -> String {
+        let names = std::iter::successors(Some(name), |at| self.first(*at));
+        let names = names.filter_map(|at| match self.kind(at) {
+            Kind::Dot => self.last(at).map(|last| self.text(last)),
+            _ => Some(self.text(at)),
+        });
+        let names: Vec<&str> = names.collect();
+        names.into_iter().rev().collect::<Vec<_>>().join(".")
+    }
+
     pub fn name(&self, declaration: Ref) -> &'s str {
         self.child(declaration, Kind::Ident)
             .map_or("", |name| self.text(name))
