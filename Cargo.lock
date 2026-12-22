@@ -4503,6 +4503,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-go"
+version = "0.1.4"
+dependencies = [
+ "memchr",
+ "unicode-general-category",
+]
+
+[[package]]
 name = "rasp-grep"
 version = "0.1.4"
 dependencies = [
