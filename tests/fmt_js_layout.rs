@@ -145,3 +145,8 @@ fn unbraced_bodies_with_an_own_line_comment_break() {
 fn comments_behind_an_operator_stay_on_their_line() {
     matches_prettier("logical-chain-comment.ts");
 }
+
+#[test]
+fn comments_after_the_equals_sign_of_a_type_alias_have_their_own_line() {
+    matches_prettier("alias-comment-line.ts");
+}

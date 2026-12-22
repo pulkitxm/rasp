@@ -1013,9 +1013,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                     | AssignmentLike::AssignmentExpression(_)
                     | AssignmentLike::TSTypeAliasDeclaration(_)
             );
+            let is_complex = self.right_is_complex_for_comments();
             let moves_comments_to_right = is_assignment_like_node
                 && operator_end.is_some()
-                && self.right_is_complex_for_comments()
+                && (is_complex || matches!(self, AssignmentLike::TSTypeAliasDeclaration(_)))
                 && self.right_start().is_some_and(|right_start| {
                     let comments =
                         f.context().comments().comments_in_range(self.left_end(), right_start);
@@ -1025,9 +1026,22 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                         && !comments
                             .iter()
                             .any(|comment| f.comments().is_type_cast_comment(comment))
+                        && (is_complex
+                            || (comments.iter().any(Comment::is_line)
+                                && !comments
+                                    .iter()
+                                    .any(|comment| f.comments().is_suppression_comment(comment))))
                 });
+            let moves_comments_before_operator = moves_comments_to_right
+                && (is_complex
+                    || operator_end.is_some_and(|end| {
+                        f.comments()
+                            .comments_in_range(self.left_end(), end)
+                            .iter()
+                            .any(Comment::is_line)
+                    }));
             let view_limit_end =
-                if moves_comments_to_right { Some(self.left_end()) } else { operator_end };
+                if moves_comments_before_operator { Some(self.left_end()) } else { operator_end };
             let view_limit =
                 view_limit_end.map(|end| f.context_mut().comments_mut().limit_comments_up_to(end));
             let is_left_short = formatted_left.write(f, |f| self.write_left(f));
