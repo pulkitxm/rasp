@@ -50,6 +50,7 @@ const topCiTools = sweep.ciTools.slice(0, shown);
 const configMax = Math.max(...topConfigs.map((row) => row.count));
 const ciToolMax = Math.max(...topCiTools.map((row) => row.count));
 const examples = 3;
+const count = (value: number) => value.toLocaleString("en-US");
 const ratio = (value: number) => `${value.toFixed(2)}x`;
 ---
 
@@ -262,11 +263,11 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <p>
         The <a href="#stability">stability sweep</a> also read each repository's
         GitHub Actions workflows. {sweep.ci.repos} of the {sweep.swept}{" "}
-        repositories have them, with {sweep.ci.steps} steps in all:{" "}
-        {sweep.ci.quality} run a format, lint or check tool, against{" "}
-        {sweep.ci.setup} steps that set up a language and {sweep.ci.install}{" "}
-        that install packages. The tools those steps run most often, by
-        repositories:
+        repositories have them, with {count(sweep.ci.steps)} steps in all:{" "}
+        {count(sweep.ci.quality)} run a format, lint or check tool, against{" "}
+        {count(sweep.ci.setup)} steps that set up a language and{" "}
+        {count(sweep.ci.install)} that install packages. The tools those steps
+        run most often, by repositories:
       </p>
       <div
         class="bars"
@@ -305,9 +306,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         of the site. In short:
       </p>
       <p>
-        The {sweep.swept} popular repositories of the{" "}
-        <a href="#stability">stability sweep</a> show the same spread. The tool
-        configs found most often, by repositories:
+        Across the {sweep.swept} popular repositories of the{" "}
+        <a href="#stability">stability sweep</a>, the tool configs found most
+        often, by repositories:
       </p>
       <div
         class="bars"
@@ -408,9 +409,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       </div>
       <p>
         Separately, {sweep.unformattable.repos} repositories hold files rasp
-        reports as failed to format, {sweep.unformattable.files} in all: files
-        it cannot parse, reported with the documented exit code rather than
-        rewritten.
+        reports as failed to format, {count(sweep.unformattable.files)} in all:
+        files it cannot parse, reported with the documented exit code rather
+        than rewritten.
         {sweep.unswept.length > 0 && (
           <>
             {" "}
