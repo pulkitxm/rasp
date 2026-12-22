@@ -121,6 +121,13 @@ fn edge_cases() -> tempfile::TempDir {
         .chain(format!("{the}\n").into_bytes())
         .collect();
     std::fs::write(dir.path().join("latin1.txt"), latin1).unwrap();
+    let link: Vec<u8> = [
+        b"https://example.com/a\xad".as_slice(),
+        the.as_bytes(),
+        b"\n",
+    ]
+    .concat();
+    std::fs::write(dir.path().join("link.txt"), link).unwrap();
     let blob: Vec<u8> = [0, 0, 0]
         .into_iter()
         .chain(format!("{the}\n").into_bytes())
@@ -227,6 +234,7 @@ fn rasp_spell_follows_typos_for_paths_encodings_and_binaries() {
         found("app.min.js"),
         ("latin1.txt".to_owned(), 1, misspelled(&["ca", "f"])),
         found("latin1.txt"),
+        found("link.txt"),
         found("pkg/a.txt"),
         found("ui/__snapshots__/view.snap"),
         found("utf16.txt"),

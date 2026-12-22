@@ -179,6 +179,14 @@ mod checker {
     struct Source {
         text: String,
         lossless: bool,
+        invalid: Option<Vec<u8>>,
+    }
+
+    impl Source {
+        fn find(&self, policy: &Policy<'_>) -> Vec<Finding> {
+            let bytes = self.invalid.as_deref();
+            find(&self.text, bytes.unwrap_or(self.text.as_bytes()), policy)
+        }
     }
 
     fn read(path: &Path, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
@@ -203,6 +211,7 @@ mod checker {
             Ok(text) => Source {
                 text,
                 lossless: true,
+                invalid: None,
             },
             Err(error) => {
                 let bytes = error.into_bytes();
@@ -214,6 +223,7 @@ mod checker {
                 Source {
                     text,
                     lossless: false,
+                    invalid: Some(bytes),
                 }
             }
         }
@@ -224,16 +234,17 @@ mod checker {
         (!had_errors).then(|| Source {
             text: text.into_owned(),
             lossless: false,
+            invalid: None,
         })
     }
 
-    fn find(text: &str, policy: &Policy<'_>) -> Vec<Finding> {
+    fn find(text: &str, bytes: &[u8], policy: &Policy<'_>) -> Vec<Finding> {
         let ignored: Vec<std::ops::Range<usize>> = policy
             .ignore
             .iter()
             .flat_map(|pattern| pattern.find_iter(text).map(|found| found.range()))
             .collect();
-        typos::check_str(text, policy.tokenizer, policy.dict)
+        typos::check_bytes(bytes, policy.tokenizer, policy.dict)
             .filter(|typo| {
                 let first = typo.byte_offset;
                 let last = (first + typo.typo.len()).saturating_sub(1);
@@ -281,7 +292,7 @@ mod checker {
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             return Vec::new();
         };
-        find(name, policy)
+        find(name, name.as_bytes(), policy)
             .into_iter()
             .map(|finding| format!("file name {}", finding.message))
             .collect()
@@ -345,16 +356,16 @@ mod checker {
                 if !request.fix || !cached.iter().any(|d| d.fixable) {
                     return cached;
                 }
-                let Some(Source { text, lossless }) = read(path, *explicit, policy) else {
+                let Some(source) = read(path, *explicit, policy).filter(|s| s.lossless) else {
                     return cached;
                 };
-                let edits: Vec<_> = find(&text, policy)
+                let edits: Vec<_> = source
+                    .find(policy)
                     .into_iter()
                     .filter_map(|f| f.fix)
                     .collect();
                 let count = edits.len();
-                let Some(updated) = engine::apply_fixes(&text, edits)
-                    .filter(|_| lossless)
+                let Some(updated) = engine::apply_fixes(&source.text, edits)
                     .filter(|updated| crate::write::replace(path, updated).is_ok())
                 else {
                     return cached;
@@ -368,7 +379,7 @@ mod checker {
                     policy,
                     Some(Source {
                         text: updated,
-                        lossless,
+                        ..source
                     }),
                 )
             })
@@ -412,11 +423,11 @@ mod checker {
                 fixable: false,
             })
             .collect();
-        let Some(Source { text, lossless }) = source else {
+        let Some(source) = source else {
             return diagnostics;
         };
-        let mut found = find(&text, policy);
-        if !lossless {
+        let mut found = source.find(policy);
+        if !source.lossless {
             for finding in &mut found {
                 finding.fix = None;
             }
@@ -425,7 +436,7 @@ mod checker {
             .into_iter()
             .map(|finding| (RULE.to_owned(), level, finding))
             .collect();
-        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged));
+        diagnostics.extend(engine::to_diagnostics(rel, &source.text, tagged));
         diagnostics
     }
 
@@ -437,7 +448,8 @@ mod checker {
         fn finds_and_fixes_typos() {
             let word = ["t", "eh"].concat();
             let policy = typos_cli::policy::Policy::new();
-            let found = find(&format!("let {word} = 1;\nfn calculate() {{}}\n"), &policy);
+            let text = format!("let {word} = 1;\nfn calculate() {{}}\n");
+            let found = find(&text, text.as_bytes(), &policy);
             assert_eq!(found.len(), 1, "one typo");
             let fix = found.first().and_then(|f| f.fix.as_ref());
             assert_eq!(fix.map(|f| f.replacement.as_str()), Some("the"), "fix");
