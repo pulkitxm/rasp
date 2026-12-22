@@ -577,7 +577,37 @@ impl<'s> DocGen<'s> for Element<'s> {
                 } else {
                     Doc::line_or_space()
                 };
-                let attrs = if let Some(max) = ctx.options.max_attrs_per_line {
+                let has_line_comment = self.attrs.iter().any(is_line_comment);
+                let before_bracket = if has_line_comment {
+                    Doc::hard_line()
+                } else {
+                    Doc::line_or_nil()
+                };
+                let attrs = if has_line_comment {
+                    let trailing_comments = self
+                        .attrs
+                        .iter()
+                        .rposition(|attr| !matches!(attr, Attribute::JsComment(..)))
+                        .map_or(self.attrs.len(), |last| last + 1);
+                    Doc::list(
+                        self.attrs
+                            .iter()
+                            .enumerate()
+                            .flat_map(|(i, attr)| {
+                                let separator = match attr {
+                                    Attribute::JsComment(comment)
+                                        if i >= trailing_comments && !comment.starts_line =>
+                                    {
+                                        Doc::space()
+                                    }
+                                    _ => Doc::hard_line(),
+                                };
+                                [separator, attr.doc(ctx, &state)]
+                            })
+                            .collect(),
+                    )
+                    .nest(ctx.indent_width)
+                } else if let Some(max) = ctx.options.max_attrs_per_line {
                     Doc::line_or_space()
                         .concat(itertools::intersperse(
                             self.attrs.chunks(max.into()).map(|chunk| {
@@ -603,6 +633,9 @@ impl<'s> DocGen<'s> for Element<'s> {
                     .nest(ctx.indent_width)
                 };
 
+                let bracket_same_line = ctx.options.closing_bracket_same_line
+                    && !self.attrs.last().is_some_and(is_line_comment);
+
                 if self_closing && (self.void_element || is_empty) {
                     docs.push(attrs);
                     docs.push(Doc::line_or_space());
@@ -611,13 +644,13 @@ impl<'s> DocGen<'s> for Element<'s> {
                 }
                 if self.void_element {
                     docs.push(attrs);
-                    if !ctx.options.closing_bracket_same_line {
-                        docs.push(Doc::line_or_nil());
+                    if !bracket_same_line {
+                        docs.push(before_bracket);
                     }
                     docs.push(Doc::char('>'));
                     return Doc::list(docs).group();
                 }
-                if ctx.options.closing_bracket_same_line {
+                if bracket_same_line {
                     docs.push(attrs.append(Doc::char('>')).group());
                 } else {
                     // for #16
@@ -637,19 +670,9 @@ impl<'s> DocGen<'s> for Element<'s> {
                             }
                         })
                     {
-                        docs.push(
-                            attrs
-                                .group()
-                                .append(Doc::line_or_nil())
-                                .append(Doc::char('>')),
-                        );
+                        docs.push(attrs.group().append(before_bracket).append(Doc::char('>')));
                     } else {
-                        docs.push(
-                            attrs
-                                .append(Doc::line_or_nil())
-                                .append(Doc::char('>'))
-                                .group(),
-                        );
+                        docs.push(attrs.append(before_bracket).append(Doc::char('>')).group());
                     }
                 }
             }
@@ -2257,24 +2280,37 @@ fn reflow_lines<'i, 'o: 'i>(
     };
     let mut pair_stack = vec![];
     let mut raw_comment = false;
+    let mut continued = false;
+    let mut quasi_start = 0;
+    let mut rooted = None;
     let mut line_start = 0;
     text.split('\n').enumerate().flat_map(move |(i, line)| {
-        let start = line_start;
+        let verbatim = line.starts_with('\0');
+        let start = line_start + usize::from(verbatim);
         line_start += line.len() + 1;
+        let line = line.strip_prefix('\0').unwrap_or(line);
         let s = line.strip_suffix('\r').unwrap_or(line);
         let trimmed = if s.starts_with([' ', '\t']) {
             s.get(indent..).unwrap_or(s)
         } else {
             s
         };
-        let should_keep_raw = match pair_stack.last() {
-            Some('`') => true,
-            Some('*') => raw_comment,
-            _ => false,
-        };
+        let should_keep_raw = rooted.is_some()
+            || match pair_stack.last() {
+                Some('`') => true,
+                Some('\'' | '"') => continued,
+                Some('*') => raw_comment,
+                _ => false,
+            };
 
         let mut chars = s.char_indices().peekable();
         while let Some((at, c)) = chars.next() {
+            if matches!(pair_stack.last(), Some('*')) {
+                if c == '*' && chars.next_if(|(_, next)| *next == '/').is_some() {
+                    pair_stack.pop();
+                }
+                continue;
+            }
             match c {
                 '`' | '\'' | '"' => {
                     let last = pair_stack.last();
@@ -2282,18 +2318,31 @@ fn reflow_lines<'i, 'o: 'i>(
                         pair_stack.pop();
                     } else if matches!(last, Some('$' | '{') | None) {
                         pair_stack.push(c);
+                        quasi_start = start + at + 1;
                     }
                 }
                 '$' if matches!(pair_stack.last(), Some('`'))
                     && chars.next_if(|(_, next)| *next == '{').is_some() =>
                 {
                     pair_stack.push('$');
+                    if rooted.is_none()
+                        && text
+                            .get(quasi_start..start + at)
+                            .and_then(|quasi| quasi.rsplit_once('\n'))
+                            .is_some_and(|(_, last)| {
+                                last.is_empty() || last.starts_with([' ', '\t'])
+                            })
+                    {
+                        rooted = Some(pair_stack.len());
+                    }
                 }
                 '{' if !matches!(pair_stack.last(), Some('`' | '\'' | '"' | '/')) => {
                     pair_stack.push('{');
                 }
                 '}' if matches!(pair_stack.last(), Some('$' | '{')) => {
                     pair_stack.pop();
+                    rooted = rooted.filter(|depth| *depth <= pair_stack.len());
+                    quasi_start = start + at + 1;
                 }
                 '/' if !matches!(pair_stack.last(), Some('\'' | '"' | '`')) => {
                     if chars.next_if(|(_, next)| *next == '*').is_some() {
@@ -2304,10 +2353,15 @@ fn reflow_lines<'i, 'o: 'i>(
                                 .is_some_and(helpers::is_indentable_block_comment);
                     } else if chars.next_if(|(_, next)| *next == '/').is_some() {
                         break;
+                    } else if text.get(..start + at).is_some_and(|before| {
+                        helpers::allows_regex(
+                            before,
+                            text.get(start + at + 1..).unwrap_or_default(),
+                        )
+                    }) && let Some(end) = s.get(at..).and_then(helpers::regex_len)
+                    {
+                        while chars.next_if(|(next, _)| *next < at + end).is_some() {}
                     }
-                }
-                '*' if chars.next_if(|(_, next)| *next == '/').is_some() => {
-                    pair_stack.pop();
                 }
                 '\\' if matches!(pair_stack.last(), Some('\'' | '"' | '`')) => {
                     chars.next();
@@ -2315,16 +2369,20 @@ fn reflow_lines<'i, 'o: 'i>(
                 _ => {}
             }
         }
+        continued = s.ends_with('\\');
+        if matches!(pair_stack.last(), Some('\'')) && !continued {
+            pair_stack.pop();
+        }
 
         [
             if i == 0 {
                 Doc::nil()
-            } else if trimmed.trim().is_empty() || should_keep_raw {
+            } else if trimmed.trim().is_empty() || should_keep_raw || verbatim {
                 Doc::empty_line()
             } else {
                 Doc::hard_line()
             },
-            if should_keep_raw {
+            if should_keep_raw || verbatim {
                 Doc::text(s.to_owned())
             } else {
                 Doc::text(trimmed.to_owned())
@@ -2354,6 +2412,10 @@ fn is_empty_element(children: &[Node], is_whitespace_sensitive: bool) -> bool {
 }
 fn is_all_ascii_whitespace(s: &str) -> bool {
     !s.is_empty() && s.as_bytes().iter().all(|byte| byte.is_ascii_whitespace())
+}
+
+fn is_line_comment(attr: &Attribute) -> bool {
+    matches!(attr, Attribute::JsComment(comment) if !comment.block)
 }
 
 fn is_multi_line_attr(attr: &Attribute) -> bool {

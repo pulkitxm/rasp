@@ -228,14 +228,39 @@ pub(crate) fn detect_indent(s: &str) -> usize {
 
 pub(crate) fn dedent_once(s: &str, indent_width: usize) -> String {
     let spaces = " ".repeat(indent_width);
+    let mut open = None;
     s.split('\n')
         .map(|line| {
+            let continues_string = matches!(open, Some('"' | '\''));
+            open = open_after_css_line(line, open);
+            if continues_string {
+                return line;
+            }
             line.strip_prefix('\t')
                 .or_else(|| line.strip_prefix(spaces.as_str()))
                 .unwrap_or(line)
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn open_after_css_line(line: &str, mut open: Option<char>) -> Option<char> {
+    let mut is_continued = false;
+    let mut chars = line.trim_end_matches('\r').chars().peekable();
+    while let Some(c) = chars.next() {
+        match (open, c) {
+            (Some('*'), '*') if chars.next_if_eq(&'/').is_some() => open = None,
+            (Some('*'), _) => {}
+            (_, '\\') => is_continued = chars.next().is_none(),
+            (Some(quote), _) if c == quote => open = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => open = Some(c),
+            (None, '/') if chars.next_if_eq(&'*').is_some() => open = Some('*'),
+            (None, '/') if chars.next_if_eq(&'/').is_some() => break,
+            (None, _) => {}
+        }
+    }
+    open.filter(|c| *c == '*' || is_continued)
 }
 
 pub(crate) fn is_indentable_block_comment(comment: &str) -> bool {
@@ -245,6 +270,63 @@ pub(crate) fn is_indentable_block_comment(comment: &str) -> bool {
         && format!("*{value}*")
             .split('\n')
             .all(|line| line.trim_start().starts_with('*'))
+}
+
+pub(crate) fn allows_regex(before: &str, after: &str) -> bool {
+    if before.ends_with(' ') && !after.starts_with([' ', '=', '>']) {
+        return true;
+    }
+    let before = before.trim_end();
+    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let rest = before.trim_end_matches(is_name);
+    match before.strip_prefix(rest) {
+        Some("") => {
+            before.is_empty()
+                || before.ends_with("=>")
+                || before.ends_with([
+                    '(', '[', '{', ',', ';', ':', '=', '!', '?', '&', '|', '^', '~', '+', '-', '*',
+                    '%',
+                ])
+        }
+        Some(name) => {
+            !rest.ends_with('.')
+                && matches!(
+                    name,
+                    "await"
+                        | "case"
+                        | "delete"
+                        | "do"
+                        | "else"
+                        | "in"
+                        | "instanceof"
+                        | "new"
+                        | "of"
+                        | "return"
+                        | "throw"
+                        | "typeof"
+                        | "void"
+                        | "yield"
+                )
+        }
+        None => false,
+    }
+}
+
+pub(crate) fn regex_len(line: &str) -> Option<usize> {
+    let mut in_class = false;
+    let mut chars = line.char_indices().skip(1);
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '[' => in_class = true,
+            ']' => in_class = false,
+            '/' if !in_class => return Some(at + 1),
+            _ => {}
+        }
+    }
+    None
 }
 
 pub(crate) fn pascal2kebab(s: &'_ str) -> Cow<'_, str> {

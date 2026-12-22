@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 
 use cow_utils::CowUtils;
+use unicode_general_category::{GeneralCategory, get_general_category};
 
 use oxc_formatter_core::arena_cow_str;
 use oxc_markdown_parser::{
@@ -497,7 +498,7 @@ pub fn collect_inlines<'a>(
                         code_span_joined = !printed.contains('\n');
                         code_span_tail = printed.rsplit('\n').next();
                         if f.options().prose_wrap == ProseWrap::Preserve {
-                            parts.push_raw_lines(printed);
+                            push_code_span_lines(printed, parts, f);
                         } else {
                             parts.push_lines(printed);
                         }
@@ -755,13 +756,48 @@ fn has_word_neighbor<'a>(
     i: usize,
     f: &MarkdownFormatter<'_, 'a>,
 ) -> bool {
-    let is_word_char = |c: char| !unicode::is_whitespace(c) && !unicode::is_punctuation(c);
+    let is_word_char = |c: char| {
+        !unicode::is_whitespace(c)
+            && !c.is_ascii_punctuation()
+            && !matches!(
+                get_general_category(c),
+                GeneralCategory::ConnectorPunctuation
+                    | GeneralCategory::DashPunctuation
+                    | GeneralCategory::OpenPunctuation
+                    | GeneralCategory::ClosePunctuation
+                    | GeneralCategory::InitialPunctuation
+                    | GeneralCategory::FinalPunctuation
+                    | GeneralCategory::OtherPunctuation
+            )
+    };
     let before = i > 0
         && matches!(&children[i - 1], Inline::Text(t)
             if f.context().slice(t.span).chars().next_back().is_some_and(is_word_char));
     let after = matches!(children.get(i + 1), Some(Inline::Text(t))
         if f.context().slice(t.span).chars().next().is_some_and(is_word_char));
     before || after
+}
+
+fn push_code_span_lines<'a>(
+    printed: &'a str,
+    parts: &mut Parts<'a>,
+    f: &MarkdownFormatter<'_, 'a>,
+) {
+    let outer = f.context().outer_indent();
+    for (i, line) in printed.split('\n').enumerate() {
+        if i == 0 {
+            parts.push_str(line);
+            continue;
+        }
+        let text = line.trim_start_matches(HTML_WHITESPACE);
+        if outer.is_some() && (line_opens_block(text, true) || line_opens_block(text, false)) {
+            parts.push_verbatim_line(line);
+            continue;
+        }
+        let indent = line.len() - text.len();
+        let settled = outer.and_then(|outer| indent.checked_rem(outer)).unwrap_or(indent);
+        parts.push_raw_line(&line[indent - settled..]);
+    }
 }
 
 /// Backtick fence of the shortest length the content permits that no literal backtick run of the

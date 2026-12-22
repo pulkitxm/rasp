@@ -4,6 +4,7 @@ use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
+use serde::Deserialize;
 
 use super::Found;
 use super::tool_key::Key;
@@ -67,17 +68,57 @@ fn run(
         .with_context(|| format!("cannot run {}", dart.display()))
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Pubspec {
+    environment: BTreeMap<String, Option<String>>,
+}
+
+fn lower_bound(constraint: &str) -> Option<String> {
+    let version = constraint.split_whitespace().find_map(|part| {
+        part.strip_prefix(">=")
+            .or_else(|| part.strip_prefix(['^', '>']))
+            .or_else(|| {
+                part.starts_with(|c: char| c.is_ascii_digit())
+                    .then_some(part)
+            })
+    })?;
+    let mut numbers = version.split('.');
+    let major: u32 = numbers.next()?.parse().ok()?;
+    let minor: u32 = numbers.next()?.parse().ok()?;
+    Some(format!("{major}.{minor}"))
+}
+
+fn language_version(path: &Path) -> Option<String> {
+    let path = std::path::absolute(path).ok()?;
+    let resolved = |dir: &Path| dir.join(".dart_tool/package_config.json").is_file();
+    if path.ancestors().skip(1).any(resolved) {
+        return None;
+    }
+    let pubspec = path
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("pubspec.yaml"))
+        .find(|pubspec| pubspec.is_file())?;
+    let text = crate::engine::read_text(pubspec).ok()?;
+    let pubspec: Pubspec = serde_yaml_ng::from_str(&text).ok()?;
+    lower_bound(pubspec.environment.get("sdk")?.as_deref()?)
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let name = format!("--stdin-name={}", path.display());
-    let output = run(
-        &["format", "--output=show", &name],
-        Some(text),
-        dir,
-        crate::child::Limits::per_file(1),
-    )?;
+    let mut args = vec![
+        "format".to_owned(),
+        "--output=show".to_owned(),
+        format!("--stdin-name={}", path.display()),
+    ];
+    if let Some(version) = language_version(path) {
+        args.push(format!("--language-version={version}"));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let output = run(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
     if !output.status.success() {
-        bail!("{}", super::reason(&output));
+        bail!("{}", super::reason_from(&output, "Could not format"));
     }
     Ok(String::from_utf8(output.stdout)?)
 }
@@ -258,6 +299,14 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
     })
 }
 
+fn analyzed(output: &Output) -> Result<String> {
+    if !matches!(output.status.code(), Some(0..=3)) {
+        bail!("dart analyze failed: {}", super::reason(output));
+    }
+    Ok(String::from_utf8_lossy(&output.stderr).into_owned()
+        + &String::from_utf8_lossy(&output.stdout))
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
@@ -290,8 +339,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             root,
             crate::child::Limits::per_file(files.len()),
         )?;
-        let text = String::from_utf8_lossy(&output.stderr).into_owned()
-            + &String::from_utf8_lossy(&output.stdout);
+        let text = analyzed(&output)?;
         found.extend(
             text.lines()
                 .filter(|line| seen.insert((*line).to_owned()))
@@ -304,7 +352,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FILES_PER_RUN, runs};
+    use super::{FILES_PER_RUN, lower_bound, runs};
 
     #[test]
     fn packages_are_spread_over_runs_by_their_number_of_files() {
@@ -329,5 +377,22 @@ mod tests {
             names,
             [vec!["a", "b"], vec!["c"], vec!["d"], vec!["e", "f"]]
         );
+    }
+
+    #[test]
+    fn the_language_version_is_the_lower_bound_of_the_sdk_constraint() {
+        for (constraint, version) in [
+            ("^3.5.0", Some("3.5")),
+            (">=2.12.0 <4.0.0", Some("2.12")),
+            ("<4.0.0 >=2.17.6", Some("2.17")),
+            (">=3.0.0-0 <4.0.0", Some("3.0")),
+            (">3.1.0", Some("3.1")),
+            ("3.2.1", Some("3.2")),
+            ("<4.0.0", None),
+            ("any", None),
+            ("", None),
+        ] {
+            assert_eq!(lower_bound(constraint).as_deref(), version, "{constraint}");
+        }
     }
 }
