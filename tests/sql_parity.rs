@@ -461,3 +461,47 @@ fn operators_that_start_with_an_at_sign_are_spaced() {
         "SELECT a @> b, a @@ b FROM t;\n"
     );
 }
+
+#[test]
+fn the_same_closing_brackets_are_reported_on_every_run() {
+    let source = "WITH a AS (\n    SELECT 1 AS x),\n\nb AS (\n    SELECT 2 AS x),\n\nc AS (\n    SELECT 3 AS x),\n\nd AS (\n    SELECT 4 AS x)\n\nSELECT x FROM a\n";
+    let (_dir, root) = project(None);
+    std::fs::write(root.join("queries/.sqruff"), "[sqruff]\nrules = LT07\n").unwrap();
+    std::fs::write(root.join("queries/q.sql"), source).unwrap();
+    for _ in 0..8 {
+        let output = rasp(
+            &root,
+            &[
+                "lint",
+                "--no-cache",
+                "--output-format",
+                "concise",
+                "queries/q.sql",
+            ],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
+        let found: Vec<_> = stdout
+            .lines()
+            .filter(|line| line.contains("[sqruff/LT07]"))
+            .filter_map(|line| line.split_once(": "))
+            .map(|(place, _)| place)
+            .collect();
+        assert_eq!(
+            found,
+            [
+                "queries/q.sql:2:18",
+                "queries/q.sql:5:18",
+                "queries/q.sql:8:18",
+                "queries/q.sql:11:18"
+            ]
+        );
+    }
+    let output = rasp(&root, &["fmt", "--no-cache", "queries/q.sql"]);
+    assert!(output.status.success());
+    assert_eq!(
+        std::fs::read_to_string(root.join("queries/q.sql")).unwrap(),
+        source
+            .replace("x),", "x\n),")
+            .replace("4 AS x)", "4 AS x\n)")
+    );
+}
