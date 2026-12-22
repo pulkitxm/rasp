@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use super::flow::{is_assign_op, plain};
+use super::flow::{bare, is_assign_op, plain};
 use super::reader;
 use super::tree::{Id, Tree};
 use super::words::{
@@ -718,7 +718,7 @@ impl<'a> Vars<'a> {
             Command::Call(call) => {
                 let words: Vec<(Id, &'a Word)> = tree.words(id).collect();
                 if let Some((_, first)) = words.first()
-                    && let Some(name) = literal(first)
+                    && let Some(name) = bare(first)
                     && !call.args.is_empty()
                     && !call.assigns.iter().any(split_name)
                     && (name != "[" || tree.leads(id))

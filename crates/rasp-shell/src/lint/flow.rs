@@ -989,6 +989,7 @@ impl<'a> Engine<'_, 'a> {
                     }
                 }
             }
+            _ if words.first().and_then(bare).is_none() => {}
             "unset" => {
                 for name in args.iter().filter_map(plain) {
                     if let Some(at) = self.names.get(name) {
@@ -1000,7 +1001,59 @@ impl<'a> Engine<'_, 'a> {
             "read" | "mapfile" | "readarray" | "printf" | "wait" => {
                 self.assigning(name, args, state);
             }
-            _ => {}
+            "builtin" => {
+                if let Some(name) = args.first().and_then(bare) {
+                    self.declared(&name, args, state);
+                }
+            }
+            _ => self.declared(name, words, state),
+        }
+    }
+
+    fn declared(&self, name: &str, words: &'a [Word], state: &mut State) {
+        if !matches!(
+            name,
+            "export" | "readonly" | "declare" | "typeset" | "local"
+        ) {
+            return;
+        }
+        let local = matches!(name, "declare" | "typeset" | "local")
+            && !words
+                .iter()
+                .filter_map(plain)
+                .any(|flag| name != "local" && flag.starts_with('-') && flag.contains('g'));
+        for word in words.iter().skip(1) {
+            let Some((WordPart::Lit(first), rest)) = word.parts.split_first() else {
+                continue;
+            };
+            let Some((target, text)) = first.value.split_once('=') else {
+                continue;
+            };
+            let target = target.strip_suffix('+').unwrap_or(target);
+            if !is_name(target) {
+                continue;
+            }
+            if local {
+                self.make_local(state, target);
+            }
+            let start = if text.starts_with('(') {
+                DIRTY
+            } else {
+                text_value(text)
+            };
+            let value = rest.iter().fold(start, |value, part| {
+                concat(value, self.part_value(part, state))
+            });
+            let value = if first
+                .value
+                .get(target.len()..)
+                .is_some_and(|rest| rest.starts_with('+'))
+            {
+                concat(self.get(state, target), value)
+            } else {
+                value
+            };
+            self.put(state, target, value);
         }
     }
 
@@ -1108,7 +1161,7 @@ fn quoted(word: &Word) -> bool {
     word.parts.iter().all(|part| {
         matches!(
             part,
-            WordPart::Lit(_) | WordPart::Single(_) | WordPart::Double(_)
+            WordPart::Lit(_) | WordPart::Single(_) | WordPart::Double(_) | WordPart::Arithm(_)
         )
     })
 }
@@ -1117,7 +1170,7 @@ fn is_anything(word: &Word) -> bool {
     matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value.bytes().all(|b| b == b'*'))
 }
 
-fn bare(word: &Word) -> Option<String> {
+pub(super) fn bare(word: &Word) -> Option<String> {
     word.parts
         .iter()
         .map(|part| match part {

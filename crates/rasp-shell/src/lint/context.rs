@@ -1,7 +1,8 @@
+use super::flow::bare;
 use super::shell::Shell;
 use super::tree::{Id, Tree};
-use super::words::{assign_name, literal, loose_sum, plain_command};
-use crate::ast::{Command, WordPart};
+use super::words::{assign_name, is_name, literal, loose_sum, plain_command};
+use crate::ast::{CallExpr, Command, WordPart};
 use crate::walk::Node;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,7 +19,13 @@ pub(super) fn context(tree: &Tree<'_>, shell: Shell, id: Id) -> Context {
     let mut inner = id;
     for id in tree.ancestors(id) {
         match tree.node(id) {
-            Node::Command(Command::Call(call)) => return argument(tree, id, inner, call),
+            Node::Command(Command::Call(call)) => {
+                return if shell != Shell::Sh && declares(tree, inner, call) {
+                    Context::Quoted
+                } else {
+                    argument(tree, id, inner, call)
+                };
+            }
             Node::Part(WordPart::Double(_) | WordPart::Param(_) | WordPart::Arithm(_))
             | Node::Heredoc(_)
             | Node::Test(_)
@@ -88,7 +95,27 @@ pub(super) fn split_element(tree: &Tree<'_>, shell: Shell, id: Id) -> bool {
             })
 }
 
-fn argument(tree: &Tree<'_>, call_id: Id, inner: Id, call: &crate::ast::CallExpr) -> Context {
+fn declares(tree: &Tree<'_>, inner: Id, call: &CallExpr) -> bool {
+    let mut names = call.args.iter().map(bare);
+    let first = names.next().flatten();
+    let name = if first.as_deref() == Some("builtin") {
+        names.next().flatten()
+    } else {
+        first
+    };
+    let known = ["declare", "export", "let", "local", "readonly", "typeset"];
+    let Node::Word(word) = tree.node(inner) else {
+        return false;
+    };
+    name.is_some_and(|name| known.contains(&name.as_str()))
+        && matches!(word.parts.first(), Some(WordPart::Lit(lit))
+        if lit.value.split_once('=').is_some_and(|(name, _)| {
+            let name = name.strip_suffix('+').unwrap_or(name);
+            is_name(name.split_once('[').map_or(name, |(name, _)| name))
+        }))
+}
+
+fn argument(tree: &Tree<'_>, call_id: Id, inner: Id, call: &CallExpr) -> Context {
     let mut at = 0;
     if let Some(name) = call.args.first().and_then(literal)
         && plain_command(&name)

@@ -5,6 +5,8 @@ use super::super::words::is_name;
 use super::wording::Enabled;
 use super::{Lint, Severity};
 
+const REST: &[&str] = &["REST", "rest"];
+
 const KNOWN: &[&str] = &[
     "BASH",
     "BASHOPTS",
@@ -78,6 +80,7 @@ const KNOWN: &[&str] = &[
     "IGNOREEOF",
     "INPUTRC",
     "INSIDE_EMACS",
+    "KRB5CCNAME",
     "LANG",
     "LANGUAGE",
     "LC_ALL",
@@ -131,6 +134,7 @@ const KNOWN: &[&str] = &[
     "TZ",
     "UID",
     "USER",
+    "XAUTHORITY",
     "auto_resume",
     "flags_error",
     "flags_return",
@@ -157,7 +161,7 @@ fn unused(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
     for Use { name, span, .. } in vars.assigned.iter().rev() {
         if name.starts_with('_')
             || KNOWN.contains(&name.as_ref())
-            || matches!(name.as_ref(), "rest" | "REST")
+            || REST.contains(&name.as_ref())
             || read.contains(name.as_ref())
             || !seen.insert(name.as_ref())
         {
@@ -188,6 +192,7 @@ fn unassigned(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
         if assigned.contains(name)
             || vars.guarded.contains(name)
             || KNOWN.contains(&name)
+            || REST.contains(&name)
             || !(upper && is_name(name) && name != "_"
                 || name.contains(|c: char| c.is_ascii_lowercase()))
             || !seen.insert(name)
