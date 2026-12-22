@@ -23,12 +23,23 @@ struct MethodCallWithoutArgsParentheses<'a> {
     pending: Vec<Range<'a>>,
 }
 
-fn is_name_assigned_by(name: &str, assignment: Node<'_>) -> bool {
+fn is_mass_assigned(cx: &Cx<'_>, name: &str, assignment: Node<'_>) -> bool {
+    assignment
+        .masgn_assignments()
+        .into_iter()
+        .filter(|target| !target.is(Kind::Send))
+        .any(|target| {
+            if target.is(Kind::Splat) {
+                cx.abort();
+                return true;
+            }
+            assigned_name(target) == Some(name)
+        })
+}
+
+fn is_name_assigned_by(cx: &Cx<'_>, name: &str, assignment: Node<'_>) -> bool {
     if assignment.is(Kind::Masgn) {
-        return assignment
-            .masgn_assignments()
-            .into_iter()
-            .any(|target| !target.is(Kind::Send) && assigned_name(target) == Some(name));
+        return is_mass_assigned(cx, name, assignment);
     }
     let target = assignment
         .lhs()
@@ -50,10 +61,10 @@ fn assigned_name(target: Node<'_>) -> Option<&str> {
     }
 }
 
-fn is_same_name_assigned(node: Node<'_>) -> bool {
+fn is_same_name_assigned(cx: &Cx<'_>, node: Node<'_>) -> bool {
     node.receiver().is_none()
         && node.ancestors().any(|ancestor| {
-            ancestor.kind().is_assignment() && is_name_assigned_by(node.method_name(), ancestor)
+            ancestor.kind().is_assignment() && is_name_assigned_by(cx, node.method_name(), ancestor)
         })
 }
 
@@ -81,7 +92,7 @@ impl<'a> Cop<'a> for MethodCallWithoutArgsParentheses<'a> {
             || node.parent().is_some_and(|parent| parent.is(Kind::Optarg))
             || is_allowed_method(cx.config, node.method_name())
             || self.patterns.matches(cx, node.method_name())
-            || is_same_name_assigned(node)
+            || is_same_name_assigned(cx, node)
             || is_it_in_block(node)
         {
             return;
