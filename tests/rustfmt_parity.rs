@@ -120,8 +120,16 @@ fn run_rustfmt(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<
         .then(|| String::from_utf8(output.stdout).unwrap())
 }
 
+fn automatic_line_ends(dir: &Path) -> bool {
+    let config = std::fs::read_to_string(dir.join("rustfmt.toml")).unwrap();
+    !config.contains("newline_style") || config.contains("newline_style = \"Auto\"")
+}
+
 fn settled(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<String> {
     let mut current = run_rustfmt(rustfmt, dir, edition, text)?;
+    if current == text.replace("\r\n", "\n") && automatic_line_ends(dir) {
+        return Some(text.to_owned());
+    }
     for _ in 0..8 {
         let next = run_rustfmt(rustfmt, dir, edition, &current)?;
         if next == current {
