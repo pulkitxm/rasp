@@ -108,6 +108,7 @@ fn hooks_that_rasp_would_run_in_another_way_stay_with_pre_commit() {
             "trailing-whitespace",
             remote("{id: trailing-whitespace, files: '^docs/(?!en/)'}"),
         ),
+        ("black", remote("{id: black, files: {glob: 'src/**'}}")),
         (
             "no-print",
             local("{id: no-print, name: x, entry: 'print\\(', language: pygrep}"),
@@ -176,7 +177,7 @@ fn harmless_arguments_do_not_keep_a_hook_with_pre_commit() {
 fn the_exclude_of_the_file_and_of_the_hook_both_count() {
     let config = format!(
         "exclude: ^vendor/\n{}",
-        remote("{id: ruff-format, exclude: '(?x)^docs/ # built\n'}").replace('\n', "\n")
+        remote("{id: ruff-format, exclude: '(?x)^docs/ # built'}")
     );
     let (commands, text) = migrated(&config);
     let exclude = regex::Regex::new(commands[0]["exclude_regex"].as_str().unwrap()).unwrap();
