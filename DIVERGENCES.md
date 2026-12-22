@@ -954,7 +954,7 @@ Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two v
 
 ## SCSS: a space after a minus that decides the value stays
 
-Sass divides in `1 / - 2`, and it reads `1 / -2` as two numbers with a slash between them. It reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp removes it only where the value stays the same, as in `- 2deg`.
+Sass divides in `1 / - 2`, and it reads `1 / -2` as two numbers with a slash between them. It reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, and between two minus signs. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
 
 ## Shell: `lint --fix` leaves out fixes that can change the script
 

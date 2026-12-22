@@ -64,6 +64,7 @@ fn a_call_after_a_glued_minus_keeps_its_parenthesis() {
             ("calc(1-fn(2))", "calc(1-fn(2))"),
             ("1+$a--fn(2)", "1 + $a--fn(2)"),
             ("2*1px-fn(2)", "2 * 1px-fn(2)"),
+            ("not 1-fn(2)", "not 1-fn(2)"),
         ],
     );
     for extension in ["css", "less"] {
@@ -80,7 +81,24 @@ fn a_sign_before_a_sign_or_beside_a_slash_keeps_its_space() {
             ("(1 * - -1) * 2", "(1 * - -1) * 2"),
             ("1 / - 2", "1 / - 2"),
             ("- 1/2", "- 1/2"),
+            ("- 50%/2", "- 50%/2"),
+            ("- 1 /* c */ / 2", "- 1 /* c */ / 2"),
+            ("1 / /* c */ - 2", "1 / /* c */ - 2"),
+        ],
+    );
+}
+
+#[test]
+fn a_sign_that_decides_nothing_loses_its_space() {
+    assert_values(
+        "scss",
+        &[
             ("- 2deg", "-2deg"),
+            ("$a / - 2", "$a / -2"),
+            ("($a / - 2)", "($a / -2)"),
+            ("- 10px / $a", "-10px / $a"),
+            ("- +1", "-+1"),
+            ("+ -1", "+-1"),
         ],
     );
 }
@@ -95,6 +113,21 @@ fn a_glued_double_minus_in_less_stays_an_operation() {
             ("abs(1)--1px", "abs(1)--1px"),
             ("50%--(1%)", "50%--(1%)"),
             ("@m[@b]--1px", "@m[@b]--1px"),
+            ("abs(1)--@b", "abs(1)--@b"),
+        ],
+    );
+}
+
+#[test]
+fn a_double_minus_in_less_that_is_no_operation_is_set_apart() {
+    assert_values(
+        "less",
+        &[
+            ("1 --@b", "1 -- @b"),
+            ("(@a) --@b", "(@a) -- @b"),
+            ("\"a\"--@b", "\"a\" -- @b"),
+            ("\"a\"--\"b\"", "\"a\" -- \"b\""),
+            ("url(\"a.png\")--1px", "url(\"a.png\") --1px"),
         ],
     );
 }
@@ -107,8 +140,12 @@ fn a_dot_division_in_less_keeps_its_dot_everywhere() {
             ("2 * 1./ 4", "2 * 1./ 4"),
             ("1 ./ 2./ 4", "1 ./ 2./ 4"),
             ("2 + 1./ 4", "2 + 1./4"),
+            ("min(3./2, 4)", "min(3./2, 4)"),
+            ("round(100./3, 2)", "round(100./3, 2)"),
+            ("min(1 + 3./2 * 2, 4)", "min(1 + 3./2 * 2, 4)"),
         ],
     );
+    assert_values("css", &[("min(3./2, 4)", "min(3 / 2, 4)")]);
     let sheet = "@v: 4./ 2 + 1;
 .x(@q:3./2) {
   a: b;
