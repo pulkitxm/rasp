@@ -119,7 +119,7 @@ fn braced(tree: &Tree<'_>, id: Id, (word_id, word): (Id, &Word)) -> bool {
     at.is_some_and(|at| brace_parts(word).any(|(from, to)| (from..=to).contains(&at)))
 }
 
-fn brace_parts(word: &Word) -> impl Iterator<Item = (usize, usize)> {
+pub(super) fn brace_parts(word: &Word) -> impl Iterator<Item = (usize, usize)> {
     let mut open: Vec<(usize, bool)> = Vec::new();
     let mut found = Vec::new();
     for (at, part) in word.parts.iter().enumerate() {
