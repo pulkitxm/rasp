@@ -357,6 +357,7 @@ fn parse_stylesheet<'a>(
     options: CssFormatOptions,
     root: CssRoot,
 ) -> Result<(Stylesheet<'a>, &'a [CssComment]), OxcDiagnostic> {
+    let parse_source = mask_container_queries(allocator, parse_source);
     debug_assert!(!parse_source.starts_with('\u{feff}'), "callers must never pass a leading BOM");
 
     if let Some(at) = nameless_class(parse_source.as_bytes(), options.variant) {
@@ -482,6 +483,44 @@ fn to_diagnostic(error: &oxc_css_parser::error::Error) -> OxcDiagnostic {
 
 pub fn to_span(span: oxc_css_parser::Span) -> Span {
     Span::new(span.start, span.end)
+}
+
+fn mask_container_queries<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
+    let mut masked = None;
+    for (rule, _) in source.match_indices("@container") {
+        let end = source[rule..].find('{').map_or(source.len(), |block| rule + block);
+        let prelude = &source[rule..end];
+        for (at, _) in prelude.match_indices('(') {
+            let (name, query) = prelude.split_at(at);
+            let general = match name.rsplit([' ', '\n', '(']).next() {
+                Some("style") => is_range(&query[1..]),
+                Some("scroll-state") => {
+                    query[1..].split(':').next().is_some_and(|name| name.contains('('))
+                }
+                _ => false,
+            };
+            if general {
+                masked
+                    .get_or_insert_with(|| source.to_owned())
+                    .replace_range(rule + at - 1..rule + at, "_");
+            }
+        }
+    }
+    masked.map_or(source, |masked| allocator.alloc_str(&masked))
+}
+
+fn is_range(query: &str) -> bool {
+    let mut depth = 0u32;
+    for c in query.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return false,
+            ')' => depth -= 1,
+            '<' | '>' | '=' => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn write_front_matter<'a>(fm: &FrontMatter<'a>, f: &mut CssFormatter<'_, 'a>) {
