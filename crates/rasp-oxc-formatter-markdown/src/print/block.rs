@@ -145,9 +145,46 @@ pub fn write_blocks<'a>(
             }
         }
 
-        write_block(block, blocks, index, parent, f);
+        if parent == Parent::Root
+            && let Some(indent) = indent_below_liquid(blocks, index, f)
+        {
+            write!(f, text(indent));
+            write!(
+                f,
+                space_align(
+                    indent.len(),
+                    &format_with(|f| write_block(block, blocks, index, parent, f))
+                )
+            );
+        } else {
+            write_block(block, blocks, index, parent, f);
+        }
         index += 1;
     }
+}
+
+fn indent_below_liquid<'a>(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, 'a>,
+) -> Option<&'a str> {
+    let source = f.context().source_text();
+    let indent_of = |block: &Block<'_>| {
+        let before = source.slice_range(0, block.span().start);
+        let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+        line.bytes().all(|b| b == b' ').then_some(line)
+    };
+    let indent = indent_of(&siblings[index]).filter(|indent| (2..=3).contains(&indent.len()))?;
+    siblings[..=index]
+        .windows(2)
+        .rev()
+        .take_while(|pair| !matches!(pair[0], Block::Heading(_)))
+        .any(|pair| {
+            matches!(pair[0], Block::Liquid(_))
+                && indent_of(&pair[0]) == Some("")
+                && f.context().has_blank_between(pair[0].span().end, pair[1].span().start)
+        })
+        .then_some(indent)
 }
 
 pub fn write_definition_list(

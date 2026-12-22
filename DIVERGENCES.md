@@ -224,6 +224,36 @@ rasp prints the source.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
+## Markdown: indented text below a template tag stays indented
+
+In documentation built with Liquid, Jekyll or a similar template language, a line such as `{% data steps.open_settings %}` stands for list items that are inserted when the page is built. A paragraph, picture, code block or list below it that is indented by two or three spaces then belongs to the last of these items. Prettier 3.10.3 does not know that, removes the indent, and the page shows the text outside the list, which also restarts the numbers.
+
+With the source:
+
+```text
+1. Open the page.
+{% data steps.open_settings %}
+
+   ![The settings](settings.png)
+
+1. Select **Save**.
+```
+
+Prettier prints:
+
+```text
+1. Open the page.
+{% data steps.open_settings %}
+
+![The settings](settings.png)
+
+1. Select **Save**.
+```
+
+rasp prints the source.
+
+This holds at the top level of a file, for every block below a line that is only a `{% %}` or `{{ }}` tag without an indent, up to the next heading. Indented text in other places loses its indent as in Prettier.
+
 ## Astro: text inside a component keeps its edge whitespace
 
 prettier-plugin-astro 1.1.2 lays out a component's direct text like element text: it drops whitespace at the edges and joins lines. Astro passes that text to the component's slot as written, so the plugin's layout changes the rendered page. rasp keeps a line break wherever the source has whitespace at an edge, and keeps text glued to a tag glued.
