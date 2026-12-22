@@ -805,18 +805,7 @@ impl Builder {
             }))
         };
 
-        let loc = value_l;
         let value = self.accessible(value);
-        if self.version >= 34
-            && matches!(&*value, Node::Lvar(Lvar { name, .. }) if name == "it" && !self.static_env.is_declared("it"))
-        {
-            self.error(
-                DiagnosticMessage::UnexpectedToken {
-                    token_name: "it".to_string(),
-                },
-                &loc,
-            );
-        }
         self.pair_keyword(key_t, value)
     }
 
@@ -4355,18 +4344,22 @@ impl Builder {
         true
     }
 
-    fn try_declare_numparam(&self, name: &str, loc: &Loc) -> bool {
+    pub(crate) fn numparam(&self, name: &str) -> Option<u8> {
         let number = match name.as_bytes() {
             [b'_', number @ b'1'..=b'9'] => number - b'0',
-            _ => return false,
+            _ => return None,
         };
-        if self.version < 27
+        let is_ordinary = self.version < 27
             || self.max_numparam_stack.is_outside_blocks()
             || (self.version >= 33 && self.max_numparam_stack.is_static())
-            || (self.version < 33 && self.static_env.is_declared(name))
-        {
+            || (self.version < 33 && self.static_env.is_declared(name));
+        (!is_ordinary).then_some(number)
+    }
+
+    fn try_declare_numparam(&self, name: &str, loc: &Loc) -> bool {
+        let Some(number) = self.numparam(name) else {
             return false;
-        }
+        };
         if self.max_numparam_stack.has_ordinary_params() || self.max_numparam_stack.has_it() {
             self.error(DiagnosticMessage::OrdinaryParamDefined {}, loc);
         }

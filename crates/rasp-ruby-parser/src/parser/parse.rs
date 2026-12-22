@@ -10692,7 +10692,7 @@ impl Parser {
                         let name = clone_value(&ident_t);
                         let implicit = self.version >= 34 && name == "it" && !self.max_numparam_stack.is_static();
 
-                        if !implicit && !self.static_env.is_declared(name.as_str()) {
+                        if !implicit && self.builder.numparam(&name).is_none() && !self.static_env.is_declared(name.as_str()) {
                             return self.yyerror(
                                 yystack.location_at (0),
                                 DiagnosticMessage::NoSuchLocalVariable { var_name: name }

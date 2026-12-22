@@ -10324,3 +10324,88 @@ tEQL 5-6
 tIDENTIFIER 7-8
 tRPAREN 8-9
 COMMENTS
+@@ x { f(it:) }
+== 20 22 24 25 26 27 30
+invalid
+== 31 32 33
+block 0-12 begin:2-3,end:11-12 [@ @ @]
+ send 0-1 selector:0-1 [nil :x]
+ args -  []
+ send 4-10 begin:5-6,end:9-10,selector:4-5 [nil :f @]
+  hash 6-9  [@]
+   pair 6-9 operator:8-9 [@ @]
+    sym 6-8  [:it]
+    send 6-8 selector:6-8 [nil :it]
+TOKENS
+tIDENTIFIER 0-1
+tLCURLY 2-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tLABEL 6-9
+tRPAREN 9-10
+tRCURLY 11-12
+COMMENTS
+== 34 40
+itblock 0-12 begin:2-3,end:11-12 [@ :it @]
+ send 0-1 selector:0-1 [nil :x]
+ send 4-10 begin:5-6,end:9-10,selector:4-5 [nil :f @]
+  hash 6-9  [@]
+   pair 6-9 operator:8-9 [@ @]
+    sym 6-8  [:it]
+    lvar 6-8 name:6-8 [:it]
+TOKENS
+tIDENTIFIER 0-1
+tLCURLY 2-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tLABEL 6-9
+tRPAREN 9-10
+tRCURLY 11-12
+COMMENTS
+@@ 1.then { 1 in ^_1 }
+== 20 22 24 25 26
+invalid
+== 27
+numblock 0-19 begin:7-8,end:18-19 [@ i1 @]
+ send 0-6 selector:2-6,dot:1-2 [@ :then]
+  int 0-1  [i1]
+ match_pattern 9-17 operator:11-13 [@ @]
+  int 9-10  [i1]
+  pin 14-17 selector:14-15 [@]
+   lvar 15-17 name:15-17 [:_1]
+TOKENS
+tINTEGER 0-1
+tDOT 1-2
+tIDENTIFIER 2-6
+tLCURLY 7-8
+tINTEGER 9-10
+kIN 11-13
+tCARET 14-15
+tIDENTIFIER 15-17
+tRCURLY 18-19
+COMMENTS
+== 30 31 32 33 34 40
+numblock 0-19 begin:7-8,end:18-19 [@ i1 @]
+ send 0-6 selector:2-6,dot:1-2 [@ :then]
+  int 0-1  [i1]
+ match_pattern_p 9-17 operator:11-13 [@ @]
+  int 9-10  [i1]
+  pin 14-17 selector:14-15 [@]
+   lvar 15-17 name:15-17 [:_1]
+TOKENS
+tINTEGER 0-1
+tDOT 1-2
+tIDENTIFIER 2-6
+tLCURLY 7-8
+tINTEGER 9-10
+kIN 11-13
+tCARET 14-15
+tIDENTIFIER 15-17
+tRCURLY 18-19
+COMMENTS
+@@ 1.then { |a| 1 in ^_1 }
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ 1 in ^_1
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
