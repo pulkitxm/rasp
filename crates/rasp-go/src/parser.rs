@@ -5,16 +5,16 @@ use bumpalo::Bump;
 
 use crate::ast::{
     ArrayType, AssignStmt, BasicLit, BinaryExpr, Block, BranchStmt, CallExpr, CallStmt, CaseClause,
-    ChanDir, ChanType, CommClause, Comment, CommentGroup, CommentId, CompositeLit, Decl, Ellipsis,
-    Expr, Field, FieldList, File, ForStmt, FuncDecl, FuncLit, FuncType, GenDecl, Ident, IfStmt,
-    ImportSpec, IncDecStmt, IndexExpr, IndexListExpr, InterfaceType, KeyValueExpr, LabeledStmt,
-    MapType, ParenExpr, RangeStmt, ReturnStmt, SelectStmt, SelectorExpr, SendStmt, SliceExpr, Spec,
-    StarExpr, Stmt, StructType, SwitchStmt, TypeAssertExpr, TypeSpec, TypeSwitchStmt, UnaryExpr,
-    ValueSpec,
+    ChanDir, ChanType, CommClause, Comment, CommentGroup, CommentId, Comments, CompositeLit, Decl,
+    Ellipsis, Expr, Field, FieldList, File, ForStmt, FuncDecl, FuncLit, FuncType, GenDecl, Ident,
+    IfStmt, ImportSpec, IncDecStmt, IndexExpr, IndexListExpr, InterfaceType, KeyValueExpr,
+    LabeledStmt, MapType, ParenExpr, RangeStmt, ReturnStmt, SelectStmt, SelectorExpr, SendStmt,
+    SliceExpr, Spec, StarExpr, Stmt, StructType, SwitchStmt, TypeAssertExpr, TypeSpec,
+    TypeSwitchStmt, UnaryExpr, ValueSpec,
 };
 use crate::error::{FormatError, SyntaxError};
 use crate::scanner::{ScanError, Scanner};
-use crate::source::{Lines, Pos};
+use crate::source::{Lines, MergedLines, Pos};
 use crate::token::{LOWEST_PRECEDENCE, Token};
 
 const MAX_FILE_SIZE: usize = 1 << 29;
@@ -71,18 +71,14 @@ enum Split<'s> {
     Whole(Expr<'s>),
 }
 
-struct Parser<'s> {
+pub(crate) struct Parser<'t, 's> {
+    texts: &'t Bump,
     arena: &'s Bump,
-    src: &'s str,
-    scanner: Scanner<'s>,
+    src: &'t str,
+    scanner: Scanner<'t>,
     failure: Option<ParseFailure>,
-    comments: Vec<CommentGroup<'s>>,
-    exprs: Vec<Expr<'s>>,
-    stmts: Vec<Stmt<'s>>,
-    fields: Vec<Field<'s>>,
-    params: Vec<Param<'s>>,
-    specs: Vec<Spec<'s>>,
-    group: Vec<Comment<'s>>,
+    comments: Comments<'t>,
+    group: Vec<Comment<'t>>,
     lead_comment: Option<CommentId>,
     line_comment: Option<CommentId>,
     pos: Pos,
@@ -93,17 +89,25 @@ struct Parser<'s> {
     depth: usize,
     limit: usize,
     brackets: usize,
+    imports_done: bool,
+    exprs: Vec<Expr<'s>>,
+    stmts: Vec<Stmt<'s>>,
+    fields: Vec<Field<'s>>,
+    params: Vec<Param<'s>>,
+    specs: Vec<Spec<'s>>,
+}
+
+fn emptied<A, B>(list: Vec<A>) -> Vec<B> {
+    list.into_iter().filter_map(|_| None).collect()
 }
 
 #[cold]
 fn at(src: &str, pos: Pos, message: String) -> SyntaxError {
-    let mut starts = vec![0];
-    starts.extend(
-        memchr::memchr_iter(b'\n', src.as_bytes())
-            .map(|newline| newline as u32 + 1)
-            .filter(|start| (*start as usize) < src.len()),
-    );
-    let position = Lines::from_starts(starts, src).position(pos);
+    let mut lines = Lines::new(src);
+    for newline in memchr::memchr_iter(b'\n', src.as_bytes()) {
+        lines.start_at(newline + 1);
+    }
+    let position = lines.position(pos);
     SyntaxError {
         line: usize::try_from(position.line).unwrap_or(1).max(1),
         column: usize::try_from(position.column).unwrap_or(1).max(1),
@@ -115,55 +119,137 @@ fn scan_failure(src: &str, error: ScanError) -> ParseFailure {
     at(src, Pos::from_offset(error.offset), error.message).into()
 }
 
-pub(crate) fn parse_file<'s>(
-    arena: &'s Bump,
-    src: &'s str,
-    limit: usize,
-) -> Result<(File<'s>, Lines), ParseFailure> {
-    if src.len() > MAX_FILE_SIZE {
-        return Err(ParseFailure::from(SyntaxError {
-            line: 1,
-            column: 1,
-            message: "the file is too large to parse".to_owned(),
-        }));
+type Failed<T> = Result<T, ParseFailure>;
+
+pub(crate) struct Parsed<'s> {
+    pub(crate) file: File<'s>,
+    pub(crate) comments: Comments<'s>,
+    pub(crate) lines: Lines,
+}
+
+pub(crate) fn parse_file<'s>(arena: &'s Bump, src: &'s str, limit: usize) -> Failed<Parsed<'s>> {
+    let mut parser = Parser::new(arena, arena, src, limit)?;
+    let mut file = parser.header()?;
+    while let Some(decl) = parser.next_decl()? {
+        file.decls.push(decl);
     }
-    let mut parser = Parser {
-        arena,
-        src,
-        scanner: Scanner::new(src).map_err(|error| scan_failure(src, *error))?,
-        failure: None,
-        comments: Vec::new(),
-        exprs: Vec::new(),
-        stmts: Vec::new(),
-        fields: Vec::new(),
-        params: Vec::new(),
-        specs: Vec::new(),
-        group: Vec::new(),
-        lead_comment: None,
-        line_comment: None,
-        pos: Pos::NONE,
-        line: 0,
-        tok: Token::Illegal,
-        expr_level: 0,
-        in_rhs: false,
-        depth: 0,
-        limit,
-        brackets: 0,
-    };
-    match parser.next().and_then(|()| parser.file()) {
-        Ok(file) => Ok((file, parser.scanner.take_lines())),
-        Err(Stopped) => Err(parser
-            .failure
-            .take()
-            .unwrap_or(ParseFailure::Error(FormatError::Unsafe))),
-    }
+    Ok(Parsed {
+        file,
+        comments: parser.comments,
+        lines: parser.scanner.into_lines(),
+    })
 }
 
 const fn is_type_switch_assert(x: &Expr<'_>) -> bool {
     matches!(x, Expr::TypeAssert(assert) if assert.typ.is_none())
 }
 
-impl<'s> Parser<'s> {
+impl<'t: 's, 's> Parser<'t, 's> {
+    pub(crate) fn new(
+        texts: &'t Bump,
+        arena: &'s Bump,
+        src: &'t str,
+        limit: usize,
+    ) -> Failed<Self> {
+        if src.len() > MAX_FILE_SIZE {
+            return Err(ParseFailure::from(SyntaxError {
+                line: 1,
+                column: 1,
+                message: "the file is too large to parse".to_owned(),
+            }));
+        }
+        let mut parser = Self {
+            texts,
+            arena,
+            src,
+            scanner: Scanner::new(src).map_err(|error| scan_failure(src, *error))?,
+            failure: None,
+            comments: Comments::default(),
+            group: Vec::new(),
+            lead_comment: None,
+            line_comment: None,
+            pos: Pos::NONE,
+            line: 0,
+            tok: Token::Illegal,
+            expr_level: 0,
+            in_rhs: false,
+            depth: 0,
+            limit,
+            brackets: 0,
+            imports_done: false,
+            exprs: Vec::new(),
+            stmts: Vec::new(),
+            fields: Vec::new(),
+            params: Vec::new(),
+            specs: Vec::new(),
+        };
+        let first = parser.next();
+        parser.outcome(first)?;
+        Ok(parser)
+    }
+
+    pub(crate) fn in_arena<'n>(self, arena: &'n Bump) -> Parser<'t, 'n> {
+        Parser {
+            texts: self.texts,
+            arena,
+            src: self.src,
+            scanner: self.scanner,
+            failure: self.failure,
+            comments: self.comments,
+            group: self.group,
+            lead_comment: self.lead_comment,
+            line_comment: self.line_comment,
+            pos: self.pos,
+            line: self.line,
+            tok: self.tok,
+            expr_level: self.expr_level,
+            in_rhs: self.in_rhs,
+            depth: self.depth,
+            limit: self.limit,
+            brackets: self.brackets,
+            imports_done: self.imports_done,
+            exprs: emptied(self.exprs),
+            stmts: emptied(self.stmts),
+            fields: emptied(self.fields),
+            params: emptied(self.params),
+            specs: emptied(self.specs),
+        }
+    }
+
+    pub(crate) const fn comments(&self) -> &Comments<'t> {
+        &self.comments
+    }
+
+    pub(crate) const fn lines(&self) -> &Lines {
+        self.scanner.lines()
+    }
+
+    pub(crate) fn is_on_line_of(&self, end: Pos) -> bool {
+        self.tok != Token::Eof
+            && end.is_valid()
+            && self.lines().index(end) + 1 == self.line as usize
+    }
+
+    pub(crate) const fn next_token(&self) -> (Token, Pos) {
+        (self.tok, self.pos)
+    }
+
+    pub(crate) fn merge_lines(
+        &mut self,
+        merge: impl FnOnce(&mut Comments<'t>, &mut MergedLines<'_>),
+    ) {
+        let comments = &mut self.comments;
+        self.line -= self.scanner.merge_lines(|lines| merge(comments, lines));
+    }
+
+    fn outcome<T>(&mut self, result: Parse<T>) -> Failed<T> {
+        result.map_err(|Stopped| {
+            self.failure
+                .take()
+                .unwrap_or(ParseFailure::Error(FormatError::Unsafe))
+        })
+    }
+
     #[cold]
     fn stop<T>(&mut self, failure: impl Into<ParseFailure>) -> Parse<T> {
         self.failure = Some(failure.into());
@@ -198,10 +284,10 @@ impl<'s> Parser<'s> {
         self.fail(pos, format!("expected {what}"))
     }
 
-    fn alloc_text(&self, text: Cow<'s, str>) -> &'s str {
+    fn alloc_text(&self, text: Cow<'t, str>) -> &'t str {
         match text {
             Cow::Borrowed(text) => text,
-            Cow::Owned(text) => self.arena.alloc_str(&text),
+            Cow::Owned(text) => self.texts.alloc_str(&text),
         }
     }
 
@@ -348,10 +434,8 @@ impl<'s> Parser<'s> {
             });
             self.advance()?;
         }
-        let id = CommentId(self.comments.len() as u32);
-        let list = self.arena.alloc_slice_fill_iter(self.group.drain(..));
-        self.comments.push(CommentGroup { list });
-        Ok((id, end_line))
+        let list = self.texts.alloc_slice_fill_iter(self.group.drain(..));
+        Ok((self.comments.push(CommentGroup { list }), end_line))
     }
 
     fn next(&mut self) -> Parse<()> {
@@ -360,12 +444,12 @@ impl<'s> Parser<'s> {
         let previous = self.line;
         self.advance()?;
         if self.tok == Token::Comment {
-            return self.comments(previous);
+            return self.next_comments(previous);
         }
         Ok(())
     }
 
-    fn comments(&mut self, previous: u32) -> Parse<()> {
+    fn next_comments(&mut self, previous: u32) -> Parse<()> {
         let mut comment = None;
         if self.line == previous {
             let (id, end_line) = self.consume_comment_group(0)?;
@@ -2257,48 +2341,54 @@ impl<'s> Parser<'s> {
         })
     }
 
-    fn file(&mut self) -> Parse<File<'s>> {
+    fn package_clause(&mut self) -> Parse<File<'s>> {
         let doc = self.lead_comment;
         let package = self.expect(Token::Package)?;
         let name = self.ident()?;
         let _ = self.expect_semi()?;
-        let mut decls = Vec::new();
-        let mut imports_done = false;
-        while self.tok != Token::Eof {
-            decls.push(match self.tok {
-                Token::Import if imports_done => {
-                    return self.fail(self.pos, "imports must appear before other declarations");
-                }
-                Token::Import => {
-                    let node = self.gen_decl(Token::Import)?;
-                    Decl::Gen(self.arena.alloc(node))
-                }
-                Token::Const | Token::Var | Token::Type => {
-                    imports_done = true;
-                    {
-                        let node = self.gen_decl(self.tok)?;
-                        Decl::Gen(self.arena.alloc(node))
-                    }
-                }
-                Token::Func => {
-                    imports_done = true;
-                    {
-                        let node = self.func_decl()?;
-                        Decl::Func(self.arena.alloc(node))
-                    }
-                }
-                _ => return self.fail_expected(self.pos, "declaration"),
-            });
-        }
-        let comments = mem::take(&mut self.comments);
-        let order = (0..comments.len() as u32).map(CommentId).collect();
         Ok(File {
             doc,
             package,
             name,
-            decls,
-            comments,
-            order,
+            decls: Vec::new(),
         })
+    }
+
+    pub(crate) fn header(&mut self) -> Failed<File<'s>> {
+        let clause = self.package_clause();
+        let mut file = self.outcome(clause)?;
+        while self.tok == Token::Import
+            && let Some(decl) = self.next_decl()?
+        {
+            file.decls.push(decl);
+        }
+        Ok(file)
+    }
+
+    pub(crate) fn next_decl(&mut self) -> Failed<Option<Decl<'s>>> {
+        if self.tok == Token::Eof {
+            return Ok(None);
+        }
+        let decl = self.decl();
+        self.outcome(decl).map(Some)
+    }
+
+    fn decl(&mut self) -> Parse<Decl<'s>> {
+        match self.tok {
+            Token::Import if self.imports_done => {
+                self.fail(self.pos, "imports must appear before other declarations")
+            }
+            Token::Import | Token::Const | Token::Var | Token::Type => {
+                self.imports_done |= self.tok != Token::Import;
+                let decl = self.gen_decl(self.tok)?;
+                Ok(Decl::Gen(self.arena.alloc_with(|| decl)))
+            }
+            Token::Func => {
+                self.imports_done = true;
+                let decl = self.func_decl()?;
+                Ok(Decl::Func(self.arena.alloc_with(|| decl)))
+            }
+            _ => self.fail_expected(self.pos, "declaration"),
+        }
     }
 }

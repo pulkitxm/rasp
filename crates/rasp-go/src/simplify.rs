@@ -1,6 +1,6 @@
 use crate::ast::{
-    CompositeLit, Decl, Expr, Field, FieldList, File, FuncType, GenDecl, RangeStmt, SliceExpr,
-    Spec, Stmt,
+    CommentGroup, CompositeLit, Decl, Expr, Field, FieldList, FuncType, GenDecl, RangeStmt,
+    SliceExpr, Spec, Stmt,
 };
 use crate::source::Pos;
 use crate::token::Token;
@@ -13,17 +13,16 @@ fn is_undocumented_empty_group(decl: &Decl<'_>) -> bool {
     matches!(decl, Decl::Gen(decl) if decl.doc.is_none() && decl.specs.is_empty())
 }
 
-fn drop_empty_groups(file: &mut File<'_>) {
-    if !file.decls.iter().any(is_undocumented_empty_group) {
+pub(crate) fn drop_empty_groups(decls: &mut Vec<Decl<'_>>, comments: &[CommentGroup<'_>]) {
+    if !decls.iter().any(is_undocumented_empty_group) {
         return;
     }
-    let mut spans: Vec<(Pos, Pos)> = file
-        .comments
+    let mut spans: Vec<(Pos, Pos)> = comments
         .iter()
         .map(|group| (group.pos(), group.end()))
         .collect();
     spans.sort_unstable();
-    file.decls.retain(|decl| {
+    decls.retain(|decl| {
         let (start, end) = (decl.pos(), decl.end());
         !is_undocumented_empty_group(decl)
             || spans[spans.partition_point(|span| span.0 < start)..]
@@ -33,17 +32,21 @@ fn drop_empty_groups(file: &mut File<'_>) {
     });
 }
 
-pub(crate) fn simplify(file: &mut File<'_>) {
-    drop_empty_groups(file);
-    for decl in &mut file.decls {
-        match decl {
-            Decl::Gen(decl) => gen_decl(decl),
-            Decl::Func(decl) => {
-                decl.recv.iter_mut().for_each(field_list);
-                func_type(&mut decl.typ);
-                if let Some(body) = &mut decl.body {
-                    stmts(body.list.iter_mut());
-                }
+pub(crate) fn is_empty_group(decl: &Decl<'_>, comments: &[CommentGroup<'_>]) -> bool {
+    is_undocumented_empty_group(decl)
+        && !comments
+            .iter()
+            .any(|group| group.pos() >= decl.pos() && group.end() <= decl.end())
+}
+
+pub(crate) fn simplify(decl: &mut Decl<'_>) {
+    match decl {
+        Decl::Gen(decl) => gen_decl(decl),
+        Decl::Func(decl) => {
+            decl.recv.iter_mut().for_each(field_list);
+            func_type(&mut decl.typ);
+            if let Some(body) = &mut decl.body {
+                stmts(body.list.iter_mut());
             }
         }
     }

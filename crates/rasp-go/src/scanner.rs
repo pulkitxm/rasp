@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::mem;
 
-use crate::source::{Lines, Pos};
+use crate::source::{Lines, MergedLines, Pos};
 use crate::swar;
 use crate::token::Token;
 use crate::unicode::{is_digit, is_letter};
@@ -45,7 +45,7 @@ pub(crate) struct Scanner<'s> {
     offset: usize,
     start: usize,
     line: u32,
-    line_starts: Vec<u32>,
+    lines: Lines,
     insert_semicolon: bool,
     pending_newline: Option<usize>,
     automatic_semicolon: bool,
@@ -181,15 +181,13 @@ impl<'s> Scanner<'s> {
         if let Some(bom) = memchr::memmem::find(&bytes[start..], b"\xEF\xBB\xBF") {
             return error(start + bom, "illegal byte order mark");
         }
-        let mut line_starts = Vec::with_capacity(src.len() / 28 + 2);
-        line_starts.push(0);
         Ok(Self {
             src,
             bytes,
             offset: start,
             start,
             line: 1,
-            line_starts,
+            lines: Lines::new(src),
             insert_semicolon: false,
             pending_newline: None,
             automatic_semicolon: false,
@@ -210,15 +208,27 @@ impl<'s> Scanner<'s> {
     }
 
     pub(crate) const fn current_line(&self) -> u32 {
-        self.line_starts.len() as u32
+        self.lines.count() as u32
     }
 
     pub(crate) const fn at_automatic_semicolon(&self) -> bool {
         self.automatic_semicolon
     }
 
-    pub(crate) fn take_lines(&mut self) -> Lines {
-        Lines::from_starts(mem::take(&mut self.line_starts), self.src)
+    pub(crate) const fn lines(&self) -> &Lines {
+        &self.lines
+    }
+
+    pub(crate) fn into_lines(self) -> Lines {
+        self.lines
+    }
+
+    pub(crate) fn merge_lines(&mut self, merge: impl FnOnce(&mut MergedLines<'_>)) -> u32 {
+        let mut lines = MergedLines::new(&mut self.lines);
+        merge(&mut lines);
+        let merged = lines.apply(self.offset) as u32;
+        self.line -= merged;
+        merged
     }
 
     pub(crate) fn text(&self, token: Token) -> Cow<'s, str> {
@@ -258,18 +268,6 @@ impl<'s> Scanner<'s> {
         matched
     }
 
-    fn start_line(&mut self, start: usize) {
-        if start < self.bytes.len() {
-            self.line_starts.push(start as u32);
-        }
-    }
-
-    fn start_lines_within(&mut self, start: usize) {
-        let text = &self.bytes[start..self.offset];
-        self.line_starts
-            .extend(memchr::memchr_iter(b'\n', text).map(|newline| (start + newline + 1) as u32));
-    }
-
     fn skip_whitespace(&mut self) {
         loop {
             let blanks = swar::blank_length(swar::load(self.bytes, self.offset));
@@ -281,7 +279,7 @@ impl<'s> Scanner<'s> {
                 return;
             }
             self.offset += 1;
-            self.start_line(self.offset);
+            self.lines.start_at(self.offset);
         }
     }
 
@@ -322,7 +320,7 @@ impl<'s> Scanner<'s> {
         let semicolon_before = mem::take(&mut self.insert_semicolon);
         let token = match first {
             b'\n' => {
-                self.start_line(self.offset);
+                self.lines.start_at(self.offset);
                 self.automatic_semicolon = true;
                 return Ok(Token::Semicolon);
             }
@@ -342,7 +340,8 @@ impl<'s> Scanner<'s> {
                     return error(start, "raw string literal not terminated");
                 };
                 self.offset += length + 1;
-                self.start_lines_within(start);
+                self.lines
+                    .start_after_newlines(&self.bytes[start..self.offset], start);
                 return Ok(Token::String);
             }
             b'/' if matches!(self.peek(), b'/' | b'*') => {
@@ -503,7 +502,8 @@ impl<'s> Scanner<'s> {
         let text = &self.src[start..self.offset];
         match memchr::memchr(b'\n', text.as_bytes()) {
             Some(newline) => {
-                self.start_lines_within(start);
+                self.lines
+                    .start_after_newlines(&self.bytes[start..self.offset], start);
                 if semicolon_before {
                     self.pending_newline = Some(start + newline);
                 }

@@ -95,21 +95,37 @@ pub struct Lines {
     starts: Vec<u32>,
     size: u32,
     formfeeds: bool,
-    merged: bool,
+    renumbered: u32,
 }
 
-const AFTER_LAST_LINE: u32 = u32::MAX;
-
 impl Lines {
-    pub fn from_starts(starts: Vec<u32>, src: &str) -> Self {
-        let mut starts = starts;
-        starts.push(AFTER_LAST_LINE);
+    pub const NONE: &'static Self = &Self {
+        starts: Vec::new(),
+        size: 0,
+        formfeeds: false,
+        renumbered: 0,
+    };
+
+    pub fn new(src: &str) -> Self {
+        let mut starts = Vec::with_capacity(src.len() / 28 + 2);
+        starts.push(0);
         Self {
             starts,
             size: src.len() as u32,
             formfeeds: memchr::memchr(b'\x0C', src.as_bytes()).is_some(),
-            merged: false,
+            renumbered: 0,
         }
+    }
+
+    pub fn start_at(&mut self, offset: usize) {
+        if offset < self.size as usize {
+            self.starts.push(offset as u32);
+        }
+    }
+
+    pub fn start_after_newlines(&mut self, text: &[u8], offset: usize) {
+        self.starts
+            .extend(memchr::memchr_iter(b'\n', text).map(|newline| (offset + newline + 1) as u32));
     }
 
     pub const fn has_formfeeds(&self) -> bool {
@@ -117,16 +133,19 @@ impl Lines {
     }
 
     pub const fn count(&self) -> usize {
-        self.starts.len() - 1
+        self.starts.len()
+    }
+
+    fn after(&self, offset: u32, from: usize) -> usize {
+        from + self.starts[from..].partition_point(|start| *start <= offset)
     }
 
     pub fn index(&self, pos: Pos) -> usize {
-        let offset = pos.offset() as u32;
-        self.starts.partition_point(|start| *start <= offset) - 1
+        self.after(pos.offset() as u32, 0) - 1
     }
 
-    pub fn known_index(&self, pos: Pos) -> Option<usize> {
-        if self.merged {
+    pub const fn known_index(&self, pos: Pos) -> Option<usize> {
+        if pos.rank() <= self.renumbered {
             return None;
         }
         (pos.known_line() as usize).checked_sub(1)
@@ -134,20 +153,6 @@ impl Lines {
 
     pub fn index_near(&self, pos: Pos, hint: usize) -> usize {
         let offset = pos.offset() as u32;
-        if let Some([start, next, after, ..]) = self.starts.get(hint..)
-            && *start <= offset
-        {
-            if offset < *next {
-                return hint;
-            }
-            if offset < *after {
-                return hint + 1;
-            }
-        }
-        self.index_far(offset, hint)
-    }
-
-    fn index_far(&self, offset: u32, hint: usize) -> usize {
         let hint = hint.min(self.count() - 1);
         if offset < self.starts[hint] {
             return self.starts[..hint].partition_point(|start| *start <= offset) - 1;
@@ -231,11 +236,12 @@ impl<'l> MergedLines<'l> {
         self.last[line] = self.last[next];
     }
 
-    pub(crate) fn apply(self) {
+    pub(crate) fn apply(self, renumbered: usize) -> usize {
+        let count = self.count();
         if self.first.is_empty() {
-            return;
+            return 0;
         }
-        self.lines.merged = true;
+        self.lines.renumbered = renumbered as u32 + 1;
         let mut kept = 0;
         for line in 0..self.first.len() {
             if self.first[line] as usize == line {
@@ -244,7 +250,7 @@ impl<'l> MergedLines<'l> {
             }
         }
         self.lines.starts.truncate(kept);
-        self.lines.starts.push(AFTER_LAST_LINE);
+        count - kept
     }
 
     fn first_of(&mut self, line: usize) -> usize {

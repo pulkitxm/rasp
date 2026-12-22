@@ -1,4 +1,4 @@
-use crate::ast::{Decl, FuncDecl, GenDecl, ImportSpec, Spec, ValueSpec};
+use crate::ast::{Decl, File, FuncDecl, GenDecl, ImportSpec, Spec, ValueSpec};
 use crate::literal::unquote;
 use crate::source::Pos;
 use crate::token::Token;
@@ -188,28 +188,31 @@ impl<'a, 's> Printer<'a, 's> {
         self.line_for(decl.end()) > self.line_for(decl.pos())
     }
 
-    pub(super) fn file(&mut self) {
-        let file = self.file;
+    pub(crate) fn package_clause(&mut self, file: &'a File<'s>) {
         self.set_comment(file.doc.as_ref());
         self.set_pos(file.package);
         self.token_blank(Token::Package);
         self.expr(&file.name);
-        let mut previous = Token::Illegal;
-        for decl in &file.decls {
-            let token = decl.token();
-            let min = if previous != token || decl.doc().is_some() {
-                2
-            } else {
-                1
-            };
-            previous = token;
-            let new_section = token == Token::Func && self.spans_lines(decl);
-            let _ = self.linebreak(self.line_for(decl.pos()), min, Space::Ignore, new_section);
-            match decl {
-                Decl::Gen(d) => self.gen_decl(d),
-                Decl::Func(d) => self.func_decl(d),
-            }
+    }
+
+    pub(crate) fn decl(&mut self, decl: &'a Decl<'s>) {
+        let token = decl.token();
+        let min = if self.previous_decl != token || decl.doc().is_some() {
+            2
+        } else {
+            1
+        };
+        self.previous_decl = token;
+        let new_section = token == Token::Func && self.spans_lines(decl);
+        let _ = self.linebreak(self.line_for(decl.pos()), min, Space::Ignore, new_section);
+        match decl {
+            Decl::Gen(d) => self.gen_decl(d),
+            Decl::Func(d) => self.func_decl(d),
         }
+    }
+
+    pub(crate) fn end_file(&mut self) {
         self.space(Space::Newline);
+        self.finish();
     }
 }

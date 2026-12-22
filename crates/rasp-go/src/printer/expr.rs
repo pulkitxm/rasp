@@ -171,8 +171,14 @@ impl<'a, 's> Printer<'a, 's> {
         };
         let before = self.line_for(layout.before);
         let after = self.line_for(layout.after);
-        let first_line = self.line_for(first.pos());
-        if before > 0 && before == first_line && first_line == self.line_for(last.end()) {
+        if list.len() == 1 && before == 0 && after == 0 {
+            self.expr0(first, layout.depth);
+            return;
+        }
+        if before > 0
+            && (before == after
+                || before == self.line_for(first.pos()) && before == self.line_for(last.end()))
+        {
             for (index, x) in list.iter().enumerate() {
                 if index > 0 {
                     self.set_pos(x.pos());
@@ -581,6 +587,11 @@ impl<'a, 's> Printer<'a, 's> {
         }
         let indented = match &x.fun {
             Expr::Selector(selector) => self.selector(selector, depth, true),
+            Expr::Ident(name) => {
+                self.set_pos(name.pos);
+                self.word(name);
+                false
+            }
             fun => {
                 self.expr1(fun, HIGHEST_PRECEDENCE, depth);
                 false
@@ -649,7 +660,12 @@ impl<'a, 's> Printer<'a, 's> {
     }
 
     fn selector(&mut self, x: &'a SelectorExpr<'s>, depth: i32, is_method: bool) -> bool {
-        self.expr1(&x.x, HIGHEST_PRECEDENCE, depth);
+        if let Expr::Ident(name) = &x.x {
+            self.set_pos(name.pos);
+            self.word(name);
+        } else {
+            self.expr1(&x.x, HIGHEST_PRECEDENCE, depth);
+        }
         self.token(Token::Period);
         if self.pos.is_valid() && self.pos.line < self.line_for(x.sel.pos) {
             self.space(Space::Indent);

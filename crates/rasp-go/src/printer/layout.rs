@@ -10,7 +10,7 @@ const TABS: [u8; 64] = [b'\t'; 64];
 const SPACES: [u8; 64] = [b' '; 64];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Mode {
+pub(crate) enum Mode {
     Aligned,
     Marked,
     Measured,
@@ -229,6 +229,10 @@ impl Layout {
 
     pub(super) const fn size(&self) -> usize {
         self.size
+    }
+
+    pub(super) fn is_marked(&self) -> bool {
+        self.mode == Mode::Marked
     }
 
     pub(super) const fn is_even(&self) -> bool {

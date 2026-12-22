@@ -5,11 +5,13 @@ use std::mem;
 
 use bumpalo::Bump;
 
-use crate::ast::{CommentGroup, CommentId, Decl, Expr, File, GenDecl, Ident, ImportSpec, Spec};
+use crate::ast::{
+    Comment, CommentGroup, CommentId, Comments, Decl, Expr, GenDecl, Ident, ImportSpec, Spec,
+};
 use crate::comment_text::comment_text;
 use crate::literal::unquote;
 use crate::pdqsort;
-use crate::source::{Lines, MergedLines, Pos};
+use crate::source::{MergedLines, Pos};
 use crate::token::Token;
 
 struct Attached {
@@ -68,9 +70,13 @@ impl<'s> Entry<'s> {
         path.pos = start;
         self.spec.end_pos = end;
         for attached in &self.attached {
-            for comment in comments[attached.id.0 as usize].list.iter_mut() {
-                comment.slash = if attached.left { start.before(1) } else { end };
-            }
+            let slash = if attached.left { start.before(1) } else { end };
+            let group = &mut comments[attached.id.0 as usize];
+            let moved = group
+                .list
+                .iter()
+                .map(|comment| Comment { slash, ..*comment });
+            group.list = arena.alloc_slice_fill_iter(moved);
         }
     }
 
@@ -81,14 +87,14 @@ impl<'s> Entry<'s> {
     }
 }
 
-struct Comments<'c, 's> {
+struct Ordered<'c, 's> {
     groups: &'c mut [CommentGroup<'s>],
     order: &'c mut [CommentId],
     latest_starts: Vec<Pos>,
     latest_ends: Vec<Pos>,
 }
 
-impl<'s> Comments<'_, 's> {
+impl<'s> Ordered<'_, 's> {
     fn group(&self, index: usize) -> &CommentGroup<'s> {
         &self.groups[self.order[index].0 as usize]
     }
@@ -132,15 +138,19 @@ impl<'s> Comments<'_, 's> {
     }
 }
 
-pub(crate) fn sort_imports<'s>(arena: &'s Bump, file: &mut File<'s>, lines: &mut Lines) {
-    let mut lines = MergedLines::new(lines);
-    let mut comments = Comments {
-        groups: &mut file.comments,
-        order: &mut file.order,
+pub(crate) fn sort_imports<'s>(
+    arena: &'s Bump,
+    decls: &mut [Decl<'s>],
+    comments: &mut Comments<'s>,
+    lines: &mut MergedLines<'_>,
+) {
+    let mut comments = Ordered {
+        groups: &mut comments.groups,
+        order: &mut comments.order,
         latest_starts: Vec::new(),
         latest_ends: Vec::new(),
     };
-    for decl in &mut file.decls {
+    for decl in decls {
         let Decl::Gen(decl) = decl else {
             break;
         };
@@ -148,16 +158,15 @@ pub(crate) fn sort_imports<'s>(arena: &'s Bump, file: &mut File<'s>, lines: &mut
             break;
         }
         if decl.lparen.is_valid() {
-            sort_block(arena, decl, &mut comments, &mut lines);
+            sort_block(arena, decl, &mut comments, lines);
         }
     }
-    lines.apply();
 }
 
 fn sort_block<'s>(
     arena: &'s Bump,
     decl: &mut GenDecl<'s>,
-    comments: &mut Comments<'_, 's>,
+    comments: &mut Ordered<'_, 's>,
     lines: &mut MergedLines<'_>,
 ) {
     let rparen = decl.rparen;
@@ -216,7 +225,7 @@ fn sort_run<'s>(
     run: &mut Vec<&'s mut ImportSpec<'s>>,
     sorted: &mut Vec<&'s mut ImportSpec<'s>>,
     rparen: Pos,
-    comments: &mut Comments<'_, 's>,
+    comments: &mut Ordered<'_, 's>,
     lines: &mut MergedLines<'_>,
 ) {
     let spans: Vec<(Pos, Pos)> = run.iter().map(|spec| (spec.pos(), spec.end())).collect();

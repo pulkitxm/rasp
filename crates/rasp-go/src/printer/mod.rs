@@ -11,13 +11,14 @@ mod tabwriter;
 use std::cell::Cell;
 use std::mem;
 
-use crate::ast::{CommentGroup, CommentId, Expr, File, Ident};
+use crate::ast::{CommentGroup, CommentId, Comments, Expr, Ident};
 use crate::source::{Lines, Pos, Position};
 use crate::token::Token;
 
 use self::build::BuildLines;
 use self::comment::CommentState;
-use self::layout::{Layout, Mode};
+use self::layout::Layout;
+pub(crate) use self::layout::Mode;
 use self::size::Sizes;
 
 const MAX_NEWLINES: i32 = 2;
@@ -52,9 +53,10 @@ struct OutPosition {
 }
 
 pub(crate) struct Printer<'a, 's> {
-    file: &'a File<'s>,
+    groups: &'a Comments<'s>,
     lines: &'a Lines,
     line_hint: Cell<usize>,
+    previous_decl: Token,
 
     layout: Layout,
     indent: i32,
@@ -109,6 +111,10 @@ impl Pending {
     }
 
     fn remove_first(&mut self, count: usize) {
+        if count == self.len {
+            self.len = 0;
+            return;
+        }
         self.spaces.copy_within(count..self.len, 0);
         self.len -= count;
     }
@@ -130,56 +136,56 @@ fn may_combine(previous: Token, next: u8) -> bool {
     }
 }
 
-fn print_with<'a, 's>(
-    file: &'a File<'s>,
-    lines: &'a Lines,
-    mode: Mode,
-    capacity: usize,
-) -> Printer<'a, 's> {
-    let layout = Layout::new(mode, capacity + capacity / 16);
-    let mut printer = Printer::new(file, lines, layout, Sizes::default());
-    printer.comments = &file.order;
-    printer.use_node_comments = file.order.is_empty();
-    printer.next_comment();
-    printer.file();
-    printer.finish();
-    printer
-}
-
 fn into_string(output: Vec<u8>) -> String {
     String::from_utf8(output)
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
-pub(crate) fn print_file(file: &File<'_>, lines: &Lines, capacity: usize) -> String {
-    let printer = print_with(file, lines, Mode::Aligned, capacity);
-    let build = printer.build;
-    let output = printer.layout.finish();
-    if build.is_empty() {
-        return into_string(output);
-    }
-    if build.is_even() {
-        return into_string(build.fix(output, &[]));
-    }
-    let printer = print_with(file, lines, Mode::Marked, capacity);
-    let marked = printer.build.fix(printer.layout.finish(), &[ESCAPE]);
-    into_string(Layout::replay(&marked).finish())
+pub(crate) enum Printed {
+    Text(String),
+    NeedsMarks,
 }
 
-pub(crate) fn print_expr<'s>(file: &File<'s>, lines: &Lines, expr: &Expr<'s>) -> String {
+pub(crate) fn print_expr<'s>(comments: &Comments<'s>, lines: &Lines, expr: &Expr<'s>) -> String {
     let layout = Layout::new(Mode::Aligned, 0);
-    let mut printer = Printer::new(file, lines, layout, Sizes::default());
+    let mut printer = Printer::new(comments, lines, layout, Sizes::default());
     printer.expr(expr);
     printer.finish();
     into_string(printer.layout.finish())
 }
 
+impl Printer<'static, 'static> {
+    pub(crate) fn for_file(mode: Mode, capacity: usize) -> Self {
+        let layout = Layout::new(mode, capacity + capacity / 16);
+        let mut printer = Self::new(Comments::NONE, Lines::NONE, layout, Sizes::default());
+        printer.use_node_comments = false;
+        printer
+    }
+
+    pub(crate) fn output(self) -> Printed {
+        let build = self.build;
+        let is_marked = self.layout.is_marked();
+        let output = self.layout.finish();
+        if is_marked {
+            let marked = build.fix(output, &[ESCAPE]);
+            Printed::Text(into_string(Layout::replay(&marked).finish()))
+        } else if build.is_empty() {
+            Printed::Text(into_string(output))
+        } else if build.is_even() {
+            Printed::Text(into_string(build.fix(output, &[])))
+        } else {
+            Printed::NeedsMarks
+        }
+    }
+}
+
 impl<'a, 's> Printer<'a, 's> {
-    fn new(file: &'a File<'s>, lines: &'a Lines, layout: Layout, sizes: Sizes) -> Self {
+    fn new(comments: &'a Comments<'s>, lines: &'a Lines, layout: Layout, sizes: Sizes) -> Self {
         Self {
-            file,
+            groups: comments,
             lines,
             line_hint: Cell::new(0),
+            previous_decl: Token::Illegal,
             layout,
             indent: 0,
             level: 0,
@@ -207,6 +213,51 @@ impl<'a, 's> Printer<'a, 's> {
             longest: usize::MAX,
             sizes,
         }
+    }
+
+    pub(crate) fn attached<'b, 'n>(
+        self,
+        comments: &'b Comments<'n>,
+        lines: &'b Lines,
+    ) -> Printer<'b, 'n> {
+        let mut printer = Printer {
+            groups: comments,
+            lines,
+            line_hint: self.line_hint,
+            previous_decl: self.previous_decl,
+            layout: self.layout,
+            indent: self.indent,
+            level: self.level,
+            mode: self.mode,
+            end_alignment: self.end_alignment,
+            implied_semi: self.implied_semi,
+            last_tok: self.last_tok,
+            prev_open: self.prev_open,
+            pending: self.pending,
+            build: self.build,
+            pos: self.pos,
+            out: self.out,
+            last: self.last,
+            line_request: self.line_request,
+            line_slots: self.line_slots,
+            comments: &comments.order,
+            use_node_comments: self.use_node_comments,
+            upcoming: self.upcoming.detached(),
+            measuring: self.measuring,
+            broke_line: self.broke_line,
+            longest: self.longest,
+            sizes: self.sizes.emptied(),
+        };
+        printer.find_upcoming_comment();
+        printer
+    }
+
+    pub(crate) fn detached(self) -> Printer<'static, 'static> {
+        let mut upcoming = self.upcoming;
+        let offset = mem::replace(&mut upcoming.offset, INFINITY);
+        let mut printer = Printer { upcoming, ..self }.attached(Comments::NONE, Lines::NONE);
+        printer.upcoming.offset = offset;
+        printer
     }
 
     fn finish(&mut self) {
@@ -487,6 +538,9 @@ impl<'a, 's> Printer<'a, 's> {
                     implied_semi = false;
                 }
             }
+        } else if self.pending.len == 1 && self.pending.spaces[0] == Space::Blank {
+            self.pending.len = 0;
+            self.write_blank();
         } else if self.pending.len > 0 {
             self.write_whitespace(self.pending.len);
         }
@@ -533,7 +587,7 @@ impl<'a, 's> Printer<'a, 's> {
             return;
         }
         if self.upcoming.index < self.comments.len() {
-            let start = self.file.comment(*id).pos();
+            let start = self.groups.get(*id).pos();
             let _ = self.flush(self.position_for(start), Token::Illegal);
         }
         self.comments = std::slice::from_ref(id);
@@ -544,7 +598,7 @@ impl<'a, 's> Printer<'a, 's> {
     }
 
     fn group(&self, index: usize) -> Option<&'a CommentGroup<'s>> {
-        self.comments.get(index).map(|id| self.file.comment(*id))
+        self.comments.get(index).map(|id| self.groups.get(*id))
     }
 
     fn without_level(&mut self, print: impl FnOnce(&mut Self)) {

@@ -3,13 +3,13 @@ use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 use std::mem;
 
-use crate::ast::{Decl, Expr, File, Spec, Stmt};
+use crate::ast::{CommentGroup, Decl, Expr, File, Spec, Stmt};
 use crate::constraint;
 use crate::literal::unquote;
 use crate::scanner::Scanner;
 use crate::source::Pos;
 use crate::token::Token;
-use crate::walk::{Visitor, walk_file};
+use crate::walk::{Visitor, walk_decl};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Trace(Vec<u8>);
@@ -36,7 +36,7 @@ impl Hasher for Trace {
 }
 
 #[derive(Default)]
-struct Shape(Trace);
+pub(crate) struct Shape(Trace);
 
 impl<'a, 's> Visitor<'a, 's> for Shape {
     fn expr(&mut self, expr: &'a Expr<'s>) -> bool {
@@ -110,10 +110,10 @@ fn letters(text: &str) -> u64 {
         .fold(0, u64::wrapping_add)
 }
 
-fn comment_letters(file: &File<'_>) -> u64 {
-    file.comments
+pub(crate) fn comment_letters(comments: &[CommentGroup<'_>]) -> u64 {
+    comments
         .iter()
-        .flat_map(|group| group.list.iter())
+        .flat_map(|group| group.list)
         .filter(|comment| {
             !constraint::is_plus_build(comment.text) && !constraint::is_go_build(comment.text)
         })
@@ -121,37 +121,37 @@ fn comment_letters(file: &File<'_>) -> u64 {
         .fold(0, u64::wrapping_add)
 }
 
-pub(crate) fn fingerprint(file: &File<'_>) -> Fingerprint {
-    let mut shape = Shape::default();
-    let imports: BTreeSet<(&str, Option<Cow<'_, [u8]>>)> = file
-        .decls
-        .iter()
-        .filter_map(|decl| match decl {
-            Decl::Gen(decl) if decl.tok == Token::Import => Some(decl.specs.iter()),
-            _ => None,
-        })
-        .flatten()
-        .filter_map(|spec| match spec {
-            Spec::Import(spec) => Some((spec.local_name(), unquote(spec.path.value))),
-            _ => None,
-        })
-        .collect();
-    if let Expr::Ident(name) = &file.name {
-        name.name.hash(&mut shape.0);
+impl Shape {
+    pub(crate) fn header(&mut self, file: &File<'_>) {
+        let imports: BTreeSet<(&str, Option<Cow<'_, [u8]>>)> = file
+            .decls
+            .iter()
+            .filter_map(|decl| match decl {
+                Decl::Gen(decl) if decl.tok == Token::Import => Some(decl.specs.iter()),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|spec| match spec {
+                Spec::Import(spec) => Some((spec.local_name(), unquote(spec.path.value))),
+                _ => None,
+            })
+            .collect();
+        if let Expr::Ident(name) = &file.name {
+            name.name.hash(&mut self.0);
+        }
+        imports.hash(&mut self.0);
     }
-    imports.hash(&mut shape.0);
-    walk_file(&mut shape, file);
-    Fingerprint {
-        code: shape.0,
-        comments: comment_letters(file),
-    }
-}
 
-pub(crate) fn body_start(file: &File<'_>) -> Pos {
-    file.decls
-        .iter()
-        .find(|decl| !matches!(decl, Decl::Gen(decl) if decl.tok == Token::Import))
-        .map_or(Pos::LAST, Decl::pos)
+    pub(crate) fn decl(&mut self, decl: &Decl<'_>) {
+        walk_decl(self, decl);
+    }
+
+    pub(crate) fn finish(self, comments: u64) -> Fingerprint {
+        Fingerprint {
+            code: self.0,
+            comments,
+        }
+    }
 }
 
 struct Tokens<'s> {

@@ -17,6 +17,15 @@ pub(super) struct CommentState<'a, 's> {
 }
 
 impl CommentState<'_, '_> {
+    pub(super) const fn detached<'b, 'n>(self) -> CommentState<'b, 'n> {
+        CommentState {
+            index: self.index,
+            group: None,
+            offset: self.offset,
+            has_newline: self.has_newline,
+        }
+    }
+
     pub(super) const fn exhausted() -> Self {
         Self {
             index: 0,
@@ -177,6 +186,14 @@ impl<'a, 's> Printer<'a, 's> {
                 || memchr::memchr(b'\n', comment.text.as_bytes()).is_some()
                 || self.line_for(comment.slash) != line
         })
+    }
+
+    pub(super) fn find_upcoming_comment(&mut self) {
+        if self.upcoming.offset == INFINITY {
+            self.next_comment();
+        } else {
+            self.upcoming.group = self.group(self.upcoming.index - 1);
+        }
     }
 
     pub(super) fn next_comment(&mut self) {

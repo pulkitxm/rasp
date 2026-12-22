@@ -21,7 +21,7 @@ impl Comment<'_> {
 
 #[derive(Debug)]
 pub struct CommentGroup<'s> {
-    pub list: &'s mut [Comment<'s>],
+    pub list: &'s [Comment<'s>],
 }
 
 impl CommentGroup<'_> {
@@ -36,6 +36,32 @@ impl CommentGroup<'_> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommentId(pub u32);
+
+#[derive(Debug, Default)]
+pub struct Comments<'s> {
+    pub groups: Vec<CommentGroup<'s>>,
+    pub order: Vec<CommentId>,
+}
+
+impl Comments<'static> {
+    pub const NONE: &'static Self = &Self {
+        groups: Vec::new(),
+        order: Vec::new(),
+    };
+}
+
+impl<'s> Comments<'s> {
+    pub fn get(&self, id: CommentId) -> &CommentGroup<'s> {
+        &self.groups[id.0 as usize]
+    }
+
+    pub fn push(&mut self, group: CommentGroup<'s>) -> CommentId {
+        let id = CommentId(self.groups.len() as u32);
+        self.groups.push(group);
+        self.order.push(id);
+        id
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Ident<'s> {
@@ -801,12 +827,4 @@ pub struct File<'s> {
     pub package: Pos,
     pub name: Expr<'s>,
     pub decls: Vec<Decl<'s>>,
-    pub comments: Vec<CommentGroup<'s>>,
-    pub order: Vec<CommentId>,
-}
-
-impl<'s> File<'s> {
-    pub fn comment(&self, id: CommentId) -> &CommentGroup<'s> {
-        &self.comments[id.0 as usize]
-    }
 }

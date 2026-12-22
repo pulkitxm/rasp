@@ -13,7 +13,7 @@ use std::thread;
 
 use bumpalo::Bump;
 
-use crate::ast::{Expr, File};
+use crate::ast::{Comments, Expr, File};
 use crate::source::{Lines, Pos};
 use crate::{DEEP_STACK, DEEPEST_NESTING, parser, printer};
 
@@ -39,6 +39,7 @@ struct Parsed<'s> {
     name: &'s str,
     lines: Lines,
     file: File<'s>,
+    comments: Comments<'s>,
 }
 
 impl Parsed<'_> {
@@ -73,7 +74,7 @@ impl<'s> Report<'_, 's> {
     }
 
     fn print(&self, expr: &Expr<'s>) -> String {
-        printer::print_expr(&self.source.file, &self.source.lines, expr)
+        printer::print_expr(&self.source.comments, &self.source.lines, expr)
     }
 }
 
@@ -109,11 +110,12 @@ fn is_one_package(files: &[Parsed<'_>]) -> bool {
 }
 
 fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Option<Parsed<'s>> {
-    let (file, lines) = parser::parse_file(arena, source.text, DEEPEST_NESTING).ok()?;
+    let parsed = parser::parse_file(arena, source.text, DEEPEST_NESTING).ok()?;
     Some(Parsed {
         name: source.name,
-        lines,
-        file,
+        lines: parsed.lines,
+        file: parsed.file,
+        comments: parsed.comments,
     })
 }
 

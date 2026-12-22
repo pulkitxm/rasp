@@ -30,12 +30,32 @@ impl Hasher for AddressHasher {
     }
 }
 
+const KEPT_CAPACITY: usize = 64;
+
 type AddressMap = HashMap<usize, i32, BuildHasherDefault<AddressHasher>>;
 
 #[derive(Default)]
 pub(super) struct Sizes {
     exprs: AddressMap,
     stmts: AddressMap,
+}
+
+impl Sizes {
+    pub(super) fn emptied(self) -> Self {
+        Self {
+            exprs: emptied(self.exprs),
+            stmts: emptied(self.stmts),
+        }
+    }
+}
+
+fn emptied(map: AddressMap) -> AddressMap {
+    if map.capacity() > KEPT_CAPACITY {
+        return AddressMap::default();
+    }
+    let mut map = map;
+    map.clear();
+    map
 }
 
 const fn at_most(size: usize, max: i32) -> i32 {
@@ -50,7 +70,7 @@ impl<'a, 's> Printer<'a, 's> {
     fn measure(&mut self, max: i32, print: impl FnOnce(&mut Self)) -> i32 {
         let sizes = mem::take(&mut self.sizes);
         let layout = Layout::new(Mode::Measured, 0);
-        let mut printer = Self::new(self.file, self.lines, layout, sizes);
+        let mut printer = Self::new(self.groups, self.lines, layout, sizes);
         printer.measuring = true;
         printer.longest = max as usize;
         printer.line_hint.set(self.line_hint.get());
