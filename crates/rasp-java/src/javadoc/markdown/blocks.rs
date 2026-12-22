@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 const CODE_INDENT: usize = 4;
+const MAX_OPEN_BLOCKS: usize = 8000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockKind {
@@ -139,6 +140,7 @@ pub struct BlockParser<'a> {
     next_index: usize,
     next_column: usize,
     unsupported: bool,
+    pub too_deep: bool,
 }
 
 impl<'a> BlockParser<'a> {
@@ -157,9 +159,10 @@ impl<'a> BlockParser<'a> {
             next_index: 0,
             next_column: 0,
             unsupported: false,
+            too_deep: false,
         };
         let mut start = 0;
-        while start < input.len() && !parser.unsupported {
+        while start < input.len() && !parser.unsupported && !parser.too_deep {
             let end = find_byte(input.as_bytes(), start, b'\n').unwrap_or(input.len());
             parser.line = &input[start..end];
             parser.line_start = start;
@@ -227,7 +230,8 @@ impl<'a> BlockParser<'a> {
             self.open.truncate(matches);
             block = self.start_block(start);
             matches = self.open.len();
-            try_starts = self.kind(block).is_container();
+            self.too_deep = matches > MAX_OPEN_BLOCKS;
+            try_starts = self.kind(block).is_container() && !self.too_deep;
         }
         if self.unsupported {
             self.index = self.line.len();

@@ -32,6 +32,9 @@ pub struct Positions<'a> {
 impl<'a> Positions<'a> {
     pub fn parse(input: &'a str) -> Result<Self, Stop> {
         let document = BlockParser::parse(input);
+        if document.too_deep {
+            return Err(Stop::Crashed);
+        }
         let mut collector = Collector {
             input,
             entries: Vec::new(),

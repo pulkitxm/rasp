@@ -101,7 +101,7 @@ impl Element {
             ("h", Element::Header),
         ];
         let name = match name {
-            [h, b'1'..=b'6'] => std::slice::from_ref(h),
+            [h @ (b'h' | b'H'), b'1'..=b'6'] => std::slice::from_ref(h),
             [b'h' | b'H'] => return None,
             _ => name,
         };
