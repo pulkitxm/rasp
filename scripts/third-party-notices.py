@@ -121,7 +121,9 @@ def chosen(package):
     files = license_files(folder)
     if not is_choice_with_mit(package["license"] or ""):
         return files
-    mit = [path for path in files if path.parent == folder and "MIT" in path.name.upper()]
+    mit = [
+        path for path in files if path.parent == folder and "MIT" in path.name.upper()
+    ]
     if not mit:
         return files
     others = ("APACHE", "UNLICENSE", "BSL", "BSD", "ZLIB", "GPL", "ISC", "CC0", "0BSD")
@@ -145,7 +147,9 @@ def standard_text(package, exact):
         return MIT.format(holders=holders or f"the authors of {package['name']}")
     if expression in exact:
         return exact[expression]
-    sys.exit(f"third-party-notices: no license text for {package['name']} ({expression})")
+    sys.exit(
+        f"third-party-notices: no license text for {package['name']} ({expression})"
+    )
 
 
 def collect():
@@ -178,8 +182,16 @@ def collect():
         add(path.parent.name, path.name, read(path))
     for file, name in IN_TREE.items():
         add(name, Path(file).name, read(ROOT / file))
-    add("the Rust standard library", "MIT OR Apache-2.0", MIT.format(holders="The Rust Project Contributors"))
-    add("musl, in the Linux binaries", "MIT and others", read(ROOT / "packaging/notices/musl"))
+    add(
+        "the Rust standard library",
+        "MIT OR Apache-2.0",
+        MIT.format(holders="The Rust Project Contributors"),
+    )
+    add(
+        "musl, in the Linux binaries",
+        "MIT and others",
+        read(ROOT / "packaging/notices/musl"),
+    )
     return texts
 
 
