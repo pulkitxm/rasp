@@ -83,3 +83,8 @@ fn an_operand_that_ends_in_type_arguments_keeps_its_parentheses() {
 fn infer_types_in_a_union_have_no_parentheses() {
     matches_prettier("infer-in-union.ts");
 }
+
+#[test]
+fn type_assertions_in_bitwise_operations_have_parentheses() {
+    matches_prettier("bitwise-type-assertion.ts");
+}

@@ -902,7 +902,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSTypeAssertion<'_>> {
                 // The base of `**` must be an `UpdateExpression`; a type assertion `<T>x` is a
                 // unary-like expression, so as the left operand it must be parenthesized
                 // (`<T>x ** 2` is a syntax error, same restriction as `-2 ** 2`).
-                matches!(binary.operator, BinaryOperator::ShiftLeft)
+                binary.operator.is_bitwise()
                     || (binary.operator == BinaryOperator::Exponential
                         && binary.left.span() == self.span())
                     || ends_with_instantiation(&self.expression)
