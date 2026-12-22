@@ -33,7 +33,8 @@ fn keep_type_column(specs: &[Spec<'_>]) -> Vec<bool> {
 
 fn canonical_import_path(quoted: &str) -> Option<String> {
     const ILLEGAL: &str = "!\"#$%&'()*,:;<=>?[\\]^{|}`\u{FFFD}";
-    let path = String::from_utf8(unquote(quoted)?).ok()?;
+    let path = unquote(quoted)?.into_owned();
+    let path = String::from_utf8(path).ok()?;
     let legal = |c| is_visible(c) && !ILLEGAL.contains(c);
     if path.is_empty() || !path.chars().all(legal) {
         return None;
@@ -154,7 +155,7 @@ impl<'a, 's> Printer<'a, 's> {
         self.set_comment(d.doc.as_ref());
         self.set_pos(d.pos);
         self.token_blank(d.tok);
-        match d.specs.as_slice() {
+        match &*d.specs {
             [spec] if !d.lparen.is_valid() => self.spec(spec, 1, true),
             specs => {
                 self.token_at(d.lparen, Token::LParen);

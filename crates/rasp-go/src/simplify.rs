@@ -1,32 +1,40 @@
-use std::mem;
-
 use crate::ast::{
     CompositeLit, Decl, Expr, Field, FieldList, File, FuncType, GenDecl, RangeStmt, SliceExpr,
     Spec, Stmt,
 };
+use crate::source::Pos;
 use crate::token::Token;
 
 fn is_blank(expr: Option<&Expr<'_>>) -> bool {
     matches!(expr, Some(Expr::Ident(ident)) if ident.name == "_")
 }
 
-fn is_empty_group(file: &File<'_>, decl: &GenDecl<'_>) -> bool {
-    decl.doc.is_none()
-        && decl.specs.is_empty()
-        && !file
-            .comments
-            .iter()
-            .any(|group| decl.pos <= group.pos() && group.end() <= decl.end())
+fn is_undocumented_empty_group(decl: &Decl<'_>) -> bool {
+    matches!(decl, Decl::Gen(decl) if decl.doc.is_none() && decl.specs.is_empty())
+}
+
+fn drop_empty_groups(file: &mut File<'_>) {
+    if !file.decls.iter().any(is_undocumented_empty_group) {
+        return;
+    }
+    let mut spans: Vec<(Pos, Pos)> = file
+        .comments
+        .iter()
+        .map(|group| (group.pos(), group.end()))
+        .collect();
+    spans.sort_unstable();
+    file.decls.retain(|decl| {
+        let (start, end) = (decl.pos(), decl.end());
+        !is_undocumented_empty_group(decl)
+            || spans[spans.partition_point(|span| span.0 < start)..]
+                .iter()
+                .take_while(|span| span.0 <= end)
+                .any(|span| span.1 <= end)
+    });
 }
 
 pub(crate) fn simplify(file: &mut File<'_>) {
-    let keep: Vec<bool> = file
-        .decls
-        .iter()
-        .map(|decl| !matches!(decl, Decl::Gen(decl) if is_empty_group(file, decl)))
-        .collect();
-    let mut keep = keep.into_iter();
-    file.decls.retain(|_| keep.next().unwrap_or(true));
+    drop_empty_groups(file);
     for decl in &mut file.decls {
         match decl {
             Decl::Gen(decl) => gen_decl(decl),
@@ -34,7 +42,7 @@ pub(crate) fn simplify(file: &mut File<'_>) {
                 decl.recv.iter_mut().for_each(field_list);
                 func_type(&mut decl.typ);
                 if let Some(body) = &mut decl.body {
-                    stmts(&mut body.list);
+                    stmts(body.list.iter_mut());
                 }
             }
         }
@@ -42,12 +50,12 @@ pub(crate) fn simplify(file: &mut File<'_>) {
 }
 
 fn gen_decl(decl: &mut GenDecl<'_>) {
-    for spec in &mut decl.specs {
+    for spec in decl.specs.iter_mut() {
         match spec {
             Spec::Import(_) => {}
             Spec::Value(spec) => {
                 exprs(&mut spec.typ);
-                exprs(&mut spec.values);
+                exprs(spec.values.iter_mut());
             }
             Spec::Type(spec) => {
                 spec.type_params.iter_mut().for_each(field_list);
@@ -58,7 +66,7 @@ fn gen_decl(decl: &mut GenDecl<'_>) {
 }
 
 fn field_list(fields: &mut FieldList<'_>) {
-    for field in &mut fields.list {
+    for field in fields.list.iter_mut() {
         expr(&mut field.typ);
     }
 }
@@ -79,7 +87,7 @@ fn expr(x: &mut Expr<'_>) {
         Expr::Ellipsis(x) => exprs(&mut x.elt),
         Expr::FuncLit(x) => {
             func_type(&mut x.typ);
-            stmts(&mut x.body.list);
+            stmts(x.body.list.iter_mut());
         }
         Expr::CompositeLit(x) => composite_lit(x),
         Expr::Paren(x) => expr(&mut x.x),
@@ -87,7 +95,7 @@ fn expr(x: &mut Expr<'_>) {
         Expr::Index(x) => exprs([&mut x.x, &mut x.index]),
         Expr::IndexList(x) => {
             expr(&mut x.x);
-            exprs(&mut x.indices);
+            exprs(x.indices.iter_mut());
         }
         Expr::Slice(x) => slice(x),
         Expr::TypeAssert(x) => {
@@ -96,7 +104,7 @@ fn expr(x: &mut Expr<'_>) {
         }
         Expr::Call(x) => {
             expr(&mut x.fun);
-            exprs(&mut x.args);
+            exprs(x.args.iter_mut());
         }
         Expr::Star(x) => expr(&mut x.x),
         Expr::Unary(x) => expr(&mut x.x),
@@ -122,13 +130,14 @@ fn composite_lit(x: &mut CompositeLit<'_>) {
     };
     let Some((key_type, value_type)) = types else {
         exprs(&mut x.typ);
-        exprs(&mut x.elts);
+        exprs(x.elts.iter_mut());
         return;
     };
-    for element in &mut x.elts {
+    for element in x.elts.iter_mut() {
         if let Expr::KeyValue(pair) = element {
             if let Some(key_type) = key_type {
                 literal(key_type, &mut pair.key);
+                pair.start = pair.key.pos();
             }
             literal(value_type, &mut pair.value);
         } else {
@@ -137,13 +146,18 @@ fn composite_lit(x: &mut CompositeLit<'_>) {
     }
 }
 
+const fn drop_type(literal: &mut CompositeLit<'_>) {
+    literal.typ = None;
+    literal.start = literal.lbrace;
+}
+
 fn literal(typ: &Expr<'_>, x: &mut Expr<'_>) {
     expr(x);
     let mut unwrapped = None;
     match x {
         Expr::CompositeLit(inner) => {
             if inner.typ.as_ref().is_some_and(|own| same_type(typ, own)) {
-                inner.typ = None;
+                drop_type(inner);
             }
         }
         Expr::Unary(address) if address.op == Token::And => {
@@ -154,14 +168,8 @@ fn literal(typ: &Expr<'_>, x: &mut Expr<'_>) {
                     .as_ref()
                     .is_some_and(|own| same_type(&pointer.x, own))
             {
-                inner.typ = None;
-                unwrapped = Some(mem::replace(
-                    &mut address.x,
-                    Expr::Ident(crate::ast::Ident {
-                        pos: address.op_pos,
-                        name: "",
-                    }),
-                ));
+                drop_type(inner);
+                unwrapped = Some(address.x.take());
             }
         }
         _ => {}
@@ -175,7 +183,7 @@ fn slice(x: &mut SliceExpr<'_>) {
     if x.max.is_none()
         && let Expr::Ident(name) = &x.x
         && let Some(Expr::Call(call)) = &x.high
-        && let [Expr::Ident(arg)] = call.args.as_slice()
+        && let [Expr::Ident(arg)] = &*call.args
         && !call.ellipsis.is_valid()
         && matches!(&call.fun, Expr::Ident(fun) if fun.name == "len")
         && arg.name == name.name
@@ -195,7 +203,7 @@ fn range(s: &mut RangeStmt<'_>) {
     }
     exprs(s.key.iter_mut().chain(&mut s.value));
     expr(&mut s.x);
-    stmts(&mut s.body.list);
+    stmts(s.body.list.iter_mut());
 }
 
 fn stmts<'e, 's: 'e>(list: impl IntoIterator<Item = &'e mut Stmt<'s>>) {
@@ -210,35 +218,35 @@ fn stmt(stmt_node: &mut Stmt<'_>) {
         Stmt::Expr(s) => expr(s),
         Stmt::Send(s) => exprs([&mut s.chan, &mut s.value]),
         Stmt::IncDec(s) => expr(&mut s.x),
-        Stmt::Assign(s) => exprs(s.lhs.iter_mut().chain(&mut s.rhs)),
+        Stmt::Assign(s) => exprs(s.lhs.iter_mut().chain(s.rhs.iter_mut())),
         Stmt::Go(s) | Stmt::Defer(s) => expr(&mut s.call),
-        Stmt::Return(s) => exprs(&mut s.results),
-        Stmt::Block(s) => stmts(&mut s.list),
+        Stmt::Return(s) => exprs(s.results.iter_mut()),
+        Stmt::Block(s) => stmts(s.list.iter_mut()),
         Stmt::If(s) => {
             stmts(&mut s.init);
             expr(&mut s.cond);
-            stmts(&mut s.body.list);
+            stmts(s.body.list.iter_mut());
             stmts(&mut s.otherwise);
         }
         Stmt::Case(s) => {
-            exprs(&mut s.list);
-            stmts(&mut s.body);
+            exprs(s.list.iter_mut());
+            stmts(s.body.iter_mut());
         }
         Stmt::Switch(s) => {
             stmts(&mut s.init);
             exprs(&mut s.tag);
-            stmts(&mut s.body.list);
+            stmts(s.body.list.iter_mut());
         }
         Stmt::TypeSwitch(s) => {
             stmts(s.init.iter_mut().chain([&mut s.assign]));
-            stmts(&mut s.body.list);
+            stmts(s.body.list.iter_mut());
         }
-        Stmt::Comm(s) => stmts(s.comm.iter_mut().chain(&mut s.body)),
-        Stmt::Select(s) => stmts(&mut s.body.list),
+        Stmt::Comm(s) => stmts(s.comm.iter_mut().chain(s.body.iter_mut())),
+        Stmt::Select(s) => stmts(s.body.list.iter_mut()),
         Stmt::For(s) => {
             stmts(&mut s.init);
             exprs(&mut s.cond);
-            stmts(s.post.iter_mut().chain(&mut s.body.list));
+            stmts(s.post.iter_mut().chain(s.body.list.iter_mut()));
         }
         Stmt::Range(s) => range(s),
     }
@@ -257,7 +265,7 @@ fn same_list(a: &[Expr<'_>], b: &[Expr<'_>]) -> bool {
 }
 
 fn same_field(a: &Field<'_>, b: &Field<'_>) -> bool {
-    same_list(&a.names, &b.names)
+    same_list(a.names, b.names)
         && same_type(&a.typ, &b.typ)
         && match (&a.tag, &b.tag) {
             (None, None) => true,
@@ -267,7 +275,11 @@ fn same_field(a: &Field<'_>, b: &Field<'_>) -> bool {
 }
 
 fn same_fields(a: &FieldList<'_>, b: &FieldList<'_>) -> bool {
-    a.list.len() == b.list.len() && a.list.iter().zip(&b.list).all(|(a, b)| same_field(a, b))
+    a.list.len() == b.list.len()
+        && a.list
+            .iter()
+            .zip(b.list.iter())
+            .all(|(a, b)| same_field(a, b))
 }
 
 fn same_func(a: &FuncType<'_>, b: &FuncType<'_>) -> bool {
@@ -288,7 +300,7 @@ fn same_type(a: &Expr<'_>, b: &Expr<'_>) -> bool {
         (Expr::Selector(a), Expr::Selector(b)) => a.sel.name == b.sel.name && same_type(&a.x, &b.x),
         (Expr::Index(a), Expr::Index(b)) => same_type(&a.x, &b.x) && same_type(&a.index, &b.index),
         (Expr::IndexList(a), Expr::IndexList(b)) => {
-            same_type(&a.x, &b.x) && same_list(&a.indices, &b.indices)
+            same_type(&a.x, &b.x) && same_list(a.indices, b.indices)
         }
         (Expr::Star(a), Expr::Star(b)) => same_type(&a.x, &b.x),
         (Expr::Unary(a), Expr::Unary(b)) => a.op == b.op && same_type(&a.x, &b.x),
@@ -298,7 +310,7 @@ fn same_type(a: &Expr<'_>, b: &Expr<'_>) -> bool {
         (Expr::Call(a), Expr::Call(b)) => {
             same_type(&a.fun, &b.fun)
                 && a.ellipsis.is_valid() == b.ellipsis.is_valid()
-                && same_list(&a.args, &b.args)
+                && same_list(a.args, b.args)
         }
         (Expr::Array(a), Expr::Array(b)) => {
             same_option(a.len.as_ref(), b.len.as_ref()) && same_type(&a.elt, &b.elt)

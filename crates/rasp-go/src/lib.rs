@@ -24,9 +24,10 @@ use std::{mem, thread};
 pub use error::{FormatError, SyntaxError};
 pub use vet::{Finding, Source, vet};
 
+use bumpalo::Bump;
 use check::Fingerprint;
 use parser::ParseFailure;
-use source::{Lines, Pos};
+use source::Pos;
 
 const SHALLOW_NESTING: usize = 200;
 const DEEPEST_NESTING: usize = 100_000;
@@ -48,15 +49,15 @@ fn settle(source: &str, options: Options, limit: usize) -> Result<String, ParseF
     let mut current = Cow::Borrowed(source);
     let mut previous: Option<Previous<'_>> = None;
     for _ in 0..MAX_PASSES {
-        let mut lines = Lines::new(&current);
-        let mut file = match parser::parse_file(&current, &lines, limit) {
+        let arena = Bump::with_capacity(current.len());
+        let (mut file, mut lines) = match parser::parse_file(&arena, &current, limit) {
             Err(ParseFailure::Error(_)) if previous.is_some() => {
                 return Err(FormatError::Unsafe.into());
             }
             parsed => parsed?,
         };
         let body = check::body_start(&file);
-        imports::sort_imports(&mut file, &mut lines);
+        imports::sort_imports(&arena, &mut file, &mut lines);
         if options.simplify {
             simplify::simplify(&mut file);
         }

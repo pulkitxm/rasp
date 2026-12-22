@@ -125,27 +125,22 @@ fn all_stars(text: &str) -> bool {
         .all(|line| line.trim_start_matches([' ', '\t']).starts_with('*'))
 }
 
-fn format_doc_comment<'s>(list: &[Comment<'s>]) -> Option<Vec<Comment<'s>>> {
+fn format_doc_comment(list: &[Comment<'_>]) -> Option<String> {
     let first = list.first()?;
-    let slash = first.slash;
     if list.len() == 1 && first.text.starts_with("/*") {
-        let text = &first.text;
+        let text = first.text;
         if !text.contains('\n') || all_stars(text) {
             return None;
         }
         let body = &text[2..text.len() - 2];
-        let text = format!("/*\n{}*/", doc::reformat(body));
-        return Some(vec![Comment {
-            slash,
-            text: Cow::Owned(text),
-        }]);
+        return Some(format!("/*\n{}*/", doc::reformat(body)));
     }
     let mut text = String::new();
     let mut directives = Vec::new();
     for comment in list {
         let after = comment.text.strip_prefix("//")?;
         if is_directive(after) {
-            directives.push(comment);
+            directives.push(comment.text);
             continue;
         }
         text.push_str(after.strip_prefix(' ').unwrap_or(after));
@@ -155,24 +150,22 @@ fn format_doc_comment<'s>(list: &[Comment<'s>]) -> Option<Vec<Comment<'s>>> {
         return None;
     }
     let formatted = doc::reformat(&text);
-    let comment = |text| Comment { slash, text };
-    let mut out: Vec<Comment<'s>> = formatted
-        .split_terminator('\n')
-        .map(|line| {
-            comment(match line {
-                "" => Cow::Borrowed("//"),
-                _ if line.starts_with('\t') => Cow::Owned(format!("//{line}")),
-                _ => Cow::Owned(format!("// {line}")),
-            })
-        })
-        .collect();
+    let mut out = String::with_capacity(formatted.len() + formatted.len() / 8);
+    for line in formatted.split_terminator('\n') {
+        out.push_str(if line.is_empty() || line.starts_with('\t') {
+            "//"
+        } else {
+            "// "
+        });
+        out.push_str(line);
+        out.push('\n');
+    }
     if !directives.is_empty() {
-        out.push(comment(Cow::Borrowed("//")));
-        out.extend(
-            directives
-                .into_iter()
-                .map(|directive| comment(directive.text.clone())),
-        );
+        out.push_str("//\n");
+        for directive in directives {
+            out.push_str(directive);
+            out.push('\n');
+        }
     }
     Some(out)
 }
@@ -208,7 +201,7 @@ impl<'a, 's> Printer<'a, 's> {
         let saved = self.upcoming;
         let mut size = 0;
         while self.comment_before(next) {
-            let list = self.upcoming.group.map_or(&[][..], |group| &group.list);
+            let list = self.upcoming.group.map_or(&[][..], |group| &*group.list);
             size += list
                 .iter()
                 .map(|comment| comment.text.len() as i32)
@@ -308,7 +301,7 @@ impl<'a, 's> Printer<'a, 's> {
         }
     }
 
-    fn write_comment(&mut self, comment: &Comment<'s>) {
+    fn write_comment(&mut self, comment: &Comment<'_>) {
         let text = &*comment.text;
         let mut pos = self.position_for(comment.slash);
         let indent = self.indent;
@@ -390,7 +383,16 @@ impl<'a, 's> Printer<'a, 's> {
             } else {
                 None
             };
-            let list = formatted.as_deref().unwrap_or(&group.list);
+            let slash = group.pos();
+            let formatted: Option<Vec<Comment<'_>>> = formatted.as_deref().map(|text| {
+                if text.starts_with("/*") {
+                    return vec![Comment { slash, text }];
+                }
+                text.split_terminator('\n')
+                    .map(|text| Comment { slash, text })
+                    .collect()
+            });
+            let list = formatted.as_deref().unwrap_or(group.list);
             if list.is_empty() {
                 self.write_comment_prefix(self.position_for(group.pos()), next, last, token);
                 self.pos = next;

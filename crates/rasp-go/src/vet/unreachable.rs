@@ -110,7 +110,7 @@ impl<'s> Flow<'_, '_, '_, 's> {
     fn any_clause_continues(&mut self, body: &Block<'s>) -> (bool, bool) {
         let mut any_reachable = false;
         let mut has_default = false;
-        for clause in &body.list {
+        for clause in body.list.iter() {
             let stmts = match clause {
                 Stmt::Case(clause) => {
                     has_default |= clause.list.is_empty();

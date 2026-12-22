@@ -54,7 +54,7 @@ pub(super) fn check(report: &mut Report<'_, '_>) {
         if group.pos() >= source.file.package {
             checker.in_header = false;
         }
-        for comment in &group.list {
+        for comment in group.list.iter() {
             checker.comment(comment.slash, &comment.text, report);
         }
     }

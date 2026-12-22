@@ -160,13 +160,7 @@ impl<'a, 's> Printer<'a, 's> {
     }
 
     fn line_index(&self, pos: Pos) -> usize {
-        let offset = pos.offset() as u32;
-        let hint = self.line_hint.get();
-        let (start, end) = self.lines.range(hint);
-        if start <= offset && offset < end {
-            return hint;
-        }
-        let index = self.lines.index(pos);
+        let index = self.lines.index_near(pos, self.line_hint.get());
         self.line_hint.set(index);
         index
     }

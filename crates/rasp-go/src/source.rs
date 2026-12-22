@@ -46,27 +46,54 @@ pub struct Lines {
     size: u32,
 }
 
+const AFTER_LAST_LINE: u32 = u32::MAX;
+
 impl Lines {
-    pub fn new(src: &str) -> Self {
-        let mut starts = Vec::with_capacity(src.len() / 28 + 1);
-        starts.push(0);
-        starts.extend(memchr::memchr_iter(b'\n', src.as_bytes()).map(|newline| newline as u32 + 1));
-        if starts.len() > 1 && starts.last() == Some(&(src.len() as u32)) {
-            let _ = starts.pop();
-        }
+    pub fn from_starts(starts: Vec<u32>, size: usize) -> Self {
+        let mut starts = starts;
+        starts.push(AFTER_LAST_LINE);
         Self {
             starts,
-            size: src.len() as u32,
+            size: size as u32,
         }
     }
 
     pub const fn count(&self) -> usize {
-        self.starts.len()
+        self.starts.len() - 1
     }
 
     pub fn index(&self, pos: Pos) -> usize {
         let offset = pos.offset() as u32;
         self.starts.partition_point(|start| *start <= offset) - 1
+    }
+
+    pub fn index_near(&self, pos: Pos, hint: usize) -> usize {
+        let offset = pos.offset() as u32;
+        if let Some([start, next, after, ..]) = self.starts.get(hint..)
+            && *start <= offset
+        {
+            if offset < *next {
+                return hint;
+            }
+            if offset < *after {
+                return hint + 1;
+            }
+        }
+        self.index_far(offset, hint)
+    }
+
+    fn index_far(&self, offset: u32, hint: usize) -> usize {
+        let hint = hint.min(self.count() - 1);
+        if offset < self.starts[hint] {
+            return self.starts[..hint].partition_point(|start| *start <= offset) - 1;
+        }
+        let mut step = 1;
+        while hint + step < self.starts.len() && self.starts[hint + step] <= offset {
+            step *= 2;
+        }
+        let from = hint + step / 2;
+        let to = (hint + step).min(self.starts.len());
+        from + self.starts[from..to].partition_point(|start| *start <= offset) - 1
     }
 
     pub fn line(&self, pos: Pos) -> i32 {
@@ -96,19 +123,73 @@ impl Lines {
     pub const fn contains(&self, pos: Pos) -> bool {
         pos.is_valid() && pos.0 <= self.size + 1
     }
+}
 
-    pub fn range(&self, index: usize) -> (u32, u32) {
-        (
-            self.starts[index],
-            self.starts.get(index + 1).copied().unwrap_or(u32::MAX),
-        )
+pub(crate) struct MergedLines<'l> {
+    lines: &'l mut Lines,
+    first: Vec<u32>,
+    last: Vec<u32>,
+}
+
+impl<'l> MergedLines<'l> {
+    pub(crate) const fn new(lines: &'l mut Lines) -> Self {
+        Self {
+            lines,
+            first: Vec::new(),
+            last: Vec::new(),
+        }
     }
 
-    pub fn start(&self, line: i32) -> Pos {
-        Pos(self.starts[line as usize - 1] + 1)
+    pub(crate) const fn count(&self) -> usize {
+        self.lines.count()
     }
 
-    pub fn merge(&mut self, line: i32) {
-        let _ = self.starts.remove(line as usize);
+    pub(crate) fn line(&mut self, pos: Pos) -> usize {
+        self.first_of(self.lines.index(pos))
+    }
+
+    pub(crate) fn start(&self, line: usize) -> Pos {
+        Pos(self.lines.starts[line] + 1)
+    }
+
+    pub(crate) fn next(&self, line: usize) -> usize {
+        self.last.get(line).map_or(line, |last| *last as usize) + 1
+    }
+
+    pub(crate) fn merge_next(&mut self, line: usize) {
+        if self.first.is_empty() {
+            self.first = (0..self.count() as u32).collect();
+            self.last = self.first.clone();
+        }
+        let next = self.next(line);
+        self.first[next] = line as u32;
+        self.last[line] = self.last[next];
+    }
+
+    pub(crate) fn apply(self) {
+        if self.first.is_empty() {
+            return;
+        }
+        let mut kept = 0;
+        for line in 0..self.first.len() {
+            if self.first[line] as usize == line {
+                self.lines.starts[kept] = self.lines.starts[line];
+                kept += 1;
+            }
+        }
+        self.lines.starts.truncate(kept);
+        self.lines.starts.push(AFTER_LAST_LINE);
+    }
+
+    fn first_of(&mut self, line: usize) -> usize {
+        let mut line = line;
+        while let Some(first) = self.first.get(line).map(|first| *first as usize)
+            && first != line
+        {
+            let skipped = self.first[first];
+            self.first[line] = skipped;
+            line = skipped as usize;
+        }
+        line
     }
 }

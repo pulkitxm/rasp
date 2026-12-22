@@ -335,7 +335,7 @@ impl<'a, 's> Printer<'a, 's> {
             return;
         };
         self.blank();
-        match results.list.as_slice() {
+        match &*results.list {
             [single] if single.names.is_empty() => self.expr(single.typ.unparen()),
             _ => self.parameters(results, ParamMode::Func),
         }
@@ -388,7 +388,7 @@ impl<'a, 's> Printer<'a, 's> {
         let has_comments = self.comment_before(self.position_for(fields.closing));
         let one_line = self.line_for(fields.opening) == self.line_for(fields.closing);
         if !has_comments && one_line {
-            match fields.list.as_slice() {
+            match &*fields.list {
                 [] => {
                     self.token_at(fields.opening, Token::LBrace);
                     self.token_at(fields.closing, Token::RBrace);

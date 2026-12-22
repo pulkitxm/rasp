@@ -203,7 +203,7 @@ pub(super) fn check(report: &mut Report<'_, '_>) {
         if group.pos() >= file.package {
             checker.go_build_ok = false;
         }
-        for comment in &group.list {
+        for comment in group.list.iter() {
             if !comment.is_line() {
                 checker.plus_build_ok = false;
             }
