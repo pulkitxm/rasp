@@ -26,7 +26,8 @@ impl<'a> Cop<'a> for EndOfLine {
         let lines = cx.src.raw.split_inclusive('\n').take(last_line).enumerate();
         for (index, line) in lines {
             let is_offense = if requires_return {
-                !line.ends_with("\r\n") && (index + 1 < last_line || line.ends_with('\n'))
+                !line.ends_with("\r\n")
+                    && (cx.style() == "native" || index + 1 < last_line || line.ends_with('\n'))
             } else {
                 line.ends_with('\r') || line.ends_with("\r\n")
             };

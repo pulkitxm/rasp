@@ -30,7 +30,8 @@ pub use store::ConfigStore;
 pub use value::{Map, Regexp, Value};
 
 use loader::Context;
-use path::{Patterns, expand, relative, slashes};
+pub(crate) use path::slashes;
+use path::{Patterns, expand, relative};
 use target_ruby::{TargetRuby, lockfile_path};
 use value::union;
 

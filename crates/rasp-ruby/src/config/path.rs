@@ -7,7 +7,7 @@ use super::ConfigError;
 use super::fnmatch::{expand_braces, fnmatch, has_glob};
 use super::value::{Regexp, Value};
 
-pub(super) fn slashes(path: &Path) -> String {
+pub(crate) fn slashes(path: &Path) -> String {
     let text = path.to_string_lossy();
     if cfg!(windows) {
         text.replace('\\', "/")

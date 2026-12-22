@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::comment_config::CommentConfig;
-use crate::config::Config;
+use crate::config::{Config, slashes};
 use crate::cop::{CopDef, Cx, Offense, Options, Severity, Status};
 use crate::cops::lint::{redundant_cop_disable_directive, syntax};
 use crate::cops::{self, AllCops};
@@ -214,8 +214,9 @@ pub fn run(
     for cop in enabled_cops(cops::ported(), config, request) {
         (cop.validate)(config.for_badge(cop.name)).map_err(Error::Config)?;
     }
+    let path = slashes(Path::new(path));
     let mut session = Session {
-        path,
+        path: &path,
         config,
         request,
         meanings: Vec::new(),
@@ -298,6 +299,7 @@ fn syntax_offenses(source: &Source, errors: Vec<SyntaxError>, version: u16) -> V
 }
 
 pub fn lint(path: &str, bytes: Vec<u8>, config: &Config) -> Result<Vec<Offense>, Error> {
+    let path = &slashes(Path::new(path));
     let source = match Source::decode(path, bytes) {
         Ok(source) => source,
         Err(error @ EncodingError::Unsupported(_)) => return Err(Error::Config(error.to_string())),
