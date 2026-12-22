@@ -7,8 +7,8 @@ use oxc_formatter_core::{
 
 use crate::{
     comments::{
-        FormatCommentBeforeContent, flush_leading_comments, is_suppressed_last_before,
-        suppression_flush_bound, write_suppressed_node,
+        flush_leading_comments, is_suppressed_last_before, suppression_flush_bound,
+        write_leading_comments, write_suppressed_node,
     },
     context::YamlFormatContext,
 };
@@ -161,12 +161,11 @@ pub fn write_node<'a>(node: &'a Node<'a>, f: &mut YamlFormatter<'_, 'a>) {
         flush_leading_comments(middles_bound, f);
     }
     let middles = f.context().comments().take_before(middles_bound);
-    if middles.len() > 1 {
+    if middles.len() > 1 && (node.props.anchor.is_some() || node.props.tag.is_some()) {
         write!(f, hard_line_break());
     }
-    for comment in middles {
-        write!(f, FormatCommentBeforeContent::new(comment.span));
-    }
+    let pending = f.context().comments().peek().map_or(content_start, |c| c.span.start);
+    write_leading_comments(middles, pending.min(content_start), f);
 
     match content {
         Content::Plain(scalar) => scalar::write_plain(to_span(scalar.span), scalar.multiline, f),

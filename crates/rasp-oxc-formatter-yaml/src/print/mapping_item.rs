@@ -11,7 +11,8 @@ use oxc_formatter_core::{
 use crate::{
     comments::{
         FormatCommentBeforeContent, FormatLineCommentSuffix, Gap, classify_gap,
-        flush_leading_comments, pending_same_line_comment, write_trailing_same_line_comment,
+        flush_leading_comments, pending_same_line_comment, write_leading_comments,
+        write_trailing_same_line_comment,
     },
     context::YamlFormatContext,
     options::ProseWrap,
@@ -154,9 +155,7 @@ pub fn write_mapping_item<'a>(
         write!(f, align(2, &key_and_comments));
         write!(f, hard_line_break());
         let comments = f.context().comments().take_before(colon);
-        for comment in comments {
-            write!(f, FormatCommentBeforeContent::new(comment.span));
-        }
+        write_leading_comments(comments, colon, f);
         write!(f, ": ");
         write!(f, align(2, &format_with(|f| write_value(item, f))));
         return;

@@ -174,7 +174,7 @@ fn write_gap(gap: &[u8], f: &mut YamlFormatter<'_, '_>) {
 
 /// Emit comments that precede a node,
 /// preserving the source's vertical spacing (0/1/blank) between each comment and the next position.
-fn write_leading_comments(
+pub fn write_leading_comments(
     comments: &[SourceComment],
     value_start: u32,
     f: &mut YamlFormatter<'_, '_>,
