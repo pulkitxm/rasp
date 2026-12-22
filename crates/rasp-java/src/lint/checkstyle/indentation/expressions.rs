@@ -153,6 +153,7 @@ impl Checker<'_, '_> {
         {
             let level = self.line_column(self.start(expr)) + STEP;
             for arg in args {
+                self.at_least(self.start(*arg), level);
                 self.nominal(*arg, level);
             }
         }
@@ -173,7 +174,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn is_handled(&self, id: Id) -> bool {
+    pub fn is_handled(&self, id: Id) -> bool {
         matches!(
             self.file.data(id),
             Data::NewClass { .. }
@@ -213,7 +214,13 @@ impl Checker<'_, '_> {
             };
         let dot = self.call_dot(select);
         let moved = second.is_some_and(|select| {
-            self.is_first(self.call_dot(select)) || self.is_first(self.call_name(select))
+            [
+                self.call_dot(select),
+                self.call_name(select),
+                self.next_token(self.end(select)),
+            ]
+            .iter()
+            .any(|at| self.is_first(*at))
         });
         let own = if moved {
             levels.plus(WRAP)
@@ -227,6 +234,7 @@ impl Checker<'_, '_> {
             .file
             .next(self.end(select))
             .map_or(close, |token| token.start);
+        self.exact_first(open, &own);
         if args.is_empty() || self.line(open) == self.line(close) {
             return;
         }
@@ -437,6 +445,7 @@ impl Checker<'_, '_> {
         for token in self.first_tokens(self.start(*ty), self.end(*ty)) {
             self.at_least(token.start, levels.min());
         }
+        self.exact_first(self.next_token(self.end(*ty)), &levels);
         let inner = self.parent(start, &levels.plus(WRAP));
         if let Some(first) = args.first()
             && !matches!(
@@ -564,6 +573,13 @@ impl Checker<'_, '_> {
         self.array_body(id, items, open, &levels);
     }
 
+    fn first_inside(&self, open: u32, item: Option<u32>) -> Option<u32> {
+        let comments = &self.file.lexed.comments;
+        let index = comments.partition_point(|comment| comment.start < open);
+        let comment = comments.get(index).map(|comment| comment.start);
+        item.map(|item| comment.map_or(item, |comment| comment.min(item)))
+    }
+
     fn array_body(&mut self, id: Id, items: &[Id], open: u32, levels: &Levels) {
         let mut pending = vec![(id, items.to_vec(), open, levels.clone(), true)];
         while let Some((id, items, open, levels, outer)) = pending.pop() {
@@ -579,11 +595,11 @@ impl Checker<'_, '_> {
                 self.exact_first(close, &brace);
             }
             let mut inner = levels.plus(STEP).union(&levels.plus(WRAP));
-            if let Some(first) = items.first()
-                && self.line(self.start(*first)) == self.line(open)
-            {
-                let column = self.column(self.start(*first));
-                inner = inner.with(column).with(self.column(open) + WRAP);
+            let first = self.first_inside(open, items.first().map(|item| self.start(*item)));
+            if let Some(first) = first.filter(|at| self.line(*at) == self.line(open)) {
+                inner = inner
+                    .with(self.column(first))
+                    .with(self.column(open) + WRAP);
             }
             let parent = self.parent(open, &inner);
             for item in items {
