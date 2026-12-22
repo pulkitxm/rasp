@@ -106,7 +106,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn more_index(&mut self, first: ArithmExpr) -> Res<ArithmExpr> {
-        if !self.loose || self.tok != Token::RightBrack || self.r != '[' {
+        if !self.wide || self.tok != Token::RightBrack || self.r != '[' {
             return Ok(first);
         }
         let left = self.next_pos();
