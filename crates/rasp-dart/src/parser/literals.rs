@@ -182,14 +182,14 @@ impl Parser {
                 separated = true;
                 let name = self.scoped_name()?;
                 let colon = self.bump();
-                let field_expression = self.value()?;
+                let field_expression = self.expression()?;
                 self.add(RecordLiteralNamedField {
                     name,
                     colon,
                     field_expression,
                 })
             } else {
-                self.value()?
+                self.expression()?
             };
             self.stack.push(element);
             if self.eat(TokenKind::Comma).is_none() {
@@ -201,6 +201,7 @@ impl Parser {
         let count = self.mark() - mark;
         let record = separated || count == 0 || const_keyword.is_some();
         if !record && let Some(expression) = self.stack.pop() {
+            self.check_value(expression)?;
             return Ok(self.add(ParenthesizedExpression {
                 left_parenthesis,
                 expression,
@@ -255,13 +256,13 @@ impl Parser {
     pub(super) fn assert_arguments(&mut self) -> Result<AssertArguments> {
         self.with_functions(true, |parser| {
             let left_parenthesis = parser.expect(TokenKind::OpenParen)?;
-            let condition = parser.value()?;
+            let condition = parser.expression()?;
             let mut comma = parser.eat(TokenKind::Comma);
             let mut message = None;
             if parser.at(TokenKind::CloseParen) {
                 comma = None;
             } else if comma.is_some() {
-                message = Some(parser.value()?);
+                message = Some(parser.expression()?);
                 _ = parser.eat(TokenKind::Comma);
             }
             let right_parenthesis = parser.expect(TokenKind::CloseParen)?;

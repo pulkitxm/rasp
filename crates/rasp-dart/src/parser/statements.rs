@@ -99,7 +99,7 @@ impl Parser {
         let expression = if self.at(TokenKind::Semicolon) {
             None
         } else {
-            Some(self.value()?)
+            Some(self.expression()?)
         };
         let semicolon = self.semicolon()?;
         Ok(self.add(ReturnStatement {
@@ -134,7 +134,7 @@ impl Parser {
         }
         let yield_keyword = self.bump();
         let star = self.eat(TokenKind::Star);
-        let expression = self.value()?;
+        let expression = self.expression()?;
         let semicolon = self.semicolon()?;
         Ok(self.add(YieldStatement {
             yield_keyword,
@@ -417,6 +417,9 @@ impl Parser {
             }));
         }
         let expression = self.expression()?;
+        if self.at(TokenKind::KwWhen) {
+            return self.unsupported(self.cursor, "a guard needs language version 3.0 or later");
+        }
         let colon = self.expect(TokenKind::Colon)?;
         let statements = self.switch_statements()?;
         Ok(self.add(SwitchCase {
