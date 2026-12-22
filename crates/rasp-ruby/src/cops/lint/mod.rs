@@ -125,7 +125,7 @@ mod super_argument_mismatch;
 mod suppressed_exception;
 mod suppressed_exception_in_number_conversion;
 mod symbol_conversion;
-mod syntax;
+pub(crate) mod syntax;
 mod to_enum_arguments;
 mod to_json;
 mod top_level_return_with_argument;

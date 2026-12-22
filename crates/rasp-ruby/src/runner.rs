@@ -3,13 +3,14 @@ use std::path::Path;
 
 use crate::comment_config::CommentConfig;
 use crate::config::Config;
-use crate::cop::{CopDef, Cx, Offense, Options, Status};
-use crate::cops::lint::redundant_cop_disable_directive;
+use crate::cop::{CopDef, Cx, Offense, Options, Severity, Status};
+use crate::cops::lint::{redundant_cop_disable_directive, syntax};
 use crate::cops::{self, AllCops};
+use crate::encoding::EncodingError;
 use crate::file::SourceFile;
 use crate::meaning::fingerprint;
 use crate::parse::{SyntaxError, parse};
-use crate::source::Source;
+use crate::source::{Range, Source};
 use crate::team::{Pass, SCRIPT_PERMISSION, pass};
 
 const MAX_ITERATIONS: usize = 200;
@@ -258,4 +259,66 @@ pub fn run(
         same_meaning: session.meanings.first() == session.meanings.last(),
         make_executable: session.make_executable,
     })
+}
+
+fn syntax_offense(at: Range<'_>, message: String) -> Offense {
+    Offense {
+        cop: syntax::COP.name,
+        begin: at.begin_pos(),
+        end: at.end_pos(),
+        line: at.line(),
+        column: at.column(),
+        last_line: at.last_line(),
+        last_column: at.last_column(),
+        message,
+        severity: Severity::Fatal,
+        status: Status::Unsupported,
+    }
+}
+
+fn syntax_offenses(source: &Source, errors: Vec<SyntaxError>, version: u16) -> Vec<Offense> {
+    let mut seen = HashSet::new();
+    let mut offenses: Vec<_> = errors
+        .into_iter()
+        .filter(|error| seen.insert((error.begin, error.end)))
+        .map(|error| {
+            let range = source.range(error.begin as usize, error.end as usize);
+            let message = format!(
+                "{}\n(Using Ruby {}.{} parser; configure using `TargetRubyVersion` parameter, \
+                 under `AllCops`)",
+                error.message,
+                version / 10,
+                version % 10
+            );
+            syntax_offense(range, message)
+        })
+        .collect();
+    offenses.sort_by(Offense::order);
+    offenses
+}
+
+pub fn lint(path: &str, bytes: Vec<u8>, config: &Config) -> Result<Vec<Offense>, Error> {
+    let source = match Source::decode(path, bytes) {
+        Ok(source) => source,
+        Err(error @ EncodingError::Unsupported(_)) => return Err(Error::Config(error.to_string())),
+        Err(error) => {
+            let source = Source::new(path, String::new());
+            let mut message = format!("{}.", error.to_string().to_lowercase());
+            message[..1].make_ascii_uppercase();
+            return Ok(vec![syntax_offense(source.range(0, 0), message)]);
+        }
+    };
+    match run(path, &source.raw, config, Request::default()) {
+        Ok(outcome) => Ok(outcome
+            .offenses
+            .into_iter()
+            .filter(|offense| offense.status != Status::Disabled)
+            .collect()),
+        Err(Error::Syntax(errors)) => Ok(syntax_offenses(
+            &source,
+            errors,
+            config.target_ruby_version(),
+        )),
+        Err(error) => Err(error),
+    }
 }

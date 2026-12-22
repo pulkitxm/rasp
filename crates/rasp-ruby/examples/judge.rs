@@ -8,7 +8,7 @@ use std::{env, fs, panic, thread};
 
 use rasp_ruby::config::{ConfigStore, Environment, Options as ConfigOptions};
 use rasp_ruby::cop::Options;
-use rasp_ruby::runner::{Request, run};
+use rasp_ruby::runner::{Request, lint, run};
 use rasp_ruby::util::inspect;
 
 fn judge(store: &ConfigStore, path: &str, out: &Path, only: &[&str], options: Options) -> String {
@@ -47,7 +47,23 @@ fn judge(store: &ConfigStore, path: &str, out: &Path, only: &[&str], options: Op
                 _ => "ok".to_owned(),
             }
         }
-        Err(error) => format!("error {error:?}"),
+        Err(error) => {
+            let mut lines = Vec::new();
+            for o in lint(path, text.into_bytes(), &config).unwrap_or_default() {
+                lines.push(format!(
+                    "{path}\t{}\t{}\t{}\t{:?}\t{}\n",
+                    o.line,
+                    o.column,
+                    o.cop,
+                    o.status,
+                    inspect(&o.message)
+                ));
+            }
+            let target = out.join(path);
+            fs::create_dir_all(target.parent().expect("parent")).expect("create");
+            fs::write(format!("{}.offenses", target.display()), lines.concat()).expect("write");
+            format!("error {error:?}")
+        }
     }
 }
 

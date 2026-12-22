@@ -156,6 +156,7 @@ const ASCII_COMPATIBLE: &[&str] = &[
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EncodingError {
     Invalid(String),
+    Unknown(String),
     Unsupported(String),
 }
 
@@ -163,7 +164,8 @@ impl fmt::Display for EncodingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Invalid(name) => write!(f, "invalid byte sequence in {name}"),
-            Self::Unsupported(name) => write!(f, "unsupported encoding: {name}"),
+            Self::Unknown(name) => write!(f, "unknown encoding name - {name}"),
+            Self::Unsupported(name) => write!(f, "unsupported encoding {name}"),
         }
     }
 }
@@ -220,7 +222,7 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Result<Decoded, EncodingError> {
         || known(BINARY)
         || known(ASCII_COMPATIBLE))
     {
-        return Err(EncodingError::Unsupported(declared));
+        return Err(EncodingError::Unknown(declared));
     }
     let bytes = match String::from_utf8(bytes) {
         Ok(text) if text.is_ascii() && !known(BINARY) => return Ok(Decoded::Text(text)),
