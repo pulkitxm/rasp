@@ -1,4 +1,4 @@
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstArray, CstInputValue, CstNode, CstObject, CstRootNode};
 use serde_json::{Value, json};
@@ -58,6 +58,29 @@ impl Settings {
         }
     }
 
+    fn refuse_repeats(&self, object: &CstObject) -> Result<()> {
+        let events: Vec<_> = self.hooks.iter().map(|hook| hook.event).collect();
+        let hooks = (!events.is_empty()).then_some(("hooks", events));
+        let server = self.server.as_ref().map(|(key, _)| (*key, vec!["rasp"]));
+        for (key, names) in hooks.into_iter().chain(server) {
+            let inner = object.object_value(key);
+            let repeated =
+                std::iter::once(key)
+                    .filter(|name| is_repeated(object, name))
+                    .chain(names.into_iter().filter(|name| {
+                        inner.as_ref().is_some_and(|inner| is_repeated(inner, name))
+                    }))
+                    .next();
+            if let Some(name) = repeated {
+                bail!(
+                    "{} sets `{name}` more than once; keep one of them and rerun",
+                    self.file
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn add(&self, text: &str, changes: &mut Vec<String>) -> Result<Edited> {
         let file = self.file;
         let before = changes.len();
@@ -65,6 +88,7 @@ impl Settings {
         let object = root
             .object_value_or_create()
             .with_context(|| format!("{file} must contain a JSON object"))?;
+        self.refuse_repeats(&object)?;
         if self.versioned && object.get("version").is_none() {
             drop(object.append("version", CstInputValue::Number("1".to_owned())));
         }
@@ -109,6 +133,7 @@ impl Settings {
         let Some(object) = root.object_value() else {
             return Ok(Edited::Unchanged);
         };
+        self.refuse_repeats(&object)?;
         if let Some(events) = object.object_value("hooks") {
             for hook in &self.hooks {
                 let Some(entries) = events.array_value(hook.event) else {
@@ -482,6 +507,15 @@ fn parse(file: &str, text: &str) -> Result<CstRootNode> {
     };
     CstRootNode::parse(text, &options)
         .with_context(|| format!("{file} is not valid JSON; fix it and rerun"))
+}
+
+fn is_repeated(object: &CstObject, name: &str) -> bool {
+    let names = object.properties().into_iter().filter_map(|property| {
+        property
+            .name()
+            .and_then(|property| property.decoded_value().ok())
+    });
+    names.filter(|property| property == name).count() > 1
 }
 
 fn remove_property(object: &CstObject, name: &str) {
