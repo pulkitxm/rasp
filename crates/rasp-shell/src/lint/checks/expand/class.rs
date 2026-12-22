@@ -57,13 +57,15 @@ fn names_a_variable(tree: &Tree<'_>, id: Id) -> bool {
         let test = tree.parent(parent).map(|test| tree.node(test));
         return matches!(test, Some(Node::Test(TestExpr::Unary(test))) if test.op == Token::TsVarSet);
     }
-    let words: Vec<_> = tree.words(parent).collect();
-    let at = words.iter().position(|(word, _)| *word == id);
-    let before = at.and_then(|at| words.get(at.checked_sub(1)?));
+    let first = tree.words(parent).next();
+    if first.and_then(|(_, word)| literal(word)).as_deref() != Some("[") {
+        return false;
+    }
+    let before = tree
+        .words(parent)
+        .take_while(|(word, _)| *word != id)
+        .last();
     before.is_some_and(|(_, word)| literal(word).as_deref() == Some("-v"))
-        && words
-            .first()
-            .is_some_and(|(_, word)| literal(word).as_deref() == Some("["))
 }
 
 fn matches_files(tree: &Tree<'_>, id: Id) -> bool {

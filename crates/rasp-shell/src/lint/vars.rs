@@ -658,6 +658,7 @@ impl<'a> Vars<'a> {
         if print && variant == "readonly" {
             return;
         }
+        let shown = export || (variant != "readonly" && has_flag(decl, 'x'));
         for child in tree.children(id).skip(decl.assigns.len()) {
             let Node::Assign(arg) = tree.node(child) else {
                 continue;
@@ -698,7 +699,7 @@ impl<'a> Vars<'a> {
             {
                 used.safe = true;
             }
-            if export || (variant != "readonly" && has_flag(decl, 'x')) {
+            if shown {
                 self.read(name, span, false);
             }
         }

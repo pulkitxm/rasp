@@ -303,6 +303,7 @@ fn expanded(tree: &Tree<'_>, id: Id) -> bool {
 
 fn lone_classes(text: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
+    let mut unclosed = HashSet::new();
     let mut at = 0;
     while let Some(rest) = text.get(at..) {
         let Some(next) = rest.find(['\\', '[']) else {
@@ -318,7 +319,7 @@ fn lone_classes(text: &str) -> Vec<(usize, usize)> {
                     .map_or(1, char::len_utf8);
             continue;
         }
-        match bracket(text.get(start + 1..).unwrap_or_default()) {
+        match bracket(text.get(start + 1..).unwrap_or_default(), &mut unclosed) {
             Some((length, lone)) => {
                 let stop = start + 1 + length;
                 if lone {
@@ -332,11 +333,19 @@ fn lone_classes(text: &str) -> Vec<(usize, usize)> {
     found
 }
 
-fn bracket(text: &str) -> Option<(usize, bool)> {
+fn bracket(text: &str, unclosed: &mut HashSet<usize>) -> Option<(usize, bool)> {
     let body = text.strip_prefix(['!', '^']).unwrap_or(text);
     let mut inner = String::new();
     let mut rest = body;
+    let mut passed = Vec::new();
     loop {
+        if !inner.is_empty() {
+            if unclosed.contains(&rest.len()) {
+                unclosed.extend(passed);
+                return None;
+            }
+            passed.push(rest.len());
+        }
         if let Some(class) = rest.strip_prefix("[:")
             && let Some((name, after)) = class.split_once(":]")
             && name.bytes().all(|b| b.is_ascii_alphanumeric())
@@ -346,7 +355,11 @@ fn bracket(text: &str) -> Option<(usize, bool)> {
             continue;
         }
         let mut chars = rest.chars();
-        match chars.next()? {
+        let Some(c) = chars.next() else {
+            unclosed.extend(passed);
+            return None;
+        };
+        match c {
             ']' if !inner.is_empty() => {
                 let lone = inner.len() > 1 && inner.starts_with(':') && inner.ends_with(':');
                 return Some((text.len() - chars.as_str().len(), lone));
