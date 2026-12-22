@@ -178,6 +178,14 @@ impl Reader {
         }
     }
 
+    pub(super) fn expanded_key(&mut self, start: usize, stop: usize) {
+        let whole = self.slice(start, stop);
+        if !matches!(whole, [] | ['*' | '@' | '-']) && !self.is_sum(Word { start, stop }) {
+            self.repairs.force();
+            self.mask_with(start, stop, '0');
+        }
+    }
+
     fn mask_bare(&mut self, start: usize, stop: usize) {
         for at in self.bare(start, stop) {
             if self.char_at(at) != Some('\n') {

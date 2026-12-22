@@ -285,18 +285,23 @@ impl Reader {
         }
     }
 
-    fn parameter_name(&mut self, start: usize, open: &mut usize, c: char) -> bool {
+    fn parameter_name(&mut self, start: usize, open: &mut Vec<usize>, c: char) -> bool {
         let at = self.at;
         match c {
             '[' => {
-                *open += 1;
+                open.push(at + 1);
                 if self.look(1) == Some('-') && self.look(2) == Some(']') {
                     self.fill(at + 1, at + 2, '0');
                 }
             }
             ']' => {
-                *open = open.saturating_sub(1);
-                if *open == 0 && self.look(1) == Some('.') {
+                let key = open.pop();
+                if open.is_empty()
+                    && let Some(from) = key
+                {
+                    self.expanded_key(from, at);
+                }
+                if open.is_empty() && self.look(1) == Some('.') {
                     self.fill_all(at.saturating_sub(1));
                     self.at += 1;
                     let stop = at + 1 + self.eat_while(|c| is_name(c) || c == '.');
@@ -305,7 +310,7 @@ impl Reader {
                     self.fill(stop - 1, stop, ']');
                 }
             }
-            _ if *open > 0 || is_name(c) => {}
+            _ if !open.is_empty() || is_name(c) => {}
             '.' if at > start && self.char_at(at - 1) == Some(']') => {}
             '.' => self.fill(at, at + 1, MASK),
             '@' if self.look(1).is_some_and(is_name) && self.look(2).is_some_and(is_name) => {
@@ -337,7 +342,7 @@ impl Reader {
         self.unnamed();
         let flagged = matches!(self.peek(), Some('(' | '=' | '^' | '~'));
         let mut head = !flagged;
-        let mut open = 0_usize;
+        let mut open = Vec::new();
         while let Some(c) = self.peek() {
             if head {
                 head = self.parameter_name(start, &mut open, c);
