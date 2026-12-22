@@ -255,9 +255,14 @@ fn fixed(script: &str) -> String {
 }
 
 #[test]
-fn fixes_in_backquotes_keep_the_meaning() {
+fn fixes_keep_the_meaning() {
     for (script, want) in [
         ("a `b`\n", "a $(b)\n"),
+        ("$`b`\n", "$`b`\n"),
+        ("cp -rp a b\n", "cp -Rp a b\n"),
+        ("cp -\"r\" a b\n", "cp -\"r\" a b\n"),
+        ("a $\"(b)\"\n", "a \"$(b)\"\n"),
+        ("a $\"{b\"\n", "a $\"{b\"\n"),
         ("x=`(a; b); c`\n", "x=$( (a; b); c)\n"),
         ("x=`echo \\$y`\n", "x=`echo \"\\$y\"`\n"),
         ("x=`echo \\\\\\\\a $y`\n", "x=`echo \\\\\\\\a \"$y\"`\n"),

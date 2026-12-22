@@ -345,7 +345,7 @@ cd a;; b
 cd "$x"/b; c
 ---
 2164 2:1-2:10 warning 5@2:10-2:10<" || exit"
-=== copies|case.sh|2336|fix
+=== copies|case.sh|2336
 #!/bin/bash
 cp -r a b
 cp -ar a b
@@ -358,17 +358,17 @@ cp a b -r
 cp -rr a b
 cp -r a b; cp -fpr a b
 ---
-2336 2:4-2:6 warning 6@2:4-2:6<"-R"
-2336 3:4-3:7 warning 6@3:4-3:7<"-R"
-2336 4:6-4:8 warning 6@4:6-4:8<"-R"
-2336 5:4-5:6 warning 6@5:4-5:6<"-R"
-2336 6:4-6:8 warning 6@6:4-6:8<"-R"
-2336 7:4-7:7 warning 6@7:4-7:7<"-R"
-2336 8:4-8:7 warning 6@8:4-8:7<"-R"
-2336 9:8-9:10 warning 6@9:8-9:10<"-R"
-2336 10:4-10:7 warning 6@10:4-10:7<"-R"
-2336 11:4-11:6 warning 6@11:4-11:6<"-R"
-2336 11:15-11:19 warning 6@11:15-11:19<"-R"
+2336 2:4-2:6 warning
+2336 3:4-3:7 warning
+2336 4:6-4:8 warning
+2336 5:4-5:6 warning
+2336 6:4-6:8 warning
+2336 7:4-7:7 warning
+2336 8:4-8:7 warning
+2336 9:8-9:10 warning
+2336 10:4-10:7 warning
+2336 11:4-11:6 warning
+2336 11:15-11:19 warning
 === inner expansions|case.sh|2295,2086|fix
 #!/bin/bash
 x="${y#$z}"

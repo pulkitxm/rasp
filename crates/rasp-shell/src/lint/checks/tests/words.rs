@@ -126,8 +126,11 @@ fn copy(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
             return;
         }
         if text.starts_with('-') && !text.starts_with("--") && text.contains('r') {
-            let (start, stop) = lint.tree.span(arg.id);
-            let fix = vec![Edit::tail(stop, stop - start, "-R", lint.depth(arg.id))];
+            let span = lint.tree.span(arg.id);
+            let plain = matches!(arg.word.parts.as_slice(), [WordPart::Lit(_)]);
+            let flag = lint.tree.text(span).find('r').filter(|_| plain);
+            let fix = flag.map(|at| Edit::head(span.0 + at, 1, "R", lint.depth(arg.id)));
+            let fix = fix.into_iter().collect();
             lint.fixable(
                 2336,
                 Severity::Warning,
