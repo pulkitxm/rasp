@@ -25,7 +25,13 @@ pub fn constant_instance_field(file: &File<'_>, found: &mut Vec<Violation>) {
         if !is_utility && !is_annotated(file, id, &["lombok.Builder.Default"]) && !is_lock(file, id)
         {
             let message = format!("The final field {} could be made static", variable.name);
-            report(file, found, CONSTANT, tree::name_span(file, id), message);
+            report(
+                file,
+                found,
+                CONSTANT,
+                tree::declared_span(file, id),
+                message,
+            );
         }
     }
 }

@@ -211,7 +211,13 @@ fn singular_field(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>) 
         {
             let name = tree::variable(file, field).map_or("", |variable| variable.name);
             let message = format!("Perhaps '{name}' could be replaced by a local variable.");
-            report(file, found, SINGULAR, tree::name_span(file, field), message);
+            report(
+                file,
+                found,
+                SINGULAR,
+                tree::declared_span(file, field),
+                message,
+            );
         }
     }
 }

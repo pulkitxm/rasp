@@ -111,6 +111,7 @@
 90 5 90 28 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
 91 5 91 32 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
 91 5 91 32 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+93 5 93 25 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
 96 29 96 41 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
 100 5 100 19 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
 101 5 101 19 CollectionTypeMismatch 3 Object of type 'java.lang.Integer' cannot be in collection expecting 'java.lang.String'
