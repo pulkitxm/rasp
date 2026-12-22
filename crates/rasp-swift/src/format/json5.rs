@@ -387,9 +387,11 @@ fn integer_value(text: &str) -> Option<i64> {
 }
 
 fn integral_floating_point_value(digits: &str) -> Option<i64> {
-    const LIMIT: f64 = 9.2e18;
     let value: f64 = digits.parse().ok()?;
-    (value.fract() == 0.0 && value < LIMIT).then_some(value as i64)
+    (value.fract() == 0.0)
+        .then(|| format!("{value:.0}"))?
+        .parse()
+        .ok()
 }
 
 #[cfg(test)]

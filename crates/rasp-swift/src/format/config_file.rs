@@ -317,10 +317,9 @@ mod tests {
             configuration.file_scoped_declaration_privacy,
             FileScopedAccessLevel::Fileprivate
         );
-        assert!(
-            configuration
-                .no_assignment_in_expressions_allowed_functions
-                .is_empty()
+        assert_eq!(
+            configuration.no_assignment_in_expressions_allowed_functions,
+            Vec::<String>::new()
         );
         assert_eq!(
             configuration.multiline_trailing_comma_behavior,

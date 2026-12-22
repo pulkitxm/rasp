@@ -146,10 +146,7 @@ fn trimming_whitespaces(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() && !is_newline(c))
 }
 
-fn lone_line_comments<'a>(
-    trivia: Trivia<'a>,
-    is_first_token: impl FnOnce() -> bool,
-) -> Vec<&'a str> {
+fn lone_line_comments(trivia: Trivia<'_>, is_first_token: impl FnOnce() -> bool) -> Vec<&str> {
     let mut current_comment = None;
     let mut line_comments = Vec::new();
     for piece in trivia.iter().rev() {

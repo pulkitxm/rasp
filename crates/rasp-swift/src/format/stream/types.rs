@@ -1,5 +1,5 @@
 use super::arrange::ArgumentList;
-use super::{LAST_RESORT, LOOSE_CLOSE, TokenStreamCreator};
+use super::{LAST_RESORT, LOOSE_CLOSE, TokenStreamCreator, drop_last};
 use crate::format::token::{BreakKind, Token};
 use crate::syntax::*;
 
@@ -33,6 +33,10 @@ impl<'a> TokenStreamCreator<'a> {
     }
 
     pub fn visit_generic_argument_clause(&mut self, node: GenericArgumentClauseSyntax<'a>) {
+        if node.arguments().is_empty() {
+            self.after(node.left_angle(), &[Token::SPACE]);
+            return;
+        }
         self.arrange_inconsistent_delimiters(node.left_angle(), node.right_angle());
     }
 
@@ -177,6 +181,21 @@ impl<'a> TokenStreamCreator<'a> {
             platforms.last_token(),
             &[Token::brk(BreakKind::CLOSE, 0), Token::Close],
         );
+    }
+
+    pub fn visit_effects_attribute_argument_list(
+        &mut self,
+        node: EffectsAttributeArgumentListSyntax<'a>,
+    ) {
+        for token in drop_last(node) {
+            if token
+                .trailing_trivia()
+                .iter()
+                .any(|piece| piece.is_whitespace())
+            {
+                self.after(token, &[Token::SPACE]);
+            }
+        }
     }
 
     pub fn visit_differentiable_attribute_arguments(

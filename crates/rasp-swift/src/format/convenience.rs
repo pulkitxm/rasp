@@ -1,10 +1,7 @@
-use super::context::{AnyTestImportState, Context};
 use crate::arena::Arena;
 use crate::syntax::{
-    AttributeListSyntax, AttributeSyntax, CodeBlockItemListSyntax, DeclModifierListSyntax,
-    DeclModifierSyntax, FunctionDeclSyntax, IdentifierTypeSyntax, IfConfigDeclSyntax,
-    ImportDeclSyntax, Keyword, MemberTypeSyntax, Raw, SourceFileSyntax, Syntax, SyntaxCollection,
-    TokenKind, Trivia, TriviaPiece,
+    DeclModifierListSyntax, DeclModifierSyntax, Keyword, Raw, Syntax, SyntaxCollection, Trivia,
+    TriviaPiece,
 };
 
 pub fn has_any_comments(trivia: Trivia<'_>) -> bool {
@@ -23,13 +20,6 @@ pub fn without_leading_spaces(trivia: Trivia<'_>) -> Trivia<'_> {
         .position(|piece| !piece.is_space_or_tab())
         .unwrap_or(trivia.len());
     &trivia[start..]
-}
-
-pub fn without_trailing_spaces(trivia: Trivia<'_>) -> Trivia<'_> {
-    trivia
-        .iter()
-        .rposition(|piece| piece.is_space_or_tab())
-        .map_or(trivia, |last| &trivia[..last])
 }
 
 pub fn without_last_line(trivia: Trivia<'_>) -> Trivia<'_> {
@@ -173,35 +163,6 @@ pub fn has_any_preceding_comment(node: Syntax<'_>) -> bool {
             .is_some_and(|token| has_any_comments(token.trailing_trivia()))
 }
 
-pub fn has_test_ancestor(node: Syntax<'_>) -> bool {
-    node.ancestors().any(|ancestor| {
-        ancestor
-            .as_::<FunctionDeclSyntax<'_>>()
-            .is_some_and(|function| has_attribute(function.attributes(), "Test", "Testing"))
-    })
-}
-
-pub fn has_attribute(attributes: AttributeListSyntax<'_>, name: &str, module: &str) -> bool {
-    attributes.iter().any(|attribute| {
-        let Some(attribute) = attribute.as_::<AttributeSyntax<'_>>() else {
-            return false;
-        };
-        let attribute_name = attribute.attribute_name();
-        if let Some(identifier) = attribute_name.as_::<IdentifierTypeSyntax<'_>>() {
-            return identifier.name().text() == name;
-        }
-        attribute_name
-            .as_::<MemberTypeSyntax<'_>>()
-            .is_some_and(|member| {
-                member.name().text() == name
-                    && member
-                        .base_type()
-                        .as_::<IdentifierTypeSyntax<'_>>()
-                        .is_some_and(|base| base.name().text() == module)
-            })
-    })
-}
-
 pub fn access_level_modifier(
     modifiers: DeclModifierListSyntax<'_>,
 ) -> Option<DeclModifierSyntax<'_>> {
@@ -242,39 +203,4 @@ pub fn removing_modifiers<'a>(
         })
         .collect();
     modifiers.with_elements(&kept)
-}
-
-const SUPPORTED_TEST_LIBRARY_MODULE_NAMES: [&str; 2] = ["XCTest", "Testing"];
-
-pub fn set_imports_any_test_library<'a>(context: &Context<'a>, source_file: SourceFileSyntax<'a>) {
-    let state = if statements_import_any_test_library(source_file.statements()) {
-        AnyTestImportState::ImportsATestLibrary
-    } else {
-        AnyTestImportState::DoesNotImportATestLibrary
-    };
-    context.imports_any_test_library.set(state);
-}
-
-pub fn statements_import_any_test_library(statements: CodeBlockItemListSyntax<'_>) -> bool {
-    statements.iter().any(|code_block_item| {
-        let item = code_block_item.item();
-        if let Some(import) = item.as_::<ImportDeclSyntax<'_>>() {
-            return import.path().first().is_some_and(|component| {
-                let name = component.name();
-                name.token_kind() == TokenKind::Identifier
-                    && SUPPORTED_TEST_LIBRARY_MODULE_NAMES.contains(&name.text())
-            });
-        }
-        item.as_::<IfConfigDeclSyntax<'_>>()
-            .is_some_and(if_config_imports_any_test_library)
-    })
-}
-
-fn if_config_imports_any_test_library(if_config: IfConfigDeclSyntax<'_>) -> bool {
-    if_config.clauses().iter().any(|clause| {
-        clause
-            .elements()
-            .and_then(|elements| elements.as_::<CodeBlockItemListSyntax<'_>>())
-            .is_some_and(statements_import_any_test_library)
-    })
 }

@@ -14,7 +14,7 @@ mod types;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::config::Configuration;
-use super::context::Context;
+use super::context::{Context, Repair};
 use super::token::{BreakKind, NewlineBehavior, OpenBreakKind, Token};
 use crate::syntax::*;
 use comment_moving::CommentMovingRewriter;
@@ -26,17 +26,14 @@ const LAST_RESORT: NewlineBehavior = NewlineBehavior::Elective {
     ignores_discretionary: true,
 };
 
-pub fn token_stream<'a>(
-    context: &Context<'a>,
-    _source: &'a str,
-    node: Syntax<'a>,
-) -> Vec<Token<'a>> {
+pub fn token_stream<'a>(context: &Context<'a>, node: Syntax<'a>) -> Vec<Token<'a>> {
     let comments_moved = CommentMovingRewriter.visit(node);
-    TokenStreamCreator::new(context.config, comments_moved).make_stream(comments_moved)
+    TokenStreamCreator::new(context, comments_moved).make_stream(comments_moved)
 }
 
 struct TokenStreamCreator<'a> {
     config: &'a Configuration,
+    repair: Option<Repair>,
     tokens: Vec<Token<'a>>,
     before: Vec<Vec<Token<'a>>>,
     after_reversed: Vec<Vec<Token<'a>>>,
@@ -103,10 +100,11 @@ impl<'a> SyntaxVisitor<'a> for TokenStreamCreator<'a> {
 }
 
 impl<'a> TokenStreamCreator<'a> {
-    fn new(config: &'a Configuration, root: Syntax<'a>) -> Self {
+    fn new(context: &Context<'a>, root: Syntax<'a>) -> Self {
         let node_count = root.raw().node_count as usize;
         Self {
-            config,
+            config: context.config,
+            repair: context.repair,
             tokens: Vec::new(),
             before: vec![Vec::new(); node_count],
             after_reversed: vec![Vec::new(); node_count],
@@ -250,6 +248,7 @@ impl<'a> TokenStreamCreator<'a> {
             AvailabilityLabeledArgument AvailabilityLabeledArgumentSyntax visit_availability_labeled_argument;
             PlatformVersionItemList PlatformVersionItemListSyntax visit_platform_version_item_list;
             PlatformVersion PlatformVersionSyntax visit_platform_version;
+            EffectsAttributeArgumentList EffectsAttributeArgumentListSyntax visit_effects_attribute_argument_list;
             BackDeployedAttributeArguments BackDeployedAttributeArgumentsSyntax visit_back_deployed_attribute_arguments;
             ConditionElement ConditionElementSyntax visit_condition_element;
             ImportDecl ImportDeclSyntax visit_import_decl;

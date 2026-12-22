@@ -57,9 +57,7 @@ pub fn token_lengths(configuration: &Configuration, tokens: &[Token<'_>]) -> Vec
             Token::ContextualBreakingStart
             | Token::ContextualBreakingEnd
             | Token::PrinterControl(_)
-            | Token::CommaDelimitedRegionStart
-            | Token::EnableFormatting(_)
-            | Token::DisableFormatting(_) => scan.lengths.push(0),
+            | Token::CommaDelimitedRegionStart => scan.lengths.push(0),
         }
     }
     scan.finish()

@@ -174,11 +174,11 @@ impl<'a> SequenceFolder<'a> {
     }
 }
 
-fn required<'a>(node: Raw<'a>, index: usize) -> Raw<'a> {
+fn required(node: Raw<'_>, index: usize) -> Raw<'_> {
     node.children()[index].expect("the parser fills required children")
 }
 
-fn cast_type<'a>(rhs: Raw<'a>) -> Raw<'a> {
+fn cast_type(rhs: Raw<'_>) -> Raw<'_> {
     assert!(
         rhs.kind == SyntaxKind::TypeExpr,
         "the right side of a cast is a type expression"

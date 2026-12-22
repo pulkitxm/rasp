@@ -81,8 +81,6 @@ pub enum Token<'a> {
     },
     ContextualBreakingStart,
     ContextualBreakingEnd,
-    EnableFormatting(Option<usize>),
-    DisableFormatting(usize),
 }
 
 impl Token<'_> {
@@ -92,13 +90,6 @@ impl Token<'_> {
         flexible: false,
     };
     pub const BREAK: Self = Self::brk(BreakKind::Continue, 1);
-
-    pub const fn space(size: usize) -> Self {
-        Self::Space {
-            size,
-            flexible: false,
-        }
-    }
 
     pub const fn brk(kind: BreakKind, size: usize) -> Self {
         Self::Break {

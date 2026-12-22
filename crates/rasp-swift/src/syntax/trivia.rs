@@ -20,7 +20,17 @@ pub enum TriviaPiece<'a> {
 
 pub type Trivia<'a> = &'a [TriviaPiece<'a>];
 
-impl TriviaPiece<'_> {
+impl<'a> TriviaPiece<'a> {
+    pub const fn comment_text(&self) -> Option<&'a str> {
+        match *self {
+            Self::BlockComment(text)
+            | Self::DocBlockComment(text)
+            | Self::DocLineComment(text)
+            | Self::LineComment(text) => Some(text),
+            _ => None,
+        }
+    }
+
     pub fn write_to(self, out: &mut String) {
         let (text, count) = match self {
             Self::Backslashes(n) => ("\\", n),
@@ -80,13 +90,7 @@ impl TriviaPiece<'_> {
     }
 
     pub const fn is_comment(self) -> bool {
-        matches!(
-            self,
-            Self::BlockComment(_)
-                | Self::DocBlockComment(_)
-                | Self::DocLineComment(_)
-                | Self::LineComment(_)
-        )
+        self.comment_text().is_some()
     }
 }
 

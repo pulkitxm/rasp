@@ -7,7 +7,6 @@ pub struct PrettyPrintBuffer {
     maximum_blank_lines: usize,
     tab_width: usize,
     indentation: Indent,
-    pub is_enabled: bool,
     is_at_start_of_line: bool,
     consecutive_newline_count: usize,
     line_number: usize,
@@ -28,7 +27,6 @@ impl PrettyPrintBuffer {
             maximum_blank_lines,
             tab_width,
             indentation,
-            is_enabled: true,
             is_at_start_of_line: true,
             consecutive_newline_count: 0,
             line_number: 1,
@@ -71,7 +69,7 @@ impl PrettyPrintBuffer {
             if should_indent_blank_lines && number >= 1 {
                 self.write_indentation();
             }
-            self.write_raw("\n");
+            self.output.push('\n');
         }
         self.line_number += number_to_print;
         self.is_at_start_of_line = true;
@@ -85,11 +83,11 @@ impl PrettyPrintBuffer {
             self.write_indentation();
             self.column = self.indentation_length();
             self.is_at_start_of_line = false;
-        } else if self.is_enabled {
+        } else {
             self.output
                 .extend(std::iter::repeat_n(' ', self.pending_spaces));
         }
-        self.write_raw(text);
+        self.output.push_str(text);
         self.consecutive_newline_count = 0;
         self.pending_spaces = 0;
         match text.rfind('\n') {
@@ -107,17 +105,10 @@ impl PrettyPrintBuffer {
     }
 
     pub fn write_verbatim(&mut self, verbatim: &str, length: usize) {
-        self.write_raw(verbatim);
+        self.output.push_str(verbatim);
         self.consecutive_newline_count = 0;
         self.pending_spaces = 0;
         self.column += length;
-    }
-
-    pub fn write_verbatim_after_enabling_formatting(&mut self, text: &str) {
-        self.write_raw(text);
-        let ends_in_newline = text.ends_with('\n') && !text.ends_with("\r\n");
-        self.is_at_start_of_line = ends_in_newline;
-        self.consecutive_newline_count = usize::from(ends_in_newline);
     }
 
     const fn indentation_length(&self) -> usize {
@@ -129,16 +120,8 @@ impl PrettyPrintBuffer {
     }
 
     fn write_indentation(&mut self) {
-        if self.is_enabled {
-            for _ in 0..self.indentation_level {
-                write_indent(self.indentation, &mut self.output);
-            }
-        }
-    }
-
-    fn write_raw(&mut self, text: &str) {
-        if self.is_enabled {
-            self.output.push_str(text);
+        for _ in 0..self.indentation_level {
+            write_indent(self.indentation, &mut self.output);
         }
     }
 }

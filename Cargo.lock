@@ -4793,7 +4793,6 @@ version = "0.1.4"
 dependencies = [
  "bumpalo",
  "rustc-hash",
- "serde_json",
  "unicode-segmentation",
 ]
 

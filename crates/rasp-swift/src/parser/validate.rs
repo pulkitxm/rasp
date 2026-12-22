@@ -1,6 +1,6 @@
 use super::{PResult, ParseError};
 use crate::syntax::{
-    AttributeSyntax, ClosureExprSyntax, DeclReferenceExprSyntax, SourceFileSyntax, Syntax,
+    AttributeSyntax, ClosureExprSyntax, DeclReferenceExprSyntax, Raw, SourceFileSyntax, Syntax,
     SyntaxCollection, SyntaxNode, TokenKind, TokenSyntax,
 };
 
@@ -15,9 +15,22 @@ pub fn validate(file: SourceFileSyntax<'_>) -> PResult<()> {
 }
 
 fn is_editor_placeholder(token: TokenSyntax<'_>) -> bool {
-    token.token_kind() == TokenKind::Identifier
-        && token.text().starts_with("<#")
-        && token.text().ends_with("#>")
+    contains_editor_placeholder(token.raw())
+}
+
+pub(super) fn contains_editor_placeholder(raw: Raw<'_>) -> bool {
+    match raw.token() {
+        Some(token) => {
+            token.kind == TokenKind::Identifier
+                && token.text.starts_with("<#")
+                && token.text.ends_with("#>")
+        }
+        None => raw
+            .children()
+            .iter()
+            .flatten()
+            .any(|child| contains_editor_placeholder(child)),
+    }
 }
 
 fn diagnostic(node: Syntax<'_>, message: String) -> PResult<()> {

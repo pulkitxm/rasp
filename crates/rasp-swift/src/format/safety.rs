@@ -134,7 +134,7 @@ impl<'a> CodeContent<'a> {
     }
 }
 
-fn last_child<'a>(node: Raw<'a>) -> Option<Raw<'a>> {
+fn last_child(node: Raw<'_>) -> Option<Raw<'_>> {
     node.children().iter().rev().flatten().next().copied()
 }
 

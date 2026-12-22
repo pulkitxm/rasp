@@ -380,7 +380,7 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn parse_member_block_item(&mut self) -> PResult<(Raw<'a>, bool)> {
+    fn parse_member_block_item(&mut self) -> PResult<Raw<'a>> {
         self.check_nesting()?;
         let mut attach_semicolon = false;
         let declaration = if self.at(TokenKind::PoundSourceLocation) {
@@ -405,8 +405,7 @@ impl<'a> Parser<'a> {
         if self.at(TokenKind::Semicolon) {
             return self.error("unexpected ';' separator");
         }
-        let item = self.layout(SyntaxKind::MemberBlockItem, &[Some(declaration), semicolon]);
-        Ok((item, semicolon.is_some()))
+        Ok(self.layout(SyntaxKind::MemberBlockItem, &[Some(declaration), semicolon]))
     }
 
     pub(super) fn parse_member_decl_list(
@@ -415,19 +414,12 @@ impl<'a> Parser<'a> {
     ) -> PResult<Raw<'a>> {
         let mut elements = Vec::new();
         let mut progress = LoopProgress::default();
-        let mut needs_separator = false;
         while !stop_condition(self)
             && !self.at(TokenKind::EndOfFile)
             && self.has_progressed(&mut progress)
         {
-            if needs_separator && !self.at_start_of_line() {
-                return self.error(
-                    "consecutive declarations on a line must be separated by newline or ';'",
-                );
-            }
-            let (item, has_semicolon) = self.parse_member_block_item()?;
-            needs_separator = !has_semicolon;
-            elements.push(item);
+            self.separate_from_previous_item(&mut elements)?;
+            elements.push(self.parse_member_block_item()?);
         }
         Ok(self.collection(SyntaxKind::MemberBlockItemList, &elements))
     }

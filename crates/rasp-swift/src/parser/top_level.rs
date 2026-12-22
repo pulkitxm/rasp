@@ -2,10 +2,10 @@ use super::expressions::{ExprFlavor, PatternContext};
 use super::look::LoopProgress;
 use super::modifiers::DECLARATION_MODIFIERS;
 use super::recovery::TokenPrecedence;
-use super::validate::validate;
+use super::validate::{contains_editor_placeholder, validate};
 use super::{PResult, Parser};
 use crate::arena::Arena;
-use crate::syntax::{Keyword, Raw, SourceFileSyntax, SyntaxKind, SyntaxNode, TokenKind};
+use crate::syntax::{Keyword, Raw, RawToken, SourceFileSyntax, SyntaxKind, SyntaxNode, TokenKind};
 
 pub fn parse_source_file<'a>(arena: &'a Arena, source: &'a str) -> PResult<SourceFileSyntax<'a>> {
     let mut parser = Parser::new(arena, source);
@@ -42,24 +42,39 @@ impl<'a> Parser<'a> {
     ) -> PResult<Raw<'a>> {
         let mut elements = Vec::new();
         let mut progress = LoopProgress::default();
-        let mut needs_separator = false;
         while !stop_condition(self)
             && !self.at(TokenKind::EndOfFile)
             && self.has_progressed(&mut progress)
         {
-            self.check_statement_separator(needs_separator)?;
-            let (element, has_semicolon) = self.parse_code_block_item(allow_init_decl)?;
-            needs_separator = !has_semicolon;
-            elements.push(element);
+            self.separate_from_previous_item(&mut elements)?;
+            elements.push(self.parse_code_block_item(allow_init_decl)?);
         }
         Ok(self.collection(SyntaxKind::CodeBlockItemList, &elements))
     }
 
-    fn check_statement_separator(&self, needs_separator: bool) -> PResult<()> {
-        if needs_separator && !self.at_start_of_line() {
+    pub(super) fn separate_from_previous_item(&self, items: &mut [Raw<'a>]) -> PResult<()> {
+        let Some(previous) = items.last_mut() else {
+            return Ok(());
+        };
+        let [Some(content), None] = previous.children() else {
+            return Ok(());
+        };
+        if self.at_start_of_line() {
+            return Ok(());
+        }
+        if !contains_editor_placeholder(content) {
             return self
                 .error("consecutive statements on a line must be separated by newline or ';'");
         }
+        let missing_semicolon = self.arena.raw_token(RawToken {
+            kind: TokenKind::Semicolon,
+            keyword: None,
+            present: false,
+            text: ";",
+            leading: &[],
+            trailing: &[],
+        });
+        *previous = self.layout(previous.kind, &[Some(content), Some(missing_semicolon)]);
         Ok(())
     }
 
@@ -90,7 +105,7 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn parse_code_block_item(&mut self, allow_init_decl: bool) -> PResult<(Raw<'a>, bool)> {
+    fn parse_code_block_item(&mut self, allow_init_decl: bool) -> PResult<Raw<'a>> {
         self.check_nesting()?;
         let mut attach_semicolon = true;
         let item = if self.at(TokenKind::PoundIf) && !self.at_if_config_of_attributes() {
@@ -132,8 +147,7 @@ impl<'a> Parser<'a> {
         if self.at(TokenKind::Semicolon) {
             return self.error("standalone ';' statements are not allowed");
         }
-        let element = self.layout(SyntaxKind::CodeBlockItem, &[Some(item), semicolon]);
-        Ok((element, semicolon.is_some()))
+        Ok(self.layout(SyntaxKind::CodeBlockItem, &[Some(item), semicolon]))
     }
 
     fn parse_statement_item(&mut self) -> PResult<Raw<'a>> {

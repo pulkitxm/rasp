@@ -28,7 +28,7 @@ impl<'a> TokenStreamCreator<'a> {
         self.append_tokens(before_tokens.into_iter().skip(closing_scope_start));
 
         if !self.ignored_tokens.contains(&token.id()) {
-            self.append_token(Token::Syntax(token.text()));
+            self.append_syntax(token.text());
         }
 
         self.append_trailing_trivia(token);

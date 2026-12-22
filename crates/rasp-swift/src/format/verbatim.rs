@@ -5,7 +5,6 @@ use super::config::Indent;
 pub enum IndentingBehavior {
     None,
     FirstLine,
-    AllLines,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,7 +65,7 @@ impl Verbatim {
             if line.is_empty() {
                 continue;
             }
-            if self.is_indented(index) {
+            if index == 0 && self.indenting_behavior == IndentingBehavior::FirstLine {
                 write_indentation(indent, &mut out);
             }
             out.extend(std::iter::repeat_n(
@@ -76,14 +75,6 @@ impl Verbatim {
             out.push_str(line);
         }
         out
-    }
-
-    fn is_indented(&self, index: usize) -> bool {
-        match self.indenting_behavior {
-            IndentingBehavior::None => false,
-            IndentingBehavior::FirstLine => index == 0,
-            IndentingBehavior::AllLines => true,
-        }
     }
 }
 
@@ -98,15 +89,9 @@ mod tests {
     const TEXT: &str = "\n    a \n      b\n\n  c";
 
     #[test]
-    fn all_lines_are_shifted_together() {
-        let verbatim = Verbatim::new(TEXT, IndentingBehavior::AllLines);
-        assert_eq!(verbatim.print(&[Indent::Spaces(1)]), " a\n   b\n\n c");
-        assert_eq!(verbatim.pretty_printing_length(100), 100);
-    }
-
-    #[test]
     fn only_the_first_line_is_indented() {
         let verbatim = Verbatim::new(TEXT, IndentingBehavior::FirstLine);
+        assert_eq!(verbatim.pretty_printing_length(100), 100);
         assert_eq!(verbatim.print(&[Indent::Spaces(1)]), " a\n  b\n\nc");
     }
 
@@ -120,7 +105,7 @@ mod tests {
 
     #[test]
     fn blank_text_prints_nothing() {
-        let verbatim = Verbatim::new("\n\n", IndentingBehavior::AllLines);
+        let verbatim = Verbatim::new("\n\n", IndentingBehavior::FirstLine);
         assert_eq!(verbatim.pretty_printing_length(100), 0);
         assert_eq!(verbatim.print(&[]), "");
     }

@@ -8,13 +8,41 @@ use super::token::{
 };
 use super::verbatim::Verbatim;
 
+pub fn are_tokens_balanced(tokens: &[Token<'_>]) -> bool {
+    let (mut groups, mut breaks, mut contexts, mut regions) = (0_usize, 0_usize, 0_usize, 0_usize);
+    for token in tokens {
+        let (depth, is_start) = match token {
+            Token::Open(_) => (&mut groups, true),
+            Token::Close => (&mut groups, false),
+            Token::Break { kind, .. } => match kind {
+                BreakKind::Open(_) => (&mut breaks, true),
+                BreakKind::Close { .. } => (&mut breaks, false),
+                _ => continue,
+            },
+            Token::ContextualBreakingStart => (&mut contexts, true),
+            Token::ContextualBreakingEnd => (&mut contexts, false),
+            Token::CommaDelimitedRegionStart => (&mut regions, true),
+            Token::CommaDelimitedRegionEnd { .. } => (&mut regions, false),
+            _ => continue,
+        };
+        if is_start {
+            *depth += 1;
+        } else if *depth == 0 {
+            return false;
+        } else {
+            *depth -= 1;
+        }
+    }
+    breaks == 0
+}
+
 pub fn print(context: &Context<'_>, source: &str, tokens: &[Token<'_>]) -> String {
     let lengths = token_lengths(context.config, tokens);
-    let mut printer = PrettyPrinter::new(context.config, source);
+    let mut printer = PrettyPrinter::new(context.config, source.len() + source.len() / 8);
     for (token, length) in tokens.iter().zip(lengths) {
         printer.print_token(token, length);
     }
-    printer.finish()
+    printer.output_buffer.into_output()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -39,11 +67,13 @@ struct ActiveBreakingContext {
 }
 
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent state of the printer"
+)]
 struct PrettyPrinter<'a> {
     configuration: &'a Configuration,
     maximum_line_length: usize,
-    source: &'a str,
-    disabled_position: Option<usize>,
     output_buffer: PrettyPrintBuffer,
     last_break: bool,
     force_break_stack: Vec<bool>,
@@ -59,17 +89,15 @@ struct PrettyPrinter<'a> {
 }
 
 impl<'a> PrettyPrinter<'a> {
-    fn new(configuration: &'a Configuration, source: &'a str) -> Self {
+    fn new(configuration: &'a Configuration, capacity: usize) -> Self {
         Self {
             configuration,
             maximum_line_length: maximum_line_length(configuration),
-            source,
-            disabled_position: None,
             output_buffer: PrettyPrintBuffer::new(
                 configuration.maximum_blank_lines,
                 configuration.tab_width,
                 configuration.indentation,
-                source.len() + source.len() / 8,
+                capacity,
             ),
             last_break: false,
             force_break_stack: vec![false],
@@ -83,14 +111,6 @@ impl<'a> PrettyPrinter<'a> {
             allow_suppressed_discretionary_breaks: false,
             should_override_break_suppression: false,
         }
-    }
-
-    fn finish(self) -> String {
-        assert!(
-            self.active_open_breaks.is_empty(),
-            "every open break has a close break"
-        );
-        self.output_buffer.into_output()
     }
 
     fn print_token(&mut self, token: &Token<'_>, length: usize) {
@@ -131,11 +151,6 @@ impl<'a> PrettyPrinter<'a> {
                 *has_trailing_comma,
                 *is_single_element,
             ),
-            Token::EnableFormatting(enabled_position) => self.enable_formatting(*enabled_position),
-            Token::DisableFormatting(new_position) => {
-                self.disabled_position = Some(*new_position);
-                self.output_buffer.is_enabled = false;
-            }
         }
     }
 
@@ -402,27 +417,218 @@ impl<'a> PrettyPrinter<'a> {
             self.write(",");
         }
     }
-
-    fn enable_formatting(&mut self, enabled_position: Option<usize>) {
-        let Some(disabled_position) = self.disabled_position.take() else {
-            return;
-        };
-        let end = enabled_position.unwrap_or(self.source.len());
-        let text = &self.source[disabled_position..end];
-        let trimmed = trimming_trailing_blanks(text);
-        self.output_buffer.is_enabled = true;
-        self.output_buffer
-            .write_verbatim_after_enabling_formatting(if trimmed.is_empty() {
-                text
-            } else {
-                trimmed
-            });
-    }
 }
 
-fn trimming_trailing_blanks(text: &str) -> &str {
-    text.trim_end_matches(|c: char| {
-        c == '\t'
-            || (c.is_whitespace() && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}'..='\u{2029}'))
-    })
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::arena::Arena;
+    use crate::format::comment::CommentKind;
+    use crate::format::config::MultilineTrailingCommaBehavior;
+    use crate::format::verbatim::IndentingBehavior;
+    use crate::syntax::SyntaxKind;
+
+    fn narrow() -> Configuration {
+        Configuration {
+            line_length: 12,
+            ..Configuration::default()
+        }
+    }
+
+    fn printed(configuration: &Configuration, tokens: &[Token<'_>]) -> String {
+        assert!(are_tokens_balanced(tokens));
+        let arena = Arena::new();
+        let root = arena.root(arena.raw_layout(SyntaxKind::SourceFile, &[]));
+        let context = Context::new(&arena, configuration, "", root, None);
+        print(&context, "", tokens)
+    }
+
+    const HARD: Token<'static> = Token::break_newlines(BreakKind::Same, NewlineBehavior::HARD);
+
+    const fn soft(count: usize) -> Token<'static> {
+        Token::break_newlines(
+            BreakKind::Same,
+            NewlineBehavior::Soft {
+                count,
+                discretionary: true,
+            },
+        )
+    }
+
+    fn list(style: GroupBreakStyle) -> Vec<Token<'static>> {
+        vec![
+            Token::Syntax("f("),
+            Token::brk(BreakKind::OPEN, 0),
+            Token::Open(style),
+            Token::Syntax("aaaa,"),
+            Token::brk(BreakKind::Same, 1),
+            Token::Syntax("bb,"),
+            Token::brk(BreakKind::Same, 1),
+            Token::Syntax("cccc"),
+            Token::Close,
+            Token::brk(BreakKind::CLOSE, 0),
+            Token::Syntax(")"),
+        ]
+    }
+
+    #[test]
+    fn tokens_stay_on_one_line_while_they_fit() {
+        let tokens = list(GroupBreakStyle::Consistent);
+        let text = printed(&Configuration::default(), &tokens);
+        assert_eq!(text, "f(aaaa, bb, cccc)");
+    }
+
+    #[test]
+    fn groups_break_together_or_as_needed() {
+        let consistent = printed(&narrow(), &list(GroupBreakStyle::Consistent));
+        assert_eq!(consistent, "f(\n  aaaa,\n  bb,\n  cccc\n)");
+        let inconsistent = printed(&narrow(), &list(GroupBreakStyle::Inconsistent));
+        assert_eq!(inconsistent, "f(\n  aaaa, bb,\n  cccc\n)");
+    }
+
+    #[test]
+    fn continuation_lines_are_indented_until_a_reset() {
+        let tokens = [
+            Token::Syntax("let a ="),
+            Token::BREAK,
+            Token::Syntax("bbbbbbb"),
+            Token::BREAK,
+            Token::Syntax("+ c"),
+            Token::brk(BreakKind::Reset, 1),
+            Token::Syntax("{"),
+            Token::brk(BreakKind::OPEN, 1),
+            Token::Syntax("d"),
+            Token::brk(BreakKind::CLOSE, 1),
+            Token::Syntax("}"),
+        ];
+        let text = printed(&narrow(), &tokens);
+        assert_eq!(text, "let a =\n  bbbbbbb\n  + c\n{ d }");
+    }
+
+    #[test]
+    fn blank_lines_are_limited() {
+        let tokens = [Token::Syntax("a"), soft(4), Token::Syntax("b"), soft(1)];
+        assert_eq!(printed(&narrow(), &tokens), "a\n\nb\n");
+        let configuration = Configuration {
+            maximum_blank_lines: 0,
+            ..narrow()
+        };
+        assert_eq!(printed(&configuration, &tokens), "a\nb\n");
+    }
+
+    #[test]
+    fn blank_lines_can_keep_their_indentation() {
+        let tokens = [
+            Token::Syntax("{"),
+            Token::break_newlines(BreakKind::OPEN, NewlineBehavior::SOFT),
+            Token::Syntax("a"),
+            soft(2),
+            Token::Syntax("b"),
+            Token::break_newlines(BreakKind::CLOSE, NewlineBehavior::SOFT),
+            Token::Syntax("}"),
+        ];
+        assert_eq!(printed(&narrow(), &tokens), "{\n  a\n\n  b\n}");
+        let configuration = Configuration {
+            indent_blank_lines: true,
+            indentation: Indent::Tabs(1),
+            ..narrow()
+        };
+        assert_eq!(printed(&configuration, &tokens), "{\n\ta\n\t\n\tb\n}");
+    }
+
+    #[test]
+    fn trailing_commas_follow_the_line_breaks() {
+        let region = |is_collection, has_trailing_comma, newlines| {
+            [
+                Token::Syntax("["),
+                Token::break_newlines(BreakKind::OPEN, newlines),
+                Token::CommaDelimitedRegionStart,
+                Token::Syntax("a,"),
+                Token::brk(BreakKind::Same, 1),
+                Token::Syntax("b"),
+                Token::CommaDelimitedRegionEnd {
+                    is_collection,
+                    has_trailing_comma,
+                    is_single_element: false,
+                },
+                Token::break_newlines(BreakKind::CLOSE, newlines),
+                Token::Syntax("]"),
+            ]
+        };
+        let (elective, soft) = (NewlineBehavior::ELECTIVE, NewlineBehavior::SOFT);
+        let kept = narrow();
+        assert_eq!(printed(&kept, &region(true, true, elective)), "[ a, b ]");
+        assert_eq!(printed(&kept, &region(true, false, soft)), "[\n  a, b,\n]");
+        assert_eq!(printed(&kept, &region(false, true, soft)), "[\n  a, b,\n]");
+        let never = Configuration {
+            multiline_trailing_comma_behavior: MultilineTrailingCommaBehavior::NeverUsed,
+            ..narrow()
+        };
+        assert_eq!(printed(&never, &region(false, true, soft)), "[\n  a, b\n]");
+    }
+
+    #[test]
+    fn suppressed_breaks_only_fire_after_line_comments() {
+        let suppressed = |token: Token<'static>| {
+            let newlines = Token::break_newlines(BreakKind::Same, NewlineBehavior::SOFT);
+            let disable = PrinterControlKind::DisableBreaking {
+                allow_discretionary: false,
+            };
+            [
+                Token::PrinterControl(disable),
+                token,
+                newlines,
+                Token::Syntax("b"),
+                Token::PrinterControl(PrinterControlKind::EnableBreaking),
+                HARD,
+            ]
+        };
+        assert_eq!(printed(&narrow(), &suppressed(Token::Syntax("a"))), "a b\n");
+        let comment = Token::Comment {
+            comment: Comment::new(CommentKind::Line, None, "// a"),
+            was_end_of_line: false,
+        };
+        assert_eq!(printed(&narrow(), &suppressed(comment)), "// a\nb\n");
+    }
+
+    #[test]
+    fn contextual_breaks_follow_the_first_component() {
+        let chain = |name| {
+            [
+                Token::ContextualBreakingStart,
+                Token::ContextualBreakingStart,
+                Token::Syntax(name),
+                Token::ContextualBreakingEnd,
+                Token::brk(BreakKind::Contextual, 0),
+                Token::Syntax(".cccccc"),
+                Token::ContextualBreakingEnd,
+            ]
+        };
+        assert_eq!(printed(&narrow(), &chain("aaa")), "aaa.cccccc");
+        assert_eq!(printed(&narrow(), &chain("aaaaaaa")), "aaaaaaa\n  .cccccc");
+    }
+
+    #[test]
+    fn verbatim_text_takes_the_indentation() {
+        let tokens = [
+            Token::Syntax("{"),
+            Token::break_newlines(BreakKind::OPEN, NewlineBehavior::SOFT),
+            Token::Verbatim(Verbatim::new("a\n  b", IndentingBehavior::FirstLine)),
+            Token::break_newlines(BreakKind::CLOSE, NewlineBehavior::SOFT),
+            Token::Syntax("}"),
+        ];
+        assert_eq!(printed(&narrow(), &tokens), "{\n  a\n  b\n}");
+    }
+
+    #[test]
+    fn unbalanced_tokens_are_found() {
+        for token in [
+            Token::Close,
+            Token::brk(BreakKind::CLOSE, 0),
+            Token::brk(BreakKind::OPEN, 0),
+            Token::ContextualBreakingEnd,
+        ] {
+            assert!(!are_tokens_balanced(&[token]));
+        }
+    }
 }

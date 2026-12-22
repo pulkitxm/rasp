@@ -7,6 +7,7 @@ use super::stacking::{
 };
 use super::{CONTINUATION, LAST_RESORT, LOOSE_CLOSE, TokenStreamCreator};
 use crate::format::config::MultilineStringReflowBehavior;
+use crate::format::context::Repair;
 use crate::format::convenience::{
     has_any_preceding_comment, has_preceding_line_comment, multiline_string_continuation,
 };
@@ -567,8 +568,28 @@ impl<'a> TokenStreamCreator<'a> {
         node: ExpressionSegmentSyntax<'a>,
     ) -> VisitorContinueKind {
         let text = node.arena().str(&node.description());
-        self.append_token(Token::Syntax(text));
+        if self.repair == Some(Repair::IndentInterpolations)
+            && let Some(literal) = enclosing_multiline_string(*node)
+        {
+            self.append_indented_lines(literal, text);
+        } else {
+            self.append_token(Token::Syntax(text));
+        }
         VisitorContinueKind::SkipChildren
+    }
+
+    fn append_indented_lines(&mut self, literal: StringLiteralExprSyntax<'a>, text: &'a str) {
+        let break_kind = self.multiline_string_break_kind(literal);
+        let indentation = trivia_text(literal.closing_quote().leading_trivia());
+        for (index, line) in text.split('\n').enumerate() {
+            if index > 0 {
+                self.append_token(Token::break_newlines(break_kind, NewlineBehavior::HARD));
+            }
+            let line = line.strip_prefix(&indentation).unwrap_or(line);
+            if !line.is_empty() {
+                self.append_token(Token::Syntax(line));
+            }
+        }
     }
 
     pub fn visit_string_literal_expr(
@@ -637,18 +658,12 @@ impl<'a> TokenStreamCreator<'a> {
     }
 
     pub fn visit_string_segment(&mut self, node: StringSegmentSyntax<'a>) -> VisitorContinueKind {
-        let string_literal_parent = node
-            .parent()
-            .and_then(|parent| parent.as_::<StringLiteralSegmentListSyntax<'a>>())
-            .and_then(|list| list.parent())
-            .and_then(|parent| parent.as_::<StringLiteralExprSyntax<'a>>());
+        let string_literal_parent = enclosing_string(*node);
         let break_kind = string_literal_parent.map_or(BreakKind::Same, |parent| {
             self.multiline_string_break_kind(parent)
         });
-        let is_multiline_string = string_literal_parent.is_some_and(|parent| {
-            parent.opening_quote().token_kind() == TokenKind::MultilineStringQuote
-                && parent.opening_pounds().is_none()
-        });
+        let is_multiline_string = string_literal_parent
+            .is_some_and(|parent| is_multiline(parent) && parent.opening_pounds().is_none());
         let reflow = self.config.reflow_multiline_string_literals;
         let reflows = is_multiline_string && reflow != MultilineStringReflowBehavior::Never;
 
@@ -701,6 +716,22 @@ impl<'a> TokenStreamCreator<'a> {
             rest = tail;
         }
     }
+}
+
+fn enclosing_string(segment: Syntax<'_>) -> Option<StringLiteralExprSyntax<'_>> {
+    segment
+        .parent()
+        .and_then(|parent| parent.as_::<StringLiteralSegmentListSyntax<'_>>())
+        .and_then(|list| list.parent())
+        .and_then(|parent| parent.as_::<StringLiteralExprSyntax<'_>>())
+}
+
+fn enclosing_multiline_string(segment: Syntax<'_>) -> Option<StringLiteralExprSyntax<'_>> {
+    enclosing_string(segment).filter(|literal| is_multiline(*literal))
+}
+
+fn is_multiline(literal: StringLiteralExprSyntax<'_>) -> bool {
+    literal.opening_quote().token_kind() == TokenKind::MultilineStringQuote
 }
 
 fn called_member_of_reference(

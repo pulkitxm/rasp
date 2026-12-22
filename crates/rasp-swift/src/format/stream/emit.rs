@@ -52,6 +52,16 @@ impl<'a> TokenStreamCreator<'a> {
         }
     }
 
+    pub fn append_syntax(&mut self, text: &'a str) {
+        let previous = self.tokens.iter().rev().find(|token| takes_space(token));
+        if let Some(Token::Syntax(previous)) = previous
+            && would_merge(previous, text)
+        {
+            self.append_token(Token::SPACE);
+        }
+        self.append_token(Token::Syntax(text));
+    }
+
     pub fn append_token(&mut self, token: Token<'a>) {
         if self
             .tokens
@@ -73,11 +83,7 @@ impl<'a> TokenStreamCreator<'a> {
                 self.last_break_index = Some(self.tokens.len());
                 self.can_merge_newlines_into_last_break = true;
             }
-            Token::Open(_)
-            | Token::PrinterControl(_)
-            | Token::ContextualBreakingStart
-            | Token::EnableFormatting(_)
-            | Token::DisableFormatting(_) => {}
+            Token::Open(_) | Token::PrinterControl(_) | Token::ContextualBreakingStart => {}
             _ => self.can_merge_newlines_into_last_break = false,
         }
         self.tokens.push(token);
@@ -135,6 +141,22 @@ impl<'a> TokenStreamCreator<'a> {
         *last_flexible = true;
         true
     }
+}
+
+const fn takes_space(token: &Token<'_>) -> bool {
+    matches!(
+        token,
+        Token::Syntax(_)
+            | Token::Break { .. }
+            | Token::Space { .. }
+            | Token::Comment { .. }
+            | Token::Verbatim(_)
+    )
+}
+
+fn would_merge(previous: &str, next: &str) -> bool {
+    let is_word = |character: char| character == '_' || character.is_alphanumeric();
+    previous.ends_with(is_word) && next.starts_with(is_word)
 }
 
 const fn is_escaped_break(token: &Token<'_>) -> bool {

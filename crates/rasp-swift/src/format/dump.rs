@@ -8,8 +8,6 @@ use super::token::{
     BreakKind, GroupBreakStyle, NewlineBehavior, OpenBreakKind, PrinterControlKind, Token,
 };
 
-const POSITION: &str = "SwiftSyntax.AbsolutePosition";
-
 pub fn dump_tokens(configuration: &Configuration, tokens: &[Token<'_>]) -> String {
     let lengths = token_lengths(configuration, tokens);
     let mut debug_indent = Vec::new();
@@ -89,15 +87,6 @@ fn write_debug_token(
         Token::CommaDelimitedRegionEnd { .. } => write!(out, "[COMMA DELIMITED END Idx: {index}]"),
         Token::ContextualBreakingStart => write!(out, "[START BREAKING CONTEXT Idx: {index}]"),
         Token::ContextualBreakingEnd => write!(out, "[END BREAKING CONTEXT Idx: {index}]"),
-        Token::EnableFormatting(None) => write!(out, "[ENABLE FORMATTING utf8 offset: nil]"),
-        Token::EnableFormatting(Some(position)) => write!(
-            out,
-            "[ENABLE FORMATTING utf8 offset: Optional({POSITION}(utf8Offset: {position}))]"
-        ),
-        Token::DisableFormatting(position) => write!(
-            out,
-            "[DISABLE FORMATTING utf8 offset: AbsolutePosition(utf8Offset: {position})]"
-        ),
     }
 }
 

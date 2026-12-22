@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use rasp_swift::format::config::{Configuration, config_path};
 use rasp_swift::format::ignore::is_ignored;
-use rasp_swift::format::{FormatError, dump_token_stream, format, format_with_rules_only};
+use rasp_swift::format::{
+    FormatError, dump_token_stream, format, format_once, format_with_rules_only,
+};
 
 const STACK_SIZE: usize = 1 << 30;
 
@@ -16,8 +18,8 @@ struct Options {
     out: PathBuf,
 }
 
-fn main() {
-    let worker = std::thread::Builder::new()
+fn main() -> Result<(), String> {
+    std::thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(|| {
             let options = parse_arguments()?;
@@ -25,13 +27,11 @@ fn main() {
                 let path = path.map_err(|error| error.to_string())?;
                 write_result(&options, index, Path::new(&path))?;
             }
-            Ok::<_, String>(())
+            Ok(())
         })
-        .expect("the worker thread starts");
-    if let Err(message) = worker.join().expect("the worker thread does not panic") {
-        eprintln!("{message}");
-        std::process::exit(1);
-    }
+        .expect("the worker thread starts")
+        .join()
+        .expect("the worker thread does not panic")
 }
 
 fn parse_arguments() -> Result<Options, String> {
@@ -46,6 +46,7 @@ fn parse_arguments() -> Result<Options, String> {
                 configuration = Some(read_configuration(Path::new(&path))?);
             }
             "--rules-only" => formatter = format_with_rules_only,
+            "--once" => formatter = format_once,
             "--dump-stream" => formatter = dump_token_stream,
             "--out" => out = arguments.next().map(PathBuf::from),
             other => return Err(format!("unknown argument {other}")),
