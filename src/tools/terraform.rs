@@ -31,7 +31,13 @@ const TERRAFORM: Official = Official {
 const NOT_INSTALLED: &str = "Did you run \"tflint --init\"?";
 
 const LINTED: &[&str] = &[".tf", ".tf.json", ".tfvars", ".tftest.hcl"];
-const FORMATTED: &[&str] = &[".tf", ".tfvars", ".tftest.hcl", ".tfmock.hcl", ".tfquery.hcl"];
+const FORMATTED: &[&str] = &[
+    ".tf",
+    ".tfvars",
+    ".tftest.hcl",
+    ".tfmock.hcl",
+    ".tfquery.hcl",
+];
 
 pub(crate) fn is_terraform(name: &str) -> bool {
     FORMATTED.iter().any(|end| name.ends_with(end))

@@ -303,3 +303,57 @@ fn many_findings_on_one_long_line_show_only_its_start() {
         assert!(text.starts_with(source) && source.len() <= 240, "{source}");
     }
 }
+
+#[test]
+fn files_that_wait_for_a_broken_one_are_counted() {
+    let user = |name: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage p.v1;\nimport \"p/v1/broken.proto\";\nmessage {name} {{\n  A a = 1;\n}}\n"
+        )
+    };
+    let project = project(&[
+        (
+            "p/v1/broken.proto",
+            "syntax = \"proto3\";\npackage p.v1;\nmessage A {\n  Missing b = 1;\n}\n",
+        ),
+        ("p/v1/one.proto", &user("One")),
+        ("p/v1/two.proto", &user("Two")),
+    ]);
+    let run = lint(project.path(), &["."], &[]);
+    assert_eq!(run.found, ["p/v1/broken.proto:4 buf/COMPILE"]);
+    let shown = "2 files need p/v1/broken.proto and will be checked when its errors are fixed";
+    assert!(run.stderr.contains(shown), "{}", run.stderr);
+}
+
+#[test]
+fn a_rule_that_fails_at_run_time_is_named() {
+    let cases = include_str!("../crates/rasp-infra/tests/buf_lint/protovalidate.txt");
+    let (_, rest) = cases.split_once("validate.proto --\n").unwrap();
+    let validate = rest.split("\n-- ").next().unwrap().replace(
+        "min_len = 2;",
+        "min_len = 2;\n  repeated string example = 34;",
+    );
+    let rule = "{string: {example: \"a\"}, cel: {id: \"x\", expression: \"size(this) / int(size(this) - 1) == 1\"}}";
+    let project = project(&[
+        (
+            "buf.yaml",
+            "version: v2\nmodules:\n  - path: m\n  - path: deps\n    lint:\n      ignore: [deps]\n",
+        ),
+        (
+            "m/a/v1/a.proto",
+            &format!(
+                "syntax = \"proto3\";\npackage a.v1;\nimport \"buf/validate/validate.proto\";\nmessage M {{\n  string a = 1 [(buf.validate.field) = {rule}];\n}}\n"
+            ),
+        ),
+        ("deps/buf/validate/validate.proto", &validate),
+    ]);
+    let run = lint(project.path(), &["m"], &[]);
+    let [failed] = &run.failed[..] else {
+        panic!("{:?} {:?}", run.found, run.failed)
+    };
+    assert!(
+        failed.contains("m/a/v1/a.proto") && failed.contains("division by zero"),
+        "{failed}"
+    );
+    assert_eq!(run.code, Some(2));
+}

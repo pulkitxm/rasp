@@ -130,13 +130,16 @@ fn main() {
     let (format, extensions): (Format, &[&str]) = if kind == "proto" {
         (rasp_infra::proto::format, &[".proto"])
     } else {
-        (rasp_infra::hcl::format, &[
+        (
+            rasp_infra::hcl::format,
+            &[
                 ".tf",
                 ".tfvars",
                 ".tftest.hcl",
                 ".tfmock.hcl",
                 ".tfquery.hcl",
-            ])
+            ],
+        )
     };
     let mut files = Vec::new();
     walk(Path::new(inputs), extensions, &mut files);

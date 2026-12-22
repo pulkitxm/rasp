@@ -219,24 +219,41 @@ fn lint_module(
             });
         }
     }
+    let mut waiting: BTreeMap<String, usize> = BTreeMap::new();
     for unchecked in report.unchecked {
-        if !wanted.contains(&unchecked.path)
-            || (wanted.contains(&unchecked.cause) && !unresolved.contains_key(&unchecked.cause))
-        {
+        if !wanted.contains(&unchecked.path) {
+            continue;
+        }
+        let (line, message) = (unchecked.line, &unchecked.message);
+        if unchecked.path == unchecked.cause {
+            let reason = format!("line {line}: {message}");
+            run.linted.lost.push(lost(unchecked.path, reason));
             continue;
         }
         let failure = lost(
             unchecked.path,
             format!(
-                "it needs {}, which has an error in line {}: {}",
-                unchecked.cause, unchecked.line, unchecked.message
+                "it needs {}, which has an error in line {line}: {message}",
+                unchecked.cause
             ),
         );
         if unresolved.contains_key(&unchecked.cause) {
             run.linted.failed.push(failure);
+        } else if wanted.contains(&unchecked.cause) {
+            *waiting.entry(unchecked.cause).or_default() += 1;
         } else {
             run.linted.lost.push(failure);
         }
+    }
+    for (cause, count) in waiting {
+        let files = if count == 1 {
+            "file needs"
+        } else {
+            "files need"
+        };
+        note(format!(
+            "{count} {files} {cause} and will be checked when its errors are fixed"
+        ));
     }
     run.linted.failed.extend(
         unresolved

@@ -294,7 +294,12 @@ fn a_broken_file_outside_the_lint_matters_only_to_files_that_import_it() {
         "syntax = \"proto3\";\n\nmessage A {\n  Missing b = 1;\n}\n",
     )
     .unwrap();
-    let good = ("good.proto".to_owned(), 1, 1, "buf/PACKAGE_DEFINED".to_owned());
+    let good = (
+        "good.proto".to_owned(),
+        1,
+        1,
+        "buf/PACKAGE_DEFINED".to_owned(),
+    );
     assert_eq!(proto_findings(&root), [good.clone()]);
     std::fs::write(
         root.join("uses.proto"),
