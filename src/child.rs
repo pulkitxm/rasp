@@ -444,13 +444,13 @@ impl Conversation {
                 })
                 .ok()
         }));
-        let (hears, heard) = std::sync::mpsc::channel();
+        let (lines, heard) = std::sync::mpsc::channel();
         let stdout = child.take_stdout();
         drop(thread::spawn(move || {
             std::io::BufReader::new(stdout?)
                 .split(b'\n')
                 .map_while(Result::ok)
-                .try_for_each(|line| hears.send(line))
+                .try_for_each(|line| lines.send(line))
                 .ok()
         }));
         let stderr = Some(drain(child.take_stderr()));

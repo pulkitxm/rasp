@@ -662,7 +662,7 @@ fn lint_fix_leaves_a_file_an_included_config_excludes() {
 
 #[cfg(unix)]
 #[test]
-fn lint_fix_writes_a_linked_file_once_and_a_read_only_one_as_dart_would() {
+fn lint_fix_writes_a_linked_file_once_and_keeps_its_mode() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let Some(dart) = official() else {
@@ -907,7 +907,7 @@ fn a_comment_about_parts_does_not_load_the_package() {
     }
     let held = peak();
     interrupt(&mut child);
-    assert!(held < 4 * EACH / 1024, "rasp held {held} kB");
+    assert!(held * 1024 < 4 * EACH, "rasp held {held} kB");
 }
 
 #[cfg(unix)]

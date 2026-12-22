@@ -146,12 +146,12 @@ impl Server {
         {}
         drop(server.ask(
             "server.setSubscriptions",
-            json!({"subscriptions": ["STATUS"]}),
+            &json!({"subscriptions": ["STATUS"]}),
         )?);
         let included: Vec<String> = roots.iter().map(|root| shown(root)).collect();
         drop(server.ask(
             "analysis.setAnalysisRoots",
-            json!({"included": included, "excluded": []}),
+            &json!({"included": included, "excluded": []}),
         )?);
         Ok(server)
     }
@@ -182,7 +182,7 @@ impl Server {
         }
     }
 
-    fn ask(&mut self, method: &str, params: Value) -> Result<Answer> {
+    fn ask(&mut self, method: &str, params: &Value) -> Result<Answer> {
         self.asked += 1;
         let id = self.asked.to_string();
         self.talk
@@ -206,7 +206,7 @@ impl Server {
         let included: Vec<&String> = groups.iter().flatten().collect();
         let asked = self.ask(
             "edit.bulkFixes",
-            json!({"included": included, "updatePubspec": false}),
+            &json!({"included": included, "updatePubspec": false}),
         );
         match (asked, groups) {
             (Err(error), [_]) if error.is::<Crashed>() => Ok(Vec::new()),
@@ -226,22 +226,22 @@ impl Server {
                 drop(self.next()?);
             }
             let Some(file) = self.unanswered.first().cloned() else {
-                drop(self.ask("server.getVersion", json!({}))?);
+                drop(self.ask("server.getVersion", &json!({}))?);
                 if self.analyzing {
                     continue;
                 }
                 return Ok(());
             };
-            let answer = self.ask("analysis.getErrors", json!({"file": file}))?;
+            let answer = self.ask("analysis.getErrors", &json!({"file": file}))?;
             _ = self.unanswered.remove(&file);
             drop(self.errors.insert(file, compile_errors(answer.errors)));
         }
     }
 
-    fn show(&mut self, contents: serde_json::Map<String, Value>) -> Result<()> {
+    fn show(&mut self, contents: &serde_json::Map<String, Value>) -> Result<()> {
         self.unanswered
             .extend(contents.keys().map(|file| key(file)));
-        self.ask("analysis.updateContent", json!({"files": contents}))
+        self.ask("analysis.updateContent", &json!({"files": contents}))
             .map(drop)
     }
 }
@@ -336,6 +336,10 @@ fn edited(text: &str, edits: &[Edit]) -> Option<String> {
     String::from_utf16(&result).ok()
 }
 
+fn target(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 type Edited = BTreeMap<String, Fixed>;
 
 fn broken(server: &Server, before: &CompileErrors) -> BTreeSet<String> {
@@ -398,7 +402,7 @@ fn propose(
         if contents.is_empty() {
             break;
         }
-        server.show(contents)?;
+        server.show(&contents)?;
     }
     Ok((fixed, before.unwrap_or_default()))
 }
@@ -419,7 +423,7 @@ fn verify(server: &mut Server, fixed: &mut Edited, before: &CompileErrors) -> Re
             .filter_map(|file| fixed.remove(file))
             .map(|fixed| (fixed.name, json!({"type": "remove"})))
             .collect();
-        server.show(taken_back)?;
+        server.show(&taken_back)?;
     }
     Ok(())
 }
@@ -431,7 +435,7 @@ fn write(fixed: Edited) -> Result<usize> {
     let mut written: Vec<Fixed> = Vec::new();
     for file in libraries.into_iter().chain(parts) {
         let after = file.after();
-        if after == file.before || !targets.insert(dunce::canonicalize(&file.path)?) {
+        if after == file.before || !targets.insert(target(&file.path)) {
             continue;
         }
         if let Err(error) = crate::engine::overwrite(&file.path, &file.before, after) {
@@ -495,22 +499,22 @@ fn resolved(from: &Path, uri: &str) -> Option<PathBuf> {
     let uri = percent_encoding::percent_decode_str(uri)
         .decode_utf8()
         .ok()?;
-    let mut path = match uri.strip_prefix("package:") {
-        Some(rest) => super::dart::package(from)?
-            .join("lib")
-            .join(rest.split_once('/')?.1),
+    let (mut path, inside) = match uri.strip_prefix("package:") {
+        Some(rest) => (
+            super::dart::package(from)?.join("lib"),
+            rest.split_once('/')?.1,
+        ),
         None if uri.contains(':') => return None,
-        None => from.parent()?.join(&*uri),
+        None => (from.parent()?.to_path_buf(), &*uri),
     };
-    let mut plain = PathBuf::new();
-    for part in std::mem::take(&mut path).components() {
+    for part in inside.split('/') {
         match part {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => _ = plain.pop(),
-            part => plain.push(part),
+            "" | "." => {}
+            ".." => _ = path.pop(),
+            part => path.push(part),
         }
     }
-    Some(plain)
+    Some(path)
 }
 
 type Group = BTreeSet<String>;
@@ -553,4 +557,34 @@ pub(super) fn fix(
     verify(&mut server, &mut fixed, &before)?;
     drop(server);
     write(fixed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Edit, edited};
+
+    #[test]
+    fn edits_count_utf_16_units_and_apply_in_the_order_they_come() {
+        let edit = |offset, length, replacement: &str| Edit {
+            offset,
+            length,
+            replacement: replacement.to_owned(),
+        };
+        let text = "a😀b\r\nc";
+        for (edits, expected) in [
+            (vec![], Some(text)),
+            (vec![edit(3, 1, "B")], Some("a😀B\r\nc")),
+            (vec![edit(6, 1, "é"), edit(1, 2, "")], Some("ab\r\né")),
+            (vec![edit(1, 0, "x"), edit(1, 0, "y")], Some("ayx😀b\r\nc")),
+            (
+                vec![edit(0, 1, "long"), edit(4, 2, "!")],
+                Some("long!b\r\nc"),
+            ),
+            (vec![edit(2, 1, "")], None),
+            (vec![edit(7, 1, "")], None),
+            (vec![edit(usize::MAX, 1, "")], None),
+        ] {
+            assert_eq!(edited(text, &edits).as_deref(), expected);
+        }
+    }
 }
