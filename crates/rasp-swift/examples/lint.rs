@@ -5,7 +5,7 @@ use rasp_swift::lint::config::Configuration;
 use rasp_swift::lint::config_file::{PathFilter, load, nested_config_path, root_configuration};
 use rasp_swift::lint::{fix, lint};
 
-const STACK_SIZE: usize = 1 << 30;
+const STACK_SIZE: usize = 64 << 20;
 
 fn main() -> Result<(), String> {
     std::thread::Builder::new()

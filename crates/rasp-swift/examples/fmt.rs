@@ -8,7 +8,7 @@ use rasp_swift::format::{
     FormatError, dump_token_stream, format, format_once, format_with_rules_only,
 };
 
-const STACK_SIZE: usize = 1 << 30;
+const STACK_SIZE: usize = 64 << 20;
 
 type Formatter = fn(&str, &Configuration) -> Result<String, FormatError>;
 
