@@ -822,15 +822,14 @@ impl Reader {
         if self.sees("((") {
             self.note_at(1116, start);
         }
-        let name: Vec<char> = self
-            .slice(0, start)
+        let before = self.slice(0, start);
+        let stop = before.iter().rposition(|c| !matches!(c, '=' | '+'));
+        let named = before.get(..=stop.unwrap_or(0)).unwrap_or_default();
+        let from = named
             .iter()
-            .rev()
-            .skip_while(|c| matches!(c, '=' | '+'))
-            .take_while(|c| is_name(**c))
-            .copied()
-            .collect();
-        let name: String = name.into_iter().rev().collect();
+            .rposition(|c| !is_name(*c))
+            .map_or(0, |at| at + 1);
+        let name: String = named.iter().skip(from).collect();
         self.within(start, |reader| {
             reader.at += 1;
             loop {
