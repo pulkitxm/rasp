@@ -48,7 +48,7 @@ struct Scanner<'s> {
     padding: u64,
 }
 
-pub(crate) fn format_strict(source: &str, options: &JsonFormatOptions) -> Option<String> {
+pub fn format_strict(source: &str, options: &JsonFormatOptions) -> Option<String> {
     if options.variant == JsonVariant::Json5 || source.len() >= u32::MAX as usize / 2 {
         return None;
     }
@@ -245,7 +245,7 @@ impl Scanner<'_> {
         if let Some(token) = self.tokens.get_mut(container.token) {
             token.end = end;
         }
-        let entries = if container.entries == 0 { 0 } else { 1 };
+        let entries = u32::from(container.entries != 0);
         self.tokens.push(Token {
             start: entries,
             end: 0,

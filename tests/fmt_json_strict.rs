@@ -129,7 +129,7 @@ fn through_the_document(source: &str, options: JsonFormatOptions) -> Option<Stri
     let source = source.trim_start_matches([' ', '\t', '\r', '\n']);
     let marked = format!("{mark}{source}");
     let formatted = format(&allocator, &marked, options).ok()?;
-    assert!(!formatted.document().elements().is_empty());
+    assert_ne!(formatted.document().elements().len(), 0);
     let code = formatted.print().unwrap().into_code();
     let line_end = match options.line_ending {
         LineEnding::Lf => "\n",
@@ -137,7 +137,7 @@ fn through_the_document(source: &str, options: JsonFormatOptions) -> Option<Stri
         LineEnding::Cr => "\r",
     };
     let mark = mark.replace('\n', line_end);
-    Some(code.strip_prefix(&mark).unwrap().to_owned())
+    code.strip_prefix(&mark).map(str::to_owned)
 }
 
 #[test]
@@ -175,8 +175,11 @@ fn damaged_json_is_left_to_the_full_parser_or_prints_the_same() {
         }
         let rest = source.split_off(at);
         source.push_str(random.pick(&inserts));
-        let skipped = rest.chars().next().filter(|_| random.below(2) == 0);
-        source.push_str(&rest[skipped.map_or(0, char::len_utf8)..]);
+        let mut rest = rest.chars();
+        if random.below(2) == 0 {
+            _ = rest.next();
+        }
+        source.push_str(rest.as_str());
         if let Some(strict) = written_directly(&source, options) {
             assert_eq!(
                 Some(strict),
@@ -195,7 +198,7 @@ fn json_with_comments_or_loose_syntax_is_not_strict() {
         "// c\n1",
         "[1,]",
         "{\"a\":1,}",
-        "{a:1}",
+        "{a:[1]}",
         "['a']",
         "[,1]",
         "+1",
