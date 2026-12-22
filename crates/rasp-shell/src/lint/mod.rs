@@ -331,7 +331,7 @@ fn ends_with_return(tree: &Tree<'_>, start: usize, stop: usize) -> bool {
             .is_some_and(|rest| rest.starts_with('\n'))
 }
 
-fn parse(text: &str, lang: Lang, ksh: bool, plain: &[usize]) -> Result<File, ParseError> {
+fn parse(text: &str, lang: Lang, ksh: bool, plain: &[(usize, usize)]) -> Result<File, ParseError> {
     parser::parse_plain(text, lang, parser::MAX_NESTING, plain, (true, false)).or_else(|error| {
         if ksh {
             parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, plain, (true, false))

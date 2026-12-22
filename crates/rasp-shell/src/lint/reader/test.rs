@@ -3,6 +3,10 @@ use super::word::{Word, ends_word};
 use super::{Reader, Res, is_name, is_name_start, is_space};
 use crate::lexer::MASK;
 
+const KNOWN: [&str; 9] = [
+    "-nt", "-ot", "-ef", "-eq", "-ne", "-lt", "-gt", "-le", "-ge",
+];
+
 const COMMANDS: [&str; 168] = [
     "admin",
     "alias",
@@ -201,7 +205,8 @@ impl Reader {
             self.space_after_operand(double)?;
         }
         if self.peek() != Some(']') {
-            return Err(self.fail_at(self.at));
+            let escaped = self.bracket_width(')') > 1;
+            return Err(self.fail_at(self.at + usize::from(escaped)));
         }
         let close = self.at;
         self.at += 1;
@@ -272,15 +277,24 @@ impl Reader {
             } else {
                 None
             };
-            if let Some(code) = split.filter(|_| !double) {
-                self.note(code, start, self.at);
-                self.join_test(start, code == 2107);
-            }
             if split.is_none() && !self.joins() {
                 self.sum_in_test();
                 return Ok(());
             }
-            _ = self.test_space(double)?;
+            let stop = self.at;
+            let apart = self.test_space(double)?;
+            if let Some(code) = split.filter(|_| !double) {
+                self.note(code, start, stop);
+                if self.char_at(start - 1).is_some_and(is_space) {
+                    self.join_test(start, code == 2107);
+                }
+            }
+            if !apart && split.is_none() {
+                self.note_at(1035, stop);
+            }
+            if !double || split.is_none() {
+                self.plain_sign(start, stop);
+            }
         }
     }
 
@@ -302,7 +316,7 @@ impl Reader {
             self.at += 1;
             if !self.test_space(double)? {
                 self.note_at(1035, self.at);
-                self.plain_mark(start);
+                self.plain_sign(start, start + 1);
             }
         }
         self.primary(double)
@@ -312,9 +326,8 @@ impl Reader {
         if self.peek() == Some('[') {
             self.note_at(1026, self.at);
         }
-        let escaped = self.sees("\\(");
-        if escaped || self.peek() == Some('(') {
-            return self.parentheses(double, escaped);
+        if self.bracket_width('(') > 0 {
+            return self.parentheses(double);
         }
         if self.peek().is_some_and(is_dash) && self.look(1).is_some_and(|c| c.is_ascii_alphabetic())
         {
@@ -342,7 +355,9 @@ impl Reader {
         let text: String = word.iter().collect();
         let glued = ["-eq", "-ne", "-lt", "-gt", "-le", "-ge", "=~"]
             .iter()
-            .any(|op| text.len() > op.len() && text.ends_with(op));
+            .any(|op| text.len() > op.len() && text.ends_with(op))
+            || text.ends_with("\\<")
+            || text.ends_with("\\>");
         if !glued {
             return;
         }
@@ -426,9 +441,12 @@ impl Reader {
             self.note_at(1019, self.at);
             return Err(self.fail_at(self.at + 1));
         }
-        if !self.test_space(double)? {
-            self.note_at(1035, self.at);
+        let stop = self.at;
+        let apart = self.test_space(double)?;
+        if !apart {
+            self.note_at(1035, stop);
         }
+        self.plain_flag(start, stop, double, apart);
         let operand = self.at;
         if self.peek() == Some(']') {
             self.note_at(1019, operand);
@@ -443,10 +461,24 @@ impl Reader {
         read.map(|_| ())
     }
 
-    fn parentheses(&mut self, double: bool, escaped: bool) -> Res<()> {
+    fn bracket_width(&self, sign: char) -> usize {
+        let quote = self.peek().unwrap_or_default();
+        if quote == sign {
+            return 1;
+        }
+        let inner = self.look(1) == Some(sign);
+        match quote {
+            '\\' if inner => 2,
+            '"' | '\'' if inner && self.look(2) == Some(quote) => 3,
+            _ => 0,
+        }
+    }
+
+    fn parentheses(&mut self, double: bool) -> Res<()> {
         let open = self.at;
-        let bare = !escaped && !double;
-        self.bracket(double, escaped);
+        let width = self.bracket_width('(');
+        let bare = width == 1 && !double;
+        self.bracket(double, width);
         let mut apart = self.test_space(double)?;
         if !apart && !double {
             self.note_at(1035, self.at);
@@ -455,17 +487,17 @@ impl Reader {
         self.space_after_operand(double)?;
         apart &= self.char_at(self.at - 1).is_some_and(is_space);
         let close = self.at;
-        let escaped = self.sees("\\)");
-        if !escaped && self.peek() != Some(')') {
+        let width = self.bracket_width(')');
+        if width == 0 {
             return Err(self.fail());
         }
-        self.bracket(double, escaped);
+        self.bracket(double, width);
         let after = self.at;
         self.space_after_operand(double)?;
         if self.at == after && !double {
             self.note_at(1035, self.at);
         }
-        if bare && !escaped {
+        if bare && width == 1 {
             let fill = if apart { MASK } else { ' ' };
             self.fill(open, open + 1, fill);
             self.fill(close, close + 1, fill);
@@ -473,16 +505,16 @@ impl Reader {
         Ok(())
     }
 
-    fn bracket(&mut self, double: bool, escaped: bool) {
-        match (double, escaped) {
-            (true, true) => {
-                self.note_at(1029, self.at);
-                self.fill(self.at, self.at + 1, ' ');
-            }
-            (false, false) => self.note_at(1028, self.at),
-            _ => {}
+    fn bracket(&mut self, double: bool, width: usize) {
+        if double && width > 1 {
+            self.note_at(1029, self.at);
+            self.repairs.force();
+            self.fill(self.at, self.at + 1, ' ');
+            self.fill(self.at + 2, self.at + width, ' ');
+        } else if !double && width == 1 {
+            self.note_at(1028, self.at);
         }
-        self.at += if escaped { 2 } else { 1 };
+        self.at += width;
     }
 
     fn binary(&mut self, double: bool) -> Res<()> {
@@ -492,7 +524,7 @@ impl Reader {
             self.sum_in_test();
             let ahead = matches!(self.peek(), Some('-' | '"' | '\'' | '\\'))
                 && !self.sees_join()
-                && !self.sees("\\)");
+                && self.bracket_width(')') == 0;
             return if ahead {
                 Err(self.fail_at(op + 1 + self.quoted_operator(op + 1)))
             } else {
@@ -500,9 +532,11 @@ impl Reader {
             };
         }
         let after = self.at;
-        if !self.test_space(double)? {
+        let apart = self.test_space(double)?;
+        if !apart {
             self.note_at(1035, after);
         }
+        self.plain_operator(op, after, double, apart);
         if regex {
             if self
                 .peek()
@@ -527,6 +561,27 @@ impl Reader {
             self.note_at(1027, op);
         }
         read.map(|_| ())
+    }
+
+    fn plain_flag(&mut self, start: usize, stop: usize, double: bool, apart: bool) {
+        let known = stop == start + 2
+            && self
+                .char_at(start + 1)
+                .is_some_and(|c| "abcdefghknoprstuvwxzGLNORS".contains(c));
+        if !apart || (double && !known) {
+            self.plain_sign(start, stop);
+        }
+    }
+
+    fn plain_operator(&mut self, start: usize, stop: usize, double: bool, apart: bool) {
+        let text: String = self.slice(start, stop).iter().collect();
+        let redirects = matches!(text.as_str(), "<" | ">" | "<=" | ">=");
+        let known = matches!(text.as_str(), "=" | "==" | "!=" | "=~" | "<" | ">")
+            || KNOWN.contains(&text.as_str());
+        let plain = if double { known } else { !redirects };
+        if !apart || !plain {
+            self.plain_sign(start, stop);
+        }
     }
 
     fn comparison(&mut self) -> bool {
@@ -629,6 +684,7 @@ impl Reader {
         let start = self.at;
         self.keyword_as_word(&SWALLOWED);
         let mut closes = false;
+        let mut opened = false;
         while let Some(c) = self.peek() {
             if c == '[' {
                 closes = false;
@@ -640,7 +696,8 @@ impl Reader {
                 self.note_at(1021, self.at);
                 return Err(self.fail());
             }
-            let bracket = c == ']' || self.sees("\\]");
+            opened |= self.sees("\\[");
+            let bracket = !opened && (c == ']' || self.sees("\\]"));
             if !self.part(c)? {
                 break;
             }
@@ -656,9 +713,10 @@ impl Reader {
             self.note_at(1036, self.at);
         }
         if closes {
-            if self.char_at(start) != Some(']') {
-                self.note_at(1020, self.at);
+            if self.char_at(start) == Some(']') {
+                return Err(self.fail_at(start + 1));
             }
+            self.note_at(1020, self.at);
             return Err(self.fail());
         }
         Ok(Word {

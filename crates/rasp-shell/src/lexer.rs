@@ -249,8 +249,24 @@ impl Parser<'_> {
     }
 
     fn is_plain(&self, pos: Pos) -> bool {
-        !self.plain.is_empty()
-            && usize::try_from(pos.offset()).is_ok_and(|at| self.plain.binary_search(&at).is_ok())
+        self.plain_len(pos) == Some(0)
+    }
+
+    pub(crate) fn plain_sign(&self) -> bool {
+        self.plain_len(self.pos).is_some_and(|len| len > 0)
+    }
+
+    fn sign_here(&self) -> Option<usize> {
+        self.plain_len(self.next_pos()).filter(|len| *len > 0)
+    }
+
+    fn plain_len(&self, pos: Pos) -> Option<usize> {
+        if self.plain.is_empty() {
+            return None;
+        }
+        let at = pos.offset() as usize;
+        let index = self.plain.binary_search_by_key(&at, |(at, _)| *at).ok()?;
+        self.plain.get(index).map(|(_, len)| *len)
     }
 
     pub(crate) fn next_pos(&self) -> Pos {
@@ -412,6 +428,13 @@ impl Parser<'_> {
         if self.quote == quote::TEST_EXPR_REGEXP && self.word_cont && self.spaced {
             self.quote = quote::TEST_EXPR;
         }
+        if self.sign_end == Some(self.pos.offset()) {
+            self.spaced = true;
+        }
+        if let Some(len) = self.sign_here() {
+            self.next_sign(len);
+            return None;
+        }
         if self.quote & quote::ALL_REG_TOKENS != 0 {
             return self.next_regular(r);
         }
@@ -435,6 +458,21 @@ impl Parser<'_> {
             self.advance_lit_other(r);
         }
         None
+    }
+
+    fn next_sign(&mut self, len: usize) {
+        let at = self.pos.offset() as usize;
+        self.src
+            .get(at..at + len)
+            .unwrap_or_default()
+            .clone_into(&mut self.val);
+        while self.r != EOF && (self.next_pos().offset() as usize) < at + len {
+            _ = self.rune();
+        }
+        self.sign_end = Some(self.next_pos().offset());
+        self.spaced = true;
+        self.tok = Token::LitWord;
+        self.eql_offs = None;
     }
 
     fn next_regexp(&mut self, r: char) {
@@ -951,7 +989,7 @@ impl Parser<'_> {
                 '>' | '<' => {
                     if self.peek() == b'(' {
                         tok = Token::Lit;
-                    } else if self.is_lit_redir() {
+                    } else if self.is_lit_redir() && self.sign_here().is_none() {
                         tok = Token::LitRedir;
                     }
                     break;

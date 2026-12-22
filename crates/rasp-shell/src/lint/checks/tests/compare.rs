@@ -204,6 +204,14 @@ fn unary(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>) {
             fix,
         );
     }
+    if op.text == "-v" && !double && is_glob(x.word) {
+        lint.at(
+            2208,
+            Severity::Error,
+            x.id,
+            "The shell may replace this pattern with file names. Quote it or use `[[ ]]`.",
+        );
+    }
     if op.text == "-n" && !double && unquoted(lint.tree, x) {
         lint.at(
             2070,
@@ -390,7 +398,7 @@ fn order(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: Oper
     }
     let portable = lint.shell == Shell::Sh && !double;
     let known = !portable || matches!(op.text.as_str(), "<" | ">");
-    if known && (op.number || count(x.word) || count(y.word)) {
+    if known && (count(x.word) || count(y.word)) {
         lint.span(
             2071,
             Severity::Error,
@@ -398,6 +406,14 @@ fn order(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: Oper
             "This compares text. Use `-lt`, `-gt`, `-le` or `-ge` to compare numbers.",
         );
         return;
+    }
+    if matches!(op.text.as_str(), "<=" | ">=") && !portable {
+        lint.span(
+            2122,
+            Severity::Error,
+            op.span,
+            "No test has this operator. Use `!` and the opposite one.",
+        );
     }
     report_decimals(lint, x, y);
     if matches!(op.raw.as_str(), "<" | ">") && !double && !portable {

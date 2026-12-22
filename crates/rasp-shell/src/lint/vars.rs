@@ -562,7 +562,7 @@ impl<'a> Vars<'a> {
                 let lone = tree.parent(id).is_some_and(|id| match tree.node(id) {
                     Node::Test(TestExpr::Unary(expr)) => matches!(
                         expr.op,
-                        Token::ExclMark | Token::TsEmpStr | Token::TsNempStr | Token::TsVarSet
+                        Token::ExclMark | Token::TsEmpStr | Token::TsNempStr
                     ),
                     Node::Test(TestExpr::Binary(expr)) => {
                         matches!(expr.op, Token::AndAnd | Token::OrOr)
@@ -789,19 +789,26 @@ impl<'a> Vars<'a> {
 
     fn bracket(&mut self, args: &[(Id, &'a Word)]) {
         let mut before = Some("[");
+        let mut flagged = false;
         for (at, (_, word)) in args.iter().enumerate() {
             let after = args.get(at + 1).and_then(|(_, word)| plain(word));
+            let opens = !flagged
+                && matches!(
+                    before,
+                    Some("[" | "!" | "-a" | "-o" | "&&" | "||" | "(" | "\\(")
+                );
             if matches!(
-                before,
-                Some("[" | "!" | "-a" | "-o" | "(" | "-n" | "-z" | "-v")
-            ) && matches!(after, None | Some("]" | "-a" | "-o" | ")"))
-            {
-                self.guard_word(word);
+                after,
+                None | Some("]" | "-a" | "-o" | "&&" | "||" | ")" | "\\)")
+            ) {
                 if before == Some("-v") {
                     self.set_name(word);
+                } else if opens || matches!(before, Some("-n" | "-z")) {
+                    self.guard_word(word);
                 }
             }
             before = plain(word);
+            flagged = opens && matches!(before, Some("-a" | "-o"));
         }
     }
 
