@@ -35,3 +35,25 @@ fn replacement(name: &str) -> Option<Replacement> {
     };
     Some(found)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::lint::testing::{fixed, positions};
+
+    const RULE: &str = "legacy_cggeometry_functions";
+
+    #[test]
+    fn repairs_nested_calls() {
+        let source = "f(CGRectContainsPoint(CGRectOffset(a, 1, -b), c))";
+        assert_eq!(positions(RULE, "", source), [(1, Some(3)), (1, Some(23))]);
+        assert_eq!(
+            fixed(RULE, "", source),
+            "f(a.offsetBy(dx: 1, dy: -b).contains(c))"
+        );
+    }
+
+    #[test]
+    fn allows_other_functions() {
+        assert!(positions(RULE, "", "CGRectEqualToRect(a, b)\na.CGRectUnion(b, c)").is_empty());
+    }
+}

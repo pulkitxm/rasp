@@ -61,15 +61,17 @@ fn fix(
         .map(|argument| argument.expression())
         .collect();
     let pieces = match (replacement, expressions.as_slice()) {
-        (Replacement::Property(name), [receiver]) if can_be_receiver(*receiver) => {
+        (Replacement::Property(name), [receiver]) if has_explicit_base(*receiver) => {
             let (open, close) = parentheses(is_postfix(*receiver));
             vec![open.to_owned(), format!("{close}.{name}")]
         }
-        (Replacement::Method(name), [receiver, _]) if can_be_receiver(*receiver) => {
+        (Replacement::Method(name), [receiver, argument])
+            if has_explicit_base(*receiver) && has_explicit_base(*argument) =>
+        {
             let (open, close) = parentheses(is_postfix(*receiver));
             vec![open.to_owned(), format!("{close}.{name}("), ")".to_owned()]
         }
-        (Replacement::Offset(name), [receiver, ..]) if can_be_receiver(*receiver) => {
+        (Replacement::Offset(name), [receiver, ..]) if has_explicit_base(*receiver) => {
             let (open, close) = parentheses(is_postfix(*receiver));
             vec![
                 open.to_owned(),
@@ -88,7 +90,9 @@ fn fix(
                 format!("{right_close}{close}"),
             ]
         }
-        (Replacement::MethodOfSecond(name), [argument, receiver]) if can_be_receiver(*receiver) => {
+        (Replacement::MethodOfSecond(name), [argument, receiver])
+            if has_explicit_base(*receiver) && has_explicit_base(*argument) =>
+        {
             let (open, close) = parentheses(is_postfix(*receiver));
             let receiver = receiver.trimmed_description();
             let argument = argument.trimmed_description();
@@ -137,7 +141,7 @@ const fn parentheses(are_unneeded: bool) -> (&'static str, &'static str) {
     if are_unneeded { ("", "") } else { ("(", ")") }
 }
 
-fn can_be_receiver(expression: ExprSyntax<'_>) -> bool {
+fn has_explicit_base(expression: ExprSyntax<'_>) -> bool {
     let mut current = Some(expression);
     while let Some(expression) = current {
         current = if let Some(member) = expression.as_::<MemberAccessExprSyntax<'_>>() {
