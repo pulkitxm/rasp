@@ -136,15 +136,17 @@ impl Checker<'_, '_> {
             let before = self.file.previous(self.start(*id));
             before.is_some_and(|token| self.file.token_text(token) == ">")
         };
-        for id in annotations.iter().filter(|id| !follows_type_parameters(id)) {
+        let mut annotations = annotations
+            .iter()
+            .filter(|id| !follows_type_parameters(id))
+            .peekable();
+        while let Some(id) = annotations.next() {
             let from = group.unwrap_or(self.start(*id));
             let end = self.annotation_end(*id);
-            let next = self.next_token(end);
             let last = self.file.previous(end).map_or(end, |token| token.start);
-            let joined = self.line(next) == self.line(last)
-                && annotations
-                    .binary_search_by_key(&next, |id| self.start(*id))
-                    .is_ok();
+            let joined = annotations
+                .peek()
+                .is_some_and(|next| self.line(self.start(**next)) == self.line(last));
             group = joined.then_some(from);
             if joined {
                 continue;
@@ -156,13 +158,8 @@ impl Checker<'_, '_> {
                 .get(from)
                 .is_some_and(|token| self.line(token.start) == line)
                 && kept[from];
-            let is_last = self.line(next) != self.line(last);
-            if is_kept && is_last {
-                kept[from..after].fill(false);
-            } else if is_kept {
-                kept[from + 1..after].fill(false);
-            } else {
-                kept[from..after].fill(false);
+            kept[from..after].fill(false);
+            if !is_kept {
                 while kept.get(head) == Some(&false) {
                     head += 1;
                 }
