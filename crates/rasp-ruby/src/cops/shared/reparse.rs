@@ -24,11 +24,30 @@ pub fn is_correction_valid<'a>(
     fix: impl FnOnce(&mut Corrector<'a>) -> Option<()>,
 ) -> bool {
     let mut corrector = Corrector::new(cx.src);
-    if fix(&mut corrector).is_none() || corrector.error().is_some() {
+    fix(&mut corrector).is_some() && check_corrected(cx, &corrector, |_| true)
+}
+
+pub fn is_correction<'a>(
+    cx: &Cx<'a>,
+    fix: impl FnOnce(&mut Corrector<'a>),
+    is_kept: impl FnOnce(Node<'_>) -> bool,
+) -> bool {
+    let mut corrector = Corrector::new(cx.src);
+    fix(&mut corrector);
+    check_corrected(cx, &corrector, |root| root.is_some_and(is_kept))
+}
+
+fn check_corrected(
+    cx: &Cx<'_>,
+    corrector: &Corrector<'_>,
+    is_kept: impl FnOnce(Option<Node<'_>>) -> bool,
+) -> bool {
+    if corrector.error().is_some() {
         return false;
     }
     let corrected = Source::new(cx.path(), corrector.process());
-    parse(&corrected, cx.ruby).error.is_none()
+    let parsed = parse(&corrected, cx.ruby);
+    parsed.error.is_none() && is_kept(parsed.tree.root())
 }
 
 #[derive(Debug)]
@@ -187,10 +206,7 @@ impl<'a> Reparse<'a> {
 pub fn is_correction_parsable<'a>(cx: &Cx<'a>, fix: impl FnOnce(&mut Corrector<'a>)) -> bool {
     let mut corrector = Corrector::new(cx.src);
     fix(&mut corrector);
-    corrector.error().is_none() && {
-        let corrected = Source::new(cx.path(), corrector.process());
-        parse(&corrected, cx.ruby).error.is_none()
-    }
+    check_corrected(cx, &corrector, |_| true)
 }
 
 fn corrected_fragment(src: &Source, scope: Range<'_>, corrected: &str) -> String {
