@@ -671,12 +671,16 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let files: Vec<_> = engine::select_files(request)?
+    let files: Vec<PathBuf> = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
+        .collect();
+    let missing = crate::tools::missing_formatters(files.iter());
+    let files: Vec<_> = files
+        .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
             Kind::detect(&rel)
@@ -736,7 +740,7 @@ pub(crate) fn run(
     let outcomes = outcomes?;
     progress(total);
     let mut report = Report {
-        notes: resolver.notes(),
+        notes: resolver.notes().into_iter().chain(missing).collect(),
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());

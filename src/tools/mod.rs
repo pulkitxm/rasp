@@ -166,7 +166,7 @@ pub(crate) fn run_tool(
         .with_context(|| format!("cannot run {}", binary.display()))
 }
 
-pub(crate) fn formatter(name: &str) -> Option<Formatter> {
+fn formatter_for(name: &str) -> Option<Formatter> {
     #[cfg(feature = "sql")]
     if sql::is_sql(name) {
         return Some(Formatter::Sqruff);
@@ -189,22 +189,28 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
-    if ruby::is_ruby(name) && ruby::available() {
+    if ruby::is_ruby(name) {
         return Some(Formatter::Rubocop);
     }
-    if rust::is_rust(name) && rust::can_format() {
+    if rust::is_rust(name) {
         return Some(Formatter::Rustfmt);
     }
-    if dart::is_dart(name) && dart::available() {
+    if dart::is_dart(name) {
         return Some(Formatter::Dart);
     }
-    if kotlin::is_kotlin(name) && kotlin::available() {
+    if kotlin::is_kotlin(name) {
         return Some(Formatter::Ktlint);
     }
-    if swift::is_swift(name) && swift::can_format() {
+    if swift::is_swift(name) {
         return Some(Formatter::SwiftFormat);
     }
     shell::is_shell(name).then_some(Formatter::Shfmt)
+}
+
+pub(crate) fn formatter(name: &str) -> Option<Formatter> {
+    formatter_for(name).filter(|formatter| {
+        formatter_requirement(*formatter).is_none_or(|(needed, _)| (needed.available)())
+    })
 }
 
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
@@ -674,6 +680,33 @@ const CARGO: Requirement = Requirement {
     available: rust::available,
 };
 
+const RUSTFMT: Requirement = Requirement {
+    name: "rustfmt",
+    install: "run `rustup component add rustfmt` or set RASP_RUSTFMT",
+    fallback: None,
+    available: rust::can_format,
+};
+
+const SWIFT_FORMAT: Requirement = Requirement {
+    name: "swift-format",
+    install: "install a Swift toolchain or set RASP_SWIFT_FORMAT",
+    fallback: None,
+    available: swift::can_format,
+};
+
+const fn formatter_requirement(
+    formatter: Formatter,
+) -> Option<(&'static Requirement, &'static str)> {
+    match formatter {
+        Formatter::Ktlint => Some((&JAVA, "Kotlin")),
+        Formatter::Dart => Some((&DART, "Dart")),
+        Formatter::Rubocop => Some((&RUBOCOP, "Ruby")),
+        Formatter::Rustfmt => Some((&RUSTFMT, "Rust")),
+        Formatter::SwiftFormat => Some((&SWIFT_FORMAT, "Swift")),
+        _ => None,
+    }
+}
+
 const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static str)> {
     match linter {
         Linter::Ktlint => Some((&JAVA, "Kotlin")),
@@ -686,19 +719,18 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
     }
 }
 
-fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
+fn missing(
+    needs: impl Iterator<Item = (&'static Requirement, &'static str)>,
+    outcome: &str,
+) -> Vec<String> {
     let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
         BTreeMap::new();
-    for engine in files.iter().filter_map(|file| linter(file)) {
-        if let Some((needed, language)) = requirement(engine)
-            && !(needed.available)()
-        {
-            skipped
-                .entry(needed.name)
-                .or_insert_with(|| (needed, BTreeSet::new()))
-                .1
-                .extend([language]);
-        }
+    for (needed, language) in needs {
+        skipped
+            .entry(needed.name)
+            .or_insert_with(|| (needed, BTreeSet::new()))
+            .1
+            .extend([language]);
     }
     skipped
         .into_iter()
@@ -707,11 +739,37 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
             format!(
                 "{name} is not installed, so {} files {}; {}",
                 languages.join(" and "),
-                needed.fallback.unwrap_or("were not linted"),
+                needed.fallback.unwrap_or(outcome),
                 needed.install
             )
         })
         .collect()
+}
+
+fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
+    missing(
+        files.iter().filter_map(|file| requirement(linter(file)?)),
+        "were not linted",
+    )
+}
+
+pub(crate) fn missing_formatters<'a>(files: impl Iterator<Item = &'a PathBuf>) -> Vec<String> {
+    missing(
+        files.filter_map(|file| {
+            let formatter = formatter_for(file.file_name()?.to_str()?)?;
+            let need = formatter_requirement(formatter)?;
+            if (need.0.available)() {
+                return None;
+            }
+            let used = match formatter {
+                Formatter::SwiftFormat => !swift::left_to_swiftformat(file),
+                Formatter::Ktlint => project_formatter::formats_kotlin(file),
+                _ => true,
+            };
+            used.then_some(need)
+        }),
+        "were not formatted",
+    )
 }
 
 pub(crate) fn lint(
