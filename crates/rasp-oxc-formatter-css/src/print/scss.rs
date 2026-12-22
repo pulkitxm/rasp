@@ -2,7 +2,7 @@
 //! control directives, mixins/includes/functions, module system.
 
 use oxc_css_parser::ast::{
-    ComponentValue, InterpolableStr, SassBinaryOperatorKind, SassEach, SassFor,
+    ComponentValue, InterpolableIdent, InterpolableStr, SassBinaryOperatorKind, SassEach, SassFor,
     SassForBoundaryKind, SassForward, SassForwardVisibilityModifierKind, SassFunction,
     SassIfAtRule, SassInclude, SassList, SassMap, SassMixin, SassModuleConfig, SassParameters,
     SassUnaryOperatorKind, SassUse, SassUseNamespaceKind, SassVariableDeclaration, SimpleBlock,
@@ -193,6 +193,14 @@ fn is_paren_block(value: &ComponentValue<'_>) -> bool {
     matches!(value, ComponentValue::SassMap(_) | ComponentValue::SassParenthesizedExpression(_))
 }
 
+fn is_computed_key(key: &ComponentValue<'_>) -> bool {
+    matches!(
+        key,
+        ComponentValue::SassBinaryExpression(_)
+            | ComponentValue::InterpolableIdent(InterpolableIdent::SassInterpolated(_))
+    )
+}
+
 /// `(key: value, ...)`: SCSS maps in map-item positions always break,
 /// one item per line, with a trailing comma per the `trailingComma` option.
 pub(super) fn write_sass_map<'a>(
@@ -235,7 +243,7 @@ pub(super) fn write_sass_map<'a>(
     // Maps break only in "map item" positions
     // (`$var:` values, map item values, function arguments, Prettier's `isSCSSMapItemNode`).
     // In key position or elsewhere (e.g. `@each ... in (k: v)`) they stay inline.
-    if ctx.map_key || !ctx.map_break {
+    if ctx.map_key || !ctx.map_break || is_computed_key(&map.items[0].key) {
         let source = f.context().source_text();
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             write!(f, soft_line_break());
@@ -254,6 +262,7 @@ pub(super) fn write_sass_map<'a>(
                         write!(f, soft_line_break_or_space());
                     }
                 }
+                value::flush_value_comments(item.span().start, f);
                 // `key: value` may break after the colon when too long
                 let pair = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     let mut filler = f.fill();
@@ -275,6 +284,7 @@ pub(super) fn write_sass_map<'a>(
             if ctx.map_key && f.options().allow_trailing_comma() {
                 write!(f, if_group_breaks(&text(",")));
             }
+            value::flush_paren_tail_comments(map.span().end.saturating_sub(1), false, true, f);
         });
         write!(
             f,
@@ -692,6 +702,7 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
 
 /// `@if cond { } @else if cond { } @else { }`
 pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let was = f.context().in_at_rule().replace(true);
     write!(f, ["@if", space()]);
     write_control_condition(&if_rule.if_clause.condition, f);
     write_block_after(if_rule.if_clause.condition.span().end, &if_rule.if_clause.block, f);
@@ -713,6 +724,7 @@ pub(super) fn write_sass_if_at_rule<'a>(if_rule: &SassIfAtRule<'a>, f: &mut CssF
         write_else_join(else_span.start, f);
         write_block_after(else_span.end, else_block, f);
     }
+    f.context().in_at_rule().set(was);
 }
 
 /// A clause's block, with the comments between its head (ending at `head_end`)
