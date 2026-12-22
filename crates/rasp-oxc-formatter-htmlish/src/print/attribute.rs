@@ -31,6 +31,7 @@ use super::{
     vue,
 };
 use crate::{
+    HtmlishVariant,
     rules::TemplateExpressions,
     tree::{Tree, collapse_whitespace},
 };
@@ -251,11 +252,13 @@ pub(super) fn write_attribute<'a>(
     // `{{` may be a template's interpolation: those values print as written.
     // Prettier formats the values below only in a document of its own.
     let reformat = embedded_in.is_none() && !value.contains("{{");
+    let is_astro = t.rules().template_expressions == TemplateExpressions::Astro;
+    let is_jsx = t.rules().jsx_template;
     let embedded = if !reformat {
         None
-    } else if is("style") {
+    } else if is("style") && !is_jsx {
         Some(("css", &CssInHtmlStyleAttribute as &dyn Any))
-    } else if is_event_handler(name) {
+    } else if is_event_handler(name) && !is_astro {
         Some(("js", &JsInHtmlEventHandler as &dyn Any))
     } else {
         None
@@ -272,17 +275,20 @@ pub(super) fn write_attribute<'a>(
         && reformat
         && let Some(names) = class_names(f.allocator(), raw)
     {
-        if let Some(written) = written(names) {
+        if is_astro {
+            write_quoted_value(names, written(names), f);
+        } else if let Some(written) = written(names) {
             write!(f, text(written));
         } else {
             write!(f, ["\"", text(quoted_piece(names, f)), "\""]);
         }
     } else if is("srcset")
+        && !is_jsx
         && matches!(tag, "img" | "source")
         && let Some(candidates) = parse_srcset(raw, f.allocator())
     {
         write_srcset(&candidates, f);
-    } else if is("allow") && tag == "iframe" && reformat {
+    } else if is("allow") && tag == "iframe" && reformat && !is_astro {
         write_permissions_policy(raw, f);
     } else {
         write_quoted_value(raw, written(raw), f);
@@ -319,6 +325,11 @@ pub(super) fn sorts_classes(value: &str) -> bool {
     !value.contains("{{") && !value.trim_ascii().is_empty()
 }
 
+pub(super) fn preferred_quote(f: &HtmlishFormatter<'_, '_>) -> u8 {
+    let options = f.options();
+    if options.variant == HtmlishVariant::Astro && options.jsx_single_quote { b'\'' } else { b'"' }
+}
+
 /// A quoted attribute value, its quote entities read back (`raw`), so the choice does not depend on how the source quoted:
 /// `"` unless the value holds more `"` than `'`, the chosen quote escaped;
 /// `written`, the value with its quotes as written, when it prints so.
@@ -327,12 +338,13 @@ fn write_quoted_value<'a>(
     written: Option<&'a str>,
     f: &mut HtmlishFormatter<'_, 'a>,
 ) {
-    if let Some(written) = written {
+    let default_quote = preferred_quote(f);
+    if let Some(written) = written.filter(|_| default_quote == b'"') {
         write!(f, text(written));
         return;
     }
     // A `char` pattern: a 1-char `&str` would build a substring searcher per call
-    let (quote, pattern, escaped) = if spec::preferred_quote(raw, b'"') == b'\'' {
+    let (quote, pattern, escaped) = if spec::preferred_quote(raw, default_quote) == b'\'' {
         ("'", '\'', "&apos;")
     } else {
         ("\"", '"', "&quot;")

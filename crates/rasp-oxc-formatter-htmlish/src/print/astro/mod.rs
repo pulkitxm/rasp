@@ -21,8 +21,10 @@ use oxc_htmlish_parser::ast::{
 pub(super) mod jsx;
 
 use super::{
-    HtmlishFormatter, attribute::write_tailwind_classes, children::write_children, format_ir,
-    format_with, write_child,
+    HtmlishFormatter,
+    attribute::{preferred_quote, write_tailwind_classes},
+    children::write_children,
+    format_ir, format_with, write_child,
 };
 use crate::tree::Tree;
 
@@ -139,7 +141,8 @@ pub fn write_attribute<'a>(
             write!(f, text(attribute.span().slice(source)));
             return true;
         };
-        let quote = if double { "'" } else { "\"" };
+        let single = double || (preferred_quote(f) == b'\'' && !value.contains('\''));
+        let quote = if single { "'" } else { "\"" };
         write!(f, [text(name), "="]);
         if !(prop_sorts_classes(t, name, value) && write_tailwind_classes(value, quote, f)) {
             write!(f, [text(quote), text(value), text(quote)]);

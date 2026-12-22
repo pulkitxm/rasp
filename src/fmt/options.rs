@@ -656,6 +656,7 @@ mod oxc_mapping {
             };
             options.bracket_same_line = self.bracket_same_line.unwrap_or(false);
             options.single_attribute_per_line = self.single_attribute_per_line.unwrap_or(false);
+            options.jsx_single_quote = self.jsx_single_quote.unwrap_or(false);
             options.vue_indent_script_and_style = self.vue_indent_script_and_style.unwrap_or(false);
             options
         }
