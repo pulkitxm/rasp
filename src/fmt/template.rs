@@ -80,7 +80,28 @@ fn tag_end(text: &str, start: usize, braces: Braces) -> Option<usize> {
         return None;
     };
     let inside = rest.get(close.len()..)?;
-    Some(start + close.len() + inside.find(close)? + close.len())
+    let comment = if close == "}}" {
+        comment_len(inside)
+    } else {
+        0
+    };
+    let end = comment + inside.get(comment..)?.find(close)?;
+    Some(start + close.len() + end + close.len())
+}
+
+fn comment_len(inside: &str) -> usize {
+    let opened = inside.trim_start_matches(['-', '~']).trim_start();
+    let end = if opened.starts_with("/*") {
+        opened.find("*/")
+    } else if opened.starts_with("!--") {
+        ["--}}", "--~}}"]
+            .iter()
+            .filter_map(|close| opened.find(close))
+            .min()
+    } else {
+        None
+    };
+    end.map_or(0, |end| inside.len() - opened.len() + end)
 }
 
 fn balanced(text: &str) -> Option<usize> {
