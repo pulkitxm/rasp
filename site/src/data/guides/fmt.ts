@@ -93,7 +93,7 @@ const guide: CommandGuide = {
                 "rustfmt, with the edition from `Cargo.toml`",
                 "toolchain",
               ],
-              ["Swift", "`.swift`", "swift-format", "toolchain"],
+              ["Swift", "`.swift`", "swift-format 6.4.4", "compiled in"],
               ["Dart", "`.dart`", "dart format", "toolchain"],
               [
                 "Ruby",
@@ -402,7 +402,7 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "One `rasp fmt` gives each file what one run of its reference formatter gives, byte for byte, so where that formatter changes its own output when run again, rasp does too: `rasp fmt` then `rasp fmt --check` reports the file as `would reformat`. Running `rasp fmt` again settles it. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass (331 TypeScript files in microsoft/vscode), google-java-format 2.0.0 re-indents the continuation of a long string it split (3 files in spring-projects/spring-boot, such as `NoSuchMethodFailureAnalyzer.java`), and clang-format 23.1.8 moves comments inside multi-line macros (`atomic-counter.c` and `hooked-functions-unix.c` in apple/swift-nio). Each is stable from the second pass on.",
+            "One `rasp fmt` gives each file what one run of its reference formatter gives, byte for byte, so where that formatter changes its own output when run again, rasp does too: `rasp fmt` then `rasp fmt --check` reports the file as `would reformat`. Running `rasp fmt` again settles it. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass (331 TypeScript files in microsoft/vscode), google-java-format 2.0.0 re-indents the continuation of a long string it split (3 files in spring-projects/spring-boot, such as `NoSuchMethodFailureAnalyzer.java`), and clang-format 23.1.8 moves comments inside multi-line macros (`atomic-counter.c` and `hooked-functions-unix.c` in apple/swift-nio). Each is stable from the second pass on. Swift is the exception: rasp writes the stable text at once.",
             "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped and its file is reported as `skipped` without failing the run. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true`.",
             "Django and Jinja tags in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",
             "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning.",

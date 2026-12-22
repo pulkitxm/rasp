@@ -22,7 +22,7 @@ Files keep the `.swift-format` and `.swiftlint.yml` files that come with them. G
 
 ## Formatter
 
-State: complete. It is not wired into the commands of rasp yet; that follows once the lint rules are done.
+State: complete, and used by `rasp fmt`. Nothing is downloaded and no Swift toolchain is needed.
 
 32,016 files, each with the `.swift-format` file that applies to it, one pass of the official tool against one pass of this crate:
 
@@ -77,11 +77,21 @@ The one file left is a test file with a byte order mark that swift-format drops 
 | This crate, one thread, one pass     | 13.5 s |
 | This crate, one thread, until stable | 22.1 s |
 
-A small program with only the formatter is 1.2 MB; an empty Rust program is 0.3 MB. So the formatter adds about 0.9 MB.
+A small program with only the formatter is 1.2 MB; an empty Rust program is 0.3 MB. So the formatter adds about 0.9 MB. A program with the formatter and the linter is 4.3 MB; one with only the regex crate, which rasp already has, is 1.7 MB. So both together add at most 2.6 MB.
 
 ## Linter
 
-State: all default rules and all opt-in rules are finished, 250 in all. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing, checked on 13,092 files with the default rules and with all rules at the same time. A fix that would not parse is left out.
+State: all default rules and all opt-in rules are finished, 250 in all. `rasp lint` and `rasp doctor` use them without a download. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing, checked on 13,092 files with the default rules and with all rules at the same time. A fix that would not parse is left out.
+
+Four whole projects with their own `.swiftlint.yml` (Yams, lottie-react-native, react-native-video, expo-iap) give the same findings; the two rules of expo-iap that need SourceKit add three.
+
+Speed with the default rules on 13,092 files with 3.06 million lines, on a machine with 4 cores:
+
+| Tool                    | Time    |
+| ----------------------- | ------- |
+| SwiftLint 0.65.1        | 148.3 s |
+| This crate, one thread  | 11.8 s  |
+| This crate, 4 processes | 3.7 s   |
 
 Findings are compared as a set of rule, line, column, severity and message, with the default options of every rule, on 13,082 files (the packages and the projects without the `swift` repository) and on 12,037 files of the `swift` repository. Files that the parser here refuses are left out: they do not compile. Fixes are compared byte for byte on the files with findings of the first set.
 
@@ -440,5 +450,4 @@ The five analyzer rules (`capture_variable`, `explicit_self`, `typesafe_array_in
 
 ## Next
 
-1. Compare whole projects with their own `.swiftlint.yml`.
-2. Wire both into rasp, remove the downloads, add parity tests.
+Nothing is open in this lane. `tests/swift_parity.rs` compares `rasp fmt` and `rasp lint` with both official binaries on every documented example of every rule.

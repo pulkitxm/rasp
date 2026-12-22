@@ -4458,6 +4458,7 @@ dependencies = [
  "rasp-oxc-formatter-yaml",
  "rasp-oxc-linter",
  "rasp-oxlint",
+ "rasp-swift",
  "rayon",
  "regex",
  "regex-syntax",

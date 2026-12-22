@@ -11,7 +11,6 @@ pub(crate) mod managed;
 mod mirror;
 pub(crate) mod php;
 pub(crate) mod proto;
-pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod shell;
@@ -200,7 +199,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if kotlin::is_kotlin(name) && kotlin::available() {
         return Some(Formatter::Ktlint);
     }
-    if swift::is_swift(name) && swift::can_format() {
+    if swift::is_swift(name) {
         return Some(Formatter::SwiftFormat);
     }
     shell::is_shell(name).then_some(Formatter::Shfmt)
@@ -743,6 +742,7 @@ pub(crate) fn lint(
         .collect();
     let mut warnings = missing_runtimes(files);
     warnings.extend(jobs_warning);
+    warnings.extend(take_notes());
     Ok((outcome, failures, warnings))
 }
 
@@ -764,10 +764,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "go",
         tools: &[&golang::GOFMT],
-    },
-    Ecosystem {
-        name: "swift",
-        tools: &[&swift::SWIFTLINT],
     },
     Ecosystem {
         name: "kotlin",
@@ -827,7 +823,7 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
 
 const TOOLCHAINS: &[(&str, &str)] = &[
     ("go", "go vet and go mod tidy from your Go toolchain"),
-    ("swift", "swift-format from your Swift toolchain"),
+    ("swift", "swift-format and SwiftLint, rewritten in rasp"),
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "rustfmt and cargo clippy from your Rust toolchain"),

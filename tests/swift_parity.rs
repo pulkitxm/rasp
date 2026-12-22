@@ -2,6 +2,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg(target_os = "linux")]
+use rayon::prelude::*;
+
 fn official() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("RASP_PARITY_SWIFTLINT") {
         return Some(PathBuf::from(path));
@@ -27,6 +30,19 @@ const FILES: &[(&str, &str)] = &[
 const WHITESPACE_ONLY: &[(&str, &str)] = &[
     ("Sources/App/Todo.swift", "// TODO: a\nlet value = 1\n"),
     ("Sources/App/Blank.swift", "   \n\n"),
+];
+
+const SWIFT_VERSION: &str = "6.4.4";
+
+#[cfg(target_os = "linux")]
+const RULES_THAT_NEED_SOURCEKIT: &[&str] = &[
+    "indentation_width",
+    "literal_expression_end_indentation",
+    "multiline_function_chains",
+    "multiline_parameters_brackets",
+    "statement_position",
+    "vertical_whitespace_closing_braces",
+    "vertical_whitespace_opening_braces",
 ];
 
 type Key = (String, u64, u64, String);
@@ -57,6 +73,7 @@ fn swiftlint_findings(swiftlint: &Path, root: &Path) -> BTreeSet<Key> {
 
 fn swiftlint_findings_in(swiftlint: &Path, root: &Path, files: &[(&str, &str)]) -> BTreeSet<Key> {
     let output = Command::new(swiftlint)
+        .env("SWIFTLINT_SWIFT_VERSION", SWIFT_VERSION)
         .args(["lint", "--reporter", "json", "--quiet"])
         .args(files.iter().map(|(rel, _)| *rel))
         .current_dir(root)
@@ -99,7 +116,6 @@ fn rasp(root: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(root)
-        .env_remove("RASP_SWIFTLINT")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap()
@@ -248,9 +264,6 @@ fn official_format() -> Option<PathBuf> {
 
 #[test]
 fn fmt_leaves_a_project_that_uses_swiftformat_alone() {
-    let Some(swift_format) = official_format() else {
-        return;
-    };
     let untidy = "func  greet(){\n    print( 1 )\n}\n";
     let (_dir, root) = project_with(&[
         (".swiftformat", "--indent 4\n"),
@@ -261,7 +274,6 @@ fn fmt_leaves_a_project_that_uses_swiftformat_alone() {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(&root)
-        .env("RASP_SWIFT_FORMAT", &swift_format)
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -291,7 +303,6 @@ fn fmt_matches_swift_format() {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(&root)
-        .env("RASP_SWIFT_FORMAT", &swift_format)
         .output()
         .unwrap();
     assert!(
@@ -318,16 +329,12 @@ fn fmt_matches_swift_format() {
 
 #[test]
 fn fmt_keeps_the_shebang_line_of_a_script() {
-    let Some(swift_format) = official_format() else {
-        return;
-    };
     let fmt = |root: &Path, text: &str| {
         let path = root.join("run.swift");
         std::fs::write(&path, text).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "run.swift"])
             .current_dir(root)
-            .env("RASP_SWIFT_FORMAT", &swift_format)
             .output()
             .unwrap();
         assert!(
@@ -365,4 +372,224 @@ fn fmt_keeps_the_shebang_line_of_a_script() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[derive(serde::Deserialize)]
+struct Group {
+    config: String,
+    examples: Vec<Example>,
+}
+
+#[derive(serde::Deserialize)]
+struct Example {
+    path: String,
+    source: String,
+}
+
+fn examples() -> Vec<(String, Vec<Group>)> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/rasp-swift/tests/lint");
+    let mut examples: Vec<_> = std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let rule = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(&path).unwrap();
+            (rule, serde_json::from_str(&text).unwrap())
+        })
+        .collect();
+    examples.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+    examples
+}
+
+const EXAMPLES_THAT_SWIFT_FORMAT_BREAKS: &[&str] = &["case 1: /* multi\n", "return;\n    bar()"];
+
+const FORMAT_CONFIGURATIONS: &[&str] = &[
+    "{ \"version\": 1 }\n",
+    "{ \"version\": 1, \"lineLength\": 60, \"indentation\": { \"spaces\": 4 }, \"respectsExistingLineBreaks\": false }\n",
+    "{ \"version\": 1, \"lineLength\": 80, \"indentation\": { \"tabs\": 1 }, \"lineBreakBeforeEachArgument\": true, \"lineBreakBeforeControlFlowKeywords\": true }\n",
+];
+
+fn write_sources(root: &Path, configuration: &str) -> Vec<String> {
+    std::fs::write(root.join(".swift-format"), configuration).unwrap();
+    let mut written = Vec::new();
+    for (rule, groups) in examples() {
+        std::fs::create_dir_all(root.join(&rule)).unwrap();
+        for (index, example) in groups.iter().flat_map(|group| &group.examples).enumerate() {
+            let excluded = EXAMPLES_THAT_SWIFT_FORMAT_BREAKS
+                .iter()
+                .any(|text| example.source.contains(text));
+            if !excluded {
+                let name = format!("{rule}/{index}.swift");
+                std::fs::write(root.join(&name), &example.source).unwrap();
+                written.push(name);
+            }
+        }
+    }
+    written
+}
+
+fn format_until_stable(swift_format: &Path, root: &Path, names: &[String]) {
+    let read = || -> Vec<Vec<u8>> {
+        names
+            .iter()
+            .map(|name| std::fs::read(root.join(name)).unwrap())
+            .collect()
+    };
+    let mut before = read();
+    for _ in 0..10 {
+        drop(
+            Command::new(swift_format)
+                .args(["format", "--in-place", "--recursive", "--parallel", "."])
+                .current_dir(root)
+                .output()
+                .unwrap(),
+        );
+        let after = read();
+        if after == before {
+            return;
+        }
+        before = after;
+    }
+}
+
+#[test]
+fn fmt_matches_swift_format_on_every_example() {
+    let Some(swift_format) = official_format() else {
+        return;
+    };
+    let version = Command::new(&swift_format)
+        .arg("--version")
+        .output()
+        .unwrap();
+    if String::from_utf8_lossy(&version.stdout).trim() != SWIFT_VERSION {
+        return;
+    }
+    for configuration in FORMAT_CONFIGURATIONS {
+        let (_expected_dir, expected) = project_with(&[]);
+        let names = write_sources(&expected, configuration);
+        assert!(names.len() > 2000, "{} examples", names.len());
+        format_until_stable(&swift_format, &expected, &names);
+        let (_dir, root) = project_with(&[]);
+        drop(write_sources(&root, configuration));
+        drop(rasp(&root, &["fmt", "."]));
+        let different: Vec<String> = names
+            .into_iter()
+            .filter_map(|name| {
+                let read = |root: &Path| std::fs::read_to_string(root.join(&name)).unwrap();
+                let (got, want) = (read(&root), read(&expected));
+                (got != want).then(|| format!("{name}\n got {got:?}\nwant {want:?}"))
+            })
+            .collect();
+        assert!(different.is_empty(), "{}", different.join("\n"));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn lint_matches_swiftlint_on_every_example() {
+    let Some(swiftlint) = official() else {
+        return;
+    };
+    let groups: Vec<(String, Group)> = examples()
+        .into_iter()
+        .filter(|(rule, _)| !RULES_THAT_NEED_SOURCEKIT.contains(&rule.as_str()))
+        .flat_map(|(rule, groups)| groups.into_iter().map(move |group| (rule.clone(), group)))
+        .collect();
+    let different: Vec<String> = groups
+        .par_iter()
+        .filter_map(|(rule, group)| compare_group(&swiftlint, rule, group))
+        .collect();
+    assert!(different.is_empty(), "{}", different.join("\n"));
+}
+
+#[cfg(target_os = "linux")]
+fn compare_group(swiftlint: &Path, rule: &str, group: &Group) -> Option<String> {
+    let files: Vec<(&str, &str)> = group
+        .examples
+        .iter()
+        .map(|example| (example.path.as_str(), example.source.as_str()))
+        .collect();
+    let (_dir, root) = project_with(&files);
+    std::fs::write(root.join(".swiftlint.yml"), &group.config).unwrap();
+    let want = swiftlint_findings_in(swiftlint, &root, &files);
+    let got = rasp_findings(&root);
+    (got != want).then(|| {
+        format!(
+            "{rule}\nonly rasp {:?}\nonly SwiftLint {:?}",
+            got.difference(&want).collect::<Vec<_>>(),
+            want.difference(&got).collect::<Vec<_>>()
+        )
+    })
+}
+
+#[test]
+fn lint_reads_nested_configurations_and_leaves_excluded_files_alone() {
+    let source = "let any = 1 as! String\n";
+    let (_dir, root) = project_with(&[
+        (
+            ".swiftlint.yml",
+            "only_rules: [force_cast]\nexcluded: [Generated]\n",
+        ),
+        ("Sources/a.swift", source),
+        (
+            "Tests/.swiftlint.yml",
+            "force_cast: warning\nopt_in_rules: [unused_import]\n",
+        ),
+        ("Tests/b.swift", source),
+        ("Generated/c.swift", source),
+    ]);
+    let output = rasp(&root, &["lint", "--output-format", "json", "."]);
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found: Vec<(&str, &str)> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["path"].as_str().unwrap(), d["severity"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        found,
+        [("Sources/a.swift", "error"), ("Tests/b.swift", "warn")]
+    );
+}
+
+#[test]
+fn a_rule_that_needs_the_compiler_is_named_in_a_warning() {
+    let (_dir, root) = project_with(&[
+        (
+            ".swiftlint.yml",
+            "opt_in_rules: [unused_import, unused_declaration]\n",
+        ),
+        ("a.swift", "let value = 1\n"),
+    ]);
+    let output = rasp(&root, &["lint", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for rule in ["unused_import", "unused_declaration"] {
+        assert!(
+            stderr.contains(&format!(
+                "the SwiftLint rule `{rule}` needs the Swift compiler"
+            )),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_file_that_does_not_parse_is_reported_and_left_alone() {
+    let source = "let value = 1 +\n";
+    let (_dir, root) = project_with(&[("a.swift", source)]);
+    let found = rasp_findings(&root);
+    let expected = (
+        "a.swift".to_owned(),
+        2,
+        1,
+        "swiftlint/syntax_error".to_owned(),
+    );
+    assert_eq!(found, BTreeSet::from([expected]));
+    drop(rasp(&root, &["lint", "--fix", "."]));
+    let output = rasp(&root, &["fmt", "."]);
+    assert!(!output.status.success());
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.swift")).unwrap(),
+        source
+    );
 }

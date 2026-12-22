@@ -1,102 +1,36 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 
-use anyhow::{Context as _, Result, bail};
-use serde::Deserialize;
+use anyhow::{Context as _, Result, anyhow};
+use rasp_swift::format::config::{Configuration as FormatConfiguration, config_path};
+use rasp_swift::format::ignore::is_ignored;
+use rasp_swift::lint;
+use rasp_swift::lint::config::Configuration;
+use rasp_swift::lint::options::Severity as RuleSeverity;
+use rasp_swift::lint::project::Project;
+use rayon::prelude::*;
 
-use super::managed::{Archive, Asset, Tool};
-use super::relative::Relative;
-use super::tool_key::Key;
-use super::{Found, run_tool};
+use super::Found;
 use crate::diagnostic::Severity;
 
-pub(crate) static SWIFTLINT: Tool = Tool {
-    name: "swiftlint",
-    version: "0.65.1",
-    env: "RASP_SWIFTLINT",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip",
-            sha256: "caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d",
-            archive: Archive::Zip,
-            member: "swiftlint-static",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_arm64.zip",
-            sha256: "9ffa52f478e6d8eb485d37d14715ffac90abc81c58f3370d598bf75be05605f8",
-            archive: Archive::Zip,
-            member: "swiftlint-static",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip",
-            sha256: "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0",
-            archive: Archive::Zip,
-            member: "swiftlint",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip",
-            sha256: "c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0",
-            archive: Archive::Zip,
-            member: "swiftlint",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/SwiftLint.amd64.zip",
-            sha256: "7bc65a2eb0829cb16c358ec1725577b9dbd2bb987e924193f1e12f45b458e074",
-            archive: Archive::Zip,
-            member: "swiftlint.exe",
-        },
-    ],
-};
+pub(crate) const SWIFTLINT_VERSION: &str = "0.65.1";
 
 pub(crate) fn is_swift(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "swift")
 }
 
-fn swift_format() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
-    FOUND
-        .get_or_init(|| {
-            std::env::var_os("RASP_SWIFT_FORMAT")
-                .map(PathBuf::from)
-                .or_else(|| crate::child::on_path("swift-format"))
-                .or_else(|| crate::child::on_path("swift"))
-        })
-        .as_ref()
-}
-
-pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
-    let binary = swift_format()?;
-    key.binary(binary)?;
-    let standalone = binary
-        .file_stem()
-        .is_some_and(|stem| stem.to_string_lossy().starts_with("swift-format"));
-    let args: &[&str] = if standalone {
-        &["--version"]
-    } else {
-        &["format", "--version"]
-    };
-    key.probe(binary, args, root)
-}
-
-pub(crate) fn can_format() -> bool {
-    swift_format().is_some()
-}
-
-static NOTES: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+static NOTES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 pub(crate) fn take_notes() -> BTreeSet<String> {
-    std::mem::take(
-        &mut *NOTES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    )
+    std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+fn note(text: String) {
+    _ = NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(text);
 }
 
 fn swiftformat_config(path: &Path) -> Option<PathBuf> {
@@ -112,13 +46,10 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if let Some(config) = swiftformat_config(path) {
-        _ = NOTES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(format!(
-                "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
-                config.parent().unwrap_or(&config).display()
-            ));
+        note(format!(
+            "left the Swift files under {} as they are, because .swiftformat configures SwiftFormat and rasp formats with swift-format; add a .swift-format file to format them",
+            config.parent().unwrap_or(&config).display()
+        ));
         return Ok(text.to_owned());
     }
     if !text.starts_with("#!") {
@@ -144,185 +75,151 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 fn format_code(path: &Path, text: &str) -> Result<String> {
-    let Some(binary) = swift_format() else {
-        bail!("swift-format is not installed; install a Swift toolchain or set RASP_SWIFT_FORMAT");
+    if is_ignored(path) {
+        return Ok(text.to_owned());
+    }
+    rasp_swift::format::format(text, &format_configuration(path)?)
+        .map_err(|error| anyhow!("{error}"))
+}
+
+fn format_configuration(path: &Path) -> Result<FormatConfiguration> {
+    let Some(config) = config_path(path) else {
+        return Ok(FormatConfiguration::default());
     };
-    let mut command = Command::new(binary);
-    _ = command
-        .arg("format")
-        .arg(format!("--assume-filename={}", path.display()))
-        .current_dir(path.parent().unwrap_or_else(|| Path::new(".")));
-    let output = crate::child::output(&mut command, Some(text), crate::child::Limits::per_file(1))
-        .with_context(|| format!("cannot run {}", binary.display()))?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
+    let text = std::fs::read_to_string(&config)
+        .with_context(|| format!("cannot read {}", config.display()))?;
+    FormatConfiguration::from_json(&text)
+        .map_err(|error| anyhow!("cannot read {}: {error}", config.display()))
+}
+
+fn open(root: &Path) -> Result<Project> {
+    Project::open(root).map_err(|error| anyhow!("{error}"))
+}
+
+fn for_each<T: Send>(
+    root: &Path,
+    project: &Project,
+    files: &[PathBuf],
+    work: impl Fn(&Path, &str, &str, &Configuration) -> Result<T> + Sync,
+) -> Result<Vec<T>> {
+    crate::fmt::on_large_stacks(|| {
+        files
+            .par_iter()
+            .map(|file| {
+                let relative = crate::engine::relative(root, file);
+                let Some(configuration) = project
+                    .configuration(Path::new(&relative))
+                    .map_err(|error| anyhow!("{error}"))?
+                else {
+                    return Ok(None);
+                };
+                note_problems(&configuration);
+                let bytes = std::fs::read(file)
+                    .with_context(|| format!("cannot read {}", file.display()))?;
+                let Ok(text) = String::from_utf8(bytes) else {
+                    note(format!(
+                        "{relative} is not valid UTF-8, so it was not linted"
+                    ));
+                    return Ok(None);
+                };
+                work(file, &relative, &text, &configuration).map(Some)
+            })
+            .filter_map(Result::transpose)
+            .collect()
+    })?
+}
+
+fn note_problems(configuration: &Configuration) {
+    for warning in configuration.warnings() {
+        note(warning.clone());
     }
-    Ok(String::from_utf8(output.stdout)?)
-}
-
-fn failure(stderr: &[u8]) -> String {
-    let message = String::from_utf8_lossy(stderr).trim().to_owned();
-    if message.contains("sourcekitdInProc") {
-        format!(
-            "{message}\nSwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
-        )
-    } else {
-        message
+    for rule in configuration.unsupported_rules() {
+        note(format!(
+            "the SwiftLint rule `{rule}` needs the Swift compiler, so rasp does not run it"
+        ));
     }
-}
-
-#[derive(Debug, Deserialize)]
-struct Violation {
-    character: Option<usize>,
-    #[serde(default)]
-    file: String,
-    line: Option<usize>,
-    #[serde(default)]
-    reason: String,
-    #[serde(default)]
-    rule_id: String,
-    #[serde(default)]
-    severity: String,
-}
-
-fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
-    let violations: Vec<Violation> =
-        serde_json::from_slice(stdout).context("swiftlint printed invalid JSON")?;
-    let mut relative = Relative::new(root);
-    Ok(violations
-        .into_iter()
-        .map(|violation| {
-            let path = relative.path(Path::new(&violation.file));
-            let line = violation.line.unwrap_or(1).max(1);
-            let column = violation.character.unwrap_or(1).max(1);
-            Found {
-                rule: format!("swiftlint/{}", violation.rule_id),
-                severity: if violation.severity == "Error" {
-                    Severity::Error
-                } else {
-                    Severity::Warn
-                },
-                path,
-                line,
-                column,
-                end_line: line,
-                end_column: column,
-                message: violation.reason,
-                fixes: Vec::new(),
-            }
-        })
-        .collect())
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for chunk in files.chunks(256) {
-        let mut args = vec!["--fix".to_owned(), "--quiet".to_owned()];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_tool(
-            &SWIFTLINT,
-            &args,
-            None,
-            Some(root),
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.status.code().is_none_or(|code| code > 2) {
-            bail!("swiftlint --fix failed: {}", failure(&output.stderr));
+    let changed = for_each(root, &open(root)?, files, |file, _, text, configuration| {
+        let Ok(fixed) = lint::fix(file, text, configuration) else {
+            return Ok(false);
+        };
+        if fixed == text {
+            return Ok(false);
         }
-    }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+        std::fs::write(file, fixed).with_context(|| format!("cannot write {}", file.display()))?;
+        Ok(true)
+    })?;
+    Ok(changed.into_iter().filter(|changed| *changed).count())
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    lint_with(root, files, None)
+    lint_project(root, &open(root)?, files)
 }
 
-pub(crate) fn lint_with(
-    root: &Path,
-    files: &[PathBuf],
-    config: Option<&Path>,
-) -> Result<Vec<Found>> {
-    let mut found = Vec::new();
-    for chunk in files.chunks(256) {
-        let mut args = vec![
-            "lint".to_owned(),
-            "--reporter".to_owned(),
-            "json".to_owned(),
-            "--quiet".to_owned(),
-        ];
-        if let Some(config) = config {
-            args.push("--config".to_owned());
-            args.push(config.display().to_string());
-        }
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_tool(
-            &SWIFTLINT,
-            &args,
-            None,
-            Some(root),
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.stdout.is_empty() && output.status.code().is_none_or(|code| code > 2) {
-            bail!("swiftlint failed: {}", failure(&output.stderr));
-        }
-        found.extend(findings(root, &output.stdout)?);
-    }
-    Ok(found)
+pub(crate) fn lint_with(root: &Path, files: &[PathBuf], config: &str) -> Result<Vec<Found>> {
+    let project = Configuration::from_yaml(config)
+        .and_then(|configuration| Project::with_configuration(root, configuration))
+        .map_err(|error| anyhow!("{error}"))?;
+    lint_project(root, &project, files)
 }
 
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
+fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Vec<Found>> {
+    let found = for_each(
+        root,
+        project,
+        files,
+        |file, relative, text, configuration| {
+            Ok(match lint::lint(file, text, configuration) {
+                Ok(violations) => violations
+                    .into_iter()
+                    .map(|violation| {
+                        finding(
+                            relative,
+                            &violation.rule,
+                            if violation.severity == RuleSeverity::Error {
+                                Severity::Error
+                            } else {
+                                Severity::Warn
+                            },
+                            (
+                                violation.location.line,
+                                violation.location.character.unwrap_or(1),
+                            ),
+                            violation.reason,
+                        )
+                    })
+                    .collect(),
+                Err(error) => vec![finding(
+                    relative,
+                    "syntax_error",
+                    Severity::Warn,
+                    (error.line, error.column),
+                    format!("this file was not linted: {}", error.message),
+                )],
+            })
+        },
+    )?;
+    Ok(found.into_iter().flatten().collect())
+}
 
-    use super::findings;
-
-    const WHITESPACE_ONLY_AND_TODO: &str = r#"[
-  {"character": null, "file": "blank.swift", "line": 1, "reason": "Files should not contain leading whitespace", "rule_id": "leading_whitespace", "severity": "Warning", "type": "Leading Whitespace"},
-  {"character": null, "file": "blank.swift", "line": null, "reason": "Limit vertical whitespace to a single empty line; currently 2", "rule_id": "vertical_whitespace", "severity": "Warning", "type": "Vertical Whitespace"},
-  {"character": 4, "file": "a.swift", "line": 1, "reason": "TODOs should be resolved (a)", "rule_id": "todo", "severity": "Warning", "type": "Todo"}
-]"#;
-
-    #[test]
-    fn a_violation_without_a_line_is_file_level_and_keeps_the_rest() {
-        let found = findings(Path::new("."), WHITESPACE_ONLY_AND_TODO.as_bytes()).unwrap();
-        let shown: Vec<(&str, usize, usize, &str)> = found
-            .iter()
-            .map(|f| (f.path.as_str(), f.line, f.column, f.rule.as_str()))
-            .collect();
-        assert_eq!(
-            shown,
-            [
-                ("blank.swift", 1, 1, "swiftlint/leading_whitespace"),
-                ("blank.swift", 1, 1, "swiftlint/vertical_whitespace"),
-                ("a.swift", 1, 4, "swiftlint/todo"),
-            ]
-        );
-    }
-
-    #[test]
-    fn an_absolute_path_with_forward_slashes_is_relative_to_the_root() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("blank.swift"), "   \n\n").unwrap();
-        let file = dunce::canonicalize(dir.path())
-            .unwrap()
-            .join("blank.swift")
-            .to_string_lossy()
-            .replace('\\', "/");
-        let json = serde_json::json!([{
-            "character": null,
-            "file": file,
-            "line": null,
-            "reason": "Limit vertical whitespace to a single empty line; currently 2",
-            "rule_id": "vertical_whitespace",
-            "severity": "Warning",
-        }])
-        .to_string();
-        let found = findings(dir.path(), json.as_bytes()).unwrap();
-        assert_eq!(found.len(), 1);
-        assert_eq!((found[0].path.as_str(), found[0].line), ("blank.swift", 1));
+fn finding(
+    path: &str,
+    rule: &str,
+    severity: Severity,
+    (line, column): (usize, usize),
+    message: String,
+) -> Found {
+    Found {
+        rule: format!("swiftlint/{rule}"),
+        severity,
+        path: path.to_owned(),
+        line,
+        column,
+        end_line: line,
+        end_column: column,
+        message,
+        fixes: Vec::new(),
     }
 }
