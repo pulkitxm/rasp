@@ -9,7 +9,8 @@ formatted = files.map do |path, text|
   $stdin = StringIO.new(text.b)
   $stdout = File.open(printed, 'w')
   RuboCop::ConfigFinder.project_root = nil
-  arguments = ['--fix-layout', '--stderr', '--format=quiet', '--stdin', path]
+  name = File.join('.', File.basename(path))
+  arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
   status = Dir.chdir(File.dirname(path)) { RuboCop::CLI.new.run(arguments) }
   $stdout.close
   File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
