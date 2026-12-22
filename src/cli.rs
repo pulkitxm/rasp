@@ -1310,8 +1310,8 @@ fn engine_reports(
         let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
             codes.push(python::run(invocation)?);
-            if let Ok(found) = std::fs::read(&file) {
-                json.extend(found);
+            if let Ok(mut found) = std::fs::File::open(&file) {
+                _ = std::io::copy(&mut found, &mut json)?;
             }
         }
     }
