@@ -94,24 +94,41 @@ fn packages(files: &[PathBuf]) -> BTreeSet<PathBuf> {
         .collect()
 }
 
+fn fixed(args: &[&str], package: &Path, limits: crate::child::Limits) -> Result<String> {
+    let output = run(args, None, package, limits)?;
+    if !output.status.success() {
+        bail!(
+            "dart fix failed in {}: {}",
+            package.display(),
+            super::reason(&output)
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
     if !available() {
         return Ok(0);
     }
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
+    let wanted: BTreeSet<&PathBuf> = files.iter().collect();
+    let limits = crate::child::Limits::per_file(files.len());
     for package in packages(files) {
-        let output = run(
-            &["fix", "--apply"],
-            None,
-            &package,
-            crate::child::Limits::per_file(files.len()),
-        )?;
-        if !output.status.success() {
-            bail!(
-                "dart fix failed in {}: {}",
-                package.display(),
-                super::reason(&output)
-            );
+        let proposed: Vec<PathBuf> = fixed(&["fix", "--dry-run"], &package, limits)?
+            .lines()
+            .filter(|line| !line.starts_with(' ') && is_dart(line))
+            .map(|line| package.join(line))
+            .collect();
+        if !proposed.is_empty() && proposed.iter().all(|file| wanted.contains(file)) {
+            drop(fixed(&["fix", "--apply"], &package, limits)?);
+            continue;
+        }
+        for file in proposed.iter().filter(|file| wanted.contains(file)) {
+            drop(fixed(
+                &["fix", "--apply", &file.display().to_string()],
+                &package,
+                limits,
+            )?);
         }
     }
     Ok(files

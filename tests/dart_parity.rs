@@ -186,6 +186,29 @@ fn lint_matches_dart_analyze() {
 }
 
 #[test]
+fn lint_fix_writes_only_the_files_it_was_given() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = project();
+    let untidy = "Object made() => new Object();\n";
+    let names = ["asked", "other", "generated"];
+    for name in names {
+        std::fs::write(root.join(format!("lib/{name}.dart")), untidy).unwrap();
+    }
+    std::fs::write(root.join(".gitignore"), "/lib/generated.dart\n").unwrap();
+    let untouched = || {
+        names.map(|name| {
+            std::fs::read_to_string(root.join(format!("lib/{name}.dart"))).unwrap() == untidy
+        })
+    };
+    drop(rasp(&root, &dart, &["lint", "--fix", "lib/asked.dart"]));
+    assert_eq!(untouched(), [false, true, true]);
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    assert_eq!(untouched(), [false, false, true]);
+}
+
+#[test]
 fn lint_fix_matches_dart_fix() {
     let Some(dart) = official() else {
         return;
