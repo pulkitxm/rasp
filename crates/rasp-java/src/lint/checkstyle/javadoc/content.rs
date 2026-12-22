@@ -1,5 +1,5 @@
 use super::scan::Shape;
-use super::tree::{Doc, Kind, Node, is_blank};
+use super::tree::{Doc, Kind, Node, is_blank, is_space};
 use crate::lint::{File, Finding};
 
 const BLOCK_ELEMENTS: [&str; 15] = [
@@ -225,7 +225,7 @@ fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Fi
                 .get(asterisk.end as usize..doc.end as usize)
                 .unwrap_or_default();
             let line = end.split(['\n', '\r']).next().unwrap_or_default();
-            let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+            let indent = line.chars().take_while(|c| is_space(*c)).count();
             if indent < 5
                 && !is_blank(line)
                 && !line.trim_start().starts_with(['@'])

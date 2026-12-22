@@ -1,5 +1,5 @@
 use super::scan::Shape;
-use super::tree::{Doc, Kind, Node, is_blank};
+use super::tree::{Doc, Kind, Node, is_blank, is_space};
 use crate::lint::{File, Finding};
 
 const RULE: &str = "SummaryJavadoc";
@@ -123,7 +123,7 @@ fn ends_sentence(text: &str) -> bool {
         text[at + 1..]
             .chars()
             .next()
-            .is_none_or(char::is_whitespace)
+            .is_none_or(is_space)
     })
 }
 
@@ -171,7 +171,7 @@ fn ends_token(text: &str) -> bool {
         text[at + 1..]
             .chars()
             .next()
-            .is_none_or(|c| c.is_whitespace() || c == '}')
+            .is_none_or(|c| is_space(c) || c == '}')
     })
 }
 
@@ -185,7 +185,7 @@ fn plain(doc: &Doc<'_>, first: usize, last: usize) -> String {
         );
         let part = if is_break { " " } else { doc.text(node) };
         for c in part.chars() {
-            if !c.is_whitespace() {
+            if !is_space(c) {
                 text.push(c);
             } else if !text.is_empty() && !text.ends_with(' ') {
                 text.push(' ');
