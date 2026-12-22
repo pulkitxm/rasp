@@ -481,3 +481,14 @@ fn a_comment_behind_the_last_entry_of_a_map_is_settled_at_once() {
 ",
     );
 }
+
+#[test]
+fn a_position_written_on_two_lines_is_joined() {
+    check(
+        "a.css",
+        "a:nth-child(n
+ + 3), a:nth-child(+3n
+ - 2), a:nth-last-of-type(  2N+1  ) { b: c }
+",
+    );
+}

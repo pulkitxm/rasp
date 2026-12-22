@@ -602,6 +602,14 @@ fn write_nth<'a>(nth: &Nth<'a>, f: &mut CssFormatter<'_, 'a>) {
     let raw = source.text_for(&index_span);
     match &nth.index {
         NthIndex::AnPlusB(_) => {
+            let is_spread = |pair: &[u8]| {
+                pair[0].is_ascii_whitespace() && (pair[0] != b' ' || pair[1].is_ascii_whitespace())
+            };
+            let raw = if raw.as_bytes().windows(2).any(is_spread) {
+                f.allocator().alloc_str(&normalize_whitespace(raw))
+            } else {
+                raw
+            };
             let normalized = normalize_an_plus_b(raw);
             write!(f, text(arena_cow_str(&normalized, f)));
         }
