@@ -79,6 +79,9 @@ struct Reader {
     shebang: Option<Shebang>,
     commands_at: HashMap<usize, Fail>,
     literal_braces: HashSet<usize>,
+    broken_brace: Option<(usize, Fail)>,
+    broken_word: Option<(usize, Fail)>,
+    broken_key: Option<Fail>,
     expansions: HashMap<usize, usize>,
     sources: Vec<String>,
     folders: Vec<String>,
@@ -202,6 +205,9 @@ impl Reader {
             shebang: None,
             commands_at: HashMap::new(),
             literal_braces: HashSet::new(),
+            broken_brace: None,
+            broken_word: None,
+            broken_key: None,
             expansions: HashMap::new(),
             sources: Vec::new(),
             folders: Vec::new(),
@@ -289,6 +295,8 @@ impl Reader {
     }
 
     fn fail_at(&self, at: usize) -> Fail {
+        let body = self.directive_body().filter(|_| at == self.at);
+        let at = body.unwrap_or(at);
         let mut open = self.open.iter().rev().copied();
         Fail {
             at: self.offset(at),
@@ -299,7 +307,7 @@ impl Reader {
 
     fn fail(&self) -> Fail {
         let ahead = usize::from(matches!(self.peek(), Some('<' | '>')));
-        self.fail_at(self.directive_body().unwrap_or(self.at + ahead))
+        self.fail_at(self.at + ahead)
     }
 
     fn within<T>(&mut self, start: usize, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
@@ -325,6 +333,14 @@ impl Reader {
     }
 
     fn report(&mut self, fail: Fail) {
+        let fail = self
+            .broken_brace
+            .filter(|(start, brace)| {
+                let same = brace.at == fail.at && brace.inner == fail.inner;
+                same && fail.outer.is_none_or(|outer| outer < *start)
+            })
+            .or_else(|| self.broken_word.filter(|(start, _)| *start == fail.at))
+            .map_or(fail, |(_, earlier)| earlier);
         self.note_offsets(1072, fail.at, fail.at);
         if let Some(inner) = fail.inner {
             self.note_offsets(1073, inner, inner);
@@ -359,6 +375,12 @@ impl Reader {
 
     fn file(&mut self) -> End {
         self.first_line();
+        let end = self.whole_script();
+        let fail = self.broken_key.filter(|_| end != End::Broken);
+        fail.map_or(end, |fail| self.broken(fail))
+    }
+
+    fn whole_script(&mut self) -> End {
         match self.script(true) {
             Ok(()) if self.done() => End::Whole,
             Ok(()) => {
@@ -385,10 +407,13 @@ impl Reader {
     }
 
     fn leftover_line(&mut self) -> Res<()> {
+        let word = self.closing_word().map(str::len);
+        let bare = word.is_some_and(|length| self.look(length) == Some('\n'));
         self.rest_of_line();
         _ = self.eat("\r");
         self.at = (self.at + 1).min(self.end_at());
         let first = self.heredocs.first().map(Heredoc::context);
+        let first = first.filter(|_| !(bare && self.done()));
         self.heredoc_bodies().map_err(|mut fail| {
             if let (None, Some((op, outer))) = (fail.inner, first) {
                 fail.inner = Some(op);

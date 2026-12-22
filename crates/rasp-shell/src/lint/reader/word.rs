@@ -101,14 +101,21 @@ impl Reader {
             return;
         }
         let offset = self.offset(start);
-        if self.literal_braces.contains(&offset) || self.attempt(Self::brace_expansion).is_err() {
-            _ = self.literal_braces.insert(offset);
+        let read = if self.literal_braces.contains(&offset) {
+            Err(self.fail())
+        } else {
+            self.attempt(Self::brace_expansion)
+        };
+        if let Err(fail) = read {
+            if self.literal_braces.insert(offset) {
+                self.broken_brace = Some((offset, fail));
+            }
             self.note_at(1083, start);
             self.at = start + 1;
         }
     }
 
-    fn brace_expansion(&mut self) -> Res<()> {
+    pub(super) fn brace_expansion(&mut self) -> Res<()> {
         self.at += 1;
         let mut split = false;
         loop {
@@ -129,11 +136,14 @@ impl Reader {
                     self.at += 2;
                 }
                 '{' => self.brace_expansion()?,
-                '\'' => self.single_quotes()?,
-                '"' => self.double_quotes()?,
-                '$' if self.look(1).is_some_and(expands) => self.dollar(false)?,
+                '\'' => self.within(self.at, Self::single_quotes)?,
+                '"' => self.within(self.at, Self::double_quotes)?,
+                '$' if self.look(1).is_some_and(expands) => {
+                    self.within(self.at, |reader| reader.dollar(false))?;
+                }
+                '`' => self.backquotes(false)?,
                 '\\' => self.at += 2,
-                '$' | '}' | '`' | ' ' | '\t' | '\n' | '\r' => return Err(self.fail()),
+                '$' | '}' | ' ' | '\t' | '\n' | '\r' => return Err(self.fail()),
                 _ => self.at += 1,
             }
         }
@@ -396,6 +406,10 @@ impl Reader {
                 '}' => {
                     if let Some(slice) = slice {
                         self.odd_slice(start, slice);
+                    }
+                    if let Some(index) = open.first().filter(|index| **index > start + 1) {
+                        self.fill(index - 1, *index, '%');
+                        self.mask_with(*index, self.at, '_');
                     }
                     self.at += 1;
                     return Ok(());

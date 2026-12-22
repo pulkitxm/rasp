@@ -10,6 +10,7 @@ use super::words::{
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
 };
+use crate::lexer::MASK;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -801,7 +802,7 @@ impl<'a> Vars<'a> {
         let mut before = Some("[");
         let mut flagged = false;
         for (at, (_, word)) in args.iter().enumerate() {
-            let after = args.get(at + 1).and_then(|(_, word)| plain(word));
+            let after = args.get(at + 1).and_then(|(_, word)| joint(word));
             let opens = !flagged
                 && matches!(
                     before,
@@ -809,7 +810,7 @@ impl<'a> Vars<'a> {
                 );
             if matches!(
                 after,
-                None | Some("]" | "-a" | "-o" | "&&" | "||" | ")" | "\\)")
+                None | Some("]" | "]]" | "-a" | "-o" | "&&" | "||" | ")" | "\\)")
             ) {
                 if before == Some("-v") {
                     self.set_name(word);
@@ -817,8 +818,8 @@ impl<'a> Vars<'a> {
                     self.guard_word(word);
                 }
             }
-            before = plain(word);
-            flagged = opens && matches!(before, Some("-a" | "-o"));
+            before = joint(word).filter(|_| plain(word) != Some("\\)"));
+            flagged = opens && matches!(plain(word), Some("-a" | "-o"));
         }
     }
 
@@ -840,6 +841,12 @@ impl<'a> Vars<'a> {
             }
         }
     }
+}
+
+fn joint(word: &Word) -> Option<&str> {
+    let text = plain(word)?;
+    let grouped = matches!(text, "\\(" | "\\)") || text.chars().eq([MASK]);
+    Some(if grouped { "-a" } else { text })
 }
 
 fn is_target(tree: &Tree<'_>, id: Id) -> bool {

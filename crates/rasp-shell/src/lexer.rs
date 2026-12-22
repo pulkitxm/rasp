@@ -573,7 +573,7 @@ impl Parser<'_> {
     fn extended_glob(&self) -> bool {
         self.lang != Lang::Zsh && self.val != "function" && {
             let (first, second) = self.peek_two();
-            first == b'(' && second != b')'
+            first == b'(' && (second != b')' || (self.loose && self.r == '*'))
         }
     }
 

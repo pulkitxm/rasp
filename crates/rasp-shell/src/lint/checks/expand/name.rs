@@ -1,6 +1,6 @@
 use super::super::super::flow::plain;
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::is_name;
+use super::super::super::words::{closes_test, is_name};
 use super::flat::{Unit, continued, ends_in_class, flat, has_glob};
 use super::{Lint, Severity, mark, word_span};
 use crate::ast::{CallExpr, Command, Word, WordPart};
@@ -45,7 +45,7 @@ pub(in super::super) fn name_index(tree: &Tree<'_>, id: Id, call: &CallExpr) -> 
 }
 
 fn in_test(tree: &Tree<'_>, id: Id, call: &CallExpr) -> bool {
-    let closes = |call: &CallExpr| call.args.last().and_then(plain) == Some("]");
+    let closes = |call: &CallExpr| call.args.last().and_then(plain).is_some_and(closes_test);
     let binary = |id: Id| match tree.node(id) {
         Node::Command(Command::Binary(cmd)) => matches!(cmd.op, Token::AndAnd | Token::OrOr),
         _ => false,
@@ -100,10 +100,9 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
             "This option is run as a command. Check for a line break or a missing command before it.",
         );
     }
-    let element = nested_element(&units);
     let negated =
         matches!(name.parts.first(), Some(WordPart::Glob(glob)) if glob.op == Token::GlobExcl);
-    if has_glob(name) && !element && !negated {
+    if has_glob(name) && !negated {
         mark(
             lint,
             2211,
@@ -153,28 +152,6 @@ pub(in super::super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) 
         .fold((start, stop), |all, next| {
             (all.0.min(next.0), all.1.max(next.1))
         })
-}
-
-fn nested_element(units: &[Unit]) -> bool {
-    let Some(at) = units.iter().position(|unit| *unit == Unit::Char('=')) else {
-        return false;
-    };
-    let left = units.get(..at).unwrap_or_default();
-    let left = left.strip_suffix(&[Unit::Char('+')]).unwrap_or(left);
-    let mut index = left
-        .iter()
-        .skip_while(|unit| matches!(unit, Unit::Char(c) if c.is_alphanumeric() || *c == '_'));
-    left.first() != Some(&Unit::Char('['))
-        && index.next() == Some(&Unit::Char('['))
-        && left.last() == Some(&Unit::Char(']'))
-        && {
-            let mut last = &Unit::Char('[');
-            index.all(|unit| {
-                let joined = *last != Unit::Char(']') || *unit == Unit::Char('[');
-                last = unit;
-                joined
-            })
-        }
 }
 
 fn empty(part: &WordPart) -> bool {

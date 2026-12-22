@@ -4,9 +4,9 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 const TOOL_ENV: [&str; 6] = [
-    "RASP_SHELLCHECK",
     "RASP_HADOLINT",
-    "RASP_SHFMT",
+    "RASP_TERRAFORM",
+    "RASP_TFLINT",
     "RASP_OFFLINE",
     "GITHUB_ACTIONS",
     "GITHUB_STEP_SUMMARY",
@@ -26,9 +26,9 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     dir
 }
 
-fn scripts() -> tempfile::TempDir {
+fn sources() -> tempfile::TempDir {
     project(&[
-        ("deploy.sh", "if [ -n \"$1\" ]; then\necho   \"hi\"\nfi\n"),
+        ("main.tf", "locals {\na = 1\n}\n"),
         (
             "Dockerfile",
             "FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y curl\n",
@@ -61,15 +61,15 @@ fn offline(root: &Path, args: &[&str]) -> (String, String) {
     (stdout, stderr)
 }
 
-const MISSING: &str = "hadolint and shellcheck could not be installed";
+const MISSING: &str = "hadolint and tflint could not be installed";
 
 #[test]
 fn lint_says_it_is_incomplete_instead_of_no_problems() {
-    let dir = scripts();
+    let dir = sources();
     for args in [
         &["lint"][..],
         &["lint", "-q"],
-        &["lint", "deploy.sh", "Dockerfile"],
+        &["lint", "main.tf", "Dockerfile"],
     ] {
         let (stdout, stderr) = offline(dir.path(), args);
         assert!(
@@ -78,7 +78,7 @@ fn lint_says_it_is_incomplete_instead_of_no_problems() {
         );
         assert!(!stdout.contains('✓'), "{args:?}: {stdout}");
         assert!(
-            stderr.contains("shellcheck 0.12.0 could not be installed: shellcheck 0.12.0 is not installed and RASP_OFFLINE is set"),
+            stderr.contains("tflint 0.66.0 could not be installed: tflint 0.66.0 is not installed and RASP_OFFLINE is set"),
             "{stderr}"
         );
     }
@@ -86,7 +86,7 @@ fn lint_says_it_is_incomplete_instead_of_no_problems() {
 
 #[test]
 fn lint_json_carries_the_failed_tools() {
-    let dir = scripts();
+    let dir = sources();
     let (stdout, _) = offline(dir.path(), &["lint", "--output-format", "json"]);
     let report: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(report["summary"]["complete"], false, "{report}");
@@ -98,7 +98,7 @@ fn lint_json_carries_the_failed_tools() {
     tools.sort_unstable();
     assert_eq!(
         tools,
-        [("hadolint", "notInstalled"), ("shellcheck", "notInstalled")]
+        [("hadolint", "notInstalled"), ("tflint", "notInstalled")]
     );
     assert!(
         failed
@@ -110,7 +110,7 @@ fn lint_json_carries_the_failed_tools() {
 
 #[test]
 fn every_lint_format_reports_the_failed_tools() {
-    let dir = scripts();
+    let dir = sources();
     let (compact, _) = offline(dir.path(), &["lint", "--output-format", "concise"]);
     assert!(
         compact
@@ -119,7 +119,7 @@ fn every_lint_format_reports_the_failed_tools() {
         "{compact}"
     );
     let (github, _) = offline(dir.path(), &["lint", "--output-format", "github"]);
-    for tool in ["hadolint", "shellcheck"] {
+    for tool in ["hadolint", "tflint"] {
         assert!(
             github.contains(&format!(
                 "::error title=rasp {tool} could not be installed::{tool} "
@@ -194,7 +194,7 @@ fn a_tool_that_crashes_could_not_run() {
 
 #[test]
 fn lint_ends_with_the_incomplete_line_after_other_engines() {
-    let dir = scripts();
+    let dir = sources();
     std::fs::write(dir.path().join("index.js"), "export const x = 1;\n").unwrap();
     let (stdout, _) = offline(dir.path(), &["lint"]);
     let lines: Vec<&str> = stdout.trim_end().lines().collect();
@@ -211,18 +211,18 @@ fn lint_ends_with_the_incomplete_line_after_other_engines() {
 
 #[test]
 fn fmt_names_the_formatter_that_could_not_be_installed() {
-    let dir = scripts();
-    let (stdout, _) = offline(dir.path(), &["fmt", "--check", "deploy.sh"]);
+    let dir = sources();
+    let (stdout, _) = offline(dir.path(), &["fmt", "--check", "main.tf"]);
     assert!(
         stdout.contains(
-            "✗ 0 files need formatting, 1 file could not be formatted because shfmt could not be installed"
+            "✗ 0 files need formatting, 1 file could not be formatted because terraform could not be installed"
         ),
         "{stdout}"
     );
-    let (stdout, _) = offline(dir.path(), &["fmt", "deploy.sh"]);
+    let (stdout, _) = offline(dir.path(), &["fmt", "main.tf"]);
     assert!(
         stdout.contains(
-            "✗ formatted 0 files, 1 file could not be formatted because shfmt could not be installed"
+            "✗ formatted 0 files, 1 file could not be formatted because terraform could not be installed"
         ),
         "{stdout}"
     );
@@ -230,7 +230,7 @@ fn fmt_names_the_formatter_that_could_not_be_installed() {
 
 #[test]
 fn an_unwritable_tools_dir_points_at_rasp_tools_dir_before_downloading() {
-    let dir = scripts();
+    let dir = sources();
     let blocker = dir.path().join("not-a-dir");
     std::fs::write(&blocker, "").unwrap();
     let tools = blocker.join("tools");
@@ -258,7 +258,7 @@ fn an_unwritable_tools_dir_points_at_rasp_tools_dir_before_downloading() {
 
 #[test]
 fn ci_marks_lint_incomplete_and_reports_the_failed_tools() {
-    let dir = scripts();
+    let dir = sources();
     let report = dir.path().join("report.json");
     let output = rasp(
         dir.path(),
@@ -286,7 +286,7 @@ fn ci_marks_lint_incomplete_and_reports_the_failed_tools() {
         .map(|f| f["tool"].as_str().unwrap())
         .collect();
     tools.sort_unstable();
-    assert_eq!(tools, ["hadolint", "shellcheck"]);
+    assert_eq!(tools, ["hadolint", "tflint"]);
 }
 
 #[cfg(unix)]
@@ -331,7 +331,7 @@ fn ci_keeps_the_findings_of_managed_linters() {
 
 #[test]
 fn a_complete_check_says_so_in_json() {
-    let dir = scripts();
+    let dir = sources();
     let output = rasp(dir.path(), &["check", "--format", "json"], &[]);
     assert_eq!(output.status.code(), Some(0));
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();

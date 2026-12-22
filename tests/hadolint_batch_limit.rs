@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-const SMALL: &str = r#"{"comments":[{"file":"small.sh","line":2,"endLine":2,"column":6,"endColumn":8,"level":"info","code":2086,"message":"Double quote to prevent globbing and word splitting.","fix":null}]}"#;
+const SMALL: &str = r#"[{"code":"DL3008","column":1,"file":"Dockerfile.small","level":"info","line":2,"message":"pin the version"}]"#;
 
-fn fake_shellcheck(dir: &Path, log: &Path) -> PathBuf {
-    let path = dir.join("shellcheck");
+fn fake_hadolint(dir: &Path, log: &Path) -> PathBuf {
+    let path = dir.join("hadolint");
     let script = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *big.sh*) sleep 30 ;; esac\ncase \"$*\" in *small.sh*) echo '{SMALL}' ;; *) echo '{{\"comments\":[]}}' ;; esac\nexit 1\n",
+        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *Dockerfile.big*) sleep 30 ;; esac\ncase \"$*\" in *Dockerfile.small*) echo '{SMALL}' ;; *) echo '[]' ;; esac\nexit 1\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
@@ -19,11 +19,11 @@ fn fake_shellcheck(dir: &Path, log: &Path) -> PathBuf {
     path
 }
 
-fn lint(root: &Path, shellcheck: &Path, cache: &Path) -> serde_json::Value {
+fn lint(root: &Path, hadolint: &Path, cache: &Path) -> serde_json::Value {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
-        .env("RASP_SHELLCHECK", shellcheck)
+        .env("RASP_HADOLINT", hadolint)
         .env("RASP_CACHE_DIR", cache)
         .env_remove("RASP_NO_CACHE")
         .env_remove("GITHUB_ACTIONS")
@@ -45,18 +45,18 @@ fn a_stopped_batch_keeps_its_other_files_and_names_the_one_at_fault() {
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
     for (rel, text) in [
         ("rasp.toml", "[limits]\ntimeout = 1\n"),
-        ("big.sh", "#!/bin/sh\necho big\n"),
-        ("small.sh", "#!/bin/sh\necho $1\n"),
+        ("Dockerfile.big", "FROM a:1\n"),
+        ("Dockerfile.small", "FROM a:1\nRUN b\n"),
     ] {
         std::fs::write(root.join(rel), text).unwrap_or_else(|error| panic!("{error}"));
     }
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let log = tools.path().join("runs.log");
-    let shellcheck = fake_shellcheck(tools.path(), &log);
+    let hadolint = fake_hadolint(tools.path(), &log);
     let cache = tools.path().join("cache");
     for run in 1..=2 {
         let started = Instant::now();
-        let value = lint(root, &shellcheck, &cache);
+        let value = lint(root, &hadolint, &cache);
         assert!(
             started.elapsed() < Duration::from_secs(20),
             "run {run}: {value}"
@@ -77,7 +77,7 @@ fn a_stopped_batch_keeps_its_other_files_and_names_the_one_at_fault() {
                 });
         assert_eq!(
             found,
-            [("small.sh", "shellcheck/SC2086")],
+            [("Dockerfile.small", "hadolint/DL3008")],
             "run {run}: {value}"
         );
         assert_eq!(value["summary"]["complete"], false, "run {run}: {value}");
@@ -89,14 +89,17 @@ fn a_stopped_batch_keeps_its_other_files_and_names_the_one_at_fault() {
         });
         assert_eq!(
             failed,
-            ["shellcheck could not lint big.sh: shellcheck timed out after 1s"],
+            ["hadolint could not lint Dockerfile.big: hadolint timed out after 1s"],
             "run {run}: {value}"
         );
         let alone = std::fs::read_to_string(&log)
             .unwrap_or_default()
             .lines()
-            .filter(|line| *line == "--format=json1 big.sh")
+            .filter(|line| *line == "--format=json --no-color Dockerfile.big")
             .count();
-        assert_eq!(alone, run, "big.sh was not rerun alone on run {run}");
+        assert_eq!(
+            alone, run,
+            "Dockerfile.big was not rerun alone on run {run}"
+        );
     }
 }

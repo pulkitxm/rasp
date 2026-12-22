@@ -28,6 +28,10 @@ fn named(target: &[char]) -> bool {
         && target.get(start).is_some_and(|c| is_name_start(*c))
 }
 
+const fn is_cased(c: char) -> bool {
+    c.is_lowercase() || c.is_uppercase()
+}
+
 fn is_literal(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '#' | '.')
 }
@@ -66,13 +70,24 @@ impl Reader {
     ) -> Res<()> {
         let start = self.at;
         let offset = self.offset(start);
+        let mut notes = Vec::new();
         let known = self.commands_at.get(&offset).copied();
         let first = known.map_or_else(
             || {
                 self.attempt(|reader| {
-                    reader.within(start, |reader| {
+                    let before = reader.notes.len();
+                    let read = reader.within(start, |reader| {
                         reader.within(start, |reader| reader.arithmetic_body(skip))
-                    })
+                    });
+                    if read.is_err() {
+                        let tail = reader.notes.split_off(before.min(reader.notes.len()));
+                        let (reopened, rest) = tail
+                            .into_iter()
+                            .partition(|note| matches!(note.code, 1078 | 1079));
+                        notes = reopened;
+                        reader.notes.extend::<Vec<_>>(rest);
+                    }
+                    read
                 })
             },
             Err,
@@ -82,6 +97,7 @@ impl Reader {
         };
         _ = self.commands_at.insert(offset, fail);
         if self.attempt(commands).is_err() {
+            self.notes.extend(notes);
             return Err(fail);
         }
         self.open.push(offset);
@@ -143,13 +159,14 @@ impl Reader {
         }
     }
 
-    pub(super) fn key(&mut self, name: &str, start: usize, stop: usize) -> Res<()> {
+    pub(super) fn key(&mut self, name: &str, start: usize, stop: usize) {
         if self.maps.contains(name) {
             if !self.is_sum(Word { start, stop }) {
                 self.repairs.force();
                 self.mask_bare(start, stop);
+                self.mask(start, stop, |c| c == '\n');
             }
-            return Ok(());
+            return;
         }
         let after = std::mem::replace(&mut self.at, start);
         let gap = self.rest().iter().take_while(|c| c.is_whitespace()).count();
@@ -161,24 +178,22 @@ impl Reader {
         });
         self.at = after;
         match read {
-            Err(fail) if fail.at > self.offset(start + gap) => Err(Fail {
-                outer: None,
-                ..fail
-            }),
+            Err(fail) if fail.at > self.offset(start + gap) => {
+                let fail = Fail {
+                    outer: None,
+                    ..fail
+                };
+                self.broken_key = self.broken_key.or(Some(fail));
+            }
             Ok(read) if read < stop => {
                 self.repairs.force();
                 self.blank(read, stop);
-                Ok(())
             }
             Err(_) if !matches!(self.slice(start, stop), ['*' | '@' | '-']) => {
                 self.repairs.force();
                 self.mask_with(start, stop, MASK);
-                Ok(())
             }
-            _ => {
-                self.mask_index(start, stop);
-                Ok(())
-            }
+            _ => self.mask_index(start, stop),
         }
     }
 
@@ -298,7 +313,12 @@ impl Reader {
                 if !reader.operator_sign() {
                     return Ok(());
                 }
+                let after = reader.at;
                 reader.arithmetic_space()?;
+                let glued = reader.at == after;
+                if glued && matches!(reader.peek(), Some('|' | '&' | '<' | '>')) {
+                    return Err(reader.fail_at(reader.at + 1));
+                }
             }
         })
     }
@@ -334,6 +354,9 @@ impl Reader {
     fn operand(&mut self) -> Res<()> {
         if self.eat("(") {
             self.arithmetic_space()?;
+            if self.eat(")") {
+                return Ok(());
+            }
             self.expression()?;
             while self.eat(",") {
                 self.arithmetic_space()?;
@@ -345,8 +368,8 @@ impl Reader {
                 Err(self.fail())
             };
         }
-        if self.peek().is_some_and(is_name_start) {
-            _ = self.eat_while(is_name);
+        if self.peek().is_some_and(|c| is_name_start(c) || is_cased(c)) {
+            _ = self.eat_while(|c| is_name(c) || is_cased(c));
             while self.eat("[") {
                 let notes = self.notes.len();
                 self.arithmetic_sequence()?;
@@ -363,6 +386,14 @@ impl Reader {
                 '\'' | '"' | '`' | '$' | '\\' => {
                     _ = self.part(c)?;
                 }
+                '{' if self.attempt(Self::brace_expansion).is_ok() => {}
+                '{' => {
+                    let inside = self.rest().iter().skip(1);
+                    let inside = inside.take_while(|c| is_literal(**c)).count();
+                    let fail = self.fail_at(self.at + 2 + inside);
+                    self.broken_word = Some((self.offset(self.at), fail));
+                    break;
+                }
                 _ if is_literal(c) => self.at += 1,
                 _ => break,
             }
@@ -370,11 +401,6 @@ impl Reader {
         if self.at == start {
             return Err(match self.peek() {
                 Some('<' | '>') => self.fail_at(start),
-                Some('{') => {
-                    self.at += 1;
-                    let inside = self.eat_while(is_literal);
-                    self.fail_at(start + 2 + inside)
-                }
                 _ => self.fail(),
             });
         }

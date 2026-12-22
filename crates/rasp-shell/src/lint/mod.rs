@@ -215,6 +215,9 @@ fn run(path: &Path, text: &str, options: LintOptions<'_>) -> Vec<Finding> {
         reading.directives.add(&config.directives);
         config.findings(&reading.directives, reading.end == End::Broken)
     });
+    if let Some(shell) = options.shell.and_then(Shell::from_name) {
+        reading.directives.shell = Some(shell);
+    }
     let mut found = script(path, text, reading, options);
     found.append(&mut notes);
     found

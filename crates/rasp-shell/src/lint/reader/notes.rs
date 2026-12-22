@@ -97,7 +97,7 @@ const fn clauses(code: u16) -> (Severity, &'static str) {
         ),
         1049 => (Error, "This `if` has no `then`."),
         1050 => (Error, "`then` is missing here."),
-        1051 => (Error, "Remove the semicolon after `then`."),
+        1051 | 1052 => (Error, "Remove the semicolon after `then`."),
         1053 => (Error, "Remove the semicolon after `else`."),
         1054 => (Error, "Put a space or a newline after `{`."),
         1055 => (
@@ -227,6 +227,7 @@ const fn symbols(code: u16) -> (Severity, &'static str) {
 const fn rest(code: u16) -> (Severity, &'static str) {
     match code {
         2107 => (Error, "`&&` ends the command `[`. Use `[ a ] && [ b ]`."),
+        2212 => (Style, "This test is empty and always fails. Use `false`."),
         2109 => (Error, "`||` ends the command `[`. Use `[ a ] || [ b ]`."),
         1113 => (Error, "Write `#!`, not `#`, to name the shell."),
         1114 => (Error, "Remove the spaces before `#!`."),
@@ -277,6 +278,7 @@ const fn rest(code: u16) -> (Severity, &'static str) {
             "This line is no setting, so the whole file is ignored. Write `key=value`.",
         ),
         1135 => (Style, "Write `\\$` for a `$` inside the quotes."),
+        1138 => (Error, "Join the two parentheses of the arithmetic loop."),
         1137 => (Error, "An arithmetic `for` needs `((` and `))`."),
         1139 => (Error, "Join tests with `&&` and `||` outside the brackets."),
         1140 => (

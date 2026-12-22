@@ -1,8 +1,8 @@
 use super::super::tree::Id;
-use super::super::words::{assign_name, literal, param_name};
-use super::commands::{Cmd, leading, only_param};
+use super::super::words::{assign_name, literal, param_name, sole_part};
+use super::commands::{Cmd, leading};
 use super::{Lint, Severity};
-use crate::ast::{SubstForm, WordPart};
+use crate::ast::{ParamExp, SubstForm, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -31,7 +31,7 @@ fn same_value(lint: &mut Lint<'_, '_>, id: Id) {
         let same = assign
             .value
             .as_ref()
-            .and_then(only_param)
+            .and_then(lone_param)
             .is_some_and(|param| param.simple() && param_name(param) == Some(name));
         if same && !assign.append && assign.index.is_none() {
             let start = tree.span(id).0;
@@ -42,6 +42,14 @@ fn same_value(lint: &mut Lint<'_, '_>, id: Id) {
                 "This variable is assigned to itself, which does nothing.",
             );
         }
+    }
+}
+
+fn lone_param(word: &Word) -> Option<&ParamExp> {
+    let quoted = |part: &WordPart| matches!(part, WordPart::Single(_));
+    match sole_part(word)? {
+        WordPart::Param(param) if !word.parts.iter().any(quoted) => Some(param),
+        _ => None,
     }
 }
 

@@ -1,11 +1,22 @@
+use std::collections::HashMap;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
 
-use anyhow::{Context as _, Result, bail};
-use serde::Deserialize;
+use anyhow::{Result, anyhow};
+use rasp_shell::{
+    Config, Finding, Formatter, Lang, LintOptions, Options, Severity as Level, Style,
+};
+use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::{FileFailure, Found};
+use crate::diagnostic::{Fix, Severity};
+
+const LINTER: &str = "shellcheck";
+pub(crate) const SERVE: &str = "RASP_AS_SHELLCHECK";
+
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[expect(
@@ -42,250 +53,289 @@ pub(crate) enum Dialect {
     Zsh,
 }
 
-impl Dialect {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Bash => "bash",
-            Self::Posix => "posix",
-            Self::Mksh => "mksh",
-            Self::Bats => "bats",
-            Self::Zsh => "zsh",
-        }
-    }
-}
-use crate::diagnostic::{Fix, Severity};
-
-pub(crate) static SHFMT: Tool = Tool {
-    name: "shfmt",
-    version: "3.15.0",
-    env: "RASP_SHFMT",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64",
-            sha256: "f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_arm64",
-            sha256: "80d76b688845a088c186a33842ab92678de473535e8c4a52a8777d0c69bd435a",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_darwin_amd64",
-            sha256: "443074cbeda9421d3733e33f2600f918f92a0e3386dfd012379a7c933f06e89d",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_darwin_arm64",
-            sha256: "f47c095e05b61181986ae2043ff5025b6b7232ac194a75f519ab3f8e364653a9",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_windows_amd64.exe",
-            sha256: "78a8d36b2e43fb791f47e34a8185f0252da0111dba89f86bc66482d0815859a5",
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
-};
-
-pub(crate) static SHELLCHECK: Tool = Tool {
-    name: "shellcheck",
-    version: "0.12.0",
-    env: "RASP_SHELLCHECK",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz",
-            sha256: "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e",
-            archive: Archive::TarGz,
-            member: "shellcheck-v0.12.0/shellcheck",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.gz",
-            sha256: "67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed",
-            archive: Archive::TarGz,
-            member: "shellcheck-v0.12.0/shellcheck",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.x86_64.tar.gz",
-            sha256: "5d7d970bb3b1f4bbc085bb832931732628969873df9e13678cd0204ab540fc65",
-            archive: Archive::TarGz,
-            member: "shellcheck-v0.12.0/shellcheck",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.aarch64.tar.gz",
-            sha256: "c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307",
-            archive: Archive::TarGz,
-            member: "shellcheck-v0.12.0/shellcheck",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.zip",
-            sha256: "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507",
-            archive: Archive::Zip,
-            member: "shellcheck.exe",
-        },
-    ],
-};
-
 pub(crate) fn is_shell(name: &str) -> bool {
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
     matches!(ext, "sh" | "bash" | "ksh" | "mksh" | "bats")
 }
 
-fn shfmt_args(options: &ShellFormat) -> Vec<String> {
-    let flags = [
-        (options.binary_next_line, "-bn"),
-        (options.switch_case_indent, "-ci"),
-        (options.space_redirects, "-sr"),
-        (options.keep_padding, "-kp"),
-        (options.func_next_line, "-fn"),
-        (options.simplify, "-s"),
-        (options.minify, "-mn"),
-    ];
-    let mut args: Vec<String> = options
-        .indent
-        .map(|width| format!("-i={width}"))
-        .into_iter()
-        .collect();
-    args.extend(
-        flags
-            .into_iter()
-            .filter(|(on, _)| *on)
-            .map(|(_, flag)| flag.to_owned()),
-    );
-    if let Some(dialect) = options.language_dialect {
-        args.push(format!("-ln={}", dialect.name()));
+impl ShellFormat {
+    const fn options(&self) -> Option<Options> {
+        let lang = match self.language_dialect {
+            None | Some(Dialect::Auto) => None,
+            Some(Dialect::Bash) => Some(Lang::Bash),
+            Some(Dialect::Posix) => Some(Lang::Posix),
+            Some(Dialect::Mksh) => Some(Lang::Mksh),
+            Some(Dialect::Bats) => Some(Lang::Bats),
+            Some(Dialect::Zsh) => Some(Lang::Zsh),
+        };
+        let set = self.indent.is_some()
+            || self.binary_next_line
+            || self.switch_case_indent
+            || self.space_redirects
+            || self.keep_padding
+            || self.func_next_line
+            || self.simplify
+            || self.minify
+            || self.language_dialect.is_some();
+        if !set {
+            return None;
+        }
+        Some(Options {
+            lang,
+            simplify: self.simplify || self.minify,
+            style: Style {
+                indent: match self.indent {
+                    Some(width) => width as usize,
+                    None => 0,
+                },
+                binary_next_line: self.binary_next_line,
+                case_indent: self.switch_case_indent,
+                space_redirects: self.space_redirects,
+                keep_padding: self.keep_padding,
+                func_next_line: self.func_next_line,
+                block_next_line: false,
+                minify: self.minify,
+            },
+        })
     }
-    args
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
-    let mut args = shfmt_args(options);
-    args.push(format!("--filename={}", path.display()));
-    let output = run_tool(
-        &SHFMT,
-        &args,
-        Some(text),
-        path.parent(),
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
+    Formatter::default()
+        .format(
+            &std::path::absolute(path)?,
+            text,
+            options.options().as_ref(),
+        )
+        .map_err(|error| anyhow!("{}:{error}", path.display()))
+}
+
+struct Script {
+    rel: String,
+    bytes: Vec<u8>,
+}
+
+impl Script {
+    fn text(&self) -> String {
+        rasp_shell::decode(&self.bytes).into_owned()
     }
-    Ok(String::from_utf8(output.stdout)?)
 }
 
-#[derive(Debug, Deserialize)]
-struct Report {
-    comments: Vec<Comment>,
+#[derive(Default)]
+struct Configs {
+    known: HashMap<PathBuf, Arc<Config>>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Comment {
-    file: String,
-    line: usize,
-    end_line: usize,
-    column: usize,
-    end_column: usize,
-    level: String,
-    code: u32,
-    message: String,
-    fix: Option<CommentFix>,
+impl Configs {
+    fn of(&mut self, script: &Path) -> Option<(PathBuf, Arc<Config>)> {
+        let home = std::env::home_dir();
+        let settings = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        let settings = settings.or_else(|| Some(home.as_ref()?.join(".config")));
+        let path = Config::candidates(script, home.as_deref(), settings.as_deref())
+            .into_iter()
+            .find(|path| path.is_file())?;
+        if let Some(config) = self.known.get(&path) {
+            return Some((path, Arc::clone(config)));
+        }
+        let bytes = std::fs::read(&path).ok()?;
+        let config = Arc::new(Config::read(&rasp_shell::decode(&bytes)));
+        drop(self.known.insert(path.clone(), Arc::clone(&config)));
+        Some((path, config))
+    }
 }
 
-#[derive(Debug, Deserialize)]
-struct CommentFix {
-    replacements: Vec<Replacement>,
+struct Offsets<'a> {
+    text: &'a str,
+    lines: Vec<usize>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Replacement {
-    line: usize,
-    column: usize,
-    end_line: usize,
-    end_column: usize,
-    #[serde(rename = "replacement")]
-    text: String,
+impl<'a> Offsets<'a> {
+    fn new(text: &'a str) -> Self {
+        let breaks = text.match_indices('\n').map(|(at, _)| at + 1);
+        Self {
+            text,
+            lines: std::iter::once(0).chain(breaks).collect(),
+        }
+    }
+
+    fn at(&self, line: usize, column: usize) -> usize {
+        let start = self.lines.get(line.saturating_sub(1));
+        let start = start.copied().unwrap_or(self.text.len());
+        let rest = self.text.get(start..).unwrap_or_default();
+        let inside = rest.char_indices().nth(column.saturating_sub(1));
+        start + inside.map_or(rest.len(), |(at, _)| at)
+    }
 }
 
-fn offset(text: &str, line: usize, column: usize) -> usize {
-    let start = text
-        .split_inclusive('\n')
-        .take(line.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>();
-    let rest = text.get(start..).unwrap_or("");
-    start
-        + rest
-            .char_indices()
-            .nth(column.saturating_sub(1))
-            .map_or(rest.len(), |(at, _)| at)
+fn read(path: &Path) -> Option<String> {
+    let bytes = path.is_file().then(|| std::fs::read(path).ok()).flatten()?;
+    Some(rasp_shell::decode(&bytes).into_owned())
+}
+
+fn check(
+    root: &Path,
+    script: &Script,
+    given: &HashMap<&Path, &Script>,
+    config: Option<&(PathBuf, Arc<Config>)>,
+) -> Result<Vec<Found>, String> {
+    let text = script.text();
+    let settings = config.map(|(_, config)| config.as_ref());
+    let external = settings.is_some_and(Config::external_sources);
+    let source = |path: &Path| {
+        let known = given.get(path).map(|script| script.text());
+        known.or_else(|| external.then(|| read(&root.join(path))).flatten())
+    };
+    let options = LintOptions {
+        config: settings,
+        source: Some(&source),
+        ..LintOptions::default()
+    };
+    let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
+    let fixable = std::str::from_utf8(&script.bytes).is_ok();
+    let offsets = Offsets::new(&text);
+    Ok(findings
+        .into_iter()
+        .map(|finding| {
+            let path = match config {
+                Some((path, _)) if finding.in_config => crate::engine::relative(root, path),
+                _ => script.rel.clone(),
+            };
+            found(path, finding, fixable.then_some(&offsets))
+        })
+        .collect())
+}
+
+fn found(path: String, finding: Finding, offsets: Option<&Offsets<'_>>) -> Found {
+    let fixes = offsets.map_or_else(Vec::new, |offsets| {
+        let edits = finding.fix.iter().map(|edit| Fix {
+            start: offsets.at(edit.line, edit.column),
+            end: offsets.at(edit.end_line, edit.end_column),
+            replacement: edit.text.to_owned(),
+        });
+        edits.collect()
+    });
+    Found {
+        rule: format!("{LINTER}/SC{}", finding.code),
+        severity: match finding.severity {
+            Level::Error | Level::Warning => Severity::Error,
+            Level::Info | Level::Style => Severity::Warn,
+        },
+        path,
+        line: finding.line,
+        column: finding.column,
+        end_line: finding.end_line,
+        end_column: finding.end_column,
+        message: finding.message,
+        fixes,
+    }
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    super::lint_batches(SHELLCHECK.name, root, files, |rels| check(root, rels))
+    let mut linted = Linted::from(Vec::new());
+    let mut configs = Configs::default();
+    let mut scripts = Vec::new();
+    for file in files {
+        let rel = crate::engine::relative(root, file);
+        match std::fs::read(file) {
+            Ok(bytes) => scripts.push((Script { rel, bytes }, configs.of(file))),
+            Err(error) => linted.failed.push(FileFailure {
+                tool: LINTER,
+                path: rel,
+                reason: error.to_string(),
+            }),
+        }
+    }
+    let given = scripts
+        .iter()
+        .map(|(script, _)| (Path::new(&script.rel), script))
+        .collect();
+    let checked: Vec<_> = crate::fmt::on_large_stacks(|| {
+        scripts
+            .par_iter()
+            .map(|(script, config)| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    check(root, script, &given, config.as_ref())
+                }))
+                .unwrap_or_else(|panic| {
+                    let reason = super::panic_message(panic.as_ref());
+                    Err(format!("the shell linter panicked: {reason}"))
+                })
+            })
+            .collect()
+    })?;
+    let mut in_configs = std::collections::BTreeSet::new();
+    for ((script, _), result) in scripts.iter().zip(checked) {
+        match result {
+            Ok(found) => linted.found.extend(found.into_iter().filter(|found| {
+                found.path == script.rel
+                    || in_configs.insert((
+                        found.path.clone(),
+                        found.line,
+                        found.column,
+                        found.rule.clone(),
+                    ))
+            })),
+            Err(reason) => linted.failed.push(FileFailure {
+                tool: LINTER,
+                path: script.rel.clone(),
+                reason,
+            }),
+        }
+    }
+    Ok(linted)
 }
 
-fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
-    let mut args = vec!["--format=json1".to_owned()];
-    args.extend_from_slice(rels);
-    let output = run_tool(
-        &SHELLCHECK,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(rels.len()),
-    )?;
-    if output.status.code().is_none_or(|code| code > 1) {
-        bail!("shellcheck failed: {}", super::reason(&output));
-    }
-    let report: Report =
-        serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
-    let mut found = Vec::new();
-    for comment in report.comments {
-        let severity = match comment.level.as_str() {
-            "error" | "warning" => Severity::Error,
-            _ => Severity::Warn,
-        };
-        let source = std::fs::read_to_string(root.join(&comment.file)).unwrap_or_default();
-        let edits = comment.fix.map_or_else(Vec::new, |fix| {
-            fix.replacements
-                .into_iter()
-                .map(|r| Fix {
-                    start: offset(&source, r.line, r.column),
-                    end: offset(&source, r.end_line, r.end_column),
-                    replacement: r.text,
-                })
-                .collect()
-        });
-        found.push(Found {
-            rule: format!("shellcheck/SC{}", comment.code),
-            severity,
-            path: comment.file,
-            line: comment.line,
-            column: comment.column,
-            end_line: comment.end_line,
-            end_column: comment.end_column,
-            message: comment.message,
-            fixes: edits,
-        });
-    }
-    Ok(found)
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Comment {
+    file: &'static str,
+    line: usize,
+    end_line: usize,
+    column: usize,
+    end_column: usize,
+    level: &'static str,
+    code: u16,
+    message: String,
+    fix: Option<()>,
+}
+
+pub(crate) fn serve(args: impl Iterator<Item = String>) -> Result<ExitCode> {
+    let args: Vec<String> = args.collect();
+    let after = |flag: &str| {
+        let at = args.iter().position(|arg| arg == flag)?;
+        args.get(at + 1)
+    };
+    let config = after("-e").map(|codes| Config::read(&format!("disable={codes}\n")));
+    let options = LintOptions {
+        config: config.as_ref(),
+        source: Some(&read),
+        shell: after("--shell").map(String::as_str),
+    };
+    let mut bytes = Vec::new();
+    _ = std::io::stdin().lock().read_to_end(&mut bytes)?;
+    let text = rasp_shell::decode(&bytes);
+    let comments: Vec<Comment> = rasp_shell::lint(Path::new("-"), &text, options)
+        .map_err(anyhow::Error::msg)?
+        .into_iter()
+        .map(|finding| Comment {
+            file: "-",
+            line: finding.line,
+            end_line: finding.end_line,
+            column: finding.column,
+            end_column: finding.end_column,
+            level: match finding.severity {
+                Level::Error => "error",
+                Level::Warning => "warning",
+                Level::Info => "info",
+                Level::Style => "style",
+            },
+            code: finding.code,
+            message: finding.message,
+            fix: None,
+        })
+        .collect();
+    let mut out = std::io::stdout().lock();
+    serde_json::to_writer(&mut out, &comments)?;
+    writeln!(out)?;
+    Ok(ExitCode::from(u8::from(!comments.is_empty())))
 }

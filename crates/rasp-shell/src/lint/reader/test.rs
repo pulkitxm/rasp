@@ -1,6 +1,6 @@
 use super::command::SWALLOWED;
 use super::word::{Word, ends_word};
-use super::{Reader, Res, is_name, is_name_start, is_space};
+use super::{Fail, Reader, Res, is_name, is_name_start, is_space};
 use crate::lexer::MASK;
 
 const KNOWN: [&str; 9] = [
@@ -199,6 +199,7 @@ impl Reader {
             if !spaced {
                 return Err(self.fail_at(self.at + 1));
             }
+            self.note(2212, start, self.at);
         } else {
             self.command_in_test();
             self.alternatives(double)?;
@@ -270,6 +271,7 @@ impl Reader {
             self.negated(double)?;
             self.space_after_operand(double)?;
             let start = self.at;
+            let named = self.eat("-a") || self.eat("-o");
             let split = if self.eat("&&") {
                 Some(2107)
             } else if self.eat("||") {
@@ -277,7 +279,7 @@ impl Reader {
             } else {
                 None
             };
-            if split.is_none() && !self.joins() {
+            if split.is_none() && !named {
                 self.sum_in_test();
                 return Ok(());
             }
@@ -372,7 +374,9 @@ impl Reader {
             .take_while(|c| !"$\"'`)}{*!?@+[".contains(**c));
         let tail = word.stop - plain.count();
         let closed = self.slice(tail, word.stop).iter().position(|c| *c == ']');
-        if let Some(length) = closed.filter(|_| self.char_at(tail - 1) == Some('[')) {
+        if let Some(length) =
+            closed.filter(|_| tail > word.start && self.char_at(tail - 1) == Some('['))
+        {
             return tail + length + 1;
         }
         let before = self.slice(word.start, tail).iter().rev();
@@ -517,7 +521,12 @@ impl Reader {
                 && !self.sees_join()
                 && self.bracket_width(')') == 0;
             return if ahead {
-                Err(self.fail_at(op + 1 + self.quoted_operator(op + 1)))
+                let quoted = if self.peek() == Some('-') {
+                    0
+                } else {
+                    self.quoted_operator(op + 1)
+                };
+                Err(self.fail_at(op + 1 + quoted))
             } else {
                 Ok(())
             };
@@ -548,7 +557,8 @@ impl Reader {
             return Err(self.fail_at(operand + 1));
         }
         let read = self.whole_operand(double);
-        if read.is_err() && self.at == operand {
+        let missing = |fail: &Fail| self.at == operand && fail.at <= self.offset(operand + 1);
+        if read.as_ref().is_err_and(missing) {
             self.note_at(1027, op);
         }
         read.map(|_| ())
@@ -589,7 +599,7 @@ impl Reader {
                 self.note_at(1100, self.at);
             }
             self.at += 1;
-            _ = self.eat_while(|c| c.is_ascii_alphabetic());
+            _ = self.eat_while(char::is_alphabetic);
             return true;
         }
         false
@@ -683,7 +693,7 @@ impl Reader {
         while let Some(c) = self.peek() {
             if c == '[' {
                 closes = false;
-                self.class();
+                opened |= !self.class();
                 continue;
             }
             if c == '\\' && !double && self.look(1) == Some(')') && self.at > start {
@@ -691,12 +701,13 @@ impl Reader {
                 self.note_at(1021, self.at);
                 return Err(self.fail());
             }
-            opened |= self.sees("\\[");
             let bracket = !opened && (c == ']' || self.sees("\\]"));
+            let from = self.at;
             if !self.part(c)? {
                 break;
             }
             closes = bracket;
+            opened |= c != '$' && c != '`' && self.slice(from, self.at).contains(&'[');
         }
         if self.at == start {
             if self.peek() == Some('(') {
@@ -707,7 +718,7 @@ impl Reader {
         if self.peek() == Some('(') {
             self.note_at(1036, self.at);
         }
-        if closes {
+        if closes && !opened {
             if self.char_at(start) == Some(']') {
                 return Err(self.fail_at(start + 1));
             }
@@ -720,17 +731,21 @@ impl Reader {
         })
     }
 
-    fn class(&mut self) {
-        let length = self
-            .rest()
-            .iter()
-            .skip(1)
-            .take_while(|c| !ends_word(**c) && **c != ']')
-            .count();
-        if length > 0 && self.look(length + 1) == Some(']') {
-            self.at += length + 2;
-        } else {
-            self.at += 1;
-        }
+    fn class(&mut self) -> bool {
+        let negated = usize::from(matches!(self.look(1), Some('!' | '^')));
+        let plain = |c: &char| !ends_word(*c) && !matches!(c, ']' | '"' | '\'' | '$' | '`' | '\\');
+        let until = |from: usize| {
+            let rest = self.rest().iter().skip(from + 1);
+            let length = from + rest.take_while(|c| plain(c)).count();
+            (self.look(length + 1) == Some(']')).then_some(length)
+        };
+        let bracket = until(negated).filter(|length| *length == negated);
+        let length = bracket
+            .and_then(|length| until(length + 1))
+            .or_else(|| until(negated));
+        let closed = length.is_some();
+        let length = length.unwrap_or_default();
+        self.at += if closed { length + 2 } else { 1 };
+        closed
     }
 }

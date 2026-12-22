@@ -1,6 +1,6 @@
 use crate::ast::{BinaryTest, Command, TestExpr, Word, WordPart};
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{part_literal, unescape};
+use crate::lint::words::{closes_test, part_literal, unescape};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -219,7 +219,7 @@ fn single<'a>(tree: &Tree<'a>, id: Id) -> Option<Cond<'a>> {
         return None;
     }
     let (last, words) = words.split_last()?;
-    if !matches!(source(tree, *last), "]" | "]]") {
+    if !closes_test(source(tree, *last)) {
         return None;
     }
     let items = words
@@ -468,17 +468,35 @@ pub(super) fn skeleton(word: &Word) -> String {
     out
 }
 
+fn has_empty_class(text: &str) -> bool {
+    ["[]", "[!]", "[^]"].iter().any(|class| {
+        let mut found = text.match_indices(class);
+        found.any(|(at, _)| !text.get(..at).is_some_and(|before| before.ends_with('\\')))
+    })
+}
+
 pub(super) fn is_glob(word: &Word) -> bool {
+    let text = skeleton(word);
     word.parts
         .iter()
         .any(|part| matches!(part, WordPart::Glob(_)))
-        || pieces(&skeleton(word))
+        || has_empty_class(&text)
+        || pieces(&text)
             .iter()
             .any(|piece| matches!(piece, Piece::Any | Piece::One))
 }
 
 pub(super) fn is_brace(word: &Word) -> bool {
     pieces(&skeleton(word)).contains(&Piece::Brace)
+}
+
+pub(in crate::lint::checks) fn only_braces(word: &Word) -> bool {
+    let text = skeleton(word);
+    let found = pieces(&text);
+    found.contains(&Piece::Brace)
+        && !found
+            .iter()
+            .any(|piece| matches!(piece, Piece::Text(text) if text.chars().any(|c| c != '\u{1}')))
 }
 
 pub(super) fn constant(word: &Word) -> Option<String> {

@@ -6,10 +6,7 @@ fn project(config: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
-    for (rel, text) in [
-        ("rasp.toml", config),
-        ("deploy.sh", "if [ -n \"$1\" ]; then\necho   \"hi\"\nfi\n"),
-    ] {
+    for (rel, text) in [("rasp.toml", config), ("main.tf", "locals {\na = 1\n}\n")] {
         std::fs::write(root.join(rel), text).unwrap_or_else(|error| panic!("{error}"));
     }
     dir
@@ -33,8 +30,8 @@ fn fake(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
-fn rasp(root: &Path, shfmt: &Path) -> Command {
-    rasp_with(root, "RASP_SHFMT", shfmt)
+fn rasp(root: &Path, terraform: &Path) -> Command {
+    rasp_with(root, "RASP_TERRAFORM", terraform)
 }
 
 fn rasp_with(root: &Path, tool_env: &str, tool: &Path) -> Command {
@@ -77,7 +74,7 @@ fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (slow timed out after 1s)"),
+        text.contains("skipped: main.tf (slow timed out after 1s)"),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(0), "{text}");
@@ -93,7 +90,7 @@ fn a_batched_java_format_past_the_time_limit_skips_its_files() {
         )
         .unwrap_or_else(|error| panic!("{error}"));
     }
-    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::remove_file(dir.path().join("main.tf")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slowjava", slow_body());
     let started = Instant::now();
@@ -133,7 +130,7 @@ fn a_formatter_past_the_memory_limit_is_skipped() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (hungry used more than 100 MiB of memory)"),
+        text.contains("skipped: main.tf (hungry used more than 100 MiB of memory)"),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(0), "{text}");

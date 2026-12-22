@@ -15,6 +15,7 @@ mod status;
 mod words;
 
 use super::{Lint, Severity};
+pub(super) use cond::only_braces;
 pub(in crate::lint) use depth::operand_depths;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {

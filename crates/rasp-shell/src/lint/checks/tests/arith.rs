@@ -412,7 +412,7 @@ fn decimals(text: &str) -> Option<Vec<(usize, usize)>> {
         }
         if len == 0 {
             let broken = c == '$' && rest.chars().nth(1).is_none_or(char::is_whitespace);
-            if broken || matches!(c, '#' | ';' | '\\') {
+            if broken || matches!(c, '#' if before != '{') || matches!(c, ';' | '\\') {
                 return None;
             }
             operand &= c.is_whitespace();
