@@ -526,6 +526,12 @@ mod tests {
         assert_eq!(expr.to_string().len(), 1 + 200_000 * 5);
         assert_eq!(plus_build_lines(&expr).unwrap().len(), 1);
         let nested = format!("//go:build {}a{}", "(".repeat(999), ")".repeat(999));
-        assert_eq!(rendered(&nested).unwrap(), "a");
+        let parsed = std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || rendered(&nested))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(parsed.unwrap(), "a");
     }
 }
