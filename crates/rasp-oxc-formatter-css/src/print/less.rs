@@ -267,6 +267,14 @@ fn word_length(text: &str) -> usize {
     text.len()
 }
 
+fn is_raw_call(raw: &str) -> bool {
+    let Some(open) = raw.find('(') else { return false };
+    let arguments = &raw[open + 1..];
+    let end = arguments.find(')').unwrap_or(arguments.len());
+    raw[..open].contains(|c: char| c.is_ascii_whitespace())
+        && arguments[..end].contains(['\n', '"', '\'', '(', '/', '\\'])
+}
+
 /// Statement-position `.mixin(args);` — a `mixin` at-rule in Prettier, whose
 /// params are re-parsed as a SELECTOR (parser-postcss.js) and printed raw:
 /// argument spacing is preserved and a long call never breaks on width.
@@ -291,6 +299,13 @@ pub(super) fn write_less_mixin_call_statement<'a>(
     let ends_with_line_comment = comments.last().is_some_and(|comment| comment.inline);
     if !comments.is_empty() {
         value::write_adjusted_verbatim(raw, f);
+    } else if call.important.is_none() && is_raw_call(raw) {
+        if tail_end == span.end + 1 {
+            write!(f, text(raw));
+        } else {
+            write_words(raw, f);
+        }
+        write!(f, ";");
     } else {
         write_words(raw, f);
     }

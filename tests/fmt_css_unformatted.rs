@@ -194,3 +194,16 @@ a {
 ",
     );
 }
+
+#[test]
+fn a_call_in_the_arguments_of_a_spaced_mixin_keeps_them_as_written() {
+    check(
+        "a.less",
+        "a {
+  .b   (scale(1.0), 0.0);
+  .b(scale(1.0), 0.0);
+  .b   (scale(1.0), 0.0) !important;
+  .c   (\"1.0\",  2.0);; }
+",
+    );
+}
