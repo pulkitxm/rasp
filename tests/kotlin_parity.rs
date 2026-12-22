@@ -109,8 +109,13 @@ fn ktlint_findings_on(java: &Path, jar: &Path, root: &Path, files: &[&str]) -> B
 }
 
 fn rasp(root: &Path, args: &[&str]) -> std::process::Output {
+    rasp_with(root, args, &[])
+}
+
+fn rasp_with(root: &Path, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(root)
         .env("RASP_JAVA", "no-java")
         .env_remove("JAVA_HOME")
@@ -503,6 +508,45 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
     }
     assert!(wrong.is_empty(), "{} files differ: {wrong:#?}", wrong.len());
     assert_eq!((refused, settled, kept_bars), (176, 81, 12), "{printed}");
+}
+
+#[test]
+fn paths_with_non_ascii_names_are_linted_and_formatted_without_a_utf8_locale() {
+    let Some((java, jar)) = official() else {
+        return;
+    };
+    let source = FILES[1].1;
+    let named = "src/main/kotlin/Caf\u{e9}.kt";
+    let bracketed = "src/main/kotlin/[id].kt";
+    let plain = [("LC_ALL", "C"), ("RASP_NO_CACHE", "1")];
+    let (_dir, root) = project(&[(named, source), (bracketed, source)]);
+    let found = findings(&rasp_with(
+        &root,
+        &["lint", "--output-format", "json", "."],
+        &plain,
+    ));
+    let rules = |path: &str| -> BTreeSet<(u64, u64, String)> {
+        found
+            .iter()
+            .filter(|key| key.0 == path)
+            .map(|key| (key.1, key.2, key.3.clone()))
+            .filter(|key| key.2 != "ktlint/standard/filename")
+            .collect()
+    };
+    let want = rules("src/main/kotlin/Model.kt");
+    assert!(!want.is_empty(), "ktlint reports the ASCII path");
+    assert_eq!(rules(named), want);
+    assert_eq!(rules(bracketed), want);
+    let (_expected_dir, expected) = project(&[]);
+    ktlint(&java, &jar, &expected, &["--format", "--log-level=error"]);
+    drop(rasp_with(&root, &["fmt", "."], &plain));
+    for path in ["src/main/kotlin/Model.kt", named, bracketed] {
+        assert_eq!(
+            std::fs::read_to_string(root.join(path)).unwrap(),
+            std::fs::read_to_string(expected.join("src/main/kotlin/Model.kt")).unwrap(),
+            "{path}"
+        );
+    }
 }
 
 const TABLE_IN_WHEN: &str = r#"fun table(kind: Int) =
