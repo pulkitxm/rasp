@@ -1,5 +1,5 @@
 use super::content::{is_empty, line_finding};
-use super::missing::{class, is_visible};
+use super::missing::{class, constant_owner, is_visible};
 use super::tree::{Doc, Kind};
 use crate::ast::{ClassKind, Data, Id, Method};
 use crate::lint::{File, Finding};
@@ -18,22 +18,14 @@ pub(super) fn is_checked(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
         return false;
     };
     if outer.kind == ClassKind::Implicit {
-        return true;
+        return false;
     }
     if !outer.name.is_empty() {
         return is_visible(file, parent, outer.modifiers);
     }
-    let constant = file.ancestors(parent).find_map(|id| match file.data(id) {
-        Data::Variable(variable) => Some((id, variable.enum_constant)),
-        Data::Class(_) | Data::Method(_) | Data::Block { .. } => Some((id, false)),
-        _ => None,
-    });
-    let Some((constant, true)) = constant else {
-        return false;
-    };
-    file.parent(constant).is_some_and(|parent| {
-        class(file, parent).is_some_and(|outer| is_visible(file, parent, outer.modifiers))
-    })
+    constant_owner(file, parent)
+        .and_then(|owner| class(file, owner).map(|outer| (owner, outer)))
+        .is_some_and(|(owner, outer)| is_visible(file, owner, outer.modifiers))
 }
 
 fn parameters<'s>(file: &'s File<'_>, id: Id, method: &Method<'s>) -> HashSet<&'s str> {

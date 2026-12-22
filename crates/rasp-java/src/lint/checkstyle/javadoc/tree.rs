@@ -8,6 +8,7 @@ pub(super) enum Kind {
     Newline,
     NameNewline,
     Asterisk,
+    Stars,
     Comment,
     Element(Shape),
     Tag,
@@ -26,6 +27,12 @@ pub(super) struct Node {
     pub last: usize,
     pub in_closed: bool,
     pub in_inline: bool,
+}
+
+impl Node {
+    pub fn is_asterisk(&self) -> bool {
+        matches!(self.kind, Kind::Asterisk | Kind::Stars)
+    }
 }
 
 pub(super) struct Doc<'s> {
@@ -111,6 +118,7 @@ impl<'s> Doc<'s> {
                 Event::Newline => Kind::Newline,
                 Event::NameNewline => Kind::NameNewline,
                 Event::Asterisk => Kind::Asterisk,
+                Event::Stars => Kind::Stars,
                 Event::Argument => Kind::Argument,
                 Event::Comment => {
                     builder.end_loose(start);
@@ -174,6 +182,12 @@ impl<'s> Doc<'s> {
         &self.source[node.start as usize..node.end as usize]
     }
 
+    pub fn between(&self, start: u32, end: u32) -> &'s str {
+        self.source
+            .get(start as usize..end as usize)
+            .unwrap_or_default()
+    }
+
     pub fn description(&self) -> usize {
         self.blocks().next().map_or(self.nodes.len(), |(at, _)| at)
     }
@@ -219,11 +233,15 @@ impl<'s> Doc<'s> {
     }
 
     pub fn is_blank_line(&self, newline: usize) -> bool {
-        let before = |back: usize| newline.checked_sub(back).and_then(|at| self.nodes.get(at));
-        let is_asterisk =
-            |node: Option<&Node>| node.is_some_and(|node| node.kind == Kind::Asterisk);
-        is_asterisk(before(1))
-            || before(1).is_some_and(|node| node.kind == Kind::Text && is_blank(self.text(node)))
-                && is_asterisk(before(2))
+        let start = self.nodes.get(newline).map(|node| node.start);
+        self.nodes
+            .get(newline.saturating_sub(2)..newline)
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .find(|node| node.kind == Kind::Asterisk)
+            .zip(start)
+            .and_then(|(asterisk, start)| self.source.get(asterisk.end as usize..start as usize))
+            .is_some_and(|text| is_blank(text) && !text.contains(['\n', '\r']))
     }
 }

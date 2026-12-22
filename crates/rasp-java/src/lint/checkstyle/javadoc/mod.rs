@@ -10,13 +10,14 @@ use super::Rule;
 use crate::ast::{Class, ClassKind, Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::TokenKind;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) const RULES: &[Rule] = &[check];
 
 struct Docs {
     by_start: HashMap<u32, usize>,
     valid: Vec<bool>,
+    lines: HashSet<u32>,
 }
 
 impl Docs {
@@ -31,18 +32,28 @@ impl Docs {
             }
         }
         let mut valid = vec![false; comments.len()];
+        let mut lines = HashSet::new();
         for (id, node) in file.nodes() {
             if let Some(index) = by_start.get(&node.start)
                 && is_documented(file, id)
             {
                 valid[*index] = true;
+                lines.insert(file.line(node.start));
             }
         }
-        Self { by_start, valid }
+        Self {
+            by_start,
+            valid,
+            lines,
+        }
     }
 
     fn has(&self, start: u32) -> bool {
         self.by_start.contains_key(&start)
+    }
+
+    fn has_declaration(&self, line: u32) -> bool {
+        self.lines.contains(&line)
     }
 
     fn is_valid(&self, index: usize) -> bool {
