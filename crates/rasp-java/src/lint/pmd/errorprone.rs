@@ -12,10 +12,19 @@ mod operators;
 mod overrides;
 mod resources;
 mod results;
+mod settings;
 
 use super::{Rule, singletons};
-pub(super) use exceptions::generic_catches;
+pub(super) use assignments::chosen_loggers;
+pub(super) use comparisons::objects;
+pub(super) use exceptions::{empty_catches, generic_catches};
+pub(super) use instances::unreachable_classes;
+pub(super) use literals::all_octal_values;
+pub(super) use loops::chosen_branching_as_last;
 pub(super) use operators::assignments_in_operands;
+pub(super) use resources::chosen_unclosed;
+pub(super) use results::is_pure;
+pub(super) use settings::list;
 
 pub(super) const RULES: &[Rule] = &[
     assignments::float_indices,

@@ -1,10 +1,10 @@
 use crate::ast::{Data, Id};
-use crate::lint::checkstyle::project::Options;
+use crate::lint::checkstyle::project::{Options, Pattern};
 use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
 use crate::lint::pmd::typing::is_exactly;
-use crate::lint::pmd::{File, Violation};
+use crate::lint::pmd::{File, Violation, comments};
 
 const EMPTY: Kind = ("EmptyCatchBlock", 3);
 const GENERIC: Kind = ("AvoidCatchingGenericException", 3);
@@ -31,9 +31,39 @@ pub fn empty_catch(file: &File<'_>, found: &mut Vec<Violation>) {
         };
         let is_ignored = tree::variable(file, param)
             .is_some_and(|param| matches!(param.name, "ignored" | "expected"));
-        if !is_ignored && tree::block(file, block).is_some_and(<[_]>::is_empty) {
-            let message = "Avoid empty catch blocks";
-            report(file, found, EMPTY, tree::span(file, id), message);
+        if !is_ignored {
+            report_empty(file, id, block, found);
+        }
+    }
+}
+
+fn report_empty(file: &File<'_>, id: Id, block: Id, found: &mut Vec<Violation>) {
+    if tree::block(file, block).is_some_and(<[_]>::is_empty) {
+        let message = "Avoid empty catch blocks";
+        report(file, found, EMPTY, tree::span(file, id), message);
+    }
+}
+
+pub fn empty_catches(options: &mut Options<'_>) -> Check {
+    let allows_comments = options.flag("allowCommentedBlocks", false);
+    let ignored = options.pattern("allowExceptionNameRegex", "^(ignored|expected)$");
+    Box::new(move |file, found| uncommented(file, allows_comments, &ignored, found))
+}
+
+fn uncommented(
+    file: &File<'_>,
+    allows_comments: bool,
+    ignored: &Pattern,
+    found: &mut Vec<Violation>,
+) {
+    for (id, node) in file.nodes() {
+        let Data::Catch { param, block } = node.data else {
+            continue;
+        };
+        let is_ignored = tree::variable(file, param).is_some_and(|param| ignored.finds(param.name));
+        let is_commented = || allows_comments && comments::in_block(file, tree::span(file, block));
+        if !is_ignored && !is_commented() {
+            report_empty(file, id, block, found);
         }
     }
 }

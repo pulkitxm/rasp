@@ -6,16 +6,16 @@ use crate::ast::{Class, Data, Flags, Id, Method};
 use std::collections::{BTreeMap, BTreeSet};
 
 const CASE: &str = "junit.framework.TestCase";
-const JUNIT4: &[&str] = &["org.junit.Test"];
-const JUPITER: &[&str] = &[
+pub const JUNIT4: &[&str] = &["org.junit.Test"];
+pub const JUPITER: &[&str] = &[
     "org.junit.jupiter.api.Test",
     "org.junit.jupiter.api.RepeatedTest",
     "org.junit.jupiter.api.TestFactory",
     "org.junit.jupiter.api.TestTemplate",
     "org.junit.jupiter.params.ParameterizedTest",
 ];
-const NESTED: &[&str] = &["org.junit.jupiter.api.Nested"];
-const TESTNG: &[&str] = &["org.testng.annotations.Test"];
+pub const NESTED: &[&str] = &["org.junit.jupiter.api.Nested"];
+pub const TESTNG: &[&str] = &["org.testng.annotations.Test"];
 
 pub fn is_junit4_method(file: &File<'_>, id: Id) -> bool {
     is_annotated(file, id, JUNIT4)
@@ -34,7 +34,7 @@ pub fn is_junit3_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
         })
 }
 
-fn is_junit3(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
+pub fn is_junit3(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
     tree::is_regular_class(class)
         && !tree::is_nested(file, id)
         && !tree::explicit(file, id, Flags::ABSTRACT)
@@ -55,18 +55,27 @@ pub fn is_test_class(
     is_free
         && tree::is_regular_class(class)
         && !tree::explicit(file, id, Flags::ABSTRACT)
-        && lineage(file, nodes, id).into_iter().any(|class| {
-            class.members.iter().any(|member| match file.data(*member) {
-                Data::Method(method) => {
-                    !method.constructor
-                        && [JUNIT4, JUPITER, TESTNG]
-                            .iter()
-                            .any(|names| is_annotated(file, *member, names))
-                }
-                Data::Class(_) => is_annotated(file, *member, NESTED),
-                _ => false,
-            })
+        && has_tests(file, nodes, id, &[JUNIT4, JUPITER, TESTNG])
+}
+
+pub fn has_tests(
+    file: &File<'_>,
+    nodes: &BTreeMap<ClassId, Id>,
+    id: Id,
+    frameworks: &[&[&str]],
+) -> bool {
+    lineage(file, nodes, id).into_iter().any(|class| {
+        class.members.iter().any(|member| match file.data(*member) {
+            Data::Method(method) => {
+                !method.constructor
+                    && frameworks
+                        .iter()
+                        .any(|names| is_annotated(file, *member, names))
+            }
+            Data::Class(_) => frameworks.contains(&JUPITER) && is_annotated(file, *member, NESTED),
+            _ => false,
         })
+    })
 }
 
 fn lineage<'f, 's>(
