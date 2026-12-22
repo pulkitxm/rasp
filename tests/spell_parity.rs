@@ -203,7 +203,17 @@ fn rasp_spell_matches_typos() {
         (".github/CODEOWNERS", format!("# {the}\n")),
         ("package-lock.json", format!("{{\"{the}\": 1}}\n")),
     ]);
-    for dir in [configured(), plain] {
+    let allowlist = project(&[
+        (".gitignore", "*\n!*.*\n!*/\n.private.txt\n".to_owned()),
+        ("a.txt", format!("{the}\n")),
+        (".settings.yml", format!("a: {the}\n")),
+        (".private.txt", format!("{the}\n")),
+        (".config/notes.txt", format!("{the}\n")),
+        ("docs/.gitignore", ".*\n!.kept.md\n".to_owned()),
+        ("docs/.kept.md", format!("{the}\n")),
+        ("docs/.draft.md", format!("{the}\n")),
+    ]);
+    for dir in [configured(), plain, allowlist] {
         let expected = typos_findings(&binary, dir.path(), &[]);
         assert!(!expected.is_empty(), "the fixture has typos");
         assert_eq!(rasp_findings(dir.path(), &[]), expected);

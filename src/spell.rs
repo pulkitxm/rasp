@@ -82,14 +82,34 @@ mod checker {
             let mut current = self.dir.clone();
             parts.iter().enumerate().any(|(index, part)| {
                 current.push(part);
+                let folder = index + 1 < parts.len();
                 let hidden = part.as_os_str().to_string_lossy().starts_with('.');
-                (self.ignore_hidden && hidden)
-                    || self
-                        .excludes
-                        .matched(&current, index + 1 < parts.len())
-                        .is_ignore()
+                (self.ignore_hidden && hidden && !allowlisted(&current, folder))
+                    || self.excludes.matched(&current, folder).is_ignore()
             })
         }
+    }
+
+    fn allowlisted(path: &Path, folder: bool) -> bool {
+        let project: Vec<&Path> = path
+            .ancestors()
+            .skip(1)
+            .scan(false, |done, dir| {
+                let inside = !*done;
+                *done = dir.join(".git").exists();
+                inside.then_some(dir)
+            })
+            .collect();
+        [".ignore", ".gitignore"]
+            .iter()
+            .flat_map(|name| project.iter().map(move |dir| dir.join(name)))
+            .filter(|file| file.is_file())
+            .map(|file| ignore::gitignore::Gitignore::new(file).0)
+            .find_map(|rules| match rules.matched(path, folder) {
+                ignore::Match::None => None,
+                found => Some(found.is_whitelist()),
+            })
+            .unwrap_or(false)
     }
 
     struct Speller<'s> {
