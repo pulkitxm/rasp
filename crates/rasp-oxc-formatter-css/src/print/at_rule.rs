@@ -4,7 +4,7 @@
 use cow_utils::CowUtils;
 use oxc_css_parser::{
     ast::{
-        AtRule, AtRulePrelude, ComponentValue, CustomMediaValue, Ident, ImportPrelude,
+        AtRule, AtRulePrelude, ComponentValue, CustomMediaValue, Function, Ident, ImportPrelude,
         ImportPreludeHref, ImportPreludeSupports, ImportPreludeSupportsKind, InterpolableIdent,
         InterpolableStr, KeyframesName, LessImportOptions, LessImportPrelude, MediaCondition,
         MediaConditionAfterMediaType, MediaConditionKind, MediaFeature, MediaFeatureComparisonKind,
@@ -1198,6 +1198,7 @@ enum ImportWord<'b, 'a> {
     GluedCall(&'b Ident<'a>, &'b MediaInParens<'a>),
     /// `layer(...)`, or a whole query the media printer has no structure for
     Verbatim(oxc_span::Span),
+    Function(&'b Function<'a>),
     /// A block comment
     Comment(comments::CssComment),
 }
@@ -1207,6 +1208,7 @@ impl ImportWord<'_, '_> {
         match self {
             Self::LessOptions(options) => to_span(options.span),
             Self::Href(href) => to_span(href.span()),
+            Self::Function(function) => to_span(function.span),
             Self::Supports(supports) => to_span(supports.span()),
             Self::Keyword(span) | Self::Verbatim(span) => *span,
             Self::MediaType(media_type) => to_span(media_type.span()),
@@ -1266,6 +1268,9 @@ fn write_import_words<'a>(comma_groups: &[Vec<ImportWord<'_, 'a>>], f: &mut CssF
                 ImportWord::GluedCall(keyword, in_parens) => {
                     write_maybe_lowercase(source.text_for(&to_span(keyword.span())), f);
                     write_media_in_parens(in_parens, f);
+                }
+                ImportWord::Function(function) => {
+                    value::write_function(function, ValueContext::default(), f);
                 }
                 // Its comments are in its text
                 ImportWord::Verbatim(span) => {
@@ -1374,6 +1379,7 @@ fn push_media_query_list_words<'b, 'a>(
                     }
                 }
             }
+            MediaQuery::Function(function) => words.push(ImportWord::Function(function)),
             _ => words.push(ImportWord::Verbatim(to_span(query.span()))),
         }
     }
