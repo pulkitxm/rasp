@@ -149,30 +149,56 @@ rasp is not exact yet:
 
 ## Lint: rules files of projects
 
-Measured 2026-12-22 on 9,236 files of the corpus, every sixth one. Work in progress.
+Measured 2026-12-22 on 9,236 files of the corpus, every sixth one.
 
-| Tool       | Rules with their properties                 |  The same | Missing | Extra |
-| ---------- | ------------------------------------------- | --------: | ------: | ----: |
-| Checkstyle | 318 of 335 configured modules of real files | 3,166,431 |      12 |     1 |
-| PMD        | 218 rules                                   |   500,238 |       0 |     0 |
+| Tool       | Rules with their properties              |  The same | Missing | Extra |
+| ---------- | ---------------------------------------- | --------: | ------: | ----: |
+| Checkstyle | all 335 configured modules of real files | 4,770,650 |      10 |     0 |
+| PMD        | 217 rules, 13 of them deprecated         |   502,309 |       0 |     0 |
 
 The 335 modules are the distinct ones, with their properties, of 25 `checkstyle.xml` files that public
-projects publish on Maven Central, plus every module with its defaults. The Checkstyle differences:
-JavadocPackage depends on which file of a folder comes first, and the official run was split in parts
-(10 missing, 1 extra); JavadocParagraph misses 2.
+projects publish on Maven Central, plus every module with its defaults. The 10 places are all
+JavadocPackage, which reports at the first file of a folder: the official run was split in parts, so
+some folders had two first files.
 
-22 of the 25 files were also run whole, with the properties that 14.5.0 no longer knows taken out,
-each on 500 files. 9 of them need nothing but rasp: 81,917 findings are the same, 0 are missing and 1 is
-extra (JavadocPackage on a `module-info.java`). The other 13 still use a module that is in progress.
-Most often that is Indentation with other numbers than the Google style, MissingOverride,
-VariableDeclarationUsageDistance or UnusedLocalVariable.
+Not counted there: 24 files where FinalLocalVariable gives up in rasp ("assigned in too many ways").
+That is in progress.
 
-PMD rules that are in: all of best practices, code style, error prone, performance, multithreading and
-security, and most of design and documentation. 13 deprecated rules are compared in a run of their own:
-2,070 findings, no difference.
+Files used whole, as a project has them:
 
-Never in rasp, so such a file always gets the official tool: rule classes of the project, XPath rules
-and XPath suppressions in PMD rulesets, and custom Checkstyle modules.
+| Files                                  | The same | Missing | Extra |
+| -------------------------------------- | -------: | ------: | ----: |
+| 23 `checkstyle.xml`, each on 500 files |  444,179 |     436 |     0 |
+| 3 PMD rulesets, each on 1,000 files    |   14,529 |       0 |     0 |
+
+Properties that 14.5.0 no longer knows were taken out of the Checkstyle files first, because the
+official tool stops at them. All 436 missing places are in files where FinalLocalVariable gives up.
+Four more published PMD rulesets are for PMD 5, and PMD 7.30.0 cannot load them.
+
+A file goes to the official tool, with a note, when it has something that is not in rasp:
+
+- custom Checkstyle modules, PMD rule classes of the project, and XPath rules or XPath suppressions
+- a Checkstyle file without a published document type, which the official tool refuses too
+- JavadocMethod `validateThrows`, `violateExecutionOnNonTightHtml`, SummaryJavadoc with another `period`
+- regular expressions with syntax that only Java has, and values that are out of range
+- PMD properties that made a difference in a probe: UseExplicitTypes `allowLongTypeNames`,
+  VariableDeclarationUsageDistance `maxDistance` 0
+
+### Known differences
+
+None of these is in a real file of the comparison. They come from generated and changed code.
+
+- Checkstyle CustomImportOrder with `SAME_PACKAGE(n)`, in a file without a package: the official tool
+  uses the package of the file it read before. The same file gives "should be separated from previous
+  import group" when it is first and "is in the wrong order" after a file of the package `a.b`. rasp
+  takes the file as one without a package.
+- Checkstyle CommentsIndentation: 7 of 9,230 findings differ in 1,000 files with comments put in at
+  random places.
+- Checkstyle Javadoc modules: 43 of about 165,000 findings differ in broken Javadoc such as `**<p>`.
+  UnusedImports differs for broken references such as `{@link X<>}`.
+- PMD reports CallSuperFirst, CallSuperLast and ExceptionAsFlowControl twice at one place in rare
+  cases. rasp reports them once.
+- PMD CloseResource with `closeNotInFinally` keeps names from the file it read before. rasp does not.
 
 `tests/projects` holds rules files with small Java files and the findings of the official tools.
 
@@ -227,4 +253,4 @@ starts from 108,519,696 bytes: 566,848 bytes more.
 ## Next
 
 1. The remaining layouts under "rasp is not exact yet".
-2. The last modules and rules for the rules files of projects, then the same comparison on all files.
+2. FinalLocalVariable for the 24 files above.
