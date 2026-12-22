@@ -65,6 +65,7 @@ pub mod single_line;
 pub mod sprintf;
 pub mod statement_modifier;
 pub mod surrounding_space;
+pub mod trailing_comma;
 pub mod uncommunicative_name;
 pub mod unused_argument;
 pub mod uri;
