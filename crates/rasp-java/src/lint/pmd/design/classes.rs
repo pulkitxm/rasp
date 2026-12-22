@@ -7,6 +7,7 @@ use crate::lint::pmd::{File, Violation};
 use std::collections::{BTreeMap, BTreeSet};
 
 const ABSTRACT: Kind = ("AbstractClassWithoutAnyMethod", 1);
+const ERROR: Kind = ("DoNotExtendJavaLangError", 3);
 const PRIVATE_CONSTRUCTORS: Kind = ("ClassWithOnlyPrivateConstructorsShouldBeFinal", 1);
 const PROTECTED: Kind = ("ProtectedMemberInFinalClass", 3);
 const UTILITY: Kind = ("InstantiableUtilityClass", 3);
@@ -28,6 +29,18 @@ pub fn abstract_without_method(file: &File<'_>, found: &mut Vec<Violation>) {
         {
             let message = "No abstract method which means that the keyword is most likely used to prevent instantiation. Use a private or protected constructor instead.";
             report(file, found, ABSTRACT, tree::name_span(file, id), message);
+        }
+    }
+}
+
+pub fn extends_error(file: &File<'_>, found: &mut Vec<Violation>) {
+    for (_, class) in tree::classes(file) {
+        if let Some(ty) = class
+            .extends
+            .filter(|ty| file.types().is_a(*ty, "java.lang.Error"))
+        {
+            let message = "Exceptions should not extend java.lang.Error";
+            report(file, found, ERROR, tree::span(file, ty), message);
         }
     }
 }

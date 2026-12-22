@@ -46,7 +46,7 @@ pub fn path<'s>(file: &File<'s>, id: Id, is_subject: bool) -> Option<Path<'s>> {
     }
 }
 
-fn is_getter(name: &str) -> bool {
+pub fn is_getter(name: &str) -> bool {
     let is_word = |prefix: &str| {
         name.strip_prefix(prefix)
             .and_then(|rest| rest.chars().next())

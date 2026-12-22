@@ -221,6 +221,22 @@ impl<'a, 's> Types<'a, 's> {
         self.with(|engine| engine.is_unresolved_type(ty))
     }
 
+    pub fn supertypes(self, ty: Ty) -> Rc<[Ty]> {
+        self.with(|engine| engine.supertypes(ty))
+    }
+
+    pub fn declared_methods(self, class: ClassId) -> Vec<(MethodId, Vec<Ty>)> {
+        self.with(|engine| {
+            let methods = &engine.members(class).methods;
+            let erased = |method: &MethodId| {
+                let raw = engine.raw_sig(*method);
+                let params = raw.params.iter().map(|ty| engine.erasure(*ty));
+                (*method, params.collect())
+            };
+            methods.iter().map(erased).collect()
+        })
+    }
+
     pub fn component(self, ty: Ty) -> Option<Ty> {
         self.with(|engine| engine.component(ty))
     }

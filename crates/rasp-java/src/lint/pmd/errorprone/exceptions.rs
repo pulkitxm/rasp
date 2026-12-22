@@ -7,7 +7,20 @@ use crate::lint::pmd::{File, Violation};
 const EMPTY: Kind = ("EmptyCatchBlock", 3);
 const GENERIC: Kind = ("AvoidCatchingGenericException", 3);
 const FINALLY: Kind = ("ReturnFromFinallyBlock", 3);
+const THROWABLE: Kind = ("DoNotExtendJavaLangThrowable", 3);
 const INSTANCEOF: Kind = ("AvoidInstanceofChecksInCatchClause", 3);
+
+pub fn extends_throwable(file: &File<'_>, found: &mut Vec<Violation>) {
+    for (_, class) in tree::classes(file) {
+        if let Some(ty) = class
+            .extends
+            .filter(|ty| is_exactly(file, *ty, "java.lang.Throwable"))
+        {
+            let message = "Exceptions should not extend java.lang.Throwable";
+            report(file, found, THROWABLE, tree::span(file, ty), message);
+        }
+    }
+}
 
 pub fn empty_catch(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
@@ -52,8 +65,18 @@ pub fn instanceof_in_catch(file: &File<'_>, found: &mut Vec<Violation>) {
 fn report_types(file: &File<'_>, found: &mut Vec<Violation>, target: Id) {
     let mut pending = vec![target];
     while let Some(id) = pending.pop() {
-        match file.data(id) {
-            Data::Identifier { name } | Data::MemberSelect { name, .. } => {
+        let (ty, args) = match file.data(id) {
+            Data::ParameterizedType { ty, args } => (*ty, args.as_slice()),
+            _ => (id, &[][..]),
+        };
+        match file.data(ty) {
+            data @ (Data::Identifier { name } | Data::MemberSelect { name, .. }) => {
+                if let Data::MemberSelect { expr, .. } = data
+                    && is_class(file, *expr)
+                {
+                    pending.push(*expr);
+                }
+                pending.extend(args.first());
                 let message = format!(
                     "An instanceof check is being performed on the caught exception. Create a separate catch clause for {name}."
                 );
@@ -69,16 +92,35 @@ fn report_types(file: &File<'_>, found: &mut Vec<Violation>, target: Id) {
                 pending.push(*deconstructor);
                 pending.extend(patterns);
             }
-            Data::ParameterizedType { ty, args } => {
-                pending.push(*ty);
-                pending.extend(args.first());
-            }
             Data::AnnotatedType { ty, .. } => pending.push(*ty),
             Data::ArrayType { element } => pending.push(*element),
             Data::Wildcard { bound, .. } => pending.extend(*bound),
             _ => {}
         }
     }
+}
+
+fn is_class(file: &File<'_>, qualifier: Id) -> bool {
+    let types = file.types();
+    let ty = types.type_of(qualifier);
+    let is_package = types.is_unresolved(ty)
+        && types
+            .canonical_name(ty)
+            .is_none_or(|name| is_path(file, qualifier, &name));
+    types.class_of(ty).is_some() && !is_package
+}
+
+fn is_path(file: &File<'_>, mut id: Id, mut path: &str) -> bool {
+    while let Data::MemberSelect { expr, name } = file.data(id) {
+        let Some((before, last)) = path.rsplit_once('.') else {
+            return false;
+        };
+        if last != *name {
+            return false;
+        }
+        (id, path) = (*expr, before);
+    }
+    matches!(file.data(id), Data::Identifier { name } if *name == path)
 }
 
 pub fn return_from_finally(file: &File<'_>, found: &mut Vec<Violation>) {

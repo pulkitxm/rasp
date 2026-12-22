@@ -1,8 +1,8 @@
 use super::File;
 use super::tree;
 use super::types::table;
-use super::types::{ClassId, Constant, MethodId, access};
-use crate::ast::{Data, Id};
+use super::types::{ClassId, Constant, FieldId, MethodId, Variable, access};
+use crate::ast::{Data, Id, LiteralKind};
 
 pub fn truth(file: &File<'_>, expression: Id) -> Option<bool> {
     let folded = file.types().constant(expression)?;
@@ -83,8 +83,7 @@ pub fn is_exhaustive_enum(file: &File<'_>, switch: Id) -> bool {
 
 fn constants(file: &File<'_>, class: ClassId) -> usize {
     let types = file.types();
-    let declared = tree::classes(file).find(|(id, _)| types.declared_class(*id) == Some(class));
-    if let Some((_, declared)) = declared {
+    if let Some(declared) = declared_node(file, class).and_then(|id| tree::class(file, id)) {
         let is_constant = |member: &&Id| {
             tree::variable(file, **member).is_some_and(|variable| variable.enum_constant)
         };
@@ -96,5 +95,61 @@ fn constants(file: &File<'_>, class: ClassId) -> usize {
         members
             .filter(|member| member.kind == b'F' && member.flags & access::ENUM != 0)
             .count()
+    })
+}
+
+pub fn declared_node(file: &File<'_>, class: ClassId) -> Option<Id> {
+    let types = file.types();
+    tree::classes(file)
+        .map(|(id, _)| id)
+        .find(|id| types.declared_class(*id) == Some(class))
+}
+
+pub fn is_zero(file: &File<'_>, id: Id) -> bool {
+    let id = tree::strip(file, id);
+    let is_number = matches!(
+        file.data(id),
+        Data::Literal {
+            kind: LiteralKind::Int | LiteralKind::Long
+        }
+    );
+    is_number
+        && file
+            .types()
+            .constant(id)
+            .is_some_and(|folded| matches!(folded.value, Constant::Int(0) | Constant::Long(0)))
+}
+
+pub fn is_same_variable(file: &File<'_>, mut one: Id, mut two: Id) -> bool {
+    let is_own = |id: Id| {
+        matches!(file.data(id), Data::MemberSelect { expr, .. }
+            if matches!(tree::stripped(file, *expr), Data::Identifier { name: "this" }))
+    };
+    loop {
+        (one, two) = (tree::strip(file, one), tree::strip(file, two));
+        let is_this = |id: Id| matches!(file.data(id), Data::Identifier { name: "this" });
+        if is_this(one) || is_this(two) {
+            return is_this(one) && is_this(two);
+        }
+        let Some(declared) = symbol(file, one) else {
+            return false;
+        };
+        if symbol(file, two) != Some(declared) {
+            return false;
+        }
+        match (file.data(one), file.data(two)) {
+            (Data::Identifier { .. }, Data::Identifier { .. }) => return true,
+            (Data::MemberSelect { expr, .. }, Data::MemberSelect { expr: other, .. }) => {
+                (one, two) = (*expr, *other);
+            }
+            _ => return is_own(one) || is_own(two),
+        }
+    }
+}
+
+fn symbol(file: &File<'_>, id: Id) -> Option<(Option<Id>, Option<FieldId>)> {
+    file.types().reference(id).map(|variable| match variable {
+        Variable::Local(node) => (Some(node), None),
+        Variable::Field { field, .. } => (None, Some(field)),
     })
 }
