@@ -719,6 +719,9 @@ fn a_comment_beside_parameters_goes_where_prettier_puts_it() {
 #[test]
 fn an_expression_in_a_type_cast_breaks_as_if_it_had_no_parent() {
     assert_matches_prettier("casts.jsx", BROKEN_TYPE_CASTS);
+}
+
+#[test]
 fn a_comment_of_several_lines_stays_in_the_parentheses_of_a_union() {
     let text = COMMENTS_OF_SEVERAL_LINES_IN_UNIONS;
     assert_formats_to("lines.ts", text, text);
