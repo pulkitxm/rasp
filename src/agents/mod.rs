@@ -1,7 +1,7 @@
 pub(crate) mod context;
 pub(crate) mod hook;
 pub(crate) mod mcp;
-mod merge;
+mod parts;
 pub(crate) mod setup;
 
 use std::collections::HashSet;

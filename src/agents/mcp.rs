@@ -636,7 +636,7 @@ fn read_resource(params: &Value) -> std::result::Result<Value, String> {
             let summary = context::gather(&root, &config).map_err(|e| format!("{e:#}"))?;
             ("text/plain", context::render(&summary))
         }
-        "rasp://skill" => ("text/markdown", super::setup::SKILL.to_owned()),
+        "rasp://skill" => ("text/markdown", super::parts::SKILL.to_owned()),
         other => {
             let meta = other
                 .strip_prefix("rasp://rules/")

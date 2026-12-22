@@ -108,6 +108,13 @@ enum Command {
         agents: Option<Vec<agents::setup::Target>>,
         #[arg(
             long,
+            requires = "agents",
+            conflicts_with = "ci",
+            help = "Remove what --agents added and keep everything else in those files; without a list, for every agent"
+        )]
+        undo: bool,
+        #[arg(
+            long,
             value_enum,
             value_name = "PROVIDER",
             help = "Write a CI workflow that runs a rasp pipeline with the rasp GitHub Action"
@@ -273,6 +280,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
             agents,
+            undo,
             ci,
             pipeline,
             reusable,
@@ -284,7 +292,7 @@ pub(crate) fn run() -> Result<ExitCode> {
                 return tools::init(&root);
             }
             let agents_code = if let Some(targets) = &agents {
-                agents::setup::run(&root, targets)?
+                agents::setup::run(&root, targets, undo)?
             } else {
                 ExitCode::SUCCESS
             };

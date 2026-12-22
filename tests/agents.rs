@@ -835,3 +835,201 @@ fn init_agents_keeps_comments_and_layout_of_existing_settings() {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), after, "{file}");
     }
 }
+
+const AGENTS: [&str; 8] = [
+    "claude", "codex", "cursor", "gemini", "windsurf", "cline", "zed", "copilot",
+];
+
+const EXISTING: [(&str, &str); 11] = [
+    (
+        ".claude/settings.json",
+        "{\n  \"model\": \"keep\",\n  \"hooks\": {\n    \"Stop\": [{ \"hooks\": [{ \"type\": \"command\", \"command\": \"other\" }] }]\n  }\n}\n",
+    ),
+    (
+        ".mcp.json",
+        "{\n  \"mcpServers\": {\n    \"db\": { \"command\": \"db-mcp\" }\n  }\n}\n",
+    ),
+    (
+        ".codex/hooks.json",
+        "{\n  \"hooks\": {\n    \"Stop\": [{ \"hooks\": [{ \"type\": \"command\", \"command\": \"other\" }] }]\n  },\n  \"note\": 1\n}\n",
+    ),
+    (
+        ".codex/config.toml",
+        "# team model\nmodel = \"m\"\n\n[mcp_servers.db]\ncommand = \"db-mcp\"\n",
+    ),
+    (
+        ".cursor/hooks.json",
+        "{\n  \"version\": 1,\n  \"hooks\": {\n    \"stop\": [{ \"command\": \"other\" }]\n  }\n}\n",
+    ),
+    (
+        ".cursor/mcp.json",
+        "{\r\n  // windows line endings\r\n  \"theme\": \"dark\"\r\n}\r\n",
+    ),
+    (
+        ".gemini/settings.json",
+        "{\n\t/* theme */\n\t\"theme\": \"dark\"\n}\n",
+    ),
+    (".windsurf/hooks.json", "{\n  \"note\": \"ours\"\n}\n"),
+    (
+        ".zed/settings.json",
+        "// Team settings\n{\n  // slow\n  \"format_on_save\": \"off\",\n  \"tab_size\": 2, // two spaces\n}\n",
+    ),
+    (
+        ".github/hooks/rasp.json",
+        "{\n  \"version\": 1,\n  \"note\": \"ours\"\n}\n",
+    ),
+    (
+        ".vscode/mcp.json",
+        "{\n    // local tools\n    \"servers\": {\n        \"db\": { \"command\": \"db-mcp\" } /* read only */\n    }\n}\n",
+    ),
+];
+
+fn write_all(root: &Path, files: &[(&str, &str)]) {
+    for (file, content) in files {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+}
+
+fn tree(root: &Path) -> std::collections::BTreeMap<String, String> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.ends_with(".git") {
+                continue;
+            }
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if path.is_dir() {
+                folders.push(path);
+                found.insert(name, "folder".to_owned());
+            } else {
+                found.insert(name, std::fs::read_to_string(path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+fn init(root: &Path, args: &[&str]) -> String {
+    let output = rasp(root, &[&["init", "--agents"], args].concat(), "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    text(&output.stdout)
+}
+
+#[test]
+fn undo_leaves_an_empty_project_empty() {
+    for agent in AGENTS {
+        let dir = git_repo();
+        _ = init(dir.path(), &[agent]);
+        assert!(!tree(dir.path()).is_empty(), "{agent}");
+        _ = init(dir.path(), &[agent, "--undo"]);
+        assert_eq!(
+            tree(dir.path()),
+            std::collections::BTreeMap::new(),
+            "{agent}"
+        );
+        let again = init(dir.path(), &[agent, "--undo"]);
+        assert!(again.contains("nothing changed"), "{again}");
+    }
+}
+
+#[test]
+fn undo_restores_existing_settings() {
+    let dir = git_repo();
+    write_all(dir.path(), &EXISTING);
+    let before = tree(dir.path());
+    _ = init(dir.path(), &["all"]);
+    let during = tree(dir.path());
+    for (file, content) in EXISTING {
+        assert_ne!(during[file], content, "{file}");
+    }
+    let again = init(dir.path(), &["all"]);
+    assert!(again.contains("already configured"), "{again}");
+    _ = init(dir.path(), &["--undo"]);
+    assert_eq!(tree(dir.path()), before);
+}
+
+#[test]
+fn undo_keeps_hooks_and_servers_the_user_changed() {
+    let dir = git_repo();
+    _ = init(dir.path(), &["claude"]);
+    let settings = dir.path().join(".claude/settings.json");
+    let hooks = std::fs::read_to_string(&settings).unwrap().replacen(
+        "\"hooks\": [",
+        "\"hooks\": [{ \"type\": \"command\", \"command\": \"mine\" },",
+        1,
+    );
+    std::fs::write(&settings, hooks).unwrap();
+    let server =
+        "{ \"mcpServers\": { \"rasp\": { \"command\": \"/opt/rasp\", \"args\": [\"mcp\"] } } }\n";
+    std::fs::write(dir.path().join(".mcp.json"), server).unwrap();
+    let skill = dir.path().join(".claude/skills/rasp/SKILL.md");
+    std::fs::write(&skill, "my own notes\n").unwrap();
+    let printed = init(dir.path(), &["claude", "--undo"]);
+    assert!(printed.contains("SKILL.md: kept"), "{printed}");
+    let left = std::fs::read_to_string(&settings).unwrap();
+    assert!(left.contains("mine") && !left.contains("rasp"), "{left}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".mcp.json")).unwrap(),
+        server
+    );
+    assert_eq!(std::fs::read_to_string(skill).unwrap(), "my own notes\n");
+}
+
+#[test]
+fn a_broken_config_stops_before_anything_is_written() {
+    for (agent, file, broken) in [
+        ("claude", ".mcp.json", "{ \"mcpServers\": {\n"),
+        ("claude", ".claude/settings.json", "{ \"a\": 1 \"b\": 2 }\n"),
+        ("codex", ".codex/config.toml", "model = \n"),
+        ("cursor", ".cursor/mcp.json", "[]\n"),
+        ("gemini", ".gemini/settings.json", "{ \"hooks\": [] }\n"),
+        (
+            "windsurf",
+            ".windsurf/hooks.json",
+            "{ \"hooks\": { \"post_write_code\": {} } }\n",
+        ),
+        ("zed", ".zed/settings.json", "{ \"context_servers\": 1 }\n"),
+        ("copilot", ".vscode/mcp.json", "{ \"servers\": \n"),
+    ] {
+        let dir = git_repo();
+        write_all(dir.path(), &[(file, broken)]);
+        let before = tree(dir.path());
+        let output = rasp(dir.path(), &["init", "--agents", agent], "");
+        assert_ne!(output.status.code(), Some(0), "{agent}");
+        assert!(
+            text(&output.stderr).contains(file),
+            "{}",
+            text(&output.stderr)
+        );
+        assert_eq!(tree(dir.path()), before, "{agent}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_out_of_the_project_is_never_followed() {
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("mcp.json"), "{}\n").unwrap();
+    let dir = git_repo();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join(".cursor")).unwrap();
+    let output = rasp(dir.path(), &["init", "--agents", "cursor"], "");
+    assert_ne!(output.status.code(), Some(0), "followed the link");
+    assert!(
+        text(&output.stderr).contains("outside the project"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert_eq!(tree(outside.path()).len(), 1, "wrote outside");
+    assert_eq!(
+        std::fs::read_to_string(outside.path().join("mcp.json")).unwrap(),
+        "{}\n"
+    );
+}
