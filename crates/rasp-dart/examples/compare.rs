@@ -25,15 +25,19 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) {
 
 fn check(source: &str, expected: &str, path: &Path, options: &rasp_dart::Options) -> String {
     let start = Instant::now();
-    let result = rasp_dart::format(source, options);
+    let result = rasp_dart::format_once(source, options);
     let millis = start.elapsed().as_millis();
     let version = options.language_version;
     let status = match result {
         Ok(output) if output == expected => {
-            if output != source && rasp_dart::format(&output, options).as_ref() != Ok(&output) {
-                "unstable".to_owned()
-            } else {
+            let settled = rasp_dart::format(source, options);
+            if settled.as_ref() == Ok(&output) {
                 "same".to_owned()
+            } else {
+                match settled.and_then(|settled| rasp_dart::format_once(&settled, options)) {
+                    Ok(_) => "same, settles later".to_owned(),
+                    Err(error) => format!("same, {error:?}"),
+                }
             }
         }
         Ok(output) => {

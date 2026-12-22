@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use rasp_dart::{Options, TrailingCommas, Version, format, format_statement};
+use rasp_dart::{Options, TrailingCommas, Version, format_once, format_statement};
 
 #[derive(Clone, Default)]
 struct Settings {
@@ -214,7 +214,7 @@ fn run(style: &str) {
                 let result = if path.extension().is_some_and(|ext| ext == "stmt") {
                     format_statement(&case.input, &options)
                 } else {
-                    format(&case.input, &options)
+                    format_once(&case.input, &options)
                 };
                 if result.as_ref() == Ok(expected) {
                     passed += 1;

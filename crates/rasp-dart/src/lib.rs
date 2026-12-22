@@ -52,6 +52,7 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+const MAX_EXTRA_PASSES: usize = 6;
 const STATEMENT_PREFIX: &str = "void foo() { ";
 
 pub fn parse(source: &str, options: &Options) -> Result<Ast> {
@@ -59,6 +60,23 @@ pub fn parse(source: &str, options: &Options) -> Result<Ast> {
 }
 
 pub fn format(source: &str, options: &Options) -> Result<String> {
+    let mut output = format_once(source, options)?;
+    if output == source {
+        return Ok(output);
+    }
+    for _ in 0..MAX_EXTRA_PASSES {
+        let next = format_once(&output, options)?;
+        if next == output {
+            return Ok(output);
+        }
+        output = next;
+    }
+    Err(Error::Unexpected(
+        "formatting changes the file again on every run".into(),
+    ))
+}
+
+pub fn format_once(source: &str, options: &Options) -> Result<String> {
     let ast = parse(source, options)?;
     let output = write(&ast, ast.root, options, false)?;
     if output != source {

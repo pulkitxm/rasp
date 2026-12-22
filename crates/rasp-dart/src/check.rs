@@ -112,10 +112,10 @@ fn comments_hash(ast: &Ast) -> u64 {
     let mut token = ast.first_token;
     loop {
         for comment in ast.comments_before(token) {
-            for word in ast.comment_text(comment).split_whitespace() {
+            let text = ast.comment_text(comment);
+            for word in text.split(|c: char| c.is_whitespace() || c == '\u{feff}') {
                 hasher.write(word.as_bytes());
             }
-            hasher.write_u8(0xff);
         }
         let next = ast.next(token);
         if next == token {
