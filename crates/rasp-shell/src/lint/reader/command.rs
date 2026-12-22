@@ -204,10 +204,15 @@ impl Reader {
                 self.at
             }
             Some(';') if self.sees(";;") || self.sees(";&") => {
-                if self.sees(";&") {
+                let first = if self.sees(";&") { 0 } else { 2 };
+                let whole = if self.sees(";;&") { 3 } else { 2 };
+                let before = self.slice(0, self.at).iter().rev();
+                let last = before.copied().find(|c| !is_space(*c));
+                let opens = self.separated && !matches!(last, Some('}' | ')'));
+                if opens && first == 0 {
                     return self.fail_at(self.at);
                 }
-                self.at += 2;
+                self.at += if opens { first } else { whole };
                 _ = self.space();
                 _ = self.comment();
                 self.at
@@ -525,7 +530,7 @@ impl Reader {
             return Ok(());
         };
         let text = self.text_of(name).replace("\\\n", "");
-        if text == "@test" {
+        if matches!(text.as_str(), "@test" | "function" | "coproc") {
             self.plain_mark(name.start);
         }
         if text == "//" || text.starts_with("/*") {

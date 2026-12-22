@@ -425,7 +425,7 @@ impl Parser<'_> {
             }
             "let" if !posix && !self.plain_let() => self.let_clause(stmt)?,
             "function" if posix => return Ok(Some("`function` declarations")),
-            "function" => self.keyword_func(stmt)?,
+            "function" if !(self.loose && self.plain_token()) => self.keyword_func(stmt)?,
             "declare" | "local" | "export" | "readonly" | "typeset" | "nameref" => {
                 if self.is_decl_keyword() {
                     self.decl_clause(stmt, Vec::new())?;
@@ -434,7 +434,9 @@ impl Parser<'_> {
             "time" if !posix && (!self.loose || stmt.redirs.is_empty()) => {
                 self.time_clause(stmt)?;
             }
-            "coproc" if self.lang.is_bash() => self.coproc_clause(stmt)?,
+            "coproc" if self.lang.is_bash() && !(self.loose && self.plain_token()) => {
+                self.coproc_clause(stmt)?
+            }
             "@test" if self.lang == Lang::Bats && !self.plain_token() => self.test_decl(stmt)?,
             _ => {}
         }

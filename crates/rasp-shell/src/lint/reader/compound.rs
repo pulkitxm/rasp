@@ -501,6 +501,7 @@ impl Reader {
 
     fn case_item(&mut self) -> Res<bool> {
         _ = self.eat("(");
+        let mut glued;
         loop {
             _ = self.space();
             let word: String = self.slice(self.at, self.at + 4).iter().collect();
@@ -515,6 +516,7 @@ impl Reader {
             if word.is_empty() {
                 return Err(self.fail());
             }
+            glued = matches!(self.peek(), Some('<' | '>'));
             _ = self.space();
             if !self.eat("|") {
                 break;
@@ -522,7 +524,7 @@ impl Reader {
         }
         if !self.eat(")") {
             self.note_at(1085, self.at);
-            return Err(self.fail());
+            return Err(self.fail_at(self.at + usize::from(glued)));
         }
         self.all_space()?;
         self.leading_operator();
@@ -550,7 +552,10 @@ impl Reader {
             return Ok(false);
         }
         self.at += 8;
-        self.all_space()?;
+        _ = self.space();
+        if self.eat("\n") {
+            _ = self.space();
+        }
         self.fill(start + 8, self.at, ' ');
         let name = self.at;
         while self
