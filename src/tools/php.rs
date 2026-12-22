@@ -56,7 +56,7 @@ pub(crate) fn is_php(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "php")
 }
 
-const CONFIG_NAMES: [&str; 8] = [
+pub(crate) const CONFIG_NAMES: [&str; 8] = [
     "mago.toml",
     "mago.yaml",
     "mago.yml",

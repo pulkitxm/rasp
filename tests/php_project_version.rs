@@ -114,3 +114,22 @@ fn lint_reports_only_what_the_php_of_the_project_has() {
         assert_eq!(text.contains("mago/str-contains"), reported, "{text}");
     }
 }
+
+#[test]
+fn fmt_notices_a_new_mago_config() {
+    if !mago() {
+        return;
+    }
+    let manifest = ("composer.json", "{\"require\": {\"php\": \"^8.1\"}}");
+    let (_dir, root) = project(&[manifest, ("src/a.php", SOURCE)]);
+    let path = root.join("src/a.php");
+    for _ in 0..2 {
+        drop(rasp(&root, &["fmt", "src/a.php"]));
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("(new Foo())->bar()"), "{text}");
+    std::fs::write(root.join("mago.yaml"), "php-version: \"8.4\"\n").unwrap();
+    let log = rasp(&root, &["fmt", "src/a.php"]);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("= new Foo()->bar()"), "{log}{text}");
+}
