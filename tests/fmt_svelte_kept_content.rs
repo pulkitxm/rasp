@@ -190,7 +190,7 @@ fn a_word_glued_to_a_keyword_is_an_error() {
         "{#if a}x{:else ifb   }y{/if}\n",
         "{#if a}x{:elsewhere}y{/if}\n",
         "{#await a}x{:thenb}y{/await}\n",
-        "{#await a}x{:catche}y{/await}\n",
+        "{#await a}x{:catch1}y{/await}\n",
         "<p {@attachb   }>x</p>\n",
     ] {
         let project = tempfile::tempdir().unwrap();

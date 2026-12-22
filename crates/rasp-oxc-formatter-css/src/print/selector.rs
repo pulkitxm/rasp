@@ -461,7 +461,10 @@ fn write_pseudo_class<'a>(pseudo: &PseudoClassSelector<'a>, f: &mut CssFormatter
     let name_span = to_span(pseudo.name.span());
     write_maybe_lowercase(source.text_for(&name_span), f);
     if let Some(arg) = &pseudo.arg {
-        let is_nth = source.text_for(&name_span).to_ascii_lowercase().starts_with("nth-");
+        let is_nth = source
+            .text_for(&name_span)
+            .get(..4)
+            .is_some_and(|start| start.eq_ignore_ascii_case("nth-"));
         write_pseudo_args_group(
             |f| write_pseudo_class_arg(&arg.kind, is_nth, to_span(arg.r_paren).start, f),
             f,
