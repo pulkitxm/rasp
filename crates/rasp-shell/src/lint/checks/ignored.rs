@@ -1,0 +1,282 @@
+use super::super::tree::{Id, Tree};
+use super::super::words::literal;
+use super::commands::{Cmd, stmt_span};
+use super::pipes::is_pipe;
+use super::status::has_option;
+use super::wording::Enabled;
+use super::{Lint, Severity};
+use crate::ast::{Command, WordPart};
+use crate::token::Token;
+use crate::walk::Node;
+
+const SETTINGS: &[&str] = &["declare", "export", "let", "local", "readonly", "typeset"];
+const HARMLESS: &[&str] = &["basename", "dirname", "echo", "printf", "set", "shopt"];
+const ACCEPTED: &[&str] = &[":", "echo", "true"];
+
+#[derive(Clone, Copy, Default)]
+struct State {
+    lost: bool,
+    accepted: bool,
+    piped: bool,
+}
+
+struct Walk<'t, 'a> {
+    tree: &'t Tree<'a>,
+    states: Vec<State>,
+    pipefail: bool,
+}
+
+pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    if !Enabled::of(lint).has("check-extra-masked-returns") {
+        return;
+    }
+    let tree = lint.tree;
+    let mut walk = Walk {
+        tree,
+        states: vec![State::default(); tree.len()],
+        pipefail: has_option(tree, "pipefail"),
+    };
+    for id in 0..tree.len() {
+        walk.enter(id);
+        let state = walk.states.get(id).copied().unwrap_or_default();
+        if state.lost
+            && !state.accepted
+            && reports(tree, id)
+            && let Some(span) = span(tree, id)
+        {
+            lint.span(
+                2312,
+                Severity::Info,
+                span,
+                "The status of this command is lost. Run it on its own, or add `|| true`.",
+            );
+        }
+    }
+}
+
+fn reports(tree: &Tree<'_>, id: Id) -> bool {
+    match tree.node(id) {
+        Node::Command(Command::Test(_) | Command::Time(_)) => true,
+        Node::Command(Command::Call(call)) => !call.args.is_empty() && !named(tree, id, HARMLESS),
+        Node::Command(Command::Decl(_)) => fixed(tree, id),
+        _ => false,
+    }
+}
+
+fn has_flags(tree: &Tree<'_>, id: Id) -> bool {
+    let rest = tree.text(tree.span(id)).strip_prefix("time");
+    rest.is_some_and(|rest| rest.trim_start().starts_with('-'))
+}
+
+fn timed(tree: &Tree<'_>, id: Id) -> Option<usize> {
+    let (start, _) = tree.span(id);
+    let mut stmt = tree.parent(id)?;
+    let mut above = tree.parent(stmt)?;
+    while above + 1 == stmt && matches!(tree.node(above), Node::Command(cmd) if is_pipe(cmd)) {
+        stmt = tree.parent(above)?;
+        above = tree.parent(stmt)?;
+    }
+    if !matches!(tree.node(above), Node::Command(Command::Time(_)))
+        || !tree.text(tree.span(id)).starts_with('-')
+    {
+        return Some(start);
+    }
+    tree.words(id)
+        .map(|(id, _)| tree.span(id))
+        .find(|span| !tree.text(*span).starts_with('-'))
+        .map(|(start, _)| start)
+}
+
+fn fixed(tree: &Tree<'_>, id: Id) -> bool {
+    let Node::Command(Command::Decl(cmd)) = tree.node(id) else {
+        return false;
+    };
+    cmd.variant.value == "local"
+        && cmd.args.iter().any(|arg| {
+            arg.naked
+                && arg
+                    .value
+                    .as_ref()
+                    .and_then(literal)
+                    .is_some_and(|flag| flag.starts_with('-') && flag.contains('r'))
+        })
+}
+
+fn span(tree: &Tree<'_>, id: Id) -> Option<(usize, usize)> {
+    let first = timed(tree, id)?;
+    let (start, stop) = stmt_span(tree, id);
+    let start = if first > tree.span(id).0 {
+        first
+    } else {
+        start
+    };
+    if let Node::Command(Command::Decl(cmd)) = tree.node(id)
+        && let Some(last) = cmd.args.last()
+        && let Some(name) = &last.name
+    {
+        return Some((start, name.end.offset() as usize));
+    }
+    if let Node::Command(Command::Time(_)) = tree.node(id) {
+        let inner = tree
+            .children(id)
+            .find(|id| matches!(tree.node(*id), Node::Stmt(_)))?;
+        let first = tree
+            .within(inner)
+            .find(|id| matches!(tree.node(*id), Node::Command(cmd) if !is_pipe(cmd)))?;
+        _ = timed(tree, first)?;
+        return Some((start, tree.statement(inner).1));
+    }
+    Some((start, stop))
+}
+
+fn accepts(tree: &Tree<'_>, stmt: Id) -> bool {
+    let Node::Stmt(found) = tree.node(stmt) else {
+        return false;
+    };
+    !found.negated
+        && !found.background
+        && tree.children(stmt).any(|id| {
+            matches!(tree.node(id), Node::Command(Command::Call(_))) && named(tree, id, ACCEPTED)
+        })
+}
+
+fn only_brackets(tree: &Tree<'_>, stmt: Id) -> bool {
+    !tree.within(stmt).any(|id| match tree.node(id) {
+        Node::Command(Command::Call(call)) => {
+            !call.args.is_empty()
+                && tree
+                    .words(id)
+                    .next()
+                    .is_none_or(|(id, _)| tree.text(tree.span(id)) != "[")
+        }
+        Node::Command(Command::Decl(_)) => true,
+        _ => false,
+    })
+}
+
+fn holds_pipe(tree: &Tree<'_>, stmt: Id) -> bool {
+    matches!(tree.node(stmt), Node::Stmt(stmt)
+        if stmt.cmd.as_ref().is_some_and(is_pipe))
+}
+
+fn named(tree: &Tree<'_>, id: Id, names: &[&str]) -> bool {
+    Cmd::new(tree, id)
+        .name
+        .and_then(|name| name.rsplit('/').next().map(|name| names.contains(&name)))
+        .unwrap_or_default()
+}
+
+impl Walk<'_, '_> {
+    fn enter(&mut self, id: Id) {
+        let tree = self.tree;
+        let Some(parent) = tree.parent(id) else {
+            return;
+        };
+        let mut state = self.states.get(parent).copied().unwrap_or_default();
+        state.piped &= matches!(tree.node(id), Node::Command(_))
+            || matches!(tree.node(parent), Node::Command(_));
+        state.lost |= self.states.get(id).is_some_and(|state| state.lost);
+        match (tree.node(parent), tree.node(id)) {
+            (Node::Command(cmd), Node::Stmt(_)) if is_pipe(cmd) => {
+                let inside = id == parent + 1 || state.piped;
+                state.piped = inside && holds_pipe(tree, id);
+                state.lost |= inside && !state.piped && !self.pipefail && !only_brackets(tree, id);
+            }
+            (Node::Command(Command::Test(_) | Command::Arithm(_) | Command::Decl(_)), _) => {
+                state.lost = true;
+            }
+            (Node::Command(Command::Call(call)), Node::Word(_)) => {
+                state.lost |= tree
+                    .words(parent)
+                    .next()
+                    .is_some_and(|(first, _)| first != id)
+                    && !call.args.is_empty();
+            }
+            (Node::Command(Command::Call(call)), Node::Assign(_)) => {
+                state.lost |= !call.args.is_empty();
+            }
+            (Node::Command(Command::Time(_)), _) => state.lost |= has_flags(tree, parent),
+            (Node::Stmt(_), Node::Redirect(redir)) => {
+                state.lost |= redir.op == Token::WordHdoc || redir.hdoc.is_some();
+            }
+            _ => {}
+        }
+        match tree.node(id) {
+            Node::Part(WordPart::Proc(_)) => state.lost = true,
+            Node::Command(Command::Binary(binary)) if binary.op == Token::OrOr => {
+                state.accepted |= accepts(tree, tree.after(id + 1));
+            }
+            Node::Command(Command::Let(_)) => state.accepted = true,
+            Node::Command(Command::Decl(_)) => state.accepted |= !fixed(tree, id),
+            Node::Command(Command::Call(call)) => {
+                if call.args.is_empty() {
+                    self.replaced(id);
+                } else if let Some((word, _)) = tree.words(id).next() {
+                    self.replaced(word);
+                }
+                state.accepted |= named(tree, id, SETTINGS);
+            }
+            Node::Redirect(_) => self.replaced(id),
+            Node::Word(_)
+                if matches!(
+                    tree.node(parent),
+                    Node::Command(Command::Case(_)) | Node::CaseItem(_) | Node::List("in")
+                ) =>
+            {
+                self.replaced(id);
+            }
+            _ => {}
+        }
+        if let Some(found) = self.states.get_mut(id) {
+            *found = state;
+        }
+    }
+
+    fn replaced(&mut self, scope: Id) {
+        let tree = self.tree;
+        let range = tree.within(scope);
+        let mut id = range.start;
+        let mut last: Vec<Id> = Vec::new();
+        while id < range.end {
+            let next = tree.after(id);
+            match tree.node(id) {
+                Node::Part(WordPart::Cmd(_)) => {
+                    self.lose(&last);
+                    last = vec![id];
+                    id = next;
+                }
+                Node::Part(WordPart::Arithm(_)) => {
+                    let inner: Vec<Id> = (id..next)
+                        .filter(|id| matches!(tree.node(*id), Node::Part(WordPart::Cmd(_))))
+                        .collect();
+                    if !inner.is_empty() {
+                        self.lose(&last);
+                        last = inner;
+                    }
+                    id = next;
+                }
+                Node::Part(WordPart::Proc(_)) => {
+                    self.lose(&last);
+                    last.clear();
+                    id = next;
+                }
+                Node::Arithm(_)
+                    if tree
+                        .parent(id)
+                        .is_some_and(|id| matches!(tree.node(id), Node::Assign(_))) =>
+                {
+                    id = next;
+                }
+                _ => id += 1,
+            }
+        }
+    }
+
+    fn lose(&mut self, ids: &[Id]) {
+        for id in ids {
+            if let Some(state) = self.states.get_mut(*id) {
+                state.lost = true;
+            }
+        }
+    }
+}

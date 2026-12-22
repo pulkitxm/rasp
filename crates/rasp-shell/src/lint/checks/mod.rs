@@ -8,6 +8,7 @@ mod expand;
 mod expr;
 mod feed;
 mod files;
+mod ignored;
 mod known;
 mod loops;
 mod masked;
@@ -49,6 +50,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     expand::run(lint);
     tests::run(lint);
     optional::run(lint);
+    ignored::run(lint);
 }
 
 pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), named: bool) {

@@ -267,7 +267,10 @@ fn unaliased(tree: &Tree<'_>, id: Id, start: usize) -> usize {
         && tree
             .src
             .get(start..)
-            .is_some_and(|rest| rest.starts_with('\\'));
+            .and_then(|rest| rest.strip_prefix('\\'))
+            .is_some_and(|rest| {
+                rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':'))
+            });
     start + usize::from(escaped)
 }
 
@@ -283,7 +286,16 @@ pub(super) fn stmt_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
             stop = stop.max(redir.word.end().offset() as usize);
         }
     }
-    stop = joined(tree, stop);
+    let copied = tree
+        .text((start, stop))
+        .rsplit_once('&')
+        .is_some_and(|(before, rest)| {
+            before.ends_with(['>', '<'])
+                && (rest == "-" || rest.bytes().all(|byte| byte.is_ascii_digit()))
+        });
+    if !copied {
+        stop = joined(tree, stop);
+    }
     let shown = tree.src.get(start..stop).unwrap_or_default();
     (start, start + shown.trim_end_matches('\r').len())
 }
