@@ -99,7 +99,8 @@ module KeepValidSyntax
   end
 
   def breaks?(source, corrector)
-    return false if corrector.empty? || corrector.source_buffer.source != source.raw_source
+    return false if corrector.empty?
+    return false if corrector.source_buffer.source != source.raw_source.gsub("\r\n", "\n")
 
     corrected = source.class.new(corrector.rewrite, source.ruby_version, source.path)
     !corrected.valid_syntax?

@@ -12,10 +12,8 @@ fn rubocop() -> Option<PathBuf> {
     None
 }
 
-fn assert_fixed(source: &str, expected: &str) {
-    let Some(rubocop) = rubocop() else {
-        return;
-    };
+fn fixed(source: &str) -> Option<String> {
+    let rubocop = rubocop()?;
     let dir = tempfile::tempdir().unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
     write("a.rb", source);
@@ -48,8 +46,13 @@ end
             .output()
             .unwrap(),
     );
-    let fixed = std::fs::read_to_string(dir.path().join("a.rb")).unwrap();
-    assert_eq!(fixed, expected);
+    Some(std::fs::read_to_string(dir.path().join("a.rb")).unwrap())
+}
+
+fn assert_fixed(source: &str, expected: &str) {
+    if let Some(fixed) = fixed(source) {
+        assert_eq!(fixed, expected);
+    }
 }
 
 #[test]
@@ -66,6 +69,17 @@ fn a_fix_that_breaks_the_syntax_is_left_out() {
         "# frozen_string_literal: true\n\nputs \"a\"\nold 1\n",
         "# frozen_string_literal: true\n\nputs 'a'\nold 1\n",
     );
+}
+
+#[test]
+fn a_fix_that_breaks_the_syntax_is_left_out_with_windows_line_ends() {
+    let source = "# frozen_string_literal: true\r\n\r\nputs \"a\"\r\nold 1\r\n";
+    if let Some(fixed) = fixed(source) {
+        assert_eq!(
+            fixed.replace("\r\n", "\n"),
+            "# frozen_string_literal: true\n\nputs 'a'\nold 1\n"
+        );
+    }
 }
 
 #[test]
