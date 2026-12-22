@@ -58,12 +58,52 @@ impl<'f, 's> Source<'f, 's> {
         self.tree[at].last
     }
 
+    pub fn deep_last(&self, at: Ref) -> Ref {
+        std::iter::successors(Some(at), |at| self.last(*at))
+            .last()
+            .unwrap_or(at)
+    }
+
     pub fn next(&self, at: Ref) -> Option<Ref> {
         self.tree[at].next
     }
 
     pub fn previous(&self, at: Ref) -> Option<Ref> {
         self.tree[at].previous
+    }
+
+    pub fn char_before(&self, at: u32) -> Option<char> {
+        let before = self.file.text(0, at).chars().next_back();
+        before.filter(|c| !matches!(c, '\n' | '\r'))
+    }
+
+    pub fn char_after(&self, end: u32) -> Option<char> {
+        let after = self.file.source.get(end as usize..)?.chars().next();
+        after.filter(|c| !matches!(c, '\n' | '\r'))
+    }
+
+    pub fn is_spaced_before(&self, at: u32) -> bool {
+        self.char_before(at).is_some_and(is_space)
+    }
+
+    pub fn is_spaced_after(&self, end: u32) -> bool {
+        self.char_after(end).is_some_and(is_space)
+    }
+
+    pub fn starts_line(&self, at: u32) -> bool {
+        let before = self.file.text(0, at).chars().rev();
+        Self::ends_with_line(before)
+    }
+
+    pub fn ends_line(&self, end: u32) -> bool {
+        let after = self.file.source.get(end as usize..).unwrap_or_default();
+        Self::ends_with_line(after.chars())
+    }
+
+    fn ends_with_line(mut chars: impl Iterator<Item = char>) -> bool {
+        chars
+            .find(|c| matches!(c, '\n' | '\r') || !is_space(*c))
+            .is_none_or(|c| matches!(c, '\n' | '\r'))
     }
 
     pub fn parent(&self, at: Ref) -> Option<Ref> {
@@ -224,4 +264,9 @@ impl<'f> Found<'f> {
     pub fn into_findings(self) -> Vec<Finding> {
         self.findings
     }
+}
+
+pub fn is_space(c: char) -> bool {
+    matches!(c, '\u{1c}'..='\u{1f}')
+        || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
 }
