@@ -10,14 +10,14 @@ mod liquid_code;
 mod markup;
 #[cfg(feature = "js")]
 mod mdx;
-#[cfg(feature = "js")]
-mod same_js;
 mod node_config;
 pub(crate) mod options;
 #[cfg(feature = "js")]
 mod oxc;
 #[cfg(feature = "python")]
 mod python;
+#[cfg(feature = "js")]
+mod same_js;
 #[cfg(feature = "js")]
 mod server_tags;
 mod stable;
@@ -321,6 +321,7 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         Group::Yaml => depth::Syntax::Yaml,
         Group::Toml => depth::Syntax::Toml,
         Group::Graphql => depth::Syntax::Graphql,
+        Group::Markdown if ext == "mdx" => depth::Syntax::Mdx,
         Group::Markdown => depth::Syntax::Markdown,
         Group::Html => depth::Syntax::Markup {
             expressions: !matches!(ext.as_str(), "html" | "htm" | "hta" | "xhtml" | "xht"),
@@ -393,11 +394,13 @@ pub(crate) fn format_text(
                     template::format_html(&name, text, format)
                 }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
-                oxc::Language::Yaml => format(text).or_else(|error| {
-                    if template::has_erb(text) {
-                        Ok(text.to_owned())
+                oxc::Language::Yaml => format(text).map_err(|error| {
+                    if template::fills_yaml(text) {
+                        kept(format!(
+                            "it is no YAML before its <% %> tags run: {error:#}"
+                        ))
                     } else {
-                        Err(error)
+                        error
                     }
                 }),
                 _ => format(text),
@@ -652,18 +655,26 @@ pub(crate) fn unified_diff(rel: &str, before: &str, after: &str) -> String {
         .to_string()
 }
 
+#[derive(Debug)]
+pub(crate) struct Kept(String);
+
+impl std::fmt::Display for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Kept {}
+
+#[cfg(feature = "js")]
+pub(crate) fn kept(reason: impl Into<String>) -> anyhow::Error {
+    Kept(reason.into()).into()
+}
+
 pub(crate) fn kept_note(rel: &str, error: &anyhow::Error) -> Option<String> {
-    #[cfg(feature = "js")]
-    {
-        error
-            .downcast_ref::<mdx::Kept>()
-            .map(|kept| format!("{rel} was left unformatted: {kept}"))
-    }
-    #[cfg(not(feature = "js"))]
-    {
-        let _ = (rel, error);
-        None
-    }
+    error
+        .downcast_ref::<Kept>()
+        .map(|kept| format!("{rel} was left unformatted: {kept}"))
 }
 
 fn check_range(

@@ -200,8 +200,8 @@ fn format_mdx(settings: &Arc<Settings>, text: &str, markup: mdx::Markup) -> Resu
     }
     let allocator = Allocator::default();
     let session = session(&allocator, settings);
-    let formatted = mdx::format_with_session(&session, text, settings.markdown, markup)
-        .map_err(super::mdx::kept)?;
+    let formatted =
+        mdx::format_with_session(&session, text, settings.markdown, markup).map_err(super::kept)?;
     print(formatted).map_err(|error| anyhow!("{}", describe(&error, text)))
 }
 

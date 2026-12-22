@@ -2,28 +2,18 @@ use std::cell::Cell;
 use std::sync::Once;
 use std::sync::mpsc::channel;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
 use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{cjk, parse_front_matter, split_bom};
 use oxc_formatter_markdown::mdx::{Markup, Script};
 
+use super::kept;
 use super::oxc::Language;
 use super::same_js::{self, Code};
 
 const PASSES: usize = 4;
-
-#[derive(Debug)]
-pub(crate) struct Kept(String);
-
-impl std::fmt::Display for Kept {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Kept {}
 
 pub(crate) fn format(
     text: &str,
@@ -67,10 +57,6 @@ fn settled(
 
 pub(crate) fn check(before: &str, after: &str, format_code: FormatCode<'_>) -> Result<()> {
     same_meaning(before, after, format_code).map_err(kept)
-}
-
-pub(crate) fn kept(reason: impl Into<String>) -> anyhow::Error {
-    anyhow!(Kept(reason.into()))
 }
 
 pub(crate) fn has_pragma(text: &str) -> bool {
@@ -179,6 +165,7 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
                         .is_some_and(|(expected, found)| expected == found)
                 })
         }
+        (Item::Text(expected), Item::Text(found)) => same_text(expected, found),
         (Item::Code(kind, expected), Item::Code(found_kind, found)) => {
             kind == found_kind && same_code(*kind, expected, found, format_code)
         }
@@ -354,7 +341,7 @@ enum Attribute {
 #[derive(Default)]
 struct Outline {
     items: Vec<Item>,
-    space: bool,
+    space: Option<char>,
     inline: bool,
     blank_lines: Vec<bool>,
 }
@@ -363,8 +350,25 @@ fn is_wide(c: Option<char>) -> bool {
     c.is_some_and(|c| cjk::is_cjk(c) && !cjk::is_hangul(c))
 }
 
-fn words(value: &str) -> String {
-    value.split_whitespace().collect::<Vec<_>>().join(" ")
+fn on_one_line(value: &str) -> String {
+    value.replace('\n', " ")
+}
+
+fn same_text(expected: &str, found: &str) -> bool {
+    let mut expected = expected.chars().peekable();
+    let mut found = found.chars().peekable();
+    loop {
+        match (expected.peek().copied(), found.peek().copied()) {
+            (None, None) => return true,
+            (Some(a), Some(b)) if a == b || matches!((a, b), (' ', '\n') | ('\n', ' ')) => {
+                _ = expected.next();
+                _ = found.next();
+            }
+            (Some('\n'), _) => _ = expected.next(),
+            (_, Some('\n')) => _ = found.next(),
+            _ => return false,
+        }
+    }
 }
 
 fn attribute(attribute: &AttributeContent) -> Attribute {
@@ -463,8 +467,10 @@ impl Outline {
     }
 
     fn flush(&mut self) {
-        if std::mem::take(&mut self.space) && self.inline {
-            self.text(' ');
+        if let Some(space) = self.space.take()
+            && self.inline
+        {
+            self.text(space);
         }
         self.inline = true;
     }
@@ -478,7 +484,7 @@ impl Outline {
     }
 
     const fn edge(&mut self) {
-        self.space = false;
+        self.space = None;
         self.inline = false;
     }
 
@@ -488,30 +494,26 @@ impl Outline {
     }
 
     fn fence(&mut self, lang: Option<&str>, meta: Option<&str>, code: &str) {
-        let code = code.trim_end();
         self.items.push(Item::Fence {
             lang: lang.map(str::to_owned),
-            meta: meta.map(words),
-            code: code
-                .lines()
-                .map(str::trim_end)
-                .collect::<Vec<_>>()
-                .join("\n"),
+            meta: meta.map(str::to_owned),
+            code: code.to_owned(),
         });
     }
 
     fn prose(&mut self, value: &str) {
         for c in value.chars() {
             if c.is_whitespace() && c != '\u{a0}' {
-                self.space = true;
+                let breaks = c == '\n' || self.space == Some('\n');
+                self.space = Some(if breaks { '\n' } else { ' ' });
                 continue;
             }
             let previous = match self.items.last() {
                 Some(Item::Text(text)) => text.chars().next_back(),
                 _ => None,
             };
-            if is_wide(Some(c)) || is_wide(previous) {
-                self.space = false;
+            if self.space.is_some() && !is_wide(Some(c)) && !is_wide(previous) {
+                self.space = Some(' ');
             }
             self.flush();
             self.text(c);
@@ -556,7 +558,7 @@ impl Outline {
                 self.items.push(Item::Leaf("break".to_owned()));
             }
             Node::ThematicBreak(_) => self.leaf("rule".to_owned()),
-            Node::InlineCode(inline) => self.leaf(format!("code {}", words(&inline.value))),
+            Node::InlineCode(inline) => self.leaf(format!("code {}", on_one_line(&inline.value))),
             Node::Code(fence) => {
                 self.fence(fence.lang.as_deref(), fence.meta.as_deref(), &fence.value);
             }
@@ -568,23 +570,22 @@ impl Outline {
             Node::MdxFlowExpression(markdown::mdast::MdxFlowExpression { value, .. })
             | Node::MdxTextExpression(markdown::mdast::MdxTextExpression { value, .. }) => {
                 if matches!(value.trim(), "\" \"" | "' '") {
-                    self.space = true;
+                    self.space = Some(' ');
                 } else {
                     self.flush();
-                    self.items
-                        .push(Item::Code(Code::Expression, value.clone()));
+                    self.items.push(Item::Code(Code::Expression, value.clone()));
                 }
             }
             Node::Image(image) => self.leaf(format!(
                 "image {} {} {:?}",
-                words(&image.alt),
+                on_one_line(&image.alt),
                 image.url,
-                image.title.as_deref().map(words)
+                image.title.as_deref().map(on_one_line)
             )),
             Node::ImageReference(image) => {
                 self.leaf(format!(
                     "image {} [{}]",
-                    words(&image.alt),
+                    on_one_line(&image.alt),
                     image.identifier
                 ));
             }
@@ -595,7 +596,7 @@ impl Outline {
                 "definition {} {} {:?}",
                 definition.identifier,
                 definition.url,
-                definition.title.as_deref().map(words)
+                definition.title.as_deref().map(on_one_line)
             )),
             Node::MdxJsxFlowElement(markdown::mdast::MdxJsxFlowElement {
                 name,
@@ -658,7 +659,11 @@ impl Outline {
                     .collect();
                 format!("table {sides:?}")
             }
-            Node::Link(link) => format!("link {} {:?}", link.url, link.title.as_deref().map(words)),
+            Node::Link(link) => format!(
+                "link {} {:?}",
+                link.url,
+                link.title.as_deref().map(on_one_line)
+            ),
             Node::LinkReference(link) => format!("link [{}]", link.identifier),
             Node::FootnoteDefinition(footnote) => format!("footnote {}", footnote.identifier),
             Node::Blockquote(_) => "quote".to_owned(),
@@ -668,7 +673,7 @@ impl Outline {
             Node::Delete(_) => "delete".to_owned(),
             Node::TableRow(_) => "row".to_owned(),
             Node::TableCell(_) => "cell".to_owned(),
-            _ => "other".to_owned(),
+            _ => format!("other {}", node.to_string()),
         }
     }
 }

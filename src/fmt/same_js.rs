@@ -1,9 +1,9 @@
 use oxc_allocator::{Allocator, ArenaVec, TakeIn};
-use oxc_ast::builder::AstBuilder;
 use oxc_ast::ast::{
-    Expression, ExpressionStatement, JSXAttribute, JSXAttributeValue, JSXChild, JSXExpression,
-    JSXText, Program, PropertyKey, Statement, StringLiteral, TaggedTemplateExpression,
+    Expression, JSXAttribute, JSXAttributeValue, JSXChild, JSXExpression, JSXText, Program,
+    PropertyKey, Statement, StringLiteral, TaggedTemplateExpression,
 };
+use oxc_ast::builder::AstBuilder;
 use oxc_ast_visit::{VisitMut, walk_mut};
 use oxc_parser::{ParseOptions, Parser};
 use oxc_span::{ContentEq, GetSpan, SourceType};
@@ -34,7 +34,10 @@ pub(super) fn same(code: Code, before: &str, after: &str, format_js: FormatJs<'_
 
 pub(super) fn string_value(expression: &str) -> Option<String> {
     let allocator = Allocator::default();
-    let program = parse(allocator.alloc_str(&format!("({expression}\n)")), &allocator)?;
+    let program = parse(
+        allocator.alloc_str(&format!("({expression}\n)")),
+        &allocator,
+    )?;
     match program.body.as_slice() {
         [Statement::ExpressionStatement(statement)] => match &statement.expression {
             Expression::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
@@ -45,10 +48,7 @@ pub(super) fn string_value(expression: &str) -> Option<String> {
 }
 
 pub(super) fn class_names(value: &str) -> String {
-    value
-        .split_ascii_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    value.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub(super) fn holds_class_names(attribute: &str) -> bool {
@@ -188,14 +188,10 @@ impl<'a> VisitMut<'a> for Canonical<'a> {
         walk_mut::walk_statements(self, statements);
     }
 
-    fn visit_expression_statement(&mut self, statement: &mut ExpressionStatement<'a>) {
-        walk_mut::walk_expression_statement(self, statement);
-    }
-
     fn visit_property_key(&mut self, key: &mut PropertyKey<'a>) {
         let name = match key {
             PropertyKey::StaticIdentifier(name) => Some(name.name.as_str().to_owned()),
-            PropertyKey::NumericLiteral(number) if number.value.fract() == 0.0 => {
+            PropertyKey::StaticNumericLiteral(number) if number.value.fract() == 0.0 => {
                 let written = number.span.source_text(self.source);
                 written
                     .bytes()
@@ -206,7 +202,7 @@ impl<'a> VisitMut<'a> for Canonical<'a> {
         };
         if let Some(name) = name {
             let value = JSStr::from_str_in(&name, &self.builder);
-            *key = PropertyKey::StringLiteral(StringLiteral::boxed(
+            *key = PropertyKey::StaticStringLiteral(StringLiteral::boxed(
                 key.span(),
                 value,
                 None,
@@ -247,14 +243,16 @@ impl<'a> VisitMut<'a> for Canonical<'a> {
                 .value
                 .as_str()
                 .map(|value| value.replace("&quot;", "\"").replace("&apos;", "'")),
-            Some(JSXAttributeValue::ExpressionContainer(container)) => match &container.expression {
-                JSXExpression::StringLiteral(literal) => literal
-                    .value
-                    .as_str()
-                    .filter(|value| !value.contains('&'))
-                    .map(str::to_owned),
-                _ => None,
-            },
+            Some(JSXAttributeValue::ExpressionContainer(container)) => {
+                match &container.expression {
+                    JSXExpression::StringLiteral(literal) => literal
+                        .value
+                        .as_str()
+                        .filter(|value| !value.contains('&'))
+                        .map(str::to_owned),
+                    _ => None,
+                }
+            }
             _ => None,
         };
         if let Some(value) = value {
@@ -269,3 +267,6 @@ impl<'a> VisitMut<'a> for Canonical<'a> {
         walk_mut::walk_jsx_attribute(self, attribute);
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -163,8 +163,17 @@ pub fn write_definition_list(
 pub fn write_kept_blocks(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFormatter<'_, '_>) {
     let [first, ..] = blocks else { return };
     let span = Span::new(first.span().start, blocks[blocks.len() - 1].span().end);
+    let mut start = span.start as usize;
     for (index, line) in f.context().slice(span).trim_end_matches('\n').split('\n').enumerate() {
-        let (padding, line) = if index == 0 { (0, line) } else { without_prefix(line, column) };
+        let body = line.trim_start_matches([' ', '\t', '>']);
+        let before = f.context().moved_from(start + line.len() - body.len());
+        start += line.len() + 1;
+        let (padding, line) = match before {
+            _ if index == 0 => (0, line),
+            Some(before) if width(before) <= column => (0, body),
+            Some(before) => (width(before) - column, body),
+            None => without_prefix(line, column),
+        };
         if index > 0 {
             write!(f, exact_line_breaks(1));
         }

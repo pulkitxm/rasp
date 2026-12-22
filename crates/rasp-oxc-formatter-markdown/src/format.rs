@@ -59,7 +59,8 @@ pub fn format_with_session<'a>(
 
     let context = MarkdownFormatContext::new(options, parsed.source, parsed.blanks, false)
         .with_front_matter(parsed.front_matter.is_some())
-        .with_outside_lines(parsed.outside_lines);
+        .with_outside_lines(parsed.outside_lines)
+        .with_moved_tags(parsed.moved_tags);
     // A root `Document` owns a fresh Tailwind class scope (a fenced code block's classes join it)
     let session = session.with_new_tailwind_scope();
     let mut state = FormatState::new_with_session(context, session.clone());
@@ -87,6 +88,7 @@ pub struct ParsedMarkdown<'a> {
     /// (what the parser saw; a verbatim slice overlapping it prints the blanks, as Prettier's does).
     pub source: &'a str,
     pub outside_lines: &'a [(usize, usize)],
+    pub moved_tags: &'a [(usize, &'a str)],
     /// The leading `---` / `+++` block (it is not markdown), sliced from the unblanked source.
     pub front_matter: Option<FrontMatter<'a>>,
     has_bom: bool,
@@ -149,7 +151,8 @@ pub fn format_to_ir<'a>(
 
     let context = MarkdownFormatContext::new(options, parsed.source, parsed.blanks, in_js_template)
         .with_front_matter(parsed.front_matter.is_some())
-        .with_outside_lines(parsed.outside_lines);
+        .with_outside_lines(parsed.outside_lines)
+        .with_moved_tags(parsed.moved_tags);
     let mut state = FormatState::new_with_session(context, session.clone());
     let mut buffer = Formatter::new(&mut state);
 
@@ -224,8 +227,11 @@ fn parse_root<'a>(
 
     let outside_lines = outside_lines(root, source, &outside_tags);
     let outside_lines: &'a [(usize, usize)] = allocator.alloc_slice_copy(&outside_lines);
+    let moved_tags: Vec<(usize, &'a str)> =
+        outside_tags.iter().map(|tag| (tag.at, &*allocator.alloc_str(&tag.before))).collect();
+    let moved_tags: &'a [(usize, &'a str)] = allocator.alloc_slice_copy(&moved_tags);
 
-    Ok(ParsedMarkdown { root, blanks, source, outside_lines, front_matter, has_bom })
+    Ok(ParsedMarkdown { root, blanks, source, outside_lines, moved_tags, front_matter, has_bom })
 }
 
 /// Emits the front matter and the blocks with the final newline.

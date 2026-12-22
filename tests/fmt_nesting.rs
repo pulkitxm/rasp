@@ -54,6 +54,10 @@ fn indented(depth: usize, unit: &str, line: &str, last: &str) -> String {
         + last
 }
 
+fn brackets(depth: usize) -> String {
+    format!("{}{}", "[".repeat(depth), "]".repeat(depth))
+}
+
 fn nested(depth: usize) -> Vec<(&'static str, String)> {
     let wrap = |open: &str, inner: &str, close: &str| {
         format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
@@ -62,6 +66,21 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
         ("styles.css", wrap("a{", "color:red;", "}") + "\n"),
         ("styles.scss", wrap("a{", "color:red;", "}") + "\n"),
         ("quotes.md", format!("{} x\n", ">".repeat(depth))),
+        ("quotes.mdx", format!("{} x\n", ">".repeat(depth))),
+        ("array.mdx", format!("{{{}}}\n", brackets(depth - 1))),
+        ("inline.mdx", format!("a {{{}}} b\n", brackets(depth - 1))),
+        (
+            "module.mdx",
+            format!("# a\n\nexport const a = {};\n", brackets(depth)),
+        ),
+        (
+            "attribute.mdx",
+            format!("<A b={{{}}} />\n", brackets(depth - 2)),
+        ),
+        (
+            "fence.md",
+            format!("```mdx\n{{{}}}\n```\n", brackets(depth - 1)),
+        ),
         ("list.md", indented(depth - 1, "  ", "- x", "- x\n")),
         (
             "loops.js",
@@ -423,6 +442,27 @@ fn chains_that_overflowed_before_are_reported_without_aborting() {
     let labels = generate(70_000, |i| format!("l{i}: "));
     let files = vec![
         ("labels.js", format!("{labels}x;\n")),
+        ("expression.mdx", format!("{{{}}}\n", brackets(40_000))),
+        (
+            "unclosed.mdx",
+            format!("{}{{{}}}\n", "{ `\n\n".repeat(200), brackets(40_000)),
+        ),
+        (
+            "ternary.mdx",
+            format!("{{{}c}}\n", "a ? b : ".repeat(40_000)),
+        ),
+        (
+            "elements.mdx",
+            format!(
+                "{}\n\n{}\n",
+                "<p>\n\n".repeat(20_000),
+                "</p>\n\n".repeat(20_000)
+            ),
+        ),
+        (
+            "fragments.mdx",
+            format!("{}{}\n", "<>".repeat(40_000), "</>".repeat(40_000)),
+        ),
         (
             "emphasis.md",
             format!("{} b{}\n", "*a ".repeat(100_000), " a*".repeat(100_000)),

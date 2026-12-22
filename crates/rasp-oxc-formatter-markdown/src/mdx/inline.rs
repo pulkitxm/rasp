@@ -626,7 +626,7 @@ impl Parser<'_> {
                     return self.push(eater, len, Kind::EsComment(comment.to_string()), out);
                 }
                 if let Some(len) = expression_end(value, 0, Script::Expression) {
-                    let kind = Kind::Expression(value[..len].to_string());
+                    let kind = Kind::Expression(without_indent(&value[..len]));
                     return self.push(eater, len, kind, out);
                 }
                 match liquid(value) {
@@ -728,4 +728,12 @@ pub fn add_text(out: &mut Vec<Node>, node: Node) {
         return;
     }
     out.push(node);
+}
+
+fn without_indent(code: &str) -> String {
+    let crosses_lines = |line: &str| line.matches('"').count() % 2 == 1;
+    if code.contains('`') || code.contains("/*") || code.lines().any(crosses_lines) {
+        return code.to_string();
+    }
+    code.split('\n').map(|line| line.trim_start_matches([' ', '\t'])).collect::<Vec<_>>().join("\n")
 }

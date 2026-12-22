@@ -9,11 +9,18 @@ pub enum Container {
     Other,
 }
 
+#[derive(Clone)]
+pub struct MovedTag {
+    pub at: usize,
+    pub before: String,
+    depth: Option<usize>,
+}
+
 pub fn join_tag_lines(
     root: &Root<'_>,
     source: &str,
-    outside: &[(usize, usize)],
-) -> Option<(String, Vec<(usize, usize)>)> {
+    outside: &[MovedTag],
+) -> Option<(String, Vec<MovedTag>)> {
     let mut tags = Vec::new();
     visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
         if let Block::HtmlBlock(html) = block
@@ -41,37 +48,34 @@ pub fn join_tag_lines(
             let opens_nothing = before_tag.chars().all(|c| matches!(c, ' ' | '\t' | '>'))
                 && before_tag.matches('>').count() <= before_text.matches('>').count();
             if opens_nothing {
-                lines.push((next, tag, before_text, containers_reached(before_tag, containers)));
+                let depth = containers_reached(before_tag, containers);
+                lines.push((next, tag, before_text, depth));
             }
         }
     });
     let mut joined = String::with_capacity(source.len());
     let mut moved = Vec::new();
     let copy = |joined: &mut String, moved: &mut Vec<_>, part: Range<usize>| {
-        let known = outside.iter().filter(|(tag, _)| part.contains(tag));
-        moved.extend(known.map(|(tag, depth)| (joined.len() + tag - part.start, *depth)));
+        let known = outside.iter().filter(|tag| part.contains(&tag.at));
+        moved.extend(
+            known.map(|tag| MovedTag { at: joined.len() + tag.at - part.start, ..tag.clone() }),
+        );
         joined.push_str(&source[part]);
     };
     let mut copied = 0;
-    for (next, tag, before_text, reached) in lines {
+    for (next, tag, before_text, depth) in lines {
         copy(&mut joined, &mut moved, copied..next);
         joined.extend(before_text.chars().map(|c| if matches!(c, '>' | '\t') { c } else { ' ' }));
-        if let Some(depth) = reached {
-            moved.push((joined.len(), depth));
-        }
+        moved.push(MovedTag { at: joined.len(), before: source[next..tag].to_owned(), depth });
         copied = tag;
     }
     copy(&mut joined, &mut moved, copied..source.len());
     (joined != source).then_some((joined, moved))
 }
 
-pub fn outside_lines(
-    root: &Root<'_>,
-    source: &str,
-    tags: &[(usize, usize)],
-) -> Vec<(usize, usize)> {
+pub fn outside_lines(root: &Root<'_>, source: &str, tags: &[MovedTag]) -> Vec<(usize, usize)> {
     let mut lines = Vec::new();
-    if tags.is_empty() {
+    if tags.iter().all(|tag| tag.depth.is_none()) {
         return lines;
     }
     visit(&root.children, source, &mut Vec::new(), &mut |block, containers| {
@@ -83,7 +87,8 @@ pub fn outside_lines(
             let before = &line[..line.len() - text.len()];
             let at = start + before.len();
             start += line.len();
-            let tag = tags.binary_search_by_key(&at, |tag| tag.0).ok().map(|tag| tags[tag].1);
+            let tag =
+                tags.binary_search_by_key(&at, |tag| tag.at).ok().and_then(|tag| tags[tag].depth);
             let reached = tag.or_else(|| containers_reached(before, containers));
             outside = match (outside, tag) {
                 (None, None) => continue,

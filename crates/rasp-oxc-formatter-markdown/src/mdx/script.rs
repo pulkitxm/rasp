@@ -73,26 +73,37 @@ pub fn expression_end(value: &str, open: usize, script: Script) -> Option<usize>
 }
 
 pub fn module_end(value: &str) -> Option<usize> {
-    let ends = std::iter::successors(Some(blank_from(value, 0)), |&end| {
-        (end < value.len()).then(|| blank_from(value, end + 1))
-    });
-    let balanced = |code: &str| {
-        let count = |open: u8, close: u8| {
-            memchr::memchr_iter(open, code.as_bytes()).count()
-                == memchr::memchr_iter(close, code.as_bytes()).count()
-        };
-        count(b'{', b'}')
-            && count(b'(', b')')
-            && count(b'[', b']')
-            && memchr::memchr_iter(b'`', code.as_bytes()).count().is_multiple_of(2)
-    };
-    let read = |expected: bool| {
-        ends.clone()
-            .filter(|&end| balanced(&value[..end]) == expected)
-            .take(ATTEMPTS)
-            .find(|&end| Script::Module.reads(&value[..end]))
-    };
-    read(true).or_else(|| read(false))
+    let mut open = [0i32; 4];
+    let mut from = 0;
+    let mut other = Vec::new();
+    let mut attempts = 0;
+    while from <= value.len() {
+        let end = blank_from(value, from);
+        for byte in &value.as_bytes()[from..end] {
+            match byte {
+                b'{' => open[0] += 1,
+                b'}' => open[0] -= 1,
+                b'(' => open[1] += 1,
+                b')' => open[1] -= 1,
+                b'[' => open[2] += 1,
+                b']' => open[2] -= 1,
+                b'`' => open[3] ^= 1,
+                _ => {}
+            }
+        }
+        if open != [0; 4] {
+            if other.len() < ATTEMPTS {
+                other.push(end);
+            }
+        } else if attempts < ATTEMPTS {
+            attempts += 1;
+            if Script::Module.reads(&value[..end]) {
+                return Some(end);
+            }
+        }
+        from = end + 1;
+    }
+    other.into_iter().find(|&end| Script::Module.reads(&value[..end]))
 }
 
 fn blank_from(value: &str, from: usize) -> usize {

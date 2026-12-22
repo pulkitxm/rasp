@@ -212,7 +212,73 @@ fn a_file_that_would_read_differently_is_left_alone() {
         "#   Title\n\n<Note>\n  ```js\n  a\n\n  b\n  ```\n</Note>\n",
         reason,
     );
-    assert_kept("#   Title\n\n{a * b * c}\n", "page.mdx");
+}
+
+#[test]
+fn code_keeps_every_character_of_its_strings_and_templates() {
+    for text in [
+        "export const code = `\nfirst   line\n\n    indented  _x_ *y*\n`;\n",
+        "export const code = `a\n\n\n\n# b\n\n- c\n`;\n\ntext\n",
+        "import a from \"a\";\n\nexport const b = {\n  c: `x\n\n  y`,\n};\n\ntext\n",
+        "<CodeBlock\n  code={`\nfirst   line\n\n    indented  _x_\n`}\n/>\n\ntext\n",
+        "<Tabs>\n<Tab code={`\na\n\n  b\n`}>\n\ntext\n\n</Tab>\n</Tabs>\n",
+        "{t(\"a  b\")}\n",
+        "{t('a  b')}\n",
+        "{`a  _b_\n\n  c`}\n",
+        "Hello {t(\"a  b\")} and {`c   d`}\n",
+        "Hello {a * b * c} and {a_b_c}\n",
+        "{a * b * c}\n",
+        "{list.map((item) => {\n  const a = 1;\n\n  return <li key={item}>{item  }</li>;\n})}\n",
+        "{/a  b/.test(c)}\n",
+        "a {\"}  {\"} b\n",
+        "{\"\u{e9}  \u{1f600}  \u{4e2d}\"} \u{4e2d}\u{6587}\n",
+    ] {
+        assert_eq!(
+            formatted(&format!("#   Title\n\n{text}")),
+            format!("# Title\n\n{text}")
+        );
+    }
+}
+
+#[test]
+fn an_expression_is_not_wrapped_like_prose() {
+    let source =
+        "{ items.map(item=><Item key={item.id} {...item}/>) }\n\n{\n  a ? <A/> : <B/>\n}\n";
+    for wrap in ["always", "never", "preserve"] {
+        assert_eq!(
+            formatted_with(
+                &format!("{{\"printWidth\":30,\"proseWrap\":\"{wrap}\"}}"),
+                &format!("*  a\n\n{source}")
+            ),
+            format!("- a\n\n{}", source.replace("\n  a", "\na"))
+        );
+    }
+}
+
+#[test]
+fn code_with_windows_line_endings_keeps_its_strings() {
+    let text = "#  T\r\n\r\nexport const a = `x\r\n\r\n  y  z`\r\n\r\n{t('a  b')}\r\n";
+    assert_eq!(
+        formatted(text),
+        "# T\n\nexport const a = `x\n\n  y  z`;\n\n{t('a  b')}\n"
+    );
+    assert_eq!(
+        formatted_with("endOfLine: crlf\n", text),
+        "# T\r\n\r\nexport const a = `x\r\n\r\n  y  z`;\r\n\r\n{t('a  b')}\r\n"
+    );
+}
+
+#[test]
+fn text_in_an_attribute_keeps_its_spaces() {
+    assert_eq!(
+        formatted("*  a\n\n<B x={t(\"c  d\")}   y='e  f' />\n"),
+        "- a\n\n<B x={t(\"c  d\")} y=\"e  f\" />\n"
+    );
+    let inline = "Hello <B x={t(\"c  d\")} y='e  f'>y</B>\n";
+    assert_eq!(
+        formatted(&format!("*  a\n\n{inline}")),
+        format!("- a\n\n{inline}")
+    );
 }
 
 #[test]

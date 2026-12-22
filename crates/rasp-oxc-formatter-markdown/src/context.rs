@@ -45,6 +45,7 @@ pub struct MarkdownFormatContext<'a> {
     containers: RefCell<Vec<(usize, Container)>>,
     child_offset: Cell<usize>,
     outside_lines: &'a [(usize, usize)],
+    moved_tags: &'a [(usize, &'a str)],
     failure: Cell<Option<&'static str>>,
     markup: crate::mdx::Markup,
 }
@@ -100,6 +101,7 @@ impl<'a> MarkdownFormatContext<'a> {
             containers: RefCell::new(Vec::new()),
             child_offset: Cell::new(0),
             outside_lines: &[],
+            moved_tags: &[],
             failure: Cell::new(None),
             markup: crate::mdx::Markup::Formatted,
         }
@@ -109,6 +111,17 @@ impl<'a> MarkdownFormatContext<'a> {
     pub fn with_outside_lines(mut self, outside_lines: &'a [(usize, usize)]) -> Self {
         self.outside_lines = outside_lines;
         self
+    }
+
+    #[must_use]
+    pub fn with_moved_tags(mut self, moved_tags: &'a [(usize, &'a str)]) -> Self {
+        self.moved_tags = moved_tags;
+        self
+    }
+
+    pub fn moved_from(&self, tag: usize) -> Option<&'a str> {
+        let index = self.moved_tags.binary_search_by_key(&tag, |tag| tag.0).ok()?;
+        Some(self.moved_tags[index].1)
     }
 
     pub fn outside_prefix(&self, start: u32) -> Option<String> {

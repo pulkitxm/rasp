@@ -144,3 +144,21 @@ fn a_definition_in_an_item_that_needs_four_spaces_keeps_them() {
         assert_eq!(formatted_with(Some(config), source), source, "{config:?}");
     }
 }
+
+#[test]
+fn a_tag_line_below_a_list_in_a_definition_stays() {
+    for source in [
+        "term\n: def\n\n  - item\n  <br>\n  more\n\nend\n",
+        "term\n: def\n\n  - item\n<br>\n  more\n\nend\n",
+        "term\n: def\n\n  - item\n    <br>\n  - item\n  <hr>\n\nend\n",
+        "> term\n> : def\n>\n>   - item\n>   <br>\n>   more\n>\n> end\n",
+        "term\n: def\n\n\t- item\n\t<br>\n\nend\n",
+        "- x\n\n  term\n  :   def\n\n      - item\n      <br>\n\nend\n",
+    ] {
+        assert_eq!(formatted(source), source);
+    }
+    assert_eq!(
+        formatted("*   x\n\n    term\n    : def\n\n      - item\n      <br>\n"),
+        "- x\n\n  term\n  : def\n\n    - item\n    <br>\n"
+    );
+}

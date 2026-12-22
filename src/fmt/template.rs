@@ -42,9 +42,31 @@ fn has_html_tags(text: &str, fluid: bool) -> bool {
         .any(|(at, _)| tag_end(text, at, braces).is_some())
 }
 
-pub(super) fn has_erb(text: &str) -> bool {
-    text.split_once("<%")
-        .is_some_and(|(_, rest)| rest.contains("%>"))
+pub(super) fn fills_yaml(text: &str) -> bool {
+    text.match_indices("<%").any(|(at, _)| {
+        let line = text
+            .get(..at)
+            .and_then(|before| before.rsplit('\n').next())
+            .unwrap_or_default();
+        let closes = text.get(at..).is_some_and(|rest| rest.contains("%>"));
+        closes && !ends_in_yaml_comment(line)
+    })
+}
+
+fn ends_in_yaml_comment(line: &str) -> bool {
+    let mut quote = None;
+    let mut before = ' ';
+    for c in line.chars() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            Some(_) => {}
+            None if c == '#' && before.is_whitespace() => return true,
+            None if matches!(c, '"' | '\'') && !before.is_alphanumeric() => quote = Some(c),
+            None => {}
+        }
+        before = c;
+    }
+    false
 }
 
 pub(super) fn breaks_html<E>(text: &str, format: impl Fn(&str) -> Result<String, E>) -> bool {
