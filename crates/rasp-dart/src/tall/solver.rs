@@ -168,6 +168,7 @@ pub(super) struct Solver<'a> {
     entries: Vec<CacheEntry>,
     deadline: Option<Instant>,
     held: usize,
+    kept: usize,
     pub stopped: Option<Error>,
 }
 
@@ -182,6 +183,7 @@ impl<'a> Solver<'a> {
             entries: Vec::new(),
             deadline,
             held: 0,
+            kept: 0,
             stopped: None,
         }
     }
@@ -237,7 +239,8 @@ impl<'a> Solver<'a> {
                 let held = self.held;
                 let solution = self.solve(root);
                 self.held = held;
-                self.hold(solution.weight());
+                self.kept +=
+                    size_of::<CacheEntry>() + solution.bindings.len() * size_of::<Binding>();
                 self.entries.push(CacheEntry {
                     indent: root.indent,
                     subsequent_indent: root.subsequent_indent,
@@ -267,6 +270,7 @@ impl<'a> Solver<'a> {
             first.bind(root.piece, state);
         }
         let first = first.run();
+        self.hold(first.weight());
         let mut queue = Queue::default();
         let mut best: Option<Solution> = None;
         let mut next = Some(first);
@@ -279,7 +283,7 @@ impl<'a> Solver<'a> {
             if self.must_stop() {
                 return solution;
             }
-            self.held = self.held.saturating_sub(solution.weight());
+            self.held -= solution.weight();
             self.expand(root, &solution, &mut queue);
             let is_better = best.as_ref().is_none_or(|best| {
                 solution.is_valid && (!best.is_valid || solution.overflow < best.overflow)
@@ -305,7 +309,7 @@ impl<'a> Solver<'a> {
 
     fn hold(&mut self, bytes: usize) {
         self.held += bytes;
-        if self.held > MOST_MEMORY && self.stopped.is_none() {
+        if self.held + self.kept > MOST_MEMORY && self.stopped.is_none() {
             self.stopped = Some(Error::TooLarge);
         }
     }

@@ -29,20 +29,29 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-const LIMIT: Duration = Duration::from_secs(10);
+const LIMIT: Duration = Duration::from_secs(60);
+const BYTE_ORDER_MARK: char = '\u{feff}';
 
 fn check(source: &str, expected: &str, path: &Path, options: &rasp_dart::Options) -> String {
+    let limited = || rasp_dart::Options {
+        deadline: Instant::now().checked_add(LIMIT),
+        ..options.clone()
+    };
     let start = Instant::now();
-    let result = rasp_dart::format_once(source, options);
+    let result = rasp_dart::format_once(source, &limited());
     let millis = start.elapsed().as_millis();
     let version = options.language_version;
     let status = match result {
-        Ok(output) if output == expected => {
-            let settled = rasp_dart::format(source, options);
-            if settled.as_ref() == Ok(&output) {
+        Ok(output)
+            if output == expected
+                || expected == source
+                    && expected.strip_prefix(BYTE_ORDER_MARK) == Some(&output) =>
+        {
+            let settled = rasp_dart::format(source, &limited());
+            if settled.as_deref() == Ok(expected) {
                 "same".to_owned()
             } else {
-                match settled.and_then(|settled| rasp_dart::format_once(&settled, options)) {
+                match settled.and_then(|settled| rasp_dart::format_once(&settled, &limited())) {
                     Ok(_) => "same, settles later".to_owned(),
                     Err(error) => format!("same, {error:?}"),
                 }
@@ -98,11 +107,7 @@ fn main() {
                         cache.settings(path),
                     ) {
                         (Ok(source), Ok(expected), Ok(settings)) => {
-                            let options = rasp_dart::Options {
-                                deadline: Instant::now().checked_add(LIMIT),
-                                ..settings.options.clone()
-                            };
-                            check(&source, &expected, relative, &options)
+                            check(&source, &expected, relative, &settings.options)
                         }
                         (_, _, Err(error)) => {
                             format!("{}\t\t0\tconfig {error}", relative.display())

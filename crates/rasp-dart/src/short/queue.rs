@@ -3,6 +3,8 @@ use std::cmp::Ordering;
 use super::arena::narrow;
 use super::splitter::{Splitter, State, value_of};
 
+const DIGEST_FACTOR: u64 = 0x517c_c1b7_2722_0a95;
+
 pub(super) fn add(splitter: &mut Splitter, state: State) {
     let state = splitter.store(state);
     if try_overlap(splitter, state) {
@@ -81,11 +83,18 @@ fn try_overlap(splitter: &mut Splitter, state: usize) -> bool {
     }
 }
 
+fn digest<T: Copy>(entries: &[(u32, T)], number: impl Fn(T) -> u64) -> u64 {
+    let mix = |digest: u64, value: u64| (digest.rotate_left(5) ^ value).wrapping_mul(DIGEST_FACTOR);
+    entries.iter().fold(1, |digest, &(rule, value)| {
+        mix(mix(digest, rule.into()), number(value))
+    })
+}
+
 fn overlaps(splitter: &mut Splitter, a: usize, b: usize) -> bool {
     for state in [a, b] {
         if splitter.states[state].bound_lines.is_none() {
             let lines = splitter.bound_rules_in_unbound_lines(state);
-            splitter.states[state].bound_lines = Some(lines);
+            splitter.states[state].bound_lines = Some(digest(&lines, u64::from));
         }
     }
     if splitter.states[a].bound_lines != splitter.states[b].bound_lines {
@@ -94,7 +103,8 @@ fn overlaps(splitter: &mut Splitter, a: usize, b: usize) -> bool {
     for state in [a, b] {
         let target = &mut splitter.states[state];
         if target.constraints.is_none() {
-            target.constraints = Some(splitter.constraints.on_unbound(&target.values));
+            let found = splitter.constraints.on_unbound(&target.values);
+            target.constraints = Some(digest(&found, i64::cast_unsigned));
         }
     }
     if splitter.states[a].constraints != splitter.states[b].constraints {
@@ -103,10 +113,21 @@ fn overlaps(splitter: &mut Splitter, a: usize, b: usize) -> bool {
     for state in [a, b] {
         let target = &mut splitter.states[state];
         if target.disallowed.is_none() {
-            target.disallowed = Some(splitter.constraints.disallowed_values(&target.values));
+            let found = splitter.constraints.disallowed_values(&target.values);
+            target.disallowed = Some(digest(&found, u64::from));
         }
     }
-    splitter.states[a].disallowed == splitter.states[b].disallowed
+    splitter.states[a].disallowed == splitter.states[b].disallowed && is_same(splitter, a, b)
+}
+
+fn is_same(splitter: &Splitter, a: usize, b: usize) -> bool {
+    if splitter.bound_rules_in_unbound_lines(a) != splitter.bound_rules_in_unbound_lines(b) {
+        return false;
+    }
+    let (a, b) = (&splitter.states[a].values, &splitter.states[b].values);
+    let constraints = &splitter.constraints;
+    constraints.on_unbound(a) == constraints.on_unbound(b)
+        && constraints.disallowed_values(a) == constraints.disallowed_values(b)
 }
 
 fn bubble_up(splitter: &mut Splitter, element: usize, mut index: usize) {

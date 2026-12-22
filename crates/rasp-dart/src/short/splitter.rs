@@ -7,7 +7,6 @@ use super::writer::Layout;
 use crate::Result;
 
 const MAX_ATTEMPTS: usize = 5000;
-const WEIGHT_PER_RULE: usize = 4 * size_of::<u32>();
 const SAME_INDENTATION_PENALTY: usize = 10_000;
 
 pub(super) const UNBOUND: u32 = 0;
@@ -64,9 +63,9 @@ pub(super) struct State {
     pub(super) overflow: usize,
     pub(super) complete: bool,
     pub(super) live: Vec<u32>,
-    pub(super) bound_lines: Option<Vec<(u32, u32)>>,
-    pub(super) constraints: Option<Vec<(u32, i64)>>,
-    pub(super) disallowed: Option<Vec<(u32, u32)>>,
+    pub(super) bound_lines: Option<u64>,
+    pub(super) constraints: Option<u64>,
+    pub(super) disallowed: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -87,7 +86,7 @@ impl State {
     }
 
     fn weight(&self) -> usize {
-        size_of::<Self>() + self.values.len() * WEIGHT_PER_RULE
+        size_of::<Self>() + (self.values.len() + self.live.capacity()) * size_of::<u32>()
     }
 
     fn is_better_than(&self, other: &Self) -> bool {
@@ -114,6 +113,7 @@ pub(super) struct Splitter {
     pub(super) states: Vec<State>,
     vacant: Vec<usize>,
     weight: usize,
+    held: usize,
     pub(super) queue: Vec<u32>,
     initial: Vec<u32>,
 }
@@ -165,6 +165,7 @@ impl Splitter {
         self.states.clear();
         self.vacant.clear();
         self.weight = 0;
+        self.held = 0;
         self.queue.clear();
         self.initial.clear();
     }
@@ -289,7 +290,6 @@ impl Splitter {
         }
         let mut best = self.store(initial);
         self.queue.push(narrow(best));
-        let mut held = 0;
         let mut attempts = 0;
         while let Some(state) = queue::remove_first(self) {
             if self.states[state].is_better_than(&self.states[best]) {
@@ -303,16 +303,12 @@ impl Splitter {
                 break;
             }
             attempts += 1;
-            arena.check_time()?;
             self.expand(arena, state)?;
             if state != best {
                 self.forget(state);
             }
-            arena.release(held);
-            held = self.weight;
-            arena.hold(held)?;
         }
-        arena.release(held);
+        arena.release(self.held);
         let solution = std::mem::take(&mut self.states[best].values);
         Ok(self.evaluate(arena, &solution)?.cost)
     }
@@ -333,6 +329,13 @@ impl Splitter {
         self.vacant.push(index);
     }
 
+    fn check_limits(&mut self, arena: &mut Arena<'_>) -> Result<()> {
+        arena.check_time()?;
+        arena.release(self.held);
+        self.held = self.weight;
+        arena.hold(self.held)
+    }
+
     fn expand(&mut self, arena: &mut Arena<'_>, state: usize) -> Result<()> {
         let live = std::mem::take(&mut self.states[state].live);
         let mut unsplit = self.states[state].values.clone();
@@ -349,6 +352,7 @@ impl Splitter {
                     {
                         continue;
                     }
+                    self.check_limits(arena)?;
                     let score = self.evaluate(arena, &values)?;
                     let mut next = State::new(values, score);
                     self.find_live_rules(&mut next);
@@ -358,6 +362,7 @@ impl Splitter {
                         next.live.sort_unstable();
                         next.live.dedup();
                     }
+                    next.live.shrink_to_fit();
                     queue::add(self, next);
                 }
                 tried += 1;

@@ -120,10 +120,11 @@ fn deeply_nested_types_take_no_time() {
     for args in [&["fmt"][..], &["lint"]] {
         let output = rasp(&root, args);
         let text = said(&output);
-        assert!(!text.contains("timed out"), "{text}");
+        assert!(output.status.success(), "{text}");
     }
     assert!(start.elapsed().as_secs() < 20);
     let formatted = std::fs::read_to_string(root.join("lib/a.dart")).unwrap();
+    assert_ne!(formatted, source);
     let plain = |text: &str| text.split_whitespace().collect::<String>();
     assert_eq!(
         plain(&formatted).replace(",)", ")"),
@@ -150,9 +151,24 @@ fn columns_are_counted_like_dart_analyze_counts_them() {
         ),
     ]);
     let root = dir.path().join("my app");
-    let text = said(&rasp(&root, &["lint", "--format", "json"]));
-    let found: serde_json::Value = serde_json::from_str(&text[text.find('[').unwrap()..]).unwrap();
-    println!("{found:#}");
+    let output = rasp(&root, &["lint", "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut places: Vec<_> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| format!("{} {}:{}", found["path"], found["line"], found["column"]))
+        .collect();
+    places.sort();
+    assert_eq!(
+        places,
+        [
+            r#""lib/broken.dart" 1:9"#,
+            r#""lib/found.dart" 1:9"#,
+            r#""lib/found.dart" 2:23"#,
+            r#""lib/wide.dart" 2:23"#,
+        ]
+    );
     let text = said(&rasp(&root, &["fmt"]));
     assert!(text.contains("line 1, column 9: "), "{text}");
     assert!(text.contains("line 2, column 23: "), "{text}");

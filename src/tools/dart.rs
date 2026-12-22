@@ -96,7 +96,7 @@ pub(crate) fn take_notes() -> Vec<String> {
     for note in notes {
         match note {
             Note::MissingInclude { include, file } => {
-                includes.entry(include).or_default().push(file)
+                includes.entry(include).or_default().push(file);
             }
             Note::DamagedPackages { file } => damaged.push(file),
         }

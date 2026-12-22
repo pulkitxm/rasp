@@ -190,18 +190,32 @@ fn write(ast: &Ast, node: NodeId, options: &Options, statement: bool) -> Result<
 mod tests {
     use super::{Error, Options, Version, format};
 
-    #[test]
-    fn deeply_nested_calls_stop_at_the_memory_limit() {
-        let depth = 100;
-        let source = format!(
-            "void main() {{\n  {}1{};\n}}\n",
-            "f(".repeat(depth),
-            ")".repeat(depth)
-        );
+    fn stops_at_the_memory_limit(code: &str, language_version: Version) -> bool {
         let options = Options {
-            language_version: Version::LATEST_SHORT_STYLE,
+            language_version,
             ..Options::default()
         };
-        assert_eq!(format(&source, &options), Err(Error::TooLarge));
+        format(&format!("final x = {code};\n"), &options) == Err(Error::TooLarge)
+    }
+
+    #[test]
+    fn both_styles_stop_at_the_memory_limit() {
+        let deep = |depth: usize| format!("{}1{}", "f(".repeat(depth), ")".repeat(depth));
+        let long = |count: usize| {
+            let calls: Vec<String> = (0..count).map(|index| format!("g(a, b{index})")).collect();
+            format!("f({})", calls.join(", "))
+        };
+        let tree = |depth: usize| {
+            (0..depth).fold("a".to_owned(), |inner, _| {
+                format!("f({inner}, {inner}, name: {inner})")
+            })
+        };
+        let short = Version::LATEST_SHORT_STYLE;
+        assert!(!stops_at_the_memory_limit(&deep(20), short));
+        assert!(stops_at_the_memory_limit(&deep(100), short));
+        assert!(!stops_at_the_memory_limit(&long(50), short));
+        assert!(stops_at_the_memory_limit(&long(1_000), short));
+        assert!(!stops_at_the_memory_limit(&tree(4), Version::LATEST));
+        assert!(stops_at_the_memory_limit(&tree(9), Version::LATEST));
     }
 }
