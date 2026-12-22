@@ -778,15 +778,16 @@ fn a_query_that_rasp_cannot_decide_runs_checkstyle() {
 <!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
 <module name="Checker">
   <module name="TreeWalker">
-    <module name="Indentation"><property name="basicOffset" value="3"/></module>
+    <module name="Indentation"><property name="basicOffset" value="6"/></module>
     <module name="SuppressionXpathSingleFilter">
       <property name="checks" value="Indentation"/>
-      <property name="query" value="//VARIABLE_DEF"/>
+      <property name="query" value="//METHOD_DEF"/>
     </module>
   </module>
 </module>
 "#;
-    let (_dir, root) = demo(Some(rules));
+    let (_dir, root) = demo(None);
+    write(&root, &[("checkstyle.xml", rules)]);
     let files: Vec<String> = FILES.iter().map(|(name, _)| (*name).to_owned()).collect();
     let want = checkstyle(&official, &root, "checkstyle.xml", &files);
     assert!(!want.is_empty());

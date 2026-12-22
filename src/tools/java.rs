@@ -444,12 +444,7 @@ fn undecided(root: &Path, rules: &Rules, linted: &Linted) -> Result<Option<Strin
             })
         };
         let first = linted.failed.iter().find(is_java);
-        first.map(|failure| {
-            format!(
-                "rasp cannot decide its rules for {}: {}",
-                failure.path, failure.reason
-            )
-        })
+        first.map(|failure| format!("rasp cannot decide its rules here: {}", failure.reason))
     })
 }
 

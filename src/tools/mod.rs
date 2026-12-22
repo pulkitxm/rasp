@@ -444,7 +444,6 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
-        .chain(java_rules::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -877,6 +876,7 @@ pub(crate) fn lint(
         .collect();
     let mut warnings = missing_runtimes(root, config, files);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
+    warnings.extend(java_rules::take_notes());
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }
