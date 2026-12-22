@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use super::expression::{Traversal, free, start};
 use super::functions::{self, Failure};
+use super::module::repeat;
 use super::types::Problems;
 use super::value::{Type, Value, convert, type_of, unify};
 use crate::hcl::ast::{Attribute, Call, Expr, ExprKind, For, Operator, Part, Step, Template};
@@ -241,7 +242,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         false
     }
 
-    fn calls(&mut self, scope: &'m Scope<'m, 'a>) -> bool {
+    pub(super) fn calls(&mut self, scope: &'m Scope<'m, 'a>) -> bool {
         if std::mem::replace(&mut self.called, true) {
             return true;
         }
@@ -250,7 +251,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         let before = self.problems.len();
         for (file, attribute) in &scope.calls {
             if matches!(attribute.name.text, "count" | "for_each") {
-                _ = self.eval_in(*file, &attribute.value);
+                _ = repeat(*file, attribute, self);
             } else if self.inputs.contains(attribute.name.text) {
                 _ = self.resolve(*file, &attribute.value);
             }

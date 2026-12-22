@@ -4,6 +4,7 @@ mod eval;
 mod expression;
 mod functions;
 mod json;
+mod json_reader;
 mod module;
 mod rules;
 mod source;
