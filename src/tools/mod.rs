@@ -5,6 +5,8 @@ mod checkstyle_compat;
 mod checkstyle_config;
 pub(crate) mod clippy_wrapper;
 pub(crate) mod dart;
+mod dart_directives;
+mod dart_fix;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;

@@ -1,0 +1,590 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::SystemTime;
+
+use anyhow::{Context as _, Result, bail};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::dart_directives::{Directive, directives};
+use crate::child::{Conversation, Limits};
+
+const PASSES: usize = 4;
+
+const COMPILE_ERRORS: [&str; 3] = [
+    "COMPILE_TIME_ERROR",
+    "SYNTACTIC_ERROR",
+    "CHECKED_MODE_COMPILE_TIME_ERROR",
+];
+
+#[derive(Deserialize)]
+struct Message {
+    id: Option<String>,
+    event: Option<String>,
+    #[serde(default)]
+    params: Params,
+    result: Option<Answer>,
+    error: Option<Refusal>,
+}
+
+#[derive(Default, Deserialize)]
+struct Params {
+    file: Option<String>,
+    #[serde(default)]
+    errors: Vec<Problem>,
+    analysis: Option<Analysis>,
+    message: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Analysis {
+    #[serde(rename = "isAnalyzing")]
+    running: bool,
+}
+
+#[derive(Deserialize)]
+struct Problem {
+    #[serde(rename = "type")]
+    kind: String,
+    code: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct Answer {
+    #[serde(default)]
+    edits: Vec<FileEdit>,
+    #[serde(default)]
+    errors: Vec<Problem>,
+}
+
+#[derive(Deserialize)]
+struct Refusal {
+    message: String,
+}
+
+#[derive(Deserialize)]
+struct FileEdit {
+    file: String,
+    edits: Vec<Edit>,
+}
+
+#[derive(Deserialize)]
+struct Edit {
+    offset: usize,
+    length: usize,
+    replacement: String,
+}
+
+fn key(file: &str) -> String {
+    if cfg!(windows) {
+        file.trim_start_matches(r"\\?\").to_ascii_lowercase()
+    } else {
+        file.to_owned()
+    }
+}
+
+fn shown(path: &Path) -> String {
+    dunce::simplified(path).display().to_string()
+}
+
+type CompileErrors = HashMap<String, BTreeMap<String, usize>>;
+
+fn compile_errors(problems: Vec<Problem>) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for problem in problems {
+        if COMPILE_ERRORS.contains(&problem.kind.as_str()) {
+            *counts.entry(problem.code.unwrap_or_default()).or_default() += 1;
+        }
+    }
+    counts
+}
+
+#[derive(Debug)]
+struct Crashed;
+
+impl std::fmt::Display for Crashed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the Dart analysis server crashed while it made the fixes")
+    }
+}
+
+impl std::error::Error for Crashed {}
+
+struct Server {
+    talk: Conversation,
+    asked: u64,
+    analyzing: bool,
+    errors: CompileErrors,
+    unanswered: BTreeSet<String>,
+    crashed: bool,
+}
+
+impl Server {
+    fn start(root: &Path, roots: &[PathBuf], limits: Limits) -> Result<Self> {
+        let dart = super::dart::sdk()?;
+        let mut command = Command::new(dart);
+        _ = command
+            .args(["language-server", "--protocol=analyzer", "--client-id=rasp"])
+            .current_dir(root);
+        let talk = Conversation::open(&mut command, limits)
+            .with_context(|| format!("cannot run {}", dart.display()))?;
+        let mut server = Self {
+            talk,
+            asked: 0,
+            analyzing: true,
+            errors: HashMap::new(),
+            unanswered: BTreeSet::new(),
+            crashed: false,
+        };
+        while server
+            .next()
+            .context("the analysis server of Dart 2.12 or newer did not start")?
+            .event
+            .as_deref()
+            != Some("server.connected")
+        {}
+        drop(server.ask(
+            "server.setSubscriptions",
+            &json!({"subscriptions": ["STATUS"]}),
+        )?);
+        let included: Vec<String> = roots.iter().map(|root| shown(root)).collect();
+        drop(server.ask(
+            "analysis.setAnalysisRoots",
+            &json!({"included": included, "excluded": []}),
+        )?);
+        Ok(server)
+    }
+
+    fn next(&mut self) -> Result<Message> {
+        loop {
+            let line = self.talk.hear()?;
+            if !line.starts_with(b"{") {
+                continue;
+            }
+            let mut message: Message = serde_json::from_slice(&line)
+                .context("the Dart analysis server sent a message rasp cannot read")?;
+            let params = std::mem::take(&mut message.params);
+            self.crashed |= message.event.as_deref() == Some("server.error")
+                && params
+                    .message
+                    .is_some_and(|message| message.contains("getting bulk fixes"));
+            match (message.event.as_deref(), params.analysis, params.file) {
+                (Some("server.status"), Some(analysis), _) => self.analyzing = analysis.running,
+                (Some("analysis.errors"), _, Some(file)) => {
+                    let file = key(&file);
+                    _ = self.unanswered.remove(&file);
+                    drop(self.errors.insert(file, compile_errors(params.errors)));
+                }
+                _ => {}
+            }
+            return Ok(message);
+        }
+    }
+
+    fn ask(&mut self, method: &str, params: &Value) -> Result<Answer> {
+        self.asked += 1;
+        let id = self.asked.to_string();
+        self.talk
+            .say(json!({"id": id, "method": method, "params": params}).to_string());
+        loop {
+            let message = self.next()?;
+            if std::mem::take(&mut self.crashed) {
+                return Err(Crashed.into());
+            }
+            if message.id.as_ref() != Some(&id) {
+                continue;
+            }
+            if let Some(refusal) = message.error {
+                bail!("{method}: {}", refusal.message);
+            }
+            return Ok(message.result.unwrap_or_default());
+        }
+    }
+
+    fn fixes(&mut self, groups: &[Group]) -> Result<Vec<FileEdit>> {
+        let included: Vec<&String> = groups.iter().flatten().collect();
+        let asked = self.ask(
+            "edit.bulkFixes",
+            &json!({"included": included, "updatePubspec": false}),
+        );
+        match (asked, groups) {
+            (Err(error), [_]) if error.is::<Crashed>() => Ok(Vec::new()),
+            (Err(error), _) if error.is::<Crashed>() => {
+                let (first, second) = groups.split_at(groups.len().div_ceil(2));
+                let mut edits = self.fixes(first)?;
+                edits.extend(self.fixes(second)?);
+                Ok(edits)
+            }
+            (asked, _) => asked.map(|answer| answer.edits),
+        }
+    }
+
+    fn settle(&mut self) -> Result<()> {
+        loop {
+            while self.analyzing {
+                drop(self.next()?);
+            }
+            let Some(file) = self.unanswered.first().cloned() else {
+                drop(self.ask("server.getVersion", &json!({}))?);
+                if self.analyzing {
+                    continue;
+                }
+                return Ok(());
+            };
+            let answer = self.ask("analysis.getErrors", &json!({"file": file}))?;
+            _ = self.unanswered.remove(&file);
+            drop(self.errors.insert(file, compile_errors(answer.errors)));
+        }
+    }
+
+    fn show(&mut self, contents: &serde_json::Map<String, Value>) -> Result<()> {
+        self.unanswered
+            .extend(contents.keys().map(|file| key(file)));
+        self.ask("analysis.updateContent", &json!({"files": contents}))
+            .map(drop)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Stamp(Option<(SystemTime, u64)>);
+
+impl Stamp {
+    fn of(path: &Path) -> Self {
+        Self(
+            std::fs::metadata(path)
+                .and_then(|meta| Ok((meta.modified()?, meta.len())))
+                .ok(),
+        )
+    }
+}
+
+struct Wanted {
+    path: PathBuf,
+    stamp: Stamp,
+}
+
+struct Fixed {
+    path: PathBuf,
+    name: String,
+    before: Vec<u8>,
+    text: String,
+}
+
+const BOM: &str = "\u{feff}";
+
+impl Fixed {
+    fn open(wanted: &Wanted, name: String) -> Result<Option<Self>> {
+        let before = std::fs::read(&wanted.path)
+            .with_context(|| format!("cannot read {}", wanted.path.display()))?;
+        if Stamp::of(&wanted.path) != wanted.stamp {
+            bail!(
+                "{} changed while rasp was running, so nothing was fixed; run rasp again",
+                wanted.path.display()
+            );
+        }
+        let Ok(text) = std::str::from_utf8(&before) else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            path: wanted.path.clone(),
+            name,
+            text: text.trim_start_matches(BOM).to_owned(),
+            before,
+        }))
+    }
+
+    fn after(&self) -> Vec<u8> {
+        let bom = if self.before.starts_with(BOM.as_bytes()) {
+            BOM
+        } else {
+            ""
+        };
+        format!("{bom}{}", self.text).into_bytes()
+    }
+
+    fn is_part(&self) -> bool {
+        directives(&self.text)
+            .iter()
+            .any(|directive| matches!(directive, Directive::PartOfUri(_) | Directive::PartOf(_)))
+    }
+}
+
+fn edited(text: &str, edits: &[Edit]) -> Option<String> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let from_the_end = edits.windows(2).all(|pair| match pair {
+        [later, earlier] => earlier.offset.saturating_add(earlier.length) <= later.offset,
+        _ => true,
+    });
+    if !from_the_end {
+        let mut units = units;
+        for edit in edits {
+            let end = edit.offset.checked_add(edit.length)?;
+            _ = units.get(edit.offset..end)?;
+            drop(units.splice(edit.offset..end, edit.replacement.encode_utf16()));
+        }
+        return String::from_utf16(&units).ok();
+    }
+    let mut result = Vec::with_capacity(units.len());
+    let mut at = 0;
+    for edit in edits.iter().rev() {
+        result.extend_from_slice(units.get(at..edit.offset)?);
+        result.extend(edit.replacement.encode_utf16());
+        at = edit.offset.checked_add(edit.length)?;
+    }
+    result.extend_from_slice(units.get(at..)?);
+    String::from_utf16(&result).ok()
+}
+
+fn target(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+type Edited = BTreeMap<String, Fixed>;
+
+fn broken(server: &Server, before: &CompileErrors) -> BTreeSet<String> {
+    server
+        .errors
+        .iter()
+        .filter(|(file, now)| {
+            let known = before.get(*file);
+            now.iter().any(|(code, count)| {
+                let known = known.and_then(|known| known.get(code));
+                *count > known.copied().unwrap_or(0)
+            })
+        })
+        .map(|(file, _)| file.clone())
+        .collect()
+}
+
+fn propose(
+    server: &mut Server,
+    groups: &[Group],
+    wanted: &HashMap<String, Wanted>,
+) -> Result<(Edited, CompileErrors)> {
+    let mut fixed = Edited::new();
+    let mut before = None;
+    for _ in 0..PASSES {
+        let mut proposed = server.fixes(groups)?;
+        proposed.retain(|change| wanted.contains_key(&key(&change.file)));
+        if proposed.is_empty() {
+            break;
+        }
+        if before.is_none() {
+            server.settle()?;
+            before = Some(server.errors.clone());
+        }
+        let mut contents = serde_json::Map::new();
+        for change in proposed {
+            let file = key(&change.file);
+            let analyzed = before
+                .as_ref()
+                .is_some_and(|known| known.contains_key(&file));
+            let Some(asked) = wanted.get(&file).filter(|_| analyzed) else {
+                continue;
+            };
+            if !fixed.contains_key(&file)
+                && let Some(opened) = Fixed::open(asked, change.file.clone())?
+            {
+                drop(fixed.insert(file.clone(), opened));
+            }
+            let Some(fixed) = fixed.get_mut(&file) else {
+                continue;
+            };
+            let text = edited(&fixed.text, &change.edits).with_context(|| {
+                format!("the fixes for {} do not fit the file", asked.path.display())
+            })?;
+            if text != fixed.text {
+                drop(contents.insert(change.file, json!({"type": "add", "content": text})));
+                fixed.text = text;
+            }
+        }
+        if contents.is_empty() {
+            break;
+        }
+        server.show(&contents)?;
+    }
+    Ok((fixed, before.unwrap_or_default()))
+}
+
+fn verify(server: &mut Server, fixed: &mut Edited, before: &CompileErrors) -> Result<()> {
+    while !fixed.is_empty() {
+        server.settle()?;
+        let broken = broken(server, before);
+        if broken.is_empty() {
+            return Ok(());
+        }
+        let blamed = |file: &String| {
+            broken.contains(file) || !broken.iter().any(|file| fixed.contains_key(file))
+        };
+        let guilty: Vec<String> = fixed.keys().filter(|file| blamed(file)).cloned().collect();
+        let taken_back = guilty
+            .iter()
+            .filter_map(|file| fixed.remove(file))
+            .map(|fixed| (fixed.name, json!({"type": "remove"})))
+            .collect();
+        server.show(&taken_back)?;
+    }
+    Ok(())
+}
+
+fn write(fixed: Edited) -> Result<usize> {
+    let (parts, libraries): (Vec<Fixed>, Vec<Fixed>) =
+        fixed.into_values().partition(Fixed::is_part);
+    let mut targets = BTreeSet::new();
+    let mut written: Vec<Fixed> = Vec::new();
+    for file in libraries.into_iter().chain(parts) {
+        let after = file.after();
+        if after == file.before || !targets.insert(target(&file.path)) {
+            continue;
+        }
+        if let Err(error) = crate::engine::overwrite(&file.path, &file.before, after) {
+            for file in written {
+                if std::fs::read(&file.path).is_ok_and(|now| now == file.after()) {
+                    crate::write::replace(&file.path, &file.before)
+                        .with_context(|| format!("cannot put back {}", file.path.display()))?;
+                }
+            }
+            return Err(error).with_context(|| format!("cannot write {}", file.path.display()));
+        }
+        written.push(file);
+    }
+    Ok(written.len())
+}
+
+struct Libraries(HashMap<PathBuf, HashMap<PathBuf, PathBuf>>);
+
+impl Libraries {
+    fn holding(&mut self, part: &Path) -> Option<PathBuf> {
+        let text = std::fs::read(part).ok()?;
+        _ = memchr::memmem::find(&text, b"part")?;
+        let text = std::str::from_utf8(&text).ok()?;
+        directives(text)
+            .iter()
+            .find_map(|directive| match directive {
+                Directive::PartOfUri(uri) => {
+                    Some(resolved(part, uri).filter(|library| library.is_file()))
+                }
+                Directive::PartOf(_) => Some(self.naming(part)),
+                _ => None,
+            })?
+    }
+
+    fn naming(&mut self, part: &Path) -> Option<PathBuf> {
+        let package = super::dart::package(part).or_else(|| Some(part.parent()?.to_path_buf()))?;
+        self.0
+            .entry(package.clone())
+            .or_insert_with(|| {
+                super::dart::sources(&package)
+                    .filter_map(|library| Some((std::fs::read_to_string(&library).ok()?, library)))
+                    .flat_map(|(text, library)| {
+                        directives(&text)
+                            .into_iter()
+                            .filter_map(|directive| match directive {
+                                Directive::Part(uri) => {
+                                    Some((resolved(&library, &uri)?, library.clone()))
+                                }
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .collect()
+            })
+            .get(part)
+            .cloned()
+    }
+}
+
+fn resolved(from: &Path, uri: &str) -> Option<PathBuf> {
+    let uri = percent_encoding::percent_decode_str(uri)
+        .decode_utf8()
+        .ok()?;
+    let (mut path, inside) = match uri.strip_prefix("package:") {
+        Some(rest) => (
+            super::dart::package(from)?.join("lib"),
+            rest.split_once('/')?.1,
+        ),
+        None if uri.contains(':') => return None,
+        None => (from.parent()?.to_path_buf(), &*uri),
+    };
+    for part in inside.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => _ = path.pop(),
+            part => path.push(part),
+        }
+    }
+    Some(path)
+}
+
+type Group = BTreeSet<String>;
+
+fn groups(files: &[PathBuf]) -> Vec<Group> {
+    let mut libraries = Libraries(HashMap::new());
+    let mut groups: BTreeMap<PathBuf, Group> = BTreeMap::new();
+    for file in files {
+        let mut group = Group::from([shown(file)]);
+        let mut top = file.clone();
+        while let Some(library) = libraries.holding(&top) {
+            if !group.insert(shown(&library)) {
+                break;
+            }
+            top = library;
+        }
+        groups.entry(top).or_default().extend(group);
+    }
+    groups.into_values().collect()
+}
+
+pub(super) fn fix(
+    root: &Path,
+    roots: &[PathBuf],
+    files: &[PathBuf],
+    limits: Limits,
+) -> Result<usize> {
+    let wanted: HashMap<String, Wanted> = files
+        .iter()
+        .map(|path| {
+            let wanted = Wanted {
+                path: path.clone(),
+                stamp: Stamp::of(path),
+            };
+            (key(&shown(path)), wanted)
+        })
+        .collect();
+    let mut server = Server::start(root, roots, limits)?;
+    let (mut fixed, before) = propose(&mut server, &groups(files), &wanted)?;
+    verify(&mut server, &mut fixed, &before)?;
+    drop(server);
+    write(fixed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Edit, edited};
+
+    #[test]
+    fn edits_count_utf_16_units_and_apply_in_the_order_they_come() {
+        let edit = |offset, length, replacement: &str| Edit {
+            offset,
+            length,
+            replacement: replacement.to_owned(),
+        };
+        let text = "a😀b\r\nc";
+        for (edits, expected) in [
+            (vec![], Some(text)),
+            (vec![edit(3, 1, "B")], Some("a😀B\r\nc")),
+            (vec![edit(6, 1, "é"), edit(1, 2, "")], Some("ab\r\né")),
+            (vec![edit(1, 0, "x"), edit(1, 0, "y")], Some("ayx😀b\r\nc")),
+            (
+                vec![edit(0, 1, "long"), edit(4, 2, "!")],
+                Some("long!b\r\nc"),
+            ),
+            (vec![edit(2, 1, "")], None),
+            (vec![edit(7, 1, "")], None),
+            (vec![edit(usize::MAX, 1, "")], None),
+        ] {
+            assert_eq!(edited(text, &edits).as_deref(), expected);
+        }
+    }
+}
