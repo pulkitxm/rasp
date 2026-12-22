@@ -89,8 +89,9 @@ fn settings(binary: &Path) -> Vec<(&'static str, OsString)> {
     }
     if diff.is_file() {
         let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
-            .map(|path| std::env::split_paths(&path).collect())
-            .unwrap_or_default();
+            .iter()
+            .flat_map(std::env::split_paths)
+            .collect();
         folders.push(stand_in);
         settings.extend(
             std::env::join_paths(folders)
