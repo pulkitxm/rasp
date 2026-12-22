@@ -115,7 +115,7 @@ impl Checker<'_, '_> {
     fn is_plain(&self, id: Id) -> bool {
         match self.file.data(id) {
             Data::Assert { .. } | Data::EmptyStatement => false,
-            Data::Variable(_) | Data::Yield { .. } => true,
+            Data::Variable(_) => true,
             _ => self.is_simple(id),
         }
     }
@@ -139,7 +139,8 @@ impl Checker<'_, '_> {
             | Data::DoWhile { .. }
             | Data::Switch { .. }
             | Data::Try { .. }
-            | Data::Synchronized { .. } => self.exact_first(self.start(id), levels),
+            | Data::Synchronized { .. }
+            | Data::Yield { .. } => self.exact_first(self.start(id), levels),
             _ => self.exact(self.start(id), levels),
         }
     }
@@ -431,8 +432,11 @@ impl Checker<'_, '_> {
                 self.jump(id, levels.min() + self.by.wrap);
             }
             Data::Yield { expr } => {
-                self.nominal(*expr, levels.min());
-                self.result(start, *expr, levels);
+                if self.line(mark(self.file, *expr)) != self.line(start) {
+                    self.operand_lines(start, *expr, levels.min());
+                }
+                let parent = self.parent(start, &levels.plus(self.by.basic));
+                self.nested(*expr, &parent, Place::Plain);
             }
             Data::Return { expr: Some(expr) } | Data::Throw { expr } => {
                 self.nominal(*expr, levels.min() + self.by.wrap);
@@ -501,11 +505,7 @@ impl Checker<'_, '_> {
             }
             let own = self.line(at) != self.line(start);
             let level = inner.min() + if own { self.by.wrap } else { 0 };
-            if own {
-                self.operands(*first, inner.min());
-            } else {
-                self.nominal_after(Some(at), *first, level);
-            }
+            self.operand_lines(start, *first, inner.min());
             for id in others {
                 if let Some(comma) = self.file.previous(self.start(*id)) {
                     self.at_least(comma.start, level);
