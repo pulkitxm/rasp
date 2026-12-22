@@ -134,3 +134,24 @@ fn a_broken_configuration_is_reported() {
         assert_eq!(read(&root, "a.rb"), MESSY.as_bytes());
     }
 }
+
+#[test]
+fn settings_without_effect_are_named() {
+    let config = format!("{CONFIG}  UseProjectIndex: true\n");
+    let (_dir, root) = project(&[
+        (".rubocop.yml", config.as_bytes()),
+        (
+            ".rubocop",
+            b"--display-cop-names --only Lint\n--fail-level=W\n",
+        ),
+        ("a.rb", b"foo\n"),
+    ]);
+    for command in ["fmt", "lint"] {
+        let shown = text(&rasp(&root, &[command, "."]));
+        assert!(
+            shown.contains("options from .rubocop, so --only had no effect"),
+            "{shown}"
+        );
+        assert!(shown.contains("UseProjectIndex"), "{shown}");
+    }
+}

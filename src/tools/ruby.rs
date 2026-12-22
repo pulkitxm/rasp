@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
 use rasp_ruby::config::{
-    Config, ConfigError, ConfigStore, Environment, Options as ConfigOptions, Unsupported,
+    Config, ConfigError, ConfigStore, Environment, Options as ConfigOptions, Unsupported, Value,
 };
 use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
 use rasp_ruby::runner::{self, Error, Outcome, Request, run};
@@ -24,7 +24,55 @@ pub(crate) fn is_ruby(name: &str) -> bool {
         || matches!(name, "Gemfile" | "Rakefile")
 }
 
+const DISPLAY_OPTIONS: &[&str] = &[
+    "--cache",
+    "--cache-root",
+    "--color",
+    "--debug",
+    "--display-cop-names",
+    "--display-only-fail-level-offenses",
+    "--display-only-failed",
+    "--display-time",
+    "--extra-details",
+    "--fail-fast",
+    "--fail-level",
+    "--force-exclusion",
+    "--format",
+    "--no-color",
+    "--no-parallel",
+    "--no-server",
+    "--out",
+    "--parallel",
+    "--server",
+    "-D",
+    "-E",
+    "-F",
+    "-P",
+    "-d",
+    "-f",
+    "-o",
+];
+
+fn note_options(root: &Path) {
+    let file = std::fs::read_to_string(root.join(".rubocop")).unwrap_or_default();
+    let variable = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
+    for (origin, options) in [(".rubocop", file), ("RUBOCOP_OPTS", variable)] {
+        let ignored: Vec<&str> = options
+            .split_whitespace()
+            .filter_map(|word| word.split('=').next())
+            .filter(|option| option.starts_with('-') && !DISPLAY_OPTIONS.contains(option))
+            .collect();
+        if !ignored.is_empty() {
+            note(format!(
+                "rasp does not read command line options from {origin}, so {} had no effect",
+                ignored.join(", ")
+            ));
+        }
+    }
+}
+
 fn store(root: &Path) -> ConfigStore {
+    note_options(root);
     let options = ConfigOptions {
         ignore_unrecognized_cops: true,
         ..ConfigOptions::default()
@@ -65,6 +113,15 @@ fn config(store: &ConfigStore, path: &Path) -> Result<Arc<Config>> {
             "rasp runs RuboCop's own cops only, so the cops from {} were left out",
             extensions.join(", ")
         ));
+    }
+    if matches!(
+        config.all_cops().get("UseProjectIndex"),
+        Some(Value::Bool(true))
+    ) {
+        note(
+            "rasp has no project index, so UseProjectIndex in the RuboCop configuration had no effect"
+                .to_owned(),
+        );
     }
     Ok(config)
 }
