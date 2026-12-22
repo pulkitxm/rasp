@@ -1,10 +1,12 @@
 mod attribute_name_spacing;
+mod closing_brace;
 mod closure_parameter_position;
 mod colon;
 mod comma;
 mod comment_spacing;
 mod control_statement;
 mod ids;
+mod leading_whitespace;
 mod line_length;
 mod no_space_in_method_call;
 mod opening_brace;
@@ -70,11 +72,13 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     attribute_name_spacing::RULE,
+    closing_brace::RULE,
     closure_parameter_position::RULE,
     colon::RULE,
     comma::RULE,
     comment_spacing::RULE,
     control_statement::RULE,
+    leading_whitespace::RULE,
     line_length::RULE,
     no_space_in_method_call::RULE,
     opening_brace::RULE,
