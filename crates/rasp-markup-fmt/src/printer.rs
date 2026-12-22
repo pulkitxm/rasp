@@ -1311,9 +1311,10 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                             state,
                         );
                         return match self.name.split_once(':') {
-                            Some((_, name))
+                            Some(_)
                                 if matches!(ctx.options.svelte_directive_shorthand, Some(true))
-                                    && name == formatted_expr =>
+                                    && svelte_shorthand_directive(self.name)
+                                        == Some(&*formatted_expr) =>
                             {
                                 Doc::text(self.name)
                             }
@@ -1429,7 +1430,9 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
         } else if matches!(ctx.language, Language::Svelte)
             && matches!(ctx.options.svelte_directive_shorthand, Some(false))
         {
-            if let Some((_, binding_name)) = self.name.split_once(':') {
+            if let Some(binding_name) =
+                svelte_shorthand_directive(self.name).filter(|_| !self.name.starts_with("let:"))
+            {
                 let value = format!("{{{binding_name}}}");
                 name.append(Doc::char('='))
                     .append(if ctx.options.strict_svelte_attr {
@@ -1593,9 +1596,9 @@ impl<'s> DocGen<'s> for SvelteAttribute<'s> {
         let expr = Doc::char('{').append(expr).append(Doc::char('}'));
         if let Some(name) = self.name {
             match name.split_once(':') {
-                Some((_, binding_name))
+                Some(_)
                     if matches!(ctx.options.svelte_directive_shorthand, Some(true))
-                        && binding_name == expr_code =>
+                        && svelte_shorthand_directive(name) == Some(&*expr_code) =>
                 {
                     Doc::text(name)
                 }
@@ -3140,6 +3143,14 @@ fn format_ws_sensitive_trailing_ws<'s>(children: &[Node<'s>]) -> Doc<'s> {
         Doc::nil()
     }
 }
+fn svelte_shorthand_directive(attr: &str) -> Option<&str> {
+    match attr.split_once(':')? {
+        ("bind" | "class" | "let", name) => Some(name),
+        ("style", name) => name.split('|').next(),
+        _ => None,
+    }
+}
+
 fn format_svelte_edge_ws<'s>(children: &[Node<'s>], inline: bool) -> (Doc<'s>, Doc<'s>) {
     let first = match children.first() {
         Some(Node {

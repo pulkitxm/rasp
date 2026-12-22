@@ -25,6 +25,7 @@ pub(super) fn format_svelte(
     expressions: &dyn Expressions,
 ) -> Result<String> {
     let indent = options.svelte_indent_script_and_style.unwrap_or(true);
+    let shorthand = Some(options.svelte_allow_shorthand.unwrap_or(true));
     let format = FormatOptions {
         layout: LayoutOptions {
             print_width: usize::from(options.print_width_or(80)),
@@ -51,6 +52,8 @@ pub(super) fn format_svelte(
                 _ => WhitespaceSensitivity::Css,
             },
             html_void_self_closing: Some(true),
+            svelte_attr_shorthand: shorthand,
+            svelte_directive_shorthand: shorthand,
             ignore_comment_directive: "prettier-ignore".to_owned(),
             ..LanguageOptions::default()
         },

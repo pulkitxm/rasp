@@ -79,6 +79,11 @@ export const prettierOptions: { option: string; support: string }[] = [
       "Svelte script and style blocks, on by default as in prettier-plugin-svelte",
   },
   {
+    option: "svelteAllowShorthand",
+    support:
+      "Svelte: {src} for src={src}, on by default as in prettier-plugin-svelte",
+  },
+  {
     option: "embeddedLanguageFormatting",
     support:
       "code in Markdown fences, HTML and Vue blocks, CSS in JS; TOML in Markdown and Vue is left as written, as Prettier does",

@@ -459,6 +459,12 @@
             "null"
           ]
         },
+        "svelte_allow_shorthand": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "embedded_language_formatting": {
           "anyOf": [
             {
@@ -662,6 +668,12 @@
           ]
         },
         "svelte_indent_script_and_style": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "svelte_allow_shorthand": {
           "type": [
             "boolean",
             "null"
