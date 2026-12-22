@@ -3,6 +3,7 @@ use super::cond::{bracket_end, constant, source, split_tests};
 use super::words::flag_text;
 use super::{Lint, Severity};
 use crate::ast::{Command, ParamExp, ParamPrefix, Word, WordPart};
+use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::Id;
 use crate::lint::words::{is_name, param_name, part_literal, unescape};
@@ -267,10 +268,10 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
         return;
     }
     match target.before {
-        [] => literal_target(lint, &target, word_span),
+        [] => literal_target(lint, &target, word_span, lint.depth(id) + 1),
         [part @ WordPart::Param(param)] if target.text.is_empty() => {
             let span = (part.pos().offset() as usize, part.end().offset() as usize);
-            param_target(lint, param, span, word_span);
+            param_target(lint, param, span, word_span, lint.depth(id) + 1);
         }
         _ => mixed_target(lint, &target, word_span),
     }
@@ -305,14 +306,15 @@ fn border(lint: &mut Lint<'_, '_>, call: Id, id: Id, text: &str, alone: bool) {
     }
 }
 
-fn zero(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+fn zero(lint: &mut Lint<'_, '_>, span: (usize, usize), edit: Edit) {
     let (code, message) = match lint.shell {
         Shell::Bash => (2277, "`$0` cannot change this way. Set `BASH_ARGV0`."),
         Shell::Ksh => (2278, "ksh cannot change `$0`."),
         Shell::Dash | Shell::Busybox => (2279, "This shell cannot change `$0`."),
         Shell::Sh => (2280, "A portable script cannot change `$0`."),
     };
-    lint.span(code, Severity::Error, span, message);
+    let fix = if code == 2277 { vec![edit] } else { Vec::new() };
+    lint.fixable(code, Severity::Error, span, message, fix);
 }
 
 fn positional(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
@@ -342,12 +344,17 @@ fn indirect(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
     );
 }
 
-fn literal_target(lint: &mut Lint<'_, '_>, target: &Target<'_>, word: (usize, usize)) {
+fn literal_target(
+    lint: &mut Lint<'_, '_>,
+    target: &Target<'_>,
+    word: (usize, usize),
+    depth: usize,
+) {
     let text = target.text.as_str();
     let chunk = (word.0, target.stop);
     if text.chars().all(|c| c.is_ascii_digit()) && !target.append {
         if text == "0" {
-            zero(lint, chunk);
+            zero(lint, chunk, Edit::head(chunk.0, 1, "BASH_ARGV0", depth));
         } else {
             positional(lint, chunk);
         }
@@ -373,6 +380,7 @@ fn param_target(
     param: &ParamExp,
     span: (usize, usize),
     word: (usize, usize),
+    depth: usize,
 ) {
     let name = param_name(param).unwrap_or_default();
     let changed = param.slice.is_some()
@@ -384,15 +392,28 @@ fn param_target(
     } else if changed || param.prefix != ParamPrefix::None {
         indirect(lint, word);
     } else if name == "0" {
-        zero(lint, span);
+        zero(
+            lint,
+            span,
+            Edit::tail(span.1, span.1 - span.0, "BASH_ARGV0", depth),
+        );
     } else if !name.is_empty() && name.chars().all(|c| c.is_ascii_digit()) {
         positional(lint, span);
     } else if is_name(name) {
-        lint.span(
+        let fix = if lint.tree.text(span).starts_with("${") {
+            vec![
+                Edit::head(span.0, 2, "", depth),
+                Edit::tail(span.1, 1, "", depth),
+            ]
+        } else {
+            vec![Edit::head(span.0, 1, "", depth)]
+        };
+        lint.fixable(
             2281,
             Severity::Error,
             span,
             "The left side of an assignment has no `$`.",
+            fix,
         );
     } else {
         indirect(lint, word);

@@ -5,6 +5,7 @@ use super::super::words::literal;
 use super::commands::{Arg, Cmd, only_param, options, simple_name, stmt_span};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, BinaryCmd, Command, Stmt, TestExpr, Word};
+use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -52,12 +53,12 @@ fn change(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
         return;
     }
     let span = stmt_span(lint.tree, cmd.id);
-    lint.span(
+    let fix = vec![Edit::tail(span.1, 0, " || exit", lint.depth(cmd.id))];
+    lint.fixable(
         2164,
         Severity::Warning,
         span,
-        "Add `|| exit` or `|| return`. The commands after this one run in the wrong directory when it fails.",
-    );
+        "Add `|| exit` or `|| return`. The commands after this one run in the wrong directory when it fails.", fix);
 }
 
 fn last_stmt(tree: &Tree<'_>, list: Id) -> Option<Id> {

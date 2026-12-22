@@ -262,10 +262,14 @@ fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
     let mut found: Vec<Finding> = found
         .into_iter()
         .map(|raw| {
-            let stop = raw.stop
-                - usize::from(raw.code >= 2000 && ends_with_return(tree, raw.start, raw.stop));
+            let returns = raw.code >= 2000 && ends_with_return(tree, raw.start, raw.stop);
+            let stop = raw.stop - usize::from(returns);
+            let fix = raw
+                .fix
+                .iter()
+                .map(|edit| edit.place(tree, returns.then_some(raw.stop)))
+                .collect();
             let (start, stop) = (tree.position(raw.start), tree.position(stop));
-            let fix = raw.fix.iter().map(|edit| edit.place(tree)).collect();
             place(raw, start, stop, fix)
         })
         .collect();

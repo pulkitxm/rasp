@@ -5,6 +5,7 @@ use super::super::words::literal;
 use super::commands::{Cmd, flagged, stmt_span};
 use super::{Lint, Severity};
 use crate::ast::{Command, Stmt, WordPart};
+use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -33,12 +34,20 @@ pub(super) fn check(lint: &mut Lint<'_, '_>) {
         );
     }
     for id in takers {
+        let cmd = Cmd::new(tree, id);
         let span = stmt_span(tree, id);
-        lint.span(
+        let word = cmd.word(tree).1;
+        let depth = lint.depth(id);
+        let fix = option(&cmd).map_or_else(
+            || Edit::tail(span.1, 0, " < /dev/null", depth),
+            |option| Edit::tail(word, 0, option, depth + 1),
+        );
+        lint.fixable(
             2095,
             Severity::Warning,
             span,
             "This command reads the input of the loop. Add `< /dev/null`.",
+            vec![fix],
         );
     }
 }
@@ -163,6 +172,15 @@ fn substitutions(tree: &Tree<'_>, id: Id, found: &mut Vec<Id>) {
             }
             _ => {}
         }
+    }
+}
+
+fn option(cmd: &Cmd<'_>) -> Option<&'static str> {
+    match cmd.name.as_deref()?.rsplit('/').next()? {
+        "ssh" => Some(" -n"),
+        "ffmpeg" => Some(" -nostdin"),
+        "mplayer" => Some(" -noconsolecontrols"),
+        _ => None,
     }
 }
 

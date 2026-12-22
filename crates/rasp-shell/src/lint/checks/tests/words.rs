@@ -9,6 +9,7 @@ use super::first::chunk_end;
 use super::{Lint, Severity};
 use crate::ast::{ArrayExpr, Assign, Command, DeclClause, SubstForm, Word, WordPart};
 use crate::lexer::is_number;
+use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{assign_name, is_name, literal, param_name, part_literal};
@@ -110,11 +111,14 @@ fn copy(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
             return;
         }
         if text.starts_with('-') && !text.starts_with("--") && text.contains('r') {
-            lint.at(
+            let (start, stop) = lint.tree.span(arg.id);
+            let fix = vec![Edit::tail(stop, stop - start, "-R", lint.depth(arg.id))];
+            lint.fixable(
                 2336,
                 Severity::Warning,
-                arg.id,
+                lint.tree.span(arg.id),
                 "`cp -r` handles special files in a way that differs between systems. Use `cp -R`.",
+                fix,
             );
             return;
         }
@@ -331,7 +335,7 @@ fn elements(lint: &mut Lint<'_, '_>, id: Id, array: &ArrayExpr) {
         if let Some(index) = &elem.index {
             empty_element(lint, index.end().offset() as usize);
         } else if let Some(word) = &elem.value {
-            literal_equals(lint, word);
+            literal_equals(lint, word, lint.depth(id) + 2);
         }
     }
 }
@@ -354,7 +358,7 @@ fn empty_element(lint: &mut Lint<'_, '_>, index: usize) {
     }
 }
 
-fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word) {
+fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word, depth: usize) {
     for part in &word.parts {
         let WordPart::Lit(lit) = part else {
             continue;
@@ -366,12 +370,12 @@ fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word) {
             text.trim_start_matches(|c: char| c.is_ascii_digit())
                 .starts_with('=')
         }) {
-            lint.span(
+            let fix = Edit::quote((start + from, start + to), depth);
+            lint.fixable(
                 2191,
                 Severity::Warning,
                 (start + from, start + to),
-                "This equals sign is plain text. Write `[index]=value` without spaces to set an element.",
-            );
+                "This equals sign is plain text. Write `[index]=value` without spaces to set an element.", fix);
             return;
         }
     }
