@@ -36,21 +36,27 @@ enum Step {
 
 struct Variable {
     name: Ref,
-    last: Option<Ref>,
     loops: usize,
     frames: usize,
     is_assigned: bool,
-    is_settled: bool,
-    was_reopened: bool,
-    was_reset: bool,
+    settled: Vec<bool>,
     is_changed: bool,
-    is_unsure: bool,
     escapes: bool,
+}
+
+impl Variable {
+    fn settle(&mut self, turn: usize, is_settled: bool) {
+        if let Some(settled) = self.settled.get_mut(turn) {
+            *settled = is_settled;
+        }
+    }
 }
 
 struct Entry {
     variable: usize,
+    turn: usize,
     is_first: bool,
+    is_dead: bool,
     leaves: bool,
 }
 
@@ -62,6 +68,7 @@ struct Walk<'a, 'f, 's> {
     types: Vec<usize>,
     log: Vec<Entry>,
     marks: Vec<usize>,
+    frames: Vec<usize>,
     breaks: Vec<bool>,
     attempts: Vec<bool>,
     loops: usize,
@@ -79,6 +86,7 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
             types: Vec::new(),
             log: Vec::new(),
             marks: Vec::new(),
+            frames: Vec::new(),
             breaks: Vec::new(),
             attempts: Vec::new(),
             loops: 0,
@@ -106,10 +114,7 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
     fn report(&self, found: &mut Found<'_>) {
         for variable in &self.variables {
             let name = self.source.text(variable.name);
-            if variable.is_unsure {
-                let at = self.source.start(variable.name);
-                found.give_up(at, format!("`{name}` is assigned in too many ways"));
-            } else if !variable.is_changed {
+            if !variable.is_changed {
                 let message = format!("Declare `{name}` final, it never changes");
                 found.node(self.source, variable.name, message);
             }
@@ -123,6 +128,7 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
         }
         if self.is_frame(at) {
             self.breaks.push(false);
+            self.frames.push(self.log.len());
             let owner = self.source.parent_kind(at);
             self.attempts.push(owner == Some(Kind::LiteralTry));
         }
@@ -140,6 +146,11 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
                     *breaks = true;
                 }
             }
+            Kind::Lcurly if self.source.parent_kind(at) == Some(Kind::LiteralSwitch) => {
+                if let Some(mark) = self.marks.last_mut() {
+                    *mark = self.log.len();
+                }
+            }
             _ if changes(kind) => self.assign(at),
             _ => {}
         }
@@ -153,14 +164,20 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
         let breaks = self.is_frame(at) && self.breaks.pop().unwrap_or(false);
         if self.is_frame(at) {
             _ = self.attempts.pop();
+            _ = self.frames.pop();
         }
         if self.is_block(at) {
             let mark = self.marks.pop().unwrap_or(0);
+            if self.tries == 0 && self.throws(at) {
+                let rule = self.source.parent(at);
+                let rule = rule.filter(|rule| self.source.kind(*rule) == Kind::SwitchRule);
+                self.reset(mark, self.has_sibling(rule.unwrap_or(at)));
+            }
             if breaks || self.has_sibling(at) {
                 self.reopen(at, mark);
-            }
-            if self.tries == 0 && self.throws(at) {
-                self.reset(mark);
+                if self.is_bare(at) {
+                    self.reopen_outer(mark);
+                }
             }
             if self.marks.is_empty() {
                 self.log.clear();
@@ -187,6 +204,10 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
         self.is_frame(at) || matches!(kind, Kind::CaseGroup | Kind::SwitchRule)
     }
 
+    fn is_bare(&self, rule: Ref) -> bool {
+        self.source.kind(rule) == Kind::SwitchRule && self.source.has(rule, Kind::Expr)
+    }
+
     fn has_sibling(&self, block: Ref) -> bool {
         let next = self.source.next(block);
         match self.source.kind(block) {
@@ -194,9 +215,10 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
                 self.source.parent_kind(block) == Some(Kind::LiteralIf)
                     && self.source.is(next, Kind::LiteralElse)
             }
-            Kind::CaseGroup | Kind::SwitchRule => {
-                next.is_some_and(|next| self.source.kind(next) != Kind::Rcurly)
-            }
+            Kind::CaseGroup => next
+                .and_then(|next| self.source.child(next, Kind::Slist))
+                .is_some_and(|body| self.source.first(body).is_some()),
+            Kind::SwitchRule => next.is_some_and(|next| self.source.kind(next) != Kind::Rcurly),
             _ => false,
         }
     }
@@ -212,21 +234,35 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
         for entry in &self.log[mark..] {
             let variable = &mut self.variables[entry.variable];
             let is_own = is_case && variable.frames == self.breaks.len();
-            if entry.leaves || !is_own {
-                variable.is_settled = false;
-                variable.was_reopened = true;
+            if (entry.leaves || !is_own) && !entry.is_dead {
+                variable.settle(entry.turn, false);
             }
         }
     }
 
-    fn reset(&mut self, mark: usize) {
+    fn reopen_outer(&mut self, end: usize) {
+        let outer = self.frames.len().saturating_sub(1);
+        let first = self.frames[..outer].last().copied().unwrap_or(end);
+        for entry in &self.log[first..end] {
+            let variable = &mut self.variables[entry.variable];
+            if variable.frames < outer && !entry.is_dead {
+                variable.settle(entry.turn, false);
+            }
+        }
+    }
+
+    fn reset(&mut self, mark: usize, is_followed: bool) {
         let mut seen = HashSet::new();
-        for entry in &self.log[mark..] {
-            if seen.insert(entry.variable) && entry.is_first {
-                let variable = &mut self.variables[entry.variable];
+        for entry in &mut self.log[mark..] {
+            let variable = &mut self.variables[entry.variable];
+            if !entry.is_dead
+                && variable.is_assigned
+                && seen.insert(entry.variable)
+                && entry.is_first
+            {
                 variable.is_assigned = false;
-                variable.is_settled = false;
-                variable.was_reset = true;
+                variable.settled.fill(true);
+                entry.is_dead |= is_followed;
             }
         }
     }
@@ -248,15 +284,11 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
         }
         self.variables.push(Variable {
             name,
-            last: None,
             loops: self.loops,
             frames: self.breaks.len(),
             is_assigned,
-            is_settled: is_assigned,
-            was_reopened: false,
-            was_reset: false,
+            settled: vec![self.source.parent_kind(at) != Some(Kind::ForEachClause)],
             is_changed: false,
-            is_unsure: false,
             escapes: false,
         });
     }
@@ -302,29 +334,32 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
             return;
         };
         let in_branch = self.branches > 0;
-        let is_rule = is_rule(self.source, at);
-        let loops = self.loops;
         let variable = &mut self.variables[index];
+        let is_first = !variable.is_assigned;
+        let open = variable.settled.iter().rposition(|is_settled| !is_settled);
+        let turn = match open.filter(|_| in_branch) {
+            _ if is_first => {
+                variable.settled.push(true);
+                variable.is_assigned = true;
+                variable.settled.len() - 1
+            }
+            Some(turn) => turn,
+            None => {
+                variable.is_changed = true;
+                variable.settled.len() - 1
+            }
+        };
+        variable.is_changed |= variable.loops < self.loops;
+        variable.settle(turn, true);
         let outermost = self.attempts.get(variable.frames);
         variable.escapes |= outermost == Some(&false);
         self.log.push(Entry {
             variable: index,
-            is_first: !variable.is_assigned,
+            turn,
+            is_first,
+            is_dead: false,
             leaves: outermost.map_or(variable.escapes, |is_attempt| !is_attempt),
         });
-        if variable.loops < loops {
-            variable.is_changed = true;
-        }
-        if variable.is_assigned && !variable.is_changed {
-            let is_open = in_branch && (variable.was_reopened || is_rule);
-            let repeats = |last| !excludes(self.source, last, at);
-            variable.is_unsure |=
-                variable.was_reset || (is_open && variable.last.is_some_and(repeats));
-            variable.is_changed = variable.is_settled || !in_branch;
-        }
-        variable.is_assigned = true;
-        variable.is_settled = true;
-        variable.last = Some(at);
     }
 }
 
@@ -340,39 +375,9 @@ fn is_loop(kind: Kind) -> bool {
 }
 
 fn is_branch(kind: Kind) -> bool {
-    matches!(kind, Kind::LiteralElse | Kind::LiteralSwitch)
+    matches!(kind, Kind::LiteralElse | Kind::CaseGroup | Kind::SwitchRule)
 }
 
 fn changes(kind: Kind) -> bool {
     is_assignment(kind) || matches!(kind, Kind::Inc | Kind::Dec | Kind::PostInc | Kind::PostDec)
-}
-
-fn is_rule(source: &Source<'_, '_>, assignment: Ref) -> bool {
-    let owner = source.parent(assignment).and_then(|at| source.parent(at));
-    source.is(owner, Kind::SwitchRule)
-}
-
-fn excludes(source: &Source<'_, '_>, before: Ref, after: Ref) -> bool {
-    let above: HashMap<Ref, Ref> = path(source, after).collect();
-    let shared = path(source, before).find_map(|(owner, first)| {
-        let second = above.get(&owner)?;
-        Some((owner, first, *second))
-    });
-    let Some((owner, first, second)) = shared else {
-        return false;
-    };
-    match source.kind(owner) {
-        Kind::LiteralIf => {
-            source.next(first) == Some(second) && source.kind(second) == Kind::LiteralElse
-        }
-        Kind::LiteralSwitch => {
-            first != second && matches!(source.kind(first), Kind::CaseGroup | Kind::SwitchRule)
-        }
-        _ => false,
-    }
-}
-
-fn path(source: &Source<'_, '_>, at: Ref) -> impl Iterator<Item = (Ref, Ref)> {
-    let above = std::iter::successors(Some(at), |at| source.parent(*at));
-    above.filter_map(|at| Some((source.parent(at)?, at)))
 }
