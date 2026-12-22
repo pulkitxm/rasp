@@ -32,3 +32,33 @@ fn the_last_line_of_an_html_block_loses_its_trailing_spaces() {
         assert_eq!(formatted(expected), expected);
     }
 }
+
+#[test]
+fn spaces_after_an_html_block_are_dropped() {
+    for (source, expected) in [
+        ("<br> \n\ntext\n", "<br>\n\ntext\n"),
+        ("<br>  \t\n\ntext\n", "<br>\n\ntext\n"),
+        ("<div>\na\n</div> \n\ntext\n", "<div>\na\n</div>\n\ntext\n"),
+        ("<!-- a --> \n\ntext\n", "<!-- a -->\n\ntext\n"),
+        ("> <br> \n>\n> text\n", "> <br>\n>\n> text\n"),
+        ("- <br> \n\n  text\n", "- <br>\n\n  text\n"),
+        ("- text\n\n  <br> \n", "- text\n\n  <br>\n"),
+        (
+            "<details> \n\ntext\n\n</details> \n",
+            "<details>\n\ntext\n\n</details>\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn spaces_inside_an_html_block_stay() {
+    for source in [
+        "<div> \na \n</div>\n\ntext\n",
+        "<pre> \na \n\nb </pre>\n\ntext\n",
+        "<br>\u{a0}\n\ntext\n",
+    ] {
+        assert_eq!(formatted(source), source, "{source:?}");
+    }
+}
