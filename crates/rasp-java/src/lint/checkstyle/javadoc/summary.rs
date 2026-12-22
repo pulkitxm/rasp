@@ -1,30 +1,28 @@
 use super::scan::Shape;
 use super::tree::{Doc, Kind, Node, is_blank, is_space};
 use crate::lint::{File, Finding};
-use std::collections::HashSet;
 
 const RULE: &str = "SummaryJavadoc";
+const LONGEST_START: usize = 2000;
 
 pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
     let mut report = |at: u32, message: &str| {
         found.push(file.finding(RULE, at, message.to_owned()));
     };
     let start = doc.nodes.get(1).map_or(doc.start, |first| first.start);
-    if let Some(index) = leading_summary(doc).or_else(|| nested_summary(doc)) {
-        if !is_good_summary(doc, index) {
-            let message = "Write a full sentence that ends with a period in `{@summary}`";
-            report(doc.nodes[index].start, message);
-        }
-        return;
-    }
-    if is_inherited(doc) {
-        return;
+    let summaries = summaries(doc);
+    for index in summaries
+        .iter()
+        .filter(|index| !is_good_summary(doc, **index))
+    {
+        let message = "Write a full sentence that ends with a period in `{@summary}`";
+        report(doc.nodes[*index].start, message);
     }
     let returns = returns(doc);
-    if !returns.is_empty() {
-        for (at, _) in returns.iter().filter(|(_, filled)| !filled) {
-            report(*at, "Say what is returned in `{@return}`");
-        }
+    for (at, _) in returns.iter().filter(|(_, filled)| !filled) {
+        report(*at, "Say what is returned in `{@return}`");
+    }
+    if !summaries.is_empty() || !returns.is_empty() || is_inherited(doc) {
         return;
     }
     if !has_sentence(doc) {
@@ -41,39 +39,42 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
 fn is_layout(doc: &Doc<'_>, node: &Node) -> bool {
     match node.kind {
         Kind::Text => is_blank(doc.text(node)),
-        Kind::Inline | Kind::Comment | Kind::Block | Kind::Argument => false,
+        Kind::Inline | Kind::Comment => false,
         _ => true,
     }
 }
 
-fn leading_summary(doc: &Doc<'_>) -> Option<usize> {
-    for (index, node) in doc.nodes.iter().enumerate().take(doc.description()) {
-        if node.kind == Kind::Inline {
-            match doc.tag(node) {
-                "summary" => return Some(index),
-                "code" | "literal" | "link" | "linkplain" | "inheritDoc" | "docRoot" | "value"
-                | "index" | "systemProperty" | "snippet" => return None,
-                _ => {}
+fn summaries(doc: &Doc<'_>) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut filled = vec![false; doc.nodes.len()];
+    let mut reference = None;
+    for (index, node) in doc.nodes.iter().enumerate().skip(1) {
+        let is_filled = filled[node.parent];
+        if node.kind == Kind::Inline && !is_filled && doc.tag(node) == "summary" {
+            found.push(index);
+        }
+        let parent = &doc.nodes[node.parent];
+        if matches!(node.kind, Kind::Element(_))
+            && !is_filled
+            && parent.kind == Kind::Block
+            && doc.tag(parent) == "see"
+            && reference.is_none_or(|reference| reference < node.parent)
+        {
+            reference = Some(index);
+        }
+        if is_layout(doc, node) {
+            continue;
+        }
+        let mut outer = node.parent;
+        while !filled[outer] {
+            filled[outer] = true;
+            if reference == Some(outer) || doc.nodes[outer].kind == Kind::Block {
+                break;
             }
-        } else if !is_layout(doc, node) {
-            return None;
+            outer = doc.nodes[outer].parent;
         }
     }
-    None
-}
-
-fn nested_summary(doc: &Doc<'_>) -> Option<usize> {
-    let mut filled = HashSet::new();
-    for (index, node) in doc.nodes.iter().enumerate().take(doc.description()) {
-        let is_nested = node.parent != 0 && !filled.contains(&node.parent);
-        if node.kind == Kind::Inline && is_nested && doc.tag(node) == "summary" {
-            return Some(index);
-        }
-        if !is_layout(doc, node) {
-            filled.insert(node.parent);
-        }
-    }
-    None
+    found
 }
 
 fn is_good_summary(doc: &Doc<'_>, summary: usize) -> bool {
@@ -190,12 +191,15 @@ fn plain(doc: &Doc<'_>, first: usize, last: usize) -> String {
     let mut text = String::new();
     let mut index = first;
     while let Some(node) = doc.nodes.get(index).filter(|_| index < last) {
+        if text.len() > LONGEST_START {
+            break;
+        }
         let is_break = matches!(
             node.kind,
             Kind::Newline | Kind::NameNewline | Kind::Asterisk
         );
         let part = if is_break { " " } else { doc.text(node) };
-        for c in part.chars() {
+        for c in part.chars().take(LONGEST_START) {
             if !is_space(c) {
                 text.push(c);
             } else if !text.is_empty() && !text.ends_with(' ') {

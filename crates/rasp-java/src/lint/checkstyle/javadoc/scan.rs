@@ -593,7 +593,16 @@ impl<'s> Scanner<'s> {
                 Some('}') => return self.finish(),
                 Some(':') => {
                     self.at += 1;
-                    return self.raw(true);
+                    self.raw(true)?;
+                    let close = self.at.saturating_sub(1);
+                    let alone = |line: &usize| {
+                        let before = self.source.get(*line..close);
+                        before.is_some_and(|before| before.chars().all(is_blank))
+                    };
+                    if self.missing.last().is_some_and(alone) {
+                        self.missing.pop();
+                    }
+                    return Ok(());
                 }
                 Some(c) if c.is_ascii_alphabetic() => {
                     self.take(is_name);
@@ -772,7 +781,9 @@ impl<'s> Scanner<'s> {
                     let start = self.take(|c| !is_blank(c));
                     self.push(Event::Argument, start);
                 } else {
-                    self.argument(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$'));
+                    self.argument(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '<' | '>')
+                    });
                 }
                 Ok(())
             }
