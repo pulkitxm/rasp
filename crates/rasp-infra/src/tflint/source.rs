@@ -220,30 +220,27 @@ fn collect<'e, 'a>(body: &'e Body<'a>, values: &mut Vec<&'e Expr<'a>>) {
 }
 
 pub(super) fn read(path: &Path, shown: String) -> Result<Source, Finding> {
-    let failure = |line, column, message| Finding {
+    let failure = |message| Finding {
         path: shown.clone(),
-        rule: super::ERROR,
-        severity: Severity::Error,
-        line,
-        column,
-        end_line: line,
-        end_column: column,
-        message,
+        ..super::nowhere(message)
     };
-    let bytes = std::fs::read(path)
-        .map_err(|error| failure(1, 1, format!("the file cannot be read: {error}")))?;
-    match String::from_utf8(bytes) {
-        Ok(text) => Ok(Source::new(shown, text)),
-        Err(error) => {
-            let valid = error.utf8_error().valid_up_to();
-            let text = String::from_utf8_lossy(error.as_bytes().get(..valid).unwrap_or_default())
-                .into_owned();
-            let (line, column) = Source::new(shown.clone(), text).position(valid);
-            Err(failure(
-                line,
-                column,
-                "this file is not valid UTF-8".to_owned(),
-            ))
-        }
+    let kind = std::fs::metadata(path).map(|data| data.is_file());
+    if kind.is_ok_and(|is_file| !is_file) {
+        return Err(failure("this is not a regular file".to_owned()));
     }
+    let bytes = std::fs::read(path)
+        .map_err(|error| failure(format!("the file cannot be read: {error}")))?;
+    decode(&shown, bytes).map(|text| Source::new(shown, text))
+}
+
+pub(super) fn decode(shown: &str, bytes: Vec<u8>) -> Result<String, Finding> {
+    String::from_utf8(bytes).map_err(|error| {
+        let valid = error.utf8_error().valid_up_to();
+        let text = String::from_utf8_lossy(error.as_bytes().get(..valid).unwrap_or_default());
+        let source = Source::new(shown.to_owned(), text.into_owned());
+        source.error(
+            Span::new(valid, valid),
+            "this file is not valid UTF-8".to_owned(),
+        )
+    })
 }
