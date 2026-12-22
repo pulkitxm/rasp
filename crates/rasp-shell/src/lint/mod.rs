@@ -2,14 +2,18 @@ mod checks;
 mod context;
 mod directive;
 mod flow;
+mod reader;
 mod shell;
 mod tree;
 mod words;
 
 use std::path::Path;
 
+use crate::ast::File;
+use crate::error::ParseError;
 use crate::parser::{self, Lang};
 use flow::Flow;
+use reader::End;
 use shell::{Shebang, Shell};
 use tree::{Id, Tree};
 
@@ -79,64 +83,78 @@ pub fn lint(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
             .spawn_scoped(scope, || run(path, text))
             .map_err(|error| error.to_string())?
             .join()
-            .unwrap_or_else(|_| Err("the shell linter panicked".to_owned()))
+            .map_err(|_| "the shell linter panicked".to_owned())
     })
 }
 
 struct Header {
     shell: Option<Shell>,
-    found: Vec<Raw>,
+    found: Option<Raw>,
     stop: bool,
 }
 
-fn header(text: &str) -> Header {
-    let mut header = Header {
-        shell: None,
-        found: Vec::new(),
-        stop: false,
-    };
-    let mut report = |code, stop, message: &str| {
-        header.found.push(Raw {
+fn header(shebang: Option<&str>) -> Header {
+    let report = |code, stop, message: &str| {
+        Some(Raw {
             code,
             severity: Severity::Error,
             start: 0,
             stop,
             message: message.to_owned(),
-        });
+        })
     };
-    let line = text.lines().next().unwrap_or_default();
-    let Some(rest) = line.strip_prefix("#!") else {
+    let mut header = Header {
+        shell: None,
+        found: None,
+        stop: false,
+    };
+    let Some(rest) = shebang else {
+        header.found = report(
+            2148,
+            0,
+            "No shell is named. Add a first line such as `#!/bin/sh` or a `shell` directive.",
+        );
         return header;
     };
     match shell::shebang(rest) {
-        Shebang::Missing => report(2148, line.len(), "The first line names no shell."),
+        Shebang::Missing => {
+            header.found = report(2148, rest.len() + 2, "The first line names no shell.");
+        }
         Shebang::Unsupported => {
-            report(
+            header.found = report(
                 1071,
                 0,
                 "Only sh, bash, dash, ksh and BusyBox sh scripts are checked.",
             );
             header.stop = true;
         }
-        Shebang::Unknown => report(
-            1008,
-            0,
-            "The first line names a program that is not a known shell. Add a `shell` directive to name the dialect.",
-        ),
+        Shebang::Unknown => {
+            header.found = report(
+                1008,
+                0,
+                "The first line names a program that is not a known shell. Add a `shell` directive to name the dialect.",
+            );
+        }
         Shebang::Known(shell) => header.shell = Some(shell),
     }
     header
 }
 
-fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
-    let header = header(text);
-    if header.stop {
-        let tree = Tree::new(text, &crate::ast::File::default()).position(0);
-        return Ok(header
+fn run(path: &Path, text: &str) -> Vec<Finding> {
+    let reading = reader::read(text);
+    let header = header(reading.shebang.as_deref());
+    let named = reading
+        .directives
+        .shell
+        .or(header.shell)
+        .or_else(|| Shell::from_path(path).filter(|_| reading.shebang.is_none()));
+    if header.stop && named.is_none() {
+        let tree = Tree::new(text, &File::default()).position(0);
+        return header
             .found
             .into_iter()
             .map(|raw| place(raw, tree, tree))
-            .collect());
+            .collect();
     }
     let lang = if path
         .extension()
@@ -150,46 +168,37 @@ fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
     } else {
         Lang::Bash
     };
-    let file = parser::parse(text, lang, parser::MAX_NESTING)
-        .or_else(|error| {
-            if header.shell == Some(Shell::Ksh) {
-                parser::parse(text, Lang::Mksh, parser::MAX_NESTING)
-            } else {
-                Err(error)
-            }
-        })
-        .map_err(|error| error.to_string())?;
-    let tree = Tree::new(text, &file);
-    let flow = flow::analyse(&tree, lang == Lang::Bats);
-    let directives = directive::read(&tree);
-    let named = directives
-        .shell
-        .or(header.shell)
-        .or_else(|| Shell::from_path(path));
-    let mut lint = Lint {
-        tree: &tree,
-        flow: &flow,
-        shell: named.unwrap_or(Shell::Bash),
-        found: header.found,
+    let readable = match reading.end {
+        End::Whole => text,
+        End::Stopped(at) => text.get(..at).unwrap_or(text),
+        End::Broken => "",
     };
-    if named.is_none() && !text.starts_with("#!") {
-        lint.span(
-            2148,
-            Severity::Error,
-            (0, 0),
-            "No shell is named. Add a first line such as `#!/bin/sh` or a `shell` directive.",
-        );
+    let file = parse(readable, lang, header.shell);
+    let checked = reading.end != End::Broken && file.is_ok();
+    let file = file.unwrap_or_default();
+    let mut tree = Tree::new(text, &file);
+    if !checked {
+        tree = tree.with_backquotes(&reading.backquotes);
     }
-    checks::run(&mut lint);
-    let mut found: Vec<Finding> = lint
-        .found
+    let directives = reading.directives;
+    let mut found = reading.notes;
+    if named.is_none() {
+        found.extend(header.found);
+    }
+    if checked {
+        let flow = flow::analyse(&tree, lang == Lang::Bats);
+        let mut lint = Lint {
+            tree: &tree,
+            flow: &flow,
+            shell: named.unwrap_or(Shell::Bash),
+            found,
+        };
+        checks::run(&mut lint);
+        found = lint.found;
+    }
+    let mut found: Vec<Finding> = found
         .into_iter()
-        .filter(|raw| {
-            !directives.disabled.iter().any(|off| {
-                (off.from..=off.to).contains(&raw.code)
-                    && (off.start..off.stop).contains(&raw.start)
-            })
-        })
+        .filter(|raw| !directives.disables(raw.code, raw.start))
         .map(|raw| {
             let (start, stop) = (tree.position(raw.start), tree.position(raw.stop));
             place(raw, start, stop)
@@ -197,7 +206,17 @@ fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
         .collect();
     found.sort_by_key(|found| (found.line, found.column, found.code));
     found.dedup();
-    Ok(found)
+    found
+}
+
+fn parse(text: &str, lang: Lang, shell: Option<Shell>) -> Result<File, ParseError> {
+    parser::parse(text, lang, parser::MAX_NESTING).or_else(|error| {
+        if shell == Some(Shell::Ksh) {
+            parser::parse(text, Lang::Mksh, parser::MAX_NESTING)
+        } else {
+            Err(error)
+        }
+    })
 }
 
 fn place(raw: Raw, start: (usize, usize), stop: (usize, usize)) -> Finding {

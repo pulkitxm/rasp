@@ -1,4 +1,4 @@
-use crate::ast::{Comment, File, Stmt, SubstForm, Word, WordPart};
+use crate::ast::{File, SubstForm, Word, WordPart};
 use crate::pos::Pos;
 use crate::walk::{Node, Visitor, walk_stmts};
 
@@ -32,10 +32,6 @@ struct Builder<'a> {
 
 const fn at(pos: Pos) -> usize {
     pos.offset() as usize
-}
-
-pub(super) const fn stmt_start(stmt: &Stmt) -> usize {
-    at(stmt.position)
 }
 
 const fn advance(column: usize, c: char) -> usize {
@@ -136,6 +132,18 @@ impl<'a> Tree<'a> {
             .filter_map(|id| tree.backquote(id))
             .collect();
         tree
+    }
+
+    pub(super) fn with_backquotes(mut self, quotes: &[(usize, usize, bool)]) -> Self {
+        self.backquotes = quotes
+            .iter()
+            .map(|(start, stop, quoted)| Backquote {
+                start: *start,
+                stop: *stop,
+                quoted: *quoted,
+            })
+            .collect();
+        self
     }
 
     fn backquote(&self, id: Id) -> Option<Backquote> {
@@ -253,12 +261,6 @@ impl<'a> Tree<'a> {
             .map_or((0, 0), |entry| (entry.start, entry.stop))
     }
 
-    pub(super) fn stop(&self, id: Id) -> usize {
-        self.within(id)
-            .map(|id| self.span(id).1)
-            .fold(self.span(id).1, usize::max)
-    }
-
     pub(super) fn position(&self, offset: usize) -> (usize, usize) {
         self.inside_backquotes(offset)
             .unwrap_or_else(|| self.plain_position(offset))
@@ -276,16 +278,6 @@ impl<'a> Tree<'a> {
             .get(start..offset)
             .map_or(0, |text| text.chars().count());
         (line, column + 1)
-    }
-
-    pub(super) fn comments(&self) -> impl Iterator<Item = (Id, &'a Comment)> {
-        self.entries
-            .iter()
-            .enumerate()
-            .filter_map(|(id, entry)| match entry.node {
-                Node::Comment(comment) => Some((id, comment)),
-                _ => None,
-            })
     }
 
     pub(super) fn words(&self, id: Id) -> impl Iterator<Item = (Id, &'a Word)> {

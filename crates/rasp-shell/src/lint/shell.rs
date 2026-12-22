@@ -56,15 +56,15 @@ pub(super) fn shebang(line: &str) -> Shebang {
         return Shebang::Missing;
     };
     let base = |path: &str| path.rsplit('/').next().unwrap_or_default().to_owned();
-    let program = if base(first) == "env" {
+    let mut name = if base(first) == "env" {
         words
             .by_ref()
             .find(|word| !word.starts_with('-') && !word.contains('='))
             .unwrap_or_default()
+            .to_owned()
     } else {
-        first
+        base(first)
     };
-    let mut name = base(program);
     if name == "busybox" {
         name = words.next().map_or(name, |applet| {
             if matches!(applet, "sh" | "ash") {

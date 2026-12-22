@@ -1,0 +1,181 @@
+use super::{Reader, Res, is_name, is_name_start};
+
+const OPERATORS: [&str; 27] = [
+    "<<=", ">>=", "**", "&&", "||", "<<", ">>", "<=", ">=", "==", "!=", "+=", "-=", "*=", "/=",
+    "%=", "&=", "^=", "|=", "+", "-", "*", "/", "%", "&", "^", "|",
+];
+const COMPARISONS: [&str; 3] = ["<", ">", "="];
+const TEST_OPERATORS: [&str; 6] = ["-lt", "-gt", "-le", "-ge", "-eq", "-ne"];
+
+fn is_literal(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '#' | '.')
+}
+
+impl Reader {
+    pub(super) fn arithmetic_or_subshell(&mut self) -> Res<()> {
+        let start = self.at;
+        self.either(2, 1105, |reader| reader.within(start, Self::subshell))
+    }
+
+    pub(super) fn arithmetic_or_commands(&mut self) -> Res<()> {
+        let start = self.at;
+        self.either(3, 1102, |reader| {
+            reader.within(start, |reader| {
+                reader.at += 2;
+                reader.commands_until_paren()
+            })
+        })
+    }
+
+    fn arithmetic_body(&mut self, skip: usize) -> Res<()> {
+        self.at += skip;
+        self.arithmetic_sequence()?;
+        if self.eat("))") {
+            return Ok(());
+        }
+        let ahead = usize::from(skip == 3 && self.sees(")"));
+        Err(self.fail_at(self.at + ahead))
+    }
+
+    fn either(
+        &mut self,
+        skip: usize,
+        code: u16,
+        commands: impl FnOnce(&mut Self) -> Res<()>,
+    ) -> Res<()> {
+        let start = self.at;
+        let offset = self.offset(start);
+        let known = self.commands_at.get(&offset).copied();
+        let first = known.map_or_else(
+            || {
+                self.attempt(|reader| {
+                    reader.within(start, |reader| {
+                        reader.within(start, |reader| reader.arithmetic_body(skip))
+                    })
+                })
+            },
+            Err,
+        );
+        let Err(fail) = first else {
+            return Ok(());
+        };
+        _ = self.commands_at.insert(offset, fail);
+        if self.attempt(commands).is_err() {
+            return Err(fail);
+        }
+        self.note_at(code, start);
+        Ok(())
+    }
+
+    pub(super) fn arithmetic_space(&mut self) -> Res<()> {
+        while self.space() || self.newline()? {}
+        Ok(())
+    }
+
+    pub(super) fn arithmetic_sequence(&mut self) -> Res<()> {
+        self.arithmetic_space()?;
+        if matches!(self.peek(), Some(')' | ']' | ';')) {
+            return Ok(());
+        }
+        loop {
+            self.expression()?;
+            if !self.eat(",") {
+                return Ok(());
+            }
+            self.arithmetic_space()?;
+        }
+    }
+
+    fn expression(&mut self) -> Res<()> {
+        self.deeper(|reader| {
+            loop {
+                reader.unary()?;
+                reader.arithmetic_space()?;
+                if reader.eat("?") {
+                    reader.arithmetic_space()?;
+                    reader.expression()?;
+                    if !reader.eat(":") {
+                        return Err(reader.fail());
+                    }
+                    reader.arithmetic_space()?;
+                    return reader.expression();
+                }
+                if !reader.operator_sign() {
+                    return Ok(());
+                }
+                reader.arithmetic_space()?;
+            }
+        })
+    }
+
+    fn operator_sign(&mut self) -> bool {
+        if TEST_OPERATORS
+            .iter()
+            .any(|op| self.sees(op) && !self.look(3).is_some_and(is_name))
+        {
+            self.note_at(1106, self.at);
+            return false;
+        }
+        OPERATORS.iter().chain(&COMPARISONS).any(|op| self.eat(op))
+    }
+
+    fn unary(&mut self) -> Res<()> {
+        while matches!(self.peek(), Some('!' | '~')) {
+            self.at += 1;
+            self.arithmetic_space()?;
+        }
+        if self.eat("++") || self.eat("--") {
+            self.arithmetic_space()?;
+        } else if matches!(self.peek(), Some('+' | '-')) {
+            self.at += 1;
+            self.arithmetic_space()?;
+            if self.eat("~") {
+                self.arithmetic_space()?;
+            }
+        }
+        self.operand()?;
+        self.arithmetic_space()?;
+        _ = self.eat("++") || self.eat("--");
+        Ok(())
+    }
+
+    fn operand(&mut self) -> Res<()> {
+        if self.eat("(") {
+            self.arithmetic_space()?;
+            self.expression()?;
+            while self.eat(",") {
+                self.arithmetic_space()?;
+                self.expression()?;
+            }
+            return if self.eat(")") {
+                Ok(())
+            } else {
+                Err(self.fail())
+            };
+        }
+        if self.peek().is_some_and(is_name_start) {
+            _ = self.eat_while(is_name);
+            while self.eat("[") {
+                self.arithmetic_sequence()?;
+                if !self.eat("]") {
+                    return Err(self.fail());
+                }
+            }
+            return Ok(());
+        }
+        let start = self.at;
+        while let Some(c) = self.peek() {
+            match c {
+                '\'' | '"' | '`' | '$' | '\\' => {
+                    _ = self.part(c)?;
+                }
+                _ if is_literal(c) => self.at += 1,
+                _ => break,
+            }
+        }
+        if self.at == start {
+            return Err(self.fail());
+        }
+        Ok(())
+    }
+}

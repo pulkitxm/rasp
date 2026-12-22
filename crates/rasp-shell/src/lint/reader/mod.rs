@@ -1,0 +1,363 @@
+mod arithmetic;
+mod command;
+mod compound;
+mod directive;
+mod heredoc;
+mod notes;
+mod quotes;
+mod sourced;
+mod test;
+mod word;
+
+use std::collections::{HashMap, HashSet};
+
+use super::directive::Directives;
+use super::{Raw, Severity};
+use heredoc::Heredoc;
+
+const MAX_DEPTH: usize = 8_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum End {
+    Whole,
+    Stopped(usize),
+    Broken,
+}
+
+pub(super) struct Reading {
+    pub(super) notes: Vec<Raw>,
+    pub(super) directives: Directives,
+    pub(super) end: End,
+    pub(super) backquotes: Vec<(usize, usize, bool)>,
+    pub(super) shebang: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Fail {
+    at: usize,
+    inner: Option<usize>,
+    outer: Option<usize>,
+}
+
+type Res<T> = Result<T, Fail>;
+
+struct Text {
+    chars: Vec<char>,
+    offsets: Vec<usize>,
+}
+
+const UNREAD: [u16; 2] = [1090, 1091];
+
+struct Reader {
+    text: Text,
+    at: usize,
+    depth: usize,
+    separated: bool,
+    open: Vec<usize>,
+    notes: Vec<Raw>,
+    heredocs: Vec<Heredoc>,
+    directives: Directives,
+    backquotes: Vec<(usize, usize, bool)>,
+    shebang: Option<String>,
+    commands_at: HashMap<usize, Fail>,
+    literal_braces: HashSet<usize>,
+    expansions: HashMap<usize, usize>,
+    sources: Vec<String>,
+}
+
+pub(super) fn read(text: &str) -> Reading {
+    let mut offsets: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+    offsets.push(text.len());
+    let mut reader = Reader {
+        text: Text {
+            chars: text.chars().collect(),
+            offsets,
+        },
+        at: 0,
+        depth: 0,
+        separated: true,
+        open: Vec::new(),
+        notes: Vec::new(),
+        heredocs: Vec::new(),
+        directives: Directives::default(),
+        backquotes: Vec::new(),
+        shebang: None,
+        commands_at: HashMap::new(),
+        literal_braces: HashSet::new(),
+        expansions: HashMap::new(),
+        sources: Vec::new(),
+    };
+    let end = reader.file();
+    Reading {
+        notes: reader.notes,
+        directives: reader.directives,
+        end,
+        backquotes: reader.backquotes,
+        shebang: reader.shebang,
+    }
+}
+
+const fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t')
+}
+
+const fn is_wide_space(c: char) -> bool {
+    matches!(
+        c,
+        '\u{a0}' | '\u{2000}'..='\u{200b}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+    )
+}
+
+const fn is_name_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_'
+}
+
+const fn is_name(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+impl Reader {
+    fn peek(&self) -> Option<char> {
+        self.look(0)
+    }
+
+    fn look(&self, ahead: usize) -> Option<char> {
+        self.text.chars.get(self.at + ahead).copied()
+    }
+
+    fn char_at(&self, at: usize) -> Option<char> {
+        self.text.chars.get(at).copied()
+    }
+
+    fn rest(&self) -> &[char] {
+        self.text.chars.get(self.at..).unwrap_or_default()
+    }
+
+    fn slice(&self, start: usize, stop: usize) -> &[char] {
+        self.text.chars.get(start..stop).unwrap_or_default()
+    }
+
+    const fn done(&self) -> bool {
+        self.at >= self.text.chars.len()
+    }
+
+    const fn end_at(&self) -> usize {
+        self.text.chars.len()
+    }
+
+    fn sees(&self, text: &str) -> bool {
+        let mut chars = self.rest().iter();
+        text.chars().all(|c| chars.next() == Some(&c))
+    }
+
+    fn eat(&mut self, text: &str) -> bool {
+        let found = self.sees(text);
+        if found {
+            self.at += text.chars().count();
+        }
+        found
+    }
+
+    fn eat_while(&mut self, test: impl Fn(char) -> bool) -> usize {
+        let count = self.rest().iter().take_while(|c| test(**c)).count();
+        self.at += count;
+        count
+    }
+
+    fn offset(&self, at: usize) -> usize {
+        self.text
+            .offsets
+            .get(at)
+            .or_else(|| self.text.offsets.last())
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn note(&mut self, code: u16, start: usize, stop: usize) {
+        let (start, stop) = (self.offset(start), self.offset(stop));
+        self.note_offsets(code, start, stop);
+    }
+
+    fn note_at(&mut self, code: u16, at: usize) {
+        self.note(code, at, at);
+    }
+
+    fn note_offsets(&mut self, code: u16, start: usize, stop: usize) {
+        let (severity, message) = notes::describe(code);
+        self.notes.push(Raw {
+            code,
+            severity,
+            start,
+            stop,
+            message: message.to_owned(),
+        });
+    }
+
+    fn fail_at(&self, at: usize) -> Fail {
+        let mut open = self.open.iter().rev().copied();
+        Fail {
+            at: self.offset(at),
+            inner: open.next(),
+            outer: open.next(),
+        }
+    }
+
+    fn fail(&self) -> Fail {
+        self.fail_at(self.directive_body().unwrap_or(self.at))
+    }
+
+    fn within<T>(&mut self, start: usize, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        let start = self.offset(start);
+        self.within_offset(start, read)
+    }
+
+    fn within_offset<T>(&mut self, start: usize, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        self.open.push(start);
+        let read = self.deeper(read);
+        _ = self.open.pop();
+        read
+    }
+
+    fn deeper<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.fail());
+        }
+        self.depth += 1;
+        let read = read(self);
+        self.depth -= 1;
+        read
+    }
+
+    fn report(&mut self, fail: Fail) {
+        self.note_offsets(1072, fail.at, fail.at);
+        if let Some(inner) = fail.inner {
+            self.note_offsets(1073, inner, inner);
+        }
+        if let Some(outer) = fail.outer {
+            self.note_offsets(1009, outer, outer);
+        }
+    }
+
+    fn attempt<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        let (at, notes, heredocs, backquotes) = (
+            self.at,
+            self.notes.len(),
+            self.heredocs.len(),
+            self.backquotes.len(),
+        );
+        let read = read(self);
+        if read.is_err() {
+            self.at = at;
+            self.notes.truncate(notes);
+            self.heredocs.truncate(heredocs);
+            self.backquotes.truncate(backquotes);
+        }
+        read
+    }
+
+    fn file(&mut self) -> End {
+        self.first_line();
+        match self.script(true) {
+            Ok(()) if self.done() => End::Whole,
+            Ok(()) => {
+                let at = self.offset(self.at);
+                self.leftover();
+                End::Stopped(at)
+            }
+            Err(fail) => {
+                self.report(fail);
+                self.forget(0, &UNREAD);
+                End::Broken
+            }
+        }
+    }
+
+    fn forget(&mut self, from: usize, codes: &[u16]) {
+        let tail = self.notes.split_off(from.min(self.notes.len()));
+        self.notes
+            .extend(tail.into_iter().filter(|note| !codes.contains(&note.code)));
+    }
+
+    fn first_line(&mut self) {
+        if self.sees("\u{feff}") {
+            self.note_at(1082, 0);
+            self.at += 1;
+        }
+        let start = self.at;
+        if let Some(stop) = self.shebang(true) {
+            self.at = stop;
+            return;
+        }
+        let first = self.rest();
+        if first.first() == Some(&'#')
+            && first.iter().skip(1).find(|c| !is_space(**c)) == Some(&'/')
+        {
+            self.note_at(1113, start + 1);
+        }
+        loop {
+            let line = self.at;
+            _ = self.eat_while(is_space);
+            if !matches!(self.peek(), Some('#' | '\n')) {
+                break;
+            }
+            self.at = line;
+            if line > start && self.shebang(false).is_some() {
+                self.note_at(1128, line);
+                break;
+            }
+            _ = self.eat_while(|c| c != '\n');
+            self.at += 1;
+        }
+        self.at = start;
+    }
+
+    fn shebang(&mut self, first: bool) -> Option<usize> {
+        let start = self.at;
+        let indent = self.eat_while(is_space);
+        let hash = self.at;
+        let mut note = None;
+        if self.eat("!#") && first && indent == 0 {
+            note = Some((1084, start, start + 2));
+        } else if !self.eat("#!") {
+            let commented = self.eat("#");
+            let gap = self.eat_while(is_space);
+            let bang = self.eat("!");
+            _ = self.eat_while(is_space);
+            if !bang || self.peek() != Some('/') || (!commented && (!first || indent + gap > 0)) {
+                self.at = start;
+                return None;
+            }
+            note = Some(if commented {
+                (1115, hash + 1, hash + 1)
+            } else {
+                (1104, start, start)
+            });
+        }
+        let body = self.at;
+        self.rest_of_line();
+        self.shebang = Some(self.slice(body, self.at).iter().collect());
+        if indent > 0 {
+            self.note_at(1114, start);
+        }
+        if let Some((code, start, stop)) = note {
+            self.note(code, start, stop);
+        }
+        let stop = self.at;
+        self.at = start;
+        Some(stop)
+    }
+
+    fn leftover(&mut self) {
+        let at = self.at;
+        if self.peek() == Some('(') {
+            self.note_at(1088, at);
+        } else if matches!(self.peek(), Some(')' | '}')) || self.sees(";;") {
+            self.note_at(1089, at);
+        } else if let Some(word) = self.closing_word() {
+            self.note_at(1089, at);
+            _ = self.keyword(word);
+        } else {
+            self.note_at(1070, at);
+        }
+    }
+}

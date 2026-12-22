@@ -1,0 +1,708 @@
+use super::sourced::Sourcing;
+use super::word::{Word, ends_word};
+use super::{Fail, Reader, Res, is_name, is_name_start, is_space, is_wide_space};
+
+const CLOSING: [&str; 7] = ["then", "do", "done", "fi", "esac", "elif", "else"];
+pub(super) const SWALLOWED: [&str; 5] = ["then", "do", "done", "fi", "esac"];
+const DECLARING: [&str; 5] = ["declare", "export", "local", "readonly", "typeset"];
+const KEYWORDS: [&str; 14] = [
+    "if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "select", "case",
+    "esac", "coproc",
+];
+
+const fn is_function_name(c: char) -> bool {
+    is_name(c) || matches!(c, '-' | '+' | '.' | ':' | '/' | '@' | ',' | '?')
+}
+
+const fn ends_keyword(c: char) -> bool {
+    is_space(c)
+        || is_wide_space(c)
+        || matches!(
+            c,
+            '\n' | '\r' | ';' | '|' | '&' | '(' | ')' | '<' | '>' | '#' | '['
+        )
+}
+
+impl Reader {
+    pub(super) fn space(&mut self) -> bool {
+        let start = self.at;
+        let mut continued = false;
+        while let Some(c) = self.peek() {
+            if is_space(c) {
+                self.at += 1;
+            } else if is_wide_space(c) {
+                self.note_at(1018, self.at);
+                self.at += 1;
+            } else if c == '\r' && matches!(self.look(1), None | Some('\n')) {
+                self.note_at(1017, self.at);
+                self.at += 1;
+            } else if c == '\\' && self.look(1) == Some('\n') {
+                self.at += 2;
+                continued = true;
+            } else {
+                break;
+            }
+        }
+        if continued && self.peek() == Some('#') && !self.sees_directive() {
+            self.continued_comment();
+        }
+        self.at > start
+    }
+
+    fn continued_comment(&mut self) {
+        let length = self.rest().iter().take_while(|c| **c != '\n').count();
+        let last = self.at + length - 1;
+        if self.char_at(last) == Some('\\') && self.char_at(last + 1).is_some() {
+            self.note_at(1143, last + 1);
+        }
+    }
+
+    pub(super) fn comment(&mut self) -> bool {
+        if self.peek() != Some('#') || self.sees_directive() {
+            return false;
+        }
+        self.rest_of_line();
+        true
+    }
+
+    pub(super) fn rest_of_line(&mut self) {
+        _ = self.eat_while(|c| c != '\n');
+        if self.at > 0 && self.char_at(self.at - 1) == Some('\r') {
+            self.at -= 1;
+        }
+    }
+
+    pub(super) fn space_and_comment(&mut self) -> Res<()> {
+        _ = self.space();
+        if self.comment() {
+            return Ok(());
+        }
+        if self.sees_directive() {
+            return Err(self.misplaced_directive(false));
+        }
+        Ok(())
+    }
+
+    pub(super) fn newline(&mut self) -> Res<bool> {
+        if self.peek() != Some('\n') {
+            return Ok(false);
+        }
+        self.at += 1;
+        self.heredoc_bodies()?;
+        Ok(true)
+    }
+
+    pub(super) fn all_space(&mut self) -> Res<()> {
+        loop {
+            _ = self.space();
+            if !self.comment() && !self.newline()? {
+                return Ok(());
+            }
+        }
+    }
+
+    fn strict_space(&mut self) -> Res<()> {
+        loop {
+            _ = self.space();
+            if self.sees_directive() {
+                return Err(self.misplaced_directive(true));
+            }
+            if !self.comment() && !self.newline()? {
+                return Ok(());
+            }
+        }
+    }
+
+    pub(super) fn script(&mut self, whole_file: bool) -> Res<()> {
+        self.all_space()?;
+        if whole_file {
+            self.file_directives()?;
+        }
+        if self.done() || !self.starts_statement() {
+            return Ok(());
+        }
+        self.list()?;
+        if self.done() && !self.heredocs.is_empty() {
+            self.heredoc_bodies().map_err(|_| self.fail())?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn closing_word(&self) -> Option<&'static str> {
+        CLOSING.into_iter().find(|word| self.sees_keyword(word))
+    }
+
+    pub(super) fn sees_keyword(&self, word: &str) -> bool {
+        self.sees(word) && self.look(word.len()).is_none_or(ends_keyword)
+    }
+
+    pub(super) fn keyword(&mut self, word: &str) -> bool {
+        if !self.sees(word) {
+            return false;
+        }
+        let after = self.at + word.len();
+        let code = match self.char_at(after) {
+            Some('#') => 1099,
+            Some('[') => 1069,
+            Some('!') => 1129,
+            Some(':') => 1130,
+            Some(c) if !ends_keyword(c) => return false,
+            _ => 0,
+        };
+        if code > 0 {
+            self.note_at(code, after);
+        }
+        if matches!(code, 1129 | 1130) {
+            return false;
+        }
+        self.at = after;
+        true
+    }
+
+    pub(super) fn starts_statement(&self) -> bool {
+        match self.peek() {
+            None | Some(')' | '}' | ';' | '&' | '|') => false,
+            _ => self.closing_word().is_none(),
+        }
+    }
+
+    pub(super) fn stuck(&mut self) -> Fail {
+        if self.sees_directive() {
+            return self.fail();
+        }
+        let at = match self.peek() {
+            Some('}' | '&') => self.at + 1,
+            Some(')') => {
+                if !self.separated {
+                    return self.fail();
+                }
+                self.at += 1;
+                _ = self.space();
+                self.at
+            }
+            Some(';') if self.sees(";;") => {
+                self.at += 2;
+                _ = self.space();
+                self.at
+            }
+            _ => {
+                if self.closing_word().is_some_and(|word| self.keyword(word)) {
+                    _ = self.space();
+                    _ = self.comment();
+                }
+                self.at
+            }
+        };
+        self.fail_at(at)
+    }
+
+    pub(super) fn list(&mut self) -> Res<()> {
+        loop {
+            self.separated = true;
+            self.term()?;
+            _ = self.space();
+            _ = self.comment();
+            if !self.separator()? {
+                return Ok(());
+            }
+            self.all_space()?;
+            self.separated = true;
+            if !self.starts_statement() && !self.sees_directive() {
+                return Ok(());
+            }
+        }
+    }
+
+    fn separator(&mut self) -> Res<bool> {
+        match self.peek() {
+            Some(';') if matches!(self.look(1), Some(';' | '&')) => Ok(false),
+            Some('&') if self.look(1) == Some('&') => Ok(false),
+            Some(';') => {
+                self.at += 1;
+                Ok(true)
+            }
+            Some('&') => {
+                if self.look(1).is_some_and(|c| c.is_alphabetic() || c == '_') {
+                    self.note_at(1132, self.at);
+                }
+                self.at += 1;
+                let after = self.at;
+                _ = self.space();
+                if self.peek() == Some(';') && self.look(1) != Some(';') {
+                    self.note_at(1045, self.at);
+                    self.at += 1;
+                } else {
+                    self.at = after;
+                }
+                Ok(true)
+            }
+            Some('\r') => {
+                self.note_at(1017, self.at);
+                Err(self.fail_at(self.at + 1))
+            }
+            _ => self.newline(),
+        }
+    }
+
+    fn term(&mut self) -> Res<()> {
+        let from = self.at;
+        let marks = self.directives()?;
+        if self.at > from && !self.starts_statement() {
+            if !self.done() {
+                self.note_at(1123, from);
+            }
+            return Err(self.stuck());
+        }
+        self.covered(marks, Self::and_or)
+    }
+
+    fn and_or(&mut self) -> Res<()> {
+        loop {
+            self.pipeline()?;
+            _ = self.space();
+            _ = self.comment();
+            if !self.eat("&&") && !self.eat("||") {
+                return Ok(());
+            }
+            self.separated = true;
+            self.strict_space()?;
+        }
+    }
+
+    pub(super) fn pipeline(&mut self) -> Res<()> {
+        self.negation()?;
+        let mut piped = false;
+        loop {
+            self.command(piped)?;
+            piped = true;
+            _ = self.space();
+            _ = self.comment();
+            if self.peek() != Some('|') || self.look(1) == Some('|') {
+                return Ok(());
+            }
+            self.at += 1;
+            _ = self.eat("&");
+            self.separated = false;
+            self.strict_space()?;
+        }
+    }
+
+    fn negation(&mut self) -> Res<()> {
+        while self.peek() == Some('!') {
+            self.at += 1;
+            self.separated = false;
+            if !self.space() {
+                self.note_at(1035, self.at);
+            }
+            if self.done() || self.peek() == Some('\n') {
+                return Err(self.fail());
+            }
+            self.space_and_comment()?;
+        }
+        Ok(())
+    }
+
+    fn command(&mut self, piped: bool) -> Res<()> {
+        let closes = piped && (self.peek() == Some('}') || self.closing_word().is_some());
+        if self.done() || !(closes || self.starts_statement()) {
+            return Err(self.stuck());
+        }
+        let start = self.at;
+        if self.sees_keyword("time") {
+            self.at += 4;
+            if self.peek() == Some('(') {
+                self.note_at(1036, self.at);
+            }
+            _ = self.space();
+            if self.eat("-p") {
+                _ = self.space();
+            }
+            if self.starts_statement() && !matches!(self.peek(), Some('\n' | '#')) {
+                return self.pipeline();
+            }
+            return Ok(());
+        }
+        if self.compound()? {
+            return self.after_compound(start);
+        }
+        if self.function()? {
+            return Ok(());
+        }
+        self.within(start, Self::simple)?;
+        self.separated = false;
+        Ok(())
+    }
+
+    fn after_compound(&mut self, start: usize) -> Res<()> {
+        let mut direct = true;
+        loop {
+            _ = self.space();
+            if self.comment() || !self.redirect()? {
+                break;
+            }
+            direct = false;
+        }
+        let first = self.char_at(start);
+        if direct && self.sees("<(") && matches!(first, Some('f' | 'w' | 'u' | 's')) {
+            self.note_at(1142, self.at);
+        }
+        self.unexpected(first == Some('['));
+        self.separated = first != Some('[');
+        Ok(())
+    }
+
+    fn unexpected(&mut self, bracket: bool) {
+        let start = self.at;
+        let Some(c) = self.peek() else {
+            return;
+        };
+        if ends_word(c) && !(matches!(c, '<' | '>') && self.look(1) == Some('(')) {
+            if c == '(' {
+                self.note_at(1036, start);
+            }
+            return;
+        }
+        if bracket {
+            self.unexpected_after_test();
+        } else if self.sees_directive() {
+            self.note(1141, start, start + 1);
+        } else if !matches!(c, '{' | '}' | '#') && self.closing_word().is_none() {
+            let notes = self.notes.len();
+            let read = self.word();
+            self.notes.truncate(notes);
+            let stop = read.map_or(start + 1, |word| word.stop);
+            self.at = start;
+            self.note(1141, start, stop);
+        }
+    }
+
+    fn unexpected_after_test(&mut self) {
+        let start = self.at;
+        if self.peek() == Some('}') {
+            self.note_at(1083, start);
+        } else if SWALLOWED.iter().any(|word| self.sees_keyword(word)) {
+            self.note_at(1010, start);
+        } else if let Some(word) = ["-a", "-o", "and", "or"]
+            .iter()
+            .find(|word| self.sees(word) && self.look(word.len()).is_none_or(ends_word))
+        {
+            self.note(1139, start, start + word.len());
+        } else if self.peek() != Some('#') || self.sees_directive() {
+            self.note_at(1140, start);
+        }
+    }
+
+    fn simple(&mut self) -> Res<()> {
+        loop {
+            if !self.redirect()? && !self.assignment()? {
+                break;
+            }
+            _ = self.space();
+            if self.sees_directive() {
+                self.note_at(1126, self.at);
+                self.rest_of_line();
+            }
+            _ = self.comment();
+        }
+        let Some(name) = self.command_name()? else {
+            return Ok(());
+        };
+        let text = self.text_of(name);
+        if text == "//" || text.starts_with("/*") {
+            self.note(1127, name.start, name.stop);
+        }
+        let declares = DECLARING.contains(&text.as_str());
+        let mut traps = text == "trap";
+        let mut sourcing = if matches!(text.as_str(), "." | "source") {
+            Sourcing::Start
+        } else {
+            Sourcing::Off
+        };
+        loop {
+            self.space_and_comment()?;
+            if self.redirect()? || (declares && self.assignment()?) {
+                continue;
+            }
+            let Some(word) = self.argument()? else {
+                self.sourced_nothing(&sourcing, name);
+                return Ok(());
+            };
+            sourcing = self.sourcing(&sourcing, word);
+            if traps {
+                self.trap(word);
+                traps = false;
+            }
+        }
+    }
+
+    fn command_name(&mut self) -> Res<Option<Word>> {
+        if self.peek() == Some('\\')
+            && self
+                .look(1)
+                .is_some_and(|c| c.is_alphanumeric() || c == '.')
+        {
+            self.at += 1;
+        }
+        self.keyword_case();
+        self.argument()
+    }
+
+    pub(super) fn keyword_case(&mut self) {
+        let length = self
+            .rest()
+            .iter()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .count();
+        if matches!(self.look(length), Some('!' | ':'))
+            && let Some(word) = CLOSING.into_iter().find(|word| self.sees(word))
+        {
+            _ = self.keyword(word);
+        }
+        if length > 8 || self.look(length).is_some_and(|c| !ends_keyword(c)) {
+            return;
+        }
+        let word: String = self.slice(self.at, self.at + length).iter().collect();
+        if matches!(word.as_str(), "elseif" | "elsif") {
+            self.note(1131, self.at, self.at + length);
+        }
+        let lower = word.to_ascii_lowercase();
+        if lower != word && KEYWORDS.contains(&lower.as_str()) {
+            self.note_at(1081, self.at);
+        }
+    }
+
+    fn argument(&mut self) -> Res<Option<Word>> {
+        let word = self.checked_word()?;
+        if word.is_empty() {
+            if self.peek() == Some('(') {
+                self.note_at(1036, self.at);
+            }
+            return Ok(None);
+        }
+        Ok(Some(word))
+    }
+
+    pub(super) fn checked_word(&mut self) -> Res<Word> {
+        self.keyword_as_word(&SWALLOWED);
+        self.word()
+    }
+
+    pub(super) fn keyword_as_word(&mut self, words: &[&str]) {
+        if words.iter().any(|word| {
+            self.sees(word)
+                && (self.look(word.len()).is_none_or(ends_word)
+                    || self.look(word.len()) == Some('\\')
+                        && self.look(word.len() + 1).is_none_or(|c| c == '\n'))
+        }) {
+            self.note_at(1010, self.at);
+        }
+    }
+
+    pub(super) fn redirect(&mut self) -> Res<bool> {
+        let start = self.at;
+        _ = self.descriptor();
+        let op = self.at;
+        let Some(length) = self.operator() else {
+            self.at = start;
+            return Ok(false);
+        };
+        self.within(op, |reader| {
+            if length == 0 {
+                return reader.heredoc(op);
+            }
+            reader.at += length;
+            _ = reader.space();
+            if reader.peek() == Some('(') {
+                reader.note_at(1036, reader.at);
+            }
+            if !reader.checked_word()?.is_empty() {
+                return Ok(());
+            }
+            let ahead = usize::from(matches!(reader.peek(), Some('<' | '>')));
+            Err(reader.fail_at(reader.at + ahead))
+        })?;
+        Ok(true)
+    }
+
+    fn descriptor(&mut self) -> bool {
+        if self.eat_while(|c| c.is_ascii_digit()) > 0 {
+            return true;
+        }
+        if self.peek() == Some('{') && self.look(1).is_some_and(is_name_start) {
+            let start = self.at;
+            self.at += 1;
+            _ = self.eat_while(is_name);
+            if self.eat("}") {
+                return true;
+            }
+            self.at = start;
+        }
+        false
+    }
+
+    fn operator(&self) -> Option<usize> {
+        for op in ["<<<", "&>>", ">>", ">|", "<>", ">&", "<&", "&>"] {
+            if self.sees(op) {
+                return Some(op.len());
+            }
+        }
+        if self.sees("<<") {
+            return Some(0);
+        }
+        (matches!(self.peek(), Some('<' | '>')) && self.look(1) != Some('(')).then_some(1)
+    }
+
+    fn function(&mut self) -> Res<bool> {
+        let start = self.at;
+        let length = self
+            .rest()
+            .iter()
+            .take_while(|c| is_function_name(**c))
+            .count();
+        if length == 0 {
+            return Ok(false);
+        }
+        self.at += length;
+        _ = self.eat_while(is_space);
+        if !self.parameters() {
+            self.at = start;
+            return Ok(false);
+        }
+        self.within(start, Self::function_body)?;
+        Ok(true)
+    }
+
+    pub(super) fn parameters(&mut self) -> bool {
+        if !self.eat("(") {
+            return false;
+        }
+        _ = self.eat_while(is_space);
+        if self.eat(")") {
+            return true;
+        }
+        self.note_at(1065, self.at);
+        _ = self.eat_while(|c| !matches!(c, ')' | '\n'));
+        self.eat(")")
+    }
+
+    pub(super) fn function_body(&mut self) -> Res<()> {
+        self.all_space()?;
+        if !matches!(self.peek(), Some('{' | '(')) {
+            self.note_at(1064, self.at);
+            return Err(self.fail());
+        }
+        let start = self.at;
+        _ = self.compound()?;
+        self.after_compound(start)
+    }
+
+    pub(super) fn assignment(&mut self) -> Res<bool> {
+        let start = self.at;
+        if !self.peek().is_some_and(is_name_start) {
+            return Ok(false);
+        }
+        _ = self.eat_while(is_name);
+        let name = self.at;
+        while self.peek() == Some('[') {
+            if self.attempt(Self::subscript).is_err() {
+                self.at = start;
+                return Ok(false);
+            }
+        }
+        if !self.eat("+=") && !self.eat("=") {
+            self.at = start;
+            return Ok(false);
+        }
+        if self.peek() == Some('=') && self.look(1) != Some('=') {
+            self.note_at(1097, self.at);
+        }
+        let value = self.at;
+        let blank = if self.sees("\\\n") { 2 } else { 0 };
+        if self.look(blank).is_some_and(is_space) && self.space() {
+            if self.gap() {
+                if !matches!(self.slice(start, name), ['I', 'F', 'S']) {
+                    let end = self.at;
+                    self.note(1007, value, end);
+                }
+            } else {
+                self.at = value;
+            }
+            return Ok(true);
+        }
+        self.value()?;
+        Ok(true)
+    }
+
+    fn gap(&self) -> bool {
+        self.peek()
+            .is_some_and(|c| !matches!(c, '\n' | ';' | '&' | '|' | ')' | '#'))
+    }
+
+    fn value(&mut self) -> Res<()> {
+        if self.peek() == Some('(') {
+            return self.array();
+        }
+        self.checked_word().map(|_| ())
+    }
+
+    fn subscript(&mut self) -> Res<()> {
+        self.at += 1;
+        let mut depth = 1;
+        while let Some(c) = self.peek() {
+            match c {
+                '[' => {
+                    depth += 1;
+                    self.at += 1;
+                }
+                ']' => {
+                    depth -= 1;
+                    self.at += 1;
+                    if depth == 0 {
+                        return Ok(());
+                    }
+                }
+                '\'' | '"' | '$' | '`' | '\\' => {
+                    _ = self.part(c)?;
+                }
+                '\n' => return Err(self.fail()),
+                _ => self.at += 1,
+            }
+        }
+        Err(self.fail())
+    }
+
+    pub(super) fn array(&mut self) -> Res<()> {
+        let start = self.at;
+        self.within(start, |reader| {
+            reader.at += 1;
+            loop {
+                reader.all_space()?;
+                let marks = reader.directives()?;
+                if reader.eat(")") {
+                    return Ok(());
+                }
+                reader.covered(marks, Self::element)?;
+            }
+        })
+    }
+
+    fn element(&mut self) -> Res<()> {
+        if self.peek() == Some('(') {
+            return self.array();
+        }
+        if self.peek() == Some('[') {
+            let start = self.at;
+            if self.attempt(Self::subscript).is_ok() && (self.eat("=") || self.eat("+=")) {
+                return self.value();
+            }
+            self.at = start;
+        }
+        if self.checked_word()?.is_empty() {
+            return Err(self.fail());
+        }
+        if self.peek() == Some('(') {
+            self.note_at(1036, self.at);
+        }
+        Ok(())
+    }
+}
