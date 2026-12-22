@@ -49,7 +49,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrayElementList<'a, '_> {
                 {
                     let follows_empty_line = previous_end
                         .replace(element.span().end)
-                        .is_some_and(|end| source_text.is_next_line_empty(end));
+                        .is_some_and(|end| {
+                            source_text.is_next_line_empty(source_text.next_comma(end))
+                        });
                     filler.entry(
                         &format_with(|f| {
                             if follows_empty_line {

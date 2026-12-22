@@ -16,7 +16,7 @@ pub mod typecast;
 pub mod typescript;
 
 use oxc_ast::ast::{
-    CallExpression, Declaration, Decorator, ExportDeclaration, ExportDefaultDeclaration,
+    CallExpression, Declaration, Decorator, ExportDeclaration, ClassElement, ExportDefaultDeclaration,
     ExportDefaultDeclarationKind, PropertyKey, Statement,
 };
 use oxc_span::{GetSpan, Span};
@@ -56,11 +56,6 @@ pub fn statement_span(stmt: &Statement<'_>) -> Span {
 /// Prettier's `locEnd` leaves out the `;` of these statements, but not the one of a type alias.
 pub fn statement_ends(stmt: &Statement<'_>, f: &JsFormatter<'_, '_>) -> (u32, u32) {
     let end = stmt.span().end;
-    let source_text = f.source_text();
-    let before_semicolon = match source_text.bytes_range(0, end) {
-        [.., byte, b';'] if byte.is_ascii_whitespace() || *byte == b'/' => end - 1,
-        _ => return (end, end),
-    };
     if matches!(
         stmt,
         Statement::TSTypeAliasDeclaration(_)
@@ -71,13 +66,32 @@ pub fn statement_ends(stmt: &Statement<'_>, f: &JsFormatter<'_, '_>) -> (u32, u3
     ) {
         return (end, end);
     }
-    let mut content_end = before_semicolon;
+    (end, content_end(end, f))
+}
+
+/// [`statement_ends`] for the members of a class.
+pub fn class_element_ends(element: &ClassElement<'_>, f: &JsFormatter<'_, '_>) -> (u32, u32) {
+    let end = element.span().end;
+    match element {
+        ClassElement::PropertyDefinition(_) | ClassElement::AccessorProperty(_) => {
+            (end, content_end(end, f))
+        }
+        _ => (end, end),
+    }
+}
+
+fn content_end(end: u32, f: &JsFormatter<'_, '_>) -> u32 {
+    let source_text = f.source_text();
+    let mut content_end = match source_text.bytes_range(0, end) {
+        [.., byte, b';'] if byte.is_ascii_whitespace() || *byte == b'/' => end - 1,
+        _ => return end,
+    };
     loop {
         #[expect(clippy::cast_possible_truncation)]
         let trimmed = source_text.slice_range(0, content_end).trim_end().len() as u32;
         content_end = match f.comments().all_comments_before(trimmed).last() {
             Some(comment) if comment.span.end == trimmed => comment.span.start,
-            _ => return (end, trimmed),
+            _ => return trimmed,
         };
     }
 }

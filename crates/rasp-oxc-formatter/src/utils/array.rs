@@ -51,8 +51,10 @@ pub fn write_array_node<'b, 'a, T>(
                 }
             }));
         } else {
-            join.entry(
-                span,
+            let separator = join.fmt().source_text().next_comma(span.end);
+            join.entry_with_content_end(
+                separator,
+                separator,
                 &format_once(|f| {
                     write!(f, group(&element));
                     if next_start.is_none() && !has_rest {
