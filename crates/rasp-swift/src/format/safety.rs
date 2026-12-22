@@ -91,6 +91,11 @@ impl<'a> CodeContent<'a> {
         for child in node.children().iter().flatten() {
             self.visit(child, optional_comma);
         }
+        if node.kind == SyntaxKind::CompositionTypeElement
+            && let Some(ampersand) = self.tokens.last_mut().filter(|token| token.text == "&")
+        {
+            ampersand.operator_kind = None;
+        }
         self.is_in_string = was_in_string;
     }
 
