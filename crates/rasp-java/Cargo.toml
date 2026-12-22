@@ -1,0 +1,13 @@
+[package]
+name = "rasp-java"
+version.workspace = true
+edition = "2024"
+description = "Java formatter for rasp that prints exactly what google-java-format prints"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT AND Apache-2.0"
+rust-version = "1.98"
+keywords = ["java", "formatter", "google-java-format"]
+categories = ["development-tools"]
+
+[lints.rust]
+unsafe_code = "forbid"
