@@ -109,6 +109,16 @@ fn matches_knip_on_a_monorepo() {
     knip_parity("js-mono");
 }
 
+#[test]
+fn matches_knip_on_framework_files() {
+    knip_parity("js-framework-routes");
+}
+
+#[test]
+fn matches_knip_on_framework_settings() {
+    knip_parity("js-framework-settings");
+}
+
 fn lines(output: &Output) -> BTreeSet<String> {
     String::from_utf8_lossy(&output.stdout)
         .lines()
