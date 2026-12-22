@@ -292,3 +292,25 @@ fn a_long_list_of_data_takes_no_square_time() {
     assert!(parse(&source, 34).is_valid());
     assert!(begin.elapsed() < Duration::from_secs(10));
 }
+
+#[test]
+fn the_text_of_literals_is_never_corrected() {
+    for (cop, text) in [
+        ("Layout/TrailingWhitespace", "x = \"a  \n  b\"\n"),
+        ("Layout/TrailingWhitespace", "x = /a \nb/x\n"),
+        (
+            "Layout/TrailingWhitespace",
+            "x = <<-A\n    a\n  \n    b\nA\n",
+        ),
+        ("Layout/HeredocIndentation", "x = <<~A\n\ta\n        b\nA\n"),
+    ] {
+        assert_reported_only(text, cop);
+    }
+    for (text, expected) in [
+        ("x = \"a#{[1,  \n2]}\"\n", "x = \"a#{[1,\n2]}\"\n"),
+        ("x = <<~A\n\ta\n\tb\nA\n", "x = <<~A\n  a\n  b\nA\n"),
+        ("x = <<~A\n  a\n  \n  b\nA\n", "x = <<~A\n  a\n\n  b\nA\n"),
+    ] {
+        assert_eq!(correct(text).output.as_deref(), Some(expected));
+    }
+}

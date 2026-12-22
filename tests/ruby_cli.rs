@@ -74,12 +74,14 @@ fn a_syntax_error_leaves_the_file_alone() {
 }
 
 #[test]
-fn a_correction_that_changes_the_code_is_not_applied() {
-    assert_left_alone(
-        b"x = <<~TEXT\n      a\n\tb\n\tTEXT\n",
-        &["fmt", "."],
-        "the layout corrections would change what the code does",
-    );
+fn a_layout_correction_that_changes_the_code_is_not_applied() {
+    let config = format!("{CONFIG}Layout/ClassStructure:\n  Enabled: true\n");
+    let source = b"class A\n  def b; end\n\n  C = 1\nend\n";
+    let (_dir, root) = project(&[(".rubocop.yml", config.as_bytes()), ("a.rb", source)]);
+    let shown = text(&rasp(&root, &["fmt", "."]));
+    let message = "the layout corrections would change what the code does";
+    assert!(shown.contains(message), "{shown}");
+    assert_eq!(read(&root, "a.rb"), source, "{shown}");
 }
 
 #[test]

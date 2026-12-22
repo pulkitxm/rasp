@@ -1,0 +1,57 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    _ = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    (dir, root)
+}
+
+fn rasp(root: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(root)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn ruby_literals_keep_their_text() {
+    let kept = "usage = \"a  \n  b\"\npattern = /a \nb/x\nquoted = 'a\t\n#{b}'\nmixed = <<~TEXT\n\tone\n        two\nTEXT\nputs usage, pattern, quoted, mixed\n";
+    let tabs = "text = <<~TEXT\n\tone\n\ttwo\nTEXT\nputs text  \n";
+    for args in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+        let (_dir, root) = project(&[
+            (
+                ".rubocop.yml",
+                "Style:\n  Enabled: false\nLint:\n  Enabled: false\n",
+            ),
+            ("lib/kept.rb", kept),
+            ("lib/tabs.rb", tabs),
+            ("lib/code.rb", "puts \"a  #{[1,  \n             2]}\"\n"),
+        ]);
+        drop(rasp(&root, args));
+        let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+        assert_eq!(read("lib/kept.rb"), kept, "{args:?}");
+        assert_eq!(
+            read("lib/tabs.rb"),
+            "text = <<~TEXT\n  one\n  two\nTEXT\nputs text\n",
+            "{args:?}"
+        );
+        assert_eq!(
+            read("lib/code.rb"),
+            "puts \"a  #{[1,\n            2]}\"\n",
+            "{args:?}"
+        );
+    }
+}

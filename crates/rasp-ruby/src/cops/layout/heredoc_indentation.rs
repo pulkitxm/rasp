@@ -1,7 +1,10 @@
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::heredoc::{indent_level, reindent};
+use crate::cops::shared::reparse::is_correction;
 use crate::kind::Kind;
+use crate::meaning::fingerprint;
+use crate::rewriter::Corrector;
 use crate::source::{Range, RubyStr};
 
 pub static COP: CopDef = CopDef {
@@ -76,7 +79,7 @@ impl<'a> Cop<'a> for HeredocIndentation<'a> {
             message.push_str(&format!(" by using `<<~` instead of `{kind}`"));
         }
         message.push('.');
-        cx.add(body, message, |fix| {
+        let correct = |fix: &mut Corrector<'a>| {
             if is_squiggly || is_squished {
                 fix.replace(body, reindent(text, actual, expected));
                 let marker = end.source();
@@ -90,6 +93,18 @@ impl<'a> Cop<'a> for HeredocIndentation<'a> {
             if !is_squiggly {
                 let name = opening.trim_start_matches("<<").trim_start_matches('-');
                 fix.replace(node, format!("<<~{name}"));
+            }
+        };
+        let has_tabs = text
+            .lines()
+            .any(|line| line.trim_start_matches(' ').starts_with('\t'));
+        let is_kept = !has_tabs
+            || is_correction(cx, correct, |root| {
+                fingerprint(Some(root)) == fingerprint(cx.root)
+            });
+        cx.add(body, message, |fix| {
+            if is_kept {
+                correct(fix);
             }
         });
     }

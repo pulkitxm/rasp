@@ -53,3 +53,7 @@ Style/SwapValues:
 
 Style/YodaExpression:
   Enabled: true
+Layout/HeredocIndentation:
+  Enabled: true
+Layout/TrailingWhitespace:
+  Enabled: true
