@@ -1,5 +1,7 @@
+mod custom;
 mod docs;
 mod illegal;
+mod order;
 mod package;
 mod redundant;
 mod star;
@@ -13,7 +15,9 @@ use crate::lint::checkstyle::tree::{Kind, Ref};
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("AvoidStarImport", star::star_import),
     ("AvoidStaticImport", star::static_import),
+    ("CustomImportOrder", custom::build),
     ("IllegalImport", illegal::build),
+    ("ImportOrder", order::build),
     ("OuterTypeFilename", package::outer_type_filename),
     ("PackageDeclaration", package::declaration),
     ("RedundantImport", redundant::build),

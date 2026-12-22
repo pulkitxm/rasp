@@ -17,10 +17,13 @@ pub(super) fn build(options: &mut Options<'_>) -> Check {
     let message = message(options, "The text breaks the rule for the pattern");
     Box::new(move |source, found| {
         let text = source.file.source;
+        let comments = &source.file.lexed.comments;
+        let starts_with_comment = comments.first().is_some_and(|comment| comment.start == 0);
         let mut count = 0;
         let mut reported = 0;
         for (start, end) in pattern.all(text) {
-            if ignores_comments && in_comment(source, start, end) {
+            let is_comment = end == 0 && starts_with_comment || in_comment(source, start, end);
+            if ignores_comments && is_comment {
                 continue;
             }
             count += 1;
