@@ -1,6 +1,7 @@
 use super::super::super::context::{Context, context, split_element};
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
+use super::super::tests::is_glob;
 use super::array::{Braces, brace_parts, every_element};
 use super::bracket::{Operand, operands};
 use super::flat::{assigned_text, named_argument};
@@ -182,7 +183,7 @@ fn array_part(tree: &Tree<'_>, part: &WordPart) -> bool {
     matches!(part, WordPart::Param(param) if every_element(tree, param))
 }
 
-pub(super) fn holds_array(tree: &Tree<'_>, word: &Word) -> bool {
+pub(in crate::lint::checks) fn holds_array(tree: &Tree<'_>, word: &Word) -> bool {
     word.parts.iter().any(|part| match part {
         WordPart::Double(double) => double.parts.iter().any(|part| array_part(tree, part)),
         part => array_part(tree, part),
@@ -268,7 +269,9 @@ fn bracket(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
             Operand::Binary(left, right) => (left, Some(right)),
         };
         for at in std::iter::once(first).chain(second) {
-            if args.get(at).is_some_and(|word| holds_array(tree, word))
+            if args
+                .get(at)
+                .is_some_and(|word| holds_array(tree, word) && !(second.is_none() && is_glob(word)))
                 && let Some(word) = ids.get(at)
             {
                 mark(

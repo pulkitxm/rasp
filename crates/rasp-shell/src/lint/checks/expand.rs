@@ -2,7 +2,7 @@ pub(super) mod array;
 mod bracket;
 mod class;
 mod command;
-mod concat;
+pub(super) mod concat;
 mod flat;
 mod glob;
 mod home;

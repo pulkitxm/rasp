@@ -155,7 +155,11 @@ pub(super) fn literal(word: &Word) -> Option<String> {
 
 pub(super) fn param_name(param: &ParamExp) -> Option<&str> {
     let name = param.param.as_ref()?.value.as_str();
-    let base = name.split_once(MASK).map_or(name, |(name, _)| name);
+    let foreign = |c: char| c == MASK || !c.is_ascii();
+    let end = name
+        .char_indices()
+        .find(|(at, c)| *at > 0 && foreign(*c) || *c == MASK);
+    let base = end.map_or(name, |(at, _)| name.get(..at).unwrap_or(name));
     (!base.is_empty()).then_some(base)
 }
 
@@ -190,6 +194,48 @@ pub(super) fn sole_part(word: &Word) -> Option<&WordPart> {
 
 pub(super) fn closes_test(text: &str) -> bool {
     matches!(text, "]" | "]]")
+}
+
+fn named_class(rest: &str) -> Option<usize> {
+    let name = rest.strip_prefix("[:")?;
+    let len = name.find(|c: char| !c.is_alphanumeric())?;
+    name.get(len..)?.starts_with(":]").then_some(len + 4)
+}
+
+pub(super) fn class_end(text: &str) -> Result<usize, usize> {
+    let mut at = 1;
+    if text
+        .get(at..)
+        .is_some_and(|rest| rest.starts_with(['^', '!']))
+    {
+        at += 1;
+    }
+    let content = at;
+    loop {
+        let rest = text.get(at..).unwrap_or_default();
+        let c = rest.chars().next().ok_or(at)?;
+        if let Some(len) = named_class(rest) {
+            at += len;
+            continue;
+        }
+        match c {
+            ']' if at > content => return Ok(at + 1),
+            '|' | '{' | '}' | '&' | ';' | '<' | '>' | '(' | ')' => return Err(at),
+            c if c.is_whitespace() => return Err(at),
+            '\\' => at += 1 + rest.chars().nth(1).ok_or(at)?.len_utf8(),
+            c => at += c.len_utf8(),
+        }
+    }
+}
+
+pub(super) fn index_stop(src: &str, after: usize) -> usize {
+    let rest = src.get(after..).unwrap_or_default();
+    let set = ["]=", "]+="]
+        .into_iter()
+        .filter_map(|end| rest.find(end))
+        .min();
+    set.or_else(|| rest.find(']'))
+        .map_or(after, |at| after + at + 1)
 }
 
 pub(super) fn is_name(text: &str) -> bool {

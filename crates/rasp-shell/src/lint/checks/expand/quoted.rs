@@ -4,6 +4,7 @@ use super::super::super::context::{Context, context};
 use super::super::super::flow::plain;
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{assign_name, is_name, param_name, unescape};
+use super::super::tests::chunk;
 use super::array::{Braces, brace_parts};
 use super::tool::{Step, command_of, steps, utility};
 use super::{Lint, Severity, mark};
@@ -154,8 +155,13 @@ impl<'a> Quotes<'_, 'a> {
             let skipped = braces.hold(at);
             let (start, stop) = self.tree.span(id);
             let begin = last.replace(stop).unwrap_or(start);
+            let text = self.tree.text((start, stop));
+            let split = !quoted
+                && matches!(part, WordPart::Lit(_))
+                && text.contains(['!', '@', '{', '}', '[', '*', '?', '+']);
             if let WordPart::Lit(lit) = part
                 && !skipped
+                && !split
             {
                 let (span, text) = run.get_or_insert_with(|| ((begin, stop), String::new()));
                 span.1 = stop;
@@ -166,6 +172,8 @@ impl<'a> Quotes<'_, 'a> {
                 return Some(found);
             }
             let found = match part {
+                WordPart::Lit(_) => chunk(text, |text| holds_quotes(&unescape(text, false)))
+                    .map(|(from, to)| (start + from, start + to)),
                 _ if skipped => None,
                 WordPart::Param(param) if param.simple() => {
                     param_name(param).and_then(|name| self.held.get(name).copied())

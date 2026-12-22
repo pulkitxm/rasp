@@ -1,5 +1,8 @@
 use super::super::super::shell::Shell;
 use super::super::super::tree::Id;
+use super::super::super::words::{brace_spans, sole_part};
+use super::super::commands::globs;
+use super::super::expand::concat::holds_array;
 use super::super::tests::arith::let_stop;
 use super::super::{Lint, Severity};
 use super::commands::{base_name, let_span};
@@ -155,11 +158,7 @@ fn exported(lint: &mut Lint<'_, '_>, stmt: &Stmt, words: &[Word]) {
         _ => words.iter().collect(),
     };
     for word in naked {
-        let part = match word.parts.as_slice() {
-            [WordPart::Double(double)] if double.parts.len() == 1 => double.parts.first(),
-            [part] => Some(part),
-            _ => None,
-        };
+        let part = sole_part(word);
         let (start, stop) = (word.pos().offset() as usize, word.end().offset() as usize);
         let continued = lint.tree.joined(stop) > stop;
         if !continued && matches!(part, Some(WordPart::Param(param)) if param.simple()) {
@@ -207,7 +206,9 @@ fn status(lint: &mut Lint<'_, '_>, args: &[Arg], exit: bool) {
     if text.is_empty() {
         return;
     }
-    let digits = text.strip_prefix('-');
+    let digits = text
+        .strip_prefix('-')
+        .filter(|_| first.shape.starts_with('-'));
     if !digits
         .unwrap_or(&text)
         .bytes()
@@ -278,7 +279,12 @@ fn in_function(lint: &Lint<'_, '_>, id: Id) -> bool {
 }
 
 fn loop_words(lint: &mut Lint<'_, '_>, id: Id, words: &[Word]) {
-    if words.len() < 2 {
+    if matches!(words, [word] if !holds_array(lint.tree, word) && word.parts.iter().all(|part| match part {
+        WordPart::Lit(lit) => !globs(&lit.value),
+        WordPart::Single(_) | WordPart::Double(_) => true,
+        _ => false,
+    }) && brace_spans(word).is_empty())
+    {
         return;
     }
     for word in words {

@@ -8807,3 +8807,518 @@ echo ${${"b"}%b}
 ---
 2298 2:8-2:14 error
 2297 2:10-2:13 error
+=== pairs 442|case.sh|all
+#!/bin/bash
+y=([:space:])
+---
+2034 2:1-2:2 warning
+2101 2:4-2:13 warning
+=== pairs 443|case.sh|all
+#!/bin/bash
+y=([[:space:]])
+---
+2034 2:1-2:2 warning
+=== pairs 444|case.sh|all
+#!/bin/bash
+y=(b [[:space:]])
+---
+2034 2:1-2:2 warning
+=== pairs 445|case.sh|all
+#!/bin/bash
+y=(b [:space:])
+---
+2034 2:1-2:2 warning
+2101 2:6-2:15 warning
+=== pairs 446|case.sh|all
+#!/bin/bash
+y=([[:space:]]b)
+---
+2034 2:1-2:2 warning
+=== pairs 447|case.sh|all
+#!/bin/bash
+y=([:a:][:b:])
+---
+2034 2:1-2:2 warning
+2101 2:4-2:9 warning
+2101 2:9-2:14 warning
+=== pairs 448|case.sh|all
+#!/bin/bash
+y=([!:a:])
+---
+2034 2:1-2:2 warning
+2101 2:4-2:10 warning
+=== pairs 449|case.sh|all
+#!/bin/bash
+y=([a-z]*)
+---
+2034 2:1-2:2 warning
+=== pairs 450|case.sh|all
+#!/bin/bash
+y=([a-z][a-z])
+---
+2034 2:1-2:2 warning
+=== pairs 451|case.sh|all
+#!/bin/bash
+y=([a]x=1)
+---
+2034 2:1-2:2 warning
+=== pairs 452|case.sh|all
+#!/bin/bash
+y=([a]$x)
+---
+2034 2:1-2:2 warning
+2154 2:7-2:9 warning
+2206 2:7-2:9 warning
+=== pairs 453|case.sh|all
+#!/bin/bash
+y=([a]"b"=2)
+---
+2034 2:1-2:2 warning
+2191 2:10-2:12 warning
+=== pairs 454|case.sh|all
+#!/bin/bash
+y=([a]b [b]=1)
+---
+2034 2:1-2:2 warning
+2154 2:10-2:11 warning
+=== pairs 455|case.sh|all
+#!/bin/bash
+y=([$x]b)
+---
+2034 2:1-2:2 warning
+2154 2:5-2:7 warning
+2206 2:5-2:7 warning
+=== pairs 456|case.sh|all
+#!/bin/bash
+y=([a]{b,c})
+---
+2034 2:1-2:2 warning
+=== pairs 457|case.sh|all
+#!/bin/bash
+declare -A y=([a]b)
+---
+2034 2:12-2:13 warning
+2190 2:15-2:19 warning
+=== pairs 458|case.sh|all
+#!/bin/bash
+declare -A y=([a]b c)
+---
+2034 2:12-2:13 warning
+2190 2:15-2:19 warning
+2190 2:20-2:21 warning
+=== pairs 459|case.sh|all
+#!/bin/bash
+y=([abc]d); echo $y
+---
+2128 2:18-2:20 warning
+2086 2:18-2:20 info
+=== pairs 460|case.sh|all
+#!/bin/bash
+y=([ab]*.c [c]?)
+---
+2034 2:1-2:2 warning
+=== pairs 461|case.sh|all
+#!/bin/bash
+y=([[:a:]]=b)
+---
+2034 2:1-2:2 warning
+=== pairs 462|case.sh|all
+#!/bin/bash
+y+=([a]b)
+---
+=== pairs 463|case.sh|all
+#!/bin/bash
+local y=([a]*)
+---
+2168 2:1-2:6 error
+2034 2:7-2:8 warning
+=== pairs 464|case.sh|all
+#!/bin/bash
+y=([^a]*)
+---
+2034 2:1-2:2 warning
+=== pairs 465|case.sh|all
+#!/bin/bash
+y=([aa]*)
+---
+2034 2:1-2:2 warning
+2102 2:4-2:8 info
+=== pairs 466|case.sh|all
+#!/bin/bash
+y=([1]b)
+---
+2034 2:1-2:2 warning
+=== pairs 467|case.sh|all
+#!/bin/bash
+y=([a b]c)
+---
+2034 2:1-2:2 warning
+=== pairs 468|case.sh|all
+#!/bin/bash
+trap {a,b} EXIT
+---
+=== pairs 469|case.sh|all
+#!/bin/bash
+trap x{a,b} EXIT
+---
+=== pairs 470|case.sh|all
+#!/bin/bash
+trap @(a|b) EXIT
+---
+=== pairs 471|case.sh|all
+#!/bin/bash
+trap "a {" EXIT
+---
+1083 2:8-2:8 warning
+=== pairs 472|case.sh|all
+#!/bin/bash
+trap ^$'\t' EXIT
+---
+=== pairs 473|case.sh|all
+#!/bin/bash
+trap \"a* EXIT
+---
+=== pairs 474|case.sh|all
+#!/bin/bash
+[ -n "$@"* ]
+---
+2144 2:6-2:11 error
+2145 2:7-2:9 error
+=== pairs 475|case.sh|all
+#!/bin/bash
+[ -n "$@"$x ]
+---
+2198 2:6-2:12 warning
+2145 2:7-2:9 error
+2086 2:10-2:12 info
+=== pairs 476|case.sh|all
+#!/bin/bash
+[ -n [a]$@ ]
+---
+2144 2:6-2:11 error
+2068 2:9-2:11 error
+2145 2:9-2:11 error
+=== pairs 477|case.sh|all
+#!/bin/bash
+[ -n {a,b}? ]
+---
+2070 2:6-2:12 error
+2144 2:6-2:12 error
+=== pairs 478|case.sh|all
+#!/bin/bash
+[ -n {a,b} ]
+---
+2070 2:6-2:11 error
+2200 2:6-2:11 warning
+=== pairs 479|case.sh|all
+#!/bin/bash
+[ $x = "$@"* ]
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2081 2:8-2:13 error
+2198 2:8-2:13 warning
+2145 2:9-2:11 error
+=== pairs 480|case.sh|all
+#!/bin/bash
+[ $x = {a,b}* ]
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2081 2:8-2:14 error
+2200 2:8-2:14 warning
+=== pairs 481|case.sh|all
+#!/bin/bash
+[ "b c"{a,b} ]
+---
+2200 2:3-2:13 warning
+2157 2:4-2:7 error
+=== pairs 482|case.sh|all
+#!/bin/bash
+[ {a,b}"b" ]
+---
+2200 2:3-2:11 warning
+2157 2:9-2:10 error
+=== pairs 483|case.sh|all
+#!/bin/bash
+[ ~ ]
+---
+2157 2:3-2:4 error
+=== pairs 484|case.sh|all
+#!/bin/bash
+[ ~/a ]
+---
+2157 2:3-2:6 error
+=== pairs 485|case.sh|all
+#!/bin/bash
+[[ ~a ]]
+---
+2157 2:4-2:6 error
+=== pairs 486|case.sh|all
+#!/bin/bash
+cd @(a|b)
+---
+=== pairs 487|case.sh|all
+#!/bin/bash
+cd {a,b}; b
+---
+=== pairs 488|case.sh|all
+#!/bin/bash
+for i in $x,; do b $i; done
+---
+2154 2:10-2:12 warning
+2258 2:10-2:13 warning
+2086 2:20-2:22 info
+=== pairs 489|case.sh|all
+#!/bin/bash
+for i in $(a),; do b $i; done
+---
+2258 2:10-2:15 warning
+2086 2:22-2:24 info
+=== pairs 490|case.sh|all
+#!/bin/bash
+for i in a,; do b $i; done
+---
+2042 2:10-2:12 warning
+=== pairs 491|case.sh|all
+#!/bin/bash
+for i in *,; do b $i; done
+---
+2258 2:10-2:12 warning
+2086 2:19-2:21 info
+=== pairs 492|case.sh|all
+#!/bin/bash
+exit $x-
+---
+2242 2:6-2:9 error
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+=== pairs 493|case.sh|all
+#!/bin/bash
+exit -$x
+---
+2340 2:6-2:9 warning
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+=== pairs 494|case.sh|all
+#!/bin/bash
+exit @(a|b)$x
+---
+2242 2:6-2:14 error
+2154 2:12-2:14 warning
+2086 2:12-2:14 info
+=== pairs 495|case.sh|all
+#!/bin/bash
+return $x-
+---
+2152 2:8-2:11 error
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+=== pairs 496|case.sh|all
+#!/bin/bash
+export $x""
+---
+2154 2:8-2:10 warning
+2163 2:8-2:12 warning
+2086 2:8-2:10 info
+=== pairs 497|case.sh|all
+#!/bin/bash
+export "$x"""
+---
+2163 2:8-2:14 warning
+2154 2:9-2:11 warning
+=== pairs 498|case.sh|all
+#!/bin/bash
+read ""$x
+---
+2162 2:1-2:5 info
+2229 2:6-2:10 warning
+2154 2:8-2:10 warning
+2086 2:8-2:10 info
+=== pairs 499|case.sh|all
+#!/bin/bash
+read "$x"""
+---
+2162 2:1-2:5 info
+2229 2:6-2:12 warning
+2154 2:7-2:9 warning
+=== pairs 500|case.sh|all
+#!/bin/bash
+set {a,b}=
+---
+2121 2:5-2:11 warning
+=== pairs 501|case.sh|all
+#!/bin/bash
+set a{b=1,c}
+---
+=== pairs 502|case.sh|all
+#!/bin/bash
+for i in \"*; do b $i; done
+---
+2089 2:10-2:12 warning
+2090 2:20-2:22 warning
+2086 2:20-2:22 info
+=== pairs 503|case.sh|all
+#!/bin/bash
+for i in a\"b[a]; do b $i; done
+---
+2089 2:10-2:14 warning
+2090 2:24-2:26 warning
+2086 2:24-2:26 info
+=== pairs 504|case.sh|all
+#!/bin/bash
+for i in {a,b}\"b; do b $i; done
+---
+2089 2:15-2:18 warning
+2090 2:25-2:27 warning
+2086 2:25-2:27 info
+=== pairs 505|case.sh|all
+#!/bin/bash
+y=\"a*; b $y
+---
+2089 2:3-2:6 warning
+2125 2:3-2:7 warning
+2090 2:11-2:13 warning
+2086 2:11-2:13 info
+=== pairs 506|case.sh|all
+#!/bin/bash
+y=a*b\"c; b $y
+---
+2125 2:3-2:9 warning
+2089 2:5-2:9 warning
+2090 2:13-2:15 warning
+2086 2:13-2:15 info
+=== pairs 507|case.sh|all
+#!/bin/bash
+echo "$xé"
+---
+2154 2:7-2:10 warning
+=== pairs 508|case.sh|all
+#!/bin/bash
+x=1; echo "$xé"
+---
+=== pairs 509|case.sh|all
+#!/bin/bash
+echo "${xé}"
+---
+2154 2:7-2:12 warning
+=== pairs 510|case.sh|all
+#!/bin/bash
+echo "$xéb1 c"
+---
+2154 2:7-2:12 warning
+=== pairs 511|case.sh|all
+#!/bin/bash
+a[$x[a-z]]=1
+---
+2034 2:1-2:11 warning
+1087 2:3-2:3 error
+2154 2:3-2:5 warning
+2004 2:3-2:5 style
+=== pairs 512|case.sh|all
+#!/bin/bash
+a[$x[1]]=1
+---
+2034 2:1-2:9 warning
+1087 2:3-2:3 error
+2154 2:3-2:5 warning
+2004 2:3-2:5 style
+=== pairs 513|case.sh|all
+#!/bin/bash
+case [[:space:]]$x in a) b;; esac
+---
+2154 2:17-2:19 warning
+=== pairs 514|case.sh|all
+#!/bin/bash
+[[ [[:space:]]"" ]]
+---
+1026 2:4-2:4 error
+2203 2:4-2:17 error
+=== pairs 515|case.sh|all
+#!/bin/bash
+[ [[:space:]]. ]
+---
+1026 2:3-2:3 error
+2202 2:3-2:15 warning
+2157 2:14-2:15 error
+=== pairs 516|case.sh|all
+#!/bin/bash
+cd "$x"{a,b}
+---
+2164 2:1-2:13 warning
+2154 2:5-2:7 warning
+=== pairs 517|case.sh|all
+#!/bin/bash
+for i in "$x",; do b $i; done
+---
+2043 2:10-2:15 warning
+2154 2:11-2:13 warning
+2086 2:22-2:24 info
+=== pairs 518|case.sh|all
+#!/bin/bash
+[ a\"= ]
+---
+1108 2:3-2:7 error
+2078 2:3-2:7 error
+=== pairs 519|case.sh|all
+#!/bin/bash
+[ a\*b= ]
+---
+1108 2:3-2:8 error
+2078 2:3-2:8 error
+=== pairs 520|case.sh|all
+#!/bin/bash
+[ $x\"= ]
+---
+2086 2:3-2:5 info
+1108 2:5-2:8 error
+2077 2:5-2:8 error
+=== pairs 521|case.sh|all
+#!/bin/bash
+[ [[:space:]]= ]
+---
+1026 2:3-2:3 error
+2202 2:3-2:15 warning
+1108 2:14-2:15 error
+2077 2:14-2:15 error
+=== pairs 522|case.sh|all
+#!/bin/bash
+[ [!a]b= ]
+---
+1026 2:3-2:3 error
+2202 2:3-2:9 warning
+1108 2:7-2:9 error
+2077 2:7-2:9 error
+=== pairs 523|case.sh|all
+#!/bin/bash
+[ [a]b= ]
+---
+1026 2:3-2:3 error
+2202 2:3-2:8 warning
+1108 2:6-2:8 error
+2077 2:6-2:8 error
+=== pairs 524|case.sh|all
+#!/bin/bash
+cd {a,b}.
+---
+=== pairs 525|case.sh|all
+#!/bin/bash
+cd .{a,b}
+---
+=== pairs 526|case.sh|all
+#!/bin/bash
+cd a{b,c}
+---
+2164 2:1-2:10 warning
+=== pairs 527|case.sh|all
+#!/bin/bash
+for i in "$@",; do b $i; done
+---
+2258 2:10-2:15 warning
+2086 2:22-2:24 info
+=== pairs 528|case.sh|all
+#!/bin/bash
+[ =~ ]
+---
+1108 2:3-2:5 error
+2078 2:3-2:5 error

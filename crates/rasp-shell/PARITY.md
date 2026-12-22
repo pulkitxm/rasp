@@ -121,7 +121,7 @@ As a last check, `rasp lint --fix` parses a script again after its fixes. If it 
 
 `.shellcheckrc`: 7 projects have one, with 689 files. 687 had the same findings, 1 had one extra SC2320 (fixed since), and 1 got no answer from the official tool.
 
-Rare differences are still open in odd or damaged code that no file of the projects has, for example `declare -p x=1`, `[ \($a \) ]` or `coproc [ a ]`. To find more, random pieces of the files (single functions, or 3 to 50 lines) go through both tools. In a first run of 9,108 pieces, 4 differed. The causes are fixed, and longer runs go on.
+Rare differences are still open in odd or damaged code that no file of the projects has, for example `declare -p x=1`, `[ \($a \) ]` or `coproc [ a ]`. To find more, random pieces of the files (single functions, or 3 to 50 lines) go through both tools. So far about 200,000 pieces ran and 25 differed. All causes are fixed but two: the position of the note about a `coproc` block that is never closed, and the end of a finding inside a multi-line `alias`. A new check puts every pair of 52 word pieces (`$x`, `*`, `[[:space:]]`, `{a,b}`, quotes and so on) in 57 places of a script. In its first run of 77,000 lines, 1 in 100 differed. The causes are being fixed now.
 
 `SHELLCHECK_OPTS` is not read. Use `.shellcheckrc`.
 

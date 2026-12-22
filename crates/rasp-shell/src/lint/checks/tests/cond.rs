@@ -1,6 +1,6 @@
 use crate::ast::{BinaryTest, Command, TestExpr, Word, WordPart};
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{brace_spans, closes_test, part_literal, unescape};
+use crate::lint::words::{brace_spans, class_end, closes_test, part_literal, unescape};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -376,7 +376,10 @@ fn group_end(text: &str, open: char, close: char) -> Option<usize> {
 
 const MIN_BUDGET: usize = 1 << 16;
 
-pub(super) fn chunk(text: &str, found: impl Fn(&str) -> bool) -> Option<(usize, usize)> {
+pub(in crate::lint::checks) fn chunk(
+    text: &str,
+    found: impl Fn(&str) -> bool,
+) -> Option<(usize, usize)> {
     let last = text.rfind(']').unwrap_or_default();
     let mut at = 0;
     while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
@@ -388,7 +391,7 @@ pub(super) fn chunk(text: &str, found: impl Fn(&str) -> bool) -> Option<(usize, 
         at += len;
         at += Some(more)
             .filter(|more| more.starts_with('[') && at < last)
-            .and_then(bracket_end)
+            .and_then(|text| class_end(text).ok())
             .unwrap_or(1);
     }
     None
@@ -406,14 +409,6 @@ fn plain_length(text: &str) -> usize {
         }
     }
     text.len()
-}
-
-pub(super) fn bracket_end(text: &str) -> Option<usize> {
-    let body = text.get(1..)?;
-    let skip = usize::from(body.starts_with(['!', '^']));
-    let skip = skip + usize::from(body.get(skip..)?.starts_with(']'));
-    let end = body.get(skip..)?.find(']')?;
-    (skip + end > 0).then_some(skip + end + 2)
 }
 
 fn expands(text: &str) -> bool {
@@ -436,7 +431,7 @@ pub(super) fn pieces(text: &str) -> Vec<Piece<'_>> {
             '*' => Some((Piece::Any, 1)),
             '?' => Some((Piece::One, 1)),
             '[' | '{' if budget < rest.len() => None,
-            '[' => bracket_end(rest).map(|len| (Piece::One, len)),
+            '[' => class_end(rest).ok().map(|len| (Piece::One, len)),
             '{' => group_end(rest, '{', '}')
                 .filter(|len| expands(rest.get(..*len).unwrap_or_default()))
                 .map(|len| (Piece::Brace, len)),
@@ -480,7 +475,7 @@ fn has_empty_class(text: &str) -> bool {
     })
 }
 
-pub(super) fn is_glob(word: &Word) -> bool {
+pub(in crate::lint::checks) fn is_glob(word: &Word) -> bool {
     let text = skeleton(word);
     word.parts
         .iter()

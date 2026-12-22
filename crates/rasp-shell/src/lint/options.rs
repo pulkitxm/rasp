@@ -59,7 +59,7 @@ pub(super) fn read_names<'a>(
     };
     if let Some(options) = options(args.clone(), READ_FLAGS, READ_VALUES) {
         match options.flags.iter().find(|(flag, _)| *flag == 'a') {
-            Some((_, Some(name))) => return named(vec![*name], true),
+            Some((_, Some(name))) if plain(name).is_some() => return named(vec![*name], true),
             Some(_) => {}
             None => return named(options.others, false),
         }

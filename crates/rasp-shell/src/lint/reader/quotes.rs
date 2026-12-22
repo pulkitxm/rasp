@@ -1,3 +1,4 @@
+use super::super::flow::has_braces;
 use super::word::{ACUTE, QUOTES_DOUBLE, QUOTES_SINGLE, Word};
 use super::{End, Reader, Res, Text, UNREAD};
 
@@ -205,14 +206,20 @@ impl Reader {
     fn literal(&self, word: Word) -> Option<Vec<char>> {
         let mut out = Vec::new();
         let mut quote = None;
+        let mut decodes = false;
         let mut chars = self.slice(word.start, word.stop).iter().copied().peekable();
         while let Some(c) = chars.next() {
             match (quote, c) {
-                (Some(open), _) if open == c => quote = None,
+                (Some(open), _) if open == c => (quote, decodes) = (None, false),
+                (_, '\\') if decodes => return None,
                 (None, '\'' | '"') => quote = Some(c),
                 (Some('\''), _) => out.push(c),
-                (_, '$') if quote.is_none() && chars.peek() == Some(&'\'') => {}
-                (_, '$' | '`') => return None,
+                (_, '$') if quote.is_none() && chars.peek() == Some(&'\'') => decodes = true,
+                (_, '$' | '`') | (None, '*' | '?') => return None,
+                (None, '@' | '!' | '+') if chars.peek() == Some(&'(') => return None,
+                (None, '{') if has_braces(&format!("{{{}", String::from_iter(chars.clone()))) => {
+                    return None;
+                }
                 (None, '[') if chars.clone().any(|c| c == ']') => return None,
                 (_, '\\') => {
                     let next = chars.next()?;

@@ -1,5 +1,5 @@
 use super::super::tree::{Id, Tree};
-use super::super::words::{closes_test, literal};
+use super::super::words::{brace_spans, closes_test, literal, outside, part_literal};
 use super::commands::{Arg, Cmd, only_param, options, simple_name, stmt_span};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, BinaryCmd, Command, Stmt, TestExpr, Word, WordPart};
@@ -38,13 +38,25 @@ fn read(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     }
 }
 
+fn goes_up(tree: &Tree<'_>, word: &Word) -> bool {
+    let braces = brace_spans(word);
+    let up = |text: &str| text.bytes().all(|b| matches!(b, b'.' | b'/' | b'\r'));
+    word.parts.iter().all(|part| match part {
+        WordPart::Glob(_) => true,
+        WordPart::Lit(_) => {
+            let span = (part.pos().offset() as usize, part.end().offset() as usize);
+            let kept = outside(&braces, span);
+            kept.into_iter().all(|span| up(tree.text(span)))
+        }
+        _ => part_literal(part, false).is_some_and(|text| up(&text)),
+    })
+}
+
 fn change(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     let args = cmd.args();
     let stack = !cmd.is("cd");
     if (stack && cmd.has_flag("n"))
-        || (cmd.first() == cmd.name
-            && matches!(args, [(_, word)] if literal(word)
-                .is_some_and(|text| text.bytes().all(|b| matches!(b, b'.' | b'/')))))
+        || (cmd.first() == cmd.name && matches!(args, [(_, word)] if goes_up(lint.tree, word)))
         || matches!(args, [(_, word)] if matches!(word.parts.as_slice(), [WordPart::Proc(_)]))
         || guarded(lint.tree, cmd.id)
         || ends_function(lint.tree, cmd.id)

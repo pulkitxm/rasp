@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
+use super::super::expand::concat::holds_array;
 use super::cond::{
     Cond, FILE_OPS, NUMERIC_OPS, Op, Operand, Piece, Test, UNARY_OPS, chunk, constant, is_brace,
     is_glob, is_known_binary, only_part, pieces, source, tests,
@@ -185,7 +186,9 @@ fn brace(lint: &mut Lint<'_, '_>, double: bool, x: Operand<'_>) {
 }
 
 fn unary(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>) {
-    brace(lint, double, x);
+    if !is_glob(x.word) {
+        brace(lint, double, x);
+    }
     let letter = op.text.strip_prefix('-').unwrap_or_default();
     if letter.len() != 1 || !UNARY_OPS.contains(letter) {
         lint.span(
@@ -265,20 +268,11 @@ fn side_glob(lint: &mut Lint<'_, '_>, double: bool, id: Id) {
 
 fn unquoted(tree: &Tree<'_>, x: Operand<'_>) -> bool {
     let word = x.word;
-    let array = word.parts.iter().any(|part| match part {
-        WordPart::Param(param) => {
-            let (start, stop) = (param.pos().offset() as usize, param.end().offset() as usize);
-            let text = tree.src.get(start..stop).unwrap_or_default();
-            param.prefix != ParamPrefix::Length
-                && (text.contains("[@]") || text.starts_with("${@") || text == "$@")
-        }
-        _ => false,
-    });
     let splits = word
         .parts
         .iter()
         .any(|part| matches!(part, WordPart::Param(_) | WordPart::Cmd(_)));
-    !array && (splits || is_glob(word) || is_brace(word))
+    !holds_array(tree, word) && (splits || is_glob(word) || is_brace(word))
 }
 
 fn searches(word: &Word) -> bool {

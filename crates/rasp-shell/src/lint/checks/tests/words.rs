@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 
 use super::compare::wrapper;
-use super::cond::{
-    Operand, Piece, bracket_end, chunk, constant, is_brace, is_glob, pieces, skeleton, source,
-};
+use super::cond::{Operand, Piece, chunk, constant, is_brace, is_glob, pieces, skeleton, source};
 use super::first::{chunk_end, escaped, nameless};
 use super::{Lint, Severity};
 use crate::ast::{ArrayExpr, Assign, Command, DeclClause, Lit, SubstForm, Word, WordPart};
@@ -11,7 +9,7 @@ use crate::lexer::is_number;
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{brace_spans, param_name, part_literal};
+use crate::lint::words::{brace_spans, class_end, param_name, part_literal};
 use crate::walk::Node;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -174,7 +172,7 @@ fn has_index(text: &str) -> bool {
         && let Some(at) = rest.find('[')
     {
         rest = rest.get(at..).unwrap_or_default();
-        if bracket_end(rest).is_some() {
+        if class_end(rest).is_ok() {
             return true;
         }
         rest = rest.get(1..).unwrap_or_default();
@@ -240,7 +238,7 @@ fn first_glob(text: &str) -> Option<(usize, usize)> {
             Piece::Any => return Some((at, at + 1)),
             Piece::One => {
                 let size = if rest.starts_with('[') {
-                    bracket_end(rest)?
+                    class_end(rest).ok()?
                 } else {
                     1
                 };

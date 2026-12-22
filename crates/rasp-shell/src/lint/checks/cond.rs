@@ -1,7 +1,6 @@
 use super::super::tree::{Id, Tree};
-use super::super::words::{brace_spans, closes_test, literal, outside};
+use super::super::words::{brace_spans, class_end, closes_test, literal, outside};
 use super::commands::{Cmd, globs};
-use super::tests::only_braces;
 use super::{Lint, Severity};
 use crate::ast::{Command, DblQuoted, TestExpr, Word, WordPart};
 use crate::token::Token;
@@ -261,9 +260,6 @@ fn inspect(lint: &mut Lint<'_, '_>, cond: &Cond<'_>) {
 }
 
 fn alone(lint: &mut Lint<'_, '_>, word: &Word) {
-    if only_braces(word) {
-        return;
-    }
     let text = literal(word);
     if text.as_deref() == Some("1") {
         lint.span(
@@ -284,7 +280,9 @@ fn alone(lint: &mut Lint<'_, '_>, word: &Word) {
             .parts
             .iter()
             .any(|part| matches!(part, WordPart::Lit(lit) if globs(&lit.value)));
-    if (text.is_some() && !dollar && !glob && brace_spans(word).is_empty()) || equals(word) {
+    let home = matches!(word.parts.first(), Some(WordPart::Lit(lit)) if lit.value.starts_with('~'));
+    if (text.is_some() && !dollar && !glob && !home && brace_spans(word).is_empty()) || equals(word)
+    {
         return;
     }
     if let Some(span) = constant(word) {
@@ -363,7 +361,7 @@ fn unquoted(text: &str) -> Option<Span> {
         let first = rest.chars().next()?;
         let skipped = match first {
             '*' | '?' => 1,
-            '[' => class(rest),
+            '[' => class_end(rest).unwrap_or_default(),
             '{' => braces(rest),
             '}' | '@' | '!' | '+' | '$' => return Some((start, start + 1)),
             _ => return Some((start, start + run(rest))),
@@ -386,13 +384,6 @@ fn run(text: &str) -> usize {
         }
     }
     text.len()
-}
-
-fn class(text: &str) -> usize {
-    text.char_indices()
-        .skip(2)
-        .find(|(_, c)| *c == ']')
-        .map_or(0, |(at, _)| at + 1)
 }
 
 fn braces(text: &str) -> usize {

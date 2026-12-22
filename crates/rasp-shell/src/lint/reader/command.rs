@@ -995,6 +995,17 @@ impl Reader {
         Ok(())
     }
 
+    fn sets_nested(&self, close: usize) -> bool {
+        let mut at = close;
+        while self.char_at(at) == Some('[') {
+            let Some(length) = self.slice(at, self.end_at()).iter().position(|c| *c == ']') else {
+                return false;
+            };
+            at += length + 1;
+        }
+        at > close && matches!(self.char_at(at), Some('=' | '+'))
+    }
+
     fn element(&mut self, owner: &str) -> Res<()> {
         let start = self.at;
         if self.peek() == Some('(') {
@@ -1027,7 +1038,7 @@ impl Reader {
                     .is_none_or(|c| is_space(c) || matches!(c, ')' | '\n'))
             {
                 self.plain_mark(start);
-            } else if !read || self.char_at(close) != Some('[') {
+            } else if !read || !self.sets_nested(close) {
                 self.fill(start, start + 1, MASK);
             }
         }

@@ -1,6 +1,8 @@
 use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, advance};
-use super::super::super::words::{is_name, leading_text, literal, part_literal, unescape};
+use super::super::super::words::{
+    brace_spans, is_name, leading_text, literal, outside, part_literal, unescape,
+};
 use super::array::brace_parts;
 use super::flat::continued;
 use super::name::command_span;
@@ -50,11 +52,14 @@ fn set(lint: &mut Lint<'_, '_>, id: Id, at: usize, args: &[Word]) {
         && first
             .lit()
             .is_some_and(|text| is_name(&unescape(&text, false)));
-    let assigns = first
-        .parts
-        .iter()
-        .any(|part| matches!(part, WordPart::Lit(lit) if lit.value.contains('=')))
-        && brace_parts(first).is_empty();
+    let braces = brace_spans(first);
+    let assigns = first.parts.iter().any(|part| {
+        let (start, stop) = (part.pos().offset() as usize, part.end().offset() as usize);
+        matches!(part, WordPart::Lit(_))
+            && outside(&braces, (start, stop))
+                .into_iter()
+                .any(|span| lint.tree.text(span).contains('='))
+    });
     if named || assigns {
         let word = argument(lint, id, at);
         mark(

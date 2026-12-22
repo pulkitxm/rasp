@@ -3903,7 +3903,7 @@ let "m=1" # "b"
 2034 2:7-2:8 warning
 === values 592|case.sh|all
 #!/bin/bash
-let "m=1" # "b" 
+let "m=1" # "b"␠
 ---
 2219 2:1-2:10 style
 2034 2:5-2:10 warning
@@ -4021,20 +4021,20 @@ let n=2 m="$x" # b
 2154 2:12-2:14 warning
 === values 610|case.sh|all
 #!/bin/bash
-let m=1 
+let m=1␠
 ---
 2219 2:1-2:9 style
 2034 2:6-2:7 warning
 === values 611|case.sh|all
 #!/bin/bash
-let m=$x 
+let m=$x␠
 ---
 2219 2:1-2:10 style
 2034 2:6-2:7 warning
 2154 2:7-2:9 warning
 === values 612|case.sh|all
 #!/bin/bash
-let "m=1" 
+let "m=1"␠
 ---
 2219 2:1-2:11 style
 2034 2:5-2:11 warning

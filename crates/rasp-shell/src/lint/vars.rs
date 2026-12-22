@@ -6,8 +6,8 @@ use super::options::read_names;
 use super::reader;
 use super::tree::{Id, Tree};
 use super::words::{
-    assign_name, before_comment, brace_spans, compares, element_depths, gap, is_field, is_name,
-    leading_text, literal, loose_sum, outside, param_name, split_name,
+    assign_name, before_comment, brace_spans, compares, element_depths, gap, index_stop, is_field,
+    is_name, leading_text, literal, loose_sum, outside, param_name, split_name,
 };
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
@@ -248,11 +248,7 @@ pub(super) fn name_span(tree: &Tree<'_>, id: Id, assign: &Assign) -> (usize, usi
         .as_ref()
         .map_or(start, |name| tree.joined(name.end.offset() as usize));
     let stop = assign.index.as_ref().map_or(stop, |index| {
-        let after = index.end().offset() as usize;
-        tree.src
-            .get(after..)
-            .and_then(|rest| rest.find(']'))
-            .map_or(after, |gap| after + gap + 1)
+        index_stop(tree.src, index.end().offset() as usize)
     });
     (start, stop)
 }

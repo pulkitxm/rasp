@@ -1,6 +1,7 @@
 use super::super::super::tree::Id;
 use super::Posix;
 use crate::ast::{Command, SubstForm, TestExpr, Word, WordPart};
+use crate::lint::words::class_end;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -61,38 +62,6 @@ impl Braces {
                 '$' => self.spoil(),
                 _ => {}
             }
-        }
-    }
-}
-
-fn named_class(rest: &str) -> Option<usize> {
-    let name = rest.strip_prefix("[:")?;
-    let len = name.find(|c: char| !c.is_alphanumeric())?;
-    name.get(len..)?.starts_with(":]").then_some(len + 4)
-}
-
-fn class_end(text: &str) -> Result<usize, usize> {
-    let mut at = 1;
-    if text
-        .get(at..)
-        .is_some_and(|rest| rest.starts_with(['^', '!']))
-    {
-        at += 1;
-    }
-    let content = at;
-    loop {
-        let rest = text.get(at..).unwrap_or_default();
-        let c = rest.chars().next().ok_or(at)?;
-        if let Some(len) = named_class(rest) {
-            at += len;
-            continue;
-        }
-        match c {
-            ']' if at > content => return Ok(at + 1),
-            '|' | '{' | '}' | '&' | ';' | '<' | '>' | '(' | ')' => return Err(at),
-            c if c.is_whitespace() => return Err(at),
-            '\\' => at += 1 + rest.chars().nth(1).ok_or(at)?.len_utf8(),
-            c => at += c.len_utf8(),
         }
     }
 }

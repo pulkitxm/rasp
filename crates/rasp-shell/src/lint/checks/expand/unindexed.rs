@@ -5,7 +5,7 @@ use super::super::super::options::{READ_FLAGS, READ_VALUES, options, read_names}
 use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{
-    assign_name, is_field, is_name, literal, param_name, part_literal,
+    assign_name, is_field, is_name, literal, param_name, part_literal, sole_part,
 };
 use super::bracket::{Operand, operands};
 use super::flat::{continued, expands_to_files};
@@ -535,13 +535,9 @@ fn expanded_names(args: &[Word]) -> Vec<&Word> {
         .into_iter()
         .chain(array)
         .filter(|word| {
-            let part = match word.parts.as_slice() {
-                [WordPart::Double(double)] => double.parts.as_slice(),
-                parts => parts,
-            };
             matches!(
-                part,
-                [WordPart::Param(param)] if param.simple() && !is_field(param) && param_name(param).is_some_and(is_name)
+                sole_part(word),
+                Some(WordPart::Param(param)) if param.simple() && !is_field(param) && param_name(param).is_some_and(is_name)
             )
         })
         .collect()

@@ -371,7 +371,11 @@ impl Reader {
         let tail = self.literal_tail(left);
         let glued = ["-eq", "-ne", "-lt", "-gt", "-le", "-ge", "=~"]
             .iter()
-            .any(|op| text.len() > op.len() && text.ends_with(op) && tail + op.len() <= left.stop)
+            .any(|op| {
+                (text.len() > op.len() || text == "=~")
+                    && text.ends_with(op)
+                    && tail + op.len() <= left.stop
+            })
             || text.ends_with("\\<")
             || text.ends_with("\\>");
         if glued {
@@ -381,16 +385,19 @@ impl Reader {
 
     fn literal_tail(&self, word: Word) -> usize {
         let chars = self.slice(word.start, word.stop);
-        let plain = chars
-            .iter()
-            .rev()
-            .take_while(|c| !"$\"'`)}{*!?@+[".contains(**c));
-        let tail = word.stop - plain.count();
+        let escaped = |at: usize| {
+            let before = chars.iter().take(at).rev();
+            before.take_while(|c| **c == '\\').count() % 2 == 1
+        };
+        let special = |(at, c): &(usize, &char)| "$\"'`)}{*!?@+[".contains(**c) && !escaped(*at);
+        let last = chars.iter().enumerate().rev().find(special);
+        let tail = word.start + last.map_or(0, |(at, _)| at + 1);
+        let opens = self.slice(word.start, tail).iter().rev();
+        let opens: Vec<_> = opens.take_while(|c| matches!(c, '[' | '!')).collect();
+        let named = usize::from(opens.starts_with(&[&'[', &'[']));
         let closed = self.slice(tail, word.stop).iter().position(|c| *c == ']');
-        if let Some(length) =
-            closed.filter(|_| tail > word.start && self.char_at(tail - 1) == Some('['))
-        {
-            return tail + length + 1;
+        if let Some(length) = closed.filter(|_| opens.contains(&&'[')) {
+            return tail + length + 1 + named;
         }
         let before = self.slice(word.start, tail).iter().rev();
         if before.take_while(|c| **c == '$').count() % 2 == 0 {

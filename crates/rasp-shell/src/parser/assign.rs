@@ -1,6 +1,7 @@
 use super::{NOT_POSIX, Parser, follow_err, quote};
 use crate::ast::{ArrayElem, ArrayExpr, Assign, Lit, Word, WordPart};
 use crate::error::Res;
+use crate::lexer::MASK;
 use crate::pos::Pos;
 use crate::token::Token;
 
@@ -194,6 +195,13 @@ impl Parser<'_> {
             }
         }
         elem.value = self.get_word()?;
+        if self.wide
+            && let Some(WordPart::Lit(lit)) =
+                elem.value.as_mut().and_then(|word| word.parts.first_mut())
+            && lit.value.starts_with(MASK)
+        {
+            lit.value.replace_range(..MASK.len_utf8(), "[");
+        }
         if elem.value.is_none()
             && (elem.index.is_none()
                 || !matches!(self.tok, Token::Newl | Token::RightParen | Token::LeftBrack))

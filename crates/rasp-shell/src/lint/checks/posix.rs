@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use super::super::flow::has_braces;
 use super::super::shell::{Shell, is_ash, too_many_words};
 use super::super::tree::{Id, Tree};
-use super::super::words::{part_literal, unescape};
+use super::super::words::{index_stop, part_literal, unescape};
 use super::{Header, Lint, Severity};
 use crate::ast::{Assign, Command, Stmt, Word, WordPart};
 use crate::walk::Node;
@@ -163,6 +163,10 @@ fn shape(part: &WordPart, quoted: bool, out: &mut String) {
             out.push_str(&unescape(&lit.value, false));
             out.push(UNKNOWN);
         }
+        WordPart::Glob(glob) => {
+            out.push(UNKNOWN);
+            out.push_str(&glob.pattern.value);
+        }
         WordPart::Double(double) => {
             for part in &double.parts {
                 shape(part, true, out);
@@ -213,12 +217,7 @@ fn target_span(assign: &Assign, src: &str) -> (usize, usize) {
     let start = name.pos.offset() as usize;
     let stop = assign.index.as_ref().map_or_else(
         || name.end.offset() as usize,
-        |index| {
-            let end = index.end().offset() as usize;
-            src.get(end..)
-                .and_then(|rest| rest.find(']'))
-                .map_or(end, |at| end + at + 1)
-        },
+        |index| index_stop(src, index.end().offset() as usize),
     );
     (start, stop)
 }

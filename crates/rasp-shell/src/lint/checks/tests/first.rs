@@ -1,7 +1,7 @@
 use super::super::expand::array::every_element;
 use super::super::expand::name::name_index;
 use super::alias::command_span;
-use super::cond::{bracket_end, constant, source};
+use super::cond::{constant, source};
 use super::words::flag_text;
 use super::{Lint, Severity};
 use crate::ast::{Assign, Command, ParamExp, ParamPrefix, Word, WordPart};
@@ -9,7 +9,7 @@ use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{
-    compares, decoded, is_name, param_name, part_literal, split_name, unescape,
+    class_end, compares, decoded, is_name, param_name, part_literal, split_name, unescape,
 };
 use crate::walk::Node;
 
@@ -205,7 +205,7 @@ fn outer_equals(text: &str) -> Option<usize> {
         if found.starts_with('=') {
             return Some(at + next);
         }
-        at += next + bracket_end(found).unwrap_or(1);
+        at += next + class_end(found).unwrap_or(1);
     }
 }
 
@@ -416,7 +416,7 @@ fn param_target(
         );
     } else if !name.is_empty() && name.chars().all(|c| c.is_ascii_digit()) {
         positional(lint, span);
-    } else if is_name(name) {
+    } else if param.param.as_ref().is_some_and(|lit| is_name(&lit.value)) {
         let fix = if lint.tree.text(span).starts_with("${") {
             vec![
                 Edit::head(span.0, 2, "", depth),
