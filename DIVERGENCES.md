@@ -65,6 +65,28 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## YAML: template values in double braces stay together
+
+Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
+
+With the source:
+
+```text
+replicas:   {{ .Values.replicas }}
+```
+
+Prettier prints:
+
+```text
+replicas: { { .Values.replicas } }
+```
+
+rasp prints:
+
+```text
+replicas: {{ .Values.replicas }}
+```
+
 ## Markdown: a code span line that would open a block stays indented
 
 Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
