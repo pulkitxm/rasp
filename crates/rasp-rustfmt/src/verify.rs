@@ -595,7 +595,7 @@ fn push_group<'a>(
             out.truncate(out.len() - 2);
         }
         "(" if matches!(out.as_slice(), [.., Leaf("try" | "r#try"), Leaf("!")])
-            && inner.iter().all(|node| !binds_weaker_than_try(node)) =>
+            && !binds_weaker_than_try(&inner) =>
         {
             out.truncate(out.len() - 2);
             out.extend(inner);
@@ -675,9 +675,18 @@ fn is_short_macro(out: &[Node<'_>], inner: &[Node<'_>]) -> bool {
 }
 
 fn has_where(out: &[Node<'_>]) -> bool {
+    let mut next = None;
     out.iter()
         .rev()
-        .take_while(|node| !matches!(node, Leaf(";") | Group("{", _)))
+        .take_while(|node| {
+            let ends_item = match node {
+                Leaf(";") => true,
+                Group("{", _) => !is_one_of(next, &[">", ","]),
+                _ => false,
+            };
+            next = Some(*node);
+            !ends_item
+        })
         .any(|node| *node == Leaf("where"))
 }
 
@@ -712,13 +721,11 @@ fn is_operator(node: &Node<'_>) -> bool {
     )
 }
 
-fn binds_weaker_than_try(node: &Node<'_>) -> bool {
-    is_operator(node)
-        || matches!(
-            node,
-            Leaf("&&" | "||" | "==" | "!=" | "<=" | ">=" | "<<" | ">>" | ".." | "..=" | "return")
-                | Leaf("break" | "yield" | "become" | "move" | "static")
-        )
+fn binds_weaker_than_try(nodes: &[Node<'_>]) -> bool {
+    nodes.windows(2).any(|pair| pair == [Leaf("."), Leaf(".")])
+        || nodes.iter().any(|node| {
+            is_operator(node) || matches!(node, Leaf("return" | "break" | "yield" | "become"))
+        })
 }
 
 fn push_brackets<'a>(out: &mut Vec<Node<'a>>, inner: Vec<Node<'a>>) {

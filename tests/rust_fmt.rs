@@ -212,8 +212,8 @@ fn modules_that_cargo_fmt_skips_are_left_alone() {
         ("src/table.rs", SPREAD),
         ("src/used.rs", SPREAD),
         ("src/used/table.rs", SPREAD),
-        ("src/wide/mod.rs", SPREAD),
-        ("src/wide/deep.rs", SPREAD),
+        ("src/wide/mod.rs", "mod  deep;\n"),
+        ("src/wide/deep.rs", "mod  deeper;\n"),
         ("src/wide/deep/deeper.rs", SPREAD),
         ("src/outer/inner.rs", SPREAD),
         ("src/opted.rs", "#![rustfmt::skip]\nmod  below;\n"),
@@ -225,8 +225,6 @@ fn modules_that_cargo_fmt_skips_are_left_alone() {
     let skipped = [
         "gen/proto.rs",
         "src/table.rs",
-        "src/wide/mod.rs",
-        "src/wide/deep.rs",
         "src/wide/deep/deeper.rs",
         "src/outer/inner.rs",
         "src/opted/below.rs",
@@ -237,6 +235,8 @@ fn modules_that_cargo_fmt_skips_are_left_alone() {
     for file in skipped {
         assert_eq!(read(&root, file), SPREAD, "{file}");
     }
+    assert_eq!(read(&root, "src/wide/mod.rs"), "mod  deep;\n");
+    assert_eq!(read(&root, "src/wide/deep.rs"), "mod  deeper;\n");
     for file in ["src/used.rs", "src/used/table.rs", "tests/help/mod.rs"] {
         assert_eq!(read(&root, file), TIDY, "{file}");
     }
@@ -458,7 +458,7 @@ fn a_changed_config_in_the_config_folder_of_the_user_is_not_served_from_the_cach
 fn a_changed_config_behind_a_link_is_not_served_from_the_cache() {
     let outside = tempfile::tempdir().unwrap();
     let outside = outside.path().canonicalize().unwrap();
-    std::fs::create_dir(outside.join("src")).unwrap();
+    std::fs::create_dir_all(outside.join("src")).unwrap();
     std::fs::write(outside.join("src/a.rs"), WIDE).unwrap();
     let (_dir, root) = project(&[]);
     std::os::unix::fs::symlink(outside.join("src"), root.join("src")).unwrap();

@@ -168,7 +168,53 @@ fn a_harmless_rewrite_is_not_refused() {
             "fn f() {\n    if x {\n        return A::<'a, T> { b: b }\n    }\n}\n",
             "fn f() {\n    if x {\n        return A::<'a, T> { b: b };\n    }\n}\n",
         ),
+        (
+            "fn f<T>() where T: A<B, { C }> {}\n",
+            "fn f<T>()\nwhere\n    T: A<B, { C }>,\n{\n}\n",
+        ),
     ] {
         assert_eq!(formatted(text), expected);
     }
+}
+
+#[test]
+fn a_macro_gets_the_tokens_that_were_written() {
+    for (text, expected) in [
+        (
+            "fn f() { m!( & &x, ((1)) ) }\n",
+            "fn f() {\n    m!(& &x, ((1)))\n}\n",
+        ),
+        (
+            "fn f() { m!( &&x, &mut  &y ) }\n",
+            "fn f() {\n    m!(&&x, &mut &y)\n}\n",
+        ),
+        (
+            "fn f() { m( & &x, ((1)) ) }\n",
+            "fn f() {\n    m(&&x, (1))\n}\n",
+        ),
+    ] {
+        assert_eq!(formatted(text), expected);
+    }
+}
+
+#[test]
+fn a_try_that_would_bind_differently_is_refused() {
+    let config =
+        Config::from_toml("use_try_shorthand = true\n", Some("2015"), Channel::Stable).unwrap();
+    assert_eq!(
+        format("fn f() {\n    try!(a.b());\n}\n", &config).unwrap(),
+        "fn f() {\n    a.b()?;\n}\n"
+    );
+    for text in [
+        "fn f() {\n    try!(a..b);\n}\n",
+        "fn f() {\n    try!(return x);\n}\n",
+    ] {
+        drop(format(text, &config).unwrap_err());
+    }
+}
+
+#[test]
+fn a_long_run_of_attributes_ends_soon() {
+    let text = format!("{}fn f() {{}}\n", "#[a]\n".repeat(20_000));
+    assert_eq!(formatted(&text), text);
 }

@@ -1268,6 +1268,10 @@ rasp keeps the order.
 
 For a few files, a second run of rustfmt changes its own output. rasp formats such a file until nothing changes, so it prints what rustfmt prints after its last run.
 
+## Rust: a macro gets the tokens that were written
+
+rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens, such as `stringify!`, then gives another result. rasp keeps both spellings inside a macro call and changes them everywhere else, as rustfmt does.
+
 ## Rust: a file that opts out keeps its line endings
 
 With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. rasp leaves the file untouched.
