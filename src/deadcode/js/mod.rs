@@ -507,6 +507,16 @@ impl Graph<'_> {
 
     fn resolve(&self, from: &Path, specifier: &str) -> Result<PathBuf, bool> {
         let clean = sanitize(specifier);
+        if clean != specifier
+            && specifier.starts_with('.')
+            && let Some(found) = from
+                .parent()
+                .map(|dir| dir.join(specifier))
+                .filter(|path| path.is_file())
+                .and_then(|path| dunce::canonicalize(path).ok())
+        {
+            return Ok(found);
+        }
         let mut builtin = false;
         for resolver in self.resolvers {
             match resolver.resolve_file(from, clean) {
@@ -573,8 +583,9 @@ impl Graph<'_> {
         {
             return (Target::Skip, None);
         }
+        let resolved = self.resolve(from, specifier);
         let specifier = sanitize(specifier);
-        match self.resolve(from, specifier) {
+        match resolved {
             Ok(path) => {
                 let in_modules = path.components().any(|c| c.as_os_str() == "node_modules");
                 if !in_modules && path.starts_with(&self.root) {
@@ -954,6 +965,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     let mut dirs: Vec<(String, PathBuf)> = vec![(".".to_owned(), root.to_path_buf())];
     for manifest in config_matches(root, &workspace_patterns(root, config)) {
         if let Some(dir) = manifest.parent()
+            && dir != root
             && crate::engine::read_text(&manifest)
                 .is_ok_and(|text| serde_json::from_str::<Json>(&text).is_ok())
         {
@@ -1284,6 +1296,28 @@ fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBu
     let source = crate::engine::read_text(path).unwrap_or_default();
     let module = parse::parse(path, &source, true);
     let dir = path.parent().unwrap_or(&ws.dir);
+    let existing = |folder: &str| {
+        let folder = PathBuf::from(absolute(dir, folder));
+        folder.is_dir().then_some(folder)
+    };
+    let config = parse::config_object(path, &source).unwrap_or_default();
+    let configs = config
+        .as_array()
+        .map_or_else(|| std::slice::from_ref(&config), Vec::as_slice);
+    let mut folders: Vec<PathBuf> = configs
+        .iter()
+        .flat_map(|config| [config.get("context"), config.get("rootDir")])
+        .filter_map(|folder| existing(folder?.as_str()?))
+        .collect();
+    if folders.is_empty() {
+        folders.extend(module.folders.iter().filter_map(|folder| existing(folder)));
+        folders.push(dir.to_path_buf());
+    }
+    let bases: Vec<&Path> = folders
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([dir, ws.dir.as_path()])
+        .collect();
     let clean = |text: &str| {
         text.trim_start_matches("<rootDir>/")
             .trim_start_matches("./")
@@ -1293,7 +1327,7 @@ fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBu
     for input in &module.inputs {
         let value = &input.text;
         if (input.in_files && LINTERS.contains(&plugin))
-            || value.contains(['*', ' ', '\n'])
+            || value.contains(['*', '\n'])
             || value.is_empty()
             || Path::new(value).is_absolute()
             || module.imports.iter().any(|i| i.specifier == *value)
@@ -1302,7 +1336,7 @@ fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBu
         }
         let relative = value.starts_with('.') || value.starts_with("<rootDir>/");
         let value = clean(value);
-        for base in [dir, ws.dir.as_path()] {
+        for base in &bases {
             let target = base.join(&value);
             if target.is_file() && is_script(&target) {
                 files.extend(dunce::canonicalize(&target));
@@ -1325,8 +1359,10 @@ fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBu
         let (sign, body) = pattern
             .strip_prefix('!')
             .map_or(("", pattern.as_str()), |rest| ("!", rest));
-        let path = absolute(dir, &clean(body));
-        patterns.add(&format!("{sign}{}", rel_path(root, Path::new(&path))));
+        for folder in &folders {
+            let path = absolute(folder, &clean(body));
+            patterns.add(&format!("{sign}{}", rel_path(root, Path::new(&path))));
+        }
     }
     (files, patterns)
 }
@@ -1347,6 +1383,17 @@ fn config_words(path: &Path, text: &str) -> Vec<String> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if name.starts_with("tsconfig") || name.starts_with("jsconfig") {
         return Vec::new();
+    }
+    if path
+        .parent()
+        .is_some_and(|dir| dir.ends_with(".github/workflows"))
+    {
+        let mut runs = Vec::new();
+        yaml_runs(
+            &serde_yaml_ng::from_str(text).unwrap_or_default(),
+            &mut runs,
+        );
+        return runs.iter().flat_map(|run| tokens(run)).collect();
     }
     let value = json5::from_str::<Json>(text)
         .ok()
@@ -1461,7 +1508,32 @@ fn find_configs(dir: &Path, lists: &[&[String]]) -> Vec<Vec<PathBuf>> {
 
 const HTML_PLUGINS: &[&str] = &["bun", "electron-vite", "parcel", "vite", "webpack", "wxt"];
 
-fn html_entries(root_dir: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
+type Pages = (Vec<PathBuf>, Vec<Patterns>);
+
+fn vite_roots(ws: &Ws) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for path in ws.plugins.iter().flat_map(|plugin| &plugin.files) {
+        if is_script(path)
+            && let Ok(text) = crate::engine::read_text(path)
+            && let Some(config) = parse::config_object(path, &text)
+            && let Some(root) = config.get("root").and_then(Json::as_str)
+        {
+            for base in [path.parent().unwrap_or(&ws.dir), &ws.dir] {
+                let root = PathBuf::from(absolute(base, root));
+                if root.is_dir()
+                    && root != ws.dir
+                    && root.starts_with(&ws.dir)
+                    && !out.contains(&root)
+                {
+                    out.push(root);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
     if !ws
         .plugins
         .iter()
@@ -1470,6 +1542,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
         return (Vec::new(), Vec::new());
     }
     let mut roots = vec![ws.dir.clone()];
+    roots.extend(vite_roots(ws));
     let mut pages = vec!["index.html".to_owned()];
     let scripts = ws.manifest.get("scripts").and_then(Json::as_object);
     for script in scripts
@@ -1485,12 +1558,6 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<Patterns>) {
             continue;
         };
         pages.extend(tokens(&text).into_iter().filter(|t| is_html(t)));
-        if is_script(path)
-            && let Some(config) = parse::config_object(path, &text)
-            && let Some(root) = config.get("root").and_then(Json::as_str)
-        {
-            roots.push(ws.dir.join(root));
-        }
     }
     let mut out = Vec::new();
     let mut globs = Vec::new();
@@ -1683,13 +1750,11 @@ fn alias_sources(ws: &Ws) -> Vec<PathBuf> {
             if files.len() >= ALIAS_FILES || !import.specifier.starts_with('.') {
                 continue;
             }
-            let found = source_candidates(dir, &import.specifier);
-            files.extend(
-                found
-                    .into_iter()
-                    .filter(|path| is_script(path) && !files.contains(path))
-                    .collect::<Vec<_>>(),
-            );
+            for path in source_candidates(dir, &import.specifier) {
+                if is_script(&path) && !files.contains(&path) {
+                    files.push(path);
+                }
+            }
         }
     }
     files
@@ -1697,6 +1762,17 @@ fn alias_sources(ws: &Ws) -> Vec<PathBuf> {
 
 fn config_aliases(ws: &Ws) -> Vec<alias::Mapping> {
     let mut out = Vec::new();
+    if ws
+        .plugins
+        .iter()
+        .any(|plugin| HTML_PLUGINS.contains(&plugin.name.as_str()))
+    {
+        out.extend(
+            vite_roots(ws)
+                .iter()
+                .map(|root| alias::Mapping::new(root, "/*", &["*".to_owned()])),
+        );
+    }
     for path in &alias_sources(ws) {
         let dir = path.parent().unwrap_or(&ws.dir);
         let source = crate::engine::read_text(path).unwrap_or_default();
@@ -1833,7 +1909,24 @@ fn candidates(value: &str) -> Vec<String> {
     out
 }
 
+fn flat_routes(folder: &Path, deep: bool) -> Vec<PathBuf> {
+    let (mut files, _) = project_files(folder, &HashSet::new());
+    files.retain(|path| {
+        let inside = path.strip_prefix(folder).unwrap_or(path);
+        let named = path
+            .file_stem()
+            .is_some_and(|stem| stem == "route" || stem == "index");
+        match inside.components().count() {
+            1 => true,
+            2 => deep || named,
+            _ => deep,
+        }
+    });
+    files
+}
+
 fn routed_files(dir: &Path) -> Vec<PathBuf> {
+    let root_directory = regex::Regex::new(r#"rootDirectory["']?\s*:\s*["'`]([^"'`]+)["'`]"#).ok();
     let app = regex::Regex::new(r#"appDirectory["']?\s*:\s*["']([^"']+)["']"#)
         .ok()
         .and_then(|pattern| {
@@ -1842,34 +1935,78 @@ fn routed_files(dir: &Path) -> Vec<PathBuf> {
                 &["react-router.config.{js,jsx,ts,tsx,mjs,mts}".to_owned()],
             )
             .iter()
-            .filter_map(|path| std::fs::read_to_string(path).ok())
+            .filter_map(|path| crate::engine::read_text(path).ok())
             .find_map(|text| Some(pattern.captures(&text)?.get(1)?.as_str().to_owned()))
         })
         .unwrap_or_else(|| "app".to_owned());
-    let app = dir.join(app);
-    let mut out = Vec::new();
-    for routes in ["js", "jsx", "ts", "tsx", "mjs", "mts"]
-        .map(|ext| app.join(format!("routes.{ext}")))
-        .into_iter()
-        .filter(|path| path.is_file())
-    {
-        let source = std::fs::read_to_string(&routes).unwrap_or_default();
+    let app = PathBuf::from(absolute(dir, &app));
+    let scripts = |name: &str| {
+        ["js", "jsx", "ts", "tsx", "mjs", "mts"]
+            .map(|ext| app.join(format!("{name}.{ext}")))
+            .into_iter()
+            .filter(|path| path.is_file())
+            .collect::<Vec<_>>()
+    };
+    let mut files = scripts("routes");
+    if files.is_empty() {
+        return Vec::new();
+    }
+    let mut folders = vec![app.clone()];
+    let mut names: Vec<String> = Vec::new();
+    let mut out = files.clone();
+    out.extend(
+        ["root", "entry.client", "entry.server"]
+            .iter()
+            .flat_map(|name| scripts(name)),
+    );
+    let mut at = 0;
+    while let Some(routes) = files.get(at).cloned() {
+        at += 1;
+        let source = crate::engine::read_text(&routes).unwrap_or_default();
         if source.contains("flatRoutes") {
-            out.extend(project_files(&app.join("routes"), &HashSet::new()).0);
+            let listed = root_directory
+                .iter()
+                .flat_map(|pattern| pattern.captures_iter(&source))
+                .filter_map(|found| Some(absolute(&app, found.get(1)?.as_str())));
+            for folder in listed.chain([absolute(&app, "routes")]) {
+                let folder = Path::new(&folder);
+                if folder.is_dir() && folder.starts_with(&app) {
+                    out.extend(flat_routes(folder, folder != app));
+                }
+            }
         }
-        for value in parse::parse(&routes, &source, true).strings {
-            let value = value.trim_start_matches("./");
-            if value.is_empty() || value.starts_with(['.', '/']) {
+        let module = parse::parse(&routes, &source, true);
+        let near = routes.parent().unwrap_or(&app);
+        for import in &module.imports {
+            if files.len() < ALIAS_FILES && import.specifier.starts_with('.') {
+                for path in source_candidates(near, &import.specifier) {
+                    if is_script(&path) && !files.contains(&path) {
+                        files.push(path);
+                    }
+                }
+            }
+        }
+        for name in module.strings {
+            let name = name.trim_start_matches("./").trim_matches('/').to_owned();
+            if name.is_empty() {
                 continue;
             }
-            let named = app.join(value);
-            if named.is_file() {
-                out.push(named);
-            } else if source.contains("rootDirectory") && named.is_dir() {
-                out.extend(project_files(&named, &HashSet::new()).0);
+            for base in [dir, app.as_path()] {
+                let folder = PathBuf::from(absolute(base, &name));
+                if folder.starts_with(&app) && folder.is_dir() && !folders.contains(&folder) {
+                    folders.push(folder);
+                }
             }
+            names.push(name);
         }
-        out.push(routes);
+    }
+    for folder in &folders {
+        out.extend(
+            names
+                .iter()
+                .map(|name| PathBuf::from(absolute(folder, name)))
+                .filter(|path| path.is_file()),
+        );
     }
     out.retain(|path| is_script(path));
     out
@@ -2259,13 +2396,19 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 );
             }
         }
-        let hidden = exports::hidden_targets(&ws.manifest);
-        let compiled = exports::compiled_folder(&ws.dir);
+        let layout = exports::Layout::read(&ws.dir);
         for entry in manifest_entries(&ws.manifest) {
             let found = if entry.contains('*') {
-                exports::wildcard_entries(files, &entry, &hidden, compiled.as_deref())
+                let hidden = exports::hidden_targets(&ws.manifest, &entry);
+                exports::wildcard_entries(files, &entry, &hidden, &layout)
             } else {
-                source_candidates(&ws.dir, &entry)
+                let moved = layout.source_of(&entry);
+                [moved, Some(entry)]
+                    .into_iter()
+                    .flatten()
+                    .map(|entry| source_candidates(&ws.dir, &entry))
+                    .find(|found| !found.is_empty())
+                    .unwrap_or_default()
             };
             for path in found {
                 if is_script(&path) {
@@ -2437,7 +2580,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
                 } else if path.is_file()
-                    && let Ok(text) = std::fs::read_to_string(&path)
+                    && let Ok(text) = crate::engine::read_text(&path)
                 {
                     config_texts.push((index, text));
                 }

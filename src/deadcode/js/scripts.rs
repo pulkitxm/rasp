@@ -354,7 +354,64 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
     }
 }
 
+const MOCHA_VALUES: &[&str] = &[
+    "--config",
+    "--exclude",
+    "--extension",
+    "--fgrep",
+    "--file",
+    "--global",
+    "--globals",
+    "--grep",
+    "--ignore",
+    "--jobs",
+    "--node-option",
+    "--package",
+    "--reporter",
+    "--reporter-option",
+    "--reporter-options",
+    "--require",
+    "--retries",
+    "--slow",
+    "--timeout",
+    "--timeouts",
+    "--ui",
+    "--watch-files",
+    "--watch-ignore",
+    "-R",
+    "-O",
+    "-f",
+    "-g",
+    "-j",
+    "-n",
+    "-r",
+    "-s",
+    "-t",
+    "-u",
+];
+
+fn mocha_folders(args: &[String]) -> Vec<String> {
+    let deep = args.iter().any(|arg| arg == "--recursive");
+    let before = std::iter::once("").chain(args.iter().map(String::as_str));
+    args.iter()
+        .zip(before)
+        .filter(|(arg, before)| {
+            !arg.starts_with('-')
+                && !arg.contains('*')
+                && !is_script_file(arg)
+                && !MOCHA_VALUES.contains(before)
+        })
+        .map(|(arg, _)| {
+            let folder = arg.trim_end_matches('/');
+            format!("{folder}/{}", if deep { "**/*" } else { "*" })
+        })
+        .collect()
+}
+
 fn file_args(binary: &str, args: &[String], parsed: &mut Parsed) {
+    if binary == "mocha" {
+        parsed.patterns.extend(mocha_folders(args));
+    }
     if FILE_RUNNERS.contains(&binary) {
         for arg in args.iter().filter(|arg| !arg.starts_with('-')) {
             if arg.contains('*') {

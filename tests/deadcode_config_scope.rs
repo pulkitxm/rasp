@@ -114,7 +114,7 @@ fn a_file_that_a_config_leaves_out_is_not_used() {
         ),
         (
             ".github/workflows/ci.yml",
-            "on:\n  push:\n    paths:\n      - src/d.ts\njobs:\n  a:\n    steps:\n      - run: node tools/e.ts\n",
+            "on:\n  push:\n    paths:\n      - src/d.ts\njobs:\n  a:\n    steps:\n      - uses: x/filter@v1\n        with:\n          filters: src/b.ts\n      - run: wrap node tools/e.ts\n",
         ),
         ("index.ts", "export const one = 1;\n"),
         ("src/a.ts", "export {};\n"),

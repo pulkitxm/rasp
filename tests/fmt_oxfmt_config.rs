@@ -191,7 +191,7 @@ fn an_option_without_support_is_reported() {
             "{ \"sortImports\": {}, \"jsdoc\": false, \"requirePragma\": true, \"parser\": \"babel\", \"svelte\": { \"sortOrder\": \"none\" } }\n",
         ),
         ("a.ts", NARROW),
-        ("a.css", "a{b:c}\n"),
+        ("a.css", "a { b:c }\n"),
     ]);
     let text = format(project.path());
     expect(

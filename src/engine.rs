@@ -1,4 +1,5 @@
 mod path_order;
+mod tracked;
 mod walk;
 
 use std::borrow::Cow;
@@ -502,7 +503,7 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
                 && (in_source_tree(start, dir) || is_jvm_package(dir)))
             && !(matches!(name.as_ref(), "out" | "target" | "coverage")
                 && holds_tracked_sources(dir))
-            && !(name == "build" && !is_package_output(dir) && is_tracked(dir)))
+            && !(name == "build" && !is_package_output(dir) && tracked::is_tracked(dir)))
             || (!vendored && is_vendored(dir))
     })
 }
@@ -556,35 +557,17 @@ fn in_source_tree(start: &Path, dir: &Path) -> bool {
 }
 
 fn holds_tracked_sources(dir: &Path) -> bool {
-    !dir.with_file_name("package.json").is_file() && is_tracked(dir)
-}
-
-fn is_tracked(dir: &Path) -> bool {
-    let Ok(dir) = std::path::absolute(dir) else {
-        return false;
-    };
-    dir.ancestors()
-        .skip(1)
-        .find(|ancestor| ancestor.join(".git").exists())
-        .and_then(|top| Some((std::fs::read(index_file(top)?).ok()?, relative(top, &dir))))
-        .is_some_and(|(index, rel)| tracks_folder(&index, &rel))
-}
-
-fn index_file(top: &Path) -> Option<PathBuf> {
-    let git = top.join(".git");
-    if git.is_dir() {
-        return Some(git.join("index"));
-    }
-    let link = std::fs::read_to_string(git).ok()?;
-    let target = link.strip_prefix("gitdir:")?.trim();
-    Some(top.join(target).join("index"))
+    !dir.with_file_name("package.json").is_file() && tracked::is_tracked(dir)
 }
 
 fn is_package_output(dir: &Path) -> bool {
     fn names_build(value: &serde_json::Value) -> bool {
         match value {
             serde_json::Value::String(text) => {
-                let text = text.strip_prefix("./").unwrap_or(text);
+                let text = text
+                    .strip_prefix("./")
+                    .or_else(|| text.strip_prefix('/'))
+                    .unwrap_or(text);
                 text == "build" || text.starts_with("build/")
             }
             serde_json::Value::Array(items) => items.iter().any(names_build),
@@ -603,58 +586,6 @@ fn is_package_output(dir: &Path) -> bool {
             .filter_map(|key| manifest.get(key))
             .any(names_build)
         })
-}
-
-fn tracks_folder(index: &[u8], rel: &str) -> bool {
-    let folder = format!("{rel}/");
-    if index.get(4..8) == Some(&[0, 0, 0, 4]) {
-        return compressed_names_start_with(index, folder.as_bytes()).unwrap_or(false);
-    }
-    memchr::memmem::find_iter(index, folder.as_bytes()).any(|at| {
-        let word = |back: usize| {
-            let start = at.checked_sub(back)?;
-            let bytes = index.get(start..start + 2)?.try_into().ok()?;
-            Some(u16::from_be_bytes(bytes))
-        };
-        let Some(name) = index
-            .get(at..)
-            .and_then(|rest| memchr::memchr(0, rest))
-            .map(|end| end.min(0x0fff))
-        else {
-            return false;
-        };
-        let holds_length =
-            |flags: Option<u16>| flags.is_some_and(|flags| usize::from(flags & 0x0fff) == name);
-        holds_length(word(2)) || holds_length(word(4).filter(|flags| flags & 0x4000 != 0))
-    })
-}
-
-fn compressed_names_start_with(index: &[u8], folder: &[u8]) -> Option<bool> {
-    const FLAGS: usize = 60;
-    let count = u32::from_be_bytes(index.get(8..12)?.try_into().ok()?);
-    let mut at = 12;
-    let mut name: Vec<u8> = Vec::new();
-    for _ in 0..count {
-        let extended = index.get(at + FLAGS)? & 0x40 != 0;
-        at += FLAGS + if extended { 4 } else { 2 };
-        let mut byte = *index.get(at)?;
-        let mut dropped = usize::from(byte & 0x7f);
-        at += 1;
-        while byte & 0x80 != 0 {
-            byte = *index.get(at)?;
-            dropped = ((dropped + 1) << 7) | usize::from(byte & 0x7f);
-            at += 1;
-        }
-        let rest = index.get(at..)?;
-        let end = memchr::memchr(0, rest)?;
-        name.truncate(name.len().checked_sub(dropped)?);
-        name.extend_from_slice(rest.get(..end)?);
-        if name.starts_with(folder) {
-            return Some(true);
-        }
-        at += end + 1;
-    }
-    Some(false)
 }
 
 pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {

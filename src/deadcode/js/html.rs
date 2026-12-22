@@ -3,33 +3,47 @@ use std::path::Path;
 use super::parse;
 
 fn attribute<'t>(tag: &'t str, name: &str) -> Option<&'t str> {
-    let mut rest = tag;
-    loop {
-        let at = rest.find(name)?;
-        let before = rest.get(..at).and_then(|s| s.chars().next_back());
-        let after = rest.get(at + name.len()..)?;
-        rest = after;
-        if !before.is_some_and(char::is_whitespace) {
-            continue;
-        }
-        let Some(value) = after.trim_start().strip_prefix('=').map(str::trim_start) else {
-            continue;
-        };
-        return match value.chars().next() {
+    let lower = tag.to_ascii_lowercase();
+    lower.match_indices(name).find_map(|(at, _)| {
+        let before = tag.get(..at)?.chars().next_back()?;
+        let value = tag.get(at + name.len()..)?.trim_start();
+        let value = value.strip_prefix('=').filter(|_| before.is_whitespace())?;
+        let value = value.trim_start();
+        match value.chars().next() {
             Some(quote @ ('"' | '\'')) => value.get(1..).and_then(|v| v.split(quote).next()),
             _ => value.split([' ', '\t', '\n', '\r', '>']).next(),
-        };
-    }
+        }
+    })
 }
 
 fn without_comments(source: &str) -> String {
-    let mut out = String::new();
-    let mut rest = source;
-    while let Some((head, tail)) = rest.split_once("<!--") {
-        out.push_str(head);
-        rest = tail.split_once("-->").map_or("", |(_, after)| after);
+    let lower = source.to_ascii_lowercase();
+    let find = |from: usize, end: &str| {
+        lower
+            .get(from..)
+            .and_then(|rest| rest.find(end))
+            .map_or(source.len(), |at| from + at + end.len())
+    };
+    let mut out = String::with_capacity(source.len());
+    let mut from = 0;
+    let mut kept = 0;
+    while let Some(at) = lower.get(from..).and_then(|rest| rest.find('<')) {
+        let at = from + at;
+        let rest = lower.get(at..).unwrap_or("");
+        if rest.starts_with("<!--") {
+            out.push_str(source.get(kept..at).unwrap_or(""));
+            from = find(at, "-->");
+            kept = from;
+        } else if rest
+            .strip_prefix("<script")
+            .is_some_and(|tag| tag.starts_with(|c: char| c.is_whitespace() || c == '>'))
+        {
+            from = find(at, "</script");
+        } else {
+            from = at + 1;
+        }
     }
-    out.push_str(rest);
+    out.push_str(source.get(kept..).unwrap_or(""));
     out
 }
 
@@ -41,13 +55,13 @@ pub(crate) struct Page {
 
 pub(crate) fn page(source: &str) -> Page {
     let source = without_comments(source);
+    let lower = source.to_ascii_lowercase();
     let mut page = Page::default();
     for block in parse::script_blocks(&source) {
-        let head = source.get(..block.0).unwrap_or("");
-        let tag = head
-            .to_ascii_lowercase()
-            .rfind("<script")
-            .and_then(|at| head.get(at + "<script".len()..))
+        let tag = lower
+            .get(..block.0)
+            .and_then(|head| head.rfind("<script"))
+            .and_then(|at| source.get(at + "<script".len()..block.0))
             .unwrap_or("");
         if let Some(src) = attribute(tag, "src") {
             page.scripts.push(src.to_owned());

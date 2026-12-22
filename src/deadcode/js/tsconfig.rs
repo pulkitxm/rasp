@@ -11,6 +11,7 @@ struct Options {
     exclude: Option<Vec<String>>,
     files: Option<Vec<String>>,
     out: Option<String>,
+    source: Option<String>,
 }
 
 fn read(path: &Path) -> Option<Json> {
@@ -53,6 +54,7 @@ fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
             options.exclude = inherited.exclude.or(options.exclude);
             options.files = inherited.files.or(options.files);
             options.out = inherited.out.or(options.out);
+            options.source = inherited.source.or(options.source);
         }
     }
     let list = |key: &str| {
@@ -67,12 +69,12 @@ fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
     options.include = list("include").or(options.include);
     options.exclude = list("exclude").or(options.exclude);
     options.files = list("files").or(options.files);
-    if let Some(out) = value
-        .pointer("/compilerOptions/outDir")
-        .and_then(Json::as_str)
-    {
-        options.out = Some(absolute(dir, out));
-    }
+    let folder = |pointer: &str| {
+        let folder = value.pointer(pointer).and_then(Json::as_str)?;
+        Some(absolute(dir, folder))
+    };
+    options.out = folder("/compilerOptions/outDir").or(options.out);
+    options.source = folder("/compilerOptions/rootDir").or(options.source);
     options
 }
 
@@ -111,6 +113,19 @@ pub(crate) fn included(root: &Path, dir: &Path) -> Option<Patterns> {
     Some(set)
 }
 
-pub(crate) fn output(dir: &Path) -> Option<String> {
-    load(&dir.join("tsconfig.json"), &mut HashSet::new()).out
+pub(crate) fn folders(dir: &Path) -> Option<(String, Option<String>)> {
+    let options = load(&dir.join("tsconfig.json"), &mut HashSet::new());
+    let rel = |path: String| {
+        let path = match path.split_once("${configDir}") {
+            Some((_, rest)) => absolute(dir, rest.trim_start_matches('/')),
+            None => path,
+        };
+        super::rel_path(dir, Path::new(&path))
+    };
+    let out = rel(options.out?);
+    let inside = !out.is_empty() && !Path::new(&out).is_absolute();
+    inside.then(|| {
+        let source = options.source.map(rel);
+        (out, source.filter(|path| !Path::new(path).is_absolute()))
+    })
 }
