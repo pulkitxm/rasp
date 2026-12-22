@@ -215,6 +215,9 @@ fn a_macro_gets_the_tokens_that_were_written() {
     for (text, expected) in [
         ("m!( &&x, &mut  &y )", "m!(&&x, &mut &y)"),
         ("m!( |x| { x } )", "m!(|x| { x })"),
+        ("m!( 0x6C ..=0x7A )", "m!(0x6C..=0x7A)"),
+        ("m!( a.1.0 , b.0 .1 )", "m!(a.1 .0, b.0 .1)"),
+        ("n( vec!( 1 , 2 ) )", "n(vec![1, 2])"),
         ("m( & &x, ((1)) )", "m(&&x, (1))"),
         ("n!( m!( & &x ) , 1 )", "n!(m!( & &x ), 1)"),
     ] {
@@ -223,6 +226,11 @@ fn a_macro_gets_the_tokens_that_were_written() {
             format!("fn f() {{\n    {expected};\n}}\n")
         );
     }
+    let config = Config::from_toml("hex_literal_case = \"Lower\"", None, Channel::Stable).unwrap();
+    assert_eq!(
+        format("fn f() {\n    m!(0x6C ..= 0x7A);\n}\n", &config).unwrap(),
+        "fn f() {\n    m!(0x6c..=0x7a);\n}\n"
+    );
     let text = "fn f() {\n    let a = &\u{2028}&x;\n}\n";
     drop(formatted(text));
 }

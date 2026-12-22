@@ -367,6 +367,7 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
         previous = token;
         if let Some(joined) = JOINED.iter().find(|joined| rest.starts_with(**joined)) {
             joined_until = at + joined.len();
+            previous = joined;
             if *joined == ">>" {
                 closing += 1;
             } else {
