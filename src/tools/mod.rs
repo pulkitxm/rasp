@@ -460,15 +460,15 @@ fn reason(output: &Output) -> String {
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
-    let all = reason(output);
-    let lines: Vec<&str> = all
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let lines: Vec<&str> = stderr
         .lines()
         .skip_while(|line| !line.contains(marker))
         .collect();
     if lines.is_empty() {
-        all
+        reason(output)
     } else {
-        lines.join("\n")
+        message::message(&lines.join("\n"))
     }
 }
 
