@@ -156,7 +156,16 @@ impl<'a> Visitor<'a> for Builder<'a> {
 pub(super) fn ends_with_return(src: &str, start: usize, stop: usize) -> bool {
     let text = src.get(start..stop).unwrap_or_default();
     let ended = src.get(stop..).is_some_and(|rest| rest.starts_with('\n'));
-    ended && text.ends_with('\r') && !text.ends_with("\\\r")
+    ended && text.ends_with('\r') && !text.ends_with("\\\r") && !ends_with_heredoc(text)
+}
+
+fn ends_with_heredoc(text: &str) -> bool {
+    text.rsplit_once("<<").is_some_and(|(before, token)| {
+        let token = token.strip_prefix('-').unwrap_or(token);
+        let token = token.trim_start_matches([' ', '\t']);
+        let ends = |c: char| c.is_whitespace() && c != '\r' || ";|&<>()".contains(c);
+        !before.ends_with('<') && !token.contains(ends)
+    })
 }
 
 impl<'a> Tree<'a> {

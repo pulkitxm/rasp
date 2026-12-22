@@ -59,6 +59,11 @@ def build(version: str, binary: Path, tag: str, out: Path) -> Path:
             0o644,
         ),
         (f"{info}/licenses/LICENSE", (ROOT / "LICENSE").read_bytes(), 0o644),
+        (
+            f"{info}/licenses/THIRD-PARTY.md",
+            (ROOT / "THIRD-PARTY.md").read_bytes(),
+            0o644,
+        ),
     ]
     record = "".join(
         f"{path},{digest(data)},{len(data)}\n" for path, data, _ in entries

@@ -300,8 +300,7 @@ pub(super) fn stmt_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
     if !copied {
         stop = joined(tree, stop);
     }
-    let shown = tree.src.get(start..stop).unwrap_or_default();
-    (start, start + shown.trim_end_matches('\r').len())
+    (start, stop)
 }
 
 fn dollar_form(tree: &Tree<'_>, id: Id) -> Option<&'static str> {

@@ -82,7 +82,7 @@ impl Reader {
             return Err(self.fail());
         }
         let strip = self.eat("-");
-        _ = self.space();
+        self.space_on_line()?;
         if self.comment() {
             return Err(self.fail());
         }

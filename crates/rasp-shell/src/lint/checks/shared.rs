@@ -97,6 +97,7 @@ fn key(tree: &Tree<'_>, word: &Word) -> Option<String> {
         _ => tree
             .src
             .get(word.pos().offset() as usize..word.end().offset() as usize)?
+            .trim_end_matches('\r')
             .to_owned(),
     };
     let device = text.trim_start_matches(['"', '\'']).starts_with("/dev/");

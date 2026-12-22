@@ -430,6 +430,7 @@ impl Reader {
                     return self.all_space();
                 }
                 Some('\n') => return self.all_space(),
+                _ if self.sees("\r\n") => return self.all_space(),
                 _ => {}
             }
             let start = self.at;

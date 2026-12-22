@@ -227,6 +227,9 @@ impl Reader {
         if value.is_empty() {
             return Err(self.fail());
         }
+        if whole_file && self.shebang.is_none() && value.ends_with('\r') {
+            self.note_at(1017, self.at - 1);
+        }
         match key {
             "shell" => {
                 let shell = Shell::from_name(&value);

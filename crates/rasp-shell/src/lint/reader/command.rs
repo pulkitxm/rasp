@@ -775,6 +775,16 @@ impl Reader {
         read
     }
 
+    pub(super) fn space_on_line(&mut self) -> Res<()> {
+        _ = self.space();
+        if self.peek() == Some('\n') && self.char_at(self.at - 1) == Some('\r') {
+            drop(self.notes.pop());
+            self.at -= 1;
+            return Err(self.fail());
+        }
+        Ok(())
+    }
+
     pub(super) fn redirect(&mut self) -> Res<bool> {
         let start = self.at;
         _ = self.descriptor();
@@ -789,7 +799,7 @@ impl Reader {
             }
             let copies = reader.sees(">&") || reader.sees("<&");
             reader.at += length;
-            _ = reader.space();
+            reader.space_on_line()?;
             let digits = if copies {
                 reader.eat_while(|c| c.is_ascii_digit())
             } else {
