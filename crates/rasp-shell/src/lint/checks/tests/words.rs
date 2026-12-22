@@ -4,9 +4,9 @@ use super::compare::wrapper;
 use super::cond::{
     Operand, Piece, bracket_end, chunk, constant, is_brace, is_glob, pieces, skeleton, source,
 };
-use super::first::{chunk_end, nameless};
+use super::first::{chunk_end, escaped, nameless};
 use super::{Lint, Severity};
-use crate::ast::{ArrayExpr, Assign, Command, DeclClause, SubstForm, Word, WordPart};
+use crate::ast::{ArrayExpr, Assign, Command, DeclClause, Lit, SubstForm, Word, WordPart};
 use crate::lexer::is_number;
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
@@ -248,7 +248,7 @@ fn expr(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
 fn lone_equals(lint: &mut Lint<'_, '_>, spans: &[(usize, usize)]) {
     for (start, stop) in spans.iter().copied() {
         let text = lint.tree.text((start, stop));
-        let stop = if text.starts_with('=') || text.starts_with("\\=") {
+        let stop = if text.starts_with('=') || text.starts_with("\\=") || text.starts_with("\\+=") {
             start + chunk_end(text, 0)
         } else if text.starts_with("+=") {
             start + 1
@@ -297,6 +297,9 @@ fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
             let start = tree.span(*id).0;
             spaced(lint, (start, start + 1));
         }
+        if matches!(tree.node(*id), Node::Assign(assign) if escaped(tree, *id, assign)) {
+            lone_equals(lint, &[tree.span(*id)]);
+        }
     }
     let words: Vec<Operand<'_>> = children
         .iter()
@@ -312,25 +315,25 @@ fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
         let ids: Vec<_> = words.iter().map(|word| word.id).collect();
         trailing_bracket(lint, &ids);
     }
-    let mut last = HashMap::new();
-    for (at, id) in children.iter().enumerate() {
-        last.extend(
-            tree.within(*id)
-                .filter_map(|id| mentioned(tree, id))
-                .map(|name| (name, at)),
-        );
-    }
-    for (at, id) in children.iter().enumerate() {
-        let Node::Assign(assign) = tree.node(*id) else {
-            continue;
-        };
-        if assign.naked {
-            continue;
+    early_uses(lint, &children);
+}
+
+fn early_uses(lint: &mut Lint<'_, '_>, children: &[Id]) {
+    let tree = lint.tree;
+    let mut set = HashMap::new();
+    for id in children {
+        let mut used: Vec<&Lit> = tree
+            .within(*id)
+            .filter_map(|id| mentioned(tree, id))
+            .filter_map(|name| set.remove(name))
+            .collect();
+        used.sort_unstable_by_key(|name| name.pos.offset());
+        if let Node::Assign(assign) = tree.node(*id)
+            && let Some(name) = assign.name.as_ref().filter(|_| !assign.naked)
+        {
+            _ = set.insert(name.value.as_str(), name);
         }
-        let Some(name) = &assign.name else {
-            continue;
-        };
-        if last.get(name.value.as_str()).is_some_and(|last| *last > at) {
+        for name in used {
             let start = name.pos.offset() as usize;
             let stop = tree
                 .src
