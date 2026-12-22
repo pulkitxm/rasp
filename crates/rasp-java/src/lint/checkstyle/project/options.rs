@@ -1,13 +1,14 @@
 use std::collections::BTreeSet;
 
 use super::super::tree::Kind;
+use super::modules::Reader;
 use super::pattern::Pattern;
 
-#[derive(Debug)]
 pub struct Options<'m> {
     properties: &'m [(String, String)],
     used: BTreeSet<&'static str>,
     wrong: Vec<String>,
+    reader: Option<Reader>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -25,6 +26,7 @@ impl<'m> Options<'m> {
             properties,
             used: BTreeSet::new(),
             wrong: Vec::new(),
+            reader: None,
         }
     }
 
@@ -137,6 +139,14 @@ impl<'m> Options<'m> {
             kinds.extend(default);
         }
         Kinds(kinds)
+    }
+
+    pub fn reads(&mut self, reader: Reader) {
+        self.reader = Some(reader);
+    }
+
+    pub fn reader(&mut self) -> Option<Reader> {
+        self.reader.take()
     }
 
     pub fn unknown(self) -> Vec<String> {

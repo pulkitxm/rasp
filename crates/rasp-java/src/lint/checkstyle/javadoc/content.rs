@@ -233,7 +233,7 @@ fn follows_blank_line(doc: &Doc<'_>, block: usize) -> bool {
         })
 }
 
-pub(super) fn is_empty(doc: &Doc<'_>, block: usize) -> bool {
+pub fn is_empty(doc: &Doc<'_>, block: usize) -> bool {
     doc.children(block).all(|(_, node)| match node.kind {
         Kind::Text => is_blank(doc.text(node)),
         Kind::Newline | Kind::NameNewline | Kind::Asterisk | Kind::Stars | Kind::Argument => true,
