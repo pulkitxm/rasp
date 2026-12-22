@@ -58,9 +58,20 @@ pub fn declared(source: &Source<'_, '_>, at: Ref) -> Scope {
         Scope::Private
     } else if is_in_open_type(source, at) || source.kind(at) == Kind::EnumConstantDef {
         Scope::Public
+    } else if source.kind(at) == Kind::CtorDef && is_in_enum(source, at) {
+        Scope::Private
     } else {
         Scope::Package
     }
+}
+
+fn is_in_enum(source: &Source<'_, '_>, at: Ref) -> bool {
+    let mut above = source.tree.ancestors(at);
+    let owner = above.find(|above| {
+        let kind = source.kind(*above);
+        is_anonymous(source, *above) || is_type(kind) && kind != Kind::RecordDef
+    });
+    source.is(owner, Kind::EnumDef)
 }
 
 pub fn surrounding(source: &Source<'_, '_>, at: Ref) -> Option<Scope> {
