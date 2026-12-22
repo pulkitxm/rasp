@@ -595,7 +595,7 @@ fn push_group<'a>(
             out.truncate(out.len() - 2);
         }
         "(" if matches!(out.as_slice(), [.., Leaf("try" | "r#try"), Leaf("!")])
-            && inner.iter().all(|node| !is_operator(node)) =>
+            && inner.iter().all(|node| !binds_weaker_than_try(node)) =>
         {
             out.truncate(out.len() - 2);
             out.extend(inner);
@@ -712,6 +712,15 @@ fn is_operator(node: &Node<'_>) -> bool {
     )
 }
 
+fn binds_weaker_than_try(node: &Node<'_>) -> bool {
+    is_operator(node)
+        || matches!(
+            node,
+            Leaf("&&" | "||" | "==" | "!=" | "<=" | ">=" | "<<" | ">>" | ".." | "..=" | "return")
+                | Leaf("break" | "yield" | "become" | "move" | "static")
+        )
+}
+
 fn push_brackets<'a>(out: &mut Vec<Node<'a>>, inner: Vec<Node<'a>>) {
     if !out.ends_with(&[Leaf("#")]) {
         out.push(Group("[", inner));
@@ -748,9 +757,15 @@ fn sort_items(nodes: Vec<Node<'_>>) -> Vec<Node<'_>> {
             continue;
         }
         flush(&mut run, &mut out);
-        starts_item = matches!(first, Leaf(";") | Group("{" | "[", _));
-        out.push(first.clone());
-        rest = rest.get(1..).unwrap_or_default();
+        let length = if starts_item {
+            prefix_length(rest).max(1)
+        } else {
+            1
+        };
+        let (prefix, tail) = rest.split_at(length);
+        starts_item = matches!((first, prefix), (Leaf(";") | Group("{" | "[", _), [_]));
+        out.extend(prefix.iter().cloned());
+        rest = tail;
     }
     flush(&mut run, &mut out);
     out

@@ -230,6 +230,11 @@ impl Config {
         self.ignore()
     }
 
+    #[must_use]
+    pub fn keeps_line_endings(&self) -> bool {
+        self.newline_style() == NewlineStyle::Auto
+    }
+
     pub(crate) fn channel(&self) -> Channel {
         self.channel
     }

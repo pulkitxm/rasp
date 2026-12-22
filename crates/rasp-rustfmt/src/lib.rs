@@ -66,7 +66,7 @@ mod visitor;
 
 pub use crate::config::Config;
 pub use crate::formatting::{Error, format};
-pub use crate::modules::{SkippedModules, skipped_modules};
+pub use crate::modules::{Module, Modules, declared_modules, may_skip_modules};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Channel {

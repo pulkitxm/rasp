@@ -206,7 +206,7 @@ fn modules_that_cargo_fmt_skips_are_left_alone() {
         ),
         (
             "src/lib.rs",
-            "#[path = \"../gen/proto.rs\"]\n#[rustfmt::skip]\nmod proto;\n#[rustfmt::skip]\nmod table;\nmod used;\n#[cfg_attr(rustfmt, rustfmt_skip)]\nmod wide;\nmod outer {\n    #[rustfmt::skip]\n    mod inner;\n}\n",
+            "#[path = \"../gen/proto.rs\"]\n#[rustfmt::skip]\nmod proto;\n#[rustfmt::skip]\nmod table;\nmod used;\n#[cfg_attr(rustfmt, rustfmt_skip)]\nmod wide;\nmod outer {\n    #[rustfmt::skip]\n    mod inner;\n}\nmod opted;\n",
         ),
         ("gen/proto.rs", SPREAD),
         ("src/table.rs", SPREAD),
@@ -223,6 +223,7 @@ fn modules_that_cargo_fmt_skips_are_left_alone() {
         ("tests/help/mod.rs", SPREAD),
     ]);
     let skipped = [
+        "gen/proto.rs",
         "src/table.rs",
         "src/wide/mod.rs",
         "src/wide/deep.rs",
@@ -243,6 +244,128 @@ fn modules_that_cargo_fmt_skips_are_left_alone() {
     assert_eq!(code, Some(0), "{printed}");
     std::fs::write(root.join("src/lib.rs"), "mod table;\n").unwrap();
     assert_eq!(fmt(&root, &["--check", "src/table.rs"]).0, Some(1));
+}
+
+#[test]
+fn a_module_that_cargo_fmt_reaches_is_never_left_out() {
+    let skip = "#[rustfmt::skip]\nmod x;\n";
+    let main = "mod x;\nfn main() {}\n";
+    for (files, spread) in [
+        (
+            vec![("src/lib.rs", skip), ("src/main.rs", main)],
+            "src/x.rs",
+        ),
+        (
+            vec![("tests/a.rs", skip), ("tests/b.rs", main)],
+            "tests/x/mod.rs",
+        ),
+        (vec![("tests/a.rs", skip)], "tests/x.rs"),
+        (
+            vec![(
+                "src/lib.rs",
+                "#[cfg(a)]\n#[rustfmt::skip]\nmod x;\n#[cfg(not(a))]\n#[path = \"x.rs\"]\nmod x;\n",
+            )],
+            "src/x.rs",
+        ),
+        (
+            vec![
+                ("src/lib.rs", "mod foo;\n#[rustfmt::skip]\nmod x;\n"),
+                ("src/foo.rs", "#[path = \"x.rs\"]\nmod y;\n"),
+            ],
+            "src/x.rs",
+        ),
+        (
+            vec![
+                ("src/lib.rs", skip),
+                ("src/x.rs", "mod z;\n"),
+                (
+                    "src/bin/t.rs",
+                    "#[path = \"../x/z.rs\"]\nmod z;\nfn main() {}\n",
+                ),
+            ],
+            "src/x/z.rs",
+        ),
+    ] {
+        let mut all = vec![
+            ("Cargo.toml", "[package]\nname = \"p\"\n"),
+            (spread, SPREAD),
+        ];
+        all.extend(files);
+        let (_dir, root) = project(&all);
+        let (code, printed) = fmt(&root, &["--check", "."]);
+        assert_eq!(code, Some(1), "{all:?} {printed}");
+        assert!(printed.replace('\\', "/").contains(spread), "{printed}");
+        assert_eq!(fmt(&root, &[spread]).0, Some(0));
+        assert_eq!(read(&root, spread), TIDY, "{all:?}");
+    }
+}
+
+#[test]
+fn modules_are_skipped_from_every_crate_root() {
+    let nested = "mod a { mod b { mod c { mod d { #[rustfmt::skip] mod x; } } } }\n";
+    for (manifest, root_file, text, spread) in [
+        ("", "build.rs", "#[rustfmt::skip]\nmod x;\n", "x.rs"),
+        (
+            "[lib]\npath = \"here/foo.rs\"\n",
+            "here/foo.rs",
+            "#[rustfmt::skip]\nmod x;\n",
+            "here/x.rs",
+        ),
+        (
+            "[[bin]]\nname = \"b\"\npath = \"there.rs\"\n",
+            "there.rs",
+            "#[rustfmt::skip]\nmod x;\n",
+            "x.rs",
+        ),
+        ("", "src/lib.rs", nested, "src/a/b/c/d/x.rs"),
+        (
+            "",
+            "src/lib.rs",
+            "mod a {\n    #![rustfmt::skip]\n    mod x;\n}\n",
+            "src/a/x.rs",
+        ),
+    ] {
+        let manifest = format!("[package]\nname = \"p\"\n{manifest}");
+        let (_dir, root) = project(&[
+            ("Cargo.toml", manifest.as_str()),
+            (root_file, text),
+            (spread, SPREAD),
+        ]);
+        let (_, printed) = fmt(&root, &["."]);
+        assert_eq!(read(&root, spread), SPREAD, "{root_file} {printed}");
+    }
+}
+
+#[test]
+fn a_manifest_that_does_not_say_the_edition_is_an_error() {
+    let text = "use a::{NonZeroU8, x8};\n";
+    for manifest in [
+        "<<<<<<< HEAD\n[package]\nname = \"p\"\n",
+        "[package]\nname = \"p\"\nedition.workspace = true\n",
+    ] {
+        let (_dir, root) = project(&[("Cargo.toml", manifest), ("src/lib.rs", text)]);
+        let (code, printed) = fmt(&root, &["src/lib.rs"]);
+        assert_eq!(code, Some(2), "{printed}");
+        assert!(
+            printed.contains("cannot read the edition from"),
+            "{printed}"
+        );
+        assert_eq!(read(&root, "src/lib.rs"), text);
+    }
+}
+
+#[test]
+fn a_tidy_file_with_windows_line_endings_is_left_alone() {
+    let tidy = "fn a() {}\r\nfn b() {}\r\n";
+    let (_dir, root) = project(&[("a.rs", tidy), ("marked.rs", "\u{feff}")]);
+    let (code, printed) = fmt(&root, &["--check", "a.rs"]);
+    assert_eq!(code, Some(0), "{printed}");
+    let (code, printed) = fmt(&root, &["."]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(read(&root, "a.rs"), tidy);
+    std::fs::write(root.join("rustfmt.toml"), "newline_style = \"Unix\"\n").unwrap();
+    assert_eq!(fmt(&root, &["a.rs"]).0, Some(0));
+    assert_eq!(read(&root, "a.rs"), tidy.replace('\r', ""));
 }
 
 fn uses_nightly(root: &Path, dir: &str, env: &[(&str, &Path)]) -> bool {

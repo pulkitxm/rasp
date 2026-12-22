@@ -6,47 +6,40 @@ use crate::bug::run_limited;
 use crate::verify::Node::{self, Group, Leaf};
 use crate::verify::read;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SkippedModules {
-    pub whole_file: bool,
-    pub by_name: Vec<PathBuf>,
-    pub by_path: Vec<PathBuf>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Module {
+    pub path: PathBuf,
+    pub is_file: bool,
+    pub is_beside: bool,
 }
 
-#[derive(Default)]
-struct Declared {
-    skipped: SkippedModules,
-    formatted: SkippedModules,
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Modules {
+    pub opts_out: bool,
+    pub skipped: Vec<Module>,
+    pub formatted: Vec<Module>,
 }
 
 #[must_use]
-pub fn skipped_modules(text: &str) -> SkippedModules {
-    if memmem::find(text.as_bytes(), b"skip").is_none() {
-        return SkippedModules::default();
-    }
-    run_limited(text.len(), || declared_modules(text)).unwrap_or_default()
+pub fn may_skip_modules(text: &str) -> bool {
+    memmem::find(text.as_bytes(), b"rustfmt").is_some()
 }
 
-fn declared_modules(text: &str) -> SkippedModules {
+#[must_use]
+pub fn declared_modules(text: &str) -> Modules {
+    run_limited(text.len(), || modules_in(text)).unwrap_or_default()
+}
+
+fn modules_in(text: &str) -> Modules {
     let Some(source) = read(text) else {
-        return SkippedModules::default();
+        return Modules::default();
     };
-    let mut declared = Declared::default();
-    declared.skipped.whole_file = source.nodes.windows(3).any(
-        |nodes| matches!(nodes, [Leaf("#"), Leaf("!"), Group("[", attribute)] if skips(attribute)),
-    );
-    collect(&source.nodes, &PathBuf::new(), 0, &mut declared);
-    let Declared {
-        mut skipped,
-        formatted,
-    } = declared;
-    skipped
-        .by_name
-        .retain(|module| !formatted.by_name.contains(module));
-    skipped
-        .by_path
-        .retain(|module| !formatted.by_path.contains(module));
-    skipped
+    let mut modules = Modules {
+        opts_out: opts_out(&source.nodes),
+        ..Modules::default()
+    };
+    collect(&source.nodes, &Place::default(), &mut modules);
+    modules
 }
 
 fn skips(attribute: &[Node<'_>]) -> bool {
@@ -63,25 +56,80 @@ fn skips(attribute: &[Node<'_>]) -> bool {
     }
 }
 
-fn path_of<'a>(attribute: &[Node<'a>]) -> Option<&'a str> {
-    let [Leaf("path"), Leaf("="), Leaf(path)] = attribute else {
+fn string(node: &Node<'_>) -> Option<String> {
+    let Leaf(text) = node else {
         return None;
     };
-    path.strip_prefix('"')?.strip_suffix('"')
+    if let Some(raw) = text.strip_prefix('r') {
+        let raw = raw.trim_matches('#');
+        return Some(raw.strip_prefix('"')?.strip_suffix('"')?.to_owned());
+    }
+    let text = text.strip_prefix('"')?.strip_suffix('"')?;
+    Some(text.replace("\\\\", "\\"))
+}
+
+#[derive(Default)]
+struct Paths {
+    direct: Option<String>,
+    conditional: Vec<String>,
+}
+
+impl Paths {
+    fn add(&mut self, attribute: &[Node<'_>], is_conditional: bool) {
+        match attribute {
+            [Leaf("path"), Leaf("="), path] => {
+                if is_conditional {
+                    self.conditional.extend(string(path));
+                } else if self.direct.is_none() {
+                    self.direct = string(path);
+                }
+            }
+            [Leaf("cfg_attr"), Group("(", inner)] => {
+                for applied in inner.split(|node| *node == Leaf(",")).skip(1) {
+                    self.add(applied, true);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 const MAX_INLINE_MODULES: usize = 8;
 
-fn collect(nodes: &[Node<'_>], folder: &PathBuf, depth: usize, declared: &mut Declared) {
-    let mut is_skipped = false;
-    let mut path = None;
+#[derive(Default)]
+struct Place {
+    folder: PathBuf,
+    depth: usize,
+    is_beside: bool,
+    is_skipped: bool,
+}
+
+impl Place {
+    fn module(&self, path: &str, is_file: bool) -> Module {
+        Module {
+            path: self.folder.join(path),
+            is_file,
+            is_beside: self.is_beside || self.depth == 0 && is_file,
+        }
+    }
+}
+
+fn opts_out(nodes: &[Node<'_>]) -> bool {
+    nodes.windows(3).any(
+        |nodes| matches!(nodes, [Leaf("#"), Leaf("!"), Group("[", attribute)] if skips(attribute)),
+    )
+}
+
+fn collect(nodes: &[Node<'_>], place: &Place, modules: &mut Modules) {
+    let mut is_skipped = place.is_skipped;
+    let mut paths = Paths::default();
     let mut rest = nodes;
     while let [first, tail @ ..] = rest {
         rest = tail;
         match (first, tail) {
             (Leaf("#"), [Group("[", attribute), tail @ ..]) => {
                 is_skipped |= skips(attribute);
-                path = path.or_else(|| path_of(attribute));
+                paths.add(attribute, false);
                 rest = tail;
                 continue;
             }
@@ -91,40 +139,52 @@ fn collect(nodes: &[Node<'_>], folder: &PathBuf, depth: usize, declared: &mut De
             }
             (Leaf("pub" | "unsafe"), _) => continue,
             (Leaf("mod"), [Leaf(name), Leaf(";"), tail @ ..]) => {
-                let modules = if is_skipped {
-                    &mut declared.skipped
+                let found = if is_skipped {
+                    &mut modules.skipped
                 } else {
-                    &mut declared.formatted
+                    &mut modules.formatted
                 };
-                match path {
-                    Some(path) => modules.by_path.push(folder.join(path)),
-                    None => modules
-                        .by_name
-                        .push(folder.join(name.trim_start_matches("r#"))),
+                if let Some(path) = &paths.direct {
+                    found.push(place.module(path, true));
+                } else {
+                    found.push(place.module(name.trim_start_matches("r#"), false));
+                    found.extend(
+                        paths
+                            .conditional
+                            .iter()
+                            .map(|path| place.module(path, true)),
+                    );
                 }
-                rest = tail;
-            }
-            (Leaf("mod"), [Leaf(_), Group("{", _), tail @ ..]) if depth == MAX_INLINE_MODULES => {
                 rest = tail;
             }
             (Leaf("mod"), [Leaf(name), Group("{", inner), tail @ ..]) => {
-                let folder = folder.join(path.unwrap_or(name.trim_start_matches("r#")));
-                if is_skipped {
-                    let mut all = Declared::default();
-                    collect(inner, &folder, depth + 1, &mut all);
-                    for modules in [all.skipped, all.formatted] {
-                        declared.skipped.by_name.extend(modules.by_name);
-                        declared.skipped.by_path.extend(modules.by_path);
-                    }
-                } else {
-                    collect(inner, &folder, depth + 1, declared);
+                if place.depth < MAX_INLINE_MODULES {
+                    let path = paths.direct.as_deref();
+                    let inside = place.module(
+                        path.unwrap_or(name.trim_start_matches("r#")),
+                        path.is_some(),
+                    );
+                    let inside = Place {
+                        folder: inside.path,
+                        depth: place.depth + 1,
+                        is_beside: inside.is_beside,
+                        is_skipped: is_skipped || opts_out(inner),
+                    };
+                    collect(inner, &inside, modules);
                 }
                 rest = tail;
             }
-            (Group("{", inner), _) => collect(inner, folder, depth, declared),
+            (Leaf("cfg_if" | "cfg_select"), [Leaf("!"), Group("{", inner), tail @ ..]) => {
+                for branch in inner {
+                    if let Group("{", items) = branch {
+                        collect(items, place, modules);
+                    }
+                }
+                rest = tail;
+            }
             _ => {}
         }
-        is_skipped = false;
-        path = None;
+        is_skipped = place.is_skipped;
+        paths = Paths::default();
     }
 }

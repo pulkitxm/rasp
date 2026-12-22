@@ -1,14 +1,17 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::hash::Hash;
 use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
 use ignore::gitignore::GitignoreBuilder;
-use rasp_rustfmt::{Channel, Config, SkippedModules, skipped_modules};
+use rasp_rustfmt::{Channel, Config};
+
+use super::rust_scope::{Scope, normal};
 
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
 
@@ -79,7 +82,7 @@ struct Rustup {
 impl Rustup {
     fn load() -> Self {
         let mut found = Self::default();
-        let home = std::env::var_os("RUSTUP_HOME")
+        let home = set("RUSTUP_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::home_dir().map(|home| home.join(".rustup")));
         let files = home
@@ -115,8 +118,13 @@ fn table(path: &Path) -> Option<toml::Table> {
     toml::from_str(&crate::engine::read_text(path).ok()?).ok()
 }
 
+fn set(name: &str) -> Option<OsString> {
+    std::env::var_os(name).filter(|value| !value.is_empty())
+}
+
 fn channel_of(toolchain: &str) -> Channel {
-    if toolchain.starts_with("nightly") {
+    let name = Path::new(toolchain).file_name();
+    if name.is_some_and(|name| name.to_string_lossy().starts_with("nightly")) {
         Channel::Nightly
     } else {
         Channel::Stable
@@ -136,22 +144,22 @@ fn pinned(file: &Path) -> Option<Pinned> {
     let toolchain = table.get("toolchain")?;
     Some(match (toolchain.get("channel"), toolchain.get("path")) {
         (Some(channel), _) => Pinned::Channel(channel_of(channel.as_str().unwrap_or_default())),
-        (None, Some(_)) => Pinned::Channel(Channel::Stable),
+        (None, Some(path)) => Pinned::Channel(channel_of(path.as_str().unwrap_or_default())),
         (None, None) => Pinned::Default,
     })
 }
 
 type Nearest = Result<Option<PathBuf>, String>;
+type Table = Result<Option<Rc<toml::Table>>, String>;
+type Edition = Result<Option<String>, String>;
 
 #[derive(Default)]
 struct Project {
     nearest: Memo<(PathBuf, &'static str), Nearest>,
-    tables: Memo<PathBuf, Option<Rc<toml::Table>>>,
+    tables: Memo<PathBuf, Table>,
     texts: Memo<PathBuf, Result<String, String>>,
-    editions: Memo<PathBuf, Option<String>>,
+    editions: Memo<PathBuf, Edition>,
     channels: Memo<PathBuf, Channel>,
-    folders: Memo<PathBuf, Rc<Folder>>,
-    left_out: Memo<PathBuf, bool>,
     rustup: OnceCell<Rustup>,
 }
 
@@ -180,47 +188,73 @@ impl Project {
         found
     }
 
-    fn table(&self, path: &Path) -> Option<Rc<toml::Table>> {
+    fn table(&self, path: &Path) -> Table {
         once(&self.tables, &path.to_path_buf(), || {
-            table(path).map(Rc::new)
+            let folder = path.parent().unwrap_or(path);
+            if file_in(folder, MANIFEST)?.is_none() {
+                return Ok(None);
+            }
+            crate::engine::read_text(path)
+                .map_err(|error| error.to_string())
+                .and_then(|text| toml::from_str(&text).map_err(|error| error.message().to_owned()))
+                .map(|table| Some(Rc::new(table)))
+                .map_err(|error| {
+                    format!("cannot read the edition from {}: {error}", path.display())
+                })
         })
     }
 
-    fn edition(&self, dir: &Path) -> Option<String> {
-        let member = self.nearest(dir, MANIFEST).ok()??;
+    fn edition(&self, dir: &Path) -> Edition {
+        let Some(member) = self.nearest(dir, MANIFEST)? else {
+            return Ok(None);
+        };
         once(&self.editions, &member, || self.edition_in(&member))
     }
 
-    fn edition_in(&self, member: &Path) -> Option<String> {
-        let table = self.table(member)?;
+    fn edition_in(&self, member: &Path) -> Edition {
+        let Some(table) = self.table(member)? else {
+            return Ok(None);
+        };
         let shared = |table: &toml::Table| {
             let package = table.get("workspace")?.get("package")?;
             Some(package.get("edition")?.as_str()?.to_owned())
         };
         let Some(package) = table.get("package").or_else(|| table.get("project")) else {
-            return shared(&table);
+            return Ok(shared(&table));
         };
         match package.get("edition") {
-            None => return Some("2015".to_owned()),
-            Some(toml::Value::String(edition)) => return Some(edition.clone()),
+            None => return Ok(Some("2015".to_owned())),
+            Some(toml::Value::String(edition)) => return Ok(Some(edition.clone())),
             Some(_) => {}
         }
-        if table.contains_key("workspace") {
-            return shared(&table);
-        }
-        if let Some(root) = package.get("workspace").and_then(toml::Value::as_str) {
-            return shared(&*self.table(&member.with_file_name(root).join("Cargo.toml"))?);
-        }
-        member
-            .ancestors()
-            .skip(2)
-            .filter_map(|dir| self.table(&dir.join("Cargo.toml")))
-            .find(|table| table.contains_key("workspace"))
-            .and_then(|table| shared(&table))
+        let root = if table.contains_key("workspace") {
+            Some(table)
+        } else if let Some(root) = package.get("workspace").and_then(toml::Value::as_str) {
+            self.table(&normal(&member.with_file_name(root)).join("Cargo.toml"))?
+        } else {
+            let mut found = None;
+            for dir in member.ancestors().skip(2) {
+                found = self
+                    .table(&dir.join("Cargo.toml"))?
+                    .filter(|table| table.contains_key("workspace"));
+                if found.is_some() {
+                    break;
+                }
+            }
+            found
+        };
+        root.and_then(|root| shared(&root))
+            .map(Some)
+            .ok_or_else(|| {
+                format!(
+                    "cannot read the edition from {}: no workspace sets it",
+                    member.display()
+                )
+            })
     }
 
     fn channel(&self, dir: &Path) -> Channel {
-        if let Some(name) = std::env::var_os("RUSTUP_TOOLCHAIN") {
+        if let Some(name) = set("RUSTUP_TOOLCHAIN") {
             return channel_of(&name.to_string_lossy());
         }
         once(&self.channels, &dir.to_path_buf(), || {
@@ -265,117 +299,27 @@ impl Project {
         let resolved = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         Ok(Settings {
             source: self.source(&resolved)?,
-            edition: self.edition(dir),
+            edition: self.edition(dir).map_err(anyhow::Error::msg)?,
             channel: self.channel(&resolved),
         })
     }
 
-    fn folder(&self, dir: &Path) -> Rc<Folder> {
-        once(&self.folders, &dir.to_path_buf(), || {
-            Rc::new(Folder::read(dir))
-        })
-    }
-
-    fn leaves_out(&self, file: &Path) -> bool {
-        let is_folder_module = file.file_name().is_some_and(|name| name == "mod.rs");
-        let mut dirs = file
-            .ancestors()
-            .skip(1 + usize::from(is_folder_module))
-            .take(1 + MAX_INLINE_MODULES);
-        let Some(dir) = dirs.clone().next() else {
-            return false;
-        };
-        dirs.any(|dir| self.folder(dir).skipped.contains(file)) || self.leaves_out_folder(dir)
-    }
-
-    fn leaves_out_folder(&self, dir: &Path) -> bool {
-        for dir in dir.ancestors() {
-            let folder = self.folder(dir);
-            if let Some(module) = &folder.module {
-                return folder.is_skipped
-                    || once(&self.left_out, module, || self.leaves_out(module));
-            }
-            if folder.has_root {
-                return false;
-            }
-        }
-        false
-    }
-}
-
-const MAX_INLINE_MODULES: usize = 3;
-
-#[derive(Default)]
-struct Folder {
-    module: Option<PathBuf>,
-    is_skipped: bool,
-    has_root: bool,
-    skipped: BTreeSet<PathBuf>,
-}
-
-impl Folder {
-    fn read(dir: &Path) -> Self {
-        let mut folder = Self::default();
-        let modules = [dir.with_added_extension("rs"), dir.join("mod.rs")];
-        for file in modules {
-            if let Some(found) = folder.add(dir, &file) {
-                folder.is_skipped |= found.whole_file;
-                folder.module = Some(file);
-            }
-        }
-        for name in ["lib.rs", "main.rs"] {
-            folder.has_root |= folder.add(dir, &dir.join(name)).is_some();
-        }
-        if dir.join("Cargo.toml").is_file() {
-            folder.has_root = true;
-        }
-        if folder.module.is_none() && !folder.has_root && holds_roots(dir) {
-            folder.has_root = true;
-            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                let file = entry.path();
-                if is_rust(&file) {
-                    drop(folder.add(dir, &file));
-                }
-            }
-        }
-        folder
-    }
-
-    fn add(&mut self, dir: &Path, file: &Path) -> Option<SkippedModules> {
-        let text = crate::engine::read_text(file).ok()?;
-        let found = skipped_modules(&text);
-        for module in &found.by_name {
-            let module = dir.join(module);
-            _ = self.skipped.insert(module.with_added_extension("rs"));
-            _ = self.skipped.insert(module.join("mod.rs"));
-        }
-        let beside = file.parent().unwrap_or(dir);
-        self.skipped.extend(
-            found
-                .by_path
+    fn scope(&self, files: &[&PathBuf]) -> Scope {
+        let folders: BTreeSet<&Path> = files.iter().filter_map(|file| file.parent()).collect();
+        let packages: BTreeMap<PathBuf, Rc<toml::Table>> = folders
+            .into_iter()
+            .filter_map(|folder| {
+                let manifest = self.nearest(folder, MANIFEST).ok()??;
+                let table = self.table(&manifest).ok()??;
+                Some((manifest.parent()?.to_path_buf(), table))
+            })
+            .collect();
+        Scope::of(
+            packages
                 .iter()
-                .map(|module| normal(&beside.join(module))),
-        );
-        Some(found)
+                .map(|(package, manifest)| (package.as_path(), &**manifest)),
+        )
     }
-}
-
-fn holds_roots(dir: &Path) -> bool {
-    dir.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| matches!(name, "tests" | "benches" | "examples" | "bin"))
-}
-
-fn normal(path: &Path) -> PathBuf {
-    let mut parts = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => _ = parts.pop(),
-            part => parts.push(part),
-        }
-    }
-    parts
 }
 
 fn file_in(dir: &Path, names: &[&str]) -> Nearest {
@@ -453,16 +397,19 @@ fn is_rust(path: &Path) -> bool {
 }
 
 pub(crate) fn leaves_out(path: &Path) -> bool {
-    std::path::absolute(path).is_ok_and(|path| Project::default().leaves_out(&path))
+    std::path::absolute(path).is_ok_and(|path| Project::default().scope(&[&path]).leaves_out(&path))
 }
 
 pub(crate) fn in_scope(files: Vec<PathBuf>) -> Vec<PathBuf> {
-    let project = Project::default();
+    let rust: BTreeMap<PathBuf, PathBuf> = files
+        .iter()
+        .filter(|file| is_rust(file))
+        .filter_map(|file| Some((file.clone(), std::path::absolute(file).ok()?)))
+        .collect();
+    let scope = Project::default().scope(&rust.values().collect::<Vec<_>>());
     files
         .into_iter()
-        .filter(|file| {
-            !is_rust(file) || !std::path::absolute(file).is_ok_and(|file| project.leaves_out(&file))
-        })
+        .filter(|file| !rust.get(file).is_some_and(|file| scope.leaves_out(file)))
         .collect()
 }
 
@@ -490,5 +437,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         return Ok(text.to_owned());
     }
     note_nightly_options(&config);
-    rasp_rustfmt::format(text, &config).map_err(anyhow::Error::msg)
+    let formatted = rasp_rustfmt::format(text, &config).map_err(anyhow::Error::msg)?;
+    let is_tidy = config.keeps_line_endings()
+        && text.contains('\r')
+        && text.replace("\r\n", "\n") == formatted;
+    Ok(if is_tidy { text.to_owned() } else { formatted })
 }
