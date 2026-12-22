@@ -1627,3 +1627,24 @@ fn mcp_never_touches_files_outside_the_project() {
     }
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "x  =  1  \n");
 }
+
+#[test]
+fn init_suggests_how_to_audit_a_site_until_it_is_configured() {
+    let dir = git_repo();
+    std::fs::create_dir_all(dir.path().join("site")).unwrap();
+    std::fs::write(dir.path().join("site/hugo.toml"), "").unwrap();
+    let output = rasp(dir.path(), &["init"], "");
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        shown.contains("\n[audit.web]\ndir = \"site/public\"\n"),
+        "{shown}"
+    );
+    assert!(!dir.path().join("rasp.toml").exists());
+    std::fs::write(
+        dir.path().join("rasp.toml"),
+        "[audit.web]\ndir = \"site/public\"\n",
+    )
+    .unwrap();
+    let output = rasp(dir.path(), &["init"], "");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("[audit.web]"));
+}

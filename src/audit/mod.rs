@@ -18,6 +18,7 @@ pub(crate) mod serve;
 mod sitemap;
 pub(crate) mod static_audit;
 mod store;
+pub(crate) mod suggest;
 mod summary;
 
 use std::collections::BTreeMap;
