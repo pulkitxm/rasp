@@ -269,7 +269,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                     (leads_with_line && !follows_bracket).then(soft_line_break_or_space),
                 ]
             );
-            if f.options().expand_broken_unions {
+            if f.options().expand_broken_unions && before_pipe_comments.is_empty() {
                 write!(f, [content]);
             } else {
                 write!(f, [group(&content)]);

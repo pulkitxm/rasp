@@ -598,21 +598,18 @@ impl Resolver {
             source = Some(external.path.clone());
             options.layer(&external.base);
         }
-        let pinned = external
-            .as_ref()
-            .filter(|e| e.origin == Origin::Biome)
-            .map(|e| e.path.with_file_name(".editorconfig"));
         if editorconfig {
-            let unlimited = pinned.is_none() && group != Group::Python;
-            let configs = pinned.map_or_else(
-                || self.editorconfigs(dir),
-                |file| {
-                    EditorConfig::read(&file)
-                        .map(Arc::new)
-                        .into_iter()
-                        .collect()
-                },
-            );
+            let unlimited =
+                !matches!(origin, Origin::Biome | Origin::Oxfmt) && group != Group::Python;
+            let read = |dir: &Path| EditorConfig::read(&dir.join(".editorconfig")).map(Arc::new);
+            let mut above = external
+                .iter()
+                .flat_map(|external| external.path.ancestors().skip(1));
+            let configs = match origin {
+                Origin::Biome => above.next().and_then(read).into_iter().collect(),
+                Origin::Oxfmt => above.find_map(read).into_iter().collect(),
+                Origin::Defaults | Origin::Prettier => self.editorconfigs(dir),
+            };
             options.layer(&editorconfig_options(path, &configs, unlimited));
         }
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
@@ -1070,6 +1067,13 @@ fn oxfmt(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
     })
 }
 
+const PRETTIER_ONLY: &[&str] = &[
+    "experimentalTernaries",
+    "insertPragma",
+    "parser",
+    "requirePragma",
+];
+
 const OXFMT_SWITCHES: &[&str] = &["sortImports", "sortPackageJson", "sortTailwindcss", "jsdoc"];
 
 fn oxfmt_options(map: &Map<String, Value>, notes: &mut Vec<String>) -> Options {
@@ -1099,6 +1103,9 @@ fn oxfmt_options(map: &Map<String, Value>, notes: &mut Vec<String>) -> Options {
                 nested_notes("astro", value, "compressHTML", notes);
             }
             (key, Value::Bool(false)) if OXFMT_SWITCHES.contains(&key) => {}
+            (key, _) if PRETTIER_ONLY.contains(&key) => {
+                notes.push(format!("option `{key}` is not an oxfmt option and was ignored"));
+            }
             _ => drop(rest.insert(key.clone(), value.clone())),
         }
     }

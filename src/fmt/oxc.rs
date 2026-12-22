@@ -45,7 +45,7 @@ impl Language {
     pub(crate) fn embedded(name: &str) -> Option<Self> {
         let js = |ext| SourceType::from_extension(ext).ok().map(Self::Js);
         Some(match name {
-            "javascript" | "js" | "es" | "es6" | "jsm" | "wxs" => return js("js"),
+            "javascript" | "js" | "node" | "es" | "es6" | "jsm" | "wxs" => return js("js"),
             "jsx" => return js("jsx"),
             "typescript" | "ts" | "angular-ts" => return js("ts"),
             "tsx" | "typescriptreact" => return js("tsx"),

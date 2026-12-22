@@ -191,7 +191,7 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => {
             Language::Js(SourceType::from_path(name).ok()?)
         }
-        "es6" | "jsm" | "wxs" => Language::Js(SourceType::from_extension("js").ok()?),
+        "es" | "es6" | "jsm" | "wxs" => Language::Js(SourceType::from_extension("js").ok()?),
         "toml" => Language::Toml,
         "graphql" | "gql" | "graphqls" => Language::Graphql,
         _ if name == "Pipfile" => Language::Toml,

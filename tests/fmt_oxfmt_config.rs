@@ -126,11 +126,41 @@ fn the_width_is_100_unless_a_config_says_otherwise() {
         project.path(),
         &[
             ("a.ts", SOURCE),
-            ("b/a.ts", NARROW),
+            ("b/a.ts", SOURCE),
             ("c/a.ts", NARROW),
             ("d/a.ts", NARROW),
         ],
     );
+}
+
+#[test]
+fn only_the_editorconfig_above_the_oxfmt_config_applies_and_its_width_is_a_number() {
+    for (setting, expected) in [("60", NARROW), ("off", SOURCE)] {
+        let editorconfig = format!("[*]\nmax_line_length = {setting}\n");
+        let project = project(&[
+            (".editorconfig", editorconfig.as_str()),
+            (".oxfmtrc.json", "{}\n"),
+            ("a.ts", SOURCE),
+            ("b/.editorconfig", "[*]\nindent_style = tab\n"),
+            ("b/a.ts", SOURCE),
+            (
+                "long.ts",
+                "const names = [\"aaaaaaaaaaaaaaaaaaaa\", \"bbbbbbbbbbbbbbbbbbbbbbbbb\", \"cccccccccccccccccccccccc\", \"ddddddd\"];\n",
+            ),
+        ]);
+        drop(format(project.path()));
+        expect(
+            project.path(),
+            &[
+                ("a.ts", expected),
+                ("b/a.ts", expected),
+                (
+                    "long.ts",
+                    "const names = [\n  \"aaaaaaaaaaaaaaaaaaaa\",\n  \"bbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"cccccccccccccccccccccccc\",\n  \"ddddddd\",\n];\n",
+                ),
+            ],
+        );
+    }
 }
 
 #[test]
@@ -158,13 +188,20 @@ fn an_option_without_support_is_reported() {
     let project = project(&[
         (
             ".oxfmtrc.json",
-            "{ \"sortImports\": {}, \"jsdoc\": false, \"svelte\": { \"sortOrder\": \"none\" } }\n",
+            "{ \"sortImports\": {}, \"jsdoc\": false, \"requirePragma\": true, \"parser\": \"babel\", \"svelte\": { \"sortOrder\": \"none\" } }\n",
         ),
-        ("a.ts", SOURCE),
+        ("a.ts", NARROW),
+        ("a.css", "a{b:c}\n"),
     ]);
     let text = format(project.path());
+    expect(
+        project.path(),
+        &[("a.ts", NARROW), ("a.css", "a {\n  b: c;\n}\n")],
+    );
     for (option, reported) in [
         ("`sortImports`", true),
+        ("`requirePragma`", true),
+        ("`parser`", true),
         ("`svelte.sortOrder`", true),
         ("`jsdoc`", false),
     ] {
@@ -185,6 +222,14 @@ fn each_member_of_a_broken_union_has_its_line() {
         drop(format(project.path()));
         expect(project.path(), &[("a.ts", expected)]);
     }
+}
+
+#[test]
+fn a_union_after_a_comment_stays_on_one_line() {
+    let source = "type A =\n  // own\n  B | C;\ntype D = [\n  // own\n  B | C,\n  D,\n];\n";
+    let project = project(&[(".oxfmtrc.json", "{}\n"), ("a.ts", source)]);
+    drop(format(project.path()));
+    expect(project.path(), &[("a.ts", source)]);
 }
 
 #[test]

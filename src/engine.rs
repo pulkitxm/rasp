@@ -500,8 +500,8 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
                 && (in_source_tree(start, dir) || is_jvm_package(dir)))
-            && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir))
-            && !(matches!(name.as_ref(), "build" | "coverage") && is_tracked(dir)))
+            && !(matches!(name.as_ref(), "out" | "target" | "coverage") && holds_tracked_sources(dir))
+            && !(name == "build" && !is_package_output(dir) && is_tracked(dir)))
             || (!vendored && is_vendored(dir))
     })
 }
@@ -579,18 +579,79 @@ fn index_file(top: &Path) -> Option<PathBuf> {
     Some(top.join(target).join("index"))
 }
 
+fn is_package_output(dir: &Path) -> bool {
+    fn names_build(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::String(text) => {
+                let text = text.strip_prefix("./").unwrap_or(text);
+                text == "build" || text.starts_with("build/")
+            }
+            serde_json::Value::Array(items) => items.iter().any(names_build),
+            serde_json::Value::Object(map) => map.values().any(names_build),
+            _ => false,
+        }
+    }
+    read_text(dir.with_file_name("package.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .is_some_and(|manifest: serde_json::Value| {
+            ["main", "module", "browser", "types", "typings", "exports", "files", "bin"]
+                .iter()
+                .filter_map(|key| manifest.get(key))
+                .any(names_build)
+        })
+}
+
 fn tracks_folder(index: &[u8], rel: &str) -> bool {
-    memchr::memmem::find_iter(index, format!("{rel}/").as_bytes()).any(|at| {
-        let length = at
-            .checked_sub(2)
-            .and_then(|flags| index.get(flags..at)?.try_into().ok())
-            .map(|flags| usize::from(u16::from_be_bytes(flags) & 0x0fff));
-        let name = index
+    let folder = format!("{rel}/");
+    if index.get(4..8) == Some(&[0, 0, 0, 4]) {
+        return compressed_names_start_with(index, folder.as_bytes()).unwrap_or(false);
+    }
+    memchr::memmem::find_iter(index, folder.as_bytes()).any(|at| {
+        let word = |back: usize| {
+            let start = at.checked_sub(back)?;
+            let bytes = index.get(start..start + 2)?.try_into().ok()?;
+            Some(u16::from_be_bytes(bytes))
+        };
+        let Some(name) = index
             .get(at..)
             .and_then(|rest| memchr::memchr(0, rest))
-            .map(|end| end.min(0x0fff));
-        length.is_some() && length == name
+            .map(|end| end.min(0x0fff))
+        else {
+            return false;
+        };
+        let holds_length =
+            |flags: Option<u16>| flags.is_some_and(|flags| usize::from(flags & 0x0fff) == name);
+        holds_length(word(2)) || holds_length(word(4).filter(|flags| flags & 0x4000 != 0))
     })
+}
+
+fn compressed_names_start_with(index: &[u8], folder: &[u8]) -> Option<bool> {
+    const FLAGS: usize = 60;
+    let count = u32::from_be_bytes(index.get(8..12)?.try_into().ok()?);
+    let mut at = 12;
+    let mut name: Vec<u8> = Vec::new();
+    for _ in 0..count {
+        let extended = index.get(at + FLAGS)? & 0x40 != 0;
+        at += FLAGS + if extended { 4 } else { 2 };
+        let mut byte = *index.get(at)?;
+        let mut dropped = usize::from(byte & 0x7f);
+        at += 1;
+        while byte & 0x80 != 0 {
+            byte = *index.get(at)?;
+            dropped = ((dropped + 1) << 7) | usize::from(byte & 0x7f);
+            at += 1;
+        }
+        let rest = index.get(at..)?;
+        let end = memchr::memchr(0, rest)?;
+        name.truncate(name.len().checked_sub(dropped)?);
+        name.extend_from_slice(rest.get(..end)?);
+        if name.starts_with(folder) {
+            return Some(true);
+        }
+        at += end + 1;
+    }
+    Some(false)
 }
 
 pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {

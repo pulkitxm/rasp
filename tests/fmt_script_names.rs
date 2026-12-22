@@ -23,7 +23,7 @@ fn formatted(name: &str, source: &str) -> String {
 fn a_fence_with_another_name_of_a_language_is_formatted() {
     for (names, source, expected) in [
         (
-            &["es", "es6", "jsm", "typescriptreact"][..],
+            &["es", "es6", "jsm", "node", "typescriptreact"][..],
             "a = {b  : 1}",
             "a = { b: 1 };",
         ),
@@ -46,7 +46,7 @@ fn a_fence_with_another_name_of_a_language_is_formatted() {
 
 #[test]
 fn a_script_with_another_extension_is_formatted() {
-    for name in ["a.es6", "a.jsm", "a.wxs"] {
+    for name in ["a.es", "a.es6", "a.jsm", "a.wxs"] {
         assert_eq!(formatted(name, "a = {b  : 1}\n"), "a = { b: 1 };\n");
     }
     assert_eq!(
