@@ -267,6 +267,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
             let mut previous_comment: Option<&Comment> = None;
 
             for comment in comments {
+                let is_behind_line_comment = previous_comment.map_or_else(
+                    || f.comments().is_behind_printed_line_comment(comment.span.start),
+                    Comment::is_line,
+                );
                 f.context_mut().comments_mut().increment_printed_count(comment);
 
                 let lines_before = f.lines_before_comment(comment);
@@ -285,7 +289,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                 // has no next sibling inside the block to defer to,
                 // so the last node's trailing pass RENDERS it (own-line style, detected by its lines-before)
                 // instead of letting it escape the block.
-                if total_lines_before > 0 || previous_comment.is_some_and(Comment::is_line) {
+                if total_lines_before > 0 || is_behind_line_comment {
                     write!(
                         f,
                         [line_suffix(&format_with(|f| {
@@ -300,7 +304,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                                     //   [>*
                                     //    * docs
                                     //   */ [> still on the same line <]
-                                    if previous_comment.is_some_and(Comment::is_line) {
+                                    if is_behind_line_comment {
                                         write!(f, [hard_line_break()]);
                                     } else {
                                         write!(f, [space()]);
@@ -513,6 +517,10 @@ const fn format_comment_text(comment: &Comment) -> FormatCommentText<'_> {
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let comment = self.0;
+        // A pending comment would print at the end of the first line of this one.
+        if comment.is_line() || comment.is_multiline_block() {
+            write!(f, line_suffix_boundary());
+        }
         // Wrap every emitted comment with `JsLabels::Comment` when `sort_imports` is enabled.
         // So the IR transform can identify comments structurally (without textual prefix checks)
         // and suppress any internal line breaks (e.g. multi-line block / JSDoc).
