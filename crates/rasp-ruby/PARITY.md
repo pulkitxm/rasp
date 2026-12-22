@@ -8,7 +8,7 @@ Last update: 2026-12-22, 12:20 UTC.
 ## State
 
 All 613 cops of RuboCop are ported and wired into `rasp fmt`, `rasp lint` and `rasp lint --fix`. RuboCop
-is no longer used or needed. Every file is identical, except where RuboCop breaks the code.
+is only used for what is listed under the known gaps. Every file is identical, except where RuboCop breaks the code.
 
 | Part                                         | Files compared | Identical | Different |
 | -------------------------------------------- | -------------- | --------- | --------- |
@@ -33,6 +33,13 @@ Other checks:
   same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
   20 files that RuboCop finds and rasp does not are scripts without an extension, `Guardfile`,
   `.simplecov` and `*.gemfile`.
+- `rasp lint` against RuboCop on 126 more projects with 22690 files, from the source archives of Ubuntu
+  24.04: 361223 offenses with their messages, none extra. 2864 are missing: 2488 in links to other files
+  and in `.rabl` files, and 248 in scripts without an extension, which rasp does not read, 127 in 3
+  projects whose configuration comes from a gem or a page that was not there, and 1 syntax error with
+  another text.
+- `rasp fmt` on 264 projects from the same place: 8159 files changed, each with the same Prism syntax tree as before when
+  strings are compared by value, and none changed by a second run.
 - 885 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.
   `tests/ruby_parity.rs` runs the same snippets through RuboCop and rasp, with all cops at once: 4891
   offenses, all identical, and so are the results of `--fix-layout` and `--autocorrect`. rasp refuses the
@@ -147,9 +154,13 @@ too, 6 of them are templates.
 
 ## Known gaps
 
-- Cops of plugins such as rubocop-rails.
+For the first four, rasp runs an installed RuboCop when there is one that fits. Without one it follows the
+rest of the configuration and names what it left out. These gaps are the ones that remain then:
+
+- Cops of plugins such as rubocop-rails. The settings that these plugins change for RuboCop's own cops are followed.
 - The project index (`AllCops/UseProjectIndex`, off by default).
-- ERB in a `.rubocop.yml`, and a remote configuration that is not in the cache.
+- ERB in a `.rubocop.yml` that does more than read settings, and a remote configuration that is not in the cache.
+- A `Gemfile.lock` with another version of RuboCop.
 - The options file `.rubocop` and the variable `RUBOCOP_OPTS`. rasp names the options that had no effect.
 - A file with syntax errors whose target version is Ruby 3.3 or later: RuboCop uses another parser there.
   The first error is the same in 158 of 174 files, the later ones mostly differ. The file is reported and
@@ -157,6 +168,7 @@ too, 6 of them are templates.
 - Code that is nested more than 1000 levels deep is left as it is, with a message.
 - Regular expressions that Ruby rejects and rasp-ruby accepts: a look-behind of variable length, a
   group that calls itself without end, and an escape that starts a range backwards (`[b-\u{41}]`).
+- `rasp fmt` and `rasp lint` leave the files alone whose configuration inherits from a gem that is not installed.
 - Source files with non-ASCII characters in a rare encoding such as CP437 or ISO-2022-JP: RuboCop
   converts them, rasp-ruby reports an unsupported encoding.
 
