@@ -7,6 +7,7 @@ mod mirror;
 mod model;
 mod names;
 mod ops;
+mod queries;
 mod role;
 mod scope;
 mod signature;
@@ -21,7 +22,8 @@ use std::rc::Rc;
 pub use constant::{Constant, Folded};
 pub use expr::ContextKind;
 pub use model::{ClassId, FieldId, MethodId, Sig, Ty, access};
-pub use scope::Variable;
+pub use queries::Symbol;
+pub use scope::{Scope, Variable};
 
 use super::super::File;
 use crate::ast::{Data, Id};
@@ -75,6 +77,7 @@ pub struct MethodInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClassInfo {
     pub binary: String,
+    pub canonical: Option<String>,
     pub simple: String,
     pub package: String,
     pub flags: u32,
@@ -197,6 +200,10 @@ impl<'a, 's> Types<'a, 's> {
         self.with(|engine| engine.is_a(ty, name))
     }
 
+    pub fn is_kind_of(self, ty: Ty, name: &str) -> bool {
+        self.with(|engine| engine.is_exactly(ty, name) || engine.is_kind_of_class(ty, name))
+    }
+
     pub fn is_exactly(self, ty: Ty, name: &str) -> bool {
         self.with(|engine| engine.is_exactly(ty, name))
     }
@@ -287,6 +294,7 @@ impl<'a, 's> Types<'a, 's> {
             let class = engine.class(class);
             ClassInfo {
                 binary: class.binary.to_string(),
+                canonical: class.canonical.as_deref().map(str::to_owned),
                 simple: class.simple.to_string(),
                 package: class.package.to_string(),
                 flags: class.flags,
@@ -313,6 +321,83 @@ impl<'a, 's> Types<'a, 's> {
         })
     }
 
+    pub fn named_class(self, node: Id) -> Option<(ClassId, bool)> {
+        self.resolved(|engine| engine.named_class(node))
+    }
+
+    pub fn searched_type(self, node: Id) -> Option<Ty> {
+        self.resolved(|engine| engine.searched_by(node))
+    }
+
+    pub fn is_same(self, left: Ty, right: Ty) -> bool {
+        self.with(|engine| engine.same(left, right))
+    }
+
+    pub fn is_same_variable(self, left: Variable, right: Variable) -> bool {
+        match (left, right) {
+            (Variable::Field { field: left, .. }, Variable::Field { field: right, .. }) => {
+                left == right
+            }
+            _ => left == right,
+        }
+    }
+
+    pub fn is_same_method(self, left: &Sig, right: &Sig) -> bool {
+        self.with(|engine| engine.is_same_sig(left, right))
+    }
+
+    pub fn declared_type(self, class: ClassId) -> Ty {
+        self.with(|engine| engine.declaration(class))
+    }
+
+    pub fn find_class(self, canonical: &str) -> Option<ClassId> {
+        self.with(|engine| engine.find_canonical(canonical))
+    }
+
+    pub fn find_binary(self, binary: &str) -> Option<ClassId> {
+        self.with(|engine| engine.find_class(binary))
+    }
+
+    pub fn member_class(self, class: ClassId, name: &str) -> Option<ClassId> {
+        self.with(|engine| engine.declared_class(class, name))
+    }
+
+    pub fn outer_class(self, class: ClassId) -> Option<ClassId> {
+        self.with(|engine| engine.class(class).outer)
+    }
+
+    pub fn is_below(self, class: ClassId, above: ClassId) -> bool {
+        self.with(|engine| {
+            let class = engine.type_of(class, true);
+            let above = engine.type_of(above, true);
+            engine.is_kind_of(above, class, 0)
+        })
+    }
+
+    pub fn is_variable_in_scope(self, at: Id, name: &'s str) -> bool {
+        self.resolved(|engine| engine.find_variable(at, name).is_some())
+    }
+
+    pub fn type_scope(self, at: Id, name: &'s str) -> Option<(Scope, Vec<Ty>)> {
+        self.resolved(|engine| engine.type_scope(at, name))
+    }
+
+    pub fn unit_scopes(self, name: &str, limit: usize) -> Vec<(Scope, Vec<Ty>)> {
+        self.resolved(|engine| engine.unit_scopes(name, limit))
+    }
+
+    pub fn variable_scope(self, at: Id, name: &'s str) -> Option<(Scope, Vec<Variable>)> {
+        self.resolved(|engine| engine.variable_scope(at, name))
+    }
+
+    pub fn method_scope(self, at: Id, name: &'s str, method: MethodId) -> Option<Scope> {
+        self.resolved(|engine| engine.scope_of_method(at, name, method))
+    }
+
+    pub fn methods_in_scope(self, at: Id, name: &'s str) -> Vec<Rc<Sig>> {
+        self.resolved(|engine| engine.methods_in_scope(at, name))
+    }
+
     pub fn annotation(self, modifiers: Id, name: &str) -> Option<Id> {
         self.with(|engine| engine.find_annotation(modifiers, name))
     }
@@ -336,6 +421,62 @@ impl<'s> Engine<'_, 's> {
             Some(Meaning::Variable(_) | Meaning::Field) => NameKind::Variable,
             Some(Meaning::Class { .. } | Meaning::TypeVar(_)) => NameKind::Type,
             _ => NameKind::Unresolved,
+        }
+    }
+
+    fn named_class(&mut self, node: Id) -> Option<(ClassId, bool)> {
+        let found = if self.source.role_of(node) == Role::Type {
+            let mut top = node;
+            while let Some(above) = self.file.parent(top)
+                && self.source.role_of(above) == Role::Type
+                && matches!(
+                    self.file.data(above),
+                    Data::MemberSelect { .. }
+                        | Data::ParameterizedType { .. }
+                        | Data::AnnotatedType { .. }
+                )
+                && !self.is_argument(above, top)
+            {
+                top = above;
+            }
+            self.type_of_node(top);
+            self.names.get(&node).copied()
+        } else {
+            self.expression_name(node)
+        };
+        match found {
+            Some(Meaning::Class { sym, qualified, .. }) => Some((sym, qualified)),
+            _ => None,
+        }
+    }
+
+    fn is_argument(&self, above: Id, node: Id) -> bool {
+        match self.file.data(above) {
+            Data::ParameterizedType { args, .. } => args.contains(&node),
+            Data::AnnotatedType { annotations, .. } => annotations.contains(&node),
+            _ => false,
+        }
+    }
+
+    fn searched_by(&mut self, node: Id) -> Option<Ty> {
+        let call = self.call_of(node);
+        match self.file.data(node) {
+            Data::MethodInvocation { .. } if call.is_missing() => None,
+            Data::MethodInvocation { .. } => match self.qualifier(node) {
+                Some(expr) => Some(self.typed(expr, 0)),
+                None => {
+                    let class = self.enclosing(node)?;
+                    Some(self.declaration(class))
+                }
+            },
+            Data::MemberReference { expr, .. } => {
+                let expr = self.strip(*expr);
+                let searched = self.typed(expr, 0);
+                let is_completed = self.typed(node, 0) != Ty::UNKNOWN;
+                let is_lost = is_completed && self.is_unresolved_type(searched);
+                (!is_lost).then_some(searched)
+            }
+            _ => None,
         }
     }
 

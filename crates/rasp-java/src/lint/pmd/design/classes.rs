@@ -1,10 +1,10 @@
 use crate::ast::{ClassKind, Data, Flags, Id};
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree::{self, Visibility};
-use crate::lint::pmd::typing::{annotation, is_annotated};
+use crate::lint::pmd::typing::{annotation, declared_nodes, is_annotated};
 use crate::lint::pmd::utility::is_utility;
 use crate::lint::pmd::{File, Violation};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 const ABSTRACT: Kind = ("AbstractClassWithoutAnyMethod", 1);
 const ERROR: Kind = ("DoNotExtendJavaLangError", 3);
@@ -146,14 +146,7 @@ pub fn only_private_constructors(file: &File<'_>, found: &mut Vec<Violation>) {
 
 fn parents(file: &File<'_>) -> BTreeSet<Id> {
     let types = file.types();
-    let mut named: BTreeMap<&str, Vec<Id>> = BTreeMap::new();
-    let mut nodes = BTreeMap::new();
-    for (id, class) in tree::classes(file) {
-        named.entry(class.name).or_default().push(id);
-        if let Some(class) = types.declared_class(id) {
-            nodes.insert(class, id);
-        }
-    }
+    let nodes = declared_nodes(file);
     let mut parents = BTreeSet::new();
     for (_, node) in file.nodes() {
         let ty = match &node.data {
@@ -169,10 +162,6 @@ fn parents(file: &File<'_>) -> BTreeSet<Id> {
         let class = types.class_of(types.type_of(ty));
         if let Some(node) = class.and_then(|class| nodes.get(&class)) {
             parents.insert(*node);
-        } else if class.is_none_or(|class| types.class(class).is_unresolved)
-            && let Data::Identifier { name } = file.data(ty)
-        {
-            parents.extend(named.get(name).into_iter().flatten());
         }
     }
     parents

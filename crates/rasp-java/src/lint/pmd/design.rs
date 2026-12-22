@@ -2,6 +2,7 @@ mod branches;
 mod classes;
 mod expressions;
 mod fields;
+mod overriding;
 
 use super::{Rule, conditionals};
 
@@ -16,4 +17,5 @@ pub(super) const RULES: &[Rule] = &[
     expressions::logic_inversion,
     expressions::simplified_ternary,
     fields::constant_instance_field,
+    overriding::useless,
 ];

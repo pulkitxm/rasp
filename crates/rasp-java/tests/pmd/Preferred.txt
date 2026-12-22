@@ -1,0 +1,242 @@
+13 16 13 19 FinalFieldCouldBeStatic 3 The final field own could be made static
+19 5 19 18 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+19 5 19 18 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+20 5 20 18 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+21 5 21 20 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+22 5 22 20 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+22 5 22 20 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+23 5 23 30 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+23 5 23 30 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+23 14 23 23 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Preferred': 'CONST' is already in scope because it is declared in an enclosing type
+24 5 24 22 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+25 5 25 20 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+26 5 26 21 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+26 5 26 21 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+27 5 27 20 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+28 5 28 18 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+28 5 28 18 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+29 5 29 20 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+30 5 30 22 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+30 5 30 22 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+31 5 31 24 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+31 5 31 24 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+32 5 32 22 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+33 5 33 20 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+33 5 33 20 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+33 14 33 19 UselessParentheses 4 Useless parentheses around `"x"`.
+34 5 34 20 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+34 5 34 20 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+34 5 34 8 UselessParentheses 4 Useless parentheses around `p`.
+35 5 35 27 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+35 5 35 27 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+36 5 36 27 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+37 5 37 31 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+37 5 37 31 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+37 14 37 30 SimplifiedTernary 3 This conditional expression can be simplified with || or &&
+38 5 38 18 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+39 5 39 16 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+40 5 41 18 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+40 5 41 18 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+42 5 42 18 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+42 5 42 18 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+43 5 43 18 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+43 5 43 18 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+44 5 44 18 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+44 5 44 18 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+45 5 45 25 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+46 5 46 24 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+47 5 47 16 UnusedReturnValue 3 Result of 'java.util.ArrayList.equals()' is ignored.
+48 5 48 21 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+48 5 48 21 UnusedReturnValue 3 Result of 'java.util.ArrayList.equals()' is ignored.
+49 5 49 22 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+49 5 49 22 UnusedReturnValue 3 Result of 'java.util.ArrayList.equals()' is ignored.
+50 5 50 28 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+50 5 50 28 UnusedReturnValue 3 Result of 'java.lang.String.equalsIgnoreCase()' is ignored.
+51 5 51 21 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+51 5 51 21 UnusedReturnValue 3 Result of 'java.lang.String.compareTo()' is ignored.
+52 5 52 31 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+52 5 52 31 UnusedReturnValue 3 Result of 'java.lang.String.compareToIgnoreCase()' is ignored.
+53 5 53 25 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+53 5 53 25 UnusedReturnValue 3 Result of 'java.lang.String.contentEquals()' is ignored.
+54 5 54 43 UnusedReturnValue 3 Result of 'java.lang.String.contentEquals()' is ignored.
+55 5 55 19 UnusedReturnValue 3 Result of 'java.lang.StringBuilder.compareTo()' is ignored.
+59 5 59 25 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+59 5 59 25 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+60 5 60 22 UnusedReturnValue 3 Result of 'java.lang.String.startsWith()' is ignored.
+63 5 63 16 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+65 5 65 20 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+65 5 65 20 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+66 5 66 22 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+68 5 68 19 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+69 5 69 25 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+69 5 69 25 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+70 5 70 21 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+71 5 71 29 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+73 5 73 31 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+74 5 74 34 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+74 5 74 34 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+75 5 75 32 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+75 5 75 32 UnusedReturnValue 3 Result of 'java.util.ArrayList.equals()' is ignored.
+76 5 76 40 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+76 5 76 40 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+78 16 78 21 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+79 28 79 34 SuspiciousEqualsMethodName 2 The method name and parameter number are suspiciously close to equals(Object)
+82 17 82 25 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+82 34 82 42 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+82 56 82 64 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+82 73 82 81 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+83 9 83 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+84 9 84 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+85 9 85 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+86 9 86 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+91 13 91 21 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+92 13 92 21 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+93 14 93 22 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+94 14 94 22 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+99 9 99 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+100 9 100 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+101 9 101 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+102 9 102 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+107 9 107 19 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+107 9 107 19 UselessParentheses 4 Useless parentheses around `l.size()`.
+107 23 107 26 UselessParentheses 4 Useless parentheses around `0`.
+108 9 108 19 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+108 9 108 12 UselessParentheses 4 Useless parentheses around `l`.
+109 9 109 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+110 9 110 26 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+111 9 111 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+112 9 112 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+115 9 115 20 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+116 9 116 21 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+121 9 121 39 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+122 9 122 31 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+123 9 123 17 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+124 12 124 20 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+125 5 125 38 ControlStatementBraces 3 This statement should have braces
+125 12 125 20 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+126 9 126 10 UnusedLocalVariable 3 Avoid unused local variables such as 'k'.
+128 9 128 35 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+129 9 129 30 UseCollectionIsEmpty 3 Substitute calls to size() == 0 (or size() != 0, size() > 0, size() < 1) with calls to isEmpty()
+129 9 129 18 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+134 5 134 29 UseStandardCharsets 3 Please use StandardCharsets constants
+135 5 135 29 UseStandardCharsets 3 Please use StandardCharsets constants
+136 5 136 32 UseStandardCharsets 3 Please use StandardCharsets constants
+137 5 137 34 UseStandardCharsets 3 Please use StandardCharsets constants
+138 5 138 30 UseStandardCharsets 3 Please use StandardCharsets constants
+139 5 139 32 UseStandardCharsets 3 Please use StandardCharsets constants
+140 5 140 32 UseStandardCharsets 3 Please use StandardCharsets constants
+141 5 141 30 UseStandardCharsets 3 Please use StandardCharsets constants
+142 5 142 32 UseStandardCharsets 3 Please use StandardCharsets constants
+145 5 145 25 UseStandardCharsets 3 Please use StandardCharsets constants
+147 5 147 32 UseStandardCharsets 3 Please use StandardCharsets constants
+149 5 149 48 UseStandardCharsets 3 Please use StandardCharsets constants
+149 5 149 29 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.nio.charset': 'Charset' is already in scope because it is imported in this file
+149 38 149 47 UselessParentheses 4 Useless parentheses around `"UTF-8"`.
+151 5 151 24 UseStandardCharsets 3 Please use StandardCharsets constants
+151 5 151 24 UnusedReturnValue 3 Result of 'java.lang.String.getBytes()' is ignored.
+152 5 152 20 UseStandardCharsets 3 Please use StandardCharsets constants
+152 5 152 20 UnusedReturnValue 3 Result of 'java.lang.String.getBytes()' is ignored.
+153 5 153 25 UnusedReturnValue 3 Result of 'java.lang.String.getBytes()' is ignored.
+154 5 154 22 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+154 5 154 22 UnusedReturnValue 3 Result of 'java.lang.String.equals()' is ignored.
+155 5 155 22 UnusedReturnValue 3 Result of 'java.lang.String.concat()' is ignored.
+156 5 156 27 UseStandardCharsets 3 Please use StandardCharsets constants
+157 5 157 33 UseStandardCharsets 3 Please use StandardCharsets constants
+159 5 159 39 UseStandardCharsets 3 Please use StandardCharsets constants
+160 5 160 43 UseStandardCharsets 3 Please use StandardCharsets constants
+161 5 161 41 UseStandardCharsets 3 Please use StandardCharsets constants
+162 5 162 40 UseStandardCharsets 3 Please use StandardCharsets constants
+163 5 163 32 UseStandardCharsets 3 Please use StandardCharsets constants
+165 5 165 38 UseStandardCharsets 3 Please use StandardCharsets constants
+166 5 166 29 UseStandardCharsets 3 Please use StandardCharsets constants
+167 5 167 28 UseStandardCharsets 3 Please use StandardCharsets constants
+168 5 168 36 UseStandardCharsets 3 Please use StandardCharsets constants
+171 5 171 29 UseStandardCharsets 3 Please use StandardCharsets constants
+174 5 174 21 UseStandardCharsets 3 Please use StandardCharsets constants
+176 5 176 33 UseStandardCharsets 3 Please use StandardCharsets constants
+176 5 176 14 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Preferred': 'read' is already in scope
+178 5 178 29 UseStandardCharsets 3 Please use StandardCharsets constants
+180 5 180 18 UseStandardCharsets 3 Please use StandardCharsets constants
+181 5 181 50 UseStandardCharsets 3 Please use StandardCharsets constants
+182 5 182 43 UseStandardCharsets 3 Please use StandardCharsets constants
+183 5 183 49 UseStandardCharsets 3 Please use StandardCharsets constants
+187 44 187 47 UncommentedEmptyMethodBody 3 Document empty method body
+188 45 188 48 UncommentedEmptyMethodBody 3 Document empty method body
+189 45 189 48 UncommentedEmptyMethodBody 3 Document empty method body
+190 47 190 50 UncommentedEmptyMethodBody 3 Document empty method body
+191 48 191 51 UncommentedEmptyMethodBody 3 Document empty method body
+192 25 192 28 UncommentedEmptyMethodBody 3 Document empty method body
+193 26 193 29 UncommentedEmptyMethodBody 3 Document empty method body
+194 43 194 46 UncommentedEmptyMethodBody 3 Document empty method body
+195 44 195 47 UncommentedEmptyMethodBody 3 Document empty method body
+196 44 196 47 UncommentedEmptyMethodBody 3 Document empty method body
+197 42 197 45 UncommentedEmptyMethodBody 3 Document empty method body
+198 43 198 46 UncommentedEmptyMethodBody 3 Document empty method body
+199 53 199 56 UncommentedEmptyMethodBody 3 Document empty method body
+200 64 200 67 UncommentedEmptyMethodBody 3 Document empty method body
+202 5 202 12 UncommentedEmptyConstructor 3 Document empty constructor
+206 5 206 12 UncommentedEmptyConstructor 3 Document empty constructor
+207 5 207 12 UncommentedEmptyConstructor 3 Document empty constructor
+211 20 211 21 UnusedFormalParameter 3 Avoid unused constructor parameters such as 's'.
+212 12 212 19 UncommentedEmptyConstructor 3 Document empty constructor
+216 5 216 19 PrimitiveWrapperInstantiation 3 Do not use `new Integer(...)`, prefer `Integer.valueOf(...)`
+217 5 217 16 PrimitiveWrapperInstantiation 3 Do not use `new Long(...)`, prefer `Long.valueOf(...)`
+218 5 218 18 PrimitiveWrapperInstantiation 3 Do not use `new Double(...)`, prefer `Double.valueOf(...)`
+219 5 219 17 PrimitiveWrapperInstantiation 3 Do not use `new Float(...)`, prefer `Float.valueOf(...)`
+220 5 220 25 PrimitiveWrapperInstantiation 3 Do not use `new Short(...)`, prefer `Short.valueOf(...)`
+221 5 221 23 PrimitiveWrapperInstantiation 3 Do not use `new Byte(...)`, prefer `Byte.valueOf(...)`
+222 5 222 23 PrimitiveWrapperInstantiation 3 Do not use `new Character(...)`, prefer `Character.valueOf(...)`
+223 5 223 31 PrimitiveWrapperInstantiation 3 Do not use `new Integer(...)`, prefer `Integer.valueOf(...)`
+223 9 223 26 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Integer' is already in scope because it is declared in java.lang
+224 5 224 22 PrimitiveWrapperInstantiation 3 Do not use `new Boolean(true)`, prefer `Boolean.TRUE`
+225 5 225 23 PrimitiveWrapperInstantiation 3 Do not use `new Boolean(false)`, prefer `Boolean.FALSE`
+226 5 226 24 PrimitiveWrapperInstantiation 3 Do not use `new Boolean(true)`, prefer `Boolean.TRUE`
+226 17 226 23 UselessParentheses 4 Useless parentheses around `true`.
+227 5 227 24 PrimitiveWrapperInstantiation 3 Do not use `new Boolean("true")`, prefer `Boolean.TRUE`
+228 5 228 25 PrimitiveWrapperInstantiation 3 Do not use `new Boolean("false")`, prefer `Boolean.FALSE`
+229 5 229 24 PrimitiveWrapperInstantiation 3 Do not use `new Boolean("...")`, prefer `Boolean.valueOf`
+230 5 230 23 PrimitiveWrapperInstantiation 3 Do not use `new Boolean("...")`, prefer `Boolean.valueOf`
+231 5 231 19 PrimitiveWrapperInstantiation 3 Do not use `new Boolean(...)`, prefer `Boolean.valueOf`
+232 5 232 20 PrimitiveWrapperInstantiation 3 Do not use `new Boolean(...)`, prefer `Boolean.valueOf`
+235 5 235 26 PrimitiveWrapperInstantiation 3 Do not use `Boolean.valueOf(true)`, prefer `Boolean.TRUE`
+236 5 236 27 PrimitiveWrapperInstantiation 3 Do not use `Boolean.valueOf(false)`, prefer `Boolean.FALSE`
+237 5 237 28 PrimitiveWrapperInstantiation 3 Do not use `Boolean.valueOf("true")`, prefer `Boolean.TRUE`
+238 5 238 29 PrimitiveWrapperInstantiation 3 Do not use `Boolean.valueOf("false")`, prefer `Boolean.FALSE`
+239 5 239 26 PrimitiveWrapperInstantiation 3 Do not use `Boolean.valueOf("...")`, prefer `Boolean.valueOf`
+240 5 241 17 PrimitiveWrapperInstantiation 3 Do not use `Boolean.valueOf("...")`, prefer `Boolean.valueOf`
+246 5 246 20 PrimitiveWrapperInstantiation 3 Do not use `Boolean.valueOf(true)`, prefer `Boolean.TRUE`
+249 12 249 17 UnusedLocalVariable 3 Avoid unused local variables such as 'cells'.
+251 50 251 51 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+252 5 252 40 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+252 25 252 39 PrimitiveWrapperInstantiation 3 Do not use `new Integer(...)`, prefer `Integer.valueOf(...)`
+254 5 254 25 UnusedReturnValue 3 Result of 'java.lang.String.valueOf()' is ignored.
+256 30 256 41 UncommentedEmptyConstructor 3 Document empty constructor
+258 3 258 16 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+259 24 259 36 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+259 37 259 40 UnusedPrivateField 3 Avoid unused private fields such as 'sb2'.
+259 37 259 40 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+259 63 259 66 UnusedPrivateField 3 Avoid unused private fields such as 'sb3'.
+260 3 260 26 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+260 3 260 26 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'StringBuilder' is already in scope because it is declared in java.lang
+262 3 262 16 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+264 15 264 28 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+266 3 266 16 AvoidMessageDigestField 3 You shouldnt declare field of MessageDigest type, because unsynchronized access could cause problems
+266 17 266 20 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+267 11 267 38 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.security': 'MessageDigest' is already in scope because it is imported in this file
+267 11 267 38 AvoidMessageDigestField 3 You shouldnt declare field of MessageDigest type, because unsynchronized access could cause problems
+267 39 267 42 UnusedPrivateField 3 Avoid unused private fields such as 'md3'.
+268 45 268 58 AvoidMessageDigestField 3 You shouldnt declare field of MessageDigest type, because unsynchronized access could cause problems
+270 3 270 38 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+270 3 270 38 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'StringBuilder' is already in scope because it is declared in java.lang
+271 22 271 35 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+272 22 272 35 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+272 36 272 38 ConstantsInInterface 3 Using constants in interfaces is a bad practice.
+272 47 272 60 AvoidMessageDigestField 3 You shouldnt declare field of MessageDigest type, because unsynchronized access could cause problems
+272 61 272 63 ConstantsInInterface 3 Using constants in interfaces is a bad practice.
+273 41 273 54 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+274 48 274 49 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+274 65 274 66 UnusedLocalVariable 3 Avoid unused local variables such as 'm'.
+275 47 275 53 AvoidMessageDigestField 3 You shouldnt declare field of MessageDigest type, because unsynchronized access could cause problems
+276 57 276 58 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+276 62 276 75 AvoidStringBufferField 3 StringBuffers can grow quite a lot, and so may become a source of memory leak (if the owning class has a long life time).
+277 47 277 48 AvoidMessageDigestField 3 You shouldnt declare field of MessageDigest type, because unsynchronized access could cause problems

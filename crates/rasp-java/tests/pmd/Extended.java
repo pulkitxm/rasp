@@ -1,21 +1,41 @@
-package extended;
+package a;
 
-import java.util.List;
+class Extended extends Base {
+  static class Base {
+    private Base() {}
+  }
 
-public class Extended extends Throwable {
-    static class First extends Error { }
+  static class Other {
+    private Other() {}
+  }
 
-    static class Second extends AssertionError { }
+  static class Sub extends Other {}
 
-    static class Third extends java.lang.Error { }
+  static class Generic<T> {
+    private Generic() {}
+  }
 
-    static class Fourth extends java.lang.Throwable { }
+  static class GenericSub extends Generic<String> {}
 
-    static class Fifth extends Exception { }
+  static class Anon {
+    private Anon() {}
 
-    static class Sixth extends First { }
+    static Anon make() {
+      return new Anon() {};
+    }
+  }
 
-    static class Seventh extends Unknown { }
+  static class Far {
+    private Far() {}
+  }
 
-    Error error = new Error() { };
+  class Lost extends Unknown.Far {}
+
+  static class Named {
+    private Named() {}
+  }
+
+  class Dotted extends Extended.Named {}
 }
+
+class Outside extends Other {}

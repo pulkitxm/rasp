@@ -1,9 +1,9 @@
-use crate::ast::{ClassKind, Data, Flags, Id, Variable};
+use crate::ast::{ClassKind, Data, Flags, Variable};
 use crate::lint::pmd::report::{Kind, Span, report};
 use crate::lint::pmd::tree::{self, Role};
+use crate::lint::pmd::typing::declared_nodes;
 use crate::lint::pmd::utility::is_utility;
 use crate::lint::pmd::{File, Violation, testing};
-use crate::token::TokenKind;
 
 const CLASS: Kind = ("ClassNamingConventions", 1);
 const DOLLAR: Kind = ("AvoidDollarSigns", 3);
@@ -58,6 +58,7 @@ fn check(
 }
 
 pub fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
+    let mut nodes = None;
     for (id, class) in tree::classes(file) {
         if class.name.is_empty() {
             continue;
@@ -74,7 +75,10 @@ pub fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
             if is_utility(file, id, class) {
                 kind = "utility class";
             }
-            if !tree::is_nested(file, id) && testing::is_test_class(file, id, class) {
+            if !tree::is_nested(file, id) && {
+                let nodes = nodes.get_or_insert_with(|| declared_nodes(file));
+                testing::is_test_class(file, nodes, id, class)
+            } {
                 pattern = TEST_CLASS;
             }
         }
@@ -118,18 +122,6 @@ pub fn type_parameters(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-fn declared_span(file: &File<'_>, id: Id) -> Span {
-    let (start, mut end) = tree::name_span(file, id);
-    for token in file.tokens(end, file.ast[id].end) {
-        match token.kind {
-            TokenKind::LeftBracket => {}
-            TokenKind::RightBracket => end = token.end,
-            _ => break,
-        }
-    }
-    (start, end)
-}
-
 fn is_final(file: &File<'_>, variable: &Variable<'_>) -> bool {
     tree::flags(file, variable.modifiers).contains(Flags::FINAL)
 }
@@ -151,7 +143,7 @@ pub fn variables(file: &File<'_>, found: &mut Vec<Violation>) {
             Role::Local | Role::ForInit => (LOCAL, "local variable"),
             _ => continue,
         };
-        let span = declared_span(file, id);
+        let span = tree::declared_span(file, id);
         check(file, found, rule, span, (kind, name, CAMEL));
     }
 }
@@ -166,7 +158,9 @@ pub fn dollar_signs(file: &File<'_>, found: &mut Vec<Violation>) {
             Data::Method(method) if method.name.contains('$') && !method.constructor => {
                 tree::name_span(file, id)
             }
-            Data::Variable(variable) if variable.name.contains('$') => declared_span(file, id),
+            Data::Variable(variable) if variable.name.contains('$') => {
+                tree::declared_span(file, id)
+            }
             _ => continue,
         };
         let message = "Avoid using dollar signs in variable/method/class/interface names";

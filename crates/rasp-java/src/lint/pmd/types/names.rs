@@ -145,7 +145,7 @@ impl<'s> Engine<'_, 's> {
         self.is_named(ty, name)
     }
 
-    fn named(&mut self, name: &str) -> Ty {
+    pub fn named(&mut self, name: &str) -> Ty {
         if let Some(name) = name.strip_suffix("[]") {
             let component = self.named(name);
             return self.array(component);
@@ -188,6 +188,11 @@ impl<'s> Engine<'_, 's> {
         if self.has_missing_symbol(ty) {
             return false;
         }
+        let wanted = self.named(name);
+        self.is_kind_of(wanted, ty, 0)
+    }
+
+    pub fn is_kind_of_class(&mut self, ty: Ty, name: &str) -> bool {
         let wanted = self.named(name);
         self.is_kind_of(wanted, ty, 0)
     }
