@@ -4795,6 +4795,8 @@ dependencies = [
  "fancy-regex 0.21.0",
  "globset",
  "rustc-hash",
+ "serde",
+ "serde_json",
  "serde_yaml_ng",
  "unicode-segmentation",
 ]

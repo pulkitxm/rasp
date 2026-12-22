@@ -152,6 +152,16 @@ impl<'a> Region<'a> {
         self.start <= location && self.end >= location
     }
 
+    fn reported_start(&self) -> Location {
+        Location {
+            line: self.start.line,
+            character: self
+                .start
+                .character
+                .filter(|character| *character < usize::MAX),
+        }
+    }
+
     pub fn disables(&self, identifiers: &[&str]) -> bool {
         self.disabled.contains(ALL)
             || identifiers
@@ -254,7 +264,7 @@ impl<'a> Commands<'a> {
                 found.push(Violation {
                     rule: SUPERFLUOUS_DISABLE_COMMAND.into(),
                     severity,
-                    location: region.start,
+                    location: region.reported_start(),
                     reason: format!(
                         "SwiftLint rule '{rule}' did not trigger a violation in the disabled region; remove the disable command"
                     ),
@@ -276,7 +286,7 @@ impl<'a> Commands<'a> {
                     .map(|rule| Violation {
                         rule: SUPERFLUOUS_DISABLE_COMMAND.into(),
                         severity,
-                        location: region.start,
+                        location: region.reported_start(),
                         reason: format!(
                             "'{rule}' is not a valid SwiftLint rule; remove it from the disable command"
                         ),

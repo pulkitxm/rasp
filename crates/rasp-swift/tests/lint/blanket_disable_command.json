@@ -1,0 +1,14 @@
+[
+{"config": "only_rules:\n  - blanket_disable_command\n", "examples": [
+{"path": "1.swift", "source": "// swiftlint:disable unused_import\n// swiftlint:enable unused_import", "findings": []},
+{"path": "2.swift", "source": "// swiftlint:disable unused_import unused_declaration\n// swiftlint:enable unused_import\n// swiftlint:enable unused_declaration", "findings": []},
+{"path": "3.swift", "source": "// swiftlint:disable:this unused_import", "findings": []},
+{"path": "4.swift", "source": "// swiftlint:disable:next unused_import", "findings": []},
+{"path": "5.swift", "source": "// swiftlint:disable:previous unused_import", "findings": []},
+{"path": "6.swift", "source": "// swiftlint:disable unused_import", "findings": ["1:22 warning: Use 'next', 'this' or 'previous' instead to disable the 'unused_import' rule once, or re-enable it as soon as possible`"]},
+{"path": "7.swift", "source": "// swiftlint:disable unused_import unused_declaration\n// swiftlint:enable unused_import", "findings": ["1:36 warning: Use 'next', 'this' or 'previous' instead to disable the 'unused_declaration' rule once, or re-enable it as soon as possible`"]},
+{"path": "8.swift", "source": "// swiftlint:disable unused_import\n// swiftlint:disable unused_import\n// swiftlint:enable unused_import", "findings": ["2:22 warning: The disabled 'unused_import' rule was already disabled"]},
+{"path": "9.swift", "source": "// swiftlint:enable unused_import", "findings": ["1:21 warning: The enabled 'unused_import' rule was not disabled"]},
+{"path": "10.swift", "source": "// swiftlint:disable all", "findings": ["1:22 warning: Use 'next', 'this' or 'previous' instead to disable the 'all' rule once, or re-enable it as soon as possible`"]}
+]}
+]
