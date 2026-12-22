@@ -35,6 +35,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let levels = options.levels(120, Some(200));
     let ignores_urls = options.bool("ignores_urls", false);
     let excluded = excluded_patterns(options);
+    let kinds = IgnoredKinds::new(options);
     let mut ignored = None;
     for line in &file.lines {
         if levels.severity_above(line.text.len()).is_none() || is_shebang(line.number, line.text) {
@@ -44,7 +45,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let Some((severity, limit)) = levels.severity_above(length) else {
             continue;
         };
-        let ignored = ignored.get_or_insert_with(|| ignored_lines(file, options));
+        let ignored = ignored.get_or_insert_with(|| ignored_lines(file, &kinds));
         if ignored[line.number] || excluded.iter().any(|regex| regex.is_match(line.text)) {
             continue;
         }
@@ -55,6 +56,26 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
                 "Line should be {limit} characters or less; currently it has {length} characters"
             ),
         );
+    }
+}
+
+struct IgnoredKinds {
+    comments: bool,
+    function_declarations: bool,
+    interpolated_strings: bool,
+    multiline_strings: bool,
+    regex_literals: bool,
+}
+
+impl IgnoredKinds {
+    fn new(options: &Options) -> Self {
+        Self {
+            comments: options.bool("ignores_comments", false),
+            function_declarations: options.bool("ignores_function_declarations", false),
+            interpolated_strings: options.bool("ignores_interpolated_strings", false),
+            multiline_strings: options.bool("ignores_multiline_strings", false),
+            regex_literals: options.bool("ignores_regex_literals", false),
+        }
     }
 }
 
@@ -88,28 +109,27 @@ fn replaced<'a>(line: Cow<'a, str>, regex: &Regex, replacement: &str) -> Cow<'a,
     }
 }
 
-fn ignored_lines(file: &File<'_>, options: &Options) -> Vec<bool> {
-    let enabled = |key: &str| options.bool(key, false);
+fn ignored_lines(file: &File<'_>, kinds: &IgnoredKinds) -> Vec<bool> {
     let mut ignored = IgnoredLines::new(file);
-    if enabled("ignores_comments") {
+    if kinds.comments {
         ignored.add_comments();
     }
-    if enabled("ignores_function_declarations") {
+    if kinds.function_declarations {
         ignored.add_function_declarations();
     }
-    if enabled("ignores_interpolated_strings") {
+    if kinds.interpolated_strings {
         for segment in file.nodes::<ExpressionSegmentSyntax<'_>>() {
             ignored.add_node(*segment);
         }
     }
-    if enabled("ignores_multiline_strings") {
+    if kinds.multiline_strings {
         for string in file.nodes::<StringLiteralExprSyntax<'_>>() {
             if string.opening_quote().token_kind() == TokenKind::MultilineStringQuote {
                 ignored.add_node(*string);
             }
         }
     }
-    if enabled("ignores_regex_literals") {
+    if kinds.regex_literals {
         for literal in file.nodes::<RegexLiteralExprSyntax<'_>>() {
             ignored.add_node(*literal);
         }

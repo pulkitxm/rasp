@@ -39,8 +39,10 @@ pub mod visible_names;
 
 use std::borrow::Cow;
 use std::path::Path;
+use std::sync::PoisonError;
 
 use rustc_hash::FxHashSet;
+use serde_yaml_ng::Value;
 
 use crate::arena::Arena;
 use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
@@ -48,7 +50,7 @@ use commands::Commands;
 use config::Configuration;
 use custom_rules::CUSTOM_RULES;
 use file::{File, Location};
-use options::{Options, Severity};
+use options::{Options, Reads, Severity};
 use report::{Edit, Report, Violation};
 use rules::{Rule, SUPERFLUOUS_DISABLE_COMMAND};
 
@@ -153,6 +155,16 @@ fn run<'r, 'a>(rule: &Rule, file: &'r File<'a>, options: &Options) -> Report<'r,
     let mut report = Report::new(file, rule.id, options.severity(rule.severity));
     (rule.check)(file, options, &mut report);
     report
+}
+
+const SAMPLE: &str = "let sample = 1\n";
+
+fn reads_of(rule: &Rule, value: &Value) -> Reads {
+    let (options, reads) = Options::recorded(value.clone());
+    _ = with_file(Path::new("sample.swift"), SAMPLE, |file| {
+        drop(run(rule, file, &options));
+    });
+    std::mem::take(&mut *reads.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 fn with_file<T>(

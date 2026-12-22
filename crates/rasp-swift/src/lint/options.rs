@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use serde_yaml_ng::{Mapping, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -39,14 +42,40 @@ impl Levels {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Options {
     value: Value,
+    reads: Option<Arc<Mutex<Reads>>>,
+}
+
+#[derive(Debug, Default)]
+pub struct Reads {
+    pub known: BTreeSet<String>,
+    pub invalid: BTreeSet<String>,
 }
 
 impl Options {
     pub const fn new(value: Value) -> Self {
-        Self { value }
+        Self { value, reads: None }
+    }
+
+    pub fn recorded(value: Value) -> (Self, Arc<Mutex<Reads>>) {
+        let reads = Arc::default();
+        let options = Self {
+            value,
+            reads: Some(Arc::clone(&reads)),
+        };
+        (options, reads)
+    }
+
+    fn read<'v, T>(&'v self, key: &str, read: impl FnOnce(&'v Value) -> Option<T>) -> Option<T> {
+        let value = self.get(key)?;
+        let found = read(value);
+        if let (None, Some(reads)) = (&found, &self.reads) {
+            let mut reads = reads.lock().unwrap_or_else(PoisonError::into_inner);
+            _ = reads.invalid.insert(key.to_owned());
+        }
+        found
     }
 
     pub fn value(&self) -> &Value {
@@ -58,47 +87,55 @@ impl Options {
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
+        if let Some(reads) = &self.reads {
+            let mut reads = reads.lock().unwrap_or_else(PoisonError::into_inner);
+            _ = reads.known.insert(key.to_owned());
+        }
         self.mapping()?.get(key)
     }
 
     pub fn severity(&self, default: Severity) -> Severity {
         self.value
             .as_str()
-            .or_else(|| self.get("severity")?.as_str())
             .and_then(Severity::from_name)
+            .or_else(|| self.severity_of("severity"))
             .unwrap_or(default)
     }
 
     pub fn severity_of(&self, key: &str) -> Option<Severity> {
-        self.get(key)?.as_str().and_then(Severity::from_name)
+        self.read(key, |value| Severity::from_name(value.as_str()?))
     }
 
     pub fn bool(&self, key: &str, default: bool) -> bool {
-        match self.get(key) {
-            Some(Value::Bool(value)) => *value,
-            Some(Value::String(text)) => match text.to_lowercase().as_str() {
-                "yes" | "on" => true,
-                "no" | "off" => false,
-                _ => default,
+        let read = |value: &Value| match value {
+            Value::Bool(value) => Some(*value),
+            Value::String(text) => match text.to_lowercase().as_str() {
+                "yes" | "on" => Some(true),
+                "no" | "off" => Some(false),
+                _ => None,
             },
-            _ => default,
-        }
+            _ => None,
+        };
+        self.read(key, read).unwrap_or(default)
     }
 
     pub fn usize(&self, key: &str) -> Option<usize> {
-        self.get(key).and_then(as_usize)
+        self.read(key, as_usize)
     }
 
     pub fn string(&self, key: &str) -> Option<&str> {
-        self.get(key)?.as_str()
+        self.read(key, Value::as_str)
     }
 
     pub fn strings(&self, key: &str) -> Option<Vec<String>> {
-        strings(self.get(key)?)
+        self.read(key, strings)
     }
 
     pub fn nested(&self, key: &str) -> Self {
-        Self::new(self.get(key).cloned().unwrap_or_default())
+        Self {
+            value: self.get(key).cloned().unwrap_or_default(),
+            reads: self.reads.clone(),
+        }
     }
 
     pub fn levels(&self, warning: usize, error: Option<usize>) -> Levels {
@@ -109,10 +146,13 @@ impl Options {
             };
         }
         if let Some(list) = self.value.as_sequence() {
-            let mut levels = list.iter().filter_map(as_usize);
-            return Levels {
-                warning: levels.next().unwrap_or(warning),
-                error: levels.next(),
+            let levels: Option<Vec<_>> = list.iter().map(as_usize).collect();
+            return match levels.as_deref() {
+                Some([warning, others @ ..]) => Levels {
+                    warning: *warning,
+                    error: others.first().copied(),
+                },
+                _ => Levels { warning, error },
             };
         }
         if self.get("warning").is_none() && self.get("error").is_none() {

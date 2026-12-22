@@ -1,4 +1,4 @@
-use std::io::{stdin, stdout};
+use std::io::{Write, stderr, stdin, stdout};
 use std::path::Path;
 
 use rasp_swift::lint::config::Configuration;
@@ -34,6 +34,9 @@ fn run() -> Result<(), String> {
             other => return Err(format!("unknown argument {other}")),
         }
     }
+    for warning in config.warnings() {
+        writeln!(stderr(), "warning: {warning}").map_err(|error| error.to_string())?;
+    }
     let mut out = std::io::BufWriter::new(stdout().lock());
     for path in stdin().lines() {
         let path = path.map_err(|error| error.to_string())?;
@@ -60,7 +63,7 @@ fn read(path: &str) -> Result<String, String> {
 }
 
 fn report(
-    out: &mut impl std::io::Write,
+    out: &mut impl Write,
     path: &str,
     config: &Configuration,
     fixes: bool,

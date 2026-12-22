@@ -5,6 +5,7 @@ use serde_yaml_ng::Value;
 use super::commands::ALL;
 use super::custom_rules::{CUSTOM_RULES, CustomRule};
 use super::options::{Options, Severity, strings};
+use super::reads_of;
 use super::rules::{RULE_IDS, RULES, Rule, is_known};
 
 #[derive(Clone, Debug)]
@@ -21,6 +22,7 @@ pub struct Configuration {
     selection: Selection,
     options: BTreeMap<String, Options>,
     custom_rules: Vec<CustomRule>,
+    warnings: Vec<String>,
     strict: bool,
     lenient: bool,
     pub included: Vec<String>,
@@ -38,6 +40,7 @@ impl Default for Configuration {
             },
             options: BTreeMap::new(),
             custom_rules: Vec::new(),
+            warnings: Vec::new(),
             strict: false,
             lenient: false,
             included: Vec::new(),
@@ -46,6 +49,31 @@ impl Default for Configuration {
             child_config: None,
         }
     }
+}
+
+fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Options {
+    let Some(rule) = RULES.iter().find(|rule| rule.is_named(name)) else {
+        return Options::new(value.clone());
+    };
+    let reads = reads_of(rule, value);
+    if let Some(key) = reads.invalid.first() {
+        warnings.push(format!(
+            "the option `{key}` of the SwiftLint rule `{name}` has an invalid value, so the rule runs with its default options"
+        ));
+        return Options::default();
+    }
+    let keys = value
+        .as_mapping()
+        .into_iter()
+        .flat_map(|mapping| mapping.keys());
+    for key in keys.filter_map(Value::as_str) {
+        if !reads.known.contains(key) {
+            warnings.push(format!(
+                "the SwiftLint rule `{name}` has no option `{key}`, so it is ignored"
+            ));
+        }
+    }
+    Options::new(value.clone())
 }
 
 impl Configuration {
@@ -65,14 +93,17 @@ impl Configuration {
                 opt_in: list("opt_in_rules"),
             },
         };
+        let mut warnings = Vec::new();
+        let options = mapping
+            .iter()
+            .filter_map(|(key, value)| Some((key.as_str()?, value)))
+            .filter(|(key, _)| is_known(key))
+            .map(|(key, value)| (key.to_owned(), checked_options(key, value, &mut warnings)))
+            .collect();
         Ok(Self {
             selection,
-            options: mapping
-                .iter()
-                .filter_map(|(key, value)| Some((key.as_str()?, value)))
-                .filter(|(key, _)| is_known(key))
-                .map(|(key, value)| (key.to_owned(), Options::new(value.clone())))
-                .collect(),
+            options,
+            warnings,
             custom_rules: mapping
                 .get(CUSTOM_RULES)
                 .map_or(Ok(Vec::new()), CustomRule::all)?,
@@ -95,6 +126,7 @@ impl Configuration {
             selection: self.selection.merged_with(child.selection),
             options,
             custom_rules,
+            warnings: [self.warnings.clone(), child.warnings].concat(),
             strict: self.strict || child.strict,
             lenient: self.lenient || child.lenient,
             included: self.included.clone(),
@@ -121,6 +153,10 @@ impl Configuration {
             .iter()
             .map(|rule| rule.id.as_str())
             .collect()
+    }
+
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     pub fn unsupported_rules(&self) -> impl Iterator<Item = &str> {
@@ -199,5 +235,41 @@ impl Selection {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Configuration;
+
+    fn warnings(text: &str) -> Vec<String> {
+        let config = Configuration::from_yaml(text).expect("the configuration is valid");
+        config.warnings().to_vec()
+    }
+
+    #[test]
+    fn known_options_give_no_warning() {
+        let text = "line_length: {warning: 40, ignores_comments: true}\nnesting: {type_level: 2}\n";
+        assert!(warnings(text).is_empty());
+        assert!(warnings("line_length: 100\nforce_cast: error\n").is_empty());
+    }
+
+    #[test]
+    fn an_unknown_option_is_named() {
+        assert_eq!(
+            warnings("line_length: {ignores_comment: true}"),
+            ["the SwiftLint rule `line_length` has no option `ignores_comment`, so it is ignored"]
+        );
+    }
+
+    #[test]
+    fn an_invalid_value_restores_the_defaults() {
+        assert_eq!(
+            warnings("line_length: {warning: wide}"),
+            [
+                "the option `warning` of the SwiftLint rule `line_length` has an invalid value, \
+                 so the rule runs with its default options"
+            ]
+        );
     }
 }
