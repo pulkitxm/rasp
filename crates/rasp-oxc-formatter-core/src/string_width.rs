@@ -4,7 +4,7 @@ use regex::Regex;
 use unicode_width::UnicodeWidthChar;
 
 static EMOJI_SEQUENCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    let emoji = r"[\p{Emoji}--[#*0-9]](?:\x{FE0F}|\p{Emoji_Modifier})?[\x{E0020}-\x{E007F}]*";
+    let emoji = r"(?:\p{Emoji_Modifier_Base}\p{Emoji_Modifier}|[\p{Emoji}--[#*0-9]]\x{FE0F}?)[\x{E0020}-\x{E007F}]*";
     Regex::new(&format!(
         r"[#*0-9]\x{{FE0F}}?\x{{20E3}}|\p{{Regional_Indicator}}{{2}}|{emoji}(?:\x{{200D}}{emoji})*"
     ))
@@ -42,7 +42,7 @@ pub fn char_width(char: char) -> usize {
         None => 0,
         Some(0) if is_mark(char) => 0,
         Some(2) => 2,
-        Some(_) if is_regional_indicator(char) => 2,
+        Some(_) if is_wide_emoji(char) => 2,
         Some(_) => 1,
     }
 }
@@ -51,11 +51,21 @@ fn is_mark(char: char) -> bool {
     MARK.as_ref().is_none_or(|mark| mark.is_match(char.encode_utf8(&mut [0; 4])))
 }
 
-fn is_regional_indicator(char: char) -> bool {
-    matches!(char, '\u{1F1E6}'..='\u{1F1FF}')
+fn is_wide_emoji(char: char) -> bool {
+    matches!(
+        char,
+        '\u{261D}'
+            | '\u{26F9}'
+            | '\u{270C}'
+            | '\u{270D}'
+            | '\u{1F3CB}'
+            | '\u{1F3CC}'
+            | '\u{1F574}'
+            | '\u{1F575}'
+            | '\u{1F590}'
+    )
 }
 
 fn joins_emoji(char: char) -> bool {
-    is_regional_indicator(char)
-        || matches!(char, '\u{FE0F}' | '\u{20E3}' | '\u{200D}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}')
+    matches!(char, '\u{1F1E6}'..='\u{1F1FF}' | '\u{FE0F}' | '\u{20E3}' | '\u{200D}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0020}'..='\u{E007F}')
 }
