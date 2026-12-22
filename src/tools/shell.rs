@@ -201,8 +201,18 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
     if is_shader(text) {
         return Ok(text.to_owned());
     }
+    let formatted = run_shfmt(path, text, options, true)?;
+    let ignored = formatted.is_empty()
+        && !text.trim().is_empty()
+        && !run_shfmt(path, text, options, false)?.is_empty();
+    Ok(if ignored { text.to_owned() } else { formatted })
+}
+
+fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
     let mut args = shfmt_args(options);
-    args.push("--apply-ignore".to_owned());
+    if apply_ignore {
+        args.push("--apply-ignore".to_owned());
+    }
     args.push(format!("--filename={}", path.display()));
     let output = run_tool(
         &SHFMT,
@@ -213,9 +223,6 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
     )?;
     if !output.status.success() {
         bail!("{}", super::reason(&output));
-    }
-    if output.stdout.is_empty() && !text.trim().is_empty() {
-        return Ok(text.to_owned());
     }
     Ok(String::from_utf8(output.stdout)?)
 }
