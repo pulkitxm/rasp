@@ -94,4 +94,9 @@ mod tests {
         );
         assert_marked(RULE, "", "↓protocol ADelegate where Self.B: AnyObject {}");
     }
+
+    #[test]
+    fn nested_protocols_are_found() {
+        assert_marked(RULE, "", "enum A { ↓protocol BDelegate {} }");
+    }
 }
