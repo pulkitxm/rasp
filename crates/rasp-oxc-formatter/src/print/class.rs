@@ -368,22 +368,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                 let format_super = format_with(|f| {
                     let type_arguments = super_type_arguments;
 
-                    // Collect comments after the extends expression (and type arguments if present)
-                    // These comments need careful handling to preserve their association
-                    // with the extends clause rather than the class body
-                    let comments = if type_arguments.is_some() || !implements.is_empty() {
-                        &[]
-                    } else {
-                        f.context()
-                            .comments()
-                            .comments_in_range(extends.span().end, body.span.start)
-                    };
-
-                    // Check if there are trailing line comments after the extends clause
-                    // These comments need special handling to ensure they're placed correctly
-                    // relative to the extends expression and any type arguments
-                    let has_trailing_line_comments = comments.iter().any(Comment::is_line);
-
                     if type_arguments.is_none() && implements.is_empty() {
                         let format_extends = FormatNodeWithoutTrailingComments(&extends);
                         if is_assigned {
@@ -397,10 +381,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                             );
                         } else {
                             format_extends.fmt(f);
-                        }
-                        // Line comments are handled separately to ensure proper placement
-                        if !has_trailing_line_comments {
-                            FormatTrailingComments::Comments(comments).fmt(f);
                         }
                     } else {
                         extends.fmt(f);

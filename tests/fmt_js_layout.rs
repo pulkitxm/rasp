@@ -326,3 +326,8 @@ fn members_inside_a_type_cast_match_prettier() {
 fn comment_between_an_arrow_and_its_block_body() {
     matches_prettier("arrow-body-comment.js");
 }
+
+#[test]
+fn comment_between_a_superclass_and_the_class_body() {
+    matches_prettier("class-body-comment.js");
+}
