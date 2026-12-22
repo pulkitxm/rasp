@@ -9,7 +9,7 @@ use etcetera::BaseStrategy as _;
 use serde::Deserialize;
 
 use super::Found;
-use super::managed::{Archive, Asset, Tool, executable};
+use super::managed::{Archive, Asset, Tool};
 use crate::diagnostic::Severity;
 
 pub(crate) static BUF: Tool = Tool {
@@ -74,12 +74,16 @@ fn run(args: &[String], stdin: Option<&str>, dir: Option<&Path>, files: usize) -
 }
 
 fn settings(binary: &Path) -> Vec<(&'static str, OsString)> {
-    let Ok(own) = BUF.folder() else {
+    let Some(own) = BUF
+        .installed_path()
+        .ok()
+        .and_then(|path| Some(path.parent()?.to_owned()))
+    else {
         return Vec::new();
     };
     let mut settings = Vec::new();
     let stand_in = own.join("path");
-    let diff = stand_in.join(executable("diff"));
+    let diff = stand_in.join(format!("diff{}", std::env::consts::EXE_SUFFIX));
     if !diff.is_file() {
         drop(std::fs::create_dir_all(&stand_in).and_then(|()| std::fs::hard_link(binary, &diff)));
     }
