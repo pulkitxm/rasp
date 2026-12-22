@@ -22,6 +22,7 @@ pub(crate) struct ExpressionParser<'a, 's> {
     style: &'s FormatStyle,
     line: Line<'a>,
     current: Option<Tok<'a>>,
+    precedence: Option<i32>,
 }
 
 impl<'a, 's> ExpressionParser<'a, 's> {
@@ -30,6 +31,7 @@ impl<'a, 's> ExpressionParser<'a, 's> {
             style,
             line,
             current: Some(line.first),
+            precedence: None,
         }
     }
 
@@ -68,7 +70,9 @@ impl<'a, 's> ExpressionParser<'a, 's> {
                 break;
             };
 
-            let mut current_precedence = self.current_precedence(current);
+            let known = self.precedence;
+            let mut current_precedence = known.unwrap_or_else(|| self.precedence_of(current));
+            self.precedence = Some(current_precedence);
             if current_precedence > CONDITIONAL
                 && current_precedence < POINTER_TO_MEMBER
                 && self.style.break_binary_operations.per_operator.is_empty()
@@ -137,7 +141,7 @@ impl<'a, 's> ExpressionParser<'a, 's> {
         end
     }
 
-    fn current_precedence(&self, current: Tok<'a>) -> i32 {
+    fn precedence_of(&self, current: Tok<'a>) -> i32 {
         if current.is(TT::ConditionalExpr) {
             return CONDITIONAL;
         }
@@ -225,6 +229,7 @@ impl<'a, 's> ExpressionParser<'a, 's> {
     }
 
     fn next(&mut self, skip_past_leading_comments: bool) {
+        self.precedence = None;
         self.current = self
             .current
             .and_then(FormatToken::nxt)

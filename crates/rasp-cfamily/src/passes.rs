@@ -225,6 +225,11 @@ impl Runner<'_> {
         }
     }
 
+    fn mentions(&self, word: &str) -> bool {
+        let code = self.current_env().code;
+        code.contains(word) || splits_a_word(code)
+    }
+
     fn accept(&mut self, fixes: Replacements, penalty: u32) {
         self.penalty = self.penalty.wrapping_add(penalty);
         if self.fixes.is_empty() {
@@ -233,6 +238,20 @@ impl Runner<'_> {
             self.fixes = self.fixes.merge(&fixes);
         }
     }
+}
+
+fn splits_a_word(code: &str) -> bool {
+    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let bytes = code.as_bytes();
+    code.match_indices('\\').any(|(at, _)| {
+        let after = bytes[at + 1..]
+            .iter()
+            .position(|byte| !byte.is_ascii_whitespace())
+            .map(|skipped| at + 1 + skipped);
+        at > 0
+            && is_word(bytes[at - 1])
+            && after.is_some_and(|after| after > at + 1 && is_word(bytes[after]))
+    })
 }
 
 pub fn internal_reformat(
@@ -371,11 +390,16 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
         runner.run(|env| process(env, expanded, true, &mut EnumTrailingCommaEditor));
     }
 
-    if style.fix_namespace_comments {
+    if style.fix_namespace_comments
+        && (runner.mentions("namespace")
+            || style.namespace_macros.iter().any(|name| runner.mentions(name)))
+    {
         runner.run(|env| process(env, expanded, false, &mut NamespaceEndCommentsFixer));
     }
 
-    if style.sort_using_declarations != SortUsingDeclarationsOptions::Never {
+    if style.sort_using_declarations != SortUsingDeclarationsOptions::Never
+        && runner.mentions("using")
+    {
         runner.run(|env| process(env, expanded, false, &mut UsingDeclarationsSorter));
     }
 }
