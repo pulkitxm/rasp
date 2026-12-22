@@ -1,4 +1,4 @@
-use super::super::super::words::literal;
+use super::super::super::words::{closes_test, literal};
 use crate::ast::Word;
 
 pub(super) enum Operand {
@@ -80,7 +80,7 @@ pub(super) fn operands(args: &[Word]) -> Vec<Operand> {
         at: 1,
         found: Vec::new(),
     };
-    if matches!(reader.words.last(), Some(Some(end)) if end == "]") {
+    if matches!(reader.words.last(), Some(Some(end)) if closes_test(end)) {
         drop(reader.words.pop());
     }
     reader.read();

@@ -98,14 +98,13 @@ impl Parser<'_> {
             if found.is_empty() {
                 bracket = matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value == "[");
             }
-            match self.glued(&word).filter(|_| bracket) {
-                Some(at) => {
-                    let (before, after) = split_word(word, at);
-                    found.push(before);
-                    found.push(after);
-                }
-                None => found.push(word),
+            let mut word = word;
+            while let Some(at) = self.glued(&word).filter(|_| bracket) {
+                let (before, after) = split_word(word, at);
+                found.push(before);
+                word = after;
             }
+            found.push(word);
         }
         found
     }

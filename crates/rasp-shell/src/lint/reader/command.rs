@@ -312,6 +312,11 @@ impl Reader {
         let mut piped = self.peek() == Some('!');
         self.negation()?;
         loop {
+            let glued = self.look(1).is_some_and(|c| !ends_word(c));
+            if piped && glued && self.peek() == Some('!') {
+                self.plain_mark(self.at);
+                self.note_at(1035, self.at + 1);
+            }
             self.command(piped)?;
             piped = true;
             _ = self.space();
@@ -328,12 +333,11 @@ impl Reader {
 
     fn negation(&mut self) -> Res<()> {
         while self.peek() == Some('!') {
-            if self.look(1) == Some('(') {
-                self.plain_mark(self.at);
-            }
+            let mark = self.at;
             self.at += 1;
             self.separated = false;
             if !self.space() && self.peek() != Some('#') {
+                self.plain_mark(mark);
                 self.note_at(1035, self.at);
             }
             if self.comment() {

@@ -195,6 +195,7 @@ impl Reader {
             if !spaced {
                 return Err(self.fail_at(self.at + 1));
             }
+            self.note(2212, start, self.at);
         } else {
             self.command_in_test();
             self.alternatives(double)?;
@@ -305,6 +306,7 @@ impl Reader {
             self.at += 1;
             if !self.test_space(double)? {
                 self.note_at(1035, self.at);
+                self.split_word(self.at);
             }
         }
         self.primary(double)

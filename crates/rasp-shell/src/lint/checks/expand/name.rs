@@ -1,6 +1,6 @@
 use super::super::super::flow::plain;
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::is_name;
+use super::super::super::words::{closes_test, is_name};
 use super::flat::{Unit, continued, ends_in_class, flat, has_glob};
 use super::{Lint, Severity, mark, word_span};
 use crate::ast::{CallExpr, Command, Word, WordPart};
@@ -45,7 +45,7 @@ pub(in super::super) fn name_index(tree: &Tree<'_>, id: Id, call: &CallExpr) -> 
 }
 
 fn in_test(tree: &Tree<'_>, id: Id, call: &CallExpr) -> bool {
-    let closes = |call: &CallExpr| call.args.last().and_then(plain) == Some("]");
+    let closes = |call: &CallExpr| call.args.last().and_then(plain).is_some_and(closes_test);
     let binary = |id: Id| match tree.node(id) {
         Node::Command(Command::Binary(cmd)) => matches!(cmd.op, Token::AndAnd | Token::OrOr),
         _ => false,

@@ -80,6 +80,10 @@ pub(super) fn is_field(param: &ParamExp) -> bool {
     name.is_some_and(|name| name.value.contains(MASK))
 }
 
+pub(super) fn closes_test(text: &str) -> bool {
+    matches!(text, "]" | "]]")
+}
+
 pub(super) fn is_name(text: &str) -> bool {
     !text.contains(MASK) && crate::lexer::valid_name(text)
 }

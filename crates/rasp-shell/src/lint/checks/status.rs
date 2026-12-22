@@ -1,5 +1,5 @@
 use super::super::tree::{Id, Tree};
-use super::super::words::literal;
+use super::super::words::{closes_test, literal};
 use super::commands::{Arg, Cmd, only_param, options, simple_name, stmt_span};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, BinaryCmd, Command, Stmt, TestExpr, Word};
@@ -258,7 +258,7 @@ pub(super) fn code_test(lint: &mut Lint<'_, '_>, id: Id) {
             match words.as_slice() {
                 [(_, open), args @ .., (_, close)]
                     if open.lit().as_deref() == Some("[")
-                        && close.lit().as_deref() == Some("]") =>
+                        && close.lit().as_deref().is_some_and(closes_test) =>
                 {
                     old_test(args)
                 }

@@ -1,7 +1,7 @@
 use crate::ast::{BinaryTest, CallExpr, Command, Redirect, TestExpr, Word, WordPart};
 use crate::lexer::is_number;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{part_literal, unescape};
+use crate::lint::words::{closes_test, part_literal, unescape};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -228,7 +228,7 @@ fn single<'a>(tree: &Tree<'a>, id: Id, call: &CallExpr) -> Option<Cond<'a>> {
         return None;
     }
     let (last, words) = words.split_last()?;
-    if source(tree, *last) != "]" {
+    if !closes_test(source(tree, *last)) {
         return None;
     }
     let mut items: Vec<(usize, Item<'a>)> = Vec::new();

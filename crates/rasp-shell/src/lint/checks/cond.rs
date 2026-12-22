@@ -1,5 +1,5 @@
 use super::super::tree::{Id, Tree};
-use super::super::words::literal;
+use super::super::words::{closes_test, literal};
 use super::commands::{Cmd, globs};
 use super::{Lint, Severity};
 use crate::ast::{Command, DblQuoted, TestExpr, Word, WordPart};
@@ -181,7 +181,7 @@ pub(super) fn of<'a>(tree: &Tree<'a>, id: Id) -> Option<Cond<'a>> {
             let words: Vec<&Word> = call.args.iter().collect();
             match words.as_slice() {
                 [first, inner @ .., last]
-                    if bare(first) == Some("[") && bare(last) == Some("]") =>
+                    if bare(first) == Some("[") && bare(last).is_some_and(closes_test) =>
                 {
                     parse(inner)
                 }

@@ -230,11 +230,11 @@ fn lost(stmt: &Stmt) -> Option<&Redirect> {
     for redir in outside(stmt) {
         let own = redir.fd.as_ref().is_none_or(|fd| fd.value == "1");
         match redir.op {
-            Token::RdrOut | Token::AppOut if own => return Some(redir),
-            Token::DplOut if copies(redir) && redir.fd.is_none() => return Some(redir),
             Token::DplIn | Token::DplOut if literal(&redir.word).as_deref() == Some("1") => {
                 return None;
             }
+            Token::RdrOut | Token::AppOut if own => return Some(redir),
+            Token::DplOut if copies(redir) && redir.fd.is_none() => return Some(redir),
             _ => {}
         }
     }

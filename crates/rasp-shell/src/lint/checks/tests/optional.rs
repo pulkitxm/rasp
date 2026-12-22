@@ -1,16 +1,17 @@
-use super::cond::{Cond, NUMERIC_OPS, Op, Operand, Test, tests};
+use super::cond::{Cond, NUMERIC_OPS, Op, Operand, Piece, Test, pieces, tests};
 use super::{Lint, Severity};
 use crate::ast::{Command, WordPart};
 use crate::lint::checks::wording::Enabled;
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::literal;
+use crate::lint::words::{closes_test, literal};
 use crate::token::Token;
 use crate::walk::Node;
 
 const EMPTY: &[&str] = &["-n", "-z"];
 const OPPOSITE: &str = "Use the opposite test: `-n` in place of `! -z`.";
+const DOUBLE: &str = "Use `[[ ]]`, which does not split or expand its words.";
 const NULLARY: &str = "avoid-nullary-conditions";
 const BRACKETS: &str = "require-double-brackets";
 const EQUALS: &str = "require-double-equals";
@@ -48,6 +49,25 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     }
     if enabled.has(NEGATED) {
         commands(lint);
+    }
+    if brackets {
+        empty(lint);
+    }
+}
+
+fn empty(lint: &mut Lint<'_, '_>) {
+    let tree = lint.tree;
+    for id in 0..tree.len() {
+        if let Node::Command(Command::Call(call)) = tree.node(id)
+            && call.assigns.is_empty()
+            && let [first, last] = call.args.as_slice()
+            && literal(first).as_deref() == Some("[")
+            && literal(last).as_deref().is_some_and(closes_test)
+        {
+            let start = first.pos().offset() as usize;
+            let span = (start, last.end().offset() as usize);
+            lint.span(2292, Severity::Style, span, DOUBLE);
+        }
     }
 }
 
@@ -101,20 +121,15 @@ fn single(lint: &mut Lint<'_, '_>, test: &Test<'_>) {
     let (start, stop) = lint.tree.span(test.id);
     let depth = lint.depth(test.id);
     let fix = if simple {
-        vec![
-            Edit::head(start, 0, "[", depth),
-            Edit::tail(stop, 0, "]", depth),
-        ]
+        let mut fix = vec![Edit::head(start, 0, "[", depth)];
+        if !lint.tree.text((start, stop)).ends_with("]]") {
+            fix.push(Edit::tail(stop, 0, "]", depth));
+        }
+        fix
     } else {
         Vec::new()
     };
-    lint.fixable(
-        2292,
-        Severity::Style,
-        (start, stop),
-        "Use `[[ ]]`, which does not split or expand its words.",
-        fix,
-    );
+    lint.fixable(2292, Severity::Style, (start, stop), DOUBLE, fix);
 }
 
 fn alone(lint: &mut Lint<'_, '_>, x: Operand<'_>) {
@@ -140,9 +155,9 @@ fn alone(lint: &mut Lint<'_, '_>, x: Operand<'_>) {
 
 fn fixed(parts: &[WordPart]) -> bool {
     parts.iter().any(|part| match part {
-        WordPart::Lit(lit) => lit
-            .value
-            .contains(|c: char| !matches!(c, '*' | '?' | '{' | '}' | '[' | ']')),
+        WordPart::Lit(lit) => pieces(&lit.value)
+            .iter()
+            .any(|piece| matches!(piece, Piece::Text(_))),
         WordPart::Single(single) => !single.value.is_empty(),
         WordPart::Double(double) => fixed(&double.parts),
         _ => false,
@@ -171,7 +186,11 @@ fn negated(lint: &mut Lint<'_, '_>, start: usize, inner: &Cond<'_>) {
         if before.trim_end().ends_with('!') {
             return;
         }
-        let width = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
+        let width = if rest.starts_with('!') {
+            1
+        } else {
+            rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len())
+        };
         lint.span(code, Severity::Style, (start, start + width), message);
     }
 }
