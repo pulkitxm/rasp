@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -226,6 +227,23 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
+fn own_part<'a>(packages: &BTreeSet<PathBuf>, file: &'a Path) -> &'a Path {
+    let Some(package) = package(file) else {
+        return file;
+    };
+    file.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(&package))
+        .take_while(|dir| {
+            packages
+                .range::<Path, _>((Bound::Included(*dir), Bound::Unbounded))
+                .take_while(|other| other.starts_with(dir))
+                .all(|other| *other == package)
+        })
+        .last()
+        .unwrap_or(file)
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
@@ -234,9 +252,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
+    let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
     let targets: BTreeSet<PathBuf> = files
         .iter()
-        .map(|file| package(file).unwrap_or_else(|| file.clone()))
+        .map(|file| own_part(&packages, file).to_path_buf())
         .collect();
     let targets: Vec<PathBuf> = targets.into_iter().collect();
     let mut found = Vec::new();

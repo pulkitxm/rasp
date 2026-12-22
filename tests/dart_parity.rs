@@ -292,6 +292,53 @@ fn lint_reports_what_is_wrong_in_the_pubspec_and_the_analysis_options() {
     assert_eq!(rasp_findings(&root, &dart), want);
 }
 
+#[cfg(unix)]
+#[test]
+fn lint_analyzes_a_package_without_the_packages_inside_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let pubspec = "name: demo\nenvironment:\n  sdk: ^3.10.0\n";
+    for (rel, text) in [
+        ("pubspec.yaml", pubspec),
+        ("bin/tool/run.dart", ""),
+        ("packages/shared.dart", ""),
+        ("packages/one/pubspec.yaml", pubspec),
+        ("packages/one/lib/src/one.dart", ""),
+        ("packages/one/test/one.dart", ""),
+        (
+            "fake-dart",
+            "#!/bin/sh\nshift 2\nprintf '%s\\n' \"$@\" >> \"$PWD/asked\"\n",
+        ),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let fake = root.join("fake-dart");
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    drop(rasp(&root, &fake, &["lint", "."]));
+    let asked = std::fs::read_to_string(root.join("asked")).unwrap();
+    let mut asked: Vec<&str> = asked
+        .lines()
+        .map(|line| {
+            line.strip_prefix(root.to_str().unwrap())
+                .unwrap()
+                .trim_start_matches('/')
+        })
+        .collect();
+    asked.sort_unstable();
+    assert_eq!(
+        asked,
+        [
+            "bin",
+            "packages/one",
+            "packages/shared.dart",
+            "pubspec.yaml"
+        ]
+    );
+}
+
 #[test]
 fn lint_matches_dart_analyze() {
     let Some(dart) = official() else {
