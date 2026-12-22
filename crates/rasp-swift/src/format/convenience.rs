@@ -1,9 +1,10 @@
-use super::context::{Context, XcTestImportState};
+use super::context::{AnyTestImportState, Context};
 use crate::arena::Arena;
 use crate::syntax::{
-    AttributeListSyntax, AttributeSyntax, DeclModifierListSyntax, DeclModifierSyntax,
-    FunctionDeclSyntax, IdentifierTypeSyntax, ImportDeclSyntax, Keyword, MemberTypeSyntax, Syntax,
-    SyntaxCollection, SyntaxKind, SyntaxVisitor, Trivia, TriviaPiece, VisitorContinueKind, walk,
+    AttributeListSyntax, AttributeSyntax, CodeBlockItemListSyntax, DeclModifierListSyntax,
+    DeclModifierSyntax, FunctionDeclSyntax, IdentifierTypeSyntax, IfConfigDeclSyntax,
+    ImportDeclSyntax, Keyword, MemberTypeSyntax, SourceFileSyntax, Syntax, SyntaxCollection,
+    TokenKind, Trivia, TriviaPiece,
 };
 
 pub fn has_any_comments(trivia: Trivia<'_>) -> bool {
@@ -48,10 +49,62 @@ pub fn contains_spaces(trivia: Trivia<'_>) -> bool {
     trivia.iter().any(|piece| piece.is_space_or_tab())
 }
 
-pub fn contains_backslashes(trivia: Trivia<'_>) -> bool {
-    trivia
-        .iter()
-        .any(|piece| matches!(piece, TriviaPiece::Backslashes(_)))
+pub fn multiline_string_continuation(trivia: Trivia<'_>) -> Option<String> {
+    let mut result = String::new();
+    for piece in trivia {
+        if matches!(piece, TriviaPiece::Backslashes(_) | TriviaPiece::Pounds(_)) {
+            piece.write_to(&mut result);
+        }
+    }
+    (!result.is_empty()).then_some(result)
+}
+
+pub fn trimming_superfluous_newlines<'a>(
+    arena: &'a Arena,
+    trivia: Trivia<'a>,
+    from_closing_brace: bool,
+) -> (Trivia<'a>, usize) {
+    let mut trimmed = 0;
+    let mut pending_newline_count = 0;
+    let mut pieces: Vec<TriviaPiece<'a>> = Vec::with_capacity(trivia.len());
+    for (index, piece) in trivia.iter().copied().enumerate() {
+        let is_last = index + 1 == trivia.len();
+        if let TriviaPiece::Newlines(count) = piece {
+            if from_closing_brace {
+                if is_last {
+                    trimmed += count - 1;
+                    pieces.push(TriviaPiece::Newlines(1));
+                } else {
+                    pending_newline_count += count;
+                }
+            } else if pieces.last().is_some_and(|last| last.is_newline()) {
+                trimmed += count;
+            } else if index == 0 {
+                trimmed += count - 1;
+                pieces.push(TriviaPiece::Newlines(1));
+            } else {
+                pieces.push(piece);
+            }
+            continue;
+        }
+        let is_between_newlines = index > 0
+            && !is_last
+            && trivia[index - 1].is_newline()
+            && trivia[index + 1].is_newline();
+        if piece.is_space_or_tab() && is_between_newlines {
+            continue;
+        }
+        if pending_newline_count > 0 {
+            if is_last {
+                pieces.push(TriviaPiece::Newlines(1));
+            } else {
+                pieces.push(TriviaPiece::Newlines(pending_newline_count));
+                pending_newline_count = 0;
+            }
+        }
+        pieces.push(piece);
+    }
+    (arena.slice(&pieces), trimmed)
 }
 
 pub fn joined<'a>(arena: &'a Arena, first: Trivia<'a>, second: Trivia<'a>) -> Trivia<'a> {
@@ -163,35 +216,37 @@ pub fn removing_modifiers<'a>(
     modifiers.with_elements(&kept)
 }
 
-struct ImportsXcTestVisitor {
-    found: bool,
-}
+const SUPPORTED_TEST_LIBRARY_MODULE_NAMES: [&str; 2] = ["XCTest", "Testing"];
 
-impl<'a> SyntaxVisitor<'a> for ImportsXcTestVisitor {
-    fn visit(&mut self, node: Syntax<'a>) -> VisitorContinueKind {
-        if self.found || node.kind() == SyntaxKind::Token {
-            return VisitorContinueKind::SkipChildren;
-        }
-        let Some(import) = node.as_::<ImportDeclSyntax<'a>>() else {
-            return VisitorContinueKind::VisitChildren;
-        };
-        self.found = import
-            .path()
-            .first()
-            .is_some_and(|component| component.name().text() == "XCTest");
-        VisitorContinueKind::SkipChildren
-    }
-}
-
-pub fn set_imports_xc_test<'a>(context: &Context<'a>, source_file: Syntax<'a>) {
-    if context.imports_xc_test.get() != XcTestImportState::NotDetermined {
-        return;
-    }
-    let mut visitor = ImportsXcTestVisitor { found: false };
-    walk(&mut visitor, source_file);
-    context.imports_xc_test.set(if visitor.found {
-        XcTestImportState::ImportsXcTest
+pub fn set_imports_any_test_library<'a>(context: &Context<'a>, source_file: SourceFileSyntax<'a>) {
+    let state = if statements_import_any_test_library(source_file.statements()) {
+        AnyTestImportState::ImportsATestLibrary
     } else {
-        XcTestImportState::DoesNotImportXcTest
-    });
+        AnyTestImportState::DoesNotImportATestLibrary
+    };
+    context.imports_any_test_library.set(state);
+}
+
+pub fn statements_import_any_test_library(statements: CodeBlockItemListSyntax<'_>) -> bool {
+    statements.iter().any(|code_block_item| {
+        let item = code_block_item.item();
+        if let Some(import) = item.as_::<ImportDeclSyntax<'_>>() {
+            return import.path().first().is_some_and(|component| {
+                let name = component.name();
+                name.token_kind() == TokenKind::Identifier
+                    && SUPPORTED_TEST_LIBRARY_MODULE_NAMES.contains(&name.text())
+            });
+        }
+        item.as_::<IfConfigDeclSyntax<'_>>()
+            .is_some_and(if_config_imports_any_test_library)
+    })
+}
+
+fn if_config_imports_any_test_library(if_config: IfConfigDeclSyntax<'_>) -> bool {
+    if_config.clauses().iter().any(|clause| {
+        clause
+            .elements()
+            .and_then(|elements| elements.as_::<CodeBlockItemListSyntax<'_>>())
+            .is_some_and(statements_import_any_test_library)
+    })
 }

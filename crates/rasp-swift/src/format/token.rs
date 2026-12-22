@@ -75,6 +75,7 @@ pub enum Token<'a> {
     PrinterControl(PrinterControlKind),
     CommaDelimitedRegionStart,
     CommaDelimitedRegionEnd {
+        is_collection: bool,
         has_trailing_comma: bool,
         is_single_element: bool,
     },

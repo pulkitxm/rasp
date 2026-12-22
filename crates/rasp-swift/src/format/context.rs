@@ -7,17 +7,17 @@ use crate::arena::Arena;
 use crate::syntax::Syntax;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum XcTestImportState {
+pub enum AnyTestImportState {
     NotDetermined,
-    ImportsXcTest,
-    DoesNotImportXcTest,
+    ImportsATestLibrary,
+    DoesNotImportATestLibrary,
 }
 
 #[derive(Debug)]
 pub struct Context<'a> {
     pub arena: &'a Arena,
     pub config: &'a Configuration,
-    pub imports_xc_test: Cell<XcTestImportState>,
+    pub imports_any_test_library: Cell<AnyTestImportState>,
     pub locations: SourceLocations,
     pub mask: RuleMask,
 }
@@ -34,7 +34,7 @@ impl<'a> Context<'a> {
         Self {
             arena,
             config,
-            imports_xc_test: Cell::new(XcTestImportState::NotDetermined),
+            imports_any_test_library: Cell::new(AnyTestImportState::NotDetermined),
             locations,
             mask,
         }

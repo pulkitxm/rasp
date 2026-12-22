@@ -6,14 +6,19 @@ Updated: 2026-12-22
 
 | Tool         | Version | Where the binary comes from                                                          |
 | ------------ | ------- | ------------------------------------------------------------------------------------ |
-| swift-format | 6.4.2   | nixpkgs binary cache, built from the `swift-6.4.2-RELEASE` source                    |
+| swift-format | 6.4.4   | the official `swift:6.4.4-noble` container image                                     |
 | SwiftLint    | 0.65.1  | nixpkgs binary cache, which repackages the `swiftlint_linux_amd64.zip` release asset |
+
+The Rust code is a port of the `swift-6.4.2-RELEASE` source of swift-format and swift-syntax. The 6.4.4 binary is the judge.
 
 ## Test files
 
-The first corpus is the source release of Swift 6.1.3 as Ubuntu ships it: 26,968 Swift files from 38 swiftlang and apple repositories at their `swift-6.1.3-RELEASE` pins, with their own `.swift-format` files.
+| Corpus                                                                                    | Swift files |
+| ----------------------------------------------------------------------------------------- | ----------- |
+| Source release of Swift 6.1.3: 38 swiftlang and apple repositories at their release pins  | 26,968      |
+| 269 released npm packages that carry Swift sources, such as Expo, Capacitor and lottie-ios | 5,049       |
 
-GitHub is not reachable for other repositories from the machine that does this work, so pinned releases from package registries stand in for clones.
+Files keep the `.swift-format` and `.swiftlint.yml` files that come with them. GitHub is not reachable for other repositories from the machine that does this work, so pinned releases from package registries stand in for clones.
 
 ## Formatter
 
@@ -34,4 +39,4 @@ Not started. It follows once the formatter is complete.
 ## Next
 
 1. Finish the port and run it over the whole corpus.
-2. Add released packages of more projects, such as lottie-ios, Expo and Capacitor.
+2. Port the default rules of SwiftLint.
