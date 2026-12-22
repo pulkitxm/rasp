@@ -347,18 +347,24 @@ const JOINED: [&str; 24] = [
     "..", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=",
 ];
 
-fn telling_tokens(text: &str) -> (usize, Vec<Cow<'_, str>>) {
+fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
     let mut found = Vec::new();
     let mut closing = 0;
     let mut joined_until = 0;
     let mut start = 0;
+    let mut previous = "";
+    let mut names_vec = false;
     for (kind, token) in tokens(text) {
         let rest = text.get(start..).unwrap_or_default();
         let at = start;
         start += token.len();
-        if at < joined_until {
+        if at < joined_until || token.trim().is_empty() {
             continue;
         }
+        let after_dot = previous == ".";
+        let opens_vec = names_vec && previous == "!";
+        names_vec = token == "vec" || names_vec && token == "!";
+        previous = token;
         if let Some(joined) = JOINED.iter().find(|joined| rest.starts_with(**joined)) {
             joined_until = at + joined.len();
             if *joined == ">>" {
@@ -366,9 +372,17 @@ fn telling_tokens(text: &str) -> (usize, Vec<Cow<'_, str>>) {
             } else {
                 found.push(Cow::Borrowed(*joined));
             }
-        } else if matches!(kind, TokenKind::Literal { .. }) {
-            found.push(Cow::Owned(token.to_ascii_lowercase()));
-        } else if matches!(token, "(" | "for") {
+        } else if let TokenKind::Literal { kind, .. } = kind {
+            let is_number = matches!(kind, LiteralKind::Int { .. } | LiteralKind::Float { .. });
+            if is_number && allowed.floats || !is_number && allowed.strings {
+                continue;
+            }
+            if after_dot {
+                found.extend(token.split('.').map(Cow::Borrowed));
+            } else {
+                found.push(Cow::Owned(token.to_ascii_lowercase()));
+            }
+        } else if token == "for" || token == "(" && !opens_vec {
             found.push(Cow::Borrowed(token));
         }
     }
@@ -376,9 +390,10 @@ fn telling_tokens(text: &str) -> (usize, Vec<Cow<'_, str>>) {
     (closing, found)
 }
 
-pub(crate) fn same_macro_tokens(before: &str, after: &str) -> bool {
-    let (before_closing, before) = telling_tokens(before);
-    let (after_closing, after) = telling_tokens(after);
+pub(crate) fn same_macro_tokens(before: &str, after: &str, config: &Config) -> bool {
+    let allowed = Allowed::new(config);
+    let (before_closing, before) = telling_tokens(before, allowed);
+    let (after_closing, after) = telling_tokens(after, allowed);
     after_closing <= before_closing && before == after
 }
 

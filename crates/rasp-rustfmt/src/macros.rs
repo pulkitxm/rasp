@@ -162,7 +162,11 @@ pub(crate) fn rewrite_macro(
             }
             Ok(Ok(rewritten))
                 if !(context.config.use_try_shorthand() && convert_try_mac(mac).is_some())
-                    && !same_macro_tokens(context.snippet(mac.span()), &rewritten) =>
+                    && !same_macro_tokens(
+                        context.snippet(mac.span()),
+                        &rewritten,
+                        context.config,
+                    ) =>
             {
                 return_macro_parse_failure_fallback(context, shape.indent, position, mac.span())
             }
