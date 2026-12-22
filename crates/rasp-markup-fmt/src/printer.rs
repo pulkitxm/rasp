@@ -515,7 +515,6 @@ impl<'s> DocGen<'s> for Element<'s> {
                 ctx.options.whitespace_sensitivity,
                 WhitespaceSensitivity::Css
             )
-            && !tag_name.eq_ignore_ascii_case("title")
             && !tag_name.eq_ignore_ascii_case("pre");
         let edges_sensitive = is_whitespace_sensitive && !svelte_edges;
 
@@ -706,12 +705,25 @@ impl<'s> DocGen<'s> for Element<'s> {
         {
             (Doc::hard_line(), Doc::hard_line())
         } else if svelte_edges {
-            format_svelte_edge_ws(&self.children, !helpers::is_component(tag_name))
+            let is_inline =
+                !helpers::is_component(tag_name) && !tag_name.eq_ignore_ascii_case("title");
+            format_svelte_edge_ws(&self.children, is_inline)
         } else if is_whitespace_sensitive {
             (
                 format_ws_sensitive_leading_ws(&self.children),
                 format_ws_sensitive_trailing_ws(&self.children),
             )
+        } else if ctx.language == Language::Svelte
+            && !state.in_svg
+            && matches!(
+                &*self.children,
+                [Node {
+                    kind: NodeKind::Text(..),
+                    ..
+                }]
+            )
+        {
+            (Doc::line_or_nil(), Doc::line_or_nil())
         } else if has_two_more_non_text_children {
             (Doc::hard_line(), Doc::hard_line())
         } else {
