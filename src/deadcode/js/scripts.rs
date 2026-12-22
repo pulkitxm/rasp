@@ -4,6 +4,8 @@ pub(crate) struct Parsed {
     pub(crate) optional_binaries: Vec<String>,
     pub(crate) files: Vec<String>,
     pub(crate) packages: Vec<String>,
+    pub(crate) configs: Vec<(String, String)>,
+    pub(crate) patterns: Vec<String>,
 }
 
 const RUNNERS: &[&str] = &[
@@ -39,6 +41,20 @@ const WRAPPERS: &[&str] = &[
     "nohup",
     "exec",
     "env",
+];
+
+const CONFIG_FLAGS: &[&str] = &[
+    "-c",
+    "--config",
+    "--config-file",
+    "--config-path",
+    "--configFile",
+    "--knexfile",
+    "--options",
+];
+
+const FILE_RUNNERS: &[&str] = &[
+    "ava", "esbuild", "jasmine", "karma", "mocha", "parcel", "stryker", "tsdown", "tsup", "wdio",
 ];
 
 const SHELL: &[&str] = &[
@@ -262,6 +278,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
         command_into(args.get(start..).unwrap_or(&[]), parsed, depth + 1);
         return;
     }
+    file_args(binary, args, parsed);
     match binary {
         "npx" | "bunx" | "pnpx" => {
             let mut index = 0;
@@ -334,6 +351,35 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             }
         }
         _ => parsed.binaries.push(binary.to_owned()),
+    }
+}
+
+fn file_args(binary: &str, args: &[String], parsed: &mut Parsed) {
+    if FILE_RUNNERS.contains(&binary) {
+        for arg in args.iter().filter(|arg| !arg.starts_with('-')) {
+            if arg.contains('*') {
+                parsed.patterns.push(arg.clone());
+            } else if arg.ends_with('/') {
+                parsed.patterns.push(format!("{arg}*"));
+            }
+        }
+    }
+    let mut push = |value: &str| {
+        parsed.configs.push((binary.to_owned(), value.to_owned()));
+    };
+    let mut previous = "";
+    for arg in args {
+        if let Some((flag, value)) = arg.split_once('=')
+            && CONFIG_FLAGS.contains(&flag)
+        {
+            push(value);
+        } else if !arg.starts_with('-')
+            && (CONFIG_FLAGS.contains(&previous)
+                || (FILE_RUNNERS.contains(&binary) && is_script_file(arg)))
+        {
+            push(arg);
+        }
+        previous = arg;
     }
 }
 

@@ -1310,6 +1310,88 @@ fn css_dependencies(dir: &Path) -> Vec<String> {
     out
 }
 
+fn config_inputs(root: &Path, ws: &Ws, path: &Path) -> (Vec<PathBuf>, Vec<String>) {
+    let source = crate::engine::read_text(path).unwrap_or_default();
+    let module = parse::parse(path, &source, true);
+    let dir = path.parent().unwrap_or(&ws.dir);
+    let clean = |text: &str| {
+        text.trim_start_matches("<rootDir>/")
+            .trim_start_matches("./")
+            .to_owned()
+    };
+    let mut files = Vec::new();
+    for value in &module.strings {
+        if value.contains(['*', ' ', '\n'])
+            || value.is_empty()
+            || Path::new(value).is_absolute()
+            || module.imports.iter().any(|i| i.specifier == *value)
+        {
+            continue;
+        }
+        let relative = value.starts_with('.') || value.starts_with("<rootDir>/");
+        let value = clean(value);
+        for base in [dir, ws.dir.as_path()] {
+            let target = base.join(&value);
+            if target.is_file() && is_script(&target) {
+                files.extend(dunce::canonicalize(&target));
+                break;
+            }
+            if relative && !target.is_dir() {
+                let found = ["ts", "tsx", "mts", "js", "jsx", "mjs", "cjs"]
+                    .iter()
+                    .map(|ext| base.join(format!("{value}.{ext}")))
+                    .find(|p| p.is_file());
+                if let Some(found) = found {
+                    files.extend(dunce::canonicalize(found));
+                    break;
+                }
+            }
+        }
+    }
+    let patterns = module
+        .patterns
+        .iter()
+        .filter(|p| !p.starts_with('!'))
+        .map(|p| {
+            let path = absolute(dir, &clean(p));
+            rel_path(root, Path::new(&path))
+        })
+        .collect();
+    (files, patterns)
+}
+
+fn json_scripts(ws: &Path, path: &Path, text: &str) -> Vec<PathBuf> {
+    tokens(text)
+        .iter()
+        .filter(|token| is_script(Path::new(token)))
+        .filter_map(|token| {
+            [path.parent().unwrap_or(ws), ws]
+                .iter()
+                .map(|dir| dir.join(token))
+                .find(|file| file.is_file())
+        })
+        .filter_map(|file| dunce::canonicalize(file).ok())
+        .collect()
+}
+
+fn config_files(dir: &Path, manifest: &Json, plugin: &Plugin) -> Vec<PathBuf> {
+    let mut files = config_matches(dir, &plugin.config);
+    let scripts = manifest.get("scripts").and_then(Json::as_object);
+    for script in scripts
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, s)| s.as_str())
+    {
+        for (binary, config) in scripts::parse(script).configs {
+            let path = dir.join(config);
+            if binary == plugin.name && path.is_file() && !files.contains(&path) {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
 fn config_matches(dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut walk_needed = Vec::new();
@@ -1643,6 +1725,9 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
 fn candidates(value: &str) -> Vec<String> {
     let mut out = Vec::new();
     let value = value.trim();
+    let value = value
+        .rsplit_once("node_modules/")
+        .map_or(value, |(_, rest)| rest);
     if value.is_empty() || value.len() > 214 || value.contains(' ') {
         return out;
     }
@@ -2184,7 +2269,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
         for plugin in &ws.plugins {
             config_texts.extend(plugin.dependencies.iter().map(|d| (index, d.clone())));
-            for path in config_matches(&ws.dir, &plugin.config) {
+            for path in config_files(&ws.dir, &ws.manifest, plugin) {
                 if path.file_name().is_some_and(|n| n != "package.json") {
                     let text = std::fs::read_to_string(&path).unwrap_or_default();
                     config_texts.extend(
@@ -2194,11 +2279,17 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     );
                 }
                 if is_script(&path) {
+                    let (files, patterns) = config_inputs(root, ws, &path);
+                    entries.extend(files);
+                    for pattern in &patterns {
+                        config_patterns.add(pattern);
+                    }
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
                 } else if path.file_name().is_some_and(|n| n != "package.json")
                     && let Ok(text) = std::fs::read_to_string(&path)
                 {
+                    entries.extend(json_scripts(&ws.dir, &path, &text));
                     config_texts.push((index, text));
                 }
             }
@@ -2248,6 +2339,21 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         _ = entries.insert(path);
                         break;
                     }
+                }
+            }
+            for pattern in &parsed.patterns {
+                let path = absolute(&ws.dir, pattern);
+                config_patterns.add(&rel_path(root, Path::new(&path)));
+            }
+            for (_, file) in &parsed.configs {
+                let path = ws.dir.join(file);
+                if is_script(&path) && path.is_file() {
+                    _ = string_files.insert(path.clone());
+                    _ = entries.insert(path);
+                } else if path.is_file()
+                    && let Ok(text) = std::fs::read_to_string(&path)
+                {
+                    config_texts.push((index, text));
                 }
             }
         }

@@ -115,6 +115,7 @@ pub(crate) struct Module {
     pub(crate) exports: Vec<Export>,
     pub(crate) reexports: Vec<ReExport>,
     pub(crate) strings: Vec<String>,
+    pub(crate) patterns: Vec<String>,
     pub(crate) local: HashMap<String, Usage>,
     pub(crate) lines: Vec<u32>,
 }
@@ -400,6 +401,8 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         imports: Vec::new(),
         globs: Vec::new(),
         strings: Vec::new(),
+        patterns: Vec::new(),
+        keys: Vec::new(),
         collect_strings: strings,
     };
     collector.visit_program(program);
@@ -423,6 +426,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     {
         module.exports.clear();
     }
+    module.patterns = collector.patterns;
     module.local = collector
         .uses
         .into_iter()
@@ -626,12 +630,18 @@ fn references(program: &Program<'_>, source: &str, module: &mut Module) {
                 .split_whitespace()
                 .next()
                 .unwrap_or("");
+            let value = value.trim_end_matches("*/");
             if !value.is_empty() {
+                let specifier = if value.starts_with('.') {
+                    format!("{value}/jsx-runtime")
+                } else {
+                    value.to_owned()
+                };
                 module.imports.push(Import {
-                    specifier: value.trim_end_matches("*/").to_owned(),
+                    specifier,
                     pos: span.start,
                     names: Vec::new(),
-                    all: false,
+                    all: value.starts_with('.'),
                     type_only: false,
                     namespace: None,
                 });
@@ -1151,8 +1161,25 @@ struct Collector<'a> {
     imports: Vec<Import>,
     globs: Vec<ImportGlob>,
     strings: Vec<String>,
+    patterns: Vec<String>,
+    keys: Vec<String>,
     collect_strings: bool,
 }
+
+const PATTERN_KEYS: &[&str] = &[
+    "entry",
+    "entries",
+    "entryPoints",
+    "include",
+    "input",
+    "projects",
+    "specPattern",
+    "specs",
+    "stories",
+    "testMatch",
+];
+
+const FOREIGN_KEYS: &[&str] = &["coverage", "optimizeDeps", "rules", "module"];
 
 fn import_glob(call: &oxc_ast::ast::CallExpression<'_>) -> Option<ImportGlob> {
     let Expression::StaticMemberExpression(member) = &call.callee else {
@@ -1242,6 +1269,25 @@ impl<'a> Collector<'a> {
             type_only: false,
             namespace: None,
         });
+    }
+}
+
+impl<'a> Collector<'a> {
+    fn plugin_keys(&mut self, it: &oxc_ast::ast::ObjectProperty<'a>) {
+        if self.collect_strings
+            && it.key.static_name().is_some_and(|name| name == "plugins")
+            && let Expression::ObjectExpression(object) = it.value.get_inner_expression()
+        {
+            self.strings
+                .extend(object.properties.iter().filter_map(|property| {
+                    let ObjectPropertyKind::ObjectProperty(p) = property else {
+                        return None;
+                    };
+                    p.key
+                        .static_name()
+                        .and_then(|name| name.as_str().map(str::to_owned))
+                }));
+        }
     }
 }
 
@@ -1426,9 +1472,31 @@ impl<'a> Visit<'a> for Collector<'a> {
         walk::walk_ts_import_type(self, it);
     }
 
+    fn visit_object_property(&mut self, it: &oxc_ast::ast::ObjectProperty<'a>) {
+        if !self.collect_strings {
+            walk::walk_object_property(self, it);
+            return;
+        }
+        let key = it
+            .key
+            .static_name()
+            .and_then(|n| n.as_str().map(str::to_owned));
+        self.keys.push(key.unwrap_or_default());
+        self.plugin_keys(it);
+        walk::walk_object_property(self, it);
+        drop(self.keys.pop());
+    }
+
     fn visit_string_literal(&mut self, it: &oxc_ast::ast::StringLiteral<'a>) {
         if self.collect_strings {
-            self.strings.push(text(it.value));
+            let value = text(it.value);
+            if value.contains('*')
+                && self.keys.iter().any(|k| PATTERN_KEYS.contains(&k.as_str()))
+                && !self.keys.iter().any(|k| FOREIGN_KEYS.contains(&k.as_str()))
+            {
+                self.patterns.push(value.clone());
+            }
+            self.strings.push(value);
         }
     }
 
