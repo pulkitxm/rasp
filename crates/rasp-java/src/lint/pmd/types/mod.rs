@@ -1,6 +1,7 @@
 mod call;
 mod constant;
 mod declared;
+mod executables;
 mod expr;
 mod infer;
 mod mirror;
@@ -21,6 +22,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 pub use constant::{Constant, Folded};
+pub use executables::Executable;
 pub use expr::ContextKind;
 pub use model::{ClassId, FieldId, MethodId, Sig, Ty, access};
 pub use queries::Symbol;

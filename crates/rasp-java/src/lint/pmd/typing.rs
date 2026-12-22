@@ -83,7 +83,7 @@ pub fn is_exhaustive_enum(file: &File<'_>, enums: &Enums, switch: Id) -> bool {
         .0
         .get(&class)
         .copied()
-        .unwrap_or_else(|| compiled_constants(file, class));
+        .unwrap_or_else(|| compiled_names(file, class).len());
     labels.sum::<usize>() == constants
 }
 
@@ -105,13 +105,14 @@ impl Enums {
     }
 }
 
-fn compiled_constants(file: &File<'_>, class: ClassId) -> usize {
+pub fn compiled_names(file: &File<'_>, class: ClassId) -> Vec<String> {
     let path = file.types().class(class).binary.replace('.', "/");
-    table::find(&path).map_or(0, |entry| {
+    table::find(&path).map_or_else(Vec::new, |entry| {
         let members = entry.members();
         members
             .filter(|member| member.kind == b'F' && member.flags & access::ENUM != 0)
-            .count()
+            .map(|member| member.name.to_owned())
+            .collect()
     })
 }
 
