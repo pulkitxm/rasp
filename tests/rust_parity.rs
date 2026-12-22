@@ -219,6 +219,43 @@ fn clippy_findings(cargo: &Path, root: &Path) -> BTreeSet<Key> {
     keys
 }
 
+#[test]
+fn fmt_names_the_options_only_nightly_rustfmt_reads() {
+    if cargo().is_none() {
+        return;
+    }
+    let version = Command::new("rustfmt").arg("--version").output().unwrap();
+    if String::from_utf8_lossy(&version.stdout).contains("nightly") {
+        return;
+    }
+    let (_dir, root) = project_with(
+        "nightly-options",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "rustfmt.toml",
+                "max_width = 80\ngroup_imports = \"StdExternalCrate\"\nimports_granularity = \"Crate\"\n",
+            ),
+            ("src/lib.rs", "pub mod other;\npub fn  one() {}\n"),
+            ("src/other.rs", "pub fn  two() {}\n"),
+            ("broken/src/lib.rs", "pub fn three( {}\n"),
+        ],
+    );
+    let output = rasp(&root, &["fmt", "."]);
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    let note = "only nightly rustfmt reads group_imports and imports_granularity";
+    assert_eq!(shown.matches(note).count(), 1, "one note: {shown}");
+    assert!(!shown.contains("max_width"), "stable options work: {shown}");
+    assert!(
+        !shown.contains("can't set"),
+        "the parse error comes without the option warnings: {shown}"
+    );
+}
+
 fn rasp_findings(root: &Path) -> BTreeSet<Key> {
     let output = rasp(root, &["lint", "--output-format", "json", "."]);
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
@@ -266,6 +303,38 @@ fn lint_matches_cargo_clippy() {
         "rustc lints fire: {want:?}"
     );
     assert_eq!(rasp_findings(&root), want);
+}
+
+#[test]
+fn fmt_uses_the_workspace_edition_for_a_test_kept_beside_the_crates() {
+    let Some(cargo) = cargo() else {
+        return;
+    };
+    let shared = "use std::{u16::MAX, thread::sleep, thread::Builder};\n";
+    let files = [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"member\"]\nresolver = \"3\"\n\n[workspace.package]\nedition = \"2024\"\n",
+        ),
+        (
+            "member/Cargo.toml",
+            "[package]\nname = \"member\"\nversion = \"0.1.0\"\nedition.workspace = true\n\n[[test]]\nname = \"shared\"\npath = \"../tests/shared.rs\"\n",
+        ),
+        ("member/src/lib.rs", ""),
+        ("tests/shared.rs", shared),
+    ];
+    let (_expected_dir, expected) = project_with("shared-expected", &files);
+    assert!(
+        official(&cargo, &expected, &["fmt", "--all"])
+            .status
+            .success()
+    );
+    let (_dir, root) = project_with("shared", &files);
+    drop(rasp(&root, &["fmt", "tests"]));
+    assert_eq!(
+        std::fs::read_to_string(root.join("tests/shared.rs")).unwrap(),
+        std::fs::read_to_string(expected.join("tests/shared.rs")).unwrap()
+    );
 }
 
 #[test]
@@ -346,8 +415,10 @@ fn lint_fix_writes_only_the_files_it_was_given() {
     );
     std::fs::write(root.join(".gitignore"), "/target\n/src/generated.rs\n").unwrap();
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    let opened = std::fs::File::open(root.join("src/asked.rs")).unwrap();
     drop(rasp(&root, &["lint", "--fix", "src/asked.rs"]));
     assert_ne!(read("src/asked.rs"), UNTIDY);
+    assert_eq!(std::io::read_to_string(opened).unwrap(), UNTIDY);
     assert_eq!(read("src/other.rs"), UNTIDY);
     assert_eq!(read("src/generated.rs"), UNTIDY);
     drop(rasp(&root, &["lint", "--fix", "."]));
