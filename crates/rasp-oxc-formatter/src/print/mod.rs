@@ -1532,7 +1532,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeOperator<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSArrayType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, FormatNodeWithoutTrailingComments(&self.element_type()));
+        let element_type = self.element_type();
+        if matches!(element_type.as_ref(), TSType::TSUnionType(_)) {
+            write!(f, element_type);
+        } else {
+            write!(f, FormatNodeWithoutTrailingComments(&element_type));
+        }
         let comments = f.context().comments().comments_before(self.span.end);
         // A `[` on a later line than the element type does not continue the type.
         // A comment on a line of its own, or behind a line comment, prints behind the type.

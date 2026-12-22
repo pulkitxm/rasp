@@ -265,6 +265,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
         ) {
             let mut total_lines_before = 0;
             let mut previous_comment: Option<&Comment> = None;
+            let mut has_line_suffix = false;
 
             for comment in comments {
                 let is_behind_line_comment = previous_comment.map_or_else(
@@ -289,7 +290,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                 // has no next sibling inside the block to defer to,
                 // so the last node's trailing pass RENDERS it (own-line style, detected by its lines-before)
                 // instead of letting it escape the block.
-                if total_lines_before > 0 || is_behind_line_comment {
+                if total_lines_before > 0 || is_behind_line_comment || has_line_suffix {
+                    has_line_suffix = true;
                     write!(
                         f,
                         [line_suffix(&format_with(|f| {
