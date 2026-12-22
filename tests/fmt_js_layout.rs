@@ -306,3 +306,8 @@ fn a_member_that_is_counted_up_is_a_simple_argument() {
 fn the_length_of_a_lone_argument_counts_wide_characters_once() {
     matches_prettier("short-argument-length.js");
 }
+
+#[test]
+fn a_line_break_beside_dropped_parentheses_lets_the_interpolation_break() {
+    matches_prettier("template-parentheses.js");
+}
