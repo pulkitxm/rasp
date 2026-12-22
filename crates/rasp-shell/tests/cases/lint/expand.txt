@@ -2777,3 +2777,647 @@ for i in $y/${x:-*}; do :; done
 2295 108:12-108:14 info
 2295 109:11-109:13 info
 2295 110:12-110:14 info
+=== echo escapes|case.sh|2028
+#!/bin/bash
+echo '\a'
+echo '\b'
+echo '\c'
+echo '\d'
+echo '\e'
+echo '\f'
+echo '\g'
+echo '\h'
+echo '\i'
+echo '\j'
+echo '\k'
+echo '\l'
+echo '\m'
+echo '\n'
+echo '\o'
+echo '\p'
+echo '\q'
+echo '\r'
+echo '\s'
+echo '\t'
+echo '\u'
+echo '\v'
+echo '\w'
+echo '\x'
+echo '\y'
+echo '\z'
+echo '\A'
+echo '\B'
+echo '\C'
+echo '\D'
+echo '\E'
+echo '\F'
+echo '\G'
+echo '\H'
+echo '\I'
+echo '\J'
+echo '\K'
+echo '\L'
+echo '\M'
+echo '
+'
+echo '\O'
+echo '\P'
+echo '\Q'
+echo '\R'
+echo '\S'
+echo '\T'
+echo '\U'
+echo '\V'
+echo '\W'
+echo '\X'
+echo '\Y'
+echo '\Z'
+echo '\0'
+echo '\1'
+echo '\2'
+echo '\3'
+echo '\4'
+echo '\5'
+echo '\6'
+echo '\7'
+echo '\8'
+echo '\9'
+echo '\\'
+echo "\'"
+echo '\$'
+echo '\`'
+echo '\!'
+echo '\/'
+echo '\ '
+echo '\-'
+echo '\_'
+echo \n
+echo a\nb
+echo -e "\n"
+echo -E "\n"
+echo -n "\n"
+echo -ne "\n"
+echo -en "\n"
+echo -n -e "\n"
+echo -e -n "\n"
+echo -e a "\n"
+echo a -e "\n"
+echo "-e" "\n"
+echo -x "\n"
+echo $x "\n"
+echo "$x" "\n"
+echo $x -e "\n"
+echo -$x "\n"
+echo a"\n"
+echo "a\\n"
+echo "a\\\n"
+echo 'a\\n'
+echo $'a\n'
+echo $"a\n"
+echo "$x\n"
+echo "${x:-\n}"
+echo "${x#\n}"
+echo ${x:-'\n'}
+echo "$(foo '\n')"
+echo "\n" "\t"
+echo a > '\n'
+echo a <<< '\n'
+/bin/echo "\n"
+command echo "\n"
+builtin echo "\n"
+busybox echo "\n"
+exec echo "\n"
+sudo echo "\n"
+printf "\n"
+print "\n"
+echo "\n"; shopt -s xpg_echo
+set -o posix; echo "\n"
+echo "\n" | sed s/a/b/
+echo "a\n b" c
+echo "\\"
+echo '\\'
+echo "\\x"
+echo "\x1"
+echo '\x1'
+echo '\033'
+echo '\0'
+echo "\033[0m"
+echo "\e[0m"
+echo "\\e[0m"
+echo 'a\'
+echo '\1'
+echo "$x\\n"
+echo '\ n'
+echo "\n$x"
+echo "$x""\n"
+echo "`echo '\n'`"
+echo -e; echo "\n"
+echo "\n" -e
+echo --e "\n"
+echo -ee "\n"
+echo -nn "\n"
+echo - "\n"
+echo -- "\n"
+echo -neE "\n"
+echo -E -e "\n"
+echo -- -e "\n"
+echo '' -e "\n"
+echo {a,"\n"}
+echo "$((1))\n"
+x="\n"; echo "$x"
+echo "\n"* 
+"echo" "\n"
+\echo "\n"
+$x echo "\n"
+./echo "\n"
+echo "a\tb"
+echo \\n
+echo \\\n
+echo "a"\\n
+echo $'a\\n'
+echo $'a'"\n"
+echo '\xg'
+echo '\xa'
+echo '\xF'
+echo '\x'
+echo --foo "\n"
+echo --exclude "\n"
+echo -foe "\n"
+echo -z -e "\n"
+echo -x -- "\n"
+echo ---e "\n"
+echo "\'a"
+echo '\"'
+echo "\""
+echo "\\\\"
+echo "\\'"
+echo "\\\'"
+echo '\'
+echo '\\\'
+echo "\\$x"
+echo "\\"n
+echo "\\"$x
+echo "\\""n"
+echo '\'n
+echo "\\`x`n"
+echo a\\\\n
+echo "\a"
+echo "\!"
+echo ~/"\n"
+echo a\\'n'
+echo "$x\"
+echo "\u1234"
+echo '\u0041'
+echo "\c"
+echo "a\8"
+echo "a" "b" "\\\\n"
+echo ${x}\\n
+echo -"e" "\n"
+echo -e"$x" "\n"
+echo -n"$x" "\n"
+echo "$x"-e "\n"
+echo "\"n"
+echo "\\\\\\n"
+echo '\$\n'
+echo "a\
+f() { echo "\n"; }
+echo -e "$x" ; echo "\n"
+echo -n -- "\n"
+echo -n -- -e "\n"
+---
+2028 2:6-2:10 info
+2028 3:6-3:10 info
+2028 6:6-6:10 info
+2028 7:6-7:10 info
+2028 15:6-15:10 info
+2028 19:6-19:10 info
+2028 21:6-21:10 info
+2028 23:6-23:10 info
+2028 55:6-55:10 info
+2028 56:6-56:10 info
+2028 57:6-57:10 info
+2028 58:6-58:10 info
+2028 59:6-59:10 info
+2028 60:6-60:10 info
+2028 61:6-61:10 info
+2028 62:6-62:10 info
+2028 65:6-65:10 info
+2028 66:6-66:10 info
+2028 77:9-77:13 info
+2028 78:9-78:13 info
+2028 86:9-86:13 info
+2028 87:9-87:13 info
+2028 88:11-88:15 info
+2028 90:10-90:14 info
+2028 91:6-91:11 info
+2028 92:6-92:12 info
+2028 93:6-93:13 info
+2028 94:6-94:12 info
+2028 96:6-96:12 info
+2028 97:6-97:12 info
+2028 102:6-102:10 info
+2028 102:11-102:15 info
+2028 105:11-105:15 info
+2028 113:6-113:10 info
+2028 114:20-114:24 info
+2028 115:6-115:10 info
+2028 116:6-116:13 info
+2028 118:6-118:10 info
+2028 120:6-120:11 info
+2028 121:6-121:11 info
+2028 122:6-122:12 info
+2028 123:6-123:10 info
+2028 124:6-124:15 info
+2028 125:6-125:13 info
+2028 126:6-126:14 info
+2028 128:6-128:10 info
+2028 129:6-129:13 info
+2028 131:6-131:12 info
+2028 132:6-132:14 info
+2028 133:13-133:17 info
+2028 134:15-134:19 info
+2028 138:10-138:14 info
+2028 139:8-139:12 info
+2028 140:9-140:13 info
+2028 143:12-143:16 info
+2028 146:6-146:16 info
+2028 148:6-148:11 info
+2028 149:8-149:12 info
+2028 150:7-150:11 info
+2028 152:8-152:12 info
+2028 153:6-153:12 info
+2028 154:6-154:9 info
+2028 155:6-155:10 info
+2028 156:6-156:12 info
+2028 157:6-157:13 info
+2028 158:6-158:14 info
+2028 160:6-160:11 info
+2028 161:6-161:11 info
+2028 163:12-163:16 info
+2028 164:16-164:20 info
+2028 167:12-167:16 info
+2028 168:11-168:15 info
+2028 169:6-169:11 info
+2028 172:6-172:12 info
+2028 173:6-173:11 info
+2028 174:6-174:12 info
+2028 176:6-176:11 info
+2028 178:6-178:11 info
+2028 180:6-180:13 info
+2028 181:6-181:10 info
+2028 182:6-182:14 info
+2028 183:6-183:12 info
+2028 184:6-184:10 info
+2028 186:6-186:12 info
+2028 187:6-187:12 info
+2028 188:6-203:2 info
+=== echo escapes in dash|case.sh|2028
+#!/bin/dash
+echo "\n"
+---
+=== useless echo|case.sh|2005,2116
+#!/bin/bash
+echo $(foo)
+echo "$(foo)"
+echo `foo`
+echo "`foo`"
+echo $(foo) a
+echo $(foo)a
+echo -n $(foo)
+echo -e "$(foo)"
+echo -- $(foo)
+echo $(foo) > x
+echo $(foo) | bar
+echo $(foo) $(bar)
+echo "$(foo)$(bar)"
+echo " $(foo)"
+echo $(echo a)
+echo "$(echo a)"
+echo $(foo | bar)
+echo $(foo; bar)
+echo $(foo && bar)
+echo $(<x)
+echo $(cat x)
+echo $()
+echo $(foo > x)
+echo $(foo *)
+echo $(printf x)
+echo $(ls *)
+echo "$(ls)"
+echo $(x=1)
+echo $(( $(foo) ))
+echo ${x:-$(foo)}
+echo $( (foo) )
+echo $({ foo; })
+echo $(if foo; then bar; fi)
+echo $(while foo; do bar; done)
+x=$(echo $y)
+x=$(echo "$y")
+x=`echo $y`
+x="$(echo $y)"
+x=$(echo $y | foo)
+x=$(echo $y; foo)
+x=$(echo $y; echo $z)
+x=$(echo $y && foo)
+x=$(echo $y > z)
+x=$(echo $y 2>/dev/null)
+x=$(echo $y >&2)
+x=$(echo -n $y)
+x=$(echo -e $y)
+x=$(echo "-n" $y)
+x=$(echo -- $y)
+x=$(echo -$y)
+x=$(echo -E $y)
+x=$(echo a -n)
+x=$(echo)
+x=$(echo "")
+x=$(echo a)
+x=$(echo a b)
+x=$(echo *)
+x=$(echo *.c)
+x=$(echo ~)
+x=$(echo ~/a)
+x=$(echo {a,b})
+x=$(echo a{1..3})
+x=$(echo "a*")
+x=$(echo $y*)
+x=$(echo [a])
+x=$(echo ?)
+x=$(echo $(foo))
+x=$(echo "$(foo)")
+x=$(echo $(foo) bar)
+x=$(echo $(echo foo))
+x=$(printf %s $y)
+x=$(command echo $y)
+x=$(builtin echo $y)
+x=$(/bin/echo $y)
+x=$(\echo $y)
+x=$(busybox echo $y)
+x=$(y=1 echo $y)
+x=$(! echo $y)
+x=$(echo $y &)
+x=$(time echo $y)
+x=$( (echo $y) )
+x=$({ echo $y; })
+x=$(# foo
+echo $y)
+x=$(
+echo $y
+)
+foo $(echo $y)
+foo "$(echo $y)"
+foo a$(echo $y)
+foo "a $(echo $y)"
+$(echo $y)
+$(echo $y) a
+`echo $y`
+for i in $(echo $y); do :; done
+[ $(echo $y) ]
+[[ $(echo $y) = a ]]
+case $(echo $y) in a) ;; esac
+echo ${x:-$(echo $y)}
+echo $(( $(echo $y) ))
+cat <<< $(echo $y)
+foo > $(echo $y)
+foo <(echo $y)
+export x=$(echo $y)
+x=($(echo $y))
+eval $(echo $y)
+eval `echo $y`
+foo x=$(echo $y)
+x=$(echo $'a\nb')
+x=$(echo "$@")
+x=$(echo ${y[@]})
+x=$(echo ${#y})
+x=$(echo $((1)))
+x=$(echo -)
+x=$(echo --help)
+x=$(echo -neE)
+x=$(echo $y <<< a)
+x=$(echo $y < a)
+x=$(echo "$y" "$z")
+x=$(echo 'xy\c')
+print $(foo)
+printf "$(foo)"
+printf '%s' $(foo)
+printf '%s\n' "$(foo)"
+cat $(foo)
+command echo $(foo)
+/bin/echo $(foo)
+builtin echo $(foo)
+sudo echo $(foo)
+x=1 echo $(foo)
+! echo $(foo)
+echo $(foo) &
+echo $(foo) && bar
+f() { echo $(foo); }
+x=$(echo $(foo))
+echo $"$(foo)"
+echo ''$(foo)
+echo "$(foo)""$(bar)"
+echo `foo` >&2
+echo $(foo)*
+echo $(foo) <<< a
+echo $(foo "$@")
+echo $(sort <<< $x)
+echo $(foo) -n
+echo $(pgrep x)
+echo $(seq 3)
+echo $(foo
+)
+echo "$(foo
+bar)"
+x=$(echo $(foo; bar))
+x=$(echo $(<x))
+x=$(echo $(seq 1))
+x=$(echo $(foo)a)
+x=$(echo ` foo`)
+echo $(> x)
+echo $(foo &)
+echo $(! foo)
+echo $(time foo)
+echo $(# foo
+bar)
+echo $(foo # bar
+)
+busybox echo $(foo)
+exec echo $(foo)
+run echo $(foo)
+exec -a b echo $(foo)
+x=$(exec echo $y)
+x=$(run echo $y)
+x=$(exec -a b echo $y)
+"echo" $(foo)
+\echo $(foo)
+x=$(echo $x@(a))
+x=$(echo "-$x")
+x=$(echo ''-n)
+x=$(echo $y -n)
+x=$(echo {a})
+x=$(echo {$a,b})
+x=$(echo "{a,b}")
+x=$(echo a\*)
+x=$(echo a[)
+x=$(echo a[b)
+x=$(echo $x[b])
+x=$(echo ${x[*]})
+x=$(echo ${x##*/})
+x=$(echo $*)
+x=$(echo $(ls *))
+x=$(echo $(ls *) a)
+x=$(echo $y | cat)
+x=$(foo; echo $y)
+x=$(echo $y;)
+x=$(if echo $y; then foo; fi)
+echo $(<x a)
+echo $(<x >y)
+echo $(cat <x)
+echo $(<<<x)
+echo "$(echo "$(echo a)")"
+`echo $(foo)`
+echo $(echo $(foo)) b
+x=$(echo "$(foo)$(bar)")
+x=$(echo a >&2)
+x=$(echo
+ a)
+x=$(let echo)
+echo $(foo) 1>&2 2>x
+echo $(echo $x; echo $y)
+x=$(./echo a)
+echo '' $(foo)
+echo $(foo)""
+echo $( ( foo ); )
+echo $(case x in y) ;; esac)
+echo "${x:-$(echo a)}"
+---
+2005 2:6-2:12 style
+2005 3:6-3:14 style
+2005 4:6-4:11 style
+2005 5:6-5:13 style
+2005 11:6-11:12 style
+2005 12:6-12:12 style
+2005 16:6-16:15 style
+2116 16:6-16:15 style
+2005 17:6-17:17 style
+2116 17:7-17:16 style
+2005 18:6-18:18 style
+2005 20:6-20:19 style
+2005 22:6-22:14 style
+2005 24:6-24:16 style
+2005 25:6-25:14 style
+2005 26:6-26:17 style
+2005 27:6-27:13 style
+2005 28:6-28:13 style
+2005 29:6-29:12 style
+2005 32:6-32:16 style
+2005 33:6-33:17 style
+2005 34:6-34:29 style
+2005 35:6-35:32 style
+2116 36:3-36:13 style
+2116 37:3-37:15 style
+2116 38:3-38:12 style
+2116 39:4-39:14 style
+2116 44:3-44:17 style
+2116 45:3-45:25 style
+2116 46:3-46:17 style
+2116 53:3-53:15 style
+2116 55:3-55:13 style
+2116 56:3-56:12 style
+2116 57:3-57:14 style
+2116 60:3-60:12 style
+2116 61:3-61:14 style
+2116 64:3-64:15 style
+2005 68:10-68:16 style
+2005 69:10-69:18 style
+2116 70:3-70:21 style
+2005 71:10-71:21 style
+2116 71:10-71:21 style
+2116 73:3-73:21 style
+2116 74:3-74:21 style
+2116 76:3-76:14 style
+2116 77:3-77:21 style
+2116 78:3-78:17 style
+2116 84:3-85:9 style
+2116 86:3-88:2 style
+2116 89:5-89:15 style
+2116 90:6-90:16 style
+2116 91:6-91:16 style
+2116 92:8-92:18 style
+2116 93:1-93:11 style
+2116 94:1-94:11 style
+2116 95:1-95:10 style
+2116 96:10-96:20 style
+2116 97:3-97:13 style
+2116 98:4-98:14 style
+2116 99:6-99:16 style
+2116 100:11-100:21 style
+2116 101:10-101:20 style
+2116 102:9-102:19 style
+2116 103:7-103:17 style
+2116 105:10-105:20 style
+2116 106:4-106:14 style
+2116 107:6-107:16 style
+2116 108:6-108:15 style
+2116 109:7-109:17 style
+2116 110:3-110:18 style
+2116 111:3-111:15 style
+2116 112:3-112:18 style
+2116 113:3-113:16 style
+2116 114:3-114:17 style
+2116 118:3-118:19 style
+2116 119:3-119:17 style
+2116 120:3-120:20 style
+2116 121:3-121:17 style
+2005 129:14-129:20 style
+2005 131:10-131:16 style
+2005 132:8-132:14 style
+2005 133:6-133:12 style
+2005 134:6-134:12 style
+2005 135:12-135:18 style
+2005 136:10-136:16 style
+2005 140:6-140:11 style
+2005 142:6-142:12 style
+2005 143:6-143:17 style
+2005 144:6-144:20 style
+2005 146:6-146:16 style
+2005 147:6-147:14 style
+2005 148:6-149:2 style
+2116 152:3-152:22 style
+2116 153:3-153:16 style
+2005 154:10-154:18 style
+2116 155:3-155:18 style
+2005 156:10-156:16 style
+2005 158:6-158:14 style
+2005 159:6-159:14 style
+2005 160:6-160:17 style
+2005 161:6-162:5 style
+2005 163:6-164:2 style
+2116 169:3-169:18 style
+2116 170:3-170:17 style
+2005 172:8-172:14 style
+2005 173:7-173:13 style
+2116 177:3-177:16 style
+2116 178:3-178:14 style
+2116 180:3-180:18 style
+2116 181:3-181:14 style
+2116 182:3-182:13 style
+2116 183:3-183:14 style
+2116 185:3-185:18 style
+2116 186:3-186:19 style
+2116 187:3-187:13 style
+2005 188:10-188:17 style
+2116 189:3-189:20 style
+2116 192:3-192:14 style
+2005 194:6-194:13 style
+2005 196:6-196:15 style
+2005 198:6-198:27 style
+2005 198:14-198:25 style
+2116 198:15-198:24 style
+2005 199:7-199:13 style
+2005 200:13-200:19 style
+2116 201:3-201:25 style
+2116 202:3-202:16 style
+2005 206:6-206:12 style
+2005 211:6-211:19 style
+2005 212:6-212:29 style
+2116 213:12-213:21 style

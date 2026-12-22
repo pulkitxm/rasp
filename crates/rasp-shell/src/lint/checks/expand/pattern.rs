@@ -1,5 +1,5 @@
 use super::super::super::tree::Id;
-use super::array::brace_parts;
+use super::array::{brace_parts, in_braces};
 use super::{Lint, Severity};
 use crate::ast::{Command, Loop, ParamExp, TestExpr, Word, WordPart};
 use crate::token::Token;
@@ -106,9 +106,10 @@ fn looped(lint: &mut Lint<'_, '_>, id: Id) {
         if !has_glob(word) {
             continue;
         }
+        let braces = brace_parts(word);
         for (at, part) in tree.children(word_id).enumerate() {
             let expands = matches!(tree.node(part), Node::Part(part) if is_expansion(part));
-            if expands && !brace_parts(word).any(|(from, to)| (from..=to).contains(&at)) {
+            if expands && !in_braces(&braces, at) {
                 lint.at(
                     2231,
                     Severity::Info,

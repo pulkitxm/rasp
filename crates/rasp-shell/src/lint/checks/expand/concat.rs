@@ -1,7 +1,7 @@
 use super::super::super::context::{Context, context};
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
-use super::array::{brace_parts, every_element};
+use super::array::{brace_parts, every_element, in_braces};
 use super::bracket::{Operand, operands};
 use super::{Lint, Severity};
 use crate::ast::{Command, SubstForm, TestExpr, Word, WordPart};
@@ -126,7 +126,7 @@ fn between(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
 }
 
 fn separates(word: &Word, at: usize, text: &str) -> bool {
-    brace_parts(word).any(|(from, to)| {
+    brace_parts(word).into_iter().any(|(from, to)| {
         (from..=to).contains(&at) && (at == from || at == to || text.contains(','))
     })
 }
@@ -185,11 +185,12 @@ fn joined(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
         return;
     }
     let tree = lint.tree;
+    let braces = brace_parts(word);
     let Some(first) = tree
         .children(id)
         .zip(&word.parts)
         .enumerate()
-        .filter(|(at, _)| !brace_parts(word).any(|(from, to)| (from..=to).contains(at)))
+        .filter(|(at, _)| !in_braces(&braces, *at))
         .flat_map(|(_, (part_id, part))| {
             let inner = double(part).map(|parts| tree.children(part_id).zip(parts));
             std::iter::once((part_id, part)).chain(inner.into_iter().flatten())

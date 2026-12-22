@@ -1,6 +1,8 @@
+use super::super::super::shell::Shell;
 use super::super::super::tree::Id;
-use super::super::super::words::{is_name, literal, unescape};
-use super::array::brace_parts;
+use super::super::super::words::{is_name, literal, part_literal, unescape};
+use super::array::{brace_parts, in_braces};
+use super::tool::base;
 use super::{Lint, Severity};
 use crate::ast::{Command, Word, WordPart};
 use crate::walk::Node;
@@ -21,6 +23,10 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         let Some(name) = args.first().and_then(literal) else {
             continue;
         };
+        if !builtin && base(&name) == "echo" && !matches!(lint.shell, Shell::Dash | Shell::Busybox)
+        {
+            echo(lint, id, args.get(1..).unwrap_or_default());
+        }
         if name == "set" {
             set(lint, id, skip + 1, args.get(1..).unwrap_or_default());
         }
@@ -43,7 +49,7 @@ fn set(lint: &mut Lint<'_, '_>, id: Id, at: usize, args: &[Word]) {
         .parts
         .iter()
         .any(|part| matches!(part, WordPart::Lit(lit) if lit.value.contains('=')))
-        && brace_parts(first).next().is_none();
+        && brace_parts(first).is_empty();
     if named || assigns {
         let word = argument(lint, id, at);
         lint.at(
@@ -53,4 +59,112 @@ fn set(lint: &mut Lint<'_, '_>, id: Id, at: usize, args: &[Word]) {
             "`set` sets the positional parameters, not a variable. Write `name=value`.",
         );
     }
+}
+
+fn echo(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
+    let escapes: Vec<usize> = args
+        .iter()
+        .enumerate()
+        .filter(|(_, word)| has_escape(&visible_text(word)))
+        .map(|(at, _)| at)
+        .collect();
+    if escapes.is_empty() || has_flag(args, 'e') {
+        return;
+    }
+    let words: Vec<Id> = lint.tree.words(id).skip(1).map(|(word, _)| word).collect();
+    for at in escapes {
+        if let Some(word) = words.get(at) {
+            lint.at(
+                2028,
+                Severity::Info,
+                *word,
+                "`echo` may print this escape sequence as text. Use `printf`.",
+            );
+        }
+    }
+}
+
+pub(super) fn has_flag(args: &[Word], flag: char) -> bool {
+    args.iter()
+        .map(leading_text)
+        .take_while(|text| text != "--")
+        .any(|text| {
+            text.strip_prefix('-').is_some_and(|rest| {
+                rest.strip_prefix('-').map_or_else(
+                    || rest.contains(flag),
+                    |long| long.chars().eq(std::iter::once(flag)),
+                )
+            })
+        })
+}
+
+pub(super) fn leading_text(word: &Word) -> String {
+    let mut out = String::new();
+    for part in &word.parts {
+        if let Some(text) = part_literal(part, false) {
+            out.push_str(&text);
+            continue;
+        }
+        if let WordPart::Double(double) = part {
+            out.extend(
+                double
+                    .parts
+                    .iter()
+                    .map_while(|part| part_literal(part, true)),
+            );
+        }
+        break;
+    }
+    out
+}
+
+fn ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.push(match chars.next() {
+                Some(next @ ('\\' | '\'')) => next,
+                _ => ' ',
+            }),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn visible_part(part: &WordPart) -> String {
+    match part {
+        WordPart::Single(single) if single.dollar => ansi(&single.value),
+        WordPart::Double(double) => double
+            .parts
+            .iter()
+            .filter_map(|part| part_literal(part, true))
+            .collect(),
+        part => part_literal(part, false).unwrap_or_default(),
+    }
+}
+
+fn visible_text(word: &Word) -> String {
+    let braces = brace_parts(word);
+    word.parts
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| !in_braces(&braces, *at))
+        .map(|(_, part)| visible_part(part))
+        .collect()
+}
+
+fn has_escape(text: &str) -> bool {
+    text.split('\\').skip(1).any(|rest| {
+        let mut chars = rest.chars();
+        match chars.next() {
+            None => false,
+            Some('x') => chars.next().is_some_and(|c| c.is_ascii_hexdigit()),
+            Some(c) => matches!(
+                c,
+                'a' | 'b' | 'e' | 'f' | 'n' | 'r' | 't' | 'v' | '0'..='7' | '\''
+            ),
+        }
+    }) || text.contains("\\\\")
 }
