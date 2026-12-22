@@ -69,11 +69,7 @@ fn check(source: &Source<'_, '_>, at: Ref, allowed: Allowed, found: &mut Found<'
         let line = source.file.line(start);
         let after_other = line_before == Some(line);
         line_before = Some(line);
-        let end = source.end(source.deep_last(annotation));
-        let next = source
-            .file
-            .next(end)
-            .map(|next| source.file.line(next.start));
+        let next = next_line(source, annotation);
         let is_allowed = if has_value(source, annotation) {
             allowed.with_values
         } else {
@@ -90,6 +86,21 @@ fn check(source: &Source<'_, '_>, at: Ref, allowed: Allowed, found: &mut Found<'
             );
         }
     }
+}
+
+fn next_line(source: &Source<'_, '_>, annotation: Ref) -> Option<u32> {
+    let list = source.parent(annotation)?;
+    if source.next(annotation).is_none()
+        && let Some(after) = source.next(list)
+        && source.kind(after) == Kind::Type
+    {
+        return Some(source.line(after));
+    }
+    let end = source.end(source.deep_last(annotation));
+    source
+        .file
+        .next(end)
+        .map(|next| source.file.line(next.start))
 }
 
 fn has_value(source: &Source<'_, '_>, annotation: Ref) -> bool {

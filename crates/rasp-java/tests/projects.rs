@@ -46,7 +46,10 @@ fn compare(tool: &str, check: impl Fn(&str, &str, &str) -> Vec<String>) {
 fn a_checkstyle_file_finds_what_checkstyle_finds() {
     compare("checkstyle", |rules, path, source| {
         let rules = checkstyle::project::Module::parse(rules).expect("the rules parse");
-        let config = checkstyle::project::Config::new(&rules).expect("every rule is supported");
+        let folder = Path::new(path).parent().expect("the folder of the case");
+        let files = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+        let config = checkstyle::project::Config::with_files(&rules, &files)
+            .expect("every rule is supported");
         let found = config.check(path, source).expect("the case parses");
         let lines = found.iter().map(|one| {
             let column = one.column.unwrap_or(0);

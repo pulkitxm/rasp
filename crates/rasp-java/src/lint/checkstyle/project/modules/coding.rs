@@ -20,6 +20,7 @@ mod patterns;
 mod semicolons;
 mod strings;
 mod switches;
+mod this;
 mod types;
 mod unnamed;
 mod unused;
@@ -36,6 +37,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("NestedIfDepth", nesting::nested_if_depth),
     ("NestedTryDepth", nesting::nested_try_depth),
     ("ReturnCount", nesting::return_count),
+    ("RequireThis", this::require_this),
     (
         "UnnecessarySemicolonAfterOuterTypeDeclaration",
         semicolons::after_outer_type,
