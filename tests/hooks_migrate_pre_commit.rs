@@ -86,7 +86,7 @@ fn hooks_that_rasp_would_run_in_another_way_stay_with_pre_commit() {
             remote("{id: ruff-check, args: [--config, tools/ruff.toml]}"),
         ),
         ("flake8", remote("{id: flake8, args: ['--ignore=E501']}")),
-        ("codespell", remote("{id: codespell, args: [-L, nd]}")),
+        ("codespell", remote("{id: codespell, args: [-L, word]}")),
         (
             "mixed-line-ending",
             remote("{id: mixed-line-ending, args: ['--fix=crlf']}"),
