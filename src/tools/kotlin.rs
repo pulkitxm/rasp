@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
-use rasp_kotlin::{Failure, Loader};
+use rasp_kotlin::Loader;
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
@@ -13,21 +13,13 @@ pub(crate) fn is_kotlin(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext == "kt" || ext == "kts")
 }
 
-fn reason(failure: &Failure) -> String {
-    if failure.line == 0 {
-        failure.message.clone()
-    } else {
-        format!("{}:{}: {}", failure.line, failure.column, failure.message)
-    }
-}
-
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let config = Loader::new().load(path).map_err(|error| anyhow!(error))?;
     rasp_kotlin::format(text, &path.to_string_lossy(), &config).map_err(|failure| {
         anyhow!(
             "ktlint formatting left {} as it was: {}",
             path.display(),
-            reason(&failure)
+            failure.message
         )
     })
 }
