@@ -57,7 +57,9 @@ fn project(run: &str, settings: &[(&str, &str)], attributes: &str) -> tempfile::
 }
 
 fn lines() -> String {
-    (1..=LINES).map(|n| format!("line {n}\n")).collect()
+    (1..=LINES)
+        .flat_map(|n| ["line ".to_owned(), n.to_string(), "\n".to_owned()])
+        .collect()
 }
 
 fn put(dir: &Path, file: &str, text: &str) {
