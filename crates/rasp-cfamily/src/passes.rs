@@ -392,7 +392,10 @@ fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runn
 
     if style.fix_namespace_comments
         && (runner.mentions("namespace")
-            || style.namespace_macros.iter().any(|name| runner.mentions(name)))
+            || style
+                .namespace_macros
+                .iter()
+                .any(|name| runner.mentions(name)))
     {
         runner.run(|env| process(env, expanded, false, &mut NamespaceEndCommentsFixer));
     }

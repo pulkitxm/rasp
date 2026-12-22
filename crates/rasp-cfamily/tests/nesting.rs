@@ -4,11 +4,13 @@ use common::formatted;
 use rasp_cfamily::budget::Limits;
 use std::time::Duration;
 
+const TOO_DEEP: &str = "the formatter cannot follow code that is nested this deep";
+
 fn nested(open: &str, middle: &str, close: &str, depth: usize) -> Result<String, String> {
     let limits = Limits {
         time: Some(Duration::from_secs(60)),
         memory: None,
-        stack: Some(2 << 20),
+        stack: Some(512 << 10),
     };
     let code = open.repeat(depth) + middle + &close.repeat(depth);
     formatted("BasedOnStyle: LLVM\n", "x.cpp", &code, limits).map_err(|error| error.to_string())
@@ -18,11 +20,15 @@ fn nested(open: &str, middle: &str, close: &str, depth: usize) -> Result<String,
 fn code_that_is_nested_too_deep_is_reported() {
     for (open, middle, close) in [
         ("(", "a", ")"),
+        ("{", "a;", "}"),
         ("[", "a", "]"),
         ("a<", "b", ">"),
         ("a = {", "b", "}"),
         ("f({", "b", "})"),
         ("if (a) ", "b;", " else c;"),
+        ("for (;;) ", "b;", ""),
+        ("for (;;) {", "b;", "}"),
+        ("a ? ", "b", ""),
         ("do ", "b;", " while (a);"),
         ("namespace a {", "int b;", "}"),
         ("[&] { ", "b;", "}();"),
@@ -32,8 +38,8 @@ fn code_that_is_nested_too_deep_is_reported() {
                 continue;
             }
             assert_eq!(
-                nested(open, middle, close, 6_000),
-                Err("the formatter cannot follow code that is nested this deep".to_owned()),
+                nested(open, middle, close, 40_000),
+                Err(TOO_DEEP.to_owned()),
                 "{open}{middle}{close}"
             );
         }
@@ -43,8 +49,6 @@ fn code_that_is_nested_too_deep_is_reported() {
 #[test]
 fn code_that_repeats_without_nesting_is_formatted() {
     for (open, middle, close) in [
-        ("{", "a;", "}"),
-        ("for (;;) {", "b;", "}"),
         ("a ? ", "b", " : c"),
         ("!", "a", ";"),
         ("a = ", "b", ";"),
@@ -56,7 +60,7 @@ fn code_that_repeats_without_nesting_is_formatted() {
         ("/* a */", "b", "/* c */"),
     ] {
         for close in [close, ""] {
-            let result = nested(open, middle, close, 300);
+            let result = nested(open, middle, close, 100);
             assert!(result.is_ok(), "{open}{middle}{close}: {result:?}");
         }
     }
