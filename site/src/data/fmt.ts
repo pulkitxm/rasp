@@ -61,7 +61,7 @@ export const prettierOptions: { option: string; support: string }[] = [
   {
     option: "astroCompressHTML",
     support:
-      "Astro, as prettier-plugin-astro: jsx (default), html or none, matching the compressHTML of astro.config",
+      "Astro, as prettier-plugin-astro: jsx, html or none. When not set, rasp reads compressHTML from astro.config, takes html for a project on Astro 6 or older, and jsx otherwise",
   },
   { option: "vueIndentScriptAndStyle", support: "Vue script and style blocks" },
   {

@@ -7,11 +7,12 @@ use globset::{GlobBuilder, GlobMatcher};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Map, Value};
 
+use super::astro_project;
 use super::editorconfig::{self, EditorConfig};
 use super::node_config::NodeError;
 use super::options::{
-    ArrowParens, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap, OperatorPosition, Options,
-    Parser, QuoteProps, TrailingComma, WhitespaceSensitivity,
+    ArrowParens, AstroCompressHtml, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap,
+    OperatorPosition, Options, Parser, QuoteProps, TrailingComma, WhitespaceSensitivity,
 };
 use crate::config::FmtConfig;
 use crate::deadcode::glob::{self, Glob};
@@ -341,6 +342,7 @@ pub(crate) struct Resolver {
     cache: Mutex<HashMap<PathBuf, Found>>,
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
     python_sites: Mutex<HashMap<PathBuf, Arc<[PathBuf]>>>,
+    astro_projects: Mutex<HashMap<PathBuf, Option<AstroCompressHtml>>>,
     editorconfigs: Mutex<HashMap<PathBuf, Arc<[Arc<EditorConfig>]>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
@@ -389,6 +391,7 @@ impl Resolver {
             cache: Mutex::new(HashMap::new()),
             prettier_cache: Mutex::new(HashMap::new()),
             python_sites: Mutex::new(HashMap::new()),
+            astro_projects: Mutex::new(HashMap::new()),
             editorconfigs: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(notes.into_iter().collect()),
@@ -565,6 +568,29 @@ impl Resolver {
         found
     }
 
+    fn astro_white_space(&self, dir: &Path) -> Option<AstroCompressHtml> {
+        if let Some(found) = self
+            .astro_projects
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(dir)
+        {
+            return *found;
+        }
+        let found = match astro_project::white_space(dir) {
+            astro_project::Found::Project(mode) => mode,
+            astro_project::Found::Nothing => dir
+                .parent()
+                .and_then(|parent| self.astro_white_space(parent)),
+        };
+        let _ = self
+            .astro_projects
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(dir.to_path_buf(), found);
+        found
+    }
+
     pub(crate) const fn external(&self) -> &FmtConfig {
         &self.external
     }
@@ -640,6 +666,14 @@ impl Resolver {
                     options.layer(layer);
                 }
             }
+        }
+        if options.astro_compress_html.is_none()
+            && !matches!(self.discovery, Discovery::Off)
+            && path
+                .extension()
+                .is_some_and(|extension| extension == "astro")
+        {
+            options.astro_compress_html = self.astro_white_space(dir);
         }
         options.python_markdown = group == Group::Markdown
             && self

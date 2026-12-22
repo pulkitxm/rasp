@@ -1452,3 +1452,36 @@ Sass 2 rejects `$a +#{$b}`, because it could be a sum or a list of two values. P
 ## SCSS: the parentheses after a negated `@supports` condition stay together
 
 Sass accepts no line break between the two closing parentheses of `(not (...))`. Prettier 3.10.3 breaks a long condition there, and the file no longer compiles. rasp breaks only inside the inner parentheses.
+
+## Astro: the project decides which white space counts
+
+Since version 7, Astro removes a line break next to a tag, and up to version 6 it shows it as a space. prettier-plugin-astro 1.1.2 lays out every page for version 7 unless `astroCompressHTML` is set, so in an older project it can add a space to the page. When the option is not set, rasp reads `compressHTML` from the `astro.config` file next to the page or above it. Without it, rasp takes `html` when the nearest `package.json` that lists `astro` starts at version 6 or older, and `jsx` otherwise.
+
+With the source, in a project with `"astro": "^5.0.0"`:
+
+```text
+<p>Total:<span class="price price--large price--discount" data-currency="EUR">{price}</span>.</p>
+```
+
+Prettier prints the following, which shows `Total: 5 .` instead of `Total:5.`:
+
+```text
+<p>
+  Total:
+  <span class="price price--large price--discount" data-currency="EUR">
+    {price}
+  </span>
+  .
+</p>
+```
+
+rasp keeps the tags glued to the text:
+
+```text
+<p>
+  Total:<span class="price price--large price--discount" data-currency="EUR">{
+    price
+  }</span
+  >.
+</p>
+```

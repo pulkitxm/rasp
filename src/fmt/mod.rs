@@ -1,3 +1,4 @@
+mod astro_project;
 #[cfg(feature = "js")]
 mod biome;
 pub(crate) mod depth;

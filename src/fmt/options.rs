@@ -281,6 +281,11 @@ impl Options {
         }
         let mut options = Self::default();
         for (key, value) in known {
+            let value = match (key.as_str(), &value) {
+                ("astroCompressHTML", Value::Bool(true)) => Value::from("html"),
+                ("astroCompressHTML", Value::Bool(false)) => Value::from("none"),
+                _ => value,
+            };
             let single = serde_json::Map::from_iter([(key.clone(), value.clone())]);
             match serde_json::from_value::<Self>(Value::Object(single)) {
                 Ok(parsed) => options.layer(&parsed),
