@@ -42,7 +42,7 @@ impl<'a> Cop<'a> for EmptyLinesAroundAttributeAccessor {
         {
             return;
         }
-        let Some(next) = node.right_sibling().node() else {
+        let Some(next) = node.right_sibling().node().filter(|n| n.expr().is_some()) else {
             return;
         };
         if node.last_line() == next.first_line() || is_allowed_after(cx, next) {

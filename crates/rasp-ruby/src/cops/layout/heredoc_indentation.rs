@@ -79,9 +79,13 @@ impl<'a> Cop<'a> for HeredocIndentation<'a> {
         cx.add(body, message, |fix| {
             if is_squiggly || is_squished {
                 fix.replace(body, reindent(text, actual, expected));
-                let level = end.source().indentation();
                 let marker = end.source();
-                fix.replace(end, reindent(marker, level, level.max(base)));
+                let level = marker.indentation();
+                if level < base {
+                    fix.replace(end, reindent(marker, level, base));
+                } else {
+                    fix.replace(end, marker);
+                }
             }
             if !is_squiggly {
                 let name = opening.trim_start_matches("<<").trim_start_matches('-');

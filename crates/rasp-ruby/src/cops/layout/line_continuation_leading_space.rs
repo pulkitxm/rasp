@@ -32,17 +32,19 @@ fn moved_spaces<'a>(
     first: &str,
     second: &str,
     line_end: usize,
-) -> Option<(Range<'a>, Option<usize>)> {
+) -> Option<(Range<'a>, Option<usize>, String)> {
     if cx.is_style("leading") {
         let found = TRAILING_SPACES.captures(first)?;
         let end = line_end - found[2].len();
         let target = LINE_BEGINNING.find(second).map(|m| line_end + m.end());
-        Some((cx.range(end - found[1].len(), end), target))
+        let range = cx.range(end - found[1].len(), end);
+        Some((range, target, found[1].to_owned()))
     } else {
         let found = LEADING_SPACES.captures(second)?;
         let begin = line_end + found[1].len();
         let target = LINE_ENDING.find(first).map(|m| line_end - m.as_str().len());
-        Some((cx.range(begin, begin + found[2].len()), target))
+        let range = cx.range(begin, begin + found[2].len());
+        Some((range, target, found[2].to_owned()))
     }
 }
 
@@ -70,7 +72,7 @@ impl<'a> Cop<'a> for LineContinuationLeadingSpace {
             if !is_continuation(node, pair[0], line) {
                 continue;
             }
-            let Some((range, target)) = moved_spaces(cx, pair[0], pair[1], line_end) else {
+            let Some((range, target, spaces)) = moved_spaces(cx, pair[0], pair[1], line_end) else {
                 continue;
             };
             cx.add(range, message, |fix| {
@@ -79,7 +81,7 @@ impl<'a> Cop<'a> for LineContinuationLeadingSpace {
                     return;
                 };
                 fix.remove(range);
-                fix.replace(cx.range(target, target), range.source());
+                fix.replace(cx.range(target, target), spaces);
             });
         }
     }
