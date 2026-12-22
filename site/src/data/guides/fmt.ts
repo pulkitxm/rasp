@@ -32,7 +32,7 @@ const biomeParity = (
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, and other languages through their official formatter at a pinned version. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
+  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, Rust through a port of rustfmt compiled into rasp, and other languages through their official formatter at a pinned version. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
   sections: [
     {
       title: "How it works",
@@ -49,8 +49,9 @@ const guide: CommandGuide = {
         },
         "SQL is also compiled in: `.sql` files are rewritten with the layout and keyword case rules of sqruff 0.44.0 that your config enables. Its other fixes can change what a query does, so only `rasp lint --fix` applies them.",
         "Go is compiled in too: `.go` files are formatted by a port of gofmt from Go 1.27.5 that gives the same bytes as gofmt, so no Go toolchain is needed.",
+        "Rust is compiled in too: `.rs` files go through a port of rustfmt 1.11.0, the version in Rust 1.100, with your `rustfmt.toml` and the edition from `Cargo.toml`. No Rust toolchain is needed. [Languages](/docs/languages/) lists the few cases where rasp leaves a file alone that rustfmt would damage.",
         { h3: "Official tools" },
-        "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig` or `rustfmt.toml`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
+        "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
         {
           table: {
             head: ["Language", "Files", "Formatter", "Source"],
@@ -80,12 +81,6 @@ const guide: CommandGuide = {
                 "`.kt`, `.kts`",
                 "ktlint 2.0.0",
                 "managed jar, runs on your Java",
-              ],
-              [
-                "Rust",
-                "`.rs`",
-                "rustfmt, with the edition from `Cargo.toml`",
-                "toolchain",
               ],
               ["Swift", "`.swift`", "swift-format", "toolchain"],
               ["Dart", "`.dart`", "dart format", "toolchain"],
@@ -372,6 +367,7 @@ const guide: CommandGuide = {
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
         "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt. CI checks each of them against the real tool on Linux, macOS and Windows.",
         "C, C++, CUDA and Objective-C++ go through a Rust port of clang-format 23.1.8 compiled into rasp. It reads `.clang-format`, `_clang-format` and `.clang-format-ignore` and supports every predefined style and option. Its output is compared byte for byte with clang-format on files of well-known projects, listed in the [parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-cfamily/PARITY.md).",
+        "Rust is a port of rustfmt 1.11.0. CI formats 2,650 files from published crates with rasp and with the official rustfmt, stable and nightly, under several `rustfmt.toml` files, and every file has to be byte for byte the same.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {

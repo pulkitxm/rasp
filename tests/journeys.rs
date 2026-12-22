@@ -581,7 +581,7 @@ fn a_rust_workspace_adopts_rasp_from_the_getting_started_steps() {
 
     let init = workspace.rasp(&["init"], 0);
     assert!(
-        init.contains("rust: uses rustfmt and cargo clippy from your Rust toolchain"),
+        init.contains("rust: uses cargo clippy from your Rust toolchain"),
         "{init}"
     );
     workspace.write(

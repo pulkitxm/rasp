@@ -147,7 +147,6 @@ fn namespace(
             key.env(&["DART_", "FLUTTER_", "PUB_"]);
         }
         Formatter::Rustfmt => {
-            tools::rust::format_identity(&mut key, files)?;
             key.ancestors(
                 files,
                 &[
@@ -174,7 +173,7 @@ fn namespace(
                         .join(".rustfmt.toml"),
                 );
             }
-            key.env(&["RUSTUP_", "RUSTFMT"]);
+            key.env(&["RUSTUP_TOOLCHAIN"]);
         }
         Formatter::SwiftFormat => {
             tools::swift::format_identity(&mut key, root)?;

@@ -13,6 +13,18 @@ runs:
         CARGO_NET_RETRY: "4"
         CARGO_HTTP_TIMEOUT: "20"
       run: cargo install tokei --version 15.0.0 --locked
+    - name: Install the rustfmt that rasp's Rust formatter follows, stable and nightly
+      shell: bash
+      env:
+        RUST_VERSION: 1.100.1
+        RUST_NIGHTLY_VERSION: nightly-2026-09-25
+        RUSTUP_MAX_RETRIES: "4"
+      run: |
+        for version in "$RUST_VERSION" "$RUST_NIGHTLY_VERSION"; do
+          rustup toolchain install "$version" --profile minimal --component rustfmt --no-self-update
+        done
+        echo "RASP_PARITY_RUSTFMT=$(rustup which rustfmt --toolchain "$RUST_VERSION")" >> "$GITHUB_ENV"
+        echo "RASP_PARITY_RUSTFMT_NIGHTLY=$(rustup which rustfmt --toolchain "$RUST_NIGHTLY_VERSION")" >> "$GITHUB_ENV"
     - name: Install ripgrep for the grep parity tests
       shell: bash
       env:

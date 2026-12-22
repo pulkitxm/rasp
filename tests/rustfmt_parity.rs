@@ -1,0 +1,273 @@
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const VERSION: &str = "rustfmt 1.11.0";
+const SAMPLE: usize = 2_400;
+const MAX_BYTES: u64 = 100_000;
+
+const STABLE: [&str; 5] = [
+    "",
+    "",
+    "max_width = 80\ntab_spaces = 2\nuse_small_heuristics = \"Max\"\nmatch_block_trailing_comma = true\n",
+    "hard_tabs = true\nuse_small_heuristics = \"Off\"\nfn_params_layout = \"Compressed\"\nuse_field_init_shorthand = true\nuse_try_shorthand = true\nhex_literal_case = \"Upper\"\n",
+    "style_edition = \"2024\"\nmax_width = 120\nreorder_imports = false\nmerge_derives = false\nmatch_arm_leading_pipes = \"Always\"\nremove_nested_parens = false\n",
+];
+
+const NIGHTLY: [&str; 2] = [
+    "imports_granularity = \"Crate\"\ngroup_imports = \"StdExternalCrate\"\nwrap_comments = true\nformat_code_in_doc_comments = true\nnormalize_comments = true\noverflow_delimited_expr = true\n",
+    "imports_granularity = \"Item\"\ngroup_imports = \"One\"\nreorder_impl_items = true\nnormalize_doc_attributes = true\ncondense_wildcard_suffixes = true\nfloat_literal_trailing_zero = \"Always\"\nstruct_field_align_threshold = 20\ntrailing_semicolon = false\n",
+];
+
+fn official(variable: &str, fallback: &str) -> Option<PathBuf> {
+    let path = std::env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from);
+    let version = Command::new(&path).arg("--version").output().map_or_else(
+        |error| error.to_string(),
+        |output| String::from_utf8_lossy(&output.stdout).into_owned(),
+    );
+    if version.starts_with(VERSION) {
+        return Some(path);
+    }
+    assert!(
+        std::env::var_os("CI").is_none(),
+        "{variable} must point at {VERSION} in CI, found `{}`",
+        version.trim()
+    );
+    None
+}
+
+struct Source {
+    path: PathBuf,
+    edition: String,
+}
+
+fn rust_files(dir: &Path, edition: &str, out: &mut Vec<Source>) {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            rust_files(&path, edition, out);
+        } else if path.extension().is_some_and(|extension| extension == "rs")
+            && path.metadata().is_ok_and(|file| file.len() < MAX_BYTES)
+        {
+            out.push(Source {
+                path,
+                edition: edition.to_owned(),
+            });
+        }
+    }
+}
+
+fn sources() -> Vec<Source> {
+    let output = Command::new(env!("CARGO"))
+        .args(["metadata", "--format-version", "1", "--locked"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stderr(Stdio::inherit())
+        .output()
+        .unwrap();
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut packages: Vec<(PathBuf, &str)> = metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|package| !package["source"].is_null())
+        .map(|package| {
+            let manifest = Path::new(package["manifest_path"].as_str().unwrap());
+            (
+                manifest.parent().unwrap().to_path_buf(),
+                package["edition"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    packages.sort();
+    let mut files = Vec::new();
+    for (dir, edition) in packages {
+        rust_files(&dir, edition, &mut files);
+    }
+    let step = files.len().div_euclid(SAMPLE).max(1);
+    files.into_iter().step_by(step).collect()
+}
+
+fn piped(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Output {
+    let mut child = Command::new(rustfmt)
+        .args(["--emit=stdout", "--quiet"])
+        .arg(format!("--edition={edition}"))
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::scope(|scope| {
+        drop(scope.spawn(move || stdin.write_all(text.as_bytes())));
+        child.wait_with_output().unwrap()
+    })
+}
+
+fn run_rustfmt(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<String> {
+    let output = piped(rustfmt, dir, edition, text);
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8(output.stdout).unwrap())
+}
+
+fn settled(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<String> {
+    let mut current = run_rustfmt(rustfmt, dir, edition, text)?;
+    for _ in 0..8 {
+        let next = run_rustfmt(rustfmt, dir, edition, &current)?;
+        if next == current {
+            return Some(current);
+        }
+        current = next;
+    }
+    None
+}
+
+struct Case {
+    path: PathBuf,
+    source: PathBuf,
+    edition: String,
+    text: String,
+}
+
+fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> Vec<Case> {
+    std::fs::write(root.join("rust-toolchain"), toolchain).unwrap();
+    let mut cases = Vec::new();
+    for (index, Source { path, edition }) in sources().into_iter().enumerate() {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let config = index % configs.len();
+        let dir = root.join(format!("{config}-{edition}"));
+        if !dir.is_dir() {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("rustfmt.toml"), configs[config]).unwrap();
+            std::fs::write(
+                dir.join("Cargo.toml"),
+                format!("[package]\nname = \"demo\"\nedition = \"{edition}\"\n"),
+            )
+            .unwrap();
+        }
+        let copy = dir.join(format!("file{index:05}.rs"));
+        std::fs::write(&copy, &text).unwrap();
+        cases.push(Case {
+            path: copy,
+            source: path,
+            edition,
+            text,
+        });
+    }
+    cases
+}
+
+fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
+    let Some(start) = reason
+        .split_once("would change the meaning of the code at `")
+        .and_then(|(_, token)| token.strip_suffix('`'))
+        .filter(|token| token.starts_with('"') && token.matches('"').count() == 1)
+    else {
+        return false;
+    };
+    before.split(start).skip(1).any(|rest| {
+        let end = rest.split('"').next().unwrap_or_default();
+        !after.contains(&format!("{start}{end}\""))
+    })
+}
+
+fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", ".", "--no-cache"])
+        .current_dir(root)
+        .env("PATH", "")
+        .env("NO_COLOR", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let refused = printed
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("failed "))
+        .filter_map(|line| line.split_once("  "))
+        .map(|(path, reason)| (path.replace('\\', "/"), reason.to_owned()))
+        .collect();
+    (refused, printed)
+}
+
+fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let cases = lay_out(&root, configs, toolchain);
+    assert!(cases.len() >= 2_000, "only {} files", cases.len());
+    let (refused, printed) = rasp_fmt(&root);
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
+    let results: Vec<(usize, Vec<String>)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut changed = 0;
+                    let mut wrong = Vec::new();
+                    while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let dir = case.path.parent().unwrap();
+                        let expected = settled(rustfmt, dir, &case.edition, &case.text);
+                        let got = std::fs::read_to_string(&case.path).unwrap();
+                        let name = case.path.strip_prefix(&root).unwrap().to_string_lossy();
+                        let refusal = refused.get(&*name.replace('\\', "/"));
+                        changed += usize::from(got != case.text);
+                        let agrees = match (refusal, &expected) {
+                            (Some(reason), Some(expected)) => {
+                                got == case.text && rewrites_a_string(&got, expected, reason)
+                            }
+                            (None, Some(expected)) => got == *expected,
+                            (refusal, None) => refusal.is_some() && got == case.text,
+                        };
+                        if !agrees {
+                            wrong.push(format!("{name} from {}", case.source.display()));
+                        }
+                    }
+                    (changed, wrong)
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect()
+    });
+    let changed: usize = results.iter().map(|(changed, _)| changed).sum();
+    let wrong: Vec<&String> = results.iter().flat_map(|(_, wrong)| wrong).collect();
+    assert!(changed > 500, "only {changed} files needed formatting");
+    assert!(
+        wrong.is_empty(),
+        "{} of {} files differ from {VERSION}:\n{wrong:#?}\n{printed}",
+        wrong.len(),
+        cases.len()
+    );
+}
+
+#[test]
+fn rust_files_match_rustfmt() {
+    if let Some(rustfmt) = official("RASP_PARITY_RUSTFMT", "rustfmt") {
+        compare(&rustfmt, &STABLE, "stable\n");
+    }
+}
+
+#[test]
+fn unstable_options_match_nightly_rustfmt() {
+    if let Some(rustfmt) = official("RASP_PARITY_RUSTFMT_NIGHTLY", "rustfmt-nightly") {
+        compare(&rustfmt, &NIGHTLY, "[toolchain]\nchannel = \"nightly\"\n");
+    }
+}
