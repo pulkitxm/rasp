@@ -103,7 +103,7 @@ pub struct Inference {
     unknowns: Vec<Unknown>,
     sets: Vec<BoundSet>,
     listeners: u32,
-    pub steps: u32,
+    pub steps: usize,
     pub depth: u32,
     pub nested: u32,
     pub calls: Map<Id, Call>,
@@ -113,7 +113,7 @@ pub struct Inference {
     pub settled: HashSet<Id, BuildHasherDefault<Fast>>,
 }
 
-pub const MOST_STEPS: u32 = 200_000;
+const MOST_STEPS: usize = 200_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -562,12 +562,17 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
+    pub fn count_step(&mut self) -> Attempt<()> {
+        self.inference.steps += 1;
+        if self.inference.steps > MOST_STEPS + self.file.ast.len() {
+            return Err(Mismatch);
+        }
+        Ok(())
+    }
+
     pub fn incorporate(&mut self, context: u32) -> Attempt<()> {
         while let Some(action) = self.context_mut(context).actions.pop_front() {
-            self.inference.steps += 1;
-            if self.inference.steps > MOST_STEPS {
-                return Err(Mismatch);
-            }
+            self.count_step()?;
             match action {
                 Action::Check(var, kind, bound) if self.solution(var).is_none() => {
                     self.check_bound(context, var, kind, bound)?;
@@ -778,10 +783,7 @@ impl<'s> Engine<'_, 's> {
                 if !batch.iter().any(|var| free.contains(var)) {
                     break;
                 }
-                self.inference.steps += 1;
-                if self.inference.steps > MOST_STEPS {
-                    return Err(Mismatch);
-                }
+                self.count_step()?;
                 if std::mem::take(&mut self.context_mut(context).changed) {
                     return Ok(false);
                 }

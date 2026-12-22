@@ -353,7 +353,9 @@ impl<'s> Engine<'_, 's> {
 
     fn try_candidate(&mut self, site: u32, phase: Phase, sig: &Rc<Sig>) -> Call {
         let mirror = self.site(site).mirror;
-        let found = if self.is_constructor(mirror) {
+        let found = if self.count_step().is_err() {
+            Err(Mismatch)
+        } else if self.is_constructor(mirror) {
             self.instantiate_constructor(sig, site, phase)
         } else {
             self.instantiate_method(sig, site, phase)

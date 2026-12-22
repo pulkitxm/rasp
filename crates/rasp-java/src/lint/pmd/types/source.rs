@@ -298,6 +298,18 @@ pub fn dotted(file: &File<'_>, name: Id) -> String {
     parts.join(".")
 }
 
+pub fn has_more_names(file: &File<'_>, name: Id, count: usize) -> bool {
+    let mut current = name;
+    for _ in 0..count {
+        current = match file.data(current) {
+            Data::MemberSelect { expr, .. } => *expr,
+            Data::AnnotatedType { ty, .. } | Data::ParameterizedType { ty, .. } => *ty,
+            _ => return false,
+        };
+    }
+    true
+}
+
 fn import(file: &File<'_>, node: Id) -> Option<Import> {
     let Data::Import {
         is_static,

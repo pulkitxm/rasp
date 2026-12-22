@@ -478,7 +478,6 @@ impl<'s> Engine<'_, 's> {
             mirrors,
             sites,
             contexts,
-            steps,
             ..
         } = &mut self.inference;
         typing.truncate(marks.typing);
@@ -487,11 +486,10 @@ impl<'s> Engine<'_, 's> {
         for context in contexts.iter_mut().skip(marks.contexts) {
             context.release();
         }
-        if marks.sites == 0 {
-            if let Some(empty) = contexts.first_mut() {
-                *empty = Default::default();
-            }
-            *steps = 0;
+        if marks.sites == 0
+            && let Some(empty) = contexts.first_mut()
+        {
+            *empty = Default::default();
         }
     }
 

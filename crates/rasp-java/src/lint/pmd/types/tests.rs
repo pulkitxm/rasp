@@ -328,3 +328,40 @@ fn keeps_contexts_of_nested_inference() {
         assert_eq!(types.usages(variable(file, "table")).len(), 1);
     });
 }
+
+#[test]
+fn compares_variables_whose_bounds_form_a_cycle() {
+    let source = "class A { interface E<K, V> { } static <K, V> E<K, V> pair(K k, V v) { return null; } static <K extends Comparable<? super K>, V> String all(E<K, V>... pairs) { return null; } Object m() { return all(pair(k, v), pair(l, w)); } }";
+    assert_type(source, "all(pair(k, v), pair(l, w))", "java.lang.String");
+}
+
+#[test]
+fn gives_up_on_deeply_nested_calls() {
+    for depth in [15, 30] {
+        let calls = "f(() -> ".repeat(depth);
+        let ends = ", x -> x.trim())".repeat(depth);
+        let source = format!(
+            "import java.util.function.*; class A {{ static <T> T f(Supplier<T> a, Function<String, String> b) {{ return null; }} Object o = {calls}String.valueOf(1){ends}; }}"
+        );
+        with(&source, |file, types| {
+            for (id, _) in file.nodes() {
+                if types.is_expression(id) {
+                    types.type_of(id);
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn survives_long_names() {
+    let names = ".a".repeat(50_000);
+    let source = format!("class A {{ Object o = a{names}; }}");
+    with(&source, |file, types| {
+        for (id, _) in file.nodes() {
+            if types.is_expression(id) {
+                types.type_of(id);
+            }
+        }
+    });
+}
