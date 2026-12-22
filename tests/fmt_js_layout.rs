@@ -295,3 +295,9 @@ fn comments_after_commented_union_members_are_indented() {
 fn a_predicate_after_extends_gets_no_parentheses() {
     matches_prettier("predicate-in-extends.ts");
 }
+
+#[test]
+fn a_member_that_is_counted_up_is_a_simple_argument() {
+    matches_prettier("member-update-argument-1.ts");
+    matches_prettier("member-update-argument.js");
+}
