@@ -191,16 +191,16 @@ impl Reader {
             return Err(self.stuck_near(&["then", "elif", "else", "fi", "esac"]));
         }
         if first {
-            self.within(at, Self::then_body)
+            self.within(at, |reader| reader.then_body(1051))
         } else {
-            self.then_body()
+            self.then_body(1052)
         }
     }
 
-    fn then_body(&mut self) -> Res<()> {
+    fn then_body(&mut self, code: u16) -> Res<()> {
         _ = self.space();
         if self.peek() == Some(';') && self.look(1) != Some(';') {
-            self.note_at(1051, self.at);
+            self.note_at(code, self.at);
             self.at += 1;
         }
         self.body(1048)
@@ -281,12 +281,7 @@ impl Reader {
     }
 
     fn for_arithmetic(&mut self) -> Res<()> {
-        if !self.eat("((") {
-            self.at += 1;
-            self.note_at(1137, self.at);
-            _ = self.space();
-            return Err(self.fail());
-        }
+        self.arithmetic_parenthesis('(')?;
         for last in [false, false, true] {
             self.arithmetic_space()?;
             if !matches!(self.peek(), Some(';' | ')')) {
@@ -296,15 +291,26 @@ impl Reader {
                 return Err(self.fail());
             }
         }
-        if self.peek() != Some(')') {
-            self.note_at(1137, self.at);
-            _ = self.space();
+        self.at -= 1;
+        self.arithmetic_parenthesis(')')
+    }
+
+    fn arithmetic_parenthesis(&mut self, sign: char) -> Res<()> {
+        self.at += 1;
+        let gap = self.at;
+        let spaced = self.space();
+        if self.peek() != Some(sign) {
+            self.note_at(1137, gap);
+            _ = self.comment();
+            return Err(self.fail());
         }
-        if self.eat(")") {
-            Ok(())
-        } else {
-            Err(self.fail())
+        if spaced {
+            self.note(1138, gap, self.at);
+            self.fill(gap, gap + 1, sign);
+            self.fill(self.at, self.at + 1, ' ');
         }
+        self.at += 1;
+        Ok(())
     }
 
     fn loop_body(&mut self, head: usize) -> Res<()> {

@@ -28,6 +28,10 @@ fn named(target: &[char]) -> bool {
         && target.get(start).is_some_and(|c| is_name_start(*c))
 }
 
+const fn is_cased(c: char) -> bool {
+    c.is_lowercase() || c.is_uppercase()
+}
+
 fn is_literal(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '#' | '.')
 }
@@ -156,6 +160,7 @@ impl Reader {
             if !self.is_sum(Word { start, stop }) {
                 self.repairs.force();
                 self.mask_bare(start, stop);
+                self.mask(start, stop, |c| c == '\n');
             }
             return Ok(());
         }
@@ -358,8 +363,8 @@ impl Reader {
                 Err(self.fail())
             };
         }
-        if self.peek().is_some_and(is_name_start) {
-            _ = self.eat_while(is_name);
+        if self.peek().is_some_and(|c| is_name_start(c) || is_cased(c)) {
+            _ = self.eat_while(|c| is_name(c) || is_cased(c));
             while self.eat("[") {
                 let notes = self.notes.len();
                 self.arithmetic_sequence()?;
@@ -378,9 +383,11 @@ impl Reader {
                 }
                 '{' if self.attempt(Self::brace_expansion).is_ok() => {}
                 '{' => {
-                    self.at += 1;
-                    _ = self.eat_while(is_literal);
-                    return Err(self.fail_at(self.at + 1));
+                    let inside = self.rest().iter().skip(1);
+                    let inside = inside.take_while(|c| is_literal(**c)).count();
+                    let fail = self.fail_at(self.at + 2 + inside);
+                    self.broken_word = Some((self.offset(self.at), fail));
+                    break;
                 }
                 _ if is_literal(c) => self.at += 1,
                 _ => break,

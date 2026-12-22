@@ -810,6 +810,7 @@ impl Reader {
     fn subscript(&mut self) -> Res<()> {
         self.at += 1;
         let mut depth = 1;
+        let mut lines = Vec::new();
         while let Some(c) = self.peek() {
             match c {
                 '[' => {
@@ -820,13 +821,20 @@ impl Reader {
                     depth -= 1;
                     self.at += 1;
                     if depth == 0 {
+                        for line in lines {
+                            self.fill(line, line + 1, ' ');
+                        }
                         return Ok(());
                     }
                 }
                 '\'' | '"' | '$' | '`' | '\\' => {
                     _ = self.part(c)?;
                 }
-                '\n' => return Err(self.fail()),
+                '\n' if lines.len() > 50 => return Err(self.fail()),
+                '\n' => {
+                    lines.push(self.at);
+                    self.at += 1;
+                }
                 _ => self.at += 1,
             }
         }
