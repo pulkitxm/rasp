@@ -15,6 +15,7 @@ const SOURCES: &[&str] = &[
     "type F = { a: string; /* x */\n  b: number };\ntype G = { static; /* x */\n  b: number };\n",
     "interface O {\n  a: string; /* same line */\n  /* own line */\n  b: number;\n  // prettier-ignore\n  q:   string; /* ignored */\n  /* own line last */\n}\n",
     "interface K {\n  static; /* x */\n  (): void;\n  a; /* call */\n  (): void;\n  get; /* y */\n  b: 1;\n  set; // line\n  c: 1;\n}\ntype H = { get; b; static };\ntype J = { a; (): void };\n",
+    "interface C {\n  a /* call */;\n  (): void;\n  b; // line\n  (): void;\n  c; /* one */ /* two */\n  <T>(x: T): void;\n  static; /* x */\n}\ntype U = { a /* flat */; (): void };\n",
     "declare global {\n  interface Window {\n    a: string; /** doc */\n    b: number;\n  }\n}\n",
 ];
 

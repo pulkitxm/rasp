@@ -1884,19 +1884,19 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSSignature<'a, '_> {
             }
             _ => None,
         };
-        let parses_as_modifier = untyped_key.is_some_and(is_keyword_property_key);
         let precedes_call_signature = self.next_signature.is_some_and(|next| {
             matches!(next.as_ref(), TSSignature::TSCallSignatureDeclaration(_))
         });
         let as_needed = matches!(f.options().semicolons, Semicolons::AsNeeded);
+        let joins_next_line = as_needed
+            && untyped_key
+                .is_some_and(|key| is_keyword_property_key(key) || precedes_call_signature);
 
         if self.next_signature.is_none() {
             if !as_needed {
                 write!(f, [if_group_breaks(&token(";"))]);
             }
-        } else if as_needed
-            && (parses_as_modifier || untyped_key.is_none() || !precedes_call_signature)
-        {
+        } else if as_needed {
             write!(f, [if_group_fits_on_line(&token(";"))]);
         } else {
             write!(f, [token(";")]);
@@ -1909,7 +1909,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSSignature<'a, '_> {
         )
         .fmt(f);
 
-        if as_needed && parses_as_modifier {
+        if joins_next_line {
             write!(f, [if_group_breaks(&token(";"))]);
         }
     }
