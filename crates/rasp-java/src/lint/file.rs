@@ -6,6 +6,11 @@ use crate::token::{Lexed, SyntaxError, Token, TokenKind};
 
 const TAB_WIDTH: usize = 8;
 
+fn is_blank(c: char) -> bool {
+    matches!(c, '\u{1c}'..='\u{1f}')
+        || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
+}
+
 #[derive(Debug)]
 pub struct File<'s> {
     pub name: &'s str,
@@ -162,7 +167,7 @@ impl<'s> File<'s> {
 
     pub fn blank_lines(&self, end: u32, start: u32) -> usize {
         (self.line_index(end.saturating_sub(1)) + 1..self.line_index(start))
-            .filter(|index| self.line_text(*index).trim().is_empty())
+            .filter(|index| self.line_text(*index).chars().all(is_blank))
             .count()
     }
 
