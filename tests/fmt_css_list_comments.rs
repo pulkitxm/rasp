@@ -4,22 +4,22 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const FONT_FACE: &str = r#"@font-face {
+const FONT_FACE: &str = "@font-face {
   src: local(''),
        url(a.woff2) format('woff2'), /* new */
        url(a.woff) format('woff'); /* old */
 }
-"#;
+";
 
-const LONG_FONT_FACE: &str = r#"@font-face {
+const LONG_FONT_FACE: &str = "@font-face {
   font-family: 'Inter var';
   src: local(''),
        url('../fonts/inter-v3-latin-regular-long-name.woff2') format('woff2'), /* Chrome 26+, Opera 23+, Firefox 39+ */
        url('../fonts/inter-v3-latin-regular-long-name.woff') format('woff'); /* Chrome 6+, Firefox 3.6+, IE 9+, Safari 5.1+ */
 }
-"#;
+";
 
-const LISTS: &str = r#"a {
+const LISTS: &str = "a {
   transition: opacity 1s ease, /* c */ /* d */
     transform 1s ease, /* e */
   /* f */
@@ -52,9 +52,9 @@ a {
  /* c */
  color 2s;
 }
-"#;
+";
 
-const IN_AT_RULE: &str = r#"@media print {
+const IN_AT_RULE: &str = "@media print {
  a {
 background: url('a.png') no-repeat, /* ccccccccccccccccccccccc cc */
    url('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png') no-repeat center center,
@@ -72,9 +72,9 @@ background: url('a.png') no-repeat, /* ccccccccccccccccccccccc cc */
  linear-gradient(to right, rgba(255, 255, 255, 0.1111) 0%, rgba(255, 255, 255, 0.222) 100%, blue), /* ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc */
  url(a.png);
 }
-"#;
+";
 
-const ARGUMENTS: &str = r#"a {
+const ARGUMENTS: &str = "a {
  x: foo(a, /* c */
  b, c d);
  y: foo(a,
@@ -86,9 +86,9 @@ a {
    blue 100%), /* d */
    url(a.png);
 }
-"#;
+";
 
-const CUSTOM_PROPERTIES: &str = r#"a {
+const CUSTOM_PROPERTIES: &str = "a {
  --w: a, /* c */
  c, /* d */ e;
  --x: a b, /* c */
@@ -100,9 +100,9 @@ const CUSTOM_PROPERTIES: &str = r#"a {
 font-family: a b, /* c */
  c d;
 }
-"#;
+";
 
-const SCSS: &str = r#"a {
+const SCSS: &str = "a {
  @include foo {
 background: url('a.png') no-repeat, /* ccccccccccccccccccccccc cc */
    url('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png') no-repeat center center,
@@ -147,7 +147,7 @@ a {
  // h
  /* i */ height 2s;
 }
-"#;
+";
 
 fn prettier() -> PathBuf {
     if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
