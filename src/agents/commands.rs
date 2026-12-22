@@ -216,8 +216,8 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         "files_checked": count("/filesChecked"),
         "failed": items(report.get("failed"))
     });
-    if command != "check" {
-        answer["fixed"] = count("/summary/fixesApplied");
+    if let Some(answer) = answer.as_object_mut().filter(|_| command != "check") {
+        drop(answer.insert("fixed".to_owned(), count("/summary/fixesApplied")));
     }
     Ok(answer)
 }

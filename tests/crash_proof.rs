@@ -307,7 +307,10 @@ fn an_engine_that_crashes_on_every_file_is_stopped_and_the_rest_goes_on() {
     let output = project.rasp(&["fmt", "."], "the CSS formatter=.css");
     assert_left_out(&output, "the CSS formatter", "f00.css");
     assert_eq!(
-        times(&output, "crashed on 10 files, so it was stopped"),
+        times(
+            &output,
+            "files, so it was stopped and did not finish the others"
+        ),
         1,
         "{}",
         text(&output)
