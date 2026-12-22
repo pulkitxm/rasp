@@ -435,6 +435,18 @@
             }
           ]
         },
+        "astro_allow_shorthand": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "astro_skip_frontmatter": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vue_indent_script_and_style": {
           "type": [
             "boolean",
@@ -629,6 +641,18 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "astro_allow_shorthand": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "astro_skip_frontmatter": {
+          "type": [
+            "boolean",
+            "null"
           ]
         },
         "vue_indent_script_and_style": {

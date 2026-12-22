@@ -63,6 +63,15 @@ export const prettierOptions: { option: string; support: string }[] = [
     support:
       "Astro, as prettier-plugin-astro: jsx, html or none. The default follows the project: compressHTML of astro.config, else the astro version in package.json (jsx from 7, html from 3, none before)",
   },
+  {
+    option: "astroAllowShorthand",
+    support:
+      "Astro: true writes a={a} as {a}, false writes {a} as a={a}, unset keeps what is written",
+  },
+  {
+    option: "astroSkipFrontmatter",
+    support: "Astro, leaves the frontmatter as written",
+  },
   { option: "vueIndentScriptAndStyle", support: "Vue script and style blocks" },
   {
     option: "svelteIndentScriptAndStyle",
