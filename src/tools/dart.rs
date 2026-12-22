@@ -1,12 +1,14 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
+use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
+use rasp_dart::config::ConfigCache;
+use rasp_dart::{Error, Options};
 
 use super::Found;
-use super::tool_key::Key;
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
@@ -35,21 +37,6 @@ fn dart() -> Option<&'static PathBuf> {
         .as_ref()
 }
 
-pub(crate) fn format_identity(key: &mut Key) -> Option<()> {
-    let dart = dart()?;
-    key.binary(dart)?;
-    let bin = std::fs::canonicalize(dart).ok()?.parent()?.to_path_buf();
-    let versions = [
-        bin.join("..").join("version"),
-        bin.join("cache").join("dart-sdk").join("version"),
-    ];
-    if !versions.iter().any(|version| version.is_file()) {
-        return None;
-    }
-    key.files(versions);
-    Some(())
-}
-
 pub(crate) fn available() -> bool {
     dart().is_some()
 }
@@ -67,19 +54,33 @@ fn run(
         .with_context(|| format!("cannot run {}", dart.display()))
 }
 
+fn position(text: &str, offset: usize) -> (usize, usize) {
+    let before = text.get(..offset).unwrap_or(text);
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(0, |line| line.chars().count())
+        + 1;
+    (line, column)
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let name = format!("--stdin-name={}", path.display());
-    let output = run(
-        &["format", "--output=show", &name],
-        Some(text),
-        dir,
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
-    }
-    Ok(String::from_utf8(output.stdout)?)
+    static CONFIG: LazyLock<ConfigCache> = LazyLock::new(ConfigCache::default);
+    let settings = CONFIG.settings(path).map_err(anyhow::Error::msg)?;
+    let limit = crate::child::Limits::per_file(1).time();
+    let options = Options {
+        deadline: limit.and_then(|limit| Instant::now().checked_add(limit)),
+        ..settings.options.clone()
+    };
+    rasp_dart::format(text, &options).map_err(|error| match (error, limit) {
+        (Error::TimedOut, Some(limit)) => crate::child::Stopped::after("dart format", limit).into(),
+        (Error::Syntax { offset, message } | Error::Unsupported { offset, message }, _) => {
+            let (line, column) = position(text, offset);
+            anyhow::anyhow!("line {line}, column {column}: {message}")
+        }
+        (error, _) => error.into(),
+    })
 }
 
 fn packages(files: &[PathBuf]) -> BTreeSet<PathBuf> {

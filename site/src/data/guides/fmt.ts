@@ -48,6 +48,7 @@ const guide: CommandGuide = {
           },
         },
         "SQL is also compiled in: `.sql` files are rewritten with sqruff 0.44.0, the same as `sqruff fix`.",
+        "`.dart` files are formatted by rasp's own Dart engine, with the output of `dart format` from Dart 3.14. The language version comes from `.dart_tool/package_config.json`, so packages below 3.7 keep the older style, and `page_width` and `trailing_commas` come from `analysis_options.yaml`. No Dart SDK is needed. A file with a syntax error is reported with its line and left as it was.",
         { h3: "Official tools" },
         "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig`, `rustfmt.toml` or `.clang-format`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
         {
@@ -94,7 +95,6 @@ const guide: CommandGuide = {
                 "toolchain",
               ],
               ["Swift", "`.swift`", "swift-format", "toolchain"],
-              ["Dart", "`.dart`", "dart format", "toolchain"],
               [
                 "Ruby",
                 "`.rb`, `.rake`, `.gemspec`, `.ru`, `Gemfile`, `Rakefile`",
@@ -376,7 +376,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. The Dart engine is written for rasp and checked against `dart format`. CI checks each of them against the real tool on Linux, macOS and Windows.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {

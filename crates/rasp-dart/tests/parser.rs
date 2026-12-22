@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use rasp_dart::{Error, Options, Version, parse};
 
 mod tree;
@@ -219,4 +221,45 @@ fn deep_code_is_parsed_or_left_alone() {
         leaves(NEWEST, &[&nested("a + ", "b", "", 50_000)]);
         leaves(NEWEST, &[&nested("", "a", ".b()", 50_000)]);
     });
+}
+
+#[test]
+fn the_deepest_code_is_formatted_or_left_alone() {
+    std::thread::scope(|scope| {
+        for (open, middle, close) in &SHAPES[..12] {
+            _ = scope.spawn(move || {
+                for version in [NEWEST, Version::LATEST_SHORT_STYLE] {
+                    let run = |times, limit: Option<Duration>| {
+                        let options = Options {
+                            language_version: version,
+                            deadline: limit.map(|limit| Instant::now() + limit),
+                            ..Options::default()
+                        };
+                        rasp_dart::format(&nested(open, middle, close, times), &options)
+                    };
+                    let shallow = run(10, None);
+                    assert!(shallow.is_ok(), "{open} in {version:?}: {shallow:?}");
+                    let deep = run(1190, Some(Duration::from_millis(500)));
+                    assert!(
+                        !matches!(deep, Err(Error::Unexpected(_) | Error::Syntax { .. })),
+                        "{open} in {version:?}: {deep:?}"
+                    );
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn code_is_not_moved_into_a_comment() {
+    let source = "f() {\n  (int value, // comment\n  String label) x;\n}\n";
+    let options = Options {
+        language_version: Version::new(3, 6),
+        ..Options::default()
+    };
+    let error = rasp_dart::format(source, &options).unwrap_err().to_string();
+    assert!(
+        error.starts_with("the formatted code would be broken"),
+        "{error}"
+    );
 }

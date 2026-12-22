@@ -18,6 +18,7 @@ impl Arena<'_> {
         if let Some((_, layout)) = cached {
             return Ok(layout.cost);
         }
+        self.check_time()?;
         let children = std::mem::take(&mut self.blocks[index].children);
         let layout = self.lay_out(&children, column);
         self.blocks[index].children = children;

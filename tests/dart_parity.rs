@@ -48,11 +48,14 @@ fn project() -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn rasp(root: &Path, dart: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
+fn rasp(root: &Path, dart: Option<&Path>, args: &[&str]) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    if let Some(dart) = dart {
+        _ = command.env("RASP_DART", dart);
+    }
+    command
         .args(args)
         .current_dir(root)
-        .env("RASP_DART", dart)
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap()
@@ -83,7 +86,7 @@ fn fmt_matches_dart_format() {
         return;
     };
     let (_dir, root) = project();
-    let output = rasp(&root, &dart, &["fmt", "."]);
+    let output = rasp(&root, None, &["fmt", "."]);
     assert!(
         output.status.success(),
         "rasp fmt failed: {}{}",
@@ -100,6 +103,233 @@ fn fmt_matches_dart_format() {
             "{rel} differs from dart format"
         );
     }
+}
+
+struct Setup {
+    version: &'static str,
+    page_width: usize,
+    trailing_commas: &'static str,
+}
+
+fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    for entry in entries {
+        if entry.is_dir() {
+            collect(&entry, files);
+        } else {
+            files.push(entry);
+        }
+    }
+}
+
+fn sources() -> Vec<String> {
+    let mut files = Vec::new();
+    collect(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/rasp-dart/tests/cases"),
+        &mut files,
+    );
+    let mut sources = Vec::new();
+    for file in files {
+        let statement = file.extension().is_some_and(|ext| ext == "stmt");
+        if !statement && file.extension().is_none_or(|ext| ext != "unit") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace(['\u{2039}', '\u{203a}'], "");
+        for case in format!("\n{text}").split("\n>>>").skip(1) {
+            let input = case.split_once('\n').map_or("", |(_, rest)| rest);
+            let input = input.split("\n<<<").next().unwrap_or_default();
+            sources.push(if statement {
+                format!("f() async {{ {input}\n}}\n")
+            } else {
+                format!("{input}\n")
+            });
+        }
+    }
+    sources
+}
+
+fn write_package(root: &Path, setup: &Setup, sources: &[String]) {
+    let config = root.join(".dart_tool");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("package_config.json"),
+        format!(
+            r#"{{"configVersion":2,"packages":[{{"name":"demo","rootUri":"../","packageUri":"lib/","languageVersion":"{}"}}]}}"#,
+            setup.version
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("analysis_options.yaml"),
+        format!(
+            "formatter:\n  page_width: {}\n  trailing_commas: {}\n",
+            setup.page_width, setup.trailing_commas
+        ),
+    )
+    .unwrap();
+    std::fs::write(root.join("pubspec.yaml"), "name: demo\n").unwrap();
+    std::fs::write(root.join("rasp.toml"), "[limits]\ntimeout = 600\n").unwrap();
+    let lib = root.join("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    for (index, source) in sources.iter().enumerate() {
+        std::fs::write(lib.join(format!("case_{index}.dart")), source).unwrap();
+    }
+}
+
+fn run_dart_format(dart: &Path, root: &Path, paths: &[String]) {
+    let output = Command::new(dart)
+        .arg("format")
+        .args(paths)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.code().is_some(),
+        "dart format was stopped: {output:?}"
+    );
+}
+
+const BREAKS_CODE: &[&str] = &["(int value, // comment\nString label) x;"];
+
+fn compare_with_dart(dart: &Path, setup: &Setup, sources: &[String]) -> Vec<String> {
+    let ours = tempfile::tempdir().unwrap();
+    let theirs = tempfile::tempdir().unwrap();
+    write_package(ours.path(), setup, sources);
+    write_package(theirs.path(), setup, sources);
+    let output = rasp(ours.path(), None, &["fmt", "."]);
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("Scanned"),
+        "{output:?}"
+    );
+    run_dart_format(dart, theirs.path(), &["lib".to_owned()]);
+    let read = |root: &Path, rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    let mut different: Vec<(String, &String)> = sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| (format!("lib/case_{index}.dart"), source))
+        .collect();
+    for _ in 0..8 {
+        different.retain(|(rel, _)| read(ours.path(), rel) != read(theirs.path(), rel));
+        if different.is_empty() {
+            break;
+        }
+        let paths: Vec<String> = different.iter().map(|(rel, _)| rel.clone()).collect();
+        run_dart_format(dart, theirs.path(), &paths);
+    }
+    different
+        .into_iter()
+        .filter(|(_, source)| !BREAKS_CODE.iter().any(|known| source.contains(known)))
+        .map(|(rel, source)| {
+            format!(
+                "language version {}, width {}, source:\n{source}\nrasp:\n{}\ndart format:\n{}\n",
+                setup.version,
+                setup.page_width,
+                read(ours.path(), &rel),
+                read(theirs.path(), &rel)
+            )
+        })
+        .collect()
+}
+
+fn assert_same_style(setup: &Setup) {
+    let Some(dart) = official() else {
+        return;
+    };
+    let sources = sources();
+    assert!(sources.len() > 5000, "{} cases", sources.len());
+    let different = compare_with_dart(&dart, setup, &sources);
+    assert!(
+        different.is_empty(),
+        "{} files differ\n{}",
+        different.len(),
+        different.join("\n")
+    );
+}
+
+#[test]
+fn fmt_matches_dart_format_in_the_short_style() {
+    assert_same_style(&Setup {
+        version: "2.19",
+        page_width: 40,
+        trailing_commas: "automate",
+    });
+}
+
+#[test]
+fn fmt_matches_dart_format_in_the_last_short_style() {
+    assert_same_style(&Setup {
+        version: "3.6",
+        page_width: 80,
+        trailing_commas: "automate",
+    });
+}
+
+#[test]
+fn fmt_matches_dart_format_in_the_first_tall_style() {
+    assert_same_style(&Setup {
+        version: "3.7",
+        page_width: 40,
+        trailing_commas: "automate",
+    });
+}
+
+#[test]
+fn fmt_matches_dart_format_with_preserved_trailing_commas() {
+    assert_same_style(&Setup {
+        version: "3.10",
+        page_width: 60,
+        trailing_commas: "preserve",
+    });
+}
+
+#[test]
+fn fmt_matches_dart_format_in_the_newest_style() {
+    assert_same_style(&Setup {
+        version: "3.14",
+        page_width: 40,
+        trailing_commas: "automate",
+    });
+}
+
+#[test]
+fn fmt_needs_no_dart_sdk() {
+    let (_dir, root) = project();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--check", "."])
+        .current_dir(&root)
+        .env("RASP_DART", root.join("missing"))
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        text.contains("lib/main.dart") && text.contains("lib/src/model.dart"),
+        "{text}"
+    );
+}
+
+#[test]
+fn fmt_leaves_broken_dart_alone() {
+    let (_dir, root) = project();
+    let broken = "void main( ){\n  var a = ;\n}\n";
+    let path = root.join("lib/broken.dart");
+    std::fs::write(&path, broken).unwrap();
+    let output = rasp(&root, None, &["fmt", "."]);
+    assert_eq!(output.status.code(), Some(2));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(
+        text.contains("lib/broken.dart") && text.contains("line 2, column 11"),
+        "{text}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
 }
 
 fn analyze_findings(dart: &Path, root: &Path) -> BTreeSet<Key> {
@@ -144,7 +374,7 @@ fn analyze_findings(dart: &Path, root: &Path) -> BTreeSet<Key> {
 }
 
 fn rasp_findings(root: &Path, dart: &Path) -> BTreeSet<Key> {
-    let output = rasp(root, dart, &["lint", "--output-format", "json", "."]);
+    let output = rasp(root, Some(dart), &["lint", "--output-format", "json", "."]);
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -198,7 +428,7 @@ fn lint_fix_matches_dart_fix() {
         .unwrap();
     assert!(status.success(), "dart fix failed");
     let (_dir, root) = project();
-    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    drop(rasp(&root, Some(&dart), &["lint", "--fix", "."]));
     let mut changed = 0;
     for (rel, original) in FILES {
         let got = std::fs::read_to_string(root.join(rel)).unwrap();

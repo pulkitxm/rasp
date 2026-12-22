@@ -506,6 +506,55 @@ nodes! {
     WildcardPattern { keyword: OT, ty: ON, name: T }
 }
 
+impl Node {
+    pub fn is_expression(&self) -> bool {
+        matches!(
+            self,
+            Self::AdjacentStrings(_)
+                | Self::AsExpression(_)
+                | Self::AssignmentExpression(_)
+                | Self::AwaitExpression(_)
+                | Self::BinaryExpression(_)
+                | Self::BooleanLiteral(_)
+                | Self::CascadeExpression(_)
+                | Self::ConditionalExpression(_)
+                | Self::ConstructorReference(_)
+                | Self::DotShorthandConstructorInvocation(_)
+                | Self::DotShorthandInvocation(_)
+                | Self::DotShorthandPropertyAccess(_)
+                | Self::DoubleLiteral(_)
+                | Self::FunctionExpression(_)
+                | Self::FunctionExpressionInvocation(_)
+                | Self::FunctionReference(_)
+                | Self::IndexExpression(_)
+                | Self::InstanceCreationExpression(_)
+                | Self::IntegerLiteral(_)
+                | Self::IsExpression(_)
+                | Self::ListLiteral(_)
+                | Self::MethodInvocation(_)
+                | Self::NullLiteral(_)
+                | Self::ParenthesizedExpression(_)
+                | Self::PatternAssignment(_)
+                | Self::PostfixExpression(_)
+                | Self::PrefixExpression(_)
+                | Self::PrefixedIdentifier(_)
+                | Self::PropertyAccess(_)
+                | Self::RecordLiteral(_)
+                | Self::RethrowExpression(_)
+                | Self::SetOrMapLiteral(_)
+                | Self::SimpleIdentifier(_)
+                | Self::SimpleStringLiteral(_)
+                | Self::StringInterpolation(_)
+                | Self::SuperExpression(_)
+                | Self::SwitchExpression(_)
+                | Self::SymbolLiteral(_)
+                | Self::ThisExpression(_)
+                | Self::ThrowExpression(_)
+                | Self::TypeLiteral(_)
+        )
+    }
+}
+
 #[derive(Debug)]
 pub struct Ast {
     pub source: String,

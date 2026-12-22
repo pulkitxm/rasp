@@ -293,6 +293,7 @@ impl Splitter {
                 break;
             }
             attempts += 1;
+            arena.check_time()?;
             self.expand(arena, state)?;
         }
         let solution = std::mem::take(&mut self.states[best].values);

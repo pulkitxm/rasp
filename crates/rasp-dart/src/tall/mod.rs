@@ -139,7 +139,8 @@ pub(crate) fn format(
     }
     let mut output = Output::new(ast, line_ending);
     let indent = u32::try_from(style.indent).unwrap_or(0);
-    Solver::new(&pieces, style).write(
+    let mut solver = Solver::new(&pieces, style, options.deadline);
+    solver.write(
         Root {
             piece: root,
             state: None,
@@ -148,5 +149,8 @@ pub(crate) fn format(
         },
         &mut output,
     );
+    if solver.timed_out {
+        return Err(Error::TimedOut);
+    }
     Ok(output.finish(!statement))
 }

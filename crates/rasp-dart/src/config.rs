@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_yaml_ng::{Mapping, Value};
 use url::Url;
 
+use crate::lint::settings::{Excluded, Rules, shipped};
 use crate::options::{Options, TrailingCommas, Version};
 
 const MAX_INCLUDE_DEPTH: usize = 64;
@@ -39,14 +41,25 @@ impl Packages {
 #[derive(Debug)]
 pub struct Settings {
     pub options: Options,
-    pub analysis: Mapping,
+    pub rules: Rules,
+    excluded: Vec<Excluded>,
+}
+
+impl Settings {
+    pub fn is_excluded(&self, file: &Path) -> bool {
+        std::path::absolute(file).is_ok_and(|file| {
+            self.excluded
+                .iter()
+                .any(|excluded| excluded.contains(&file))
+        })
+    }
 }
 
 type Cached<T> = Mutex<HashMap<PathBuf, T>>;
 
 #[derive(Debug, Default)]
 pub struct ConfigCache {
-    packages: Cached<Option<Arc<Packages>>>,
+    packages: Cached<Result<Option<Arc<Packages>>, String>>,
     settings: Cached<Result<Arc<Settings>, String>>,
 }
 
@@ -76,31 +89,41 @@ impl ConfigCache {
     }
 
     fn load(&self, file: &Path, directory: &Path) -> Result<Settings, String> {
-        let packages = self.packages(directory);
+        let packages = self.packages(directory)?;
         let language_version = packages
             .as_ref()
             .and_then(|packages| packages.containing(file)?.version)
             .unwrap_or(Version::LATEST);
-        let analysis = match find_options(directory, packages.as_deref()) {
-            Ok(analysis) => analysis,
+        let formatter = match find_options(directory, packages.as_deref()) {
+            Ok(options) => options,
             Err(OptionsError::Unresolved) => Mapping::new(),
             Err(OptionsError::Invalid(message)) => return Err(message),
         };
+        let lint = lint_options(directory, packages.as_deref())?;
         let mut options = Options {
             language_version,
             ..Options::default()
         };
-        apply(&analysis, &mut options);
-        Ok(Settings { options, analysis })
+        apply(&formatter, &mut options);
+        let rules = lint
+            .first()
+            .map_or_else(Rules::default, |(_, options)| Rules::new(options));
+        Ok(Settings {
+            options,
+            rules,
+            excluded: lint
+                .iter()
+                .map(|(directory, options)| Excluded::new(directory, options))
+                .collect(),
+        })
     }
 
-    fn packages(&self, directory: &Path) -> Option<Arc<Packages>> {
+    fn packages(&self, directory: &Path) -> Result<Option<Arc<Packages>>, String> {
         cached(&self.packages, directory, || {
-            let file = directory
-                .ancestors()
-                .map(|directory| directory.join(".dart_tool").join("package_config.json"))
-                .find(|file| file.is_file())?;
-            read_packages(&file).map(Arc::new)
+            let nearest = nearest(directory, ".dart_tool/package_config.json")?;
+            Ok(nearest
+                .and_then(|(file, content)| read_packages(&file, &content))
+                .map(Arc::new))
         })
     }
 }
@@ -126,9 +149,34 @@ fn apply(analysis: &Mapping, options: &mut Options) {
     }
 }
 
-fn read_packages(file: &Path) -> Option<Packages> {
+fn read(file: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(file) {
+        Ok(content) => Ok(Some(content)),
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::IsADirectory
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(format!("cannot read {}: {error}", file.display())),
+    }
+}
+
+fn nearest(directory: &Path, name: &str) -> Result<Option<(PathBuf, Vec<u8>)>, String> {
+    for directory in directory.ancestors() {
+        let file = directory.join(name);
+        if let Some(content) = read(&file)? {
+            return Ok(Some((file, content)));
+        }
+    }
+    Ok(None)
+}
+
+fn read_packages(file: &Path, content: &[u8]) -> Option<Packages> {
     let base = Url::from_file_path(file).ok()?;
-    let json: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    let json: serde_json::Value = serde_json::from_slice(content).ok()?;
     if !matches!(json.get("configVersion")?.as_i64()?, 1..=2) {
         return None;
     }
@@ -181,25 +229,49 @@ fn parse_version(text: &str) -> Option<Version> {
     Some(Version::new(number(major)?, number(minor)?))
 }
 
+#[derive(Clone, Copy)]
+enum Unknown {
+    Fails,
+    IsSkipped,
+}
+
 enum OptionsError {
     Unresolved,
     Invalid(String),
 }
 
 fn find_options(directory: &Path, packages: Option<&Packages>) -> Result<Mapping, OptionsError> {
-    directory
-        .ancestors()
-        .map(|directory| directory.join("analysis_options.yaml"))
-        .find(|file| file.is_file())
-        .map_or_else(
-            || Ok(Mapping::new()),
-            |file| read_options(&file, packages, 0),
-        )
+    match nearest(directory, "analysis_options.yaml").map_err(OptionsError::Invalid)? {
+        Some((file, _)) => read_options(&file, packages, Unknown::Fails, 0),
+        None => Ok(Mapping::new()),
+    }
+}
+
+fn lint_options(
+    directory: &Path,
+    packages: Option<&Packages>,
+) -> Result<Vec<(PathBuf, Mapping)>, String> {
+    let mut found = Vec::new();
+    for directory in directory.ancestors() {
+        let file = directory.join("analysis_options.yaml");
+        if file.is_file() {
+            match read_options(&file, packages, Unknown::IsSkipped, 0) {
+                Ok(options) => found.push((directory.to_path_buf(), options)),
+                Err(OptionsError::Unresolved) => {}
+                Err(OptionsError::Invalid(message)) => return Err(message),
+            }
+        }
+        if !found.is_empty() && directory.join("pubspec.yaml").is_file() {
+            break;
+        }
+    }
+    Ok(found)
 }
 
 fn read_options(
     file: &Path,
     packages: Option<&Packages>,
+    unknown: Unknown,
     depth: usize,
 ) -> Result<Mapping, OptionsError> {
     if depth > MAX_INCLUDE_DEPTH {
@@ -208,10 +280,10 @@ fn read_options(
             file.display()
         )));
     }
-    let Ok(text) = std::fs::read_to_string(file) else {
+    let Some(content) = read(file).map_err(OptionsError::Invalid)? else {
         return Ok(Mapping::new());
     };
-    let value: Value = serde_yaml_ng::from_str(&text)
+    let value: Value = serde_yaml_ng::from_slice(&content)
         .map_err(|error| OptionsError::Invalid(format!("{}: {error}", file.display())))?;
     let Value::Mapping(mut options) = value else {
         return Ok(Mapping::new());
@@ -231,12 +303,23 @@ fn read_options(
     let mut merged = Mapping::new();
     for include in includes {
         let path = match Url::parse(&include) {
-            Ok(uri) if uri.scheme() == "package" => packages
-                .and_then(|packages| packages.resolve(&uri))
-                .ok_or(OptionsError::Unresolved)?,
+            Ok(uri) if uri.scheme() == "package" => {
+                let path = packages.and_then(|packages| packages.resolve(&uri));
+                match (path, unknown) {
+                    (Some(path), _) => path,
+                    (None, Unknown::Fails) => return Err(OptionsError::Unresolved),
+                    (None, Unknown::IsSkipped) => {
+                        merge_mapping(&mut merged, shipped(&include).unwrap_or_default());
+                        continue;
+                    }
+                }
+            }
             _ => file.parent().unwrap_or(file).join(&include),
         };
-        merge_mapping(&mut merged, read_options(&path, packages, depth + 1)?);
+        merge_mapping(
+            &mut merged,
+            read_options(&path, packages, unknown, depth + 1)?,
+        );
     }
     merge_mapping(&mut merged, options);
     Ok(merged)
@@ -289,6 +372,8 @@ fn promote(list: Vec<Value>) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     fn write(root: &Path, files: &[(&str, &str)]) {
@@ -327,9 +412,7 @@ mod tests {
         assert_eq!(settings.options.language_version, Version::new(3, 9));
         assert_eq!(settings.options.page_width, 100);
         assert_eq!(settings.options.trailing_commas, TrailingCommas::Preserve);
-        let rules = &settings.analysis["linter"]["rules"];
-        assert_eq!(rules["a"], Value::Bool(true));
-        assert_eq!(rules["b"], Value::Bool(false));
+        assert_eq!(settings.rules.enabled(), BTreeSet::from(["a".to_owned()]));
     }
 
     #[test]
@@ -347,6 +430,47 @@ mod tests {
             .unwrap();
         assert_eq!(settings.options.page_width, 80);
         assert_eq!(settings.options.language_version, Version::LATEST);
+        assert!(settings.rules.enabled().is_empty());
+    }
+
+    #[test]
+    fn knows_the_recommended_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            &[
+                ("pubspec.yaml", "name: app\n"),
+                (
+                    "analysis_options.yaml",
+                    "include: package:lints/core.yaml\nanalyzer:\n  exclude: [test/data/**]\nlinter:\n  rules:\n    file_names: false\n    unnecessary_new: true\n",
+                ),
+                (
+                    "test/analysis_options.yaml",
+                    "include: ../analysis_options.yaml\n",
+                ),
+            ],
+        );
+        let cache = ConfigCache::default();
+        let file = dir.path().join("test/data/main.dart");
+        let settings = cache.settings(&file).unwrap();
+        let enabled = settings.rules.enabled();
+        assert!(enabled.contains("empty_catches") && enabled.contains("unnecessary_new"));
+        assert!(!enabled.contains("file_names") && !enabled.contains("unnecessary_late"));
+        assert!(settings.is_excluded(&file));
+        assert!(!settings.is_excluded(&dir.path().join("test/main.dart")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reports_a_config_it_cannot_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let looping = dir.path().join(".dart_tool");
+        std::os::unix::fs::symlink(&looping, &looping).unwrap();
+        assert!(
+            ConfigCache::default()
+                .settings(&dir.path().join("main.dart"))
+                .is_err()
+        );
     }
 
     #[test]

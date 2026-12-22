@@ -2,7 +2,7 @@ use super::arena::{Arena, Block, BlockId, Chunk, ChunkId, NestingId, RuleId, nar
 use super::comment::{Comment, CommentType};
 use super::rule::Rule;
 use super::{cost, indent};
-use crate::Result;
+use crate::{Options, Result};
 
 #[derive(Debug)]
 struct Level {
@@ -97,11 +97,11 @@ pub(super) struct ChunkBuilder<'a> {
 }
 
 impl<'a> ChunkBuilder<'a> {
-    pub(super) fn new(page_width: usize, indentation: usize, tokens: usize) -> Self {
+    pub(super) fn new(options: &Options, tokens: usize) -> Self {
         let mut level = Level::new();
-        level.indents.push(narrow(indentation));
+        level.indents.push(narrow(options.indent));
         Self {
-            arena: Arena::new(page_width, tokens),
+            arena: Arena::new(options, tokens),
             level,
             parents: Vec::new(),
             idle_levels: Vec::new(),

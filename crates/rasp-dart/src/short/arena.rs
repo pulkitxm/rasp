@@ -1,6 +1,9 @@
+use std::time::Instant;
+
 use super::rule::{Rule, RuleKind};
 use super::splitter::Splitter;
 use super::writer::Layout;
+use crate::{Error, Options, Result};
 
 pub(super) const NONE: u32 = u32::MAX;
 
@@ -117,6 +120,7 @@ pub(super) struct SpanLink {
 #[derive(Debug)]
 pub(super) struct Arena<'a> {
     pub(super) page_width: usize,
+    deadline: Option<Instant>,
     pub(super) chunks: Vec<Chunk>,
     pub(super) pieces: Vec<Piece<'a>>,
     pub(super) blocks: Vec<Block>,
@@ -130,7 +134,7 @@ pub(super) struct Arena<'a> {
 }
 
 impl<'a> Arena<'a> {
-    pub(super) fn new(page_width: usize, tokens: usize) -> Self {
+    pub(super) fn new(options: &Options, tokens: usize) -> Self {
         let mut hard = Rule::new(RuleKind::Simple, 0);
         hard.hardened = true;
         let mut chunks = Vec::with_capacity(tokens / 2 + 1);
@@ -145,7 +149,8 @@ impl<'a> Arena<'a> {
             local: 0,
         });
         Self {
-            page_width,
+            page_width: options.page_width,
+            deadline: options.deadline,
             chunks,
             pieces: Vec::with_capacity(tokens + tokens / 2),
             blocks: Vec::new(),
@@ -157,6 +162,13 @@ impl<'a> Arena<'a> {
             splitters: 0,
             idle_splitters: Vec::new(),
         }
+    }
+
+    pub(super) fn check_time(&self) -> Result<()> {
+        if self.deadline.is_some_and(|end| Instant::now() >= end) {
+            return Err(Error::TimedOut);
+        }
+        Ok(())
     }
 
     pub(super) fn chunk(&self, id: ChunkId) -> &Chunk {

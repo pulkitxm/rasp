@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rasp_dart::{Options, TrailingCommas, Version};
 
@@ -54,6 +54,10 @@ fn main() {
             "--indent" => options.indent = args.next().unwrap().parse().unwrap(),
             "--preserve" => options.trailing_commas = TrailingCommas::Preserve,
             "--experiment" => options.experiments.push(args.next().unwrap()),
+            "--seconds" => {
+                let limit = Duration::from_secs(args.next().unwrap().parse().unwrap());
+                options.deadline = Some(Instant::now() + limit);
+            }
             "--write" => write = true,
             "--statement" => statement = true,
             "--config" => configured = true,

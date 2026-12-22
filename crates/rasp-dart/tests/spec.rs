@@ -212,6 +212,7 @@ fn run(style: &str) {
                         &case.settings.experiments[..],
                     ]
                     .concat(),
+                    deadline: None,
                 };
                 let result = if path.extension().is_some_and(|ext| ext == "stmt") {
                     format_statement(&case.input, &options)

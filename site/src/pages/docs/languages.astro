@@ -133,9 +133,9 @@ const overview: string[][] = [
   ],
   [
     "Dart",
-    "dart format",
+    "built-in, as dart format 3.14",
     "dart analyze",
-    "your SDK",
+    "compiled in, linting with your SDK",
     "`analysis_options.yaml`",
     "`dart/unused_import`",
   ],
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, markup_fmt, sqruff and typos. Nothing is installed and nothing runs as a separate process.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, markup_fmt, sqruff, the Dart formatter and typos. Nothing is installed and nothing runs as a separate process.",
           ],
           [
             "Managed",
@@ -352,7 +352,8 @@ const sections: Section[] = [
   {
     title: "Dart and Flutter",
     blocks: [
-      "With the Dart SDK on `PATH`, or `RASP_DART`, `rasp fmt` formats `.dart` files as `dart format` does. `rasp lint` runs `dart analyze` in every package (a folder with `pubspec.yaml`) that holds a linted file, honors `analysis_options.yaml`, and reports findings as `dart/<code>`. `rasp lint --fix` runs `dart fix --apply`. Without the SDK, Dart files are not formatted.",
+      "`rasp fmt` formats `.dart` files as `dart format` from Dart 3.14 does, without a Dart SDK. It reads the language version of each package from `.dart_tool/package_config.json`, so run `dart pub get` or `flutter pub get` first: without that file the newest style applies, as it does with `dart format`. `page_width` and `trailing_commas` come from `analysis_options.yaml`, and `// dart format off` and `// dart format width=100` comments work.",
+      "`rasp lint` needs the Dart SDK on `PATH`, or `RASP_DART`. It runs `dart analyze` in every package (a folder with `pubspec.yaml`) that holds a linted file, honors `analysis_options.yaml`, and reports findings as `dart/<code>`. `rasp lint --fix` runs `dart fix --apply`.",
     ],
   },
   {

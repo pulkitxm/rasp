@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     pub major: u32,
@@ -27,6 +29,7 @@ pub struct Options {
     pub indent: usize,
     pub trailing_commas: TrailingCommas,
     pub experiments: Vec<String>,
+    pub deadline: Option<Instant>,
 }
 
 impl Default for Options {
@@ -37,6 +40,7 @@ impl Default for Options {
             indent: 0,
             trailing_commas: TrailingCommas::Automate,
             experiments: Vec::new(),
+            deadline: None,
         }
     }
 }

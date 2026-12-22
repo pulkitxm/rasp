@@ -27,7 +27,7 @@ impl<'a> Visitor<'a> {
     pub(super) fn new(ast: &'a Ast, options: &Options) -> Self {
         Self {
             ast,
-            builder: ChunkBuilder::new(options.page_width, options.indent, ast.tokens.len()),
+            builder: ChunkBuilder::new(options, ast.tokens.len()),
             collection_splits: Vec::new(),
             block_rules: HashMap::new(),
             last_token: ast.first_token,

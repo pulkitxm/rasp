@@ -142,6 +142,10 @@ impl Limits {
             memory: (configured.memory > 0).then_some(configured.memory),
         }
     }
+
+    pub(crate) const fn time(self) -> Option<Duration> {
+        self.time
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -154,6 +158,15 @@ pub(crate) struct Stopped {
 enum Reason {
     Time(Duration),
     Memory(u64),
+}
+
+impl Stopped {
+    pub(crate) fn after(tool: &str, limit: Duration) -> Self {
+        Self {
+            tool: tool.to_owned(),
+            reason: Reason::Time(limit),
+        }
+    }
 }
 
 impl std::fmt::Display for Stopped {

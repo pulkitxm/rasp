@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::time::Instant;
 
 use super::layout::Layout;
 use super::output::{Measure, Output};
@@ -158,10 +159,12 @@ pub(super) struct Solver<'a> {
     stamp: u32,
     cache: Vec<Option<usize>>,
     entries: Vec<CacheEntry>,
+    deadline: Option<Instant>,
+    pub timed_out: bool,
 }
 
 impl<'a> Solver<'a> {
-    pub fn new(pieces: &'a Pieces, style: Style) -> Self {
+    pub fn new(pieces: &'a Pieces, style: Style, deadline: Option<Instant>) -> Self {
         Self {
             pieces,
             style,
@@ -169,6 +172,8 @@ impl<'a> Solver<'a> {
             stamp: 0,
             cache: vec![None; pieces.len()],
             entries: Vec::new(),
+            deadline,
+            timed_out: false,
         }
     }
 
@@ -259,6 +264,9 @@ impl<'a> Solver<'a> {
             if solution.is_valid && solution.overflow == 0 {
                 return solution;
             }
+            if self.is_out_of_time() {
+                return solution;
+            }
             self.expand(root, &solution, &mut queue);
             let is_better = best.as_ref().is_none_or(|best| {
                 solution.is_valid && (!best.is_valid || solution.overflow < best.overflow)
@@ -275,9 +283,17 @@ impl<'a> Solver<'a> {
         best.unwrap_or_else(|| Solution::new(0, Vec::new()))
     }
 
+    fn is_out_of_time(&mut self) -> bool {
+        self.timed_out |= self.deadline.is_some_and(|end| Instant::now() >= end);
+        self.timed_out
+    }
+
     fn expand(&mut self, root: Root, parent: &Solution, queue: &mut Queue) {
         for (index, &piece) in parent.expandable.iter().enumerate() {
             for &state in self.pieces.meta(piece).states {
+                if self.is_out_of_time() {
+                    return;
+                }
                 let mut bindings = Vec::with_capacity(parent.bindings.len() + index + 8);
                 bindings.extend_from_slice(&parent.bindings);
                 let solution = Solution::new(parent.cost, bindings);

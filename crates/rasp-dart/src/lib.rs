@@ -2,6 +2,7 @@ pub mod ast;
 mod check;
 pub mod config;
 mod ext;
+pub mod lint;
 pub mod options;
 mod parser;
 mod scanner;
@@ -20,6 +21,7 @@ pub enum Error {
     Syntax { offset: usize, message: String },
     Unsupported { offset: usize, message: String },
     Unexpected(String),
+    TimedOut,
 }
 
 impl Error {
@@ -44,6 +46,7 @@ impl fmt::Display for Error {
             Self::Syntax { message, .. }
             | Self::Unsupported { message, .. }
             | Self::Unexpected(message) => f.write_str(message),
+            Self::TimedOut => f.write_str("formatting takes too long"),
         }
     }
 }
@@ -53,19 +56,39 @@ impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
 
 const MAX_EXTRA_PASSES: usize = 6;
+const STACK_SIZE: usize = 256 << 20;
 const STATEMENT_PREFIX: &str = "void foo() { ";
 
 pub fn parse(source: &str, options: &Options) -> Result<Ast> {
     parser::parse(scanner::scan(source, &options.features())?, options)
 }
 
+fn on_large_stack<T: Send>(work: impl FnOnce() -> Result<T> + Send) -> Result<T> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn_scoped(scope, work)
+            .map_err(|error| Error::Unexpected(format!("cannot start a thread: {error}")))?
+            .join()
+            .unwrap_or_else(|_| Err(Error::Unexpected("the formatter stopped early".into())))
+    })
+}
+
 pub fn format(source: &str, options: &Options) -> Result<String> {
-    let mut output = format_once(source, options)?;
+    on_large_stack(|| settle(source, options))
+}
+
+pub fn format_once(source: &str, options: &Options) -> Result<String> {
+    on_large_stack(|| pass(source, options))
+}
+
+fn settle(source: &str, options: &Options) -> Result<String> {
+    let mut output = pass(source, options)?;
     if output == source {
         return Ok(output);
     }
     for _ in 0..MAX_EXTRA_PASSES {
-        let next = format_once(&output, options)?;
+        let next = pass(&output, options)?;
         if next == output {
             return Ok(output);
         }
@@ -76,12 +99,15 @@ pub fn format(source: &str, options: &Options) -> Result<String> {
     ))
 }
 
-pub fn format_once(source: &str, options: &Options) -> Result<String> {
+fn pass(source: &str, options: &Options) -> Result<String> {
     let ast = parse(source, options)?;
     let output = write(&ast, ast.root, options, false)?;
     if output != source {
         check::same_code(source, &output)?;
-        check::same_meaning(&ast, &parse(&output, options)?)?;
+        let formatted = parse(&output, options).map_err(|error| {
+            Error::Unexpected(format!("the formatted code would be broken: {error}"))
+        })?;
+        check::same_meaning(&ast, &formatted)?;
     }
     Ok(output)
 }
