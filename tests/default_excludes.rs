@@ -204,3 +204,33 @@ fn out_and_target_folders_tracked_by_git_are_checked() {
     git(&["rm", "-rq", "--cached", "target"]);
     assert_only(root, &[], &sources[1..]);
 }
+
+#[test]
+fn build_and_coverage_folders_tracked_by_git_are_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sources = [
+        "build/release.mjs",
+        "build/lib/build/steps.ts",
+        "packages/app/build/index.ts",
+        "tools/coverage/merge.py",
+    ];
+    let output = [
+        "dist/index.js",
+        "packages/app/dist/index.js",
+        "packages/ui/build/index.js",
+        "packages/ui/coverage/index.js",
+    ];
+    tree(root, &[&sources[..], &output, &["package.json"]].concat());
+    assert!(
+        Command::new("git")
+            .arg("add")
+            .args([&sources[..], &output[..2]].concat())
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_only(root, &[], &sources);
+    assert_only(root, &["packages"], &["packages/app/build/index.ts"]);
+}

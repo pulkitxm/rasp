@@ -500,7 +500,8 @@ fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
             && !(OUTPUT_DIRS.contains(&name.as_ref())
                 && (in_source_tree(start, dir) || is_jvm_package(dir)))
-            && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir)))
+            && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir))
+            && !(matches!(name.as_ref(), "build" | "coverage") && is_tracked(dir)))
             || (!vendored && is_vendored(dir))
     })
 }
@@ -554,12 +555,13 @@ fn in_source_tree(start: &Path, dir: &Path) -> bool {
 }
 
 fn holds_tracked_sources(dir: &Path) -> bool {
+    !dir.with_file_name("package.json").is_file() && is_tracked(dir)
+}
+
+fn is_tracked(dir: &Path) -> bool {
     let Ok(dir) = std::path::absolute(dir) else {
         return false;
     };
-    if dir.with_file_name("package.json").is_file() {
-        return false;
-    }
     dir.ancestors()
         .skip(1)
         .find(|ancestor| ancestor.join(".git").exists())
