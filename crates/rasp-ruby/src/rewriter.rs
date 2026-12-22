@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::source::{Range, Source, to_u32};
@@ -138,6 +139,50 @@ impl Action {
     fn is_free(&self, action: &Self) -> bool {
         let (left, right) = self.overlapping(action.range);
         left == right
+    }
+
+    fn container(&self, action: &Self) -> Option<usize> {
+        let (left, right) = self.overlapping(action.range);
+        let index = left.min(right);
+        let (begin, end) = self.children.get(index)?.range;
+        (left.abs_diff(right) == 1 && begin <= action.range.0 && end >= action.range.1)
+            .then_some(index)
+    }
+
+    fn absorb(self: &mut Rc<Self>, actions: &[&Rc<Self>]) -> Outcome<()> {
+        if self.replacement.is_some() {
+            for action in actions {
+                *self = self.place_in_hierarchy(action)?;
+            }
+            return Ok(());
+        }
+        let (free, bound): (Vec<&Rc<Self>>, Vec<&Rc<Self>>) = actions
+            .iter()
+            .copied()
+            .partition(|action| self.is_free(action));
+        let mut crossing = Vec::new();
+        let mut contained: BTreeMap<usize, Vec<_>> = BTreeMap::new();
+        for action in bound {
+            match self.container(action) {
+                Some(index) => contained.entry(index).or_default().push(action),
+                None => crossing.push(action),
+            }
+        }
+        if !contained.is_empty() {
+            let children = &mut Rc::make_mut(self).children;
+            for (index, group) in contained {
+                let child = &mut children[index];
+                match group[..] {
+                    [action] if action.range == child.range => *child = child.merge(action)?,
+                    _ => child.absorb(&group)?,
+                }
+            }
+        }
+        for action in crossing {
+            *self = self.place_in_hierarchy(action)?;
+        }
+        Rc::make_mut(self).insert_free(&free);
+        Ok(())
     }
 
     fn insert_free(&mut self, actions: &[&Rc<Self>]) {
@@ -289,19 +334,14 @@ impl<'a> Corrector<'a> {
     }
 
     pub fn merge(&mut self, other: &Self) -> Result<(), RewriteError> {
-        let (free, bound): (Vec<_>, Vec<_>) = other
-            .root
-            .children
-            .iter()
-            .partition(|action| self.root.is_free(action));
-        if !bound.is_empty() {
+        let actions: Vec<_> = other.root.children.iter().collect();
+        if actions.iter().all(|action| self.root.is_free(action)) {
+            Rc::make_mut(&mut self.root).insert_free(&actions);
+        } else {
             let mut root = Rc::clone(&self.root);
-            for action in bound {
-                root = root.place_in_hierarchy(action)?;
-            }
+            root.absorb(&actions)?;
             self.root = root;
         }
-        Rc::make_mut(&mut self.root).insert_free(&free);
         Ok(())
     }
 
@@ -474,39 +514,50 @@ mod tests {
     }
 
     #[test]
-    fn merging_gives_the_same_edits_as_applying_them_one_by_one() {
+    fn merging_in_place_gives_the_same_edits_as_rebuilding_the_tree() {
         let src = source();
-        let edits = [
-            (0, 4, "p"),
-            (4, 4, "!"),
-            (5, 11, ""),
-            (6, 8, ""),
-            (8, 12, ""),
-            (13, 13, "<"),
-            (13, 19, ":x"),
-            (19, 19, ">"),
-            (12, 20, ""),
-        ];
-        for split in 0..=edits.len() {
-            let mut whole = Corrector::new(&src);
-            let mut first = Corrector::new(&src);
-            let mut second = Corrector::new(&src);
-            for (index, (begin, end, text)) in edits.into_iter().enumerate() {
-                let part = if index < split {
-                    &mut first
-                } else {
-                    &mut second
-                };
-                for fix in [&mut whole, part] {
-                    fix.replace(src.range(begin, end), text);
+        let mut state = 1_u64;
+        let mut random = |below: usize| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            usize::try_from(state >> 33).unwrap() % below
+        };
+        let mut merges = 0;
+        for _ in 0..20_000 {
+            let mut correctors = [Corrector::new(&src), Corrector::new(&src)];
+            for corrector in &mut correctors {
+                for _ in 0..random(5) {
+                    let begin = random(21);
+                    let range = src.range(begin, begin + random(21 - begin));
+                    let mut next = corrector.clone();
+                    match random(4) {
+                        0 => next.remove(range),
+                        1 => next.replace(range, "x"),
+                        2 => next.insert_before(range, "<"),
+                        _ => next.wrap(range, "(", ")"),
+                    }
+                    if next.error().is_none() {
+                        *corrector = next;
+                    }
                 }
-                let before = first.clone();
-                let mut merged = first.clone();
-                if merged.merge(&second).is_ok() && whole.error().is_none() {
-                    assert_eq!(merged.edits(), whole.edits());
+            }
+            let [first, second] = correctors;
+            let mut merged = first.clone();
+            let outcome = merged.merge(&second);
+            match first.root.combine(&second.root) {
+                Ok(root) => {
+                    let rebuilt = Corrector { root, ..first };
+                    assert_eq!(outcome, Ok(()));
+                    assert_eq!(merged.edits(), rebuilt.edits());
+                    merges += 1;
                 }
-                assert_eq!(first.edits(), before.edits());
+                Err(_) => {
+                    assert!(outcome.is_err());
+                    assert_eq!(merged.edits(), first.edits());
+                }
             }
         }
+        assert!(merges > 1000, "{merges}");
     }
 }
