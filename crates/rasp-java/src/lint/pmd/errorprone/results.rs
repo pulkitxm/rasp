@@ -3,8 +3,9 @@ use crate::lint::pmd::conditionals::is_getter;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::types::table::{self, Entry};
 use crate::lint::pmd::types::{ClassId, MethodId, Sig, Ty};
-use crate::lint::pmd::typing::declared_node;
+use crate::lint::pmd::typing::declared_nodes;
 use crate::lint::pmd::{File, Violation, tree};
+use std::collections::BTreeMap;
 
 const UNUSED: Kind = ("UnusedReturnValue", 3);
 const CHECKED: &str = "CheckReturnValue";
@@ -63,6 +64,7 @@ const COUNTING: &[&str] = &[
 
 pub fn unused(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
+    let mut nodes = None;
     for (id, node) in file.nodes() {
         let Data::ExpressionStatement { expr } = node.data else {
             continue;
@@ -75,11 +77,12 @@ pub fn unused(file: &File<'_>, found: &mut Vec<Violation>) {
             continue;
         };
         let sig = types.call(call).sig;
+        let nodes = nodes.get_or_insert_with(|| declared_nodes(file));
         let is_verified = target.is_some_and(|target| {
             types.matches(tree::strip(file, target), "org.mockito.Mockito#verify(_*)")
         });
         if is_verified
-            || !(is_checked(file, &sig)
+            || !(is_checked(file, nodes, &sig)
                 || is_pure(file, call, name, args, &sig)
                 || COUNTING.iter().any(|pattern| types.matches(call, pattern)))
         {
@@ -112,7 +115,7 @@ fn is_pure(file: &File<'_>, call: Id, name: &str, args: &[Id], sig: &Sig) -> boo
         || sig.ret != Ty::UNKNOWN && PURE.iter().any(|pattern| types.matches(call, pattern))
 }
 
-fn is_checked(file: &File<'_>, sig: &Sig) -> bool {
+fn is_checked(file: &File<'_>, nodes: &BTreeMap<ClassId, Id>, sig: &Sig) -> bool {
     if sig.ret == Ty::VOID || sig.sym == MethodId::UNRESOLVED {
         return false;
     }
@@ -127,7 +130,10 @@ fn is_checked(file: &File<'_>, sig: &Sig) -> bool {
     if method.iter().any(|name| name == IGNORABLE) {
         return false;
     }
-    let owner = class_annotations(file, class);
+    let owner = match nodes.get(&class) {
+        Some(node) => written(file, *node),
+        None => entry(file, class).map_or_else(Vec::new, |entry| compiled(entry.header)),
+    };
     owner.iter().any(|name| name == CHECKED)
         || CHECKED_PACKAGES.contains(&types.class(class).package.as_str())
             && !owner.iter().any(|name| name == IGNORABLE)
@@ -153,13 +159,6 @@ fn compiled(text: &str) -> Vec<String> {
 
 fn entry(file: &File<'_>, class: ClassId) -> Option<Entry> {
     table::find(&file.types().class(class).binary.replace('.', "/"))
-}
-
-fn class_annotations(file: &File<'_>, class: ClassId) -> Vec<String> {
-    if let Some(node) = declared_node(file, class) {
-        return written(file, node);
-    }
-    entry(file, class).map_or_else(Vec::new, |entry| compiled(entry.header))
 }
 
 fn method_annotations(file: &File<'_>, sym: MethodId) -> Vec<String> {

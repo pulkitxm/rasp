@@ -1,6 +1,6 @@
 use super::File;
 use super::tree::{self, Role};
-use super::typing::{is_exhaustive_enum, is_on_this, truth};
+use super::typing::{Enums, is_exhaustive_enum, is_on_this, truth};
 use crate::ast::{BinaryOp, Data, Flags, Id};
 use std::collections::{BTreeMap, HashMap};
 use table::{Definition, Table};
@@ -75,6 +75,7 @@ const VISITS_PER_NODE: usize = 64;
 
 struct Pass<'f, 's> {
     file: &'f File<'s>,
+    enums: Enums,
     spans: Vec<Span>,
     guarded: usize,
     breaks: Targets<'s>,
@@ -89,6 +90,7 @@ impl Dataflow {
     pub fn new(file: &File<'_>) -> Self {
         let mut pass = Pass {
             file,
+            enums: Enums::new(file),
             spans: Vec::new(),
             guarded: 0,
             breaks: Targets::default(),
@@ -625,7 +627,7 @@ impl<'f, 's> Pass<'f, 's> {
         });
         let is_total = has_default
             || matches!(file.data(id), Data::SwitchExpression { .. })
-            || is_exhaustive_enum(file, id);
+            || is_exhaustive_enum(file, &self.enums, id);
         let mut successors = Vec::new();
         let mut all_end = true;
         let mut current = before;

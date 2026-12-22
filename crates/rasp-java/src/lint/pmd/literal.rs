@@ -56,7 +56,9 @@ pub fn unicode(text: &str) -> String {
             }
         }
     }
-    String::from_utf16_lossy(&units)
+    char::decode_utf16(units)
+        .map(|unit| unit.unwrap_or('?'))
+        .collect()
 }
 
 fn escapes(text: &str) -> String {

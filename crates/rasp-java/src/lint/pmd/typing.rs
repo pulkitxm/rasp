@@ -2,7 +2,8 @@ use super::File;
 use super::tree;
 use super::types::table;
 use super::types::{ClassId, Constant, FieldId, MethodId, Variable, access};
-use crate::ast::{Data, Id, LiteralKind};
+use crate::ast::{ClassKind, Data, Id, LiteralKind};
+use std::collections::BTreeMap;
 
 pub fn truth(file: &File<'_>, expression: Id) -> Option<bool> {
     let folded = file.types().constant(expression)?;
@@ -60,7 +61,7 @@ pub fn is_on_this(file: &File<'_>, call: Id) -> bool {
     }
 }
 
-pub fn is_exhaustive_enum(file: &File<'_>, switch: Id) -> bool {
+pub fn is_exhaustive_enum(file: &File<'_>, enums: &Enums, switch: Id) -> bool {
     let (Data::Switch { selector, cases } | Data::SwitchExpression { selector, cases }) =
         file.data(switch)
     else {
@@ -78,18 +79,34 @@ pub fn is_exhaustive_enum(file: &File<'_>, switch: Id) -> bool {
         }
         _ => 0,
     });
-    labels.sum::<usize>() == constants(file, class)
+    let constants = enums
+        .0
+        .get(&class)
+        .copied()
+        .unwrap_or_else(|| compiled_constants(file, class));
+    labels.sum::<usize>() == constants
 }
 
-fn constants(file: &File<'_>, class: ClassId) -> usize {
-    let types = file.types();
-    if let Some(declared) = declared_node(file, class).and_then(|id| tree::class(file, id)) {
+pub struct Enums(BTreeMap<ClassId, usize>);
+
+impl Enums {
+    pub fn new(file: &File<'_>) -> Self {
+        let types = file.types();
         let is_constant = |member: &&Id| {
             tree::variable(file, **member).is_some_and(|variable| variable.enum_constant)
         };
-        return declared.members.iter().filter(is_constant).count();
+        let counts = tree::classes(file)
+            .filter(|(_, class)| class.kind == ClassKind::Enum)
+            .filter_map(|(id, class)| {
+                let count = class.members.iter().filter(is_constant).count();
+                Some((types.declared_class(id)?, count))
+            });
+        Self(counts.collect())
     }
-    let path = types.class(class).binary.replace('.', "/");
+}
+
+fn compiled_constants(file: &File<'_>, class: ClassId) -> usize {
+    let path = file.types().class(class).binary.replace('.', "/");
     table::find(&path).map_or(0, |entry| {
         let members = entry.members();
         members
@@ -98,11 +115,11 @@ fn constants(file: &File<'_>, class: ClassId) -> usize {
     })
 }
 
-pub fn declared_node(file: &File<'_>, class: ClassId) -> Option<Id> {
+pub fn declared_nodes(file: &File<'_>) -> BTreeMap<ClassId, Id> {
     let types = file.types();
     tree::classes(file)
-        .map(|(id, _)| id)
-        .find(|id| types.declared_class(*id) == Some(class))
+        .filter_map(|(id, _)| Some((types.declared_class(id)?, id)))
+        .collect()
 }
 
 pub fn is_zero(file: &File<'_>, id: Id) -> bool {

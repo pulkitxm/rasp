@@ -1,7 +1,7 @@
 use crate::ast::{ClassKind, Data, Flags, Id};
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree::{self, Visibility};
-use crate::lint::pmd::typing::{annotation, is_annotated};
+use crate::lint::pmd::typing::{annotation, declared_nodes, is_annotated};
 use crate::lint::pmd::utility::is_utility;
 use crate::lint::pmd::{File, Violation};
 use std::collections::{BTreeMap, BTreeSet};
@@ -147,12 +147,9 @@ pub fn only_private_constructors(file: &File<'_>, found: &mut Vec<Violation>) {
 fn parents(file: &File<'_>) -> BTreeSet<Id> {
     let types = file.types();
     let mut named: BTreeMap<&str, Vec<Id>> = BTreeMap::new();
-    let mut nodes = BTreeMap::new();
+    let nodes = declared_nodes(file);
     for (id, class) in tree::classes(file) {
         named.entry(class.name).or_default().push(id);
-        if let Some(class) = types.declared_class(id) {
-            nodes.insert(class, id);
-        }
     }
     let mut parents = BTreeSet::new();
     for (_, node) in file.nodes() {
