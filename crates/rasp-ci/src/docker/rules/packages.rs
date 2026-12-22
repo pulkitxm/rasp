@@ -180,9 +180,9 @@ fn apt_answers(command: &Command) -> bool {
     let quiet = command.flags().filter(|flag| flag == "q").count();
     let long_quiet = command.flags().filter(|flag| flag == "quiet").count();
     command.has_flag(&["y", "yes", "assume-yes"])
-        || quiet > 1
-        || long_quiet > 1
-        || command.arguments.iter().any(|word| word.starts_with("-q="))
+        || quiet == 2
+        || long_quiet == 2
+        || command.arguments.iter().any(|word| word == "-q=2")
 }
 
 fn keeps_apt_lists(step: &RunStep<'_>) -> bool {

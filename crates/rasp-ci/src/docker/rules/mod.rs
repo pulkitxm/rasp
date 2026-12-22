@@ -92,7 +92,7 @@ impl Sources<'_> {
     fn kept(&self, step: &RunStep<'_>) -> bool {
         step.stage
             .and_then(|stage| self.stages.get(stage))
-            .is_none_or(|stage| stage.used)
+            .map_or(self.stages.is_empty(), |stage| stage.used)
     }
 
     fn variables(&self, step: &RunStep<'_>) -> Vec<&str> {

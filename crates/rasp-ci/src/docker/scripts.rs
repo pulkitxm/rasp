@@ -59,13 +59,19 @@ impl State {
         } else {
             self.shell.clone()
         };
-        if FOREIGN.iter().any(|name| shell.starts_with(name)) {
+        if FOREIGN.iter().any(|name| shell.contains(name)) {
             return None;
         }
         let mut names = self.variables.clone();
         names.sort_unstable();
         names.dedup();
-        let mut full = format!("#!{shell}\n");
+        let mut full = format!(
+            "#!{}\n",
+            shell
+                .split([' ', '\t', '\n'])
+                .find(|word| !word.is_empty())
+                .unwrap_or_default()
+        );
         for name in names {
             full.extend(["export ", &name, "=1\n"]);
         }

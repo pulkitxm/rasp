@@ -36,6 +36,7 @@ pub(super) enum Kind {
     Maintainer,
     Stopsignal,
     Volume,
+    Nothing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

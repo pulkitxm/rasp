@@ -1,4 +1,4 @@
-use super::{Halt, Reader, Step, Word};
+use super::{Halt, NO_BREAK_SPACE, Reader, Step, Word};
 
 const MAX_BRACE_EXPANSION: usize = 4096;
 
@@ -32,7 +32,10 @@ impl Reader<'_> {
                 '(' if self.position > start && self.glob_before() => {
                     self.extended_glob(&mut word)?;
                 }
-                ' ' | '\t' | '\n' | '\r' | ';' | '&' | '|' | '<' | '>' | '(' | ')' => break,
+                '\r' => return Err(Halt::Fatal),
+                ' ' | '\t' | NO_BREAK_SPACE | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')' => {
+                    break;
+                }
                 '\'' => self.single_quoted(&mut word)?,
                 '"' => self.double_quoted(&mut word)?,
                 '\\' => self.escaped(&mut word)?,
@@ -230,7 +233,7 @@ impl Reader<'_> {
 
     fn assignment_value_follows(&self) -> bool {
         match self.peek() {
-            None | Some(' ' | '\t' | '\n' | '\r' | ';' | '&' | '|' | ')') => false,
+            None | Some(' ' | '\t' | NO_BREAK_SPACE | '\n' | ';' | '&' | '|' | ')') => false,
             Some('<' | '>') => self.at(1) == Some('('),
             Some(_) => true,
         }

@@ -71,8 +71,10 @@ pub(super) fn run_flags(cursor: &mut Cursor<'_>) -> Parsed<RunFlags> {
 fn one_of(cursor: &mut Cursor<'_>, choices: &[&str]) -> Parsed<String> {
     choices
         .iter()
-        .find(|choice| cursor.eat_text(choice))
-        .map_or_else(|| cursor.stop(), |choice| Ok(String::from(*choice)))
+        .find(|choice| cursor.eat_raw(choice))
+        .map_or(Err(Stop(cursor.position)), |choice| {
+            Ok(String::from(*choice))
+        })
 }
 
 fn mount(cursor: &mut Cursor<'_>) -> Parsed<Mount> {
@@ -81,7 +83,7 @@ fn mount(cursor: &mut Cursor<'_>) -> Parsed<Mount> {
     let mut options: Vec<(String, String)> = Vec::new();
     let mut groups: Vec<(&str, &[&str])> = Vec::new();
     loop {
-        if eat_raw(cursor, "type=") {
+        if cursor.eat_raw("type=") {
             kind = Some(one_of(cursor, TYPES)?);
             kinds += 1;
         } else {
@@ -89,13 +91,13 @@ fn mount(cursor: &mut Cursor<'_>) -> Parsed<Mount> {
             options.push((String::from(group), value));
             groups.push((group, allowed));
         }
-        if !cursor.eat(',') {
+        if !cursor.eat_raw(",") {
             break;
         }
     }
     let kind = kind.unwrap_or_else(|| String::from("bind"));
     if kinds > 1 || !valid(&kind, &groups) {
-        return cursor.stop();
+        return Err(Stop(cursor.position));
     }
     let target = options
         .iter()
@@ -121,26 +123,16 @@ fn valid(kind: &str, groups: &[(&str, &[&str])]) -> bool {
     allowed && targeted && !repeated
 }
 
-fn eat_raw(cursor: &mut Cursor<'_>, wanted: &str) -> bool {
-    let start = cursor.position;
-    let end = start + wanted.chars().count();
-    let found = cursor.raw_text(start, end) == wanted;
-    if found {
-        cursor.position = end;
-    }
-    found
-}
-
 fn option(cursor: &mut Cursor<'_>) -> Parsed<(&'static str, &'static [&'static str], String)> {
     let start = cursor.position;
     for (name, group, shape, kinds) in OPTIONS {
-        if !eat_raw(cursor, name) {
+        if !cursor.eat_raw(name) {
             continue;
         }
         let value = match shape {
             Shape::Flag => String::new(),
             Shape::Switch => switch(cursor),
-            Shape::Text | Shape::OneOf(_) if !eat_raw(cursor, "=") => {
+            Shape::Text | Shape::OneOf(_) if !cursor.eat_raw("=") => {
                 cursor.position = start;
                 continue;
             }
@@ -170,7 +162,7 @@ fn text(cursor: &mut Cursor<'_>) -> Parsed<String> {
         }
         cursor.position = start;
     }
-    let value = cursor.take_while(|character| !is_space(character) && character != ',');
+    let value = cursor.take_folded(|character| !is_space(character) && character != ',');
     if value.is_empty() {
         cursor.stop()
     } else {

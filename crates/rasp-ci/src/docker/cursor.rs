@@ -160,13 +160,59 @@ impl<'a> Cursor<'a> {
 
     fn eat_matching(&mut self, wanted: &str, same: fn(char, char) -> bool) -> bool {
         let start = self.position;
+        let first = self.here();
+        self.position = first;
         for character in wanted.chars() {
-            if !self.next().is_some_and(|found| same(found, character)) {
+            if !self
+                .raw(self.position)
+                .is_some_and(|found| same(found, character))
+            {
                 self.position = start;
                 return false;
             }
+            self.position += 1;
         }
         true
+    }
+
+    pub(super) fn eat_raw(&mut self, wanted: &str) -> bool {
+        let end = self.position + wanted.chars().count();
+        let found = self.raw_text(self.position, end) == wanted;
+        if found {
+            self.position = end;
+        }
+        found
+    }
+
+    pub(super) fn digits(&mut self) -> String {
+        let digits = self.raw_while(self.position, |character| character.is_ascii_digit());
+        self.position += digits.len();
+        digits
+    }
+
+    pub(super) fn take_folded(&mut self, wanted: impl Fn(char) -> bool) -> String {
+        let mut text = String::new();
+        loop {
+            self.fold();
+            let Some(character) = self
+                .raw(self.position)
+                .filter(|&character| wanted(character) && !self.is_dangling(self.position))
+            else {
+                return text;
+            };
+            text.push(character);
+            self.position += 1;
+        }
+    }
+
+    pub(super) fn fold(&mut self) {
+        while self.continues() {
+            self.position = self.skip_blanks_from(self.here());
+        }
+    }
+
+    pub(super) fn continues(&self) -> bool {
+        self.here() != self.position
     }
 
     pub(super) fn at_line_end(&self) -> bool {
@@ -178,6 +224,9 @@ impl<'a> Cursor<'a> {
         while self.peek().is_some_and(is_blank) {
             let _ = self.next();
             skipped = true;
+        }
+        if skipped {
+            self.position = self.here();
         }
         skipped
     }
