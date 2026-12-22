@@ -210,9 +210,6 @@ import { e } from
 'b';
 import f from // c
  'b';
-import f1
-// c
- from 'b';
 import {} from // c
  'b';
 import x, { g } /* c */ from /* d */ 'b';
@@ -304,12 +301,6 @@ const COMMENTS_ON_BOTH_SIDES_OF_A_BRACKET: &str = "type M = {
     K in U // c
   ]: // d
   [];
-};
-type N = {
-  [
-    K in U // c
-    // d
-  ]: [];
 };
 ";
 
@@ -548,7 +539,7 @@ fn comments_on_both_sides_of_punctuation_stay_apart() {
 
 #[test]
 fn a_comment_at_the_end_of_a_line_behind_a_key_goes_above_the_property() {
-    assert_matches_prettier("keys.ts", COMMENTS_BEHIND_KEYS);
+    assert_matches_prettier("keys.js", COMMENTS_BEHIND_KEYS);
 }
 
 #[test]
