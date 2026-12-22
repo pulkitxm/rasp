@@ -116,13 +116,16 @@ impl Owners {
             match &node.data {
                 Data::Block { .. }
                 | Data::Class(_)
-                | Data::Module { .. }
                 | Data::Switch { .. }
                 | Data::SwitchExpression { .. }
                 | Data::NewArray {
                     initializers: Some(_),
                     ..
                 } => owners.braces.push((node.end, id)),
+                Data::Module { .. } => {
+                    let brace = file.previous(node.end);
+                    owners.braces.extend(brace.map(|brace| (brace.end, id)));
+                }
                 Data::Case { .. } => owners.cases.push((node.start, id)),
                 Data::MethodInvocation { select, .. } => {
                     owners.calls.push((node.end, id));
