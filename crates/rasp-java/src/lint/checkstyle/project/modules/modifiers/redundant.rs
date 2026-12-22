@@ -128,6 +128,7 @@ fn method(source: &Source<'_, '_>, method: Ref, owner: Option<Ref>) -> &'static 
         Kind::ClassDef => source.has_modifier(owner, Kind::Final),
         Kind::EnumDef => source.has_modifier(method, Kind::LiteralStatic),
         Kind::LiteralNew | Kind::EnumConstantDef => true,
+        Kind::RecordDef => is_in_closed_type(source, owner),
         _ => false,
     });
     let is_final = cannot_be_overridden || is_private;
@@ -136,6 +137,21 @@ fn method(source: &Source<'_, '_>, method: Ref, owner: Option<Ref>) -> &'static 
     } else {
         &[]
     }
+}
+
+fn is_in_closed_type(source: &Source<'_, '_>, record: Ref) -> bool {
+    let types = [
+        Kind::ClassDef,
+        Kind::EnumDef,
+        Kind::LiteralNew,
+        Kind::EnumConstantDef,
+    ];
+    source
+        .above(record, &types)
+        .is_some_and(|outer| match source.kind(outer) {
+            Kind::ClassDef => source.has_modifier(outer, Kind::Final),
+            kind => kind != Kind::EnumDef,
+        })
 }
 
 fn overrides_object(source: &Source<'_, '_>, method: Ref) -> bool {
