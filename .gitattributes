@@ -7,3 +7,4 @@ crates/rasp-java/tests/javadoc_cases.txt -text
 plugin/** text eol=lf
 schema/rasp.schema.json text eol=lf
 crates/rasp-infra/** text eol=lf
+crates/rasp-ruby/tests/*.txt -text

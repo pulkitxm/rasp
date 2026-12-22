@@ -1,0 +1,204 @@
+use std::collections::HashMap;
+use std::path::Path;
+
+use super::path::{basename, dirname, expand, find_upwards, join, names, slashes};
+use super::yaml;
+
+const DOTFILE: &str = ".rubocop.yml";
+
+#[derive(Clone, Debug, Default)]
+pub struct Environment {
+    pub vars: HashMap<String, String>,
+}
+
+impl Environment {
+    #[must_use]
+    pub fn from_process() -> Self {
+        let vars = std::env::vars_os()
+            .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+            .collect();
+        Self { vars }
+    }
+
+    pub(super) fn get(&self, name: &str) -> Option<&str> {
+        self.vars.get(name).map(String::as_str)
+    }
+
+    pub(super) fn home(&self) -> Option<String> {
+        let name = if cfg!(windows) && !self.vars.contains_key("HOME") {
+            "USERPROFILE"
+        } else {
+            "HOME"
+        };
+        self.get(name).map(|home| slashes(Path::new(home)))
+    }
+
+    pub(super) fn expand(&self, path: &str, base: &str) -> String {
+        match (path.strip_prefix('~'), self.home()) {
+            (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
+                expand(&format!("{home}{rest}"), base)
+            }
+            _ => expand(path, base),
+        }
+    }
+
+    pub(super) fn config_path(&self, dir: &str, cwd: &str, root: Option<&str>) -> Option<String> {
+        find_upwards(DOTFILE, dir, root)
+            .next()
+            .or_else(|| {
+                let dir = join(root?, ".config");
+                existing(join(&dir, DOTFILE)).or_else(|| existing(join(&dir, "rubocop/config.yml")))
+            })
+            .or_else(|| existing(join(&self.home()?, DOTFILE)))
+            .or_else(|| {
+                let dir = self.get("XDG_CONFIG_HOME").unwrap_or("~/.config");
+                existing(join(&self.expand(dir, cwd), "rubocop/config.yml"))
+            })
+    }
+
+    pub(super) fn cache_root(&self, cwd: &str, root: Option<&str>) -> Option<String> {
+        let configured = || {
+            let text = std::fs::read_to_string(self.config_path(cwd, cwd, root)?).ok()?;
+            if !text.contains("CacheRootDirectory") {
+                return None;
+            }
+            let document = yaml::parse(&yaml::render_erb(&text).ok()?).ok()?;
+            let value = document.value.get("AllCops")?.get("CacheRootDirectory")?;
+            value.as_str().map(ToOwned::to_owned)
+        };
+        let base = self
+            .get("RUBOCOP_CACHE_ROOT")
+            .map(ToOwned::to_owned)
+            .or_else(configured)
+            .or_else(|| Some(join(self.get("XDG_CACHE_HOME")?, &user_id()?)))
+            .or_else(|| {
+                let home = std::fs::canonicalize(self.home()?).ok()?;
+                Some(join(&slashes(&home), ".cache"))
+            })?;
+        Some(expand(&join(&base, "rubocop_cache"), cwd))
+    }
+
+    pub(super) fn bundle_paths(&self, gemfile_dir: &str) -> Vec<String> {
+        let settings = std::fs::read_to_string(join(gemfile_dir, ".bundle/config"))
+            .ok()
+            .and_then(|text| yaml::parse(&text).ok());
+        let configured = self.get("BUNDLE_PATH").map(ToOwned::to_owned).or_else(|| {
+            settings?
+                .value
+                .get("BUNDLE_PATH")?
+                .as_str()
+                .map(ToOwned::to_owned)
+        });
+        let path = self.expand(
+            configured.as_deref().unwrap_or("vendor/bundle"),
+            gemfile_dir,
+        );
+        children(&join(&path, "ruby"))
+    }
+
+    pub(super) fn gem_paths(&self, cwd: &str) -> Vec<String> {
+        let mut paths: Vec<String> = Vec::new();
+        for name in ["GEM_HOME", "GEM_PATH"] {
+            let dirs = self.get(name).map(std::env::split_paths);
+            paths.extend(dirs.into_iter().flatten().map(|dir| slashes(&dir)));
+        }
+        let mut installed = self.active_ruby(cwd);
+        if installed.is_empty() {
+            installed = [
+                "/var/lib/gems",
+                "/usr/lib/ruby/gems",
+                "/usr/share/ruby/gems",
+                "/usr/share/rubygems-integration",
+                "/usr/local/lib/ruby/gems",
+                "/opt/homebrew/lib/ruby/gems",
+            ]
+            .iter()
+            .flat_map(|dir| children(dir))
+            .collect();
+        }
+        if let Some(home) = self.home() {
+            for dir in [".local/share/gem/ruby", ".gem/ruby"] {
+                paths.extend(children(&join(&home, dir)).into_iter().filter(|dir| {
+                    installed.is_empty()
+                        || installed
+                            .iter()
+                            .any(|other| basename(other) == basename(dir))
+                }));
+            }
+        }
+        paths.extend(installed);
+        paths
+    }
+
+    fn active_ruby(&self, cwd: &str) -> Vec<String> {
+        let gems = |prefix: &str| children(&join(prefix, "lib/ruby/gems"));
+        let program = if cfg!(windows) { "ruby.exe" } else { "ruby" };
+        let on_path = self
+            .get("PATH")
+            .into_iter()
+            .flat_map(std::env::split_paths)
+            .filter_map(|dir| std::fs::canonicalize(dir.join(program)).ok())
+            .map(|ruby| gems(dirname(dirname(&slashes(&ruby)))))
+            .find(|dirs| !dirs.is_empty());
+        if let Some(dirs) = on_path {
+            return dirs;
+        }
+        let home = self.home().unwrap_or_default();
+        let rbenv = self
+            .get("RBENV_ROOT")
+            .map_or_else(|| join(&home, ".rbenv"), ToOwned::to_owned);
+        let wanted = self
+            .get("RBENV_VERSION")
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                let file = find_upwards(".ruby-version", cwd, None).next();
+                std::fs::read_to_string(file.unwrap_or_else(|| join(&rbenv, "version"))).ok()
+            });
+        let versions: Vec<String> = [
+            join(&rbenv, "versions"),
+            join(&home, ".asdf/installs/ruby"),
+            join(&home, ".local/share/mise/installs/ruby"),
+            join(&home, ".rubies"),
+            "/opt/rubies".to_owned(),
+        ]
+        .iter()
+        .flat_map(|dir| children(dir))
+        .collect();
+        let bare = |name: &str| name.trim().trim_start_matches("ruby-").to_owned();
+        let exact: Vec<String> = versions
+            .iter()
+            .filter(|dir| {
+                wanted
+                    .as_ref()
+                    .is_some_and(|name| bare(name) == bare(basename(dir)))
+            })
+            .cloned()
+            .collect();
+        let chosen = if exact.is_empty() { versions } else { exact };
+        chosen.iter().flat_map(|dir| gems(dir)).collect()
+    }
+}
+
+fn existing(path: String) -> Option<String> {
+    Path::new(&path).exists().then_some(path)
+}
+
+fn children(dir: &str) -> Vec<String> {
+    names(dir)
+        .into_iter()
+        .map(|name| join(dir, &name))
+        .collect()
+}
+
+#[cfg(unix)]
+fn user_id() -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let probe = std::fs::metadata("/proc/self")
+        .or_else(|_| std::fs::metadata(std::env::var_os("HOME").unwrap_or_default()));
+    Some(probe.ok()?.uid().to_string())
+}
+
+#[cfg(not(unix))]
+fn user_id() -> Option<String> {
+    Some("0".to_owned())
+}

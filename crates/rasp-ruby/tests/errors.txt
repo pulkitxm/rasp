@@ -1,0 +1,81 @@
+@@ a )\nb ]\nc
+== 20 23 24 27 31
+2 3 unexpected token tRPAREN
+@@ x => {a: 1}\ny }
+== 20 23 24
+2 4 unexpected token tASSOC
+14 15 unexpected token tRCURLY
+== 27
+2 4 unexpected token tASSOC
+== 31
+14 15 unexpected token tRCURLY
+@@ def f\n  x )\n  A = 1\n  class B; end\nend
+== 20 23 24 27 31
+10 11 unexpected token tRPAREN
+14 15 dynamic constant assignment
+22 27 class definition in method body
+@@ class A\n  def a = 1\n  def b = 2\nend
+== 20 23 24 27
+16 17 unexpected token tEQL
+28 29 unexpected token tEQL
+0 5 class definition in method body
+== 31
+@@ class A < a b\n  c %w[d] e\nend\nd )
+== 20 23 24 27 31
+24 25 unexpected token tIDENTIFIER
+32 33 unexpected token tRPAREN
+@@ class A\n  def b\n    c.each do |d|\n      e\n    rescue F => g\n      h\n    end\n  end\nend
+== 20 23
+46 52 unexpected token kRESCUE
+== 24
+46 52 unexpected token kRESCUE
+82 85 unexpected token kEND
+== 27 31
+@@ begin\n  a )\nelse\n  b\nend\nend
+== 20 23 24 27 31
+10 11 unexpected token tRPAREN
+25 28 unexpected token kEND
+@@ /[z-a]/\n/(/\n/a**/
+== 20 23 24 27 31
+0 7 empty range in char class: /[z-a]/
+@@ f(a:, b)\nf(c:, d)
+== 20 23 24
+4 5 unexpected token tCOMMA
+13 14 unexpected token tCOMMA
+== 27
+4 5 unexpected token tCOMMA
+== 31
+7 8 unexpected token tRPAREN
+16 17 unexpected token tRPAREN
+@@ "abc\nd
+== 20 23 24 27 31
+0 1 unterminated string meets end of file
+@@ def m(a, a, $b)\n  1 = 2\nend
+== 20 23 24 27 31
+12 14 formal argument cannot be a global variable
+@@ a ||= 1; self = 2; nil = 3
+== 20 23 24 27 31
+9 13 cannot assign to a keyword
+19 22 cannot assign to a keyword
+@@ f = 1 2 3 4 ]
+== 20 23 24 27 31
+6 7 unexpected token tINTEGER
+@@ foo %> a\n<% b -%>\nend
+== 20 23 24 27 31
+18 21 unexpected token kEND
+@@ case a\nin {b: 1}\n  c\nin [d]\n  e\nend
+== 20 23 24
+7 9 unexpected token kIN
+21 23 unexpected token kIN
+32 35 unexpected token kEND
+== 27 31
+@@ alias $a $1\nundef 1\nBEGIN { a
+== 20 23 24 27 31
+9 11 cannot define an alias for a back-reference variable
+@@ def a\n  b(\nend\nclass C\nend
+== 20 23 24 27 31
+11 14 unexpected token kEND
+15 20 class definition in method body
+@@ %w[a b\n
+== 20 23 24 27 31
+0 1 unterminated string meets end of file

@@ -1,0 +1,552 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use super::fnmatch::fnmatch;
+use super::*;
+
+struct Project {
+    root: PathBuf,
+    environment: Environment,
+    options: Options,
+}
+
+impl Project {
+    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let root = std::env::temp_dir().join(format!("rasp-ruby-{}-{name}", std::process::id()));
+        _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let project = Self {
+            root,
+            environment: Environment::default(),
+            options: Options::default(),
+        };
+        project.write("app/Gemfile", "");
+        for (path, text) in files {
+            project.write(path, text);
+        }
+        project
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn path(&self, path: &str) -> String {
+        slashes(&self.root.join(path))
+    }
+
+    fn set(mut self, name: &str, value: &str) -> Self {
+        self.environment
+            .vars
+            .insert(name.to_owned(), value.to_owned());
+        self
+    }
+
+    fn store(&self) -> ConfigStore {
+        ConfigStore::new(
+            &self.root.join("app"),
+            self.options.clone(),
+            self.environment.clone(),
+        )
+    }
+
+    fn load(&self) -> Result<Arc<Config>, ConfigError> {
+        self.store().for_pwd()
+    }
+
+    fn config(&self) -> Arc<Config> {
+        self.load().unwrap()
+    }
+
+    fn files(&self, arguments: &[&str]) -> Vec<String> {
+        let arguments: Vec<PathBuf> = arguments.iter().map(PathBuf::from).collect();
+        let root = self.path("app/");
+        let files = self.store().target_files(&arguments).unwrap();
+        files
+            .iter()
+            .map(|file| slashes(file).trim_start_matches(&root).to_owned())
+            .collect()
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn single(name: &str, text: &str) -> Project {
+    Project::new(name, &[("app/.rubocop.yml", text)])
+}
+
+fn yaml(text: &str) -> Value {
+    yaml::parse(text).unwrap().value
+}
+
+fn list(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
+}
+
+#[test]
+fn yaml_scalars_resolve_like_psych() {
+    let float = Value::Float;
+    let text = |text: &str| Value::Str(text.to_owned());
+    let symbol = |name: &str| Value::Sym(name.to_owned());
+    for (source, expected) in [
+        ("yes", Value::Bool(true)),
+        ("Off", Value::Bool(false)),
+        ("y", text("y")),
+        ("~", Value::Nil),
+        ("", Value::Nil),
+        ("'yes'", text("yes")),
+        ("2.7", float(2.7)),
+        ("3", Value::Int(3)),
+        ("3.4.1", text("3.4.1")),
+        ("1_000", Value::Int(1000)),
+        ("1,000", Value::Int(1000)),
+        ("017", Value::Int(15)),
+        ("0x1f", Value::Int(31)),
+        ("0b101", Value::Int(5)),
+        ("0o17", text("0o17")),
+        ("1.5e+3", float(1500.0)),
+        ("1e3", text("1e3")),
+        ("-.inf", float(f64::NEG_INFINITY)),
+        ("12:30", Value::Int(43200 + 1800)),
+        (":foo", symbol("foo")),
+        (":\"a b\"", symbol("a b")),
+        ("!ruby/symbol foo", symbol("foo")),
+        ("!!str 12", text("12")),
+        ("!!float 3", float(3.0)),
+    ] {
+        assert_eq!(
+            yaml(&format!("- {source}\n")),
+            Value::Array(vec![expected]),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn yaml_rejects_what_the_safe_loader_rejects() {
+    for source in [
+        "2020-01-01",
+        "2020-01-01 10:00:00",
+        "!ruby/object:Object {}",
+        "[",
+        "*missing",
+    ] {
+        let result = yaml::parse(&format!("- {source}\n"));
+        assert!(matches!(result, Err(ConfigError::Syntax(_))), "{source}");
+    }
+}
+
+#[test]
+fn yaml_anchors_merge_keys_and_duplicates() {
+    let document = yaml::parse(
+        "a: &a {x: 1, y: 2}\nb: {<<: *a, y: 3}\nc: *a\nc: 4\nd: !ruby/regexp /a\\/b/i\n",
+    )
+    .unwrap();
+    let value = &document.value;
+    assert_eq!(*value.get("b").unwrap(), yaml("{x: 1, y: 3}"));
+    assert_eq!(*value.get("c").unwrap(), Value::Int(4));
+    assert_eq!(value.get("d").unwrap().to_string(), r"(?i-mx:a\/b)");
+    let duplicate = &document.duplicates[0];
+    assert_eq!(
+        (duplicate.key.as_str(), duplicate.first, duplicate.second),
+        ("c", 3, 4)
+    );
+}
+
+#[test]
+fn yaml_accepts_the_layouts_libyaml_accepts() {
+    let expected = yaml("a: [1, 2]\nb: {c: d}\n");
+    assert_eq!(yaml("a: [\n1,\n2\n]\nb: {\nc: d\n}\n"), expected);
+    assert_eq!(yaml("a: |\n  x\n  y"), yaml("a: \"x\\ny\"\n"));
+    assert_eq!(yaml("\u{feff}a: 1"), yaml("a: 1\n"));
+    assert_eq!(yaml("# nothing\n"), Value::Nil);
+}
+
+#[test]
+fn erb_is_reported_instead_of_guessed() {
+    assert_eq!(yaml::render_erb("a: 1<%# note %>\n").unwrap(), "a: 1\n");
+    let project = single("erb", "AllCops:\n  Exclude: <%= Dir['*'] %>\n");
+    assert!(matches!(project.load(), Err(ConfigError::Unsupported(_))));
+}
+
+#[test]
+fn fnmatch_follows_ruby() {
+    for (pattern, path, plain, dotted) in [
+        ("**/*.rb", "a.rb", true, true),
+        ("**/*.rb", "a/b/c.rb", true, true),
+        ("**/*.rb", ".a/b.rb", false, true),
+        ("**/*.rb", ".b.rb", false, true),
+        ("*.rb", "a/b.rb", false, false),
+        ("a/**/b.rb", "a/b.rb", true, true),
+        ("a/**", "a/b", true, true),
+        ("a/**", "a/b/c", false, false),
+        ("a**/b", "a/x/b", false, false),
+        ("{a,b/{c,d}}.rb", "b/d.rb", true, true),
+        ("[!a]x", "bx", true, true),
+        ("[^a-c]x", "bx", false, false),
+        ("a?c", "a/c", false, false),
+        ("a?c", "a\u{e9}c", true, true),
+        (r"\*.rb", "*.rb", true, true),
+        ("A.rb", "a.rb", false, false),
+    ] {
+        let found = (fnmatch(pattern, path, false), fnmatch(pattern, path, true));
+        assert_eq!(found, (plain, dotted), "{pattern} {path}");
+    }
+}
+
+#[test]
+fn defaults_apply_without_a_configuration() {
+    let project = Project::new("defaults", &[]);
+    let config = project.config();
+    assert_eq!(config.for_cop("Layout/LineLength").int("Max"), Some(120));
+    assert_eq!(config.target_ruby_version(), 27);
+    assert!(config.status("Lint/Syntax").is_true());
+    assert_eq!(config.status("Style/Send"), Enabled::False);
+    assert!(!config.active_support_extensions_enabled());
+    assert_eq!(config.string_literals_frozen_by_default(), None);
+    assert!(config.gem_versions_in_target().is_none());
+}
+
+#[test]
+fn inherit_mode_merges_at_every_level() {
+    let base = "Style/For:\n  Exclude: [a.rb]\nStyle/Not:\n  Exclude: [a.rb]\nMetrics/BlockLength:\n  AllowedMethods: [one]\n";
+    let own = "inherit_from: base.yml\ninherit_mode:\n  merge: [Exclude]\nStyle/For:\n  Exclude: [b.rb]\nStyle/Not:\n  Exclude: [b.rb]\n  inherit_mode:\n    override: [Exclude]\nMetrics/BlockLength:\n  AllowedMethods: [two]\n  inherit_mode:\n    merge: [AllowedMethods]\n";
+    let project = Project::new(
+        "inherit-mode",
+        &[("app/base.yml", base), ("app/.rubocop.yml", own)],
+    );
+    let config = project.config();
+    let exclude = |cop: &str| config.for_cop(cop).strings("Exclude");
+    let (a, b) = (project.path("app/a.rb"), project.path("app/b.rb"));
+    assert_eq!(exclude("Style/For"), [a, b.clone()]);
+    assert_eq!(exclude("Style/Not"), [b]);
+    let methods = config
+        .for_cop("Metrics/BlockLength")
+        .strings("AllowedMethods");
+    assert_eq!(methods, ["refine", "one", "two"]);
+}
+
+#[test]
+fn hashes_merge_and_nil_unsets_a_default() {
+    let project = single(
+        "hashes",
+        "Style/CollectionMethods:\n  PreferredMethods:\n    collect: ~\n    inject: fold\n",
+    );
+    let config = project.config();
+    let methods = &config
+        .for_cop("Style/CollectionMethods")
+        .map("PreferredMethods")
+        .unwrap();
+    assert_eq!(methods.get("collect"), None);
+    assert_eq!(methods["inject"].as_str(), Some("fold"));
+    assert_eq!(methods["detect"].as_str(), Some("find"));
+}
+
+#[test]
+fn departments_disable_and_exclude() {
+    let project = single(
+        "departments",
+        "Style:\n  Enabled: false\n  Exclude: [lib/*]\nStyle/For:\n  Enabled: true\n  Exclude: [bin/*]\n",
+    );
+    let config = project.config();
+    assert!(config.status("Style/For").is_true());
+    assert_eq!(config.status("Style/Not"), Enabled::False);
+    let relevant =
+        |path: &str| config.cop_relevant_file("Style/For", Path::new(&project.path(path)));
+    assert!(relevant("app/a.rb"));
+    assert!(!relevant("app/bin/a.rb"));
+    assert!(!relevant("app/lib/a.rb"));
+}
+
+#[test]
+fn a_relative_path_is_excluded_like_an_absolute_one() {
+    let project = single("relative", "Style/For:\n  Exclude: [bin/a.rb]\n");
+    let config = project.config();
+    let relevant = |path: &str| config.cop_relevant_file("Style/For", Path::new(path));
+    assert!(!relevant(&project.path("app/bin/a.rb")));
+    assert!(!relevant("bin/a.rb"));
+    assert!(relevant("lib/a.rb"));
+}
+
+#[test]
+fn a_child_overrides_a_department_its_parent_disabled() {
+    let project = Project::new(
+        "override",
+        &[
+            ("app/base.yml", "Style:\n  Enabled: false\n"),
+            (
+                "app/.rubocop.yml",
+                "inherit_from: base.yml\nStyle/For:\n  Enabled: true\nStyle/Not:\n  Severity: warning\n",
+            ),
+        ],
+    );
+    let config = project.config();
+    assert!(config.status("Style/For").is_true());
+    assert_eq!(config.status("Style/Not"), Enabled::False);
+}
+
+#[test]
+fn new_and_default_switches() {
+    let pending = "Style/ComparableClamp";
+    let state = |name: &str, text: &str, cop: &str| single(name, text).config().status(cop);
+    assert_eq!(state("new-1", "", pending), Enabled::Pending);
+    assert_eq!(
+        state("new-2", "AllCops: {NewCops: enable}", pending),
+        Enabled::True
+    );
+    assert_eq!(
+        state("new-3", "AllCops: {NewCops: disable}", pending),
+        Enabled::False
+    );
+    let disabled = "AllCops: {DisabledByDefault: true}\nStyle/Not: {Severity: warning}\n";
+    assert_eq!(state("new-4", disabled, "Style/Not"), Enabled::True);
+    assert_eq!(state("new-5", disabled, "Style/For"), Enabled::False);
+    let enabled = "AllCops: {EnabledByDefault: true}\n";
+    assert_eq!(state("new-6", enabled, "Style/Send"), Enabled::True);
+}
+
+#[test]
+fn unknown_cops_fail_unless_a_plugin_may_define_them() {
+    let project = single("unknown-1", "Style/Alais:\n  Enabled: true\n");
+    let error = project.load().unwrap_err();
+    assert!(
+        error.message().contains("Did you mean `Style/Alias`?"),
+        "{error}"
+    );
+    let project = single(
+        "unknown-2",
+        "plugins: rubocop-rspec\nrequire: ./lib/cop.rb\nRSpec/Foo:\n  Enabled: true\n",
+    );
+    let expected = [
+        Unsupported::Plugin("rubocop-rspec".to_owned()),
+        Unsupported::RequiredFile("./lib/cop.rb".to_owned()),
+        Unsupported::Cop("RSpec/Foo".to_owned()),
+    ];
+    assert_eq!(project.config().unsupported(), expected);
+}
+
+#[test]
+fn rails_changes_core_defaults() {
+    let config = single("rails", "plugins: rubocop-rails\n").config();
+    assert!(config.active_support_extensions_enabled());
+    assert!(config.all_cops().contains_key("TargetRailsVersion"));
+}
+
+#[test]
+fn obsolete_settings_fail() {
+    for (name, text, message) in [
+        (
+            "obsolete-1",
+            "Style/MethodMissing:\n  Enabled: true\n",
+            "has been split into",
+        ),
+        (
+            "obsolete-2",
+            "Rails/Date:\n  Enabled: true\n",
+            "extracted to the `rubocop-rails` gem",
+        ),
+        (
+            "obsolete-3",
+            "AllCops:\n  TargetRubyVersion: 1.9\n",
+            "unsupported Ruby version 1.9",
+        ),
+    ] {
+        let error = single(name, text).load().unwrap_err();
+        assert!(error.message().contains(message), "{error}");
+    }
+}
+
+#[test]
+fn inheritance_reads_globs_and_gems() {
+    let project = Project::new(
+        "gems",
+        &[
+            ("app/parts/a.yml", "Style/For: {Enabled: false}\n"),
+            ("app/parts/b.yml", "Style/Not: {Enabled: false}\n"),
+            (
+                "app/.rubocop.yml",
+                "inherit_from: parts/*.yml\ninherit_gem: {styles: conf/x.yml}\n",
+            ),
+            (
+                "home/gems/styles-1.2.0/conf/x.yml",
+                "Layout/LineLength: {Max: 99}\n",
+            ),
+            ("home/specifications/styles-1.2.0.gemspec", ""),
+        ],
+    );
+    let home = project.path("home");
+    let config = project.set("GEM_HOME", &home).config();
+    assert_eq!(config.status("Style/For"), Enabled::False);
+    assert_eq!(config.status("Style/Not"), Enabled::False);
+    assert_eq!(config.for_cop("Layout/LineLength").int("Max"), Some(99));
+}
+
+#[test]
+fn missing_sources_are_errors() {
+    let gem = single("missing-1", "inherit_gem: {rasp-no-such-gem: a.yml}\n");
+    assert!(matches!(gem.load(), Err(ConfigError::NotFound(_))));
+    let file = single("missing-2", "inherit_from: nowhere.yml\n");
+    assert!(matches!(file.load(), Err(ConfigError::NotFound(_))));
+    let remote = single("missing-3", "inherit_from: https://example.com/a.yml\n");
+    assert!(matches!(remote.load(), Err(ConfigError::Unsupported(_))));
+    let circle = single("missing-4", "inherit_from: .rubocop.yml\n");
+    assert!(matches!(circle.load(), Err(ConfigError::Invalid(_))));
+}
+
+#[test]
+fn configuration_is_found_in_the_usual_places() {
+    let limit = |project: &Project| project.config().for_cop("Layout/LineLength").int("Max");
+    let project = Project::new(
+        "places",
+        &[(
+            "home/.config/rubocop/config.yml",
+            "Layout/LineLength: {Max: 1}\n",
+        )],
+    );
+    let home = project.path("home");
+    let project = project.set("HOME", &home);
+    assert_eq!(limit(&project), Some(1));
+    project.write("xdg/rubocop/config.yml", "Layout/LineLength: {Max: 2}\n");
+    let xdg = project.path("xdg");
+    let project = project.set("XDG_CONFIG_HOME", &xdg);
+    assert_eq!(limit(&project), Some(2));
+    project.write("home/.rubocop.yml", "Layout/LineLength: {Max: 3}\n");
+    assert_eq!(limit(&project), Some(3));
+    project.write(
+        "app/.config/rubocop/config.yml",
+        "Layout/LineLength: {Max: 4}\n",
+    );
+    assert_eq!(limit(&project), Some(4));
+    project.write("app/.rubocop.yml", "Layout/LineLength: {Max: 5}\n");
+    assert_eq!(limit(&project), Some(5));
+}
+
+#[test]
+fn nested_configurations_keep_the_parent_excludes() {
+    let project = Project::new(
+        "nested",
+        &[
+            (
+                "app/.rubocop.yml",
+                "AllCops: {Exclude: [sub/x.rb]}\nLayout/LineLength: {Max: 80}\n",
+            ),
+            ("app/sub/.rubocop.yml", "AllCops: {Exclude: [y.rb]}\n"),
+            ("app/sub/x.rb", ""),
+            ("app/sub/y.rb", ""),
+            ("app/sub/z.rb", ""),
+        ],
+    );
+    let file = PathBuf::from(project.path("app/sub/x.rb"));
+    let config = project.store().for_file(&file).unwrap();
+    assert!(config.file_excluded(&file));
+    assert_eq!(config.for_cop("Layout/LineLength").int("Max"), Some(120));
+    assert_eq!(project.files(&[]), ["Gemfile", "sub/y.rb", "sub/z.rb"]);
+}
+
+#[test]
+fn regular_expressions_exclude_paths() {
+    let project = single(
+        "regexp",
+        "AllCops:\n  Exclude:\n    - !ruby/regexp /vendor\\/(?!mine)/\n",
+    );
+    let config = project.config();
+    assert!(config.file_excluded(Path::new("/x/vendor/other/a.rb")));
+    assert!(!config.file_excluded(Path::new("/x/vendor/mine/a.rb")));
+    let project = single(
+        "regexp-2",
+        "AllCops:\n  Exclude:\n    - !ruby/regexp /a(/\n",
+    );
+    assert!(matches!(project.load(), Err(ConfigError::Unsupported(_))));
+}
+
+#[test]
+fn target_ruby_comes_from_the_first_source() {
+    let project = Project::new(
+        "ruby",
+        &[("app/Gemfile.lock", "RUBY VERSION\n   ruby 3.0.2p107\n")],
+    );
+    let version = || project.config().target_ruby_version();
+    assert_eq!(version(), 30);
+    project.write("app/.tool-versions", "nodejs 1\nruby 3.1.4\n");
+    assert_eq!(version(), 31);
+    project.write("app/.ruby-version", "ruby-3.2.1\n");
+    assert_eq!(version(), 32);
+    project.write(
+        "app/a.gemspec",
+        "Gem::Specification.new do |s|\n  s.required_ruby_version = ['>= 3.3', '< 4']\nend\n",
+    );
+    assert_eq!(version(), 33);
+    project.write("app/.rubocop.yml", "AllCops: {TargetRubyVersion: 4.0}\n");
+    assert_eq!(version(), 40);
+}
+
+#[test]
+fn target_files_follow_include_exclude_and_shebangs() {
+    let mut project = Project::new(
+        "targets",
+        &[
+            ("app/.rubocop.yml", "AllCops: {Exclude: [skip/**/*]}\n"),
+            ("app/a.rb", ""),
+            ("app/Rakefile", ""),
+            ("app/notes.txt", ""),
+            ("app/bin/tool", "#!/usr/bin/env ruby\n"),
+            ("app/bin/shell", "#!/bin/sh\n"),
+            ("app/skip/b.rb", ""),
+            ("app/.hidden/c.rb", ""),
+            ("app/.d.rb", ""),
+        ],
+    );
+    let names = |mut files: Vec<String>| {
+        files.sort();
+        files
+    };
+    assert_eq!(
+        names(project.files(&[])),
+        list(&["Gemfile", "Rakefile", "a.rb", "bin/tool"])
+    );
+    assert_eq!(
+        project.files(&["skip/b.rb", "notes.txt"]),
+        ["skip/b.rb", "notes.txt"]
+    );
+    project.options.force_exclusion = true;
+    assert_eq!(project.files(&["skip/b.rb", "a.rb", "notes.txt"]), ["a.rb"]);
+}
+
+#[test]
+fn the_lockfile_lists_versions_and_local_gems() {
+    let lock = "PATH\n  remote: .\n  specs:\n    demo (0.1.0)\n\nGEM\n  remote: https://rubygems.org/\n  specs:\n    rake (13.0.6)\n";
+    let project = Project::new(
+        "lock",
+        &[("app/.rubocop.yml", ""), ("app/Gemfile.lock", lock)],
+    );
+    let config = project.config();
+    assert_eq!(
+        config.gem_versions_in_target().unwrap()["rake"]
+            .version
+            .as_str(),
+        "13.0.6"
+    );
+    assert_eq!(config.path_sourced_gems_in_target().unwrap(), ["demo"]);
+}
+
+#[test]
+fn versions_compare_like_rubygems() {
+    let version = |text: &str| GemVersion::parse(text).unwrap();
+    assert!(version("1.0.0.rc1") < version("1.0"));
+    assert_eq!(version("1.0"), version("1"));
+    assert!(version("1.10") > version("1.9.9"));
+    assert!(GemVersion::parse("a..b").is_none());
+}
+
+#[test]
+fn remote_cache_names_use_md5() {
+    assert_eq!(remote::md5(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
+}

@@ -40,6 +40,8 @@ members = [
   "crates/rasp-oxlint",
   "crates/rasp-rustfmt",
   "crates/rasp-swift",
+  "crates/rasp-ruby",
+  "crates/rasp-ruby-parser",
   "crates/rasp-write",
 ]
 
@@ -76,6 +78,7 @@ rasp-infra = { version = "=0.1.5", path = "crates/rasp-infra" }
 rasp-kotlin = { version = "=0.1.5", path = "crates/rasp-kotlin" }
 rasp-java = { version = "=0.1.5", path = "crates/rasp-java" }
 rasp-swift = { version = "=0.1.5", path = "crates/rasp-swift" }
+rasp-ruby = { version = "=0.1.5", path = "crates/rasp-ruby" }
 rasp-write = { version = "=0.1.5", path = "crates/rasp-write" }
 ignore = "0.4"
 rasp-rustfmt = { version = "=0.1.5", path = "crates/rasp-rustfmt" }

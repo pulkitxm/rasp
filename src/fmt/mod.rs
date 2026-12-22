@@ -37,7 +37,7 @@ pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config}
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
-use self::stable::{Passes, Settled};
+use self::stable::Settled;
 use crate::engine::{self, Request};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -607,7 +607,9 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
-        let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
+        let settled = on_large_stack(|| {
+            settle_external(root, formatter, path, rel, text, resolver.external())
+        })??;
         return Ok(Some(settled_text(resolver, rel, text, settled, range)));
     }
     let settings = resolver.resolve(path, kind.group())?;
@@ -703,8 +705,13 @@ pub(crate) fn run(
         .collect();
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
-    let (files, batched) = split_batched(files);
-    let done = AtomicUsize::new(total - files.len());
+    crate::tools::ruby::load_configs(
+        files
+            .iter()
+            .filter(|(_, _, kind)| *kind == Kind::External(crate::tools::Formatter::Rubocop))
+            .map(|(path, _, _)| path.as_path()),
+    );
+    let done = AtomicUsize::new(0);
     let results = (mode.range.is_none())
         .then(|| {
             crate::cache::ResultCache::open(
@@ -714,43 +721,25 @@ pub(crate) fn run(
             )
         })
         .filter(crate::cache::ResultCache::enabled);
-    let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
-        let handles: Vec<_> = batched
-            .iter()
-            .map(|(tool, batch)| {
-                scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
+    let outcomes: Outcomes = on_large_stacks(|| {
+        files
+            .par_iter()
+            .filter_map(|(path, rel, kind)| {
+                let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+                if count.is_multiple_of(64) {
+                    progress(count);
+                }
+                if let Kind::External(formatter) = kind {
+                    return external(&caches, *formatter, path, rel, resolver.external(), mode)
+                        .map(|outcome| (outcome, None));
+                }
+                if let Some(results) = &results {
+                    return cached(results, resolver, mode, path, rel, *kind);
+                }
+                uncached(resolver, mode, path, rel, *kind)
             })
-            .collect();
-        let outcomes: Result<Outcomes> = on_large_stacks(|| {
-            files
-                .par_iter()
-                .filter_map(|(path, rel, kind)| {
-                    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if count.is_multiple_of(64) {
-                        progress(count);
-                    }
-                    if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), mode)
-                            .map(|outcome| (outcome, None));
-                    }
-                    if let Some(results) = &results {
-                        return cached(results, resolver, mode, path, rel, *kind);
-                    }
-                    uncached(resolver, mode, path, rel, *kind)
-                })
-                .collect()
-        });
-        let batched: Outcomes = handles
-            .into_iter()
-            .flat_map(|handle| {
-                handle
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            })
-            .collect();
-        (outcomes, batched)
-    });
-    let outcomes = outcomes?;
+            .collect()
+    })?;
     progress(total);
     let mut report = Report {
         notes: resolver.notes(),
@@ -758,7 +747,7 @@ pub(crate) fn run(
     };
     report.notes.extend(crate::tools::take_notes());
     let mut broken = BTreeSet::new();
-    for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
+    for (outcome, trace) in outcomes {
         report.sources.extend(trace);
         match outcome {
             FileOutcome::Skipped => continue,
@@ -1020,80 +1009,6 @@ fn external(
         }
         Err(error) => FileOutcome::external_error(rel, &error),
     })
-}
-
-type Files = Vec<(PathBuf, String, Kind)>;
-
-fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
-    let mut rest = files;
-    let mut groups = Vec::new();
-    for tool in crate::tools::BATCHED {
-        let batch: Files;
-        (batch, rest) = rest
-            .into_iter()
-            .partition(|(_, _, kind)| *kind == Kind::External(tool));
-        if !batch.is_empty() {
-            groups.push((tool, batch));
-        }
-    }
-    (rest, groups)
-}
-
-fn format_batch(
-    tool: crate::tools::Formatter,
-    files: &[(PathBuf, String, Kind)],
-    mode: &Mode,
-    caches: &external_cache::Caches,
-    config: &crate::config::FmtConfig,
-) -> Outcomes {
-    let mut outcomes = Vec::new();
-    let mut active = Vec::with_capacity(files.len());
-    for (path, rel, _) in files {
-        let pending = match caches.lookup(tool, path, rel) {
-            external_cache::Cached::Known(Settled::Clean) => {
-                outcomes.push((FileOutcome::Clean, None));
-                continue;
-            }
-            external_cache::Cached::Known(settled) => {
-                if let Some(text) = engine::read_source(path, rel) {
-                    outcomes.push((finish(path, rel, &text, &settled, mode), None));
-                    continue;
-                }
-                None
-            }
-            external_cache::Cached::Miss(pending) => pending,
-        };
-        match engine::read_source(path, rel) {
-            Some(text) => active.push((path, rel, Passes::new(&text), pending)),
-            None if !engine::skip_by_name(rel) => {
-                outcomes.push((FileOutcome::NotText(rel.clone()), None));
-            }
-            None => {}
-        }
-    }
-    while !active.is_empty() {
-        let sources: Vec<(&Path, &str)> = active
-            .iter()
-            .map(|(path, _, passes, _)| (path.as_path(), passes.latest()))
-            .collect();
-        let mut results = crate::tools::format_all(tool, &sources, config).into_iter();
-        let mut unsettled = Vec::new();
-        for (path, rel, mut passes, pending) in active {
-            let output = results
-                .next()
-                .unwrap_or_else(|| bail!("the formatter returned no result"));
-            match passes.step(output) {
-                Ok(Some(settled)) => {
-                    caches.store(tool, pending, &settled);
-                    outcomes.push((finish(path, rel, passes.original(), &settled, mode), None));
-                }
-                Ok(None) => unsettled.push((path, rel, passes, pending)),
-                Err(error) => outcomes.push((FileOutcome::external_error(rel, &error), None)),
-            }
-        }
-        active = unsettled;
-    }
-    outcomes
 }
 
 fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {

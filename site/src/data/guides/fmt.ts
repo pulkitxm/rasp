@@ -51,6 +51,7 @@ const guide: CommandGuide = {
         "Go is compiled in too: `.go` files are formatted by a port of gofmt from Go 1.27.5 that gives the same bytes as gofmt, so no Go toolchain is needed.",
         "Rust is compiled in too: `.rs` files go through a port of rustfmt 1.11.0, the version in Rust 1.100, with your `rustfmt.toml` and the edition from `Cargo.toml`. No Rust toolchain is needed. [Languages](/docs/languages/) lists the few cases where rasp leaves a file alone that rustfmt would damage.",
         "`.dart` files are formatted by rasp's own Dart engine, with the output of `dart format` from Dart 3.14. The language version comes from `.dart_tool/package_config.json`, or from the SDK constraint in `pubspec.yaml` before `dart pub get`, so packages below 3.7 keep the older style, and `page_width` and `trailing_commas` come from `analysis_options.yaml`. No Dart SDK is needed. A file with a syntax error is reported with its line and left as it was.",
+        "Ruby is compiled in as well: Ruby files get the corrections of RuboCop's layout cops from a port of RuboCop 1.93.0, with the project's own `.rubocop.yml`, so neither Ruby nor RuboCop is needed.",
         { h3: "Official tools" },
         "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
         {
@@ -77,12 +78,6 @@ const guide: CommandGuide = {
                 "managed jar, runs on your Java",
               ],
               ["Swift", "`.swift`", "swift-format 6.4.4", "compiled in"],
-              [
-                "Ruby",
-                "`.rb`, `.rake`, `.gemspec`, `.ru`, `Gemfile`, `Rakefile`",
-                "RuboCop, layout cops only",
-                "toolchain",
-              ],
             ],
           },
         },
@@ -358,7 +353,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt, Java files by a port of google-java-format 2.0.0, and the Terraform, Protocol Buffers and Dart formatters are rasp's own and are compared with the official tools. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt, Java files by a port of google-java-format 2.0.0, Ruby files by a port of RuboCop, and the Terraform, Protocol Buffers and Dart formatters are rasp's own and are compared with the official tools. CI checks each of them against the real tool on Linux, macOS and Windows.",
         "C, C++, CUDA and Objective-C++ go through a Rust port of clang-format 23.1.8 compiled into rasp. It reads `.clang-format`, `_clang-format` and `.clang-format-ignore` and supports every predefined style and option. Its output is compared byte for byte with clang-format on files of well-known projects, listed in the [parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-cfamily/PARITY.md).",
         "Rust is a port of rustfmt 1.11.0. CI formats 2,650 files from published crates with rasp and with the official rustfmt, stable and nightly, under several `rustfmt.toml` files, and every file has to be byte for byte the same.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,

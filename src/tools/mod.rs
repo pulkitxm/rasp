@@ -200,7 +200,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
-    if ruby::is_ruby(name) && ruby::available() {
+    if ruby::is_ruby(name) {
         return Some(Formatter::Rubocop);
     }
     if rust::is_rust(name) {
@@ -248,27 +248,6 @@ pub(crate) fn format(
         Formatter::Sqruff => sql::format(path, text),
     }?;
     not_emptied(text, output)
-}
-
-pub(crate) const BATCHED: [Formatter; 1] = [Formatter::Rubocop];
-
-pub(crate) fn format_all(
-    formatter: Formatter,
-    files: &[(&Path, &str)],
-    config: &FmtConfig,
-) -> Vec<Result<String>> {
-    let output = match formatter {
-        Formatter::Rubocop => ruby::format_all(files),
-        _ => files
-            .iter()
-            .map(|(path, text)| format(formatter, path, text, config))
-            .collect(),
-    };
-    files
-        .iter()
-        .zip(output)
-        .map(|((_, text), result)| not_emptied(text, result?))
-        .collect()
 }
 
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
@@ -433,6 +412,7 @@ fn notes(notes: &[String]) {
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
     rust::take_notes()
         .into_iter()
+        .chain(ruby::take_notes())
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
 }
@@ -592,7 +572,7 @@ fn run_linter(
         Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -634,13 +614,6 @@ const DART: Requirement = Requirement {
     available: dart::available,
 };
 
-const RUBOCOP: Requirement = Requirement {
-    name: "RuboCop",
-    install: "run `gem install rubocop`",
-    fallback: None,
-    available: ruby::available,
-};
-
 const GO: Requirement = Requirement {
     name: "Go",
     install: "install Go or set RASP_GO",
@@ -659,7 +632,6 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
     match linter {
         Linter::Java => Some((&JAVA, "Java")),
         Linter::Dart => Some((&DART, "Dart")),
-        Linter::Rubocop => Some((&RUBOCOP, "Ruby")),
         Linter::Govet => Some((&GO, "Go")),
         Linter::Clippy => Some((&CARGO, "Rust")),
         _ => None,
@@ -913,7 +885,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("kotlin", "the ktlint rules, compiled into rasp"),
     ("dart", "dart analyze from your Dart SDK"),
     ("rust", "cargo clippy from your Rust toolchain"),
-    ("ruby", "your RuboCop"),
+    ("ruby", "RuboCop's cops, compiled into rasp"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
     (

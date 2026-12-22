@@ -1,0 +1,157 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+type Offense = (String, u64, u64, String);
+
+const CASES: &str = include_str!("../crates/rasp-ruby/tests/cops.txt");
+const CONFIG: &str = include_str!("../crates/rasp-ruby/tests/cops.yml");
+
+fn official() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("RASP_PARITY_RUBOCOP") {
+        return Some(PathBuf::from(path));
+    }
+    assert!(
+        std::env::var_os("CI").is_none(),
+        "RASP_PARITY_RUBOCOP must point at the official RuboCop in CI"
+    );
+    None
+}
+
+fn project() -> (tempfile::TempDir, PathBuf, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join(".rubocop.yml"), CONFIG).unwrap();
+    let mut files = Vec::new();
+    let mut seen = BTreeSet::new();
+    let cases = CASES.trim_start_matches("@@ ").split("\n@@ ");
+    for (index, case) in cases.enumerate() {
+        let (cop, rest) = case.split_once('\n').unwrap();
+        let (source, _) = rest.split_once("\n== offenses\n").unwrap();
+        if !seen.insert(source) {
+            continue;
+        }
+        let name = match cop.split('/').next() {
+            Some("Bundler") => "Gemfile",
+            Some("Gemspec") => "a.gemspec",
+            _ => "a.rb",
+        };
+        let file = format!("case_{index}/{name}");
+        std::fs::create_dir_all(root.join(&file).parent().unwrap()).unwrap();
+        std::fs::write(root.join(&file), source).unwrap();
+        files.push(file);
+    }
+    assert!(files.len() > 800);
+    (dir, root, files)
+}
+
+fn rasp(root: &Path, args: &[&str]) -> Vec<u8> {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(root)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap()
+        .stdout
+}
+
+fn rubocop(program: &Path, root: &Path, args: &[&str]) -> Vec<u8> {
+    Command::new(program)
+        .args(args)
+        .arg("--cache=false")
+        .current_dir(root)
+        .output()
+        .unwrap()
+        .stdout
+}
+
+fn read(root: &Path, file: &str) -> String {
+    let text = std::fs::read_to_string(root.join(file)).unwrap();
+    if cfg!(windows) {
+        text.replace("\r\n", "\n")
+    } else {
+        text
+    }
+}
+
+#[test]
+fn offenses_match_rubocop() {
+    let Some(program) = official() else {
+        return;
+    };
+    let (_dir, root, _) = project();
+    let report: serde_json::Value =
+        serde_json::from_slice(&rubocop(&program, &root, &["--format=json"])).unwrap();
+    let mut want = BTreeSet::<Offense>::new();
+    for file in report["files"].as_array().unwrap() {
+        for offense in file["offenses"].as_array().unwrap() {
+            _ = want.insert((
+                file["path"].as_str().unwrap().to_owned(),
+                offense["location"]["start_line"].as_u64().unwrap(),
+                offense["location"]["start_column"].as_u64().unwrap(),
+                format!("rubocop/{}", offense["cop_name"].as_str().unwrap()),
+            ));
+        }
+    }
+    let output = rasp(&root, &["lint", "--output-format", "json", "."]);
+    let report: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    let got: BTreeSet<Offense> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| {
+            (
+                found["path"].as_str().unwrap().to_owned(),
+                found["line"].as_u64().unwrap(),
+                found["column"].as_u64().unwrap(),
+                found["rule"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let missing: Vec<_> = want.difference(&got).collect();
+    let extra: Vec<_> = got.difference(&want).collect();
+    assert!(want.len() > 4500, "{}", want.len());
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:#?} extra {extra:#?}"
+    );
+}
+
+#[test]
+fn layout_corrections_match_rubocop_unless_they_change_the_code() {
+    let Some(program) = official() else {
+        return;
+    };
+    let (_source, source, files) = project();
+    let (_ours, ours, _) = project();
+    let (_theirs, theirs, _) = project();
+    let shown = rasp(&ours, &["fmt", "."]);
+    let shown = String::from_utf8_lossy(&shown);
+    drop(rubocop(&program, &theirs, &["--fix-layout"]));
+    let mut refused = 0;
+    for file in &files {
+        let (got, want) = (read(&ours, file), read(&theirs, file));
+        if shown.contains(&format!("failed {file}")) {
+            refused += 1;
+            assert_eq!(got, read(&source, file), "{file}");
+            assert_ne!(got, want, "{file}");
+        } else {
+            assert_eq!(got, want, "{file}");
+        }
+    }
+    assert!(refused < 10, "{shown}");
+}
+
+#[test]
+fn safe_corrections_match_rubocop() {
+    let Some(program) = official() else {
+        return;
+    };
+    let (_ours, ours, files) = project();
+    let (_theirs, theirs, _) = project();
+    drop(rasp(&ours, &["lint", "--fix", "."]));
+    drop(rubocop(&program, &theirs, &["--autocorrect"]));
+    for file in &files {
+        assert_eq!(read(&ours, file), read(&theirs, file), "{file}");
+    }
+}

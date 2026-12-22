@@ -25,26 +25,22 @@ impl Settled {
     }
 }
 
-pub(crate) struct Passes {
+struct Passes {
     texts: Vec<String>,
 }
 
 impl Passes {
-    pub(crate) fn new(text: &str) -> Self {
+    fn new(text: &str) -> Self {
         Self {
             texts: vec![text.to_owned()],
         }
     }
 
-    pub(crate) fn latest(&self) -> &str {
+    fn latest(&self) -> &str {
         self.texts.last().map_or("", String::as_str)
     }
 
-    pub(crate) fn original(&self) -> &str {
-        self.texts.first().map_or("", String::as_str)
-    }
-
-    pub(crate) fn record(&mut self, output: String) -> Option<Settled> {
+    fn record(&mut self, output: String) -> Option<Settled> {
         let Some(start) = self.texts.iter().position(|text| *text == output) else {
             self.texts.push(output);
             return (self.texts.len() > MAX_PASSES).then_some(Settled::Never);
@@ -66,15 +62,6 @@ impl Passes {
                 .map(|text| crate::cache::content(text.as_bytes()))
                 .collect(),
         })
-    }
-
-    pub(crate) fn step(&mut self, output: Result<String>) -> Result<Option<Settled>> {
-        let output = if self.texts.len() == 1 {
-            output?
-        } else {
-            output.context("its formatted text could not be formatted again")?
-        };
-        Ok(self.record(output))
     }
 }
 
@@ -100,8 +87,9 @@ pub(crate) fn resume(
         if let Some(settled) = settled {
             return Ok(settled);
         }
-        let output = format(passes.latest());
-        settled = passes.step(output)?;
+        let output =
+            format(passes.latest()).context("its formatted text could not be formatted again")?;
+        settled = passes.record(output);
     }
 }
 

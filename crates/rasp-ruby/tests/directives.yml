@@ -1,0 +1,10 @@
+AllCops:
+  DisabledByDefault: true
+  TargetRubyVersion: 3.1
+  SuggestExtensions: false
+Layout:
+  Enabled: true
+Lint/RedundantCopDisableDirective:
+  Enabled: true
+Lint/RedundantCopEnableDirective:
+  Enabled: true

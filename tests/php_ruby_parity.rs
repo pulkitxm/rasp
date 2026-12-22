@@ -188,7 +188,6 @@ fn ruby_matches_rubocop() {
     let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
         return;
     };
-    let env: &[(&str, &Path)] = &[("RASP_RUBOCOP", &rubocop)];
     let (_dir, root) = project(RUBY);
     let output = Command::new(&rubocop)
         .args([
@@ -216,9 +215,9 @@ fn ruby_matches_rubocop() {
         want.iter().any(|k| k.3 == "rubocop/Style/StringLiterals"),
         "config applies: {want:?}"
     );
-    assert_eq!(rasp_findings(&root, env), want);
+    assert_eq!(rasp_findings(&root, &[]), want);
 
-    let output = rasp(&root, &["fmt", "."], env);
+    let output = rasp(&root, &["fmt", "."], &[]);
     assert!(
         output.status.success(),
         "{}",
@@ -249,7 +248,7 @@ fn ruby_matches_rubocop() {
     );
 
     let (_fixed_dir, fixed) = project(RUBY);
-    drop(rasp(&fixed, &["lint", "--fix", "."], env));
+    drop(rasp(&fixed, &["lint", "--fix", "."], &[]));
     let (_expected_dir, expected) = project(RUBY);
     _ = Command::new(&rubocop)
         .args(["--autocorrect", "--format=quiet", "lib/cart.rb", "Gemfile"])

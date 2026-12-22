@@ -112,8 +112,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Ruby",
-                "RuboCop",
-                "toolchain",
+                "RuboCop 1.93.0",
+                "compiled in",
                 "`rubocop/Style/StringLiterals`",
               ],
             ],
@@ -313,7 +313,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A usage error, a managed tool that could not be installed, or a tool that could not run on a file named on the command line. A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. A missing Java, RuboCop or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types, and without a Dart SDK only the built-in Dart rules, and says so in a warning.",
+                "A usage error, a managed tool that could not be installed, or a tool that could not run on a file named on the command line. A tool that cannot run on files lint found by itself, for example `go vet` without the module downloads or `cargo clippy` when a native dependency does not build, is a warning naming the tool and its first error line, and the other tools' findings decide the exit code. A missing Java or `cargo` only skips those files with a warning. Without `go`, rasp runs the checks of go vet that need no types, and without a Dart SDK only the built-in Dart rules, and says so in a warning.",
               ],
             ],
           },
@@ -388,9 +388,9 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
+            "`[rules]` levels apply to the official tools, sqruff and RuboCop's cops only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
             "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
-            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: shellcheck failed: ...` or the like for the broken tool and exits `2`. Java linting needs a working `java`, the full set of Dart rules the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
+            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: shellcheck failed: ...` or the like for the broken tool and exits `2`. Java linting needs a working `java`, the full set of Dart rules the Dart SDK, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
             "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
             "Without a Dart SDK, rasp checks Dart files itself with the rules that need only the syntax of a file, such as `unnecessary_new` or `curly_braces_in_flow_control_structures`, and prints a warning. It runs the rules that `analysis_options.yaml` turns on, and knows the lists of `package:lints` and `package:flutter_lints` without `pub get`. Type errors and rules that need types are not reported then, and `--fix` does not change Dart files.",

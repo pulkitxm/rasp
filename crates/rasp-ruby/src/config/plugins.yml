@@ -1,0 +1,150 @@
+rubocop-rails:
+  inherit_mode:
+    merge:
+      - Exclude
+  AllCops:
+    Exclude:
+      - "**/app/assets/**/*"
+      - bin/*
+      - db/*schema.rb
+      - log/**/*
+      - public/**/*
+      - storage/**/*
+    ActiveSupportExtensionsEnabled: true
+    TargetRailsVersion:
+    MigratedSchemaVersion: "19700101000000"
+  Lint/NumberConversion:
+    AllowedMethods:
+      - ago
+      - from_now
+      - second
+      - seconds
+      - minute
+      - minutes
+      - hour
+      - hours
+      - day
+      - days
+      - week
+      - weeks
+      - fortnight
+      - fortnights
+      - in_milliseconds
+    AllowedPatterns: []
+  Lint/RedundantSafeNavigation:
+    AllowedMethods:
+      - instance_of?
+      - kind_of?
+      - is_a?
+      - eql?
+      - respond_to?
+      - equal?
+      - presence
+      - present?
+  Lint/SafeNavigationChain:
+    AllowedMethods:
+      - present?
+      - blank?
+      - presence
+      - presence_in
+      - try
+      - try!
+      - in?
+  Lint/UselessAccessModifier:
+    inherit_mode:
+      merge:
+        - ContextCreatingMethods
+    ContextCreatingMethods:
+      - class_methods
+      - included
+      - prepended
+      - concern
+      - concerning
+  Lint/UselessMethodDefinition:
+    Exclude:
+      - "**/app/controllers/**/*.rb"
+      - "**/app/mailers/**/*.rb"
+  Rails:
+    Enabled: true
+    DocumentationBaseURL: https://docs.rubocop.org/rubocop-rails
+  Style/AndOr:
+    EnforcedStyle: conditionals
+  Style/CollectionCompact:
+    AllowedReceivers:
+      - params
+  Style/FormatStringToken:
+    AllowedMethods:
+      - redirect
+  Style/InvertibleUnlessCondition:
+    InverseMethods:
+      :present?: :blank?
+      :blank?: :present?
+      :include?: :exclude?
+      :exclude?: :include?
+  Style/SymbolProc:
+    AllowedMethods:
+      - define_method
+      - mail
+      - respond_to
+rubocop-md:
+  inherit_mode:
+    merge:
+      - Include
+      - Exclude
+  Markdown:
+    WarnInvalid: true
+    Autodetect: true
+  Layout/CommentIndentation:
+    Exclude: &markdown
+      - "**/*.md"
+      - "**/*.livemd"
+      - "**/*.markdown"
+      - "**/*.mdown"
+      - "**/*.mdwn"
+      - "**/*.mkd"
+      - "**/*.mkdn"
+      - "**/*.mkdown"
+      - "**/*.ronn"
+      - "**/*.scd"
+      - "**/*.workbook"
+  Layout/LeadingCommentSpace:
+    Exclude: *markdown
+  Layout/TrailingEmptyLines:
+    Exclude: *markdown
+  Layout/EmptyLineBetweenDefs:
+    Exclude: *markdown
+  Lint/DuplicateRequire:
+    Exclude: *markdown
+  Lint/DuplicateMethods:
+    Exclude: *markdown
+  Lint/RedundantCopDisableDirective:
+    Exclude: *markdown
+  Lint/RedundantCopEnableDirective:
+    Exclude: *markdown
+  Lint/RedundantRequireStatement:
+    Exclude: *markdown
+  Lint/UnusedMethodArgument:
+    Exclude: *markdown
+  Lint/UnusedBlockArgument:
+    Exclude: *markdown
+  Lint/UselessAssignment:
+    Exclude: *markdown
+  Lint/UselessMethodDefinition:
+    Exclude: *markdown
+  Lint/UselessAccessModifier:
+    Exclude: *markdown
+  Lint/Void:
+    Exclude: *markdown
+  Naming/FileName:
+    Exclude: *markdown
+  Style/AsciiComments:
+    Exclude: *markdown
+  Style/Documentation:
+    Exclude: *markdown
+  Style/CommentAnnotation:
+    Exclude: *markdown
+  Style/FrozenStringLiteralComment:
+    Exclude: *markdown
+  Layout/LineLength:
+    AllowedPatterns:
+      - !ruby/regexp /^\#/
