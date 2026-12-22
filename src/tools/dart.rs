@@ -84,6 +84,60 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 const TARGETS_PER_RUN: usize = 128;
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Options {
+    analyzer: Option<Analyzer>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Analyzer {
+    exclude: Option<Vec<String>>,
+}
+
+fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
+    let text = crate::engine::read_text(dir.join("analysis_options.yaml")).ok()?;
+    let options: Options = serde_yaml_ng::from_str(&text).ok()?;
+    let mut set = globset::GlobSetBuilder::new();
+    for pattern in options.analyzer?.exclude? {
+        if let Ok(glob) = globset::GlobBuilder::new(&pattern)
+            .literal_separator(true)
+            .build()
+        {
+            _ = set.add(glob);
+        }
+    }
+    set.build().ok()
+}
+
+fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    let mut options: std::collections::HashMap<PathBuf, Option<globset::GlobSet>> =
+        std::collections::HashMap::new();
+    files
+        .iter()
+        .filter(|file| {
+            !file
+                .ancestors()
+                .skip(1)
+                .take_while(|dir| dir.starts_with(root))
+                .any(|dir| {
+                    options
+                        .entry(dir.to_path_buf())
+                        .or_insert_with(|| excluded_by(dir))
+                        .as_ref()
+                        .zip(file.strip_prefix(dir).ok())
+                        .is_some_and(|(set, rel)| {
+                            rel.ancestors()
+                                .filter(|part| !part.as_os_str().is_empty())
+                                .any(|part| set.is_match(part))
+                        })
+                })
+        })
+        .cloned()
+        .collect()
+}
+
 fn package(file: &Path) -> Option<PathBuf> {
     file.ancestors()
         .skip(1)
@@ -91,10 +145,11 @@ fn package(file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     if !available() {
         return Ok(0);
     }
+    let files = in_scope(root, files);
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
     for package in packages {
@@ -177,6 +232,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     if !available() {
         return Ok(Vec::new());
     }
+    let files = in_scope(root, files);
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))

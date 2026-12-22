@@ -214,10 +214,6 @@ fn lint_fix_matches_dart_fix() {
 
 const NESTED: &[(&str, &str)] = &[
     ("pubspec.yaml", "name: demo\nenvironment:\n  sdk: ^3.10.0\n"),
-    (
-        "analysis_options.yaml",
-        "analyzer:\n  exclude:\n    - plugins/**\n",
-    ),
     ("lib/main.dart", "void main() {\n  int count = 1;\n}\n"),
     (
         "example/pubspec.yaml",
@@ -293,4 +289,66 @@ fn lint_checks_files_outside_a_package() {
         ),
         ["app/lib/main.dart", "tips/map + set/main.dart"]
     );
+}
+
+const EXCLUDED: &[(&str, &str)] = &[
+    ("pubspec.yaml", "name: app\nenvironment:\n  sdk: ^3.10.0\n"),
+    (
+        "analysis_options.yaml",
+        "analyzer:\n  exclude:\n    - vendored/**\n    - \"**/*.g.dart\"\nlinter:\n  rules:\n    - unnecessary_new\n",
+    ),
+    ("lib/main.dart", "Object made() => new Object();\n"),
+    ("lib/model.g.dart", "Object made() => new Object();\n"),
+    (
+        "vendored/camera/pubspec.yaml",
+        "name: camera\nenvironment:\n  sdk: ^3.10.0\n",
+    ),
+    (
+        "vendored/camera/analysis_options.yaml",
+        "linter:\n  rules:\n    - unnecessary_new\n",
+    ),
+    (
+        "vendored/camera/lib/main.dart",
+        "Object made() => new Object();\n",
+    ),
+    (
+        "example/pubspec.yaml",
+        "name: example\nenvironment:\n  sdk: ^3.10.0\n",
+    ),
+    (
+        "example/analysis_options.yaml",
+        "linter:\n  rules:\n    - unnecessary_new\n",
+    ),
+    ("example/lib/main.dart", "Object made() => new Object();\n"),
+    (
+        "example/lib/model.g.dart",
+        "Object made() => new Object();\n",
+    ),
+];
+
+#[test]
+fn an_outer_exclude_applies_to_nested_packages() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in EXCLUDED {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let want = analyze_findings(&dart, &root);
+    assert!(
+        want.iter()
+            .map(|key| key.0.as_str())
+            .eq(["example/lib/main.dart", "lib/main.dart"]),
+        "{want:?}"
+    );
+    assert_eq!(rasp_findings(&root, &dart), want);
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    for (rel, text) in EXCLUDED {
+        let changed = std::fs::read_to_string(root.join(rel)).unwrap() != *text;
+        assert_eq!(changed, want.iter().any(|key| key.0 == *rel), "{rel}");
+    }
 }
