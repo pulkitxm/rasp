@@ -149,7 +149,7 @@ fn layout<'a>(
 
             false
         }
-        _ => parent.is_member_expression(),
+        _ => parent.is_member_expression() && !is_cast_target(member.span(), f),
     };
 
     if !is_nested
