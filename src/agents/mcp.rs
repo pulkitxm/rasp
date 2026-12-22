@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{PoisonError, RwLock};
 
 use anyhow::anyhow;
 use serde_json::{Value, json};
@@ -17,7 +17,7 @@ pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resour
 
 const CANCELLED: &str = "the call was cancelled";
 
-static WRITES: Mutex<()> = Mutex::new(());
+static FILES: RwLock<()> = RwLock::new(());
 
 pub(super) type Answer = Option<Result<Value, String>>;
 
@@ -360,6 +360,7 @@ fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolError> {
 }
 
 fn tool_check(args: &Value) -> ToolResult {
+    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = project()?;
     let paths = path_args(args, &root)?;
     let only = if bool_arg(args, "changed")? {
@@ -386,7 +387,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let dry_run = bool_arg(args, "dry_run")?;
     let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?;
     let files = engine::collect_files(&root, &paths, &config).map_err(|e| fail(&e))?;
-    let _writing = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
+    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let mut changed = Vec::new();
     for path in files {
         if cancelled.load(Ordering::Acquire) {
@@ -450,6 +451,7 @@ fn i18n_project(args: &Value) -> Result<(PathBuf, config::Config), ToolError> {
 }
 
 fn tool_i18n_check(args: &Value) -> ToolResult {
+    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = i18n_project(args)?;
     let usage = match args.get("usage") {
         None | Some(Value::Null) => true,
@@ -465,6 +467,7 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
 }
 
 fn tool_i18n_missing(args: &Value) -> ToolResult {
+    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = i18n_project(args)?;
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
@@ -507,7 +510,7 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         )
     })?;
     let dry_run = bool_arg(args, "dry_run")?;
-    let _writing = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
+    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
         untranslated: true,
@@ -695,6 +698,7 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
 }
 
 fn tool_context() -> ToolResult {
+    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = project()?;
     let summary = context::gather(&root, &config).map_err(|e| fail(&e))?;
     serde_json::to_value(summary).map_err(|e| fail(&anyhow!(e)))
