@@ -102,7 +102,15 @@ fn move_out(
             .called_expression()
             .end_position_before_trailing_trivia(),
     };
-    let closure_end = argument.expression().end_position_before_trailing_trivia();
+    let is_followed_by_code = right.trailing_trivia().is_empty()
+        && right
+            .next_token()
+            .is_some_and(|next| next.leading_trivia().is_empty());
+    let closure_end = if is_followed_by_code {
+        argument.expression().end_position()
+    } else {
+        argument.expression().end_position_before_trailing_trivia()
+    };
     let end = right.end_position_before_trailing_trivia();
     if !file.comments_between(start, position).is_empty()
         || !file.comments_between(closure_end, end).is_empty()
