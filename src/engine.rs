@@ -120,10 +120,7 @@ impl ToolFailure {
     pub(crate) fn new(tool: &str, error: &anyhow::Error) -> Self {
         let missing = error.downcast_ref::<crate::tools::managed::NotInstalled>();
         Self {
-            tool: missing
-                .map(|missing| missing.tool)
-                .unwrap_or(tool)
-                .to_owned(),
+            tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
             problem: if missing.is_some() {
                 Problem::NotInstalled
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {

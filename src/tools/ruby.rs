@@ -177,7 +177,7 @@ fn is_newer_ruby(path: &Path, text: &str) -> bool {
 
 fn ruby_version(config: &Config) -> String {
     let version = config.target_ruby_version();
-    format!("{}.{}", version / 10, version % 10)
+    format!("{}.{}", version.div_euclid(10), version % 10)
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
