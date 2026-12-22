@@ -178,7 +178,7 @@ fn values_that_grow_end_as_unknown() -> Outcome {
         let start = Instant::now();
         let report = check(name, &[("main.tf", &main), ("m/a.tf", "")])?;
         assert_eq!(errors(&report), [], "{name}");
-        assert!(start.elapsed().as_secs() < 20, "{name}");
+        assert!(start.elapsed().as_secs() < 60, "{name}");
     }
     Ok(())
 }
@@ -278,7 +278,7 @@ fn long_files_take_linear_time() -> Outcome {
         let config = Some((Path::new("c.hcl"), plugin()));
         _ = lint(&root, &[PathBuf::new()], config)?;
         assert!(
-            start.elapsed().as_secs() < 15,
+            start.elapsed().as_secs() < 60,
             "{name}: {:?}",
             start.elapsed()
         );

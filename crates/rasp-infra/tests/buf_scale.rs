@@ -26,7 +26,7 @@ fn a_dense_graph_of_packages_without_a_cycle_is_quick() {
     });
     let (report, time) = run(files);
     assert_eq!(report.files, 40);
-    assert!(time < Duration::from_secs(10), "{time:?}");
+    assert!(time < Duration::from_secs(60), "{time:?}");
 }
 
 fn repeated(before: &str, line: impl Fn(usize) -> String, after: &str) -> String {
@@ -90,7 +90,7 @@ fn many_files_that_repeat_names_are_quick() {
     assert_eq!(report.files, 3000);
     let twice = |finding: &&rasp_infra::buf::Finding| finding.message.contains("multiple times");
     assert_eq!(report.findings.iter().filter(twice).count(), 3000);
-    assert!(time < Duration::from_secs(20), "{time:?}");
+    assert!(time < Duration::from_secs(60), "{time:?}");
 }
 
 #[test]

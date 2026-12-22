@@ -488,3 +488,13 @@ fn a_folder_may_have_its_own_tflint_config() {
         run.failed
     );
 }
+
+#[test]
+fn value_files_without_a_module_are_named_and_not_checked() {
+    let terragrunt = "terragrunt = {\n  terraform {\n    source = \"x\"\n  }\n}\n";
+    let project = project(&[("main.tf", VERSIONS), ("live/terraform.tfvars", terragrunt)]);
+    let run = lint(project.path(), &["."], &[]);
+    assert_eq!((run.code, run.found.len()), (Some(0), 0), "{}", run.stderr);
+    let named = "live/terraform.tfvars is not linted";
+    assert!(run.stderr.contains(named), "{}", run.stderr);
+}

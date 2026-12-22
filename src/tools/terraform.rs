@@ -200,16 +200,23 @@ struct Run {
 
 impl Project<'_> {
     fn folder(&self, folder: &str) -> Run {
-        let shared =
-            self.for_all || folder.is_empty() || own_config(&self.root.join(folder)).is_none();
-        let config = self.config.as_ref().filter(|_| shared);
-        let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let mut run = Run {
             folder: folder.to_owned(),
             broken: false,
             linted: Linted::default(),
             plugins: Vec::new(),
         };
+        if !self.has_module(folder) {
+            note(format!(
+                "{} is not linted, because its folder has no `.tf` files",
+                self.name_of(folder)
+            ));
+            return run;
+        }
+        let shared =
+            self.for_all || folder.is_empty() || own_config(&self.root.join(folder)).is_none();
+        let config = self.config.as_ref().filter(|_| shared);
+        let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let report = within(NAME, Limits::per_file(1), || {
             tflint::lint(self.root, &[PathBuf::from(folder)], config)
         });
@@ -260,6 +267,17 @@ impl Project<'_> {
             ));
         }
         run
+    }
+
+    fn has_module(&self, folder: &str) -> bool {
+        let is_code = |name: &str| name.ends_with(".tf") || name.ends_with(".tf.json");
+        let mut selected = self.selected.iter();
+        selected.any(|file| folder_of(file) == folder && is_code(file))
+            || std::fs::read_dir(self.root.join(folder)).map_or(true, |entries| {
+                entries
+                    .flatten()
+                    .any(|entry| is_code(&entry.file_name().to_string_lossy()))
+            })
     }
 
     fn name_of(&self, folder: &str) -> String {

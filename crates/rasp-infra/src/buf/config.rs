@@ -4,14 +4,13 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use serde_yaml_ng::Value;
 
 use super::path::{ROOT, contains, extension, normalize, parent, relative};
 use super::rules::{Selection, Version, select};
 use super::yaml::{Table, parse};
-use crate::limit;
 
 const LINT_KEYS: &[&str] = &[
     "use",
@@ -112,35 +111,47 @@ fn checked_paths(paths: &[String], name: &str) -> Result<Vec<String>, String> {
         output.push(normalize(path)?);
     }
     output.sort();
-    let mut known = HashSet::new();
-    let apart = output.iter().all(|path| {
-        _ = limit::step();
-        let above = std::iter::successors(Some(path.as_str()), |path| {
-            (*path != ROOT).then(|| parent(path))
-        });
-        above.into_iter().all(|above| !known.contains(above)) && known.insert(path.as_str())
-    });
-    if apart {
+    let Some(first) = first_nested(&output) else {
         return Ok(output);
-    }
-    for (index, left) in output.iter().enumerate() {
-        for right in output.iter().skip(index + 1) {
-            if left == right {
-                return Err(format!("duplicate {name} \"{left}\""));
-            }
-            let (outer, inner) = if contains(left, right) {
-                (left, right)
-            } else if contains(right, left) {
-                (right, left)
-            } else {
-                continue;
-            };
-            return Err(format!(
-                "{name} \"{inner}\" is within {name} \"{outer}\" which is not allowed"
-            ));
+    };
+    let mut rest = output.iter().skip_while(|path| *path != first);
+    _ = rest.next();
+    for other in rest {
+        if first == other {
+            return Err(format!("duplicate {name} \"{first}\""));
         }
+        let (outer, inner) = if contains(first, other) {
+            (first, other)
+        } else if contains(other, first) {
+            (other, first)
+        } else {
+            continue;
+        };
+        return Err(format!(
+            "{name} \"{inner}\" is within {name} \"{outer}\" which is not allowed"
+        ));
     }
     Ok(output)
+}
+
+fn first_nested(paths: &[String]) -> Option<&String> {
+    let mut order: Vec<&String> = paths.iter().collect();
+    order.sort_by(|a, b| {
+        let by_parts = a.split('/').cmp(b.split('/'));
+        (*a != ROOT).cmp(&(*b != ROOT)).then(by_parts)
+    });
+    let mut outer: Option<&String> = None;
+    let mut first: Option<&String> = None;
+    for path in order {
+        match outer.filter(|outer| contains(outer, path)) {
+            Some(outer) => {
+                let pair = outer.min(path);
+                first = Some(first.map_or(pair, |first| first.min(pair)));
+            }
+            None => outer = Some(path),
+        }
+    }
+    first
 }
 
 fn unique_paths(mut paths: Vec<String>, name: &str) -> Result<Vec<String>, String> {

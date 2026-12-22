@@ -235,7 +235,6 @@ fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<F
     let module = store.load(root, dir)?;
     let files = module.files;
     if files.is_empty() {
-        _ = module::given(root, dir, &Config::default(), module)?;
         return Ok(Vec::new());
     }
     let fail = |errors: Vec<Finding>| {

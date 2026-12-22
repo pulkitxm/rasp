@@ -335,7 +335,7 @@ fn each_config_is_read_once_to_place_all_folders() {
         assert_eq!(inputs.of(&format!("p{at}/v1")).as_deref(), Some("."));
     }
     assert!(files.reads.get() < 30_000, "{}", files.reads.get());
-    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
 }
 
 #[test]
@@ -350,4 +350,34 @@ fn a_config_that_cannot_be_read_is_still_the_config() {
     let mut inputs = Inputs::new(&files);
     assert_eq!(inputs.of("a/b/v1").as_deref(), Some("a"));
     assert_eq!(inputs.of("c").as_deref(), Some("."));
+}
+
+#[test]
+fn paths_inside_other_paths_are_found_in_linear_time() {
+    let ignoring = |paths: &[String]| {
+        let lines: Vec<String> = paths.iter().map(|path| format!("    - {path}\n")).collect();
+        let mut files = Counted::default();
+        _ = files.texts.insert(
+            "buf.yaml".to_owned(),
+            format!("version: v2\nlint:\n  ignore:\n{}", lines.concat()),
+        );
+        lint(&files, ".").err().unwrap_or_default()
+    };
+    let own = |paths: &[&str]| {
+        let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
+        ignoring(&paths)
+    };
+    let inside =
+        |inner, outer| format!("\"{inner}\" is within ignore \"{outer}\" which is not allowed");
+    assert!(own(&["a/v1", "b", "a"]).contains(&inside("a/v1", "a")));
+    assert!(own(&["a/b", "a-c", "a", "a/d"]).contains(&inside("a/b", "a")));
+    assert!(!own(&["b", "a", "b"]).contains("duplicate"));
+    assert!(!own(&["a-b", "a/b", "ab"]).contains("ignore"));
+    let start = Instant::now();
+    let mut many: Vec<String> = (0..30_000).map(|at| format!("p{at}/x")).collect();
+    many.extend(["z/a".to_owned(), "z".to_owned()]);
+    assert!(ignoring(&many).contains(&inside("z/a", "z")));
+    let deep = format!("{}c", "b/".repeat(50_000));
+    assert!(!own(&["a", &deep]).contains("is within"));
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
 }

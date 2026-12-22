@@ -108,6 +108,8 @@ These have no note:
 - Each `.proto` file is checked with the nearest `buf.yaml` or `buf.work.yaml` above it, as `buf lint` does in that folder. An old `buf.yaml` inside a module of an outer workspace belongs to that workspace, as in buf.
 - A broken module does not stop the others. buf ends at the first module that does not compile, so rasp has more findings there.
 - buf names one of several unknown rules in `ignore_only` at random, and reports an import cycle from a file that changes from run to run. rasp always names the first. Cycles of more than 500 files are shortened.
+- For a field whose type does not exist, buf adds "expected message type, found message type" with an empty name when the field is `lazy`, `packed` or `DELIMITED`. rasp reports only that the type does not exist.
+- buf compares the copies of `cpp_features.proto`, `java_features.proto` and `go_features.proto` in a repository with its own and reports a number that is used twice in its own copy. rasp uses only the copy of the repository.
 - buf crashes with `assigning invalid type int32` for an example value of an enum or a wrapper type inside `repeated.items` or `map.values`. rasp checks the value.
 - buf prints an example value of a message type as Go memory, with an address that changes from run to run. rasp prints the fields.
 - A folder that is reached through more than one link is read once. buf reads it again for each link, and reports the names in it as duplicates.

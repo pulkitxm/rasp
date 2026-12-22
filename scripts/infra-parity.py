@@ -252,6 +252,28 @@ def module_of(message):
     return found[1] if found else ""
 
 
+def compare_stops(official, rasp, silent, total, differences):
+    texts = collections.defaultdict(str)
+    for row in official:
+        if row[0].startswith("?"):
+            texts[row[0][1:].removeprefix(".")] += row[4]
+    known = {row[0] for row in rasp if row[3] == "error"}
+    for folder, text in sorted(texts.items()):
+        here = [row for row in rasp if os.path.dirname(row[0]) == folder]
+        named = {path for path in known if path in text}
+        if not named and not any(row[3] == "error" for row in here):
+            total["only official"] += 1
+            differences.append(["only official", folder, text[:300]])
+        for row in here:
+            shown = os.path.basename(row[0])
+            pattern = rf"{re.escape(shown)}(?::| line ){row[1]}\b"
+            if row[3] == "error" and re.search(pattern, text):
+                total["the error the official tool stops with"] += 1
+            else:
+                total["only rasp, where the official tool stops"] += 1
+                differences.append(["only rasp, where the official tool stops", *row])
+
+
 def places_in(rows):
     found = set()
     for row in rows:
@@ -288,15 +310,16 @@ def rasp_lint(kind, root, tools):
     seconds = time.monotonic() - start
     settings.unlink()
     if got is None:
-        return {"rows": [], "failed": ["timeout"], "seconds": seconds}
+        return {"rows": [], "crash": "timeout", "failed": [], "seconds": seconds}
     try:
-        report = json.loads(got.stdout)
+        report = json.loads(got.stdout) if got.returncode in (0, 1, 2) else None
     except ValueError:
+        report = None
+    if report is None:
         return {
             "rows": [],
-            "failed": [
-                f"exit {got.returncode}: {got.stderr.decode(errors='replace')[-300:]}"
-            ],
+            "failed": [],
+            "crash": f"exit {got.returncode}: {got.stderr.decode(errors='replace')[-300:]}",
             "seconds": seconds,
         }
     family = "tflint/" if kind == "terraform" else "buf/"
@@ -334,7 +357,12 @@ def rasp_format(kind, folder, tools):
     seconds = time.monotonic() - start
     before = {path: (got_folder / path).read_bytes() for path in paths}
     if first is None:
-        return got_folder, {"rejected": paths, "seconds": seconds, "unstable": []}
+        return got_folder, {
+            "rejected": {},
+            "seconds": seconds,
+            "unstable": [],
+            "crash": "timeout",
+        }
     second = run(command, got_folder, 300, **env)
     unstable = [
         path for path in paths if (got_folder / path).read_bytes() != before[path]
@@ -354,7 +382,10 @@ def rasp_format(kind, folder, tools):
         r"(?m)^warning: (.+?) could not be read as UTF-8 text", shown
     ):
         rejected.setdefault(path, [0, 0])
-    return got_folder, {"rejected": rejected, "seconds": seconds, "unstable": unstable}
+    result = {"rejected": rejected, "seconds": seconds, "unstable": unstable}
+    if first.returncode not in (0, 1, 2):
+        result["crash"] = f"exit {first.returncode}"
+    return got_folder, result
 
 
 def syntax_error(path, place, folder, tools):
@@ -380,6 +411,21 @@ def syntax_error(path, place, folder, tools):
     )
 
 
+def without_labels(line):
+    if not re.match(rb"\s*[\w-]+\s.*\{\s*\}?\s*$", line):
+        return line
+    line = re.sub(rb"/\*.*?\*/", b"", line)
+    return re.sub(rb"\s+", b" ", re.sub(rb'"[^"]*[%$][^"]*"', b"", line))
+
+
+def only_loses_labels(want, got):
+    want, got = want.split(b"\n"), got.split(b"\n")
+    return len(want) == len(got) and all(
+        left == right or without_labels(left) == without_labels(right)
+        for left, right in zip(want, got)
+    )
+
+
 def cause_of(kind, path, folder, want, got, tools):
     if (got / path).read_bytes() == (folder / "source" / path).read_bytes():
         run(
@@ -391,6 +437,10 @@ def cause_of(kind, path, folder, want, got, tools):
         )
         if (want / path).read_bytes() == (got / path).read_bytes():
             return "identical when named, in a folder or with a name that rasp skips"
+    if kind == "terraform" and only_loses_labels(
+        (want / path).read_bytes(), (got / path).read_bytes()
+    ):
+        return "terraform fmt deletes a label with % or $, or a comment before a label"
     again = folder / "again" / path
     again.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(want / path, again)
@@ -436,6 +486,9 @@ def compare_format(kind, folder, tools, report):
             if cause == "different":
                 differences.append([cause, path])
     differences += [["unstable", path] for path in rasp["unstable"]]
+    if "crash" in rasp:
+        counts["rasp crashes"] += 1
+        differences.append(["rasp crashes", rasp["crash"]])
     counts["unstable"] += len(rasp["unstable"])
     report["format"] = {
         "counts": counts,
@@ -495,6 +548,9 @@ def compare_lint(kind, folder, tools, report):
             and nearest(pathlib.Path(os.path.normpath(root / row[0])), roots) == root
         ]
 
+        if silent:
+            compare_stops(official["rows"], owned[root], silent, total, differences)
+
         def keys(rows):
             return {
                 (*row[:4], row[4] if kind == "protobuf" else ""): row[4]
@@ -521,6 +577,9 @@ def compare_lint(kind, folder, tools, report):
             [more, place, *key[:4], got[key]]
             for key in sorted(got.keys() - want.keys())
         ]
+    if "crash" in rasp:
+        total["rasp crashes"] += 1
+        differences.append(["rasp crashes", ".", rasp["crash"]])
     mine = "tflint" if kind == "terraform" else "buf"
     lost = [message for message in rasp["failed"] if mine in message]
     total["files rasp names as not checked"] += len(lost)

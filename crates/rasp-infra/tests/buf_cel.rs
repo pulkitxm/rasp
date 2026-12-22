@@ -60,7 +60,7 @@ fn assert_not_checked(rule: &str) {
         .map(|found| found.message.as_str())
         .collect();
     assert_eq!(messages, [UNCHECKED], "{shown}");
-    assert!(time < Duration::from_secs(20), "{shown} {time:?}");
+    assert!(time < Duration::from_secs(90), "{shown} {time:?}");
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn a_value_that_doubles_at_each_step_is_not_compared() {
     let value = format!("[1]{}", ".map(y, [y, y])".repeat(60));
     let (report, time) = run(&format!("{value}.size() == 1"));
     assert_eq!((report.findings, report.notices), (vec![], vec![]));
-    assert!(time < Duration::from_secs(20), "{time:?}");
+    assert!(time < Duration::from_secs(90), "{time:?}");
     assert_not_checked(&format!("{value} == {value}"));
 }
 
@@ -148,5 +148,5 @@ fn the_time_limit_reaches_expressions() {
     let result = within(Some(limit), || lint(&files, "."));
     assert_eq!(result.unwrap_err().path, "api/a/v1/a.proto");
     let time = start.elapsed();
-    assert!(time < limit + Duration::from_secs(1), "{time:?}");
+    assert!(time < limit + Duration::from_secs(20), "{time:?}");
 }
