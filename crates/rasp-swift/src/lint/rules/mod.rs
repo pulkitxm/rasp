@@ -1,4 +1,5 @@
 mod comma;
+mod for_where;
 mod force_cast;
 mod force_try;
 mod ids;
@@ -63,6 +64,7 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     comma::RULE,
+    for_where::RULE,
     force_cast::RULE,
     force_try::RULE,
     implicit_getter::RULE,
