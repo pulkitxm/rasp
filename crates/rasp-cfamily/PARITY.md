@@ -61,6 +61,13 @@ Two more, found by hand:
 ## Where rasp differs on purpose
 
 - clang-format replaces every comment on the same line after the `}` of a namespace by `// namespace name`, also a `TODO` or a link. rasp changes only a comment that says nothing but which namespace ends. Any other comment stays as written.
+- `clang-format` splits a file path in a macro or an include, such as `#define P <my-x/b.h> // x`, into `<my - x / b.h>`. rasp keeps it.
+- With `RemoveParentheses`, the arguments of a macro keep their parentheses. clang-format turns `MOCK_METHOD(int, Foo, (int), (override))` into code that does not compile. A name without lowercase letters counts as a macro.
+- With `QualifierAlignment: Left`, `enum X const e` stays as it is. clang-format writes `enum const X e`, which is not valid.
+- With `EnumTrailingComma: Insert`, no comma is added after a macro that lists the values, as in `enum F { LIST(X) }`.
+- With `NumericLiteralCase`, numbers in the file names of includes stay as they are, and so do the suffixes `I8` to `I64` when digit separators are added.
+- The text of `_Pragma("...")` is never split into two strings.
+- Two equal includes in a row become one only when they name a header. Files such as `x.def` can be included twice for a reason.
 - In a few files clang-format moves the text inside comments by some spaces on every run, for ever. rasp writes the text at which only that movement is left.
 - Code that is nested so deep that it needs more than 64 MB of stack is reported and left as it is. clang-format crashes on it.
 - An Objective-C interface with a `MacroBlockEnd` macro and no `MacroBlockBegin` macro makes clang-format run for ever. rasp formats it.
@@ -71,9 +78,10 @@ A second set of 19,983 files comes from the source packages of 145 projects in U
 
 | Result                                                                     | Files  |
 | -------------------------------------------------------------------------- | ------ |
-| Identical to clang-format run until its output no longer changes           | 19,480 |
+| Identical to clang-format run until its output no longer changes           | 19,477 |
 | Both tools stop with the same message about the style file                 | 425    |
 | A comment after a namespace is kept, see above                             | 61     |
+| The arguments of a macro or the path in an include are kept, see above     | 3      |
 | clang-format needs more than 16 runs, and its next run keeps the rasp text | 9      |
 | clang-format never settles, and only spaces in comments differ             | 3      |
 | Refused, because clang-format changes the code                             | 1      |

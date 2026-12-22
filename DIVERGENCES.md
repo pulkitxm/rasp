@@ -1163,7 +1163,23 @@ becomes
 A &operator=(const A &) &= delete;
 ```
 
-rasp compares the tokens, comments and includes before and after. When the code would change, it reports the file and leaves it as it is.
+With `RemoveParentheses`, `QualifierAlignment`, `EnumTrailingComma` and `NumericLiteralCase` it can write code that does not compile, and it can split a file path in a macro:
+
+```text
+#define FT_TYPES_H <freetype/fttypes.h> // types
+MOCK_METHOD(int, Foo, (int), (override));
+```
+
+becomes
+
+```text
+#define FT_TYPES_H <freetype / fttypes.h> // types
+MOCK_METHOD(int, Foo, int, override);
+```
+
+rasp keeps such code as it is. The [parity report](crates/rasp-cfamily/PARITY.md) lists every case.
+
+rasp also compares the tokens, comments and includes before and after. When the code would change, it reports the file and leaves it as it is.
 
 ## Markdown: content of a list item below a template tag stays there
 
