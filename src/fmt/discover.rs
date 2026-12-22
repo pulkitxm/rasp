@@ -342,6 +342,13 @@ impl Resolver {
             );
     }
 
+    pub(crate) fn warn(&self, note: String) {
+        self.notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend([note]);
+    }
+
     pub(crate) fn ignored(&self, path: &Path) -> bool {
         self.ignores.iter().any(|ignore| {
             path.strip_prefix(ignore.path())
@@ -505,11 +512,12 @@ impl Resolver {
             .filter(|e| e.origin == Origin::Biome)
             .map(|e| e.path.with_file_name(".editorconfig"));
         if editorconfig {
+            let unlimited = pinned.is_none() && group != Group::Python;
             let configs = pinned.map_or_else(
                 || self.editorconfigs(dir),
                 |file| read_editorconfig(&file).into_iter().collect(),
             );
-            options.layer(&editorconfig_options(path, &configs));
+            options.layer(&editorconfig_options(path, &configs, unlimited));
         }
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
             if external.origin == Origin::Biome && !biome_formats(group) {
@@ -615,7 +623,7 @@ const fn merge<T: Copy>(into: &mut Option<T>, from: &EditorConfigProperty<T>) {
     }
 }
 
-fn editorconfig_options(path: &Path, configs: &[EditorConfig]) -> Options {
+fn editorconfig_options(path: &Path, configs: &[EditorConfig], unlimited: bool) -> Options {
     let (mut style, mut indent_size, mut tab_width) = (None, None, None);
     let (mut line_length, mut end_of_line, mut quotes) = (None, None, None);
     let sections = configs.iter().flat_map(|config| {
@@ -648,8 +656,11 @@ fn editorconfig_options(path: &Path, configs: &[EditorConfig]) -> Options {
         use_tabs: style.map(|style| style == IndentStyle::Tab),
         tab_width: width.and_then(|width| width.try_into().ok()),
         print_width: match line_length {
-            Some(MaxLineLength::Number(length)) => length.try_into().ok(),
-            Some(MaxLineLength::Off) | None => None,
+            Some(MaxLineLength::Number(length)) => {
+                length.try_into().ok().filter(|width| *width > 0)
+            }
+            Some(MaxLineLength::Off) => unlimited.then_some(u16::MAX),
+            None => None,
         },
         end_of_line: end_of_line.map(|end| match end {
             editorconfig_parser::EndOfLine::Lf => EndOfLine::Lf,
