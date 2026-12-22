@@ -185,12 +185,19 @@ Files used whole, as a project has them:
 
 The styles that come with Checkstyle, on 500 files:
 
-| File                                               | The same | Missing | Extra |
-| -------------------------------------------------- | -------: | ------: | ----: |
-| `sun_checks.xml` of 14.5.0                         |   51,538 |       0 |     0 |
-| copy of `google_checks.xml` of 14.5.0              |   58,686 |       0 |     0 |
-| copy of `google_checks.xml` of 10.20.1             |   57,427 |       0 |     0 |
-| built-in Google style, two suppression files (300) |   23,437 |       0 |     0 |
+| File                                                        | The same | Missing | Extra |
+| ----------------------------------------------------------- | -------: | ------: | ----: |
+| `sun_checks.xml` of 14.5.0                                  |   51,538 |       0 |     0 |
+| copy of `google_checks.xml` of 14.5.0                       |   58,686 |       0 |     0 |
+| copy of `google_checks.xml` of 13.4.0                       |   57,905 |       0 |     0 |
+| copy of `google_checks.xml` of 12.1.0                       |   57,728 |       0 |     0 |
+| copy of `google_checks.xml` of 10.20.1                      |   57,427 |       0 |     0 |
+| copies of 10.17.0, 10.12.7 and 10.3.4, each                 |   56,552 |       0 |     0 |
+| copies of 9.3 and 8.45, each                                |   56,547 |       0 |     0 |
+| built-in Google style with two suppression files, 300 files |   23,437 |       0 |     0 |
+
+Checkstyle 14.5.0 refuses the Google copies of 8.29 and 8.12 and the Sun copies of older versions, so
+these go to the official tool.
 
 Properties that 14.5.0 no longer knows were taken out of the Checkstyle files first, because the
 official tool stops at them. Four more published PMD rulesets are for PMD 5, and PMD 7.30.0 cannot load
@@ -201,8 +208,14 @@ A file goes to the official tool, with a note, when it has something that is not
 - a Checkstyle module or property that 14.5.0 does not have; rasp takes it out, runs the official tool
   with the rest and names it in a finding
 - custom Checkstyle modules, PMD rule classes of the project, and PMD's XPath rules
+- Checkstyle modules that rasp does not have: UnusedPrivateField and about 40 newer ones, such as the
+  OpenJDK style modules. None of the 25 published files uses one
+- VariableDeclarationUsageDistance `validateBetweenScopes`, JavadocRegexp `ignoreMarkup`, an
+  ImportControl file with `module`, and filters by message text
 - Checkstyle path queries outside the grammar that rasp reads, and suppressions by the `id` of a module
   of the built-in Google style
+- a file where rasp cannot tell if a path query covers a finding; this is known only after the run, and
+  the official tool then runs for all files
 - a Checkstyle file without a published document type, which the official tool refuses too
 - JavadocMethod `validateThrows`, `violateExecutionOnNonTightHtml`, SummaryJavadoc with another `period`
 - regular expressions with syntax that only Java has, and values that are out of range
@@ -223,6 +236,8 @@ None of these is in a real file of the comparison. They come from generated and 
   UnusedImports differs for broken references such as `{@link X<>}`.
 - Checkstyle Indentation: an annotation whose qualified name is split over two or more lines, and a
   statement that starts with `(` and goes on too far left on the next line.
+- Checkstyle AnnotationOnSameLine and the class coupling modules, for an annotation inside a qualified
+  type in a cast, `new` or `throws`, such as `(p.@X B) o`.
 - PMD reports CallSuperFirst, CallSuperLast and ExceptionAsFlowControl twice at one place in rare
   cases. rasp reports them once.
 - PMD CloseResource with `closeNotInFinally` keeps names from the file it read before. rasp does not.
@@ -293,5 +308,4 @@ crate, its two default rule sets and the rules files of projects. That is 4,851,
 ## Next
 
 1. The remaining layouts under "rasp is not exact yet".
-2. More Checkstyle modules for the rules files of projects: ModifiedControlVariable, RequireThis,
-   MissingCtor, ImportControl and others that older files use.
+2. The newer Checkstyle modules that no published rules file of the comparison uses, and PMD's XPath rules.
