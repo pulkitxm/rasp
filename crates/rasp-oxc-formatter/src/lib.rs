@@ -93,10 +93,12 @@ pub fn format_with_session<'a>(
     let (source_text, program) = parse(source);
     let result = program.and_then(|program| {
         let formatted = format_program_with_session(session, program, options);
-        if formatted.context().comments().are_all_printed() {
-            Ok(formatted)
-        } else {
-            Err(OxcDiagnostic::error("A comment in this file would be lost, so it stays as it is"))
+        match formatted.context().comments().first_lost() {
+            Some(comment) => {
+                Err(OxcDiagnostic::error("The file stays as it is, or it would lose the comment")
+                    .with_label(comment))
+            }
+            None => Ok(formatted),
         }
     });
     FormatReturn { source_text, result }
@@ -198,7 +200,7 @@ pub fn format_to_ir<'a>(
     );
 
     // Losing a comment is worse than leaving the code as written
-    if !js_context.comments().are_all_printed() {
+    if js_context.comments().first_lost().is_some() {
         return Err(OxcDiagnostic::error("Some comments in the code were not printed").into());
     }
     if js_context.host_text().is_some_and(formatter::HostText::lost) {

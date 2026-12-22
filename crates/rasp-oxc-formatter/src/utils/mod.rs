@@ -64,7 +64,7 @@ pub fn statement_ends(stmt: &Statement<'_>, f: &JsFormatter<'_, '_>) -> (u32, u3
             .comments()
             .comments_in_range(content_end, end)
             .iter()
-            .any(|comment| comment.preceded_by_newline());
+            .any(oxc_ast::Comment::preceded_by_newline);
         let end = if has_own_line_comment { content_end } else { end };
         return (end, end);
     }

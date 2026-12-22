@@ -61,7 +61,10 @@ fn has_line_comment_before(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXClosingElement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let name = self.name();
-        let line_break = has_line_comment_before(&name, f).then_some(hard_line_break());
+        // Behind the `>`, a line comment would be text
+        let has_line_comment =
+            f.comments().comments_before(self.span.end).iter().any(Comment::is_line);
+        let line_break = has_line_comment.then_some(hard_line_break());
         write!(f, ["</", FormatTagName(&name), line_break, ">"]);
     }
 }

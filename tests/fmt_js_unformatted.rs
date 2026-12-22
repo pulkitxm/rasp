@@ -295,6 +295,9 @@ f(a, // e
 f(a, /** @type {T} */ (b),
 
  c);
+f(/** @type {T} */ (b/* d, e */
+
+), c);
 ";
 
 const COMMENTS_IN_UNIONS: &str = "let x: (
@@ -335,6 +338,19 @@ S;/**
  *//**
  * @type x
  * */b;
+";
+
+const SUPPRESSED_BODY: &str = "if (a) b(  ) /* é */; // prettier-ignore
+else c();
+";
+
+const COMMENTS_AT_THE_END_OF_TAGS: &str = "a = <b><c / // é
+></b>;
+a = <b><c d / // e
+></b>;
+a = <c / /* f */ >;
+a = <b><c // g
+>h</c /* i */ ></b>;
 ";
 
 const COMMENTS_AROUND_LOOP_BODIES: &str = "while (a) // q
@@ -792,19 +808,33 @@ fn an_expression_in_a_type_cast_breaks_as_if_it_had_no_parent() {
 
 #[test]
 fn a_comment_of_several_lines_stays_in_the_parentheses_of_a_union() {
-    let text = COMMENTS_OF_SEVERAL_LINES_IN_UNIONS;
-    assert_formats_to("lines.ts", text, text);
+    assert_matches_prettier("lines.ts", COMMENTS_OF_SEVERAL_LINES_IN_UNIONS);
 }
 
 #[test]
 fn a_suppression_behind_a_key_keeps_the_value() {
-    assert_formats_to("keys.js", SUPPRESSION_BEHIND_KEYS, SUPPRESSION_BEHIND_KEYS);
+    assert_matches_prettier("keys.js", SUPPRESSION_BEHIND_KEYS);
 }
 
 #[test]
 fn every_comment_before_a_semicolon_prints_once() {
     assert_matches_prettier("semicolons.js", COMMENTS_BEFORE_A_SEMICOLON);
     assert_matches_prettier("loops.js", COMMENTS_AROUND_LOOP_BODIES);
+}
+
+#[test]
+fn a_comment_before_the_semicolon_of_a_suppressed_body_prints() {
+    assert_matches_prettier("suppressed.js", SUPPRESSED_BODY);
+}
+
+#[test]
+fn a_comment_at_the_end_of_a_tag_does_not_become_text() {
+    assert_matches_prettier("tags.jsx", COMMENTS_AT_THE_END_OF_TAGS);
+    assert_formats_to(
+        "closing.jsx",
+        "a = <b>c</b // d\n>;\n",
+        "a = (\n  <b>\n    c\n  </b // d\n  >\n);\n",
+    );
 }
 
 #[test]
