@@ -1,0 +1,299 @@
+use std::collections::HashMap;
+
+use super::super::flow::func_names;
+use super::super::tree::{Id, Tree};
+use super::super::words::{literal, param_name};
+use super::commands::Cmd;
+use super::{Lint, Severity};
+use crate::ast::{Command, WordPart};
+use crate::token::Token;
+use crate::walk::Node;
+
+const PRINTED: u8 = 1;
+const OTHER: u8 = 2;
+
+struct Status<'t, 'a> {
+    tree: &'t Tree<'a>,
+    bodies: HashMap<&'a str, Vec<Id>>,
+    entered: HashMap<Id, u8>,
+    pending: Vec<Id>,
+    uses: HashMap<Id, u8>,
+    quiet: usize,
+}
+
+pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    let tree = lint.tree;
+    let asked = (0..tree.len()).any(
+        |id| matches!(tree.node(id), Node::Part(WordPart::Param(param)) if param_name(param) == Some("?")),
+    );
+    if !asked {
+        return;
+    }
+    let mut status = Status {
+        tree,
+        bodies: HashMap::new(),
+        entered: HashMap::new(),
+        pending: Vec::new(),
+        uses: HashMap::new(),
+        quiet: 0,
+    };
+    for id in 0..tree.len() {
+        if let Node::Command(Command::Func(func)) = tree.node(id) {
+            for name in func_names(func) {
+                status.bodies.entry(name).or_default().push(id);
+            }
+            _ = status.entered.insert(id, 0);
+            status.pending.push(id);
+        }
+    }
+    _ = status.list(0, 0);
+    while let Some(id) = status.pending.pop() {
+        let state = status.entered.get(&id).copied().unwrap_or_default();
+        for body in tree.children(id) {
+            if matches!(tree.node(body), Node::Stmt(_)) {
+                _ = status.stmt(body, state);
+            }
+        }
+    }
+    let mut found: Vec<Id> = status
+        .uses
+        .into_iter()
+        .filter(|(_, state)| *state == PRINTED)
+        .map(|(id, _)| id)
+        .collect();
+    found.sort_unstable();
+    for id in found {
+        lint.at(
+            2320,
+            Severity::Warning,
+            id,
+            "This `$?` is the status of the `echo` or `printf` before it.",
+        );
+    }
+}
+
+impl Status<'_, '_> {
+    fn list(&mut self, id: Id, state: u8) -> u8 {
+        let tree = self.tree;
+        let mut state = state;
+        for child in tree.children(id) {
+            if matches!(tree.node(child), Node::Stmt(_)) {
+                state = self.stmt(child, state);
+            }
+        }
+        state
+    }
+
+    fn named(&mut self, id: Id, name: &str, state: u8) -> u8 {
+        let list = self
+            .tree
+            .children(id)
+            .find(|id| matches!(self.tree.node(*id), Node::List(list) if list == name));
+        list.map_or(state, |list| self.list(list, state))
+    }
+
+    fn stmt(&mut self, id: Id, state: u8) -> u8 {
+        let tree = self.tree;
+        let Node::Stmt(stmt) = tree.node(id) else {
+            return state;
+        };
+        let mut after = state;
+        for child in tree.children(id) {
+            if matches!(tree.node(child), Node::Redirect(_)) {
+                after = self.words(child, after);
+            }
+        }
+        let command = tree
+            .children(id)
+            .find(|id| matches!(tree.node(*id), Node::Command(_)));
+        after = command.map_or(OTHER, |id| self.command(id, after, stmt.redirs.is_empty()));
+        if stmt.negated || stmt.background || stmt.coprocess || stmt.disown {
+            OTHER
+        } else {
+            after
+        }
+    }
+
+    fn words(&mut self, id: Id, state: u8) -> u8 {
+        let tree = self.tree;
+        match tree.node(id) {
+            Node::Comment(_) => return state,
+            Node::Part(WordPart::Param(param))
+                if param.simple() && param_name(param) == Some("?") =>
+            {
+                if self.quiet == 0 {
+                    *self.uses.entry(id).or_default() |= state;
+                }
+                return state;
+            }
+            Node::Part(WordPart::Cmd(_)) => {
+                for list in tree.children(id) {
+                    _ = self.list(list, state);
+                }
+                return OTHER;
+            }
+            Node::Part(WordPart::Proc(_)) => {
+                for list in tree.children(id) {
+                    _ = self.list(list, state);
+                }
+                return state;
+            }
+            _ => {}
+        }
+        let mut state = state;
+        for child in tree.children(id) {
+            state = self.words(child, state);
+        }
+        state
+    }
+
+    fn command(&mut self, id: Id, state: u8, plain: bool) -> u8 {
+        let tree = self.tree;
+        let Node::Command(cmd) = tree.node(id) else {
+            return state;
+        };
+        match cmd {
+            Command::Call(call) => {
+                let state = self.arguments(id, state);
+                if call.args.is_empty() {
+                    return OTHER;
+                }
+                self.simple(id, state, plain)
+            }
+            Command::Decl(_) => {
+                _ = self.arguments(id, state);
+                OTHER
+            }
+            Command::If(_) => self.branch(id, state),
+            Command::While(_) => {
+                let state = self.named(id, "cond", state);
+                _ = self.named(id, "do", state);
+                OTHER
+            }
+            Command::For(_) => {
+                for child in tree.children(id) {
+                    if matches!(tree.node(child), Node::List("in" | "expr")) {
+                        _ = self.words(child, state);
+                    }
+                }
+                state | self.named(id, "do", state)
+            }
+            Command::Case(_) => self.case(id, state),
+            Command::Block(_) => self.named(id, "block", state),
+            Command::Subshell(_) => {
+                _ = self.named(id, "subshell", state);
+                OTHER
+            }
+            Command::Binary(binary) => {
+                let mut sides = tree.children(id);
+                let (Some(left), Some(right)) = (sides.next(), sides.next()) else {
+                    return state;
+                };
+                let first = self.stmt(left, state);
+                if matches!(binary.op, Token::Or | Token::OrAnd) {
+                    _ = self.stmt(right, state);
+                    return OTHER;
+                }
+                first | self.stmt(right, first)
+            }
+            Command::Func(_) => OTHER,
+            Command::Test(_) | Command::Arithm(_) | Command::Let(_) => {
+                _ = self.words(id, state);
+                OTHER
+            }
+            Command::TestDecl(_) => {
+                _ = self.list(id, 0);
+                OTHER
+            }
+            _ => {
+                _ = self.list(id, state);
+                OTHER
+            }
+        }
+    }
+
+    fn arguments(&mut self, id: Id, state: u8) -> u8 {
+        let tree = self.tree;
+        let mut state = state;
+        for child in tree.children(id) {
+            let quiet = matches!(tree.node(child), Node::Assign(assign) if !assign.naked);
+            self.quiet += usize::from(quiet);
+            state = self.words(child, state);
+            self.quiet -= usize::from(quiet);
+        }
+        state
+    }
+
+    fn simple(&mut self, id: Id, state: u8, plain: bool) -> u8 {
+        let cmd = Cmd::new(self.tree, id);
+        let Some(name) = cmd.name else {
+            return OTHER;
+        };
+        for body in self.bodies.get(name.as_str()).into_iter().flatten() {
+            let entered = self.entered.entry(*body).or_default();
+            if *entered | state != *entered {
+                *entered |= state;
+                self.pending.push(*body);
+            }
+        }
+        match name.rsplit('/').next().unwrap_or_default() {
+            "echo" | "printf" if plain => PRINTED,
+            "exit" | "return" => 0,
+            _ => OTHER,
+        }
+    }
+
+    fn branch(&mut self, id: Id, state: u8) -> u8 {
+        let tree = self.tree;
+        let state = self.named(id, "cond", state);
+        let then = self.named(id, "then", state);
+        let Some(els) = tree
+            .children(id)
+            .find(|id| matches!(tree.node(*id), Node::List("else")))
+        else {
+            return then | OTHER;
+        };
+        let chained = tree.children(els).any(|id| {
+            matches!(tree.node(id), Node::List("cond"))
+                && tree
+                    .children(id)
+                    .any(|id| matches!(tree.node(id), Node::Stmt(_)))
+        });
+        then | if chained {
+            self.branch(els, state)
+        } else {
+            self.named(els, "then", state)
+        }
+    }
+
+    fn case(&mut self, id: Id, state: u8) -> u8 {
+        let tree = self.tree;
+        let mut state = state;
+        let mut found = 0;
+        let mut complete = false;
+        let mut first = true;
+        let mut falling = 0;
+        for child in tree.children(id) {
+            let Node::CaseItem(item) = tree.node(child) else {
+                state = self.words(child, state);
+                continue;
+            };
+            for (pattern, word) in tree.words(child) {
+                self.quiet += usize::from(!first);
+                _ = self.words(pattern, state);
+                self.quiet -= usize::from(!first);
+                first = false;
+                complete |= literal(word).as_deref() == Some("*");
+            }
+            let after = self.named(child, "list", state | falling);
+            if item.op == Token::SemiAnd {
+                falling = after;
+            } else {
+                falling = 0;
+                found |= after;
+            }
+        }
+        found |= falling;
+        if complete { found } else { found | state }
+    }
+}

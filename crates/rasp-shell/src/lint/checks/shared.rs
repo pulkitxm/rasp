@@ -1,0 +1,182 @@
+use super::super::tree::{Id, Tree};
+use super::super::words::unescape;
+use super::commands::Cmd;
+use super::pipes::pipeline;
+use super::{Lint, Severity};
+use crate::ast::{Command, Redirect, Stmt, Word, WordPart};
+use crate::token::Token;
+use crate::walk::Node;
+
+const SAFE: &[&str] = &["echo", "mapfile", "printf", "sponge"];
+
+pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id) {
+    let Node::Stmt(stmt) = lint.tree.node(id) else {
+        return;
+    };
+    order(lint, id, stmt);
+    both_ways(lint, id);
+}
+
+fn is_file(op: Token) -> bool {
+    writes(op) || op == Token::RdrIn
+}
+
+const fn writes(op: Token) -> bool {
+    matches!(
+        op,
+        Token::RdrOut | Token::AppOut | Token::RdrAll | Token::AppAll
+    )
+}
+
+fn redirects<'a>(tree: &Tree<'a>, id: Id) -> &'a [Redirect] {
+    match tree.node(id) {
+        Node::Stmt(stmt) => match &stmt.cmd {
+            Some(Command::Func(func)) => &func.body.redirs,
+            _ => &stmt.redirs,
+        },
+        _ => &[],
+    }
+}
+
+fn order(lint: &mut Lint<'_, '_>, id: Id, stmt: &Stmt) {
+    let [first, second] = stmt.redirs.as_slice() else {
+        return;
+    };
+    let copies = first.op == Token::DplOut
+        && first.fd.as_ref().is_some_and(|fd| fd.value == "2")
+        && first.word.lit().as_deref() == Some("1");
+    if !copies || !writes(second.op) || captured(lint.tree, id) {
+        return;
+    }
+    let span = (
+        first.pos().offset() as usize,
+        first.word.end().offset() as usize,
+    );
+    lint.span(
+        2069,
+        Severity::Warning,
+        span,
+        "Put `2>&1` last to redirect both outputs.",
+    );
+}
+
+fn captured(tree: &Tree<'_>, id: Id) -> bool {
+    let mut inner = id;
+    for id in tree.ancestors(id) {
+        match tree.node(id) {
+            Node::Part(WordPart::Cmd(_) | WordPart::Proc(_)) => return true,
+            Node::Command(Command::Binary(binary))
+                if matches!(binary.op, Token::Or | Token::OrAnd) && inner == id + 1 =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+        inner = id;
+    }
+    false
+}
+
+fn key(tree: &Tree<'_>, word: &Word) -> Option<String> {
+    let text = match word.parts.as_slice() {
+        [WordPart::Lit(lit)] => unescape(&lit.value, false),
+        _ => tree
+            .src
+            .get(word.pos().offset() as usize..word.end().offset() as usize)?
+            .to_owned(),
+    };
+    let device = text.trim_start_matches(['"', '\'']).starts_with("/dev/");
+    (!device && !text.is_empty()).then_some(text)
+}
+
+fn harmless(tree: &Tree<'_>, id: Id) -> bool {
+    let called = |id: &Id| {
+        matches!(
+            tree.node(*id),
+            Node::Command(Command::Call(_) | Command::Decl(_))
+        )
+    };
+    std::iter::once(id)
+        .chain(tree.ancestors(id))
+        .find_map(|id| match tree.node(id) {
+            Node::Stmt(_) => tree.children(id).find(called),
+            _ => Some(id).filter(called),
+        })
+        .and_then(|id| Cmd::new(tree, id).name)
+        .is_some_and(|name| SAFE.contains(&name.rsplit('/').next().unwrap_or_default()))
+}
+
+fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
+    let tree = lint.tree;
+    let inner = tree.parent(root).is_some_and(|id| {
+        matches!(tree.node(id), Node::Command(Command::Binary(binary))
+            if matches!(binary.op, Token::Or | Token::OrAnd))
+    });
+    if inner {
+        return;
+    }
+    let stages = tree
+        .children(root)
+        .find_map(|id| pipeline(tree, id))
+        .unwrap_or_else(|| vec![root]);
+    let targets: Vec<(Id, &Redirect, String)> = stages
+        .iter()
+        .flat_map(|stage| redirects(tree, *stage).iter().map(|redir| (*stage, redir)))
+        .filter(|(_, redir)| is_file(redir.op))
+        .filter_map(|(stage, redir)| Some((stage, redir, key(tree, &redir.word)?)))
+        .filter(|(stage, _, _)| !harmless(tree, *stage))
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+    let mut found = Vec::new();
+    for id in tree.within(root) {
+        let Node::Word(word) = tree.node(id) else {
+            continue;
+        };
+        let mut keys = targets
+            .iter()
+            .filter(|(_, redir, _)| redir.word.pos().offset() != word.pos().offset())
+            .peekable();
+        if keys.peek().is_none() {
+            continue;
+        }
+        let Some(text) = key(tree, word) else {
+            continue;
+        };
+        for (_, redir, target) in keys {
+            if *target == text && opposed(tree, id, redir) {
+                found.push(id);
+                found.extend(tree.within(root).find(
+                    |id| matches!(tree.node(*id), Node::Word(word) if word.pos().offset() == redir.word.pos().offset()),
+                ));
+            }
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    for id in found {
+        lint.at(
+            2094,
+            Severity::Info,
+            id,
+            "This pipeline reads and writes the same file.",
+        );
+    }
+}
+
+fn opposed(tree: &Tree<'_>, id: Id, redir: &Redirect) -> bool {
+    let placed = tree.parent(id).is_some_and(|parent| match tree.node(parent) {
+        Node::Redirect(other) if other.op == Token::RdrIn => writes(redir.op),
+        Node::Redirect(other) if writes(other.op) => redir.op == Token::RdrIn,
+        Node::Command(_) | Node::Redirect(_) | Node::List("in") | Node::Test(_) | Node::CaseItem(_) => true,
+        Node::Elem(_) => tree.ancestors(id).any(|id| {
+            matches!(tree.node(id), Node::Command(Command::Decl(_)))
+        }),
+        Node::Assign(_) => tree.parent(parent).is_some_and(|id| {
+            !matches!(tree.node(id), Node::Command(Command::Call(call)) if call.args.is_empty())
+        }),
+        _ => false,
+    });
+    placed && !harmless(tree, id)
+}

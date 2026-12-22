@@ -1,0 +1,472 @@
+=== backquotes|case.sh|2006
+#!/bin/bash
+echo `ls` "`ls`" `` ` ` '`ls`' `a \`b\` c`
+echo "`a \"\`b\`\" c`" $((`ls`+1)) ${x:-`ls`}
+	echo	`ls	x`	`ls`
+echo `# only a comment`
+cat <<E
+`a \`b\``
+E
+---
+2006 2:6-2:10 style
+2006 2:12-2:16 style
+2006 2:32-2:43 style
+2006 2:35-2:38 style
+2006 3:7-3:22 style
+2006 3:11-3:14 style
+2006 3:27-3:31 style
+2006 3:41-3:45 style
+2006 4:7-4:13 style
+2006 4:14-4:18 style
+2006 7:1-7:10 style
+2006 7:4-7:7 style
+=== expr|case.sh|2003
+#!/bin/bash
+expr 1 + 1; expr "$a" : 'b' + 1; expr $a \> $b; expr $a \| $b
+/usr/bin/expr 1 + 1; command expr 1 + 1; time expr 1 + 1; x=1 expr 1 + 1
+expr length "$a"; expr match "$a" b; expr 1 + length a; expr length
+expr index a; expr 1+1; expr $x+1; expr "$x+1"; expr 1 2; expr $x 1; expr "$x" :
+expr "$x" : a*; expr "$x" : 'a'*; expr "$x" : [a-z]*; expr "$x" : \(a\); expr a* : b
+expr {a,b}; expr "$@"; expr "$*"; expr $((x)); expr >/dev/null 1 2
+---
+2003 2:1-2:5 style
+2003 2:49-2:53 style
+2003 3:1-3:14 style
+2003 3:47-3:51 style
+2003 3:63-3:67 style
+2003 5:15-5:19 style
+2003 5:25-5:29 style
+2003 5:36-5:40 style
+2003 5:49-5:53 style
+2003 5:59-5:63 style
+2003 7:1-7:5 style
+2003 7:13-7:17 style
+2003 7:24-7:28 style
+2003 7:35-7:39 style
+2003 7:48-7:52 style
+=== operands of expr|case.sh|2305,2307,2308
+#!/bin/bash
+expr 1 + 1; expr "$a" : 'b' + 1; expr $a \> $b; expr $a \| $b
+/usr/bin/expr 1 + 1; command expr 1 + 1; time expr 1 + 1; x=1 expr 1 + 1
+expr length "$a"; expr match "$a" b; expr 1 + length a; expr length
+expr index a; expr 1+1; expr $x+1; expr "$x+1"; expr 1 2; expr $x 1; expr "$x" :
+expr "$x" : a*; expr "$x" : 'a'*; expr "$x" : [a-z]*; expr "$x" : \(a\); expr a* : b
+expr {a,b}; expr "$@"; expr "$*"; expr $((x)); expr >/dev/null 1 2
+---
+2308 4:6-4:12 info
+2308 4:24-4:29 info
+2307 4:62-4:68 warning
+2307 5:1-5:13 warning
+2308 5:6-5:11 info
+2307 5:20-5:23 warning
+2307 5:41-5:47 warning
+2307 5:49-5:57 warning
+2307 5:70-5:81 warning
+2305 6:13-6:15 warning
+2305 6:29-6:33 warning
+2305 6:47-6:53 warning
+2307 7:29-7:33 warning
+2307 7:40-7:46 warning
+2307 7:48-7:67 warning
+=== exit code tests|case.sh|2181
+#!/bin/bash
+foo; [ $? = 0 ]; [ 0 -eq $? ]; [ $? -ne 1 ]; [ "${?}" -gt 0 ]; [ ! $? -eq 0 ]
+foo; [ $? = 0 -a a = b ]; [ \( $? = 0 \) ]; [ x$? = x0 ]; test $? = 0
+foo; [[ $? == 0 ]]; [[ ! ( $? -eq 0 ) ]]; [[ $? = 0 && a = b ]]
+foo; (( $? )); (( ! $? )); (( $? == 1 )); (( ($? != 0) )); (( $? + 1 )); (( a = $? ))
+---
+2181 2:8-2:10 style
+2181 2:26-2:28 style
+2181 2:48-2:54 style
+2181 2:68-2:70 style
+2181 3:32-3:34 style
+2181 4:9-4:11 style
+2181 4:28-4:30 style
+2181 5:9-5:11 style
+2181 5:21-5:23 style
+2181 5:47-5:49 style
+=== the first test of a function|case.sh|2181
+#!/bin/bash
+a() { [ $? = 0 ]; }
+b() { if [ $? = 0 ]; then a; elif [ $? = 0 ]; then b; fi; }
+c() { ! [ $? = 0 ]; }
+d() { foo; [ $? = 0 ]; }
+e() { [ $? = 0 ] && [ $? = 0 ]; }
+f() { while [ $? = 0 ]; do a; done; }
+g() { { [ $? = 0 ]; }; }
+h() ( [ $? = 0 ] | x )
+---
+2181 3:37-3:39 style
+2181 4:11-4:13 style
+2181 5:14-5:16 style
+2181 6:23-6:25 style
+2181 7:15-7:17 style
+2181 8:11-8:13 style
+=== read without r|case.sh|2162
+#!/bin/bash
+read x; read -r x; read -rp x y; read -p x -r y; read x -r; read -- -r; read -"$r" x; read -r"$r" x
+read -t 0 x; read -t0 x; read -t "0" x; read -t x -t 0 y; read -z -t 0 x; read -d r x; read --r
+command read x; builtin read x; exec -a foo read x; command -p read x; \read x; /bin/read x
+while IFS= read x; do a; done < y
+---
+2162 2:1-2:5 info
+2162 2:61-2:65 info
+2162 2:73-2:77 info
+2162 3:14-3:18 info
+2162 3:41-3:45 info
+2162 3:59-3:63 info
+2162 3:75-3:79 info
+2162 4:9-4:13 info
+2162 4:25-4:29 info
+2162 4:45-4:49 info
+2162 4:73-4:77 info
+2162 5:12-5:16 info
+=== unchecked directory changes|case.sh|2164
+#!/bin/bash
+cd a; cd a || exit; cd a && b; if cd a; then b; fi; ! cd a; cd; cd -; cd ..; cd ../../; cd ../a; cd ''; cd "$x"/..
+cd -P ..; pushd a; pushd ..; pushd -n a; popd > /dev/null; popd -n; >/dev/null x=1 cd a 2>&1
+{ cd a; b; } || exit
+(cd a && b); (cd a; b); x=$(cd a; b); if cd a; b; then c; fi; if b; cd a; then c; fi
+command cd a; exec -la x cd a; command -p cd a; eval cd a
+f() { cd a; }; g() { cd a; b; }; h() { if x; then cd a; b; fi; }; i() ( cd a ); j() { cd a; } || cd b; k() { cd a; b; } || cd b
+---
+2164 2:1-2:5 warning
+2164 2:55-2:59 warning
+2164 2:61-2:63 warning
+2164 2:65-2:69 warning
+2164 2:89-2:96 warning
+2164 2:105-2:115 warning
+2164 3:1-3:9 warning
+2164 3:11-3:18 warning
+2164 3:42-3:58 warning
+2164 3:69-3:93 warning
+2164 5:15-5:19 warning
+2164 5:29-5:33 warning
+2164 5:42-5:46 warning
+2164 6:1-6:13 warning
+2164 6:15-6:30 warning
+2164 7:22-7:26 warning
+2164 7:73-7:77 warning
+2164 7:98-7:102 warning
+2164 7:124-7:128 warning
+=== errexit in the first line|case.sh|2164
+#!/bin/bash -ue
+cd a
+---
+=== errexit as an option|case.sh|2164
+#!/bin/bash
+f() { set -uo errexit; }
+cd a
+---
+=== directory changes in bats|case.bats|2164
+#!/usr/bin/env bats
+setup() { cd a; b; }
+@test "x" { cd a; b; }
+---
+2164 2:11-2:15 warning
+=== printf formats|case.sh|2059
+#!/bin/bash
+printf $x; printf "$x\n"; printf "%s" $x; printf "$x%s" a; printf "$x%%"; printf -v y $x; printf -vy $x
+printf -- -$x; printf "$(foo)" a; printf 'a'$x; printf *; printf {a,b}; printf ~; printf -n $x; printf ${x+%s}
+command printf "$x"; builtin printf "$x"; /usr/bin/printf "$x"
+printf "$x"\
+ y
+---
+2059 2:8-2:10 info
+2059 2:19-2:25 info
+2059 2:87-2:89 info
+2059 2:102-2:104 info
+2059 3:11-3:14 info
+2059 3:23-3:31 info
+2059 3:42-3:47 info
+2059 3:56-3:57 info
+2059 3:66-3:71 info
+2059 3:104-3:111 info
+2059 4:37-4:41 info
+2059 5:8-6:1 info
+=== traps|case.sh|2064,2172,2173
+#!/bin/bash
+trap "rm $x '$(y)' $((z))" EXIT; trap 'rm $x' EXIT; trap $x EXIT; trap "a"$x EXIT; trap $"a $x" EXIT
+trap -- "a $x" EXIT; trap - 9; command trap "a $x" EXIT; builtin trap "a $x" EXIT
+trap foo 0 1 2 3 6 9 13 14 15 17 01 100 KILL sigstop "9" $x INT
+---
+2064 2:10-2:12 warning
+2064 2:14-2:18 warning
+2064 2:20-2:26 warning
+2064 3:74-3:76 warning
+2173 4:20-4:21 error
+2172 4:22-4:24 warning
+2172 4:31-4:33 warning
+2172 4:34-4:36 warning
+2172 4:37-4:40 warning
+2173 4:41-4:45 error
+2173 4:46-4:53 error
+2173 4:54-4:57 error
+=== grep that stops early|case.sh|2337
+#!/bin/bash
+set -o pipefail
+a | grep -q x; a | grep -Fq x | grep --quiet y > z; a | /bin/grep x -q; a | command grep -q x; a | grep -m1 x; grep -q x y
+---
+2337 3:5-3:14 warning
+2337 3:20-3:30 warning
+2337 3:33-3:51 warning
+2337 3:57-3:71 warning
+=== grep with a limit|case.sh|2337
+#!/bin/bash
+set -eo pipefail
+a | grep -m1 x; a | egrep --max-count=5 x
+---
+2337 3:5-3:15 warning
+2337 3:21-3:42 warning
+=== repeated appends|case.sh|2129
+#!/bin/bash
+a >> x; b >> x; c >> x; d >> x
+a >> y; b >> y
+a >> "$z"; b | c >> "$z"; { d; } >> "$z"
+a >> x; ! b >> x; c >> x
+a >> x || z; b >> x; c >> x
+if z; then a &>> x; >> x; f() { b; } >> \x 2>&1; fi
+case z in y) a >> x; b >> x; c >> x;; esac
+---
+2129 2:1-2:7 style
+2129 4:1-4:10 style
+2129 7:12-7:19 style
+=== pipelines|case.sh|2126,2009,2010,2011,2012,2038,2001
+#!/bin/bash
+a | grep x | wc -l; grep -o x | wc -l; grep -c x y 2>/dev/null | wc --lines z; grep x | wc -lw; egrep x | wc -l
+ls -l | grep x; ls -l | egrep x; ls | xargs a; ls "$x" 2>&1 | a | b; a | ls; /bin/ls | a
+ps aux | grep x; ps -p 1 | grep x; ps | egrep x
+find . | xargs a; find . -print0 | xargs a; find . | xargs -r0 a; find . | a | xargs b
+if ! ps ax | grep x | grep y; then a; fi
+---
+2126 2:5-2:11 style
+2126 2:40-2:63 style
+2010 3:1-3:3 warning
+2012 3:17-3:22 info
+2011 3:34-3:36 warning
+2012 3:48-3:60 info
+2009 4:1-4:7 info
+2038 5:1-5:7 warning
+2009 6:6-6:11 info
+=== substitutions with sed|case.sh|2126,2009,2010,2011,2012,2038,2001
+#!/bin/bash
+echo "$x" | sed 's/a/b/'; echo ${x:-a} | sed -e "s|$y|b|g;d" ; echo "$x" | sed 's/a\/b/c/'; echo x | sed s/a/b/
+sed 's/a/b/' <<< x >y; echo "$x$y" | sed s/a/b/; echo "$x" | sed -E s/a/b/; echo "$x" | sed s/a/b/ | c
+---
+2001 2:1-2:25 style
+2001 2:27-2:62 style
+2001 3:1-3:22 style
+=== names of commands as values|case.sh|2209,2238
+#!/bin/bash
+x=ls; x+=\ls; x[1]=ls; x=ls y; x=ls >y; x="ls"; x=ls -l; x=ls y=b; x=true; export x=ls; x=foo
+a > date 2> \sort; cat < ls <<< ls; a > "date"; a > file; a > foo
+---
+2209 2:1-2:2 warning
+2209 2:7-2:8 warning
+2209 2:15-2:19 warning
+2209 2:24-2:30 warning
+2209 2:32-2:39 warning
+2238 3:5-3:9 warning
+2238 3:13-3:18 warning
+2238 3:26-3:28 warning
+=== redirects alone|case.sh|2188
+#!/bin/bash
+>|x; 2> x > y; ! >> x; <<< x; > x || a; x=$(<x); x=$(<x; a); x=1 > y; ( > x )
+f() { > x; }
+---
+2188 2:1-2:4 warning
+2188 2:6-2:10 warning
+2188 2:18-2:22 warning
+2188 2:24-2:29 warning
+2188 2:31-2:34 warning
+2188 2:54-2:56 warning
+2188 2:73-2:76 warning
+2188 3:7-3:10 warning
+=== a and b or c|case.sh|2015
+#!/bin/bash
+a && b || c; a || b && c; a && b || echo; a && b || exit 1; a && b || x=1; a && b || { exit; }; a && b || false
+a && [ b ] || c; a && [[ b ]] || c; a && ((b)) || c; a && b && c || d; a && ! b || c; a && b || ! c; a && b || c && d
+if a && b || c; then d; fi; if z; then a && b || c; fi; (a && b) || c
+a && f() { b; } || c
+---
+2015 2:3-2:5 info
+2015 2:78-2:80 info
+2015 2:99-2:101 info
+2015 3:39-3:41 info
+2015 3:61-3:63 info
+2015 3:74-3:76 info
+2015 4:42-4:44 info
+2015 5:3-5:5 info
+=== egrep|case.sh|2196
+#!/bin/bash
+egrep x; /bin/egrep x; command egrep x; \egrep x; a | egrep; fgrep x
+---
+2196 2:1-2:6 info
+2196 2:10-2:20 info
+2196 2:42-2:47 info
+2196 2:55-2:60 info
+=== order of redirects|case.sh|2069
+#!/bin/bash
+a 2>&1 >x; a >x 2>&1; a 2>&1 >x | b; x=$(a 2>&1 >x); a 2>&1 >x >y; a >&2 >x; a 2>&1 <x; a 2>&1 &>x
+a | b 2>&1 >>x; { a; } 2>&1 >x; f() { a; } 2>&1 >x; { a 2>&1 >x; } | b; exec 3>&1 2>&1 >x
+---
+2069 2:3-2:7 warning
+2069 2:91-2:95 warning
+2069 3:7-3:11 warning
+2069 3:24-3:28 warning
+2069 3:44-3:48 warning
+=== removed folders|case.sh|2115
+#!/bin/bash
+rm -rf $x/*; rm -rf "$x/"; rm -rf $x/a; rm -rf "$x"; rm "$x/home"; rm -r "$x/home"; rm -r /usr/$x; rm $x/usr/*
+rm -rf ${x:?}/*; rm -rf ${x:-a}/*; rm -rf ${x-a}/*; rm -rf $(foo)/*; rm -rf a$x/*; rm -r $x/{a,{usr,b}}; rm -r $x/{a,b}
+rm -r $x/../..; rm -r $x/*/usr; rm $x/usr -$z; rm $z $x/usr; command rm -r $x/*; rm -r $x/var/lib; rm -r $x/usr/lib/
+---
+2115 2:8-2:12 warning
+2115 2:21-2:26 warning
+2115 2:74-2:83 warning
+2115 2:91-2:98 warning
+2115 2:103-2:111 warning
+2115 3:43-3:51 warning
+2115 3:60-3:68 warning
+2115 3:90-3:104 warning
+2115 4:7-4:15 warning
+2115 4:36-4:42 warning
+2115 4:106-4:117 warning
+=== files read and written at once|case.sh|2094
+#!/bin/bash
+cat x | a > x; a < x > x; a x | tee x; a < x | tee x; echo x > x; sponge x < x; a x || b > x
+while read y; do a x; done < x; while read y; do echo $y > x; done < x; while read y; do a > x; done < x
+a "$x" > "$x"; a "$x" > $x; a $(b x) > x; echo $(cat x) > x; a > x 2> x; a x >| x; a /dev/x > /dev/x
+y=x > x; y=x a > x; a ${y:-x} > x; a <<< x > x; case x in a) b;; esac > x; f() { a \x; } > x
+---
+2094 2:5-2:6 info
+2094 2:13-2:14 info
+2094 2:20-2:21 info
+2094 2:24-2:25 info
+2094 2:44-2:45 info
+2094 2:52-2:53 info
+2094 3:20-3:21 info
+2094 3:30-3:31 info
+2094 3:94-3:95 info
+2094 3:104-3:105 info
+2094 4:3-4:7 info
+2094 4:10-4:14 info
+2094 4:35-4:36 info
+2094 4:40-4:41 info
+2094 5:12-5:13 info
+2094 5:18-5:19 info
+2094 5:42-5:43 info
+2094 5:46-5:47 info
+2094 5:54-5:55 info
+2094 5:73-5:74 info
+2094 5:84-5:86 info
+2094 5:92-5:93 info
+=== loops over output|case.sh|2044,2045,2013
+#!/bin/bash
+for f in $(find .); do a; done; for f in `LC_ALL=C find . 2> x`; do a; done; for f in $(find . | sort); do a; done
+for f in $(ls *.c); do a; done; for f in $(ls -t); do a; done; for f in $(ls) a; do a; done; for f in $(a; ls); do a; done
+for f in $(cat x); do a; done; for f in $(cat x | sort | cut -f1); do a; done; for f in $(cat x | tr a b); do a; done
+for f in $(< x); do a; done; for f in $(/bin/cat x); do a; done; select f in $(cat x); do a; done
+---
+2044 2:10-2:19 warning
+2044 2:42-2:64 warning
+2045 3:10-3:19 error
+2045 3:42-3:50 warning
+2013 4:10-4:18 info
+2013 4:41-4:66 info
+2013 5:39-5:52 info
+=== modes of new folders|case.sh|2174
+#!/bin/bash
+mkdir -p -m 700 a/b; mkdir -pm700 $x; mkdir --parents --mode=700 a/; mkdir -p -m 700 a; mkdir -p -m 700 ../a
+mkdir a/b -p -m 700; mkdir -m 700 a/b; mkdir -p -m 700 a?; command mkdir -p -m 700 a/b
+---
+2174 2:10-2:12 warning
+2174 2:28-2:34 warning
+2174 2:55-2:65 warning
+2174 3:49-3:51 warning
+=== sets of characters|case.sh|2018,2019,2020,2021
+#!/bin/bash
+tr a-z 'A-Z'; tr -d 'a-zA-Z'; tr '[a-z]' '[:upper:]'; tr '[[:upper:]]' x; tr [a-z] x; tr '[a*3]' b; tr '[ab]' '()'
+tr hello world; tr '\n\n' ab; tr 11 22; tr -dd x; tr '[:alpha:]a' x; tr '[=x=]x' x; tr $x a-z; command tr a-z x
+---
+2018 2:4-2:7 info
+2019 2:8-2:13 info
+2021 2:34-2:41 info
+2021 2:58-2:71 info
+2021 2:104-2:110 info
+2020 3:4-3:9 info
+2020 3:20-3:26 info
+2020 3:73-3:81 info
+2018 3:91-3:94 info
+=== status of a printed line|case.sh|2320
+#!/bin/bash
+f() { b $?; }
+echo a; exit $?
+---
+2320 3:14-3:16 warning
+=== status after branches|case.sh|2320
+#!/bin/bash
+if a; then echo b; else exit; fi; c $?
+case x in a) echo b;; *) exit;; esac; d $?
+if a; then echo b; fi; c $?
+echo a; b $(c) $?; echo a; x=$?; echo a > y; b $?; (echo a); b $?
+echo a && echo b; c $?; echo a | b $?; [ $? = 0 ] || echo a; b $?
+for x in a; do echo $?; done; b $?
+---
+2320 2:37-2:39 warning
+2320 3:41-3:43 warning
+2320 6:21-6:23 warning
+=== status inside a function|case.sh|2320
+#!/bin/bash
+f() { b $?; }; g() { c $?; }
+echo a; f; echo a; g; x; g
+---
+2320 2:9-2:11 warning
+=== quotes kept as text|case.sh|2090
+#!/bin/bash
+x='a "b"'; c $x "$x" ${x#d} ${#x}; eval $x; c > $x; [ $x ]; export x; y=$x; x=; c $y; for z in $x; do a; done
+x="don't"; c $x; x="a='b"; c $x; x='a\ b'; c $x; x='a\b'; c $x; x='"' c $x; x=('"'); c ${x[@]}
+z='"'; z=$(c $z); c $z; for z in '"'; do c $z; done; z+=1; c $z; printf -v z %s '"'; c $z
+---
+2090 2:14-2:16 warning
+2090 2:22-2:28 warning
+2090 2:49-2:51 warning
+2090 2:55-2:57 warning
+2090 2:68-2:69 warning
+2090 2:83-2:85 warning
+2090 3:30-3:32 warning
+2090 3:46-3:48 warning
+2090 4:14-4:16 warning
+2090 4:44-4:46 warning
+2090 4:88-4:90 warning
+=== output run as a command|case.sh|2091,2092,2269,2024,2029
+#!/bin/bash
+$(a); $(a) b; "$(a)"; x=1 $(a); a | $(b); `a`; x= `a`; $(a)b; eval $(a); ${ a; }
+---
+2091 2:1-2:5 warning
+2091 2:27-2:31 warning
+2091 2:37-2:41 warning
+2092 2:43-2:46 warning
+2092 2:51-2:54 warning
+=== variable set to itself|case.sh|2091,2092,2269,2024,2029
+#!/bin/bash
+x=$x; x="${x}" y=1; x=$x y; export x=$x; x+=$x; x[1]=${x[1]}; x=${x:-a}; x=$y
+---
+2269 2:1-2:2 info
+2269 2:7-2:8 info
+=== redirects without rights|case.sh|2091,2092,2269,2024,2029
+#!/bin/bash
+sudo a > b; sudo a >> b; sudo a &> b; sudo a < b; sudo a 2> b; sudo a > /dev/null; sudo a | tee b > c; doas a > $x; command sudo a > b
+---
+2024 2:8-2:9 warning
+2024 2:20-2:22 warning
+2024 2:34-2:35 warning
+2024 2:46-2:47 info
+2024 2:111-2:112 warning
+=== values expanded before ssh|case.sh|2091,2092,2269,2024,2029
+#!/bin/bash
+ssh a "b $c" > d; ssh a b $c; ssh a "$b" "$c $d"; ssh -p 1 a "b $c"; ssh "a $b"; ssh a 'b $c'; ssh $a "x `b`"; ssh a $"b $c"
+---
+2029 2:10-2:12 info
+2029 2:43-2:45 info
+2029 2:106-2:109 info

@@ -1,7 +1,20 @@
 mod arguments;
+mod calls;
+mod commands;
+mod embedded;
+mod expr;
+mod files;
+mod known;
+mod loops;
 mod masked;
+mod output;
+mod pipes;
+mod printed;
 mod quoting;
 mod reach;
+mod redirects;
+mod shared;
+mod status;
 mod subshells;
 mod tests_arith;
 mod tests_compare;
@@ -11,6 +24,7 @@ mod tests_misc;
 mod tests_names;
 mod tests_status;
 mod tests_words;
+mod trap;
 mod variables;
 
 use super::{Lint, Severity};
@@ -26,4 +40,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     tests_misc::run(lint);
     tests_words::run(lint);
     tests_status::run(lint);
+    commands::run(lint);
+    embedded::run(lint);
+    printed::run(lint);
 }
