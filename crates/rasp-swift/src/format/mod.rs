@@ -1,6 +1,7 @@
 mod comment;
 pub mod config;
 mod context;
+mod convenience;
 mod location;
 mod mask;
 mod printer;
