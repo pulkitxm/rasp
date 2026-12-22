@@ -265,3 +265,215 @@ fn jvm_format_matches_the_native_build() {
         assert_eq!(got, String::from_utf8(expected.stdout).unwrap(), "{rel}");
     }
 }
+
+const NAMED_RULES: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="TreeWalker">
+    <module name="MemberName"/>
+    <module name="EmptyBlock"/>
+  </module>
+</module>
+"#;
+
+const NAMED_SUPPRESSIONS: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN" "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+<suppressions>
+  <suppress checks="MemberName" files="Box\.java"/>
+</suppressions>
+"#;
+
+fn write(root: &Path, files: &[(&str, &str)]) {
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn checkstyle_rules(root: &Path, java: &Path) -> BTreeSet<(String, String)> {
+    rasp_findings(root, java, "checkstyle/")
+        .into_iter()
+        .map(|(path, _, _, rule)| (path, rule))
+        .collect()
+}
+
+fn member_name() -> (String, String) {
+    (
+        "src/main/java/demo/Box.java".to_owned(),
+        "checkstyle/MemberName".to_owned(),
+    )
+}
+
+fn empty_blocks() -> BTreeSet<(String, String)> {
+    BTreeSet::from([(
+        "src/main/java/demo/App.java".to_owned(),
+        "checkstyle/EmptyBlock".to_owned(),
+    )])
+}
+
+fn all_named() -> BTreeSet<(String, String)> {
+    let mut rules = empty_blocks();
+    _ = rules.insert(member_name());
+    rules
+}
+
+fn pom(plugin: &str) -> String {
+    format!(
+        "<project>\n  <properties>\n    <style.dir>etc/style</style.dir>\n  </properties>\n  <build><plugins>\n    <plugin><artifactId>maven-surefire-plugin</artifactId><configuration><configLocation>none.xml</configLocation></configuration></plugin>\n    <plugin>\n      <groupId>org.apache.maven.plugins</groupId>\n      <artifactId>maven-checkstyle-plugin</artifactId>\n{plugin}\n    </plugin>\n  </plugins></build>\n</project>\n"
+    )
+}
+
+#[test]
+fn lint_uses_the_checkstyle_config_named_in_the_pom() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let plain =
+        "<configuration><configLocation>${style.dir}/rules.xml</configLocation></configuration>";
+    let suppressed = "<executions><execution><configuration><configLocation>${project.basedir}/etc/style/rules.xml</configLocation><suppressionsLocation>etc/style/quiet.xml</suppressionsLocation></configuration></execution></executions>";
+    for (plugin, want) in [(plain, all_named()), (suppressed, empty_blocks())] {
+        let (_dir, root) = project(None);
+        write(
+            &root,
+            &[
+                ("pom.xml", &pom(plugin)),
+                ("etc/style/rules.xml", NAMED_RULES),
+                ("etc/style/quiet.xml", NAMED_SUPPRESSIONS),
+            ],
+        );
+        assert_eq!(checkstyle_rules(&root, &java), want, "{plugin}");
+    }
+}
+
+#[test]
+fn lint_uses_the_checkstyle_config_named_in_a_gradle_file() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    for (script, text) in [
+        (
+            "build.gradle",
+            "checkstyle {\n    configFile = rootProject.file('etc/style/checkstyle.xml')\n}\n",
+        ),
+        (
+            "build.gradle.kts",
+            "checkstyle {\n    configFile = file(\"$rootDir/etc/style/checkstyle.xml\")\n}\n",
+        ),
+        (
+            "buildSrc/src/main/kotlin/demo.java-conventions.gradle.kts",
+            "checkstyle {\n    configDirectory.set(rootProject.file(\"etc/style\"))\n}\n",
+        ),
+    ] {
+        let (_dir, root) = project(None);
+        write(
+            &root,
+            &[(script, text), ("etc/style/checkstyle.xml", NAMED_RULES)],
+        );
+        assert_eq!(checkstyle_rules(&root, &java), all_named(), "{script}");
+    }
+}
+
+#[test]
+fn a_checkstyle_config_in_rasp_toml_wins_over_the_build_file() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(Some("[lint.java]\nconfig = \"own.xml\"\n"));
+    let own = NAMED_RULES.replace("    <module name=\"MemberName\"/>\n", "");
+    write(
+        &root,
+        &[
+            (
+                "pom.xml",
+                &pom(
+                    "<configuration><configLocation>etc/style/rules.xml</configLocation></configuration>",
+                ),
+            ),
+            ("etc/style/rules.xml", NAMED_RULES),
+            ("own.xml", &own),
+        ],
+    );
+    assert_eq!(checkstyle_rules(&root, &java), empty_blocks());
+}
+
+const OLD_RULES: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Puppy Crawl//DTD Check Configuration 1.2//EN" "http://www.puppycrawl.com/dtds/configuration_1_2.dtd">
+<module name="Checker">
+  <property name="cacheFile" value="${style.cache.file}"/>
+  <module name="SuppressionFilter">
+    <property name="file" value="${style.suppressions}" default="suppressions.xml"/>
+  </module>
+  <module name="Header">
+    <property name="headerFile" value="${style.header.dir}/java.header"/>
+  </module>
+  <module name="RegexpHeader">
+    <property name="headerFile" value="${config_loc}/java.header.regex"/>
+  </module>
+  <module name="TreeWalker">
+    <module name="FileContentsHolder"/>
+    <module name="com.example.style.OwnCheck"/>
+    <module name="LineLength">
+      <property name="max" value="60"/>
+      <property name="tabWidth" value="4"/>
+    </module>
+    <module name="JavadocMethod">
+      <property name="allowMissingPropertyJavadoc" value="true"/>
+      <property name="tokens" value="CLASS_DEF, METHOD_DEF"/>
+    </module>
+    <module name="MemberName"/>
+    <module name="EmptyBlock"/>
+  </module>
+</module>
+"#;
+
+#[test]
+fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    write(
+        &root,
+        &[
+            ("config/checkstyle/checkstyle.xml", OLD_RULES),
+            ("config/checkstyle/suppressions.xml", NAMED_SUPPRESSIONS),
+        ],
+    );
+    let found: Vec<(String, u64, String)> = rasp_findings(&root, &java, "checkstyle/")
+        .into_iter()
+        .map(|(path, line, _, rule)| (path, line, rule))
+        .collect();
+    let config = |line| {
+        (
+            "config/checkstyle/checkstyle.xml".to_owned(),
+            line,
+            "checkstyle/config".to_owned(),
+        )
+    };
+    let app = |rule: &str| {
+        (
+            "src/main/java/demo/App.java".to_owned(),
+            4,
+            format!("checkstyle/{rule}"),
+        )
+    };
+    assert_eq!(
+        found,
+        [
+            config(8),
+            config(11),
+            config(15),
+            config(16),
+            config(22),
+            config(23),
+            app("LineLength"),
+            app("EmptyBlock"),
+            (
+                "src/main/java/demo/Box.java".to_owned(),
+                5,
+                "checkstyle/LineLength".to_owned(),
+            ),
+        ]
+    );
+}
