@@ -33,6 +33,7 @@ pub use validate::validate;
 
 use crate::arena::Arena;
 use crate::lexer::{LexerErrorKind, StateTransition, parse_trivia};
+use crate::location::SourceLocations;
 use crate::syntax::{Raw, RawToken, SyntaxKind, TokenKind};
 
 const MAXIMUM_NESTING_LEVEL: usize = 256;
@@ -41,6 +42,32 @@ const MAXIMUM_NESTING_LEVEL: usize = 256;
 pub struct ParseError {
     pub offset: usize,
     pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyntaxError {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+
+impl std::fmt::Display for SyntaxError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}: {}", self.line, self.column, self.message)
+    }
+}
+
+impl std::error::Error for SyntaxError {}
+
+impl ParseError {
+    pub fn at(self, source: &str) -> SyntaxError {
+        let locations = SourceLocations::new(source);
+        SyntaxError {
+            line: locations.line(self.offset),
+            column: locations.column(self.offset),
+            message: self.message,
+        }
+    }
 }
 
 pub type PResult<T> = Result<T, ParseError>;

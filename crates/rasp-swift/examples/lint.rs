@@ -1,0 +1,74 @@
+use std::io::{stdin, stdout};
+use std::path::Path;
+
+use rasp_swift::lint::config::Configuration;
+use rasp_swift::lint::{fix, lint};
+
+const STACK_SIZE: usize = 1 << 30;
+
+fn main() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(run)
+        .expect("the worker thread starts")
+        .join()
+        .expect("the worker thread does not panic")
+}
+
+fn run() -> Result<(), String> {
+    let mut config = Configuration::default();
+    let mut fixes = false;
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--config" => {
+                let path = arguments.next().ok_or("--config needs a path")?;
+                config = Configuration::from_yaml(&read(&path)?)?;
+            }
+            "--fix" => fixes = true,
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    let mut out = std::io::BufWriter::new(stdout().lock());
+    for path in stdin().lines() {
+        let path = path.map_err(|error| error.to_string())?;
+        report(&mut out, &path, &config, fixes).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn read(path: &str) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))
+}
+
+fn report(
+    out: &mut impl std::io::Write,
+    path: &str,
+    config: &Configuration,
+    fixes: bool,
+) -> std::io::Result<()> {
+    let source = std::fs::read_to_string(path)?;
+    if fixes {
+        return match fix(Path::new(path), &source, config) {
+            Ok(text) => std::fs::write(path, text),
+            Err(error) => writeln!(out, "{path}\tfailed\t{error}"),
+        };
+    }
+    match lint(Path::new(path), &source, config) {
+        Ok(violations) => {
+            for violation in violations {
+                let location = violation.location;
+                let character = location
+                    .character
+                    .map_or_else(|| "-".to_owned(), |character| character.to_string());
+                writeln!(
+                    out,
+                    "{path}\t{}\t{character}\t{}\t{:?}\t{}",
+                    location.line, violation.rule, violation.severity, violation.reason
+                )?;
+            }
+        }
+        Err(error) => writeln!(out, "{path}\tfailed\t{error}")?,
+    }
+    Ok(())
+}

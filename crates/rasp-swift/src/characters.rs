@@ -1,7 +1,5 @@
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::config::Indent;
-
 const VIRAMAS: [char; 6] = [
     '\u{94d}', '\u{9cd}', '\u{acd}', '\u{b4d}', '\u{c4d}', '\u{d4d}',
 ];
@@ -74,20 +72,6 @@ pub fn split_newline_characters(text: &str) -> impl Iterator<Item = &str> {
         previous = c;
         is_newline
     })
-}
-
-pub fn write_indentation(indent: &[Indent], out: &mut String) {
-    for unit in indent {
-        write_indent(*unit, out);
-    }
-}
-
-pub fn write_indent(indent: Indent, out: &mut String) {
-    let character = match indent {
-        Indent::Tabs(_) => '\t',
-        Indent::Spaces(_) => ' ',
-    };
-    out.extend(std::iter::repeat_n(character, indent.count()));
 }
 
 #[cfg(test)]

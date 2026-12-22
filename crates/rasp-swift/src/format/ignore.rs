@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use super::characters::characters;
 use super::config_file::{SWIFT_FORMAT_FILENAME, standardized};
+use crate::characters::characters;
 
 pub const SWIFT_FORMAT_IGNORE_FILENAME: &str = ".swift-format-ignore";
 

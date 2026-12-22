@@ -1,6 +1,6 @@
-use super::characters::character_count;
 use super::config::{Configuration, MultilineTrailingCommaBehavior};
 use super::token::{NewlineBehavior, Token};
+use crate::characters::character_count;
 
 const LARGEST_LINE_LENGTH: usize = 1 << 32;
 

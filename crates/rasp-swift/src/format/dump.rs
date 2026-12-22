@@ -1,8 +1,8 @@
 use std::fmt::Write as _;
 
-use super::characters::write_indentation;
 use super::comment::{Comment, CommentKind};
 use super::config::{Configuration, Indent};
+use super::indentation::write_indentation;
 use super::lengths::token_lengths;
 use super::token::{
     BreakKind, GroupBreakStyle, NewlineBehavior, OpenBreakKind, PrinterControlKind, Token,

@@ -187,6 +187,10 @@ pub trait SyntaxNode<'a>: Copy {
     }
 }
 
+pub trait SyntaxNodeOfKind<'a>: SyntaxNode<'a> {
+    const KIND: SyntaxKind;
+}
+
 pub trait SyntaxCollection<'a>: SyntaxNode<'a> {
     type Element: SyntaxNode<'a>;
 

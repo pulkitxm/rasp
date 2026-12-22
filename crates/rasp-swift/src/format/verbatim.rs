@@ -1,5 +1,6 @@
-use super::characters::{character_count, split_newline_characters, write_indentation};
 use super::config::Indent;
+use super::indentation::write_indentation;
+use crate::characters::{character_count, split_newline_characters};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IndentingBehavior {

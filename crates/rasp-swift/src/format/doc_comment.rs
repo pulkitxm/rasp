@@ -1,4 +1,4 @@
-use super::characters::{characters, dropping_first_characters};
+use crate::characters::{characters, dropping_first_characters};
 
 use crate::syntax::{Trivia, TriviaPiece};
 

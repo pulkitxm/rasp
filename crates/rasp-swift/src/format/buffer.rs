@@ -1,6 +1,7 @@
-use super::characters::{character_count, write_indent};
 use super::config::Indent;
+use super::indentation::write_indent;
 use super::token::NewlineBehavior;
+use crate::characters::character_count;
 
 #[derive(Debug)]
 pub struct PrettyPrintBuffer {

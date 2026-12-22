@@ -1,5 +1,4 @@
 mod buffer;
-mod characters;
 mod comment;
 pub mod config;
 mod config_file;
@@ -8,9 +7,9 @@ mod convenience;
 mod doc_comment;
 mod dump;
 pub mod ignore;
+mod indentation;
 mod json5;
 mod lengths;
-mod location;
 mod mask;
 mod printer;
 mod rules;
@@ -23,50 +22,30 @@ use std::fmt;
 
 use crate::arena::Arena;
 use crate::operators::fold_all;
-use crate::parser::{ParseError, parse_source_file};
+use crate::parser::{SyntaxError, parse_source_file};
 use crate::syntax::{Raw, SyntaxNode};
 use config::Configuration;
 use context::{Context, Repair};
-use location::SourceLocations;
 
 const BYTE_ORDER_MARK: char = '\u{feff}';
 const MAXIMUM_PASSES: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FormatError {
-    InvalidSyntax {
-        line: usize,
-        column: usize,
-        message: String,
-    },
+    InvalidSyntax(SyntaxError),
     Unsafe(String),
 }
 
 impl fmt::Display for FormatError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidSyntax {
-                line,
-                column,
-                message,
-            } => write!(f, "{line}:{column}: {message}"),
+            Self::InvalidSyntax(error) => error.fmt(f),
             Self::Unsafe(message) => write!(f, "formatting is not safe: {message}"),
         }
     }
 }
 
 impl std::error::Error for FormatError {}
-
-impl FormatError {
-    fn invalid_syntax(source: &str, error: ParseError) -> Self {
-        let locations = SourceLocations::new(source);
-        Self::InvalidSyntax {
-            line: locations.line(error.offset),
-            column: locations.column(error.offset),
-            message: error.message,
-        }
-    }
-}
 
 pub fn format(source: &str, config: &Configuration) -> Result<String, FormatError> {
     let result = format_until_stable(source, config, None);
@@ -148,7 +127,7 @@ fn with_transformed(
     }
     let arena = Arena::new();
     let source_file = parse_source_file(&arena, source)
-        .map_err(|error| FormatError::invalid_syntax(source, error))?;
+        .map_err(|error| FormatError::InvalidSyntax(error.at(source)))?;
     let folded = fold_all(source_file.syntax());
     let context = Context::new(&arena, config, source, folded, repair);
     let transformed = rules::rewrite(&context, folded);
@@ -162,10 +141,7 @@ fn without_byte_order_mark(source: &str) -> &str {
 fn check_output(transformed: Raw<'_>, output: &str) -> Result<(), FormatError> {
     let arena = Arena::new();
     let source_file = parse_source_file(&arena, output).map_err(|error| {
-        FormatError::Unsafe(format!(
-            "the result has an error: {}",
-            FormatError::invalid_syntax(output, error)
-        ))
+        FormatError::Unsafe(format!("the result has an error: {}", error.at(output)))
     })?;
     safety::check_same_code(transformed, source_file.syntax().raw()).map_err(FormatError::Unsafe)
 }
@@ -173,7 +149,7 @@ fn check_output(transformed: Raw<'_>, output: &str) -> Result<(), FormatError> {
 #[cfg(test)]
 mod tests {
     use super::config::MultilineStringReflowBehavior;
-    use super::{Configuration, FormatError, format};
+    use super::{Configuration, FormatError, SyntaxError, format};
 
     fn formatted(source: &str) -> String {
         let text = format(source, &Configuration::default()).expect("the source is formatted");
@@ -284,11 +260,11 @@ mod tests {
     fn invalid_code_is_refused_with_its_position() {
         assert_eq!(
             format("let a = 1\nlet = 2\n", &Configuration::default()),
-            Err(FormatError::InvalidSyntax {
+            Err(FormatError::InvalidSyntax(SyntaxError {
                 line: 2,
                 column: 5,
                 message: "expected pattern".to_owned(),
-            })
+            }))
         );
         assert!(format("let a\u{a0}= 1\n", &Configuration::default()).is_err());
     }

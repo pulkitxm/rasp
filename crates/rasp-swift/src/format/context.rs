@@ -1,8 +1,8 @@
 use super::config::Configuration;
-use super::location::SourceLocations;
 use super::mask::RuleMask;
 use super::rules::{DoNotUseSemicolons, FormatRule, NoParensAroundConditions};
 use crate::arena::Arena;
+use crate::location::SourceLocations;
 use crate::syntax::Syntax;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

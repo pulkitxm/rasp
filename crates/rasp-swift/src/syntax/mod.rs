@@ -11,7 +11,8 @@ pub use nodes::*;
 pub use rewriter::{SyntaxRewriter, SyntaxVisitor, VisitorContinueKind, walk};
 pub use token::TokenKind;
 pub use tree::{
-    Raw, RawData, RawNode, RawToken, Syntax, SyntaxCollection, SyntaxNode, TokenSyntax,
+    Raw, RawData, RawNode, RawToken, Syntax, SyntaxCollection, SyntaxNode, SyntaxNodeOfKind,
+    TokenSyntax,
 };
 pub use trivia::{Trivia, TriviaPiece, escaped, trivia_len, trivia_text};
 
@@ -149,6 +150,10 @@ macro_rules! define_nodes {
         $($(
             define_node_struct!($name, |kind| kind == SyntaxKind::$kind);
 
+            impl<'a> $crate::syntax::SyntaxNodeOfKind<'a> for $name<'a> {
+                const KIND: SyntaxKind = SyntaxKind::$kind;
+            }
+
             impl<'a> $name<'a> {
                 $(
                     pub const $idx: usize = $index;
@@ -159,6 +164,10 @@ macro_rules! define_nodes {
 
         $(
             define_node_struct!($cname, |kind| kind == SyntaxKind::$ckind);
+
+            impl<'a> $crate::syntax::SyntaxNodeOfKind<'a> for $cname<'a> {
+                const KIND: SyntaxKind = SyntaxKind::$ckind;
+            }
 
             impl<'a> SyntaxCollection<'a> for $cname<'a> {
                 type Element = $element<'a>;

@@ -1,8 +1,8 @@
-use super::characters::{
-    character_count, dropping_first_characters, dropping_last_characters, split_newline_characters,
-    write_indent, write_indentation,
-};
 use super::config::Indent;
+use super::indentation::{write_indent, write_indentation};
+use crate::characters::{
+    character_count, dropping_first_characters, dropping_last_characters, split_newline_characters,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommentKind {
