@@ -393,7 +393,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
                   <code>{row.command}</code>
                 </td>
                 <td>{row.repos.length}</td>
-                <td>
+                <td class="wide">
                   {row.repos.slice(0, examples).map((name, index) => (
                     <>
                       {index > 0 && ", "}
@@ -454,7 +454,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
                   <a href={issue(entry.issue)}>#{entry.issue}</a>
                 </td>
                 <td>{entry.kind}</td>
-                <td>{entry.problem}</td>
+                <td class="wide">{entry.problem}</td>
                 <td>
                   {entry.repos.length === 0
                     ? "a synthetic reproduction"
