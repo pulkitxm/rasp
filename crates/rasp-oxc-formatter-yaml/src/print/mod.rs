@@ -21,7 +21,7 @@ mod mapping_item;
 mod scalar;
 mod span;
 
-pub use block::last_descendant_end;
+pub use block::{ends_in_unterminated_block, last_descendant_end};
 pub use document::write_root;
 pub use span::to_span;
 
