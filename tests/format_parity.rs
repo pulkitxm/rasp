@@ -416,7 +416,7 @@ fn a_failing_buf_module_leaves_the_findings_of_the_others() {
     let message = "syntax = \"proto3\";\npackage demo.v1;\nmessage bad_name {}\n";
     for (module, rule) in [("broken", "NO_SUCH_RULE"), ("good", "MESSAGE_PASCAL_CASE")] {
         let module = dir.path().join(module);
-        std::fs::create_dir(&module).unwrap();
+        std::fs::create_dir_all(&module).unwrap();
         std::fs::write(module.join("a.proto"), message).unwrap();
         std::fs::write(
             module.join("buf.yaml"),
