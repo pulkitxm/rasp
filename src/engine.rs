@@ -752,11 +752,10 @@ fn check_file(
     let mut fixes = 0;
     let mut current = text;
     if fix {
-        let edits: Vec<Fix> = found.iter().filter_map(|(_, _, f)| f.fix.clone()).collect();
-        if !edits.is_empty()
-            && let Some(updated) = apply_fixes(&current, edits)
-        {
-            fixes = found.iter().filter(|(_, _, f)| f.fix.is_some()).count();
+        let edits = wanted_fixes(&current, &found);
+        let count = edits.len();
+        if let Some(updated) = apply_fixes(&current, edits) {
+            fixes = count;
             if crate::write::replace(path, &updated).is_ok() {
                 current = updated;
                 found = analyze(rel, &current, lang, plan);
@@ -765,6 +764,19 @@ fn check_file(
     }
     diagnostics.extend(to_diagnostics(rel, &current, found));
     Some(FileResult { diagnostics, fixes })
+}
+
+pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
+    let index = LineIndex::new(text);
+    let suppressed = suppressions(text, &index);
+    found
+        .iter()
+        .filter_map(|(rule, _, finding)| Some((rule, finding, finding.fix.as_ref()?)))
+        .filter(|(rule, finding, _)| {
+            !is_suppressed(&suppressed, index.line_of(finding.start) + 1, rule)
+        })
+        .map(|(_, _, fix)| fix.clone())
+        .collect()
 }
 
 pub(crate) fn to_diagnostics(
@@ -884,14 +896,8 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
         return None;
     }
     let text = std::fs::read_to_string(path).ok()?;
-    let edits: Vec<Fix> = analyze(rel, &text, Lang::detect(rel), plan)
-        .into_iter()
-        .filter_map(|(_, _, finding)| finding.fix)
-        .collect();
-    if edits.is_empty() {
-        return None;
-    }
-    let updated = apply_fixes(&text, edits)?;
+    let found = analyze(rel, &text, Lang::detect(rel), plan);
+    let updated = apply_fixes(&text, wanted_fixes(&text, &found))?;
     Some((text, updated))
 }
 
