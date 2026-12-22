@@ -436,6 +436,7 @@ impl Checker<'_, '_> {
             let at = self.start(*first);
             if let Data::Variable(_) = self.file.data(*first) {
                 self.exact_first(at, &inner);
+                self.loop_type(*first);
                 continue;
             }
             let own = self.line(at) != self.line(start);
@@ -454,12 +455,28 @@ impl Checker<'_, '_> {
         let inner = levels.plus(STEP);
         self.header(start, &[variable, expr], body, levels);
         self.exact_first(self.start(variable), &inner);
+        self.loop_type(variable);
         let own = self.is_first(self.start(variable));
         let level = inner.min() + if own { WRAP } else { 0 };
         if let Some(colon) = self.file.previous(self.start(expr)) {
             self.at_least(colon.start, level);
         }
         self.nominal(expr, level);
+    }
+
+    fn loop_type(&mut self, id: Id) {
+        let start = self.start(id);
+        let Data::Variable(variable) = self.file.data(id) else {
+            return;
+        };
+        let Some(ty) = variable.ty.filter(|ty| self.start(*ty) == start) else {
+            return;
+        };
+        let level = self.column(start);
+        let tokens = self.first_tokens(start, self.end(ty));
+        if let Some(token) = tokens.iter().min_by_key(|token| self.column(token.start)) {
+            self.at_least(token.start, level);
+        }
     }
 
     fn resource(&mut self, id: Id, levels: &Levels) {

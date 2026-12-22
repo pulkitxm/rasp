@@ -128,7 +128,7 @@ impl Checker<'_, '_> {
         let extra = self
             .file
             .previous(end)
-            .filter(|close| self.is_first(close.start))
+            .filter(|close| self.is_first(close.start) && !self.is_tabbed(close.start))
             .map(|_| levels.plus(WRAP));
         let add = |levels: Levels| match &extra {
             Some(extra) => levels.union(extra),
@@ -153,7 +153,9 @@ impl Checker<'_, '_> {
         {
             let level = self.line_column(self.start(expr)) + STEP;
             for arg in args {
-                self.at_least(self.start(*arg), level);
+                if !self.is_handled(*arg) {
+                    self.at_least(self.start(*arg), level);
+                }
             }
         }
     }
@@ -234,7 +236,7 @@ impl Checker<'_, '_> {
             .next(self.end(select))
             .map_or(close, |token| token.start);
         self.exact_first(open, &own);
-        if args.is_empty() || self.line(open) == self.line(close) {
+        if self.line(open) == self.line(close) {
             return;
         }
         let skip = self.exclusions(expr);
