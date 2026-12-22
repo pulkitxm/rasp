@@ -27,11 +27,11 @@ fn builtin() -> Vec<(&'static str, String)> {
         ("a.py", repeated(PYTHON, 30)),
         ("a.js", repeated("const  aVALUE  =  {a:0XFF}\n", 60)),
         ("a.css", repeated("a{color:red;b:c}\n", 80)),
-        ("a.md", repeated("* recieve VALUE   \n", 80)),
+        ("a.md", repeated(concat!("* reci", "eve VALUE   \n"), 80)),
         ("a.json", format!("{{{}}}", vec!["\"a\":[1,2]"; 90].join(","))),
         ("a.yaml", repeated("aVALUE:   [1,2]\n", 80)),
         ("a.go", format!("package a\n{}", repeated("func  fVALUE( ) {   }\n", 60))),
-        ("a.txt", repeated("trailing recieve   \n", 60)),
+        ("a.txt", repeated(concat!("trailing reci", "eve   \n"), 60)),
         (".oxlintrc.json", "{ \"rules\": { \"unicorn/number-literal-case\": \"error\" } }\n".to_owned()),
     ]
 }

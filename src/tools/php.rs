@@ -347,13 +347,13 @@ fn unparsed(offers: &[Corrected]) -> Result<BTreeSet<usize>> {
     Ok(report
         .issues
         .iter()
-        .filter(|issue| issue.code == PARSE)
+        .filter(|issue| UNREADABLE.contains(&issue.code.as_str()))
         .flat_map(|issue| &issue.annotations)
         .filter_map(|found| found.span.file_id.path.file_stem()?.to_str()?.parse().ok())
         .collect())
 }
 
-const PARSE: &str = "parse";
+const UNREADABLE: [&str; 2] = ["parse", "syntax"];
 
 #[derive(Deserialize)]
 struct Offered {
@@ -407,7 +407,7 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
     let unparsed: BTreeSet<PathBuf> = offered
         .issues
         .iter()
-        .filter(|issue| issue.code == PARSE)
+        .filter(|issue| UNREADABLE.contains(&issue.code.as_str()))
         .flat_map(|issue| &issue.annotations)
         .filter_map(|found| std::fs::canonicalize(&found.span.file_id.path).ok())
         .collect();

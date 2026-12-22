@@ -130,12 +130,14 @@ fn a_file_with_a_syntax_error_is_left_alone() {
     if !mago() {
         return;
     }
-    let broken: [(&str, &[u8]); 6] = [
+    let broken: [(&str, &[u8]); 8] = [
         ("apos.php", b"<?php\n$a = array('it's', array(1));\n"),
         ("mid.php", b"<?php\n$a = array(array(1, 2), array(3, 4)\n$b = isset($a) && isset($b) && isset(;\nuse A\\B;\n"),
         ("paren.php", b"<?php\n$a = array(1, array(2);\n"),
         ("openstr.php", b"<?php\n$t = \"d ${y}\";\n$s = \"open;\n"),
         ("conflict.php", b"<?php\n<<<<<<< HEAD\n$a = array(1);\n=======\n$a = array(2);\n>>>>>>> other\n"),
+        ("comment.php", b"<?php\nuse A\\B;\nuse C\\D;\n$x = array(1);\n/* new note\n$y = new B(new D());\n"),
+        ("control.php", b"<?php\nuse A\\B;\n\x04$x = array(1);\n"),
         ("sjis.php", b"<?php\n$a = array('\x95\x5c', '\x97\x5c\x92\xe8');\n"),
     ];
     let (_dir, root) = project(&[]);
