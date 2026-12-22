@@ -430,7 +430,7 @@ set -e; ! x=1; b
 [[ x$y == xabc ]]
 [ x${y} = x${z} -a b ]
 [ "X"y = x$z ]
-test x$y = x"" 
+test x$y = x""␠
 [ x'a' = x$y ]
 [ x\a = "x\$y" ]
 [ x{a,b} = x$y ]

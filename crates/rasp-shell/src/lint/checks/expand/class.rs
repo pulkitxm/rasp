@@ -1,6 +1,7 @@
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
 use super::array::brace_parts;
+use super::flat::in_class_name;
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Command, TestExpr, WordPart};
 use crate::token::Token;
@@ -68,36 +69,76 @@ fn matches_files(tree: &Tree<'_>, id: Id) -> bool {
 
 fn repeated(lint: &mut Lint<'_, '_>, (start, stop): (usize, usize)) {
     let text = lint.tree.text((start, stop));
-    let mut open: Option<(usize, String)> = None;
-    let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        let Some((from, inside)) = &mut open else {
-            if c == '\\' {
-                _ = chars.next();
-            } else if c == '[' {
-                _ = chars.next_if(|(_, c)| matches!(c, '!' | '^'));
-                let first = chars.next_if(|(_, c)| *c == ']');
-                open = Some((at, first.map(|(_, c)| c).into_iter().collect()));
-            }
-            continue;
+    let mut at = 0;
+    while let Some(found) = text.get(at..).and_then(|rest| rest.find(['[', '\\'])) {
+        let from = at + found;
+        let Some(rest) = text.get(from..) else {
+            return;
         };
-        match c {
-            '\\' => inside.extend(chars.next().map(|(_, c)| c).filter(|c| *c != '\n')),
-            '$' | '"' | '\'' | '`' => return,
-            ']' => {
-                if doubled(inside) {
-                    lint.span(
-                        2102,
-                        Severity::Info,
-                        (start + *from, start + at + 1),
-                        "`[...]` matches one character, and a character is listed twice here.",
-                    );
-                }
-                open = None;
-            }
-            _ => inside.push(c),
+        if rest.starts_with('\\') {
+            at = from + 1 + rest.chars().nth(1).map_or(0, char::len_utf8);
+            continue;
+        }
+        let class = class(rest);
+        at = from + class.stop.max(1);
+        if class.closed && doubled(&class.inside) {
+            lint.span(
+                2102,
+                Severity::Info,
+                (start + from, start + at),
+                "`[...]` matches one character, and a character is listed twice here.",
+            );
         }
     }
+}
+
+struct Class {
+    inside: String,
+    stop: usize,
+    closed: bool,
+}
+
+fn class(text: &str) -> Class {
+    let mut class = Class {
+        inside: String::new(),
+        stop: 0,
+        closed: false,
+    };
+    let mut chars = text.char_indices().skip(1).peekable();
+    _ = chars.next_if(|(_, c)| matches!(c, '!' | '^'));
+    while let Some((at, c)) = chars.next() {
+        class.stop = at;
+        let next = chars.peek().map(|(_, c)| *c);
+        match c {
+            ']' if !class.inside.is_empty() => {
+                class.stop = at + 1;
+                class.closed = true;
+                return class;
+            }
+            '[' if next == Some(':') => {
+                class.inside.push(c);
+                _ = chars.next();
+                while let Some((_, c)) = chars.next_if(|(_, c)| in_class_name(*c)) {
+                    class.inside.push(c);
+                }
+                let ends = chars.next().is_some_and(|(_, c)| c == ':')
+                    && chars.next().is_some_and(|(_, c)| c == ']');
+                if !ends {
+                    return class;
+                }
+            }
+            '\\' => class
+                .inside
+                .extend(chars.next().map(|(_, c)| c).filter(|c| *c != '\n')),
+            '$' | '"' | '\'' | '`' | '“' | '”' | '‘' | '’' => {
+                class.stop = at + c.len_utf8();
+                return class;
+            }
+            _ => class.inside.push(c),
+        }
+    }
+    class.stop = text.len();
+    class
 }
 
 fn doubled(inside: &str) -> bool {

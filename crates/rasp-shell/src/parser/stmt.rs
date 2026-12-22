@@ -431,7 +431,7 @@ impl Parser<'_> {
             }
             "time" if !posix => self.time_clause(stmt)?,
             "coproc" if self.lang.is_bash() => self.coproc_clause(stmt)?,
-            "@test" if self.lang == Lang::Bats => self.test_decl(stmt)?,
+            "@test" if self.lang == Lang::Bats && !self.plain_token() => self.test_decl(stmt)?,
             _ => {}
         }
         Ok(None)
@@ -455,7 +455,8 @@ impl Parser<'_> {
     pub(crate) fn is_decl_keyword(&self) -> bool {
         match self.val.as_str() {
             "declare" => self.lang.is_bash() || self.is_zsh(),
-            "local" | "export" | "readonly" | "typeset" | "nameref" => self.lang != Lang::Posix,
+            "local" | "export" | "readonly" | "typeset" => self.lang != Lang::Posix,
+            "nameref" => self.lang != Lang::Posix && !self.wide,
             _ => false,
         }
     }
@@ -488,7 +489,7 @@ impl Parser<'_> {
                 continue;
             }
             if self.tok == Token::LitWord && args.is_empty() && self.is_decl_keyword() {
-                check_inline_assigns(&assigns)?;
+                self.check_inline_assigns(&assigns)?;
                 return self.decl_clause(stmt, assigns);
             }
             match self.tok {
@@ -519,19 +520,22 @@ impl Parser<'_> {
                 _ => return Err(self.unexpected_in_call(&args)),
             }
         }
-        if !args.is_empty() && !self.loose {
-            check_inline_assigns(&assigns)?;
+        if !args.is_empty() {
+            self.check_inline_assigns(&assigns)?;
         }
         stmt.cmd = Some(Command::Call(Box::new(CallExpr { assigns, args })));
         Ok(())
     }
-}
 
-fn check_inline_assigns(assigns: &[Assign]) -> Res<()> {
-    assigns
-        .iter()
-        .find(|assign| assign.index.is_some() || assign.array.is_some())
-        .map_or(Ok(()), |assign| {
-            Err(fail(assign.pos(), "inline variables cannot be arrays"))
-        })
+    fn check_inline_assigns(&self, assigns: &[Assign]) -> Res<()> {
+        if self.wide {
+            return Ok(());
+        }
+        assigns
+            .iter()
+            .find(|assign| assign.index.is_some() || assign.array.is_some())
+            .map_or(Ok(()), |assign| {
+                Err(fail(assign.pos(), "inline variables cannot be arrays"))
+            })
+    }
 }

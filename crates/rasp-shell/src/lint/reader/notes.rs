@@ -272,6 +272,10 @@ const fn rest(code: u16) -> (Severity, &'static str) {
             Error,
             "A line cannot start with this. Put it at the end of the line before.",
         ),
+        1134 => (
+            Error,
+            "This line is no setting, so the whole file is ignored. Write `key=value`.",
+        ),
         1135 => (Style, "Write `\\$` for a `$` inside the quotes."),
         1137 => (Error, "An arithmetic `for` needs `((` and `))`."),
         1139 => (Error, "Join tests with `&&` and `||` outside the brackets."),

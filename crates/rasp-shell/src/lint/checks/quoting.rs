@@ -1,10 +1,9 @@
-use super::super::context::{Context, context};
+use super::super::context::{Context, context, split_element};
 use super::super::flow::CLEAN;
-use super::super::flow::plain;
 use super::super::tree::{Id, Tree};
 use super::super::words::{is_field, literal, plain_command};
 use super::{Lint, Severity};
-use crate::ast::{ArithmExpr, Command, ParamExp, ParamPrefix, WordPart};
+use crate::ast::{Command, ParamExp, ParamPrefix, WordPart};
 use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
@@ -14,8 +13,10 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     for id in 0..tree.len() {
         if let Node::Part(WordPart::Param(param)) = tree.node(id) {
             let context = context(tree, lint.shell, id);
-            if matches!(context, Context::Argument | Context::Redirect)
-                && splits(param)
+            let split = matches!(context, Context::Argument | Context::Redirect)
+                || context == Context::Element && split_element(tree, lint.shell, id);
+            if split
+                && splits(tree, param)
                 && !assigned_name(tree, id, param)
                 && lint.flow.value(id) != CLEAN
             {
@@ -60,9 +61,12 @@ fn assigned_name(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
         && tree.words(call).next().is_some_and(|(id, _)| id == word)
 }
 
-fn splits(param: &ParamExp) -> bool {
+fn splits(tree: &Tree<'_>, param: &ParamExp) -> bool {
     let name = param.param.as_ref().map_or("", |lit| lit.value.as_str());
-    if name == "@" || all_elements(param) || param.prefix == ParamPrefix::Length {
+    if name == "@"
+        || super::expand::array::every_element(tree, param)
+        || param.prefix == ParamPrefix::Length
+    {
         return false;
     }
     if let Some(exp) = &param.exp
@@ -97,8 +101,4 @@ fn default_assignment(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
             .filter_map(literal)
             .find(|name| !plain_command(name))
             .is_some_and(|name| name == ":")
-}
-
-fn all_elements(param: &ParamExp) -> bool {
-    matches!(&param.index, Some(ArithmExpr::Word(word)) if plain(word) == Some("@"))
 }

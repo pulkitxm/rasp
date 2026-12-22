@@ -311,7 +311,7 @@ impl Reader {
     fn negation(&mut self) -> Res<()> {
         while self.peek() == Some('!') {
             if self.look(1) == Some('(') {
-                self.plain_negation(self.at);
+                self.plain_mark(self.at);
             }
             self.at += 1;
             self.separated = false;
@@ -443,6 +443,9 @@ impl Reader {
             self.note_at(1083, start);
         } else if SWALLOWED.iter().any(|word| self.sees_keyword(word)) {
             self.note_at(1010, start);
+            if start > 0 && self.char_at(start - 1) == Some(' ') {
+                self.fill(start - 1, start, ';');
+            }
         } else if let Some(word) = ["-a", "-o", "and", "or"]
             .iter()
             .find(|word| self.sees(word) && self.look(word.len()).is_none_or(ends_word))
@@ -459,6 +462,7 @@ impl Reader {
     fn simple(&mut self) -> Res<()> {
         loop {
             if !self.redirect()? && !self.assignment()? {
+                self.plain_index();
                 break;
             }
             _ = self.space();
@@ -472,6 +476,9 @@ impl Reader {
             return Ok(());
         };
         let text = self.text_of(name);
+        if text == "@test" {
+            self.plain_mark(name.start);
+        }
         if text == "//" || text.starts_with("/*") {
             self.note(1127, name.start, name.stop);
         }
@@ -716,9 +723,9 @@ impl Reader {
         if self.peek() == Some('=') && self.look(1) != Some('=') {
             self.note_at(1097, self.at);
         }
+        let owner: String = self.slice(start, name).iter().collect();
         for (start, stop) in subscripts {
-            self.mask_index(start, stop);
-            self.arithmetic_notes(start, stop);
+            self.key(&owner, start, stop)?;
         }
         let value = self.at;
         let blank = if self.sees("\\\n") { 2 } else { 0 };
@@ -738,6 +745,17 @@ impl Reader {
         }
         self.within(start, Self::value)?;
         Ok(true)
+    }
+
+    fn plain_index(&mut self) {
+        let start = self.at;
+        if self.peek().is_some_and(is_name_start) {
+            _ = self.eat_while(is_name);
+            if self.peek() == Some('[') {
+                self.plain_mark(self.at);
+            }
+        }
+        self.at = start;
     }
 
     fn gap(&self) -> bool {
@@ -783,6 +801,11 @@ impl Reader {
         if self.sees("((") {
             self.note_at(1116, start);
         }
+        let before = self.slice(0, start);
+        let stop = before.iter().rposition(|c| !matches!(c, '=' | '+'));
+        let named = before.iter().take(stop.map_or(0, |at| at + 1));
+        let from = named.clone().rposition(|c| !is_name(*c));
+        let name: String = named.skip(from.map_or(0, |at| at + 1)).collect();
         self.within(start, |reader| {
             reader.at += 1;
             loop {
@@ -791,7 +814,7 @@ impl Reader {
                 if reader.eat(")") {
                     return Ok(());
                 }
-                reader.covered(marks, Self::element)?;
+                reader.covered(marks, |reader| reader.element(&name))?;
             }
         })
     }
@@ -807,7 +830,7 @@ impl Reader {
         Ok(())
     }
 
-    fn element(&mut self) -> Res<()> {
+    fn element(&mut self, owner: &str) -> Res<()> {
         let start = self.at;
         if self.peek() == Some('(') {
             return self.nested_array();
@@ -819,7 +842,7 @@ impl Reader {
                 if self.nested > 0 {
                     self.mask_with(start + 1, close - 1, '0');
                 } else {
-                    self.mask_index(start + 1, close - 1);
+                    self.key(owner, start + 1, close - 1)?;
                 }
                 if self.peek() == Some('(') {
                     return self.nested_array();

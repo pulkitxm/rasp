@@ -4,7 +4,9 @@ use std::collections::HashSet;
 use super::flow::{is_assign_op, plain};
 use super::reader;
 use super::tree::{Id, Tree};
-use super::words::{assign_name, is_field, is_name, literal, loose_sum, param_name};
+use super::words::{
+    assign_name, element_depths, is_field, is_name, literal, loose_sum, param_name,
+};
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
 };
@@ -27,6 +29,7 @@ pub(super) struct Vars<'a> {
     pub(super) bats: bool,
     pub(super) exports: bool,
     maps: HashSet<&'a str>,
+    nested: HashSet<Id>,
     at: Id,
     events: usize,
 }
@@ -40,6 +43,7 @@ pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
         bats: false,
         exports: false,
         maps: HashSet::new(),
+        nested: HashSet::new(),
         at: 0,
         events: 0,
     };
@@ -48,6 +52,14 @@ pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
             && has_flag(decl, 'A')
         {
             vars.maps.extend(decl.args.iter().filter_map(assign_name));
+        }
+        if matches!(tree.node(id), Node::Array(_)) {
+            let inner = element_depths(tree, id).into_iter();
+            vars.nested.extend(
+                inner
+                    .filter(|(_, depth, _)| *depth > 0)
+                    .map(|(id, _, _)| id),
+            );
         }
     }
     if (0..tree.len()).any(|id| matches!(tree.node(id), Node::Command(Command::TestDecl(_)))) {
@@ -226,16 +238,22 @@ impl<'a> Vars<'a> {
             Node::Part(part) => self.part(tree, id, part),
             Node::Arithm(expr) => self.arithm(tree, id, expr),
             Node::Assign(assign) => {
-                if let Some(Node::Command(Command::Call(call))) =
-                    tree.parent(id).map(|id| tree.node(id))
+                let command = tree.parent(id).map(|id| (id, tree.node(id)));
+                let prefix = match command {
+                    Some((_, Node::Command(Command::Call(call)))) => !call.args.is_empty(),
+                    Some((parent, Node::Command(Command::Decl(decl)))) => tree
+                        .children(parent)
+                        .take(decl.assigns.len())
+                        .any(|at| at == id),
+                    _ => return,
+                };
+                if matches!(command, Some((_, Node::Command(Command::Call(_))))) && !prefix {
+                    self.assignment(tree, id, assign);
+                } else if prefix
+                    && assign.append
+                    && let Some(name) = assign_name(assign)
                 {
-                    if call.args.is_empty() {
-                        self.assignment(tree, id, assign);
-                    } else if assign.append
-                        && let Some(name) = assign_name(assign)
-                    {
-                        self.read(name, name_span(tree, id, assign), false);
-                    }
+                    self.read(name, name_span(tree, id, assign), false);
                 }
             }
             Node::Redirect(redir) => {
@@ -259,7 +277,9 @@ impl<'a> Vars<'a> {
     }
 
     fn part(&mut self, tree: &Tree<'a>, id: Id, part: &'a WordPart) {
-        if let WordPart::Glob(glob) = part {
+        if let WordPart::Glob(glob) = part
+            && glob.word.is_none()
+        {
             for name in names_in(&glob.pattern.value) {
                 self.read(name, tree.span(id), false);
             }
@@ -310,6 +330,9 @@ impl<'a> Vars<'a> {
     fn is_index(&self, tree: &Tree<'a>, id: Id) -> bool {
         let mut inner = id;
         for id in tree.ancestors(id) {
+            if self.nested.contains(&id) {
+                return true;
+            }
             let owner = match tree.node(id) {
                 Node::Arithm(_) => {
                     inner = id;
@@ -609,7 +632,7 @@ impl<'a> Vars<'a> {
             return;
         }
         let print = has_flag(decl, 'p');
-        for child in tree.children(id) {
+        for child in tree.children(id).skip(decl.assigns.len()) {
             let Node::Assign(arg) = tree.node(child) else {
                 continue;
             };

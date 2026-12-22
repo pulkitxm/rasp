@@ -106,14 +106,13 @@ impl Parser<'_> {
     }
 
     pub(super) fn more_index(&mut self, first: ArithmExpr) -> Res<ArithmExpr> {
-        if !self.loose || self.tok != Token::RightBrack || self.r != '[' {
+        if !self.wide || self.tok != Token::RightBrack || self.r != '[' {
             return Ok(first);
         }
         let left = self.next_pos();
         _ = self.rune();
-        self.next()?;
         self.enter_node()?;
-        let second = self.follow_arithm(Token::LeftBrack, left)?;
+        let second = self.index_expr(left)?;
         let y = self.more_index(second)?;
         self.leave_node();
         Ok(ArithmExpr::Binary(Box::new(BinaryArithm {

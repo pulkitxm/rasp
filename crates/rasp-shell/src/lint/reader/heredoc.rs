@@ -143,6 +143,7 @@ impl Reader {
                 Line::Close(code, at) => {
                     self.note_at(code, line + at);
                     if code == 1118 {
+                        self.end_line(line + at);
                         return self.expansions(doc, start, line);
                     }
                     close = true;

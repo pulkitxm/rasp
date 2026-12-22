@@ -2,7 +2,7 @@ use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{literal, part_literal};
 use super::command::leading_text;
 use super::tool::{base, invoked};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark, word_span};
 use crate::ast::{Command, Word, WordPart};
 use crate::walk::Node;
 use std::collections::{BTreeSet, HashMap};
@@ -32,7 +32,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         let Some(place) = defined.get(&name) else {
             continue;
         };
-        lint.at(
+        mark(
+            lint,
             2033,
             Severity::Warning,
             word,
@@ -50,16 +51,11 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
 }
 
 fn definition_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
-    let (start, stop) = tree.span(id);
-    let body = tree
-        .children(id)
-        .filter(|id| matches!(tree.node(*id), Node::Stmt(_)))
-        .last();
-    let redirect = body
-        .into_iter()
-        .flat_map(|body| tree.children(body))
-        .find(|id| matches!(tree.node(*id), Node::Redirect(_)));
-    (start, redirect.map_or(stop, |id| tree.span(id).0))
+    if matches!(tree.node(id), Node::Command(_)) {
+        tree.function(id)
+    } else {
+        word_span(tree, id)
+    }
 }
 
 fn passed(args: &[Word]) -> Option<usize> {

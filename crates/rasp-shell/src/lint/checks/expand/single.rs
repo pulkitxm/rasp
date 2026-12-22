@@ -2,7 +2,7 @@ use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{assign_name, literal};
 use super::flat::piece;
 use super::tool::{base, command_of, tool};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Command, TestExpr, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
@@ -20,7 +20,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             && has_expansion(&single.value)
             && !expects_code(tree, id, &single.value)
         {
-            lint.at(
+            mark(
+                lint,
                 2016,
                 Severity::Info,
                 id,
