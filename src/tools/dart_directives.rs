@@ -151,7 +151,7 @@ mod tests {
                     Part("q.dart".to_owned()),
                 ],
             ),
-            ("part", vec![PartOf(String::new())]),
+            ("part", vec![Other]),
             ("import 'open", vec![Other]),
             ("/* open", vec![]),
             ("@a.b('é')part 'ü.dart';", vec![Part("ü.dart".to_owned())]),
