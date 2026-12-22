@@ -440,8 +440,17 @@ impl Checker<'_, '_> {
                 if self.line(mark(self.file, *expr)) != self.line(start) {
                     self.operand_lines(start, *expr, levels.min());
                 }
-                let parent = self.parent(start, &levels.plus(self.by.basic));
-                self.nested(*expr, &parent, Place::Plain);
+                let mut inner = *expr;
+                while let Data::Parenthesized { expr } = self.file.data(inner) {
+                    inner = *expr;
+                }
+                let is_switch = matches!(self.file.data(inner), Data::SwitchExpression { .. });
+                if is_switch && self.line(self.start(inner)) == self.line(start) {
+                    self.result(start, *expr, levels);
+                } else {
+                    let parent = self.parent(start, &levels.plus(self.by.basic));
+                    self.nested(*expr, &parent, Place::Plain);
+                }
             }
             Data::Return { expr: Some(expr) } | Data::Throw { expr } => {
                 self.nominal(*expr, levels.min() + self.by.wrap);

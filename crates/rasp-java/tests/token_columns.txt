@@ -7722,3 +7722,677 @@ class T {
 @@) { }
   }
 }
+# 6 7 8 9
+class T {
+  @A
+  public
+@@static @B int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  @C(
+      x = 1)
+  public
+@@static @B int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  public
+@@static @B(1) int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  public
+@@static @B @C int f() { return 1; }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  @A
+  public
+@@static @B
+      int f() { return 1; }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  @A
+@@public @B int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  public
+@@@B int f() { return 1; }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  @A
+@@@B int f() { return 1; }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  @A
+  @B(
+      1)
+@@int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  public
+  @B(
+@@1) int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  public
+  @B(
+      1) int
+@@f() { return 1; }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  @A public
+@@static @B int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  public
+  static @B int
+@@f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  public
+@@static @B int x;
+}
+# 8 9
+class T {
+  void f() {
+    @A
+    final
+@@int x = 1;
+  }
+}
+# 6 7 8 9
+class T {
+  @A
+  public
+  static @B int f(
+@@int a) { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  public
+@@static @B int f() throws E { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  @D
+  public
+@@static @B int f() { return 1; }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  @A
+  @D public
+@@static @B int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @B(
+@@1)
+  int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  @B(
+@@1)
+  int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  @B(
+@@x = 1,
+      y = 2) int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  @B(
+@@x = 1,
+      y = 2)
+  int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  @B(
+@@1) int
+      f() { return 1; }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  @A(1
+@@) int f() { return 1; }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  @A
+  @B(1
+@@) int f() { return 1; }
+}
+# 6 7 8 9
+class T {
+  @A
+  public @B(
+@@1)
+  int f() { return 1; }
+}
+# 6
+class T {
+  int f(int s) {
+    yield
+@@switch (s) {
+@@  case 1 -> 2;
+@@};
+  }
+}
+# 6
+class T {
+  int f(int s) {
+    yield (
+@@switch (s) {
+@@  case 1 -> 2;
+@@});
+  }
+}
+# 4
+class T {
+  int f(int s) {
+    yield (switch (s) {
+@@  case 1 -> 2;
+@@});
+  }
+}
+# 4
+class T {
+  int f(int s) {
+    yield g(switch (s) {
+@@  case 1 -> 2;
+@@});
+  }
+}
+# 6
+class T {
+  int f(int s) {
+    yield switch (s) {
+      case 1 -> switch (s) {
+@@  default -> 2;
+@@};
+    };
+  }
+}
+# 6
+class T {
+  int f(int s) {
+    yield switch (s) {
+@@case 1 -> 2;
+    };
+  }
+}
+# 4
+class T {
+  int f(int s) {
+    yield switch (s) {
+      case 1 -> 2;
+@@};
+  }
+}
+# none
+class T {
+  int f(int s) {
+    yield switch (s) {
+      case 1 ->
+@@2;
+    };
+  }
+}
+# 6 8
+class T {
+  int f(int s) {
+    yield new A() {
+@@int x;
+    };
+  }
+}
+# 4 6 8
+class T {
+  int f(int s) {
+    yield new A() {
+      int x;
+@@};
+  }
+}
+# 6
+class T {
+  int f(int s) {
+    yield g(() -> {
+@@h();
+    });
+  }
+}
+# 4
+class T {
+  int f(int s) {
+    yield g(() -> {
+      h();
+@@});
+  }
+}
+# 6 8
+class T {
+  int f(int s) {
+    yield new int[] {
+@@1
+    };
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  int f(int s) {
+    yield g(
+@@1);
+  }
+}
+# 4
+class T {
+  int f(int s) {
+@@yield 1;
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        yield switch (s) {
+@@case 1 -> 2;
+        };
+      }
+      default -> 1;
+    };
+  }
+}
+# 8
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        yield switch (s) {
+          case 1 -> 2;
+@@};
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        yield switch (s) {
+          case 1 ->
+@@2;
+        };
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        yield new A() {
+@@int x;
+        };
+      }
+      default -> 1;
+    };
+  }
+}
+# 8
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        yield new A() {
+          int x;
+@@};
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        yield g(() -> {
+@@h();
+        });
+      }
+      default -> 1;
+    };
+  }
+}
+# 8
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        yield g(() -> {
+          h();
+@@});
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        yield new int[] {
+@@1
+        };
+      }
+      default -> 1;
+    };
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        yield g(
+@@1);
+      }
+      default -> 1;
+    };
+  }
+}
+# 8
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+@@yield 1;
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1:
+        yield switch (s) {
+@@case 1 -> 2;
+        };
+      default:
+        yield 1;
+    };
+  }
+}
+# 8
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1:
+        yield switch (s) {
+          case 1 -> 2;
+@@};
+      default:
+        yield 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1:
+        yield switch (s) {
+          case 1 ->
+@@2;
+        };
+      default:
+        yield 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1:
+        yield new A() {
+@@int x;
+        };
+      default:
+        yield 1;
+    };
+  }
+}
+# 8
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1:
+        yield new A() {
+          int x;
+@@};
+      default:
+        yield 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1:
+        yield g(() -> {
+@@h();
+        });
+      default:
+        yield 1;
+    };
+  }
+}
+# 8
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1:
+        yield g(() -> {
+          h();
+@@});
+      default:
+        yield 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1:
+        yield new int[] {
+@@1
+        };
+      default:
+        yield 1;
+    };
+  }
+}
+# 8
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1:
+@@yield 1;
+      default:
+        yield 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        if (s > 1) {
+          yield switch (s) {
+@@case 1 -> 2;
+          };
+        }
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        if (s > 1) {
+          yield switch (s) {
+            case 1 -> 2;
+@@};
+        }
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        if (s > 1) {
+          yield new A() {
+@@int x;
+          };
+        }
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        if (s > 1) {
+          yield new A() {
+            int x;
+@@};
+        }
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        if (s > 1) {
+          yield g(() -> {
+@@h();
+          });
+        }
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        if (s > 1) {
+          yield g(() -> {
+            h();
+@@});
+        }
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        if (s > 1) {
+          yield new int[] {
+@@1
+          };
+        }
+      }
+      default -> 1;
+    };
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        if (s > 1) {
+          yield g(
+@@1);
+        }
+      }
+      default -> 1;
+    };
+  }
+}
+# none
+class T {
+  int f(int s) {
+    int x = switch (s) {
+      case 1 -> {
+        if (s > 1) {
+@@yield 1;
+        }
+      }
+      default -> 1;
+    };
+  }
+}

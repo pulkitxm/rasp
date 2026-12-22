@@ -14,8 +14,8 @@ The formatter is a port of google-java-format 2.0.0. The judge is the official
 ## What is compared
 
 `.java` files from 112 release source jars of open source projects on Maven Central.
-`tests/corpus.txt` pins each jar by version and SHA-256. That is 79,720 different files. PMD and the
-"Settled output" below were compared on the first 59 jars, 55,411 files. Every file is compared byte by byte in
+`tests/corpus.txt` pins each jar by version and SHA-256. That is 79,720 different files. "Settled
+output" below was compared on the first 59 jars, 55,411 files. Every file is compared byte by byte in
 both styles. Release source jars are used in place of git checkouts, because the machine that runs
 the comparison can reach only this repository on GitHub. The jars do not hold the lint
 configuration files of the projects.
@@ -105,10 +105,12 @@ are removed. `tests/java_format_parity.rs` compares rasp with the official tool 
 default options and with each of the five switches.
 
 `rasp lint` uses the two rule sets of this crate when the project has no rules file of its own. With a
-`checkstyle.xml`, a PMD ruleset or `[lint.java] config`, rasp reads that file. When it has every rule
+Checkstyle file, also one that `pom.xml` or a Gradle file names, a PMD ruleset or `[lint.java] config`,
+rasp reads that file. When it has every rule
 and every property of the file, it reports the findings itself. Otherwise the official tool runs with
-the file for all files, and a note names what rasp does not have. Only such a project needs Java and
-the download. `tests/java_lint_parity.rs` compares both paths in CI.
+the file for all files, and a note names what rasp does not have. It also runs for the Google style when
+the project has a `checkstyle-suppressions.xml` or `checkstyle-xpath-suppressions.xml`. Only such a
+project needs Java and the download. `tests/java_lint_parity.rs` compares both paths in CI.
 
 ## Lint: checkstyle
 
@@ -128,7 +130,7 @@ rasp mostly prints one line for such a place.
 
 `tests/checkstyle` holds 36 synthetic files with the findings of the official binary, and the other
 `tests/checkstyle_*.rs` files hold small cases for each group of rules. `tests/token_columns.txt`,
-`tests/comment_columns.txt`, `tests/operator_columns.txt` and `tests/generic_columns.txt` hold 2,180
+`tests/comment_columns.txt`, `tests/operator_columns.txt` and `tests/generic_columns.txt` hold 2,250
 layouts with every column the official binary accepts for a wrapped token or a comment.
 
 Corpus files were also changed at random places and compared:
@@ -196,19 +198,22 @@ file, begin and end position and rule; priority and message text were compared a
 
 |  Files | Rules that occur | Findings, the same | Missing | Extra |
 | -----: | ---------------: | -----------------: | ------: | ----: |
-| 55,182 |              114 |            262,053 |       0 |     0 |
+| 79,663 |              114 |            435,559 |       0 |     0 |
 
-The largest rules: UnnecessaryFullyQualifiedName 40,371, ControlStatementBraces 38,519,
-TypeParameterNamingConventions 25,919, UnnecessaryModifier 19,692. The 8 rules that never occur have
-cases in `tests/pmd`, 75 files with the findings of the official tool. PMD prints 124 findings twice;
+The largest rules: UnnecessaryFullyQualifiedName 77,363, ControlStatementBraces 60,130,
+TypeParameterNamingConventions 28,800, UnnecessaryModifier 24,176. The 8 rules that never occur have
+cases in `tests/pmd`, 75 files with the findings of the official tool. PMD prints 326 findings twice;
 rasp prints each of them once.
 
 ### Files where PMD itself fails
 
-PMD stops with an error on 29 files of the corpus and reports nothing for them. They compile, so rasp
-checks them like any other file, and they are not in the table above. 200 more files are not
-compared, because one of them ends PMD with a `StackOverflowError`. Examples:
+PMD stops with an error on 57 files of the corpus. They compile, so rasp checks them like any other
+file. They are not in the table above. Examples:
 
+- `AsyncLoggerConfig.java` of log4j-core ends PMD with a `StackOverflowError`, also with a Java stack of
+  900 MB, and the files after it get no findings. The two generated files of lucene-analysis-common
+  that stop google-java-format do the same with the default stack. With 900 MB PMD finishes them, and
+  its findings are those of rasp.
 - 6 files, such as `BoundedBuffer.java` of caffeine, with the exception
   `IllegalStateException: Disambiguation pass should resolve everything except qualified ctor calls`.
 - `org/apache/kafka/streams/processor/api/Processor.java`: PMD takes the class `Record` of the same
