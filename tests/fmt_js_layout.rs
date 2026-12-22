@@ -88,3 +88,9 @@ fn infer_types_in_a_union_have_no_parentheses() {
 fn type_assertions_in_bitwise_operations_have_parentheses() {
     matches_prettier("bitwise-type-assertion.ts");
 }
+
+#[test]
+fn jsdoc_comments_are_no_casts_in_typescript() {
+    matches_prettier("ts-jsdoc-parens-1.js");
+    matches_prettier("ts-jsdoc-parens.ts");
+}

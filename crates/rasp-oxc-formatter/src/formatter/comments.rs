@@ -115,7 +115,7 @@
 //! - [Prettier pre-processes comments](https://github.com/prettier/prettier/blob/7584432401a47a26943dd7a9ca9a8e032ead7285/src/main/comments/attach.js)
 use oxc_ast::Comment;
 use oxc_formatter_core::SourceText;
-use oxc_span::{GetSpan, Span};
+use oxc_span::{GetSpan, SourceType, Span};
 
 use super::trivia::is_jsdoc_comment;
 
@@ -132,6 +132,7 @@ pub struct CommentSnapshot {
 #[derive(Debug, Clone)]
 pub struct Comments<'a> {
     source_text: SourceText<'a>,
+    has_type_casts: bool,
     inner: &'a [Comment],
     /// **Critical state field**: Tracks how many comments have been processed.
     ///
@@ -157,9 +158,14 @@ pub struct Comments<'a> {
 
 // Construction and the printed cursor / view state
 impl<'a> Comments<'a> {
-    pub fn new(source_text: SourceText<'a>, comments: &'a [Comment]) -> Self {
+    pub fn new(
+        source_text: SourceText<'a>,
+        source_type: SourceType,
+        comments: &'a [Comment],
+    ) -> Self {
         Comments {
             source_text,
+            has_type_casts: !source_type.is_typescript(),
             inner: comments,
             printed_count: 0,
             last_handled_type_cast_comment: 0,
@@ -470,7 +476,7 @@ impl<'a> Comments<'a> {
 
             if following_is_outside {
                 // Inside the enclosing node by the check above, so continue checking the next comment.
-            } else if self.is_type_cast_comment(comment) {
+            } else if self.has_type_cast_tag(comment) {
                 // `A || /* @type {Number} */ (B)`:
                 //      ^^^^^^^^^^^^^^^^^^^^^^^^
                 // Type cast comments should always be treated as leading comment to the following node
@@ -780,6 +786,10 @@ impl Comments<'_> {
 
     /// Checks if a comment is a type cast comment containing `@type` or `@satisfies`.
     pub fn is_type_cast_comment(&self, comment: &Comment) -> bool {
+        self.has_type_casts && self.has_type_cast_tag(comment)
+    }
+
+    fn has_type_cast_tag(&self, comment: &Comment) -> bool {
         const TYPE_PATTERN: &[u8] = b"@type";
         const SATISFIES_PATTERN: &[u8] = b"@satisfies";
 
