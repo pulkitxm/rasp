@@ -170,3 +170,8 @@ fn first_signatures_of_arrow_chains_are_indented() {
 fn assigned_classes_wrap_a_broken_superclass() {
     matches_prettier("assigned-class-heritage.js");
 }
+
+#[test]
+fn assignments_to_member_chains_break_after_the_operator() {
+    matches_prettier("chain-assignment-target.ts");
+}
