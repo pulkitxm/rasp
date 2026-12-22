@@ -105,3 +105,22 @@ fn a_rule_that_the_project_turned_off_is_not_fixed() {
         "<?php\n$list = array(1);\n"
     );
 }
+
+#[test]
+fn a_file_that_is_not_utf8_is_fixed_and_keeps_its_bytes() {
+    if !mago() {
+        return;
+    }
+    let (_dir, root) = project(&[]);
+    let path = root.join("latin.php");
+    std::fs::write(
+        &path,
+        b"<?php\r\n// \xe9\xe9\r\n$x = \"\xe9\"; $y = array($x, 1);",
+    )
+    .unwrap();
+    fix(&root);
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        b"<?php\r\n// \xe9\xe9\r\n$x = \"\xe9\"; $y = [$x, 1];"
+    );
+}

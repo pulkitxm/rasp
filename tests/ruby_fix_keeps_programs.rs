@@ -164,20 +164,64 @@ fn a_running_rubocop_server_keeps_working() {
     write("Gemfile", "");
     write("a.rb", source);
     write("b.rb", source);
-    _ = run(&rubocop, &["--start-server"]);
+    drop(run(&rubocop, &["--start-server"]));
     let status = || String::from_utf8(run(&rubocop, &["--server-status"]).stdout).unwrap();
     let running = status();
     assert!(running.contains("is running"), "{running}");
     write(".rubocop", "--server\n");
-    _ = run(
+    drop(run(
         env!("CARGO_BIN_EXE_rasp").as_ref(),
         &["lint", "--fix", "a.rb"],
-    );
+    ));
     std::fs::remove_file(dir.path().join(".rubocop")).unwrap();
     let after = status();
-    _ = run(&rubocop, &["--autocorrect", "b.rb"]);
-    _ = run(&rubocop, &["--stop-server"]);
+    drop(run(&rubocop, &["--autocorrect", "b.rb"]));
+    drop(run(&rubocop, &["--stop-server"]));
     assert_eq!(after, running);
     assert_eq!(read("a.rb"), wanted);
     assert_eq!(read("b.rb"), wanted);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_is_fixed_whatever_its_name_and_not_when_its_encoding_would_change() {
+    let Some(rubocop) = rubocop() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let source = b"# frozen_string_literal: true\n\nputs \"a\"\n";
+    let wanted = b"# frozen_string_literal: true\n\nputs 'a'\n";
+    let latin =
+        b"# encoding: iso-8859-1\n# frozen_string_literal: true\n\nputs \"\xe9\".bytesize, \"a\"\n";
+    let names = ["-dash.rb", "[g]lob*.rb", "a b.rb"];
+    std::fs::write(
+        dir.path().join(".rubocop.yml"),
+        "AllCops:\n  NewCops: disable\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("latin.rb"), latin).unwrap();
+    for name in names {
+        std::fs::write(dir.path().join(name), source).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "."])
+        .current_dir(dir.path())
+        .env("RASP_RUBOCOP", rubocop)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("latin.rb was not fixed, because it is written in iso-8859-1"),
+        "{said}"
+    );
+    assert_eq!(std::fs::read(dir.path().join("latin.rb")).unwrap(), latin);
+    for name in names {
+        assert_eq!(
+            std::fs::read(dir.path().join(name)).unwrap(),
+            wanted,
+            "{name}"
+        );
+    }
 }

@@ -145,7 +145,7 @@ fn part_lines(text: &str) -> impl Iterator<Item = &str> {
         .filter(|line| line.split_whitespace().next() == Some("part"))
 }
 
-fn whole(edits: Vec<FileEdit>, texts: &Texts) -> Vec<FileEdit> {
+fn whole(edits: Vec<FileEdit>, texts: &Texts, split: &mut BTreeSet<PathBuf>) -> Vec<FileEdit> {
     let (mut kept, unasked): (Vec<_>, Vec<_>) = edits
         .into_iter()
         .partition(|edit| texts.contains_key(&edit.file));
@@ -161,6 +161,7 @@ fn whole(edits: Vec<FileEdit>, texts: &Texts) -> Vec<FileEdit> {
             let own = texts.get(&edit.file).map_or("", |text| text.now.as_str());
             let together = has_part(&text, &edit.file) || has_part(own, &file);
             if together {
+                _ = split.insert(edit.file.clone());
                 left.push((edit.file.clone(), own.to_owned()));
             }
             !together
@@ -169,7 +170,12 @@ fn whole(edits: Vec<FileEdit>, texts: &Texts) -> Vec<FileEdit> {
     kept
 }
 
-fn corrected(server: &mut Server, packages: &[PathBuf], mut texts: Texts) -> Result<Texts> {
+fn corrected(
+    server: &mut Server,
+    packages: &[PathBuf],
+    mut texts: Texts,
+) -> Result<(Texts, BTreeSet<PathBuf>)> {
+    let mut split = BTreeSet::new();
     let roots = serde_json::json!({ "included": packages, "excluded": [] });
     server.show(texts.iter())?;
     drop(server.ask("analysis.setAnalysisRoots", &roots)?);
@@ -180,7 +186,11 @@ fn corrected(server: &mut Server, packages: &[PathBuf], mut texts: Texts) -> Res
     };
     let request = serde_json::json!({ "included": included });
     for _ in 0..MOST_PASSES {
-        let edits = whole(server.ask("edit.bulkFixes", &request)?.edits, &texts);
+        let edits = whole(
+            server.ask("edit.bulkFixes", &request)?.edits,
+            &texts,
+            &mut split,
+        );
         if edits.is_empty() {
             break;
         }
@@ -195,10 +205,10 @@ fn corrected(server: &mut Server, packages: &[PathBuf], mut texts: Texts) -> Res
         server.show(texts.iter().filter(|(file, _)| changed.contains(*file)))?;
     }
     drop(server.ask("server.shutdown", &serde_json::json!({}))?);
-    Ok(texts)
+    Ok((texts, split))
 }
 
-fn converse(dart: &Path, packages: &[PathBuf], texts: Texts) -> Result<Texts> {
+fn converse(dart: &Path, packages: &[PathBuf], texts: Texts) -> Result<(Texts, BTreeSet<PathBuf>)> {
     let mut command = Command::new(dart);
     _ = command.args([
         "language-server",
@@ -220,6 +230,7 @@ fn converse(dart: &Path, packages: &[PathBuf], texts: Texts) -> Result<Texts> {
 }
 
 fn fix_packages(
+    root: &Path,
     dart: &Path,
     packages: &[PathBuf],
     files: &BTreeMap<PathBuf, Vec<PathBuf>>,
@@ -235,21 +246,34 @@ fn fix_packages(
         return;
     }
     match converse(dart, packages, texts) {
-        Ok(texts) => fixed.save(texts.into_iter().map(|(path, text)| Corrected {
-            path,
-            after: text.after().into_bytes(),
-            before: text.before.into_bytes(),
-        })),
-        Err(error) => match packages {
-            [package] => {
-                fixed.fail(error.context(format!("dart fix failed in {}", package.display())));
+        Ok((texts, split)) => {
+            for file in split {
+                fixed.note(format!(
+                    "{} was not fixed, because dart would also change its library or part, which rasp was not asked to fix; run rasp on both",
+                    crate::engine::relative(root, &file)
+                ));
             }
-            _ => {
-                let (first, second) = packages.split_at(packages.len().div_ceil(2));
-                fix_packages(dart, first, files, fixed);
-                fix_packages(dart, second, files, fixed);
+            fixed.save(texts.into_iter().map(|(path, text)| Corrected {
+                path,
+                after: text.after().into_bytes(),
+                before: text.before.into_bytes(),
+            }));
+        }
+        Err(error) => {
+            let stopped = error.downcast_ref::<crate::child::Stopped>();
+            let hangs = stopped.is_some_and(crate::child::Stopped::ran_out_of_time);
+            if hangs || packages.len() == 1 {
+                let named: Vec<String> = packages
+                    .iter()
+                    .map(|package| crate::engine::relative(root, package))
+                    .collect();
+                fixed.fail(error.context(format!("dart fix failed in {}", first_of(&named))));
+                return;
             }
-        },
+            let (first, second) = packages.split_at(packages.len().div_ceil(2));
+            fix_packages(root, dart, first, files, fixed);
+            fix_packages(root, dart, second, files, fixed);
+        }
     }
 }
 
@@ -339,7 +363,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
         .map(|(package, files)| (package.clone(), files.len()))
         .collect();
     for run in runs(sizes) {
-        fix_packages(dart, &run, &packages, &mut fixed);
+        fix_packages(root, dart, &run, &packages, &mut fixed);
     }
     fixed
 }
@@ -368,9 +392,9 @@ mod tests {
 
     #[test]
     fn an_edit_that_does_not_fit_is_refused() {
-        assert!(edited("ab", &[edit(1, 5, "")]).is_err());
-        assert!(edited("ab", &[edit(usize::MAX, 2, "")]).is_err());
-        assert!(edited("\u{1f600}", &[edit(1, 1, "")]).is_err());
+        for (text, offset, length) in [("ab", 1, 5), ("ab", usize::MAX, 2), ("\u{1f600}", 1, 1)] {
+            drop(edited(text, &[edit(offset, length, "")]).unwrap_err());
+        }
     }
 
     #[test]

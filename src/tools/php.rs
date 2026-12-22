@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::managed::{Archive, Asset, Tool};
 use super::{Corrected, Fixed, Found, run_tool};
-use crate::diagnostic::{Fix, Severity};
+use crate::diagnostic::Severity;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -272,7 +272,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
-type Texts = BTreeMap<PathBuf, (PathBuf, String)>;
+type Texts = BTreeMap<PathBuf, (PathBuf, Vec<u8>)>;
 
 fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
     let version = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
@@ -295,7 +295,7 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
             .iter()
             .filter_map(|file| {
                 let path = dir.join(file);
-                let text = std::fs::read_to_string(&path).ok()?;
+                let text = std::fs::read(&path).ok()?;
                 Some((std::fs::canonicalize(&path).ok()?, (path, text)))
             })
             .collect();
@@ -336,30 +336,20 @@ struct Edit {
     safety: String,
 }
 
-impl Edit {
-    fn fix(self) -> Option<Fix> {
-        Some(Fix {
-            start: self.range.start,
-            end: self.range.end,
-            replacement: String::from_utf8(self.new_text).ok()?,
-        })
-    }
-}
-
-fn collide(one: &Fix, other: &Fix) -> bool {
+const fn collide(one: &std::ops::Range<usize>, other: &std::ops::Range<usize>) -> bool {
     let overlap = one.start < other.end && other.start < one.end;
     let same_place = one.start == other.start && one.end == one.start && other.end == other.start;
     overlap || same_place
 }
 
-fn accept(chosen: &mut Vec<Fix>, text: &str, offered: Vec<Fix>) {
-    let fits = |fix: &Fix| text.get(fix.start..fix.end).is_some();
-    let free = |(index, fix): (usize, &Fix)| {
-        fits(fix)
+fn accept(chosen: &mut Vec<Edit>, text: &[u8], offered: Vec<Edit>) {
+    let free = |(index, edit): (usize, &Edit)| {
+        edit.safety == "safe"
+            && text.get(edit.range.clone()).is_some()
             && !chosen
                 .iter()
                 .chain(offered.iter().take(index))
-                .any(|other| collide(fix, other))
+                .any(|other| collide(&edit.range, &other.range))
     };
     if offered.iter().enumerate().all(free) {
         chosen.extend(offered);
@@ -367,28 +357,30 @@ fn accept(chosen: &mut Vec<Fix>, text: &str, offered: Vec<Fix>) {
 }
 
 fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
-    let mut chosen: HashMap<PathBuf, Vec<Fix>> = HashMap::new();
+    let mut chosen: HashMap<PathBuf, Vec<Edit>> = HashMap::new();
     for (source, edits) in offered.issues.into_iter().flat_map(|issue| issue.edits) {
         let Ok(path) = std::fs::canonicalize(&source.path) else {
             continue;
         };
-        let safe = edits.iter().all(|edit| edit.safety == "safe");
-        let fixes: Option<Vec<Fix>> = edits.into_iter().map(Edit::fix).collect();
-        if let Some(fixes) = fixes.filter(|_| safe)
-            && let Some((_, text)) = texts.get(&path)
+        if let Some((_, text)) = texts.get(&path)
             && text.len() == source.size
         {
-            accept(chosen.entry(path).or_default(), text, fixes);
+            accept(chosen.entry(path).or_default(), text, edits);
         }
     }
     texts
         .into_iter()
-        .filter_map(|(found, (path, text))| {
-            let after = crate::engine::apply_fixes(&text, chosen.remove(&found)?)?;
+        .filter_map(|(found, (path, before))| {
+            let mut edits = chosen.remove(&found)?;
+            edits.sort_by_key(|edit| std::cmp::Reverse((edit.range.start, edit.range.end)));
+            let mut after = before.clone();
+            for edit in edits {
+                drop(after.splice(edit.range, edit.new_text));
+            }
             Some(Corrected {
                 path,
-                before: text.into_bytes(),
-                after: after.into_bytes(),
+                before,
+                after,
             })
         })
         .collect()
@@ -455,26 +447,28 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{accept, oldest_allowed};
-    use crate::diagnostic::Fix;
+    use super::{Edit, accept, oldest_allowed};
 
-    fn fix(start: usize, end: usize) -> Fix {
-        Fix {
-            start,
-            end,
-            replacement: "x".to_owned(),
+    fn fix(start: usize, end: usize) -> Edit {
+        Edit {
+            range: start..end,
+            new_text: b"x".to_vec(),
+            safety: "safe".to_owned(),
         }
     }
 
     #[test]
     fn a_fix_is_taken_whole_or_not_at_all() {
-        let text = "a \u{e9} text";
+        let text = b"a \xe9 texts";
         let mut chosen = Vec::new();
         accept(&mut chosen, text, vec![fix(0, 1), fix(5, 7)]);
         assert_eq!(chosen.len(), 2);
         for refused in [
             vec![fix(8, 9), fix(6, 8)],
-            vec![fix(1, 2), fix(3, 4)],
+            vec![Edit {
+                safety: "potentiallyunsafe".to_owned(),
+                ..fix(1, 2)
+            }],
             vec![fix(1, 2), fix(8, 90)],
             vec![fix(8, 9), fix(8, 9)],
         ] {

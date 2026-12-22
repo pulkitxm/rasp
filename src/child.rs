@@ -255,6 +255,12 @@ enum Reason {
     Memory(u64),
 }
 
+impl Stopped {
+    pub(crate) const fn ran_out_of_time(&self) -> bool {
+        matches!(self.reason, Reason::Time(_))
+    }
+}
+
 impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.reason {

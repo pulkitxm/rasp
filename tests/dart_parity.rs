@@ -656,11 +656,9 @@ fn lint_fix_keeps_a_part_and_its_library_together() {
         for asked in ["lib/part.dart", "lib/library.dart"] {
             let (_dir, root) = demo(&files);
             let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
-            drop(rasp(
-                &root,
-                &dart,
-                &["lint", "--fix", asked, "lib/old.dart"],
-            ));
+            let output = rasp(&root, &dart, &["lint", "--fix", asked, "lib/old.dart"]);
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert!(said.contains(&format!("{asked} was not fixed")), "{said}");
             let other = if asked == "lib/part.dart" {
                 ("lib/library.dart", library.as_str())
             } else {
@@ -833,4 +831,36 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
             source
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dart_server_that_hangs_is_not_asked_again_for_every_package() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let source = "Object made() => new Object();\n";
+    let packages: Vec<(String, String)> = (0..8)
+        .map(|n| (format!("p{n}/pubspec.yaml"), format!("p{n}/lib/a.dart")))
+        .collect();
+    let mut files = vec![("rasp.toml", "[limits]\ntimeout = 1\n")];
+    for (pubspec, lib) in &packages {
+        files.extend([(pubspec.as_str(), PUBSPEC), (lib.as_str(), source)]);
+    }
+    let (_dir, root) = demo(&files);
+    let outside = tempfile::tempdir().unwrap();
+    let dart = outside.path().join("dart");
+    let asked = outside.path().join("asked");
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = language-server ] || exit 0\necho >> {}\nsleep 60\n",
+        asked.display()
+    );
+    std::fs::write(&dart, script).unwrap();
+    std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("dart fix failed in p0 and 7 more packages: dart timed out"),
+        "{said}"
+    );
+    assert_eq!(std::fs::read_to_string(asked).unwrap(), "\n");
 }

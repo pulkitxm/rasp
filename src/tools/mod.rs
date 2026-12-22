@@ -208,6 +208,7 @@ pub(crate) struct Corrected {
 pub(crate) struct Fixed {
     files: usize,
     failures: Vec<anyhow::Error>,
+    notes: Vec<String>,
 }
 
 impl Fixed {
@@ -225,6 +226,10 @@ impl Fixed {
 
     pub(crate) fn fail(&mut self, error: impl Into<anyhow::Error>) {
         self.failures.push(error.into());
+    }
+
+    pub(crate) fn note(&mut self, note: String) {
+        self.notes.push(note);
     }
 }
 
@@ -924,7 +929,7 @@ fn run_fixers(
     files: &[PathBuf],
     online: bool,
     unfixed: &mut Vec<EngineFailure>,
-) -> usize {
+) -> (usize, Vec<String>) {
     let sources = |fixer: Linter| -> Vec<PathBuf> {
         files
             .iter()
@@ -947,6 +952,7 @@ fn run_fixers(
         (Linter::Rubocop, &ruby::fix),
     ];
     let mut fixed = 0;
+    let mut notes = Vec::new();
     for &(fixer, run) in fixers {
         let sources = sources(fixer);
         if sources.is_empty() {
@@ -954,9 +960,10 @@ fn run_fixers(
         }
         let result = run(root, &sources);
         fixed += result.files;
+        notes.extend(result.notes);
         unfixed.extend(result.failures.into_iter().map(|error| (fixer, error)));
     }
-    fixed
+    (fixed, notes)
 }
 
 pub(crate) fn lint(
@@ -971,8 +978,9 @@ pub(crate) fn lint(
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
+    let mut warnings = Vec::new();
     if fix {
-        outcome.files_fixed += run_fixers(root, files, options.online, &mut unfixed);
+        (outcome.files_fixed, warnings) = run_fixers(root, files, options.online, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -1047,7 +1055,7 @@ pub(crate) fn lint(
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
-    let mut warnings = missing_runtimes(files);
+    warnings.extend(missing_runtimes(files));
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))

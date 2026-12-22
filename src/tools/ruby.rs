@@ -482,6 +482,38 @@ struct Location {
     last_column: usize,
 }
 
+fn argument(root: &Path, file: &Path) -> String {
+    let path = crate::engine::relative(root, file);
+    let path = if path.starts_with('-') {
+        format!("./{path}")
+    } else {
+        path
+    };
+    if !path.contains('*') {
+        return path;
+    }
+    let special = |c: &char| r"*?[]{}\".contains(*c);
+    path.chars()
+        .flat_map(|c| special(&c).then_some('\\').into_iter().chain([c]))
+        .collect()
+}
+
+fn other_encoding(text: &[u8]) -> Option<&str> {
+    if text.is_ascii() {
+        return None;
+    }
+    let found = text.split(|byte| *byte == b'\n').take(2).find_map(|line| {
+        let line = std::str::from_utf8(line).ok()?;
+        let comment = line.trim_start_matches('\u{feff}').trim_start();
+        let (_, named) = comment.strip_prefix('#')?.split_once("coding")?;
+        let named = named.trim_start().strip_prefix([':', '='])?.trim_start();
+        let end = named.find(|c: char| !(c.is_ascii_alphanumeric() || "-_.".contains(c)));
+        named.get(..end.unwrap_or(named.len()))
+    })?;
+    let known = found.to_ascii_lowercase();
+    (!known.starts_with("utf-8") && !known.starts_with("utf8")).then_some(found)
+}
+
 fn like_before(before: &[u8], after: &[u8]) -> Vec<u8> {
     let crlf = |bytes: &[u8]| bytes.windows(2).any(|pair| pair == b"\r\n");
     match std::str::from_utf8(after) {
@@ -525,7 +557,7 @@ fn autocorrect(root: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> 
         "--force-exclusion".to_owned(),
         "--format=quiet".to_owned(),
     ];
-    args.extend(files.iter().map(|p| crate::engine::relative(root, p)));
+    args.extend(files.iter().map(|p| argument(root, p)));
     let limits = crate::child::Limits::per_file(files.len());
     let mut texts: Texts = files
         .iter()
@@ -539,7 +571,13 @@ fn autocorrect(root: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> 
         let report = report?.path();
         if report.extension().is_none() {
             match corrected(&report, &mut texts) {
-                Ok(correction) => fixed.save([correction]),
+                Ok(correction) => match other_encoding(&correction.before) {
+                    Some(encoding) => fixed.note(format!(
+                        "{} was not fixed, because it is written in {encoding} and RuboCop would save it as UTF-8",
+                        crate::engine::relative(root, &correction.path)
+                    )),
+                    None => fixed.save([correction]),
+                },
                 Err(error) => fixed.fail(error),
             }
         }
@@ -574,7 +612,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             format!("--out={}", report.display()),
             "--force-exclusion".to_owned(),
         ];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
+        args.extend(chunk.iter().map(|p| argument(root, p)));
         let output = run(
             &args,
             None,
@@ -616,7 +654,7 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{Answer, available, format, format_all, together};
+    use super::{Answer, argument, available, format, format_all, other_encoding, together};
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
@@ -624,6 +662,42 @@ mod tests {
         let path = root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_comment_can_name_another_encoding() {
+        for (text, wanted) in [
+            (
+                &b"# encoding: iso-8859-1\nputs '\xe9'\n"[..],
+                Some("iso-8859-1"),
+            ),
+            (
+                b"#!/usr/bin/ruby\n# -*- coding: EUC-JP -*-\n'\xe9'",
+                Some("EUC-JP"),
+            ),
+            (b"\xef\xbb\xbf# coding=sjis\r\n'\xe9'", Some("sjis")),
+            (b"# encoding: iso-8859-1\nputs 'e'\n", None),
+            (b"# -*- coding: utf-8 -*-\n'\xc3\xa9'", None),
+            (b"# Encoding: UTF-8-MAC\n'\xc3\xa9'", None),
+            (b"a\nb\n# coding: sjis\n'\xe9'", None),
+            (b"'\xe9'", None),
+        ] {
+            assert_eq!(other_encoding(text), wanted, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_is_passed_so_that_rubocop_does_not_read_it_as_an_option_or_a_pattern() {
+        let root = Path::new("/project");
+        for (name, wanted) in [
+            ("lib/a.rb", "lib/a.rb"),
+            ("-dash.rb", "./-dash.rb"),
+            ("lib/-dash.rb", "lib/-dash.rb"),
+            ("[id].rb", "[id].rb"),
+            ("[g]lob*.rb", r"\[g\]lob\*.rb"),
+        ] {
+            assert_eq!(argument(root, &root.join(name)), wanted);
+        }
     }
 
     #[test]

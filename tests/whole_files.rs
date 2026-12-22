@@ -39,7 +39,7 @@ fn builtin() -> Vec<(&'static str, String)> {
 fn project(files: &[(&str, String)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    fs::create_dir(root.join(".git")).unwrap();
+    fs::create_dir_all(root.join(".git")).unwrap();
     for (name, text) in files {
         fs::write(root.join(name), text).unwrap();
     }
@@ -73,7 +73,7 @@ fn read(root: &Path) -> Files {
     fs::read_dir(root)
         .unwrap()
         .map(|entry| entry.unwrap())
-        .filter(|entry| entry.file_type().unwrap().is_file())
+        .filter(|entry| !entry.file_type().unwrap().is_dir())
         .map(|entry| {
             let name = entry.file_name().into_string().unwrap();
             (name, fs::read(entry.path()).unwrap())
