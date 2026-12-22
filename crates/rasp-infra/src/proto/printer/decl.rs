@@ -5,6 +5,7 @@ use super::super::tree::{
 use super::super::trivia::Scope;
 use super::order::{Placed, Rank, in_source_order, rank, sorted};
 use super::{Gap, Printer, When};
+use crate::limit;
 
 impl Printer<'_, '_> {
     pub(super) fn file(&mut self, decls: &[Decl], scope: &Scope) {
@@ -22,6 +23,9 @@ impl Printer<'_, '_> {
         let mut slot = 0;
         let mut previous = None;
         for placed in placed {
+            if limit::step() {
+                return;
+            }
             while slot <= placed.source {
                 self.hold(scope.slot(slot));
                 slot += 1;

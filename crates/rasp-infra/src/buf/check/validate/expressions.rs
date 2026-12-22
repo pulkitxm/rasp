@@ -7,13 +7,15 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
+use std::collections::HashMap;
+
 use super::Validator;
 use super::descriptors::Descriptors;
 use super::examples::{Bench, Goal, Miss, Stop};
 use super::names::CEL;
 use super::rules::Rules;
 use super::spots::Spots;
-use crate::buf::cel::{Engine, Kind, Meter, Type, lossy};
+use crate::buf::cel::{Engine, Kind, Meter, Refusal, Type, lossy};
 use crate::buf::eval::{Evaluated, Item, Message};
 use crate::buf::link::{Found, Linked, Program, Symbol, SymbolKind};
 use crate::buf::names::quote;
@@ -81,7 +83,7 @@ impl<'v, 'a> Cel<'v, 'a> {
         &mut self,
         text: &str,
         variables: &[(&'static str, Option<Type>)],
-    ) -> Option<Result<Type, Vec<String>>> {
+    ) -> Option<Result<Type, Refusal>> {
         let mut known = vec![("now", Type::simple(Kind::Timestamp))];
         for (name, ty) in variables {
             known.push((name, ty.clone()?));
@@ -161,7 +163,7 @@ impl Validator<'_, '_> {
         let (lower, upper, name) = (&goal.lower, &goal.upper, &goal.name);
         let ty = match self.cel.compile(&rule.expression, goal.variables) {
             Some(Ok(ty)) => ty,
-            Some(Err(errors)) => {
+            Some(Err(Refusal::Issues(errors))) => {
                 for error in errors {
                     let error = error.strip_prefix("Syntax error: ").unwrap_or(&error);
                     let text = format!("{field} on {lower} fails to compile: {error}");
@@ -169,7 +171,7 @@ impl Validator<'_, '_> {
                 }
                 return;
             }
-            None => {
+            None | Some(Err(Refusal::Unsure)) => {
                 self.report.unchecked = true;
                 return;
             }
@@ -222,8 +224,12 @@ impl Validator<'_, '_> {
                 ids.push((index, rule.id));
             }
         }
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for (_, id) in &ids {
+            *counts.entry(id).or_default() += 1;
+        }
         for (index, id) in &ids {
-            if ids.iter().filter(|(_, other)| other == id).count() > 1 {
+            if counts.get(id.as_str()).is_some_and(|count| *count > 1) {
                 let text = format!(
                     "{}.id ({}) is not unique within {}.",
                     goal.name,

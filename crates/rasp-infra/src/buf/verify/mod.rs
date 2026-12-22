@@ -11,11 +11,18 @@ mod style;
 
 pub(super) use ranges::{Numbers, fields, is_set};
 
-use super::eval::Evaluated;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use ranges::Held;
+
+use super::eval::{Evaluated, Message};
 use super::features::Features;
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind};
 use super::names::last_name;
 use super::unit::{Type, Unit};
+use crate::limit;
 use crate::proto::{Span, Tokens};
 
 const REQUIRED: &[&str] = &[
@@ -47,6 +54,8 @@ const REQUIRED: &[&str] = &[
     "MethodOptions.deprecated",
 ];
 
+type Declared<'v> = HashMap<i128, &'v Message>;
+
 pub(super) struct Verifier<'v, 'a> {
     program: &'v Program<'a>,
     links: &'v [Option<Linked<'a>>],
@@ -54,7 +63,9 @@ pub(super) struct Verifier<'v, 'a> {
     at: usize,
     unit: &'v Unit<'a>,
     linked: &'v Linked<'a>,
-    features: Features<'a>,
+    features: &'v Features<'a>,
+    held: RefCell<HashMap<Symbol, Rc<Held>>>,
+    declared: HashMap<(Symbol, usize), Declared<'v>>,
     issues: Vec<Issue>,
 }
 
@@ -74,7 +85,9 @@ pub(super) fn verify<'a>(
         at,
         unit,
         linked,
-        features: Features::new(unit, &linked.options),
+        features: &linked.features,
+        held: RefCell::default(),
+        declared: HashMap::new(),
         issues: Vec::new(),
     };
     verifier.builtins();
@@ -157,6 +170,9 @@ impl<'v, 'a> Verifier<'v, 'a> {
     fn duplicates(&mut self) {
         let program = self.program;
         for name in &program.repeated {
+            if limit::step() {
+                return;
+            }
             let mut symbols: Vec<Symbol> = program
                 .symbol(name)
                 .filter(|symbol| symbol.unit == self.at || self.linked.sees(symbol.unit))

@@ -34,10 +34,16 @@ struct Inner {
     name: Arc<str>,
     params: Vec<Type>,
     nullable: bool,
+    size: usize,
+    depth: usize,
+    is_cut: bool,
 }
 
 #[derive(Debug, Clone)]
 pub(in super::super) struct Type(Arc<Inner>);
+
+const MAX_SIZE: usize = 2_000;
+const MAX_DEPTH: usize = 300;
 
 const SIMPLE: &[(&str, Kind, &str)] = &[
     ("dyn", Kind::Dyn, "dyn"),
@@ -81,12 +87,38 @@ fn known(name: &str) -> Option<Type> {
 
 impl Type {
     fn new(kind: Kind, name: &str, params: Vec<Self>, nullable: bool) -> Self {
+        let sizes = params.iter().map(|param| param.0.size);
+        let size = 1 + sizes.sum::<usize>();
+        let depth = params.iter().map(|param| param.0.depth).max();
+        let depth = 1 + depth.unwrap_or_default();
+        if size > MAX_SIZE || depth > MAX_DEPTH {
+            return Self::cut();
+        }
         Self(Arc::new(Inner {
             kind,
             name: name.into(),
+            is_cut: params.iter().any(Self::is_cut),
             params,
             nullable,
+            size,
+            depth,
         }))
+    }
+
+    pub(super) fn cut() -> Self {
+        Self(Arc::new(Inner {
+            kind: Kind::Error,
+            name: "error".into(),
+            params: Vec::new(),
+            nullable: false,
+            size: 1,
+            depth: 1,
+            is_cut: true,
+        }))
+    }
+
+    pub(super) fn is_cut(&self) -> bool {
+        self.0.is_cut
     }
 
     pub(in super::super) fn simple(kind: Kind) -> Self {

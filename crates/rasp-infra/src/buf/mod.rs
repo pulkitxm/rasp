@@ -32,6 +32,7 @@ mod yaml;
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
+use crate::limit;
 use check::Checker;
 use compile::{Compiled, Compiler};
 use eval::{Evaluated, evaluate};
@@ -138,9 +139,16 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     let Loader { known, parsed, .. } = loader;
     let broken: Vec<Option<(Range, String)>> =
         parsed.iter().map(|parsed| parsed.broken.clone()).collect();
+    let externals: Vec<&str> = parsed
+        .iter()
+        .map(|parsed| parsed.slot.external.as_str())
+        .collect();
     let units: Vec<Unit<'_>> = parsed
         .iter()
-        .map(|parsed| Unit::new(&parsed.slot.path, &parsed.file))
+        .map(|parsed| {
+            limit::at(&parsed.slot.external);
+            Unit::new(&parsed.slot.path, &parsed.file)
+        })
         .collect();
     let resolver = Compiled {
         known: &known,
@@ -150,18 +158,23 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
     let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
     let program = Program::new(units, targets);
-    let links: Vec<Option<Linked<'_>>> = (0..program.units.len())
-        .map(|at| program.link(at))
-        .collect();
-    let evaluated: Vec<Option<Evaluated>> = (0..program.units.len())
-        .map(|at| evaluate(&program, &links, at))
-        .collect();
+    let link = |(at, path): (usize, &&str)| {
+        limit::at(path);
+        program.link(at).filter(|_| !limit::look())
+    };
+    let links: Vec<Option<Linked<'_>>> = externals.iter().enumerate().map(link).collect();
+    let evaluate = |(at, path): (usize, &&str)| {
+        limit::at(path);
+        evaluate(&program, &links, at).filter(|_| !limit::look())
+    };
+    let evaluated: Vec<Option<Evaluated>> = externals.iter().enumerate().map(evaluate).collect();
     let mut run = Run {
         workspace: &workspace,
         parsed: &parsed,
         program: &program,
         links: &links,
         evaluated: &evaluated,
+        externals: &externals,
         locals: Vec::new(),
         findings: BTreeSet::new(),
         report: Report {
@@ -185,6 +198,7 @@ struct Run<'r, 'a> {
     program: &'r Program<'a>,
     links: &'r [Option<Linked<'a>>],
     evaluated: &'r [Option<Evaluated>],
+    externals: &'r [&'r str],
     locals: Vec<Vec<usize>>,
     findings: BTreeSet<Finding>,
     report: Report,
@@ -206,6 +220,7 @@ impl Run<'_, '_> {
             links: self.links,
             evaluated: self.evaluated,
             broken,
+            externals: self.externals,
             issues: HashMap::new(),
         };
         let mut errors = BTreeSet::new();
@@ -278,7 +293,14 @@ impl Run<'_, '_> {
                 .into_iter()
                 .filter(|at| causes.get(*at) == Some(&None))
                 .collect();
-            let checker = Checker::new(self.program, self.links, &local, lint, rules);
+            let checker = Checker::new(
+                self.program,
+                self.links,
+                &local,
+                lint,
+                rules,
+                self.externals,
+            );
             let outcome = checker.run(self.evaluated);
             for (at, (line, message)) in outcome.faults {
                 self.uncheck(at, at, line, message);

@@ -8,6 +8,7 @@ mod value;
 use super::noun::{Noun, Place};
 use super::token::{Span, TokenId, Tokens};
 use super::tree::{Decl, Def, Diagnostic, File};
+use crate::limit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Syntax {
@@ -140,6 +141,9 @@ impl<'f> Checker<'f> {
     }
 
     fn decl(&mut self, parent: Parent<'f>, decl: &'f Decl) {
+        if limit::step() {
+            return;
+        }
         let span = decl.span(self.tokens);
         let noun = Noun::of_decl(self.tokens, decl);
         match decl {

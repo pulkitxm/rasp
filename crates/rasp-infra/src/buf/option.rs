@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use super::link::{Found, Issue};
 use super::names::scope_of;
@@ -33,6 +34,41 @@ pub(super) struct OptionUse<'a> {
     pub(super) extensions: Vec<Found>,
     pub(super) keys: HashMap<usize, Found>,
     pub(super) issues: Vec<Issue>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Options<'a> {
+    pub(super) list: Vec<OptionUse<'a>>,
+    pub(super) stop: Option<usize>,
+    places: HashMap<Place, Range<usize>>,
+}
+
+impl<'a> Options<'a> {
+    pub(super) fn of(&self, place: Place) -> &[OptionUse<'a>] {
+        let range = self.places.get(&place).cloned();
+        range
+            .and_then(|range| self.list.get(range))
+            .unwrap_or_default()
+    }
+
+    pub(super) fn named(
+        &self,
+        tokens: &Tokens<'_>,
+        place: Place,
+        name: &str,
+    ) -> Option<&OptionUse<'a>> {
+        self.of(place).iter().find(|option| {
+            let ident = option.path.ident(tokens);
+            ident.is_some_and(|ident| tokens.text(ident) == name)
+        })
+    }
+
+    pub(super) fn sets(&self, tokens: &Tokens<'_>, place: Place, name: &str) -> bool {
+        self.of(place).iter().any(|option| {
+            let ident = option.path.ident(tokens);
+            ident.is_some_and(|ident| tokens.text(ident) == name) && is_true(tokens, option.value)
+        })
+    }
 }
 
 struct Collector<'u, 'a> {
@@ -134,25 +170,23 @@ impl<'a> Collector<'_, 'a> {
     }
 }
 
-pub(super) fn collect<'a>(unit: &Unit<'a>) -> (Vec<OptionUse<'a>>, Option<usize>) {
+pub(super) fn collect<'a>(unit: &Unit<'a>) -> Options<'a> {
     let mut collector = Collector {
         unit,
         found: Vec::new(),
         stop: None,
     };
     collector.unit();
-    (collector.found, collector.stop)
-}
-
-pub(super) fn allows_alias(tokens: &Tokens<'_>, options: &[OptionUse<'_>], at: usize) -> bool {
-    options.iter().any(|option| {
-        option.place == Place::Type(at)
-            && option
-                .path
-                .ident(tokens)
-                .is_some_and(|name| tokens.text(name) == "allow_alias")
-            && is_true(tokens, option.value)
-    })
+    let mut places: HashMap<Place, Range<usize>> = HashMap::new();
+    for (at, option) in collector.found.iter().enumerate() {
+        let range = places.entry(option.place).or_insert(at..at);
+        range.end = at + 1;
+    }
+    Options {
+        list: collector.found,
+        stop: collector.stop,
+        places,
+    }
 }
 
 pub(super) fn is_true(tokens: &Tokens<'_>, value: Option<&Expr>) -> bool {

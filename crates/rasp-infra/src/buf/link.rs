@@ -6,10 +6,12 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::{BTreeSet, HashMap};
 
+use super::features::Features;
 use super::locate::{is_scalar, scalar_of};
 use super::names::{append, scope_of};
-use super::option::{OptionUse, collect};
+use super::option::{OptionUse, Options, collect};
 use super::unit::{Edition, Member, MemberKind, Unit, canonical, generic_map};
+use crate::limit;
 use crate::proto::tree::{Expr, FieldExpr, Path, Type as TypeExpr, TypeList};
 use crate::proto::{Keyword, Span, Tokens};
 
@@ -66,8 +68,8 @@ pub(super) struct Linked<'a> {
     pub(super) extended: Vec<Found>,
     pub(super) requests: Vec<Found>,
     pub(super) responses: Vec<Found>,
-    pub(super) options: Vec<OptionUse<'a>>,
-    pub(super) stop: Option<usize>,
+    pub(super) options: Options<'a>,
+    pub(super) features: Features<'a>,
     pub(super) issues: Vec<Issue>,
     pub(super) unknown: bool,
     visible: HashMap<usize, Seen>,
@@ -218,7 +220,7 @@ impl<'a> Program<'a> {
             return;
         };
         let mut package = unit.package.as_str();
-        while !package.is_empty() {
+        while !package.is_empty() && !limit::step() {
             if let Some(units) = self.packages.get_mut(package) {
                 units.push(unit_at);
             } else {
@@ -374,6 +376,9 @@ impl<'a> Program<'a> {
         let mut unknown = false;
         let mut waiting = vec![unit];
         while let Some(at) = waiting.pop() {
+            if limit::step() {
+                break;
+            }
             let imports = self.units.get(at).map_or(&[][..], |unit| &unit.imports);
             let targets = self.targets.get(at).map_or(&[][..], Vec::as_slice);
             for (import, target) in imports.iter().zip(targets) {
@@ -438,8 +443,8 @@ impl<'a> Program<'a> {
             requests.push(linker.first_type(scope, inputs));
             responses.push(linker.first_type(scope, outputs));
         }
-        let (mut options, stop) = collect(unit);
-        for option in &mut options {
+        let mut options = collect(unit);
+        for option in &mut options.list {
             linker.option(option);
         }
         for (import, used) in unit.imports.iter().zip(&mut linker.used) {
@@ -453,8 +458,8 @@ impl<'a> Program<'a> {
             extended,
             requests,
             responses,
+            features: Features::new(unit, &options.list),
             options,
-            stop,
             issues: linker.issues,
             unknown: linker.unknown,
             visible: linker.visible,
@@ -498,6 +503,9 @@ impl<'a> Linker<'_, 'a> {
             }
         }
         for (cause, unit, option_only) in direct {
+            if limit::step() {
+                break;
+            }
             let (closure, unknown) = self.program.public_closure(unit);
             self.unknown |= unknown;
             for next in closure {
@@ -572,6 +580,9 @@ impl<'a> Linker<'_, 'a> {
         let mut scope = Some(scope);
         let mut last = None;
         while let Some(current) = scope {
+            if limit::step() {
+                break;
+            }
             if let Some(symbol) = self.lookup(&append(current, first)) {
                 last = Some(symbol);
                 let accepted = if rest.is_some() {
@@ -594,7 +605,7 @@ impl<'a> Linker<'_, 'a> {
             return (Some(symbol), true);
         }
         loop {
-            if current.is_empty() {
+            if current.is_empty() || limit::step() {
                 return (None, false);
             }
             current = scope_of(current);
@@ -605,6 +616,9 @@ impl<'a> Linker<'_, 'a> {
     }
 
     fn resolve(&mut self, scope: &str, name: &str, span: Span, want: Want) -> Found {
+        if limit::step() {
+            return Found::Unknown;
+        }
         if !want.options
             && let Some(keyword) = Keyword::from_word(name).filter(|word| is_scalar(*word))
         {

@@ -13,6 +13,7 @@ use super::names::scope_of;
 use super::path::clean;
 use super::unit::{Unit, integer_of};
 use super::verify::{Numbers, declared_twice, fields, is_set, verify};
+use crate::limit;
 use crate::proto::check;
 
 type Error = (usize, Range, String);
@@ -46,6 +47,7 @@ pub(super) struct Compiler<'p, 'a> {
     pub(super) links: &'p [Option<Linked<'a>>],
     pub(super) evaluated: &'p [Option<Evaluated>],
     pub(super) broken: &'p [Option<(Range, String)>],
+    pub(super) externals: &'p [&'p str],
     pub(super) issues: HashMap<usize, Vec<Error>>,
 }
 
@@ -123,6 +125,10 @@ impl Compiler<'_, '_> {
         let mut output = BTreeSet::new();
         for at in self.reachable(local) {
             if !self.issues.contains_key(&at) {
+                limit::at(self.externals.get(at).map_or("", |path| path));
+                if limit::look() {
+                    return output;
+                }
                 let issues = self.unit(at);
                 self.issues.insert(at, issues);
             }

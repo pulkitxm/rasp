@@ -3,6 +3,7 @@ use super::super::noun::Noun;
 use super::super::token::{Cursor, Span, TokenId, Tokens};
 use super::super::tree::Item;
 use super::Parser;
+use crate::limit;
 
 #[derive(Clone, Copy)]
 pub(super) struct Rules {
@@ -39,6 +40,9 @@ impl Parser<'_> {
         }
         let mut undelimited = false;
         while let Some(token) = cursor.peek() {
+            if limit::step() {
+                break;
+            }
             let mut skipped = false;
             if !L::starts(&self.tokens, token) {
                 if list.stops(&self.tokens, token) {
@@ -87,6 +91,9 @@ impl Parser<'_> {
         let mut end = first;
         cursor.next(&self.tokens);
         while let Some(token) = cursor.peek() {
+            if limit::step() {
+                break;
+            }
             if L::starts(&self.tokens, token) || list.stops(&self.tokens, token) {
                 break;
             }

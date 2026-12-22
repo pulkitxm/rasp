@@ -14,6 +14,7 @@ pub(super) use facts::{Aim, Facts, Life};
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind};
 use super::option::{OptionUse, Place};
 use super::unit::{Edition, Unit};
+use crate::limit;
 use crate::proto::tree::{Expr, PathComponent};
 use crate::proto::{Span, Tokens};
 
@@ -164,9 +165,12 @@ impl<'v, 'a> Evaluator<'v, 'a> {
 
     fn run(&mut self) {
         let linked = self.linked;
-        let count = linked.stop.unwrap_or(linked.options.len());
-        self.aborted = linked.stop.is_some();
-        for option in linked.options.iter().take(count) {
+        let count = linked.options.stop.unwrap_or(linked.options.list.len());
+        self.aborted = linked.options.stop.is_some();
+        for option in linked.options.list.iter().take(count) {
+            if limit::step() {
+                return;
+            }
             let Some(root) = self.root(option.place) else {
                 continue;
             };
@@ -238,11 +242,7 @@ impl<'v, 'a> Evaluator<'v, 'a> {
     pub(super) fn field(&self, message: Symbol, name: &str) -> Option<Symbol> {
         let unit = self.program.units.get(message.unit)?;
         let ty = unit.types.get(message.at)?;
-        let at = ty.members.iter().copied().find(|at| {
-            unit.members
-                .get(*at)
-                .is_some_and(|member| member.name == name)
-        })?;
+        let at = unit.named(message.at, name)?;
         Some(Symbol {
             kind: if ty.is_enum {
                 SymbolKind::EnumValue

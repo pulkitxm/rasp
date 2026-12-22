@@ -8,10 +8,11 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::MISSING_IMPORT;
 use super::super::link::{Found, SymbolKind, Target};
-use super::super::option::{OptionUse, Place, allows_alias};
+use super::super::option::{OptionUse, Place};
 use super::super::path::clean;
 use super::super::unit::{Edition, MemberKind, generic_map, integer_of, string_of};
 use super::Verifier;
+use crate::limit;
 use crate::proto::tree::{Expr, Type as TypeExpr};
 use crate::proto::{Keyword, Span, TokenKind};
 
@@ -123,19 +124,25 @@ impl Verifier<'_, '_> {
             if ty.map_field.is_some() {
                 continue;
             }
+            if limit::step() {
+                return;
+            }
             if ty.is_enum {
                 self.enumeration(at);
             } else {
                 self.json_names(at);
             }
         }
-        for (at, oneof) in unit.oneofs.iter().enumerate() {
-            if !unit.members.iter().any(|member| member.oneof == Some(at)) {
+        for oneof in &unit.oneofs {
+            if oneof.members == 0 {
                 let span = oneof.def.span(tokens);
                 self.issue(span, "oneof must define at least one member");
             }
         }
         for (at, _) in unit.members.iter().enumerate() {
+            if limit::step() {
+                return;
+            }
             self.member(at);
         }
         for (extend, found) in unit.extends.iter().zip(&self.linked.extended) {
@@ -243,7 +250,10 @@ impl Verifier<'_, '_> {
 
     fn extension_member(&mut self, at: usize, name: &str, ty: &TypeExpr) {
         let tokens = self.tokens();
-        if let Some(option) = self.option_of(Place::Member(at), "json_name")
+        if let Some(option) = self
+            .linked
+            .options
+            .named(tokens, Place::Member(at), "json_name")
             && let Some(written) = option.value.and_then(|value| string_of(tokens, value))
             && written != naive_words(name, false, false)
         {
@@ -280,8 +290,7 @@ impl Verifier<'_, '_> {
         ) else {
             return;
         };
-        let features = super::Features::new(unit, &linked.options);
-        if !features.is_closed(unit, symbol.at) {
+        if !linked.features.is_closed(unit, symbol.at) {
             return;
         }
         let name = self.program.full_name(symbol);
@@ -317,10 +326,17 @@ impl Verifier<'_, '_> {
             self.issue(ty.def.span(tokens), text);
             return;
         };
-        if allows_alias(tokens, &self.linked.options, at) {
+        if self
+            .linked
+            .options
+            .sets(tokens, Place::Type(at), "allow_alias")
+        {
             let unique: HashSet<i128> = numbers.iter().copied().collect();
             if unique.len() == numbers.len()
-                && let Some(option) = self.option_of(Place::Type(at), "allow_alias")
+                && let Some(option) =
+                    self.linked
+                        .options
+                        .named(tokens, Place::Type(at), "allow_alias")
             {
                 let span = self.option_span(option);
                 self.issue(
@@ -355,17 +371,6 @@ impl Verifier<'_, '_> {
         }
     }
 
-    fn option_of(&self, place: Place, name: &str) -> Option<&'_ OptionUse<'_>> {
-        let tokens = self.tokens();
-        self.linked.options.iter().find(|option| {
-            option.place == place
-                && option
-                    .path
-                    .ident(tokens)
-                    .is_some_and(|ident| tokens.text(ident) == name)
-        })
-    }
-
     pub(super) fn option_span(&self, option: &OptionUse<'_>) -> Span {
         let tokens = self.tokens();
         let path = option.path.span(tokens);
@@ -387,7 +392,10 @@ impl Verifier<'_, '_> {
             .members
             .iter()
             .filter_map(|member| {
-                let option = self.option_of(Place::Member(*member), "json_name")?;
+                let option =
+                    self.linked
+                        .options
+                        .named(tokens, Place::Member(*member), "json_name")?;
                 let value = option.value?;
                 Some((*member, (string_of(tokens, value)?, value.span(tokens))))
             })

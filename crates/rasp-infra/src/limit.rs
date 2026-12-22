@@ -57,9 +57,32 @@ pub fn within<T>(time: Option<Duration>, work: impl FnOnce() -> T) -> Result<T, 
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Shared(Clock);
+
+impl Shared {
+    pub(crate) fn here() -> Self {
+        Self(CLOCK.get())
+    }
+
+    pub(crate) fn run<T>(self, work: impl FnOnce() -> T) -> (T, Self) {
+        CLOCK.set(self.0);
+        (work(), Self::here())
+    }
+
+    pub(crate) fn resume(self) {
+        CLOCK.set(self.0);
+    }
+}
+
 pub(crate) fn at(path: &str) {
-    if CLOCK.get().end.is_some() && !CLOCK.get().over {
-        PLACE.with_borrow_mut(|place| path.clone_into(place));
+    if CLOCK.get().end.is_some() {
+        let is_over = look();
+        PLACE.with_borrow_mut(|place| {
+            if !is_over || place.is_empty() {
+                path.clone_into(place);
+            }
+        });
     }
 }
 
@@ -107,6 +130,19 @@ mod tests {
         let path = "a/slow.tf".to_owned();
         assert_eq!(result, Err(Exceeded { path }));
         assert!(!step());
+    }
+
+    #[test]
+    fn another_thread_shares_the_limit() {
+        let result = within(Some(Duration::ZERO), || {
+            let shared = Shared::here();
+            let thread = std::thread::spawn(move || shared.run(look));
+            if let Ok((over, shared)) = thread.join() {
+                assert!(over);
+                shared.resume();
+            }
+        });
+        assert!(result.is_err());
     }
 
     #[test]

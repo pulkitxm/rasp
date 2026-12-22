@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use super::comments::Leading;
 use super::lines::Range;
 use super::unit::{Member, MemberKind, Type, Unit};
+use crate::limit;
 use crate::proto::tree::{CompactOptions, Decl, Def, DefKind, Expr, Path, TypeList};
 use crate::proto::{Keyword, Span, TokenId, Tokens};
 
@@ -100,6 +101,9 @@ impl<'a> Locator<'_, 'a> {
     }
 
     fn put(&mut self, more: &[i32], at: Span, commented: Option<usize>) {
+        if limit::step() {
+            return;
+        }
         let location = Location {
             range: self.unit.lines.range(at),
             comments: commented.and_then(|offset| self.tokens.starting_at(offset)),

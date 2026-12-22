@@ -4,15 +4,18 @@ Copyright 2018-2026 Google LLC
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::types::{Kind, Type};
+use crate::limit;
 
 #[derive(Debug, Default)]
 pub(super) struct Mapping {
     known: HashMap<Rc<str>, Type>,
     undo: Vec<(Rc<str>, Option<Type>)>,
+    work: Cell<usize>,
 }
 
 fn is_general(first: &Type, second: &Type) -> bool {
@@ -56,7 +59,18 @@ fn takes_null(ty: &Type) -> bool {
     ) || ty.is_nullable()
 }
 
+const MAX_WORK: usize = 3_000_000;
+
 impl Mapping {
+    pub(super) fn spend(&self, work: usize) -> bool {
+        self.work.set(self.work.get().saturating_add(work));
+        self.is_spent() || limit::step()
+    }
+
+    pub(super) fn is_spent(&self) -> bool {
+        self.work.get() > MAX_WORK
+    }
+
     pub(super) fn add(&mut self, param: &str, to: Type) {
         let name: Rc<str> = param.into();
         let before = self.known.insert(name.clone(), to);
@@ -98,6 +112,9 @@ impl Mapping {
     }
 
     fn assign(&mut self, first: &Type, second: &Type) -> bool {
+        if self.spend(1) {
+            return true;
+        }
         if second.kind() == Kind::Param {
             let (valid, known) = self.bind(first, second);
             if valid {
@@ -160,7 +177,7 @@ impl Mapping {
     }
 
     fn is_free(&self, param: &Type, inside: &Type) -> bool {
-        if param == inside {
+        if param == inside || self.spend(1) {
             return false;
         }
         match inside.kind() {
@@ -176,6 +193,9 @@ impl Mapping {
     }
 
     pub(super) fn substitute(&self, ty: &Type, params_to_dyn: bool) -> Type {
+        if self.spend(1) {
+            return Type::cut();
+        }
         if let Some(found) = self.find(ty) {
             return self.substitute(found, params_to_dyn);
         }

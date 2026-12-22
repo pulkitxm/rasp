@@ -92,6 +92,11 @@ impl Predictor {
         if self.contexts.len() > MAX_CONTEXTS || states > MAX_STATES {
             *self = Self::default();
         }
+        self.contexts.begin();
+    }
+
+    pub(in super::super) fn is_spent(&self) -> bool {
+        self.contexts.is_spent()
     }
 
     pub(super) fn look(&mut self, state: usize, invoking: &[usize]) -> super::intervals::Intervals {
@@ -157,6 +162,12 @@ impl Run<'_> {
             number
         };
         loop {
+            if self.contexts.spend() {
+                return Err(NoViable {
+                    start: self.start,
+                    offending: self.start,
+                });
+            }
             let token = input.kind();
             let failure = NoViable {
                 start: self.start,
@@ -254,6 +265,12 @@ impl Run<'_> {
         let mut previous = self.start_set(context, true);
         input.seek(self.start);
         loop {
+            if self.contexts.spend() {
+                return Err(NoViable {
+                    start: self.start,
+                    offending: self.start,
+                });
+            }
             let token = input.kind();
             let Some(reach) = self.reach(&previous.all, token, true) else {
                 input.seek(self.start);

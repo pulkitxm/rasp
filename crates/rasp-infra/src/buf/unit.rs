@@ -4,14 +4,18 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::collections::HashMap;
+
 use super::lines::Lines;
 use super::names::{append, scope_of};
+use crate::limit;
 use crate::proto::tree::{
     Decl, Def, DefKind, Expr, File, GenericType, Import, Package, Path, Syntax, Type as TypeExpr,
 };
 use crate::proto::{Keyword, Number, TokenId, TokenKind, Tokens, string_value};
 
 const MAX_DEPTH: usize = 32;
+const MIN_INDEXED: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Edition {
@@ -65,6 +69,7 @@ pub(super) struct Type<'a> {
     pub(super) extends: Vec<usize>,
     pub(super) oneofs: Vec<usize>,
     pub(super) nested: Vec<usize>,
+    names: HashMap<String, usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +98,7 @@ pub(super) struct Oneof<'a> {
     pub(super) name: String,
     pub(super) full_name: String,
     pub(super) parent: usize,
+    pub(super) members: usize,
 }
 
 #[derive(Debug)]
@@ -330,7 +336,32 @@ impl<'a> Unit<'a> {
             unit.walk(decl, Parent::File, 0);
         }
         unit.map_entries();
+        unit.index_names();
         unit
+    }
+
+    fn index_names(&mut self) {
+        for ty in &mut self.types {
+            if ty.members.len() < MIN_INDEXED {
+                continue;
+            }
+            for at in ty.members.iter().rev() {
+                if let Some(member) = self.members.get(*at) {
+                    ty.names.insert(member.name.clone(), *at);
+                }
+            }
+        }
+    }
+
+    pub(super) fn named(&self, ty: usize, name: &str) -> Option<usize> {
+        let ty = self.types.get(ty)?;
+        if !ty.names.is_empty() {
+            return ty.names.get(name).copied();
+        }
+        ty.members.iter().copied().find(|at| {
+            let member = self.members.get(*at);
+            member.is_some_and(|member| member.name == name)
+        })
     }
 
     pub(super) fn tokens(&self) -> &'a Tokens<'a> {
@@ -363,6 +394,9 @@ impl<'a> Unit<'a> {
     }
 
     fn walk(&mut self, decl: &'a Decl, parent: Parent, depth: usize) {
+        if limit::step() {
+            return;
+        }
         match decl {
             Decl::Import(import) => self.import(import),
             Decl::Body(body) => {
@@ -417,6 +451,7 @@ impl<'a> Unit<'a> {
                     full_name: self.full_name(Some(owner), &name),
                     name,
                     parent: owner,
+                    members: 0,
                 });
                 if let Some(ty) = self.types.get_mut(owner) {
                     ty.oneofs.push(index);
@@ -504,6 +539,7 @@ impl<'a> Unit<'a> {
             extends: Vec::new(),
             oneofs: Vec::new(),
             nested: Vec::new(),
+            names: HashMap::new(),
         });
         match parent.and_then(|parent| self.types.get_mut(parent)) {
             Some(parent) => parent.nested.push(index),
@@ -524,6 +560,9 @@ impl<'a> Unit<'a> {
             Parent::Extend(extend) => (None, Some(extend)),
             Parent::File | Parent::Type(_) | Parent::Service(_) => (None, None),
         };
+        if let Some(oneof) = oneof.and_then(|oneof| self.oneofs.get_mut(oneof)) {
+            oneof.members += 1;
+        }
         self.members.push(Member {
             def: Some(def),
             full_name: self.full_name(owner, &name),
@@ -594,6 +633,7 @@ impl<'a> Unit<'a> {
                 extends: Vec::new(),
                 oneofs: Vec::new(),
                 nested: Vec::new(),
+                names: HashMap::new(),
             });
             match parent.and_then(|parent| self.types.get_mut(parent)) {
                 Some(owner) => {
