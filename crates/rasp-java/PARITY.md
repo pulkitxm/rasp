@@ -2,11 +2,11 @@
 
 Date: 2026-12-22
 
-| Part                     | State                                                            |
-| ------------------------ | ---------------------------------------------------------------- |
-| google-java-format       | done, used by `rasp fmt`, the download of the jar is gone        |
-| checkstyle default rules | in work, `rasp lint` still runs the official tool                |
-| PMD quickstart rules     | started, `rasp lint` still runs the official tool                |
+| Part                     | State                                                     |
+| ------------------------ | --------------------------------------------------------- |
+| google-java-format       | done, used by `rasp fmt`, the download of the jar is gone |
+| checkstyle default rules | in work, `rasp lint` still runs the official tool         |
+| PMD quickstart rules     | started, `rasp lint` still runs the official tool         |
 
 The formatter is a port of google-java-format 2.0.0. The judge is the official
 `google-java-format-2.0.0-all-deps.jar` on OpenJDK 25.0.5.
@@ -71,10 +71,10 @@ changed, and the result was compared with one run of rasp.
 
 2,000 files (23 MB on disk), 4 cores, no cache, copied fresh before each run:
 
-| Tool                                 |  Wall |   CPU |
-| ------------------------------------ | ----: | ----: |
-| `rasp fmt`, thin LTO, median of 3    | 2.9 s | 9.2 s |
-| google-java-format 2.0.0 jar, 1 run  |  22.7 s |  87.0 s |
+| Tool                                |   Wall |    CPU |
+| ----------------------------------- | -----: | -----: |
+| `rasp fmt`, thin LTO, median of 3   |  2.9 s |  9.2 s |
+| google-java-format 2.0.0 jar, 1 run | 22.7 s | 87.0 s |
 
 rasp formats every file twice in that time, to prove that a second run changes nothing. A later
 change cut the instructions for one large file by 40%; the table is from before that change.
@@ -100,29 +100,25 @@ The comparison is the set of file, line, column and rule. Work in progress, not 
 
 3,000 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included:
 
-| Rule                              |   Same | Missing | Extra |
-| --------------------------------- | -----: | ------: | ----: |
-| LineLength                        | 33,234 |       0 |     0 |
-| FileTabCharacter                  | 18,328 |       0 |     0 |
-| NeedBraces                        |  7,056 |       0 |     0 |
-| LeftCurlyEol                      |  6,025 |       0 |     0 |
-| noTrailingWhitespace              |  4,836 |       0 |     0 |
-| GoogleRightCurly                  |  2,061 |       0 |     0 |
-| MissingSwitchDefault              |    101 |       0 |     0 |
-| TodoFormat                        |     95 |       0 |     0 |
-| LeftCurlyNl                       |     92 |       0 |     0 |
-| OneStatementPerLine               |     66 |       0 |     0 |
-| FallThrough                       |     35 |       0 |     0 |
-| EmptyCatchBlock                   |     27 |       0 |     0 |
-| BoxComments                       |     19 |       0 |     0 |
-| whitespaceCharactersMustBeEscaped |      5 |       0 |     0 |
-| AvoidEscapedUnicodeCharacters     |      4 |       0 |     0 |
-| UpperEll                          |      2 |       0 |     0 |
+- 65 rules report exactly the same places, 115,858 findings in total. The largest: LineLength
+  33,234, FileTabCharacter 18,328, MissingJavadocMethod 10,116, CustomImportOrder 7,978, NeedBraces
+  7,056, LeftCurlyEol 6,025, noTrailingWhitespace 4,836, LocalVariableName 3,418, ParenPad 3,128.
+- The others so far:
 
-`tests/checkstyle` holds 18 synthetic files with the findings of the official binary for these rules
-and for IllegalTokenText, which the sample does not contain.
+| Rule                                |    Same | Missing |  Extra |
+| ----------------------------------- | ------: | ------: | -----: |
+| Indentation                         | 222,314 |     179 |    373 |
+| JavadocParagraph                    |   4,347 |       0 |      6 |
+| SummaryJavadoc                      |   2,698 |       0 |     11 |
+| MissingJavadocType                  |   1,283 |       1 |      0 |
+| JavadocTagContinuationIndentation   |     902 |       0 | 11,404 |
+| RequireEmptyLineBeforeBlockTagGroup |     864 |       1 |      0 |
+| JavadocMissingLeadingAsterisk       |      56 |       0 |      1 |
+| EmptyLineSeparator                  |       0 |   3,808 |      0 |
+| CommentsIndentation                 |       0 |     395 |      0 |
+| TextBlockGoogleStyleFormatting      |       0 |      15 |      0 |
 
-In work: indentation, whitespace, javadoc, names, imports and declarations.
+`tests/checkstyle` holds 19 synthetic files with the findings of the official binary.
 
 One known difference: the official tool also reads `@SuppressWarnings` on the use of a type, such as
 `new @SuppressWarnings("all") A()`, and then drops every finding up to the end of the file. The
