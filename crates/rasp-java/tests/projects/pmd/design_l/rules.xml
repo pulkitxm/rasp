@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<ruleset name="x" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"><description>x</description>
+<rule ref="category/java/design.xml/LawOfDemeter"></rule>
+</ruleset>

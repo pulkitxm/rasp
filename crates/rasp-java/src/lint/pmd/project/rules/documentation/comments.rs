@@ -72,20 +72,23 @@ pub fn size(options: &mut Options<'_>) -> Check {
         let anchors = Anchors::new(file);
         let first = first_code(file);
         for (comment, _) in comments::all(file) {
-            if first.is_some_and(|first| comment.end <= first)
-                || anchors.hides(SIZE.0, comment.start)
-            {
+            if first.is_some_and(|first| comment.end <= first) {
                 continue;
             }
-            if height(file, comment) > limit {
+            let is_tall = height(file, comment) > limit;
+            let mut wide = lines(file, comment)
+                .filter(|(_, text)| text.chars().map(char::len_utf16).sum::<usize>() > width)
+                .peekable();
+            if !is_tall && wide.peek().is_none() || anchors.hides(SIZE.0, comment.start) {
+                continue;
+            }
+            if is_tall {
                 let message = "Comment is too large: Too many lines";
                 report(file, found, SIZE, (comment.start, comment.end), message);
             }
-            for (line, text) in lines(file, comment) {
-                if text.chars().map(char::len_utf16).sum::<usize>() > width {
-                    let message = "Comment is too large: Line too long".to_owned();
-                    report_line(found, SIZE, line, message);
-                }
+            for (line, _) in wide {
+                let message = "Comment is too large: Line too long".to_owned();
+                report_line(found, SIZE, line, message);
             }
         }
     })
