@@ -7,8 +7,8 @@ use crate::kind::{
     LITERAL_STRING_TEMPLATE_ENTRY, LONG_STRING_TEMPLATE_ENTRY, LONG_TEMPLATE_ENTRY_END,
     LONG_TEMPLATE_ENTRY_START, LPAR, MODIFIER_LIST, OPEN_QUOTE, PRIMARY_CONSTRUCTOR, RBRACE,
     RETURN, RETURN_KEYWORD, RPAR, SECONDARY_CONSTRUCTOR, SEMICOLON, SHORT_STRING_TEMPLATE_ENTRY,
-    SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE, TYPE_REFERENCE, VALUE_ARGUMENT,
-    VALUE_ARGUMENT_LIST, WHITE_SPACE,
+    SHORT_TEMPLATE_ENTRY_START, STRING_TEMPLATE, SUPER_TYPE_CALL_ENTRY, SUPER_TYPE_LIST,
+    TYPE_REFERENCE, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST, WHITE_SPACE,
 };
 use crate::tree::{Node, Tree};
 
@@ -17,6 +17,7 @@ struct Meaning {
     code: Vec<u64>,
     imports: Vec<String>,
     comments: Vec<String>,
+    suppressions: Vec<String>,
 }
 
 fn hash(value: impl Hash) -> u64 {
@@ -164,6 +165,30 @@ impl Meaning {
         }
     }
 
+    fn annotated(&mut self, tree: &Tree, node: Node) {
+        for child in tree.children(node) {
+            let text = tree.text(child);
+            if tree.kind(child) == ANNOTATION_ENTRY && text.starts_with("@Suppress(") {
+                self.suppressions
+                    .push(text.replace(|c: char| c.is_whitespace() || c == ',', ""));
+            } else {
+                self.visit(tree, child);
+            }
+        }
+    }
+
+    fn super_types(&mut self, tree: &Tree, node: Node) {
+        self.code.push(hash("SUPER_TYPE_LIST"));
+        let is_call = |child: &Node| tree.kind(*child) == SUPER_TYPE_CALL_ENTRY;
+        for child in tree.children(node).filter(is_call) {
+            self.visit(tree, child);
+        }
+        for child in tree.children(node).filter(|child| !is_call(child)) {
+            self.visit(tree, child);
+        }
+        self.code.push(0);
+    }
+
     fn comment(&mut self, tree: &Tree, node: Node) {
         let text: String = tree
             .text(node)
@@ -191,7 +216,9 @@ impl Meaning {
         match tree.kind(node) {
             WHITE_SPACE | COMMA | SEMICOLON | LBRACE | RBRACE => {}
             kind if COMMENTS.contains(kind) => self.comment(tree, node),
-            BLOCK | ANNOTATED_EXPRESSION => self.children(tree, node),
+            BLOCK => self.children(tree, node),
+            ANNOTATED_EXPRESSION => self.annotated(tree, node),
+            SUPER_TYPE_LIST => self.super_types(tree, node),
             CLASS_BODY if is_empty_body(tree, node) => self.children(tree, node),
             VALUE_ARGUMENT_LIST if is_redundant_list(tree, node) => {}
             PRIMARY_CONSTRUCTOR if is_default_constructor(tree, node) => {}
@@ -275,6 +302,7 @@ pub fn same(before: &Tree, after: &Tree) -> bool {
     let after = Meaning::of(after);
     before.code == after.code
         && before.comments == after.comments
+        && before.suppressions == after.suppressions
         && after
             .imports
             .iter()

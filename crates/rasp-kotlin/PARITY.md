@@ -1,6 +1,6 @@
 # Kotlin parity with ktlint 2.0.0
 
-Date: 2026-12-22 06:11 UTC
+Date: 2026-12-22 06:28 UTC
 
 ## State
 
@@ -12,7 +12,7 @@ Not wired into rasp yet. The parser, the config reader, the rule engine and all 
 | `.editorconfig` reader                                                      | same properties as the official reader for all 23,650 corpus files; 7,190 of 7,200 lookups in random files, see Differences |
 | All rules together, official command line with the config of each project   | 9,210 files of 70 projects: lint and format identical. The other projects are running                                       |
 | All rules together, `ktlint_official`, `intellij_idea` and default settings | 600 files each: identical                                                                                                   |
-| Stable result and unchanged meaning                                         | 3,000 files: 2,998 pass, 2 are refused, see Differences                                                                     |
+| Stable result and unchanged meaning                                         | 23,650 files: 23,587 pass, 16 are refused, 47 are not valid Kotlin or crash the official tool too, see Differences          |
 
 | Measure                                       | Value        |
 | --------------------------------------------- | ------------ |
@@ -118,13 +118,19 @@ The corpus is the Kotlin projects on GitLab with the most stars, because the wor
 
 ## Differences
 
-These are bugs of the official tool. The numbers above compare one run of both tools; the points below are what `rasp` does on top to keep files safe.
+These are bugs of the official tool. The numbers above compare one run of both tools; the points below are what the built-in formatter does on top to keep files safe. Of the 23,650 files in the corpus, 16 are left as they were with a message because of the bugs 2 to 8, and 12 need more than one official run (bug 9 or 10).
 
 1. After a syntax error in one `.editorconfig` the official reader keeps a stale flag, and the next `.editorconfig` it reads loses its first `root = true` line. The built-in reader has no such state.
-2. `annotation-ordering` deletes an annotation: `@[Z("x")Y]` becomes `@[Z("x")]`. The built-in formatter leaves the file as it was, with a message.
-3. `no-unused-imports` joins two tokens: `import b.C;class X` after `import b.B` becomes `import b.Bclass X`. The built-in formatter leaves the file as it was, with a message.
-4. Two rules undo each other, so every official run changes the file again. Example with `max_line_length = 55`: `items.forEach { (name: String, second: List<Pair<Long, Long>>) ->` inside a function. The built-in formatter gives the text of the first official run and does not change it again.
-5. Files that need more than one official run to settle, 11 of 9,210. The built-in formatter gives the settled text at once.
+2. A comment between `try { }` and `catch` swallows the `catch`: `} // Why catch (e: Exception) {`. The result is not valid Kotlin. Also `fun f() // Why` with `= 1` on the next line. Found in 5 files of 2 projects.
+3. `var value: Int = 1; private set` on one line becomes `var value: Int = 1;` and `private set` on the next line, which is not valid Kotlin. Found in 8 files.
+4. `when-entry-bracing` runs `trimMargin()` on the code of a branch, so a line that starts with `||` starts with `|` afterwards, and a line in a raw string loses its `|`. Found in 1 file.
+5. `function-expression-body` turns `fun(): Int { return 1 } to x` into `fun(): Int = 1 to x`, where `to x` is now part of the function. Found in 1 file.
+6. A `when` branch with an annotated block, `x -> @OptIn(A::class) { f() }`, gets braces around the annotation and the block, and the block is now a lambda that is never called. Found in 1 file.
+7. `annotation-ordering` deletes an annotation: `@[Z("x")Y]` becomes `@[Z("x")]`. Synthetic.
+8. `no-unused-imports` joins two tokens: `import b.C;class X` after `import b.B` becomes `import b.Bclass X`. Synthetic.
+9. Two rules undo each other, so every official run changes the file again. Example with `max_line_length = 55`: `items.forEach { (name: String, second: List<Pair<Long, Long>>) ->` inside a function. The built-in formatter gives the text of the first official run and does not change it again.
+10. Files that need more than one official run to settle. The built-in formatter gives the settled text at once.
+11. An `indent_size` that is not a whole number above 0 crashes the official tool for every file. The built-in one names the value in its message.
 
 ## Next
 

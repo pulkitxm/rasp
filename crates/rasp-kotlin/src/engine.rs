@@ -14,6 +14,9 @@ const MAX_FORMAT_RUNS: usize = 3;
 const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
 const STACK_SIZE: usize = 256 << 20;
+const INVALID: &str = "The ktlint rules would turn this file into code that is not valid Kotlin";
+const UNREADABLE: &str = "The ktlint rules would give code they cannot format again";
+const CHANGED: &str = "The ktlint rules would change what the code in this file does";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
@@ -484,8 +487,13 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
         if seen.len() > MAX_SETTLE_RUNS {
             return Err(broken("Formatting does not settle on one result"));
         }
-        let next = format_once(&text, path, config)
-            .map_err(|_| broken("Formatting would give code that cannot be formatted again"))?;
+        let next = format_once(&text, path, config).map_err(|failure| {
+            broken(if failure.line > 0 {
+                INVALID
+            } else {
+                UNREADABLE
+            })
+        })?;
         seen.push(text);
         text = next;
     };
@@ -498,7 +506,7 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
     if same(&before, &after) {
         Ok(settled)
     } else {
-        Err(broken("Formatting would change the meaning of the code"))
+        Err(broken(CHANGED))
     }
 }
 
@@ -517,7 +525,7 @@ pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failu
     with_stack(|| format_stable(source, path, config))?
 }
 
-pub fn lint(source: &str, path: &str, config: &Config) -> Result<Vec<Finding>, Failure> {
-    let (findings, failure) = with_stack(|| lint_once(source, path, config))?;
-    failure.map_or(Ok(findings), Err)
+pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
+    with_stack(|| lint_once(source, path, config))
+        .unwrap_or_else(|failure| (Vec::new(), Some(failure)))
 }

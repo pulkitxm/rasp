@@ -78,3 +78,33 @@ fn a_changed_operator_and_a_changed_string_are_refused() {
         &experimental,
     );
 }
+
+#[test]
+fn a_comment_that_swallows_a_catch_is_refused() {
+    refused(
+        "fun f() {\n    try {\n        g()\n    }\n    // Why\n    catch (e: Exception) {\n        h()\n    }\n}\n",
+        &[],
+    );
+}
+
+#[test]
+fn a_setter_cut_off_from_its_property_is_refused() {
+    refused("class A {\n    var value: Int = 1; private set\n}\n", &[]);
+}
+
+#[test]
+fn harmless_moves_are_accepted() {
+    let config = config(&[]);
+    for (source, wanted) in [
+        (
+            "class A(\n    val a: Int,\n) : I, B(a)\n",
+            "class A(\n    val a: Int,\n) : B(a),\n    I\n",
+        ),
+        (
+            "fun f(a: Any) {\n    val b = @Suppress(\"A\") a as Int\n}\n",
+            "fun f(a: Any) {\n    val b =\n        @Suppress(\"A\")\n        a as Int\n}\n",
+        ),
+    ] {
+        assert_eq!(format(source, "A.kt", &config).unwrap(), wanted);
+    }
+}
