@@ -392,13 +392,13 @@ Outlook and old versions of Internet Explorer read the text between `<!--[if gte
 
 With the source:
 
-```html
+```text
 <!--[if gte mso 9]><style>li { text-indent: -1em; }</style><![endif]-->
 ```
 
 Prettier prints:
 
-```html
+```text
 <!--[if gte mso 9
   ]><style>
     li {
@@ -410,7 +410,7 @@ Prettier prints:
 
 rasp prints:
 
-```html
+```text
 <!--[if gte mso 9]>
   <style>
     li {
