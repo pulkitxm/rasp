@@ -420,7 +420,35 @@ fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
             Err(error) => broken.push((manifest, error)),
         }
     }
-    (found.into_values().collect(), broken)
+    (found.into_values().collect(), together(broken))
+}
+
+fn together(broken: Broken) -> Broken {
+    let mut causes: BTreeMap<String, Broken> = BTreeMap::new();
+    for (manifest, error) in broken {
+        causes
+            .entry(format!("{error:#}"))
+            .or_default()
+            .push((manifest, error));
+    }
+    causes
+        .into_values()
+        .flat_map(|mut same| {
+            let shared = same.first().and_then(|(first, _)| {
+                first
+                    .ancestors()
+                    .skip(1)
+                    .find(|dir| same.iter().all(|(manifest, _)| manifest.starts_with(dir)))
+                    .map(|dir| dir.join("Cargo.toml"))
+                    .filter(|manifest| manifest.is_file())
+            });
+            if let (Some(shared), Some((first, _))) = (shared, same.first_mut()) {
+                *first = shared;
+                same.truncate(1);
+            }
+            same
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -737,14 +765,14 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
             offered = Fixes::default();
             while !edits.is_empty() {
                 offered = Fixes::default();
-                _ = clippy(
+                drop(clippy(
                     &cargo,
                     root,
                     &workspace,
                     online,
                     &mut Vec::new(),
                     &mut offered,
-                )?;
+                )?);
                 let new = &offered.broken - &known;
                 if new.is_empty() {
                     break;
@@ -833,17 +861,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         .collect();
     let (workspaces, mut broken) = workspaces(&cargo, files);
     for workspace in workspaces {
-        let mut fixes = Fixes::default();
+        let mut offered = Fixes::default();
         match clippy(
             &cargo,
             root,
             &workspace,
             online,
             &mut linted.found,
-            &mut fixes,
+            &mut offered,
         ) {
             Ok(None) => {}
-            Ok(Some(stopped)) => broken.extend(stopped.unlinted(workspace, &fixes, &wanted)),
+            Ok(Some(stopped)) => broken.extend(stopped.unlinted(workspace, &offered, &wanted)),
             Err(error) => broken.push((workspace.root.join("Cargo.toml"), error)),
         }
     }

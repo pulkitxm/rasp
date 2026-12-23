@@ -883,7 +883,7 @@ fn lint_names_the_crate_a_build_script_stops_beside_an_error_in_another() {
             && !printed.contains("clippy could not lint beta/Cargo.toml"),
         "{printed}"
     );
-    _ = rasp(&root, &["lint", "--fix", "."]);
+    drop(rasp(&root, &["lint", "--fix", "."]));
     let fixed = std::fs::read_to_string(root.join("beta/src/lib.rs")).unwrap();
     assert!(!fixed.contains("return 1;"), "{fixed}");
 }
@@ -950,4 +950,20 @@ fn lint_follows_the_cargo_config_of_a_nested_workspace() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("needless_return"), "{stdout}");
     assert!(root.join("build/debug").is_dir(), "{stdout}");
+}
+
+#[test]
+fn lint_names_a_workspace_that_cargo_cannot_read_once() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("unread", SPLIT_FILES);
+    std::fs::write(root.join("Cargo.lock"), "broken = [\n").unwrap();
+    let output = rasp(&root, &["lint", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr.matches("could not lint").count(), 1, "{stderr}");
+    assert!(
+        stderr.contains("clippy could not lint Cargo.toml"),
+        "{stderr}"
+    );
 }
