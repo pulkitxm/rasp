@@ -907,6 +907,57 @@ fn stage_hook(stage: &str) -> Option<&'static str> {
     })
 }
 
+#[derive(Clone, Copy)]
+struct Kept<'a> {
+    id: &'a str,
+    hook: &'a str,
+    local: bool,
+    always: bool,
+}
+
+impl Kept<'_> {
+    fn command(
+        self,
+        delegated: &mut Vec<String>,
+        mapped: Option<&Mapped>,
+        filters: Option<&Filters>,
+    ) -> HookCommand {
+        let Self {
+            id,
+            hook,
+            local,
+            always,
+        } = self;
+        let by_files = takes_files(hook);
+        match (mapped, filters) {
+            (Some(Mapped::Command(run)), Some(filters)) if by_files || local => {
+                let handed = if local && always && by_files {
+                    ""
+                } else {
+                    handed_to_local(hook)
+                };
+                HookCommand {
+                    name: Some(id.to_owned()),
+                    run: run.replace(" {files}", handed),
+                    glob: if always || !by_files {
+                        Vec::new()
+                    } else {
+                        filters.glob.clone()
+                    },
+                    regex: filters.regex.clone().filter(|_| !always && by_files),
+                    exclude_regex: filters.exclude_regex.clone().filter(|_| by_files),
+                    ..HookCommand::default()
+                }
+            }
+            _ => HookCommand {
+                name: Some(id.to_owned()),
+                run: delegate(delegated, id, hook, always),
+                ..HookCommand::default()
+            },
+        }
+    }
+}
+
 fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     let path = top.join(".pre-commit-config.yaml");
     let Some(text) = read(&path)? else {
@@ -972,42 +1023,17 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                     ));
                     continue;
                 };
-                let command = match (&mapped, &filters) {
-                    (Some(Mapped::Conventional), _) => {
-                        migration.conventional(hook);
-                        continue;
-                    }
-                    (Some(Mapped::Command(run)), Some(filters)) if takes_files(hook) || local => {
-                        let handed = if local && always && takes_files(hook) {
-                            ""
-                        } else {
-                            handed_to_local(hook)
-                        };
-                        HookCommand {
-                            name: Some(id.clone()),
-                            run: run.replace(" {files}", handed),
-                            glob: if always || !takes_files(hook) {
-                                Vec::new()
-                            } else {
-                                filters.glob.clone()
-                            },
-                            regex: filters
-                                .regex
-                                .clone()
-                                .filter(|_| !always && takes_files(hook)),
-                            exclude_regex: filters
-                                .exclude_regex
-                                .clone()
-                                .filter(|_| takes_files(hook)),
-                            ..HookCommand::default()
-                        }
-                    }
-                    _ => HookCommand {
-                        name: Some(id.clone()),
-                        run: delegate(&mut delegated, &id, hook, always),
-                        ..HookCommand::default()
-                    },
+                if mapped == Some(Mapped::Conventional) {
+                    migration.conventional(hook);
+                    continue;
+                }
+                let kept = Kept {
+                    id: &id,
+                    hook,
+                    local,
+                    always,
                 };
+                let command = kept.command(&mut delegated, mapped.as_ref(), filters.as_ref());
                 if delegated.contains(&id)
                     && migration
                         .hook(hook)
