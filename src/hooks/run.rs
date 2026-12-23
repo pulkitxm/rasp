@@ -76,6 +76,7 @@ struct Lists {
     all: Option<Vec<String>>,
     push: Option<Vec<String>>,
     natural: Option<Vec<String>>,
+    set_aside: BTreeSet<String>,
 }
 
 #[derive(Debug)]
@@ -282,33 +283,86 @@ impl Filter {
         })
     }
 
-    fn selects(&self, top: &Path, file: &str, relative: &str) -> bool {
-        match &self.glob {
-            None if self.shebang.is_empty() => true,
-            Some(glob) if glob.is_match(relative) => true,
-            _ => {
-                !self.shebang.is_empty()
-                    && interpreter(&top.join(file))
-                        .is_some_and(|program| runs_one_of(&program, &self.shebang))
-            }
+    fn selects(&self, script: Script<'_>, relative: &str) -> Result<bool> {
+        if self
+            .glob
+            .as_ref()
+            .is_some_and(|glob| glob.is_match(relative))
+        {
+            return Ok(true);
         }
+        if self.shebang.is_empty() {
+            return Ok(self.glob.is_none());
+        }
+        Ok(script
+            .head()?
+            .as_deref()
+            .and_then(interpreter)
+            .is_some_and(|program| runs_one_of(&program, &self.shebang)))
     }
 
-    fn apply(&self, top: &Path, files: &[String]) -> Vec<(String, String)> {
-        files
-            .iter()
-            .filter_map(|file| {
-                let relative = self.relative(file)?;
-                let keep = self.exclude.as_ref().is_none_or(|g| !g.is_match(relative))
-                    && self.regex.as_ref().is_none_or(|r| r.is_match(file))
-                    && self
-                        .exclude_regex
-                        .as_ref()
-                        .is_none_or(|r| !r.is_match(file))
-                    && self.selects(top, file, relative);
-                keep.then(|| (file.clone(), relative.to_owned()))
-            })
-            .collect()
+    fn apply(
+        &self,
+        top: &Path,
+        set_aside: &BTreeSet<String>,
+        files: &[String],
+    ) -> Result<Vec<(String, String)>> {
+        let mut chosen = Vec::new();
+        for file in files {
+            let Some(relative) = self.relative(file) else {
+                continue;
+            };
+            let script = Script {
+                top,
+                file,
+                staged: set_aside.contains(file),
+            };
+            let keep = self.exclude.as_ref().is_none_or(|g| !g.is_match(relative))
+                && self.regex.as_ref().is_none_or(|r| r.is_match(file))
+                && self
+                    .exclude_regex
+                    .as_ref()
+                    .is_none_or(|r| !r.is_match(file))
+                && self.selects(script, relative)?;
+            if keep {
+                chosen.push((file.clone(), relative.to_owned()));
+            }
+        }
+        Ok(chosen)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Script<'a> {
+    top: &'a Path,
+    file: &'a str,
+    staged: bool,
+}
+
+impl Script<'_> {
+    fn head(self) -> Result<Option<Vec<u8>>> {
+        let path = self.top.join(self.file);
+        if path.extension().is_some() {
+            return Ok(None);
+        }
+        if self.staged {
+            let entry = git::output(self.top, &["ls-files", "-s", "-z", "--", self.file])?;
+            let runs = entry.starts_with(if cfg!(unix) { b"100755 " } else { b"100" });
+            return runs.then(|| git::staged(self.top, &path)).transpose();
+        }
+        let unreadable = || format!("cannot read {}", path.display());
+        let meta = match std::fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            meta => meta.with_context(unreadable)?,
+        };
+        if !meta.is_file() || !is_executable(&meta) {
+            return Ok(None);
+        }
+        let mut head = Vec::new();
+        _ = std::fs::File::open(&path)
+            .and_then(|file| file.take(512).read_to_end(&mut head))
+            .with_context(unreadable)?;
+        Ok(Some(head))
     }
 }
 
@@ -323,20 +377,7 @@ const fn is_executable(_: &std::fs::Metadata) -> bool {
     true
 }
 
-fn interpreter(path: &Path) -> Option<String> {
-    if path.extension().is_some() {
-        return None;
-    }
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() || !is_executable(&meta) {
-        return None;
-    }
-    let mut head = Vec::new();
-    _ = std::fs::File::open(path)
-        .ok()?
-        .take(512)
-        .read_to_end(&mut head)
-        .ok()?;
+fn interpreter(head: &[u8]) -> Option<String> {
     let line = head.strip_prefix(b"#!")?.split(|b| *b == b'\n').next()?;
     let line = String::from_utf8_lossy(line);
     let mut words = line.split_whitespace().peekable();
@@ -349,10 +390,13 @@ fn interpreter(path: &Path) -> Option<String> {
 }
 
 fn runs_one_of(program: &str, wanted: &[String]) -> bool {
-    let unversioned = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-    wanted
-        .iter()
-        .any(|name| name == program || name == unversioned)
+    std::iter::successors(Some(program), |name| Some(name.rsplit_once('.')?.0)).any(|name| {
+        let unversioned = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        wanted
+            .iter()
+            .map(|wanted| wanted.rsplit('/').next().unwrap_or(wanted))
+            .any(|wanted| wanted == name || wanted == unversioned)
+    })
 }
 
 pub(crate) fn quote(value: &str) -> String {
@@ -440,7 +484,7 @@ fn plan(
             "{all_files}" => ctx.all(lists)?,
             _ => ctx.natural(lists)?,
         };
-        let files = filter.apply(ctx.top, &source);
+        let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
         if files.is_empty() {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
@@ -448,7 +492,8 @@ fn plan(
         chosen.extend(files);
     }
     if !used_files && filter.active() {
-        let files = filter.apply(ctx.top, &ctx.natural(lists)?);
+        let source = ctx.natural(lists)?;
+        let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
         if files.is_empty() {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
@@ -718,11 +763,8 @@ fn finish_job(outcomes: &mut [Outcome], job: Running, status: Status) {
     }
 }
 
-fn set_aside_unstaged(
-    top: &Path,
-    staged: &[String],
-) -> Result<(Option<Unstaged>, BTreeSet<String>)> {
-    let mut unstaged: BTreeSet<String> = git::paths(top, &["diff", "--name-only", "-z"])?
+fn partly_staged(top: &Path, staged: &[String]) -> Result<(Vec<String>, BTreeSet<String>)> {
+    let unstaged: BTreeSet<String> = git::paths(top, &["diff", "--name-only", "-z"])?
         .into_iter()
         .collect();
     let is_folder = |file: &str| {
@@ -730,11 +772,19 @@ fn set_aside_unstaged(
             .symlink_metadata()
             .is_ok_and(|meta| meta.is_dir())
     };
-    let partial: Vec<String> = staged
+    let partial = staged
         .iter()
         .filter(|file| unstaged.contains(*file) && !is_folder(file))
         .cloned()
         .collect();
+    Ok((partial, unstaged))
+}
+
+fn set_aside_unstaged(
+    top: &Path,
+    staged: &[String],
+) -> Result<(Option<Unstaged>, BTreeSet<String>)> {
+    let (partial, mut unstaged) = partly_staged(top, staged)?;
     if partial.is_empty() {
         return Ok((None, unstaged));
     }
@@ -832,6 +882,11 @@ fn run_commands(
     }
     let mut lists = Lists::default();
     let stage_fixed = hook.stage_fixed.unwrap_or(pre_commit) && !ctx.all_files;
+    let sets_aside = pre_commit && hook.stash_unstaged.unwrap_or(true);
+    if sets_aside && hook.commands.iter().any(|c| !c.shebang.is_empty()) {
+        let staged = ctx.staged(&mut lists)?;
+        lists.set_aside = partly_staged(ctx.top, &staged)?.0.into_iter().collect();
+    }
     let mut plans = Vec::new();
     for (index, command) in hook.commands.iter().enumerate() {
         let label = command.label(index);
@@ -848,7 +903,7 @@ fn run_commands(
         style.dim("rasp hooks"),
         style.bold(ctx.hook)
     )?;
-    let (aside, dirty) = if pre_commit && any_runs && hook.stash_unstaged.unwrap_or(true) {
+    let (aside, dirty) = if sets_aside && any_runs {
         let staged = ctx.staged(&mut lists)?;
         set_aside_unstaged(ctx.top, &staged)?
     } else if stage_fixed {

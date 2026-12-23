@@ -720,6 +720,10 @@ const BIOME: &[&str] = &[
     "*.astro",
     "*.graphql",
     "*.gql",
+    "*.html",
+    "*.md",
+    "*.yaml",
+    "*.yml",
 ];
 
 fn type_globs(kind: &str) -> Option<&'static [&'static str]> {
@@ -737,7 +741,8 @@ fn type_globs(kind: &str) -> Option<&'static [&'static str]> {
         "markdown" => &["*.md", "*.markdown"],
         "rust" => &["*.rs"],
         "go" => &["*.go"],
-        "shell" | "bash" | "sh" => &["*.sh", "*.bash"],
+        "shell" => &["*.sh", "*.bash", "*.bats", "*.csh", "*.zsh"],
+        "bash" | "sh" => &["*.sh", "*.bash"],
         "css" => &["*.css"],
         "scss" => &["*.scss"],
         "html" => &["*.html", "*.htm"],
@@ -766,15 +771,14 @@ fn hook_types(spec: &Yaml, id: &str, local: bool) -> Option<(Vec<String>, Vec<St
     let owned = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
     let mut one_of = yaml_list(spec, "types_or");
     let mut all_of = yaml_list(spec, "types");
-    if !local && one_of.is_empty() && all_of.is_empty() {
+    if !local {
         match id {
-            "ruff" | "ruff-check" | "ruff-format" => one_of = owned(&["python", "jupyter"]),
-            "black" | "isort" | "flake8" => one_of = owned(&["python"]),
-            "eslint" => one_of = owned(&["javascript"]),
-            "prettier" => return Some((owned(PRETTIER), Vec::new())),
-            "biome-check" | "biome-ci" | "biome-format" | "biome-lint" => {
-                return Some((owned(BIOME), Vec::new()));
+            "ruff" | "ruff-check" | "ruff-format" if one_of.is_empty() => {
+                one_of = owned(&["python", "jupyter"]);
             }
+            "black" | "isort" if one_of.is_empty() => one_of = owned(&["python"]),
+            "flake8" if all_of.is_empty() => all_of = owned(&["python"]),
+            "eslint" if all_of.is_empty() => all_of = owned(&["javascript"]),
             _ => {}
         }
     }
@@ -793,6 +797,13 @@ fn hook_types(spec: &Yaml, id: &str, local: bool) -> Option<(Vec<String>, Vec<St
     for kind in one_of.iter().chain(&all_of) {
         globs.extend(type_globs(kind)?);
         shebangs.extend(type_shebangs(kind));
+    }
+    if !local && globs.is_empty() {
+        globs.extend(match id {
+            "prettier" => PRETTIER,
+            "biome-check" | "biome-ci" | "biome-format" | "biome-lint" => BIOME,
+            _ => &[],
+        });
     }
     Some((owned(&globs), owned(&shebangs)))
 }
@@ -971,17 +982,15 @@ impl Kept<'_> {
             always,
         } = self;
         let by_files = takes_files(hook);
+        let runs_without_files = local && always && by_files;
+        let unfiltered = !by_files || runs_without_files;
         match (mapped, filters) {
-            (Some(Mapped::Command(run)), Some(filters)) if by_files || local => {
-                let unfiltered = !by_files || (local && always);
-                let handed = if local && always && by_files {
-                    ""
-                } else {
-                    handed_to_local(hook)
-                };
+            (Some(Mapped::Command(run)), Some(filters))
+                if (by_files || local) && !(runs_without_files && run.contains("{files}")) =>
+            {
                 HookCommand {
                     name: Some(id.to_owned()),
-                    run: run.replace(" {files}", handed),
+                    run: run.replace(" {files}", handed_to_local(hook)),
                     glob: if unfiltered {
                         Vec::new()
                     } else {
@@ -993,7 +1002,7 @@ impl Kept<'_> {
                         filters.shebang.clone()
                     },
                     regex: filters.regex.clone().filter(|_| !unfiltered),
-                    exclude_regex: filters.exclude_regex.clone().filter(|_| by_files),
+                    exclude_regex: filters.exclude_regex.clone().filter(|_| !unfiltered),
                     ..HookCommand::default()
                 }
             }

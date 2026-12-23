@@ -398,7 +398,7 @@ const sections: Section[] = [
           ],
         },
       },
-      "A pre-commit hook that rasp cannot run in the same way stays as `pre-commit run <id>`, so pre-commit must stay installed: a hook rasp does not know, a known hook with arguments, file types, an `entry` or extra dependencies it has no match for, and a local hook that needs an environment or is a pattern. A hook for Python, JavaScript or shell files also gets a `shebang` filter, so an executable script with no extension is still checked, and a `Dockerfile`, a `Makefile` or a script in another language is not passed to it.",
+      "A pre-commit hook that rasp cannot run in the same way stays as `pre-commit run <id>`, so pre-commit must stay installed: a hook rasp does not know, a known hook with arguments, file types, an `entry` or extra dependencies it has no match for, and a local hook that needs an environment or is a pattern. A hook for Python, JavaScript or shell files also gets a `shebang` filter, so an executable script with no extension is still passed to it, and a `Dockerfile`, a `Makefile` or a script in another language is not. The files of its language stay the limit next to a `files` pattern or `always_run`, as in pre-commit. The biome hooks get the file types that Biome handles.",
       "From the other tools, anything else is kept as the original command. Run `rasp hooks run pre-commit` after migrating to make sure each one still works.",
     ],
   },

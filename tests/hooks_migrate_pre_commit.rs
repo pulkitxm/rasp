@@ -78,6 +78,7 @@ fn a_files_pattern_or_always_run_does_not_lift_the_language_of_a_hook() {
     for hook in [
         "{id: black, files: ^src/}",
         "{id: black, files: ^src/, always_run: true}",
+        "{id: black, files: ^src/, types: [file]}",
     ] {
         let (commands, text) = migrated(&remote(hook));
         assert_eq!(commands[0]["regex"].as_str(), Some("^src/"), "{text}");
@@ -87,13 +88,28 @@ fn a_files_pattern_or_always_run_does_not_lift_the_language_of_a_hook() {
 }
 
 #[test]
+fn a_local_hook_that_always_runs_still_gets_its_files() {
+    let run = |hook: &str| run_of(&local(hook), "pre-commit");
+    assert_eq!(
+        run("{id: x, entry: check, language: system, types: [python], always_run: true}"),
+        ["pre-commit run x --hook-stage pre-commit"]
+    );
+    assert_eq!(
+        run("{id: x, entry: check, language: system, always_run: true, pass_filenames: false}"),
+        ["check"]
+    );
+}
+
+#[test]
 fn the_other_hooks_keep_to_the_files_of_their_tool() {
     let (commands, text) = migrated(&remote("id: eslint"));
     assert_eq!(globs(&commands[0]), ["*.js", "*.mjs", "*.cjs"], "{text}");
     assert_eq!(words(&commands[0], "shebang"), ["node", "nodejs"], "{text}");
     for id in ["biome-check", "biome-ci", "biome-format", "biome-lint"] {
         let (commands, text) = migrated(&remote(&format!("id: {id}")));
-        assert!(globs(&commands[0]).contains(&"*.tsx"), "{text}");
+        for glob in ["*.tsx", "*.html", "*.md", "*.yml"] {
+            assert!(globs(&commands[0]).contains(&glob), "{glob}: {text}");
+        }
         assert!(words(&commands[0], "shebang").is_empty(), "{text}");
     }
     let (commands, text) = migrated(&local(
@@ -493,6 +509,7 @@ fn a_hook_is_given_the_scripts_that_its_type_names() {
         ("env3", "#!/usr/bin/env python3\n"),
         ("crlf", "#!/usr/bin/env python\r\nx = 1\r\n"),
         ("no-newline", "#! /opt/bin/python3.12"),
+        ("threads", "#!/usr/bin/env python3.13t\n"),
         ("node", "#!/usr/bin/env node\n"),
         ("sh", SHELL),
         ("bash", "#!/bin/bash\n"),
@@ -501,7 +518,7 @@ fn a_hook_is_given_the_scripts_that_its_type_names() {
         ("tool.txt", "#!/usr/bin/python3\n"),
     ];
     for (kind, expected) in [
-        ("python", "app.py crlf env-s env3 no-newline"),
+        ("python", "app.py crlf env-s env3 no-newline threads"),
         ("javascript", "node"),
         ("shell", "bash sh"),
         ("bash", "bash"),
@@ -534,4 +551,74 @@ fn a_script_that_is_not_executable_or_is_a_link_is_not_passed() {
     let (passed, text) = run_hook(dir.path());
     assert!(passed, "{text}");
     assert!(text.lines().any(|line| line == "given tool"), "{text}");
+}
+
+#[test]
+fn a_biome_hook_formats_what_biome_handles_and_nothing_else() {
+    let mut files = OTHERS.to_vec();
+    files.extend([
+        ("a.ts", "let  a = 1\n"),
+        ("a.yml", "a:   1\n"),
+        ("a.py", "a  = 1\n"),
+    ]);
+    let dir = staged(&remote("id: biome-format"), &files);
+    let (passed, text) = run_hook(dir.path());
+    assert!(passed, "{text}");
+    for (name, before) in files {
+        let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        let handled = matches!(name, "a.ts" | "a.yml");
+        assert_eq!(after != before, handled, "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_staged_script_is_judged_by_what_is_staged() {
+    let config = remote("id: flake8");
+    let python = "#!/usr/bin/env python3\nimport os\n";
+    for edit in ["deleted", "without its first line", "not executable"] {
+        let dir = staged(&config, &[("bin/my tool", python)]);
+        let path = dir.path().join("bin/my tool");
+        match edit {
+            "deleted" => std::fs::remove_file(path).unwrap(),
+            "without its first line" => std::fs::write(path, "import os\n").unwrap(),
+            _ => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    let plain = std::fs::Permissions::from_mode(0o644);
+                    std::fs::set_permissions(path, plain).unwrap();
+                }
+            }
+        }
+        let (passed, text) = run_hook(dir.path());
+        assert!(!passed && text.contains("F401"), "{edit}: {text}");
+    }
+    let dir = staged(&config, &[("deploy", SHELL)]);
+    std::fs::write(dir.path().join("deploy"), python).unwrap();
+    let (passed, text) = run_hook(dir.path());
+    assert!(passed && text.contains("no matching files"), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("deploy")).unwrap(),
+        python
+    );
+}
+
+#[test]
+fn the_shebang_key_takes_one_name_and_is_listed() {
+    let dir = staged("repos: []\n", &[("tool", "#!/usr/bin/env python3\n")]);
+    std::fs::write(
+        dir.path().join("rasp.toml"),
+        "[[hooks.pre-commit.commands]]\nrun = \"echo given {files}\"\nshebang = \"python\"\n",
+    )
+    .unwrap();
+    let (passed, text) = run_hook(dir.path());
+    assert!(passed, "{text}");
+    assert!(text.lines().any(|line| line == "given tool"), "{text}");
+    let rasp = env!("CARGO_BIN_EXE_rasp");
+    let list = in_repo(dir.path(), rasp, &["hooks", "list"]);
+    let list = String::from_utf8_lossy(&list.stdout);
+    assert!(list.contains("[shebang python]"), "{list}");
+    let json = in_repo(dir.path(), rasp, &["hooks", "list", "--json"]);
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(json["hooks"][0]["commands"][0]["shebang"][0], "python");
 }
