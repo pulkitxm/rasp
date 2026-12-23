@@ -677,8 +677,10 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
     report.left_out = std::mem::take(&mut found.left_out);
     if let Some(place) = &place {
         let baseline = Baseline::load(&place.path)?;
-        let limits = PageLimits::new(&web, baseline.as_ref())?;
+        let kept = baseline.as_ref().filter(|_| !args.output.update_baseline);
+        let limits = PageLimits::new(&web, kept)?;
         lighthouse_pass(&mut report, &found, args, &web, &headers, &root, &limits)?;
+        let limits = PageLimits::new(&web, baseline.as_ref())?;
         judge::pages(&mut report, &found.pages, &limits);
         if args.shard.is_none() {
             judge::whole(&mut report, &web, baseline.as_ref())?;

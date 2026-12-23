@@ -162,6 +162,23 @@ fn say_again(job: &Job, failures: &[Finding], last: &str) {
     ));
 }
 
+fn settle(job: &Job, first: Record, failures: Vec<Finding>, mut second: Record) -> Record {
+    if !failures
+        .iter()
+        .all(|failure| second.result.measured(&failure.key))
+    {
+        progress(&format!(
+            "rasp audit: {} got no value for what failed before, so the earlier result counts",
+            job.label()
+        ));
+        return first;
+    }
+    if second.result.measured_again.is_empty() {
+        second.result.measured_again = failures;
+    }
+    second
+}
+
 fn measure_until_sure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec<String>)> {
     let (first, mut retried) = measure(job, settings)?;
     let failures = job.limits.failures(&first.result);
@@ -170,10 +187,9 @@ fn measure_until_sure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec
     }
     say_again(job, &failures, "the first measurement");
     match measure(job, settings) {
-        Ok((mut second, more)) => {
+        Ok((second, more)) => {
             retried.extend(more);
-            second.result.measured_again = failures;
-            Ok((second, retried))
+            Ok((settle(job, first, failures, second), retried))
         }
         Err(error) if error.downcast_ref::<std::io::Error>().is_some() => Err(error),
         Err(error) => {
@@ -191,17 +207,26 @@ fn perform(job: &Job, settings: &Settings<'_>) -> Result<Done> {
     let store = settings
         .store
         .filter(|_| job.folder.is_some() || settings.lighthouse.headers.is_empty());
-    let saved = store.and_then(|store| store.load(&job.key(store), job.folder.as_ref()));
-    if let Some(mut record) = saved {
+    let mut failed_before = None;
+    if let Some(mut record) =
+        store.and_then(|store| store.load(&job.key(store), job.folder.as_ref()))
+    {
+        record.result.target.clone_from(&job.target);
+        if job.folder.is_some() {
+            record.result.measured_again.clear();
+        }
         let failures = job.limits.failures(&record.result);
         if failures.is_empty() {
-            record.result.measured_again.clear();
             return Ok(Done::Reused(Box::new(record)));
         }
         say_again(job, &failures, "the saved result");
+        failed_before = Some((record, failures));
     }
     match measure_until_sure(job, settings) {
-        Ok((record, retried)) => {
+        Ok((mut record, retried)) => {
+            if let Some((before, failures)) = failed_before {
+                record = settle(job, before, failures, record);
+            }
             if let Some(store) = store
                 && let Err(error) = store.save(&job.key(store), record.clone())
             {
@@ -420,7 +445,7 @@ mod tests {
             group: String::new(),
             path: "/".to_owned(),
             url: "http://127.0.0.1:1/".to_owned(),
-            address: "dist /".to_owned(),
+            address: root.display().to_string(),
             form_factor: FormFactor::Mobile,
             folder: Some(folder.clone()),
             limits,

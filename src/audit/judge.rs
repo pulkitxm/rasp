@@ -83,7 +83,10 @@ impl<'a> PageLimits<'a> {
 
 pub(crate) fn pages(report: &mut Report, planned: &[Page], limits: &PageLimits<'_>) {
     for result in &report.results {
-        if let Some(page) = planned.iter().find(|page| page.label == result.target) {
+        let page = planned
+            .iter()
+            .find(|page| page.label == result.target && page.path == result.path);
+        if let Some(page) = page {
             report
                 .findings
                 .extend(limits.of(page, result.form_factor).findings(result));

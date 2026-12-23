@@ -18,7 +18,7 @@ pub(super) fn tool() -> Value {
     json!({
         "name": "audit",
         "title": "Audit the pages of a site",
-        "description": "Run Lighthouse on every page of a built site, or on live URLs, and get the problems grouped by cause: how many pages each one affects, the points it costs, the element, the source file when known, and what to change. Build the site first. It takes about 10 seconds per page and form factor and starts Chrome; pass `sample: 1` for one page of each template, `pages` for the pages you changed, or `static_only: true` for checks that need no browser. Pages that did not change since the last run are not audited again, so after a client timeout call it again to continue.",
+        "description": "Run Lighthouse on every page of a built site, or on live URLs, and get the problems grouped by cause: how many pages each one affects, the points it costs, the element, the source file when known, and what to change. Build the site first. It takes about 10 seconds per page and form factor and starts Chrome; pass `sample: 1` for one page of each template, `pages` for the pages you changed, or `static_only: true` for checks that need no browser. Pages that did not change since the last run are not audited again unless their last result failed, so after a client timeout call it again to continue.",
         "inputSchema": {
             "type": "object",
             "properties": {

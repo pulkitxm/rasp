@@ -33,10 +33,12 @@ case "$path" in
   *login*) final="${url%"$path"}/signin/" ;;
 esac
 score=0.95
+lcp=1200
 case "$path" in *slow*) score="${FAKE_SLOW:-0.6}" ;; esac
 case "$path" in
   *one-off*) score=0.94; [ "$tries" -gt "${FAKE_BAD:-1}" ] && score=1 ;;
-  *then-crash*) score=0.94; [ "$tries" -gt 1 ] && { echo "Chrome went away" >&2; exit 1; } ;;
+  *no-value*) [ "$tries" = 1 ] && lcp=9000 || lcp=null ;;
+  *then-dies*) score=0.94; [ "$tries" -gt 1 ] && { echo "Chrome went away" >&2; exit 1; } ;;
 esac
 alt=1
 case "$path" in *blog*) alt=0 ;; esac
@@ -49,7 +51,7 @@ cat <<JSON
 "audits":{"image-alt":{"id":"image-alt","title":"Image elements do not have [alt] attributes","description":"Describe images. [Learn more](https://example.test/alt).","score":$alt,"scoreDisplayMode":"binary",
 "details":{"type":"table","items":[{"node":{"type":"node","selector":"body > img","snippet":"<img src=\"/logo.png\" class=\"site-logo\">"}}]}},
 "other":{"id":"other","title":"Other","description":"","score":1},
-"largest-contentful-paint":{"numericValue":1200},
+"largest-contentful-paint":{"numericValue":$lcp},
 "network-requests":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048},{"url":"${url%"$path"}/logo.png","resourceType":"Image","transferSize":10}]}}}}
 JSON
 "#;
@@ -945,6 +947,11 @@ fn a_saved_result_below_its_budget_is_not_reused() {
     );
     let report: Value = serde_json::from_slice(&passed.stdout).unwrap();
     assert_eq!(report["reused"], 1, "{report}");
+    let page = |found: &&Value| found["target"] == "/one-off/";
+    let result = report["results"].as_array().unwrap().iter().find(page);
+    let result = result.unwrap();
+    assert_eq!(result["measured_again"][0]["message"], FIRST_FAILURE);
+    assert_eq!(result["median"]["scores"]["performance"], 1.0);
     assert_eq!(site.log().len(), 4, "only the page that failed");
 }
 
@@ -957,7 +964,6 @@ fn a_saved_result_that_regressed_is_measured_again() {
         site.run_with(&all, &[("FAKE_SLOW", score)])
     };
     assert_eq!(run(&["--update-baseline"], "0.9").status.code(), Some(0));
-    assert_eq!(run(&["--no-cache"], "0.5").status.code(), Some(1));
     site.page("/slow/", "<p>new</p>");
     let failed = run(&[], "0.5");
     let shown = text(&failed.stdout);
@@ -966,6 +972,24 @@ fn a_saved_result_that_regressed_is_measured_again() {
         shown.contains("performance score dropped from 90 to 50, then 50"),
         "{shown}"
     );
+    let runs = site.log().len();
+    let accepted = run(&["--update-baseline", "--baseline", "accepted.json"], "0.5");
+    assert_eq!(
+        accepted.status.code(),
+        Some(0),
+        "{}",
+        text(&accepted.stdout)
+    );
+    _ = std::fs::copy(
+        site.root().join(".rasp/audit/baseline.json"),
+        site.root().join("before.json"),
+    )
+    .unwrap();
+    drop(run(
+        &["--update-baseline", "--baseline", "before.json"],
+        "0.5",
+    ));
+    assert_eq!(site.log().len(), runs, "an accepted result is kept");
     let passed = run(&[], "0.9");
     assert_eq!(passed.status.code(), Some(0), "{}", text(&passed.stdout));
     assert!(
@@ -977,15 +1001,15 @@ fn a_saved_result_that_regressed_is_measured_again() {
 
 #[test]
 fn a_page_that_cannot_be_measured_again_keeps_its_first_failure() {
-    let site = Site::new(STRICT, &["/then-crash/", "/steady/"]);
+    let site = Site::new(STRICT, &["/then-dies/", "/steady/"]);
     let output = site.audit(&["--format", "json"]);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(output.status.code(), Some(1), "{report}");
     assert_eq!(report["findings"][0]["message"], FIRST_FAILURE, "{report}");
-    assert_eq!(targets(&report), ["/steady/", "/then-crash/"]);
+    assert_eq!(targets(&report), ["/steady/", "/then-dies/"]);
     assert!(
         text(&output.stderr).contains(
-            "/then-crash/ [mobile] could not be measured again, so its first measurement counts: "
+            "/then-dies/ [mobile] could not be measured again, so its first measurement counts: "
         ),
         "{}",
         text(&output.stderr)
@@ -1006,5 +1030,51 @@ fn a_shard_tells_the_merged_report_what_was_measured_again() {
         text(&output.stdout).contains(&format!("{FIRST_FAILURE}, then 100")),
         "{}",
         text(&output.stdout)
+    );
+}
+
+#[test]
+fn a_failure_is_only_cleared_by_a_value() {
+    let site = Site::new(
+        &format!("{ONE}[audit.web.budgets]\nlcp = 2500\n"),
+        &["/no-value/"],
+    );
+    for tries in [2, 4] {
+        let output = site.audit(&["--format", "json"]);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{report}");
+        assert_eq!(
+            report["findings"][0]["message"],
+            "LCP 9000 ms is over the budget 2500 ms"
+        );
+        assert!(
+            text(&output.stderr).contains("got no value for what failed before"),
+            "{}",
+            text(&output.stderr)
+        );
+        assert!(site.log().len() <= tries, "{:?}", site.log());
+    }
+}
+
+#[test]
+fn pages_of_overlapping_folders_keep_their_own_budgets() {
+    let site = Site::new(
+        "[audit.web]\nruns = 1\nform-factors = [\"mobile\"]\n[audit.web.page-budgets.\"/one-off/\"]\nperformance = 0.95\n",
+        &["/in/one-off/", "/x/"],
+    );
+    let output = site.audit(&["--format", "json", "dist", "dist/in"]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let same = targets(&report);
+    assert_eq!(same.iter().filter(|t| t.contains("one-off")).count(), 2);
+    assert_eq!(
+        same.iter().filter(|t| **t == same[0]).count(),
+        2,
+        "{same:?}"
+    );
+    assert_eq!(output.status.code(), Some(0), "{report}");
+    assert!(
+        text(&output.stderr).contains("is measured again"),
+        "{}",
+        text(&output.stderr)
     );
 }

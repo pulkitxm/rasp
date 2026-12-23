@@ -31,7 +31,7 @@ pub(crate) struct Aggregate {
 
 impl Aggregate {
     pub(crate) fn key(&self) -> String {
-        format!("{} [{}]", self.target, self.form_factor.name())
+        result_key(&self.target, self.form_factor)
     }
 
     pub(crate) fn subject(&self) -> Subject<'_> {
@@ -92,6 +92,12 @@ impl TargetResult {
 
     pub(crate) fn key(&self) -> String {
         result_key(&self.target, self.form_factor)
+    }
+
+    pub(crate) fn measured(&self, key: &str) -> bool {
+        self.median.scores.contains_key(key)
+            || self.median.metrics.contains_key(key)
+            || key.contains('.')
     }
 
     pub(crate) fn shown(&self, key: &str) -> String {
