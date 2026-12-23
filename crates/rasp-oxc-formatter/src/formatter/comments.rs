@@ -1122,6 +1122,11 @@ impl Comments<'_> {
         // Not over a line break, where a semicolon can be missing: `let a⏎ /* c */ (b).c = d`
         let trimmed = |end| self.source_text.slice_range(0, end).trim_end_matches([' ', '\t']);
         let mut before = trimmed(pos);
+        if before
+            .ends_with(|c: char| c.is_ascii() && !c.is_ascii_alphanumeric() && !"_$/".contains(c))
+        {
+            return false;
+        }
         for comment in self.all_comments_before(pos).iter().rev() {
             if comment.span.end as usize != before.len() {
                 break;
