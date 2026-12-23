@@ -675,6 +675,8 @@ const TEXT_ONLY: &[Linter] = &[
 fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let is_text = if TEXT_ONLY.contains(&linter) {
         std::fs::read(file).map(|bytes| engine::decode(bytes).is_some())
+    } else if linter == Linter::Mago {
+        std::fs::read(file).map(|bytes| !engine::is_binary(&bytes))
     } else {
         std::fs::File::open(file).map(|_| true)
     };

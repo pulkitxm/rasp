@@ -61,6 +61,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.js",
+        (Syntax, Syntax),
         "",
         "export const a = 1;\n",
         "const b = ;\n",
@@ -68,6 +69,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.mjs",
+        (Syntax, Syntax),
         "",
         "export const a = 1;\n",
         "const b = ;\n",
@@ -75,6 +77,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.jsx",
+        (Syntax, Syntax),
         "",
         "export const a = <b />;\n",
         "const b = <c>;\n",
@@ -82,6 +85,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.ts",
+        (Syntax, Syntax),
         "",
         "export const a = 1;\n",
         "const b: = 1;\n",
@@ -89,6 +93,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.tsx",
+        (Syntax, Syntax),
         "",
         "export const a = <b />;\n",
         "const b = <c>;\n",
@@ -96,6 +101,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.vue",
+        (Syntax, Syntax),
         "",
         "<template>\n  <p>a</p>\n</template>\n",
         "<script>\nconst b = ;\n</script>\n",
@@ -111,6 +117,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.astro",
+        (Syntax, Syntax),
         "",
         "<p>a</p>\n",
         "<script>\nconst b = ;\n</script>\n",
@@ -118,6 +125,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.html",
+        (Syntax, Nothing),
         "",
         "<p>a</p>\n",
         "<p a=\"b</p>\n",
@@ -125,6 +133,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.css",
+        (Syntax, Nothing),
         "",
         "a {\n  color: red;\n}\n",
         "b { color: \n",
@@ -132,6 +141,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.scss",
+        (Syntax, Nothing),
         "",
         "a {\n  color: red;\n}\n",
         "b { color: \n",
@@ -139,6 +149,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.less",
+        (Syntax, Nothing),
         "",
         "a {\n  color: red;\n}\n",
         "b { color: \n",
@@ -186,6 +197,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.graphql",
+        (Syntax, Nothing),
         "",
         "type A {\n  a: Int\n}\n",
         "type B {\n",
@@ -193,6 +205,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.sql",
+        (Syntax, Syntax),
         "",
         "select a from b;\n",
         "select from where ((;\n",
@@ -200,6 +213,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.sh",
+        (Syntax, Syntax),
         "#!/bin/sh\n",
         "echo a\n",
         "if true; then\n",
@@ -215,6 +229,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "go/a.go",
+        (Syntax, Syntax),
         "package a\n\n",
         "var A = 1\n",
         "func F( {\n",
@@ -230,6 +245,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "Main.java",
+        (Syntax, Syntax),
         "",
         "class Main {}\n",
         "class B {\n",
@@ -269,6 +285,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.php",
+        (Syntax, Syntax),
         "<?php\n\n",
         "$a = 1;\n",
         "function b( {\n",
@@ -292,6 +309,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.tf",
+        (Syntax, Syntax),
         "",
         "locals {\n  a = 1\n}\n",
         "locals {\n",
@@ -299,6 +317,7 @@ const LANGUAGES: &[Language] = &[
     ),
     language(
         "a.proto",
+        (Syntax, Syntax),
         "syntax = \"proto3\";\n\npackage a;\n",
         "message A {}\n",
         "message {\n",
