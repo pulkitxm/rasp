@@ -4,6 +4,16 @@ use super::super::super::Check;
 use super::super::super::options::Options;
 use super::super::super::source::Source;
 
+const BLOCKS: [Kind; 6] = [
+    Kind::MethodDef,
+    Kind::CtorDef,
+    Kind::CompactCtorDef,
+    Kind::InstanceInit,
+    Kind::StaticInit,
+    Kind::Lambda,
+];
+const INNER_TYPES: [Kind; 3] = [Kind::ClassDef, Kind::InterfaceDef, Kind::RecordDef];
+
 pub(super) fn declaration_order(_: &mut Options<'_>) -> Check {
     Box::new(|_, _| {})
 }
