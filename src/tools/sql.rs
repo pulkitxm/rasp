@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
+use rayon::prelude::*;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
 
@@ -39,7 +40,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
     let settings = settings(path)?;
     Limits::new(&settings, Use::Format)?.require(text)?;
-    match pieces::format(path, &settings, text)? {
+    match crate::fmt::on_large_stacks(|| pieces::format(path, &settings, text))?? {
         Fixed::Text(fixed) => Ok(fixed),
         Fixed::Unparsed(unparsed) => Err(Left(unparsed.to_string()).into()),
         Fixed::Refused(difference) => Err(refused(&difference)),
@@ -139,34 +140,32 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
 }
 
 pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
-    crate::fmt::on_large_stack(|| fix_files(files))
-}
-
-fn fix_files(files: &[PathBuf]) -> usize {
     quiet();
+    let results: Vec<_> =
+        crate::fmt::on_large_stacks(|| files.par_iter().map(|file| rewrite(file)).collect())?;
     let mut fixed = 0;
-    for file in files {
-        let Ok(text) = std::fs::read_to_string(file) else {
-            continue;
-        };
-        match fix_file(file, &text) {
-            Ok(Fixed::Text(updated)) if updated != text => {
-                match crate::engine::overwrite(file, &text, &updated) {
-                    Ok(()) => fixed += 1,
-                    Err(error) => crate::skipped::report(file, &format!("{error:#}")),
-                }
-            }
-            Ok(Fixed::Text(_)) => {}
-            Ok(Fixed::Unparsed(unparsed)) => {
-                crate::skipped::report(file, &format!("it {unparsed}"));
-            }
-            Ok(Fixed::Refused(difference)) => {
-                crate::skipped::report(file, &refused(&difference));
-            }
+    for (file, result) in files.iter().zip(results) {
+        match result {
+            Ok(changed) => fixed += usize::from(changed),
             Err(error) => crate::skipped::report(file, &format!("{error:#}")),
         }
     }
-    fixed
+    Ok(fixed)
+}
+
+fn rewrite(file: &Path) -> Result<bool> {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Ok(false);
+    };
+    match fix_file(file, &text)? {
+        Fixed::Text(updated) if updated != text => {
+            crate::engine::overwrite(file, &text, &updated)?;
+            Ok(true)
+        }
+        Fixed::Text(_) => Ok(false),
+        Fixed::Unparsed(unparsed) => Err(anyhow!("it {unparsed}")),
+        Fixed::Refused(difference) => Err(refused(&difference)),
+    }
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<Fixed> {
@@ -177,26 +176,33 @@ fn fix_file(file: &Path, text: &str) -> Result<Fixed> {
     Setup::of(settings, text, Use::Fix)?.fix(file, text)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    crate::fmt::on_large_stack(|| lint_files(root, files))
-}
-
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
-fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     quiet();
+    let results: Vec<_> = crate::fmt::on_large_stacks(|| {
+        files
+            .par_iter()
+            .map(|file| {
+                let path = crate::engine::relative(root, file);
+                let mut linted = Linted::default();
+                if let Err(error) = lint_file(file, &path, &mut linted) {
+                    linted.failed.push(FileFailure {
+                        tool: "sqruff",
+                        path,
+                        reason: format!("{error:#}"),
+                    });
+                }
+                linted
+            })
+            .collect()
+    })?;
     let mut linted = Linted::default();
-    for file in files {
-        let path = crate::engine::relative(root, file);
-        if let Err(error) = lint_file(file, &path, &mut linted) {
-            linted.failed.push(FileFailure {
-                tool: "sqruff",
-                path,
-                reason: format!("{error:#}"),
-            });
-        }
+    for result in results {
+        linted.found.extend(result.found);
+        linted.failed.extend(result.failed);
     }
-    linted
+    Ok(linted)
 }
 
 fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {

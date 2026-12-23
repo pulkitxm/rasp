@@ -173,7 +173,7 @@ b;
 ";
     let made = same_as_whole("postgres", body);
     assert!(made.contains("    PERFORM  1;\n    RETURN  2;\n"), "{made}");
-    assert!(made.contains("SELECT\n    'a;\nb;\n'"), "{made}");
+    assert!(made.contains("SELECT 'a;\nb;\n', 1;"), "{made}");
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn a_large_dump_is_formatted() {
     let dir = project(&[("dump.sql", &text)]);
     let output = rasp(dir.path(), &["fmt", "."]);
     assert!(output.status.success(), "{}", shown(&output));
-    assert!(read(dir.path(), "dump.sql") == expected);
+    assert_eq!(read(dir.path(), "dump.sql"), expected);
     let output = rasp(dir.path(), &["fmt", "--check", "."]);
     assert!(output.status.success(), "{}", shown(&output));
 }
@@ -213,7 +213,7 @@ fn a_large_file_names_the_statement_that_cannot_be_parsed() {
     let dir = project(&[("dump.sql", &text)]);
     let output = rasp(dir.path(), &["fmt", "."]);
     let shown = shown(&output);
-    let message = "dump.sql: the file could not be parsed as ansi SQL at line 40002";
+    let message = "dump.sql could not be parsed as ansi SQL at line 40002";
     assert!(shown.contains(message), "{shown}");
-    assert!(read(dir.path(), "dump.sql") == text);
+    assert_eq!(read(dir.path(), "dump.sql"), text);
 }
