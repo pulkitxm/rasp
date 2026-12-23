@@ -3,8 +3,8 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    CatchClauseSyntax, ExpressionPatternSyntax, IdentifierPatternSyntax, Keyword,
-    PatternExprSyntax, PatternSyntax, SyntaxCollection, TupleExprSyntax, ValueBindingPatternSyntax,
+    CatchClauseSyntax, ExpressionPatternSyntax, IdentifierPatternSyntax, PatternExprSyntax,
+    PatternSyntax, SyntaxCollection, TupleExprSyntax, ValueBindingPatternSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("untyped_error_in_catch", check).opt_in();
@@ -32,14 +32,13 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let position = clause.start_position();
         report.at(position, REASON);
 
-        let is_implicit = name == "error" && binding.binding_specifier().is_keyword(Keyword::Let);
-        let is_unused = clause
-            .body()
-            .tokens()
-            .all(|token| token.text().trim_matches('`') != name);
+        let is_unused = clause.body().tokens().all(|token| {
+            let used = token.text().trim_matches('`');
+            used != name && used != "error"
+        });
         let start = clause.catch_keyword().end_position_before_trailing_trivia();
         let end = clause.body().start_position();
-        if (is_implicit || is_unused) && file.comments_between(start, end).is_empty() {
+        if is_unused && file.comments_between(start, end).is_empty() {
             report.edit(position, start..end, " ");
         }
     }
@@ -59,4 +58,19 @@ fn as_binding(pattern: PatternSyntax<'_>) -> Option<ValueBindingPatternSyntax<'_
         .as_::<PatternExprSyntax<'_>>()?
         .pattern()
         .as_()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lint::testing::fixed;
+
+    #[test]
+    fn keeps_a_name_when_the_body_could_read_another_error() {
+        let source = "do {} catch let failure { print(error) }";
+        assert_eq!(fixed("untyped_error_in_catch", source), source);
+        assert_eq!(
+            fixed("untyped_error_in_catch", "do {} catch let failure {}"),
+            "do {} catch {}"
+        );
+    }
 }

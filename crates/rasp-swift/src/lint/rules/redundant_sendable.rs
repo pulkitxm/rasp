@@ -24,21 +24,39 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             .any(|name| actors.iter().any(|actor| actor == name))
     };
     for actor in file.nodes::<ActorDeclSyntax<'_>>() {
-        check_clause(file, actor.name(), actor.inheritance_clause(), report);
+        check_clause(
+            file,
+            actor.name(),
+            actor.inheritance_clause(),
+            false,
+            report,
+        );
     }
     for class in file.nodes::<ClassDeclSyntax<'_>>() {
         if is_isolated(class.attributes()) {
-            check_clause(file, class.name(), class.inheritance_clause(), report);
+            check_clause(file, class.name(), class.inheritance_clause(), true, report);
         }
     }
     for enum_ in file.nodes::<EnumDeclSyntax<'_>>() {
         if is_isolated(enum_.attributes()) {
-            check_clause(file, enum_.name(), enum_.inheritance_clause(), report);
+            check_clause(
+                file,
+                enum_.name(),
+                enum_.inheritance_clause(),
+                false,
+                report,
+            );
         }
     }
     for struct_ in file.nodes::<StructDeclSyntax<'_>>() {
         if is_isolated(struct_.attributes()) {
-            check_clause(file, struct_.name(), struct_.inheritance_clause(), report);
+            check_clause(
+                file,
+                struct_.name(),
+                struct_.inheritance_clause(),
+                false,
+                report,
+            );
         }
     }
 }
@@ -47,6 +65,7 @@ fn check_clause(
     file: &File<'_>,
     name: TokenSyntax<'_>,
     clause: Option<InheritanceClauseSyntax<'_>>,
+    is_class: bool,
     report: &mut Report<'_, '_>,
 ) {
     let Some(clause) = clause else {
@@ -58,6 +77,9 @@ fn check_clause(
     }
     let position = name.start_position();
     report.at(position, REASON);
+    if is_class && !inherited.iter().all(|type_| is_sendable(*type_)) {
+        return;
+    }
     let edits = edits(clause, &inherited);
     let loses_comment =
         |range: &Range<usize>| !file.comments_between(range.start, range.end).is_empty();
@@ -137,5 +159,18 @@ mod tests {
         let source = "actor A: B, // why\n    Sendable {}\n";
         assert_eq!(positions(RULE, source), [(1, 7)]);
         assert_eq!(fixed(RULE, source), source);
+    }
+
+    #[test]
+    fn keeps_a_class_that_has_another_inherited_type() {
+        let source = "@MainActor final class C: Base, Sendable {}";
+        assert_eq!(fixed("redundant_sendable", source), source);
+        assert_eq!(
+            fixed(
+                "redundant_sendable",
+                "@MainActor final class C: Sendable {}"
+            ),
+            "@MainActor final class C {}"
+        );
     }
 }

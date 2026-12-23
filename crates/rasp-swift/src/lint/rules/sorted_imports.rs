@@ -59,7 +59,9 @@ fn check_group(
     let Some(position) = first else {
         return;
     };
-    if let Some(segments) = segments(file, group) {
+    if let Some(segments) = segments(file, group)
+        && !names_tools_version(file, &segments)
+    {
         let range = segments[0].0..segments[segments.len() - 1].1;
         let mut texts: Vec<_> = segments
             .iter()
@@ -70,6 +72,13 @@ fn check_group(
         let lines: Vec<_> = texts.into_iter().map(|(text, _)| text).collect();
         report.edit(position, range, lines.join("\n"));
     }
+}
+
+fn names_tools_version(file: &File<'_>, segments: &[(usize, usize)]) -> bool {
+    let end = segments.last().map_or(0, |segment| segment.1);
+    file.comments_between(0, end)
+        .iter()
+        .any(|comment| comment.text.contains("swift-tools-version"))
 }
 
 fn key(import: ImportDeclSyntax<'_>, by_attributes: bool) -> Key<'_> {
@@ -185,6 +194,15 @@ mod tests {
         assert_eq!(
             positions_with(RULE, "{grouping: attributes}", source),
             [(2, 15), (3, 18), (4, 18)]
+        );
+    }
+
+    #[test]
+    fn keeps_the_line_that_names_the_tools_version() {
+        let source = "// swift-tools-version:5.9\nimport PackageDescription\nimport Foundation\n";
+        assert_eq!(
+            crate::lint::testing::fixed("sorted_imports", source),
+            source
         );
     }
 }

@@ -4,8 +4,8 @@ use crate::syntax::{
     ClosureParameterListSyntax, ClosureShorthandParameterListSyntax, DeclReferenceExprSyntax,
     ExprSyntax, ForceUnwrapExprSyntax, FunctionCallExprSyntax, IntegerLiteralExprSyntax,
     LabeledExprListSyntax, LabeledExprSyntax, MemberAccessExprSyntax, OptionalChainingExprSyntax,
-    StringLiteralExprSyntax, StringSegmentSyntax, SubscriptCallExprSyntax, Syntax,
-    SyntaxCollection, SyntaxKind, TokenSyntax, TupleExprSyntax,
+    PrefixOperatorExprSyntax, StringLiteralExprSyntax, StringSegmentSyntax,
+    SubscriptCallExprSyntax, Syntax, SyntaxCollection, SyntaxKind, TokenSyntax, TupleExprSyntax,
 };
 
 pub fn as_call(expression: ExprSyntax<'_>) -> Option<FunctionCallExprSyntax<'_>> {
@@ -61,6 +61,39 @@ pub fn called_before<'a>(
         .base()
         .and_then(as_call)
         .filter(|call| called_member(*call).is_some_and(|name| name.text() == method))
+}
+
+pub fn is_scalar_literal(expression: ExprSyntax<'_>) -> bool {
+    matches!(
+        expression.kind(),
+        SyntaxKind::BooleanLiteralExpr
+            | SyntaxKind::FloatLiteralExpr
+            | SyntaxKind::IntegerLiteralExpr
+            | SyntaxKind::NilLiteralExpr
+            | SyntaxKind::StringLiteralExpr
+    ) || expression
+        .as_::<PrefixOperatorExprSyntax<'_>>()
+        .is_some_and(|negation| {
+            negation.operator().text() == "-"
+                && matches!(
+                    negation.expression().kind(),
+                    SyntaxKind::FloatLiteralExpr | SyntaxKind::IntegerLiteralExpr
+                )
+        })
+}
+
+pub fn is_plain_value(expression: ExprSyntax<'_>) -> bool {
+    let mut inner = expression;
+    while let Some(member) = inner.as_::<MemberAccessExprSyntax<'_>>() {
+        let Some(base) = member.base() else {
+            return false;
+        };
+        inner = base;
+    }
+    inner
+        .as_::<DeclReferenceExprSyntax<'_>>()
+        .is_some_and(|name| name.argument_names().is_none())
+        || is_scalar_literal(inner)
 }
 
 pub fn is_zero(expression: ExprSyntax<'_>) -> bool {

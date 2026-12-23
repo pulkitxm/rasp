@@ -5,7 +5,8 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    BreakStmtSyntax, CodeBlockItemSyntax, IfConfigDeclSyntax, SwitchCaseSyntax, SyntaxCollection,
+    BreakStmtSyntax, ClosureExprSyntax, CodeBlockItemListSyntax, CodeBlockItemSyntax,
+    IfConfigDeclSyntax, SwitchCaseSyntax, Syntax, SyntaxCollection, SyntaxKind,
 };
 
 pub const RULE: Rule = Rule::warning("unneeded_break_in_switch", check);
@@ -31,10 +32,35 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             .iter()
             .take(statements.len() - 1)
             .any(|statement| !statement.item().is::<IfConfigDeclSyntax<'_>>());
-        if always_has_statement {
+        if always_has_statement && !gives_a_closure_its_value(*case) {
             report.edit(position, removal(file.source, last), "");
         }
     }
+}
+
+fn gives_a_closure_its_value(node: Syntax<'_>) -> bool {
+    let mut current = node;
+    while let Some(parent) = current.parent() {
+        if let Some(list) = parent.as_::<CodeBlockItemListSyntax<'_>>() {
+            if current.is::<CodeBlockItemSyntax<'_>>() && list.len() > 1 {
+                return false;
+            }
+            if list
+                .parent()
+                .is_some_and(|owner| owner.is::<ClosureExprSyntax<'_>>())
+            {
+                return true;
+            }
+        }
+        if matches!(
+            parent.kind(),
+            SyntaxKind::FunctionDecl | SyntaxKind::InitializerDecl | SyntaxKind::AccessorDecl
+        ) {
+            return false;
+        }
+        current = parent;
+    }
+    false
 }
 
 fn removal(source: &str, item: CodeBlockItemSyntax<'_>) -> Range<usize> {
@@ -84,5 +110,25 @@ mod tests {
     #[test]
     fn allows_breaks_with_a_label() {
         assert!(positions(RULE, "", &switch("\n    a()\n    break outer")).is_empty());
+    }
+
+    #[test]
+    fn keeps_a_break_in_a_switch_that_is_all_of_a_closure() {
+        for source in [
+            "run { switch x { case 1: a(); break; default: break } }",
+            "run { if c { switch x { case 1: a(); break; default: break } } }",
+        ] {
+            assert_eq!(
+                crate::lint::testing::fixed("unneeded_break_in_switch", source),
+                source
+            );
+        }
+        assert_eq!(
+            crate::lint::testing::fixed(
+                "unneeded_break_in_switch",
+                "run { b(); switch x { case 1: a(); break; default: break } }"
+            ),
+            "run { b(); switch x { case 1: a();  default: break } }"
+        );
     }
 }

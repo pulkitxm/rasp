@@ -1,4 +1,5 @@
 use super::Rule;
+use crate::lint::declarations::declares_function;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -44,7 +45,7 @@ fn check_pattern<'a>(file: &File<'a>, pattern: PatternSyntax<'a>, report: &mut R
             .called_expression()
             .end_position_before_trailing_trivia();
         let end = call.end_position_before_trailing_trivia();
-        if file.comments_between(start, end).is_empty() {
+        if file.comments_between(start, end).is_empty() && !declares_function(file, "~=") {
             report.edit(position, start..end, "");
         }
     }
@@ -111,5 +112,14 @@ mod tests {
         for source in ["if case .a(_ /* b */) = x {}", "if case A.a() = x {}"] {
             assert_eq!(fixed(RULE, "", source), source);
         }
+    }
+
+    #[test]
+    fn keeps_code_of_a_file_that_redeclares_the_operator() {
+        let source = "func ~= (a: V, b: E) -> Bool { true }\nswitch e { case .even(): break }";
+        assert_eq!(
+            crate::lint::testing::fixed("empty_enum_arguments", source),
+            source
+        );
     }
 }

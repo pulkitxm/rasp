@@ -3,8 +3,9 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    ClosureSignatureSyntax, FunctionTypeSyntax, IdentifierTypeSyntax, ReturnClauseSyntax,
-    SubscriptDeclSyntax, SyntaxCollection, TokenSyntax, TupleTypeSyntax, TypeSyntax,
+    ClosureSignatureSyntax, FunctionDeclSyntax, FunctionSignatureSyntax, FunctionTypeSyntax,
+    IdentifierTypeSyntax, ReturnClauseSyntax, SubscriptDeclSyntax, Syntax, SyntaxCollection,
+    TokenSyntax, TupleTypeSyntax, TypeSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("redundant_void_return", check);
@@ -29,10 +30,19 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         };
         let position = previous.end_position_before_trailing_trivia();
         report.at(position, REASON);
-        if let Some((range, text)) = removal(file, previous, clause) {
+        if is_of_function(parent)
+            && let Some((range, text)) = removal(file, previous, clause)
+        {
             report.edit(position, range, text);
         }
     }
+}
+
+fn is_of_function(signature: Syntax<'_>) -> bool {
+    signature.is::<FunctionSignatureSyntax<'_>>()
+        && signature
+            .parent()
+            .is_some_and(|parent| parent.is::<FunctionDeclSyntax<'_>>())
 }
 
 fn removal<'a>(
@@ -84,8 +94,8 @@ mod tests {
             ("func f() -> /* a */ Void {}", "func f() -> /* a */ Void {}"),
             ("func f() -> Void /* a */ {}", "func f()  /* a */ {}"),
             ("func f() // a\n  -> Void {}", "func f() // a\n  {}"),
-            ("f { a->Void in }", "f { a in }"),
-            ("f { a ->()in }", "f { a in }"),
+            ("f { a->Void in }", "f { a->Void in }"),
+            ("f { a ->()in }", "f { a ->()in }"),
             ("func f() -> Void\n{}", "func f()\n{}"),
         ] {
             assert_eq!(fixed(RULE, "", source), expected);
@@ -102,5 +112,18 @@ mod tests {
     fn can_leave_closures() {
         let options = "redundant_void_return: {include_closures: false}";
         assert!(positions(RULE, options, "f { a -> Void in }").is_empty());
+    }
+
+    #[test]
+    fn keeps_the_return_type_of_a_closure() {
+        let source = "run { () -> Void in compute() }";
+        assert_eq!(
+            crate::lint::testing::fixed("redundant_void_return", source),
+            source
+        );
+        assert_eq!(
+            crate::lint::testing::fixed("redundant_void_return", "func f() -> Void {}"),
+            "func f() {}"
+        );
     }
 }

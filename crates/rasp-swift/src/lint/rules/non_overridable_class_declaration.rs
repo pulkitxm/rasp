@@ -32,7 +32,8 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         if has_modifier(modifiers, Keyword::Final) || is_in_protocol(node) {
             continue;
         }
-        let reason = if is_in_final_class(node) {
+        let is_in_final_class = is_in_final_class(node);
+        let reason = if is_in_final_class {
             format!("Class {kind} in final classes should themselves be final")
         } else if has_modifier(modifiers, Keyword::Private) {
             "Private class methods and properties should be declared final".to_owned()
@@ -42,7 +43,9 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let start = modifier.start_position();
         let end = modifier.end_position_before_trailing_trivia();
         report.at(start, reason);
-        report.edit(start, start..end, replacement);
+        if is_in_final_class {
+            report.edit(start, start..end, replacement);
+        }
     }
 }
 
@@ -74,8 +77,11 @@ mod tests {
     #[test]
     fn the_replacement_keeps_comments() {
         assert_eq!(
-            fixed(RULE, "class A { private class /* b */ func c() {} }\n"),
-            "class A { private final class /* b */ func c() {} }\n"
+            fixed(
+                RULE,
+                "final class A { private class /* b */ func c() {} }\n"
+            ),
+            "final class A { private final class /* b */ func c() {} }\n"
         );
     }
 
@@ -84,5 +90,22 @@ mod tests {
         let options = "{severity: error, final_class_modifier: a}";
         let found = violations(RULE, options, "private class func a() {}\n");
         assert_eq!(found[0].severity, Severity::Warning);
+    }
+
+    #[test]
+    fn keeps_members_of_a_class_that_is_not_final() {
+        for source in [
+            "class B { private(set) class var a: Int { get { 1 } set {} } }",
+            "class B { private class func f() {} }",
+        ] {
+            assert_eq!(fixed("non_overridable_class_declaration", source), source);
+        }
+        assert_eq!(
+            fixed(
+                "non_overridable_class_declaration",
+                "final class B { class func f() {} }"
+            ),
+            "final class B { final class func f() {} }"
+        );
     }
 }

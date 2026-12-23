@@ -1,5 +1,6 @@
 use super::Rule;
 use crate::lint::access::AccessLevel;
+use crate::lint::attributes::has_attribute;
 use crate::lint::declarations::TypeDeclaration;
 use crate::lint::file::{File, end_of_blanks};
 use crate::lint::options::Options;
@@ -19,6 +20,9 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let start = modifier.start_position();
         let end = modifier.end_position_before_trailing_trivia();
         report.at(start, REASON);
+        if may_be_needed(modifier) {
+            continue;
+        }
         let end_of_blanks = end_of_blanks(file.source, end);
         let replacement = match modifier.name().keyword() {
             Some(Keyword::Open) if end_of_blanks > end => "public ",
@@ -38,11 +42,7 @@ fn is_higher_than_parent(modifier: DeclModifierSyntax<'_>) -> bool {
     else {
         return false;
     };
-    let Some(parent) = modifier
-        .ancestors()
-        .filter_map(TypeDeclaration::new)
-        .find(|declaration| is_nominal(*declaration))
-    else {
+    let Some(parent) = parent_of(modifier) else {
         return false;
     };
     let parent_level = AccessLevel::explicit(parent.modifiers);
@@ -62,6 +62,21 @@ fn is_higher_than_parent(modifier: DeclModifierSyntax<'_>) -> bool {
         }
         _ => parent_level != Some(AccessLevel::Open),
     }
+}
+
+fn parent_of(modifier: DeclModifierSyntax<'_>) -> Option<TypeDeclaration<'_>> {
+    modifier
+        .ancestors()
+        .filter_map(TypeDeclaration::new)
+        .find(|declaration| is_nominal(*declaration))
+}
+
+fn may_be_needed(modifier: DeclModifierSyntax<'_>) -> bool {
+    parent_of(modifier).is_some_and(|parent| {
+        has_attribute(parent.attributes, "usableFromInline")
+            || AccessLevel::explicit(parent.modifiers).is_none()
+                && level_of_extension(parent) == Some(AccessLevel::Package)
+    })
 }
 
 fn is_nominal(declaration: TypeDeclaration<'_>) -> bool {
@@ -121,5 +136,19 @@ mod tests {
         assert!(positions(RULE, "private class A { public class B {} }\n").is_empty());
         let source = "private class A { public protocol B {} }\n";
         assert_eq!(positions(RULE, source), [(1, 19)]);
+    }
+
+    #[test]
+    fn keeps_a_level_that_inlinable_code_or_a_package_needs() {
+        for source in [
+            "@usableFromInline struct S: P { public func f() {} }",
+            "package extension Int { struct Y { public func f() {} } }",
+        ] {
+            assert_eq!(fixed("lower_acl_than_parent", source), source);
+        }
+        assert_eq!(
+            fixed("lower_acl_than_parent", "struct S { public func f() {} }"),
+            "struct S { func f() {} }"
+        );
     }
 }

@@ -1,4 +1,5 @@
 use super::Rule;
+use crate::lint::calls::is_plain_value;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -43,6 +44,9 @@ fn missing_labels(
     }
     let mut missing = Vec::new();
     for (argument, label) in arguments.iter().zip(labels) {
+        if !is_plain_value(argument.expression()) {
+            return None;
+        }
         match argument.label() {
             None => missing.push((argument.start_position(), *label)),
             Some(written) if written.text() != *label => return None,
@@ -92,7 +96,17 @@ mod tests {
     fn repairs_nested_calls() {
         assert_eq!(
             fixed(RULE, "", "CGSizeMake(NSMakeRange(1, 2).length, 3)"),
-            "CGSize(width: NSRange(location: 1, length: 2).length, height: 3)"
+            "CGSizeMake(NSRange(location: 1, length: 2).length, 3)"
+        );
+    }
+
+    #[test]
+    fn keeps_arguments_whose_type_the_old_function_decided() {
+        let source = "CGSizeMake(.greatestFiniteMagnitude, 40)";
+        assert_eq!(fixed(RULE, "", source), source);
+        assert_eq!(
+            fixed(RULE, "", "CGPointMake(-1, view.frame.width)"),
+            "CGPoint(x: -1, y: view.frame.width)"
         );
     }
 

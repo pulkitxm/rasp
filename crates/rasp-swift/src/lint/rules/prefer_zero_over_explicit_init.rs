@@ -1,5 +1,6 @@
 use super::Rule;
 use crate::lint::calls::{called_function, is_zero};
+use crate::lint::declarations::declares_type;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -39,7 +40,10 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         report.at(position, REASON);
         let start = name.end_position_before_trailing_trivia();
         let end = call.end_position_before_trailing_trivia();
-        if call.trailing_closure().is_none() && file.comments_between(start, end).is_empty() {
+        if call.trailing_closure().is_none()
+            && file.comments_between(start, end).is_empty()
+            && !declares_type(file, |declared| declared == name.text())
+        {
             report.edit(position, start..end, ".zero");
         }
     }
@@ -73,5 +77,11 @@ mod tests {
             ),
             "_ = CGPoint(x: 0, y: 0) { }"
         );
+    }
+
+    #[test]
+    fn keeps_calls_of_a_type_that_the_file_declares() {
+        let source = r#"struct CGPoint { static let zero = CGPoint(x: -1, y: -1) }; let p = CGPoint(x: 0, y: 0)"#;
+        assert_eq!(fixed("prefer_zero_over_explicit_init", source), source);
     }
 }

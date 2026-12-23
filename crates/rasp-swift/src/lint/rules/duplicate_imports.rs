@@ -45,18 +45,8 @@ impl<'a> Import<'a> {
     }
 
     fn is_replaced_by(&self, other: &Self) -> bool {
-        let words = |import: &Self| {
-            let attributes = import.node.attributes().trimmed_description();
-            (attributes, import.node.modifiers().trimmed_description())
-        };
-        let kind = |import: &Self| {
-            let specifier = import.node.import_kind_specifier();
-            specifier.map(|kind| kind.text())
-        };
-        let has_no_words = self.node.attributes().is_empty() && self.node.modifiers().is_empty();
-        self.clauses.starts_with(&other.clauses)
-            && (has_no_words || words(self) == words(other))
-            && (kind(other).is_none() || self.path == other.path && kind(self) == kind(other))
+        let words = |import: &Self| import.node.tokens().map(|token| token.text());
+        self.clauses.starts_with(&other.clauses) && words(self).eq(words(other))
     }
 }
 

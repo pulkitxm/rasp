@@ -3,10 +3,10 @@ use super::file::File;
 use crate::syntax::{
     ActorDeclSyntax, AttributeListSyntax, AvailabilityArgumentListSyntax, ClassDeclSyntax,
     CodeBlockItemListSyntax, CodeBlockItemSyntax, DeclModifierListSyntax, DeclModifierSyntax,
-    DeclSyntax, EnumDeclSyntax, ExtensionDeclSyntax, IdentifierTypeSyntax, IfConfigDeclSyntax,
-    InheritanceClauseSyntax, Keyword, MemberBlockItemListSyntax, MemberBlockSyntax,
-    ProtocolDeclSyntax, StructDeclSyntax, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode,
-    SyntaxNodeOfKind, TokenSyntax,
+    DeclSyntax, EnumDeclSyntax, ExtensionDeclSyntax, FunctionDeclSyntax, GenericParameterSyntax,
+    IdentifierTypeSyntax, IfConfigDeclSyntax, InheritanceClauseSyntax, Keyword,
+    MemberBlockItemListSyntax, MemberBlockSyntax, ProtocolDeclSyntax, StructDeclSyntax, Syntax,
+    SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxNodeOfKind, TokenSyntax,
 };
 
 #[derive(Clone, Copy)]
@@ -55,6 +55,34 @@ pub fn type_declarations<'a>(file: &File<'a>) -> impl Iterator<Item = TypeDeclar
         .chain(nodes::<ProtocolDeclSyntax<'_>>(file))
         .chain(nodes::<StructDeclSyntax<'_>>(file))
         .filter_map(TypeDeclaration::new)
+}
+
+const DECLARING_KEYWORDS: [&str; 7] = [
+    "actor",
+    "associatedtype",
+    "class",
+    "enum",
+    "protocol",
+    "struct",
+    "typealias",
+];
+
+pub fn declares_type(file: &File<'_>, is_wanted: impl Fn(&str) -> bool) -> bool {
+    let names = file.tokens.iter().skip(1);
+    file.tokens.iter().zip(names).any(|(keyword, name)| {
+        DECLARING_KEYWORDS.contains(&keyword.text()) && is_wanted(name.text().trim_matches('`'))
+    }) || file
+        .nodes::<GenericParameterSyntax<'_>>()
+        .any(|parameter| is_wanted(parameter.name().text().trim_matches('`')))
+}
+
+pub fn declares_function(file: &File<'_>, name: &str) -> bool {
+    file.nodes::<FunctionDeclSyntax<'_>>()
+        .any(|function| function.name().text() == name)
+}
+
+pub fn enclosing_type(node: Syntax<'_>) -> Option<TypeDeclaration<'_>> {
+    node.ancestors().find_map(TypeDeclaration::new)
 }
 
 pub fn is_in_protocol(node: Syntax<'_>) -> bool {

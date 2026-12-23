@@ -49,7 +49,7 @@ fn check_binding<'a>(
     match binding.initializer() {
         None if never => {
             report.at(position, "Optional should be explicitly initialized to nil");
-            if !may_be_wrapped {
+            if !may_be_wrapped && annotation.type_().is::<OptionalTypeSyntax<'_>>() {
                 report.edit(position, end..end, " = nil");
             }
         }
@@ -175,6 +175,21 @@ mod tests {
         assert_eq!(
             fixed(RULE, "", "@IBOutlet var x: UIView? = nil"),
             "@IBOutlet var x: UIView?"
+        );
+    }
+
+    #[test]
+    fn adds_nil_only_to_the_question_mark_spelling() {
+        let options = "{style: never}";
+        let rule = "implicit_optional_initialization";
+        let source = "struct S { var a: Optional<Int> }";
+        assert_eq!(
+            crate::lint::testing::fixed_with(rule, options, source),
+            source
+        );
+        assert_eq!(
+            crate::lint::testing::fixed_with(rule, options, "var a: Int?"),
+            "var a: Int? = nil"
         );
     }
 }
