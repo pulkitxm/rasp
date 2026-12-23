@@ -8,9 +8,11 @@ use serde::Deserialize;
 
 use super::findings::{Covered, Engine, Failure, Source};
 use super::handover;
+use super::python_files::{PythonFiles, Selection};
 use crate::child::{self, Finished};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::ToolFailure;
+use crate::python;
 
 const MOST_LINES_OF_AN_ERROR: usize = 3;
 
@@ -31,6 +33,8 @@ pub(super) struct Answer {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Runner<'a> {
     pub(super) root: &'a Path,
+    pub(super) named: &'a [PathBuf],
+    pub(super) python: &'a PythonFiles,
     pub(super) cancelled: &'a AtomicBool,
 }
 
@@ -152,6 +156,41 @@ impl Runner<'_> {
         }
     }
 
+    fn picked(&self, files: &BTreeSet<PathBuf>) -> Option<BTreeSet<PathBuf>> {
+        if !files.iter().any(|file| python::is_python(file)) {
+            return Some(files.clone());
+        }
+        let selected = match self.python.selection() {
+            Selection::All => return Some(files.clone()),
+            Selection::Only(selected) => selected,
+            Selection::Unknown(generation) => {
+                let whole = Target::Everything(self.named);
+                let Ok(finished) = self.on(&["lint", "--show-files"], whole) else {
+                    return Some(files.clone());
+                };
+                let finished = finished?;
+                if !finished.status.success() {
+                    return Some(files.clone());
+                }
+                let selected = String::from_utf8_lossy(&finished.stdout)
+                    .lines()
+                    .map(|line| dunce::simplified(Path::new(line)).to_path_buf())
+                    .collect();
+                self.python.learn(generation, &selected);
+                selected
+            }
+        };
+        let is_selected =
+            |file: &Path| selected.contains(dunce::simplified(file)) || file.to_str().is_none();
+        Some(
+            files
+                .iter()
+                .filter(|file| !python::is_python(file) || is_selected(file))
+                .cloned()
+                .collect(),
+        )
+    }
+
     pub(super) fn report(&self, engine: Engine, target: Target<'_>, fix: bool) -> Option<Answer> {
         let format = if engine == Engine::Lint {
             "--output-format=json"
@@ -161,6 +200,9 @@ impl Runner<'_> {
         let mut args = vec![engine.name(), format];
         if fix {
             args.push("--fix");
+        }
+        if engine == Engine::Lint && cfg!(feature = "python") {
+            args.push("--force-exclude");
         }
         let covered = covers(target, self.root);
         let answer = |found, failed| Answer {
@@ -174,7 +216,15 @@ impl Runner<'_> {
             certain,
             files: covered.clone(),
         };
-        let finished = match self.on(&args, target) {
+        let picked = match target {
+            Target::Files(files) if engine == Engine::Lint => Some(self.picked(files)?),
+            _ => None,
+        };
+        if picked.as_ref().is_some_and(BTreeSet::is_empty) {
+            return Some(answer(Vec::new(), Vec::new()));
+        }
+        let handed = picked.as_ref().map_or(target, Target::Files);
+        let finished = match self.on(&args, handed) {
             Ok(finished) => finished?,
             Err(error) => {
                 return Some(answer(
@@ -223,22 +273,28 @@ impl Runner<'_> {
             certain: true,
             files: covered.clone(),
         };
-        Some(
-            match self.on(&["fmt", "--log-level=error"], Target::Files(files)) {
-                Err(error) => vec![failure(format!("{error:#}"))],
-                Ok(finished) => {
-                    let finished = finished?;
-                    let said = said(&finished.stderr);
-                    if finished.status.success() {
-                        said.unread.into_iter().map(failure).collect()
-                    } else if said.errors.is_empty() {
-                        vec![failure(broken("fmt", &finished, &[]))]
-                    } else {
-                        said.errors.into_iter().map(failure).collect()
-                    }
+        let picked = self.picked(files)?;
+        if picked.is_empty() {
+            return Some(Vec::new());
+        }
+        let mut args = vec!["fmt", "--log-level=error"];
+        if cfg!(feature = "python") {
+            args.push("--force-exclude");
+        }
+        Some(match self.on(&args, Target::Files(&picked)) {
+            Err(error) => vec![failure(format!("{error:#}"))],
+            Ok(finished) => {
+                let finished = finished?;
+                let said = said(&finished.stderr);
+                if finished.status.success() {
+                    said.unread.into_iter().map(failure).collect()
+                } else if said.errors.is_empty() {
+                    vec![failure(broken("fmt", &finished, &[]))]
+                } else {
+                    said.errors.into_iter().map(failure).collect()
                 }
-            },
-        )
+            }
+        })
     }
 
     pub(super) fn deadcode(&self, unit: &crate::deadcode::Unit) -> Option<Answer> {
@@ -247,7 +303,10 @@ impl Runner<'_> {
             .iter()
             .map(|folder| dunce::simplified(folder).as_os_str().to_owned())
             .collect();
-        let args = ["deadcode", "--reporter=codeclimate", "--lang", unit.lang];
+        let mut args = vec!["deadcode", "--reporter=codeclimate"];
+        if !unit.lang_is_found {
+            args.extend(["--lang", unit.lang]);
+        }
         let answer = |found, failed: Vec<String>| Answer {
             source: Source {
                 engine: Engine::Deadcode,

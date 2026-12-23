@@ -22,6 +22,7 @@ pub(super) struct Summary {
     pub(super) changes: Changes,
     pub(super) failures: Vec<Failure>,
     pub(super) first: bool,
+    pub(super) follows: bool,
     pub(super) what: String,
     pub(super) took: Duration,
 }
@@ -46,7 +47,7 @@ impl Screen {
         if self.clears {
             write!(text, "{CLEAR}")?;
         }
-        summarize(&mut text, summary, findings, self.style)?;
+        summarize(&mut text, summary, findings, self.clears, self.style)?;
         let mut out = std::io::stdout().lock();
         out.write_all(&text)?;
         out.flush()?;
@@ -91,6 +92,7 @@ fn summarize(
     out: &mut dyn Write,
     summary: &Summary,
     findings: &Findings,
+    cleared: bool,
     style: Style,
 ) -> Result<()> {
     let remaining = findings.remaining();
@@ -104,7 +106,9 @@ fn summarize(
         .collect();
     list(out, &style.red("new  "), &new, MOST_CHANGED, style)?;
     list(out, &style.green("fixed"), &fixed, MOST_CHANGED, style)?;
-    list(out, &style.dim("left "), &left, MOST_REMAINING, style)?;
+    if cleared || !summary.follows || !new.is_empty() || !fixed.is_empty() {
+        list(out, &style.dim("left "), &left, MOST_REMAINING, style)?;
+    }
     for failure in &summary.failures {
         let label = if failure.certain {
             style.red("error")

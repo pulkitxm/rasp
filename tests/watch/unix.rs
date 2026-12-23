@@ -1,0 +1,180 @@
+use std::io::Read as _;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use crate::watching::Project;
+use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+
+fn fake(project: &Project, name: &str, body: &str) -> PathBuf {
+    let path = project.outside().join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+fn wait_for(path: &Path) -> String {
+    let end = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < end {
+        if let Ok(text) = std::fs::read_to_string(path)
+            && text.ends_with('\n')
+        {
+            return text;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{} never came", path.display())
+}
+
+fn alive(pid: &str) -> bool {
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", pid])
+        .output()
+        .unwrap();
+    let state = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    !state.is_empty() && !state.starts_with('Z')
+}
+
+#[test]
+fn the_exit_code_says_whether_findings_remain() {
+    for (text, args, code) in [
+        ("debugger;\n", &["--only", "check"][..], 0),
+        ("debugger;\n", &["--only", "check", "--exit-code"], 1),
+        ("let a;\n", &["--only", "check", "--exit-code"], 0),
+    ] {
+        let project = Project::new(&[("a.js", text)]);
+        let mut watch = project.watch(args);
+        drop(watch.next());
+        assert_eq!(watch.interrupt().code(), Some(code), "{args:?}");
+    }
+}
+
+#[test]
+fn ctrl_c_leaves_no_process_behind() {
+    for signal in ["INT", "TERM"] {
+        for body in ["sleep 300", "trap '' TERM INT\nsleep 300"] {
+            let project = Project::new(&[("a.sh", "echo 1\n")]);
+            let pid = project.outside().join("pid");
+            let tool = fake(
+                &project,
+                "shellcheck",
+                &format!("echo $$ > \"{}\"\n{body}", pid.display()),
+            );
+            let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
+            let pid = wait_for(&pid).trim().to_owned();
+            assert!(alive(&pid));
+            let started = Instant::now();
+            watch.signal(signal);
+            assert_eq!(watch.wait().code(), Some(0));
+            assert!(started.elapsed() < Duration::from_secs(20));
+            let end = Instant::now() + Duration::from_secs(3);
+            while alive(&pid) && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(!alive(&pid), "{signal} left {pid} running");
+        }
+    }
+}
+
+#[test]
+fn a_change_during_a_run_is_not_missed() {
+    let project = Project::new(&[("a.sh", "echo 1\n"), ("b.js", "let b;\n")]);
+    let started = project.outside().join("started");
+    let tool = fake(
+        &project,
+        "shellcheck",
+        &format!("echo run >> \"{}\"\nsleep 1\necho '[]'", started.display()),
+    );
+    let mut watch = project.watch_with(&["--only", "check,lint"], &[("RASP_SHELLCHECK", &tool)]);
+    drop(watch.quiet(Duration::from_secs(4)));
+    std::fs::remove_file(&started).unwrap();
+    project.write("a.sh", "echo 2\n");
+    drop(wait_for(&started));
+    project.write("b.js", "debugger;\n");
+    project.write("c.js", "debugger;\n");
+    let both = watch.until(|summary| {
+        summary.names("b.js:1:1 warn debug") && summary.names("c.js:1:1 warn debug")
+    });
+    assert!(both.has("remaining"), "{both:?}");
+}
+
+#[test]
+fn the_screen_is_cleared_on_a_terminal_only() {
+    let project = Project::new(&[("a.js", "debugger;\n")]);
+    let mut piped = project.watch(&["--only", "check"]);
+    drop(piped.next());
+    project.write("a.js", "debugger;\ndebugger;\n");
+    drop(piped.next());
+    assert!(!piped.seen.concat().contains('\u{1b}'));
+
+    let pty = native_pty_system()
+        .openpty(PtySize {
+            rows: 40,
+            cols: 200,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .unwrap();
+    let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_rasp"));
+    command.args(["watch", "--only", "check"]);
+    command.cwd(&project.root);
+    command.env("RASP_NO_CACHE", "1");
+    let mut child = pty.slave.spawn_command(command).unwrap();
+    drop(pty.slave);
+    let mut reader = pty.master.try_clone_reader().unwrap();
+    let mut text = Vec::new();
+    let mut buffer = [0; 4096];
+    let end = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < end && !String::from_utf8_lossy(&text).contains("remaining") {
+        let count = reader.read(&mut buffer).unwrap();
+        text.extend_from_slice(&buffer[..count]);
+    }
+    child.kill().unwrap();
+    drop(child.wait());
+    assert!(String::from_utf8_lossy(&text).contains("\u{1b}[2J"));
+}
+
+#[test]
+fn links_are_followed_like_rasp_check_follows_them() {
+    let project = Project::new(&[("real/a.js", "debugger;\n")]);
+    std::fs::write(project.outside().join("far.js"), "debugger;\n").unwrap();
+    symlink(project.outside().join("far.js"), project.path("far.js")).unwrap();
+    symlink(project.path("real"), project.path("alias")).unwrap();
+    symlink(project.path("nowhere"), project.path("dangling.js")).unwrap();
+    symlink(&project.root, project.path("real/loop")).unwrap();
+    let mut watch = project.watch(&["--only", "check"]);
+    let first = watch.next();
+    let output = project
+        .rasp(&["check", "--format", "compact"])
+        .output()
+        .unwrap();
+    let count = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| line.contains("debug-leftovers"))
+        .count();
+    assert!(
+        first.has(&format!(" {count} remaining")),
+        "{first:?} {output:?}"
+    );
+}
+
+#[test]
+fn a_read_only_file_is_kept_and_reported() {
+    let project = Project::new(&[("a.js", "export const a = 1;\n")]);
+    let mut watch = project.watch(&["--fmt", "--only", "check"]);
+    drop(watch.next());
+    let text = "export   const a=1\n";
+    let new = project.outside().join("new.js");
+    std::fs::write(&new, text).unwrap();
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o444)).unwrap();
+    std::fs::rename(&new, project.path("a.js")).unwrap();
+    drop(watch.next());
+    let expected = {
+        let output = project.rasp(&["fmt", "a.js"]).output().unwrap();
+        (output.status.success(), project.read("a.js"))
+    };
+    assert_eq!(project.read("a.js"), expected.1);
+    let nothing = watch.quiet(Duration::from_secs(1));
+    assert!(nothing.is_empty(), "{nothing:?}");
+}

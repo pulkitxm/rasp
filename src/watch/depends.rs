@@ -283,6 +283,10 @@ pub(super) fn with_lockfiles(files: &BTreeSet<PathBuf>, changed: &Delta) -> BTre
     files.iter().cloned().chain(siblings).collect()
 }
 
+pub(super) fn is_script(path: &Path) -> bool {
+    language(path) == Some(Language::Script)
+}
+
 pub(super) fn is_linted(path: &Path) -> bool {
     language(path).is_some()
 }

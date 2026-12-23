@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result};
@@ -10,6 +11,7 @@ use notify_debouncer_mini::{
 use rayon::prelude::*;
 
 use super::depends;
+use super::python_files::PythonFiles;
 use crate::config::Config;
 use crate::engine;
 
@@ -123,6 +125,7 @@ pub(super) struct Tree {
     outside: BTreeMap<PathBuf, Known>,
     folders: BTreeSet<PathBuf>,
     debouncer: Debouncer<RecommendedWatcher>,
+    pub(super) python: Arc<PythonFiles>,
 }
 
 impl std::fmt::Debug for Tree {
@@ -154,7 +157,7 @@ fn folders_above(root: &Path, starts: &[PathBuf]) -> Vec<PathBuf> {
         .collect()
 }
 
-fn shapes_the_walk(path: &Path) -> bool {
+pub(super) fn shapes_the_walk(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return false;
     };
@@ -201,6 +204,7 @@ impl Tree {
             outside: BTreeMap::new(),
             folders: BTreeSet::new(),
             debouncer,
+            python: Arc::default(),
         };
         for folder in tree.above.clone() {
             tree.watch(&folder, RecursiveMode::NonRecursive)?;
@@ -354,6 +358,7 @@ impl Tree {
             }
         }
         self.look_outside(&mut delta);
+        self.python.follow(&self.root, &delta, self.files.keys());
         Ok(delta)
     }
 

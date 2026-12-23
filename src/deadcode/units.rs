@@ -13,6 +13,7 @@ const READ_BY_PYTHON: [&str; 7] = ["py", "pyi", "ipynb", "toml", "cfg", "txt", "
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Unit {
     pub(crate) lang: &'static str,
+    pub(crate) lang_is_found: bool,
     pub(crate) name: String,
     pub(crate) folder: Option<PathBuf>,
     root: PathBuf,
@@ -29,6 +30,7 @@ impl Unit {
         Self {
             name: format!("{lang}:{}", crate::engine::relative(base, &root)),
             lang,
+            lang_is_found: false,
             folder,
             root,
         }
@@ -68,7 +70,10 @@ pub(crate) fn units(base: &Path) -> Vec<Unit> {
         })
         .collect();
     if found.is_empty() && !nested.python_files.is_empty() {
-        return vec![Unit::new(Lang::Python, base, None)];
+        return vec![Unit {
+            lang_is_found: true,
+            ..Unit::new(Lang::Python, base, None)
+        }];
     }
     found
 }

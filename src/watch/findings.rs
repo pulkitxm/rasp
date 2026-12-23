@@ -84,6 +84,29 @@ pub(super) struct Changes {
     pub(super) fixed: Vec<Diagnostic>,
 }
 
+fn keep_unproven(
+    files: &mut BTreeMap<String, Vec<Diagnostic>>,
+    before: &mut BTreeMap<String, Vec<Diagnostic>>,
+) {
+    for (path, known) in before {
+        let mut found = files.get(path).cloned().unwrap_or_default();
+        let unproven: Vec<Diagnostic> = known
+            .extract_if(.., |known| {
+                let same = found
+                    .iter()
+                    .position(|new| new.rule == known.rule && new.message == known.message);
+                if let Some(same) = same {
+                    drop(found.swap_remove(same));
+                }
+                same.is_none()
+            })
+            .collect();
+        if !unproven.is_empty() {
+            files.entry(path.clone()).or_default().extend(unproven);
+        }
+    }
+}
+
 impl Findings {
     pub(super) fn replace(
         &mut self,
@@ -120,6 +143,9 @@ impl Findings {
                 difference.after.push(diagnostic);
             }
         }
+        if failed.iter().any(|failure| failure.certain) {
+            keep_unproven(files, &mut before);
+        }
         difference.before.extend(before.into_values().flatten());
         self.replace_failures(source, covered, failed, difference);
     }
@@ -153,6 +179,14 @@ impl Findings {
         for failures in self.failures.values_mut() {
             retain_uncovered(failures, &gone);
         }
+    }
+
+    pub(super) fn units(&self) -> BTreeSet<String> {
+        self.by_file
+            .keys()
+            .filter(|source| source.engine == Engine::Deadcode)
+            .map(|source| source.unit.clone())
+            .collect()
     }
 
     pub(super) fn keep_units(&mut self, units: &BTreeSet<String>, difference: &mut Difference) {
@@ -327,11 +361,11 @@ mod tests {
     #[test]
     fn the_same_finding_twice_counts_twice() {
         let mut state = Findings::default();
-        _ = apply(
+        drop(apply(
             &mut state,
             &Covered::Everything,
             vec![finding("a", 1, "x"), finding("a", 5, "x")],
-        );
+        ));
         let changes = apply(&mut state, &files(&["a"]), vec![finding("a", 5, "x")]);
         assert_eq!((changes.new.len(), changes.fixed.len()), (0, 1));
     }
@@ -339,20 +373,57 @@ mod tests {
     #[test]
     fn files_outside_the_run_keep_their_findings() {
         let mut state = Findings::default();
-        _ = apply(
+        drop(apply(
             &mut state,
             &Covered::Everything,
             vec![finding("a", 1, "x"), finding("b", 1, "x")],
-        );
+        ));
         let changes = apply(&mut state, &files(&["a"]), Vec::new());
         assert_eq!(changes.fixed, [finding("a", 1, "x")]);
         assert_eq!(state.remaining(), [&finding("b", 1, "x")]);
     }
 
     #[test]
+    fn a_check_that_did_not_finish_proves_nothing_fixed() {
+        let mut state = Findings::default();
+        drop(apply(
+            &mut state,
+            &Covered::Everything,
+            vec![finding("a", 1, "x"), finding("a", 2, "y")],
+        ));
+        let mut difference = Difference::default();
+        state.replace(
+            &Source::of(Engine::Check),
+            &files(&["a"]),
+            &BTreeSet::new(),
+            vec![finding("a", 7, "x")],
+            vec![Failure {
+                message: "crashed".to_owned(),
+                certain: true,
+                files: files(&["a"]),
+            }],
+            &mut difference,
+        );
+        let changes = difference.changes();
+        assert_eq!((changes.new.len(), changes.fixed.len()), (0, 0));
+        assert_eq!(
+            state.remaining(),
+            [&finding("a", 2, "y"), &finding("a", 7, "x")]
+        );
+        assert_eq!(state.unchecked(), ["crashed"]);
+        let changes = apply(&mut state, &files(&["a"]), vec![finding("a", 7, "x")]);
+        assert_eq!(changes.fixed, [finding("a", 2, "y")]);
+        assert_eq!(state.unchecked(), [""; 0]);
+    }
+
+    #[test]
     fn a_renamed_file_keeps_its_findings() {
         let mut state = Findings::default();
-        _ = apply(&mut state, &Covered::Everything, vec![finding("a", 1, "x")]);
+        drop(apply(
+            &mut state,
+            &Covered::Everything,
+            vec![finding("a", 1, "x")],
+        ));
         let mut difference = Difference::default();
         state.forget_file("a", &mut difference);
         state.replace(
@@ -370,7 +441,11 @@ mod tests {
     #[test]
     fn a_finding_that_moves_to_another_file_is_new_there() {
         let mut state = Findings::default();
-        _ = apply(&mut state, &Covered::Everything, vec![finding("a", 1, "x")]);
+        drop(apply(
+            &mut state,
+            &Covered::Everything,
+            vec![finding("a", 1, "x")],
+        ));
         let changes = apply(&mut state, &files(&["a", "b"]), vec![finding("b", 1, "x")]);
         assert_eq!(changes.new, [finding("b", 1, "x")]);
         assert_eq!(changes.fixed, [finding("a", 1, "x")]);

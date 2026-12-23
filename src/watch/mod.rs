@@ -2,6 +2,7 @@ mod depends;
 mod findings;
 mod handover;
 mod job;
+mod python_files;
 mod report;
 mod runs;
 mod stop;
@@ -257,6 +258,8 @@ impl<'a> Session<'a> {
     fn runner(&self) -> Runner<'_> {
         Runner {
             root: &self.tree.root,
+            named: &self.named,
+            python: &self.tree.python,
             cancelled: &stop::STOPPED,
         }
     }
@@ -317,11 +320,18 @@ impl<'a> Session<'a> {
         self.screen.show(&summary, &self.findings)
     }
 
-    fn show(&self, mut difference: Difference, what: String, took: Duration) -> Result<()> {
+    fn show(
+        &self,
+        mut difference: Difference,
+        follows: bool,
+        what: String,
+        took: Duration,
+    ) -> Result<()> {
         let summary = Summary {
             failures: std::mem::take(&mut difference.failures),
             changes: difference.changes(),
             first: false,
+            follows,
             what,
             took,
         };
@@ -373,7 +383,7 @@ impl<'a> Session<'a> {
             );
         }
         self.pending.add(delta, foreign);
-        self.show(difference, what, started.elapsed())
+        self.show(difference, false, what, started.elapsed())
     }
 
     fn write(&mut self, files: &BTreeSet<PathBuf>, delta: &mut Delta) -> Option<Vec<Failure>> {
@@ -444,6 +454,7 @@ impl<'a> Session<'a> {
             &self.tree,
             &self.named,
             self.args,
+            self.findings.units(),
             move |outcome| drop(send.send(Message::Done(outcome))),
         ));
     }
@@ -476,7 +487,7 @@ impl<'a> Session<'a> {
         if job.everything {
             self.show_first(difference, outcome.what, outcome.took)
         } else {
-            self.show(difference, outcome.what, outcome.took)
+            self.show(difference, true, outcome.what, outcome.took)
         }
     }
 

@@ -6,8 +6,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::findings::{Engine, Failure};
+use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
-use super::tree::{Delta, Tree};
+use super::tree::{self, Delta, Tree};
 use super::{WatchArgs, depends, is_inside};
 use crate::config::Config;
 use crate::engine;
@@ -70,6 +71,8 @@ struct Work {
     named: Vec<PathBuf>,
     config: Config,
     engines: Vec<Engine>,
+    analyzed: BTreeSet<String>,
+    python: Arc<PythonFiles>,
     fix: bool,
     fmt: bool,
     cancelled: Arc<AtomicBool>,
@@ -78,22 +81,25 @@ struct Work {
 impl Running {
     pub(super) fn start(
         job: Job,
-        tree: &Tree,
+        watched: &Tree,
         named: &[PathBuf],
         args: &WatchArgs,
+        analyzed: BTreeSet<String>,
         done: impl FnOnce(Option<Outcome>) + Send + 'static,
     ) -> Self {
         let cancelled = Arc::new(AtomicBool::new(false));
         let work = Work {
             job: job.clone(),
-            root: tree.root.clone(),
-            starts: tree.starts.clone(),
+            root: watched.root.clone(),
+            starts: watched.starts.clone(),
             named: named.to_vec(),
-            config: tree.config.clone(),
+            config: watched.config.clone(),
             engines: [Engine::Check, Engine::Lint, Engine::Deadcode]
                 .into_iter()
                 .filter(|engine| args.runs(*engine))
                 .collect(),
+            analyzed,
+            python: Arc::clone(&watched.python),
             fix: args.fix,
             fmt: args.fmt,
             cancelled: Arc::clone(&cancelled),
@@ -191,6 +197,8 @@ impl Work {
     fn runner(&self) -> Runner<'_> {
         Runner {
             root: &self.root,
+            named: &self.named,
+            python: &self.python,
             cancelled: &self.cancelled,
         }
     }
@@ -207,6 +215,13 @@ impl Work {
         Some(outcome)
     }
 
+    fn names(&self, files: &[PathBuf]) -> BTreeSet<String> {
+        files
+            .iter()
+            .map(|file| engine::relative(&self.root, file))
+            .collect()
+    }
+
     fn everything(&self, files: &[PathBuf]) -> Option<Outcome> {
         let lints = self.runs(Engine::Lint) && files.iter().any(|file| depends::is_linted(file));
         std::thread::scope(|scope| {
@@ -216,9 +231,14 @@ impl Work {
                         .report(Engine::Lint, Target::Everything(&self.named), false)
                 })
             });
-            let (mut answers, units) = self.deadcode(None)?;
+            let (mut answers, units) = self.deadcode(files, None)?;
             if let Some(lint) = lint {
-                answers.push(lint.join().ok().flatten()?);
+                let mut lint = lint.join().ok().flatten()?;
+                let known = self.names(files);
+                lint.found.retain(|found| {
+                    known.contains(&found.path) || !depends::is_script(Path::new(&found.path))
+                });
+                answers.push(lint);
             }
             Some(Outcome {
                 what: "checked the whole project".to_owned(),
@@ -229,21 +249,31 @@ impl Work {
         })
     }
 
-    fn deadcode(&self, only: Option<&Delta>) -> Option<(Vec<Answer>, Option<BTreeSet<String>>)> {
+    fn deadcode(
+        &self,
+        files: &[PathBuf],
+        only: Option<&Delta>,
+    ) -> Option<(Vec<Answer>, Option<BTreeSet<String>>)> {
         if !self.runs(Engine::Deadcode) {
             return Some((Vec::new(), None));
         }
         let units = crate::deadcode::units(&self.root);
         let names = units.iter().map(|unit| unit.name.clone()).collect();
+        let known = self.names(files);
         let mut answers = Vec::new();
-        for unit in units
-            .iter()
-            .filter(|unit| only.is_none_or(|delta| delta.every().any(|path| unit.reads(path))))
-        {
+        for unit in units.iter().filter(|unit| {
+            only.is_none_or(|delta| {
+                !self.analyzed.contains(&unit.name)
+                    || delta
+                        .every()
+                        .any(|path| tree::shapes_the_walk(path) || unit.reads(path))
+            })
+        }) {
             let mut answer = self.runner().deadcode(unit)?;
-            answer
-                .found
-                .retain(|found| is_inside(&self.named, &self.root, &found.path));
+            answer.found.retain(|found| {
+                is_inside(&self.named, &self.root, &found.path)
+                    && (known.contains(&found.path) || !self.root.join(&found.path).is_file())
+            });
             answers.push(answer);
         }
         Some((answers, Some(names)))
@@ -302,7 +332,7 @@ impl Work {
         }
         let count = check.union(&lint).count();
         let mut answers = std::thread::scope(|scope| {
-            let unused = scope.spawn(|| self.deadcode(Some(&self.job.delta)));
+            let unused = scope.spawn(|| self.deadcode(files, Some(&self.job.delta)));
             let runs = vec![(Engine::Check, check), (Engine::Lint, lint)];
             let mut answers = side_by_side(runs, self.runner())?;
             let (unused, units) = unused.join().ok().flatten()?;
