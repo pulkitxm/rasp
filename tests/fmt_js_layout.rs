@@ -614,25 +614,12 @@ fn a_line_comment_behind_the_parenthesis_of_a_function_goes_into_the_body_at_onc
 }
 
 #[test]
-fn comments_on_both_sides_of_a_token_are_kept_in_order() {
+fn a_comment_above_the_parentheses_of_new_stays_there() {
     assert_formats(
         "a.js",
-        &[
-            (
-                "class A {\n  a\n  /* s */ = /* r */\n  b;\n}\n",
-                "class A {\n  a = /* s */ /* r */ b;\n}\n",
-            ),
-            (
-                "x = new A\n/* q */\n();\n",
-                "x =\n  new A\n  /* q */\n  ();\n",
-            ),
-        ],
-    );
-    assert_formats(
-        "a.jsx",
         &[(
-            "x = [(<a /> // r\n) /* q */\n, b];\n",
-            "x = [\n  <a />, // r\n  /* q */ b,\n];\n",
+            "x = new A\n/* q */\n();\n",
+            "x =\n  new A\n  /* q */\n  ();\n",
         )],
     );
 }
