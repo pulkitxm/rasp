@@ -192,3 +192,99 @@ impl Surveys {
         survey
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{Languages, Survey, Surveys};
+
+    fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        for (rel, text) in files {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        dir
+    }
+
+    fn found(root: &Path, targets: &[PathBuf], vendored: bool) -> Vec<String> {
+        Survey::take(targets, vendored)
+            .files()
+            .iter()
+            .filter(|entry| entry.is_file())
+            .map(|entry| {
+                let rel = entry.path().strip_prefix(root).unwrap();
+                rel.to_string_lossy().replace('\\', "/")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_survey_lists_what_the_sequential_walk_lists() {
+        let dir = tree(&[
+            (".gitignore", "ignored/\n*.gen.py\n!kept.gen.py\n"),
+            ("a.py", ""),
+            ("b.gen.py", ""),
+            ("kept.gen.py", ""),
+            ("ignored/c.py", ""),
+            (".hidden/d.py", ""),
+            ("with space/e.js", ""),
+            ("with space/.gitignore", "/f.js\n"),
+            ("with space/f.js", ""),
+            ("vendor/g.py", ""),
+            (".git/h.py", ""),
+        ]);
+        let root = dir.path();
+        let mut expected: Vec<String> = crate::tools::walk(&[root.to_path_buf()])
+            .filter(|path| path.is_file())
+            .map(|path| {
+                let rel = path.strip_prefix(root).unwrap();
+                rel.to_string_lossy().replace('\\', "/")
+            })
+            .collect();
+        expected.sort();
+        assert_eq!(found(root, &[root.to_path_buf()], true), expected);
+        expected.retain(|path| path != "vendor/g.py");
+        assert_eq!(found(root, &[root.to_path_buf()], false), expected);
+        assert_eq!(
+            found(root, &[root.join("a.py"), root.join("vendor")], false),
+            ["a.py", "vendor/g.py"]
+        );
+        assert!(found(root, &[], true).is_empty());
+    }
+
+    #[test]
+    fn languages_are_only_answered_when_the_survey_can_know() {
+        let of = |files: &[(&str, &str)], vendored| {
+            let dir = tree(files);
+            Survey::take(&[dir.path().to_path_buf()], vendored).languages()
+        };
+        let languages = |python, scripts| Some(Languages { python, scripts });
+        assert_eq!(of(&[("a.txt", "")], false), languages(false, false));
+        assert_eq!(of(&[("a.py", "")], false), languages(true, false));
+        assert_eq!(
+            of(&[("a.py", ""), ("b.js", "")], false),
+            languages(true, true)
+        );
+        assert_eq!(of(&[(".tools/a.py", "")], false), None);
+        assert_eq!(of(&[("b.js", ""), ("vendor/a.py", "")], false), None);
+        assert_eq!(
+            of(&[("b.js", ""), ("vendor/a.py", "")], true),
+            languages(true, true)
+        );
+    }
+
+    #[test]
+    fn the_same_targets_are_walked_once() {
+        let dir = tree(&[("a.py", "")]);
+        let targets = [dir.path().to_path_buf()];
+        let surveys = Surveys::default();
+        let first = surveys.of(&targets, false);
+        let shared = surveys.clone();
+        assert!(std::sync::Arc::ptr_eq(&first, &shared.of(&targets, false)));
+        assert!(!std::sync::Arc::ptr_eq(&first, &shared.of(&targets, true)));
+    }
+}

@@ -32,6 +32,8 @@ COMMANDS = {
     "check warm": ["check", "--quiet"],
     "fmt cold": ["fmt", "--check"],
     "fmt warm": ["fmt", "--check"],
+    "lint cold": ["lint", "--quiet"],
+    "lint warm": ["lint", "--quiet"],
     "spell cold": ["spell", "--quiet"],
     "spell warm": ["spell", "--quiet"],
     "grep": ["grep", "-c", "TODO|FIXME"],
