@@ -4593,6 +4593,12 @@ f((<A /> /* c1 */
 ), b);
 ";
 
+const IGNORED_LEFT_SIDES_IN_PARENTHESES: &str = "for ((async) /* prettier-ignore */ of d) e;
+for ((let) /* prettier-ignore */ of d) e;
+for (/** @type {T} */ (a) /* prettier-ignore */ of d) e;
+for ((a  .b) /* prettier-ignore */ of d) e;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -6104,6 +6110,11 @@ fn a_script_with_a_byte_order_mark_can_start_with_a_hashbang() {
     ] {
         assert_same(options, "a.js", text);
     }
+}
+
+#[test]
+fn an_ignored_left_side_of_a_loop_keeps_its_parentheses() {
+    assert_matches_prettier("a.js", IGNORED_LEFT_SIDES_IN_PARENTHESES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

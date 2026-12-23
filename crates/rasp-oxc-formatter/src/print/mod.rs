@@ -101,7 +101,6 @@ use crate::{
             write_node_with_trailing_comments_before, write_trailing_comments_before,
         },
         string::{FormatLiteralStringToken, StringLiteralParentKind, is_simple_number_key},
-        suppressed::FormatSuppressedNode,
         tailwindcss::{tailwind_context_for_class_list, write_tailwind_string_literal},
         typecast::is_cast_target,
     },
@@ -1156,15 +1155,20 @@ fn write_for_head_left<'a>(
         .position(is_type_cast)
         .map_or(comments, |index| &comments[..first_nestled_comment(comments, index, source_text)]);
     let stay = before_type_cast.iter().any(Comment::followed_by_newline);
-    // The expression prints them itself
+    // The expression prints the comments in front of it itself
     let is_right_suppressed =
         comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
     let left_end = left.span().end;
     let behind_left =
         f.context().comments().comments_before_character(left_end, keyword.as_bytes()[0]);
     if behind_left.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
-        write!(f, FormatLeadingComments::Node(left.span()));
-        FormatSuppressedNode(left.span()).fmt(f);
+        let comments = f.context_mut().comments_mut();
+        let previous_mark = comments.mark_suppressed(Some(left.span().start));
+        let previous_limit = comments.limit_comments_up_to(left_end);
+        write!(f, left);
+        let comments = f.context_mut().comments_mut();
+        comments.restore_view_limit(previous_limit);
+        comments.mark_suppressed(previous_mark);
     } else if stay {
         let end = behind_left.last().map_or(left_end, |comment| comment.span.end);
         format_content_without_comments_after(left, end, f);
