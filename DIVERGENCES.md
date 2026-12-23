@@ -898,7 +898,7 @@ rasp prints:
 
 ## SCSS: a list in parentheses gets no comma of its own
 
-Prettier 3.10.3 writes a trailing comma after the only entry of every pair of parentheses inside a map. In Sass `(28px 28px 0 0)` is a list of four sizes, and `(28px 28px 0 0,)` is a list with one entry that holds the four sizes, so `list.nth` and a `border-radius` get another value. rasp adds no comma there and keeps one that the source has.
+When the value of a map entry is a pair of parentheses around several words, Prettier 3.10.3 writes a comma after them. In Sass `(28px 28px 0 0)` is a list of four sizes, and `(28px 28px 0 0,)` is a list with one entry that holds the four sizes, so `list.nth` and a `border-radius` get another value. rasp adds no comma there and keeps one that the source has.
 
 With the source:
 
