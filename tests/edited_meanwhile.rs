@@ -17,7 +17,12 @@ struct Case {
     args: &'static [&'static str],
 }
 
-const CASES: [Case; 9] = [
+const CASES: [Case; 10] = [
+    Case {
+        name: "a b.py",
+        text: "import os\n",
+        args: &["lint", "--add-noqa", "."],
+    },
     Case {
         name: "a b.py",
         text: "x = { 'a':1 }\n",
