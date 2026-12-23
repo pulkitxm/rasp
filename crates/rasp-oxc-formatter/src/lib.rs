@@ -197,6 +197,12 @@ pub fn format_to_ir<'a>(
     if js_context.host_text().is_some_and(formatter::HostText::lost) {
         return Err(OxcDiagnostic::error("The host's markup would be lost, or print masked").into());
     }
+    if embedded_in.joins_last_line
+        && !ends_in_line_comment
+        && print::prints_line_comment_last(&ir, session, &js_context)
+    {
+        return Err(OxcDiagnostic::error("A line comment would take in the host's text").into());
+    }
     Ok(EmbeddedIr { ir })
 }
 

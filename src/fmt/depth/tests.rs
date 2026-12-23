@@ -1,4 +1,4 @@
-use super::{MAX_NESTING, Syntax, nesting};
+use super::{MAX_NESTING, Syntax, is_too_deep, most_levels, nesting};
 
 const JS: Syntax = Syntax::Script { jsx: true };
 const TS: Syntax = Syntax::Script { jsx: false };
@@ -104,7 +104,7 @@ fn one_level_per_construct_in_every_syntax() {
         ),
     ];
     for (text, syntax) in cases {
-        let found = nesting(&text, syntax);
+        let found = counted(&text, syntax);
         assert!(
             (n..=n + 3).contains(&found),
             "{syntax:?} found {found} levels for {n} in {text:.120}"
@@ -172,7 +172,7 @@ fn ordinary_files_stay_shallow() {
         (yaml, Syntax::Yaml),
     ];
     for (text, syntax) in cases {
-        let found = nesting(&text, syntax);
+        let found = counted(&text, syntax);
         assert!(found < 10, "{syntax:?} found {found} levels in {text:.160}");
     }
 }
@@ -269,7 +269,7 @@ fn inputs_from_the_review_stay_shallow() {
         assert!(found < 10, "block scalar {header} found {found} levels");
     }
     for (text, syntax) in cases {
-        let found = nesting(&text, syntax);
+        let found = counted(&text, syntax);
         assert!(found < 10, "{syntax:?} found {found} levels in {text:.160}");
     }
 }
@@ -341,8 +341,123 @@ fn hidden_depth_is_still_counted() {
     ];
     for (text, syntax) in cases {
         assert!(
-            nesting(&text, syntax) > MAX_NESTING,
+            counted(&text, syntax) > MAX_NESTING && is_too_deep(&text, syntax),
             "{syntax:?} missed depth in {text:.120}"
         );
+    }
+}
+
+fn counted(text: &str, syntax: Syntax) -> usize {
+    let found = nesting(text, syntax);
+    let most = most_levels(text.as_bytes(), syntax);
+    assert!(
+        most >= found,
+        "{syntax:?} has {found} levels, not at most {most}, in {text:.200}"
+    );
+    found
+}
+
+#[test]
+fn the_quick_count_is_never_below_the_exact_one() {
+    const PIECES: &[&str] = &[
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        "<",
+        ">",
+        "</",
+        "/>",
+        "<a>",
+        "</a>",
+        "<li>",
+        "<p",
+        "<br>",
+        "{#if a}",
+        "{/if}",
+        "{:else}",
+        "=",
+        "=>",
+        "==",
+        "?",
+        ":",
+        "?.",
+        "??",
+        ".",
+        "...",
+        ",",
+        ";",
+        "\n",
+        " ",
+        " ",
+        "'",
+        "\"",
+        "`",
+        "${",
+        "/",
+        "//",
+        "/*",
+        "*/",
+        "\\",
+        "#",
+        "$",
+        "@",
+        "+",
+        "-",
+        "++",
+        "!",
+        "~",
+        "a",
+        "b1",
+        "0",
+        "do",
+        "else",
+        "if",
+        "for",
+        "while",
+        "with",
+        "typeof",
+        "void",
+        "delete",
+        "await",
+        "new",
+        "yield",
+        "return",
+        "case",
+        "default",
+        "as",
+        "in",
+        "\u{e9}",
+        "<script>",
+        "</script>",
+        "<style>",
+        "</style>",
+        ":a=\"",
+        "<!--",
+        "-->",
+    ];
+    let mut state = 1_u64;
+    for _ in 0..20_000 {
+        let text: String = (0..40)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let at = usize::try_from(state >> 40).unwrap_or(0) % PIECES.len();
+                PIECES.get(at).copied().unwrap_or_default()
+            })
+            .collect();
+        for syntax in [
+            JS,
+            VUE,
+            Syntax::Script { jsx: false },
+            Syntax::Markup { expressions: false },
+            Syntax::Css,
+            Syntax::Toml,
+        ] {
+            _ = counted(&text, syntax);
+        }
     }
 }

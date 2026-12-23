@@ -65,20 +65,6 @@ pub(super) fn check(
             "The code is a sequence expression; it is preserved as-is",
         ));
     }
-    // The host puts the trimmed code right before its own `)`, which a line comment at the end takes in
-    // (Vue's `toDisplayString(a // b)`): one the source's parens close (`{{ (a // b⏎) }}`) loses them as printed
-    if embedded_in.inlines_code
-        && root.ends_at_double_brace
-        && program.comments.iter().any(|comment| {
-            comment.is_line()
-                && comment.span.start >= span.end
-                && skip_trivia(program, &source, comment.span.end as usize) < source.end
-        })
-    {
-        return Err(OxcDiagnostic::error(
-            "The parens of the source close a line comment; the code is preserved as-is",
-        ));
-    }
     // Read as statements, it does not compile; the parens it prints in would make it
     if root.reads_as_statements
         && starts_declaration_as_statements(program, &statement.expression, source)

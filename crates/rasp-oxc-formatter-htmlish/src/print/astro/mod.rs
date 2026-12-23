@@ -390,6 +390,10 @@ pub fn write_expression<'a>(
     f: &mut HtmlishFormatter<'_, 'a>,
 ) {
     let NodeKind::AstroExpression(expression) = t.kind(id) else { return };
+    if starts_with_markup_in_parens(t, id) {
+        write!(f, text(Span::new(t[id].span.start + 1, t[id].span.end - 1).slice(t.source())));
+        return;
+    }
     // Markup up to the `}` (`{<a/> && b}`), which Astro reads as children, its chunk's;
     // after a comment, laid out by JS as a container's, the chunk a hole (`format_expression`), as a line comment needs its line
     if expression.kind == AstroExpressionKind::Markup
@@ -399,11 +403,10 @@ pub fn write_expression<'a>(
             .trim_ascii()
             .is_empty()
     {
-        let in_parens = t[chunk].only_child().is_some()
-            && matches!(
-                chunk_kind(t, chunk, expression.code),
-                Some(PartKind::Group | PartKind::GroupAtEnd)
-            );
+        let in_parens = matches!(
+            chunk_kind(t, chunk, expression.code),
+            Some(PartKind::Group | PartKind::GroupAtEnd)
+        );
         if in_parens {
             let chunk = format_with(|f| write_chunk(t, chunk, f));
             write!(f, group(&format_args!("(", soft_block_indent(&chunk), ")")));
@@ -434,6 +437,35 @@ pub fn write_expression<'a>(
         Ok(None) => write!(f, text(code.slice(t.source()))),
         // Code JS cannot parse fails the format (htmlish's AGENTS.md "Embedded languages", rule 2)
         Err(err) => f.context_mut().set_syntax_error(err),
+    }
+}
+
+/// Astro expression `id` starts with markup in parens, and holds more code after it (`{(<a/>) || b}`, `{(<a/> /* c */)}`).
+/// Astro reads all up to the `}` as text of the page where no paren is before the markup, so the code stays as written.
+pub(super) fn starts_with_markup_in_parens(t: &Tree<'_>, id: NodeId) -> bool {
+    let NodeKind::AstroExpression(expression) = t.kind(id) else { return false };
+    let Some(chunk) = t.chunks(id).next() else { return false };
+    let before = Span::new(expression.code.start, t[chunk].span.start).slice(t.source());
+    let after = Span::new(t[chunk].span.end, expression.code.end).slice(t.source());
+    let is_code = |b: u8| !b.is_ascii_whitespace() && b != b')';
+    before.trim_ascii_end().ends_with('(')
+        && after.bytes().any(is_code)
+        && only_parens_and_comments(before)
+}
+
+/// `code` holds nothing but white space, `(` and comments.
+fn only_parens_and_comments(mut code: &str) -> bool {
+    loop {
+        code = code.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '(');
+        let rest = if code.starts_with("//") {
+            code.split_once('\n')
+        } else if code.starts_with("/*") {
+            code.split_once("*/")
+        } else {
+            return code.is_empty();
+        };
+        let Some((_, rest)) = rest else { return false };
+        code = rest;
     }
 }
 
@@ -528,7 +560,8 @@ fn chunk_kind(t: &Tree<'_>, chunk: NodeId, code: Span) -> Option<PartKind> {
         let is_code = |b: u8| !b.is_ascii_whitespace() && b != b'(' && b != b')';
         let is_alone = !Span::new(code.start, span.start).slice(source).bytes().any(is_code)
             && !Span::new(span.end, code.end).slice(source).bytes().any(is_code);
-        let glued = source[..span.start as usize].ends_with('{');
+        let glued = source[..span.start as usize].ends_with('{')
+            && source[span.end as usize..].starts_with('}');
         return (is_alone && !glued).then_some(PartKind::Group);
     }
     let is_table_part = matches!(

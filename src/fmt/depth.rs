@@ -12,6 +12,37 @@ pub(crate) enum Syntax {
     Python,
 }
 
+pub(crate) fn is_too_deep(text: &str, syntax: Syntax) -> bool {
+    most_levels(text.as_bytes(), syntax) > MAX_NESTING && nesting(text, syntax) > MAX_NESTING
+}
+
+fn most_levels(bytes: &[u8], syntax: Syntax) -> usize {
+    let brackets_only = match syntax {
+        Syntax::Css | Syntax::Toml | Syntax::Graphql => true,
+        Syntax::Script { .. } | Syntax::Markup { .. } => false,
+        Syntax::Yaml | Syntax::Markdown | Syntax::Python => return usize::MAX,
+    };
+    if brackets_only {
+        return bytes
+            .iter()
+            .filter(|byte| matches!(byte, b'(' | b'[' | b'{'))
+            .count();
+    }
+    let mut most = 2_usize;
+    let mut in_word = false;
+    for byte in bytes {
+        most += usize::from(match byte {
+            b'{' | b'<' => 3,
+            b'(' | b'[' => 2,
+            b')' | b'`' | b'.' | b'=' | b'?' | b':' | b'+' | b'-' | b'!' | b'~' => 1,
+            b'd' | b't' | b'v' | b'a' | b'n' | b'y' if !in_word => 1,
+            _ => 0_u8,
+        });
+        in_word = is_word_byte(*byte);
+    }
+    most
+}
+
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     let bytes = text.as_bytes();
     match syntax {
@@ -812,11 +843,14 @@ impl Markup {
 }
 
 fn find_ignore_case(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
-    bytes
-        .get(from..)?
-        .windows(needle.len())
-        .position(|window| window.eq_ignore_ascii_case(needle))
+    let first = *needle.first()?;
+    memchr::memchr_iter(first, bytes.get(from..)?)
         .map(|at| from + at)
+        .find(|&at| {
+            bytes
+                .get(at..at + needle.len())
+                .is_some_and(|found| found.eq_ignore_ascii_case(needle))
+        })
 }
 
 const STATEMENT: usize = 0;
@@ -859,23 +893,29 @@ struct Script<'b> {
     pending_head: bool,
 }
 
-const UNARY_KEYWORDS: &[&[u8]] = &[b"typeof", b"void", b"delete", b"await", b"new", b"yield"];
-const OPERATOR_KEYWORDS: &[&[u8]] = &[
-    b"return",
-    b"throw",
-    b"case",
-    b"in",
-    b"of",
-    b"instanceof",
-    b"else",
-    b"extends",
-    b"export",
-    b"default",
-    b"do",
-    b"satisfies",
-    b"as",
-];
-const HEAD_KEYWORDS: &[&[u8]] = &[b"for", b"while", b"if", b"with"];
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Word {
+    Else,
+    Do,
+    Head,
+    Unary,
+    Branch,
+    Operator,
+    Other,
+}
+
+const fn word_kind(word: &[u8]) -> Word {
+    match word {
+        b"else" => Word::Else,
+        b"do" => Word::Do,
+        b"for" | b"while" | b"if" | b"with" => Word::Head,
+        b"typeof" | b"void" | b"delete" | b"await" | b"new" | b"yield" => Word::Unary,
+        b"case" | b"default" => Word::Branch,
+        b"return" | b"throw" | b"in" | b"of" | b"instanceof" | b"extends" | b"export"
+        | b"satisfies" | b"as" => Word::Operator,
+        _ => Word::Other,
+    }
+}
 
 impl<'b> Script<'b> {
     fn new(bytes: &'b [u8], index: usize, jsx: bool) -> Self {
@@ -1108,35 +1148,40 @@ impl<'b> Script<'b> {
             self.operand();
             return;
         }
-        if word == b"else" {
-            if let Some(Frame::Code {
-                chains,
-                saved_statement,
-                ..
-            }) = self.frames.last_mut()
-                && let Some(statement) = chains.get_mut(STATEMENT)
-            {
-                self.total = self.total - *statement + *saved_statement;
-                *statement = *saved_statement;
+        match word_kind(word) {
+            Word::Else => {
+                if let Some(Frame::Code {
+                    chains,
+                    saved_statement,
+                    ..
+                }) = self.frames.last_mut()
+                    && let Some(statement) = chains.get_mut(STATEMENT)
+                {
+                    self.total = self.total - *statement + *saved_statement;
+                    *statement = *saved_statement;
+                }
+                self.operator();
             }
-            self.operator();
-        } else if word == b"do" {
-            self.bump(STATEMENT);
-            self.operator();
-        } else if HEAD_KEYWORDS.contains(&word) {
-            self.pending_head = true;
-            self.operator();
-        } else if UNARY_KEYWORDS.contains(&word) && self.expect_operand {
-            self.bump(UNARY);
-            self.operator();
-        } else if OPERATOR_KEYWORDS.contains(&word) {
-            if word == b"case" || word == b"default" {
-                self.clear(&[LABEL]);
+            Word::Do => {
+                self.bump(STATEMENT);
+                self.operator();
             }
-            self.end_operand_chain();
-            self.operator();
-        } else {
-            self.operand();
+            Word::Head => {
+                self.pending_head = true;
+                self.operator();
+            }
+            Word::Unary if self.expect_operand => {
+                self.bump(UNARY);
+                self.operator();
+            }
+            kind @ (Word::Branch | Word::Operator) => {
+                if kind == Word::Branch {
+                    self.clear(&[LABEL]);
+                }
+                self.end_operand_chain();
+                self.operator();
+            }
+            Word::Unary | Word::Other => self.operand(),
         }
     }
 

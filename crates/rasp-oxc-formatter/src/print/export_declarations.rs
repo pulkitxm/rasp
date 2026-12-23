@@ -197,27 +197,36 @@ fn format_export_specifiers_block<'a>(
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportDefaultDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let declaration = self.declaration();
-        format_export_keyword_with_class_decorators(
-            self.span,
-            "export default",
-            &declaration.as_kind(),
-            f,
-        );
-
-        if let Some(expression) = declaration.as_ref().as_expression()
-            && export_default_needs_wrapping_parens(expression)
-        {
-            write!(f, ["(", declaration, ")", OptionalSemicolon]);
-        } else if declaration.is_expression() {
-            let content_end = semicolon_terminated_expression_content_end(
+        let write_keyword = |f: &mut JsFormatter<'_, 'a>| {
+            format_export_keyword_with_class_decorators(
+                self.span,
+                "export default",
+                &declaration.as_kind(),
                 f,
-                declaration.as_ref().to_expression(),
-                declaration.span().end,
-                self.span.end,
-                false,
             );
-            write!(f, FormatContentWithSemicolon::new(&declaration, content_end, self.span.end));
+        };
+        if let Some(expression) = declaration.as_ref().as_expression() {
+            let write_expression = |f: &mut JsFormatter<'_, 'a>| {
+                write_keyword(f);
+                if export_default_needs_wrapping_parens(expression) {
+                    write!(f, ["(", declaration, ")", OptionalSemicolon]);
+                    return;
+                }
+                let content_end = semicolon_terminated_expression_content_end(
+                    f,
+                    expression,
+                    declaration.span().end,
+                    self.span.end,
+                    false,
+                );
+                write!(
+                    f,
+                    FormatContentWithSemicolon::new(&declaration, content_end, self.span.end)
+                );
+            };
+            host_exports::write(self.span, self.parent(), write_expression, f);
         } else {
+            write_keyword(f);
             write!(f, declaration);
         }
 

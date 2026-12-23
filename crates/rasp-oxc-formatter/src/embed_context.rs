@@ -177,6 +177,10 @@ pub struct JsEmbeddedIn {
     /// and a top-level sequence (`a, b`), which there reads as more than one value, is left as written
     /// (but in parens, the source's or the host's: [`ExpressionRoot::in_parens`]).
     pub inlines_code: bool,
+    /// The host puts its own text right after the last line of the code, without the line break there
+    /// (Vue's `toDisplayString(a // b)`, a child of Astro 6 and older): a line comment that prints last takes it in.
+    /// Code whose last comment something else closes in the source (`(a // b⏎)`, `a// b⏎ / 2`) is left as written where it would print last.
+    pub joins_last_line: bool,
     /// The host reads the code with a parser of its own, for a subset of JS (Angular's expressions):
     /// code holding syntax outside it, which the host reads otherwise or not at all, is left as written (`delete(x)` calls `delete`, `/* a */` is a regex),
     /// and no trailing comma prints in a call's arguments or an arrow's params, which it rejects (`f(a,)`).

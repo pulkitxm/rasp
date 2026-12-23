@@ -17,15 +17,16 @@ pub use expression::{FormatName, object_prints_double_brace};
 
 use std::ops::Range;
 
+use oxc_allocator::ArenaVec;
 use oxc_ast::{Comment, ast::*};
 use oxc_diagnostics::OxcDiagnostic;
-use oxc_formatter_core::Format;
+use oxc_formatter_core::{Document, Format, FormatContext, FormatElement, FormatSession};
 use oxc_syntax::{identifier::is_white_space, line_terminator::is_line_terminator};
 
 use crate::{
     JsEmbeddedIn, JsRoot, ProgramSemicolons,
     ast_nodes::{AstNode, AstNodeKind},
-    formatter::{JsFormatter, prelude::*},
+    formatter::{JsFormatContext, JsFormatter, prelude::*},
 };
 
 use super::{block_statement::is_empty_block, jsx};
@@ -119,6 +120,31 @@ pub fn check_root(
         _ => return Err(shape_error()),
     }
     Ok(ends_in_line_comment)
+}
+
+/// A line comment of the code is the last that `ir` prints ([`crate::JsEmbeddedIn::joins_last_line`]).
+pub fn prints_line_comment_last<'a>(
+    ir: &[FormatElement<'a>],
+    session: &FormatSession<'a>,
+    context: &JsFormatContext<'a>,
+) -> bool {
+    let source = context.source_text();
+    let mut comments = context
+        .comments()
+        .printed_comments()
+        .iter()
+        .filter(|comment| comment.is_line())
+        .map(|comment| source.text_for(&comment.span).trim_end())
+        .peekable();
+    if comments.peek().is_none() {
+        return false;
+    }
+    let copy = ArenaVec::from_iter_in(ir.iter().cloned(), &session.allocator());
+    let document = Document::new(copy, session.unsorted_tailwind_classes());
+    document.print(source.len(), context.options().as_print_options()).is_ok_and(|printed| {
+        let code = printed.as_code().trim_end();
+        comments.any(|comment| code.ends_with(comment))
+    })
 }
 
 fn shape_error() -> OxcDiagnostic {
