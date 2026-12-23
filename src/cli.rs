@@ -24,8 +24,8 @@ use crate::python::{self, Unreadable};
 use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
 use crate::skipped::Skipped;
-use crate::strict;
 use crate::spell;
+use crate::strict;
 use crate::style::{Style, plural, thousands};
 use crate::tools;
 use crate::workspaces;
@@ -258,7 +258,10 @@ pub(crate) struct CheckArgs {
     config: Option<PathBuf>,
     #[arg(long, help = "Exit non-zero when warnings are found")]
     deny_warnings: bool,
-    #[arg(long, help = "Exit 2 when a file that should have been checked was not")]
+    #[arg(
+        long,
+        help = "Exit 2 when a file that should have been checked was not"
+    )]
     strict: bool,
     #[arg(
         long,
@@ -1678,7 +1681,11 @@ fn merged_lint(
         _ => output::render(&mut out, format, &outcome, &root)?,
     }
     out.flush()?;
-    let code = if setup.refuses(&outcome.skipped)? { 2 } else { code };
+    let code = if setup.refuses(&outcome.skipped)? {
+        2
+    } else {
+        code
+    };
     Ok(ExitCode::from(code))
 }
 
@@ -1761,7 +1768,11 @@ fn lint_to_file(
     crate::write::replace(&target, report)
         .with_context(|| format!("cannot write {}", path.display()))?;
     output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
-    let code = if setup.refuses(&outcome.skipped)? { 2 } else { code };
+    let code = if setup.refuses(&outcome.skipped)? {
+        2
+    } else {
+        code
+    };
     Ok(ExitCode::from(code))
 }
 

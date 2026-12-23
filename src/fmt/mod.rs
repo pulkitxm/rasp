@@ -703,9 +703,9 @@ impl FileOutcome {
                     "names another encoding than UTF-8"
                 },
             )),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Self::Skipped(Skipped::by_design(rel, "was removed while rasp was running"))
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::Skipped(
+                Skipped::by_design(rel, "was removed while rasp was running"),
+            ),
             Err(error) => {
                 crate::skipped::unread(path, &error);
                 Self::Ignored

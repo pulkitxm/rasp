@@ -83,14 +83,18 @@ fn entries(ledger: &Ledger) -> Vec<(PathBuf, String)> {
 }
 
 pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
-    let said = entries(&REPORTED).into_iter().map(|(path, reason)| Skipped {
-        said: true,
-        ..Skipped::new(&crate::engine::relative(root, &path), reason)
-    });
-    let left_out = entries(&LEFT_OUT).into_iter().map(|(path, reason)| Skipped {
-        said: true,
-        ..Skipped::by_design(&crate::engine::relative(root, &path), reason)
-    });
+    let said = entries(&REPORTED)
+        .into_iter()
+        .map(|(path, reason)| Skipped {
+            said: true,
+            ..Skipped::new(&crate::engine::relative(root, &path), reason)
+        });
+    let left_out = entries(&LEFT_OUT)
+        .into_iter()
+        .map(|(path, reason)| Skipped {
+            said: true,
+            ..Skipped::by_design(&crate::engine::relative(root, &path), reason)
+        });
     said.chain(left_out).collect()
 }
 
