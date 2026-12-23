@@ -482,7 +482,7 @@ enum Kind<'a> {
     Str,
     Comment { is_line: bool },
     Plain,
-    Selector,
+    Selector(selector_text::SelectorNodes<'a>),
     Verbatim { comments: usize },
     Function(&'a Node<'a>),
     Paren { is_open: bool, groups: &'a [Node<'a>] },
@@ -937,10 +937,8 @@ impl<'a> Parser<'a, '_> {
             self.push(Kind::Verbatim { comments }, selector, from, to);
             return Some(());
         }
-        if !selector_text::is_selector_list(selector) {
-            return None;
-        }
-        self.push(Kind::Selector, selector, from, to);
+        let selectors = selector_text::parse(selector, self.allocator)?;
+        self.push(Kind::Selector(selectors), selector, from, to);
         Some(())
     }
 
@@ -1294,8 +1292,8 @@ fn write_node<'a>(
             }
         }
         Kind::Str => value::write_str_raw(node.text, f),
-        Kind::Selector => {
-            selector_text::write_parsed_list(node.text, SelectorListStyle::Hard, f);
+        Kind::Selector(selectors) => {
+            selector_text::write_parsed_list(selectors, SelectorListStyle::Hard, f);
         }
         Kind::Comment { is_line } => {
             let comment = format_with(|f: &mut CssFormatter<'_, '_>| {

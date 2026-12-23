@@ -3,6 +3,7 @@
 use cow_utils::CowUtils;
 use smallvec::SmallVec;
 
+use oxc_allocator::Allocator;
 use oxc_formatter_core::{
     arena_cow_str,
     builders::{
@@ -29,15 +30,18 @@ enum Token {
     Attribute,
 }
 
-enum Node<'a> {
+#[derive(Clone, Copy)]
+pub(super) enum Node<'a> {
     Tag(&'a str),
     Class(&'a str),
     Id(&'a str),
     Raw(&'a str),
     Attribute(&'a str),
     Combinator(&'a str),
-    Pseudo(&'a str, Option<Vec<Vec<Node<'a>>>>),
+    Pseudo(&'a str, Option<SelectorNodes<'a>>),
 }
+
+pub(super) type SelectorNodes<'a> = &'a [&'a [Node<'a>]];
 
 type Tokens = SmallVec<[(Token, usize, usize); 24]>;
 
@@ -140,6 +144,7 @@ fn tokenize(source: &str) -> Option<Tokens> {
 }
 
 struct Parser<'a> {
+    allocator: &'a Allocator,
     source: &'a str,
     tokens: Tokens,
     position: usize,
@@ -154,10 +159,10 @@ impl<'a> Parser<'a> {
         self.tokens.get(position).map_or("", |&(_, start, end)| &self.source[start..end])
     }
 
-    fn selectors(&mut self, is_nested: bool) -> Option<Vec<Vec<Node<'a>>>> {
-        let mut selectors = vec![Vec::new()];
+    fn selectors(&mut self, is_nested: bool) -> Option<SelectorNodes<'a>> {
+        let mut selectors: Vec<&'a [Node<'a>]> = Vec::new();
+        let mut nodes = Vec::new();
         while let Some(token) = self.kind(self.position) {
-            let nodes = selectors.last_mut()?;
             match token {
                 Token::Space => {
                     let is_edge = nodes.is_empty()
@@ -175,15 +180,16 @@ impl<'a> Parser<'a> {
                 Token::Comma => {
                     self.position += 1;
                     self.kind(self.position)?;
-                    selectors.push(Vec::new());
+                    selectors.push(self.allocator.alloc_slice_copy(&nodes));
+                    nodes.clear();
                 }
-                Token::Open => self.parentheses(nodes)?,
+                Token::Open => self.parentheses(&mut nodes)?,
                 Token::Close if is_nested => {
                     self.position += 1;
-                    return Some(selectors);
+                    return Some(self.finish(selectors, &nodes));
                 }
                 Token::Close => return None,
-                Token::Colon => self.pseudo(nodes)?,
+                Token::Colon => self.pseudo(&mut nodes)?,
                 Token::Str | Token::Star | Token::Nesting => {
                     nodes.push(Node::Raw(self.text(self.position)));
                     self.position += 1;
@@ -199,11 +205,16 @@ impl<'a> Parser<'a> {
                         self.position += 1;
                     }
                     let end = self.tokens[self.position - 1].2;
-                    push_word(self.source.get(start..end)?, nodes);
+                    push_word(self.source.get(start..end)?, &mut nodes);
                 }
             }
         }
-        (!is_nested).then_some(selectors)
+        (!is_nested).then(|| self.finish(selectors, &nodes))
+    }
+
+    fn finish(&self, mut selectors: Vec<&'a [Node<'a>]>, nodes: &[Node<'a>]) -> SelectorNodes<'a> {
+        selectors.push(self.allocator.alloc_slice_copy(nodes));
+        self.allocator.alloc_slice_copy(&selectors)
     }
 
     fn combinator(&mut self) -> Option<Node<'a>> {
@@ -300,27 +311,19 @@ fn push_word<'a>(word: &'a str, nodes: &mut Vec<Node<'a>>) {
     }
 }
 
-fn parse(source: &str) -> Option<Vec<Vec<Node<'_>>>> {
+pub(super) fn parse<'a>(source: &'a str, allocator: &'a Allocator) -> Option<SelectorNodes<'a>> {
     if memchr::memchr(b'`', source.as_bytes()).is_some() {
         return None;
     }
     let tokens = tokenize(source)?;
-    Parser { source, tokens, position: 0 }.selectors(false)
-}
-
-pub(super) fn is_selector_list(source: &str) -> bool {
-    parse(source).is_some()
+    Parser { allocator, source, tokens, position: 0 }.selectors(false)
 }
 
 pub(super) fn write_parsed_list<'a>(
-    source: &'a str,
+    selectors: SelectorNodes<'a>,
     style: SelectorListStyle,
     f: &mut CssFormatter<'_, 'a>,
-) -> bool {
-    let Some(selectors) = parse(source) else {
-        return false;
-    };
-    let selectors = &selectors;
+) {
     let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
         for (i, nodes) in selectors.iter().enumerate() {
             if i > 0 {
@@ -334,11 +337,10 @@ pub(super) fn write_parsed_list<'a>(
         }
     });
     write!(f, group(&body));
-    true
 }
 
 pub(super) fn write_arguments<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
-    if let Some(selectors) = parse(raw) {
+    if let Some(selectors) = parse(raw, f.allocator()) {
         for (i, nodes) in selectors.iter().enumerate() {
             if i > 0 {
                 write!(f, [",", soft_line_break_or_space()]);

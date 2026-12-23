@@ -77,8 +77,9 @@ pub(super) fn write_selector_list<'a>(
         if raw.contains('{')
             && raw.contains(interpolation)
             && f.context().comments().iter_before(end).next().is_none()
-            && selector_text::write_parsed_list(raw, style, f)
+            && let Some(selectors) = selector_text::parse(raw, f.allocator())
         {
+            selector_text::write_parsed_list(selectors, style, f);
             return;
         }
     }

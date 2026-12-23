@@ -189,9 +189,9 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         && f.context().template_placeholder().is_none()
     {
         let selector = trim(source.slice_range(name_span.end, region_end));
-        if selector_text::is_selector_list(selector) {
+        if let Some(selectors) = selector_text::parse(selector, f.allocator()) {
             let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
-                selector_text::write_parsed_list(selector, SelectorListStyle::Line, f);
+                selector_text::write_parsed_list(selectors, SelectorListStyle::Line, f);
             });
             write!(f, [space(), indent(&body), ";"]);
             return;
