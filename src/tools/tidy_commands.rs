@@ -204,3 +204,53 @@ impl Folders {
             .unwrap_or(path)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Folders, Refusal, unknown_flags};
+
+    #[test]
+    fn a_refused_database_is_told_from_other_output() {
+        let read = |text: &str| Refusal::read(text);
+        let load = "Error while trying to load a compilation database:\r\nCould not auto-detect\r\njson-compilation-database: Expected array.\r\nRunning without flags.\r\n";
+        assert_eq!(
+            read(load),
+            Some(Refusal::Unreadable("Expected array".to_owned()))
+        );
+        assert_eq!(
+            read("Skipping /a b/c.c. Compile command not found.\r\n"),
+            Some(Refusal::Unlisted)
+        );
+        assert_eq!(
+            read("LLVM ERROR: Cannot chdir into \"/gone/a \"b\"\"!\nStack dump:\n"),
+            Some(Refusal::Gone("/gone/a \"b\"".to_owned()))
+        );
+        assert_eq!(read("Error while processing /a/c.c.\n"), None);
+    }
+
+    #[test]
+    fn both_ways_to_name_an_unknown_flag_are_read() {
+        let printed = "error: unknown argument: '-fa' [clang-diagnostic-error]\na.c:1:1: error: unknown argument: '-no'\nerror: unknown argument '-fb'; did you mean '-fc'? [clang-diagnostic-error]\n";
+        assert_eq!(unknown_flags(printed).collect::<Vec<_>>(), ["-fa", "-fb"]);
+    }
+
+    #[test]
+    fn printed_paths_are_looked_up_in_every_folder_a_command_ran_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for folder in ["src", "build", "other build"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        std::fs::write(root.join("src/a.c"), "").unwrap();
+        std::fs::write(root.join("other build/made.c"), "").unwrap();
+        let shown = |folder: &str| {
+            let path = root.join(folder).to_string_lossy().replace('\\', r"\\");
+            format!("\"-cc1\" \"-fdebug-compilation-dir={path}\" \"-x\" \"c\"\n")
+        };
+        let folders = Folders::read(&root, &(shown("build") + &shown("other build")));
+        assert_eq!(folders.find("../src/a.c"), root.join("src/a.c"));
+        assert_eq!(folders.find("made.c"), root.join("other build/made.c"));
+        assert_eq!(folders.find("src/gone.c"), root.join("src/gone.c"));
+        assert_eq!(folders.known().len(), 2);
+    }
+}

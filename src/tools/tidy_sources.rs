@@ -160,7 +160,7 @@ pub(super) struct Includers(OnceLock<Graph>);
 struct Include {
     name: String,
     header: PathBuf,
-    folder: Option<PathBuf>,
+    folder: Option<String>,
 }
 
 struct Graph {
@@ -171,7 +171,7 @@ struct Graph {
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Reach {
     pub(super) names: BTreeSet<String>,
-    pub(super) folders: Vec<PathBuf>,
+    pub(super) folders: Vec<String>,
 }
 
 const FOLDERS: usize = 64;
@@ -254,6 +254,11 @@ impl Includers {
     }
 }
 
+fn from_root(root: &Path, folder: &Path) -> String {
+    let rel = crate::engine::relative(root, folder);
+    if rel.is_empty() { ".".to_owned() } else { rel }
+}
+
 fn beside(first: &Path, second: &Path) -> usize {
     first
         .components()
@@ -328,7 +333,9 @@ fn graph(root: &Path) -> Graph {
                 includes.push(Include {
                     name: name.to_owned(),
                     header: header.clone(),
-                    folder: above.filter(|_| !direct).map(Path::to_path_buf),
+                    folder: above
+                        .filter(|_| !direct)
+                        .map(|above| from_root(root, above)),
                 });
             }
             headers.retain(|header| super::cfamily::is_c_family(&header.to_string_lossy()));

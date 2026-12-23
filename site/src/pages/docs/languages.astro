@@ -376,7 +376,7 @@ const sections: Section[] = [
       {
         code: '[lint.cpp]\ncompile_commands = "cmake-build-debug"\nchecks = "-*,bugprone-*,performance-*"',
       },
-      "Without `compile_commands.json`, clang-tidy cannot find headers in include folders and reports `file not found`, and rasp adds one warning that says so. CMake writes the file with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, and Meson always does.",
+      "Without `compile_commands.json`, rasp passes the flags of a `compile_flags.txt` in the project root, reads a `.h` file as C, C++ or Objective-C, whichever compiles, and looks for the include folders itself: when a header is not found and exactly one file of the project, or one nearest to the file that includes it, fits its name, clang-tidy gets that folder after all system folders. A header that is not in the project is still `file not found`, and rasp adds one warning that says so. CMake writes the database with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, and Meson always does.",
     ],
   },
   {

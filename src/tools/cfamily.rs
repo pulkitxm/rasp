@@ -532,7 +532,7 @@ struct Request<'a> {
     language: Option<&'static str>,
     config_of: Option<&'a str>,
     headers: bool,
-    folders: &'a [PathBuf],
+    folders: &'a [String],
 }
 
 struct Run {
@@ -549,7 +549,7 @@ struct Run {
 }
 
 impl Run {
-    fn stopped(reason: String) -> Self {
+    const fn stopped(reason: String) -> Self {
         Self {
             first: None,
             reach: BTreeMap::new(),
@@ -638,6 +638,8 @@ const SOURCES_TRIED: usize = 3;
 
 type Slot = Arc<Once>;
 
+type Wholes = HashMap<(String, Option<PathBuf>, Flags), Slot>;
+
 struct Tidy<'a> {
     root: &'a Path,
     base: Vec<String>,
@@ -646,7 +648,7 @@ struct Tidy<'a> {
     watching: bool,
     views: Utf8Views,
     includers: Includers,
-    whole: Mutex<HashMap<(String, Option<PathBuf>, Flags), Slot>>,
+    whole: Mutex<Wholes>,
     no_cuda: AtomicBool,
 }
 
@@ -655,15 +657,14 @@ impl Tidy<'_> {
         if self.database.dir().is_none() {
             return self.read_as(rel, Flags::Alone);
         }
-        let refusal = match self.database.unreadable() {
-            Some(refusal) => refusal,
-            None => {
-                let mut run = self.read_as(rel, Flags::Listed)?;
-                match run.refusal.take() {
-                    Some(refusal) => refusal,
-                    None => return Ok(run),
-                }
-            }
+        let refusal = if let Some(refusal) = self.database.unreadable() {
+            refusal
+        } else {
+            let mut run = self.read_as(rel, Flags::Listed)?;
+            let Some(refusal) = run.refusal.take() else {
+                return Ok(run);
+            };
+            refusal
         };
         let mut run = self.read_as(rel, Flags::Alone)?;
         if let Some(error) = run.compile_error() {
@@ -927,10 +928,7 @@ impl Tidy<'_> {
         }
         args.extend(self.flags.iter().cloned());
         for folder in request.folders {
-            args.extend([
-                "-idirafter".to_owned(),
-                folder.to_string_lossy().into_owned(),
-            ]);
+            args.extend(["-idirafter".to_owned(), folder.clone()]);
         }
         if let Some(language) = request.language {
             args.extend(["-x", language, "-Wno-pragma-once-outside-header"].map(str::to_owned));
