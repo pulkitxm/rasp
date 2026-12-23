@@ -474,13 +474,13 @@ const RULES_THAT_CAN_BREAK_CODE: [&str; 16] = [
 ];
 
 fn turn_off(file: &Path, rules: &[&str]) {
-    let lines: String = rules
+    let lines: Vec<String> = rules
         .iter()
         .map(|rule| format!("ktlint_{} = disabled\n", rule.replace(':', "_")))
         .collect();
     std::fs::write(
         file.with_file_name(".editorconfig"),
-        "[*]\n".to_owned() + &lines,
+        "[*]\n".to_owned() + &lines.concat(),
     )
     .unwrap();
 }
@@ -564,8 +564,8 @@ fn every_sample_has_the_findings_of_ktlint() {
             turn_off(&without.join(file), &rules);
             want.retain(|key| key.0 != *file);
         }
-        let crashed: Vec<&str> = crashes.iter().map(|key| key.0.as_str()).collect();
-        want.extend(ktlint_findings_on(&java, &jar, &without, &crashed));
+        let again: Vec<&str> = crashes.iter().map(|key| key.0.as_str()).collect();
+        want.extend(ktlint_findings_on(&java, &jar, &without, &again));
     }
     assert!(!off.is_empty());
     let missing: Vec<&Key> = want.difference(&got).take(10).collect();

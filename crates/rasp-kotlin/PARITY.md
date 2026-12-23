@@ -16,14 +16,14 @@ Every compared file is identical, but for the differences listed below, which ar
 | Synthetic files in `tests/kotlin_parity.rs`, 4 configs                                   | 5,568 files: lint identical, in files that crash ktlint compared with ktlint without the rule that crashes; format identical, but for 85 files that are refused, 81 that ktlint changes again in a second run, 12 where ktlint removes a bar, 8 where it leaves a `;` before an accessor, 6 with a value in a string that stays as it was and 105 that are equal to ktlint without one rule |
 | Stable result and unchanged meaning, corpus                                              | 12,665 files: 12,656 pass, none is refused, 9 are not valid Kotlin                                                                                                                                                                                                                                                                                                                          |
 
-| Measure                               | Value                                                                |
-| ------------------------------------- | -------------------------------------------------------------------- |
-| Files of the first two sets           | 33,590                                                               |
-| Identical (lint and format)           | 33,590                                                               |
-| Different                             | 0                                                                    |
-| Lint, 3,000 files, 384,213 lines      | `rasp lint` 3.3 s, ktlint 33.5 s: 10 times as fast                   |
-| Format, the same files                | `rasp fmt` 5.4 s, ktlint 169.8 s: 31 times as fast                   |
-| Added binary size                     | 1.0 MB, 0.9% of rasp, optimized build without link time optimization |
+| Measure                          | Value                                                                |
+| -------------------------------- | -------------------------------------------------------------------- |
+| Files of the first two sets      | 33,590                                                               |
+| Identical (lint and format)      | 33,590                                                               |
+| Different                        | 0                                                                    |
+| Lint, 3,000 files, 384,213 lines | `rasp lint` 3.3 s, ktlint 33.5 s: 10 times as fast                   |
+| Format, the same files           | `rasp fmt` 5.4 s, ktlint 169.8 s: 31 times as fast                   |
+| Added binary size                | 1.0 MB, 0.9% of rasp, optimized build without link time optimization |
 
 The speed is the whole command on 4 cores with an empty cache, in an optimized build without link time optimization, against `java -jar ktlint` with the default settings. Formatting includes the check that the result is stable and that the meaning did not change.
 
