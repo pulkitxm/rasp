@@ -180,7 +180,7 @@ impl<'a, 's> Engine<'a, 's> {
         Ty::ERROR
     }
 
-    pub fn var_named(&self, vars: &[VarId], name: &str) -> Option<Ty> {
+    pub(super) fn var_named(&self, vars: &[VarId], name: &str) -> Option<Ty> {
         vars.iter()
             .map(|var| &self.vars[var.at()])
             .find(|var| var.name == name)
@@ -194,7 +194,11 @@ impl<'a, 's> Engine<'a, 's> {
         }
     }
 
-    pub fn table_vars(&mut self, sig: &'static str, owner: Owner) -> (Rc<[VarId]>, &'static str) {
+    pub(super) fn table_vars(
+        &mut self,
+        sig: &'static str,
+        owner: Owner,
+    ) -> (Rc<[VarId]>, &'static str) {
         let (vars, rest) = split_vars(sig);
         let vars = vars
             .into_iter()
@@ -203,7 +207,7 @@ impl<'a, 's> Engine<'a, 's> {
         (vars, rest)
     }
 
-    pub fn table_sig(&mut self, method: MethodId, sig: &'static str) -> RawSig {
+    pub(super) fn table_sig(&mut self, method: MethodId, sig: &'static str) -> RawSig {
         let owner = self.method(method).owner;
         let is_constructor = self.method(method).name == "<init>";
         let mut reader = self.reader(Owner::Method(method), split_vars(sig).1);
@@ -224,11 +228,11 @@ impl<'a, 's> Engine<'a, 's> {
         }
     }
 
-    pub fn table_type(&mut self, sig: &'static str, owner: Owner) -> Ty {
+    pub(super) fn table_type(&mut self, sig: &'static str, owner: Owner) -> Ty {
         self.reader(owner, sig).ty()
     }
 
-    pub fn table_bound(&mut self, sig: &'static str, owner: Owner) -> Ty {
+    pub(super) fn table_bound(&mut self, sig: &'static str, owner: Owner) -> Ty {
         let mut reader = self.reader(owner, sig);
         let mut bounds = Vec::new();
         while reader.eat(b':') {
@@ -242,8 +246,8 @@ impl<'a, 's> Engine<'a, 's> {
         self.glb(&bounds).unwrap_or(Ty::ERROR)
     }
 
-    pub fn load_table_header(&mut self, class: ClassId, header: &'static str) {
-        self.class_vars(class);
+    pub(super) fn load_table_header(&mut self, class: ClassId, header: &'static str) {
+        drop(self.class_vars(class));
         let header = header.split(' ').next().unwrap_or("");
         let mut reader = self.reader(Owner::Class(class), split_vars(header).1);
         let mut types = Vec::new();

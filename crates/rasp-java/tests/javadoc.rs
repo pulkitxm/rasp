@@ -70,7 +70,7 @@ fn survives_deep_nesting() {
     ] {
         let text = marker.repeat(count);
         for input in [format!("/** {text} */"), format!("/// {text}")] {
-            let _ = format_javadoc(&input, 0, 100);
+            drop(format_javadoc(&input, 0, 100));
         }
     }
 }
@@ -91,7 +91,7 @@ fn every_prefix_of_every_case_is_accepted() {
         for (end, _) in case.input.char_indices() {
             let head = &case.input[..end];
             for input in [head.to_owned(), format!("{head}*/")] {
-                let _ = format_javadoc(&input, case.indent, case.width);
+                drop(format_javadoc(&input, case.indent, case.width));
             }
         }
     }

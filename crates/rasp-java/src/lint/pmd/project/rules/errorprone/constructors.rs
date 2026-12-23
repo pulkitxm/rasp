@@ -14,7 +14,7 @@ enum Target {
     Own(Id, MethodId),
 }
 
-pub fn overridable_calls(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn overridable_calls(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut entries = Vec::new();
     for (id, method) in tree::methods(file) {
         let is_open = tree::enclosing_class(file, id).is_some_and(|class| {
@@ -132,7 +132,7 @@ impl Calls {
                 callers.entry(callee).or_default().push(id);
                 pending.push(callee);
             }
-            _ = all.insert(id, targets);
+            drop(all.insert(id, targets));
         }
         let mut unsafe_methods = BTreeSet::new();
         while let Some(id) = reached.pop() {

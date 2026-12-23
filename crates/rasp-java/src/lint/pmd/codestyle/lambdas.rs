@@ -20,11 +20,11 @@ const DEFAULT: Ignored = Ignored {
     is_method: true,
 };
 
-pub fn method_references(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn method_references(file: &File<'_>, found: &mut Vec<Violation>) {
     replaceable(file, DEFAULT, found);
 }
 
-pub fn reference_candidates(options: &mut Options<'_>) -> Check {
+pub(crate) fn reference_candidates(options: &mut Options<'_>) -> Check {
     let ignored = Ignored {
         may_npe: options.flag("ignoreIfMayNPE", false),
         is_method: options.flag("ignoreIfReceiverIsMethod", true),

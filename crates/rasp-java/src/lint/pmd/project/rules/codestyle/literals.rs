@@ -8,7 +8,7 @@ use crate::lint::pmd::tree;
 
 const RULE: Kind = ("UseUnderscoresInNumericLiterals", 3);
 
-pub fn underscores(options: &mut Options<'_>) -> Check {
+pub(super) fn underscores(options: &mut Options<'_>) -> Check {
     let longest = number(options, "acceptableDecimalLength", 4, 3..=1000);
     Box::new(move |file, found| {
         for (id, node) in file.nodes() {
@@ -54,7 +54,7 @@ fn literal_span(file: &File<'_>, id: Id) -> Span {
     }
 }
 
-fn is_decimal(text: &str, is_integral: bool) -> bool {
+const fn is_decimal(text: &str, is_integral: bool) -> bool {
     match text.as_bytes() {
         [b'0', b'x' | b'X' | b'b' | b'B', ..] => false,
         [b'0', _, ..] => !is_integral,

@@ -4,7 +4,7 @@ use crate::ast::{Data, Id};
 use crate::token::Keyword;
 
 impl Parser<'_, '_> {
-    pub fn module(&mut self, annotations: Vec<Id>, at: usize) -> Parse<Id> {
+    pub(super) fn module(&mut self, annotations: Vec<Id>, at: usize) -> Parse<Id> {
         let doc = self.doc_before(at);
         let open = self.eat_word("open");
         let start = if annotations.is_empty() {

@@ -7,7 +7,7 @@ use super::model::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Conversion {
+pub(super) enum Conversion {
     Never,
     Unchecked,
     UncheckedSilent,
@@ -15,7 +15,7 @@ pub enum Conversion {
 }
 
 impl Conversion {
-    pub const fn when(condition: bool) -> Self {
+    pub(super) const fn when(condition: bool) -> Self {
         if condition {
             Self::Subtyping
         } else {
@@ -23,19 +23,19 @@ impl Conversion {
         }
     }
 
-    pub fn never(self) -> bool {
+    pub(super) fn never(self) -> bool {
         self == Self::Never
     }
 
-    pub fn somehow(self) -> bool {
+    pub(super) fn somehow(self) -> bool {
         self != Self::Never
     }
 
-    pub fn by_subtyping(self) -> bool {
+    pub(super) fn by_subtyping(self) -> bool {
         self == Self::Subtyping
     }
 
-    pub fn silent(self) -> bool {
+    pub(super) fn silent(self) -> bool {
         self >= Self::UncheckedSilent
     }
 }
@@ -43,29 +43,29 @@ impl Conversion {
 const DEEPEST: u32 = 100;
 
 impl<'s> Engine<'_, 's> {
-    pub fn class_shape(&self, ty: Ty) -> Option<&ClassTy> {
+    pub(super) fn class_shape(&self, ty: Ty) -> Option<&ClassTy> {
         match self.shape(ty) {
             Shape::Class(class) => Some(class),
             _ => None,
         }
     }
 
-    pub fn class_of(&self, ty: Ty) -> Option<ClassId> {
+    pub(super) fn class_of(&self, ty: Ty) -> Option<ClassId> {
         self.class_shape(ty).map(|class| class.sym)
     }
 
-    pub fn is_class_type(&self, ty: Ty) -> bool {
+    pub(super) fn is_class_type(&self, ty: Ty) -> bool {
         matches!(self.shape(ty), Shape::Class(_))
     }
 
-    pub fn component(&self, ty: Ty) -> Option<Ty> {
+    pub(super) fn component(&self, ty: Ty) -> Option<Ty> {
         match self.shape(ty) {
             Shape::Array(component) => Some(*component),
             _ => None,
         }
     }
 
-    pub fn element(&self, ty: Ty) -> Ty {
+    pub(super) fn element(&self, ty: Ty) -> Ty {
         let mut element = ty;
         while let Some(component) = self.component(element) {
             element = component;
@@ -73,60 +73,66 @@ impl<'s> Engine<'_, 's> {
         element
     }
 
-    pub fn is_type_var(&self, ty: Ty) -> bool {
+    pub(super) fn is_type_var(&self, ty: Ty) -> bool {
         matches!(self.shape(ty), Shape::Var(_))
     }
 
-    pub fn is_infer(&self, ty: Ty) -> bool {
+    pub(super) fn is_infer(&self, ty: Ty) -> bool {
         matches!(self.shape(ty), Shape::Infer(_))
     }
 
-    pub fn is_wild(&self, ty: Ty) -> bool {
+    pub(super) fn is_wild(&self, ty: Ty) -> bool {
         matches!(self.shape(ty), Shape::Wild { .. })
     }
 
-    pub fn is_interface_type(&self, ty: Ty) -> bool {
+    pub(super) fn is_interface_type(&self, ty: Ty) -> bool {
         self.class_of(ty)
             .is_some_and(|class| self.is_interface(class))
     }
 
-    pub fn is_raw(&self, ty: Ty) -> bool {
+    pub(super) fn is_raw(&self, ty: Ty) -> bool {
         self.class_shape(self.element(ty))
             .is_some_and(|class| class.kind == Kind::Raw)
     }
 
-    pub fn is_parameterized(&self, ty: Ty) -> bool {
+    pub(super) fn is_parameterized(&self, ty: Ty) -> bool {
         self.class_shape(ty)
             .is_some_and(|class| class.kind == Kind::Parameterized)
     }
 
-    pub fn is_generic_type(&self, ty: Ty) -> bool {
+    pub(super) fn is_generic_type(&self, ty: Ty) -> bool {
         self.class_shape(ty)
             .is_some_and(|class| class.kind != Kind::Plain)
     }
 
-    pub fn has_missing_symbol(&self, ty: Ty) -> bool {
+    pub(super) fn has_missing_symbol(&self, ty: Ty) -> bool {
         self.class_of(ty)
             .is_some_and(|class| self.is_unresolved(class))
     }
 
-    pub fn has_missing_element(&self, ty: Ty) -> bool {
+    pub(super) fn has_missing_element(&self, ty: Ty) -> bool {
         self.has_missing_symbol(self.element(ty))
     }
 
-    pub fn is_unresolved_type(&self, ty: Ty) -> bool {
+    pub(super) fn is_unresolved_type(&self, ty: Ty) -> bool {
         ty.is_special() || self.has_missing_symbol(ty)
     }
 
-    pub fn array(&mut self, component: Ty) -> Ty {
+    pub(super) fn array(&mut self, component: Ty) -> Ty {
         self.intern(Shape::Array(component))
     }
 
-    pub fn wildcard(&mut self, upper: bool, bound: Ty) -> Ty {
+    pub(super) fn wildcard(&mut self, upper: bool, bound: Ty) -> Ty {
         self.intern(Shape::Wild { upper, bound })
     }
 
-    pub fn class_type(&mut self, sym: ClassId, outer: Option<Ty>, args: &[Ty], raw: bool) -> Ty {
+    pub(super) fn class_type(
+        &mut self,
+        sym: ClassId,
+        outer: Option<Ty>,
+        args: &[Ty],
+        raw: bool,
+    ) -> Ty {
         if sym <= ClassId::LAST_SHARED {
             return Ty(Ty::OBJECT.0 + sym.0);
         }
@@ -162,24 +168,24 @@ impl<'s> Engine<'_, 's> {
         }))
     }
 
-    pub fn type_of(&mut self, sym: ClassId, erased: bool) -> Ty {
+    pub(super) fn type_of(&mut self, sym: ClassId, erased: bool) -> Ty {
         self.class_type(sym, None, &[], erased)
     }
 
-    pub fn declaration(&mut self, sym: ClassId) -> Ty {
+    pub(super) fn declaration(&mut self, sym: ClassId) -> Ty {
         self.type_of(sym, false)
     }
 
-    pub fn parameterise(&mut self, sym: ClassId, args: &[Ty]) -> Ty {
+    pub(super) fn parameterise(&mut self, sym: ClassId, args: &[Ty]) -> Ty {
         self.class_type(sym, None, args, true)
     }
 
-    pub fn select_inner(&mut self, outer: Ty, sym: ClassId, args: &[Ty]) -> Ty {
+    pub(super) fn select_inner(&mut self, outer: Ty, sym: ClassId, args: &[Ty]) -> Ty {
         let raw = self.is_raw(outer);
         self.class_type(sym, Some(outer), args, raw)
     }
 
-    pub fn erased_type(&mut self, sym: ClassId) -> Ty {
+    pub(super) fn erased_type(&mut self, sym: ClassId) -> Ty {
         if sym <= ClassId::LAST_SHARED {
             return self.type_of(sym, true);
         }
@@ -198,7 +204,7 @@ impl<'s> Engine<'_, 's> {
         }))
     }
 
-    pub fn with_args(&mut self, ty: Ty, args: &[Ty]) -> Ty {
+    pub(super) fn with_args(&mut self, ty: Ty, args: &[Ty]) -> Ty {
         let Some(class) = self.class_shape(ty).cloned() else {
             return ty;
         };
@@ -211,7 +217,7 @@ impl<'s> Engine<'_, 's> {
         self.class_type(class.sym, None, args, true)
     }
 
-    pub fn args(&mut self, ty: Ty) -> Tys {
+    pub(super) fn args(&mut self, ty: Ty) -> Tys {
         let Some(class) = self.class_shape(ty) else {
             return self.none();
         };
@@ -222,12 +228,12 @@ impl<'s> Engine<'_, 's> {
         self.formals(sym)
     }
 
-    pub fn formals(&mut self, sym: ClassId) -> Tys {
+    pub(super) fn formals(&mut self, sym: ClassId) -> Tys {
         let vars = self.class_vars(sym);
         vars.iter().map(|var| self.vars[var.at()].ty).collect()
     }
 
-    pub fn generic_declaration(&mut self, ty: Ty) -> Ty {
+    pub(super) fn generic_declaration(&mut self, ty: Ty) -> Ty {
         match self.class_shape(ty) {
             Some(class) if matches!(class.kind, Kind::Raw | Kind::Parameterized) => {
                 let sym = class.sym;
@@ -237,7 +243,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn erasure(&mut self, ty: Ty) -> Ty {
+    pub(super) fn erasure(&mut self, ty: Ty) -> Ty {
         match self.shape(ty).clone() {
             Shape::Class(class) => {
                 let whole = matches!(class.kind, Kind::Raw | Kind::Plain) && class.outer.is_none();
@@ -262,7 +268,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn param_subst(&mut self, ty: Ty) -> Subst {
+    pub(super) fn param_subst(&mut self, ty: Ty) -> Subst {
         if let Some(subst) = &self.types[ty.at()].subst {
             return Rc::clone(subst);
         }
@@ -290,7 +296,7 @@ impl<'s> Engine<'_, 's> {
         subst
     }
 
-    pub fn subst(&mut self, ty: Ty, subst: &[(Ty, Ty)]) -> Ty {
+    pub(super) fn subst(&mut self, ty: Ty, subst: &[(Ty, Ty)]) -> Ty {
         if subst.is_empty() {
             return ty;
         }
@@ -302,11 +308,11 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn subst_all(&mut self, types: &[Ty], subst: &[(Ty, Ty)]) -> Tys {
+    pub(super) fn subst_all(&mut self, types: &[Ty], subst: &[(Ty, Ty)]) -> Tys {
         types.iter().map(|ty| self.subst(*ty, subst)).collect()
     }
 
-    pub fn map_vars(
+    pub(super) fn map_vars(
         &mut self,
         ty: Ty,
         mask: u8,
@@ -362,7 +368,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn interfaces_of(primary: Ty, parts: &[Ty]) -> &[Ty] {
+    pub(super) fn interfaces_of(primary: Ty, parts: &[Ty]) -> &[Ty] {
         if primary == Ty::OBJECT {
             parts
         } else {
@@ -370,7 +376,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn mentions(&mut self, ty: Ty, vars: &[Ty]) -> bool {
+    pub(super) fn mentions(&mut self, ty: Ty, vars: &[Ty]) -> bool {
         if vars.is_empty() || self.flags(ty) & (HAS_VAR | HAS_INFER) == 0 {
             return false;
         }
@@ -433,11 +439,11 @@ impl<'s> Engine<'_, 's> {
         canon
     }
 
-    pub fn same(&mut self, t: Ty, s: Ty) -> bool {
+    pub(super) fn same(&mut self, t: Ty, s: Ty) -> bool {
         self.is_same(t, s, true)
     }
 
-    pub fn is_same(&mut self, t: Ty, s: Ty, pure: bool) -> bool {
+    pub(super) fn is_same(&mut self, t: Ty, s: Ty, pure: bool) -> bool {
         if t == s {
             return true;
         }
@@ -502,7 +508,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn are_same(&mut self, left: &[Ty], right: &[Ty], pure: bool) -> bool {
+    pub(super) fn are_same(&mut self, left: &[Ty], right: &[Ty], pure: bool) -> bool {
         left.len() == right.len()
             && left
                 .iter()
@@ -510,11 +516,11 @@ impl<'s> Engine<'_, 's> {
                 .all(|(left, right)| self.is_same(*left, *right, pure))
     }
 
-    pub fn contains(&mut self, types: &[Ty], ty: Ty) -> bool {
+    pub(super) fn contains(&mut self, types: &[Ty], ty: Ty) -> bool {
         types.contains(&ty) || types.iter().any(|known| self.same(*known, ty))
     }
 
-    pub fn superclass(&mut self, ty: Ty) -> Option<Ty> {
+    pub(super) fn superclass(&mut self, ty: Ty) -> Option<Ty> {
         if ty == Ty::OBJECT {
             return None;
         }
@@ -535,7 +541,7 @@ impl<'s> Engine<'_, 's> {
         superclass
     }
 
-    pub fn interfaces(&mut self, ty: Ty) -> Tys {
+    pub(super) fn interfaces(&mut self, ty: Ty) -> Tys {
         if let Some(interfaces) = &self.types[ty.at()].interfaces {
             return Rc::clone(interfaces);
         }
@@ -558,7 +564,7 @@ impl<'s> Engine<'_, 's> {
         interfaces
     }
 
-    pub fn direct_supertypes(&mut self, ty: Ty) -> Vec<Ty> {
+    pub(super) fn direct_supertypes(&mut self, ty: Ty) -> Vec<Ty> {
         let mut found: Vec<Ty> = self.superclass(ty).into_iter().collect();
         for interface in self.interfaces(ty).iter() {
             if !self.contains(&found, *interface) {
@@ -568,7 +574,7 @@ impl<'s> Engine<'_, 's> {
         found
     }
 
-    pub fn walk_supertypes(&mut self, ty: Ty) -> Vec<Ty> {
+    pub(super) fn walk_supertypes(&mut self, ty: Ty) -> Vec<Ty> {
         let mut found = Vec::new();
         let mut seen = Vec::new();
         let mut pending = std::collections::VecDeque::from([ty]);
@@ -590,7 +596,7 @@ impl<'s> Engine<'_, 's> {
         found
     }
 
-    pub fn supertypes(&mut self, ty: Ty) -> Tys {
+    pub(super) fn supertypes(&mut self, ty: Ty) -> Tys {
         if let Some(supertypes) = &self.types[ty.at()].supertypes {
             return Rc::clone(supertypes);
         }
@@ -662,7 +668,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub const fn widens(from: Ty, to: Ty) -> bool {
+    pub(super) const fn widens(from: Ty, to: Ty) -> bool {
         if from.0 == to.0 {
             return true;
         }
@@ -676,7 +682,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn as_super(&mut self, ty: Ty, target: ClassId) -> Option<Ty> {
+    pub(super) fn as_super(&mut self, ty: Ty, target: ClassId) -> Option<Ty> {
         if !ty.is_primitive() && target == ClassId::OBJECT {
             return Some(Ty::OBJECT);
         }
@@ -717,15 +723,15 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn is_subtype(&mut self, t: Ty, s: Ty) -> bool {
+    pub(super) fn is_subtype(&mut self, t: Ty, s: Ty) -> bool {
         self.convert(t, s).by_subtyping()
     }
 
-    pub fn convert(&mut self, t: Ty, s: Ty) -> Conversion {
+    pub(super) fn convert(&mut self, t: Ty, s: Ty) -> Conversion {
         self.converts(t, s, false, true)
     }
 
-    pub fn convert_pure(&mut self, t: Ty, s: Ty) -> Conversion {
+    pub(super) fn convert_pure(&mut self, t: Ty, s: Ty) -> Conversion {
         self.converts(t, s, true, false)
     }
 
@@ -799,7 +805,7 @@ impl<'s> Engine<'_, 's> {
             Shape::Null => Conversion::when(!s.is_primitive()),
             Shape::Unknown | Shape::Error => {
                 if !pure && !matches!(self.shape(s), Shape::Unknown | Shape::Error | Shape::Void) {
-                    self.converts_by_shape(s, t, pure);
+                    _ = self.converts_by_shape(s, t, pure);
                 }
                 Conversion::Subtyping
             }
@@ -836,7 +842,7 @@ impl<'s> Engine<'_, 's> {
                 if s.is_special() {
                     if !pure {
                         let element = self.element(t);
-                        self.converts_by_shape(element, s, pure);
+                        _ = self.converts_by_shape(element, s, pure);
                     }
                     return Conversion::Subtyping;
                 }
@@ -856,7 +862,7 @@ impl<'s> Engine<'_, 's> {
         if s.is_special() {
             if !pure {
                 for arg in self.args(t).iter() {
-                    self.arg_contains(*arg, s, pure);
+                    _ = self.arg_contains(*arg, s, pure);
                 }
             }
             return Conversion::Subtyping;
@@ -873,7 +879,7 @@ impl<'s> Engine<'_, 's> {
         self.args_contained(declared, s, pure)
     }
 
-    pub fn is_unbounded(&self, ty: Ty) -> bool {
+    pub(super) fn is_unbounded(&self, ty: Ty) -> bool {
         ty == Ty::ANY
     }
 
@@ -949,12 +955,12 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn is_wild_parameterized(&mut self, ty: Ty) -> bool {
+    pub(super) fn is_wild_parameterized(&mut self, ty: Ty) -> bool {
         self.class_shape(ty)
             .is_some_and(|class| class.args.iter().any(|arg| self.is_wild(*arg)))
     }
 
-    pub fn capture(&mut self, ty: Ty) -> Ty {
+    pub(super) fn capture(&mut self, ty: Ty) -> Ty {
         let Some(class) = self.class_shape(ty).cloned() else {
             return ty;
         };
@@ -1004,14 +1010,14 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn fresh_capture(&mut self, wild: Ty, lower: Ty, upper: Ty) -> Ty {
+    pub(super) fn fresh_capture(&mut self, wild: Ty, lower: Ty, upper: Ty) -> Ty {
         let owner = Owner::Class(ClassId::OBJECT);
         let var = self.add_var("capture".into(), owner, Bound::Capture { wild, lower });
         self.vars[var.at()].upper = Some(upper);
         self.vars[var.at()].ty
     }
 
-    pub fn same_symbol(&mut self, t: Ty, s: Ty) -> bool {
+    pub(super) fn same_symbol(&mut self, t: Ty, s: Ty) -> bool {
         match (self.shape(t).clone(), self.shape(s).clone()) {
             (Shape::Class(a), Shape::Class(b)) => a.sym == b.sym,
             (Shape::Array(a), Shape::Array(b)) => {
@@ -1040,7 +1046,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn most_specific(&mut self, types: &[Ty]) -> Vec<Ty> {
+    pub(super) fn most_specific(&mut self, types: &[Ty]) -> Vec<Ty> {
         let mut result = Vec::new();
         for v in types {
             let beaten = types.iter().any(|w| {
@@ -1061,7 +1067,7 @@ impl<'s> Engine<'_, 's> {
         !self.is_interface_type(ty) && !self.is_infer(ty) && !self.is_unresolved_type(ty)
     }
 
-    pub fn glb(&mut self, types: &[Ty]) -> Option<Ty> {
+    pub(super) fn glb(&mut self, types: &[Ty]) -> Option<Ty> {
         if let [only] = types {
             return Some(*only);
         }
@@ -1123,7 +1129,7 @@ impl<'s> Engine<'_, 's> {
         }))
     }
 
-    pub fn lub(&mut self, types: &[Ty]) -> Ty {
+    pub(super) fn lub(&mut self, types: &[Ty]) -> Ty {
         self.lub_with(types, &mut Vec::new())
     }
 
@@ -1234,11 +1240,11 @@ impl<'s> Engine<'_, 's> {
                 self.wildcard(true, upper)
             }
         };
-        active.pop();
+        _ = active.pop();
         result
     }
 
-    pub fn project_up(&mut self, ty: Ty) -> Ty {
+    pub(super) fn project_up(&mut self, ty: Ty) -> Ty {
         if self.flags(ty) & HAS_CAPTURE == 0 {
             return ty;
         }
@@ -1368,7 +1374,7 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn sig_of(&mut self, owner: Ty, sym: MethodId) -> Rc<Sig> {
+    pub(super) fn sig_of(&mut self, owner: Ty, sym: MethodId) -> Rc<Sig> {
         if let Some(sig) = self.sigs.get(&(owner, sym)) {
             return Rc::clone(sig);
         }
@@ -1422,11 +1428,11 @@ impl<'s> Engine<'_, 's> {
             }
         };
         let sig = Rc::new(sig);
-        self.sigs.insert((owner, sym), Rc::clone(&sig));
+        drop(self.sigs.insert((owner, sym), Rc::clone(&sig)));
         sig
     }
 
-    pub fn erased_sig(&mut self, sig: &Rc<Sig>) -> Rc<Sig> {
+    pub(super) fn erased_sig(&mut self, sig: &Rc<Sig>) -> Rc<Sig> {
         if sig.sym == MethodId::UNRESOLVED {
             return Rc::clone(sig);
         }
@@ -1445,7 +1451,7 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn subst_sig(&mut self, sig: &Rc<Sig>, subst: &[(Ty, Ty)]) -> Rc<Sig> {
+    pub(super) fn subst_sig(&mut self, sig: &Rc<Sig>, subst: &[(Ty, Ty)]) -> Rc<Sig> {
         if subst.is_empty() || sig.sym == MethodId::UNRESOLVED {
             return Rc::clone(sig);
         }
@@ -1459,11 +1465,11 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn adapted(sig: &Rc<Sig>) -> Rc<Sig> {
+    pub(super) fn adapted(sig: &Rc<Sig>) -> Rc<Sig> {
         Rc::clone(sig.adapted.as_ref().unwrap_or(sig))
     }
 
-    pub fn same_vars(&mut self, m1: &Sig, m2: &Sig) -> bool {
+    pub(super) fn same_vars(&mut self, m1: &Sig, m2: &Sig) -> bool {
         if m1.vars.len() != m2.vars.len() {
             return false;
         }
@@ -1500,11 +1506,11 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn is_same_sig(&mut self, m1: &Sig, m2: &Sig) -> bool {
+    pub(super) fn is_same_sig(&mut self, m1: &Sig, m2: &Sig) -> bool {
         self.same(m1.owner, m2.owner) && self.same_signature(m1, m2)
     }
 
-    pub fn is_sub_signature(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>) -> bool {
+    pub(super) fn is_sub_signature(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>) -> bool {
         if m1.params.len() != m2.params.len() || !self.same_name(m1, m2) {
             return false;
         }
@@ -1518,7 +1524,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn override_equivalent(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>) -> bool {
+    pub(super) fn override_equivalent(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>) -> bool {
         if m1.params.len() != m2.params.len() {
             return false;
         }
@@ -1535,7 +1541,7 @@ impl<'s> Engine<'_, 's> {
         same && (m1.vars.is_empty() || m2.vars.is_empty() || self.same_vars(m1, m2))
     }
 
-    pub fn is_return_substitutable(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>) -> bool {
+    pub(super) fn is_return_substitutable(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>) -> bool {
         let (r1, r2) = (m1.ret, m2.ret);
         if r1 == Ty::VOID || r1.is_primitive() {
             return r1 == r2;
@@ -1558,7 +1564,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn is_overridable_in(&self, method: MethodId, origin: Option<ClassId>) -> bool {
+    pub(super) fn is_overridable_in(&self, method: MethodId, origin: Option<ClassId>) -> bool {
         let method = self.method(method);
         if method.name == "<init>" {
             return false;
@@ -1577,21 +1583,21 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn is_default_method(&self, method: MethodId) -> bool {
+    pub(super) fn is_default_method(&self, method: MethodId) -> bool {
         let method = self.method(method);
         let mask = access::ABSTRACT | access::PUBLIC | access::STATIC;
         method.flags & mask == access::PUBLIC && self.is_interface(method.owner)
     }
 
-    pub fn is_abstract(&self, method: MethodId) -> bool {
+    pub(super) fn is_abstract(&self, method: MethodId) -> bool {
         self.method(method).flags & access::ABSTRACT != 0
     }
 
-    pub fn is_static(&self, method: MethodId) -> bool {
+    pub(super) fn is_static(&self, method: MethodId) -> bool {
         self.method(method).flags & access::STATIC != 0
     }
 
-    pub fn overrides(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>, origin: Ty) -> bool {
+    pub(super) fn overrides(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>, origin: Ty) -> bool {
         if self.method(m1.sym).name == "<init>" || self.method(m2.sym).name == "<init>" {
             return self.is_same_sig(m1, m2);
         }
@@ -1643,7 +1649,7 @@ impl<'s> Engine<'_, 's> {
         (first != second).then_some(first < second)
     }
 
-    pub fn always_precedes(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>, site: Ty) -> Option<bool> {
+    pub(super) fn always_precedes(&mut self, m1: &Rc<Sig>, m2: &Rc<Sig>, site: Ty) -> Option<bool> {
         if self.overrides(m1, m2, site) {
             return Some(true);
         }
@@ -1666,7 +1672,7 @@ impl<'s> Engine<'_, 's> {
         None
     }
 
-    pub fn most_specific_sigs(&mut self, sigs: Vec<Rc<Sig>>, site: Ty) -> Vec<Rc<Sig>> {
+    pub(super) fn most_specific_sigs(&mut self, sigs: Vec<Rc<Sig>>, site: Ty) -> Vec<Rc<Sig>> {
         let mut kept: Vec<Rc<Sig>> = Vec::new();
         'next: for sig in sigs {
             let mut at = 0;
@@ -1679,7 +1685,7 @@ impl<'s> Engine<'_, 's> {
                 match wins {
                     Some(true) => continue 'next,
                     Some(false) => {
-                        kept.remove(at);
+                        drop(kept.remove(at));
                     }
                     None => at += 1,
                 }
@@ -1689,7 +1695,7 @@ impl<'s> Engine<'_, 's> {
         kept
     }
 
-    pub fn methods_where(
+    pub(super) fn methods_where(
         &mut self,
         ty: Ty,
         accept: &mut dyn FnMut(&mut Self, MethodId) -> bool,
@@ -1731,7 +1737,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn collect_declared(
+    pub(super) fn collect_declared(
         &mut self,
         owner: Ty,
         accept: &mut dyn FnMut(&mut Self, MethodId) -> bool,
@@ -1753,7 +1759,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn is_accessible(&mut self, method: MethodId, site: ClassId) -> bool {
+    pub(super) fn is_accessible(&mut self, method: MethodId, site: ClassId) -> bool {
         let flags = self.method(method).flags;
         if flags & access::PUBLIC != 0 {
             return true;
@@ -1781,7 +1787,7 @@ impl<'s> Engine<'_, 's> {
         false
     }
 
-    pub fn methods_of(
+    pub(super) fn methods_of(
         &mut self,
         ty: Ty,
         name: &str,
@@ -1805,7 +1811,7 @@ impl<'s> Engine<'_, 's> {
         self.most_specific_sigs(found, ty)
     }
 
-    pub fn member_source(&mut self, ty: Ty) -> Ty {
+    pub(super) fn member_source(&mut self, ty: Ty) -> Ty {
         match self.shape(ty).clone() {
             Shape::Var(var) => {
                 let upper = self.upper_bound(var);
@@ -1819,7 +1825,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn as_class_type(&mut self, ty: Ty) -> Option<Ty> {
+    pub(super) fn as_class_type(&mut self, ty: Ty) -> Option<Ty> {
         match self.shape(ty).clone() {
             Shape::Class(_) => Some(ty),
             Shape::Inter { primary, parts } if self.is_class_type(primary) => {
@@ -1829,7 +1835,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn non_wildcard(&mut self, ty: Ty) -> Option<Ty> {
+    pub(super) fn non_wildcard(&mut self, ty: Ty) -> Option<Ty> {
         let class = self.class_shape(ty)?;
         let sym = class.sym;
         let args = self.args(ty);
@@ -1861,7 +1867,7 @@ impl<'s> Engine<'_, 's> {
         Some(self.with_args(ty, &found))
     }
 
-    pub fn functional_method(&mut self, ty: Ty) -> Option<Rc<Sig>> {
+    pub(super) fn functional_method(&mut self, ty: Ty) -> Option<Rc<Sig>> {
         let candidate = self.as_class_type(ty)?;
         if self.is_parameterized(candidate) {
             let candidate = self.non_wildcard(candidate)?;
@@ -1937,7 +1943,7 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn unary_promotion(ty: Ty) -> Ty {
+    pub(super) fn unary_promotion(ty: Ty) -> Ty {
         let ty = ty.unboxed();
         if ty == Ty::BYTE || ty == Ty::SHORT || ty == Ty::CHAR {
             return Ty::INT;
@@ -1949,7 +1955,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn binary_promotion(t: Ty, s: Ty) -> Ty {
+    pub(super) fn binary_promotion(t: Ty, s: Ty) -> Ty {
         let (t, s) = (t.unboxed(), s.unboxed());
         for wide in [Ty::DOUBLE, Ty::FLOAT, Ty::LONG] {
             if t == wide || s == wide {
@@ -1963,7 +1969,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn converts_boxing(&mut self, t: Ty, s: Ty) -> bool {
+    pub(super) fn converts_boxing(&mut self, t: Ty, s: Ty) -> bool {
         if t.is_special() {
             return true;
         }
@@ -1981,7 +1987,7 @@ impl<'s> Engine<'_, 's> {
         self.convert(t, s).somehow()
     }
 
-    pub fn converts_in_cast(&mut self, t: Ty, s: Ty) -> bool {
+    pub(super) fn converts_in_cast(&mut self, t: Ty, s: Ty) -> bool {
         if t.is_special() || t.is_primitive() == s.is_primitive() {
             return self.converts_boxing(t, s);
         }

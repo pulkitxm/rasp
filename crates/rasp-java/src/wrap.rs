@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 const LIMIT: usize = MAX_WIDTH as usize;
 
-pub fn wrap(source: &str, options: &Options) -> Result<String, SyntaxError> {
+pub(crate) fn wrap(source: &str, options: &Options) -> Result<String, SyntaxError> {
     if !lines(source).any(|line| line.contains('"') && width(line) > LIMIT) {
         return Ok(source.to_owned());
     }
@@ -37,7 +37,7 @@ struct Reflower<'p, 's> {
     replacements: BTreeMap<usize, Replacement>,
 }
 
-fn find(parsed: &Parsed) -> Vec<Replacement> {
+fn find(parsed: &Parsed<'_>) -> Vec<Replacement> {
     let mut reflower = Reflower {
         parsed,
         separator: line_separator(parsed.source),
@@ -157,13 +157,13 @@ impl Reflower<'_, '_> {
             starts_chain: first == 0,
         }
         .run(self.components(&operands[first..=last]));
-        self.replacements.insert(
+        drop(self.replacements.insert(
             start,
             Replacement {
                 range: start..end,
                 text,
             },
-        );
+        ));
     }
 
     fn components(&self, literals: &[Id]) -> VecDeque<String> {

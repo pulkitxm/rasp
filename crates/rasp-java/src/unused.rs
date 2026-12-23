@@ -18,7 +18,7 @@ fn collect<'s>(parsed: &Parsed<'s>) -> Used<'s> {
     parsed.ast.walk(parsed.root, &mut |id, _| {
         let data = &parsed.ast[id].data;
         if let Data::Identifier { name } = data {
-            used.code.insert(name);
+            _ = used.code.insert(name);
         }
         if let Some(doc) = data.doc() {
             let comment = parsed.lexed.comments[doc as usize];
@@ -30,7 +30,7 @@ fn collect<'s>(parsed: &Parsed<'s>) -> Used<'s> {
     used
 }
 
-fn qualified_name(ast: &Ast, id: Id, out: &mut String) {
+fn qualified_name(ast: &Ast<'_>, id: Id, out: &mut String) {
     match &ast[id].data {
         Data::MemberSelect { expr, name } => {
             qualified_name(ast, *expr, out);
@@ -43,7 +43,7 @@ fn qualified_name(ast: &Ast, id: Id, out: &mut String) {
 }
 
 #[must_use]
-pub fn find(parsed: &Parsed) -> Vec<Replacement> {
+pub(crate) fn find(parsed: &Parsed<'_>) -> Vec<Replacement> {
     let ast = &parsed.ast;
     let Data::CompilationUnit {
         package, imports, ..

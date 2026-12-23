@@ -3,7 +3,7 @@ use crate::ast::{Data, Id};
 use crate::lint::File;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Role {
+pub(super) enum Role {
     #[default]
     Other,
     Expression,
@@ -12,7 +12,7 @@ pub enum Role {
     Target,
 }
 
-pub fn role_of(file: &File<'_>, source: &Source<'_>, node: Id) -> Role {
+pub(super) fn role_of(file: &File<'_>, source: &Source<'_>, node: Id) -> Role {
     let data = file.data(node);
     let Some(parent) = file.parent(node) else {
         return Role::Other;

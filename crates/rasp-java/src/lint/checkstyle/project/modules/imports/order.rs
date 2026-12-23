@@ -52,7 +52,7 @@ struct Last<'i> {
 }
 
 pub(super) fn build(options: &mut Options<'_>) -> Check {
-    _ = options.tokens(&[Kind::Import, Kind::StaticImport], &[]);
+    drop(options.tokens(&[Kind::Import, Kind::StaticImport], &[]));
     let order = Order {
         place: options.choice(
             "option",
@@ -120,7 +120,7 @@ fn is_static(import: &Import) -> bool {
 }
 
 impl Order {
-    fn splits(&self) -> bool {
+    const fn splits(&self) -> bool {
         matches!(self.place, Place::Top | Place::Bottom)
     }
 

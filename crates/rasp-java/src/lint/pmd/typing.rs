@@ -5,7 +5,7 @@ use super::types::{ClassId, Constant, FieldId, MethodId, Variable, access};
 use crate::ast::{self, ClassKind, Data, Id, LiteralKind};
 use std::collections::BTreeMap;
 
-pub fn truth(file: &File<'_>, expression: Id) -> Option<bool> {
+pub(super) fn truth(file: &File<'_>, expression: Id) -> Option<bool> {
     let folded = file.types().constant(expression)?;
     match folded.value {
         Constant::Bool(value) if folded.is_constant => Some(value),
@@ -13,7 +13,7 @@ pub fn truth(file: &File<'_>, expression: Id) -> Option<bool> {
     }
 }
 
-pub fn annotation(file: &File<'_>, owner: Id, names: &[&str]) -> Option<Id> {
+pub(super) fn annotation(file: &File<'_>, owner: Id, names: &[&str]) -> Option<Id> {
     let modifiers = tree::modifiers(file, owner)?;
     if tree::annotations(file, modifiers).is_empty() {
         return None;
@@ -25,21 +25,21 @@ pub fn annotation(file: &File<'_>, owner: Id, names: &[&str]) -> Option<Id> {
         .min()
 }
 
-pub fn is_annotated(file: &File<'_>, owner: Id, names: &[&str]) -> bool {
+pub(super) fn is_annotated(file: &File<'_>, owner: Id, names: &[&str]) -> bool {
     annotation(file, owner, names).is_some()
 }
 
-pub fn is_exactly(file: &File<'_>, ty: Id, name: &str) -> bool {
+pub(super) fn is_exactly(file: &File<'_>, ty: Id, name: &str) -> bool {
     let types = file.types();
     types.is_exactly(types.type_of(ty), name)
 }
 
-pub fn is_collection(file: &File<'_>, ty: Id) -> bool {
+pub(super) fn is_collection(file: &File<'_>, ty: Id) -> bool {
     let types = file.types();
     types.is_a(ty, "java.util.Collection") || types.is_a(ty, "java.util.Map")
 }
 
-pub fn is_on_this(file: &File<'_>, call: Id) -> bool {
+pub(super) fn is_on_this(file: &File<'_>, call: Id) -> bool {
     let types = file.types();
     match tree::called(file, call) {
         Some((Some(target), ..)) => matches!(
@@ -61,7 +61,7 @@ pub fn is_on_this(file: &File<'_>, call: Id) -> bool {
     }
 }
 
-pub fn is_exhaustive_enum(file: &File<'_>, enums: &Enums, switch: Id) -> bool {
+pub(super) fn is_exhaustive_enum(file: &File<'_>, enums: &Enums, switch: Id) -> bool {
     let (Data::Switch { selector, cases } | Data::SwitchExpression { selector, cases }) =
         file.data(switch)
     else {
@@ -87,10 +87,10 @@ pub fn is_exhaustive_enum(file: &File<'_>, enums: &Enums, switch: Id) -> bool {
     labels.sum::<usize>() == constants
 }
 
-pub struct Enums(BTreeMap<ClassId, usize>);
+pub(super) struct Enums(BTreeMap<ClassId, usize>);
 
 impl Enums {
-    pub fn new(file: &File<'_>) -> Self {
+    pub(super) fn new(file: &File<'_>) -> Self {
         let types = file.types();
         let is_constant = |member: &&Id| {
             tree::variable(file, **member).is_some_and(|variable| variable.enum_constant)
@@ -105,7 +105,7 @@ impl Enums {
     }
 }
 
-pub fn compiled_names(file: &File<'_>, class: ClassId) -> Vec<String> {
+pub(super) fn compiled_names(file: &File<'_>, class: ClassId) -> Vec<String> {
     let path = file.types().class(class).binary.replace('.', "/");
     table::find(&path).map_or_else(Vec::new, |entry| {
         let members = entry.members();
@@ -116,14 +116,14 @@ pub fn compiled_names(file: &File<'_>, class: ClassId) -> Vec<String> {
     })
 }
 
-pub fn declared_nodes(file: &File<'_>) -> BTreeMap<ClassId, Id> {
+pub(super) fn declared_nodes(file: &File<'_>) -> BTreeMap<ClassId, Id> {
     let types = file.types();
     tree::classes(file)
         .filter_map(|(id, _)| Some((types.declared_class(id)?, id)))
         .collect()
 }
 
-pub fn is_zero(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_zero(file: &File<'_>, id: Id) -> bool {
     let id = tree::strip(file, id);
     let is_number = matches!(
         file.data(id),
@@ -138,7 +138,7 @@ pub fn is_zero(file: &File<'_>, id: Id) -> bool {
             .is_some_and(|folded| matches!(folded.value, Constant::Int(0) | Constant::Long(0)))
 }
 
-pub fn is_same_variable(file: &File<'_>, mut one: Id, mut two: Id) -> bool {
+pub(super) fn is_same_variable(file: &File<'_>, mut one: Id, mut two: Id) -> bool {
     let is_own = |id: Id| {
         matches!(file.data(id), Data::MemberSelect { expr, .. }
             if matches!(tree::stripped(file, *expr), Data::Identifier { name: "this" }))
@@ -172,7 +172,7 @@ fn symbol(file: &File<'_>, id: Id) -> Option<(Option<Id>, Option<FieldId>)> {
     })
 }
 
-pub fn is_lombok_val(file: &File<'_>, variable: &ast::Variable<'_>) -> bool {
+pub(super) fn is_lombok_val(file: &File<'_>, variable: &ast::Variable<'_>) -> bool {
     variable.ty.is_some_and(|ty| {
         tree::simple_name(file, ty) == Some("val")
             && file

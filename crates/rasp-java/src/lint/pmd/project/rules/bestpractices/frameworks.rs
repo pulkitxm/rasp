@@ -50,12 +50,12 @@ fn declared<'f, 's>(
     methods.filter(|(_, method)| !method.constructor)
 }
 
-pub fn tear_down(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn tear_down(file: &File<'_>, found: &mut Vec<Violation>) {
     let message = "Apply the correct annotation if this method is used to clean up the tests";
     unannotated(file, "tearDown", CLEANING, (AFTER, message), found);
 }
 
-pub fn set_up(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn set_up(file: &File<'_>, found: &mut Vec<Violation>) {
     let message = "Apply the correct annotation if this method is used to set up the tests";
     unannotated(file, "setUp", PREPARING, (BEFORE, message), found);
 }
@@ -84,7 +84,7 @@ fn unannotated(
     }
 }
 
-pub fn without_annotation(options: &mut Options<'_>) -> Check {
+pub(super) fn without_annotation(options: &mut Options<'_>) -> Check {
     let pattern = options.pattern("testClassPattern", "Test");
     Box::new(move |file, found| {
         for (id, class) in tree::classes(file) {
@@ -110,7 +110,7 @@ pub fn without_annotation(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn suite_methods(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn suite_methods(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, method) in tree::methods(file) {
         let Some(ty) = method.return_type.filter(|_| method.name == "suite") else {
@@ -132,7 +132,7 @@ pub fn suite_methods(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn visible_jupiter_tests(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn visible_jupiter_tests(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut nodes = None;
     let message = "JUnit 5 tests should be package-private.";
     for (id, class) in tree::classes(file) {

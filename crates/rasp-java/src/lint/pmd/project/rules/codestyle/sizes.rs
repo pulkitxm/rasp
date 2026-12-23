@@ -16,7 +16,7 @@ fn length(name: &str) -> usize {
     name.chars().count()
 }
 
-pub fn long_variables(options: &mut Options<'_>) -> Check {
+pub(super) fn long_variables(options: &mut Options<'_>) -> Check {
     let minimum = number(options, "minimum", 17, 1..=100);
     Box::new(move |file, found| {
         for (id, variable) in tree::variables(file) {
@@ -31,7 +31,7 @@ pub fn long_variables(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn short_variables(options: &mut Options<'_>) -> Check {
+pub(super) fn short_variables(options: &mut Options<'_>) -> Check {
     let minimum = number(options, "minimum", 3, 1..=100);
     Box::new(move |file, found| {
         for (id, variable) in tree::variables(file) {
@@ -51,7 +51,7 @@ pub fn short_variables(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn short_classes(options: &mut Options<'_>) -> Check {
+pub(super) fn short_classes(options: &mut Options<'_>) -> Check {
     let minimum = number(options, "minimum", 5, 1..=100);
     Box::new(move |file, found| {
         for (id, class) in tree::classes(file) {
@@ -63,7 +63,7 @@ pub fn short_classes(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn short_methods(options: &mut Options<'_>) -> Check {
+pub(super) fn short_methods(options: &mut Options<'_>) -> Check {
     let minimum = number(options, "minimum", 3, 1..=100);
     Box::new(move |file, found| {
         for (id, method) in tree::methods(file) {
@@ -75,7 +75,7 @@ pub fn short_methods(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn generics(_: &mut Options<'_>) -> Check {
+pub(super) fn generics(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, node) in file.nodes() {
             if let Data::TypeParameter { name, .. } = node.data

@@ -6,7 +6,7 @@ use super::model::{ClassId, Engine, MethodId, Param, Sig, Ty, next};
 use super::ops::Conversion;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Phase {
+pub(super) struct Phase {
     level: u8,
     invocation: bool,
 }
@@ -51,7 +51,7 @@ enum Outcome {
 }
 
 #[derive(Debug, Clone)]
-pub struct Call {
+pub(super) struct Call {
     pub sig: Rc<Sig>,
     pub is_failed: bool,
     pub is_unchecked: bool,
@@ -62,15 +62,15 @@ pub struct Call {
 }
 
 impl Call {
-    pub const fn is_varargs(&self) -> bool {
+    pub(super) const fn is_varargs(&self) -> bool {
         self.phase.spreads()
     }
 
-    pub fn is_missing(&self) -> bool {
+    pub(super) fn is_missing(&self) -> bool {
         self.outcome == Outcome::Missing
     }
 
-    pub fn with(self, sig: Rc<Sig>) -> Self {
+    pub(super) fn with(self, sig: Rc<Sig>) -> Self {
         Self {
             sig,
             outcome: Outcome::Found,
@@ -80,7 +80,7 @@ impl Call {
 }
 
 #[derive(Debug, Clone)]
-pub struct Site {
+pub(super) struct Site {
     mirror: u32,
     expected: Option<Ty>,
     outer: Option<u32>,
@@ -92,7 +92,7 @@ pub struct Site {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Checker {
+pub(super) struct Checker {
     context: u32,
     phase: Phase,
     first: Phase,
@@ -101,7 +101,7 @@ pub struct Checker {
 }
 
 #[derive(Debug, Clone)]
-pub enum Listener {
+pub(super) enum Listener {
     Check {
         from: Ty,
         to: Ty,
@@ -148,7 +148,7 @@ fn mapping(from: &[Param], to: &[Param]) -> Pairs {
     pairs.map(|(from, to)| (from.var, to.var)).collect()
 }
 
-impl<'s> Engine<'_, 's> {
+impl Engine<'_, '_> {
     fn site(&self, site: u32) -> &Site {
         &self.inference.sites[site as usize]
     }
@@ -157,7 +157,7 @@ impl<'s> Engine<'_, 's> {
         &mut self.inference.sites[site as usize]
     }
 
-    pub fn new_site(
+    pub(super) fn new_site(
         &mut self,
         mirror: u32,
         expected: Option<Ty>,
@@ -205,7 +205,7 @@ impl<'s> Engine<'_, 's> {
         !site.is_some_and(|site| self.site(site).is_comparison)
     }
 
-    pub fn missing_call(&self) -> Call {
+    pub(super) fn missing_call(&self) -> Call {
         Call {
             sig: Rc::clone(&self.unresolved),
             is_failed: true,
@@ -224,7 +224,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    fn reference_call(sig: Rc<Sig>) -> Call {
+    const fn reference_call(sig: Rc<Sig>) -> Call {
         Call {
             sig,
             is_failed: false,
@@ -236,7 +236,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn infer_functional(&mut self, mirror: u32, expected: Option<Ty>) {
+    pub(super) fn infer_functional(&mut self, mirror: u32, expected: Option<Ty>) {
         let found = match expected {
             Some(expected) => {
                 let context = self.empty_context();
@@ -249,7 +249,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn infer_invocation(&mut self, site: u32) {
+    pub(super) fn infer_invocation(&mut self, site: u32) {
         let mirror = self.site(site).mirror;
         let call = self.invocation_or_fallback(site);
         let ty = if call.is_missing() {
@@ -293,7 +293,7 @@ impl<'s> Engine<'_, 's> {
         self.instantiate(site, &call)
     }
 
-    pub fn compile_time_call(&mut self, site: u32) -> Call {
+    pub(super) fn compile_time_call(&mut self, site: u32) -> Call {
         let mirror = self.site(site).mirror;
         if let Some(call) = &self.mirror(mirror).call {
             return call.clone();
@@ -476,7 +476,7 @@ impl<'s> Engine<'_, 's> {
         self.incorporate(context)?;
         if !phase.invocation && !self.site(site).can_skip {
             let copy = self.copy_context(context);
-            self.solve(copy, false)?;
+            _ = self.solve(copy, false)?;
             if self.context(copy).unchecked {
                 self.site_mut(site).is_unchecked = true;
             }
@@ -487,7 +487,7 @@ impl<'s> Engine<'_, 's> {
             self.move_context(context, outer);
             return Ok(self.opened_sig(context, &sig));
         }
-        self.solve(context, false)?;
+        _ = self.solve(context, false)?;
         let solved = self.opened_sig(context, &sig);
         Ok(self.final_sig(&solved))
     }
@@ -642,7 +642,7 @@ impl<'s> Engine<'_, 's> {
         Self::require(!spreads || args.len() + 1 >= sig.params.len())
     }
 
-    pub fn formal(&self, sig: &Sig, at: usize, spreads: bool) -> Option<Ty> {
+    pub(super) fn formal(&self, sig: &Sig, at: usize, spreads: bool) -> Option<Ty> {
         if spreads && at + 1 >= sig.params.len() {
             let last = *sig.params.last()?;
             return Some(self.component(last).unwrap_or(last));
@@ -702,7 +702,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn notify(&mut self, context: u32, listener: Listener) -> Attempt<()> {
+    pub(super) fn notify(&mut self, context: u32, listener: Listener) -> Attempt<()> {
         match listener {
             Listener::Check {
                 from,
@@ -1171,14 +1171,14 @@ impl<'s> Engine<'_, 's> {
         if !self.are_same(&function.params, &explicit, false) {
             return Ok(None);
         }
-        self.solve(context, true)?;
+        _ = self.solve(context, true)?;
         let mut found = Vec::new();
         for (param, given) in params.iter().zip(args.iter()) {
             let var = self.opened(context, param.var);
             found.push(self.solution(var).unwrap_or(*given));
         }
         self.add_primary_bounds(context);
-        self.solve(context, false)?;
+        _ = self.solve(context, false)?;
         let inferred = self.with_args(declared, &found);
         Ok(self.non_wildcard(inferred))
     }
@@ -1310,7 +1310,7 @@ impl<'s> Engine<'_, 's> {
             match self.is_more_specific(site, phase, &existing, &Self::adapted(&call.sig)) {
                 Some(true) => return true,
                 Some(false) => {
-                    kept.remove(at);
+                    drop(kept.remove(at));
                     had_choice = true;
                 }
                 None => at += 1,
@@ -1391,7 +1391,7 @@ impl<'s> Engine<'_, 's> {
             let target = self.formal(&sig, args.len(), true).ok_or(Mismatch)?;
             self.check(context, given, target, Phase::STRICT, Some(site))?;
         }
-        self.solve(context, false)?;
+        _ = self.solve(context, false)?;
         self.call_listeners(context);
         Ok(())
     }
@@ -1417,7 +1417,7 @@ impl<'s> Engine<'_, 's> {
             let is_ground = self.is_ground(context, second.bound);
             Self::require(!self.mentions(first.bound, &vars) || is_ground)?;
             let bound = self.subst(second.bound, &subst);
-            self.is_same(first.bound, bound, false);
+            _ = self.is_same(first.bound, bound, false);
         }
         Self::require(!self.mentions(from.ret, &vars) || self.is_ground(context, to.ret))?;
         let target = self.subst(to.ret, &subst);

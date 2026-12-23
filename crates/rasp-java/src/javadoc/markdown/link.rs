@@ -2,27 +2,27 @@
 use super::super::text::{is_space, run_end};
 
 #[derive(Clone, Copy)]
-pub struct Cursor<'t> {
+pub(super) struct Cursor<'t> {
     pub text: &'t [u8],
     pub at: usize,
 }
 
 impl Cursor<'_> {
-    pub fn peek(&self) -> Option<u8> {
+    pub(super) fn peek(&self) -> Option<u8> {
         self.text.get(self.at).copied()
     }
 
-    pub fn is_at_end(&self) -> bool {
+    pub(super) const fn is_at_end(&self) -> bool {
         self.at >= self.text.len()
     }
 
-    pub fn next_is(&mut self, byte: u8) -> bool {
+    pub(super) fn next_is(&mut self, byte: u8) -> bool {
         let matches = self.peek() == Some(byte);
         self.at += usize::from(matches);
         matches
     }
 
-    pub fn next_are(&mut self, expected: &[u8]) -> bool {
+    pub(super) fn next_are(&mut self, expected: &[u8]) -> bool {
         let matches = self.text[self.at..].starts_with(expected);
         if matches {
             self.at += expected.len();
@@ -30,22 +30,22 @@ impl Cursor<'_> {
         matches
     }
 
-    pub fn skip(&mut self, accept: impl Fn(u8) -> bool) -> usize {
+    pub(super) fn skip(&mut self, accept: impl Fn(u8) -> bool) -> usize {
         let start = self.at;
         self.at = run_end(self.text, start, accept);
         self.at - start
     }
 
-    pub fn skip_space(&mut self) -> usize {
+    pub(super) fn skip_space(&mut self) -> usize {
         self.skip(is_space)
     }
 
-    pub fn find(&mut self, accept: impl Fn(u8) -> bool) -> Option<usize> {
+    pub(super) fn find(&mut self, accept: impl Fn(u8) -> bool) -> Option<usize> {
         let count = self.skip(|byte| !accept(byte));
         (!self.is_at_end()).then_some(count)
     }
 
-    pub fn find_byte(&mut self, needle: u8) -> Option<usize> {
+    pub(super) fn find_byte(&mut self, needle: u8) -> Option<usize> {
         self.find(|byte| byte == needle)
     }
 
@@ -67,7 +67,7 @@ impl Cursor<'_> {
         }
     }
 
-    pub fn skip_label_content(&mut self) -> bool {
+    pub(super) fn skip_label_content(&mut self) -> bool {
         while let Some(byte) = self.peek() {
             match byte {
                 b'\\' => self.skip_escaped(),
@@ -79,7 +79,7 @@ impl Cursor<'_> {
         true
     }
 
-    pub fn skip_destination(&mut self) -> bool {
+    pub(super) fn skip_destination(&mut self) -> bool {
         if self.is_at_end() {
             return false;
         }
@@ -123,7 +123,7 @@ impl Cursor<'_> {
         true
     }
 
-    pub fn skip_title_content(&mut self, end: u8) -> bool {
+    pub(super) fn skip_title_content(&mut self, end: u8) -> bool {
         while let Some(byte) = self.peek() {
             match byte {
                 b'\\' => self.skip_escaped(),
@@ -144,23 +144,23 @@ impl Cursor<'_> {
         }
     }
 
-    pub fn skip_inline_destination(&mut self) -> bool {
+    pub(super) fn skip_inline_destination(&mut self) -> bool {
         if !self.next_is(b'(') {
             return false;
         }
-        self.skip_space();
+        _ = self.skip_space();
         if !self.skip_destination() {
             return false;
         }
         if self.skip_space() > 0 {
             self.skip_title();
-            self.skip_space();
+            _ = self.skip_space();
         }
         self.next_is(b')')
     }
 }
 
-fn title_end(start: u8) -> Option<u8> {
+const fn title_end(start: u8) -> Option<u8> {
     match start {
         b'"' | b'\'' => Some(start),
         b'(' => Some(b')'),
@@ -180,7 +180,7 @@ enum State {
 }
 
 #[derive(Default)]
-pub struct DefinitionScanner {
+pub(super) struct DefinitionScanner {
     state: State,
     label_length: usize,
     label_has_content: bool,
@@ -193,7 +193,7 @@ enum Step {
 }
 
 impl DefinitionScanner {
-    pub fn finds_definition(&mut self, line: &str) -> bool {
+    pub(super) fn finds_definition(&mut self, line: &str) -> bool {
         const MAX_LABEL_LENGTH: usize = 999;
         if self.state == State::Paragraph {
             return false;
@@ -224,7 +224,7 @@ impl DefinitionScanner {
     }
 
     fn start(&mut self, cursor: &mut Cursor<'_>) -> Step {
-        cursor.skip_space();
+        _ = cursor.skip_space();
         if !cursor.next_is(b'[') {
             return Step::Fail;
         }
@@ -251,12 +251,12 @@ impl DefinitionScanner {
             return Step::Fail;
         }
         self.state = State::Destination;
-        cursor.skip_space();
+        _ = cursor.skip_space();
         Step::Continue
     }
 
     fn destination(&mut self, cursor: &mut Cursor<'_>) -> Step {
-        cursor.skip_space();
+        _ = cursor.skip_space();
         if !cursor.skip_destination() {
             return Step::Fail;
         }
@@ -272,7 +272,7 @@ impl DefinitionScanner {
     }
 
     fn start_title(&mut self, cursor: &mut Cursor<'_>) -> Step {
-        cursor.skip_space();
+        _ = cursor.skip_space();
         self.state = match cursor.peek().and_then(title_end) {
             Some(end) => {
                 cursor.at += 1;
@@ -291,7 +291,7 @@ impl DefinitionScanner {
             return Step::Continue;
         }
         cursor.at += 1;
-        cursor.skip_space();
+        _ = cursor.skip_space();
         if cursor.is_at_end() {
             Step::Found
         } else {

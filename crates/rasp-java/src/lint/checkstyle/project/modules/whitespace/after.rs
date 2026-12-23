@@ -3,7 +3,7 @@ use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::project::source::{Found, Source, is_space};
 use crate::lint::checkstyle::tree::{Kind, Ref};
 
-pub fn whitespace_after(options: &mut Options<'_>) -> Check {
+pub(super) fn whitespace_after(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[
             Kind::Comma,

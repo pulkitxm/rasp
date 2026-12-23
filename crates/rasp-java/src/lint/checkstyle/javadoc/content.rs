@@ -21,7 +21,7 @@ const BLOCK_ELEMENTS: [&str; 15] = [
     "ul",
 ];
 
-pub const DESCRIBED: [&str; 6] = [
+pub(crate) const DESCRIBED: [&str; 6] = [
     "param",
     "return",
     "throws",
@@ -30,7 +30,7 @@ pub const DESCRIBED: [&str; 6] = [
     "deprecated",
 ];
 
-pub fn line_finding(file: &File<'_>, rule: &'static str, at: u32, message: &str) -> Finding {
+pub(crate) fn line_finding(file: &File<'_>, rule: &'static str, at: u32, message: &str) -> Finding {
     Finding {
         line: file.line(at),
         column: None,
@@ -40,12 +40,17 @@ pub fn line_finding(file: &File<'_>, rule: &'static str, at: u32, message: &str)
 }
 
 #[derive(Clone, Copy)]
-pub struct Paragraphs {
+pub(crate) struct Paragraphs {
     pub allows_line: bool,
     pub reports_all: bool,
 }
 
-pub fn paragraphs(file: &File<'_>, doc: &Doc<'_>, options: Paragraphs, found: &mut Vec<Finding>) {
+pub(crate) fn paragraphs(
+    file: &File<'_>,
+    doc: &Doc<'_>,
+    options: Paragraphs,
+    found: &mut Vec<Finding>,
+) {
     let mut report = |at: u32, message: &str| {
         found.push(file.finding("JavadocParagraph", at, message.to_owned()));
     };
@@ -192,7 +197,7 @@ fn precedes_block(doc: &Doc<'_>, element: usize) -> bool {
     })
 }
 
-pub fn order(file: &File<'_>, doc: &Doc<'_>, order: &[&str], found: &mut Vec<Finding>) {
+pub(crate) fn order(file: &File<'_>, doc: &Doc<'_>, order: &[&str], found: &mut Vec<Finding>) {
     let mut highest = 0;
     for (_, block) in doc.blocks() {
         let name = doc.tag(block);
@@ -207,7 +212,12 @@ pub fn order(file: &File<'_>, doc: &Doc<'_>, order: &[&str], found: &mut Vec<Fin
     }
 }
 
-pub fn spacing(file: &File<'_>, doc: &Doc<'_>, reads_first_line: bool, found: &mut Vec<Finding>) {
+pub(crate) fn spacing(
+    file: &File<'_>,
+    doc: &Doc<'_>,
+    reads_first_line: bool,
+    found: &mut Vec<Finding>,
+) {
     let Some((index, block)) = doc.blocks().next() else {
         return;
     };
@@ -220,7 +230,7 @@ pub fn spacing(file: &File<'_>, doc: &Doc<'_>, reads_first_line: bool, found: &m
     }
 }
 
-pub fn single(
+pub(crate) fn single(
     file: &File<'_>,
     doc: &Doc<'_>,
     ignored: &[&str],
@@ -240,7 +250,12 @@ pub fn single(
     }
 }
 
-pub fn descriptions(file: &File<'_>, doc: &Doc<'_>, tags: &[&str], found: &mut Vec<Finding>) {
+pub(crate) fn descriptions(
+    file: &File<'_>,
+    doc: &Doc<'_>,
+    tags: &[&str],
+    found: &mut Vec<Finding>,
+) {
     for (index, block) in doc.blocks() {
         let name = doc.tag(block);
         if tags.contains(&name) && is_empty(doc, index) {
@@ -257,7 +272,12 @@ fn indent(line: &str) -> usize {
     first + rest.take_while(|c| is_space(*c)).count()
 }
 
-pub fn continuations(file: &File<'_>, doc: &Doc<'_>, offset: usize, found: &mut Vec<Finding>) {
+pub(crate) fn continuations(
+    file: &File<'_>,
+    doc: &Doc<'_>,
+    offset: usize,
+    found: &mut Vec<Finding>,
+) {
     for (index, _) in doc.blocks() {
         continuation(file, doc, index, offset, found);
     }
@@ -286,18 +306,18 @@ fn follows_blank_line(doc: &Doc<'_>, block: usize) -> bool {
         .rev()
         .peekable();
     if before.peek().is_some_and(is_space) {
-        before.next();
+        _ = before.next();
     }
     let starred = before.peek().is_some_and(|node| node.is_asterisk());
     if starred {
-        before.next();
+        _ = before.next();
     }
     let Some(newline) = before.next().filter(|node| node.kind == Kind::Newline) else {
         return false;
     };
     let spaced = before.peek().is_some_and(is_space);
     if spaced {
-        before.next();
+        _ = before.next();
     }
     let gap = |node: &Node| is_blank(doc.between(node.end, newline.start));
     before
@@ -310,7 +330,7 @@ fn follows_blank_line(doc: &Doc<'_>, block: usize) -> bool {
         })
 }
 
-pub fn is_empty(doc: &Doc<'_>, block: usize) -> bool {
+pub(crate) fn is_empty(doc: &Doc<'_>, block: usize) -> bool {
     doc.children(block).all(|(_, node)| match node.kind {
         Kind::Text => is_blank(doc.text(node)),
         Kind::Newline | Kind::NameNewline | Kind::Asterisk | Kind::Stars | Kind::Argument => true,
@@ -372,7 +392,7 @@ fn continuation(
             _ => false,
         };
         if is_content {
-            filled.insert(node.parent);
+            _ = filled.insert(node.parent);
         }
         if matches!(node.kind, Kind::Inline | Kind::Element(Shape::Void))
             || is_code_block(doc, node)
@@ -414,7 +434,7 @@ fn continuation(
     }
 }
 
-pub fn alignment(
+pub(crate) fn alignment(
     file: &File<'_>,
     doc: &Doc<'_>,
     nodes: &[Node],
@@ -448,7 +468,7 @@ pub fn alignment(
     }
 }
 
-pub fn asterisks(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
+pub(crate) fn asterisks(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
     for at in &doc.missing {
         let rule = "JavadocMissingLeadingAsterisk";
         found.push(line_finding(

@@ -1,4 +1,4 @@
-pub static LETTER_OR_DIGIT: &[(u16, u16)] = &[
+pub(super) static LETTER_OR_DIGIT: &[(u16, u16)] = &[
     (0x00AA, 0x00AA),
     (0x00B5, 0x00B5),
     (0x00BA, 0x00BA),
@@ -399,7 +399,7 @@ pub static LETTER_OR_DIGIT: &[(u16, u16)] = &[
     (0xFFDA, 0xFFDC),
 ];
 
-pub static NON_SPACING_MARK: &[(u32, u32)] = &[
+pub(super) static NON_SPACING_MARK: &[(u32, u32)] = &[
     (0x0300, 0x036F),
     (0x0483, 0x0487),
     (0x0591, 0x05BD),

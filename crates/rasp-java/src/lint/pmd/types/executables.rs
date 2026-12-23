@@ -12,11 +12,12 @@ pub struct Flow {
 
 #[derive(Debug, Clone)]
 pub struct Executable {
-    pub formals: Vec<Ty>,
+    pub(crate) formals: Vec<Ty>,
     pub is_varargs: bool,
 }
 
 impl Types<'_, '_> {
+    #[must_use]
     pub fn is_functional_interface(self, class: Id) -> bool {
         self.resolved(|engine| {
             let Some(class) = engine.class_of_node(class) else {
@@ -27,27 +28,33 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn is_declared_varargs(self, sig: &Sig) -> bool {
+    #[must_use]
+    pub(crate) fn is_declared_varargs(self, sig: &Sig) -> bool {
         self.with(|engine| engine.method(sig.sym).flags & access::VARARGS != 0)
     }
 
-    pub fn bound_of(self, ty: Ty) -> Ty {
+    #[must_use]
+    pub(crate) fn bound_of(self, ty: Ty) -> Ty {
         self.with(|engine| engine.bounded(ty))
     }
 
-    pub fn method_node(self, method: MethodId) -> Option<Id> {
+    #[must_use]
+    pub(crate) fn method_node(self, method: MethodId) -> Option<Id> {
         self.with(|engine| engine.method_declaration(method))
     }
 
+    #[must_use]
     pub fn yields(self, switch: Id) -> Vec<Id> {
         self.with(|engine| engine.yields(switch))
     }
 
-    pub fn flow(self, sig: &Sig, given: usize, is_varargs: bool) -> Flow {
+    #[must_use]
+    pub(crate) fn flow(self, sig: &Sig, given: usize, is_varargs: bool) -> Flow {
         self.resolved(|engine| engine.flow(sig, given, is_varargs))
     }
 
-    pub fn siblings(self, sig: &Sig) -> Vec<Executable> {
+    #[must_use]
+    pub(crate) fn siblings(self, sig: &Sig) -> Vec<Executable> {
         self.resolved(|engine| {
             let name = engine.method_name(sig.sym);
             let owner = engine.method(sig.sym).owner;

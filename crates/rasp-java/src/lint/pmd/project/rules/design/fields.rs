@@ -27,7 +27,7 @@ enum Writes {
     Elsewhere,
 }
 
-pub fn immutable(_: &mut Options<'_>) -> Check {
+pub(super) fn immutable(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         let mut flow = None;
         for (id, variable) in tree::variables(file) {

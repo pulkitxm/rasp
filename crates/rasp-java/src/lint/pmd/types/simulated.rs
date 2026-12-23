@@ -5,7 +5,11 @@ use super::model::{ClassId, Engine, Ty};
 use crate::ast::{Data, Id};
 
 impl Engine<'_, '_> {
-    pub fn receiver_class(&mut self, enclosing: ClassId, declaring: ClassId) -> Option<ClassId> {
+    pub(super) fn receiver_class(
+        &mut self,
+        enclosing: ClassId,
+        declaring: ClassId,
+    ) -> Option<ClassId> {
         let mut current = Some(self.declaration(enclosing));
         while let Some(ty) = current {
             if self.as_super(ty, declaring).is_some() {
@@ -16,7 +20,7 @@ impl Engine<'_, '_> {
         None
     }
 
-    pub fn accepts_reference(&mut self, lambda: Id, call: Id) -> bool {
+    pub(super) fn accepts_reference(&mut self, lambda: Id, call: Id) -> bool {
         let context = self.context_of(lambda, false, false);
         if matches!(context, Context::Missing) {
             return false;
@@ -45,7 +49,7 @@ impl Engine<'_, '_> {
         found
     }
 
-    pub fn accepts_diamond(&mut self, creation: Id) -> bool {
+    pub(super) fn accepts_diamond(&mut self, creation: Id) -> bool {
         if matches!(self.context_of(creation, false, false), Context::Missing) {
             return false;
         }

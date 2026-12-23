@@ -12,7 +12,7 @@ const HASHTABLE: Kind = ("ReplaceHashtableWithMap", 3);
 const VECTOR: Kind = ("ReplaceJavaUtilVector", 3);
 const ENUM: Kind = ("UseEnumCollections", 3);
 
-pub fn enumerations(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn enumerations(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, class) in tree::classes(file) {
         for ty in implemented(class) {
             if is_exactly(file, *ty, "java.util.Enumeration") {
@@ -32,7 +32,7 @@ fn implemented<'c>(class: &'c Class<'_>) -> &'c [Id] {
     }
 }
 
-pub fn hashtables(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn hashtables(file: &File<'_>, found: &mut Vec<Violation>) {
     for id in class_types(file) {
         if is_exactly(file, id, "java.util.Hashtable") {
             let message = "Consider replacing this Hashtable with the newer java.util.Map";
@@ -41,7 +41,7 @@ pub fn hashtables(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn vectors(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn vectors(file: &File<'_>, found: &mut Vec<Violation>) {
     for id in class_types(file) {
         if is_vector(file, id) && !is_declared(file, id) {
             let message = "Consider replacing java.util.Vector with java.util.ArrayList or java.util.ArrayDeque";
@@ -65,7 +65,7 @@ fn is_declared(file: &File<'_>, ty: Id) -> bool {
         .is_some_and(|ty| !matches!(file.data(ty), Data::ArrayType { .. }) && is_vector(file, ty))
 }
 
-pub fn enum_collections(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn enum_collections(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let Some((created, _)) = constructor_call(file, id) else {

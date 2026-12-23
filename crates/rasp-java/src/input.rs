@@ -5,7 +5,7 @@ use crate::token::{Lexed, TokenKind};
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TokKind {
+pub(crate) enum TokKind {
     Token,
     Spaces,
     Newline,
@@ -15,7 +15,7 @@ pub enum TokKind {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Tok {
+pub(crate) struct Tok {
     pub index: Option<u32>,
     pub start: u32,
     pub end: u32,
@@ -26,22 +26,22 @@ pub struct Tok {
 
 impl Tok {
     #[must_use]
-    pub const fn is_token(&self) -> bool {
+    pub(crate) const fn is_token(&self) -> bool {
         matches!(self.kind, TokKind::Token | TokKind::Eof)
     }
 
     #[must_use]
-    pub const fn is_comment(&self) -> bool {
+    pub(crate) const fn is_comment(&self) -> bool {
         matches!(self.kind, TokKind::LineComment | TokKind::BlockComment)
     }
 
     #[must_use]
-    pub fn text<'s>(&self, source: &'s str) -> &'s str {
+    pub(crate) fn text<'s>(&self, source: &'s str) -> &'s str {
         &source[self.start as usize..self.end as usize]
     }
 
     #[must_use]
-    pub fn is_javadoc(&self, source: &str) -> bool {
+    pub(crate) fn is_javadoc(&self, source: &str) -> bool {
         let text = self.text(source);
         self.is_comment() && self.width > 4 && is_javadoc_opening(text)
     }
@@ -53,14 +53,14 @@ fn is_javadoc_opening(text: &str) -> bool {
 }
 
 #[derive(Debug, Clone)]
-pub struct Token {
+pub(crate) struct Token {
     pub tok: Tok,
     pub before: Range<u32>,
     pub after: Range<u32>,
 }
 
 #[derive(Debug)]
-pub struct Input<'s> {
+pub(crate) struct Input<'s> {
     pub source: &'s str,
     pub tokens: Vec<Token>,
     pub trivia: Vec<Tok>,
@@ -70,7 +70,7 @@ pub struct Input<'s> {
 }
 
 #[must_use]
-pub fn build_toks(source: &str, lexed: &Lexed) -> Vec<Tok> {
+pub(crate) fn build_toks(source: &str, lexed: &Lexed) -> Vec<Tok> {
     ToksBuilder {
         source,
         ascii: source.is_ascii(),
@@ -150,7 +150,7 @@ impl ToksBuilder<'_> {
         };
     }
 
-    fn numbered(&mut self) -> Option<u32> {
+    const fn numbered(&mut self) -> Option<u32> {
         let index = self.next_index;
         self.next_index += 1;
         Some(index)
@@ -242,7 +242,7 @@ fn is_parameter_name_comment(text: &str) -> bool {
 
 impl<'s> Input<'s> {
     #[must_use]
-    pub fn new(source: &'s str, lexed: &Lexed) -> Self {
+    pub(crate) fn new(source: &'s str, lexed: &Lexed) -> Self {
         let toks = build_toks(source, lexed);
         let mut input = Self {
             source,
@@ -342,17 +342,17 @@ impl<'s> Input<'s> {
     }
 
     #[must_use]
-    pub fn before(&self, token: &Token) -> &[Tok] {
+    pub(crate) fn before(&self, token: &Token) -> &[Tok] {
         &self.trivia[token.before.start as usize..token.before.end as usize]
     }
 
     #[must_use]
-    pub fn after(&self, token: &Token) -> &[Tok] {
+    pub(crate) fn after(&self, token: &Token) -> &[Tok] {
         &self.trivia[token.after.start as usize..token.after.end as usize]
     }
 
     #[must_use]
-    pub fn first_numbered(&self, token: &Token) -> Tok {
+    pub(crate) fn first_numbered(&self, token: &Token) -> Tok {
         self.before(token)
             .iter()
             .find(|tok| tok.index.is_some())
@@ -361,7 +361,7 @@ impl<'s> Input<'s> {
     }
 
     #[must_use]
-    pub fn last_numbered(&self, token: &Token) -> Tok {
+    pub(crate) fn last_numbered(&self, token: &Token) -> Tok {
         self.after(token)
             .iter()
             .rfind(|tok| tok.index.is_some())
@@ -370,7 +370,7 @@ impl<'s> Input<'s> {
     }
 
     #[must_use]
-    pub fn token_at(&self, position: u32) -> Option<&Token> {
+    pub(crate) fn token_at(&self, position: u32) -> Option<&Token> {
         let next = self
             .tokens
             .partition_point(|token| self.first_numbered(token).start <= position);
@@ -380,7 +380,7 @@ impl<'s> Input<'s> {
     }
 
     #[must_use]
-    pub fn width(&self, start: u32, end: u32) -> usize {
+    pub(crate) fn width(&self, start: u32, end: u32) -> usize {
         width(&self.source[start as usize..end as usize])
     }
 }

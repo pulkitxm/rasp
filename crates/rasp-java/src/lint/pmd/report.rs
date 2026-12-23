@@ -1,9 +1,9 @@
 use super::{File, Violation};
 
-pub type Kind = (&'static str, u8);
-pub type Span = (u32, u32);
+pub(super) type Kind = (&'static str, u8);
+pub(super) type Span = (u32, u32);
 
-pub fn report(
+pub(super) fn report(
     file: &File<'_>,
     found: &mut Vec<Violation>,
     (rule, priority): Kind,
@@ -26,11 +26,11 @@ fn closed(file: &File<'_>, end: u32) -> u32 {
     end + u32::try_from(more.count()).unwrap_or(0)
 }
 
-pub fn place(file: &File<'_>, at: u32) -> (u32, u32) {
+pub(super) fn place(file: &File<'_>, at: u32) -> (u32, u32) {
     column(file, file.line_index(at), at)
 }
 
-pub fn end_place(file: &File<'_>, at: u32) -> (u32, u32) {
+pub(super) fn end_place(file: &File<'_>, at: u32) -> (u32, u32) {
     let line = file.line_index(at);
     match line.checked_sub(1) {
         Some(previous) if file.line_start(line) == at as usize => column(file, previous, at),

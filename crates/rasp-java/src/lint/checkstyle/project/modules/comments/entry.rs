@@ -23,7 +23,7 @@ impl Owner {
     }
 }
 
-pub fn main_method(options: &mut Options<'_>) -> Check {
+pub(super) fn main_method(options: &mut Options<'_>) -> Check {
     let excluded = options.pattern("excludedClasses", "^$");
     Box::new(move |source, found| {
         let package = source.all(Kind::PackageDef).next();

@@ -9,7 +9,7 @@ use crate::token::{Token, TokenKind};
 const IDENTICAL: Kind = ("IdenticalCatchBranches", 3);
 const OBJECT: Kind = ("ExtendsObject", 4);
 
-pub fn identical(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn identical(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, node) in file.nodes() {
         let Data::Try { catches, .. } = &node.data else {
             continue;
@@ -127,7 +127,7 @@ fn overrides_same(file: &File<'_>, one: Id, two: Id) -> bool {
     })
 }
 
-pub fn extends_object(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn extends_object(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, class) in tree::classes(file) {
         if let Some(ty) = class
             .extends

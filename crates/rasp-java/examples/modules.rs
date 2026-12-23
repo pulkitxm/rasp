@@ -38,11 +38,15 @@ fn main() {
         };
         if let Err(error) = &found {
             let (at, reason) = (error.offset, &error.message);
-            _ = writeln!(std::io::stderr(), "{path}\t{at}\t{reason}");
+            drop(writeln!(std::io::stderr(), "{path}\t{at}\t{reason}"));
         }
         for one in found.unwrap_or_default() {
             let column = one.column.unwrap_or(0);
-            _ = writeln!(out, "{path}\t{}\t{column}\t{}", one.line, one.rule);
+            drop(writeln!(
+                out,
+                "{path}\t{}\t{column}\t{}",
+                one.line, one.rule
+            ));
         }
     }
 }

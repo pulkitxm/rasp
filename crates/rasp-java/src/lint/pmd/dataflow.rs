@@ -216,7 +216,7 @@ fn unite(into: &mut Vec<At>, other: &[At]) {
     }
 }
 
-impl<'f, 's> Pass<'f, 's> {
+impl<'s> Pass<'_, 's> {
     fn push(&mut self, parent: Option<At>, table: Table) -> At {
         let at = self.spans.len();
         let exit = parent.and_then(|parent| self.spans.get(parent));
@@ -326,7 +326,7 @@ impl<'f, 's> Pass<'f, 's> {
             if let Some(entry) = self.result.entries.get(at)
                 && is_default(self.file, *entry)
             {
-                self.result.replacing.insert((entry.variable, by));
+                _ = self.result.replacing.insert((entry.variable, by));
             }
         }
     }
@@ -337,7 +337,7 @@ impl<'f, 's> Pass<'f, 's> {
         };
         for killed in previous.values.iter() {
             if self.result.used.get(*killed as usize) == Some(&false) {
-                killers.entry(*killed).or_default().insert(killer);
+                _ = killers.entry(*killed).or_default().insert(killer);
             }
         }
     }
@@ -384,10 +384,10 @@ impl<'f, 's> Pass<'f, 's> {
                 if !found.is_unknown {
                     let mut found = found.clone();
                     found.is_unknown = true;
-                    self.define(at, key, found);
+                    drop(self.define(at, key, found));
                 }
             } else {
-                self.define(at, key, initial());
+                drop(self.define(at, key, initial()));
                 for value in values.iter() {
                     if let Some(end) = self.result.ends.get_mut(*value as usize) {
                         end.is_kept = true;
@@ -432,7 +432,7 @@ impl<'f, 's> Pass<'f, 's> {
                 break;
             };
             if let Some(finally) = span.finally {
-                self.absorb(finally, at);
+                _ = self.absorb(finally, at);
                 break;
             }
             if here == target {
@@ -466,10 +466,10 @@ impl<'f, 's> Pass<'f, 's> {
             let finally = span.finally;
             around = span.parent;
             for catch in span.catches.clone() {
-                self.absorb(catch, at);
+                _ = self.absorb(catch, at);
             }
             if let Some(finally) = finally {
-                self.absorb(finally, at);
+                _ = self.absorb(finally, at);
                 return at;
             }
         }
@@ -483,7 +483,7 @@ impl<'f, 's> Pass<'f, 's> {
         let Some(target) = target else {
             return at;
         };
-        self.absorb(target, at);
+        _ = self.absorb(target, at);
         self.end_at(at, target)
     }
 
@@ -511,11 +511,11 @@ impl<'f, 's> Pass<'f, 's> {
         }
         let exit = self.fork_empty(at);
         for label in &labels {
-            self.breaks.named.insert(label, exit);
+            _ = self.breaks.named.insert(label, exit);
         }
         let end = process(self, at);
         for label in &labels {
-            self.breaks.named.remove(label);
+            _ = self.breaks.named.remove(label);
         }
         let end = self.absorb(end, exit);
         if let Some(span) = self.spans.get_mut(end) {
@@ -555,13 +555,13 @@ impl<'f, 's> Pass<'f, 's> {
                     }
                     Some(init) => {
                         let at = self.visit(init, at, context);
-                        self.assign(at, key, tree::strip(file, init));
+                        drop(self.assign(at, key, tree::strip(file, init)));
                         at
                     }
                     None => {
                         let role = tree::role(file, id);
                         if !matches!(role, Role::Local | Role::ForInit) && !variable.enum_constant {
-                            self.assign(at, key, id);
+                            drop(self.assign(at, key, id));
                         }
                         at
                     }
@@ -659,7 +659,7 @@ impl<'f, 's> Pass<'f, 's> {
                 self.guard(id, &parts, at, context)
             }
             Data::Catch { param, block } => {
-                self.assign(at, (*param, false), *param);
+                drop(self.assign(at, (*param, false), *param));
                 let end = self.visit(*block, at, context);
                 self.delete(end, (*param, false));
                 end
@@ -673,17 +673,17 @@ impl<'f, 's> Pass<'f, 's> {
                 self.jump(at, target)
             }
             Data::Yield { expr } => {
-                self.visit(*expr, at, context);
+                _ = self.visit(*expr, at, context);
                 let target = self.target(&self.breaks, None);
                 self.jump(at, target)
             }
             Data::Return { expr } => {
-                self.list(expr.as_slice(), at, context);
+                _ = self.list(expr.as_slice(), at, context);
                 let exit = self.spans.get(at).map_or(at, |span| span.exit);
                 self.end_at(at, exit)
             }
             Data::Throw { expr } => {
-                self.visit(*expr, at, context);
+                _ = self.visit(*expr, at, context);
                 self.throw(at, false)
             }
             Data::Assert { condition, detail } => {
@@ -710,7 +710,7 @@ impl<'f, 's> Pass<'f, 's> {
         let exit = self.fork(before);
         self.breaks.unnamed.push(exit);
         for label in self.labels(id) {
-            self.breaks.named.insert(label, exit);
+            _ = self.breaks.named.insert(label, exit);
         }
         let is_default = |label: &Id| matches!(file.data(*label), Data::DefaultCaseLabel);
         let has_default = cases.iter().any(|case| {
@@ -733,7 +733,7 @@ impl<'f, 's> Pass<'f, 's> {
                 current = self.jump(end, target);
                 continue;
             }
-            self.absorb(start, current);
+            _ = self.absorb(start, current);
             current = self.visit(*case, start, context);
             let (is_done, targets) = self
                 .spans
@@ -746,14 +746,14 @@ impl<'f, 's> Pass<'f, 's> {
                 Certainty::No => Certainty::Yes,
                 Certainty::Unknown => Certainty::Unknown,
             };
-            self.result.falls.insert(*case, falls);
+            _ = self.result.falls.insert(*case, falls);
             unite(&mut successors, &targets);
             all_end &= is_done == Certainty::Yes;
             if falls == Certainty::No {
                 current = self.fork(before);
             }
         }
-        self.breaks.unnamed.pop();
+        _ = self.breaks.unnamed.pop();
         let breaks_out = successors.contains(&exit);
         let is_done = if is_total && all_end && !breaks_out {
             Certainty::Yes
@@ -763,7 +763,7 @@ impl<'f, 's> Pass<'f, 's> {
             Certainty::Unknown
         };
         successors.retain(|target| *target != exit);
-        self.absorb(exit, current);
+        _ = self.absorb(exit, current);
         if let Some(span) = self.spans.get_mut(exit) {
             span.is_done = is_done;
             span.targets = successors;
@@ -790,7 +790,7 @@ impl<'f, 's> Pass<'f, 's> {
             } else {
                 before
             };
-            self.link(before, condition, (then_state, else_state), true, context);
+            _ = self.link(before, condition, (then_state, else_state), true, context);
             ends.push(self.visit(then, then_state, context));
             before = else_state;
             last = otherwise.map(|otherwise| tree::strip(file, otherwise));
@@ -853,11 +853,11 @@ impl<'f, 's> Pass<'f, 's> {
         }
         let mut current = self.visit(at, before, context);
         if pending.is_empty() && is_top {
-            self.absorb(on_true, current);
-            self.absorb(on_false, current);
+            _ = self.absorb(on_true, current);
+            _ = self.absorb(on_false, current);
         }
         while let Some((op, left, right, decided, undecided)) = pending.pop() {
-            self.absorb(decided, current);
+            _ = self.absorb(decided, current);
             let value = truth(self.file, left);
             if value == Some(op == BinaryOp::Or) {
                 self.record_dead(current, right);
@@ -865,8 +865,8 @@ impl<'f, 's> Pass<'f, 's> {
             }
             let skipped = (value.is_none() && decided == before).then(|| self.table(before));
             current = self.link(current, right, (decided, undecided), false, context);
-            self.absorb(decided, current);
-            self.absorb(undecided, current);
+            _ = self.absorb(decided, current);
+            _ = self.absorb(undecided, current);
             if let Some(skipped) = skipped
                 && let Some(span) = self.spans.get_mut(before)
             {
@@ -894,39 +894,39 @@ impl<'f, 's> Pass<'f, 's> {
         let next = self.fork_empty(at);
         let labels = self.labels(parts.id);
         for label in &labels {
-            self.breaks.named.insert(label, exit);
-            self.continues.named.insert(label, next);
+            _ = self.breaks.named.insert(label, exit);
+            _ = self.continues.named.insert(label, next);
         }
         self.breaks.unnamed.push(exit);
         self.continues.unnamed.push(next);
         let mut before = self.list(parts.init, at, context);
         if let Some(condition) = parts.condition.filter(|_| parts.checks_first) {
             let holds = self.fork_empty(before);
-            self.link(before, condition, (holds, exit), true, context);
+            _ = self.link(before, condition, (holds, exit), true, context);
             before = holds;
         }
         let variable = parts.variable.map(|variable| (variable, false));
         if let Some(key) = variable {
-            self.assign(before, key, key.0);
+            drop(self.assign(before, key, key.0));
         }
         let start = self.fork(before);
         let mut iteration = self.visit(parts.body, start, context);
-        self.absorb(iteration, next);
+        _ = self.absorb(iteration, next);
         match variable.filter(|key| self.definition(iteration, *key).is_some()) {
             Some(key) => {
-                self.assign(iteration, key, key.0);
+                drop(self.assign(iteration, key, key.0));
             }
             None => iteration = self.list(parts.update, iteration, context),
         }
         if let Some(condition) = parts.condition {
-            self.link(iteration, condition, (iteration, exit), true, context);
+            _ = self.link(iteration, condition, (iteration, exit), true, context);
         }
         if self.visits_left > 0 {
             iteration = self.visit(parts.body, iteration, context);
         }
-        self.breaks.unnamed.pop();
-        self.continues.unnamed.pop();
-        self.absorb(exit, next);
+        _ = self.breaks.unnamed.pop();
+        _ = self.continues.unnamed.pop();
+        _ = self.absorb(exit, next);
         for label in &labels {
             for target in [
                 self.breaks.named.remove(label),
@@ -935,12 +935,12 @@ impl<'f, 's> Pass<'f, 's> {
             .into_iter()
             .flatten()
             {
-                self.absorb(exit, target);
+                _ = self.absorb(exit, target);
             }
         }
-        self.absorb(exit, iteration);
+        _ = self.absorb(exit, iteration);
         if parts.checks_first {
-            self.absorb(exit, before);
+            _ = self.absorb(exit, before);
         }
         if let Some(key) = variable {
             self.delete(exit, key);
@@ -980,15 +980,15 @@ impl<'f, 's> Pass<'f, 's> {
             }
             let mut exceptional = None;
             for (catch, start) in parts.catches.iter().zip(catches) {
-                pass.absorb(start, end);
+                _ = pass.absorb(start, end);
                 let current = pass.visit(*catch, start, context);
                 if let Some(exceptional) = exceptional {
-                    pass.absorb(current, exceptional);
+                    _ = pass.absorb(current, exceptional);
                 }
                 exceptional = Some(current);
             }
             if let Some(exceptional) = exceptional {
-                pass.absorb(end, exceptional);
+                _ = pass.absorb(end, exceptional);
             }
             end
         });
@@ -1002,15 +1002,15 @@ impl<'f, 's> Pass<'f, 's> {
         if has_exit {
             let start = self.spans.get(before).and_then(|span| span.finally);
             if let Some(start) = start {
-                self.absorb(start, before);
+                _ = self.absorb(start, before);
                 if self.visits_left > 0 {
-                    self.visit(finally, start, context);
+                    _ = self.visit(finally, start, context);
                 }
                 if let Some(span) = self.spans.get_mut(before) {
                     span.finally = None;
                 }
                 self.guarded = self.guarded.saturating_sub(1);
-                self.throw(start, false);
+                _ = self.throw(start, false);
             }
         }
         let end = self.visit(finally, end, context);
@@ -1019,7 +1019,7 @@ impl<'f, 's> Pass<'f, 's> {
             .get(end)
             .map_or_else(Vec::new, |span| span.targets.clone());
         for target in targets {
-            self.absorb(target, end);
+            _ = self.absorb(target, end);
         }
         end
     }
@@ -1153,7 +1153,7 @@ impl<'f, 's> Pass<'f, 's> {
                 }
                 Data::Lambda { body, .. } => {
                     let inner = self.fork_away(at);
-                    self.visit(*body, inner, context);
+                    _ = self.visit(*body, inner, context);
                 }
                 Data::Conditional {
                     condition,
@@ -1317,7 +1317,7 @@ impl<'f, 's> Pass<'f, 's> {
         }
         self.escape(shared, context, true, false);
         let header = self.fork_away(at);
-        self.absorb(header, shared);
+        _ = self.absorb(header, shared);
         self.declare_initial(header, context, true);
         let header = self.list(&own, header, context);
         let mut end = constructors.is_empty().then_some(header);
@@ -1333,7 +1333,7 @@ impl<'f, 's> Pass<'f, 's> {
             };
             if method.compact {
                 for formal in formals {
-                    self.assign(start, (*formal, true), *formal);
+                    drop(self.assign(start, (*formal, true), *formal));
                 }
             }
             let start = self.list(&method.params, start, context);

@@ -26,7 +26,7 @@ fn report_loop(file: &File<'_>, usage: Id, found: &mut Vec<Violation>) {
     report(file, found, LOOP, tree::location(file, usage), message);
 }
 
-pub fn catch_variables(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn catch_variables(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, variable) in tree::variables(file) {
         if tree::role(file, id) != Role::CatchParameter {
             continue;
@@ -40,7 +40,7 @@ pub fn catch_variables(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn parameters(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn parameters(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, method) in tree::methods(file).filter(|(_, method)| !method.compact) {
         for param in &method.params {
             let usages = file.types().usages(*param);
@@ -60,7 +60,7 @@ pub fn parameters(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn loop_variables(options: &mut Options<'_>) -> Check {
+pub(super) fn loop_variables(options: &mut Options<'_>) -> Check {
     let choices = [
         ("deny", Allowed::Nothing),
         ("firstOnly", Allowed::Some),

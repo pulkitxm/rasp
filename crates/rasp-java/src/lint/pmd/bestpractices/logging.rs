@@ -18,7 +18,7 @@ fn guards(level: &str) -> Option<&'static str> {
     })
 }
 
-pub fn unguarded(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unguarded(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::ExpressionStatement { expr } = node.data else {
             continue;

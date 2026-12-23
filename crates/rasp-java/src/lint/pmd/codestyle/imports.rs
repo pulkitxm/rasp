@@ -69,7 +69,7 @@ struct Usage<'f, 's> {
     imports: Vec<Import>,
 }
 
-pub fn unnecessary(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unnecessary(file: &File<'_>, found: &mut Vec<Violation>) {
     let Data::CompilationUnit {
         imports, package, ..
     } = file.data(file.root)
@@ -132,7 +132,7 @@ pub fn unnecessary(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn dotted(file: &File<'_>, name: Id) -> String {
+pub(super) fn dotted(file: &File<'_>, name: Id) -> String {
     let (start, end) = tree::span(file, name);
     let tokens = file.tokens(start, end).iter();
     tokens.map(|token| file.token_text(*token)).collect()
@@ -282,7 +282,8 @@ impl<'s> Usage<'_, 's> {
             import.is_single() && (!only_static || import.is_static) && import.simple() == name
         });
         if !is_named {
-            self.mark(|import| import.group == Group::Demand && (import.is_static || !only_static));
+            _ = self
+                .mark(|import| import.group == Group::Demand && (import.is_static || !only_static));
         }
     }
 
@@ -295,7 +296,7 @@ impl<'s> Usage<'_, 's> {
         match scope {
             Scope::Single if is_open(&Import::is_single) => {
                 let symbol = symbol();
-                self.mark(|import| {
+                _ = self.mark(|import| {
                     import.is_single()
                         && (import.is_static || !only_static)
                         && import.simple() == symbol.name
@@ -344,12 +345,12 @@ impl<'s> Usage<'_, 's> {
 
     fn refer(&mut self, name: &str) {
         let first = name.split('.').next().unwrap_or_default();
-        self.mark(|import| import.is_single() && import.simple() == first);
+        _ = self.mark(|import| import.is_single() && import.simple() == first);
         if name.is_empty() {
             return;
         }
         let types = self.file.types();
-        self.mark(|import| {
+        _ = self.mark(|import| {
             import.is_on_demand(false) && {
                 let name = name.replace(char::is_whitespace, "");
                 types
@@ -357,7 +358,7 @@ impl<'s> Usage<'_, 's> {
                     .is_some()
             }
         });
-        self.mark(|import| {
+        _ = self.mark(|import| {
             import.is_on_demand(true)
                 && types
                     .find_class(&import.name)
@@ -389,7 +390,7 @@ fn brings(file: &File<'_>, import: &Import, symbol: &Symbol) -> bool {
         .is_none_or(|class| types.is_below(class, owner))
 }
 
-pub fn is_in_module(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_in_module(file: &File<'_>, id: Id) -> bool {
     let root = file.data(file.root);
     if !matches!(
         root,

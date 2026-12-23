@@ -6,7 +6,7 @@ use crate::lint::pmd::{File, expressions, tree};
 
 type Bits = Vec<u64>;
 
-pub fn cohesion(file: &File<'_>, id: Id, class: &Class<'_>) -> (usize, usize) {
+pub(crate) fn cohesion(file: &File<'_>, id: Id, class: &Class<'_>) -> (usize, usize) {
     let methods: Vec<Id> = class
         .members
         .iter()

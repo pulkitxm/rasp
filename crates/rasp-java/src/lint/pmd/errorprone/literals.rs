@@ -8,11 +8,11 @@ use crate::lint::pmd::{File, Violation, literal};
 const ESCAPE: Kind = ("SuspiciousOctalEscape", 3);
 const VALUE: Kind = ("AvoidUsingOctalValues", 3);
 
-pub fn octal_values(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn octal_values(file: &File<'_>, found: &mut Vec<Violation>) {
     octals(file, false, found);
 }
 
-pub fn all_octal_values(options: &mut Options<'_>) -> Check {
+pub(crate) fn all_octal_values(options: &mut Options<'_>) -> Check {
     let is_strict = options.flag("strict", false);
     Box::new(move |file, found| octals(file, is_strict, found))
 }
@@ -35,7 +35,7 @@ fn is_octal(text: &str, is_strict: bool) -> bool {
     literal::octal(text).map_or_else(|| is_strict && is_zero(), |value| is_strict || value > 7)
 }
 
-pub fn octal_escapes(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn octal_escapes(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::Literal {
             kind: LiteralKind::String | LiteralKind::TextBlock,

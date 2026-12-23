@@ -51,7 +51,7 @@ impl Sorted {
     }
 }
 
-pub fn between_arrays(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn between_arrays(file: &File<'_>, found: &mut Vec<Violation>) {
     let leaving = OnceCell::new();
     let copies = OnceCell::new();
     for (id, node) in file.nodes() {
@@ -241,7 +241,7 @@ fn loop_variables<'s>(file: &File<'s>, id: Id) -> Vec<&'s str> {
     names
 }
 
-pub fn into_lists(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn into_lists(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let body = match &node.data {
             Data::For { body, .. } if counts_through_array(file, id) => *body,

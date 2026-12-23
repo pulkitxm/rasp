@@ -24,7 +24,7 @@ struct Property {
 
 type Properties = BTreeMap<String, Property>;
 
-pub fn invalid(options: &mut Options<'_>) -> Check {
+pub(super) fn invalid(options: &mut Options<'_>) -> Check {
     let needs_serial = options.flag("ensureSerialization", false);
     let packages = list(options, "packages", "org.example.beans");
     let has_blank = |text: &str| text.split(',').any(|word| word.trim().is_empty());

@@ -7,7 +7,7 @@ use crate::lint::pmd::{File, Violation};
 const BUFFER: Kind = ("AvoidStringBufferField", 3);
 const DIGEST: Kind = ("AvoidMessageDigestField", 3);
 
-pub fn mutable_types(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn mutable_types(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in tree::first_declarators(file, Role::Field) {
         let Some(mut ty) = declared_type(file, id) else {
             continue;

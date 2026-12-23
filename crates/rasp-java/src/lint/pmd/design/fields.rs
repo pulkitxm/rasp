@@ -7,7 +7,7 @@ use crate::lint::pmd::{File, Violation};
 
 const CONSTANT: Kind = ("FinalFieldCouldBeStatic", 3);
 
-pub fn constant_instance_field(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn constant_instance_field(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, variable) in tree::variables(file) {
         let Some(init) = variable.init else {
             continue;

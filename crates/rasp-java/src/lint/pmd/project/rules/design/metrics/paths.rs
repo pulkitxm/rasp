@@ -8,13 +8,13 @@ use crate::lint::pmd::{File, expressions, tree};
 
 type Point = usize;
 
-pub struct Switches {
+pub(crate) struct Switches {
     enums: Enums,
     classes: BTreeMap<ClassId, Id>,
 }
 
 impl Switches {
-    pub fn new(file: &File<'_>) -> Self {
+    pub(crate) fn new(file: &File<'_>) -> Self {
         Self {
             enums: Enums::new(file),
             classes: declared_nodes(file),
@@ -79,7 +79,7 @@ const RETURN: Point = 0;
 const THROW: Point = 1;
 const LOOP: Point = 2;
 
-pub fn paths(file: &File<'_>, switches: &Switches, method: Id) -> i64 {
+pub(crate) fn paths(file: &File<'_>, switches: &Switches, method: Id) -> i64 {
     let Some(body) = tree::method(file, method).and_then(|method| method.body) else {
         return 1;
     };
@@ -147,7 +147,7 @@ impl<'s> Walk<'_, 's> {
 
     fn end(&mut self, state: State<'s>, exit: Option<Point>) -> State<'s> {
         if let Some(exit) = exit {
-            self.connect(state.here, exit);
+            _ = self.connect(state.here, exit);
         }
         if let Some(here) = self.points.get_mut(state.here) {
             *here = 0;
@@ -220,7 +220,7 @@ impl<'s> Walk<'_, 's> {
                 )
             });
             if let Some(link) = links.last_mut() {
-                link.remove(0);
+                _ = link.remove(0);
             }
             links.push(children);
         }
@@ -415,9 +415,9 @@ impl<'s> Walk<'_, 's> {
                 }
                 None => decision.no,
             };
-            self.connect(no, end.here);
+            _ = self.connect(no, end.here);
             while let Some(before) = earlier.pop() {
-                self.connect(end.here, before.here);
+                _ = self.connect(end.here, before.here);
                 end = before;
             }
             return end;
@@ -464,9 +464,9 @@ impl<'s> Walk<'_, 's> {
 
     fn leave(&mut self, end: State<'s>, exits: &Exits<'s>, continues: bool) -> State<'s> {
         let end = restored(end, exits);
-        self.connect(exits.break_to, end.here);
+        _ = self.connect(exits.break_to, end.here);
         if continues {
-            self.connect(exits.continue_to, end.here);
+            _ = self.connect(exits.continue_to, end.here);
         }
         end
     }
@@ -493,7 +493,7 @@ impl<'s> Walk<'_, 's> {
             && condition
                 .is_none_or(|condition| expressions::boolean(self.file, condition) == Some(true));
         if !is_endless {
-            self.connect(decision.no, end.here);
+            _ = self.connect(decision.no, end.here);
         }
         end
     }
@@ -504,8 +504,8 @@ impl<'s> Walk<'_, 's> {
         let end = restored(end, &exits);
         let before = self.connect(end.here, exits.continue_to);
         let decision = self.condition(condition, &end, before);
-        self.connect(exits.break_to, decision.no);
-        self.connect(decision.yes, LOOP);
+        _ = self.connect(exits.break_to, decision.no);
+        _ = self.connect(decision.yes, LOOP);
         State {
             here: decision.no,
             ..end
@@ -517,7 +517,7 @@ impl<'s> Walk<'_, 's> {
         let exit = self.point(0);
         state.yield_to = Some(exit);
         let mut end = self.switch(id, state);
-        self.connect(exit, end.here);
+        _ = self.connect(exit, end.here);
         end.yield_to = before;
         end
     }
@@ -548,7 +548,7 @@ impl<'s> Walk<'_, 's> {
             let ways = i64::try_from(alternatives(file, labels)).unwrap_or(i64::MAX);
             let branch = self.point(count.wrapping_mul(ways));
             if !rule {
-                self.connect(branch, current.here);
+                _ = self.connect(branch, current.here);
                 current = self.list(statements, current);
                 continue;
             }
@@ -562,10 +562,10 @@ impl<'s> Walk<'_, 's> {
             } else {
                 end.break_to
             };
-            self.end(end, exit);
+            drop(self.end(end, exit));
         }
         if !is_expression && !self.switches.is_total(file, id, *selector, cases) {
-            self.connect(start.here, current.here);
+            _ = self.connect(start.here, current.here);
         }
         current
     }

@@ -129,14 +129,14 @@ impl<'s> Scopes<'s> {
     }
 }
 
-fn is_type(kind: Kind) -> bool {
+const fn is_type(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::ClassDef | Kind::InterfaceDef | Kind::EnumDef | Kind::RecordDef | Kind::AnnotationDef
     )
 }
 
-fn opens(kind: Kind) -> bool {
+const fn opens(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::MethodDef

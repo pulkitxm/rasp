@@ -11,13 +11,13 @@ enum Modifier<'s> {
 }
 
 #[derive(Debug, Default)]
-pub struct SplitModifiers<'s> {
+pub(super) struct SplitModifiers<'s> {
     declaration: VecDeque<Modifier<'s>>,
     type_annotations: Vec<Id>,
 }
 
 impl SplitModifiers<'_> {
-    pub fn has_declaration_annotation(&self) -> bool {
+    pub(super) fn has_declaration_annotation(&self) -> bool {
         self.declaration
             .iter()
             .any(|modifier| matches!(modifier, Modifier::Annotation(_)))
@@ -60,7 +60,7 @@ impl<'a, 's> Visitor<'a, 's> {
         if annotations.is_empty() && !is_modifier(self.builder.peek(), flags) {
             return SplitModifiers::default();
         }
-        let mut items: Vec<(u32, Modifier)> = Vec::new();
+        let mut items: Vec<(u32, Modifier<'_>)> = Vec::new();
         for tok in self.builder.upcoming() {
             let inside = annotations.iter().any(|&annotation| {
                 let node = self.node(annotation);
@@ -87,7 +87,7 @@ impl<'a, 's> Visitor<'a, 's> {
             && self.is_type_annotation(*annotation)
         {
             type_annotations.push(*annotation);
-            items.pop();
+            _ = items.pop();
         }
         type_annotations.reverse();
         SplitModifiers {
@@ -131,7 +131,7 @@ impl<'a, 's> Visitor<'a, 's> {
                 self.builder.push_break(trailing);
             }
             self.scan(annotation);
-            declaration.pop_front();
+            _ = declaration.pop_front();
             annotated = true;
         }
         self.builder.close();

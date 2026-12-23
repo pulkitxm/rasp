@@ -33,7 +33,7 @@ const PARENS: &[Kind] = &[
 
 const GROUPS: [Kind; 3] = [Kind::Expr, Kind::Dot, Kind::Question];
 
-pub fn paren_pad(options: &mut Options<'_>) -> Check {
+pub(super) fn paren_pad(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(PARENS, &[]);
     let wants = wants_space(options);
     let is_mixed =
@@ -50,7 +50,7 @@ pub fn paren_pad(options: &mut Options<'_>) -> Check {
                 } else {
                     above
                 };
-                groups.insert(at, group.unwrap_or(Kind::Expr));
+                _ = groups.insert(at, group.unwrap_or(Kind::Expr));
             }
             let holder = match kind {
                 Kind::MethodCall => Some(at),
@@ -113,9 +113,9 @@ fn right(source: &Source<'_, '_>, paren: Ref, wants: bool, found: &mut Found<'_>
     }
 }
 
-pub fn typecast_paren_pad(options: &mut Options<'_>) -> Check {
+pub(super) fn typecast_paren_pad(options: &mut Options<'_>) -> Check {
     let wants = wants_space(options);
-    _ = options.tokens(&[], &[Kind::Rparen, Kind::Typecast]);
+    drop(options.tokens(&[], &[Kind::Rparen, Kind::Typecast]));
     Box::new(move |source, found| {
         for at in source.tree.walk() {
             if source.kind(at) == Kind::Typecast {
@@ -128,7 +128,7 @@ pub fn typecast_paren_pad(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn empty_for_iterator_pad(options: &mut Options<'_>) -> Check {
+pub(super) fn empty_for_iterator_pad(options: &mut Options<'_>) -> Check {
     let wants = wants_space(options);
     Box::new(move |source, found| {
         for at in source.tree.walk() {
@@ -146,7 +146,7 @@ pub fn empty_for_iterator_pad(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn empty_for_initializer_pad(options: &mut Options<'_>) -> Check {
+pub(super) fn empty_for_initializer_pad(options: &mut Options<'_>) -> Check {
     let wants = wants_space(options);
     Box::new(move |source, found| {
         for at in source.tree.walk() {
@@ -171,7 +171,7 @@ pub fn empty_for_initializer_pad(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn method_param_pad(options: &mut Options<'_>) -> Check {
+pub(super) fn method_param_pad(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[
             Kind::CtorDef,

@@ -4,12 +4,12 @@ use crate::ast::{BinaryOp, Data, Id, UnaryOp};
 use crate::token::Keyword;
 
 impl<'s> Parser<'s, '_> {
-    pub fn block(&mut self) -> Parse<Id> {
+    pub(super) fn block(&mut self) -> Parse<Id> {
         let start = self.start();
         self.block_from(start, false)
     }
 
-    pub fn block_from(&mut self, start: u32, is_static: bool) -> Parse<Id> {
+    pub(super) fn block_from(&mut self, start: u32, is_static: bool) -> Parse<Id> {
         self.expect(Tag::LeftBrace)?;
         let statements = self.with_lambdas_refused(false, Self::block_statements)?;
         self.expect(Tag::RightBrace)?;
@@ -129,7 +129,7 @@ impl<'s> Parser<'s, '_> {
         }
     }
 
-    pub fn substatement(&mut self) -> Parse<Id> {
+    pub(super) fn substatement(&mut self) -> Parse<Id> {
         let at = self.at;
         let mut statements = Vec::new();
         self.nested(|parser| parser.block_statement(&mut statements))?;
@@ -183,7 +183,7 @@ impl<'s> Parser<'s, '_> {
         Ok(expr)
     }
 
-    pub fn statement_expression(&mut self) -> Parse<Id> {
+    pub(super) fn statement_expression(&mut self) -> Parse<Id> {
         let expr = self.expression()?;
         if self.assigns_to_type(expr) {
             return self.fail_at(self.start_of(expr), "not a statement");
@@ -500,7 +500,7 @@ impl<'s> Parser<'s, '_> {
         Ok(self.node(start, Data::Catch { param, block }))
     }
 
-    pub fn switch_expression(&mut self) -> Parse<Id> {
+    pub(super) fn switch_expression(&mut self) -> Parse<Id> {
         let start = self.start();
         self.advance();
         let selector = self.condition()?;

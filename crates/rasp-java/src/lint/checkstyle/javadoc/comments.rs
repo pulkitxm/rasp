@@ -4,7 +4,7 @@ use crate::ast::{Data, Id, Method};
 use crate::lint::{File, Finding};
 use crate::token::{Keyword, Token, TokenKind};
 
-pub fn is_javadoc(text: &str) -> bool {
+pub(crate) fn is_javadoc(text: &str) -> bool {
     text.starts_with("/**") && text.len() > 4
 }
 
@@ -38,7 +38,7 @@ pub(super) fn location(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
     }
 }
 
-pub fn has_empty_lines(text: &str, wants_first: bool) -> bool {
+pub(crate) fn has_empty_lines(text: &str, wants_first: bool) -> bool {
     let mut lines = text.split('\n');
     let first = lines.next().unwrap_or_default();
     let second = lines.next().unwrap_or_default();

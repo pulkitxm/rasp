@@ -68,7 +68,7 @@ pub(super) fn unicode_escapes(options: &mut Options<'_>) -> Check {
     }
     Box::new(move |source, found| {
         unicode_literals(source.file, &allowed, |at, message| {
-            found.token(at, message)
+            found.token(at, message);
         });
     })
 }

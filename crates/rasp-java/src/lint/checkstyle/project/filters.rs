@@ -370,7 +370,7 @@ fn read_entries(options: &mut Options<'_>, xml: &str, only_tree: bool) -> Option
         let mut values = HashMap::new();
         for name in names {
             if let Some(value) = attribute(&tag, name) {
-                _ = values.insert(*name, value);
+                drop(values.insert(*name, value));
             }
         }
         let is_strange = values.len() != tag.attributes().count();

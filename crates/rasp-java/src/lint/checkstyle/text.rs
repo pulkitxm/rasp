@@ -79,7 +79,7 @@ const OCTAL: [&str; 9] = [
     "010", "011", "012", "014", "015", "040", "042", "047", "134",
 ];
 
-fn is_text(kind: TokenKind) -> bool {
+const fn is_text(kind: TokenKind) -> bool {
     matches!(
         kind,
         TokenKind::StringLiteral | TokenKind::CharLiteral | TokenKind::TextBlock
@@ -142,7 +142,7 @@ fn unicode_escapes(text: &str) -> impl Iterator<Item = u32> {
             let code = after.trim_start_matches('u');
             if code.len() == after.len() {
                 let mut chars = after.chars();
-                chars.next()?;
+                _ = chars.next()?;
                 rest = chars.as_str();
                 continue;
             }

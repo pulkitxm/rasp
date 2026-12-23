@@ -11,7 +11,7 @@ use super::tags::{Names, argument, content};
 use super::{UNREADABLE, only_tight};
 use std::sync::Arc;
 
-pub const TYPES: [Kind; 5] = [
+pub(super) const TYPES: [Kind; 5] = [
     Kind::InterfaceDef,
     Kind::ClassDef,
     Kind::EnumDef,
@@ -44,7 +44,7 @@ struct Settings {
     formats: [(&'static str, Option<Pattern>); 2],
 }
 
-pub fn javadoc_type(options: &mut Options<'_>) -> Check {
+pub(super) fn javadoc_type(options: &mut Options<'_>) -> Check {
     only_tight(options);
     let kinds = options.tokens(&TYPES, &[]);
     let scopes = Scopes::new(options, Scope::Private);

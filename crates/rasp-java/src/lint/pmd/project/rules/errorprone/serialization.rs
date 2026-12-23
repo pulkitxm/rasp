@@ -16,7 +16,7 @@ const LIST: &str = "serialPersistentFields";
 const LIST_TYPE: &str = "java.io.ObjectStreamField[]";
 const SERIALIZABLE: &str = "java.io.Serializable";
 
-pub fn fields(options: &mut Options<'_>) -> Check {
+pub(super) fn fields(options: &mut Options<'_>) -> Check {
     let is_strict = options.flag("checkAbstractTypes", false);
     Box::new(move |file, found| check(file, is_strict, found))
 }

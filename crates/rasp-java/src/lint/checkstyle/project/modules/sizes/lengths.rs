@@ -102,7 +102,7 @@ pub(super) fn method(options: &mut Options<'_>) -> Check {
 
 pub(super) fn anonymous_class(options: &mut Options<'_>) -> Check {
     let max = options.number("max", 20);
-    _ = options.tokens(&[Kind::LiteralNew], &[]);
+    drop(options.tokens(&[Kind::LiteralNew], &[]));
     Box::new(move |source, found| {
         for at in source.tree.walk() {
             if source.kind(at) != Kind::LiteralNew {
@@ -121,24 +121,24 @@ pub(super) fn anonymous_class(options: &mut Options<'_>) -> Check {
     })
 }
 
-fn leaf(source: &Source<'_, '_>, at: Ref, child: fn(&Source<'_, '_>, Ref) -> Option<Ref>) -> u32 {
-    let leaf = std::iter::successors(Some(at), |at| child(source, *at)).last();
+fn leaf(source: &Source<'_, '_>, at: Ref, child: impl Fn(Ref) -> Option<Ref>) -> u32 {
+    let leaf = std::iter::successors(Some(at), |at| child(*at)).last();
     source.start(leaf.unwrap_or(at))
 }
 
 pub(super) fn lambda(options: &mut Options<'_>) -> Check {
     let max = options.number("max", 10);
-    _ = options.tokens(&[Kind::Lambda], &[]);
+    drop(options.tokens(&[Kind::Lambda], &[]));
     Box::new(move |source, found| {
         for at in source.tree.walk() {
             let Some(body) = source.last(at).filter(|_| source.kind(at) == Kind::Lambda) else {
                 continue;
             };
-            let end = leaf(source, body, |source, at| source.last(at));
+            let end = leaf(source, body, |at| source.last(at));
             let start = if source.kind(body) == Kind::Slist {
                 source.start(body)
             } else {
-                leaf(source, body, |source, at| source.first(at))
+                leaf(source, body, |at| source.first(at))
             };
             let first = source.file.line_index(start);
             let count = (source.file.line_index(end) + 1).saturating_sub(first);

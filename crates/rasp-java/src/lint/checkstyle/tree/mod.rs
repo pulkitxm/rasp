@@ -39,10 +39,12 @@ impl Tree {
         build::build(file)
     }
 
+    #[must_use]
     pub const fn root(&self) -> Ref {
         self.root
     }
 
+    #[must_use]
     pub fn kind(&self, at: Ref) -> Kind {
         self[at].kind
     }
@@ -51,6 +53,7 @@ impl Tree {
         std::iter::successors(self[at].first, |child| self[*child].next)
     }
 
+    #[must_use]
     pub fn child(&self, at: Ref, kind: Kind) -> Option<Ref> {
         self.children(at).find(|child| self.kind(*child) == kind)
     }

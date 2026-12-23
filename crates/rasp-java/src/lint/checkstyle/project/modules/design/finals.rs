@@ -49,7 +49,7 @@ impl Classes {
                 });
             }
         }
-        _ = self.paths.insert(at, path);
+        drop(self.paths.insert(at, path));
     }
 
     fn context(&self, source: &Source<'_, '_>, at: Ref) -> &[String] {

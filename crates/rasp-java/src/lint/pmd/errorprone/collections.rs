@@ -35,7 +35,7 @@ const VALUE: [&str; 3] = [
 ];
 const ENTRY: [&str; 1] = ["java.util.Map#remove(java.lang.Object,java.lang.Object)"];
 
-pub fn type_mismatch(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn type_mismatch(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let Some((Some(target), name, [first, more @ ..])) = tree::called(file, id) else {

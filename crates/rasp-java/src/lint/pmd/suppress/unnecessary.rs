@@ -6,9 +6,14 @@ use crate::lint::pmd::types::NameKind;
 use crate::lint::pmd::typing::is_exactly;
 use crate::lint::pmd::{File, Violation};
 
-pub const RULE: &str = "UnnecessaryWarningSuppression";
+pub(super) const RULE: &str = "UnnecessaryWarningSuppression";
 
-pub fn report_unused(file: &File<'_>, used: &Used, priority: u8, found: &mut Vec<Violation>) {
+pub(super) fn report_unused(
+    file: &File<'_>,
+    used: &Used,
+    priority: u8,
+    found: &mut Vec<Violation>,
+) {
     let kind = (RULE, priority);
     for (start, end) in markers(file) {
         if !used.lines.contains(&file.line(start)) {

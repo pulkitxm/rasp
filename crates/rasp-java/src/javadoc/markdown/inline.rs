@@ -3,7 +3,7 @@ use super::blocks::Line;
 use super::link::Cursor;
 use std::borrow::Cow;
 
-pub fn code_spans(input: &str, lines: &[Line], mut report: impl FnMut(usize, usize, usize)) {
+pub(super) fn code_spans(input: &str, lines: &[Line], mut report: impl FnMut(usize, usize, usize)) {
     if !lines
         .iter()
         .any(|line| input.as_bytes()[line.start..line.end].contains(&b'`'))
@@ -93,7 +93,8 @@ impl InlineScanner<'_> {
                 }
                 b']' => self.close_bracket(),
                 _ => {
-                    self.cursor
+                    _ = self
+                        .cursor
                         .skip(|byte| !matches!(byte, b'`' | b'\\' | b'<' | b'!' | b'[' | b']'));
                 }
             }
@@ -148,7 +149,7 @@ impl InlineScanner<'_> {
     }
 }
 
-pub fn skip_autolink(cursor: &mut Cursor<'_>) -> bool {
+pub(super) fn skip_autolink(cursor: &mut Cursor<'_>) -> bool {
     let start = cursor.at;
     if cursor.find_byte(b'>').is_none() {
         return false;
@@ -194,14 +195,14 @@ fn is_domain_label(label: &[u8]) -> bool {
         && label[label.len() - 1] != b'-'
 }
 
-pub fn skip_html(cursor: &mut Cursor<'_>) -> bool {
+pub(super) fn skip_html(cursor: &mut Cursor<'_>) -> bool {
     match cursor.peek() {
         Some(byte) if byte.is_ascii_alphabetic() => skip_open_tag(cursor),
         Some(b'/') => {
             cursor.at += 1;
             let letters = cursor.skip(|byte| byte.is_ascii_alphabetic());
-            cursor.skip(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
-            cursor.skip_space();
+            _ = cursor.skip(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+            _ = cursor.skip_space();
             letters > 0 && cursor.next_is(b'>')
         }
         Some(b'?') => {
@@ -220,7 +221,7 @@ pub fn skip_html(cursor: &mut Cursor<'_>) -> bool {
                 Some(b'-') => skip_comment(cursor),
                 Some(b'[') => cursor.next_are(b"[CDATA[") && skip_past(cursor, b"]]>"),
                 Some(byte) if byte.is_ascii_alphabetic() => {
-                    cursor.skip(|byte| byte.is_ascii_alphabetic());
+                    _ = cursor.skip(|byte| byte.is_ascii_alphabetic());
                     cursor.skip_space() > 0 && skip_past(cursor, b">")
                 }
                 _ => false,
@@ -247,21 +248,21 @@ fn skip_comment(cursor: &mut Cursor<'_>) -> bool {
 
 fn skip_open_tag(cursor: &mut Cursor<'_>) -> bool {
     let starts_name = |byte: u8| byte.is_ascii_alphabetic() || matches!(byte, b'_' | b':');
-    cursor.skip(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+    _ = cursor.skip(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
     let mut spaces = cursor.skip_space();
     while spaces > 0 && cursor.skip(starts_name) > 0 {
-        cursor
+        _ = cursor
             .skip(|byte| starts_name(byte) || byte.is_ascii_digit() || matches!(byte, b'.' | b'-'));
         spaces = cursor.skip_space();
         if cursor.next_is(b'=') {
-            cursor.skip_space();
+            _ = cursor.skip_space();
             if !skip_attribute_value(cursor) {
                 return false;
             }
             spaces = cursor.skip_space();
         }
     }
-    cursor.next_is(b'/');
+    _ = cursor.next_is(b'/');
     cursor.next_is(b'>')
 }
 

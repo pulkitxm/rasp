@@ -7,14 +7,14 @@ const MOST_PAIRS: usize = 256;
 type Chunk = Rc<[Option<Definition>; CHUNK]>;
 
 #[derive(Debug, Clone, Default)]
-pub struct Definition {
+pub(super) struct Definition {
     pub values: Rc<[u32]>,
     pub has_initial_value: bool,
     pub is_unknown: bool,
 }
 
 impl Definition {
-    pub fn merge(&mut self, other: &Self) {
+    pub(super) fn merge(&mut self, other: &Self) {
         self.has_initial_value |= other.has_initial_value;
         self.is_unknown |= other.is_unknown;
         if Rc::ptr_eq(&self.values, &other.values) || other.values.is_empty() {
@@ -42,22 +42,22 @@ fn missing(known: &[u32], other: &[u32]) -> Vec<u32> {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct Table {
+pub(super) struct Table {
     chunks: Rc<Vec<Option<Chunk>>>,
     count: usize,
 }
 
 impl Table {
-    pub const fn is_empty(&self) -> bool {
+    pub(super) const fn is_empty(&self) -> bool {
         self.count == 0
     }
 
-    pub fn get(&self, slot: usize) -> Option<&Definition> {
+    pub(super) fn get(&self, slot: usize) -> Option<&Definition> {
         let chunk = self.chunks.get(slot / CHUNK)?.as_ref()?;
         chunk.get(slot % CHUNK)?.as_ref()
     }
 
-    pub fn insert(&mut self, slot: usize, definition: Definition) -> Option<Definition> {
+    pub(super) fn insert(&mut self, slot: usize, definition: Definition) -> Option<Definition> {
         let chunks = Rc::make_mut(&mut self.chunks);
         let index = slot / CHUNK;
         if chunks.len() <= index {
@@ -70,7 +70,7 @@ impl Table {
         previous
     }
 
-    pub fn remove(&mut self, slot: usize) {
+    pub(super) fn remove(&mut self, slot: usize) {
         if self.get(slot).is_none() {
             return;
         }
@@ -83,7 +83,7 @@ impl Table {
         }
     }
 
-    pub fn merge(&mut self, other: &Self) {
+    pub(super) fn merge(&mut self, other: &Self) {
         if Rc::ptr_eq(&self.chunks, &other.chunks) || other.is_empty() {
             return;
         }

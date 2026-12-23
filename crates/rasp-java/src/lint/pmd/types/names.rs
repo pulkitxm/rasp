@@ -8,7 +8,7 @@ use crate::ast::{Data, Id};
 const DEEPEST: usize = 6;
 
 impl<'s> Engine<'_, 's> {
-    pub fn write_type(&mut self, to: &mut String, ty: Ty, depth: usize) {
+    pub(super) fn write_type(&mut self, to: &mut String, ty: Ty, depth: usize) {
         match ty {
             Ty::UNKNOWN => return to.push_str("?U"),
             Ty::ERROR => return to.push_str("?E"),
@@ -81,7 +81,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn write_sig(&mut self, to: &mut String, sig: &Sig) {
+    pub(super) fn write_sig(&mut self, to: &mut String, sig: &Sig) {
         if sig.sym == MethodId::UNRESOLVED {
             return to.push_str("?M");
         }
@@ -94,7 +94,7 @@ impl<'s> Engine<'_, 's> {
         self.write_type(to, sig.ret, 0);
     }
 
-    pub fn method_name(&self, method: MethodId) -> String {
+    pub(super) fn method_name(&self, method: MethodId) -> String {
         let name = &self.method(method).name;
         if name == "<init>" {
             "new".to_owned()
@@ -103,7 +103,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn canonical_name(&self, ty: Ty) -> Option<String> {
+    pub(super) fn canonical_name(&self, ty: Ty) -> Option<String> {
         match self.shape(ty) {
             Shape::Prim(prim) => Some(prim.name().to_owned()),
             Shape::Void => Some("void".to_owned()),
@@ -142,11 +142,11 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn is_exactly(&self, ty: Ty, name: &str) -> bool {
+    pub(super) fn is_exactly(&self, ty: Ty, name: &str) -> bool {
         self.is_named(ty, name)
     }
 
-    pub fn named(&mut self, name: &str) -> Ty {
+    pub(super) fn named(&mut self, name: &str) -> Ty {
         if let Some(name) = name.strip_suffix("[]") {
             let component = self.named(name);
             return self.array(component);
@@ -171,11 +171,11 @@ impl<'s> Engine<'_, 's> {
         known && self.is_a(ty, name)
     }
 
-    pub fn is_a(&mut self, ty: Ty, name: &str) -> bool {
+    pub(super) fn is_a(&mut self, ty: Ty, name: &str) -> bool {
         self.is_a_known(ty, name, false)
     }
 
-    pub fn is_declared_a(&mut self, ty: Ty, name: &str) -> bool {
+    pub(super) fn is_declared_a(&mut self, ty: Ty, name: &str) -> bool {
         self.is_a_known(ty, name, true)
     }
 
@@ -211,12 +211,12 @@ impl<'s> Engine<'_, 's> {
         (allows_own || !is_only_here) && self.is_kind_of(wanted, ty, 0)
     }
 
-    pub fn is_kind_of_class(&mut self, ty: Ty, name: &str) -> bool {
+    pub(super) fn is_kind_of_class(&mut self, ty: Ty, name: &str) -> bool {
         let wanted = self.named(name);
         self.is_kind_of(wanted, ty, 0)
     }
 
-    pub fn is_kind_of(&mut self, wanted: Ty, ty: Ty, depth: usize) -> bool {
+    pub(super) fn is_kind_of(&mut self, wanted: Ty, ty: Ty, depth: usize) -> bool {
         if ty.is_primitive() || wanted.is_primitive() {
             return ty == wanted;
         }
@@ -241,7 +241,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn matches_call(&mut self, node: Id, signature: &str) -> bool {
+    pub(super) fn matches_call(&mut self, node: Id, signature: &str) -> bool {
         let Some((owner, rest)) = signature.split_once('#') else {
             return false;
         };
@@ -279,7 +279,7 @@ impl<'s> Engine<'_, 's> {
                     .all(|(ty, name)| name == "_" || self.is_named(*ty, name.trim())))
     }
 
-    pub fn called_name(&self, node: Id) -> &'s str {
+    pub(super) fn called_name(&self, node: Id) -> &'s str {
         match self.file.data(node) {
             Data::MethodInvocation { select, .. } if self.explicit_target(node).is_none() => {
                 match self.file.data(*select) {
@@ -315,10 +315,10 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn override_of(&mut self, node: Id) -> Option<Rc<Sig>> {
+    pub(super) fn override_of(&mut self, node: Id) -> Option<Rc<Sig>> {
         let class = self.enclosing(node)?;
         if !self.resolved_classes.contains(&class) {
-            self.resolved_classes.insert(class);
+            _ = self.resolved_classes.insert(class);
             self.resolve_overrides(class);
         }
         self.overridden.get(&node).cloned()
@@ -340,7 +340,7 @@ impl<'s> Engine<'_, 's> {
                     .is_some()
             {
                 let unresolved = Rc::clone(&self.unresolved);
-                self.overridden.insert(node, unresolved);
+                drop(self.overridden.insert(node, unresolved));
             }
             tracked.push((node, self.sig_of(site, *method)));
         }
@@ -370,7 +370,7 @@ impl<'s> Engine<'_, 's> {
                     .position(|(_, sig)| self.is_sub_signature(sig, &above));
                 if let Some(at) = at {
                     let (node, _) = tracked.remove(at);
-                    self.overridden.insert(node, above);
+                    drop(self.overridden.insert(node, above));
                 }
             }
         }

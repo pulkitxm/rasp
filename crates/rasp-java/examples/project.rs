@@ -147,7 +147,7 @@ fn main() {
         };
         for _ in 0..4 {
             let builder = std::thread::Builder::new().stack_size(1 << 29);
-            _ = builder.spawn_scoped(scope, work);
+            drop(builder.spawn_scoped(scope, work));
         }
     });
     let counts = counts.into_inner().unwrap_or_default();
@@ -156,5 +156,5 @@ fn main() {
         let [same, missing, extra] = counts.get(name).copied().unwrap_or_default();
         println!("{same:>9} {missing:>9} {extra:>9}  {name}");
     }
-    _ = std::fs::write(diff, out.into_inner().unwrap_or_default());
+    drop(std::fs::write(diff, out.into_inner().unwrap_or_default()));
 }

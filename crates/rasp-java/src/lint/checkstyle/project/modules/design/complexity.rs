@@ -34,7 +34,7 @@ const COUNTED_IN_SWITCHES: [Kind; 6] = [
     Kind::AnnotationDef,
 ];
 
-pub(super) fn is_routine(kind: Kind) -> bool {
+pub(super) const fn is_routine(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::MethodDef

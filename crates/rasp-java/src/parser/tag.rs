@@ -3,7 +3,7 @@ use crate::ast::BinaryOp;
 use crate::token::{Keyword, Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tag {
+pub(super) enum Tag {
     Identifier,
     Key(Keyword),
     Int,
@@ -43,14 +43,14 @@ pub enum Tag {
 }
 
 impl Tag {
-    pub const LESS: Self = Self::Binary(BinaryOp::Less);
-    pub const GREATER: Self = Self::Binary(BinaryOp::Greater);
-    pub const SHIFT_RIGHT: Self = Self::Binary(BinaryOp::ShiftRight);
-    pub const UNSIGNED_SHIFT_RIGHT: Self = Self::Binary(BinaryOp::UnsignedShiftRight);
-    pub const AND: Self = Self::Binary(BinaryOp::BitAnd);
-    pub const OR: Self = Self::Binary(BinaryOp::BitOr);
+    pub(super) const LESS: Self = Self::Binary(BinaryOp::Less);
+    pub(super) const GREATER: Self = Self::Binary(BinaryOp::Greater);
+    pub(super) const SHIFT_RIGHT: Self = Self::Binary(BinaryOp::ShiftRight);
+    pub(super) const UNSIGNED_SHIFT_RIGHT: Self = Self::Binary(BinaryOp::UnsignedShiftRight);
+    pub(super) const AND: Self = Self::Binary(BinaryOp::BitAnd);
+    pub(super) const OR: Self = Self::Binary(BinaryOp::BitOr);
 
-    pub const fn describe(self) -> &'static str {
+    pub(super) const fn describe(self) -> &'static str {
         match self {
             Self::Identifier => "a name",
             Self::LeftParen => "'('",
@@ -76,7 +76,7 @@ impl Tag {
         }
     }
 
-    pub const fn is_primitive(self) -> bool {
+    pub(super) const fn is_primitive(self) -> bool {
         matches!(
             self,
             Self::Key(
@@ -92,15 +92,15 @@ impl Tag {
         )
     }
 
-    pub const fn is_primitive_or_void(self) -> bool {
+    pub(super) const fn is_primitive_or_void(self) -> bool {
         self.is_primitive() || matches!(self, Self::Key(Keyword::Void))
     }
 
-    pub const fn is_name(self) -> bool {
+    pub(super) const fn is_name(self) -> bool {
         matches!(self, Self::Identifier | Self::Underscore)
     }
 
-    pub const fn is_literal(self) -> bool {
+    pub(super) const fn is_literal(self) -> bool {
         matches!(
             self,
             Self::Int
@@ -116,7 +116,7 @@ impl Tag {
         )
     }
 
-    pub const fn closing_angles(self) -> usize {
+    pub(super) const fn closing_angles(self) -> usize {
         match self {
             Self::GREATER => 1,
             Self::SHIFT_RIGHT => 2,
@@ -194,7 +194,7 @@ const fn tag(kind: TokenKind) -> Tag {
     }
 }
 
-pub fn classify(source: &str, tokens: &[Token]) -> Vec<Tok> {
+pub(super) fn classify(source: &str, tokens: &[Token]) -> Vec<Tok> {
     let bytes = source.as_bytes();
     let mut toks: Vec<Tok> = Vec::with_capacity(tokens.len());
     let mut open = Vec::new();

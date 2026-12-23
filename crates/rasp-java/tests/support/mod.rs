@@ -22,7 +22,7 @@ const FLAGS: [(Flags, &str); 14] = [
     (Flags::STRICTFP, "strictfp"),
 ];
 
-pub fn dump(source: &str, with_tokens: bool) -> Result<String, SyntaxError> {
+pub(crate) fn dump(source: &str, with_tokens: bool) -> Result<String, SyntaxError> {
     let lexed = lex(source)?;
     let (ast, root) = parse(source, &lexed)?;
     let mut dump = Dump {

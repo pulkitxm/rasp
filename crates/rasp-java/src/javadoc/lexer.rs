@@ -50,7 +50,7 @@ impl ContextStack {
         }
     }
 
-    fn contains(&self, context: Context) -> bool {
+    const fn contains(&self, context: Context) -> bool {
         self.counts[context as usize] > 0
     }
 
@@ -111,7 +111,7 @@ impl Element {
             .map(|&(_, element)| element)
     }
 
-    fn token_kind(self, closing: bool) -> Option<Kind> {
+    const fn token_kind(self, closing: bool) -> Option<Kind> {
         Some(match (self, closing) {
             (Self::Pre, false) => Kind::PreOpen,
             (Self::Pre, true) => Kind::PreClose,
@@ -134,7 +134,7 @@ impl Element {
         })
     }
 
-    fn context(self) -> Option<Context> {
+    const fn context(self) -> Option<Context> {
         match self {
             Self::Pre => Some(Context::HtmlPre),
             Self::Code => Some(Context::HtmlCode),
@@ -144,7 +144,7 @@ impl Element {
     }
 }
 
-pub struct Lexer<'a, 'm> {
+pub(super) struct Lexer<'a, 'm> {
     input: &'a str,
     bytes: &'a [u8],
     position: usize,
@@ -160,7 +160,7 @@ pub struct Lexer<'a, 'm> {
 }
 
 impl<'a, 'm> Lexer<'a, 'm> {
-    pub fn new(input: &'a str, markdown: &'m Positions<'a>, classic: bool) -> Self {
+    pub(super) fn new(input: &'a str, markdown: &'m Positions<'a>, classic: bool) -> Self {
         Self {
             input,
             bytes: input.as_bytes(),
@@ -177,7 +177,7 @@ impl<'a, 'm> Lexer<'a, 'm> {
         }
     }
 
-    pub fn tokenize(mut self) -> Result<Vec<Token<'a>>, Stop> {
+    pub(super) fn tokenize(mut self) -> Result<Vec<Token<'a>>, Stop> {
         self.tokens.push(Token::new(Kind::Begin, ""));
         while self.position < self.input.len() {
             while self.consume_markdown_tokens()? {}
@@ -187,7 +187,7 @@ impl<'a, 'm> Lexer<'a, 'm> {
             self.read_token()?;
         }
         for index in self.markdown_tokens_here() {
-            self.push_markdown_token(index);
+            _ = self.push_markdown_token(index);
         }
         self.check_matching_tags()?;
         self.tokens.push(Token::new(Kind::End, ""));
@@ -258,7 +258,7 @@ impl<'a, 'm> Lexer<'a, 'm> {
         self.input.get(self.position..).unwrap_or_default()
     }
 
-    fn check_matching_tags(&self) -> Result<(), Stop> {
+    const fn check_matching_tags(&self) -> Result<(), Stop> {
         if self.contexts.stack.is_empty() {
             Ok(())
         } else {

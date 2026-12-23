@@ -24,7 +24,7 @@ struct Search<'f, 's> {
     depth: usize,
 }
 
-pub fn lost(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn lost(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, node) in file.nodes() {
         let Data::Catch { param, block } = node.data else {
             continue;

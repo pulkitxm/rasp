@@ -6,7 +6,7 @@ use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::tree::Kind;
 use crate::lint::checkstyle::whitespace::{Settings, empty_lines};
 
-pub fn comments_indentation(options: &mut Options<'_>) -> Check {
+pub(super) fn comments_indentation(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(&[Kind::SingleLineComment, Kind::BlockCommentBegin], &[]);
     let lines = kinds.has(Kind::SingleLineComment);
     let blocks = kinds.has(Kind::BlockCommentBegin);
@@ -15,7 +15,7 @@ pub fn comments_indentation(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn indentation(options: &mut Options<'_>) -> Check {
+pub(super) fn indentation(options: &mut Options<'_>) -> Check {
     let by = Steps {
         basic: offset(options, "basicOffset", 4),
         brace: offset(options, "braceAdjustment", 0),
@@ -57,7 +57,7 @@ const SEPARATED: [Kind; 15] = [
     Kind::CompactCtorDef,
 ];
 
-pub fn empty_line_separator(options: &mut Options<'_>) -> Check {
+pub(super) fn empty_line_separator(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(&SEPARATED, &[]);
     let listed = SEPARATED.into_iter().filter(|kind| kinds.has(*kind));
     let settings = Settings {

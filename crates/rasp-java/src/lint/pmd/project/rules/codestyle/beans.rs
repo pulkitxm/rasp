@@ -24,7 +24,7 @@ fn named(
     })
 }
 
-pub fn local_home(_: &mut Options<'_>) -> Check {
+pub(super) fn local_home(_: &mut Options<'_>) -> Check {
     named(
         "LocalHomeNamingConvention",
         &["javax.ejb.EJBLocalHome"],
@@ -33,7 +33,7 @@ pub fn local_home(_: &mut Options<'_>) -> Check {
     )
 }
 
-pub fn local(_: &mut Options<'_>) -> Check {
+pub(super) fn local(_: &mut Options<'_>) -> Check {
     named(
         "LocalInterfaceSessionNamingConvention",
         &["javax.ejb.EJBLocalObject"],
@@ -42,7 +42,7 @@ pub fn local(_: &mut Options<'_>) -> Check {
     )
 }
 
-pub fn beans(_: &mut Options<'_>) -> Check {
+pub(super) fn beans(_: &mut Options<'_>) -> Check {
     named(
         "MDBAndSessionBeanNamingConvention",
         &["javax.ejb.SessionBean", "javax.ejb.MessageDrivenBean"],
@@ -51,7 +51,7 @@ pub fn beans(_: &mut Options<'_>) -> Check {
     )
 }
 
-pub fn remote(_: &mut Options<'_>) -> Check {
+pub(super) fn remote(_: &mut Options<'_>) -> Check {
     let suffixes = |name: &str| {
         ["Session", "EJB", "Bean"]
             .iter()
@@ -65,7 +65,7 @@ pub fn remote(_: &mut Options<'_>) -> Check {
     )
 }
 
-pub fn remote_home(_: &mut Options<'_>) -> Check {
+pub(super) fn remote_home(_: &mut Options<'_>) -> Check {
     named(
         "RemoteSessionInterfaceNamingConvention",
         &["javax.ejb.EJBHome"],

@@ -2,14 +2,14 @@ use super::super::super::tree::{Kind, Ref};
 use super::super::source::Source;
 use crate::token::{Comment, TokenKind};
 
-pub const DOCUMENT: u32 = 0;
+pub(super) const DOCUMENT: u32 = 0;
 
-pub struct Document {
+pub(crate) struct Document {
     items: Vec<Item>,
     starts: Vec<(u32, u32)>,
 }
 
-pub struct Item {
+pub(crate) struct Item {
     pub kind: Option<Kind>,
     pub start: u32,
     pub end: u32,
@@ -22,13 +22,13 @@ pub struct Item {
 }
 
 impl Document {
-    pub fn new(source: &Source<'_, '_>, has_comments: bool) -> Option<Self> {
+    pub(crate) fn new(source: &Source<'_, '_>, has_comments: bool) -> Option<Self> {
         let file = source.file;
         let mut document = Self {
             items: Vec::new(),
             starts: Vec::new(),
         };
-        document.push(None, None, (0, 0));
+        _ = document.push(None, None, (0, 0));
         let comments = &file.lexed.comments;
         let comments = if has_comments {
             comments.as_slice()
@@ -126,26 +126,26 @@ impl Document {
         self.starts.sort_unstable();
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) const fn len(&self) -> usize {
         self.items.len()
     }
 
-    pub fn ids(&self) -> impl DoubleEndedIterator<Item = u32> + use<> {
+    pub(crate) fn ids(&self) -> impl DoubleEndedIterator<Item = u32> + use<> {
         0..u32::try_from(self.items.len()).unwrap_or(u32::MAX)
     }
 
-    pub fn item(&self, at: u32) -> &Item {
+    pub(crate) fn item(&self, at: u32) -> &Item {
         &self.items[at as usize]
     }
 
-    pub fn starting(&self, start: u32) -> impl Iterator<Item = &Item> {
+    pub(crate) fn starting(&self, start: u32) -> impl Iterator<Item = &Item> {
         let first = self.starts.partition_point(|(other, _)| *other < start);
         let same = self.starts.iter().skip(first);
         let same = same.take_while(move |(other, _)| *other == start);
         same.map(|(_, at)| self.item(*at))
     }
 
-    pub fn children(&self, at: u32) -> impl Iterator<Item = u32> {
+    pub(crate) fn children(&self, at: u32) -> impl Iterator<Item = u32> {
         let first = (self.item(at).last > at + 1).then_some(at + 1);
         std::iter::successors(first, |child| self.item(*child).next)
     }

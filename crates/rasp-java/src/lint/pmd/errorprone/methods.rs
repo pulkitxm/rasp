@@ -15,7 +15,7 @@ const HASH_CODE: Kind = ("SuspiciousHashcodeMethodName", 3);
 const INITIALIZER: Kind = ("NonStaticInitializer", 3);
 const SINGLETON: Kind = ("SingleMethodSingleton", 2);
 
-pub fn declarations(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn declarations(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         if method.constructor || !method.params.is_empty() {
             continue;
@@ -59,7 +59,7 @@ fn clone_method(file: &File<'_>, found: &mut Vec<Violation>, id: Id, method: &Me
     }
 }
 
-fn is_class_or_interface(class: &Class<'_>) -> bool {
+const fn is_class_or_interface(class: &Class<'_>) -> bool {
     matches!(class.kind, ClassKind::Class | ClassKind::Interface) && !class.name.is_empty()
 }
 
@@ -84,7 +84,7 @@ fn finalizer(file: &File<'_>, found: &mut Vec<Violation>, id: Id, method: &Metho
     }
 }
 
-pub fn calls(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn calls(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         let Some((target, name, args)) = tree::called(file, id) else {
             continue;
@@ -107,7 +107,7 @@ pub fn calls(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn non_static_initializer(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn non_static_initializer(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, class) in tree::classes(file) {
         if tree::is_anonymous(class) {
             continue;
@@ -125,7 +125,7 @@ pub fn non_static_initializer(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn single_method_singleton(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn single_method_singleton(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_accessor = |id: Id| {
         tree::method(file, id)
             .is_some_and(|method| method.name == "getInstance" && !method.constructor)
@@ -145,7 +145,7 @@ pub fn single_method_singleton(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn clone_by_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn clone_by_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         let is_clone = method.name == "clone"
             && method.params.is_empty()
@@ -170,7 +170,7 @@ pub fn clone_by_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn equals_names(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn equals_names(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         let takes_object = || {
             let types = method.params.iter();

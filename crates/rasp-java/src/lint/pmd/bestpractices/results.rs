@@ -6,7 +6,7 @@ use crate::lint::pmd::{File, Violation};
 
 const UNCHECKED: Kind = ("CheckResultSet", 3);
 
-pub fn unchecked_navigation(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unchecked_navigation(file: &File<'_>, found: &mut Vec<Violation>) {
     if !file.nodes().any(|(id, _)| navigates(file, id)) {
         return;
     }

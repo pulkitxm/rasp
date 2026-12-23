@@ -13,7 +13,7 @@ const FILE_STREAMS: [&str; 4] = [
     "java.io.FileWriter",
 ];
 
-pub fn of_files(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn of_files(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let Some((ty, _)) = constructor_call(file, id) else {
@@ -27,7 +27,7 @@ pub fn of_files(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn of_uploads(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn of_uploads(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         if matches!(method_name(file, id), Some("get" | "getString"))
             && receiver(file, id).is_some_and(|item| {

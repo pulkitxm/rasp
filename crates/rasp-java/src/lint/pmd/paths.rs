@@ -5,13 +5,13 @@ use super::types::{Ty, Variable};
 use crate::ast::{Data, Id};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Path<'s> {
+pub(super) struct Path<'s> {
     owner: Option<Variable>,
     segments: Vec<(&'s str, bool)>,
 }
 
 impl<'s> Path<'s> {
-    pub fn of(file: &File<'s>, id: Id) -> Option<Self> {
+    pub(super) fn of(file: &File<'s>, id: Id) -> Option<Self> {
         let mut segments = Vec::new();
         let mut at = tree::strip(file, id);
         loop {
@@ -42,7 +42,7 @@ impl<'s> Path<'s> {
         }
     }
 
-    pub fn matches(&self, file: &File<'s>, id: Id) -> bool {
+    pub(super) fn matches(&self, file: &File<'s>, id: Id) -> bool {
         let mut at = tree::strip(file, id);
         for (wanted, is_field) in &self.segments {
             let next = if *is_field {

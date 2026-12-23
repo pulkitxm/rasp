@@ -16,7 +16,7 @@ enum Item {
     Comment(u32, u32),
 }
 
-pub fn inside_members(source: &Source<'_, '_>, listed: &[Kind]) -> BTreeSet<u32> {
+pub(super) fn inside_members(source: &Source<'_, '_>, listed: &[Kind]) -> BTreeSet<u32> {
     let mut places = BTreeSet::new();
     let gaps = Gaps::new(source).seconds;
     if gaps.is_empty() {
@@ -73,7 +73,7 @@ impl Gaps {
     }
 }
 
-pub fn around_constants(source: &Source<'_, '_>) -> BTreeSet<u32> {
+pub(super) fn around_constants(source: &Source<'_, '_>) -> BTreeSet<u32> {
     let mut places = BTreeSet::new();
     let gaps = Gaps::new(source);
     if gaps.seconds.is_empty() {
@@ -85,7 +85,7 @@ pub fn around_constants(source: &Source<'_, '_>) -> BTreeSet<u32> {
         let is_far = gaps.is_before(line) && line > line_before(source, constant);
         let brace = brace_after(source, constant);
         if is_far || brace.is_some_and(|brace| gaps.is_between(line, source.line(brace))) {
-            places.insert(start);
+            _ = places.insert(start);
         }
         for item in items(source, constant) {
             let (at, marks): (u32, &[&str]) = match item {
@@ -98,7 +98,7 @@ pub fn around_constants(source: &Source<'_, '_>) -> BTreeSet<u32> {
                 .line_text(source.file.line_index(at))
                 .trim_start();
             if gaps.is_before(line) && marks.iter().any(|mark| text.starts_with(mark)) {
-                places.insert(at);
+                _ = places.insert(at);
             }
         }
     }
@@ -200,9 +200,10 @@ fn items(source: &Source<'_, '_>, node: Ref) -> Vec<Item> {
 
 fn comments_before(source: &Source<'_, '_>, at: u32) -> impl Iterator<Item = Item> {
     let comments = &source.file.lexed.comments;
-    let from = match comments.is_empty() {
-        true => 0,
-        false => source.file.previous(at).map_or(0, |token| token.end),
+    let from = if comments.is_empty() {
+        0
+    } else {
+        source.file.previous(at).map_or(0, |token| token.end)
     };
     let first = comments.partition_point(|comment| comment.start < from);
     let last = comments.partition_point(|comment| comment.start < at);

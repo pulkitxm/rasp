@@ -184,7 +184,7 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
             }
         }
         if is_scope(kind) || self.is_frame(at) {
-            _ = self.scopes.pop();
+            drop(self.scopes.pop());
         }
         if kind == Kind::Objblock {
             _ = self.types.pop();
@@ -363,21 +363,21 @@ impl<'a, 'f, 's> Walk<'a, 'f, 's> {
     }
 }
 
-fn is_scope(kind: Kind) -> bool {
+const fn is_scope(kind: Kind) -> bool {
     matches!(kind, Kind::MethodDef | Kind::CtorDef | Kind::Lambda)
 }
 
-fn is_loop(kind: Kind) -> bool {
+const fn is_loop(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::LiteralFor | Kind::LiteralWhile | Kind::LiteralDo
     )
 }
 
-fn is_branch(kind: Kind) -> bool {
+const fn is_branch(kind: Kind) -> bool {
     matches!(kind, Kind::LiteralElse | Kind::CaseGroup | Kind::SwitchRule)
 }
 
-fn changes(kind: Kind) -> bool {
+const fn changes(kind: Kind) -> bool {
     is_assignment(kind) || matches!(kind, Kind::Inc | Kind::Dec | Kind::PostInc | Kind::PostDec)
 }

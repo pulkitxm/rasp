@@ -5,7 +5,7 @@ use super::content;
 const OPEN: usize = "/**".len();
 const CLOSE: usize = "*/".len();
 
-pub fn build(options: &mut Options<'_>) -> Check {
+pub(super) fn build(options: &mut Options<'_>) -> Check {
     let flags = if options.flag("ignoreCase", false) {
         "i"
     } else {

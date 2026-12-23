@@ -48,6 +48,10 @@ struct Owner<'a, 's> {
     members: &'a Members<'s>,
 }
 
+#[expect(
+    variant_size_differences,
+    reason = "boxing the large variant would cost an allocation on a hot path"
+)]
 enum Origin {
     Field(Field),
     Variable(usize),

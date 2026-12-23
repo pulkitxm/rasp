@@ -37,7 +37,7 @@ impl<'a> Visitor<'a, '_> {
                 hugged_indent
             };
             let point = self.builder.new_hug_point();
-            self.hug_points.insert(arg, point);
+            _ = self.hug_points.insert(arg, point);
             self.builder.open_huggable(indent, hugged_indent, point);
         } else {
             self.builder.open(indent);
@@ -120,7 +120,7 @@ impl<'a> Visitor<'a, '_> {
         if let [arg] = args
             && self.is_block_lambda(*arg)
         {
-            self.not_huggable.insert(*arg);
+            _ = self.not_huggable.insert(*arg);
         }
     }
 

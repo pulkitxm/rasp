@@ -12,7 +12,7 @@ const FUNCTIONAL: Kind = ("ImplicitFunctionalInterface", 2);
 const SUPPRESSION: Kind = ("UnnecessaryWarningSuppression", 3);
 const MISMATCH: Kind = ("TypeNameMismatch", 3);
 
-pub fn without_abstract_method(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn without_abstract_method(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_abstract = |id| tree::explicit(file, id, Flags::ABSTRACT);
     for (id, class) in tree::classes(file) {
         if tree::is_regular_class(class)
@@ -30,7 +30,7 @@ pub fn without_abstract_method(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn implicit_functional(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn implicit_functional(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, class) in tree::classes(file) {
         if class.kind == ClassKind::Interface
             && !is_annotated(file, id, &["java.lang.FunctionalInterface"])
@@ -43,7 +43,7 @@ pub fn implicit_functional(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn misplaced(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn misplaced(file: &File<'_>, found: &mut Vec<Violation>) {
     let Data::CompilationUnit { package, types, .. } = file.data(file.root) else {
         return;
     };
@@ -76,6 +76,6 @@ pub fn misplaced(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn unnecessary_suppressions(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unnecessary_suppressions(file: &File<'_>, found: &mut Vec<Violation>) {
     report(file, found, SUPPRESSION, (0, 0), "");
 }

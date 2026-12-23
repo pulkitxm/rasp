@@ -254,7 +254,7 @@ fn tagged<'t>(line: &'t str, mark: &str) -> Option<(&'t str, &'t str)> {
     while let Some(at) = line[from..].find("CHECKSTYLE") {
         from += at + "CHECKSTYLE".len();
         let mut rest = line[from..].chars();
-        rest.next()?;
+        _ = rest.next()?;
         if let Some(names) = rest
             .as_str()
             .strip_prefix(mark)

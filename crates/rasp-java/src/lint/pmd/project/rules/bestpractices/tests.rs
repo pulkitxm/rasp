@@ -45,7 +45,7 @@ fn tests<'f, 's>(file: &'f File<'s>) -> impl Iterator<Item = (Id, &'f Method<'s>
     })
 }
 
-pub fn assert_statements(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn assert_statements(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         let Some(body) = method.body else {
             continue;
@@ -62,7 +62,7 @@ pub fn assert_statements(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn control_flow(options: &mut Options<'_>) -> Check {
+pub(super) fn control_flow(options: &mut Options<'_>) -> Check {
     let allows_loops = options.flag("allowLoops", true);
     Box::new(move |file, found| {
         for (_, _, body) in tests(file) {
@@ -92,7 +92,7 @@ const fn is_control_flow(data: &Data<'_>) -> bool {
     }
 }
 
-pub fn use_expected(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn use_expected(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         let Some(body) = method.body.filter(|_| is_junit_method(file, id, method)) else {
             continue;
@@ -125,7 +125,7 @@ fn is_failing_try(file: &File<'_>, id: Id) -> bool {
         })
 }
 
-pub fn without_message(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn without_message(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let Some((_, name, _)) = tree::called(file, id) else {
@@ -165,7 +165,7 @@ fn is_assertion(file: &File<'_>, call: Id, extra: &[String]) -> bool {
         || name == "expect" && target.is_some_and(expects)
 }
 
-pub fn too_many_asserts(options: &mut Options<'_>) -> Check {
+pub(super) fn too_many_asserts(options: &mut Options<'_>) -> Check {
     let most = options.number("maximumAsserts", 1);
     if most == 0 {
         options.refuse("maximumAsserts");
@@ -186,7 +186,7 @@ pub fn too_many_asserts(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn without_assert(options: &mut Options<'_>) -> Check {
+pub(super) fn without_assert(options: &mut Options<'_>) -> Check {
     let extra = options.words("extraAssertMethodNames", "");
     Box::new(move |file, found| {
         for (id, _, body) in tests(file) {

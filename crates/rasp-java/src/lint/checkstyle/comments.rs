@@ -90,13 +90,13 @@ impl<'a, 's> Ends<'a, 's> {
                     switches.extend(open.map(|open| (open.start, node.start)));
                     for pair in cases.windows(2) {
                         if let [case, next] = pair {
-                            before.insert(file.ast[*next].start, *case);
+                            _ = before.insert(file.ast[*next].start, *case);
                         }
                     }
                     if let Some(first) = cases.first()
                         && let Data::Case { rule: false, .. } = file.data(*first)
                     {
-                        labels.insert(file.ast[*first].start);
+                        _ = labels.insert(file.ast[*first].start);
                     }
                     cases
                 }
@@ -113,9 +113,9 @@ impl<'a, 's> Ends<'a, 's> {
                         .filter(|_| name.is_some_and(|name| name.kind == TokenKind::Identifier));
                     if let (Some(close), Some(start)) = (close, start) {
                         let first = args.first().map_or(close.start, |first| mark(file, *first));
-                        arguments.insert(start.start, first);
+                        _ = arguments.insert(start.start, first);
                         if !args.is_empty() {
-                            arguments.insert(close.start, first);
+                            _ = arguments.insert(close.start, first);
                         }
                     }
                     continue;
@@ -133,7 +133,7 @@ impl<'a, 's> Ends<'a, 's> {
                         .parent(id)
                         .is_some_and(|id| matches!(file.data(id), Data::NewArray { .. })) =>
                 {
-                    nested_arrays.insert(node.start);
+                    _ = nested_arrays.insert(node.start);
                     continue;
                 }
                 Data::NewArray { ty: None, .. } => {
@@ -155,7 +155,7 @@ impl<'a, 's> Ends<'a, 's> {
                         free.extend(close.map(|close| close.start));
                         continue;
                     }
-                    annotation_arrays.insert(node.start, is_named);
+                    _ = annotation_arrays.insert(node.start, is_named);
                     continue;
                 }
                 Data::Module { .. } => {
@@ -168,7 +168,7 @@ impl<'a, 's> Ends<'a, 's> {
                 .previous(node.end)
                 .filter(|token| token.kind == TokenKind::RightBrace);
             if let (Some(close), Some(last)) = (close, children.last()) {
-                before.insert(close.start, *last);
+                _ = before.insert(close.start, *last);
             }
         }
         let mut braces = HashMap::new();
@@ -182,7 +182,7 @@ impl<'a, 's> Ends<'a, 's> {
                         && let Some(outer) = open.iter().rev().find(|at| !is_array(at))
                         && file.line_index(*outer) == file.line_index(token.start)
                     {
-                        inner_arrays.insert(token.start);
+                        _ = inner_arrays.insert(token.start);
                     }
                     open.push(token.start);
                 }

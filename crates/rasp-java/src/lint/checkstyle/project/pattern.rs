@@ -28,7 +28,7 @@ struct Fast {
     checks_end: bool,
 }
 
-pub struct Matches<'p, 't> {
+pub(crate) struct Matches<'p, 't> {
     pattern: &'p Pattern,
     text: &'t str,
     from: Option<usize>,
@@ -44,7 +44,7 @@ impl Iterator for Matches<'_, '_> {
     }
 }
 
-pub fn after(text: &str, (start, end): (usize, usize)) -> Option<usize> {
+pub(super) fn after(text: &str, (start, end): (usize, usize)) -> Option<usize> {
     if start < end {
         return Some(end);
     }
@@ -98,10 +98,12 @@ impl Compiled {
 }
 
 impl Pattern {
+    #[must_use]
     pub fn new(java: &str) -> Option<Self> {
         Self::with(java, "")
     }
 
+    #[must_use]
     pub fn with(java: &str, flags: &str) -> Option<Self> {
         let flags = Flags::parse(flags)?;
         let translated = translate(java, flags, Shape::Any)?;
@@ -116,15 +118,18 @@ impl Pattern {
         }))))
     }
 
+    #[must_use]
     pub fn finds(&self, text: &str) -> bool {
         self.find(text, 0).is_some()
     }
 
+    #[must_use]
     pub fn find(&self, text: &str, from: usize) -> Option<(usize, usize)> {
         self.0.as_ref()?.find(text, from)
     }
 
-    pub const fn all<'p, 't>(&'p self, text: &'t str) -> Matches<'p, 't> {
+    #[must_use]
+    pub(crate) const fn all<'p, 't>(&'p self, text: &'t str) -> Matches<'p, 't> {
         Matches {
             pattern: self,
             text,
@@ -132,6 +137,7 @@ impl Pattern {
         }
     }
 
+    #[must_use]
     pub fn is_match(&self, text: &str) -> bool {
         let Some(compiled) = self.0.as_ref() else {
             return false;
@@ -145,21 +151,25 @@ impl Pattern {
             .is_some_and(|whole| whole.is_match(text).unwrap_or(false))
     }
 
+    #[must_use]
     pub fn group_count(&self) -> usize {
         let compiled = self.0.as_ref();
         compiled.map_or(0, |compiled| compiled.any.captures_len() - 1)
     }
 
+    #[must_use]
     pub fn groups<'t>(&self, text: &'t str) -> Option<Vec<Option<&'t str>>> {
         let captures = self.0.as_ref()?.any.captures(text).ok()??;
         let groups = captures.iter().map(|group| Some(group?.as_str()));
         Some(groups.collect())
     }
 
+    #[must_use]
     pub fn group(&self, text: &str, group: usize) -> Option<(usize, usize)> {
         self.group_from(text, 0, group)
     }
 
+    #[must_use]
     pub fn group_from(&self, text: &str, from: usize, group: usize) -> Option<(usize, usize)> {
         let any = &self.0.as_ref()?.any;
         let captures = any.captures_from_pos(text, from).ok()??;

@@ -410,13 +410,15 @@ fn main() {
                     }
                     if out != "-" {
                         let target = format!("{out}/{}.t", name.replace('/', "#"));
-                        let _ = std::fs::write(target, text);
+                        drop(std::fs::write(target, text));
                     }
                 }
             };
-            let _ = std::thread::Builder::new()
-                .stack_size(256 << 20)
-                .spawn_scoped(scope, run);
+            drop(
+                std::thread::Builder::new()
+                    .stack_size(256 << 20)
+                    .spawn_scoped(scope, run),
+            );
         }
     });
     let mut slow = slow.into_inner().unwrap_or_default();

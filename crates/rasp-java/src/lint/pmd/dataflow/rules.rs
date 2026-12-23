@@ -198,7 +198,7 @@ fn yielded(file: &File<'_>, switch: Id, cases: &[Id], values: &mut Vec<Id>) {
     }
 }
 
-pub fn singular_fields(options: &mut Options<'_>) -> Check {
+pub(crate) fn singular_fields(options: &mut Options<'_>) -> Check {
     let ignored = list(
         options,
         "ignoredAnnotations",
@@ -245,7 +245,7 @@ fn singular_field(file: &File<'_>, flow: &Dataflow, ignored: &[&str], found: &mu
     }
 }
 
-pub fn is_private(file: &File<'_>, field: Id) -> bool {
+pub(crate) fn is_private(file: &File<'_>, field: Id) -> bool {
     let is_hidden = |id: Id| tree::visibility(file, id) <= Visibility::Private;
     is_hidden(field)
         || file
@@ -253,7 +253,7 @@ pub fn is_private(file: &File<'_>, field: Id) -> bool {
             .any(|above| matches!(file.data(above), Data::Class(_)) && is_hidden(above))
 }
 
-pub fn is_read(file: &File<'_>, usage: Id) -> bool {
+pub(crate) fn is_read(file: &File<'_>, usage: Id) -> bool {
     if !tree::is_written(file, usage) {
         return true;
     }

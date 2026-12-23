@@ -26,7 +26,7 @@ impl<'s> Places<'s> {
     }
 }
 
-pub fn current_time(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn current_time(file: &File<'_>, found: &mut Vec<Violation>) {
     let changed = OnceCell::new();
     let created = OnceCell::new();
     for (id, _) in file.nodes() {

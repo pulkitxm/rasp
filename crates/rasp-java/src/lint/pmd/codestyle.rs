@@ -8,16 +8,16 @@ mod parentheses;
 mod qualifiers;
 mod statements;
 
-pub use declarations::annotation_values;
-pub use inlining::{inlined_variables, returned_variables};
-pub use lambdas::reference_candidates;
-pub use naming::{
+pub(super) use declarations::annotation_values;
+pub(super) use inlining::{inlined_variables, returned_variables};
+pub(super) use lambdas::reference_candidates;
+pub(super) use naming::{
     CAMEL, CONSTANT, Convention, check_name, class_names, local_names, method_names,
     parameter_names, type_parameter_names,
 };
-pub use parentheses::{Necessity, depth, needed, precedence, useless_parentheses};
-pub use qualifiers::unnecessary_qualifiers;
-pub use statements::{braces_required, empty_bodies};
+pub(super) use parentheses::{Necessity, depth, needed, precedence, useless_parentheses};
+pub(super) use qualifiers::unnecessary_qualifiers;
+pub(super) use statements::{braces_required, empty_bodies};
 
 use super::Rule;
 

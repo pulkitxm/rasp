@@ -17,7 +17,7 @@ pub(super) struct Parent {
 }
 
 impl Parent {
-    pub fn shifted(&self, step: i32) -> Self {
+    pub(super) fn shifted(&self, step: i32) -> Self {
         Self {
             levels: self.levels.plus(step),
             ..self.clone()
@@ -25,6 +25,10 @@ impl Parent {
     }
 }
 
+#[expect(
+    variant_size_differences,
+    reason = "boxing the large variant would cost an allocation on a hot path"
+)]
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Place {
     Plain,
@@ -35,7 +39,7 @@ pub(super) enum Place {
 }
 
 impl Place {
-    fn below(self, data: &Data<'_>) -> Self {
+    const fn below(self, data: &Data<'_>) -> Self {
         match (self, data) {
             (
                 _,
@@ -61,7 +65,7 @@ impl Place {
         }
     }
 
-    pub fn receiver(self) -> Self {
+    pub(super) const fn receiver(self) -> Self {
         match self {
             Self::Operand => Self::Plain,
             _ => self,
@@ -80,7 +84,7 @@ impl Place {
         }
     }
 
-    pub fn step(self, is_switch: bool, wrap: i32) -> i32 {
+    pub(super) const fn step(self, is_switch: bool, wrap: i32) -> i32 {
         match self {
             Self::Plain => 0,
             Self::Result { switches } if is_switch && !switches => 0,
@@ -96,7 +100,7 @@ impl Place {
         }
     }
 
-    pub fn children(self, data: &Data<'_>, mut each: impl FnMut(Id, Self)) {
+    pub(super) fn children(self, data: &Data<'_>, mut each: impl FnMut(Id, Self)) {
         let below = self.below(data);
         data.children(&mut |id| each(id, below.child(data, id)));
     }
@@ -128,7 +132,7 @@ pub(super) struct Checker<'a, 's> {
 }
 
 impl<'a, 's> Checker<'a, 's> {
-    pub fn new(file: &'a File<'s>, by: Steps, found: &'a mut Vec<Finding>) -> Self {
+    pub(super) fn new(file: &'a File<'s>, by: Steps, found: &'a mut Vec<Finding>) -> Self {
         let heads = (0..file.line_count())
             .map(|index| {
                 let text = file.line_text(index);
@@ -150,7 +154,7 @@ impl<'a, 's> Checker<'a, 's> {
         }
     }
 
-    pub fn run(&mut self) {
+    pub(super) fn run(&mut self) {
         let Data::CompilationUnit {
             package,
             imports,
@@ -194,12 +198,12 @@ impl<'a, 's> Checker<'a, 's> {
         let own = self.found.split_off(self.before);
         let mut lines = BTreeMap::new();
         for finding in own {
-            lines.entry(finding.line).or_insert(finding);
+            _ = lines.entry(finding.line).or_insert(finding);
         }
         self.found.extend(lines.into_values());
     }
 
-    pub fn before_semicolon(&self, end: u32) -> u32 {
+    pub(super) fn before_semicolon(&self, end: u32) -> u32 {
         self.file
             .previous(end)
             .filter(|token| token.kind == TokenKind::Semicolon)
@@ -222,7 +226,7 @@ impl<'a, 's> Checker<'a, 's> {
         self.wrapped(start, end, &[], self.by.wrap);
     }
 
-    pub fn parent(&self, at: u32, levels: &Levels) -> Rc<Parent> {
+    pub(super) fn parent(&self, at: u32, levels: &Levels) -> Rc<Parent> {
         Rc::new(Parent {
             line: self.line(at),
             same: levels.clone(),
@@ -234,66 +238,66 @@ impl<'a, 's> Checker<'a, 's> {
         })
     }
 
-    pub fn constant_around(&self, at: u32) -> Option<u32> {
+    pub(super) fn constant_around(&self, at: u32) -> Option<u32> {
         let index = self.constants.partition_point(|(from, _)| *from <= at);
         self.constants.get(index.checked_sub(1)?)?.1
     }
 
-    pub fn start(&self, id: Id) -> u32 {
+    pub(super) fn start(&self, id: Id) -> u32 {
         self.file.ast[id].start
     }
 
-    pub fn end(&self, id: Id) -> u32 {
+    pub(super) fn end(&self, id: Id) -> u32 {
         self.file.ast[id].end
     }
 
-    pub fn line(&self, at: u32) -> usize {
+    pub(super) fn line(&self, at: u32) -> usize {
         self.file.line_index(at)
     }
 
-    pub fn head_column(&self, line: usize) -> i32 {
+    pub(super) fn head_column(&self, line: usize) -> i32 {
         self.heads.get(line).map_or(0, |head| head.column)
     }
 
-    pub fn line_column(&self, at: u32) -> i32 {
+    pub(super) fn line_column(&self, at: u32) -> i32 {
         self.heads.get(self.line(at)).map_or(0, |head| head.column)
     }
 
-    pub fn column(&self, at: u32) -> i32 {
+    pub(super) fn column(&self, at: u32) -> i32 {
         i32::try_from(self.file.column(at)).unwrap_or(i32::MAX) - 1
     }
 
-    pub fn is_first(&self, at: u32) -> bool {
+    pub(super) fn is_first(&self, at: u32) -> bool {
         self.heads
             .get(self.line(at))
             .is_some_and(|head| head.at == at)
     }
 
-    pub fn is_tabbed(&self, at: u32) -> bool {
+    pub(super) fn is_tabbed(&self, at: u32) -> bool {
         u32::try_from(self.file.line_start(self.file.line_index(at)))
             .is_ok_and(|start| self.file.text(start, at).contains('\t'))
     }
 
-    pub fn report(&mut self, at: u32, expected: &str) {
+    pub(super) fn report(&mut self, at: u32, expected: &str) {
         let actual = self.line_column(at);
         let message = format!("Indent by {expected} columns instead of {actual}");
         self.found
             .push(self.file.finding("Indentation", at, message));
     }
 
-    pub fn exact(&mut self, at: u32, levels: &Levels) {
+    pub(super) fn exact(&mut self, at: u32, levels: &Levels) {
         if !levels.has(self.line_column(at)) {
             self.report(at, &levels.describe());
         }
     }
 
-    pub fn exact_first(&mut self, at: u32, levels: &Levels) {
+    pub(super) fn exact_first(&mut self, at: u32, levels: &Levels) {
         if self.is_first(at) {
             self.exact(at, levels);
         }
     }
 
-    pub fn fits(&self, column: i32, levels: &Levels) -> bool {
+    pub(super) fn fits(&self, column: i32, levels: &Levels) -> bool {
         if self.by.strict {
             levels.has(column)
         } else {
@@ -301,7 +305,7 @@ impl<'a, 's> Checker<'a, 's> {
         }
     }
 
-    pub fn aligned(&mut self, at: u32, levels: &Levels) -> bool {
+    pub(super) fn aligned(&mut self, at: u32, levels: &Levels) -> bool {
         let fits = !self.is_first(at) || self.fits(self.line_column(at), levels);
         if !fits {
             self.report(at, &levels.describe());
@@ -309,13 +313,13 @@ impl<'a, 's> Checker<'a, 's> {
         fits
     }
 
-    pub fn at_least(&mut self, at: u32, level: i32) {
+    pub(super) fn at_least(&mut self, at: u32, level: i32) {
         if self.is_first(at) && self.line_column(at) < level {
             self.report(at, &format!("at least {level}"));
         }
     }
 
-    pub fn first_tokens(&self, start: u32, end: u32) -> Vec<Token> {
+    pub(super) fn first_tokens(&self, start: u32, end: u32) -> Vec<Token> {
         let mut line = self.line(start);
         let mut all = Vec::new();
         let last = self.line(end.saturating_sub(1).max(start));
@@ -349,11 +353,11 @@ impl<'a, 's> Checker<'a, 's> {
         })
     }
 
-    pub fn wrapped(&mut self, start: u32, end: u32, skip: &[(u32, u32)], step: i32) {
+    pub(super) fn wrapped(&mut self, start: u32, end: u32, skip: &[(u32, u32)], step: i32) {
         self.wrapped_from(self.line_column(start), start, end, skip, step);
     }
 
-    pub fn wrapped_from(
+    pub(super) fn wrapped_from(
         &mut self,
         base: i32,
         start: u32,
@@ -365,7 +369,13 @@ impl<'a, 's> Checker<'a, 's> {
         self.wrapped_tokens(base, &tokens, skip, step);
     }
 
-    pub fn wrapped_tokens(&mut self, base: i32, tokens: &[Token], skip: &[(u32, u32)], step: i32) {
+    pub(super) fn wrapped_tokens(
+        &mut self,
+        base: i32,
+        tokens: &[Token],
+        skip: &[(u32, u32)],
+        step: i32,
+    ) {
         for token in tokens {
             if is_skipped(skip, token.start) || self.is_ending(token) {
                 continue;
@@ -385,12 +395,12 @@ impl<'a, 's> Checker<'a, 's> {
         token.kind == TokenKind::TextBlock && !self.is_first(token.start)
     }
 
-    pub fn is_reference_to_new(&self, token: &Token) -> bool {
+    pub(super) fn is_reference_to_new(&self, token: &Token) -> bool {
         let before = self.file.previous(token.start).map(|token| token.kind);
         token.kind == TokenKind::Keyword(Keyword::New) && before == Some(TokenKind::DoubleColon)
     }
 
-    pub fn token_in(&self, start: u32, end: u32, kind: TokenKind) -> Option<u32> {
+    pub(super) fn token_in(&self, start: u32, end: u32, kind: TokenKind) -> Option<u32> {
         self.file
             .tokens(start, end)
             .iter()
@@ -398,11 +408,11 @@ impl<'a, 's> Checker<'a, 's> {
             .map(|token| token.start)
     }
 
-    pub fn left_brace(&self, id: Id) -> Option<u32> {
+    pub(super) fn left_brace(&self, id: Id) -> Option<u32> {
         self.file.body_start(id)
     }
 
-    pub fn right_brace(&self, id: Id) -> Option<u32> {
+    pub(super) fn right_brace(&self, id: Id) -> Option<u32> {
         let end = self.end(id);
         self.file
             .previous(end)
@@ -410,7 +420,7 @@ impl<'a, 's> Checker<'a, 's> {
             .map(|token| token.start)
     }
 
-    pub fn close_paren(&mut self, open: u32, close: u32, levels: &Levels) {
+    pub(super) fn close_paren(&mut self, open: u32, close: u32, levels: &Levels) {
         self.exact_first(open, levels);
         if self.is_first(close) {
             let levels = levels.clone().with(self.column(open) + 1);
@@ -418,7 +428,7 @@ impl<'a, 's> Checker<'a, 's> {
         }
     }
 
-    pub fn matching(&self, open: u32, end: u32) -> Option<u32> {
+    pub(super) fn matching(&self, open: u32, end: u32) -> Option<u32> {
         let mut depth = 0_usize;
         for token in self.file.tokens(open, end) {
             match token.kind {

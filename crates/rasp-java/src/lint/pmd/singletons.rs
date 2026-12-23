@@ -45,7 +45,7 @@ fn returned(file: &File<'_>, inside: &[Id]) -> Vec<Option<Id>> {
     returns.collect()
 }
 
-pub fn double_checked_locking(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn double_checked_locking(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_volatile = |id: Id| {
         file.types().declaration(id).is_some_and(|variable| {
             is_field(file, variable) && tree::explicit(file, variable, Flags::VOLATILE)
@@ -126,11 +126,11 @@ pub fn double_checked_locking(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn unsafe_lazy_fields(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unsafe_lazy_fields(file: &File<'_>, found: &mut Vec<Violation>) {
     lazy_fields(file, false, found);
 }
 
-pub fn unsafe_lazy_fields_with(options: &mut Options<'_>) -> Check {
+pub(super) fn unsafe_lazy_fields_with(options: &mut Options<'_>) -> Check {
     _ = options.flag("checkNonStaticMethods", true);
     let with_instances = options.flag("checkNonStaticFields", false);
     Box::new(move |file, found| lazy_fields(file, with_instances, found))
@@ -209,7 +209,7 @@ fn is_reference(file: &File<'_>, id: Id) -> bool {
     }
 }
 
-pub fn new_instances(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn new_instances(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         if method.name != "getInstance" || method.constructor || is_void(file, method) {
             continue;

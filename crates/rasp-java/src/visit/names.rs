@@ -44,7 +44,7 @@ const fn next(state: State, format: CaseFormat) -> Option<State> {
     }
 }
 
-pub fn type_prefix_length(names: &[&str]) -> Option<usize> {
+pub(super) fn type_prefix_length(names: &[&str]) -> Option<usize> {
     let mut state = State::Start;
     let mut length = None;
     for (at, name) in names.iter().enumerate() {

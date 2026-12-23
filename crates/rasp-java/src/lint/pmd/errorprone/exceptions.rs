@@ -12,7 +12,7 @@ const FINALLY: Kind = ("ReturnFromFinallyBlock", 3);
 const THROWABLE: Kind = ("DoNotExtendJavaLangThrowable", 3);
 const INSTANCEOF: Kind = ("AvoidInstanceofChecksInCatchClause", 3);
 
-pub fn extends_throwable(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn extends_throwable(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, class) in tree::classes(file) {
         if let Some(ty) = class
             .extends
@@ -24,7 +24,7 @@ pub fn extends_throwable(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn empty_catch(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn empty_catch(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::Catch { param, block } = node.data else {
             continue;
@@ -44,7 +44,7 @@ fn report_empty(file: &File<'_>, id: Id, block: Id, found: &mut Vec<Violation>) 
     }
 }
 
-pub fn empty_catches(options: &mut Options<'_>) -> Check {
+pub(crate) fn empty_catches(options: &mut Options<'_>) -> Check {
     let allows_comments = options.flag("allowCommentedBlocks", false);
     let ignored = options.pattern("allowExceptionNameRegex", "^(ignored|expected)$");
     Box::new(move |file, found| uncommented(file, allows_comments, &ignored, found))
@@ -68,7 +68,7 @@ fn uncommented(
     }
 }
 
-pub fn instanceof_in_catch(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn instanceof_in_catch(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_catch = |_, data: &Data<'_>| matches!(data, Data::Catch { .. });
     let mut nearest = None;
     for (_, node) in file.nodes() {
@@ -155,7 +155,7 @@ fn is_path(file: &File<'_>, mut id: Id, mut path: &str) -> bool {
     matches!(file.data(id), Data::Identifier { name } if *name == path)
 }
 
-pub fn return_from_finally(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn return_from_finally(file: &File<'_>, found: &mut Vec<Violation>) {
     if !file.nodes().any(|(_, node)| {
         matches!(
             node.data,
@@ -191,11 +191,11 @@ pub fn return_from_finally(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn caught_generic(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn caught_generic(file: &File<'_>, found: &mut Vec<Violation>) {
     caught(file, &["java.lang.Throwable", "java.lang.Error"], found);
 }
 
-pub fn generic_catches(options: &mut Options<'_>) -> Check {
+pub(crate) fn generic_catches(options: &mut Options<'_>) -> Check {
     let names = options.words(
         "typesThatShouldNotBeCaught",
         "java.lang.NullPointerException,java.lang.Exception,java.lang.RuntimeException,java.lang.Throwable,java.lang.Error",

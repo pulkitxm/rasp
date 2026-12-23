@@ -39,7 +39,7 @@ struct Wanted {
     ignored: Vec<String>,
 }
 
-pub fn default_access(options: &mut Options<'_>) -> Check {
+pub(super) fn default_access(options: &mut Options<'_>) -> Check {
     let wanted = Wanted {
         pattern: options.pattern("regex", r"\/\*\s*(default|package)\s*\*\/"),
         top_level: options.flag("checkTopLevelTypes", false),

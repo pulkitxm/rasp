@@ -37,7 +37,7 @@ struct Wishes {
     persistent: Wish,
 }
 
-pub fn required(options: &mut Options<'_>) -> Check {
+pub(super) fn required(options: &mut Options<'_>) -> Check {
     let mut wish = |property, default, name| (options.choice(property, default, &NEEDS), name);
     let wishes = Wishes {
         accessor: wish(
@@ -118,7 +118,7 @@ pub fn required(options: &mut Options<'_>) -> Check {
 }
 
 impl Wishes {
-    fn of_class(&self, class: &Class<'_>) -> Option<Wish> {
+    const fn of_class(&self, class: &Class<'_>) -> Option<Wish> {
         if tree::is_anonymous(class) {
             return None;
         }

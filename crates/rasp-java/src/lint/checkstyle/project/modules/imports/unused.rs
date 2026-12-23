@@ -69,7 +69,7 @@ impl<'s> Names<'s> {
             next > 0 && at < scopes[next - 1].1
         });
         if !is_hidden {
-            self.used.insert(name);
+            _ = self.used.insert(name);
         }
     }
 
@@ -101,7 +101,7 @@ impl<'s> Names<'s> {
     }
 }
 
-fn is_type(kind: Kind) -> bool {
+const fn is_type(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::ClassDef | Kind::InterfaceDef | Kind::EnumDef | Kind::RecordDef | Kind::AnnotationDef

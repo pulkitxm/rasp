@@ -73,7 +73,7 @@ enum Right {
     AloneOrSingleLine,
 }
 
-pub fn left_curly(options: &mut Options<'_>) -> Check {
+pub(super) fn left_curly(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(LEFT, &[]);
     let policy = options.choice(
         "option",
@@ -173,7 +173,7 @@ fn left_brace(source: &Source<'_, '_>, at: Ref) -> Option<Ref> {
     }
 }
 
-pub fn case_block(source: &Source<'_, '_>, at: Ref) -> Option<Ref> {
+pub(super) fn case_block(source: &Source<'_, '_>, at: Ref) -> Option<Ref> {
     let next = source.next(at)?;
     let block = match source.kind(next) {
         Kind::Slist => source.first(next),
@@ -190,7 +190,7 @@ struct Close {
     chained: Option<Ref>,
 }
 
-pub fn right_curly(options: &mut Options<'_>) -> Check {
+pub(super) fn right_curly(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(RIGHT, MORE_RIGHT);
     let policy = options.choice(
         "option",

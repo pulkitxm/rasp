@@ -8,11 +8,11 @@ use crate::lint::pmd::project::Check;
 
 const RULE: Kind = ("UselessOverridingMethod", 3);
 
-pub fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
     useless_methods(file, found, false);
 }
 
-pub fn useless_overriding(options: &mut Options<'_>) -> Check {
+pub(crate) fn useless_overriding(options: &mut Options<'_>) -> Check {
     let ignores_annotations = options.flag("ignoreAnnotations", false);
     Box::new(move |file, found| useless_methods(file, found, ignores_annotations))
 }

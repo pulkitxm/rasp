@@ -8,7 +8,7 @@ const LIKE_CLASS: Kind = ("MethodWithSameNameAsEnclosingClass", 3);
 const LIKE_METHOD: Kind = ("AvoidFieldNameMatchingMethodName", 3);
 const LIKE_TYPE: Kind = ("AvoidFieldNameMatchingTypeName", 3);
 
-fn is_class_or_interface(class: &Class<'_>) -> bool {
+const fn is_class_or_interface(class: &Class<'_>) -> bool {
     matches!(class.kind, ClassKind::Class | ClassKind::Interface) && !class.name.is_empty()
 }
 
@@ -19,7 +19,7 @@ fn fields<'f>(file: &'f File<'_>, class: &'f Class<'_>) -> impl Iterator<Item = 
     })
 }
 
-pub fn fields_like_methods(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn fields_like_methods(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, class) in tree::classes(file) {
         if matches!(class.kind, ClassKind::Record | ClassKind::Annotation) {
             continue;
@@ -44,7 +44,7 @@ pub fn fields_like_methods(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn fields_like_types(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn fields_like_types(file: &File<'_>, found: &mut Vec<Violation>) {
     let nearest = tree::nearest(file, |id, _| {
         tree::class(file, id).is_some_and(is_class_or_interface)
     });
@@ -68,7 +68,7 @@ pub fn fields_like_types(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn methods_like_classes(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn methods_like_classes(file: &File<'_>, found: &mut Vec<Violation>) {
     let names: BTreeSet<&str> = tree::classes(file)
         .filter(|(_, class)| is_class_or_interface(class))
         .map(|(_, class)| class.name)

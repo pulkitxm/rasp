@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 const LONGEST: usize = 100_000;
 
-pub fn each(
+pub(super) fn each(
     options: &mut Options<'_>,
     check: impl Fn(&File<'_>, &Doc<'_>, &mut Vec<Finding>) + Send + Sync + 'static,
 ) -> Check {
@@ -21,7 +21,7 @@ pub fn each(
     })
 }
 
-pub fn every(
+pub(super) fn every(
     options: &mut Options<'_>,
     check: impl Fn(&Source<'_, '_>, &Comment<'_>, &Doc<'_>, &mut Found<'_>) + Send + Sync + 'static,
 ) -> Check {
@@ -44,7 +44,7 @@ fn words(options: &mut Options<'_>, name: &'static str, default: &'static str) -
         .collect()
 }
 
-pub fn order(options: &mut Options<'_>) -> Check {
+pub(super) fn order(options: &mut Options<'_>) -> Check {
     let tags = words(
         options,
         "tagOrder",
@@ -91,7 +91,7 @@ fn is_direct(source: &Source<'_, '_>, owner: Ref) -> bool {
     !is_type || !source.has(owner, Kind::TypeParameters) && !source.is(class, Kind::Dot)
 }
 
-pub fn alignment(options: &mut Options<'_>) -> Check {
+pub(super) fn alignment(options: &mut Options<'_>) -> Check {
     let indentation = options.number("indentation", 1);
     every(options, move |source, comment, doc, found| {
         let indentation = u32::try_from(indentation).unwrap_or(1);
@@ -106,11 +106,11 @@ pub fn alignment(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn asterisks(options: &mut Options<'_>) -> Check {
+pub(super) fn asterisks(options: &mut Options<'_>) -> Check {
     each(options, content::asterisks)
 }
 
-pub fn paragraphs(options: &mut Options<'_>) -> Check {
+pub(super) fn paragraphs(options: &mut Options<'_>) -> Check {
     let style = content::Paragraphs {
         allows_line: options.flag("allowNewlineParagraph", true),
         reports_all: true,
@@ -120,14 +120,14 @@ pub fn paragraphs(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn continuation(options: &mut Options<'_>) -> Check {
+pub(super) fn continuation(options: &mut Options<'_>) -> Check {
     let offset = options.number("offset", 4);
     each(options, move |file, doc, found| {
         content::continuations(file, doc, offset, found);
     })
 }
 
-pub fn descriptions(options: &mut Options<'_>) -> Check {
+pub(super) fn descriptions(options: &mut Options<'_>) -> Check {
     let tokens = [
         ("PARAM_BLOCK_TAG", "param"),
         ("RETURN_BLOCK_TAG", "return"),
@@ -151,13 +151,13 @@ pub fn descriptions(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn spacing(options: &mut Options<'_>) -> Check {
+pub(super) fn spacing(options: &mut Options<'_>) -> Check {
     each(options, |file, doc, found| {
         content::spacing(file, doc, true, found);
     })
 }
 
-pub fn single(options: &mut Options<'_>) -> Check {
+pub(super) fn single(options: &mut Options<'_>) -> Check {
     let ignored = words(options, "ignoredTags", "");
     let ignores_inline = options.flag("ignoreInlineTags", true);
     each(options, move |file, doc, found| {
@@ -166,7 +166,7 @@ pub fn single(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn summary(options: &mut Options<'_>) -> Check {
+pub(super) fn summary(options: &mut Options<'_>) -> Check {
     if options.text("period", ".") != "." {
         options.refuse("period");
     }

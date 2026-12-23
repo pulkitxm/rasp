@@ -115,7 +115,11 @@ pub(super) struct Queried<'c> {
 }
 
 impl<'c> Queried<'c> {
-    pub(super) fn new(query: &'c Query, quoted: Option<&'c Pattern>, matches: Cached) -> Self {
+    pub(super) const fn new(
+        query: &'c Query,
+        quoted: Option<&'c Pattern>,
+        matches: Cached,
+    ) -> Self {
         Self {
             query,
             quoted,

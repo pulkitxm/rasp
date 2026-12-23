@@ -1,6 +1,6 @@
 use super::unicode_tables::{LETTER_OR_DIGIT, NON_SPACING_MARK};
 
-pub fn utf16_len(text: &str) -> usize {
+pub(super) fn utf16_len(text: &str) -> usize {
     if text.is_ascii() {
         text.len()
     } else {
@@ -8,30 +8,30 @@ pub fn utf16_len(text: &str) -> usize {
     }
 }
 
-pub fn is_space(byte: u8) -> bool {
+pub(super) const fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t'..=b'\r')
 }
 
-pub fn is_space_or_tab(byte: u8) -> bool {
+pub(super) const fn is_space_or_tab(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t')
 }
 
-pub fn is_word(byte: u8) -> bool {
+pub(super) const fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-pub fn is_line_terminator(ch: char) -> bool {
+pub(super) const fn is_line_terminator(ch: char) -> bool {
     matches!(ch, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
-pub fn run_end(bytes: &[u8], start: usize, accept: impl Fn(u8) -> bool) -> usize {
+pub(super) fn run_end(bytes: &[u8], start: usize, accept: impl Fn(u8) -> bool) -> usize {
     bytes[start..]
         .iter()
         .position(|&byte| !accept(byte))
         .map_or(bytes.len(), |n| start + n)
 }
 
-pub fn find_byte(bytes: &[u8], start: usize, needle: u8) -> Option<usize> {
+pub(super) fn find_byte(bytes: &[u8], start: usize, needle: u8) -> Option<usize> {
     bytes
         .get(start..)?
         .iter()
@@ -39,13 +39,13 @@ pub fn find_byte(bytes: &[u8], start: usize, needle: u8) -> Option<usize> {
         .map(|n| start + n)
 }
 
-pub fn starts_with_ignore_case(bytes: &[u8], prefix: &str) -> bool {
+pub(super) fn starts_with_ignore_case(bytes: &[u8], prefix: &str) -> bool {
     bytes
         .get(..prefix.len())
         .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
-pub fn ends_word(text: &str, end: usize) -> bool {
+pub(super) fn ends_word(text: &str, end: usize) -> bool {
     match text.as_bytes().get(end) {
         None => true,
         Some(&byte) if byte.is_ascii() => !is_word(byte),
@@ -53,7 +53,7 @@ pub fn ends_word(text: &str, end: usize) -> bool {
     }
 }
 
-pub fn is_letter_or_digit_unit(ch: char) -> bool {
+pub(super) fn is_letter_or_digit_unit(ch: char) -> bool {
     if ch.is_ascii() {
         return ch.is_ascii_alphanumeric();
     }
@@ -69,7 +69,7 @@ fn in_ranges<T: Copy + Ord>(ranges: &[(T, T)], value: T) -> bool {
     after > 0 && value <= ranges[after - 1].1
 }
 
-pub fn lines(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn lines(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = text;
     std::iter::from_fn(move || {
         if rest.is_empty() {

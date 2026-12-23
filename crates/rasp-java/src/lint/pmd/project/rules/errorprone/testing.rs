@@ -38,7 +38,7 @@ impl Framework {
         }
     }
 
-    fn annotations(
+    const fn annotations(
         self,
     ) -> (
         &'static [&'static str],
@@ -88,7 +88,7 @@ impl Framework {
     }
 }
 
-pub fn wrong_annotations(options: &mut Options<'_>) -> Check {
+pub(super) fn wrong_annotations(options: &mut Options<'_>) -> Check {
     let names = options.words("testFrameworks", "jUnitJupiter");
     let mut allowed = Vec::new();
     for name in names {
@@ -145,7 +145,7 @@ fn methods<'f, 's>(
     })
 }
 
-pub fn detached(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn detached(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_test = |(id, method): Owned<'_, '_>| {
         let is_junit = !tree::effective(file, id).contains(Flags::STATIC)
             && method.body.is_some()
@@ -178,7 +178,7 @@ pub fn detached(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn private_tests(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn private_tests(file: &File<'_>, found: &mut Vec<Violation>) {
     let nodes = declared_nodes(file);
     let message = "JUnit tests cannot be private";
     for (id, class) in declarations(file) {
@@ -201,7 +201,7 @@ pub fn private_tests(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn spelling(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn spelling(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_wrong = |name: &str| {
         ["setUp", "tearDown"]
             .iter()
@@ -219,7 +219,7 @@ pub fn spelling(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn suites(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn suites(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, class) in declarations(file) {
         let suite = methods(file, class)
             .find(|(_, method)| method.name == "suite" && method.params.is_empty());
@@ -235,7 +235,7 @@ pub fn suites(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn without_tests(options: &mut Options<'_>) -> Check {
+pub(super) fn without_tests(options: &mut Options<'_>) -> Check {
     let is_disabled = options.given("testClassPattern").is_some_and(str::is_empty);
     let pattern = options.pattern("testClassPattern", NAMES);
     let pattern = (!is_disabled).then_some(pattern);

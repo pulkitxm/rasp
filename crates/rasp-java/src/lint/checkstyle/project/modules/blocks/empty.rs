@@ -3,7 +3,7 @@ use crate::lint::checkstyle::project::Check;
 use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::project::source::Source;
 use crate::lint::checkstyle::tree::{Kind, Ref};
-pub fn avoid_nested_blocks(options: &mut Options<'_>) -> Check {
+pub(super) fn avoid_nested_blocks(options: &mut Options<'_>) -> Check {
     let allows_case = options.flag("allowInSwitchCase", false);
     Box::new(move |source, found| {
         for at in source.tree.walk() {
@@ -25,7 +25,7 @@ pub fn avoid_nested_blocks(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn empty_block(options: &mut Options<'_>) -> Check {
+pub(super) fn empty_block(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[
             Kind::LiteralWhile,
@@ -82,7 +82,7 @@ fn is_empty(source: &Source<'_, '_>, open: Ref, close: Ref, needs_text: bool) ->
     source.previous(close).is_none_or(|before| before == open)
 }
 
-pub fn empty_catch_block(options: &mut Options<'_>) -> Check {
+pub(super) fn empty_catch_block(options: &mut Options<'_>) -> Check {
     let name = options.pattern("exceptionVariableName", "^$");
     let comment = options.pattern("commentFormat", ".*");
     Box::new(move |source, found| {

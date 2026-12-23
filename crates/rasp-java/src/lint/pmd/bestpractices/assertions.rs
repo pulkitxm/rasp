@@ -10,7 +10,7 @@ const SIMPLIFIABLE: Kind = ("SimplifiableTestAssertion", 3);
 
 const EQUALS: &str = "_#equals(java.lang.Object)";
 
-pub fn simplifiable(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn simplifiable(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         let Some((_, name, args)) = tree::called(file, id) else {
             continue;

@@ -9,11 +9,11 @@ const RULE: Kind = ("VariableCanBeInlined", 3);
 const RETURN: Kind = ("UnnecessaryLocalBeforeReturn", 3);
 const ORDER: &str = "statementOrderMatters";
 
-pub fn variables(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn variables(file: &File<'_>, found: &mut Vec<Violation>) {
     inlined(file, true, found);
 }
 
-pub fn inlined_variables(options: &mut Options<'_>) -> Check {
+pub(crate) fn inlined_variables(options: &mut Options<'_>) -> Check {
     let is_ordered = options.flag(ORDER, true);
     Box::new(move |file, found| inlined(file, is_ordered, found))
 }
@@ -34,7 +34,7 @@ fn inlined(file: &File<'_>, is_ordered: bool, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn returned_variables(options: &mut Options<'_>) -> Check {
+pub(crate) fn returned_variables(options: &mut Options<'_>) -> Check {
     let is_ordered = options.flag(ORDER, true);
     Box::new(move |file, found| {
         for (id, node) in file.nodes() {

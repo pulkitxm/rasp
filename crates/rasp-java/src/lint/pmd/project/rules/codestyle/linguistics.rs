@@ -26,7 +26,7 @@ struct Naming {
     checks_variables: bool,
 }
 
-pub fn names(options: &mut Options<'_>) -> Check {
+pub(super) fn names(options: &mut Options<'_>) -> Check {
     let naming = Naming {
         ignored: list(options, "ignoredAnnotations", "java.lang.Override"),
         boolean_methods: list(options, "booleanMethodPrefixes", BOOLEAN),

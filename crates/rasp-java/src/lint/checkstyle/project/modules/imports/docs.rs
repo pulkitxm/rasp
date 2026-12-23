@@ -17,7 +17,7 @@ pub(super) fn references(doc: &Doc<'_>, use_name: &mut impl FnMut(&str)) {
                 }
             }
             (Kind::Inline, "value") => value(&content(doc, node, "value"), use_name),
-            (Kind::Inline, _) | (Kind::Block, _) => {
+            (Kind::Inline | Kind::Block, _) => {
                 let tags: &[&str] = if node.kind == Kind::Block {
                     &["see"]
                 } else {
@@ -57,11 +57,11 @@ fn content<'s>(doc: &Doc<'s>, node: &Node, tag: &str) -> Cow<'s, str> {
     Cow::Owned(joined)
 }
 
-fn is_blank(c: char) -> bool {
+const fn is_blank(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{c}')
 }
 
-fn is_word(c: char) -> bool {
+const fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.') || !c.is_ascii()
 }
 

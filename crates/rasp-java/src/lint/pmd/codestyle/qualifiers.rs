@@ -28,11 +28,11 @@ const ALL: Members = Members {
     fields: true,
 };
 
-pub fn unnecessary(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unnecessary(file: &File<'_>, found: &mut Vec<Violation>) {
     removable(file, ALL, found);
 }
 
-pub fn unnecessary_qualifiers(options: &mut Options<'_>) -> Check {
+pub(crate) fn unnecessary_qualifiers(options: &mut Options<'_>) -> Check {
     let members = Members {
         methods: options.flag("reportStaticMethods", true),
         fields: options.flag("reportStaticFields", true),

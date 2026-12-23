@@ -99,7 +99,7 @@ pub(super) fn package(file: &File<'_>, found: &mut Vec<Finding>) {
 pub(in super::super) const DIRECTIVES: [&str; 5] =
     ["requires", "exports", "opens", "uses", "provides"];
 
-fn directive_rank(data: &Data<'_>) -> usize {
+const fn directive_rank(data: &Data<'_>) -> usize {
     match data {
         Data::Requires { .. } => 0,
         Data::Exports { .. } => 1,

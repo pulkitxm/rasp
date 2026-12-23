@@ -55,7 +55,7 @@ fn is_type_name(file: &File<'_>, id: Id) -> bool {
     file.types().name_kind(id) == NameKind::Type
 }
 
-pub fn print_stack_trace(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn print_stack_trace(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         if matches!(tree::called(file, id), Some((_, "printStackTrace", _)))
             && file
@@ -68,7 +68,7 @@ pub fn print_stack_trace(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn system_print(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn system_print(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         let Some((Some(target), name, _)) = tree::called(file, id) else {
             continue;
@@ -88,7 +88,7 @@ pub fn system_print(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn enum_comparison(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn enum_comparison(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let Some((target, "equals", args)) = tree::called(file, id) else {
@@ -104,7 +104,7 @@ pub fn enum_comparison(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn default_charset(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn default_charset(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let signatures = if constructor_call(file, id).is_some() {
@@ -124,7 +124,7 @@ pub fn default_charset(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn explicit_close(options: &mut Options<'_>) -> Check {
+pub(super) fn explicit_close(options: &mut Options<'_>) -> Check {
     let names = options.words("closeMethods", "close,closeQuietly");
     Box::new(move |file, found| {
         for (id, node) in file.nodes() {

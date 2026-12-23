@@ -32,7 +32,7 @@ fn caught<'f>(file: &'f File<'_>, name: &'f str) -> impl Iterator<Item = (Id, Id
     })
 }
 
-pub fn null_pointers(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn null_pointers(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, ty) in caught(file, "java.lang.NullPointerException") {
         let message =
             "Avoid catching NullPointerException; consider removing the cause of the NPE.";
@@ -40,7 +40,7 @@ pub fn null_pointers(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn throwables(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn throwables(file: &File<'_>, found: &mut Vec<Violation>) {
     for (param, _) in caught(file, "java.lang.Throwable") {
         let message = "A catch statement should never catch throwable since it includes errors.";
         report(
@@ -61,7 +61,7 @@ fn in_catch_blocks(file: &File<'_>) -> Vec<Option<Id>> {
     })
 }
 
-pub fn lost_information(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn lost_information(file: &File<'_>, found: &mut Vec<Violation>) {
     let blocks = in_catch_blocks(file);
     for (id, _) in file.nodes() {
         if tree::lookup(&blocks, id).is_some()
@@ -77,7 +77,7 @@ pub fn lost_information(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn thrown_in_finally(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn thrown_in_finally(file: &File<'_>, found: &mut Vec<Violation>) {
     let blocks = tree::nearest(file, |id, _| {
         file.parent(id).is_some_and(
             |above| matches!(file.data(above), Data::Try { finally, .. } if *finally == Some(id)),
@@ -106,7 +106,7 @@ pub fn thrown_in_finally(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn logged(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn logged(file: &File<'_>, found: &mut Vec<Violation>) {
     let blocks = in_catch_blocks(file);
     let types = file.types();
     for (id, _) in file.nodes() {

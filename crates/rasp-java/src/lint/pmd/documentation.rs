@@ -34,7 +34,7 @@ fn uncommented_bodies(file: &File<'_>, found: &mut Vec<Violation>) {
     empty_constructors(file, found, false);
 }
 
-pub fn uncommented_constructors(options: &mut Options<'_>) -> Check {
+pub(super) fn uncommented_constructors(options: &mut Options<'_>) -> Check {
     let ignores_calls = options.flag("ignoreExplicitConstructorInvocation", false);
     Box::new(move |file, found| empty_constructors(file, found, ignores_calls))
 }

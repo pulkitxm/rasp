@@ -1,6 +1,6 @@
 /*!
 Portions of this module are ported from PMD 7.30.0.
-Copyright (c) 2003-2009, InfoEther, LLC. All rights reserved.
+Copyright (c) 2003-2009, `InfoEther`, LLC. All rights reserved.
 This product includes software developed in part by support from the Defense Advanced Research
 Project Agency (DARPA). See LICENSE-pmd.
 */

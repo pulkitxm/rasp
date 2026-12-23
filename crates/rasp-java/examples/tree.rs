@@ -40,7 +40,7 @@ fn main() {
                 }
             };
             let builder = std::thread::Builder::new().stack_size(1 << 29);
-            _ = builder.spawn_scoped(scope, work);
+            drop(builder.spawn_scoped(scope, work));
         }
     });
 }

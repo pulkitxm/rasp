@@ -12,7 +12,7 @@ const MOST_NAMES: usize = 3;
 
 type Nodes = BTreeMap<ClassId, Id>;
 
-pub fn exhaustive_with_default(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn exhaustive_with_default(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut known = None;
     for (id, node) in file.nodes() {
         let (Data::Switch { selector, cases } | Data::SwitchExpression { selector, cases }) =

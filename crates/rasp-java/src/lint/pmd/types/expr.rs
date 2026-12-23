@@ -21,7 +21,7 @@ pub enum ContextKind {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum Context {
+pub(super) enum Context {
     Missing,
     Regular(ContextKind, Ty),
     Argument { call: Id, arg: Id },
@@ -32,7 +32,7 @@ const LONG_SPINE: usize = 40;
 const MOST_LINKS: usize = 400;
 
 #[derive(Debug, Clone, Copy)]
-pub struct Marks {
+pub(super) struct Marks {
     typing: usize,
     mirrors: usize,
     sites: usize,
@@ -40,7 +40,7 @@ pub struct Marks {
 }
 
 impl<'s> Engine<'_, 's> {
-    pub fn strip(&self, node: Id) -> Id {
+    pub(super) fn strip(&self, node: Id) -> Id {
         let mut node = node;
         while let Data::Parenthesized { expr } = self.file.data(node) {
             node = *expr;
@@ -48,7 +48,7 @@ impl<'s> Engine<'_, 's> {
         node
     }
 
-    pub fn outer(&self, node: Id) -> Option<(Id, Id)> {
+    pub(super) fn outer(&self, node: Id) -> Option<(Id, Id)> {
         let mut child = node;
         let mut parent = self.file.parent(node)?;
         while matches!(self.file.data(parent), Data::Parenthesized { .. }) {
@@ -58,11 +58,11 @@ impl<'s> Engine<'_, 's> {
         Some((parent, child))
     }
 
-    pub fn expression_type(&mut self, node: Id) -> Ty {
+    pub(super) fn expression_type(&mut self, node: Id) -> Ty {
         self.typed(node, 0)
     }
 
-    pub fn is_qualifier(&self, node: Id) -> bool {
+    pub(super) fn is_qualifier(&self, node: Id) -> bool {
         let parent = self.file.parent(node).map(|parent| self.file.data(parent));
         matches!(
             parent,
@@ -101,17 +101,17 @@ impl<'s> Engine<'_, 's> {
             if self.source.is_expression(next)
                 && !matches!(self.file.data(next), Data::Parenthesized { .. })
             {
-                self.inference.settled.insert(next);
+                _ = self.inference.settled.insert(next);
                 let known = self.node_types.contains_key(&next);
                 if !known {
                     let ty = self.compute(next, 0);
-                    self.node_types.entry(next).or_insert(ty);
+                    _ = self.node_types.entry(next).or_insert(ty);
                 }
             }
         }
     }
 
-    pub fn typed(&mut self, node: Id, typing: u32) -> Ty {
+    pub(super) fn typed(&mut self, node: Id, typing: u32) -> Ty {
         let node = self.strip(node);
         if let Some(ty) = self.node_types.get(&node).copied()
             && (typing == 0 || self.inference.settled.contains(&node))
@@ -126,7 +126,7 @@ impl<'s> Engine<'_, 's> {
         let ty = self.compute(node, typing);
         self.inference.depth -= 1;
         if typing == 0 || self.inference.settled.contains(&node) {
-            self.node_types.entry(node).or_insert(ty);
+            _ = self.node_types.entry(node).or_insert(ty);
         }
         ty
     }
@@ -194,7 +194,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn initializer_type(&mut self, node: Id) -> Ty {
+    pub(super) fn initializer_type(&mut self, node: Id) -> Ty {
         let Some((parent, _)) = self.outer(node) else {
             return Ty::ERROR;
         };
@@ -258,7 +258,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn is_written(&self, node: Id) -> bool {
+    pub(super) fn is_written(&self, node: Id) -> bool {
         let Some((parent, child)) = self.outer(node) else {
             return false;
         };
@@ -319,7 +319,7 @@ impl<'s> Engine<'_, 's> {
                     owner: tested,
                     field,
                 };
-                self.inference.symbols.insert(node, Some(variable));
+                _ = self.inference.symbols.insert(node, Some(variable));
             }
             return tested;
         }
@@ -337,7 +337,7 @@ impl<'s> Engine<'_, 's> {
         self.selector(label)
     }
 
-    pub fn selector(&self, label: Id) -> Option<Id> {
+    pub(super) fn selector(&self, label: Id) -> Option<Id> {
         let case = self.file.parent(label)?;
         match self.file.data(self.file.parent(case)?) {
             Data::Switch { selector, .. } | Data::SwitchExpression { selector, .. } => {
@@ -358,7 +358,7 @@ impl<'s> Engine<'_, 's> {
     }
 
     fn variable_access(&mut self, node: Id, variable: Variable, typing: u32) -> Ty {
-        self.inference.symbols.insert(node, Some(variable));
+        _ = self.inference.symbols.insert(node, Some(variable));
         let ty = match variable {
             Variable::Local(declaration) => {
                 let is_param = typing != 0 && self.is_lambda_param(declaration);
@@ -408,7 +408,7 @@ impl<'s> Engine<'_, 's> {
         let site = self.enclosing(node);
         let found = self.member_field(owner, name, site);
         let found = found.map(|(owner, field)| Variable::Field { owner, field });
-        self.inference.symbols.insert(node, found);
+        _ = self.inference.symbols.insert(node, found);
         match found {
             Some(Variable::Field { owner, field }) => {
                 let ty = self.field_sig_type(owner, field);
@@ -425,12 +425,12 @@ impl<'s> Engine<'_, 's> {
         is_select.then(|| self.expression_name(node)).flatten()
     }
 
-    pub fn reference(&mut self, node: Id) -> Option<Variable> {
+    pub(super) fn reference(&mut self, node: Id) -> Option<Variable> {
         if !self.inference.symbols.contains_key(&node) {
             if let Some(Meaning::Variable(variable)) = self.qualifier_meaning(node) {
                 return Some(variable);
             }
-            self.typed(node, 0);
+            _ = self.typed(node, 0);
         }
         self.inference.symbols.get(&node).copied().flatten()
     }
@@ -445,7 +445,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn is_final_local(&self, node: Id) -> bool {
+    pub(super) fn is_final_local(&self, node: Id) -> bool {
         let Some(variable) = variable_node(self.file, node) else {
             return false;
         };
@@ -463,7 +463,7 @@ impl<'s> Engine<'_, 's> {
         ty
     }
 
-    pub fn marks(&self) -> Marks {
+    pub(super) fn marks(&self) -> Marks {
         Marks {
             typing: self.inference.typing.len(),
             mirrors: self.inference.mirrors.len(),
@@ -472,7 +472,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn release(&mut self, marks: Marks) {
+    pub(super) fn release(&mut self, marks: Marks) {
         let Inference {
             typing,
             mirrors,
@@ -501,11 +501,11 @@ impl<'s> Engine<'_, 's> {
         if self.explicit_target(call).is_some() || self.is_constant_creation(call) {
             return self.infer_call(call, node, None);
         }
-        self.typed(call, 0);
+        _ = self.typed(call, 0);
         self.fetch(node)
     }
 
-    pub fn poly_target(context: Context, is_functional: bool) -> Option<Ty> {
+    pub(super) const fn poly_target(context: Context, is_functional: bool) -> Option<Ty> {
         match context {
             Context::Regular(ContextKind::Assignment, ty) => Some(ty),
             Context::Regular(ContextKind::Cast, ty) if is_functional => Some(ty),
@@ -524,11 +524,11 @@ impl<'s> Engine<'_, 's> {
                 if let Some(target) = target {
                     let own = self.standalone_type(mirror);
                     if own.is_some() {
-                        self.inference.standalone.insert(node);
+                        _ = self.inference.standalone.insert(node);
                     }
                     return own.unwrap_or(target);
                 }
-                self.inference.standalone.insert(node);
+                _ = self.inference.standalone.insert(node);
                 if let Some(own) = self.standalone_type(mirror) {
                     return own;
                 }
@@ -586,21 +586,21 @@ impl<'s> Engine<'_, 's> {
         ty
     }
 
-    pub fn argument_index(&self, call: Id, arg: Id) -> Option<usize> {
+    pub(super) fn argument_index(&self, call: Id, arg: Id) -> Option<usize> {
         let args = self.args_of(call);
         let position = self.source.position(arg);
         let at = args.partition_point(|other| self.source.position(*other) < position);
         (args.get(at) == Some(&arg)).then_some(at)
     }
 
-    pub fn call_of(&mut self, node: Id) -> Call {
-        self.typed(node, 0);
+    pub(super) fn call_of(&mut self, node: Id) -> Call {
+        _ = self.typed(node, 0);
         let call = self.inference.calls.get(&node).cloned();
         call.unwrap_or_else(|| self.missing_call())
     }
 
-    pub fn function_of_node(&mut self, node: Id) -> Rc<Sig> {
-        self.typed(node, 0);
+    pub(super) fn function_of_node(&mut self, node: Id) -> Rc<Sig> {
+        _ = self.typed(node, 0);
         let function = self.inference.functions.get(&node).cloned();
         function.unwrap_or_else(|| Rc::clone(&self.unresolved))
     }
@@ -639,7 +639,7 @@ impl<'s> Engine<'_, 's> {
         self.lub(types)
     }
 
-    pub fn return_target(&self, node: Id) -> Option<Id> {
+    pub(super) fn return_target(&self, node: Id) -> Option<Id> {
         self.file.ancestors(node).find(|id| {
             matches!(
                 self.file.data(*id),
@@ -720,7 +720,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn context_of(&mut self, node: Id, only_calls: bool, internal: bool) -> Context {
+    pub(super) fn context_of(&mut self, node: Id, only_calls: bool, internal: bool) -> Context {
         let mut node = node;
         let mut only_calls = only_calls;
         let mut found: Option<Context> = None;
@@ -829,7 +829,7 @@ impl<'s> Engine<'_, 's> {
             .is_some_and(|first| self.source.position(*first) <= self.source.position(child))
     }
 
-    pub fn cascade(&mut self, parent: Id, child: Id, internal: bool) -> Option<Id> {
+    pub(super) fn cascade(&mut self, parent: Id, child: Id, internal: bool) -> Option<Id> {
         match self.file.data(parent) {
             Data::Case {
                 rule: true, body, ..
@@ -839,7 +839,7 @@ impl<'s> Engine<'_, 's> {
             }
             Data::Conditional { condition, .. } if *condition != child => {
                 if !internal {
-                    self.typed(parent, 0);
+                    _ = self.typed(parent, 0);
                     if self.inference.standalone.contains(&parent) {
                         return None;
                     }
@@ -851,7 +851,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    fn numeric_context(ty: Ty) -> Context {
+    const fn numeric_context(ty: Ty) -> Context {
         if ty.is_numeric() {
             Context::Regular(ContextKind::Numeric, ty)
         } else {
@@ -940,7 +940,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn inferred_type(&mut self, node: Id) -> Ty {
+    pub(super) fn inferred_type(&mut self, node: Id) -> Ty {
         let Some(variable) = variable_node(self.file, node) else {
             return Ty::ERROR;
         };
@@ -957,7 +957,7 @@ impl<'s> Engine<'_, 's> {
                 self.elements_of(iterable)
             }
             Data::Lambda { .. } => {
-                self.function_of_node(parent);
+                drop(self.function_of_node(parent));
                 self.inferred_param(node).unwrap_or(Ty::ERROR)
             }
             Data::BindingPattern { .. } => self.pattern_type(parent),
@@ -965,7 +965,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn inferred_param(&mut self, node: Id) -> Option<Ty> {
+    pub(super) fn inferred_param(&mut self, node: Id) -> Option<Ty> {
         let parent = self.file.parent(node)?;
         let at = self
             .lambda_params(parent)
@@ -993,7 +993,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn record_pattern_type(&mut self, pattern: Id) -> Ty {
+    pub(super) fn record_pattern_type(&mut self, pattern: Id) -> Ty {
         let Data::DeconstructionPattern { deconstructor, .. } = self.file.data(pattern) else {
             return Ty::ERROR;
         };

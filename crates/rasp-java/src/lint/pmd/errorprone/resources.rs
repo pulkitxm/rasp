@@ -82,11 +82,11 @@ fn is_signature(pattern: &str) -> bool {
             .is_some_and(|params| matches!(params, "" | "_*") || params.split(',').all(is_name))
 }
 
-pub fn unclosed(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unclosed(file: &File<'_>, found: &mut Vec<Violation>) {
     unclosed_as(file, &DEFAULT, found);
 }
 
-pub fn chosen_unclosed(options: &mut Options<'_>) -> Check {
+pub(crate) fn chosen_unclosed(options: &mut Options<'_>) -> Check {
     let wanted = Wanted::read(options);
     Box::new(move |file, found| unclosed_as(file, &wanted, found))
 }
@@ -444,11 +444,11 @@ fn around_usages(file: &File<'_>, variable: Id, top: Id) -> Vec<(Id, bool)> {
             path.push(id);
         }
         for id in path.into_iter().rev() {
-            known.insert(id, state);
+            _ = known.insert(id, state);
             state = state.map(|is_hidden| is_hidden || tree::is_boundary(file, id));
         }
     }
-    known.remove(&top);
+    _ = known.remove(&top);
     let mut around: Vec<(Id, bool)> = known
         .into_iter()
         .filter_map(|(id, is_hidden)| Some((id, is_hidden?)))

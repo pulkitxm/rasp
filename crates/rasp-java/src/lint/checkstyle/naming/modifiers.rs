@@ -120,7 +120,7 @@ enum Place {
 }
 
 impl Place {
-    fn rule(self) -> &'static str {
+    const fn rule(self) -> &'static str {
         match self {
             Self::Type => "AnnotationLocationTypeAndPackageAndMembers",
             Self::Method => "AnnotationLocationMethodsAndCtors",

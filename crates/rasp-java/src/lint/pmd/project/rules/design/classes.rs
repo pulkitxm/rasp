@@ -55,7 +55,7 @@ impl Surface {
     }
 }
 
-pub fn data(_: &mut Options<'_>) -> Check {
+pub(super) fn data(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         let totals = metrics::cyclomatic(file, Paths::default());
         for (id, class) in tree::classes(file) {
@@ -85,7 +85,7 @@ fn percentage(part: usize, whole: usize) -> String {
     format!("{}.{:03}%", rounded / 1000, rounded % 1000)
 }
 
-pub fn god(_: &mut Options<'_>) -> Check {
+pub(super) fn god(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         let totals = metrics::cyclomatic(file, Paths::default());
         let is_complex = |class: &Class<'_>| {

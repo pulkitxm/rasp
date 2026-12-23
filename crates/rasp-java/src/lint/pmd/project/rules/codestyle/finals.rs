@@ -11,12 +11,12 @@ use std::cell::OnceCell;
 const LOCAL: Kind = ("LocalVariableCouldBeFinal", 3);
 const PARAMETER: Kind = ("MethodArgumentCouldBeFinal", 3);
 
-pub fn is_used(file: &File<'_>, variable: Id) -> bool {
+pub(super) fn is_used(file: &File<'_>, variable: Id) -> bool {
     let usages = file.types().usages(variable);
     usages.iter().any(|usage| is_read(file, *usage))
 }
 
-pub fn is_final_local(file: &File<'_>, variable: &Variable<'_>) -> bool {
+pub(super) fn is_final_local(file: &File<'_>, variable: &Variable<'_>) -> bool {
     tree::flags(file, variable.modifiers).contains(Flags::FINAL) || is_lombok_val(file, variable)
 }
 
@@ -57,7 +57,7 @@ impl Flow<'_, '_> {
     }
 }
 
-pub fn locals(options: &mut Options<'_>) -> Check {
+pub(super) fn locals(options: &mut Options<'_>) -> Check {
     let ignores_each = options.flag("ignoreForEachDecl", false);
     Box::new(move |file, found| {
         let flow = Flow {
@@ -93,7 +93,7 @@ pub fn locals(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn parameters(_: &mut Options<'_>) -> Check {
+pub(super) fn parameters(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (_, method) in tree::methods(file) {
             if method.body.is_none() || method.compact {
@@ -126,6 +126,6 @@ pub fn parameters(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn is_inferred(file: &File<'_>, variable: Id) -> bool {
+pub(super) fn is_inferred(file: &File<'_>, variable: Id) -> bool {
     tree::variable(file, variable).is_some_and(|variable| variable.ty.is_none())
 }

@@ -31,7 +31,7 @@ pub struct Module {
     pub name: String,
     pub properties: Vec<(String, String)>,
     pub messages: Vec<String>,
-    pub children: Vec<Module>,
+    pub children: Vec<Self>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +86,12 @@ pub struct Config {
     is_latin: bool,
 }
 
+impl std::fmt::Debug for Config {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Config").finish_non_exhaustive()
+    }
+}
+
 struct Shared<'m> {
     files: Files<'m>,
     severity: Option<&'m str>,
@@ -94,6 +100,7 @@ struct Shared<'m> {
     is_tree: bool,
 }
 
+#[must_use]
 pub fn short_name(name: &str) -> &str {
     let name = match name.strip_prefix("com.puppycrawl.tools.checkstyle.") {
         Some(inner) => inner.rsplit('.').next().unwrap_or(inner),

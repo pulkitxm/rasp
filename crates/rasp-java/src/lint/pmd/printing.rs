@@ -23,11 +23,11 @@ enum Piece<'f> {
     },
 }
 
-pub fn length(text: &str) -> usize {
+pub(super) fn length(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
-pub fn print(file: &File<'_>, id: Id, longest: usize) -> String {
+pub(super) fn print(file: &File<'_>, id: Id, longest: usize) -> String {
     let mut out = String::new();
     let mut size = 0;
     let mut pieces = vec![Piece::Expression(id)];
@@ -86,7 +86,7 @@ pub fn print(file: &File<'_>, id: Id, longest: usize) -> String {
     out
 }
 
-fn types<'f>(args: &[Id], parts: &mut Vec<Piece<'f>>) {
+fn types(args: &[Id], parts: &mut Vec<Piece<'_>>) {
     for (index, ty) in args.iter().enumerate() {
         parts.push(Piece::Text(if index == 0 { "<" } else { ", " }));
         parts.push(Piece::Type(*ty));

@@ -3,47 +3,47 @@ use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Marks(u32);
+pub(crate) struct Marks(u32);
 
 impl Marks {
-    pub const BINARY: Self = Self(1);
-    pub const POSTFIX: Self = Self(1 << 1);
-    pub const TERNARY: Self = Self(1 << 2);
-    pub const SPACED_COLON: Self = Self(1 << 3);
-    pub const CASE_END: Self = Self(1 << 4);
-    pub const LABEL_COLON: Self = Self(1 << 5);
-    pub const CAST: Self = Self(1 << 6);
-    pub const ANNOTATION_END: Self = Self(1 << 8);
-    pub const ANNOTATION_ARGUMENTS: Self = Self(1 << 9);
-    pub const YIELD: Self = Self(1 << 10);
-    pub const WHEN: Self = Self(1 << 11);
-    pub const ARRAY_BRACE: Self = Self(1 << 12);
-    pub const EMPTY_HEADER_PART: Self = Self(1 << 13);
-    pub const BLOCK: Self = Self(1 << 31);
-    pub const BODY: Self = Self(1 << 14);
-    pub const CASE_BLOCK: Self = Self(1 << 15);
-    pub const EXPLICIT_ARGUMENTS: Self = Self(1 << 16);
-    pub const ANNOTATION_ELEMENT: Self = Self(1 << 17);
-    pub const EMPTY_STATEMENT: Self = Self(1 << 18);
-    pub const FOR_INIT_END: Self = Self(1 << 20);
-    pub const FIRST_OF_ANNOTATIONS: Self = Self(1 << 19);
-    pub const TIGHT_ARGUMENTS: Self = Self(1 << 21);
-    pub const TYPE_PARAMETERS: Self = Self(1 << 23);
-    pub const LATER_FIELD_END: Self = Self(1 << 24);
-    pub const INDEX: Self = Self(1 << 25);
-    pub const EXACT_BLOCK: Self = Self(1 << 26);
-    pub const ANNOTATED_ELLIPSIS: Self = Self(1 << 27);
-    pub const FREE_BEFORE: Self = Self(1 << 28);
-    pub const FREE_AFTER: Self = Self(1 << 29);
-    pub const FAR_COLON: Self = Self(1 << 30);
-    pub const NESTED_SWITCH: Self = Self(1 << 22);
+    pub(crate) const BINARY: Self = Self(1);
+    pub(crate) const POSTFIX: Self = Self(1 << 1);
+    pub(crate) const TERNARY: Self = Self(1 << 2);
+    pub(crate) const SPACED_COLON: Self = Self(1 << 3);
+    pub(crate) const CASE_END: Self = Self(1 << 4);
+    pub(crate) const LABEL_COLON: Self = Self(1 << 5);
+    pub(crate) const CAST: Self = Self(1 << 6);
+    pub(crate) const ANNOTATION_END: Self = Self(1 << 8);
+    pub(crate) const ANNOTATION_ARGUMENTS: Self = Self(1 << 9);
+    pub(crate) const YIELD: Self = Self(1 << 10);
+    pub(crate) const WHEN: Self = Self(1 << 11);
+    pub(crate) const ARRAY_BRACE: Self = Self(1 << 12);
+    pub(crate) const EMPTY_HEADER_PART: Self = Self(1 << 13);
+    pub(crate) const BLOCK: Self = Self(1 << 31);
+    pub(crate) const BODY: Self = Self(1 << 14);
+    pub(crate) const CASE_BLOCK: Self = Self(1 << 15);
+    pub(crate) const EXPLICIT_ARGUMENTS: Self = Self(1 << 16);
+    pub(crate) const ANNOTATION_ELEMENT: Self = Self(1 << 17);
+    pub(crate) const EMPTY_STATEMENT: Self = Self(1 << 18);
+    pub(crate) const FOR_INIT_END: Self = Self(1 << 20);
+    pub(crate) const FIRST_OF_ANNOTATIONS: Self = Self(1 << 19);
+    pub(crate) const TIGHT_ARGUMENTS: Self = Self(1 << 21);
+    pub(crate) const TYPE_PARAMETERS: Self = Self(1 << 23);
+    pub(crate) const LATER_FIELD_END: Self = Self(1 << 24);
+    pub(crate) const INDEX: Self = Self(1 << 25);
+    pub(crate) const EXACT_BLOCK: Self = Self(1 << 26);
+    pub(crate) const ANNOTATED_ELLIPSIS: Self = Self(1 << 27);
+    pub(crate) const FREE_BEFORE: Self = Self(1 << 28);
+    pub(crate) const FREE_AFTER: Self = Self(1 << 29);
+    pub(crate) const FAR_COLON: Self = Self(1 << 30);
+    pub(crate) const NESTED_SWITCH: Self = Self(1 << 22);
 
-    pub const fn has(self, other: Self) -> bool {
+    pub(crate) const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }
 }
 
-pub struct Sheet<'f, 's> {
+pub(crate) struct Sheet<'f, 's> {
     pub file: &'f File<'s>,
     pub marks: Vec<Marks>,
     pub partners: Vec<usize>,
@@ -78,7 +78,7 @@ fn partners(tokens: &[Token]) -> Vec<usize> {
 }
 
 impl<'f, 's> Sheet<'f, 's> {
-    pub fn new(file: &'f File<'s>) -> Self {
+    pub(crate) fn new(file: &'f File<'s>) -> Self {
         let tokens = &file.lexed.tokens;
         let mut sheet = Self {
             file,
@@ -264,7 +264,7 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    pub fn pattern_anchor(&self, pattern: Id) -> Option<usize> {
+    pub(crate) fn pattern_anchor(&self, pattern: Id) -> Option<usize> {
         let ty = match self.file.data(pattern) {
             Data::BindingPattern { variable } => match self.file.data(*variable) {
                 Data::Variable(variable)
@@ -281,7 +281,7 @@ impl<'f, 's> Sheet<'f, 's> {
         Some(self.operator_of(ty))
     }
 
-    pub fn is_constructor(&self, select: Id) -> bool {
+    pub(crate) fn is_constructor(&self, select: Id) -> bool {
         match self.file.data(select) {
             Data::Identifier { name } | Data::MemberSelect { name, .. } => {
                 matches!(*name, "this" | "super")
@@ -290,7 +290,7 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    pub fn operator_of(&self, id: Id) -> usize {
+    pub(crate) fn operator_of(&self, id: Id) -> usize {
         let file = self.file;
         let node = &file.ast[id];
         let last = file.token_index(node.end).saturating_sub(1);
@@ -318,7 +318,7 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    pub fn partner(&self, index: usize) -> usize {
+    pub(crate) fn partner(&self, index: usize) -> usize {
         self.partners.get(index).copied().unwrap_or(index)
     }
 
@@ -500,10 +500,10 @@ impl<'f, 's> Sheet<'f, 's> {
                 }
             }
             Data::EmptyStatement if !matches!(parent, Some(Data::CompilationUnit { .. })) => {
-                self.mark(first(), Marks::EMPTY_STATEMENT)
+                self.mark(first(), Marks::EMPTY_STATEMENT);
             }
             Data::MethodInvocation { type_args, .. } | Data::NewClass { type_args, .. } => {
-                self.mark_explicit_arguments(type_args)
+                self.mark_explicit_arguments(type_args);
             }
             Data::MemberReference {
                 expr, type_args, ..
@@ -539,21 +539,21 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    pub fn token(&self, index: usize) -> Option<Token> {
+    pub(crate) fn token(&self, index: usize) -> Option<Token> {
         self.file.lexed.tokens.get(index).copied()
     }
 
-    pub fn kind(&self, index: usize) -> TokenKind {
+    pub(crate) fn kind(&self, index: usize) -> TokenKind {
         self.token(index).map_or(TokenKind::Eof, |token| token.kind)
     }
 
-    pub fn previous_kind(&self, index: usize) -> TokenKind {
+    pub(crate) fn previous_kind(&self, index: usize) -> TokenKind {
         index
             .checked_sub(1)
             .map_or(TokenKind::Eof, |index| self.kind(index))
     }
 
-    pub fn tokens(&self) -> impl Iterator<Item = (usize, Token, Marks)> {
+    pub(crate) fn tokens(&self) -> impl Iterator<Item = (usize, Token, Marks)> {
         self.file
             .lexed
             .tokens
@@ -563,11 +563,11 @@ impl<'f, 's> Sheet<'f, 's> {
             .map(|(index, (token, marks))| (index, *token, *marks))
     }
 
-    pub fn has(&self, index: usize, mark: Marks) -> bool {
+    pub(crate) fn has(&self, index: usize, mark: Marks) -> bool {
         self.marks.get(index).is_some_and(|marks| marks.has(mark))
     }
 
-    pub fn is_empty_body(&self, open: usize) -> bool {
+    pub(crate) fn is_empty_body(&self, open: usize) -> bool {
         self.kind(open) == TokenKind::LeftBrace && self.kind(open + 1) == TokenKind::RightBrace
     }
 
@@ -582,7 +582,7 @@ impl<'f, 's> Sheet<'f, 's> {
         (!is_line_end(byte)).then_some(byte)
     }
 
-    pub fn has_wide_gap_before(&self, at: u32) -> bool {
+    pub(crate) fn has_wide_gap_before(&self, at: u32) -> bool {
         let source = self.file.source.as_bytes();
         let before = source.get(..at as usize).unwrap_or_default();
         let width = before
@@ -610,19 +610,19 @@ impl<'f, 's> Sheet<'f, 's> {
             .is_ok()
     }
 
-    pub fn space_before(&self, at: u32) -> bool {
+    pub(crate) fn space_before(&self, at: u32) -> bool {
         self.byte_before(at).is_some_and(is_space)
     }
 
-    pub fn touches_before(&self, at: u32) -> bool {
+    pub(crate) fn touches_before(&self, at: u32) -> bool {
         self.byte_before(at).is_some_and(|byte| !is_space(byte))
     }
 
-    pub fn space_after(&self, end: u32) -> bool {
+    pub(crate) fn space_after(&self, end: u32) -> bool {
         self.byte_at(end).is_some_and(is_space)
     }
 
-    pub fn touches_after(&self, end: u32) -> bool {
+    pub(crate) fn touches_after(&self, end: u32) -> bool {
         self.byte_at(end).is_some_and(|byte| !is_space(byte))
     }
 
@@ -647,15 +647,15 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    pub fn breaks_between(&self, first: usize, second: usize) -> bool {
+    pub(crate) fn breaks_between(&self, first: usize, second: usize) -> bool {
         self.between(first, second).iter().copied().any(is_line_end)
     }
 
-    pub fn has_comment_after(&self, index: usize) -> bool {
+    pub(crate) fn has_comment_after(&self, index: usize) -> bool {
         self.between(index, index + 1).contains(&b'/')
     }
 
-    pub fn is_last_on_line(&self, end: u32) -> bool {
+    pub(crate) fn is_last_on_line(&self, end: u32) -> bool {
         let rest = self.file.source.as_bytes().get(end as usize..);
         rest.unwrap_or_default()
             .iter()
@@ -663,15 +663,21 @@ impl<'f, 's> Sheet<'f, 's> {
             .is_none_or(|byte| is_line_end(*byte))
     }
 
-    pub fn follows_comment(&self, at: u32) -> bool {
+    pub(crate) fn follows_comment(&self, at: u32) -> bool {
         self.byte_before(at) == Some(b'/')
     }
 
-    pub fn touches_any(&self, end: u32, bytes: &[u8]) -> bool {
+    pub(crate) fn touches_any(&self, end: u32, bytes: &[u8]) -> bool {
         self.byte_at(end).is_some_and(|byte| bytes.contains(&byte))
     }
 
-    pub fn report(&self, found: &mut Vec<Finding>, rule: &'static str, at: u32, message: &str) {
+    pub(crate) fn report(
+        &self,
+        found: &mut Vec<Finding>,
+        rule: &'static str,
+        at: u32,
+        message: &str,
+    ) {
         found.push(self.file.token_finding(rule, at, message.to_owned()));
     }
 }

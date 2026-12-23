@@ -2,7 +2,7 @@ use super::scan::{Event, Scanner, Shape};
 use crate::lint::File;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub(crate) enum Kind {
     Root,
     Text,
     Newline,
@@ -19,7 +19,7 @@ pub enum Kind {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Node {
+pub(crate) struct Node {
     pub kind: Kind,
     pub start: u32,
     pub end: u32,
@@ -30,12 +30,12 @@ pub struct Node {
 }
 
 impl Node {
-    pub fn is_asterisk(&self) -> bool {
+    pub(crate) const fn is_asterisk(&self) -> bool {
         matches!(self.kind, Kind::Asterisk | Kind::Stars)
     }
 }
 
-pub struct Doc<'s> {
+pub(crate) struct Doc<'s> {
     pub start: u32,
     pub end: u32,
     pub nodes: Vec<Node>,
@@ -47,11 +47,11 @@ fn offset(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 
-pub fn is_blank(text: &str) -> bool {
+pub(crate) fn is_blank(text: &str) -> bool {
     text.chars().all(is_space)
 }
 
-pub fn is_space(c: char) -> bool {
+pub(crate) const fn is_space(c: char) -> bool {
     matches!(c, '\u{1c}'..='\u{1f}')
         || c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}')
 }
@@ -108,7 +108,7 @@ impl Builder {
 }
 
 impl<'s> Doc<'s> {
-    pub fn parse(file: &File<'s>, start: u32, end: u32) -> Result<Self, u32> {
+    pub(crate) fn parse(file: &File<'s>, start: u32, end: u32) -> Result<Self, u32> {
         let mut scanner = Scanner::new(file.source, start as usize, end as usize);
         scanner.run().map_err(offset)?;
         let mut builder = Builder {
@@ -169,7 +169,7 @@ impl<'s> Doc<'s> {
                     continue;
                 }
             };
-            builder.add(kind, start, end);
+            _ = builder.add(kind, start, end);
         }
         while !builder.open.is_empty() {
             builder.leave(end as usize);
@@ -183,26 +183,26 @@ impl<'s> Doc<'s> {
         })
     }
 
-    pub fn text(&self, node: &Node) -> &'s str {
+    pub(crate) fn text(&self, node: &Node) -> &'s str {
         &self.source[node.start as usize..node.end as usize]
     }
 
-    pub fn between(&self, start: u32, end: u32) -> &'s str {
+    pub(crate) fn between(&self, start: u32, end: u32) -> &'s str {
         self.source
             .get(start as usize..end as usize)
             .unwrap_or_default()
     }
 
-    pub fn description(&self) -> usize {
+    pub(crate) fn description(&self) -> usize {
         self.blocks().next().map_or(self.nodes.len(), |(at, _)| at)
     }
 
-    pub fn blocks(&self) -> impl Iterator<Item = (usize, &Node)> {
+    pub(crate) fn blocks(&self) -> impl Iterator<Item = (usize, &Node)> {
         self.children(0)
             .filter(|(_, node)| node.kind == Kind::Block)
     }
 
-    pub fn children(&self, parent: usize) -> impl Iterator<Item = (usize, &Node)> {
+    pub(crate) fn children(&self, parent: usize) -> impl Iterator<Item = (usize, &Node)> {
         let last = self.nodes.get(parent).map_or(0, |node| node.last);
         let mut at = parent + 1;
         std::iter::from_fn(move || {
@@ -216,7 +216,7 @@ impl<'s> Doc<'s> {
         })
     }
 
-    pub fn tag(&self, node: &Node) -> &'s str {
+    pub(crate) fn tag(&self, node: &Node) -> &'s str {
         let text = self.text(node);
         let text = text
             .strip_prefix("{@")
@@ -228,7 +228,7 @@ impl<'s> Doc<'s> {
         &text[..end]
     }
 
-    pub fn element(&self, node: &Node) -> &'s str {
+    pub(crate) fn element(&self, node: &Node) -> &'s str {
         let text = self.text(node);
         let text = text.strip_prefix('<').unwrap_or_default();
         let end = text
@@ -237,7 +237,7 @@ impl<'s> Doc<'s> {
         &text[..end]
     }
 
-    pub fn is_blank_line(&self, newline: usize) -> bool {
+    pub(crate) fn is_blank_line(&self, newline: usize) -> bool {
         let start = self.nodes.get(newline).map(|node| node.start);
         self.nodes
             .get(newline.saturating_sub(2)..newline)

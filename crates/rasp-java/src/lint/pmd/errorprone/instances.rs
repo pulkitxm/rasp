@@ -23,11 +23,11 @@ const INJECTED: &[&str] = &[
 
 const INJECTED_TEXT: &str = "org.springframework.beans.factory.annotation.Autowired,javax.inject.Inject,com.google.inject.Inject,lombok.Builder";
 
-pub fn unreachable_class(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unreachable_class(file: &File<'_>, found: &mut Vec<Violation>) {
     unreachable(file, INJECTED, found);
 }
 
-pub fn unreachable_classes(options: &mut Options<'_>) -> Check {
+pub(crate) fn unreachable_classes(options: &mut Options<'_>) -> Check {
     let injected = list(options, "annotations", INJECTED_TEXT);
     Box::new(move |file, found| {
         let injected: Vec<&str> = injected.iter().map(String::as_str).collect();

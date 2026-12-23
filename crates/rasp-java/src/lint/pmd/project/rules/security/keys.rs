@@ -12,12 +12,12 @@ use crate::lint::pmd::{File, Violation};
 const KEY: Kind = ("HardCodedCryptoKey", 3);
 const VECTOR: Kind = ("InsecureCryptoIv", 3);
 
-pub fn hard_coded_keys(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn hard_coded_keys(file: &File<'_>, found: &mut Vec<Violation>) {
     let message = "Do not use hard coded encryption keys";
     check(file, "javax.crypto.spec.SecretKeySpec", KEY, message, found);
 }
 
-pub fn hard_coded_vectors(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn hard_coded_vectors(file: &File<'_>, found: &mut Vec<Violation>) {
     let message = "Do not use hard coded initialization vector in crypto operations";
     check(
         file,

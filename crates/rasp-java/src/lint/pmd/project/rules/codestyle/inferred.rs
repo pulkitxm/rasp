@@ -9,7 +9,7 @@ use crate::lint::pmd::tree::{self, Role};
 
 const RULE: Kind = ("UseExplicitTypes", 3);
 
-pub fn hidden_types(options: &mut Options<'_>) -> Check {
+pub(super) fn hidden_types(options: &mut Options<'_>) -> Check {
     let allows_literals = options.flag("allowLiterals", false);
     let allows_constructors = options.flag("allowCtors", false);
     let allows_casts = options.flag("allowCasts", false);

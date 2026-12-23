@@ -100,8 +100,8 @@ pub(super) fn other_files(options: &mut Options<'_>) -> Check {
 
 pub(super) fn translation(options: &mut Options<'_>) -> Check {
     refuse_java(options);
-    _ = options.pattern("baseName", "^messages.*$");
-    _ = options.words("requiredTranslations", "");
+    drop(options.pattern("baseName", "^messages.*$"));
+    drop(options.words("requiredTranslations", ""));
     Box::new(|_, _| {})
 }
 

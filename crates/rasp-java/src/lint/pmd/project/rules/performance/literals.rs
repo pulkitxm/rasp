@@ -16,14 +16,14 @@ struct Counter<'c> {
 }
 
 impl Counter<'_> {
-    fn add(&mut self, id: Id) {
+    const fn add(&mut self, id: Id) {
         if self.count == 0 {
             self.first = Some(id);
         }
         self.count += 1;
     }
 
-    fn reset(&mut self) {
+    const fn reset(&mut self) {
         self.count = 0;
         self.first = None;
     }
@@ -92,7 +92,7 @@ fn names_variable(file: &File<'_>, id: Id) -> bool {
             .any(|id| accessed(file, id).is_some())
 }
 
-pub fn consecutive(options: &mut Options<'_>) -> Check {
+pub(super) fn consecutive(options: &mut Options<'_>) -> Check {
     let most = options.number("threshold", 1);
     if !(1..=10).contains(&most) {
         options.refuse("threshold");

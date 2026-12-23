@@ -5,14 +5,14 @@ use crate::token::Keyword;
 const REMEMBERED_SCAN: usize = 64;
 
 impl Parser<'_, '_> {
-    pub fn after_parens(&self, open: usize) -> Option<usize> {
+    pub(super) fn after_parens(&self, open: usize) -> Option<usize> {
         match self.tok(open).close {
             0 => None,
             close => Some(close as usize + 1),
         }
     }
 
-    pub fn skip_annotations(&self, from: usize) -> Option<usize> {
+    pub(super) fn skip_annotations(&self, from: usize) -> Option<usize> {
         let mut at = from;
         while self.tag_at(at) == Tag::At {
             if self.tag_at(at + 1) != Tag::Identifier {
@@ -29,7 +29,7 @@ impl Parser<'_, '_> {
         Some(at)
     }
 
-    pub fn skip_type_arguments(&self, open: usize) -> Option<usize> {
+    pub(super) fn skip_type_arguments(&self, open: usize) -> Option<usize> {
         if self.unclosed.borrow().binary_search(&open).is_ok() {
             return None;
         }
@@ -108,7 +108,7 @@ impl Parser<'_, '_> {
         }
     }
 
-    pub fn skip_dimensions(&self, from: usize) -> Option<usize> {
+    pub(super) fn skip_dimensions(&self, from: usize) -> Option<usize> {
         let mut at = from;
         loop {
             let bracket = self.skip_annotations(at)?;
@@ -121,7 +121,7 @@ impl Parser<'_, '_> {
         }
     }
 
-    pub fn skip_type_rest(&self, from: usize) -> Option<usize> {
+    pub(super) fn skip_type_rest(&self, from: usize) -> Option<usize> {
         let mut at = from;
         loop {
             match self.tag_at(at) {
@@ -138,7 +138,7 @@ impl Parser<'_, '_> {
         }
     }
 
-    pub fn skip_type(&self, from: usize) -> Option<usize> {
+    pub(super) fn skip_type(&self, from: usize) -> Option<usize> {
         let at = self.skip_annotations(from)?;
         match self.tag_at(at) {
             Tag::Identifier => self.skip_type_rest(at + 1),
@@ -148,7 +148,7 @@ impl Parser<'_, '_> {
         }
     }
 
-    pub fn starts_lone_generic_array(&self, from: usize) -> bool {
+    pub(super) fn starts_lone_generic_array(&self, from: usize) -> bool {
         let Some(name) = self.skip_type(from) else {
             return false;
         };
@@ -162,17 +162,17 @@ impl Parser<'_, '_> {
             && self.tag_at(end) == Tag::RightParen
     }
 
-    pub fn starts_variable(&self, from: usize) -> bool {
+    pub(super) fn starts_variable(&self, from: usize) -> bool {
         self.skip_type(from)
             .is_some_and(|after| self.tag_at(after).is_name())
     }
 
-    pub fn starts_member_reference(&self, after_name: usize) -> bool {
+    pub(super) fn starts_member_reference(&self, after_name: usize) -> bool {
         self.skip_type_rest(after_name)
             .is_some_and(|after| self.tag_at(after) == Tag::DoubleColon)
     }
 
-    pub fn skip_pattern(&self, from: usize) -> Option<usize> {
+    pub(super) fn skip_pattern(&self, from: usize) -> Option<usize> {
         let mut at = self.skip_annotations(from)?;
         while self.tag_at(at) == Tag::Key(Keyword::Final) {
             at = self.skip_annotations(at + 1)?;

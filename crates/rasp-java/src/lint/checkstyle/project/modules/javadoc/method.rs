@@ -25,7 +25,7 @@ struct Settings {
     annotations: Vec<String>,
 }
 
-pub fn javadoc_method(options: &mut Options<'_>) -> Check {
+pub(super) fn javadoc_method(options: &mut Options<'_>) -> Check {
     only_tight(options);
     let kinds = options.tokens(&METHODS, &[]);
     let access = Access::new(options);
@@ -86,14 +86,14 @@ fn parameters(source: &Source<'_, '_>, at: Ref) -> Vec<Ref> {
     names(source, list, kind)
 }
 
-pub fn names(source: &Source<'_, '_>, list: Option<Ref>, kind: Kind) -> Vec<Ref> {
+pub(super) fn names(source: &Source<'_, '_>, list: Option<Ref>, kind: Kind) -> Vec<Ref> {
     let all = list.into_iter().flat_map(|list| source.tree.children(list));
     all.filter(|at| source.kind(*at) == kind)
         .filter_map(|at| source.child(at, Kind::Ident))
         .collect()
 }
 
-pub fn type_parameters(source: &Source<'_, '_>, at: Ref) -> Vec<Ref> {
+pub(super) fn type_parameters(source: &Source<'_, '_>, at: Ref) -> Vec<Ref> {
     let list = source.child(at, Kind::TypeParameters);
     names(source, list, Kind::TypeParameter)
 }

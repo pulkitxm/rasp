@@ -1,6 +1,10 @@
 use crate::lint::checkstyle::project::Options;
 
-pub fn list(options: &mut Options<'_>, name: &'static str, default: &'static str) -> Vec<String> {
+pub(crate) fn list(
+    options: &mut Options<'_>,
+    name: &'static str,
+    default: &'static str,
+) -> Vec<String> {
     let mut words = vec![String::new()];
     let mut letters = options.text(name, default).chars().peekable();
     while let Some(letter) = letters.next() {

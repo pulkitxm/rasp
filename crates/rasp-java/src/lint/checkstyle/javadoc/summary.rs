@@ -4,7 +4,7 @@ use crate::lint::{File, Finding};
 
 const RULE: &str = "SummaryJavadoc";
 
-pub struct Forbidden<'t> {
+pub(crate) struct Forbidden<'t> {
     pub is_forbidden: &'t dyn Fn(&str) -> bool,
     pub longest: usize,
     pub reads_sentence: bool,
@@ -30,13 +30,18 @@ impl Forbidden<'_> {
     }
 }
 
-pub const GOOGLE: Forbidden<'static> = Forbidden {
+pub(crate) const GOOGLE: Forbidden<'static> = Forbidden {
     is_forbidden: &is_forbidden,
     longest: 2000,
     reads_sentence: false,
 };
 
-pub fn check(file: &File<'_>, doc: &Doc<'_>, forbidden: &Forbidden<'_>, found: &mut Vec<Finding>) {
+pub(crate) fn check(
+    file: &File<'_>,
+    doc: &Doc<'_>,
+    forbidden: &Forbidden<'_>,
+    found: &mut Vec<Finding>,
+) {
     let links = links(doc);
     let mut report = |at: u32, message: &str| {
         let mut finding = file.finding(RULE, at, message.to_owned());

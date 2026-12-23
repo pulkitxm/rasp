@@ -91,7 +91,7 @@ impl Coupling {
         }
     }
 
-    fn is_owner(&self, kind: Kind) -> bool {
+    const fn is_owner(&self, kind: Kind) -> bool {
         match kind {
             Kind::ClassDef | Kind::InterfaceDef | Kind::EnumDef | Kind::RecordDef => true,
             Kind::AnnotationDef => !self.only_created,
@@ -143,7 +143,7 @@ fn imports<'s>(source: &Source<'_, 's>) -> HashMap<&'s str, String> {
     for import in source.all(Kind::Import) {
         let parts = source.full_name(import);
         if let Some((last, package)) = parts.split_last() {
-            imports.insert(source.text(*last), source.join(package));
+            drop(imports.insert(source.text(*last), source.join(package)));
         }
     }
     imports

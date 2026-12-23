@@ -20,7 +20,7 @@ struct Cast<'f, 's> {
     target: Option<Ty>,
 }
 
-pub fn unnecessary(_: &mut Options<'_>) -> Check {
+pub(super) fn unnecessary(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, node) in file.nodes() {
             let Data::TypeCast { ty, expr } = node.data else {

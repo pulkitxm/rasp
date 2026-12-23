@@ -43,7 +43,7 @@ impl<'f, 's> Frames<'f, 's> {
         for at in source.tree.walk() {
             if FRAMES.contains(&source.kind(at)) {
                 let frame = frames.frame(at);
-                _ = frames.all.insert(at, frame);
+                drop(frames.all.insert(at, frame));
             }
             if let Some(owner) = frames.owner(at) {
                 _ = frames.owners.insert(at, owner);

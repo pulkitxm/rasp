@@ -2,7 +2,7 @@ use super::super::super::Check;
 use super::super::super::options::Options;
 use std::path::Path;
 
-pub fn folder(options: &mut Options<'_>) -> Check {
+pub(super) fn folder(options: &mut Options<'_>) -> Check {
     let allows_html = options.flag("allowLegacy", false);
     let extensions = options.words("fileExtensions", ".java");
     let is_java = |word: &String| word.trim_start_matches('.') == "java";

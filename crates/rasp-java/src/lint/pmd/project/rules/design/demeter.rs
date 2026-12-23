@@ -60,7 +60,7 @@ struct Degrees<'f, 's> {
     known: Vec<Option<i64>>,
 }
 
-pub fn law(options: &mut Options<'_>) -> Check {
+pub(super) fn law(options: &mut Options<'_>) -> Check {
     let radius = positive(options, "trustRadius", 1);
     let foreign = i64::try_from(radius).map_or(i64::MAX, |radius| radius.saturating_add(1));
     Box::new(move |file, found| {
@@ -125,7 +125,7 @@ impl Degrees<'_, '_> {
             }
             let degree = step.plan.more + step.plan.least.unwrap_or(TRUSTED);
             self.store(step.id, degree);
-            steps.pop();
+            drop(steps.pop());
             last = Some(degree);
         }
         last.unwrap_or(TRUSTED)
@@ -224,10 +224,10 @@ fn final_values(file: &File<'_>, field: Id) -> Vec<Id> {
     let mut values = Vec::new();
     for usage in file.types().usages(field).iter().copied() {
         match tree::parent(file, usage).map(|above| (above, file.data(above))) {
-            Some((_, Data::Assignment { target, value }))
-            | Some((_, Data::CompoundAssignment { target, value, .. }))
-                if tree::strip(file, *target) == usage =>
-            {
+            Some((
+                _,
+                Data::Assignment { target, value } | Data::CompoundAssignment { target, value, .. },
+            )) if tree::strip(file, *target) == usage => {
                 values.push(*value);
             }
             Some((above, _)) if tree::is_written(file, usage) => values.push(above),

@@ -7,6 +7,14 @@ use std::collections::btree_map::Entry;
 
 pub struct Suppressions(Config);
 
+impl std::fmt::Debug for Suppressions {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Suppressions")
+            .finish_non_exhaustive()
+    }
+}
+
 fn filter(name: &str, file: &str) -> Module {
     let own = |(name, value): (&str, &str)| (name.to_owned(), value.to_owned());
     Module {
@@ -32,7 +40,7 @@ impl Suppressions {
         if config
             .filters
             .iter()
-            .all(|filter| filter.reads_only_names())
+            .all(super::filters::Filter::reads_only_names)
         {
             Ok(Self(config))
         } else {

@@ -12,7 +12,7 @@ const PRIVATE_CONSTRUCTORS: Kind = ("ClassWithOnlyPrivateConstructorsShouldBeFin
 const PROTECTED: Kind = ("ProtectedMemberInFinalClass", 3);
 const UTILITY: Kind = ("InstantiableUtilityClass", 3);
 
-pub fn abstract_without_method(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn abstract_without_method(file: &File<'_>, found: &mut Vec<Violation>) {
     let generated = [
         "com.google.auto.value.AutoValue",
         "lombok.AllArgsConstructor",
@@ -33,7 +33,7 @@ pub fn abstract_without_method(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn extends_error(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn extends_error(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, class) in tree::classes(file) {
         if let Some(ty) = class
             .extends
@@ -45,7 +45,7 @@ pub fn extends_error(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn protected_in_final_class(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn protected_in_final_class(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, class) in tree::classes(file) {
         if !tree::is_regular_class(class) || !tree::explicit(file, id, Flags::FINAL) {
@@ -68,7 +68,7 @@ pub fn protected_in_final_class(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn instantiable_utility_class(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn instantiable_utility_class(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, class) in tree::classes(file) {
         if class.kind != ClassKind::Class || !is_utility(file, id, class) {
             continue;
@@ -107,7 +107,7 @@ fn has_private_access(file: &File<'_>, annotation: Id) -> bool {
     })
 }
 
-pub fn only_private_constructors(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn only_private_constructors(file: &File<'_>, found: &mut Vec<Violation>) {
     let generated = [
         "lombok.AllArgsConstructor",
         "lombok.NoArgsConstructor",
@@ -161,7 +161,7 @@ fn parents(file: &File<'_>) -> BTreeSet<Id> {
         };
         let class = types.class_of(types.type_of(ty));
         if let Some(node) = class.and_then(|class| nodes.get(&class)) {
-            parents.insert(*node);
+            _ = parents.insert(*node);
         }
     }
     parents

@@ -13,7 +13,7 @@ use crate::ast::Id;
 use crate::lint::File;
 
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Fast(u64);
+pub(super) struct Fast(u64);
 
 impl Hasher for Fast {
     fn finish(&self) -> u64 {
@@ -46,28 +46,28 @@ impl Hasher for Fast {
     }
 }
 
-pub type Map<K, V> = HashMap<K, V, BuildHasherDefault<Fast>>;
-pub type Name<'s> = Cow<'s, str>;
-pub type Tys = Rc<[Ty]>;
-pub type Subst = Rc<[(Ty, Ty)]>;
+pub(super) type Map<K, V> = HashMap<K, V, BuildHasherDefault<Fast>>;
+pub(super) type Name<'s> = Cow<'s, str>;
+pub(super) type Tys = Rc<[Ty]>;
+pub(super) type Subst = Rc<[(Ty, Ty)]>;
 
 macro_rules! ids {
-    ($($name:ident)*) => {$(
+    ($($vis:vis $name:ident)*) => {$(
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub struct $name(pub u32);
+        $vis struct $name(pub u32);
 
         impl $name {
-            pub const fn at(self) -> usize {
+            $vis const fn at(self) -> usize {
                 self.0 as usize
             }
         }
     )*};
 }
 
-ids!(Ty ClassId MethodId FieldId VarId);
+ids!(pub Ty pub ClassId pub MethodId pub FieldId pub(crate) VarId);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Prim {
+pub(super) enum Prim {
     Boolean,
     Char,
     Byte,
@@ -78,7 +78,7 @@ pub enum Prim {
     Double,
 }
 
-pub const PRIMS: [(Prim, &str, &str); 8] = [
+pub(super) const PRIMS: [(Prim, &str, &str); 8] = [
     (Prim::Boolean, "boolean", "java.lang.Boolean"),
     (Prim::Char, "char", "java.lang.Character"),
     (Prim::Byte, "byte", "java.lang.Byte"),
@@ -90,15 +90,15 @@ pub const PRIMS: [(Prim, &str, &str); 8] = [
 ];
 
 impl Prim {
-    pub const fn name(self) -> &'static str {
+    pub(super) const fn name(self) -> &'static str {
         PRIMS[self as usize].1
     }
 
-    pub const fn ty(self) -> Ty {
+    pub(super) const fn ty(self) -> Ty {
         Ty(Ty::BOOLEAN.0 + self as u32)
     }
 
-    pub fn named(name: &str) -> Option<Self> {
+    pub(super) fn named(name: &str) -> Option<Self> {
         PRIMS
             .iter()
             .find(|(_, own, _)| *own == name)
@@ -107,42 +107,42 @@ impl Prim {
 }
 
 impl Ty {
-    pub const NULL: Self = Self(0);
-    pub const VOID: Self = Self(1);
-    pub const UNKNOWN: Self = Self(2);
-    pub const ERROR: Self = Self(3);
-    pub const BOOLEAN: Self = Self(4);
-    pub const CHAR: Self = Self(5);
-    pub const BYTE: Self = Self(6);
-    pub const SHORT: Self = Self(7);
-    pub const INT: Self = Self(8);
-    pub const LONG: Self = Self(9);
-    pub const FLOAT: Self = Self(10);
-    pub const DOUBLE: Self = Self(11);
-    pub const OBJECT: Self = Self(12);
-    pub const SERIALIZABLE: Self = Self(13);
-    pub const CLONEABLE: Self = Self(14);
-    pub const BOXED_VOID: Self = Self(15);
-    pub const STRING: Self = Self(24);
-    pub const ANY: Self = Self(25);
+    pub(crate) const NULL: Self = Self(0);
+    pub(crate) const VOID: Self = Self(1);
+    pub(crate) const UNKNOWN: Self = Self(2);
+    pub(crate) const ERROR: Self = Self(3);
+    pub(crate) const BOOLEAN: Self = Self(4);
+    pub(crate) const CHAR: Self = Self(5);
+    pub(crate) const BYTE: Self = Self(6);
+    pub(crate) const SHORT: Self = Self(7);
+    pub(crate) const INT: Self = Self(8);
+    pub(crate) const LONG: Self = Self(9);
+    pub(crate) const FLOAT: Self = Self(10);
+    pub(crate) const DOUBLE: Self = Self(11);
+    pub(crate) const OBJECT: Self = Self(12);
+    pub(crate) const SERIALIZABLE: Self = Self(13);
+    pub(crate) const CLONEABLE: Self = Self(14);
+    pub(crate) const BOXED_VOID: Self = Self(15);
+    pub(crate) const STRING: Self = Self(24);
+    pub(crate) const ANY: Self = Self(25);
 
-    pub const fn is_special(self) -> bool {
+    #[must_use]
+    pub(crate) const fn is_special(self) -> bool {
         self.0 == Self::UNKNOWN.0 || self.0 == Self::ERROR.0
     }
 
-    pub const fn is_primitive(self) -> bool {
+    #[must_use]
+    pub(crate) const fn is_primitive(self) -> bool {
         self.0 >= Self::BOOLEAN.0 && self.0 <= Self::DOUBLE.0
     }
 
-    pub const fn is_numeric(self) -> bool {
+    #[must_use]
+    pub(crate) const fn is_numeric(self) -> bool {
         self.0 > Self::BOOLEAN.0 && self.0 <= Self::DOUBLE.0
     }
 
-    pub const fn is_integral(self) -> bool {
-        self.0 > Self::BOOLEAN.0 && self.0 <= Self::LONG.0
-    }
-
-    pub const fn boxed(self) -> Self {
+    #[must_use]
+    pub(crate) const fn boxed(self) -> Self {
         if self.is_primitive() {
             Self(self.0 - Self::BOOLEAN.0 + Self::BOXED_VOID.0 + 1)
         } else {
@@ -150,7 +150,8 @@ impl Ty {
         }
     }
 
-    pub const fn unboxed(self) -> Self {
+    #[must_use]
+    pub(crate) const fn unboxed(self) -> Self {
         if self.0 > Self::BOXED_VOID.0 && self.0 <= Self::BOXED_VOID.0 + 8 {
             Self(self.0 - Self::BOXED_VOID.0 - 1 + Self::BOOLEAN.0)
         } else {
@@ -160,21 +161,19 @@ impl Ty {
 }
 
 impl ClassId {
-    pub const OBJECT: Self = Self(0);
-    pub const SERIALIZABLE: Self = Self(1);
-    pub const CLONEABLE: Self = Self(2);
-    pub const STRING: Self = Self(12);
-    pub const LAST_SHARED: Self = Self(11);
+    pub(crate) const OBJECT: Self = Self(0);
+    pub(crate) const STRING: Self = Self(12);
+    pub(crate) const LAST_SHARED: Self = Self(11);
 }
 
 impl MethodId {
-    pub const UNRESOLVED: Self = Self(0);
-    pub const ARRAY_CLONE: Self = Self(1);
-    pub const ARRAY_NEW: Self = Self(2);
+    pub(crate) const UNRESOLVED: Self = Self(0);
+    pub(crate) const ARRAY_CLONE: Self = Self(1);
+    pub(crate) const ARRAY_NEW: Self = Self(2);
 }
 
 impl FieldId {
-    pub const LENGTH: Self = Self(0);
+    pub(crate) const LENGTH: Self = Self(0);
 }
 
 const SHARED: [&str; 13] = [
@@ -208,7 +207,7 @@ pub mod access {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Kind {
+pub(super) enum Kind {
     Raw,
     Declared,
     Parameterized,
@@ -216,7 +215,7 @@ pub enum Kind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ClassTy {
+pub(super) struct ClassTy {
     pub sym: ClassId,
     pub outer: Option<Ty>,
     pub args: Tys,
@@ -225,7 +224,7 @@ pub struct ClassTy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Shape {
+pub(super) enum Shape {
     Null,
     Void,
     Unknown,
@@ -239,12 +238,12 @@ pub enum Shape {
     Infer(u32),
 }
 
-pub const HAS_VAR: u8 = 1;
-pub const HAS_INFER: u8 = 2;
-pub const HAS_CAPTURE: u8 = 4;
+pub(super) const HAS_VAR: u8 = 1;
+pub(super) const HAS_INFER: u8 = 2;
+pub(super) const HAS_CAPTURE: u8 = 4;
 
 #[derive(Debug, Clone)]
-pub struct TypeData {
+pub(super) struct TypeData {
     pub shape: Shape,
     pub flags: u8,
     pub canon: Option<Ty>,
@@ -254,8 +253,12 @@ pub struct TypeData {
     pub supertypes: Option<Tys>,
 }
 
+#[expect(
+    variant_size_differences,
+    reason = "boxing the large variant would cost an allocation on a hot path"
+)]
 #[derive(Debug, Clone)]
-pub enum Origin {
+pub(super) enum Origin {
     Source(Id),
     Table(Entry),
     Missing,
@@ -264,7 +267,7 @@ pub enum Origin {
 }
 
 #[derive(Debug, Clone)]
-pub struct ClassSym<'s> {
+pub(super) struct ClassSym<'s> {
     pub binary: Rc<str>,
     pub simple: Name<'s>,
     pub package: Rc<str>,
@@ -279,7 +282,7 @@ pub struct ClassSym<'s> {
 }
 
 #[derive(Debug, Default, Clone)]
-pub struct Members {
+pub(super) struct Members {
     pub fields: Vec<FieldId>,
     pub methods: Vec<MethodId>,
     pub constructors: Vec<MethodId>,
@@ -287,8 +290,12 @@ pub struct Members {
     pub components: Vec<FieldId>,
 }
 
+#[expect(
+    variant_size_differences,
+    reason = "boxing the large variant would cost an allocation on a hot path"
+)]
 #[derive(Debug, Clone, Copy)]
-pub enum MethodOrigin {
+pub(super) enum MethodOrigin {
     Source(Id),
     Table(&'static str),
     DefaultConstructor,
@@ -302,7 +309,7 @@ pub enum MethodOrigin {
 }
 
 #[derive(Debug, Clone)]
-pub struct MethodSym<'s> {
+pub(super) struct MethodSym<'s> {
     pub owner: ClassId,
     pub name: Name<'s>,
     pub flags: u32,
@@ -312,14 +319,18 @@ pub struct MethodSym<'s> {
 }
 
 #[derive(Debug, Clone)]
-pub struct RawSig {
+pub(super) struct RawSig {
     pub params: Tys,
     pub ret: Ty,
     pub thrown: Tys,
 }
 
+#[expect(
+    variant_size_differences,
+    reason = "boxing the large variant would cost an allocation on a hot path"
+)]
 #[derive(Debug, Clone, Copy)]
-pub enum FieldOrigin {
+pub(super) enum FieldOrigin {
     Source(Id),
     Table {
         ty: &'static str,
@@ -330,7 +341,7 @@ pub enum FieldOrigin {
 }
 
 #[derive(Debug, Clone)]
-pub struct FieldSym<'s> {
+pub(super) struct FieldSym<'s> {
     pub owner: ClassId,
     pub name: Name<'s>,
     pub flags: u32,
@@ -339,13 +350,13 @@ pub struct FieldSym<'s> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Owner {
+pub(super) enum Owner {
     Class(ClassId),
     Method(MethodId),
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum Bound {
+pub(super) enum Bound {
     Node(Id),
     Table(&'static str),
     Object,
@@ -353,7 +364,7 @@ pub enum Bound {
 }
 
 #[derive(Debug, Clone)]
-pub struct VarSym<'s> {
+pub(super) struct VarSym<'s> {
     pub name: Name<'s>,
     pub owner: Owner,
     pub bound: Bound,
@@ -362,7 +373,7 @@ pub struct VarSym<'s> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Param {
+pub(crate) struct Param {
     pub var: Ty,
     pub bound: Ty,
 }
@@ -371,7 +382,7 @@ pub struct Param {
 pub struct Sig {
     pub owner: Ty,
     pub sym: MethodId,
-    pub vars: Rc<[Param]>,
+    pub(crate) vars: Rc<[Param]>,
     pub params: Tys,
     pub ret: Ty,
     pub thrown: Tys,
@@ -379,7 +390,7 @@ pub struct Sig {
 }
 
 #[derive(Debug)]
-pub struct State<'s> {
+pub(super) struct State<'s> {
     pub types: Vec<TypeData>,
     pub shapes: Map<Shape, Ty>,
     pub classes: Vec<ClassSym<'s>>,
@@ -416,7 +427,7 @@ pub struct State<'s> {
 }
 
 #[derive(Debug)]
-pub struct Engine<'a, 's> {
+pub(super) struct Engine<'a, 's> {
     pub file: &'a File<'s>,
     pub state: &'a mut State<'s>,
 }
@@ -435,12 +446,12 @@ impl<'s> DerefMut for Engine<'_, 's> {
     }
 }
 
-pub fn next(len: usize) -> u32 {
+pub(super) fn next(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
 }
 
 impl<'s> State<'s> {
-    pub fn new(source: Source<'s>) -> Self {
+    pub(super) fn new(source: Source<'s>) -> Self {
         let none: Tys = Rc::from([]);
         let unresolved = Rc::new(Sig {
             owner: Ty::UNKNOWN,
@@ -490,12 +501,12 @@ impl<'s> State<'s> {
 }
 
 impl<'s> Engine<'_, 's> {
-    pub fn prepare(&mut self) {
+    pub(super) fn prepare(&mut self) {
         for shape in [Shape::Null, Shape::Void, Shape::Unknown, Shape::Error] {
-            self.intern(shape);
+            _ = self.intern(shape);
         }
         for (prim, _, _) in PRIMS {
-            self.intern(Shape::Prim(prim));
+            _ = self.intern(Shape::Prim(prim));
         }
         for name in SHARED {
             let entry = table::find(&name.replace('.', "/"));
@@ -503,7 +514,7 @@ impl<'s> Engine<'_, 's> {
                 Some(entry) => self.add_table_class(name.into(), entry, None),
                 None => self.add_missing(name),
             };
-            self.by_name.insert(name.into(), Some(sym));
+            _ = self.by_name.insert(name.into(), Some(sym));
             let shape = ClassTy {
                 sym,
                 outer: None,
@@ -511,9 +522,9 @@ impl<'s> Engine<'_, 's> {
                 kind: Kind::Plain,
                 erased: false,
             };
-            self.intern(Shape::Class(shape));
+            _ = self.intern(Shape::Class(shape));
         }
-        self.intern(Shape::Wild {
+        _ = self.intern(Shape::Wild {
             upper: true,
             bound: Ty::OBJECT,
         });
@@ -541,11 +552,11 @@ impl<'s> Engine<'_, 's> {
         self.add_source_classes();
     }
 
-    pub fn none(&self) -> Tys {
+    pub(super) fn none(&self) -> Tys {
         Rc::clone(&self.no_types)
     }
 
-    pub fn intern(&mut self, shape: Shape) -> Ty {
+    pub(super) fn intern(&mut self, shape: Shape) -> Ty {
         if let Some(ty) = self.shapes.get(&shape) {
             return *ty;
         }
@@ -582,48 +593,48 @@ impl<'s> Engine<'_, 's> {
             subst: None,
             supertypes: None,
         });
-        self.shapes.insert(shape, ty);
+        _ = self.shapes.insert(shape, ty);
         ty
     }
 
-    pub fn shape(&self, ty: Ty) -> &Shape {
+    pub(super) fn shape(&self, ty: Ty) -> &Shape {
         &self.types[ty.at()].shape
     }
 
-    pub fn flags(&self, ty: Ty) -> u8 {
+    pub(super) fn flags(&self, ty: Ty) -> u8 {
         self.types[ty.at()].flags
     }
 
-    pub fn class(&self, class: ClassId) -> &ClassSym<'s> {
+    pub(super) fn class(&self, class: ClassId) -> &ClassSym<'s> {
         &self.classes[class.at()]
     }
 
-    pub fn method(&self, method: MethodId) -> &MethodSym<'s> {
+    pub(super) fn method(&self, method: MethodId) -> &MethodSym<'s> {
         &self.methods[method.at()]
     }
 
-    pub fn field(&self, field: FieldId) -> &FieldSym<'s> {
+    pub(super) fn field(&self, field: FieldId) -> &FieldSym<'s> {
         &self.fields[field.at()]
     }
 
-    pub fn has(&self, class: ClassId, flags: u32) -> bool {
+    pub(super) fn has(&self, class: ClassId, flags: u32) -> bool {
         self.class(class).flags & flags == flags
     }
 
-    pub fn is_unresolved(&self, class: ClassId) -> bool {
+    pub(super) fn is_unresolved(&self, class: ClassId) -> bool {
         matches!(self.class(class).origin, Origin::Missing)
     }
 
-    pub fn is_interface(&self, class: ClassId) -> bool {
+    pub(super) fn is_interface(&self, class: ClassId) -> bool {
         self.has(class, access::INTERFACE)
     }
 
-    pub fn is_anonymous(&self, class: ClassId) -> bool {
+    pub(super) fn is_anonymous(&self, class: ClassId) -> bool {
         let class = self.class(class);
         class.simple.is_empty() && class.outer.is_some()
     }
 
-    pub fn add_class(&mut self, class: ClassSym<'s>) -> ClassId {
+    pub(super) fn add_class(&mut self, class: ClassSym<'s>) -> ClassId {
         let id = ClassId(next(self.classes.len()));
         self.classes.push(class);
         id
@@ -689,12 +700,12 @@ impl<'s> Engine<'_, 's> {
         written.map_or(0, |written| written.count)
     }
 
-    pub fn missing_class(&mut self, name: &str, arity: usize) -> ClassId {
+    pub(super) fn missing_class(&mut self, name: &str, arity: usize) -> ClassId {
         let class = match self.missing.get(name) {
             Some(class) => *class,
             None => {
                 let class = self.add_missing(name);
-                self.missing.insert(name.into(), class);
+                _ = self.missing.insert(name.into(), class);
                 class
             }
         };
@@ -716,7 +727,12 @@ impl<'s> Engine<'_, 's> {
         class
     }
 
-    pub fn missing_member(&mut self, outer: Option<ClassId>, name: &str, arity: usize) -> ClassId {
+    pub(super) fn missing_member(
+        &mut self,
+        outer: Option<ClassId>,
+        name: &str,
+        arity: usize,
+    ) -> ClassId {
         let owner = outer.map(|outer| {
             let class = self.class(outer);
             class.canonical.clone().unwrap_or_else(|| "null".into())
@@ -731,7 +747,7 @@ impl<'s> Engine<'_, 's> {
         class
     }
 
-    pub fn add_var(&mut self, name: Name<'s>, owner: Owner, bound: Bound) -> VarId {
+    pub(super) fn add_var(&mut self, name: Name<'s>, owner: Owner, bound: Bound) -> VarId {
         let var = VarId(next(self.vars.len()));
         self.vars.push(VarSym {
             name,
@@ -745,7 +761,7 @@ impl<'s> Engine<'_, 's> {
         var
     }
 
-    pub fn find_class(&mut self, binary: &str) -> Option<ClassId> {
+    pub(super) fn find_class(&mut self, binary: &str) -> Option<ClassId> {
         if let Some(found) = self.by_name.get(binary) {
             return *found;
         }
@@ -756,11 +772,11 @@ impl<'s> Engine<'_, 's> {
             self.find_class(&format!("{package}.{}", outer.replace('.', "$")))
         });
         let found = entry.map(|entry| self.add_table_class(binary.into(), entry, outer));
-        self.by_name.insert(binary.into(), found);
+        _ = self.by_name.insert(binary.into(), found);
         found
     }
 
-    pub fn find_canonical(&mut self, name: &str) -> Option<ClassId> {
+    pub(super) fn find_canonical(&mut self, name: &str) -> Option<ClassId> {
         if let Some(found) = self.find_class(name) {
             return Some(found);
         }
@@ -773,7 +789,7 @@ impl<'s> Engine<'_, 's> {
             .try_fold(outer, |outer, simple| self.declared_class(outer, simple))
     }
 
-    pub fn first_use(&self, outer: ClassId, simple: &str) -> Option<(Rank, usize)> {
+    pub(super) fn first_use(&self, outer: ClassId, simple: &str) -> Option<(Rank, usize)> {
         let known = self.class(outer);
         let canonical = known.canonical.as_deref().unwrap_or_default();
         let is_class = known.outer.is_some() || self.source.imports_class(canonical);
@@ -785,7 +801,7 @@ impl<'s> Engine<'_, 's> {
         first.into_iter().flatten().min()
     }
 
-    pub fn is_frozen(&self, class: ClassId) -> bool {
+    pub(super) fn is_frozen(&self, class: ClassId) -> bool {
         let known = self.class(class);
         matches!(known.origin, Origin::Missing)
             && known.outer.is_some_and(|outer| {
@@ -794,7 +810,7 @@ impl<'s> Engine<'_, 's> {
             })
     }
 
-    pub fn declared_class(&mut self, outer: ClassId, simple: &str) -> Option<ClassId> {
+    pub(super) fn declared_class(&mut self, outer: ClassId, simple: &str) -> Option<ClassId> {
         match self.class(outer).origin {
             Origin::Table(_) => {
                 let name = format!("{}${simple}", self.class(outer).binary);
@@ -818,7 +834,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn nest_root(&self, class: ClassId) -> ClassId {
+    pub(super) fn nest_root(&self, class: ClassId) -> ClassId {
         let mut root = class;
         while let Some(outer) = self.class(root).outer {
             root = outer;
@@ -826,7 +842,7 @@ impl<'s> Engine<'_, 's> {
         root
     }
 
-    pub fn class_vars(&mut self, class: ClassId) -> Rc<[VarId]> {
+    pub(super) fn class_vars(&mut self, class: ClassId) -> Rc<[VarId]> {
         if let Some(vars) = &self.class(class).vars {
             return Rc::clone(vars);
         }
@@ -841,11 +857,11 @@ impl<'s> Engine<'_, 's> {
         vars
     }
 
-    pub fn is_generic(&mut self, class: ClassId) -> bool {
+    pub(super) fn is_generic(&mut self, class: ClassId) -> bool {
         class > ClassId::LAST_SHARED && !self.class_vars(class).is_empty()
     }
 
-    pub fn declared_superclass(&mut self, class: ClassId) -> Option<Ty> {
+    pub(super) fn declared_superclass(&mut self, class: ClassId) -> Option<Ty> {
         if let Some(superclass) = self.class(class).superclass {
             return superclass;
         }
@@ -853,7 +869,7 @@ impl<'s> Engine<'_, 's> {
         self.class(class).superclass.flatten()
     }
 
-    pub fn declared_interfaces(&mut self, class: ClassId) -> Tys {
+    pub(super) fn declared_interfaces(&mut self, class: ClassId) -> Tys {
         if let Some(interfaces) = &self.class(class).interfaces {
             return Rc::clone(interfaces);
         }
@@ -880,7 +896,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn superclass_symbol(&mut self, class: ClassId) -> Option<ClassId> {
+    pub(super) fn superclass_symbol(&mut self, class: ClassId) -> Option<ClassId> {
         if let Some(superclass) = self.anonymous_superclass(class) {
             return Some(superclass);
         }
@@ -888,7 +904,7 @@ impl<'s> Engine<'_, 's> {
         self.class_of(superclass)
     }
 
-    pub fn members(&mut self, class: ClassId) -> Rc<Members> {
+    pub(super) fn members(&mut self, class: ClassId) -> Rc<Members> {
         if let Some(members) = &self.class(class).members {
             return Rc::clone(members);
         }
@@ -937,13 +953,13 @@ impl<'s> Engine<'_, 's> {
         members
     }
 
-    pub fn declared_field(&mut self, class: ClassId, name: &str) -> Option<FieldId> {
+    pub(super) fn declared_field(&mut self, class: ClassId, name: &str) -> Option<FieldId> {
         let members = self.members(class);
         let mut fields = members.fields.iter().copied();
         fields.find(|field| self.field(*field).name == name)
     }
 
-    pub fn method_vars(&mut self, method: MethodId) -> Rc<[VarId]> {
+    pub(super) fn method_vars(&mut self, method: MethodId) -> Rc<[VarId]> {
         if let Some(vars) = &self.method(method).vars {
             return Rc::clone(vars);
         }
@@ -955,7 +971,7 @@ impl<'s> Engine<'_, 's> {
         vars
     }
 
-    pub fn raw_sig(&mut self, method: MethodId) -> Rc<RawSig> {
+    pub(super) fn raw_sig(&mut self, method: MethodId) -> Rc<RawSig> {
         if let Some(raw) = &self.method(method).raw {
             return Rc::clone(raw);
         }
@@ -990,14 +1006,14 @@ impl<'s> Engine<'_, 's> {
         raw
     }
 
-    pub fn arity(&mut self, method: MethodId) -> usize {
+    pub(super) fn arity(&mut self, method: MethodId) -> usize {
         if let MethodOrigin::Source(node) = self.method(method).origin {
             return self.source_params(node).len();
         }
         self.raw_sig(method).params.len()
     }
 
-    pub fn field_type(&mut self, field: FieldId) -> Ty {
+    pub(super) fn field_type(&mut self, field: FieldId) -> Ty {
         if let Some(ty) = self.field(field).ty {
             return ty;
         }
@@ -1015,14 +1031,14 @@ impl<'s> Engine<'_, 's> {
         ty
     }
 
-    pub fn var_of(&self, ty: Ty) -> Option<VarId> {
+    pub(super) fn var_of(&self, ty: Ty) -> Option<VarId> {
         match self.shape(ty) {
             Shape::Var(var) => Some(*var),
             _ => None,
         }
     }
 
-    pub fn upper_bound(&mut self, var: VarId) -> Ty {
+    pub(super) fn upper_bound(&mut self, var: VarId) -> Ty {
         let sym = &self.vars[var.at()];
         if let Some(upper) = sym.upper {
             return upper;
@@ -1038,14 +1054,14 @@ impl<'s> Engine<'_, 's> {
         upper
     }
 
-    pub fn lower_bound(&self, var: VarId) -> Ty {
+    pub(super) fn lower_bound(&self, var: VarId) -> Ty {
         match self.vars[var.at()].bound {
             Bound::Capture { lower, .. } => lower,
             _ => Ty::NULL,
         }
     }
 
-    pub fn captured(&self, ty: Ty) -> Option<(VarId, Ty)> {
+    pub(super) fn captured(&self, ty: Ty) -> Option<(VarId, Ty)> {
         let var = self.var_of(ty)?;
         match self.vars[var.at()].bound {
             Bound::Capture { wild, .. } => Some((var, wild)),

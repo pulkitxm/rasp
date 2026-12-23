@@ -14,10 +14,10 @@ use std::cell::Cell;
 use std::ops::Range;
 
 const MAX_RUNS: usize = 8;
-pub const MAX_WIDTH: i32 = 100;
+pub(crate) const MAX_WIDTH: i32 = 100;
 
 #[derive(Debug)]
-pub struct Parsed<'s> {
+pub(crate) struct Parsed<'s> {
     pub source: &'s str,
     pub lexed: Lexed,
     pub ast: Ast<'s>,
@@ -26,7 +26,7 @@ pub struct Parsed<'s> {
 }
 
 impl<'s> Parsed<'s> {
-    pub fn new(source: &'s str) -> Result<Self, SyntaxError> {
+    pub(crate) fn new(source: &'s str) -> Result<Self, SyntaxError> {
         let lexed = lexer::lex(source)?;
         let (ast, root) = parser::parse(source, &lexed)?;
         let input = Input::new(source, &lexed);
@@ -39,7 +39,7 @@ impl<'s> Parsed<'s> {
         })
     }
 
-    pub fn layout(
+    pub(crate) fn layout(
         &self,
         options: &Options,
         wanted: &[Range<usize>],
@@ -120,7 +120,7 @@ impl<'s> Parsed<'s> {
     }
 }
 
-type Pass = fn(&Parsed, &Options) -> Result<Vec<Replacement>, SyntaxError>;
+type Pass = fn(&Parsed<'_>, &Options) -> Result<Vec<Replacement>, SyntaxError>;
 
 const PASSES: [Pass; 4] = [
     |parsed, options| {

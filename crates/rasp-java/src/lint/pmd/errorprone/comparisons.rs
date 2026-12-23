@@ -20,11 +20,11 @@ const UNUSED_CHECK: Kind = ("UnusedNullCheckInEquals", 3);
 
 const BY_REFERENCE: [&str; 2] = ["java.lang.Enum", "java.lang.Class"];
 
-pub fn references(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn references(file: &File<'_>, found: &mut Vec<Violation>) {
     compared(file, &BY_REFERENCE, true, found);
 }
 
-pub fn objects(options: &mut Options<'_>) -> Check {
+pub(crate) fn objects(options: &mut Options<'_>) -> Check {
     let names = list(
         options,
         "typesThatCompareByReference",
@@ -87,7 +87,7 @@ fn compared(file: &File<'_>, by_reference: &[&str], has_strings: bool, found: &m
     }
 }
 
-pub fn not_a_number(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn not_a_number(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         if !matches!(node.data, Data::MemberSelect { name: "NaN", .. }) {
             continue;
@@ -114,7 +114,7 @@ pub fn not_a_number(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn unused_null_check(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unused_null_check(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     let mut checked: Option<BTreeMap<&str, Vec<u32>>> = None;
     for (id, _) in file.nodes() {
@@ -180,7 +180,7 @@ fn not_null<'s>(file: &File<'s>) -> BTreeMap<&'s str, Vec<u32>> {
     checked
 }
 
-pub fn broken_null_check(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn broken_null_check(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, node) in file.nodes() {
         let Data::Binary { op, left, right } = &node.data else {
             continue;

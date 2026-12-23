@@ -7,7 +7,7 @@ use crate::input::Tok;
 use crate::ranges::RangeSet;
 use crate::text::is_identifier_part;
 
-pub fn find(parsed: &Parsed) -> Vec<Replacement> {
+pub(crate) fn find(parsed: &Parsed<'_>) -> Vec<Replacement> {
     let mut scanner = Scanner {
         parsed,
         source: parsed.source,
@@ -21,7 +21,7 @@ pub fn find(parsed: &Parsed) -> Vec<Replacement> {
             .collect(),
         deletions: RangeSet::default(),
     };
-    scanner.tokens.pop();
+    _ = scanner.tokens.pop();
     parsed.ast.walk(parsed.root, &mut |id, parent| {
         scanner.scan(id, parent);
         true
@@ -51,7 +51,7 @@ struct Scanner<'p, 's> {
     deletions: RangeSet,
 }
 
-impl<'p, 's> Scanner<'p, 's> {
+impl Scanner<'_, '_> {
     fn scan(&mut self, id: Id, parent: Option<Id>) {
         let parsed = self.parsed;
         let node = &parsed.ast[id];
@@ -140,7 +140,7 @@ impl<'p, 's> Scanner<'p, 's> {
         self.delete_in_gaps(0, end, &spans);
     }
 
-    fn class(&mut self, id: Id, class: &Class, parent: Option<Id>) {
+    fn class(&mut self, id: Id, class: &Class<'_>, parent: Option<Id>) {
         let ast = &self.parsed.ast;
         let (start, end) = (ast[id].start, ast[id].end);
         let mut spans = RangeSet::default();

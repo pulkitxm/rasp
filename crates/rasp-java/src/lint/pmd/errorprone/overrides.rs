@@ -10,7 +10,7 @@ const OVERRIDE: Kind = ("OverrideBothEqualsAndHashcode", 3);
 
 const GENERATING: [&str; 3] = ["lombok.EqualsAndHashCode", "lombok.Data", "lombok.Value"];
 
-pub fn equals_and_hash_code(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn equals_and_hash_code(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, class) in tree::classes(file) {
         let is_checked = matches!(class.kind, ClassKind::Class | ClassKind::Record);
         if !is_checked && !tree::is_anonymous(class) {
@@ -112,7 +112,7 @@ fn compares<'s>(file: &File<'s>, class: &Class<'s>) -> bool {
     members(file, class).any(|(id, method)| is_compare_to(file, id, method))
 }
 
-pub fn clone_without_interface(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn clone_without_interface(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         if method.name != "clone"
             || method.constructor

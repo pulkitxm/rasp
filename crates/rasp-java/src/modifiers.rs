@@ -30,7 +30,7 @@ fn rank(text: &str) -> Option<usize> {
     ORDER.iter().position(|modifier| *modifier == text)
 }
 
-fn next<'i>(input: &'i Input, at: &mut usize) -> Option<Modifier<'i>> {
+fn next<'i>(input: &'i Input<'_>, at: &mut usize) -> Option<Modifier<'i>> {
     let first = &input.tokens[*at];
     *at += 1;
     if first.tok.text(input.source) != "non" {
@@ -55,7 +55,7 @@ fn next<'i>(input: &'i Input, at: &mut usize) -> Option<Modifier<'i>> {
 }
 
 #[must_use]
-pub fn find(input: &Input) -> Vec<Replacement> {
+pub(crate) fn find(input: &Input<'_>) -> Vec<Replacement> {
     let mut replacements = Vec::new();
     let mut at = 0;
     while at < input.tokens.len() {

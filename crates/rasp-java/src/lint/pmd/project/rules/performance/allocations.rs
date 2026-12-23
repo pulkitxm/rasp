@@ -6,7 +6,7 @@ use crate::lint::pmd::{File, Violation, tree};
 
 const RULE: Kind = ("AvoidInstantiatingObjectsInLoops", 3);
 
-pub fn in_loops(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn in_loops(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let is_allocation = matches!(node.data, Data::NewArray { ty: Some(_), .. })
             || constructor_call(file, id).is_some();

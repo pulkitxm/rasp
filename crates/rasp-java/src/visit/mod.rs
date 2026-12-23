@@ -65,7 +65,7 @@ const TYPE_ANNOTATIONS: [(&str, &str); 4] = [
 struct Kind(u8, u8);
 
 #[derive(Debug)]
-pub struct Visitor<'a, 's> {
+pub(crate) struct Visitor<'a, 's> {
     ast: &'a Ast<'s>,
     pub builder: LayoutBuilder<'a, 's>,
     pub markdown_positions: Vec<u32>,
@@ -79,7 +79,7 @@ pub struct Visitor<'a, 's> {
 
 impl<'a, 's> Visitor<'a, 's> {
     #[must_use]
-    pub fn new(ast: &'a Ast<'s>, input: &'a Input<'s>, multiplier: i32) -> Self {
+    pub(crate) fn new(ast: &'a Ast<'s>, input: &'a Input<'s>, multiplier: i32) -> Self {
         Self {
             ast,
             builder: LayoutBuilder::new(input),
@@ -230,7 +230,7 @@ impl<'a, 's> Visitor<'a, 's> {
         }
     }
 
-    pub fn scan(&mut self, id: Id) {
+    pub(crate) fn scan(&mut self, id: Id) {
         let data = self.data(id);
         if matches!(data, Data::AnyPattern) {
             self.token("_");
@@ -242,7 +242,7 @@ impl<'a, 's> Visitor<'a, 's> {
         let depth = self.builder.depth;
         self.visit(id, data);
         self.builder.check_closed(depth);
-        self.path.pop();
+        _ = self.path.pop();
         self.in_expression = was_in_expression;
     }
 
@@ -303,7 +303,7 @@ impl<'a, 's> Visitor<'a, 's> {
     }
 }
 
-const fn is_expression(data: &Data) -> bool {
+const fn is_expression(data: &Data<'_>) -> bool {
     matches!(
         data,
         Data::Annotation { .. }

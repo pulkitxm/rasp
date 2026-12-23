@@ -15,7 +15,7 @@ struct Assigned<'f, 's> {
     entry: Entry,
 }
 
-pub fn unused(options: &mut Options<'_>) -> Check {
+pub(super) fn unused(options: &mut Options<'_>) -> Check {
     let checks_prefix = options.flag("checkUnusedPrefixIncrement", false);
     let reports_variables = options.flag("reportUnusedVariables", false);
     Box::new(move |file, found| {

@@ -23,8 +23,8 @@ const fn precedence(op: BinaryOp) -> u8 {
     }
 }
 
-impl<'s> Parser<'s, '_> {
-    pub fn expression(&mut self) -> Parse<Id> {
+impl Parser<'_, '_> {
+    pub(super) fn expression(&mut self) -> Parse<Id> {
         self.nested(Self::assignment)
     }
 
@@ -46,7 +46,7 @@ impl<'s> Parser<'s, '_> {
         }
     }
 
-    pub fn conditional(&mut self) -> Parse<Id> {
+    pub(super) fn conditional(&mut self) -> Parse<Id> {
         let mut branches = Vec::new();
         let mut last = self.binary(1)?;
         while self.tag() == Tag::Question {
@@ -396,7 +396,7 @@ impl<'s> Parser<'s, '_> {
         ))
     }
 
-    pub fn arguments(&mut self) -> Parse<Vec<Id>> {
+    pub(super) fn arguments(&mut self) -> Parse<Vec<Id>> {
         self.with_lambdas_refused(false, Self::argument_list)
     }
 
@@ -416,7 +416,7 @@ impl<'s> Parser<'s, '_> {
         Ok(args)
     }
 
-    pub fn is_name_path(&self, expr: Id) -> bool {
+    pub(super) fn is_name_path(&self, expr: Id) -> bool {
         let mut current = expr;
         loop {
             match &self.ast[current].data {
@@ -651,7 +651,7 @@ impl<'s> Parser<'s, '_> {
         ))
     }
 
-    pub fn array_initializer(
+    pub(super) fn array_initializer(
         &mut self,
         start: u32,
         ty: Option<Id>,
@@ -670,7 +670,7 @@ impl<'s> Parser<'s, '_> {
         ))
     }
 
-    pub fn braced(&mut self, element: fn(&mut Self) -> Parse<Id>) -> Parse<Vec<Id>> {
+    pub(super) fn braced(&mut self, element: fn(&mut Self) -> Parse<Id>) -> Parse<Vec<Id>> {
         self.expect(Tag::LeftBrace)?;
         let mut elements = Vec::new();
         if !self.eat(Tag::Comma) {
@@ -685,7 +685,7 @@ impl<'s> Parser<'s, '_> {
         Ok(elements)
     }
 
-    pub fn variable_initializer(&mut self) -> Parse<Id> {
+    pub(super) fn variable_initializer(&mut self) -> Parse<Id> {
         if self.tag() == Tag::LeftBrace {
             self.array_initializer(self.start(), None, Vec::new())
         } else {

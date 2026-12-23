@@ -9,7 +9,7 @@ use crate::lint::pmd::{File, utility};
 const PUBLIC: Kind = ("PublicMemberInNonPublicType", 3);
 const STATIC: Kind = ("MutableStaticState", 3);
 
-pub fn mutable_static(_: &mut Options<'_>) -> Check {
+pub(super) fn mutable_static(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, _) in tree::first_declarators(file, Role::Field) {
             let flags = tree::effective(file, id);
@@ -30,7 +30,7 @@ pub fn mutable_static(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn public_in_non_public(_: &mut Options<'_>) -> Check {
+pub(super) fn public_in_non_public(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, node) in file.nodes() {
             let (span, name) = match &node.data {

@@ -67,6 +67,12 @@ pub struct Config {
     includes: Vec<Pattern>,
 }
 
+impl std::fmt::Debug for Config {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Config").finish_non_exhaustive()
+    }
+}
+
 fn entry(category: &str, name: &str) -> Option<&'static Entry> {
     ENTRIES
         .iter()
@@ -231,9 +237,10 @@ impl Config {
             places,
             check,
         };
-        _ = self.rules.insert(entry.name, (original.name, rule));
+        drop(self.rules.insert(entry.name, (original.name, rule)));
     }
 
+    #[must_use]
     pub fn applies(&self, path: &str) -> bool {
         let any = |patterns: &[Pattern]| patterns.iter().any(|pattern| pattern.is_match(path));
         !any(&self.excludes) || any(&self.includes)

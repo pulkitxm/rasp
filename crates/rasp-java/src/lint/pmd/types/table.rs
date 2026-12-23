@@ -42,8 +42,7 @@ fn inflate(packed: &[u8], size: usize) -> String {
     let mut text = String::with_capacity(size);
     ZlibDecoder::new(packed)
         .read_to_string(&mut text)
-        .map(|_| text)
-        .unwrap_or_default()
+        .map_or_default(|_| text)
 }
 
 fn load() -> Table {
@@ -61,7 +60,7 @@ fn load() -> Table {
         let (packed, size) = (number(), number());
         let (packed, after) = rest.split_at_checked(packed).unwrap_or_default();
         rest = after;
-        packages.insert(
+        drop(packages.insert(
             path.clone(),
             Package {
                 path,
@@ -70,7 +69,7 @@ fn load() -> Table {
                 text: OnceLock::new(),
                 classes: OnceLock::new(),
             },
-        );
+        ));
     }
     Table { packages }
 }
@@ -96,7 +95,7 @@ impl Package {
                 header,
                 members,
             };
-            classes.insert(nested, entry);
+            _ = classes.insert(nested, entry);
         }
         classes
     }
@@ -145,6 +144,7 @@ fn package(path: &str) -> Option<&'static HashMap<&'static str, Entry>> {
     Some(package.classes.get_or_init(|| package.index()))
 }
 
+#[must_use]
 pub fn find(path: &str) -> Option<Entry> {
     let (owner, name) = path.rsplit_once('/').unwrap_or(("", path));
     let classes = package(owner)?;

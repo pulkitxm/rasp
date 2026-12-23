@@ -43,10 +43,11 @@ fn range(first: char, last: char, ignores_case: bool) -> String {
     if !ignores_case {
         return text;
     }
-    for (low, high, to_other) in [
-        ('a', 'z', char::to_ascii_uppercase as fn(&char) -> char),
-        ('A', 'Z', char::to_ascii_lowercase as fn(&char) -> char),
-    ] {
+    let cases: [(char, char, fn(&char) -> char); 2] = [
+        ('a', 'z', char::to_ascii_uppercase),
+        ('A', 'Z', char::to_ascii_lowercase),
+    ];
+    for (low, high, to_other) in cases {
         let (low, high) = (first.max(low), last.min(high));
         if low <= high {
             text.push_str(&format!("{}-{}", to_other(&low), to_other(&high)));

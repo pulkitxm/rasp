@@ -13,7 +13,7 @@ fn has_trailing_dimensions(file: &File<'_>, id: Id, ty: Option<Id>) -> bool {
     ty.is_some_and(|ty| tree::written_type(file, ty, name) != ty)
 }
 
-pub fn trailing_dimensions(_: &mut Options<'_>) -> Check {
+pub(super) fn trailing_dimensions(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, node) in file.nodes() {
             let span = match &node.data {
@@ -31,7 +31,7 @@ pub fn trailing_dimensions(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn long_arrays(_: &mut Options<'_>) -> Check {
+pub(super) fn long_arrays(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (_, variable) in tree::variables(file) {
             let (Some(ty), Some(init)) = (variable.ty, variable.init) else {

@@ -8,18 +8,18 @@ use crate::lint::pmd::tree::{self, Role};
 use crate::lint::pmd::types::{Ty, Variable, access};
 use crate::lint::pmd::{File, expressions};
 
-pub use cognitive::cognitive;
-pub use cohesion::cohesion;
-pub use paths::{Switches, paths};
+pub(super) use cognitive::cognitive;
+pub(super) use cohesion::cohesion;
+pub(super) use paths::{Switches, paths};
 
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Paths {
+pub(super) struct Paths {
     pub ignores_booleans: bool,
     pub counts_asserts: bool,
 }
 
 #[derive(Debug)]
-pub struct Totals(Vec<usize>);
+pub(super) struct Totals(Vec<usize>);
 
 impl Totals {
     fn new(
@@ -46,23 +46,23 @@ impl Totals {
         Self(totals)
     }
 
-    pub fn of(&self, id: Id) -> usize {
+    pub(super) fn of(&self, id: Id) -> usize {
         self.0.get(id.0 as usize).copied().unwrap_or(0)
     }
 
-    pub fn of_operations(&self, file: &File<'_>, class: &Class<'_>) -> (usize, usize) {
+    pub(super) fn of_operations(&self, file: &File<'_>, class: &Class<'_>) -> (usize, usize) {
         operations(file, class)
             .map(|id| self.of(id))
             .fold((0, 0), |(sum, most), value| (sum + value, most.max(value)))
     }
 }
 
-pub fn operations<'f>(file: &'f File<'_>, class: &'f Class<'_>) -> impl Iterator<Item = Id> {
+pub(super) fn operations<'f>(file: &'f File<'_>, class: &'f Class<'_>) -> impl Iterator<Item = Id> {
     let members = class.members.iter().copied();
     members.filter(|id| tree::method(file, *id).is_some_and(|method| !method.compact))
 }
 
-pub fn alternatives(file: &File<'_>, labels: &[Id]) -> usize {
+pub(super) fn alternatives(file: &File<'_>, labels: &[Id]) -> usize {
     let is_default = |label: &Id| matches!(file.data(*label), Data::DefaultCaseLabel);
     if labels.is_empty() || labels.iter().any(is_default) {
         return 1;
@@ -71,7 +71,7 @@ pub fn alternatives(file: &File<'_>, labels: &[Id]) -> usize {
     labels.iter().filter(is_constant).count()
 }
 
-pub fn cyclomatic(file: &File<'_>, options: Paths) -> Totals {
+pub(super) fn cyclomatic(file: &File<'_>, options: Paths) -> Totals {
     let is_boundary = |id| tree::is_boundary(file, id);
     let operators = Totals::new(
         file,
@@ -151,7 +151,7 @@ fn boolean_paths(file: &File<'_>, operators: &Totals, expr: Id) -> usize {
     count
 }
 
-pub fn statements(file: &File<'_>, counts_imports: bool) -> Totals {
+pub(super) fn statements(file: &File<'_>, counts_imports: bool) -> Totals {
     let imports = match file.data(file.root) {
         Data::CompilationUnit {
             package, imports, ..
@@ -209,7 +209,7 @@ fn is_initializer(file: &File<'_>, id: Id) -> bool {
         .is_some_and(|above| matches!(file.data(above), Data::Class(_)))
 }
 
-pub fn foreign_accesses(file: &File<'_>) -> Totals {
+pub(super) fn foreign_accesses(file: &File<'_>) -> Totals {
     let own = |id: Id, data: &Data<'_>| {
         usize::from(match data {
             Data::MethodInvocation { .. } => is_foreign_call(file, id),

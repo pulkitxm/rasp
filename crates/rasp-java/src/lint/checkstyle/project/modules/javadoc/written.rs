@@ -9,7 +9,7 @@ use super::types::TYPES;
 use super::{UNREADABLE, only_tight};
 use std::sync::Arc;
 
-pub fn location(options: &mut Options<'_>) -> Check {
+pub(super) fn location(options: &mut Options<'_>) -> Check {
     let choices = [("first_line", true), ("second_line", false)];
     let wants_first = options.choice("location", false, &choices);
     Box::new(move |source, found| {
@@ -24,7 +24,7 @@ pub fn location(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn whitespace(options: &mut Options<'_>) -> Check {
+pub(super) fn whitespace(options: &mut Options<'_>) -> Check {
     each(options, |file, doc, found| {
         let stars = doc.nodes.iter().filter(|node| node.kind == Part::Asterisk);
         let starts = std::iter::once(doc.start).chain(stars.map(|star| star.end));
@@ -40,7 +40,7 @@ pub fn whitespace(options: &mut Options<'_>) -> Check {
 
 const TAGS: &str = "author,deprecated,exception,hidden,param,provides,return,see,serial,serialData,serialField,since,throws,uses,version";
 
-pub fn block_tags(options: &mut Options<'_>) -> Check {
+pub(super) fn block_tags(options: &mut Options<'_>) -> Check {
     let tags = options.words("tags", TAGS);
     each(options, move |file, doc, found| {
         for node in doc.nodes.iter().filter(|node| node.kind == Part::Text) {
@@ -63,7 +63,7 @@ fn misplaced<'t>(text: &'t str, tags: &'t [String]) -> impl Iterator<Item = (usi
     })
 }
 
-pub fn deprecated(options: &mut Options<'_>) -> Check {
+pub(super) fn deprecated(options: &mut Options<'_>) -> Check {
     let annotations = ["Deprecated".to_owned(), "java.lang.Deprecated".to_owned()];
     every(options, move |source, comment, doc, found| {
         let file = source.file;
@@ -82,7 +82,7 @@ pub fn deprecated(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn tag(options: &mut Options<'_>) -> Check {
+pub(super) fn tag(options: &mut Options<'_>) -> Check {
     only_tight(options);
     let more = [
         Kind::MethodDef,

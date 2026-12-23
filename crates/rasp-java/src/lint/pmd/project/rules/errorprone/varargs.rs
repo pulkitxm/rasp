@@ -6,7 +6,7 @@ use crate::lint::pmd::{File, Violation};
 
 const CONFUSING: Kind = ("ConfusingArgumentToVarargsMethod", 3);
 
-pub fn confusing(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn confusing(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let (Data::MethodInvocation { args, .. } | Data::NewClass { args, .. }) = &node.data else {
             continue;

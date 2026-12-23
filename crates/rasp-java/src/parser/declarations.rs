@@ -36,7 +36,7 @@ struct Header<'s> {
 }
 
 impl<'s> Parser<'s, '_> {
-    pub fn empty_modifiers(&mut self) -> Id {
+    pub(super) fn empty_modifiers(&mut self) -> Id {
         let start = self.start();
         let data = Data::Modifiers {
             flags: Flags::default(),
@@ -45,7 +45,7 @@ impl<'s> Parser<'s, '_> {
         self.ast.push(start, start, data)
     }
 
-    pub fn starts_non_sealed(&self, at: usize) -> bool {
+    pub(super) fn starts_non_sealed(&self, at: usize) -> bool {
         self.word_at(at, "non")
             && self.word_at(at + 2, "sealed")
             && self.tok(at).end + 1 == self.tok(at + 2).start
@@ -83,7 +83,7 @@ impl<'s> Parser<'s, '_> {
         modifies.then_some((flag, length))
     }
 
-    pub fn modifiers(&mut self) -> Parse<Id> {
+    pub(super) fn modifiers(&mut self) -> Parse<Id> {
         let start = self.start();
         let mut flags = Flags::default();
         let mut annotations = Vec::new();
@@ -122,7 +122,7 @@ impl<'s> Parser<'s, '_> {
             .push(start, end, Data::Modifiers { flags, annotations }))
     }
 
-    pub fn modifiers_are_empty(&self, modifiers: Id) -> bool {
+    pub(super) fn modifiers_are_empty(&self, modifiers: Id) -> bool {
         self.ast[modifiers].start == self.ast[modifiers].end
     }
 
@@ -133,7 +133,7 @@ impl<'s> Parser<'s, '_> {
         }
     }
 
-    pub fn require_only_final(&mut self, modifiers: Id) -> Parse<()> {
+    pub(super) fn require_only_final(&mut self, modifiers: Id) -> Parse<()> {
         if Flags::FINAL.contains(self.flags_of(modifiers)) {
             return Ok(());
         }
@@ -143,7 +143,7 @@ impl<'s> Parser<'s, '_> {
         )
     }
 
-    pub fn annotation(&mut self, type_annotation: bool) -> Parse<Id> {
+    pub(super) fn annotation(&mut self, type_annotation: bool) -> Parse<Id> {
         self.nested(|parser| {
             let start = parser.start();
             parser.expect(Tag::At)?;
@@ -201,11 +201,11 @@ impl<'s> Parser<'s, '_> {
         }
     }
 
-    pub fn starts_record(&self, at: usize) -> bool {
+    pub(super) fn starts_record(&self, at: usize) -> bool {
         self.word_at(at, "record") && self.tag_at(at + 1) == Tag::Identifier
     }
 
-    pub fn starts_class(&self) -> bool {
+    pub(super) fn starts_class(&self) -> bool {
         match self.tag() {
             Tag::Key(Keyword::Class | Keyword::Interface | Keyword::Enum) => true,
             Tag::At => self.peek(1) == Tag::Key(Keyword::Interface),
@@ -222,7 +222,7 @@ impl<'s> Parser<'s, '_> {
         }
     }
 
-    pub fn class_declaration(&mut self, modifiers: Id, first: Option<usize>) -> Parse<Id> {
+    pub(super) fn class_declaration(&mut self, modifiers: Id, first: Option<usize>) -> Parse<Id> {
         let start = self.declaration_start(modifiers);
         let first = first.unwrap_or_else(|| self.toks.partition_point(|tok| tok.start < start));
         let doc = self
@@ -393,7 +393,7 @@ impl<'s> Parser<'s, '_> {
         }
     }
 
-    pub fn anonymous_body(&mut self) -> Parse<Id> {
+    pub(super) fn anonymous_body(&mut self) -> Parse<Id> {
         let start = self.start();
         self.unnamed_class(start, ClassKind::Class)
     }
@@ -528,7 +528,7 @@ impl<'s> Parser<'s, '_> {
         Ok(members)
     }
 
-    pub fn top_level_member(
+    pub(super) fn top_level_member(
         &mut self,
         modifiers: Id,
         at: usize,
@@ -648,7 +648,7 @@ impl<'s> Parser<'s, '_> {
             return Ok(());
         }
         if is_void || !type_params.is_empty() {
-            self.identifier()?;
+            _ = self.identifier()?;
             return self.expect(Tag::LeftParen);
         }
         if owner.kind == ClassKind::Record && !self.flags_of(modifiers).contains(Flags::STATIC) {
@@ -882,7 +882,7 @@ impl<'s> Parser<'s, '_> {
         Ok(variable)
     }
 
-    pub fn lambda_parameter(&mut self) -> Parse<Id> {
+    pub(super) fn lambda_parameter(&mut self) -> Parse<Id> {
         let start = self.start();
         let modifiers = self.modifiers()?;
         self.require_only_final(modifiers)?;
@@ -924,7 +924,7 @@ impl<'s> Parser<'s, '_> {
         Ok(())
     }
 
-    pub fn variable_name(&mut self) -> Parse<&'s str> {
+    pub(super) fn variable_name(&mut self) -> Parse<&'s str> {
         if self.tag() == Tag::Underscore {
             let name = self.text();
             self.advance();
@@ -933,7 +933,7 @@ impl<'s> Parser<'s, '_> {
         self.identifier()
     }
 
-    pub fn variable_type(&mut self) -> Parse<(Option<Id>, bool)> {
+    pub(super) fn variable_type(&mut self) -> Parse<(Option<Id>, bool)> {
         if self.word("var") && self.peek(1).is_name() {
             self.advance();
             return Ok((None, true));
@@ -941,7 +941,11 @@ impl<'s> Parser<'s, '_> {
         Ok((Some(self.parse_type()?), false))
     }
 
-    pub fn variable_declarators(&mut self, modifiers: Id, variables: &mut Vec<Id>) -> Parse<()> {
+    pub(super) fn variable_declarators(
+        &mut self,
+        modifiers: Id,
+        variables: &mut Vec<Id>,
+    ) -> Parse<()> {
         let start = self.declaration_start(modifiers);
         let (ty, is_var) = self.variable_type()?;
         let mut first = true;
@@ -974,7 +978,7 @@ impl<'s> Parser<'s, '_> {
         }
     }
 
-    pub fn resource_variable(&mut self, modifiers: Id) -> Parse<Id> {
+    pub(super) fn resource_variable(&mut self, modifiers: Id) -> Parse<Id> {
         let start = self.declaration_start(modifiers);
         let (ty, is_var) = self.variable_type()?;
         let name = self.variable_name()?;
@@ -999,7 +1003,7 @@ impl<'s> Parser<'s, '_> {
         ))
     }
 
-    pub fn catch_parameter(&mut self) -> Parse<Id> {
+    pub(super) fn catch_parameter(&mut self) -> Parse<Id> {
         let start = self.start();
         let modifiers = self.modifiers()?;
         self.require_only_final(modifiers)?;

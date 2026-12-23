@@ -6,7 +6,7 @@ use crate::ast::{Class, Id, Method};
 use std::collections::HashSet;
 
 #[derive(Debug, Default)]
-pub struct Fields(HashSet<String>);
+pub(super) struct Fields(HashSet<String>);
 
 fn folded(name: &str) -> String {
     name.chars()
@@ -15,13 +15,13 @@ fn folded(name: &str) -> String {
         .collect()
 }
 
-pub fn word_after<'n>(name: &'n str, prefix: &str) -> Option<&'n str> {
+pub(super) fn word_after<'n>(name: &'n str, prefix: &str) -> Option<&'n str> {
     name.strip_prefix(prefix)
         .filter(|rest| rest.chars().next().is_some_and(char::is_uppercase))
 }
 
 impl Fields {
-    pub fn new(file: &File<'_>, class: &Class<'_>) -> Self {
+    pub(super) fn new(file: &File<'_>, class: &Class<'_>) -> Self {
         let declared = class.record_components.iter().chain(&class.members);
         let names = declared
             .filter_map(|member| tree::variable(file, *member))
@@ -37,11 +37,11 @@ impl Fields {
         self.0.contains(&folded(name))
     }
 
-    pub fn is_accessor(&self, file: &File<'_>, method: &Method<'_>) -> bool {
+    pub(super) fn is_accessor(&self, file: &File<'_>, method: &Method<'_>) -> bool {
         self.is_getter(file, method) || self.is_setter(file, method)
     }
 
-    pub fn is_getter(&self, file: &File<'_>, method: &Method<'_>) -> bool {
+    pub(super) fn is_getter(&self, file: &File<'_>, method: &Method<'_>) -> bool {
         if method.constructor || !method.params.is_empty() || is_void(file, method) {
             return false;
         }
@@ -54,7 +54,7 @@ impl Fields {
         }
     }
 
-    pub fn is_setter(&self, file: &File<'_>, method: &Method<'_>) -> bool {
+    pub(super) fn is_setter(&self, file: &File<'_>, method: &Method<'_>) -> bool {
         !method.constructor
             && method.params.len() == 1
             && is_void(file, method)

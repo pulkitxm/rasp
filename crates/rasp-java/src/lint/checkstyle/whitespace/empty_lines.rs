@@ -6,7 +6,7 @@ use crate::token::{Token, TokenKind};
 
 const RULE: &str = "EmptyLineSeparator";
 
-pub struct Settings {
+pub(crate) struct Settings {
     pub listed: Vec<Kind>,
     pub allows_many: bool,
     pub allows_close_fields: bool,

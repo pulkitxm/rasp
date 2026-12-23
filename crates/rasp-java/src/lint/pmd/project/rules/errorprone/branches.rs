@@ -5,7 +5,7 @@ use crate::lint::pmd::{File, Violation, literal};
 
 const IDENTICAL: Kind = ("IdenticalConditionalBranches", 3);
 
-pub fn identical(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn identical(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let is_identical = match node.data {
             Data::If {

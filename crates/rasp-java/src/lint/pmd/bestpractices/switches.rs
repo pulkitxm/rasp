@@ -5,7 +5,7 @@ use crate::lint::pmd::{File, Violation, tree};
 
 const NOT_EXHAUSTIVE: Kind = ("NonExhaustiveSwitch", 3);
 
-pub fn not_exhaustive(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn not_exhaustive(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut enums = None;
     for (id, node) in file.nodes() {
         let Data::Switch { cases, .. } = &node.data else {

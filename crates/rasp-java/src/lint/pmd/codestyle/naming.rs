@@ -15,9 +15,9 @@ const PACKAGE: Kind = ("PackageCase", 3);
 const PARAMETER: Kind = ("FormalParameterNamingConventions", 1);
 const TYPE_PARAMETER: Kind = ("TypeParameterNamingConventions", 4);
 
-pub const CAMEL: &str = "[a-z][a-zA-Z0-9]*";
+pub(crate) const CAMEL: &str = "[a-z][a-zA-Z0-9]*";
 const PASCAL: &str = "[A-Z][a-zA-Z0-9]*";
-pub const CONSTANT: &str = "[A-Z][A-Z_0-9]*";
+pub(crate) const CONSTANT: &str = "[A-Z][A-Z_0-9]*";
 const JUNIT3: &str = "test[A-Z0-9][a-zA-Z0-9]*";
 const TEST_CLASS: &str = "^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$";
 const UPPER_LETTER: &str = "[A-Z]";
@@ -26,13 +26,17 @@ const TEST_SUFFIXES: [&str; 5] = ["Test", "Tests", "TestCase", "IT", "ITCase"];
 const KNOWN_CAMEL: Convention = Convention::Known(CAMEL);
 const KNOWN_PASCAL: Convention = Convention::Known(PASCAL);
 
-pub enum Convention {
+pub(crate) enum Convention {
     Known(&'static str),
     Own(String, Pattern),
 }
 
 impl Convention {
-    pub fn read(options: &mut Options<'_>, name: &'static str, default: &'static str) -> Self {
+    pub(crate) fn read(
+        options: &mut Options<'_>,
+        name: &'static str,
+        default: &'static str,
+    ) -> Self {
         match options.given(name) {
             None => Self::Known(default),
             Some(text) => Self::Own(text.to_owned(), options.compile(name, text)),
@@ -83,7 +87,7 @@ fn matches(pattern: &str, name: &str) -> bool {
     }
 }
 
-pub fn check_name(
+pub(crate) fn check_name(
     file: &File<'_>,
     found: &mut Vec<Violation>,
     rule: Kind,
@@ -118,7 +122,7 @@ const CLASS_NAMES: ClassNames = ClassNames {
 };
 
 impl ClassNames {
-    fn all(&self) -> [&Convention; 7] {
+    const fn all(&self) -> [&Convention; 7] {
         [
             &self.concrete,
             &self.abstracts,
@@ -131,11 +135,11 @@ impl ClassNames {
     }
 }
 
-pub fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
     named_classes(file, &CLASS_NAMES, found);
 }
 
-pub fn class_names(options: &mut Options<'_>) -> Check {
+pub(crate) fn class_names(options: &mut Options<'_>) -> Check {
     let names = ClassNames {
         concrete: Convention::read(options, "classPattern", PASCAL),
         abstracts: Convention::read(options, "abstractClassPattern", PASCAL),
@@ -200,11 +204,11 @@ const METHOD_NAMES: MethodNames = MethodNames {
     jupiter: (JUPITER, KNOWN_CAMEL),
 };
 
-pub fn methods(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn methods(file: &File<'_>, found: &mut Vec<Violation>) {
     named_methods(file, &METHOD_NAMES, found);
 }
 
-pub fn method_names(options: &mut Options<'_>) -> Check {
+pub(crate) fn method_names(options: &mut Options<'_>) -> Check {
     let old = Convention::read(options, "junit5TestPattern", CAMEL);
     let new = Convention::read(options, "junitJupiterTestPattern", CAMEL);
     let is_old = matches!(old, Convention::Own(..)) && matches!(new, Convention::Known(_));
@@ -248,11 +252,11 @@ fn named_methods(file: &File<'_>, names: &MethodNames, found: &mut Vec<Violation
     }
 }
 
-pub fn type_parameters(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn type_parameters(file: &File<'_>, found: &mut Vec<Violation>) {
     named_type_parameters(file, &Convention::Known(UPPER_LETTER), found);
 }
 
-pub fn type_parameter_names(options: &mut Options<'_>) -> Check {
+pub(crate) fn type_parameter_names(options: &mut Options<'_>) -> Check {
     let convention = Convention::read(options, "typeParameterNamePattern", UPPER_LETTER);
     Box::new(move |file, found| named_type_parameters(file, &convention, found))
 }
@@ -294,7 +298,7 @@ const VARIABLE_NAMES: VariableNames = VariableNames {
 };
 
 impl VariableNames {
-    fn all(&self) -> [&Convention; 7] {
+    const fn all(&self) -> [&Convention; 7] {
         [
             &self.parameters,
             &self.final_parameters,
@@ -307,11 +311,11 @@ impl VariableNames {
     }
 }
 
-pub fn variables(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn variables(file: &File<'_>, found: &mut Vec<Violation>) {
     named_variables(file, &VARIABLE_NAMES, &[PARAMETER, LOCAL], found);
 }
 
-pub fn parameter_names(options: &mut Options<'_>) -> Check {
+pub(crate) fn parameter_names(options: &mut Options<'_>) -> Check {
     let names = VariableNames {
         parameters: Convention::read(options, "methodParameterPattern", CAMEL),
         final_parameters: Convention::read(options, "finalMethodParameterPattern", CAMEL),
@@ -323,7 +327,7 @@ pub fn parameter_names(options: &mut Options<'_>) -> Check {
     Box::new(move |file, found| named_variables(file, &names, &[PARAMETER], found))
 }
 
-pub fn local_names(options: &mut Options<'_>) -> Check {
+pub(crate) fn local_names(options: &mut Options<'_>) -> Check {
     let names = VariableNames {
         locals: Convention::read(options, "localVarPattern", CAMEL),
         final_locals: Convention::read(options, "finalVarPattern", CAMEL),
@@ -377,7 +381,7 @@ fn named_variables(
     }
 }
 
-pub fn dollar_signs(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn dollar_signs(file: &File<'_>, found: &mut Vec<Violation>) {
     if !file.source.contains('$') {
         return;
     }
@@ -397,7 +401,7 @@ pub fn dollar_signs(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn package_case(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn package_case(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, node) in file.nodes().take(2) {
         if let Data::Package { name, .. } = node.data {
             let (start, end) = tree::span(file, name);

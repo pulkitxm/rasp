@@ -15,7 +15,7 @@ const IDEMPOTENT: Kind = ("IdempotentOperations", 3);
 const LOGGER: Kind = ("ProperLogger", 3);
 const STATIC: Kind = ("AssignmentToNonFinalStatic", 3);
 
-pub fn to_static_fields(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn to_static_fields(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, method) in tree::methods(file) {
         if !method.constructor || method.compact {
@@ -44,7 +44,7 @@ pub fn to_static_fields(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn idempotent(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn idempotent(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::Assignment { target, value } = &node.data else {
             continue;
@@ -60,7 +60,7 @@ pub fn idempotent(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn is_same_reference(file: &File<'_>, left: Id, right: Id) -> bool {
+pub(super) fn is_same_reference(file: &File<'_>, left: Id, right: Id) -> bool {
     let mut pair = (tree::strip(file, left), tree::strip(file, right));
     loop {
         let (left, right) = pair;
@@ -92,7 +92,7 @@ fn is_this(file: &File<'_>, id: Id) -> bool {
     )
 }
 
-pub fn float_indices(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn float_indices(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, node) in file.nodes() {
         let Data::For { init, update, .. } = &node.data else {
@@ -126,11 +126,11 @@ const COMMONS: Logger<'_> = Logger {
     class: "org.apache.commons.logging.Log",
 };
 
-pub fn loggers(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn loggers(file: &File<'_>, found: &mut Vec<Violation>) {
     improper_loggers(file, COMMONS, found);
 }
 
-pub fn chosen_loggers(options: &mut Options<'_>) -> Check {
+pub(crate) fn chosen_loggers(options: &mut Options<'_>) -> Check {
     let mut read =
         |name: &'static str, default: &'static str| options.text(name, default).trim().to_owned();
     let constant = read("staticLoggerName", COMMONS.constant);
@@ -212,7 +212,7 @@ fn names_other_class(file: &File<'_>, run: &[Id]) -> bool {
         .filter_map(|above| tree::class(file, above))
         .filter(|class| !tree::is_anonymous(class))
     {
-        match class.kind {
+        _ = match class.kind {
             ClassKind::Class | ClassKind::Interface => owners[0].insert(class.name),
             ClassKind::Enum => owners[1].insert(class.name),
             _ => false,

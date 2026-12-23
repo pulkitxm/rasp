@@ -1,6 +1,6 @@
 use crate::token::TokenKind;
 
-pub struct Failure {
+pub(crate) struct Failure {
     pub at: usize,
     pub message: &'static str,
 }
@@ -26,7 +26,7 @@ struct Scanner<'b> {
     start: usize,
 }
 
-pub fn scan(bytes: &[u8], start: usize) -> Scan<(TokenKind, usize)> {
+pub(crate) fn scan(bytes: &[u8], start: usize) -> Scan<(TokenKind, usize)> {
     let scanner = Scanner { bytes, start };
     if scanner.byte(start) == b'0' {
         match scanner.byte(start + 1) {
@@ -253,7 +253,7 @@ fn parse_exponent(text: &[u8]) -> i64 {
 }
 
 #[must_use]
-pub fn fits(text: &str, long: bool, negated: bool) -> bool {
+pub(crate) fn fits(text: &str, long: bool, negated: bool) -> bool {
     let digits = text.trim_end_matches(['l', 'L']);
     let bits = if long { 64 } else { 32 };
     let (radix, digits) = match digits.as_bytes() {

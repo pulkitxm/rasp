@@ -13,7 +13,7 @@ struct Loop<'f> {
     update: &'f [Id],
 }
 
-pub fn indexed(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn indexed(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::For {
             init,
@@ -90,7 +90,7 @@ fn updated(file: &File<'_>, update: &[Id]) -> Option<Id> {
             expr,
         } => {
             let expr = tree::strip(file, *expr);
-            tree::accessed(file, expr)?;
+            _ = tree::accessed(file, expr)?;
             file.types().declaration(expr)
         }
         Data::CompoundAssignment {

@@ -11,7 +11,7 @@ const CODE_INDENT: usize = 4;
 const MAX_OPEN_BLOCKS: usize = 8000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BlockKind {
+pub(super) enum BlockKind {
     Document,
     BlockQuote,
     List {
@@ -38,7 +38,7 @@ pub enum BlockKind {
 }
 
 impl BlockKind {
-    fn is_container(self) -> bool {
+    const fn is_container(self) -> bool {
         matches!(
             self,
             Self::Document | Self::BlockQuote | Self::List { .. } | Self::ListItem { .. }
@@ -52,19 +52,19 @@ impl BlockKind {
         }
     }
 
-    fn accepts_lazy_lines(self) -> bool {
+    const fn accepts_lazy_lines(self) -> bool {
         matches!(self, Self::Paragraph | Self::Table { lazy: true })
     }
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Line {
+pub(super) struct Line {
     pub start: usize,
     pub end: usize,
     span_start: usize,
 }
 
-pub struct Node {
+pub(super) struct Node {
     pub kind: BlockKind,
     pub parent: usize,
     pub start: Option<usize>,
@@ -75,7 +75,7 @@ pub struct Node {
     source_index: usize,
 }
 
-pub struct Fence {
+pub(super) struct Fence {
     character: u8,
     opening: usize,
     closing: usize,
@@ -84,7 +84,7 @@ pub struct Fence {
 }
 
 impl Fence {
-    pub fn finish(self, input: &str) -> FencedCode<'_> {
+    pub(super) fn finish(self, input: &str) -> FencedCode<'_> {
         let visible = |range: Range<usize>| -> Cow<'_, str> {
             let text = &input[range];
             if text.contains('\0') {
@@ -126,7 +126,7 @@ struct ListStart {
     content_column: usize,
 }
 
-pub struct BlockParser<'a> {
+pub(super) struct BlockParser<'a> {
     input: &'a str,
     pub nodes: Vec<Node>,
     pub lines: Vec<Line>,
@@ -144,7 +144,7 @@ pub struct BlockParser<'a> {
 }
 
 impl<'a> BlockParser<'a> {
-    pub fn parse(input: &'a str) -> Self {
+    pub(super) fn parse(input: &'a str) -> Self {
         let mut parser = Self {
             input,
             nodes: vec![Node::new(BlockKind::Document, 0, 0)],
@@ -178,11 +178,11 @@ impl<'a> BlockParser<'a> {
         self.line.as_bytes().get(index).copied()
     }
 
-    fn indent(&self) -> usize {
+    const fn indent(&self) -> usize {
         self.next_column - self.column
     }
 
-    fn is_blank(&self) -> bool {
+    const fn is_blank(&self) -> bool {
         self.next_index == self.line.len()
     }
 
@@ -610,14 +610,14 @@ impl<'a> BlockParser<'a> {
             marker: start.marker,
         };
         if self.kind(self.active()) != list {
-            self.add_child(list, source_index);
+            _ = self.add_child(list, source_index);
         }
         self.add_child(item, source_index)
     }
 
     fn start_table(&mut self, source_index: usize) -> usize {
         let paragraph = self.active();
-        self.open.pop();
+        _ = self.open.pop();
         let header = self.lines.pop();
         let node = &mut self.nodes[paragraph];
         node.lines.end -= 1;
@@ -633,7 +633,7 @@ impl<'a> BlockParser<'a> {
 
     fn add_child(&mut self, kind: BlockKind, source_index: usize) -> usize {
         while !self.kind(self.active()).can_contain(kind) {
-            self.open.pop();
+            _ = self.open.pop();
         }
         let parent = self.active();
         self.nodes[parent].has_child = true;
@@ -692,7 +692,7 @@ impl<'a> BlockParser<'a> {
             let node = &mut self.nodes[node];
             let start = node.source_index.min(self.index);
             if start < self.line.len() {
-                node.start.get_or_insert(self.line_start + start);
+                _ = node.start.get_or_insert(self.line_start + start);
                 node.end = self.line_start + self.line.len();
             }
         }
@@ -700,7 +700,7 @@ impl<'a> BlockParser<'a> {
 }
 
 impl Node {
-    fn new(kind: BlockKind, parent: usize, source_index: usize) -> Self {
+    const fn new(kind: BlockKind, parent: usize, source_index: usize) -> Self {
         Self {
             kind,
             parent,
@@ -714,7 +714,7 @@ impl Node {
     }
 }
 
-fn columns_to_tab_stop(column: usize) -> usize {
+const fn columns_to_tab_stop(column: usize) -> usize {
     CODE_INDENT - column % CODE_INDENT
 }
 

@@ -203,7 +203,11 @@ impl<'s> Scanner<'s> {
     }
 }
 
-pub fn find(source: &str, lexed: &Lexed, style: Style) -> Result<Vec<Replacement>, SyntaxError> {
+pub(crate) fn find(
+    source: &str,
+    lexed: &Lexed,
+    style: Style,
+) -> Result<Vec<Replacement>, SyntaxError> {
     let mut scanner = Scanner {
         source,
         toks: build_toks(source, lexed),

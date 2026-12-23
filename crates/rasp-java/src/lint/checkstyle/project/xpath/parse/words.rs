@@ -1,4 +1,4 @@
-pub enum Word {
+pub(crate) enum Word {
     Name(String),
     Text(String),
     Number(f64),
@@ -14,7 +14,7 @@ const fn is_name(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')
 }
 
-pub fn words(text: &str) -> Option<Vec<Word>> {
+pub(crate) fn words(text: &str) -> Option<Vec<Word>> {
     let mut words = Vec::new();
     let mut rest = text.trim_start();
     while let Some(first) = rest.chars().next() {

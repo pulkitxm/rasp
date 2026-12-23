@@ -29,10 +29,10 @@ impl Docs {
         let comments = &file.lexed.comments;
         let mut by_start = HashMap::new();
         for (index, comment) in comments.iter().enumerate() {
-            if comments::is_javadoc(file.text(comment.start, comment.end))
+            if is_javadoc(file.text(comment.start, comment.end))
                 && let Some(next) = file.next(comment.end)
             {
-                by_start.insert(next.start, index);
+                _ = by_start.insert(next.start, index);
             }
         }
         let mut valid = vec![false; comments.len()];
@@ -43,7 +43,7 @@ impl Docs {
                 && !is_detached(file, id, *index)
             {
                 valid[*index] = true;
-                lines.insert(file.line(node.start));
+                _ = lines.insert(file.line(node.start));
                 lines.extend(comments.get(*index).map(|comment| file.line(comment.start)));
             }
         }

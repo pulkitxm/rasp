@@ -35,11 +35,11 @@ fn is_never_read(file: &File<'_>, variable: Id) -> bool {
     !usages.iter().any(|usage| is_read(file, *usage))
 }
 
-pub fn is_marked_unused(name: &str) -> bool {
+pub(super) fn is_marked_unused(name: &str) -> bool {
     name.starts_with("ignored") || name.starts_with("unused") || name == "_"
 }
 
-pub fn locals(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn locals(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, variable) in tree::variables(file) {
         let is_local = matches!(
             tree::role(file, id),
@@ -93,7 +93,7 @@ fn named_by_annotations(file: &File<'_>, bare: &str) -> HashSet<String> {
                     && let Constant::Text(text) = folded.value
                     && !text.is_empty()
                 {
-                    names.insert(text.to_string());
+                    _ = names.insert(text.to_string());
                 }
             }
         }
@@ -113,7 +113,7 @@ fn binary_name(file: &File<'_>, member: Id) -> Option<String> {
     Some(file.types().class(class).binary)
 }
 
-pub fn private_fields(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn private_fields(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut named = None;
     for (_, class) in tree::classes(file) {
         let mut candidates = Vec::new();
@@ -170,7 +170,7 @@ fn reads_serialized(file: &File<'_>, method: &Method<'_>) -> bool {
             if is_exactly(file, *param, "java.io.ObjectInputStream"))
 }
 
-pub fn parameters(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn parameters(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         if method.compact || tree::visibility(file, id) != Visibility::Private {
             continue;
@@ -232,7 +232,7 @@ fn candidates<'s>(file: &File<'s>) -> BTreeMap<Id, &'s str> {
                 continue;
             }
         }
-        found.insert(id, method.name);
+        _ = found.insert(id, method.name);
     }
     found
 }
@@ -254,7 +254,7 @@ fn may_be_own(file: &File<'_>, usage: Id) -> bool {
     own.is_some_and(|own| types.is_same(searched, types.declared_type(own)))
 }
 
-pub fn private_methods(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn private_methods(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut unused = candidates(file);
     if unused.is_empty() {
         return;
@@ -284,7 +284,7 @@ pub fn private_methods(file: &File<'_>, found: &mut Vec<Violation>) {
         if let Some(called) = types.method(call.sig.sym).declaration
             && enclosing_method(file, id) != Some(called)
         {
-            unused.remove(&called);
+            _ = unused.remove(&called);
         }
     }
     for (id, _) in unused {

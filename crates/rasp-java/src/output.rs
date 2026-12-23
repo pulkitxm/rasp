@@ -6,12 +6,12 @@ use crate::layout::{EMPTY_RANGE, TokRange, index_of};
 use crate::text::{is_guava_whitespace, lines, newline_len_at};
 
 #[must_use]
-pub const fn is_empty(range: TokRange) -> bool {
+pub(crate) const fn is_empty(range: TokRange) -> bool {
     range.0 == range.1
 }
 
 #[must_use]
-pub fn union(x: TokRange, y: TokRange) -> TokRange {
+pub(crate) fn union(x: TokRange, y: TokRange) -> TokRange {
     if is_empty(x) {
         y
     } else if is_empty(y) {
@@ -22,7 +22,7 @@ pub fn union(x: TokRange, y: TokRange) -> TokRange {
 }
 
 #[derive(Debug)]
-pub struct Output<'i> {
+pub(crate) struct Output<'i> {
     input: &'i Input<'i>,
     blank_lines: Vec<Option<bool>>,
     partial_ranges: &'i [TokRange],
@@ -39,13 +39,13 @@ fn is_newline(text: &str) -> bool {
     matches!(text, "\n" | "\r" | "\r\n")
 }
 
-fn position(tok: &Tok) -> usize {
+const fn position(tok: &Tok) -> usize {
     tok.start as usize
 }
 
 impl<'i> Output<'i> {
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         input: &'i Input<'i>,
         blank_lines: Vec<Option<bool>>,
         partial_ranges: &'i [TokRange],
@@ -80,7 +80,7 @@ impl<'i> Output<'i> {
         self.line_ends.last().copied().unwrap_or(0)
     }
 
-    pub fn append(&mut self, text: &str, range: TokRange) {
+    pub(crate) fn append(&mut self, text: &str, range: TokRange) {
         let has_range = !is_empty(range);
         if has_range {
             self.follow_input(text, range);
@@ -153,7 +153,7 @@ impl<'i> Output<'i> {
         }
     }
 
-    pub fn newlines(&mut self, count: u32) {
+    pub(crate) fn newlines(&mut self, count: u32) {
         if count == 1 {
             self.newlines_pending = self.newlines_pending.max(1);
         } else {
@@ -162,13 +162,13 @@ impl<'i> Output<'i> {
         self.spaces_pending.clear();
     }
 
-    pub fn indent(&mut self, spaces: i32) {
+    pub(crate) fn indent(&mut self, spaces: i32) {
         for _ in 0..spaces {
             self.spaces_pending.push(' ');
         }
     }
 
-    pub fn flush(&mut self) {
+    pub(crate) fn flush(&mut self) {
         let start = self.line_start();
         if self.text[start..].chars().all(is_guava_whitespace) {
             self.text.truncate(start);
@@ -229,7 +229,7 @@ impl<'i> Output<'i> {
     }
 
     #[must_use]
-    pub fn replacements(&self, wanted: &[TokRange], separator: &str) -> Vec<Replacement> {
+    pub(crate) fn replacements(&self, wanted: &[TokRange], separator: &str) -> Vec<Replacement> {
         let by_tok = self.lines_by_tok();
         let mut breakable: Vec<TokRange> = wanted
             .iter()

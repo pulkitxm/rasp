@@ -23,7 +23,7 @@ struct Layout {
     is_case_sensitive: bool,
 }
 
-pub fn declarations(options: &mut Options<'_>) -> Check {
+pub(super) fn declarations(options: &mut Options<'_>) -> Check {
     let layout = Layout {
         before_chained: options.flag("requireBeforeThisSuper", true),
         sort_by: sorted_by(options),
@@ -56,7 +56,7 @@ fn sorted_by(options: &mut Options<'_>) -> SortBy {
     }
 }
 
-pub fn declarator_span(file: &File<'_>, id: Id) -> Span {
+pub(super) fn declarator_span(file: &File<'_>, id: Id) -> Span {
     let (start, end) = tree::declared_span(file, id);
     let init = tree::variable(file, id).and_then(|variable| variable.init);
     (start, init.map_or(end, |init| file.ast[init].end))

@@ -19,7 +19,7 @@ const INJECTED: [&str; 3] = [
     "org.springframework.beans.factory.annotation.Autowired",
 ];
 
-pub fn final_parameter_in_abstract_method(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn final_parameter_in_abstract_method(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         let has_final = || {
             let mut params = method.params.iter();
@@ -32,7 +32,7 @@ pub fn final_parameter_in_abstract_method(file: &File<'_>, found: &mut Vec<Viola
     }
 }
 
-pub fn no_package(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn no_package(file: &File<'_>, found: &mut Vec<Violation>) {
     let Data::CompilationUnit {
         package: None,
         types,
@@ -51,7 +51,7 @@ pub fn no_package(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn unnecessary_annotation_value(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unnecessary_annotation_value(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, node) in file.nodes() {
         let Data::Annotation { ty, args, .. } = &node.data else {
             continue;
@@ -68,12 +68,12 @@ pub fn unnecessary_annotation_value(file: &File<'_>, found: &mut Vec<Violation>)
     }
 }
 
-pub fn annotation_values(options: &mut Options<'_>) -> Check {
+pub(crate) fn annotation_values(options: &mut Options<'_>) -> Check {
     _ = options.flag("java7Compatibility", false);
     Box::new(unnecessary_annotation_value)
 }
 
-pub fn unnecessary_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unnecessary_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, class) in tree::classes(file) {
         let is_enum = class.kind == ClassKind::Enum && !class.name.is_empty();
         if !is_enum && !tree::is_regular_class(class) {
@@ -185,7 +185,7 @@ const ABSTRACT: (Flags, &str) = (Flags::ABSTRACT, "abstract");
 const STATIC: (Flags, &str) = (Flags::STATIC, "static");
 const LAST: (Flags, &str) = (Flags::FINAL, "final");
 
-pub fn unnecessary_modifier(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unnecessary_modifier(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Some(modifiers) = tree::modifiers(file, id) else {
             continue;
@@ -309,7 +309,7 @@ fn class_modifiers(
     }
 }
 
-pub fn useless_qualified_this(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn useless_qualified_this(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut nearest = None;
     for (id, node) in file.nodes() {
         let Data::MemberSelect { expr, name: "this" } = node.data else {

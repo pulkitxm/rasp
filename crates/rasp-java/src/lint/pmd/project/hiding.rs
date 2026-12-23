@@ -25,7 +25,7 @@ const GONE: [&str; 12] = [
 const ON_COMMENT: [&str; 2] = ["CommentContent", "CommentSize"];
 const ON_METHOD: [&str; 1] = ["UselessOverridingMethod"];
 
-pub struct Hiding(Vec<Path>);
+pub(super) struct Hiding(Vec<Path>);
 
 struct Path {
     reach: Reach,
@@ -72,7 +72,7 @@ enum Expr {
 }
 
 impl Hiding {
-    pub fn parse(rule: &str, text: &str) -> Option<Self> {
+    pub(super) fn parse(rule: &str, text: &str) -> Option<Self> {
         let mut parser = Parser {
             words: words(&text.replace(MODIFIERS.0, MODIFIERS.1))?,
             at: 0,
@@ -94,7 +94,7 @@ impl Hiding {
         is_read.then_some(Self(paths))
     }
 
-    pub fn hides<'f>(&'f self, file: &'f File<'f>) -> impl Fn((u32, u32)) -> bool + use<'f> {
+    pub(super) fn hides<'f>(&'f self, file: &'f File<'f>) -> impl Fn((u32, u32)) -> bool + use<'f> {
         let nodes = |path: &'f Path| {
             let nodes = file.nodes().map(|(id, _)| id);
             nodes.filter(move |id| path.kind.is(file, *id) && path.accepts(file, *id))

@@ -45,7 +45,7 @@ const MODIFIERS: [&str; 12] = [
     "strictfp",
 ];
 
-impl<'s, 'l> Reader<'s, 'l> {
+impl<'s> Reader<'s, '_> {
     fn kind(&self, at: usize) -> TokenKind {
         self.lexed
             .tokens
@@ -299,7 +299,7 @@ fn tag_end(text: &str, names: &[&str]) -> Option<usize> {
         .map(|at| at + 1)
 }
 
-pub fn same_meaning(before: &str, after: &str) -> Result<(), SyntaxError> {
+pub(crate) fn same_meaning(before: &str, after: &str) -> Result<(), SyntaxError> {
     let (old, new) = (lex(before)?, lex(after)?);
     let (old, new) = (outline(before, &old), outline(after, &new));
     let is_known = |name: &String| old.imports.contains(name);

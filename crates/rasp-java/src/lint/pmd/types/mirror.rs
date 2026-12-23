@@ -9,7 +9,7 @@ use super::source::completes;
 use crate::ast::{Data, Id, UnaryOp};
 
 #[derive(Debug, Clone)]
-pub enum Shape {
+pub(super) enum Shape {
     Plain,
     Formal(Ty),
     Method,
@@ -28,7 +28,7 @@ pub enum Shape {
 }
 
 #[derive(Debug, Clone)]
-pub struct Mirror {
+pub(super) struct Mirror {
     pub shape: Shape,
     pub node: Id,
     parent: Option<u32>,
@@ -42,20 +42,20 @@ pub struct Mirror {
 }
 
 #[derive(Debug, Clone)]
-pub struct Typing {
+pub(super) struct Typing {
     vars: Vec<(Id, Option<Ty>)>,
     parent: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Species {
+pub(super) enum Species {
     Primitive,
     Reference,
     Void,
     Unknown,
 }
 
-pub fn species(ty: Option<Ty>) -> Species {
+pub(super) const fn species(ty: Option<Ty>) -> Species {
     match ty {
         Some(ty) if ty.is_primitive() => Species::Primitive,
         Some(Ty::VOID) => Species::Void,
@@ -67,11 +67,11 @@ pub fn species(ty: Option<Ty>) -> Species {
 const NESTED: u32 = 300;
 
 impl<'f, 's> Engine<'f, 's> {
-    pub fn mirror(&self, mirror: u32) -> &Mirror {
+    pub(super) fn mirror(&self, mirror: u32) -> &Mirror {
         &self.inference.mirrors[mirror as usize]
     }
 
-    pub fn mirror_mut(&mut self, mirror: u32) -> &mut Mirror {
+    pub(super) fn mirror_mut(&mut self, mirror: u32) -> &mut Mirror {
         &mut self.inference.mirrors[mirror as usize]
     }
 
@@ -92,7 +92,7 @@ impl<'f, 's> Engine<'f, 's> {
         id
     }
 
-    pub fn invocation_shape(&self, node: Id) -> Option<Shape> {
+    pub(super) fn invocation_shape(&self, node: Id) -> Option<Shape> {
         match self.file.data(node) {
             Data::MethodInvocation { .. } if self.explicit_target(node).is_some() => {
                 Some(Shape::Explicit)
@@ -104,12 +104,12 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn is_constant_creation(&self, node: Id) -> bool {
+    pub(super) fn is_constant_creation(&self, node: Id) -> bool {
         let parent = self.file.parent(node).map(|parent| self.file.data(parent));
         matches!(parent, Some(Data::Variable(variable)) if variable.enum_constant)
     }
 
-    pub fn explicit_target(&self, node: Id) -> Option<&'s str> {
+    pub(super) fn explicit_target(&self, node: Id) -> Option<&'s str> {
         let Data::MethodInvocation { select, .. } = self.file.data(node) else {
             return None;
         };
@@ -123,7 +123,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn mirror_of(&mut self, node: Id, parent: Option<u32>, standalone: bool) -> u32 {
+    pub(super) fn mirror_of(&mut self, node: Id, parent: Option<u32>, standalone: bool) -> u32 {
         let node = self.strip(node);
         let shape = match self.file.data(node) {
             Data::Lambda { .. } if self.simulation_of(node).is_some() => {
@@ -180,7 +180,7 @@ impl<'f, 's> Engine<'f, 's> {
         mirror
     }
 
-    pub fn yields(&self, switch: Id) -> Vec<Id> {
+    pub(super) fn yields(&self, switch: Id) -> Vec<Id> {
         let Data::SwitchExpression { cases, .. } = self.file.data(switch) else {
             return Vec::new();
         };
@@ -224,7 +224,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn typed_param(&self, typing: u32, node: Id) -> Option<Ty> {
+    pub(super) fn typed_param(&self, typing: u32, node: Id) -> Option<Ty> {
         let mut typing = typing;
         while typing != 0 {
             let current = self.inference.typing.get(typing as usize)?;
@@ -259,53 +259,53 @@ impl<'f, 's> Engine<'f, 's> {
         self.mirror_mut(mirror).typing = Some(id);
     }
 
-    pub fn update_params(&mut self, mirror: u32, types: &[Ty]) {
+    pub(super) fn update_params(&mut self, mirror: u32, types: &[Ty]) {
         if !self.is_explicit_lambda(mirror) {
             self.bind_params(mirror, types.iter().copied().map(Some).collect());
         }
     }
 
-    pub fn is_functional(&self, mirror: u32) -> bool {
+    pub(super) fn is_functional(&self, mirror: u32) -> bool {
         matches!(self.mirror(mirror).shape, Shape::Lambda | Shape::Reference)
     }
 
-    pub fn is_branching(&self, mirror: u32) -> bool {
+    pub(super) fn is_branching(&self, mirror: u32) -> bool {
         matches!(
             self.mirror(mirror).shape,
             Shape::Conditional | Shape::Switch
         )
     }
 
-    pub fn is_invocation(&self, mirror: u32) -> bool {
+    pub(super) fn is_invocation(&self, mirror: u32) -> bool {
         !matches!(self.mirror(mirror).shape, Shape::Plain | Shape::Formal(_))
             && !self.is_functional(mirror)
             && !self.is_branching(mirror)
     }
 
-    pub fn is_constructor(&self, mirror: u32) -> bool {
+    pub(super) fn is_constructor(&self, mirror: u32) -> bool {
         matches!(
             self.mirror(mirror).shape,
             Shape::New | Shape::Explicit | Shape::Constant
         )
     }
 
-    pub fn lambda_params(&self, node: Id) -> &'f [Id] {
+    pub(super) fn lambda_params(&self, node: Id) -> &'f [Id] {
         match self.file.data(node) {
             Data::Lambda { params, .. } => params,
             _ => &[],
         }
     }
 
-    pub fn has_written_type(&self, param: Id) -> bool {
+    pub(super) fn has_written_type(&self, param: Id) -> bool {
         matches!(self.file.data(param), Data::Variable(variable) if variable.ty.is_some())
     }
 
-    pub fn is_explicit_lambda(&self, mirror: u32) -> bool {
+    pub(super) fn is_explicit_lambda(&self, mirror: u32) -> bool {
         let params = self.lambda_params(self.mirror(mirror).node);
         params.is_empty() || params.iter().any(|param| self.has_written_type(*param))
     }
 
-    pub fn explicit_params(&mut self, mirror: u32) -> Option<Vec<Ty>> {
+    pub(super) fn explicit_params(&mut self, mirror: u32) -> Option<Vec<Ty>> {
         if !self.is_explicit_lambda(mirror) {
             return None;
         }
@@ -320,7 +320,7 @@ impl<'f, 's> Engine<'f, 's> {
         Some(types.collect())
     }
 
-    pub fn param_count(&self, mirror: u32) -> usize {
+    pub(super) fn param_count(&self, mirror: u32) -> usize {
         self.lambda_params(self.mirror(mirror).node).len()
     }
 
@@ -331,7 +331,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn returns_of(&self, block: Id) -> Vec<Option<Id>> {
+    pub(super) fn returns_of(&self, block: Id) -> Vec<Option<Id>> {
         let mut found = Vec::new();
         self.file.ast.walk(block, &mut |id, _| {
             if let Data::Return { expr } = self.file.data(id) {
@@ -342,7 +342,7 @@ impl<'f, 's> Engine<'f, 's> {
         found
     }
 
-    pub fn results(&mut self, mirror: u32) -> Vec<u32> {
+    pub(super) fn results(&mut self, mirror: u32) -> Vec<u32> {
         let Some(body) = self.lambda_body(mirror) else {
             return Vec::new();
         };
@@ -357,7 +357,7 @@ impl<'f, 's> Engine<'f, 's> {
             .collect()
     }
 
-    pub fn accepts_void(&self, mirror: u32, void: bool) -> bool {
+    pub(super) fn accepts_void(&self, mirror: u32, void: bool) -> bool {
         let Some(body) = self.lambda_body(mirror) else {
             return false;
         };
@@ -383,7 +383,7 @@ impl<'f, 's> Engine<'f, 's> {
             )
     }
 
-    pub fn arguments(&mut self, mirror: u32) -> Rc<[u32]> {
+    pub(super) fn arguments(&mut self, mirror: u32) -> Rc<[u32]> {
         if let Some(parts) = &self.mirror(mirror).parts {
             return Rc::clone(parts);
         }
@@ -413,21 +413,21 @@ impl<'f, 's> Engine<'f, 's> {
         parts
     }
 
-    pub fn args_of(&self, node: Id) -> &'f [Id] {
+    pub(super) fn args_of(&self, node: Id) -> &'f [Id] {
         match self.file.data(node) {
             Data::MethodInvocation { args, .. } | Data::NewClass { args, .. } => args,
             _ => &[],
         }
     }
 
-    pub fn parts(&self, mirror: u32) -> Rc<[u32]> {
+    pub(super) fn parts(&self, mirror: u32) -> Rc<[u32]> {
         match &self.mirror(mirror).parts {
             Some(parts) => Rc::clone(parts),
             None => Rc::from([]),
         }
     }
 
-    pub fn type_arguments(&mut self, mirror: u32) -> Vec<Ty> {
+    pub(super) fn type_arguments(&mut self, mirror: u32) -> Vec<Ty> {
         let node = self.mirror(mirror).node;
         let nodes = match self.file.data(node) {
             Data::MethodInvocation { type_args, .. }
@@ -443,7 +443,7 @@ impl<'f, 's> Engine<'f, 's> {
         simulated.filter(|simulated| simulated.node == node)
     }
 
-    pub fn set_inferred(&mut self, mirror: u32, ty: Option<Ty>) {
+    pub(super) fn set_inferred(&mut self, mirror: u32, ty: Option<Ty>) {
         let is_observing = self.inference.simulated.is_some();
         let current = self.mirror_mut(mirror);
         if matches!(current.shape, Shape::Plain | Shape::Formal(_)) {
@@ -454,23 +454,23 @@ impl<'f, 's> Engine<'f, 's> {
             return;
         }
         let node = current.node;
-        match ty {
+        _ = match ty {
             Some(ty) => self.node_types.insert(node, ty),
             None => self.node_types.remove(&node),
         };
     }
 
-    pub fn set_call(&mut self, mirror: u32, call: Call) {
+    pub(super) fn set_call(&mut self, mirror: u32, call: Call) {
         let is_observing = self.inference.simulated.is_some();
         let current = self.mirror_mut(mirror);
         current.call = Some(call.clone());
         if !is_observing && !matches!(current.shape, Shape::Adapter { .. }) {
             let node = current.node;
-            self.inference.calls.insert(node, call);
+            drop(self.inference.calls.insert(node, call));
         }
     }
 
-    pub fn set_function(&mut self, mirror: u32, function: Option<Rc<Sig>>) {
+    pub(super) fn set_function(&mut self, mirror: u32, function: Option<Rc<Sig>>) {
         let is_observing = self.inference.simulated.is_some();
         let current = self.mirror_mut(mirror);
         current.function.clone_from(&function);
@@ -478,13 +478,13 @@ impl<'f, 's> Engine<'f, 's> {
             return;
         }
         let node = current.node;
-        match function {
+        drop(match function {
             Some(function) => self.inference.functions.insert(node, function),
             None => self.inference.functions.remove(&node),
-        };
+        });
     }
 
-    pub fn fail_functional(&mut self, mirror: u32, target: Option<Ty>) -> Attempt<()> {
+    pub(super) fn fail_functional(&mut self, mirror: u32, target: Option<Ty>) -> Attempt<()> {
         self.set_inferred(mirror, Some(target.unwrap_or(Ty::UNKNOWN)));
         let unresolved = Rc::clone(&self.unresolved);
         self.set_function(mirror, Some(unresolved));
@@ -501,7 +501,7 @@ impl<'f, 's> Engine<'f, 's> {
         Ok(())
     }
 
-    pub fn ground_tree(&mut self, mirror: u32) {
+    pub(super) fn ground_tree(&mut self, mirror: u32) {
         if self.is_functional(mirror) {
             if let Some(function) = self.mirror(mirror).function.clone() {
                 let function = self.final_sig(&function);
@@ -520,7 +520,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn standalone_type(&mut self, mirror: u32) -> Option<Ty> {
+    pub(super) fn standalone_type(&mut self, mirror: u32) -> Option<Ty> {
         let current = self.mirror(mirror);
         let (node, standalone) = (current.node, current.standalone);
         match current.shape {
@@ -543,7 +543,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn standalone_species(&mut self, mirror: u32) -> Species {
+    pub(super) fn standalone_species(&mut self, mirror: u32) -> Species {
         let node = self.mirror(mirror).node;
         match self.mirror(mirror).shape {
             Shape::New if self.simulation_of(node).is_none() => Species::Reference,
@@ -552,7 +552,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn standalone_call(&mut self, mirror: u32) -> Call {
+    pub(super) fn standalone_call(&mut self, mirror: u32) -> Call {
         let site = self.new_site(mirror, None, None, None, false);
         if self.mirror(mirror).standalone {
             self.infer_invocation(site);
@@ -562,7 +562,7 @@ impl<'f, 's> Engine<'f, 's> {
         self.compile_time_call(site)
     }
 
-    pub fn is_context_dependent(&mut self, sig: &Rc<Sig>) -> bool {
+    pub(super) fn is_context_dependent(&mut self, sig: &Rc<Sig>) -> bool {
         let sig = Self::adapted(sig);
         let vars: Vec<Ty> = sig.vars.iter().map(|param| param.var).collect();
         self.mentions(sig.ret, &vars)
@@ -580,7 +580,7 @@ impl<'f, 's> Engine<'f, 's> {
         if let Some(ty) = found
             && self.inference.simulated.is_none()
         {
-            self.node_types.insert(node, ty);
+            _ = self.node_types.insert(node, ty);
         }
         found
     }
@@ -655,7 +655,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn is_diamond(&self, node: Id) -> bool {
+    pub(super) fn is_diamond(&self, node: Id) -> bool {
         let Data::NewClass { ty, .. } = self.file.data(node) else {
             return false;
         };
@@ -663,7 +663,7 @@ impl<'f, 's> Engine<'f, 's> {
             || matches!(self.file.data(*ty), Data::ParameterizedType { args, .. } if args.is_empty())
     }
 
-    pub fn anonymous_body(&self, node: Id) -> Option<Id> {
+    pub(super) fn anonymous_body(&self, node: Id) -> Option<Id> {
         match self.file.data(node) {
             Data::NewClass { body, .. } => *body,
             _ => None,
@@ -675,7 +675,7 @@ impl<'f, 's> Engine<'f, 's> {
         self.superclass(ty).unwrap_or(Ty::OBJECT)
     }
 
-    pub fn new_type(&mut self, mirror: u32) -> Ty {
+    pub(super) fn new_type(&mut self, mirror: u32) -> Ty {
         let node = self.mirror(mirror).node;
         if let Data::NewClass { ty, .. } = self.file.data(node)
             && !self.is_constant_creation(node)
@@ -696,7 +696,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn unresolved_type(&mut self, mirror: u32) -> Option<Ty> {
+    pub(super) fn unresolved_type(&mut self, mirror: u32) -> Option<Ty> {
         let node = self.mirror(mirror).node;
         if !self.is_constructor(mirror) || self.simulation_of(node).is_some() {
             return None;
@@ -718,7 +718,7 @@ impl<'f, 's> Engine<'f, 's> {
         Some(self.with_args(created, &errors))
     }
 
-    pub fn constructors(&mut self, ty: Ty) -> Vec<Rc<Sig>> {
+    pub(super) fn constructors(&mut self, ty: Ty) -> Vec<Rc<Sig>> {
         if self.component(ty).is_some() {
             return vec![self.sig_of(ty, MethodId::ARRAY_NEW)];
         }
@@ -732,13 +732,13 @@ impl<'f, 's> Engine<'f, 's> {
             .collect()
     }
 
-    pub fn accessible_constructors(&mut self, ty: Ty, site: ClassId) -> Vec<Rc<Sig>> {
+    pub(super) fn accessible_constructors(&mut self, ty: Ty, site: ClassId) -> Vec<Rc<Sig>> {
         let mut found = self.constructors(ty);
         found.retain(|sig| self.is_accessible(sig.sym, site));
         found
     }
 
-    pub fn site_class(&mut self, mirror: u32) -> Option<ClassId> {
+    pub(super) fn site_class(&mut self, mirror: u32) -> Option<ClassId> {
         let node = self.mirror(mirror).node;
         match self.anonymous_body(node) {
             Some(body) if !self.is_constant_creation(node) => self.class_of_node(body),
@@ -746,7 +746,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn qualifier(&self, node: Id) -> Option<Id> {
+    pub(super) fn qualifier(&self, node: Id) -> Option<Id> {
         let Data::MethodInvocation { select, .. } = self.file.data(node) else {
             return None;
         };
@@ -756,7 +756,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn candidates(&mut self, mirror: u32) -> Vec<Rc<Sig>> {
+    pub(super) fn candidates(&mut self, mirror: u32) -> Vec<Rc<Sig>> {
         let node = self.mirror(mirror).node;
         match self.mirror(mirror).shape.clone() {
             Shape::Method => self.method_candidates(mirror, node),
@@ -820,7 +820,7 @@ impl<'f, 's> Engine<'f, 's> {
         self.methods_of(receiver, name, only_static, site)
     }
 
-    pub fn receiver_type(&mut self, mirror: u32) -> Option<Ty> {
+    pub(super) fn receiver_type(&mut self, mirror: u32) -> Option<Ty> {
         let node = self.mirror(mirror).node;
         match self.mirror(mirror).shape {
             Shape::Method => match self.qualifier(node) {
@@ -835,7 +835,7 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn named_type(&mut self, node: Id) -> Option<Ty> {
+    pub(super) fn named_type(&mut self, node: Id) -> Option<Ty> {
         match self.file.data(node) {
             Data::PrimitiveType { .. }
             | Data::ArrayType { .. }
@@ -873,12 +873,12 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn is_constructor_reference(&self, mirror: u32) -> bool {
+    pub(super) fn is_constructor_reference(&self, mirror: u32) -> bool {
         self.reference_name(mirror)
             .is_some_and(|(_, is_new)| is_new)
     }
 
-    pub fn searched_type(&mut self, mirror: u32) -> Ty {
+    pub(super) fn searched_type(&mut self, mirror: u32) -> Ty {
         let Some(expr) = self.reference_left(mirror) else {
             let simulated = self.simulation_of(self.mirror(mirror).node);
             return simulated.map_or(Ty::UNKNOWN, |simulated| simulated.searched);
@@ -889,14 +889,14 @@ impl<'f, 's> Engine<'f, 's> {
         }
     }
 
-    pub fn left_type(&mut self, mirror: u32) -> Option<Ty> {
+    pub(super) fn left_type(&mut self, mirror: u32) -> Option<Ty> {
         match self.reference_left(mirror) {
             Some(expr) => self.named_type(expr),
             None => self.simulation_of(self.mirror(mirror).node)?.left,
         }
     }
 
-    pub fn exact_method(&mut self, mirror: u32) -> Option<Rc<Sig>> {
+    pub(super) fn exact_method(&mut self, mirror: u32) -> Option<Rc<Sig>> {
         if let Some(exact) = &self.mirror(mirror).exact {
             return exact.clone();
         }
@@ -979,7 +979,7 @@ impl<'f, 's> Engine<'f, 's> {
         Some(self.adapt_get_class(&candidate, &mut |_| searched))
     }
 
-    pub fn has_varargs(&self, sig: &Sig) -> bool {
+    pub(super) fn has_varargs(&self, sig: &Sig) -> bool {
         self.method(sig.sym).flags & access::VARARGS != 0
     }
 
@@ -989,7 +989,7 @@ impl<'f, 's> Engine<'f, 's> {
         })
     }
 
-    pub fn adapt_get_class(
+    pub(super) fn adapt_get_class(
         &mut self,
         sig: &Rc<Sig>,
         receiver: &mut dyn FnMut(&mut Self) -> Ty,
@@ -1044,7 +1044,7 @@ impl<'f, 's> Engine<'f, 's> {
         self.accessible_methods(searched, &name, site)
     }
 
-    pub fn adapter(&mut self, reference: u32, target: &Rc<Sig>, as_instance: bool) -> u32 {
+    pub(super) fn adapter(&mut self, reference: u32, target: &Rc<Sig>, as_instance: bool) -> u32 {
         let node = self.mirror(reference).node;
         let shape = Shape::Adapter {
             reference,
@@ -1054,7 +1054,7 @@ impl<'f, 's> Engine<'f, 's> {
         self.add_mirror(shape, node, Some(reference), false)
     }
 
-    pub fn converts_invoking(&mut self, from: Ty, to: Ty, boxes: bool) -> Conversion {
+    pub(super) fn converts_invoking(&mut self, from: Ty, to: Ty, boxes: bool) -> Conversion {
         if from == to {
             return Conversion::Subtyping;
         }
@@ -1074,7 +1074,7 @@ impl<'f, 's> Engine<'f, 's> {
         self.convert(from.unboxed(), to)
     }
 
-    pub fn require(condition: bool) -> Attempt<()> {
+    pub(super) const fn require(condition: bool) -> Attempt<()> {
         if condition { Ok(()) } else { Err(Mismatch) }
     }
 }

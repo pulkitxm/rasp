@@ -31,7 +31,7 @@ const WRAPPERS: [&str; 7] = [
     "java.lang.Character",
 ];
 
-pub fn invocations(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn invocations(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         if let Some((ty, args)) = constructor_call(file, id) {
             wrapper(file, id, ty, args, found);

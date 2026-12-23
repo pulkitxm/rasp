@@ -4,7 +4,7 @@ mod expressions;
 mod fields;
 mod overriding;
 
-pub use overriding::useless_overriding;
+pub(super) use overriding::useless_overriding;
 
 use super::{Rule, conditionals};
 

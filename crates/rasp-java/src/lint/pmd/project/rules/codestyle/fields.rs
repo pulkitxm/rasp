@@ -21,7 +21,7 @@ struct FieldNames {
     exclusions: Vec<String>,
 }
 
-pub fn names(options: &mut Options<'_>) -> Check {
+pub(super) fn names(options: &mut Options<'_>) -> Check {
     let names = FieldNames {
         public_constants: Convention::read(options, "publicConstantPattern", CONSTANT),
         constants: Convention::read(options, "constantPattern", CONSTANT),

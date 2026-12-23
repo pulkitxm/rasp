@@ -9,7 +9,7 @@ use std::cell::OnceCell;
 
 const NULL: Kind = ("NullAssignment", 3);
 
-pub fn assigned(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn assigned(file: &File<'_>, found: &mut Vec<Violation>) {
     let flow = OnceCell::new();
     for (id, node) in file.nodes() {
         let is_null = matches!(

@@ -7,7 +7,7 @@ use crate::lint::pmd::{File, Violation};
 
 const RULE: Kind = ("UseStringBufferForStringAppends", 3);
 
-pub fn repeated(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn repeated(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, variable) in tree::variables(file) {
         let role = tree::role(file, id);
         if variable.enum_constant || role == Role::ForEach || !is_string(file, id) {

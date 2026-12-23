@@ -20,7 +20,7 @@ struct State<'f, 's> {
     complexity: usize,
 }
 
-pub fn cognitive(file: &File<'_>, method: Id) -> usize {
+pub(crate) fn cognitive(file: &File<'_>, method: Id) -> usize {
     let around = file
         .ancestors(method)
         .filter(|above| is_method(file, *above));
@@ -47,7 +47,7 @@ pub fn cognitive(file: &File<'_>, method: Id) -> usize {
             Step::Unnest => state.nesting = state.nesting.saturating_sub(1),
             Step::Reset => state.operator = None,
             Step::Leave => {
-                state.methods.pop();
+                _ = state.methods.pop();
             }
         }
     }

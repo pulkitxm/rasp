@@ -9,7 +9,7 @@ mod fields;
 mod literals;
 mod streams;
 mod strings;
-pub mod support;
+pub(super) mod support;
 mod switches;
 
 use super::super::Build;

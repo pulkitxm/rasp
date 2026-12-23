@@ -1,5 +1,5 @@
 #[must_use]
-pub fn width(text: &str) -> usize {
+pub(crate) fn width(text: &str) -> usize {
     if text.is_ascii() {
         text.len()
     } else {
@@ -8,7 +8,7 @@ pub fn width(text: &str) -> usize {
 }
 
 #[must_use]
-pub fn first_break(text: &str) -> Option<usize> {
+pub(crate) fn first_break(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let at = bytes.iter().position(|b| matches!(b, b'\n' | b'\r'))?;
     if bytes[at] == b'\r' && bytes.get(at + 1) == Some(&b'\n') {
@@ -19,12 +19,12 @@ pub fn first_break(text: &str) -> Option<usize> {
 }
 
 #[must_use]
-pub fn contains_break(text: &str) -> bool {
+pub(crate) fn contains_break(text: &str) -> bool {
     text.bytes().any(|b| matches!(b, b'\n' | b'\r'))
 }
 
 #[must_use]
-pub fn line_separator(text: &str) -> &'static str {
+pub(crate) fn line_separator(text: &str) -> &'static str {
     let bytes = text.as_bytes();
     match bytes.iter().position(|b| matches!(b, b'\n' | b'\r')) {
         Some(at) if bytes[at] == b'\r' => {
@@ -39,7 +39,7 @@ pub fn line_separator(text: &str) -> &'static str {
 }
 
 #[must_use]
-pub fn newline_len_at(text: &str, at: usize) -> usize {
+pub(crate) fn newline_len_at(text: &str, at: usize) -> usize {
     match text.as_bytes().get(at) {
         Some(b'\r') => 1 + usize::from(text.as_bytes().get(at + 1) == Some(&b'\n')),
         Some(b'\n') => 1,
@@ -48,12 +48,12 @@ pub fn newline_len_at(text: &str, at: usize) -> usize {
 }
 
 #[derive(Debug, Clone)]
-pub struct Lines<'t> {
+pub(crate) struct Lines<'t> {
     rest: &'t str,
 }
 
 #[must_use]
-pub const fn lines(text: &str) -> Lines<'_> {
+pub(crate) const fn lines(text: &str) -> Lines<'_> {
     Lines { rest: text }
 }
 
@@ -72,7 +72,7 @@ impl<'t> Iterator for Lines<'t> {
 }
 
 #[must_use]
-pub const fn is_guava_whitespace(c: char) -> bool {
+pub(crate) const fn is_guava_whitespace(c: char) -> bool {
     matches!(
         c,
         '\u{9}'..='\u{d}'
@@ -89,7 +89,7 @@ pub const fn is_guava_whitespace(c: char) -> bool {
 }
 
 #[must_use]
-pub const fn is_java_whitespace(c: char) -> bool {
+pub(crate) const fn is_java_whitespace(c: char) -> bool {
     matches!(
         c,
         '\u{9}'..='\u{d}'
@@ -105,14 +105,14 @@ pub const fn is_java_whitespace(c: char) -> bool {
 }
 
 #[must_use]
-pub fn is_identifier_start(c: char) -> bool {
+pub(crate) fn is_identifier_start(c: char) -> bool {
     c.is_ascii_alphabetic()
         || matches!(c, '_' | '$')
         || (!c.is_ascii() && (unicode_ident::is_xid_start(c) || is_currency(c) || is_connector(c)))
 }
 
 #[must_use]
-pub fn is_identifier_part(c: char) -> bool {
+pub(crate) fn is_identifier_part(c: char) -> bool {
     c.is_ascii_alphanumeric()
         || matches!(c, '_' | '$')
         || matches!(c, '\0'..='\u{8}' | '\u{e}'..='\u{1b}' | '\u{7f}'..='\u{9f}')
@@ -171,11 +171,11 @@ const fn is_format(c: char) -> bool {
 }
 
 #[must_use]
-pub fn first_line_width(text: &str) -> Option<usize> {
+pub(crate) fn first_line_width(text: &str) -> Option<usize> {
     first_break(text).map(|at| width(&text[..at]))
 }
 
 #[must_use]
-pub fn last_line_width(text: &str) -> usize {
+pub(crate) fn last_line_width(text: &str) -> usize {
     width(text.rfind(['\n', '\r']).map_or(text, |at| &text[at + 1..]))
 }

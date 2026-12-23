@@ -14,7 +14,7 @@ const LABEL: Kind = ("LabeledStatement", 3);
 const LITERAL: Kind = ("WhileLoopWithLiteralBoolean", 3);
 const MOST_VARIABLES: usize = 100;
 
-pub fn variable_count(options: &mut Options<'_>) -> Check {
+pub(super) fn variable_count(options: &mut Options<'_>) -> Check {
     let most = options.number("maximumVariables", 1);
     if most > MOST_VARIABLES {
         options.refuse("maximumVariables");
@@ -35,7 +35,7 @@ pub fn variable_count(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn labels(options: &mut Options<'_>) -> Check {
+pub(super) fn labels(options: &mut Options<'_>) -> Check {
     let allows_loops = options.flag("allowLoops", true);
     Box::new(move |file, found| {
         for id in used_labels(file) {
@@ -65,7 +65,7 @@ fn used_labels(file: &File<'_>) -> BTreeSet<Id> {
     used
 }
 
-pub fn literal_conditions(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn literal_conditions(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let (condition, is_first) = match node.data {
             Data::While { condition, .. } => (condition, true),

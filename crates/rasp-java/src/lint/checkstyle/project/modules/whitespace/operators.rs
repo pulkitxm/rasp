@@ -4,7 +4,7 @@ use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::project::source::Source;
 use crate::lint::checkstyle::tree::{Kind, Ref};
 
-pub fn operator_wrap(options: &mut Options<'_>) -> Check {
+pub(super) fn operator_wrap(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[
             Kind::Question,

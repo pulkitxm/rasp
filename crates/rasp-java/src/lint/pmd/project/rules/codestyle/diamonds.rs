@@ -12,7 +12,7 @@ use crate::token::TokenKind;
 const RULE: Kind = ("UseDiamondOperator", 3);
 const LONGEST: usize = 25;
 
-pub fn missing(_: &mut Options<'_>) -> Check {
+pub(super) fn missing(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, _) in file.nodes() {
             let Some((ty, args)) = constructor_call(file, id) else {

@@ -2,7 +2,7 @@
 use super::text::is_letter_or_digit_unit;
 use super::token::{Kind, Token};
 
-pub fn join_tokens(input: Vec<Token<'_>>, classic: bool) -> Vec<Token<'_>> {
+pub(super) fn join_tokens(input: Vec<Token<'_>>, classic: bool) -> Vec<Token<'_>> {
     let mut output: Vec<Token<'_>> = Vec::with_capacity(input.len() + 8);
     let mut tokens = input.into_iter().peekable();
     while let Some(mut token) = tokens.next() {
@@ -25,7 +25,7 @@ pub fn join_tokens(input: Vec<Token<'_>>, classic: bool) -> Vec<Token<'_>> {
                 break space;
             }
             token.text.to_mut().push_str(&next.text);
-            tokens.next();
+            drop(tokens.next());
         };
         if classic && follows_blank_line(&output) {
             output.push(Token::new(Kind::ParagraphOpen, "<p>"));
@@ -74,7 +74,7 @@ fn is_link_start(text: &str) -> bool {
         .is_some_and(|url| !url.contains('>'))
 }
 
-pub fn deindent_pre_code_blocks(input: Vec<Token<'_>>) -> Vec<Token<'_>> {
+pub(super) fn deindent_pre_code_blocks(input: Vec<Token<'_>>) -> Vec<Token<'_>> {
     if !input.iter().any(|token| token.kind == Kind::PreOpen) {
         return input;
     }
@@ -111,18 +111,18 @@ pub fn deindent_pre_code_blocks(input: Vec<Token<'_>>) -> Vec<Token<'_>> {
 fn deindent_pre_code_block<'a>(output: &mut Vec<Token<'a>>, mut block: Vec<Token<'a>>) {
     let is_newline = |token: &Token<'a>| token.kind == Kind::ForcedNewline;
     while block.last().is_some_and(is_newline) {
-        block.pop();
+        drop(block.pop());
     }
     let leading = block.iter().take_while(|token| is_newline(token)).count();
-    block.drain(..leading);
+    drop(block.drain(..leading));
     let Some(last) = block.last_mut() else {
         return;
     };
     let trailing_brace = last.kind == Kind::Literal && last.text.ends_with('}');
     if trailing_brace {
-        last.text.to_mut().pop();
+        _ = last.text.to_mut().pop();
         if last.text.is_empty() {
-            block.pop();
+            drop(block.pop());
         } else {
             block.push(Token::new(Kind::ForcedNewline, "\n"));
         }

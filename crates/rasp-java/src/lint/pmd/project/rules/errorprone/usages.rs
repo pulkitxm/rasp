@@ -69,11 +69,11 @@ const ENDS: [&str; 6] = [
     "onTerminate",
 ];
 
-pub fn calendars(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn calendars(file: &File<'_>, found: &mut Vec<Violation>) {
     replaced(file, CALENDAR, "java.util.Calendar", found);
 }
 
-pub fn dates(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn dates(file: &File<'_>, found: &mut Vec<Violation>) {
     replaced(file, DATE, "java.util.Date", found);
 }
 
@@ -107,7 +107,7 @@ fn declaration(file: &File<'_>, id: Id) -> Option<(Id, Span)> {
     Some((ty, span))
 }
 
-fn is_class_or_interface(class: &Class<'_>) -> bool {
+const fn is_class_or_interface(class: &Class<'_>) -> bool {
     matches!(class.kind, ClassKind::Class | ClassKind::Interface) && !class.name.is_empty()
 }
 
@@ -121,7 +121,7 @@ fn fields<'f>(file: &'f File<'_>, class: &'f Class<'_>) -> impl Iterator<Item = 
     class.members.iter().copied().filter(is_field)
 }
 
-pub fn loggers(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn loggers(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_logger = |id: &Id| {
         let ty = tree::variable(file, *id).and_then(|variable| variable.ty);
         let ty = ty.and_then(|ty| declared_name(file, ty, tree::name_span(file, *id).0));
@@ -138,7 +138,7 @@ pub fn loggers(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn serial_versions(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn serial_versions(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, class) in declarations(file) {
         if class.kind == ClassKind::Interface {
             continue;
@@ -154,7 +154,7 @@ pub fn serial_versions(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn bean_fields(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn bean_fields(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, class) in declarations(file) {
         let is_bean = class.kind == ClassKind::Class
             && class
@@ -175,7 +175,7 @@ pub fn bean_fields(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn super_first(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn super_first(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, name) in lifecycle(file, &STARTS) {
         let first = body(file, id).first().copied();
         if !calls_enclosing(file, id, first) {
@@ -185,7 +185,7 @@ pub fn super_first(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn super_last(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn super_last(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, name) in lifecycle(file, &ENDS) {
         let last = body(file, id).last().copied();
         if !calls_enclosing(file, id, last) {

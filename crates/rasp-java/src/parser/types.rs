@@ -6,11 +6,11 @@ use crate::token::Keyword;
 const RESTRICTED: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
 
 impl<'s> Parser<'s, '_> {
-    pub fn is_restricted(&self, at: usize) -> bool {
+    pub(super) fn is_restricted(&self, at: usize) -> bool {
         self.tag_at(at) == Tag::Identifier && RESTRICTED.contains(&self.text_at(at))
     }
 
-    pub fn refuse_restricted(&mut self, at: usize) -> Parse<()> {
+    pub(super) fn refuse_restricted(&mut self, at: usize) -> Parse<()> {
         if self.is_restricted(at) {
             let message = format!("'{}' is not allowed here", self.text_at(at));
             return self.fail_at(self.tok(at).start, &message);
@@ -18,12 +18,12 @@ impl<'s> Parser<'s, '_> {
         Ok(())
     }
 
-    pub fn type_name(&mut self) -> Parse<&'s str> {
+    pub(super) fn type_name(&mut self) -> Parse<&'s str> {
         self.refuse_restricted(self.at)?;
         self.identifier()
     }
 
-    pub fn annotations(&mut self, type_annotation: bool) -> Parse<Vec<Id>> {
+    pub(super) fn annotations(&mut self, type_annotation: bool) -> Parse<Vec<Id>> {
         let mut annotations = Vec::new();
         while self.tag() == Tag::At && self.peek(1) != Tag::Key(Keyword::Interface) {
             annotations.push(self.annotation(type_annotation)?);
@@ -31,20 +31,20 @@ impl<'s> Parser<'s, '_> {
         Ok(annotations)
     }
 
-    pub fn primitive(&mut self) -> Id {
+    pub(super) fn primitive(&mut self) -> Id {
         let start = self.start();
         let name = self.text();
         self.advance();
         self.node(start, Data::PrimitiveType { name })
     }
 
-    pub fn ident(&mut self) -> Parse<Id> {
+    pub(super) fn ident(&mut self) -> Parse<Id> {
         let start = self.start();
         let name = self.identifier()?;
         Ok(self.node(start, Data::Identifier { name }))
     }
 
-    pub fn qualified_name(&mut self) -> Parse<Id> {
+    pub(super) fn qualified_name(&mut self) -> Parse<Id> {
         let mut name = self.ident()?;
         while self.tag() == Tag::Dot {
             self.advance();
@@ -53,13 +53,13 @@ impl<'s> Parser<'s, '_> {
         Ok(name)
     }
 
-    pub fn select_name(&mut self, expr: Id) -> Parse<Id> {
+    pub(super) fn select_name(&mut self, expr: Id) -> Parse<Id> {
         let name = self.identifier()?;
         let start = self.start_of(expr);
         Ok(self.node(start, Data::MemberSelect { expr, name }))
     }
 
-    pub fn annotated(&mut self, annotations: Vec<Id>, ty: Id) -> Id {
+    pub(super) fn annotated(&mut self, annotations: Vec<Id>, ty: Id) -> Id {
         if annotations.is_empty() {
             return ty;
         }
@@ -72,12 +72,12 @@ impl<'s> Parser<'s, '_> {
             .push(start, end, Data::AnnotatedType { annotations, ty })
     }
 
-    pub fn parse_type(&mut self) -> Parse<Id> {
+    pub(super) fn parse_type(&mut self) -> Parse<Id> {
         let annotations = self.annotations(true)?;
         self.type_after_annotations(annotations)
     }
 
-    pub fn type_after_annotations(&mut self, annotations: Vec<Id>) -> Parse<Id> {
+    pub(super) fn type_after_annotations(&mut self, annotations: Vec<Id>) -> Parse<Id> {
         if self.tag() == Tag::Key(Keyword::Void) {
             let ty = self.primitive();
             return Ok(self.annotated(annotations, ty));
@@ -103,7 +103,7 @@ impl<'s> Parser<'s, '_> {
         self.type_rest(name)
     }
 
-    pub fn type_rest(&mut self, base: Id) -> Parse<Id> {
+    pub(super) fn type_rest(&mut self, base: Id) -> Parse<Id> {
         let mut ty = base;
         loop {
             match self.tag() {
@@ -126,7 +126,7 @@ impl<'s> Parser<'s, '_> {
         }
     }
 
-    pub fn dimensions(&mut self, element: Id) -> Parse<Id> {
+    pub(super) fn dimensions(&mut self, element: Id) -> Parse<Id> {
         let mut dimensions = Vec::new();
         while self.starts_dimension() {
             dimensions.push(self.annotations(true)?);
@@ -136,7 +136,7 @@ impl<'s> Parser<'s, '_> {
         Ok(self.wrap_dimensions(element, dimensions))
     }
 
-    pub fn starts_dimension(&self) -> bool {
+    pub(super) fn starts_dimension(&self) -> bool {
         match self.tag() {
             Tag::LeftBracket => self.peek(1) == Tag::RightBracket,
             Tag::At => self.skip_annotations(self.at).is_some_and(|at| {
@@ -146,7 +146,7 @@ impl<'s> Parser<'s, '_> {
         }
     }
 
-    pub fn wrap_dimensions(&mut self, element: Id, dimensions: Vec<Vec<Id>>) -> Id {
+    pub(super) fn wrap_dimensions(&mut self, element: Id, dimensions: Vec<Vec<Id>>) -> Id {
         let start = self.start_of(element);
         let mut ty = element;
         for annotations in dimensions.into_iter().rev() {
@@ -156,7 +156,7 @@ impl<'s> Parser<'s, '_> {
         ty
     }
 
-    pub fn close_angle(&mut self) -> Parse<()> {
+    pub(super) fn close_angle(&mut self) -> Parse<()> {
         let rest = match self.tag() {
             Tag::GREATER => {
                 self.advance();
@@ -177,7 +177,7 @@ impl<'s> Parser<'s, '_> {
         Ok(())
     }
 
-    pub fn type_arguments(&mut self) -> Parse<Vec<Id>> {
+    pub(super) fn type_arguments(&mut self) -> Parse<Vec<Id>> {
         self.expect(Tag::LESS)?;
         let mut args = Vec::new();
         loop {
@@ -190,7 +190,7 @@ impl<'s> Parser<'s, '_> {
         Ok(args)
     }
 
-    pub fn explicit_type_arguments(&mut self) -> Parse<Vec<Id>> {
+    pub(super) fn explicit_type_arguments(&mut self) -> Parse<Vec<Id>> {
         if self.tag() != Tag::LESS {
             return Ok(Vec::new());
         }
@@ -230,7 +230,7 @@ impl<'s> Parser<'s, '_> {
         Ok(self.annotated(annotations, wildcard))
     }
 
-    pub fn type_parameters(&mut self) -> Parse<Vec<Id>> {
+    pub(super) fn type_parameters(&mut self) -> Parse<Vec<Id>> {
         let mut parameters = Vec::new();
         if self.tag() != Tag::LESS {
             return Ok(parameters);
@@ -263,7 +263,7 @@ impl<'s> Parser<'s, '_> {
         Ok(parameters)
     }
 
-    pub fn type_list(&mut self) -> Parse<Vec<Id>> {
+    pub(super) fn type_list(&mut self) -> Parse<Vec<Id>> {
         let mut types = vec![self.parse_type()?];
         while self.eat(Tag::Comma) {
             types.push(self.parse_type()?);

@@ -21,7 +21,7 @@ fn operations<'f, 's>(file: &'f File<'s>) -> impl Iterator<Item = (Id, &'f Metho
     tree::methods(file).filter(|(_, method)| !method.compact)
 }
 
-fn operation_kind(method: &Method<'_>) -> &'static str {
+const fn operation_kind(method: &Method<'_>) -> &'static str {
     if method.constructor {
         "constructor"
     } else {
@@ -29,7 +29,7 @@ fn operation_kind(method: &Method<'_>) -> &'static str {
     }
 }
 
-fn class_kind(class: &Class<'_>) -> &'static str {
+const fn class_kind(class: &Class<'_>) -> &'static str {
     if tree::is_anonymous(class) {
         return "class";
     }
@@ -42,7 +42,7 @@ fn class_kind(class: &Class<'_>) -> &'static str {
     }
 }
 
-pub fn cognitive(options: &mut Options<'_>) -> Check {
+pub(super) fn cognitive(options: &mut Options<'_>) -> Check {
     let limit = positive(options, "reportLevel", 15);
     Box::new(move |file, found| {
         for (id, method) in operations(file) {
@@ -59,7 +59,7 @@ pub fn cognitive(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn paths(options: &mut Options<'_>) -> Check {
+pub(super) fn paths(options: &mut Options<'_>) -> Check {
     let limit = positive(options, "reportLevel", 200);
     Box::new(move |file, found| {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
@@ -86,7 +86,7 @@ fn choices(options: &mut Options<'_>, name: &'static str, known: &[&str]) -> Vec
     chosen
 }
 
-pub fn cyclomatic(options: &mut Options<'_>) -> Check {
+pub(super) fn cyclomatic(options: &mut Options<'_>) -> Check {
     let class_limit = positive(options, "classReportLevel", 80);
     let method_limit = positive(options, "methodReportLevel", 10);
     let chosen = choices(
@@ -125,7 +125,7 @@ pub fn cyclomatic(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn statements(options: &mut Options<'_>) -> Check {
+pub(super) fn statements(options: &mut Options<'_>) -> Check {
     let method_limit = positive(options, "methodReportLevel", 60);
     let class_limit = positive(options, "classReportLevel", 1500);
     let counts_imports = !choices(options, "ncssOptions", &["countImports"]).is_empty();
@@ -164,7 +164,7 @@ fn highest(file: &File<'_>, totals: &Totals, class: &Class<'_>) -> String {
     totals.of_operations(file, class).1.to_string()
 }
 
-pub fn coupling(options: &mut Options<'_>) -> Check {
+pub(super) fn coupling(options: &mut Options<'_>) -> Check {
     let limit = positive(options, "threshold", 20);
     Box::new(move |file, found| {
         let is_owner = |_, data: &Data<'_>| matches!(data, Data::Class(class) if is_counted(class));
@@ -176,7 +176,7 @@ pub fn coupling(options: &mut Options<'_>) -> Check {
                 && !tree::class(file, owner).is_some_and(tree::is_interface)
                 && let Some(ty) = coupled_type(file, id, ty)
             {
-                used.entry(owner).or_default().insert(ty);
+                _ = used.entry(owner).or_default().insert(ty);
             }
         }
         for (id, types) in used {

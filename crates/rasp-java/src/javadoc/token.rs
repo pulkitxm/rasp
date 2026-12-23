@@ -2,7 +2,7 @@
 use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub(super) enum Kind {
     Begin,
     End,
     FooterTag,
@@ -43,14 +43,14 @@ pub enum Kind {
 }
 
 #[derive(Debug, Clone)]
-pub struct Token<'a> {
+pub(super) struct Token<'a> {
     pub kind: Kind,
     pub text: Cow<'a, str>,
     pub first_fragment: usize,
 }
 
 impl<'a> Token<'a> {
-    pub fn new(kind: Kind, text: &'a str) -> Self {
+    pub(super) const fn new(kind: Kind, text: &'a str) -> Self {
         Self {
             kind,
             text: Cow::Borrowed(text),
@@ -58,7 +58,7 @@ impl<'a> Token<'a> {
         }
     }
 
-    pub fn has_multiple_newlines(&self) -> bool {
+    pub(super) fn has_multiple_newlines(&self) -> bool {
         self.text
             .bytes()
             .filter(|&byte| byte == b'\n')
@@ -68,7 +68,7 @@ impl<'a> Token<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stop {
+pub(super) enum Stop {
     Rejected,
     Crashed,
 }

@@ -21,7 +21,7 @@ const NUMBERS: [&str; 6] = [
 ];
 const PRIVILEGED: &str = "java.security.PrivilegedAction";
 
-pub fn invocations(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn invocations(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let mut add = |kind: Kind, message: &str| {

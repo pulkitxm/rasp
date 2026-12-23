@@ -13,7 +13,7 @@ const EXECUTORS: &str = "java.util.concurrent.Executors";
 const SERVICE: &str = "java.util.concurrent.ExecutorService";
 const THREAD: &str = "java.lang.Thread";
 
-pub fn overridden_runs(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn overridden_runs(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, class) in tree::classes(file) {
         let is_class = tree::is_anonymous(class)
             || matches!(class.kind, ClassKind::Class | ClassKind::Interface);
@@ -33,7 +33,7 @@ pub fn overridden_runs(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn used(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn used(file: &File<'_>, found: &mut Vec<Violation>) {
     let message = "To be compliant to J2EE, a webapp should not use any thread.";
     for (id, node) in file.nodes() {
         let span = match node.data {

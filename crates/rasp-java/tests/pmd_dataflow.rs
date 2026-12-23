@@ -32,6 +32,6 @@ fn long_and_deep_code_is_followed_without_a_stack_overflow() {
     ];
     for body in bodies {
         let source = format!("class A {{ A m(boolean b) {{ int c = 0; {body} return this; }} }}");
-        pmd::check("A.java", &source).expect("the case parses");
+        drop(pmd::check("A.java", &source).expect("the case parses"));
     }
 }

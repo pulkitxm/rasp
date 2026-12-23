@@ -3,7 +3,7 @@ use crate::lint::pmd::File;
 use crate::lint::pmd::expressions::field_access;
 use crate::lint::pmd::types::{NameKind, Variable, access};
 
-pub fn class_types<'f>(file: &'f File<'_>) -> impl Iterator<Item = Id> + 'f {
+pub(super) fn class_types<'f>(file: &'f File<'_>) -> impl Iterator<Item = Id> + 'f {
     file.nodes()
         .filter(|(id, node)| {
             matches!(
@@ -22,11 +22,11 @@ fn is_base(file: &File<'_>, id: Id) -> bool {
     matches!(above, Some(Data::ParameterizedType { ty, .. }) if *ty == id)
 }
 
-pub fn is_type(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_type(file: &File<'_>, id: Id) -> bool {
     file.types().is_type(id) || file.types().name_kind(id) == NameKind::Type
 }
 
-pub fn is_own_field(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_own_field(file: &File<'_>, id: Id) -> bool {
     let types = file.types();
     let Some(Variable::Field { field, .. }) = types.reference(id) else {
         return false;
@@ -44,14 +44,14 @@ pub fn is_own_field(file: &File<'_>, id: Id) -> bool {
     }
 }
 
-pub const fn is_loop(data: &Data<'_>) -> bool {
+pub(super) const fn is_loop(data: &Data<'_>) -> bool {
     matches!(
         data,
         Data::For { .. } | Data::ForEach { .. } | Data::While { .. } | Data::DoWhile { .. }
     )
 }
 
-pub fn dotted(file: &File<'_>, name: Id) -> String {
+pub(super) fn dotted(file: &File<'_>, name: Id) -> String {
     let mut parts = Vec::new();
     let mut at = Some(name);
     while let Some(id) = at {
@@ -72,6 +72,6 @@ pub fn dotted(file: &File<'_>, name: Id) -> String {
     parts.join(".")
 }
 
-pub fn is_marked_unused(name: &str) -> bool {
+pub(super) fn is_marked_unused(name: &str) -> bool {
     name.starts_with("ignored") || name.starts_with("unused") || name == "_"
 }

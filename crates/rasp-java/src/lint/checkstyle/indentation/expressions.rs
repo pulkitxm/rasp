@@ -10,7 +10,7 @@ impl Checker<'_, '_> {
         self.file.ast.walk(root, &mut |id, _| enter(id));
     }
 
-    pub fn exclusions(&self, root: Id) -> Vec<(u32, u32)> {
+    pub(super) fn exclusions(&self, root: Id) -> Vec<(u32, u32)> {
         let mut skip = Vec::new();
         self.visit(root, |id| {
             let node = &self.file.ast[id];
@@ -56,7 +56,7 @@ impl Checker<'_, '_> {
         merged(skip)
     }
 
-    pub fn new_start(&self, id: Id) -> u32 {
+    pub(super) fn new_start(&self, id: Id) -> u32 {
         match self.file.data(id) {
             Data::NewClass {
                 enclosing: Some(enclosing),
@@ -102,7 +102,7 @@ impl Checker<'_, '_> {
         merged(skip)
     }
 
-    pub fn operands(&mut self, expr: Id, level: i32) {
+    pub(super) fn operands(&mut self, expr: Id, level: i32) {
         let start = self.start(expr);
         let first = self.handled(expr).first().copied();
         let sign = first
@@ -116,11 +116,11 @@ impl Checker<'_, '_> {
         self.nominal_except(Some(start), sign, expr, level + self.by.wrap);
     }
 
-    pub fn nominal(&mut self, expr: Id, level: i32) {
+    pub(super) fn nominal(&mut self, expr: Id, level: i32) {
         self.nominal_after(None, expr, level);
     }
 
-    pub fn nominal_after(&mut self, owner: Option<u32>, expr: Id, level: i32) {
+    pub(super) fn nominal_after(&mut self, owner: Option<u32>, expr: Id, level: i32) {
         self.nominal_except(owner, None, expr, level);
     }
 
@@ -182,7 +182,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub fn return_call(&mut self, start: u32, expr: Id) {
+    pub(super) fn return_call(&mut self, start: u32, expr: Id) {
         if let Data::MethodInvocation { select, args, .. } = self.file.data(expr)
             && let Data::Identifier { .. } = self.file.data(*select)
         {
@@ -195,7 +195,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub fn expression_statement(&mut self, expr: Id, levels: &Levels) {
+    pub(super) fn expression_statement(&mut self, expr: Id, levels: &Levels) {
         let start = self.start(expr);
         let own = self.parent(start, levels);
         match self.file.data(expr) {
@@ -210,7 +210,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub fn is_handled(&self, id: Id) -> bool {
+    pub(super) fn is_handled(&self, id: Id) -> bool {
         matches!(
             self.file.data(id),
             Data::NewClass { .. }
@@ -309,7 +309,7 @@ impl Checker<'_, '_> {
             }
         }
         if is_constructor || is_qualified {
-            self.aligned(close, &Levels::one(base));
+            _ = self.aligned(close, &Levels::one(base));
         }
         if is_qualified {
             self.exact_first(close, &own.with(self.column(dot)));
@@ -366,7 +366,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub fn nested(&mut self, root: Id, parent: &Rc<Parent>, place: Place) {
+    pub(super) fn nested(&mut self, root: Id, parent: &Rc<Parent>, place: Place) {
         let mut pending = vec![(root, Rc::clone(parent), place)];
         while let Some((id, parent, place)) = pending.pop() {
             let data = self.file.data(id);
@@ -487,7 +487,7 @@ impl Checker<'_, '_> {
         id
     }
 
-    pub fn is_called(&self, id: Id) -> bool {
+    pub(super) fn is_called(&self, id: Id) -> bool {
         let after = |at: u32, kind: TokenKind| {
             self.file
                 .next(at)
@@ -527,7 +527,7 @@ impl Checker<'_, '_> {
         Levels::one(self.line_column(at))
     }
 
-    pub fn nested_node(&mut self, id: Id, parent: &Rc<Parent>) {
+    pub(super) fn nested_node(&mut self, id: Id, parent: &Rc<Parent>) {
         match self.file.data(id) {
             Data::NewClass { .. } => self.new_class(id, parent),
             Data::NewArray { .. } => self.new_array(id, parent),
@@ -561,7 +561,7 @@ impl Checker<'_, '_> {
         };
         let start = self.new_start(id);
         let levels = self.placed(start, parent);
-        self.aligned(start, &levels);
+        _ = self.aligned(start, &levels);
         if let Some(enclosing) = enclosing {
             self.nested(*enclosing, parent, Place::Plain);
         }
@@ -740,7 +740,7 @@ impl Checker<'_, '_> {
             }
         }
         if let Some(ty) = ty {
-            self.aligned(start, &parent.levels);
+            _ = self.aligned(start, &parent.levels);
             self.at_least(self.start(*ty), self.line_column(start));
         }
         let (Some(items), Some(open)) = (initializers, self.array_open(id)) else {
@@ -868,7 +868,7 @@ impl Checker<'_, '_> {
     }
 }
 
-pub fn mark(file: &File<'_>, id: Id) -> u32 {
+pub(crate) fn mark(file: &File<'_>, id: Id) -> u32 {
     let start = |id: Id| file.ast[id].start;
     let after = |id: Id| {
         file.next(file.ast[id].end)

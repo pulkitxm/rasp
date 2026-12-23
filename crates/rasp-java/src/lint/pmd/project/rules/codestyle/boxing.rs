@@ -9,7 +9,7 @@ use crate::lint::pmd::{File, Violation};
 
 const RULE: Kind = ("UnnecessaryBoxing", 3);
 
-pub fn conversions(_: &mut Options<'_>) -> Check {
+pub(super) fn conversions(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, node) in file.nodes() {
             let reason = match &node.data {

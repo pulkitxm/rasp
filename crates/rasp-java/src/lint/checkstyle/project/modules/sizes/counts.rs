@@ -60,7 +60,7 @@ fn count(source: &Source<'_, '_>, list: Ref, kind: Kind) -> usize {
 
 pub(super) fn record_components(options: &mut Options<'_>) -> Check {
     let max = options.number("max", 8);
-    _ = options.tokens(&[Kind::RecordDef], &[]);
+    drop(options.tokens(&[Kind::RecordDef], &[]));
     let allowed = Allowed::from_list(options);
     Box::new(move |source, found| {
         for at in source.tree.walk() {

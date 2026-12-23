@@ -33,11 +33,11 @@ const DEFAULT: Braces = Braces {
     empty_loops: false,
 };
 
-pub fn braces(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn braces(file: &File<'_>, found: &mut Vec<Violation>) {
     unbraced(file, DEFAULT, found);
 }
 
-pub fn braces_required(options: &mut Options<'_>) -> Check {
+pub(crate) fn braces_required(options: &mut Options<'_>) -> Check {
     let checked = Braces {
         chained_ifs: options.flag("checkIfElseStmt", true),
         single_ifs: options.flag("checkSingleIfStmt", true),
@@ -117,11 +117,11 @@ fn is_unused_name(name: &str) -> bool {
     name.starts_with("ignored") || name.starts_with("unused") || name == "_"
 }
 
-pub fn empty_control_statement(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn empty_control_statement(file: &File<'_>, found: &mut Vec<Violation>) {
     empty(file, false, found);
 }
 
-pub fn empty_bodies(options: &mut Options<'_>) -> Check {
+pub(crate) fn empty_bodies(options: &mut Options<'_>) -> Check {
     let allows_comments = options.flag("allowCommentedBlocks", false);
     Box::new(move |file, found| empty(file, allows_comments, found))
 }
@@ -252,7 +252,7 @@ fn simple_path(file: &File<'_>, mut id: Id) -> Option<String> {
     }
 }
 
-pub fn for_as_while(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn for_as_while(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         if let Data::For {
             init,
@@ -269,7 +269,7 @@ pub fn for_as_while(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn unnecessary_return(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unnecessary_return(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut ends = vec![true; file.ast.len()];
     for (id, node) in file.nodes() {
         let Some(above) = file.parent(id) else {
@@ -304,7 +304,7 @@ pub fn unnecessary_return(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn unnecessary_semicolon(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unnecessary_semicolon(file: &File<'_>, found: &mut Vec<Violation>) {
     let message = "Unnecessary semicolon";
     for (id, node) in file.nodes() {
         let gaps = match &node.data {

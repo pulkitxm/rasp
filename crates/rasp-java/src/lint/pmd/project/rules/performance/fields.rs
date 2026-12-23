@@ -8,7 +8,7 @@ use crate::lint::pmd::{File, Violation};
 
 const RULE: Kind = ("RedundantFieldInitializer", 3);
 
-pub fn redundant_initializers(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn redundant_initializers(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, variable) in tree::variables(file) {
         let Some(init) = variable.init else {
             continue;

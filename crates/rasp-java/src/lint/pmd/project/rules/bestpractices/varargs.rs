@@ -7,7 +7,7 @@ use crate::lint::pmd::{File, Violation, tree};
 const EXPLICIT: Kind = ("UnnecessaryVarargsArrayCreation", 3);
 const VARARGS: Kind = ("UseVarargs", 4);
 
-pub fn array_parameters(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn array_parameters(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         let Some(param) = method.params.last().filter(|_| !method.compact) else {
             continue;
@@ -48,7 +48,7 @@ fn is_array(file: &File<'_>, param: Id) -> bool {
         && !file.types().is_a(element, "java.lang.Byte")
 }
 
-pub fn explicit_arrays(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn explicit_arrays(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, node) in file.nodes() {
         if !matches!(

@@ -7,7 +7,7 @@ const CODE_INDENT: usize = 4;
 
 const TAB: usize = 4;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Indents {
     items: Vec<usize>,
 }
@@ -52,7 +52,7 @@ impl Indents {
 
     fn leave(&mut self, column: usize) {
         while self.parent() > column {
-            self.items.pop();
+            _ = self.items.pop();
         }
     }
 }
@@ -131,7 +131,7 @@ pub fn references(text: &str, mut report: impl FnMut(&str)) {
             if target.is_empty() && lines.next_if(|next| !next.trim().is_empty()).is_none() {
                 continue;
             }
-            defined.insert(normal(label));
+            _ = defined.insert(normal(label));
             continue;
         }
         after_blank = false;
@@ -149,11 +149,13 @@ pub fn references(text: &str, mut report: impl FnMut(&str)) {
     }
 }
 
+#[must_use]
 pub fn closes_fence(line: &str, open: &str) -> bool {
     let line = line.trim();
     line.starts_with(open) && line.trim_start_matches(&open[..1]).is_empty()
 }
 
+#[must_use]
 pub fn fence_marker(line: &str) -> Option<&str> {
     let marker = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let rest = line.trim_start_matches(marker);

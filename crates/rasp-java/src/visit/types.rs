@@ -4,10 +4,10 @@ use super::{Data, Id, Visitor, ZERO};
 use crate::ast::WildcardKind;
 use std::collections::VecDeque;
 
-pub type Dims = VecDeque<Vec<Id>>;
+pub(super) type Dims = VecDeque<Vec<Id>>;
 
 #[derive(Debug)]
-pub struct TypeWithDims {
+pub(super) struct TypeWithDims {
     pub node: Option<Id>,
     pub dims: Dims,
 }

@@ -7,7 +7,7 @@ use super::{
 use crate::ast::{Method, Variable};
 use crate::layout::{Break, BreakMode, Indent};
 
-pub struct Declaration<'s> {
+pub(super) struct Declaration<'s> {
     pub declares: Declares,
     pub direction: Direction,
     pub modifiers: Option<Id>,
@@ -204,7 +204,7 @@ impl<'a, 's> Visitor<'a, 's> {
             .iter()
             .any(|(known, simple)| simple == name && known.split('.').eq(package.iter().copied()));
         if known {
-            self.type_annotation_names.insert(name);
+            _ = self.type_annotation_names.insert(name);
         }
     }
 
@@ -727,9 +727,9 @@ impl<'a, 's> Visitor<'a, 's> {
         if field {
             self.blank_line(BlankLine::IfBroken(vec![annotation_break]));
         }
-        let split = modifiers
-            .map(|modifiers| self.split_modifiers(modifiers, self.annotations_of(modifiers)))
-            .unwrap_or_default();
+        let split = modifiers.map_or_default(|modifiers| {
+            self.split_modifiers(modifiers, self.annotations_of(modifiers))
+        });
         let indented = declares == Declares::Parameter && split.has_declaration_annotation();
         self.builder
             .open(if indented { self.plus(4) } else { ZERO });
@@ -742,9 +742,8 @@ impl<'a, 's> Visitor<'a, 's> {
         self.builder.open(ZERO);
         self.builder.open(ZERO);
         self.visit_annotations(&annotations, true);
-        let (node, mut dims) = with_dims
-            .map(|with_dims| (with_dims.node, with_dims.dims))
-            .unwrap_or_default();
+        let (node, mut dims) =
+            with_dims.map_or_default(|with_dims| (with_dims.node, with_dims.dims));
         if is_var {
             self.token("var");
         } else if let Some(node) = node {

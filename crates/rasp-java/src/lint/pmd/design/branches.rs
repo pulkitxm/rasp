@@ -7,7 +7,7 @@ use crate::ast::{BinaryOp, Data, Id, LiteralKind, UnaryOp};
 
 const BOOLEAN_RETURNS: Kind = ("SimplifyBooleanReturns", 3);
 
-pub fn boolean_returns(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn boolean_returns(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::If {
             condition,

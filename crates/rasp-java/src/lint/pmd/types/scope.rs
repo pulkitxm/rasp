@@ -9,7 +9,8 @@ use super::model::{
 use super::source::{FrameKind, NONE, Source, class_node, dotted, has_more_names};
 use crate::ast::{Data, Id};
 
-pub use chain::{Group, Scope};
+pub(crate) use chain::Group;
+pub use chain::Scope;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Variable {
@@ -18,7 +19,7 @@ pub enum Variable {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Meaning {
+pub(super) enum Meaning {
     Variable(Variable),
     Class {
         sym: ClassId,
@@ -35,25 +36,25 @@ type Reachable<T> = Option<(T, u32, ClassId)>;
 const LONGEST: usize = 64;
 
 impl<'s> Engine<'_, 's> {
-    pub fn class_at(&self, frame: u32) -> Option<ClassId> {
+    pub(super) fn class_at(&self, frame: u32) -> Option<ClassId> {
         self.source.body_class(frame).map(Self::source_class)
     }
 
-    pub const fn source_class(index: u32) -> ClassId {
+    pub(super) const fn source_class(index: u32) -> ClassId {
         ClassId(ClassId::STRING.0 + 1 + index)
     }
 
-    pub fn class_of_node(&self, node: Id) -> Option<ClassId> {
+    pub(super) fn class_of_node(&self, node: Id) -> Option<ClassId> {
         self.source.class_of(node).map(Self::source_class)
     }
 
-    pub fn enclosing(&self, node: Id) -> Option<ClassId> {
+    pub(super) fn enclosing(&self, node: Id) -> Option<ClassId> {
         self.source
             .enclosing(self.file, node)
             .and_then(|class| self.class_of_node(class))
     }
 
-    pub fn reaches(
+    pub(super) fn reaches(
         &mut self,
         flags: u32,
         owner: ClassId,
@@ -111,7 +112,7 @@ impl<'s> Engine<'_, 's> {
         Some((field, self.field(field).flags, class))
     }
 
-    pub fn member_field(
+    pub(super) fn member_field(
         &mut self,
         ty: Ty,
         name: &str,
@@ -149,7 +150,7 @@ impl<'s> Engine<'_, 's> {
         Some((self.member_class_type(ty, member), flags, class))
     }
 
-    pub fn member_class_type(&mut self, owner: Ty, member: ClassId) -> Ty {
+    pub(super) fn member_class_type(&mut self, owner: Ty, member: ClassId) -> Ty {
         if self.has(member, access::STATIC) {
             let raw = self.is_raw(owner);
             self.type_of(member, raw)
@@ -158,7 +159,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn member_class(&mut self, ty: Ty, name: &str, site: Option<ClassId>) -> Option<Ty> {
+    pub(super) fn member_class(&mut self, ty: Ty, name: &str, site: Option<ClassId>) -> Option<Ty> {
         if let Some((found, ..)) = self.own_class(ty, name) {
             return Some(found);
         }
@@ -167,7 +168,7 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn field_sig_type(&mut self, owner: Ty, field: FieldId) -> Ty {
+    pub(super) fn field_sig_type(&mut self, owner: Ty, field: FieldId) -> Ty {
         let ty = self.field_type(field);
         let subst = self.param_subst(owner);
         if self.is_raw(owner) {
@@ -180,7 +181,7 @@ impl<'s> Engine<'_, 's> {
         self.subst(ty, &subst)
     }
 
-    pub fn find_variable(&mut self, at: Id, name: &'s str) -> Option<Variable> {
+    pub(super) fn find_variable(&mut self, at: Id, name: &'s str) -> Option<Variable> {
         let position = self.source.position(at);
         let span = Source::covering(&self.source.variables, name, position);
         let mut frame = self.source.frame_of(at);
@@ -222,7 +223,7 @@ impl<'s> Engine<'_, 's> {
                 Some(((ty, field), flags, owner))
             }),
         };
-        self.scope_fields.insert((class, name), found);
+        _ = self.scope_fields.insert((class, name), found);
         found
     }
 
@@ -280,7 +281,7 @@ impl<'s> Engine<'_, 's> {
                 })
             });
         }
-        self.unit_fields.insert(name, found);
+        _ = self.unit_fields.insert(name, found);
         found
     }
 
@@ -308,7 +309,7 @@ impl<'s> Engine<'_, 's> {
         None
     }
 
-    pub fn find_type(&mut self, at: Id, name: &'s str) -> Option<Ty> {
+    pub(super) fn find_type(&mut self, at: Id, name: &'s str) -> Option<Ty> {
         let position = self.source.position(at);
         let span = Source::covering(&self.source.types, name, position);
         let mut frame = self.source.frame_of(at);
@@ -354,7 +355,7 @@ impl<'s> Engine<'_, 's> {
             }),
         };
         if found.is_some() || !self.source.inner.keys().any(|(_, inner, _)| *inner == name) {
-            self.scope_types.insert((class, name), found);
+            _ = self.scope_types.insert((class, name), found);
         }
         found
     }
@@ -364,7 +365,7 @@ impl<'s> Engine<'_, 's> {
             return *found;
         }
         let found = self.search_unit(name);
-        self.unit_types.insert(name, found);
+        _ = self.unit_types.insert(name, found);
         found
     }
 
@@ -446,7 +447,7 @@ impl<'s> Engine<'_, 's> {
         true
     }
 
-    pub fn methods_in_scope(&mut self, at: Id, name: &'s str) -> Vec<Rc<Sig>> {
+    pub(super) fn methods_in_scope(&mut self, at: Id, name: &'s str) -> Vec<Rc<Sig>> {
         let mut frame = self.source.frame_of(at);
         while let Some(current) = self.source.frames.get(frame as usize).copied() {
             if current.kind == FrameKind::Body {
@@ -496,8 +497,10 @@ impl<'s> Engine<'_, 's> {
                 && engine.is_inherited(method, class)
         });
         let found = self.most_specific_sigs(found, ty);
-        self.scope_methods
-            .insert((class, name), found.as_slice().into());
+        drop(
+            self.scope_methods
+                .insert((class, name), found.as_slice().into()),
+        );
         found
     }
 
@@ -512,11 +515,11 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn is_name(&self, node: Id) -> bool {
+    pub(super) fn is_name(&self, node: Id) -> bool {
         self.source.is_name(node)
     }
 
-    pub fn expression_name(&mut self, node: Id) -> Option<Meaning> {
+    pub(super) fn expression_name(&mut self, node: Id) -> Option<Meaning> {
         if let Some(found) = self.names.get(&node) {
             return Some(*found);
         }
@@ -543,7 +546,7 @@ impl<'s> Engine<'_, 's> {
                 }
                 Data::Identifier { name } => {
                     let found = self.first_name(current, name);
-                    self.names.insert(current, found);
+                    _ = self.names.insert(current, found);
                     break found;
                 }
                 _ => return None,
@@ -593,7 +596,7 @@ impl<'s> Engine<'_, 's> {
                         })
                 }
             };
-            self.names.insert(next, meaning);
+            _ = self.names.insert(next, meaning);
         }
         Some(meaning)
     }
@@ -631,7 +634,7 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn type_name(&mut self, node: Id, arity: usize, is_qualifier: bool) -> Meaning {
+    pub(super) fn type_name(&mut self, node: Id, arity: usize, is_qualifier: bool) -> Meaning {
         if let Some(found) = self.names.get(&node) {
             return *found;
         }
@@ -683,7 +686,7 @@ impl<'s> Engine<'_, 's> {
                             qualified: false,
                         },
                     };
-                    self.names.insert(current, found);
+                    _ = self.names.insert(current, found);
                     break found;
                 }
                 _ => break Meaning::Package,
@@ -743,7 +746,7 @@ impl<'s> Engine<'_, 's> {
                     qualified: false,
                 },
             };
-            self.names.insert(next, meaning);
+            _ = self.names.insert(next, meaning);
         }
         meaning
     }
@@ -775,10 +778,10 @@ impl<'s> Engine<'_, 's> {
                 qualified: false,
             }
         });
-        self.names.insert(name, meaning);
+        _ = self.names.insert(name, meaning);
     }
 
-    pub fn class_node_type(&mut self, node: Id) -> Ty {
+    pub(super) fn class_node_type(&mut self, node: Id) -> Ty {
         let mut name = node;
         let mut args: &[Id] = &[];
         loop {

@@ -5,7 +5,7 @@ use crate::lint::pmd::{File, Violation, literal};
 
 const ADDRESS: Kind = ("AvoidUsingHardCodedIP", 3);
 
-pub fn hard_coded_ip(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn hard_coded_ip(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::Literal {
             kind: LiteralKind::String | LiteralKind::TextBlock,

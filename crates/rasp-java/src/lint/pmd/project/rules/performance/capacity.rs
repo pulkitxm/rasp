@@ -43,7 +43,7 @@ impl State {
             let symbol = types.symbol(types.type_of(variable));
             let message = format!(
                 "{} has been initialized with size {}, but has at least {} characters appended.",
-                symbol.map(|symbol| symbol.name).unwrap_or_default(),
+                symbol.map_or_default(|symbol| symbol.name),
                 self.capacity,
                 self.length
             );
@@ -209,7 +209,7 @@ fn size(file: &File<'_>, arg: Option<Id>) -> Result<i64, Broken> {
     }
 }
 
-pub fn insufficient(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn insufficient(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, variable) in tree::variables(file) {
         if !variable.enum_constant && is_builder(file, id) {
             _ = check(file, id, variable.init, found);

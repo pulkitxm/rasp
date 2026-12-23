@@ -4,7 +4,7 @@ use super::super::{File, Violation};
 
 const RULE: Kind = ("MissingOverride", 3);
 
-pub fn missing(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn missing(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, method) in tree::methods(file) {
         if method.constructor

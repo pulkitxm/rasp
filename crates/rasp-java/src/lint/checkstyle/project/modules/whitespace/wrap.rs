@@ -3,11 +3,11 @@ use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::project::source::Source;
 use crate::lint::checkstyle::tree::{Kind, Ref};
 
-pub fn wants_end(options: &mut Options<'_>, default: bool) -> bool {
+pub(super) fn wants_end(options: &mut Options<'_>, default: bool) -> bool {
     options.choice("option", default, &[("nl", false), ("eol", true)])
 }
 
-pub fn separator_wrap(options: &mut Options<'_>) -> Check {
+pub(super) fn separator_wrap(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[Kind::Dot, Kind::Comma],
         &[
@@ -40,7 +40,7 @@ pub fn separator_wrap(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn no_line_wrap(options: &mut Options<'_>) -> Check {
+pub(super) fn no_line_wrap(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[
             Kind::PackageDef,

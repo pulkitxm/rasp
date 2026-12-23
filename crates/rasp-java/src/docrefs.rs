@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 const INLINE_TAG: char = '\u{fffc}';
 
-pub fn collect(text: &str, used: &mut HashSet<String>) {
+pub(crate) fn collect(text: &str, used: &mut HashSet<String>) {
     let markdown = text.starts_with("///");
     let content = if markdown {
         markdown_content(text)
@@ -120,7 +120,7 @@ impl<'t> Scanner<'t> {
         found.is_some()
     }
 
-    fn skip_rest(&mut self) {
+    const fn skip_rest(&mut self) {
         self.at = self.text.len();
     }
 
@@ -274,17 +274,17 @@ impl<'t> Scanner<'t> {
         if !self.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
             return false;
         }
-        self.take(|c| c.is_ascii_alphanumeric());
+        _ = self.take(|c| c.is_ascii_alphanumeric());
         loop {
-            self.skip_space();
+            _ = self.skip_space();
             if self.eat("/>") || self.eat(">") {
                 return true;
             }
             if !self.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
                 return false;
             }
-            self.take(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'));
-            self.skip_space();
+            _ = self.take(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'));
+            _ = self.skip_space();
             if self.eat("=") && !self.attribute_value() {
                 return false;
             }
@@ -292,7 +292,7 @@ impl<'t> Scanner<'t> {
     }
 
     fn attribute_value(&mut self) -> bool {
-        self.skip_space();
+        _ = self.skip_space();
         let quote = self.peek().filter(|c| matches!(c, '"' | '\''));
         self.at += usize::from(quote.is_some());
         while let Some(c) = self.peek() {
@@ -318,7 +318,7 @@ impl<'t> Scanner<'t> {
         match self.tag_name() {
             "" => {}
             "link" | "linkplain" => {
-                self.skip_space();
+                _ = self.skip_space();
                 if self.eat("}") {
                     return;
                 }
@@ -327,28 +327,28 @@ impl<'t> Scanner<'t> {
                 }
             }
             "inheritDoc" => {
-                self.skip_space();
+                _ = self.skip_space();
                 if self.eat("}") {
                     return;
                 }
                 if self.reference(true, false) && !self.closes() {
                     self.names.truncate(known);
-                    self.skip_past("}");
+                    _ = self.skip_past("}");
                 }
             }
             "value" => self.value(),
             "summary" | "return" => self.content(End::Brace),
             "index" => {
-                self.skip_space();
+                _ = self.skip_space();
                 if self.eat("\"") {
                     if !self.skip_past("\"") {
                         self.skip_rest();
                     }
                 } else if self.peek() == Some('{') {
-                    self.skip_past("}");
+                    _ = self.skip_past("}");
                     return;
                 } else {
-                    self.take(|c| !is_java_whitespace(c) && c != '}');
+                    _ = self.take(|c| !is_java_whitespace(c) && c != '}');
                 }
                 self.content(End::Brace);
             }
@@ -358,7 +358,7 @@ impl<'t> Scanner<'t> {
     }
 
     fn closes(&mut self) -> bool {
-        self.skip_space();
+        _ = self.skip_space();
         self.eat("}")
     }
 
@@ -380,11 +380,11 @@ impl<'t> Scanner<'t> {
 
     fn value(&mut self) {
         let known = self.names.len();
-        self.skip_space();
+        _ = self.skip_space();
         let has_format = matches!(self.peek(), Some('%' | '"'));
         if has_format {
-            self.take(|c| !is_java_whitespace(c) && c != '}');
-            self.skip_space();
+            _ = self.take(|c| !is_java_whitespace(c) && c != '}');
+            _ = self.skip_space();
         }
         if self.eat("}") {
             return;
@@ -400,7 +400,7 @@ impl<'t> Scanner<'t> {
     fn snippet(&mut self) {
         let start = self.at;
         loop {
-            self.skip_space();
+            _ = self.skip_space();
             if self.eat("}") {
                 return;
             }
@@ -417,8 +417,8 @@ impl<'t> Scanner<'t> {
                 self.at = start;
                 return;
             }
-            self.take(|c| is_identifier_part(c) || c == '-');
-            self.skip_space();
+            _ = self.take(|c| is_identifier_part(c) || c == '-');
+            _ = self.skip_space();
             if self.eat("=") && !self.snippet_value() {
                 self.at = start;
                 return;
@@ -427,11 +427,11 @@ impl<'t> Scanner<'t> {
     }
 
     fn snippet_value(&mut self) -> bool {
-        self.skip_space();
+        _ = self.skip_space();
         if matches!(self.peek(), Some('"' | '\'')) {
             return self.attribute_value();
         }
-        self.take(|c| !is_java_whitespace(c) && !matches!(c, ':' | '}'));
+        _ = self.take(|c| !is_java_whitespace(c) && !matches!(c, ':' | '}'));
         true
     }
 
@@ -477,7 +477,7 @@ impl<'t> Scanner<'t> {
         let valid = match name {
             "see" if self.peek() == Some('<') => true,
             "see" if self.eat("\"") => {
-                self.skip_past("\"");
+                _ = self.skip_past("\"");
                 let space = self.skip_space();
                 return match self.peek() {
                     None => true,
@@ -547,7 +547,7 @@ fn is_name(text: &str) -> bool {
         && !is_keyword(text)
 }
 
-pub fn parse_reference(text: &str, with_member: bool) -> Option<Vec<String>> {
+pub(crate) fn parse_reference(text: &str, with_member: bool) -> Option<Vec<String>> {
     let mut names = Vec::new();
     let (qualifier, member) = match text.split_once('#') {
         Some((qualifier, member)) => (qualifier, Some(member)),
@@ -585,8 +585,8 @@ pub fn parse_reference(text: &str, with_member: bool) -> Option<Vec<String>> {
         let mut types = Types::new(params, &mut names);
         loop {
             types.type_name()?;
-            types.eat("...");
-            types.identifier();
+            _ = types.eat("...");
+            _ = types.identifier();
             if !types.eat(",") {
                 break;
             }
@@ -673,7 +673,7 @@ impl<'t, 'n> Types<'t, 'n> {
             if self.rest.starts_with("...") || !self.eat(".") {
                 return Some(());
             }
-            self.identifier().filter(|name| !is_keyword(name))?;
+            _ = self.identifier().filter(|name| !is_keyword(name))?;
         }
     }
 }

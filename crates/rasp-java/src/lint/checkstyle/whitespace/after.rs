@@ -48,7 +48,7 @@ fn line_comments(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
     }
 }
 
-fn is_java_space(c: char) -> bool {
+const fn is_java_space(c: char) -> bool {
     matches!(c, '\u{1c}'..='\u{1f}')
         || c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}')
 }

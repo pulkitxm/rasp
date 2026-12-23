@@ -12,7 +12,7 @@ const EMPTY: Kind = ("EmptyMethodInAbstractClassShouldBeAbstract", 1);
 const NATIVE: Kind = ("AvoidUsingNativeCode", 2);
 const RETURN: Kind = ("OnlyOneReturn", 3);
 
-pub fn native_libraries(_: &mut Options<'_>) -> Check {
+pub(super) fn native_libraries(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, _) in file.nodes() {
             let Some((Some(target), "loadLibrary", _)) = tree::called(file, id) else {
@@ -32,7 +32,7 @@ fn result_type(file: &File<'_>, id: Id, method: &Method<'_>) -> Option<Id> {
     Some(tree::written_type(file, method.return_type?, name))
 }
 
-pub fn boolean_getters(options: &mut Options<'_>) -> Check {
+pub(super) fn boolean_getters(options: &mut Options<'_>) -> Check {
     let takes_parameters = options.flag("checkParameterizedMethods", false);
     let is_wrapped = options.flag("includeWrappedType", true);
     Box::new(move |file, found| {
@@ -63,7 +63,7 @@ pub fn boolean_getters(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn empty_in_abstract_class(_: &mut Options<'_>) -> Check {
+pub(super) fn empty_in_abstract_class(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, class) in tree::classes(file) {
             if !tree::is_regular_class(class) || !tree::explicit(file, id, Flags::ABSTRACT) {
@@ -121,7 +121,7 @@ fn is_nothing(file: &File<'_>, id: Id) -> bool {
     }
 }
 
-pub fn several_returns(options: &mut Options<'_>) -> Check {
+pub(super) fn several_returns(options: &mut Options<'_>) -> Check {
     let ignored = list(options, "ignoredMethodNames", "compareTo,equals");
     let allows_guards = options.flag("allowGuardIfs", false);
     Box::new(move |file, found| {

@@ -82,7 +82,7 @@ fn only_rethrows(file: &File<'_>, catch: Id) -> bool {
     false
 }
 
-pub fn rethrown(_: &mut Options<'_>) -> Check {
+pub(super) fn rethrown(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (_, node) in file.nodes() {
             let Data::Try { catches, .. } = &node.data else {
@@ -108,7 +108,7 @@ fn is_narrowed(file: &File<'_>, catch: Id, later: &[Id]) -> bool {
     })
 }
 
-pub fn wrapped_in_same_type(_: &mut Options<'_>) -> Check {
+pub(super) fn wrapped_in_same_type(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (_, node) in file.nodes() {
             if let Data::Catch { param, block } = &node.data
@@ -151,7 +151,7 @@ fn wrapping_call(file: &File<'_>, param: Id, block: Id) -> Option<Id> {
     (tree::simple_name(file, *ty) == Some(caught) && passes_it).then_some(call)
 }
 
-pub fn null_pointer_thrown(_: &mut Options<'_>) -> Check {
+pub(super) fn null_pointer_thrown(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         let types = file.types();
         let mut flow = None;
@@ -195,7 +195,7 @@ fn only_holds_null_pointer(file: &File<'_>, flow: &Dataflow, thrown: Id) -> bool
     })
 }
 
-pub fn raw_types_thrown(_: &mut Options<'_>) -> Check {
+pub(super) fn raw_types_thrown(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         let throws = tree::nearest(file, |_, data| matches!(data, Data::Throw { .. }));
         for (id, node) in file.nodes() {
@@ -213,7 +213,7 @@ pub fn raw_types_thrown(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn unchecked_in_signature(_: &mut Options<'_>) -> Check {
+pub(super) fn unchecked_in_signature(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (_, method) in tree::methods(file) {
             for ty in &method.throws {
@@ -229,7 +229,7 @@ pub fn unchecked_in_signature(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn general_exception_declared(options: &mut Options<'_>) -> Check {
+pub(super) fn general_exception_declared(options: &mut Options<'_>) -> Check {
     let ignores_junit = options.flag("IgnoreJUnitCompletely", false);
     Box::new(move |file, found| {
         for (id, method) in tree::methods(file) {
@@ -264,7 +264,7 @@ fn may_declare_any(file: &File<'_>, id: Id, method: &Method<'_>, ignores_junit: 
             || file.types().overridden(id).is_some())
 }
 
-pub fn flow_control(_: &mut Options<'_>) -> Check {
+pub(super) fn flow_control(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, node) in file.nodes() {
             if let Data::Throw { expr } = &node.data

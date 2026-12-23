@@ -13,7 +13,7 @@ use crate::lint::File;
 
 const MOST_DIMENSIONS: usize = 255;
 
-pub fn is_varargs(file: &File<'_>, param: Id) -> bool {
+pub(super) fn is_varargs(file: &File<'_>, param: Id) -> bool {
     let ty = variable_node(file, param).and_then(|variable| variable.ty);
     ty.is_some_and(|ty| {
         let node = &file.ast[ty];
@@ -61,7 +61,7 @@ impl<'s> State<'s> {
 }
 
 impl<'s> Engine<'_, 's> {
-    pub fn add_source_classes(&mut self) {
+    pub(super) fn add_source_classes(&mut self) {
         let package: Rc<str> = self.source.package.as_str().into();
         for index in 0..self.source.classes.len() {
             let declared = &self.source.classes[index];
@@ -83,7 +83,7 @@ impl<'s> Engine<'_, 's> {
                 members: None,
             };
             let id = self.add_class(class);
-            self.by_name.insert(binary, Some(id));
+            _ = self.by_name.insert(binary, Some(id));
             let params = class_node(self.file, node).map_or(&[][..], |class| &class.type_params);
             let vars = self.add_type_params(params, Owner::Class(id));
             self.classes[id.at()].vars = Some(vars);
@@ -99,30 +99,30 @@ impl<'s> Engine<'_, 's> {
                     return None;
                 };
                 let var = self.add_var(Cow::Borrowed(name), owner, Bound::Node(*param));
-                self.var_nodes.insert(*param, var);
+                _ = self.var_nodes.insert(*param, var);
                 Some(var)
             })
             .collect()
     }
 
-    pub fn type_parameter(&mut self, node: Id) -> Ty {
+    pub(super) fn type_parameter(&mut self, node: Id) -> Ty {
         if !self.var_nodes.contains_key(&node)
             && let Some(class) = self.enclosing(node)
         {
-            self.members(class);
+            drop(self.members(class));
         }
         let var = self.var_nodes.get(&node).copied();
         var.map_or(Ty::UNKNOWN, |var| self.vars[var.at()].ty)
     }
 
-    pub fn source_params(&self, node: Id) -> &[Id] {
+    pub(super) fn source_params(&self, node: Id) -> &[Id] {
         match self.file.data(node) {
             Data::Method(method) => &method.params,
             _ => &[],
         }
     }
 
-    pub fn source_members(&mut self, class: ClassId, node: Id) -> Members {
+    pub(super) fn source_members(&mut self, class: ClassId, node: Id) -> Members {
         let mut members = Members::default();
         let file = self.file;
         let Some(declared) = class_node(file, node) else {
@@ -168,7 +168,7 @@ impl<'s> Engine<'_, 's> {
                         origin: FieldOrigin::Source(*member),
                         ty: None,
                     });
-                    self.field_nodes.insert(*member, field);
+                    _ = self.field_nodes.insert(*member, field);
                     members.fields.push(field);
                     if declared.record_components.contains(member) {
                         members.components.push(field);
@@ -177,7 +177,7 @@ impl<'s> Engine<'_, 's> {
                 Data::Class(_) => members.classes.extend(self.class_of_node(*member)),
                 Data::Method(method) if method.compact => {
                     if let Some(canonical) = members.constructors.first() {
-                        self.method_nodes.insert(*member, *canonical);
+                        _ = self.method_nodes.insert(*member, *canonical);
                     }
                 }
                 Data::Method(method) => {
@@ -191,7 +191,7 @@ impl<'s> Engine<'_, 's> {
                     let id = self.push_method(bare(name.into(), flags, origin));
                     let vars = self.add_type_params(&method.type_params, Owner::Method(id));
                     self.methods[id.at()].vars = Some(vars);
-                    self.method_nodes.insert(*member, id);
+                    _ = self.method_nodes.insert(*member, id);
                     if method.constructor {
                         members.constructors.push(id);
                     } else {
@@ -238,7 +238,7 @@ impl<'s> Engine<'_, 's> {
         members
     }
 
-    pub fn find_annotation(&mut self, modifiers: Id, name: &str) -> Option<Id> {
+    pub(super) fn find_annotation(&mut self, modifiers: Id, name: &str) -> Option<Id> {
         let simple = name.rsplit('.').next().unwrap_or(name);
         let Data::Modifiers { annotations, .. } = self.file.data(modifiers) else {
             return None;
@@ -367,7 +367,7 @@ impl<'s> Engine<'_, 's> {
         members.classes.push(builder);
     }
 
-    pub fn load_source_header(&mut self, class: ClassId, node: Id) {
+    pub(super) fn load_source_header(&mut self, class: ClassId, node: Id) {
         self.classes[class.at()].superclass = Some(Some(Ty::OBJECT));
         self.classes[class.at()].interfaces = Some(self.none());
         let Some(declared) = class_node(self.file, node) else {
@@ -450,7 +450,7 @@ impl<'s> Engine<'_, 's> {
         self.enclosing(constant)
     }
 
-    pub fn anonymous_superclass(&mut self, class: ClassId) -> Option<ClassId> {
+    pub(super) fn anonymous_superclass(&mut self, class: ClassId) -> Option<ClassId> {
         let Origin::Source(node) = self.class(class).origin else {
             return None;
         };
@@ -496,7 +496,7 @@ impl<'s> Engine<'_, 's> {
         false
     }
 
-    pub fn component_types(&mut self, node: Id) -> Tys {
+    pub(super) fn component_types(&mut self, node: Id) -> Tys {
         let Some(class) = class_node(self.file, node) else {
             return self.none();
         };
@@ -507,7 +507,7 @@ impl<'s> Engine<'_, 's> {
             .collect()
     }
 
-    pub fn source_sig(&mut self, method: MethodId, node: Id) -> RawSig {
+    pub(super) fn source_sig(&mut self, method: MethodId, node: Id) -> RawSig {
         let owner = self.method(method).owner;
         let Data::Method(declared) = self.file.data(node) else {
             return RawSig {
@@ -534,7 +534,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn type_of_node(&mut self, node: Id) -> Ty {
+    pub(super) fn type_of_node(&mut self, node: Id) -> Ty {
         if let Some(ty) = self.node_types.get(&node) {
             return *ty;
         }
@@ -563,7 +563,7 @@ impl<'s> Engine<'_, 's> {
             },
             _ => Ty::UNKNOWN,
         };
-        self.node_types.insert(node, ty);
+        _ = self.node_types.insert(node, ty);
         ty
     }
 
@@ -598,7 +598,7 @@ impl<'s> Engine<'_, 's> {
         ty
     }
 
-    pub fn is_inferred(&mut self, node: Id) -> bool {
+    pub(super) fn is_inferred(&mut self, node: Id) -> bool {
         let Some(variable) = variable_node(self.file, node) else {
             return false;
         };
@@ -608,7 +608,7 @@ impl<'s> Engine<'_, 's> {
         self.is_lombok_type(ty, "val") || self.is_lombok_type(ty, "var")
     }
 
-    pub fn is_lombok_type(&mut self, ty: Id, wanted: &str) -> bool {
+    pub(super) fn is_lombok_type(&mut self, ty: Id, wanted: &str) -> bool {
         let (Data::Identifier { name } | Data::MemberSelect { name, .. }) = self.file.data(ty)
         else {
             return false;
@@ -622,7 +622,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn variable_type(&mut self, node: Id) -> Ty {
+    pub(super) fn variable_type(&mut self, node: Id) -> Ty {
         if let Some(ty) = self.node_types.get(&node) {
             return *ty;
         }
@@ -638,22 +638,22 @@ impl<'s> Engine<'_, 's> {
                 let Some(ty) = self.inferred_param(node) else {
                     return Ty::ERROR;
                 };
-                self.node_types.insert(node, ty);
+                _ = self.node_types.insert(node, ty);
                 return ty;
             }
             let ty = self.inferred_type(node);
-            self.unsettled.remove(&node);
+            _ = self.unsettled.remove(&node);
             return *self.node_types.entry(node).or_insert(ty);
         }
         let ty = match variable.ty {
             Some(ty) => self.type_of_node(ty),
             None => Ty::ERROR,
         };
-        self.node_types.insert(node, ty);
+        _ = self.node_types.insert(node, ty);
         ty
     }
 
-    pub fn induced_class(&mut self, ty: Ty, primary: Ty, interfaces: &[Ty]) -> Ty {
+    pub(super) fn induced_class(&mut self, ty: Ty, primary: Ty, interfaces: &[Ty]) -> Ty {
         if let Some(class) = self.induced.get(&ty) {
             return self.declaration(*class);
         }
@@ -678,11 +678,11 @@ impl<'s> Engine<'_, 's> {
             interfaces: None,
             members: Some(Rc::default()),
         });
-        self.induced.insert(ty, class);
+        _ = self.induced.insert(ty, class);
         self.declaration(class)
     }
 
-    pub fn elements_of(&mut self, iterable: Ty) -> Ty {
+    pub(super) fn elements_of(&mut self, iterable: Ty) -> Ty {
         let ty = self.capture(iterable);
         if let Shape::Array(component) = self.shape(ty) {
             return *component;
@@ -715,7 +715,7 @@ fn getter_name(field: &str, boolean: bool) -> String {
     format!("{prefix}{first}{}", chars.as_str())
 }
 
-pub fn annotation_value(file: &File<'_>, annotation: Id, name: &str) -> Option<Id> {
+pub(super) fn annotation_value(file: &File<'_>, annotation: Id, name: &str) -> Option<Id> {
     let Data::Annotation { args, .. } = file.data(annotation) else {
         return None;
     };

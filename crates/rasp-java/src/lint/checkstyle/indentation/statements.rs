@@ -13,7 +13,7 @@ enum Condition {
 }
 
 impl Checker<'_, '_> {
-    pub fn braces(&mut self, open: u32, close: Option<u32>, levels: &Levels) -> Levels {
+    pub(super) fn braces(&mut self, open: u32, close: Option<u32>, levels: &Levels) -> Levels {
         if self.is_first(open) {
             let brace = levels.plus(self.by.brace);
             self.exact(open, &brace);
@@ -31,7 +31,7 @@ impl Checker<'_, '_> {
         levels.body(self.by)
     }
 
-    pub fn behind_brace(&self, open: u32, levels: &Levels) -> Levels {
+    pub(super) fn behind_brace(&self, open: u32, levels: &Levels) -> Levels {
         let inner = levels.plus(self.by.basic);
         let braced = inner.plus(self.by.brace);
         if levels.is_open() {
@@ -61,14 +61,14 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub fn braced_block(&mut self, id: Id, levels: &Levels) {
+    pub(super) fn braced_block(&mut self, id: Id, levels: &Levels) {
         let open = self.start(id);
         let close = self.right_brace(id);
         let inner = self.braces(open, close, levels);
         self.block_children(id, open, close, &inner, true);
     }
 
-    pub fn block_children(
+    pub(super) fn block_children(
         &mut self,
         id: Id,
         open: u32,
@@ -302,7 +302,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub fn statement(&mut self, id: Id, levels: &Levels) {
+    pub(super) fn statement(&mut self, id: Id, levels: &Levels) {
         let start = self.start(id);
         match self.file.data(id) {
             Data::ExpressionStatement { expr } => self.expression_statement(*expr, levels),
@@ -400,7 +400,7 @@ impl Checker<'_, '_> {
                     && let Some(open) = self.file.previous(self.start(*first))
                 {
                     let wrapped = levels.min() + self.by.wrap;
-                    self.aligned(open.start, &levels.clone().with(wrapped));
+                    _ = self.aligned(open.start, &levels.clone().with(wrapped));
                 }
                 if let Some(last) = resources.last()
                     && let Some(close) = self
@@ -410,7 +410,7 @@ impl Checker<'_, '_> {
                         .find(|token| token.kind == TokenKind::RightParen)
                 {
                     let wrapped = levels.min() + self.by.wrap;
-                    self.aligned(close.start, &levels.clone().with(wrapped));
+                    _ = self.aligned(close.start, &levels.clone().with(wrapped));
                     let last = self.before_semicolon(close.start);
                     if last != close.start {
                         self.at_least(last, levels.min() + self.by.wrap);
@@ -528,7 +528,7 @@ impl Checker<'_, '_> {
 
     fn each_header(&mut self, start: u32, variable: Id, expr: Id, body: Id, levels: &Levels) {
         let inner = levels.plus(self.by.basic);
-        self.header(start, &[variable, expr], body, levels);
+        _ = self.header(start, &[variable, expr], body, levels);
         self.exact_first(self.start(variable), &inner);
         self.loop_type(variable);
         self.at_least(self.variable_name(variable), levels.min() + self.by.wrap);
@@ -562,7 +562,7 @@ impl Checker<'_, '_> {
             Data::Variable(_) => start,
             _ => mark(self.file, id),
         };
-        self.aligned(first, &Levels::one(inner));
+        _ = self.aligned(first, &Levels::one(inner));
         self.annotated_resource(id);
         let skip = self.exclusions(id);
         let end = self.before_semicolon(self.end(id));
@@ -600,7 +600,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub fn switch(&mut self, id: Id, selector: Id, cases: &[Id], levels: &Levels) {
+    pub(super) fn switch(&mut self, id: Id, selector: Id, cases: &[Id], levels: &Levels) {
         let start = self.start(id);
         self.condition(start, selector, levels, Condition::Flat);
         let close = self.right_brace(id).filter(|_| !self.is_called(id));

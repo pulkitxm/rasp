@@ -8,31 +8,31 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::ops::Range;
 
-pub const MAX_LINE_WIDTH: i32 = 1000;
+pub(crate) const MAX_LINE_WIDTH: i32 = 1000;
 
-pub type TokRange = (i32, i32);
-pub const EMPTY_RANGE: TokRange = (-1, -1);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Tag(u32);
+pub(crate) type TokRange = (i32, i32);
+pub(crate) const EMPTY_RANGE: TokRange = (-1, -1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Indent {
+pub(crate) struct Tag(u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Indent {
     Const(i32),
     If { tag: Tag, then: i32, otherwise: i32 },
 }
 
-pub const ZERO: Indent = Indent::Const(0);
+pub(crate) const ZERO: Indent = Indent::Const(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BreakMode {
+pub(crate) enum BreakMode {
     Unified,
     Fill,
     Forced,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Break {
+pub(crate) struct Break {
     pub mode: BreakMode,
     pub flat: &'static str,
     pub indent: Indent,
@@ -41,7 +41,7 @@ pub struct Break {
 
 impl Break {
     #[must_use]
-    pub const fn new(mode: BreakMode, flat: &'static str, indent: Indent) -> Self {
+    pub(crate) const fn new(mode: BreakMode, flat: &'static str, indent: Indent) -> Self {
         Self {
             mode,
             flat,
@@ -51,7 +51,7 @@ impl Break {
     }
 
     #[must_use]
-    pub const fn forced(indent: Indent) -> Self {
+    pub(crate) const fn forced(indent: Indent) -> Self {
         Self::new(BreakMode::Forced, "", indent)
     }
 
@@ -61,7 +61,7 @@ impl Break {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BlankLine {
+pub(crate) enum BlankLine {
     Yes,
     No,
     Preserve,
@@ -81,7 +81,7 @@ impl BlankLine {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HugPoint(u32);
+pub(crate) struct HugPoint(u32);
 
 #[derive(Debug, Clone, Copy)]
 enum Role {
@@ -130,7 +130,7 @@ impl Event {
 }
 
 #[derive(Debug)]
-pub struct LayoutBuilder<'i, 's> {
+pub(crate) struct LayoutBuilder<'i, 's> {
     pub input: &'i Input<'s>,
     events: Vec<Event>,
     multiline: Vec<Vec<String>>,
@@ -147,7 +147,7 @@ pub struct LayoutBuilder<'i, 's> {
 
 impl<'i, 's> LayoutBuilder<'i, 's> {
     #[must_use]
-    pub fn new(input: &'i Input<'s>) -> Self {
+    pub(crate) fn new(input: &'i Input<'s>) -> Self {
         Self {
             input,
             events: Vec::with_capacity(input.tokens.len() * 4),
@@ -176,23 +176,23 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         }
     }
 
-    pub const fn new_tag(&mut self) -> Tag {
+    pub(crate) const fn new_tag(&mut self) -> Tag {
         self.tags += 1;
         Tag(self.tags - 1)
     }
 
-    pub const fn new_hug_point(&mut self) -> HugPoint {
+    pub(crate) const fn new_hug_point(&mut self) -> HugPoint {
         self.hug_points += 1;
         HugPoint(self.hug_points - 1)
     }
 
-    pub fn check_closed(&mut self, previous: i32) {
+    pub(crate) fn check_closed(&mut self, previous: i32) {
         if self.depth != previous {
             self.fail(format!("saw {} unclosed groups", self.depth));
         }
     }
 
-    pub fn sync(&mut self, position: u32) {
+    pub(crate) fn sync(&mut self, position: u32) {
         if i64::from(position) > self.position {
             self.position = i64::from(position);
             if let Some(token) = self.input.tokens.get(self.next_token)
@@ -204,7 +204,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         }
     }
 
-    pub fn drain(&mut self) {
+    pub(crate) fn drain(&mut self) {
         while self.next_token < self.input.tokens.len() {
             self.push_token(false, ZERO, None, None);
         }
@@ -229,12 +229,12 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         self.next_token += 1;
     }
 
-    pub fn open(&mut self, indent: Indent) {
+    pub(crate) fn open(&mut self, indent: Indent) {
         self.depth += 1;
         self.events.push(Event::Open(indent, Role::None));
     }
 
-    pub fn open_huggable(&mut self, indent: Indent, hugged_indent: Indent, point: HugPoint) {
+    pub(crate) fn open_huggable(&mut self, indent: Indent, hugged_indent: Indent, point: HugPoint) {
         self.depth += 1;
         self.events.push(Event::Open(
             indent,
@@ -245,12 +245,12 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         ));
     }
 
-    pub fn open_hugged_arguments(&mut self) {
+    pub(crate) fn open_hugged_arguments(&mut self) {
         self.depth += 1;
         self.events.push(Event::Open(ZERO, Role::Arguments));
     }
 
-    pub fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         self.depth -= 1;
         if self.depth < 0 {
             self.fail("saw an unopened group".to_owned());
@@ -259,43 +259,43 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         self.events.push(Event::Close);
     }
 
-    pub fn hug_point(&mut self, point: HugPoint) {
+    pub(crate) fn hug_point(&mut self, point: HugPoint) {
         self.events.push(Event::Hug(point));
     }
 
-    pub fn header_start(&mut self) {
+    pub(crate) fn header_start(&mut self) {
         self.events.push(Event::Header { start: true });
     }
 
-    pub fn header_end(&mut self) {
+    pub(crate) fn header_end(&mut self) {
         self.events.push(Event::Header { start: false });
     }
 
-    pub fn fence_comments(&mut self) {
+    pub(crate) fn fence_comments(&mut self) {
         self.events.push(Event::Fence);
     }
 
     #[must_use]
-    pub fn peek(&self) -> &'s str {
+    pub(crate) fn peek(&self) -> &'s str {
         self.peek_at(0)
     }
 
     #[must_use]
-    pub fn peek_at(&self, skip: usize) -> &'s str {
+    pub(crate) fn peek_at(&self, skip: usize) -> &'s str {
         self.input
             .tokens
             .get(self.next_token + skip)
             .map_or("", |token| token.tok.text(self.input.source))
     }
 
-    pub fn upcoming(&self) -> impl Iterator<Item = &'i Tok> + use<'i, 's> {
+    pub(crate) fn upcoming(&self) -> impl Iterator<Item = &'i Tok> + use<'i, 's> {
         self.input.tokens[self.next_token.min(self.input.tokens.len())..]
             .iter()
             .map(|token| &token.tok)
     }
 
     #[must_use]
-    pub fn actual_size(&self, start: u32, end: u32) -> i32 {
+    pub(crate) fn actual_size(&self, start: u32, end: u32) -> i32 {
         let (Some(first), Some(last)) = (
             self.input.token_at(start),
             self.input.token_at(end.saturating_sub(1)),
@@ -318,7 +318,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
     }
 
     #[must_use]
-    pub fn actual_column(&self, position: u32) -> u32 {
+    pub(crate) fn actual_column(&self, position: u32) -> u32 {
         let Some(first) = self.input.token_at(position) else {
             return 0;
         };
@@ -334,17 +334,22 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         start.column
     }
 
-    pub fn guess_token(&mut self, token: &str) {
+    pub(crate) fn guess_token(&mut self, token: &str) {
         if self.peek() == token && self.next_token < self.input.tokens.len() {
             self.push_token(true, ZERO, None, None);
         }
     }
 
-    pub fn token(&mut self, token: &str) {
+    pub(crate) fn token(&mut self, token: &str) {
         self.token_with(token, ZERO, None);
     }
 
-    pub fn token_with(&mut self, token: &str, comments_indent: Indent, trailing: Option<Indent>) {
+    pub(crate) fn token_with(
+        &mut self,
+        token: &str,
+        comments_indent: Indent,
+        trailing: Option<Indent>,
+    ) {
         if self.expect(token) {
             self.push_token(true, comments_indent, trailing, None);
         }
@@ -359,7 +364,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         false
     }
 
-    pub fn multiline_token(&mut self, token: &str, lines: Vec<String>) {
+    pub(crate) fn multiline_token(&mut self, token: &str, lines: Vec<String>) {
         if self.expect(token) {
             let index = u32::try_from(self.multiline.len()).unwrap_or(u32::MAX);
             self.multiline.push(lines);
@@ -367,37 +372,37 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         }
     }
 
-    pub fn op(&mut self, op: &str) {
+    pub(crate) fn op(&mut self, op: &str) {
         for (at, c) in op.char_indices() {
             self.token(&op[at..at + c.len_utf8()]);
         }
     }
 
-    pub fn space(&mut self) {
+    pub(crate) fn space(&mut self) {
         self.events.push(Event::Space);
     }
 
-    pub fn push_break(&mut self, item: Break) {
+    pub(crate) fn push_break(&mut self, item: Break) {
         self.events.push(Event::Break(item));
     }
 
-    pub fn break_op(&mut self, flat: &'static str) {
+    pub(crate) fn break_op(&mut self, flat: &'static str) {
         self.break_with(flat, ZERO);
     }
 
-    pub fn break_with(&mut self, flat: &'static str, indent: Indent) {
+    pub(crate) fn break_with(&mut self, flat: &'static str, indent: Indent) {
         self.push_break(Break::new(BreakMode::Unified, flat, indent));
     }
 
-    pub fn break_to_fill(&mut self, flat: &'static str) {
+    pub(crate) fn break_to_fill(&mut self, flat: &'static str) {
         self.push_break(Break::new(BreakMode::Fill, flat, ZERO));
     }
 
-    pub fn forced_break(&mut self) {
+    pub(crate) fn forced_break(&mut self) {
         self.push_break(Break::forced(ZERO));
     }
 
-    pub fn mark_for_partial_format(&mut self) {
+    pub(crate) fn mark_for_partial_format(&mut self) {
         let Some(boundary) = self.boundary else {
             self.boundary = Some(self.next_token);
             return;
@@ -413,7 +418,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         self.boundary = Some(self.next_token);
     }
 
-    pub fn blank_line_wanted(&mut self, wanted: BlankLine) {
+    pub(crate) fn blank_line_wanted(&mut self, wanted: BlankLine) {
         if let Some(token) = self.input.tokens.get(self.next_token) {
             let index = index_of(&self.input.first_numbered(token));
             self.add_blank_line(index, wanted);
@@ -421,7 +426,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
     }
 
     #[must_use]
-    pub fn build(mut self) -> Built<'s> {
+    pub(crate) fn build(mut self) -> Built<'s> {
         self.mark_for_partial_format();
         let events = self.splice_comments();
         let mut tree = TreeBuilder::new(self.input, std::mem::take(&mut self.multiline));
@@ -439,7 +444,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         match self.blank_lines.entry(index) {
             Entry::Occupied(mut existing) => existing.get_mut().merge(wanted),
             Entry::Vacant(slot) => {
-                slot.insert(wanted);
+                _ = slot.insert(wanted);
             }
         }
     }
@@ -598,7 +603,7 @@ fn push_suppressing_spaces(event: Event, after_forced: bool, out: &mut Vec<Event
 }
 
 #[must_use]
-pub fn index_of(tok: &Tok) -> i32 {
+pub(crate) fn index_of(tok: &Tok) -> i32 {
     tok.index
         .map_or(-1, |index| i32::try_from(index).unwrap_or(i32::MAX))
 }
@@ -607,10 +612,10 @@ fn to_i32(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-pub type DocId = u32;
+pub(crate) type DocId = u32;
 
 #[derive(Debug, Clone)]
-pub struct Group {
+pub(crate) struct Group {
     indent: Indent,
     children: Range<u32>,
     width: i32,
@@ -654,7 +659,7 @@ struct Docs<'s> {
 }
 
 #[derive(Debug)]
-pub struct Built<'s> {
+pub(crate) struct Built<'s> {
     docs: Docs<'s>,
     root: DocId,
     tags: usize,
@@ -850,7 +855,7 @@ impl<'i, 's> TreeBuilder<'i, 's> {
                 }
                 Event::Close => {
                     if stack.len() > 1 {
-                        stack.pop();
+                        _ = stack.pop();
                     }
                     let parent = stack.last().copied().unwrap_or(base);
                     self.add(parent, Item::Level(innermost));
@@ -999,6 +1004,10 @@ fn tok_width(tok: &Tok, source: &str) -> i32 {
     }
 }
 
+#[expect(
+    variant_size_differences,
+    reason = "boxing the large variant would cost an allocation on a hot path"
+)]
 #[derive(Debug, Clone, Copy)]
 enum Action {
     Append {
@@ -1044,7 +1053,7 @@ struct Solver<'b, 's> {
 
 impl Built<'_> {
     #[must_use]
-    pub fn solve<'i>(
+    pub(crate) fn solve<'i>(
         &'i self,
         input: &'i Input<'i>,
         comments: &CommentsHelper<'_>,
@@ -1065,7 +1074,7 @@ impl Built<'_> {
             saved_tags: Vec::new(),
         };
         if let Doc::Group(root) = &self.docs.nodes[self.root as usize] {
-            solver.group(
+            _ = solver.group(
                 root,
                 State {
                     indent: 0,
@@ -1274,7 +1283,7 @@ impl Solver<'_, '_> {
                 if *start {
                     self.header_indents.push(self.line_indent);
                 } else {
-                    self.header_indents.pop();
+                    _ = self.header_indents.pop();
                 }
                 state
             }

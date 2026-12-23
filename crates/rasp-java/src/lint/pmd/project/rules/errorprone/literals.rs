@@ -18,7 +18,7 @@ fn text(file: &File<'_>, id: Id) -> String {
     literal::unicode(file.text(node.start, node.end))
 }
 
-pub fn sd_card(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn sd_card(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let is_string = matches!(
             node.data,
@@ -33,7 +33,7 @@ pub fn sd_card(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn lowercase_long(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn lowercase_long(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let is_long = matches!(
             node.data,
@@ -60,7 +60,7 @@ struct Limits {
     exceptions: Vec<String>,
 }
 
-pub fn duplicates(options: &mut Options<'_>) -> Check {
+pub(super) fn duplicates(options: &mut Options<'_>) -> Check {
     let limits = Limits {
         most: positive(options, "maxDuplicateLiterals", 4),
         shortest: positive(options, "minimumLength", 3),
@@ -160,7 +160,7 @@ fn printable(text: &str) -> String {
     out
 }
 
-pub fn in_conditions(options: &mut Options<'_>) -> Check {
+pub(super) fn in_conditions(options: &mut Options<'_>) -> Check {
     let ignored = options.words("ignoreMagicNumbers", "-1,0");
     let is_shallow = options.flag("ignoreExpressions", true);
     Box::new(move |file, found| conditions(file, &ignored, is_shallow, found))

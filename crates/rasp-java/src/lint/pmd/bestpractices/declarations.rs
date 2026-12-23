@@ -10,7 +10,7 @@ const DOUBLE_BRACE: Kind = ("DoubleBraceInitialization", 3);
 const LABEL: Kind = ("UnusedLabel", 3);
 const ONE_PER_LINE: Kind = ("OneDeclarationPerLine", 4);
 
-pub fn constants_in_interface(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn constants_in_interface(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_method = |id: &Id| matches!(file.data(*id), Data::Method(_));
     for (_, class) in tree::classes(file) {
         if class.kind != ClassKind::Interface || class.members.iter().any(is_method) {
@@ -26,7 +26,7 @@ pub fn constants_in_interface(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn default_label_not_last(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn default_label_not_last(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, node) in file.nodes() {
         let (Data::Switch { cases, .. } | Data::SwitchExpression { cases, .. }) = &node.data else {
             continue;
@@ -50,7 +50,7 @@ pub fn default_label_not_last(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn double_brace(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn double_brace(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, class) in tree::classes(file) {
         let [only] = class.members.as_slice() else {
             continue;
@@ -79,7 +79,7 @@ fn is_created(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
         && tree::empty_declarations(file, id, class).is_empty()
 }
 
-pub fn one_declaration_per_line(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn one_declaration_per_line(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut check = |list: &[Id]| {
         for run in tree::runs(file, list).filter(|run| run.len() > 1) {
             let lines: BTreeSet<usize> = run
@@ -102,7 +102,7 @@ pub fn one_declaration_per_line(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn unused_label(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unused_label(file: &File<'_>, found: &mut Vec<Violation>) {
     let mut used = BTreeSet::new();
     let is_labeled = |_, data: &Data<'_>| matches!(data, Data::Labeled { .. });
     let mut nearest = None;
@@ -116,7 +116,7 @@ pub fn unused_label(file: &File<'_>, found: &mut Vec<Violation>) {
         let mut around = tree::lookup(nearest, id);
         while let Some(target) = around {
             if matches!(file.data(target), Data::Labeled { label: name, .. } if *name == label) {
-                used.insert(target);
+                _ = used.insert(target);
             }
             around = file
                 .parent(target)

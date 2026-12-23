@@ -9,7 +9,7 @@ use std::rc::Rc;
 const STEPS_PER_ITEM: usize = 200;
 const STEPS: usize = 1_000_000;
 
-pub struct Run<'r, 's> {
+pub(super) struct Run<'r, 's> {
     document: &'r Document,
     source: &'r Source<'r, 's>,
     left: Cell<usize>,
@@ -27,7 +27,7 @@ struct Focus {
 }
 
 impl<'r, 's> Run<'r, 's> {
-    pub fn new(document: &'r Document, source: &'r Source<'r, 's>) -> Self {
+    pub(super) fn new(document: &'r Document, source: &'r Source<'r, 's>) -> Self {
         Self {
             document,
             source,
@@ -44,7 +44,7 @@ impl<'r, 's> Run<'r, 's> {
         Some(())
     }
 
-    pub fn select(&self, paths: &[Path], at: u32) -> Option<Vec<u32>> {
+    pub(super) fn select(&self, paths: &[Path], at: u32) -> Option<Vec<u32>> {
         let mut found = Vec::new();
         for path in paths {
             if path.is_absolute {
@@ -53,7 +53,7 @@ impl<'r, 's> Run<'r, 's> {
                     Some(fixed) => fixed,
                     None => {
                         let fixed = Rc::new(self.follow(path, DOCUMENT)?);
-                        _ = self.fixed.borrow_mut().insert(path.id, Rc::clone(&fixed));
+                        drop(self.fixed.borrow_mut().insert(path.id, Rc::clone(&fixed)));
                         fixed
                     }
                 };
@@ -221,7 +221,7 @@ impl<'r, 's> Run<'r, 's> {
             Some(known) => known,
             None => {
                 let starts = Rc::new(self.starts(path)?);
-                _ = self.starts.borrow_mut().insert(path.id, Rc::clone(&starts));
+                drop(self.starts.borrow_mut().insert(path.id, Rc::clone(&starts)));
                 starts
             }
         };

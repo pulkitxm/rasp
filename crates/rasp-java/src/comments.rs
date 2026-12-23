@@ -10,7 +10,7 @@ use std::cell::Cell;
 use std::ops::Range;
 
 #[derive(Debug)]
-pub struct CommentsHelper<'a> {
+pub(crate) struct CommentsHelper<'a> {
     pub source: &'a str,
     pub format_javadoc: bool,
     pub markdown_positions: &'a [u32],
@@ -23,12 +23,12 @@ const fn is_regex_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r')
 }
 
-fn is_trim_space(c: char) -> bool {
+const fn is_trim_space(c: char) -> bool {
     c <= ' '
 }
 
 #[must_use]
-pub fn flat<'s>(tok: &Tok, source: &'s str) -> Cow<'s, str> {
+pub(crate) fn flat<'s>(tok: &Tok, source: &'s str) -> Cow<'s, str> {
     let text = tok.text(source);
     match tok.kind {
         TokKind::LineComment if !text.starts_with("// ") => format!("// {}", &text[2..]).into(),
@@ -52,7 +52,7 @@ fn parameter_comment(text: &str) -> Option<String> {
 
 impl CommentsHelper<'_> {
     #[must_use]
-    pub fn rewrite(&self, tok: &Tok, column: i32) -> Cow<'_, str> {
+    pub(crate) fn rewrite(&self, tok: &Tok, column: i32) -> Cow<'_, str> {
         let text = tok.text(self.source);
         if !tok.is_comment() {
             return text.into();

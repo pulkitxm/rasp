@@ -9,9 +9,9 @@ const REMOVE: &str = "No need to check for null in the same expression as an ins
 const MOVE: &str =
     "Move the instanceof check and remove the unnecessary null check to simplify this conditional";
 
-pub type Path<'s> = (Id, Vec<(&'s str, bool)>);
+pub(super) type Path<'s> = (Id, Vec<(&'s str, bool)>);
 
-pub fn path<'s>(file: &File<'s>, id: Id, is_subject: bool) -> Option<Path<'s>> {
+pub(super) fn path<'s>(file: &File<'s>, id: Id, is_subject: bool) -> Option<Path<'s>> {
     let mut segments = Vec::new();
     let mut at = tree::strip(file, id);
     loop {
@@ -46,7 +46,7 @@ pub fn path<'s>(file: &File<'s>, id: Id, is_subject: bool) -> Option<Path<'s>> {
     }
 }
 
-pub fn is_getter(name: &str) -> bool {
+pub(super) fn is_getter(name: &str) -> bool {
     let is_word = |prefix: &str| {
         name.strip_prefix(prefix)
             .and_then(|rest| rest.chars().next())
@@ -55,7 +55,7 @@ pub fn is_getter(name: &str) -> bool {
     is_word("get") || is_word("is")
 }
 
-pub fn null_checked(file: &File<'_>, id: Id) -> Option<Id> {
+pub(super) fn null_checked(file: &File<'_>, id: Id) -> Option<Id> {
     let mut at = tree::strip(file, id);
     while let Data::Unary {
         op: UnaryOp::Not,
@@ -81,7 +81,7 @@ pub fn null_checked(file: &File<'_>, id: Id) -> Option<Id> {
     }
 }
 
-pub fn null_checks_with_instanceof(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn null_checks_with_instanceof(file: &File<'_>, found: &mut Vec<Violation>) {
     let has_op = |id: Id, wanted: BinaryOp| matches!(file.data(id), Data::Binary { op, .. } if *op == wanted);
     for (id, node) in file.nodes() {
         let Data::Binary {
@@ -123,7 +123,7 @@ fn chain(file: &File<'_>, leaves: &[Id], op: BinaryOp, found: &mut Vec<Violation
             && let Data::InstanceOf { expr, .. } = tree::stripped(file, tested)
             && let Some(path) = path(file, *expr, true)
         {
-            subjects.entry(path).or_insert(index);
+            _ = subjects.entry(path).or_insert(index);
         }
     }
     if subjects.is_empty() {

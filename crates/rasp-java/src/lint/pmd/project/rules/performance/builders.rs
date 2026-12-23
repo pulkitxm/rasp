@@ -10,7 +10,7 @@ const CHARACTER: Kind = ("AppendCharacterWithChar", 3);
 const CONCATENATED: Kind = ("InefficientStringBuffering", 3);
 const LENGTH: Kind = ("UseStringBufferLength", 3);
 
-pub fn single_characters(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn single_characters(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         if string_literal(file, id) != Some(1) {
@@ -32,7 +32,7 @@ pub fn single_characters(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn concatenated(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn concatenated(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         let Some([arg]) = builder_arguments(file, id) else {
             continue;
@@ -73,7 +73,7 @@ fn is_any_builder(file: &File<'_>, id: Id) -> bool {
     types.is_a(id, "java.lang.StringBuilder") || types.is_a(id, "java.lang.StringBuffer")
 }
 
-pub fn lengths(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn lengths(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     let mut constants = None;
     for (id, _) in file.nodes() {

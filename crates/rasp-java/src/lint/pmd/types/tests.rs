@@ -19,8 +19,7 @@ fn expression(file: &File<'_>, text: &str) -> Id {
 fn variable(file: &File<'_>, wanted: &str) -> Id {
     file.nodes()
         .find(|(_, node)| matches!(&node.data, Data::Variable(variable) if variable.name == wanted))
-        .map(|(id, _)| id)
-        .unwrap_or_else(|| panic!("no variable {wanted}"))
+        .map_or_else(|| panic!("no variable {wanted}"), |(id, _)| id)
 }
 
 fn body(statements: &str) -> String {
@@ -101,7 +100,7 @@ fn infers_streams_and_collectors() {
 
 #[test]
 fn keeps_an_inference_variable_that_outlives_its_call() {
-    let source = r#"package a;
+    let source = "package a;
 
 import static java.util.Collections.unmodifiableSortedMap;
 
@@ -122,11 +121,11 @@ final class Grids {
     }
   }
 }
-"#;
+";
     with(source, |file, types| {
         for (node, data) in file.nodes() {
             if data.data.is_expression() {
-                _ = types.describe(types.type_of(node));
+                drop(types.describe(types.type_of(node)));
             }
         }
     });
@@ -269,9 +268,9 @@ fn survives_long_chains() {
         assert_eq!(types.usages(variable(file, "x")).len(), 50_001);
         for (id, _) in file.nodes() {
             if types.is_expression(id) {
-                types.type_of(id);
-                types.constant(id);
-                types.conversion(id);
+                _ = types.type_of(id);
+                drop(types.constant(id));
+                _ = types.conversion(id);
             }
         }
     });
@@ -326,7 +325,7 @@ fn gives_up_on_deeply_nested_calls() {
         with(&source, |file, types| {
             for (id, _) in file.nodes() {
                 if types.is_expression(id) {
-                    types.type_of(id);
+                    _ = types.type_of(id);
                 }
             }
         });
@@ -340,7 +339,7 @@ fn survives_long_names() {
     with(&source, |file, types| {
         for (id, _) in file.nodes() {
             if types.is_expression(id) {
-                types.type_of(id);
+                _ = types.type_of(id);
             }
         }
     });

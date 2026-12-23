@@ -4,7 +4,7 @@ use crate::lint::checkstyle::project::source::Source;
 use crate::lint::checkstyle::tree::{Kind, Ref};
 use crate::lint::checkstyle::whitespace::case_colon;
 
-pub fn no_whitespace_before(options: &mut Options<'_>) -> Check {
+pub(super) fn no_whitespace_before(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[
             Kind::Comma,
@@ -52,6 +52,6 @@ fn is_empty_part(source: &Source<'_, '_>, at: Ref) -> bool {
         })
 }
 
-pub fn no_whitespace_before_colon(_: &mut Options<'_>) -> Check {
+pub(super) fn no_whitespace_before_colon(_: &mut Options<'_>) -> Check {
     Box::new(|_, found| found.run(case_colon))
 }

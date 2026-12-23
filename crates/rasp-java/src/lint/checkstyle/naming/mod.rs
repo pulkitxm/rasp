@@ -15,16 +15,16 @@ use crate::ast::{Data, Id};
 use crate::lint::File;
 
 pub(super) const RULES: &[Rule] = &[
-    names::names,
+    names,
     distance::usage_distance,
     imports::avoided_imports,
     imports::import_order,
     units::types_and_file,
     units::package,
     units::directive_order,
-    members::overloads,
-    members::constructors,
-    members::accessors,
+    overloads,
+    constructors,
+    accessors,
     members::finalizers,
     members::multiple_variables,
     members::array_style,

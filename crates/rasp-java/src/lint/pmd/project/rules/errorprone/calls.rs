@@ -99,7 +99,7 @@ fn add(file: &File<'_>, found: &mut Vec<Violation>, kind: Kind, id: Id, message:
     report(file, found, kind, tree::location(file, id), message);
 }
 
-pub fn class_loaders(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn class_loaders(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _, name, _) in calls(file) {
         if name == "getClassLoader" && file.types().matches(id, "java.lang.Class#getClassLoader()")
         {
@@ -109,7 +109,7 @@ pub fn class_loaders(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn terminations(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn terminations(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _, name, _) in calls(file) {
         let patterns: &[&str] = match name {
             "exit" => &["java.lang.System#exit(int)", "java.lang.Runtime#exit(int)"],
@@ -146,7 +146,7 @@ fn is_main_method(file: &File<'_>, owner: &Class<'_>, id: Id, method: &Method<'_
     method.name == "main" && is_main(file, owner, id, method)
 }
 
-pub fn internal_api(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn internal_api(file: &File<'_>, found: &mut Vec<Violation>) {
     let message = "Do not use unsupported JDK API";
     for id in imports(file, &["sun.", "jdk.internal."]) {
         report(file, found, INTERNAL, tree::span(file, id), message);
@@ -161,7 +161,7 @@ pub fn internal_api(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn sun_imports(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn sun_imports(file: &File<'_>, found: &mut Vec<Violation>) {
     for id in imports(file, &["sun."]) {
         let message = "Avoid importing anything from the sun.* packages";
         report(file, found, SUN, tree::span(file, id), message);
@@ -183,7 +183,7 @@ fn imports(file: &File<'_>, prefixes: &[&str]) -> Vec<Id> {
     imports.iter().copied().filter(is_wanted).collect()
 }
 
-pub fn date_formats(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn date_formats(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         let is_wanted = matches!(constructor_call(file, id), Some((_, [_])))
             && file.types().is_a(id, "java.text.SimpleDateFormat");
@@ -194,7 +194,7 @@ pub fn date_formats(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn buffers_with_char(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn buffers_with_char(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let Some((_, args)) = constructor_call(file, id) else {
@@ -212,7 +212,7 @@ pub fn buffers_with_char(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn boolean_assertions(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn boolean_assertions(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _, name, args) in calls(file) {
         if matches!(name, "assertTrue" | "assertFalse")
             && args.iter().any(|arg| is_fixed(file, *arg))
@@ -233,7 +233,7 @@ fn is_fixed(file: &File<'_>, expression: Id) -> bool {
             if is_literal(*expr))
 }
 
-pub fn case_changes(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn case_changes(file: &File<'_>, found: &mut Vec<Violation>) {
     let changes_case = |id: Id| {
         matches!(
             tree::called(file, tree::strip(file, id)),
@@ -250,7 +250,7 @@ pub fn case_changes(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn assertion_order(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn assertion_order(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     let is_known = |id: Id| types.constant(id).is_some();
     let is_literal =
@@ -274,7 +274,7 @@ pub fn assertion_order(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn skipped(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn skipped(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _, name, _) in calls(file) {
         if name == "skip"
             && is_statement_call(file, id)
@@ -286,7 +286,7 @@ pub fn skipped(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn pure_statements(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn pure_statements(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, node) in file.nodes() {
         let Data::ExpressionStatement { expr } = node.data else {
@@ -304,7 +304,7 @@ pub fn pure_statements(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn on_immutable(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn on_immutable(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _, name, _) in calls(file) {
         let Some(target) = receiver(file, id).filter(|_| is_statement_call(file, id)) else {

@@ -32,11 +32,11 @@ fn main() {
             } else {
                 String::new()
             };
-            _ = writeln!(
+            drop(writeln!(
                 out,
                 "{path}\t{line}\t{column}\t{end}\t{last}\t{}\t{}{message}",
                 one.rule, one.priority
-            );
+            ));
         }
     }
 }

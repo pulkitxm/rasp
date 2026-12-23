@@ -13,24 +13,31 @@ pub struct Options<'m> {
     files: Files<'m>,
 }
 
+impl std::fmt::Debug for Options<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Options").finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone, Default)]
-pub struct Kinds(Vec<Kind>);
+pub(crate) struct Kinds(Vec<Kind>);
 
 impl Kinds {
-    pub fn has(&self, kind: Kind) -> bool {
+    pub(crate) fn has(&self, kind: Kind) -> bool {
         self.0.contains(&kind)
     }
 
-    pub fn all(&self) -> &[Kind] {
+    pub(crate) fn all(&self) -> &[Kind] {
         &self.0
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 }
 
 impl<'m> Options<'m> {
+    #[must_use]
     pub fn new(properties: &'m [(String, String)]) -> Self {
         Self::with_files(properties, &|_| None)
     }
@@ -71,6 +78,7 @@ impl<'m> Options<'m> {
         text
     }
 
+    #[must_use]
     pub fn read(&self, path: &str) -> Option<String> {
         (self.files)(path)
     }
@@ -169,11 +177,11 @@ impl<'m> Options<'m> {
         )
     }
 
-    pub fn tokens(&mut self, default: &[Kind], more: &[Kind]) -> Kinds {
+    pub(crate) fn tokens(&mut self, default: &[Kind], more: &[Kind]) -> Kinds {
         self.kinds("tokens", default, more)
     }
 
-    pub fn kinds(&mut self, name: &'static str, default: &[Kind], more: &[Kind]) -> Kinds {
+    pub(crate) fn kinds(&mut self, name: &'static str, default: &[Kind], more: &[Kind]) -> Kinds {
         let Some(value) = self.given(name) else {
             return Kinds(default.to_vec());
         };
@@ -194,15 +202,15 @@ impl<'m> Options<'m> {
         Kinds(kinds)
     }
 
-    pub fn reads(&mut self, reader: Reader) {
+    pub(crate) fn reads(&mut self, reader: Reader) {
         self.reader = Some(reader);
     }
 
-    pub fn reader(&mut self) -> Option<Reader> {
+    pub(crate) fn reader(&mut self) -> Option<Reader> {
         self.reader.take()
     }
 
-    pub fn any_kinds(&mut self, name: &'static str, default: &'static str) -> Kinds {
+    pub(crate) fn any_kinds(&mut self, name: &'static str, default: &'static str) -> Kinds {
         let words = self.words(name, default);
         let kinds = words.iter().filter_map(|word| {
             let kind = Kind::parse(word);
@@ -214,6 +222,7 @@ impl<'m> Options<'m> {
         Kinds(kinds.collect())
     }
 
+    #[must_use]
     pub fn unknown(self) -> Vec<String> {
         let given = self.properties.iter();
         let mut unknown: Vec<String> = given

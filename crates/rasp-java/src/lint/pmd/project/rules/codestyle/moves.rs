@@ -26,7 +26,7 @@ struct Statements<'f> {
     starts: Vec<u32>,
 }
 
-pub fn premature(_: &mut Options<'_>) -> Check {
+pub(super) fn premature(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         let marks = Marks::new(file);
         let mut writes = BTreeMap::new();
@@ -38,7 +38,7 @@ pub fn premature(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn distant(options: &mut Options<'_>) -> Check {
+pub(super) fn distant(options: &mut Options<'_>) -> Check {
     let most = number(options, "maxDistance", 7, 1..=LARGEST);
     Box::new(move |file, found| {
         let marks = Marks::new(file);

@@ -8,7 +8,7 @@ const LABEL: Kind = ("NonCaseLabelInSwitch", 3);
 const NULL_CHECK: Kind = ("MisplacedNullCheck", 3);
 const UNCONDITIONAL: Kind = ("UnconditionalIfStatement", 3);
 
-pub fn labeled_in_switch(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn labeled_in_switch(file: &File<'_>, found: &mut Vec<Violation>) {
     if !file
         .nodes()
         .any(|(_, node)| matches!(node.data, Data::Labeled { .. }))
@@ -26,7 +26,7 @@ pub fn labeled_in_switch(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn misplaced_null_check(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn misplaced_null_check(file: &File<'_>, found: &mut Vec<Violation>) {
     let sides = [
         (BinaryOp::And, BinaryOp::NotEqual, BinaryOp::Or),
         (BinaryOp::Or, BinaryOp::Equal, BinaryOp::And),
@@ -115,7 +115,7 @@ fn is_qualifier(file: &File<'_>, id: Id) -> bool {
         if tree::strip(file, *expr) == id && !matches!(*name, "class" | "this" | "super"))
 }
 
-pub fn unconditional_if(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unconditional_if(file: &File<'_>, found: &mut Vec<Violation>) {
     let message = "Do not use if statements that are always true or always false";
     let mut counts = None;
     for (id, node) in file.nodes() {

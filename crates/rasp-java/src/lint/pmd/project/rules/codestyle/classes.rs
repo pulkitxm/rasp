@@ -15,7 +15,7 @@ const SUPER: Kind = ("CallSuperInConstructor", 3);
 const GENERATORS: &str = "lombok.Data,lombok.Value,lombok.Builder,lombok.NoArgsConstructor,\
 lombok.RequiredArgsConstructor,lombok.AllArgsConstructor";
 
-pub fn is_class_or_interface(class: &Class<'_>) -> bool {
+pub(super) const fn is_class_or_interface(class: &Class<'_>) -> bool {
     matches!(class.kind, ClassKind::Class | ClassKind::Interface) && !class.name.is_empty()
 }
 
@@ -23,7 +23,7 @@ fn is_constructor(file: &File<'_>, member: Id) -> bool {
     tree::method(file, member).is_some_and(|method| method.constructor)
 }
 
-pub fn without_constructor(options: &mut Options<'_>) -> Check {
+pub(super) fn without_constructor(options: &mut Options<'_>) -> Check {
     let ignored = list(options, "ignoredAnnotations", GENERATORS);
     Box::new(move |file, found| {
         for (id, class) in tree::classes(file) {
@@ -55,7 +55,7 @@ fn final_classes<'f, 's>(file: &'f File<'s>) -> impl Iterator<Item = &'f Class<'
         .map(|(_, class)| class)
 }
 
-pub fn protected_fields(_: &mut Options<'_>) -> Check {
+pub(super) fn protected_fields(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for class in final_classes(file) {
             for run in tree::runs(file, &class.members) {
@@ -78,7 +78,7 @@ pub fn protected_fields(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn protected_methods(_: &mut Options<'_>) -> Check {
+pub(super) fn protected_methods(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for class in final_classes(file).filter(|class| class.extends.is_none()) {
             for &member in &class.members {
@@ -102,7 +102,7 @@ pub fn protected_methods(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn missing_super(_: &mut Options<'_>) -> Check {
+pub(super) fn missing_super(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         let extending = tree::classes(file)
             .filter(|(_, class)| tree::is_regular_class(class) && class.extends.is_some());
@@ -126,7 +126,7 @@ pub fn missing_super(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn is_chained(file: &File<'_>, statement: Id) -> bool {
+pub(super) fn is_chained(file: &File<'_>, statement: Id) -> bool {
     let Data::ExpressionStatement { expr } = file.data(statement) else {
         return false;
     };
@@ -151,7 +151,7 @@ struct Late {
     interfaces: bool,
 }
 
-pub fn late_fields(options: &mut Options<'_>) -> Check {
+pub(super) fn late_fields(options: &mut Options<'_>) -> Check {
     let ignored = Late {
         anonymous: options.flag("ignoreAnonymousClassDeclarations", true),
         enums: options.flag("ignoreEnumDeclarations", true),

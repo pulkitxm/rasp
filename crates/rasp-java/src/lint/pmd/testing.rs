@@ -6,8 +6,8 @@ use crate::ast::{Class, Data, Flags, Id, Method};
 use std::collections::{BTreeMap, BTreeSet};
 
 const CASE: &str = "junit.framework.TestCase";
-pub const JUNIT4: &[&str] = &["org.junit.Test"];
-pub const JUPITER: &[&str] = &[
+pub(super) const JUNIT4: &[&str] = &["org.junit.Test"];
+pub(super) const JUPITER: &[&str] = &[
     "org.junit.jupiter.api.Test",
     "org.junit.jupiter.api.RepeatedTest",
     "org.junit.jupiter.api.TestFactory",
@@ -42,18 +42,18 @@ const CONTAINERS: [&str; 6] = [
     "junit.framework.Assert",
     "junit.framework.TestCase",
 ];
-pub const NESTED: &[&str] = &["org.junit.jupiter.api.Nested"];
-pub const TESTNG: &[&str] = &["org.testng.annotations.Test"];
+pub(super) const NESTED: &[&str] = &["org.junit.jupiter.api.Nested"];
+pub(super) const TESTNG: &[&str] = &["org.testng.annotations.Test"];
 
-pub fn is_junit4_method(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_junit4_method(file: &File<'_>, id: Id) -> bool {
     is_annotated(file, id, JUNIT4)
 }
 
-pub fn is_jupiter_method(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_jupiter_method(file: &File<'_>, id: Id) -> bool {
     is_annotated(file, id, JUPITER)
 }
 
-pub fn is_junit3_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
+pub(super) fn is_junit3_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
     method.name.starts_with("test")
         && is_void(file, method)
         && tree::visibility(file, id) == Visibility::Public
@@ -62,14 +62,14 @@ pub fn is_junit3_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
         })
 }
 
-pub fn is_junit3(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
+pub(super) fn is_junit3(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
     tree::is_regular_class(class)
         && !tree::is_nested(file, id)
         && !tree::explicit(file, id, Flags::ABSTRACT)
         && class.extends.is_some_and(|ty| file.types().is_a(ty, CASE))
 }
 
-pub fn is_test_class(
+pub(super) fn is_test_class(
     file: &File<'_>,
     nodes: &BTreeMap<ClassId, Id>,
     id: Id,
@@ -86,7 +86,7 @@ pub fn is_test_class(
         && has_tests(file, nodes, id, &[JUNIT4, JUPITER, TESTNG])
 }
 
-pub fn has_tests(
+pub(super) fn has_tests(
     file: &File<'_>,
     nodes: &BTreeMap<ClassId, Id>,
     id: Id,
@@ -128,19 +128,19 @@ fn lineage<'f, 's>(
     found
 }
 
-pub fn is_in_junit3_class(file: &File<'_>, member: Id) -> bool {
+pub(super) fn is_in_junit3_class(file: &File<'_>, member: Id) -> bool {
     tree::enclosing_class(file, member).is_some_and(|owner| {
         tree::class(file, owner).is_some_and(|class| is_junit3(file, owner, class))
     })
 }
 
-pub fn is_void(file: &File<'_>, method: &Method<'_>) -> bool {
+pub(super) fn is_void(file: &File<'_>, method: &Method<'_>) -> bool {
     method
         .return_type
         .is_some_and(|ty| matches!(file.data(ty), Data::PrimitiveType { name: "void" }))
 }
 
-pub fn is_assertion_owner(file: &File<'_>, owner: Ty) -> bool {
+pub(super) fn is_assertion_owner(file: &File<'_>, owner: Ty) -> bool {
     let types = file.types();
     types.class_of(owner).is_some_and(|class| {
         let class = types.class(class);
@@ -149,7 +149,7 @@ pub fn is_assertion_owner(file: &File<'_>, owner: Ty) -> bool {
     })
 }
 
-pub fn is_junit_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
+pub(super) fn is_junit_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
     !tree::explicit(file, id, Flags::STATIC)
         && !method.constructor
         && method.body.is_some()
@@ -158,15 +158,15 @@ pub fn is_junit_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
             || is_junit3_method(file, id, method))
 }
 
-pub fn is_testng_method(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_testng_method(file: &File<'_>, id: Id) -> bool {
     is_annotated(file, id, TESTNG)
 }
 
-pub fn is_test_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
+pub(super) fn is_test_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
     !method.constructor && (is_junit_method(file, id, method) || is_testng_method(file, id))
 }
 
-pub fn is_configuring_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
+pub(super) fn is_configuring_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
     let is_junit3 = |owner| {
         let class = tree::class(file, owner);
         class.is_some_and(|class| is_junit3(file, owner, class))
@@ -177,11 +177,11 @@ pub fn is_configuring_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bo
                 && file.parent(id).is_some_and(is_junit3))
 }
 
-pub fn is_nested_class(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_nested_class(file: &File<'_>, id: Id) -> bool {
     is_annotated(file, id, NESTED)
 }
 
-pub fn is_jupiter_class(
+pub(super) fn is_jupiter_class(
     file: &File<'_>,
     nodes: &BTreeMap<ClassId, Id>,
     id: Id,

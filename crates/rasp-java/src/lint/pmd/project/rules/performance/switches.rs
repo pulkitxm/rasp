@@ -11,7 +11,7 @@ use crate::lint::pmd::{File, Violation, tree};
 
 const RULE: Kind = ("TooFewBranchesForSwitch", 3);
 
-pub fn too_few_branches(options: &mut Options<'_>) -> Check {
+pub(super) fn too_few_branches(options: &mut Options<'_>) -> Check {
     let least = options.number("minimumNumberCaseForASwitch", 3);
     Box::new(move |file, found| check(file, least, found))
 }

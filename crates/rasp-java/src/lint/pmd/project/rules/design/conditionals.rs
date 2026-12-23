@@ -10,7 +10,7 @@ const COLLAPSIBLE: Kind = ("CollapsibleIfStatements", 3);
 const DENSITY: Kind = ("SwitchDensity", 3);
 const NESTED: Kind = ("AvoidDeeplyNestedIfStmts", 3);
 
-pub fn deeply_nested(options: &mut Options<'_>) -> Check {
+pub(super) fn deeply_nested(options: &mut Options<'_>) -> Check {
     let limit = super::positive(options, "problemDepth", 3);
     Box::new(move |file, found| {
         let mut depths = vec![0_usize; file.ast.len()];
@@ -39,7 +39,7 @@ fn nesting(file: &File<'_>, above: Id, id: Id) -> usize {
     usize::from(id == *then || *otherwise == Some(id) && !is_else_if)
 }
 
-pub fn collapsible(_: &mut Options<'_>) -> Check {
+pub(super) fn collapsible(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (_, node) in file.nodes() {
             let Data::If {
@@ -68,7 +68,7 @@ pub fn collapsible(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn compared_to_boolean(_: &mut Options<'_>) -> Check {
+pub(super) fn compared_to_boolean(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (_, node) in file.nodes() {
             let Data::Binary { op, left, right } = &node.data else {
@@ -94,7 +94,7 @@ pub fn compared_to_boolean(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn switch_density(options: &mut Options<'_>) -> Check {
+pub(super) fn switch_density(options: &mut Options<'_>) -> Check {
     let limit = super::positive(options, "minimum", 10);
     Box::new(move |file, found| {
         for (id, node) in file.nodes() {

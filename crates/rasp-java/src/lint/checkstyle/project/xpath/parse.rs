@@ -1,13 +1,13 @@
 use super::super::super::tree::Kind;
 use super::super::pattern::Pattern;
-pub use words::{Word, words};
+pub(crate) use words::{Word, words};
 
 mod words;
 
 const DEEPEST: usize = 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Axis {
+pub(super) enum Axis {
     Itself,
     Child,
     Parent,
@@ -21,26 +21,26 @@ pub enum Axis {
     PrecedingSibling,
 }
 
-pub enum Test {
+pub(super) enum Test {
     Anything,
     Element,
     Kinds(Vec<Kind>),
 }
 
-pub struct Step {
+pub(super) struct Step {
     pub axis: Axis,
     pub test: Test,
     pub filters: Vec<Expr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ending {
+pub(super) enum Ending {
     Node,
     Text,
     Unknown,
 }
 
-pub struct Path {
+pub(super) struct Path {
     pub id: usize,
     pub is_absolute: bool,
     pub steps: Vec<Step>,
@@ -48,7 +48,7 @@ pub struct Path {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Relation {
+pub(super) enum Relation {
     Equal,
     Unequal,
     Less,
@@ -58,13 +58,13 @@ pub enum Relation {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Search {
+pub(super) enum Search {
     Contains,
     Starts,
     Ends,
 }
 
-pub enum Expr {
+pub(super) enum Expr {
     Any(Vec<Self>),
     All(Vec<Self>),
     Not(Box<Self>),
@@ -82,7 +82,7 @@ pub enum Expr {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shape {
+pub(super) enum Shape {
     Truth,
     Number,
     Text,
@@ -91,7 +91,7 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub fn of(paths: &[Path]) -> Option<Self> {
+    pub(super) fn of(paths: &[Path]) -> Option<Self> {
         let is_text = |path: &Path| path.ending != Ending::Node;
         if paths.iter().all(is_text) {
             Some(Self::Texts)
@@ -115,7 +115,7 @@ impl Expr {
         })
     }
 
-    pub fn is_placed(&self) -> bool {
+    pub(super) fn is_placed(&self) -> bool {
         match self {
             Self::Position | Self::Last => true,
             Self::Any(all) | Self::All(all) => all.iter().any(Self::is_placed),
@@ -157,13 +157,13 @@ impl Step {
         }
     }
 
-    pub fn is_placed(&self) -> bool {
+    pub(super) fn is_placed(&self) -> bool {
         self.filters.iter().any(Expr::is_placed)
     }
 }
 
 impl Path {
-    pub fn is_placed(&self) -> bool {
+    pub(super) fn is_placed(&self) -> bool {
         self.steps.iter().any(Step::is_placed)
     }
 
@@ -183,7 +183,7 @@ impl Path {
     }
 }
 
-pub fn parse(text: &str) -> Option<Vec<Path>> {
+pub(super) fn parse(text: &str) -> Option<Vec<Path>> {
     let mut parser = Parser {
         words: words(text)?,
         at: 0,
@@ -509,7 +509,7 @@ fn shorten(steps: Vec<Step>) -> Vec<Step> {
         });
         if is_after && step.axis == Axis::Child && !step.is_placed() {
             step.axis = Axis::Descendant;
-            _ = short.pop();
+            drop(short.pop());
         }
         short.push(step);
     }
@@ -553,7 +553,7 @@ fn function(name: &str, given: [Option<Expr>; 3]) -> Option<Expr> {
     }
 }
 
-pub fn regular(pattern: &str) -> Option<Pattern> {
+pub(crate) fn regular(pattern: &str) -> Option<Pattern> {
     let mut chars = pattern.chars().peekable();
     let mut in_class = false;
     let mut before = ' ';

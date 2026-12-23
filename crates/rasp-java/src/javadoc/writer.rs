@@ -18,7 +18,7 @@ enum Indent {
     BlockQuote,
 }
 
-pub struct Writer {
+pub(super) struct Writer {
     block_indent: usize,
     classic: bool,
     line_width: isize,
@@ -36,7 +36,12 @@ pub struct Writer {
 }
 
 impl Writer {
-    pub fn new(block_indent: usize, classic: bool, max_line_length: usize, size: usize) -> Self {
+    pub(super) fn new(
+        block_indent: usize,
+        classic: bool,
+        max_line_length: usize,
+        size: usize,
+    ) -> Self {
         let prefix = block_indent.saturating_add(if classic { 3 } else { 4 });
         Self {
             block_indent,
@@ -58,7 +63,7 @@ impl Writer {
         }
     }
 
-    pub fn render(mut self, tokens: &[Token<'_>], fences: &[FencedCode<'_>]) -> String {
+    pub(super) fn render(mut self, tokens: &[Token<'_>], fences: &[FencedCode<'_>]) -> String {
         for token in tokens {
             if token.kind == Kind::End {
                 break;

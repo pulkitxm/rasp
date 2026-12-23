@@ -9,7 +9,7 @@ use crate::lint::pmd::{File, Violation};
 const RULE: Kind = ("ConsecutiveAppendsShouldReuse", 3);
 const MESSAGE: &str = "StringBuffer (or StringBuilder).append is called consecutively without reusing the target variable.";
 
-pub fn separate(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn separate(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         match &node.data {
             Data::ExpressionStatement { .. } if tree::is_statement(file, id) => {
@@ -48,12 +48,12 @@ fn appended(file: &File<'_>, statement: Id) -> Option<Variable> {
     let target = match file.data(expr) {
         Data::MethodInvocation { .. } => chain_start(file, expr)?,
         Data::Assignment { target, value } | Data::CompoundAssignment { target, value, .. } => {
-            chain_start(file, tree::strip(file, *value))?;
+            _ = chain_start(file, tree::strip(file, *value))?;
             tree::strip(file, *target)
         }
         _ => return None,
     };
-    accessed(file, target)?;
+    _ = accessed(file, target)?;
     file.types().reference(target)
 }
 

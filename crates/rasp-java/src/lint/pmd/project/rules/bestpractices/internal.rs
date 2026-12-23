@@ -27,7 +27,7 @@ const SCALARS: [&str; 10] = [
     "java.lang.String",
 ];
 
-pub fn exposed_arrays(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn exposed_arrays(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     let mut flow = None;
     let mut steps = file.ast.len().saturating_mul(STEPS_PER_NODE);
@@ -133,7 +133,7 @@ impl Search<'_, '_> {
             return None;
         }
         let found = self.through_definitions(name, variable, values, depth);
-        self.variables.remove(&variable);
+        _ = self.variables.remove(&variable);
         found
     }
 
@@ -268,7 +268,7 @@ impl Search<'_, '_> {
                 }
             }
         }
-        self.methods.remove(&info.sig.sym);
+        _ = self.methods.remove(&info.sig.sym);
         found
     }
 
@@ -291,7 +291,7 @@ impl Search<'_, '_> {
                 continue;
             }
             if let Some(source) = self.escaping(*arg, values, depth) {
-                bound.insert(*param, source);
+                _ = bound.insert(*param, source);
             }
         }
         bound

@@ -12,14 +12,14 @@ use self::blocks::{BlockKind, BlockParser, Node};
 use super::text::{find_byte, is_space, run_end};
 use super::token::{Kind, Stop};
 
-pub struct FencedCode<'a> {
+pub(super) struct FencedCode<'a> {
     pub start: String,
     pub end: String,
     pub lines: Vec<std::borrow::Cow<'a, str>>,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Entry<'a> {
+pub(super) struct Entry<'a> {
     pub position: usize,
     order: isize,
     pub kind: Kind,
@@ -27,13 +27,13 @@ pub struct Entry<'a> {
 }
 
 #[derive(Default)]
-pub struct Positions<'a> {
+pub(super) struct Positions<'a> {
     pub entries: Vec<Entry<'a>>,
     pub fences: Vec<FencedCode<'a>>,
 }
 
 impl<'a> Positions<'a> {
-    pub fn parse(input: &'a str) -> Result<Self, Stop> {
+    pub(super) fn parse(input: &'a str) -> Result<Self, Stop> {
         let document = BlockParser::parse(input);
         if document.too_deep {
             return Err(Stop::Crashed);

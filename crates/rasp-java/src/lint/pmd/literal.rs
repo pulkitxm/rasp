@@ -1,4 +1,4 @@
-pub fn string(text: &str) -> String {
+pub(super) fn string(text: &str) -> String {
     let text = unicode(text);
     if let Some(inner) = text
         .strip_prefix("\"\"\"")
@@ -29,7 +29,7 @@ fn block(text: &str) -> String {
     lines.join("\n")
 }
 
-pub fn unicode(text: &str) -> String {
+pub(super) fn unicode(text: &str) -> String {
     if !text.contains("\\u") {
         return text.to_owned();
     }
@@ -88,7 +88,7 @@ fn escapes(text: &str) -> String {
                         break;
                     };
                     value = value * 8 + digit;
-                    chars.next();
+                    _ = chars.next();
                 }
                 out.extend(char::from_u32(value));
             }
@@ -98,7 +98,7 @@ fn escapes(text: &str) -> String {
     out
 }
 
-pub fn octal(text: &str) -> Option<u64> {
+pub(super) fn octal(text: &str) -> Option<u64> {
     let digits = text.trim_end_matches(['l', 'L']);
     let rest = digits.strip_prefix('0')?;
     if rest.is_empty() || rest.starts_with(['x', 'X', 'b', 'B']) {

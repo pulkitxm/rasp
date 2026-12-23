@@ -9,7 +9,7 @@ use super::nodes::dotted;
 const RULE: Kind = ("OnDemandImport", 3);
 const FRAMEWORKS: &str = "org.junit.jupiter.api,org.junit,org.testng";
 
-pub fn on_demand(options: &mut Options<'_>) -> Check {
+pub(super) fn on_demand(options: &mut Options<'_>) -> Check {
     let statics = options.words("allowStaticImportsFrom", FRAMEWORKS);
     let types = options.words("allowTypeImportsFrom", "");
     Box::new(move |file, found| {

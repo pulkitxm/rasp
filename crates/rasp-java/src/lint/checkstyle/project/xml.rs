@@ -15,7 +15,7 @@ const NAMES: [&str; 8] = [
     "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN",
 ];
 
-pub type Values<'v> = &'v dyn Fn(&str) -> Option<String>;
+pub(super) type Values<'v> = &'v dyn Fn(&str) -> Option<String>;
 
 const OF_THE_JVM: [&str; 10] = [
     "file.", "java.", "jdk.", "line.", "native.", "os.", "path.", "stderr.", "sun.", "user.",
@@ -33,6 +33,7 @@ impl Module {
         }
     }
 
+    #[must_use]
     pub fn parse(xml: &str) -> Option<Self> {
         Self::parse_with(xml, &|_| None)
     }

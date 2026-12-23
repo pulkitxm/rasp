@@ -6,7 +6,7 @@ use crate::ast::{Class, Data, Id};
 
 const RULE: Kind = ("LooseCoupling", 3);
 
-pub fn implementations(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn implementations(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, node) in file.nodes() {
         if !is_outermost(file, id, &node.data) || is_allowed(file, id) {

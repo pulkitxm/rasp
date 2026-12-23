@@ -15,7 +15,7 @@ pub(in super::super) fn path_count(options: &mut Options<'_>) -> Check {
         };
         while let Some(at) = order.pop() {
             let parts = paths.measure(at);
-            paths.done.insert(at, parts);
+            _ = paths.done.insert(at, parts);
         }
         let mut open = vec![(source.tree.root(), false)];
         while let Some((at, inside)) = open.pop() {

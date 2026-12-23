@@ -18,10 +18,10 @@ pub enum Scope {
     Local,
 }
 
-pub type Group<T> = Option<(Scope, Vec<T>)>;
+pub(crate) type Group<T> = Option<(Scope, Vec<T>)>;
 
 impl<'s> Engine<'_, 's> {
-    pub fn type_scope(&mut self, at: Id, name: &'s str) -> Group<Ty> {
+    pub(crate) fn type_scope(&mut self, at: Id, name: &'s str) -> Group<Ty> {
         let position = self.source.position(at);
         let span = Source::covering(&self.source.types, name, position);
         let mut frame = self.source.frame_of(at);
@@ -73,7 +73,7 @@ impl<'s> Engine<'_, 's> {
             }
         };
         if found.is_some() || self.source.inner.is_empty() {
-            self.member_scopes.insert((class, name), found.clone());
+            drop(self.member_scopes.insert((class, name), found.clone()));
         }
         found
     }
@@ -105,7 +105,7 @@ impl<'s> Engine<'_, 's> {
         found
     }
 
-    pub fn unit_scopes(&mut self, name: &str, limit: usize) -> Vec<(Scope, Vec<Ty>)> {
+    pub(crate) fn unit_scopes(&mut self, name: &str, limit: usize) -> Vec<(Scope, Vec<Ty>)> {
         let mut found = Vec::new();
         for step in 0..6 {
             if found.len() >= limit {
@@ -189,7 +189,7 @@ impl<'s> Engine<'_, 's> {
         Vec::new()
     }
 
-    pub fn variable_scope(&mut self, at: Id, name: &'s str) -> Group<Variable> {
+    pub(crate) fn variable_scope(&mut self, at: Id, name: &'s str) -> Group<Variable> {
         let position = self.source.position(at);
         let span = Source::covering(&self.source.variables, name, position);
         let mut frame = self.source.frame_of(at);
@@ -247,7 +247,12 @@ impl<'s> Engine<'_, 's> {
         None
     }
 
-    pub fn scope_of_method(&mut self, at: Id, name: &'s str, method: MethodId) -> Option<Scope> {
+    pub(crate) fn scope_of_method(
+        &mut self,
+        at: Id,
+        name: &'s str,
+        method: MethodId,
+    ) -> Option<Scope> {
         let has = |found: &[Rc<Sig>]| found.iter().any(|sig| sig.sym == method);
         let mut frame = self.source.frame_of(at);
         while let Some(current) = self.source.frames.get(frame as usize).copied() {

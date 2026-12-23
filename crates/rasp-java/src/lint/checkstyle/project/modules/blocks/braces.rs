@@ -2,7 +2,7 @@ use crate::lint::checkstyle::project::Check;
 use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::project::source::Source;
 use crate::lint::checkstyle::tree::{Kind, Ref};
-pub fn need_braces(options: &mut Options<'_>) -> Check {
+pub(super) fn need_braces(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[
             Kind::LiteralDo,

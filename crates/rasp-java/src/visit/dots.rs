@@ -29,7 +29,7 @@ struct Indents {
     hugged: Indent,
 }
 
-impl<'a, 's> Visitor<'a, 's> {
+impl<'s> Visitor<'_, 's> {
     pub(super) fn array_base(&self, mut id: Id) -> Id {
         while let Data::ArrayAccess { expr, .. } = self.data(id) {
             id = *expr;
@@ -296,7 +296,7 @@ impl<'a, 's> Visitor<'a, 's> {
             self.dot_expression_up_to_args(*item, tag);
             if unconsumed.last() == Some(&at) {
                 self.builder.close();
-                unconsumed.pop();
+                _ = unconsumed.pop();
             }
             let otherwise = if trailing { 4 } else { 0 };
             let indents = Indents {

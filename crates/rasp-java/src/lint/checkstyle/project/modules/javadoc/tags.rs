@@ -1,14 +1,14 @@
 use super::super::super::super::javadoc::{Doc, Kind, Node, is_blank, is_space};
 use std::collections::HashSet;
 
-pub fn argument<'s>(doc: &Doc<'s>, block: usize) -> Option<&'s str> {
+pub(super) fn argument<'s>(doc: &Doc<'s>, block: usize) -> Option<&'s str> {
     let mut inside = doc.children(block);
     inside
         .find(|(_, node)| node.kind == Kind::Argument)
         .map(|(_, node)| doc.text(node))
 }
 
-pub fn content<'s>(doc: &Doc<'s>, block: usize) -> &'s str {
+pub(super) fn content<'s>(doc: &Doc<'s>, block: usize) -> &'s str {
     let mut texts = doc.children(block).map(|(_, node)| match node.kind {
         Kind::Text => doc.text(node).trim(),
         Kind::Inline => "JAVADOC_INLINE_TAG",
@@ -19,7 +19,7 @@ pub fn content<'s>(doc: &Doc<'s>, block: usize) -> &'s str {
     texts.find(|text| !text.is_empty()).unwrap_or_default()
 }
 
-pub fn written(doc: &Doc<'_>, block: usize) -> String {
+pub(super) fn written(doc: &Doc<'_>, block: usize) -> String {
     let node = &doc.nodes[block];
     let start = node.start + 1 + u32::try_from(doc.tag(node).len()).unwrap_or(0);
     let end = written_end(doc, block, start);
@@ -78,24 +78,27 @@ fn written_end(doc: &Doc<'_>, block: usize, start: u32) -> u32 {
     }
 }
 
-pub fn is_inline(doc: &Doc<'_>, node: &Node, name: &str) -> bool {
+pub(super) fn is_inline(doc: &Doc<'_>, node: &Node, name: &str) -> bool {
     node.kind == Kind::Inline && doc.tag(node) == name
 }
 
-pub struct Names<'s> {
+pub(super) struct Names<'s> {
     names: HashSet<&'s str>,
     types: HashSet<&'s str>,
 }
 
 impl<'s> Names<'s> {
-    pub fn new(names: impl Iterator<Item = &'s str>, types: impl Iterator<Item = &'s str>) -> Self {
+    pub(super) fn new(
+        names: impl Iterator<Item = &'s str>,
+        types: impl Iterator<Item = &'s str>,
+    ) -> Self {
         Self {
             names: names.collect(),
             types: types.collect(),
         }
     }
 
-    pub fn take(&mut self, argument: &str) -> bool {
+    pub(super) fn take(&mut self, argument: &str) -> bool {
         argument
             .strip_prefix('<')
             .and_then(|name| name.strip_suffix('>'))
@@ -105,11 +108,11 @@ impl<'s> Names<'s> {
             )
     }
 
-    pub fn has(&self, name: &str) -> bool {
+    pub(super) fn has(&self, name: &str) -> bool {
         self.names.contains(name)
     }
 
-    pub fn has_type(&self, name: &str) -> bool {
+    pub(super) fn has_type(&self, name: &str) -> bool {
         self.types.contains(name)
     }
 }

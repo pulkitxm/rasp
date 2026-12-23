@@ -22,13 +22,13 @@ const PATTERNS: [(Pattern, &str); 7] = [
 ];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Reference<'t> {
+pub(super) struct Reference<'t> {
     pub name: Option<&'t str>,
     list: Option<&'t str>,
 }
 
 impl<'t> Reference<'t> {
-    pub fn params(self) -> impl Iterator<Item = &'t str> {
+    pub(super) fn params(self) -> impl Iterator<Item = &'t str> {
         let list = self.list.unwrap_or_default();
         let mut params: Vec<&str> = list.split(',').collect();
         let last = params.len().saturating_sub(1);
@@ -58,7 +58,7 @@ const fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-pub fn filtered(text: &str) -> String {
+pub(super) fn filtered(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for (at, line) in text.lines().enumerate() {
         if at > 0 {
@@ -80,7 +80,7 @@ fn trim(line: &str) -> &str {
     line.trim_matches(|c| c <= ' ')
 }
 
-pub fn all(text: &str) -> impl Iterator<Item = Reference<'_>> {
+pub(super) fn all(text: &str) -> impl Iterator<Item = Reference<'_>> {
     PATTERNS.iter().flat_map(move |(pattern, start)| {
         let mut at = 0;
         from_fn(move || {

@@ -12,7 +12,7 @@ const LONGEST: usize = 50;
 const DOTS: &str = "...";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Necessity {
+pub(crate) enum Necessity {
     Always,
     Never,
     Clarifying,
@@ -35,11 +35,11 @@ const fn definitely(is_necessary: bool) -> Necessity {
     }
 }
 
-pub fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
     removable(file, &[Necessity::Never], found);
 }
 
-pub fn useless_parentheses(options: &mut Options<'_>) -> Check {
+pub(crate) fn useless_parentheses(options: &mut Options<'_>) -> Check {
     let mut reported = vec![Necessity::Never];
     if !options.flag("ignoreClarifying", true) {
         reported.push(Necessity::Clarifying);
@@ -87,7 +87,7 @@ fn shortened(text: &str) -> String {
     short
 }
 
-pub fn depth(file: &File<'_>, inner: Id) -> usize {
+pub(crate) fn depth(file: &File<'_>, inner: Id) -> usize {
     let outermost = tree::outermost(file, inner);
     if outermost == inner {
         return 0;
@@ -127,7 +127,7 @@ const fn is_assignment(data: &Data<'_>) -> bool {
     )
 }
 
-pub fn precedence(data: &Data<'_>) -> Option<u8> {
+pub(crate) const fn precedence(data: &Data<'_>) -> Option<u8> {
     match data {
         Data::Binary { op, .. } => Some(op.precedence()),
         Data::InstanceOf { .. } => Some(BinaryOp::Less.precedence()),
@@ -135,7 +135,7 @@ pub fn precedence(data: &Data<'_>) -> Option<u8> {
     }
 }
 
-pub fn needed(file: &File<'_>, inner: Id) -> Necessity {
+pub(crate) fn needed(file: &File<'_>, inner: Id) -> Necessity {
     if depth(file, inner) > 1 {
         return Necessity::Never;
     }

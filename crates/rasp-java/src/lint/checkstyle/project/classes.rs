@@ -343,7 +343,7 @@ const FILE_MODULES: [&str; 15] = [
     "UniqueProperties",
 ];
 
-pub fn is_in_place(module: &str, is_tree: bool) -> bool {
+pub(super) fn is_in_place(module: &str, is_tree: bool) -> bool {
     FILE_MODULES.contains(&module) != is_tree
 }
 

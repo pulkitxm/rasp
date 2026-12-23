@@ -73,7 +73,7 @@ fn report(source: &Source<'_, '_>, found: &mut Found<'_>, name: Ref) {
 }
 
 fn only(options: &mut Options<'_>, kinds: &[Kind]) {
-    _ = options.tokens(kinds, &[]);
+    drop(options.tokens(kinds, &[]));
 }
 
 fn package(options: &mut Options<'_>) -> Check {

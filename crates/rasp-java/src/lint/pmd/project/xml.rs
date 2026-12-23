@@ -5,6 +5,7 @@ use quick_xml::reader::Reader;
 use super::{Reference, Ruleset};
 
 impl Ruleset {
+    #[must_use]
     pub fn parse(xml: &str) -> Option<Self> {
         let mut reader = Reader::from_str(xml);
         let mut ruleset = Self::default();
@@ -23,7 +24,7 @@ impl Ruleset {
                     ruleset.open(&open, &tag, &mut property)?;
                     text.clear();
                     ruleset.close(&open, &text, &mut property)?;
-                    _ = open.pop();
+                    drop(open.pop());
                 }
                 Event::Text(part) => {
                     let part = part.xml10_content();
@@ -42,7 +43,7 @@ impl Ruleset {
                 }
                 Event::End(_) => {
                     ruleset.close(&open, &text, &mut property)?;
-                    _ = open.pop();
+                    drop(open.pop());
                     text.clear();
                     if open.is_empty() {
                         return Some(ruleset);

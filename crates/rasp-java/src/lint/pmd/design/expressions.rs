@@ -6,7 +6,7 @@ use crate::lint::pmd::{File, Violation};
 const INVERSION: Kind = ("LogicInversion", 3);
 const TERNARY: Kind = ("SimplifiedTernary", 3);
 
-pub fn logic_inversion(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn logic_inversion(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, node) in file.nodes() {
         let Data::Unary {
             op: UnaryOp::Not,
@@ -34,7 +34,7 @@ pub fn logic_inversion(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn simplified_ternary(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn simplified_ternary(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::Conditional {
             condition,

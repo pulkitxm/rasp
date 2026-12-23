@@ -20,6 +20,7 @@ struct Style {
 }
 
 impl Types<'_, '_> {
+    #[must_use]
     pub fn inherits(self, class: Id, name: &str) -> bool {
         self.with(|engine| {
             let Some(class) = engine.class_of_node(class) else {
@@ -31,10 +32,12 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn is_declared_a(self, ty: Ty, name: &str) -> bool {
+    #[must_use]
+    pub(crate) fn is_declared_a(self, ty: Ty, name: &str) -> bool {
         self.with(|engine| engine.is_declared_a(ty, name))
     }
 
+    #[must_use]
     pub fn is_class_a(self, class: Id, name: &str) -> bool {
         self.with(|engine| {
             let class = engine.class_of_node(class);
@@ -45,11 +48,13 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn is_type_a(self, ty: Ty, above: Ty) -> bool {
+    #[must_use]
+    pub(crate) fn is_type_a(self, ty: Ty, above: Ty) -> bool {
         self.with(|engine| engine.is_kind_of(above, ty, 0))
     }
 
-    pub fn overloads(self, call: Id) -> Vec<Rc<Sig>> {
+    #[must_use]
+    pub(crate) fn overloads(self, call: Id) -> Vec<Rc<Sig>> {
         self.resolved(|engine| match engine.file.data(call) {
             Data::NewClass { ty, .. } => {
                 let created = engine.type_of_node(*ty);
@@ -66,38 +71,46 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn declared_signature(self, method: MethodId) -> (Vec<Ty>, Ty) {
+    #[must_use]
+    pub(crate) fn declared_signature(self, method: MethodId) -> (Vec<Ty>, Ty) {
         self.with(|engine| {
             let raw = engine.raw_sig(method);
             (raw.params.to_vec(), raw.ret)
         })
     }
 
-    pub fn is_generic(self, ty: Ty) -> bool {
+    #[must_use]
+    pub(crate) fn is_generic(self, ty: Ty) -> bool {
         self.with(|engine| engine.is_generic_type(ty))
     }
 
-    pub fn is_raw(self, ty: Ty) -> bool {
+    #[must_use]
+    pub(crate) fn is_raw(self, ty: Ty) -> bool {
         self.with(|engine| engine.is_raw(ty))
     }
 
-    pub fn enclosing_type(self, ty: Ty) -> Option<Ty> {
+    #[must_use]
+    pub(crate) fn enclosing_type(self, ty: Ty) -> Option<Ty> {
         self.with(|engine| engine.class_shape(ty)?.outer)
     }
 
-    pub fn promoted(self, left: Ty, right: Ty) -> Ty {
+    #[must_use]
+    pub(crate) fn promoted(self, left: Ty, right: Ty) -> Ty {
         Engine::binary_promotion(left, right)
     }
 
+    #[must_use]
     pub fn return_target(self, statement: Id) -> Option<Id> {
         self.with(|engine| engine.return_target(statement))
     }
 
+    #[must_use]
     pub fn accepts_diamond(self, creation: Id) -> bool {
         self.resolved(|engine| engine.accepts_diamond(creation))
     }
 
-    pub fn has_field_of(self, ty: Ty, name: &str) -> bool {
+    #[must_use]
+    pub(crate) fn has_field_of(self, ty: Ty, name: &str) -> bool {
         self.with(|engine| {
             let Some(class) = engine.class_of(ty) else {
                 return false;
@@ -111,26 +124,31 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn converts(self, from: Ty, to: Ty) -> bool {
+    #[must_use]
+    pub(crate) fn converts(self, from: Ty, to: Ty) -> bool {
         self.with(|engine| engine.convert(from, to).somehow())
     }
 
-    pub fn as_super(self, ty: Ty, name: &str) -> Option<Ty> {
+    #[must_use]
+    pub(crate) fn as_super(self, ty: Ty, name: &str) -> Option<Ty> {
         self.with(|engine| {
             let target = engine.find_canonical(name)?;
             engine.as_super(ty, target)
         })
     }
 
+    #[must_use]
     pub fn is_inferred(self, variable: Id) -> bool {
         self.with(|engine| engine.is_inferred(variable))
     }
 
-    pub fn is_wildcard(self, ty: Ty) -> bool {
+    #[must_use]
+    pub(crate) fn is_wildcard(self, ty: Ty) -> bool {
         self.with(|engine| engine.is_wild(ty) || engine.captured(ty).is_some())
     }
 
-    pub fn expected_by(self, argument: Ty) -> Ty {
+    #[must_use]
+    pub(crate) fn expected_by(self, argument: Ty) -> Ty {
         self.with(|engine| {
             let wild = engine.captured(argument).map_or(argument, |(_, wild)| wild);
             match engine.shape(wild) {
@@ -141,7 +159,8 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn symbol(self, ty: Ty) -> Option<Symbol> {
+    #[must_use]
+    pub(crate) fn symbol(self, ty: Ty) -> Option<Symbol> {
         self.with(|engine| {
             let mut dimensions = 0;
             let mut element = ty;
@@ -165,7 +184,8 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn declares_method(self, ty: Ty, name: &str) -> bool {
+    #[must_use]
+    pub(crate) fn declares_method(self, ty: Ty, name: &str) -> bool {
         self.with(|engine| {
             let Some(class) = engine.class_of(ty) else {
                 return false;
@@ -176,7 +196,8 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn print(self, ty: Ty) -> String {
+    #[must_use]
+    pub(crate) fn print(self, ty: Ty) -> String {
         self.with(|engine| {
             let mut text = String::new();
             engine.print_type(&mut text, ty, &mut Style::default(), 0);
@@ -184,7 +205,8 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn print_short(self, ty: Ty) -> String {
+    #[must_use]
+    pub(crate) fn print_short(self, ty: Ty) -> String {
         self.with(|engine| {
             let mut text = String::new();
             let mut style = Style {
@@ -196,11 +218,13 @@ impl Types<'_, '_> {
         })
     }
 
-    pub fn print_method(self, method: MethodId) -> String {
+    #[must_use]
+    pub(crate) fn print_method(self, method: MethodId) -> String {
         self.with(|engine| engine.print_overload(method))
     }
 
-    pub fn is_as_declared(self, sig: &Sig) -> bool {
+    #[must_use]
+    pub(crate) fn is_as_declared(self, sig: &Sig) -> bool {
         self.with(|engine| {
             let owner = engine.method(sig.sym).owner;
             let owner = engine.declaration(owner);

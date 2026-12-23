@@ -5,13 +5,13 @@ use crate::token::{Keyword, Token, TokenKind};
 use std::rc::Rc;
 
 impl Checker<'_, '_> {
-    pub fn members(&mut self, members: &[Id], levels: &Levels) {
+    pub(super) fn members(&mut self, members: &[Id], levels: &Levels) {
         for id in members {
             self.tasks.push(Task::Member(*id, levels.clone()));
         }
     }
 
-    pub fn member(&mut self, id: Id, levels: &Levels) {
+    pub(super) fn member(&mut self, id: Id, levels: &Levels) {
         let start = self.start(id);
         match self.file.data(id) {
             Data::Variable(variable) if variable.enum_constant => {
@@ -109,7 +109,7 @@ impl Checker<'_, '_> {
             .collect()
     }
 
-    pub fn wrap_tokens(&self, id: Id, modifiers: Id, to: u32) -> Vec<Token> {
+    pub(super) fn wrap_tokens(&self, id: Id, modifiers: Id, to: u32) -> Vec<Token> {
         let start = self.start(id);
         let mut lines = self.first_tokens(start, to);
         let Data::Modifiers { annotations, .. } = self.file.data(modifiers) else {
@@ -172,7 +172,7 @@ impl Checker<'_, '_> {
         lines
     }
 
-    pub fn next_token(&self, at: u32) -> u32 {
+    pub(super) fn next_token(&self, at: u32) -> u32 {
         self.file.next(at).map_or(at, |token| token.start)
     }
 
@@ -189,7 +189,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub fn annotation_arrays(&mut self, id: Id) {
+    pub(super) fn annotation_arrays(&mut self, id: Id) {
         let Data::Annotation { args, .. } = self.file.data(id) else {
             return;
         };
@@ -217,7 +217,7 @@ impl Checker<'_, '_> {
             .map_or(end, |dot| dot.end)
     }
 
-    pub fn annotation(&mut self, id: Id, wrap: i32) {
+    pub(super) fn annotation(&mut self, id: Id, wrap: i32) {
         let start = self.start(id);
         let end = self.annotation_end(id);
         let Data::Annotation { args, .. } = self.file.data(id) else {
@@ -249,12 +249,12 @@ impl Checker<'_, '_> {
         {
             skip.push((close.start, close.end));
             if !self.is_joined(end) {
-                self.aligned(close.start, &Levels::one(self.line_column(start)));
+                _ = self.aligned(close.start, &Levels::one(self.line_column(start)));
             }
         }
         for token in self.first_tokens(start, end) {
             if !is_skipped(&skip, token.start) {
-                self.aligned(token.start, &Levels::one(self.line_column(start) + wrap));
+                _ = self.aligned(token.start, &Levels::one(self.line_column(start) + wrap));
             }
         }
         self.annotation_arrays(id);
@@ -275,7 +275,7 @@ impl Checker<'_, '_> {
         ends
     }
 
-    pub fn array_ranges(&self, root: Id) -> Vec<(u32, u32)> {
+    pub(super) fn array_ranges(&self, root: Id) -> Vec<(u32, u32)> {
         let mut ranges = Vec::new();
         self.file.ast.walk(root, &mut |id, _| {
             let Data::NewArray { .. } = self.file.data(id) else {
@@ -290,7 +290,7 @@ impl Checker<'_, '_> {
         ranges
     }
 
-    pub fn class(&mut self, id: Id, levels: &Levels) {
+    pub(super) fn class(&mut self, id: Id, levels: &Levels) {
         let Data::Class(class) = self.file.data(id) else {
             return;
         };
@@ -356,7 +356,7 @@ impl Checker<'_, '_> {
         }
         let last = self.file.previous(mark).map(|token| token.end);
         let bare = mark == start || annotations.last().map(|id| self.end(*id)) == last;
-        self.aligned(mark, levels);
+        _ = self.aligned(mark, levels);
         if bare {
             let inside: Vec<_> = annotations
                 .iter()
@@ -366,20 +366,20 @@ impl Checker<'_, '_> {
                 let is_loose = token.kind == TokenKind::Keyword(Keyword::Interface)
                     || is_skipped(&inside, token.start);
                 if !is_loose {
-                    self.aligned(token.start, levels);
+                    _ = self.aligned(token.start, levels);
                 }
             }
         }
         self.body(id, class, open, levels);
     }
 
-    pub fn body(&mut self, id: Id, class: &Class<'_>, open: u32, levels: &Levels) {
+    pub(super) fn body(&mut self, id: Id, class: &Class<'_>, open: u32, levels: &Levels) {
         let close = self.right_brace(id);
         let inner = self.braces(open, close, levels);
         self.members(&class.members, &inner);
     }
 
-    pub fn class_mark(&self, start: u32, class: &Class<'_>) -> u32 {
+    pub(super) fn class_mark(&self, start: u32, class: &Class<'_>) -> u32 {
         let keyword = self.file.next(start);
         let bare = keyword.is_some_and(|token| {
             matches!(
@@ -395,7 +395,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub fn method(&mut self, id: Id, method: &Method<'_>, levels: &Levels) {
+    pub(super) fn method(&mut self, id: Id, method: &Method<'_>, levels: &Levels) {
         let start = self.start(id);
         if !self.is_qualified(start, method) {
             self.exact_first(start, levels);
@@ -541,7 +541,7 @@ impl Checker<'_, '_> {
         None
     }
 
-    pub fn variable(&mut self, id: Id, levels: &Levels) {
+    pub(super) fn variable(&mut self, id: Id, levels: &Levels) {
         let Data::Variable(variable) = self.file.data(id) else {
             return;
         };
@@ -587,7 +587,7 @@ impl Checker<'_, '_> {
         let mut tokens = self.first_tokens(name, end);
         if self.line(name) != self.line(start) {
             let own = self.file.next(name);
-            tokens.splice(0..0, own);
+            drop(tokens.splice(0..0, own));
         }
         let is_annotated = matches!(
             self.file.data(modifiers),
@@ -595,12 +595,12 @@ impl Checker<'_, '_> {
                 if annotations.first().is_some_and(|id| self.start(*id) == start)
         );
         if is_annotated && !tokens.is_empty() {
-            tokens.remove(0);
+            _ = tokens.remove(0);
         }
         tokens
     }
 
-    pub fn variable_name(&self, id: Id) -> u32 {
+    pub(super) fn variable_name(&self, id: Id) -> u32 {
         let Data::Variable(variable) = self.file.data(id) else {
             return self.start(id);
         };

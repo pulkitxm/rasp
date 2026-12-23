@@ -93,9 +93,9 @@ fn hide(file: &File<'_>, found: &mut Vec<Violation>) -> Used {
                 .find_map(|region| suppressing(&region.annotations, violation.rule))
         };
         if let Some(part) = part {
-            used.parts.insert(part);
+            _ = used.parts.insert(part);
         } else if lines.contains(&at.0) {
-            used.lines.insert(at.0);
+            _ = used.lines.insert(at.0);
         } else {
             return true;
         }
@@ -131,7 +131,7 @@ fn specificity(warning: &str) -> u8 {
 }
 
 #[derive(Default)]
-pub struct Anchors {
+pub(super) struct Anchors {
     regions: Vec<(u32, u32, Vec<Parts>)>,
     unit: Vec<Parts>,
     tops: Vec<(u32, u32)>,
@@ -139,7 +139,7 @@ pub struct Anchors {
 }
 
 impl Anchors {
-    pub fn new(file: &File<'_>) -> Self {
+    pub(super) fn new(file: &File<'_>) -> Self {
         let mut anchors = Self {
             hiding: Rc::clone(&file.hiding),
             ..Self::default()
@@ -171,11 +171,11 @@ impl Anchors {
         anchors
     }
 
-    pub fn hides_unit(&self, rule: &str) -> bool {
+    pub(super) fn hides_unit(&self, rule: &str) -> bool {
         self.noted(suppressing(&self.unit, rule))
     }
 
-    pub fn hides(&self, rule: &str, at: u32) -> bool {
+    pub(super) fn hides(&self, rule: &str, at: u32) -> bool {
         let holds = |start: u32, end: u32| start <= at && at < end;
         if !self.tops.iter().any(|(start, end)| holds(*start, *end)) {
             return self.hides_unit(rule);

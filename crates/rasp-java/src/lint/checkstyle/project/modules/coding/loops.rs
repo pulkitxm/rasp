@@ -66,7 +66,7 @@ impl<'s> Walk<'_, '_, 's> {
 
     fn leave(&mut self, at: Ref) {
         if self.source.kind(at) == Kind::Objblock {
-            _ = self.active.pop();
+            drop(self.active.pop());
         }
         self.change(at, |count| count.saturating_sub(1));
     }

@@ -1,10 +1,10 @@
 use crate::text::{is_java_whitespace, lines};
 use std::borrow::Cow;
 
-pub const TEXT_BLOCK_DELIMITER: &str = "\"\"\"";
+pub(crate) const TEXT_BLOCK_DELIMITER: &str = "\"\"\"";
 
 #[must_use]
-pub fn string_value(source: &str) -> Cow<'_, str> {
+pub(crate) fn string_value(source: &str) -> Cow<'_, str> {
     if !source.contains('\\') {
         return source.into();
     }
@@ -47,7 +47,7 @@ pub fn string_value(source: &str) -> Cow<'_, str> {
             's' => out.push(' '),
             '\n' => {}
             '\r' => {
-                chars.next_if_eq(&'\n');
+                _ = chars.next_if_eq(&'\n');
             }
             other => out.push(other),
         }
@@ -56,7 +56,7 @@ pub fn string_value(source: &str) -> Cow<'_, str> {
 }
 
 #[must_use]
-pub fn text_block_value(source: &str) -> String {
+pub(crate) fn text_block_value(source: &str) -> String {
     let content: Vec<&str> = lines(source)
         .skip(1)
         .map(|line| line.trim_end_matches(['\n', '\r']))
@@ -72,7 +72,7 @@ pub fn text_block_value(source: &str) -> String {
 }
 
 #[must_use]
-pub fn strip_indent<'t>(content: &[&'t str]) -> Vec<&'t str> {
+pub(crate) fn strip_indent<'t>(content: &[&'t str]) -> Vec<&'t str> {
     let indent = content
         .iter()
         .filter_map(|line| {

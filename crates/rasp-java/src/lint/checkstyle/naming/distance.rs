@@ -4,7 +4,7 @@ use crate::lint::{File, Finding};
 use crate::token::TokenKind;
 use std::collections::HashMap;
 
-pub struct Limits<'a> {
+pub(crate) struct Limits<'a> {
     pub allowed: usize,
     pub takes_final: bool,
     pub ignores: &'a dyn Fn(&str) -> bool,
@@ -148,7 +148,7 @@ pub(super) fn usage_distance(file: &File<'_>, found: &mut Vec<Finding>) {
     distant_uses(file, &limits, found);
 }
 
-pub fn distant_uses(file: &File<'_>, limits: &Limits<'_>, found: &mut Vec<Finding>) {
+pub(crate) fn distant_uses(file: &File<'_>, limits: &Limits<'_>, found: &mut Vec<Finding>) {
     let mut uses: HashMap<&str, Vec<u32>> = HashMap::new();
     for token in &file.lexed.tokens {
         if matches!(token.kind, TokenKind::Identifier | TokenKind::Underscore) {

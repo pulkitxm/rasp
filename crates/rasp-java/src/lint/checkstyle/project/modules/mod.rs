@@ -14,7 +14,7 @@ mod sizes;
 mod whitespace;
 
 use super::Build;
-pub use javadoc::{Comments, Reader};
+pub(super) use javadoc::{Comments, Reader};
 
 pub(super) const GROUPS: &[&[(&str, Build)]] = &[
     annotations::CHECKS,

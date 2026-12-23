@@ -113,7 +113,7 @@ struct Annotations<'f, 's> {
     nodes: OnceCell<BTreeMap<ClassId, Id>>,
 }
 
-pub fn order(options: &mut Options<'_>) -> Check {
+pub(super) fn order(options: &mut Options<'_>) -> Check {
     let choices = [
         ("anywhere", Place::Anywhere),
         ("onDecl", Place::Declaration),

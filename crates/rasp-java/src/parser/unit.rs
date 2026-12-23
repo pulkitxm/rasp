@@ -4,7 +4,7 @@ use crate::ast::{Class, ClassKind, Data, Id};
 use crate::token::Keyword;
 
 impl Parser<'_, '_> {
-    pub fn compilation_unit(&mut self) -> Parse<Id> {
+    pub(super) fn compilation_unit(&mut self) -> Parse<Id> {
         let package = self.package()?;
         let imports = self.imports()?;
         let mut types = Vec::new();

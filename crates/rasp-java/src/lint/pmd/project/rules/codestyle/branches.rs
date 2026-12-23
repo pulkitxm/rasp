@@ -16,7 +16,7 @@ enum NullBranch {
     Else,
 }
 
-pub fn confusing(options: &mut Options<'_>) -> Check {
+pub(super) fn confusing(options: &mut Options<'_>) -> Check {
     let ignores_chains = options.flag("ignoreElseIf", false);
     let branch = null_branch(options);
     Box::new(move |file, found| {
@@ -82,7 +82,7 @@ fn is_negative(file: &File<'_>, condition: Id, branch: NullBranch) -> bool {
     true
 }
 
-pub fn unnecessary_blocks(_: &mut Options<'_>) -> Check {
+pub(super) fn unnecessary_blocks(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, node) in file.nodes() {
             let Data::Block { statements, .. } = &node.data else {

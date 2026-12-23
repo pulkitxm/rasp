@@ -25,7 +25,7 @@ fn static_imports(file: &File<'_>) -> Vec<Id> {
     imports.flatten().copied().filter(is_static).collect()
 }
 
-pub fn too_many_static(options: &mut Options<'_>) -> Check {
+pub(super) fn too_many_static(options: &mut Options<'_>) -> Check {
     let maximum = number(options, "maximumStaticImports", 4, 0..=100);
     Box::new(move |file, found| {
         let imports = static_imports(file);

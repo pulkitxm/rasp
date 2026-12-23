@@ -3,7 +3,7 @@ use super::super::super::options::Options;
 use super::super::super::source::Source;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Scope {
+pub(super) enum Scope {
     Nothing,
     Public,
     Protected,
@@ -21,14 +21,14 @@ const SCOPES: [(&str, Scope); 6] = [
     ("anoninner", Scope::Anonymous),
 ];
 
-pub struct Scopes {
+pub(super) struct Scopes {
     wanted: Scope,
     excluded: Option<Scope>,
 }
 
-pub struct Access(Vec<Scope>);
+pub(super) struct Access(Vec<Scope>);
 
-pub fn is_type(kind: Kind) -> bool {
+pub(super) const fn is_type(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::ClassDef | Kind::InterfaceDef | Kind::EnumDef | Kind::RecordDef | Kind::AnnotationDef
@@ -44,12 +44,12 @@ fn is_anonymous(source: &Source<'_, '_>, at: Ref) -> bool {
     source.kind(at) == Kind::LiteralNew
 }
 
-pub fn is_in_open_type(source: &Source<'_, '_>, at: Ref) -> bool {
+pub(super) fn is_in_open_type(source: &Source<'_, '_>, at: Ref) -> bool {
     enclosing(source, at)
         .is_some_and(|outer| matches!(source.kind(outer), Kind::InterfaceDef | Kind::AnnotationDef))
 }
 
-pub fn declared(source: &Source<'_, '_>, at: Ref) -> Scope {
+pub(super) fn declared(source: &Source<'_, '_>, at: Ref) -> Scope {
     if source.has_modifier(at, Kind::LiteralPublic) {
         Scope::Public
     } else if source.has_modifier(at, Kind::LiteralProtected) {
@@ -74,7 +74,7 @@ fn is_in_enum(source: &Source<'_, '_>, at: Ref) -> bool {
     source.is(owner, Kind::EnumDef)
 }
 
-pub fn surrounding(source: &Source<'_, '_>, at: Ref) -> Option<Scope> {
+pub(super) fn surrounding(source: &Source<'_, '_>, at: Ref) -> Option<Scope> {
     let above = source.tree.ancestors(at);
     let scopes = above.filter_map(|above| {
         if is_anonymous(source, above) {
@@ -89,7 +89,7 @@ pub fn surrounding(source: &Source<'_, '_>, at: Ref) -> Option<Scope> {
 }
 
 impl Scopes {
-    pub fn new(options: &mut Options<'_>, wanted: Scope) -> Self {
+    pub(super) fn new(options: &mut Options<'_>, wanted: Scope) -> Self {
         let excluded = options.given("excludeScope").is_some();
         Self {
             wanted: options.choice("scope", wanted, &SCOPES),
@@ -101,12 +101,12 @@ impl Scopes {
         declared(source, at).max(surrounding(source, at).unwrap_or(Scope::Nothing))
     }
 
-    pub fn has(&self, source: &Source<'_, '_>, at: Ref) -> bool {
+    pub(super) fn has(&self, source: &Source<'_, '_>, at: Ref) -> bool {
         let reach = Self::reach(source, at);
         reach <= self.wanted && self.excluded.is_none_or(|excluded| reach > excluded)
     }
 
-    pub fn has_method(&self, source: &Source<'_, '_>, at: Ref) -> bool {
+    pub(super) fn has_method(&self, source: &Source<'_, '_>, at: Ref) -> bool {
         let is_excluded = |scope: Scope| self.excluded == Some(scope);
         Self::reach(source, at) <= self.wanted
             && !is_excluded(declared(source, at))
@@ -115,7 +115,7 @@ impl Scopes {
 }
 
 impl Access {
-    pub fn new(options: &mut Options<'_>) -> Self {
+    pub(super) fn new(options: &mut Options<'_>) -> Self {
         let words = options.words("accessModifiers", "public,protected,package,private");
         let mut scopes = Vec::new();
         for word in words {
@@ -131,7 +131,7 @@ impl Access {
         Self(scopes)
     }
 
-    pub fn has(&self, scope: Scope) -> bool {
+    pub(super) fn has(&self, scope: Scope) -> bool {
         self.0.contains(&scope)
     }
 }

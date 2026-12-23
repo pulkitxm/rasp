@@ -4,7 +4,7 @@ use crate::ast::{Data, Id, Variable};
 use crate::token::Keyword;
 
 impl Parser<'_, '_> {
-    pub fn instance_target(&mut self) -> Parse<Id> {
+    pub(super) fn instance_target(&mut self) -> Parse<Id> {
         if self.skip_pattern(self.at).is_some() || self.tag() == Tag::Key(Keyword::Final) {
             return self.outer_pattern();
         }
@@ -22,7 +22,7 @@ impl Parser<'_, '_> {
         self.nested(Self::pattern)
     }
 
-    pub fn pattern(&mut self) -> Parse<Id> {
+    pub(super) fn pattern(&mut self) -> Parse<Id> {
         let start = self.start();
         if self.eat(Tag::Underscore) {
             return Ok(self.node(start, Data::AnyPattern));
@@ -134,7 +134,7 @@ impl Parser<'_, '_> {
         false
     }
 
-    pub fn case_label(&mut self) -> Parse<Id> {
+    pub(super) fn case_label(&mut self) -> Parse<Id> {
         let start = self.start();
         if self.starts_case_pattern() {
             let pattern = self.outer_pattern()?;

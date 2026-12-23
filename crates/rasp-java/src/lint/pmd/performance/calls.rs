@@ -7,7 +7,7 @@ use crate::lint::pmd::{File, Violation, tree};
 const NUMBER: Kind = ("BigIntegerInstantiation", 3);
 const TO_ARRAY: Kind = ("OptimizableToArrayCall", 3);
 
-pub fn array_sizes(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn array_sizes(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         let Some((_, "toArray", [argument])) = tree::called(file, id) else {
             continue;
@@ -24,7 +24,7 @@ pub fn array_sizes(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn known_numbers(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn known_numbers(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::NewClass { ty, args, .. } = &node.data else {
             continue;

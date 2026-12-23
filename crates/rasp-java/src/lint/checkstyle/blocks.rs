@@ -365,7 +365,7 @@ fn events(file: &File<'_>, contexts: &mut HashMap<Id, Option<Id>>) -> Vec<(u32, 
             }
             _ => contexts.get(&parent).copied().flatten(),
         });
-        contexts.insert(id, context);
+        _ = contexts.insert(id, context);
         let opening = match &node.data {
             Data::MethodInvocation { select, .. } if !is_constructor_call(file, *select) => {
                 Some(node.start)
@@ -381,7 +381,7 @@ fn events(file: &File<'_>, contexts: &mut HashMap<Id, Option<Id>>) -> Vec<(u32, 
                 && !matches!(file.data(parent), Data::Lambda { .. } | Data::Class(_))
         });
         if is_nested || opening.is_some() {
-            inside_opening.insert(id);
+            _ = inside_opening.insert(id);
         }
         if let Some(at) = opening
             && !is_nested

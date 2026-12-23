@@ -13,7 +13,7 @@ const USELESS: Kind = ("FinalizeOnlyCallsSuperFinalize", 3);
 
 const NAME: &str = "finalize";
 
-pub fn called(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn called(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         let is_called = matches!(tree::called(file, id), Some((_, NAME, [])))
             && file.types().matches(id, "java.lang.Object#finalize()");
@@ -41,14 +41,14 @@ fn finalizers<'f, 's>(file: &'f File<'s>) -> impl Iterator<Item = (Id, &'f Metho
     tree::methods(file).filter(|(_, method)| method.name == NAME && !method.constructor)
 }
 
-pub fn overloaded(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn overloaded(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in finalizers(file).filter(|(_, method)| !method.params.is_empty()) {
         let message = "Finalize methods should not be overloaded";
         report(file, found, OVERLOADED, tree::name_span(file, id), message);
     }
 }
 
-pub fn visible(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn visible(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in finalizers(file) {
         if method.params.is_empty() && tree::visibility(file, id) != Visibility::Protected {
             let message = "If you override finalize(), make it protected";
@@ -57,7 +57,7 @@ pub fn visible(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in finalizers(file) {
         let body = method.body.and_then(|body| tree::block(file, body));
         let is_useless = method.params.is_empty()
@@ -74,7 +74,7 @@ fn is_super_statement(file: &File<'_>, statement: Id) -> bool {
         if calls_super(file, Some(*expr), NAME))
 }
 
-pub fn forgotten(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn forgotten(file: &File<'_>, found: &mut Vec<Violation>) {
     for (_, method) in finalizers(file) {
         let body = method.body.filter(|_| method.params.is_empty());
         let statements = body.and_then(|body| tree::block(file, body));

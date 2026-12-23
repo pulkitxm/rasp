@@ -5,7 +5,7 @@ use crate::ast::{Variable, WildcardKind};
 use crate::token::{Keyword, Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Role {
+pub(super) enum Role {
     Field,
     EnumConstant,
     RecordComponent,
@@ -20,7 +20,7 @@ pub enum Role {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Visibility {
+pub(super) enum Visibility {
     Anonymous,
     Local,
     Private,
@@ -29,7 +29,7 @@ pub enum Visibility {
     Public,
 }
 
-pub fn span(file: &File<'_>, id: Id) -> Span {
+pub(super) fn span(file: &File<'_>, id: Id) -> Span {
     let node = &file.ast[id];
     (annotated_start(file, id).unwrap_or(node.start), node.end)
 }
@@ -60,27 +60,27 @@ fn annotated_start(file: &File<'_>, id: Id) -> Option<u32> {
     starts.filter(|at| is_return_type && *at > last).min()
 }
 
-pub fn strip(file: &File<'_>, mut id: Id) -> Id {
+pub(super) fn strip(file: &File<'_>, mut id: Id) -> Id {
     while let Data::Parenthesized { expr } = file.data(id) {
         id = *expr;
     }
     id
 }
 
-pub fn stripped<'f, 's>(file: &'f File<'s>, id: Id) -> &'f Data<'s> {
+pub(super) fn stripped<'f, 's>(file: &'f File<'s>, id: Id) -> &'f Data<'s> {
     file.data(strip(file, id))
 }
 
-pub fn parent(file: &File<'_>, id: Id) -> Option<Id> {
+pub(super) fn parent(file: &File<'_>, id: Id) -> Option<Id> {
     file.ancestors(id)
         .find(|above| !matches!(file.data(*above), Data::Parenthesized { .. }))
 }
 
-pub fn parent_data<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Data<'s>> {
+pub(super) fn parent_data<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Data<'s>> {
     parent(file, id).map(|above| file.data(above))
 }
 
-pub fn outermost(file: &File<'_>, mut id: Id) -> Id {
+pub(super) fn outermost(file: &File<'_>, mut id: Id) -> Id {
     while let Some(above) = file.parent(id) {
         if !matches!(file.data(above), Data::Parenthesized { .. }) {
             break;
@@ -105,7 +105,7 @@ pub fn outermost(file: &File<'_>, mut id: Id) -> Id {
     id
 }
 
-pub fn location(file: &File<'_>, id: Id) -> Span {
+pub(super) fn location(file: &File<'_>, id: Id) -> Span {
     let (start, end) = span(file, outermost(file, id));
     let is_header = matches!(
         file.data(id),
@@ -117,7 +117,7 @@ pub fn location(file: &File<'_>, id: Id) -> Span {
     }
 }
 
-pub fn is_whole(file: &File<'_>, statement: Id) -> bool {
+pub(super) fn is_whole(file: &File<'_>, statement: Id) -> bool {
     match file.parent(statement).map(|owner| file.data(owner)) {
         Some(Data::For { init, update, .. }) => {
             !init.contains(&statement) && !update.contains(&statement)
@@ -127,49 +127,51 @@ pub fn is_whole(file: &File<'_>, statement: Id) -> bool {
     }
 }
 
-pub fn class<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Class<'s>> {
+pub(super) fn class<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Class<'s>> {
     match file.data(id) {
         Data::Class(class) => Some(class),
         _ => None,
     }
 }
 
-pub fn method<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Method<'s>> {
+pub(super) fn method<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Method<'s>> {
     match file.data(id) {
         Data::Method(method) => Some(method),
         _ => None,
     }
 }
 
-pub fn variable<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Variable<'s>> {
+pub(super) fn variable<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Variable<'s>> {
     match file.data(id) {
         Data::Variable(variable) => Some(variable),
         _ => None,
     }
 }
 
-pub fn classes<'f, 's>(file: &'f File<'s>) -> impl Iterator<Item = (Id, &'f Class<'s>)> {
+pub(super) fn classes<'f, 's>(file: &'f File<'s>) -> impl Iterator<Item = (Id, &'f Class<'s>)> {
     file.nodes().filter_map(|(id, node)| match &node.data {
         Data::Class(class) => Some((id, class.as_ref())),
         _ => None,
     })
 }
 
-pub fn methods<'f, 's>(file: &'f File<'s>) -> impl Iterator<Item = (Id, &'f Method<'s>)> {
+pub(super) fn methods<'f, 's>(file: &'f File<'s>) -> impl Iterator<Item = (Id, &'f Method<'s>)> {
     file.nodes().filter_map(|(id, node)| match &node.data {
         Data::Method(method) => Some((id, method.as_ref())),
         _ => None,
     })
 }
 
-pub fn variables<'f, 's>(file: &'f File<'s>) -> impl Iterator<Item = (Id, &'f Variable<'s>)> {
+pub(super) fn variables<'f, 's>(
+    file: &'f File<'s>,
+) -> impl Iterator<Item = (Id, &'f Variable<'s>)> {
     file.nodes().filter_map(|(id, node)| match &node.data {
         Data::Variable(variable) => Some((id, variable.as_ref())),
         _ => None,
     })
 }
 
-pub fn role(file: &File<'_>, id: Id) -> Role {
+pub(super) fn role(file: &File<'_>, id: Id) -> Role {
     if variable(file, id).is_some_and(|variable| variable.enum_constant) {
         return Role::EnumConstant;
     }
@@ -187,7 +189,7 @@ pub fn role(file: &File<'_>, id: Id) -> Role {
     }
 }
 
-pub fn modifiers(file: &File<'_>, id: Id) -> Option<Id> {
+pub(super) fn modifiers(file: &File<'_>, id: Id) -> Option<Id> {
     match file.data(id) {
         Data::Class(class) => Some(class.modifiers),
         Data::Method(method) => Some(method.modifiers),
@@ -196,48 +198,48 @@ pub fn modifiers(file: &File<'_>, id: Id) -> Option<Id> {
     }
 }
 
-pub fn flags(file: &File<'_>, modifiers: Id) -> Flags {
+pub(super) fn flags(file: &File<'_>, modifiers: Id) -> Flags {
     match file.data(modifiers) {
         Data::Modifiers { flags, .. } => *flags,
         _ => Flags::default(),
     }
 }
 
-pub fn explicit(file: &File<'_>, id: Id, flag: Flags) -> bool {
+pub(super) fn explicit(file: &File<'_>, id: Id, flag: Flags) -> bool {
     modifiers(file, id).is_some_and(|modifiers| flags(file, modifiers).contains(flag))
 }
 
-pub fn annotations<'f>(file: &'f File<'_>, modifiers: Id) -> &'f [Id] {
+pub(super) fn annotations<'f>(file: &'f File<'_>, modifiers: Id) -> &'f [Id] {
     match file.data(modifiers) {
         Data::Modifiers { annotations, .. } => annotations,
         _ => &[],
     }
 }
 
-pub fn enclosing_class(file: &File<'_>, id: Id) -> Option<Id> {
+pub(super) fn enclosing_class(file: &File<'_>, id: Id) -> Option<Id> {
     file.ancestors(id)
         .find(|above| matches!(file.data(*above), Data::Class(_)))
 }
 
-pub const fn is_interface(class: &Class<'_>) -> bool {
+pub(super) const fn is_interface(class: &Class<'_>) -> bool {
     matches!(class.kind, ClassKind::Interface | ClassKind::Annotation)
 }
 
-pub const fn is_anonymous(class: &Class<'_>) -> bool {
+pub(super) const fn is_anonymous(class: &Class<'_>) -> bool {
     class.name.is_empty() && !matches!(class.kind, ClassKind::Implicit)
 }
 
-pub fn is_nested(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_nested(file: &File<'_>, id: Id) -> bool {
     file.parent(id)
         .is_some_and(|above| matches!(file.data(above), Data::Class(_)))
 }
 
-pub fn is_top_level(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_top_level(file: &File<'_>, id: Id) -> bool {
     file.parent(id)
         .is_some_and(|above| matches!(file.data(above), Data::CompilationUnit { .. }))
 }
 
-pub fn is_regular_class(class: &Class<'_>) -> bool {
+pub(super) fn is_regular_class(class: &Class<'_>) -> bool {
     class.kind == ClassKind::Class && !class.name.is_empty()
 }
 
@@ -250,7 +252,7 @@ fn has_constant_body(file: &File<'_>, class: &Class<'_>) -> bool {
     })
 }
 
-pub fn effective(file: &File<'_>, id: Id) -> Flags {
+pub(super) fn effective(file: &File<'_>, id: Id) -> Flags {
     let Some(modifiers) = modifiers(file, id) else {
         return Flags::default();
     };
@@ -319,7 +321,7 @@ pub fn effective(file: &File<'_>, id: Id) -> Flags {
     flags
 }
 
-pub fn visibility(file: &File<'_>, id: Id) -> Visibility {
+pub(super) fn visibility(file: &File<'_>, id: Id) -> Visibility {
     match file.data(id) {
         Data::Class(class) if is_anonymous(class) => return Visibility::Anonymous,
         Data::Class(_) if !is_nested(file, id) && !is_top_level(file, id) => {
@@ -342,7 +344,7 @@ pub fn visibility(file: &File<'_>, id: Id) -> Visibility {
     }
 }
 
-pub fn runs<'f>(file: &'f File<'_>, list: &'f [Id]) -> impl Iterator<Item = &'f [Id]> {
+pub(super) fn runs<'f>(file: &'f File<'_>, list: &'f [Id]) -> impl Iterator<Item = &'f [Id]> {
     list.chunk_by(
         |left, right| match (variable(file, *left), variable(file, *right)) {
             (Some(left), Some(right)) => left.modifiers == right.modifiers,
@@ -351,14 +353,14 @@ pub fn runs<'f>(file: &'f File<'_>, list: &'f [Id]) -> impl Iterator<Item = &'f 
     )
 }
 
-pub fn block<'f>(file: &'f File<'_>, id: Id) -> Option<&'f [Id]> {
+pub(super) fn block<'f>(file: &'f File<'_>, id: Id) -> Option<&'f [Id]> {
     match file.data(id) {
         Data::Block { statements, .. } => Some(statements),
         _ => None,
     }
 }
 
-pub fn name_span(file: &File<'_>, id: Id) -> Span {
+pub(super) fn name_span(file: &File<'_>, id: Id) -> Span {
     let name = match file.data(id) {
         Data::Class(class) => class_name(file, id, class),
         Data::Method(method) => method_name(file, id, method),
@@ -368,7 +370,7 @@ pub fn name_span(file: &File<'_>, id: Id) -> Span {
     name.map_or_else(|| span(file, id), |token| (token.start, token.end))
 }
 
-pub fn written_type(file: &File<'_>, mut ty: Id, name: u32) -> Id {
+pub(super) fn written_type(file: &File<'_>, mut ty: Id, name: u32) -> Id {
     while let Data::ArrayType { element } = file.data(ty)
         && file.ast[ty].end > name
     {
@@ -377,7 +379,7 @@ pub fn written_type(file: &File<'_>, mut ty: Id, name: u32) -> Id {
     ty
 }
 
-pub fn declared_span(file: &File<'_>, id: Id) -> Span {
+pub(super) fn declared_span(file: &File<'_>, id: Id) -> Span {
     let (start, end) = name_span(file, id);
     let ty = variable(file, id).and_then(|variable| variable.ty);
     (start, ty.map_or(end, |ty| file.ast[ty].end).max(end))
@@ -473,14 +475,14 @@ fn variable_name(file: &File<'_>, id: Id, variable: &Variable<'_>) -> Option<Tok
     None
 }
 
-pub fn is_super(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_super(file: &File<'_>, id: Id) -> bool {
     matches!(
         file.data(id),
         Data::Identifier { name: "super" } | Data::MemberSelect { name: "super", .. }
     )
 }
 
-pub fn is_statement(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_statement(file: &File<'_>, id: Id) -> bool {
     matches!(file.data(id), Data::ExpressionStatement { .. })
         && !file.parent(id).is_some_and(|above| match file.data(above) {
             Data::For { init, update, .. } => init.contains(&id) || update.contains(&id),
@@ -489,7 +491,7 @@ pub fn is_statement(file: &File<'_>, id: Id) -> bool {
         })
 }
 
-pub fn descendants(file: &File<'_>, root: Id, cross: bool) -> Vec<Id> {
+pub(super) fn descendants(file: &File<'_>, root: Id, cross: bool) -> Vec<Id> {
     let mut all = Vec::new();
     file.ast.walk(root, &mut |id, above| {
         if above.is_some() {
@@ -500,7 +502,7 @@ pub fn descendants(file: &File<'_>, root: Id, cross: bool) -> Vec<Id> {
     all
 }
 
-pub fn is_boundary(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_boundary(file: &File<'_>, id: Id) -> bool {
     match file.data(id) {
         Data::Class(_) => !is_top_level(file, id),
         Data::Lambda { .. } => true,
@@ -508,7 +510,7 @@ pub fn is_boundary(file: &File<'_>, id: Id) -> bool {
     }
 }
 
-pub fn nearest(file: &File<'_>, is: impl Fn(Id, &Data<'_>) -> bool) -> Vec<Option<Id>> {
+pub(super) fn nearest(file: &File<'_>, is: impl Fn(Id, &Data<'_>) -> bool) -> Vec<Option<Id>> {
     let mut nearest = vec![None; file.ast.len()];
     for (id, node) in file.nodes() {
         let above = file.parent(id).and_then(|above| lookup(&nearest, above));
@@ -519,15 +521,15 @@ pub fn nearest(file: &File<'_>, is: impl Fn(Id, &Data<'_>) -> bool) -> Vec<Optio
     nearest
 }
 
-pub fn lookup(nearest: &[Option<Id>], id: Id) -> Option<Id> {
+pub(super) fn lookup(nearest: &[Option<Id>], id: Id) -> Option<Id> {
     nearest.get(id.0 as usize).copied().flatten()
 }
 
-pub fn is_literal(file: &File<'_>, id: Id, wanted: LiteralKind) -> bool {
+pub(super) fn is_literal(file: &File<'_>, id: Id, wanted: LiteralKind) -> bool {
     matches!(stripped(file, id), Data::Literal { kind } if *kind == wanted)
 }
 
-pub fn negated(file: &File<'_>, id: Id) -> Option<Id> {
+pub(super) fn negated(file: &File<'_>, id: Id) -> Option<Id> {
     match stripped(file, id) {
         Data::Unary {
             op: UnaryOp::Not,
@@ -537,7 +539,7 @@ pub fn negated(file: &File<'_>, id: Id) -> Option<Id> {
     }
 }
 
-pub const fn writes(op: UnaryOp) -> bool {
+pub(super) const fn writes(op: UnaryOp) -> bool {
     matches!(
         op,
         UnaryOp::PreIncrement
@@ -547,7 +549,10 @@ pub const fn writes(op: UnaryOp) -> bool {
     )
 }
 
-pub fn called<'f, 's>(file: &'f File<'s>, id: Id) -> Option<(Option<Id>, &'s str, &'f [Id])> {
+pub(super) fn called<'f, 's>(
+    file: &'f File<'s>,
+    id: Id,
+) -> Option<(Option<Id>, &'s str, &'f [Id])> {
     let Data::MethodInvocation { select, args, .. } = file.data(id) else {
         return None;
     };
@@ -560,7 +565,7 @@ pub fn called<'f, 's>(file: &'f File<'s>, id: Id) -> Option<(Option<Id>, &'s str
     }
 }
 
-pub fn simple_name<'s>(file: &File<'s>, ty: Id) -> Option<&'s str> {
+pub(super) fn simple_name<'s>(file: &File<'s>, ty: Id) -> Option<&'s str> {
     match file.data(ty) {
         Data::Identifier { name } | Data::MemberSelect { name, .. } => Some(name),
         Data::ParameterizedType { ty, .. } | Data::AnnotatedType { ty, .. } => {
@@ -570,7 +575,7 @@ pub fn simple_name<'s>(file: &File<'s>, ty: Id) -> Option<&'s str> {
     }
 }
 
-pub fn print_type(file: &File<'_>, ty: Id, out: &mut String) {
+pub(super) fn print_type(file: &File<'_>, ty: Id, out: &mut String) {
     let list = |ids: &[Id], between: &str, out: &mut String| {
         for (index, id) in ids.iter().enumerate() {
             if index > 0 {
@@ -611,7 +616,7 @@ pub fn print_type(file: &File<'_>, ty: Id, out: &mut String) {
     }
 }
 
-pub fn signature(file: &File<'_>, method: &Method<'_>) -> String {
+pub(super) fn signature(file: &File<'_>, method: &Method<'_>) -> String {
     let mut out = format!("{}(", method.name);
     for (index, param) in method.params.iter().enumerate() {
         if index > 0 {
@@ -625,7 +630,7 @@ pub fn signature(file: &File<'_>, method: &Method<'_>) -> String {
     out
 }
 
-pub fn semicolons(file: &File<'_>, (start, end): Span, items: &[Id]) -> Vec<Span> {
+pub(super) fn semicolons(file: &File<'_>, (start, end): Span, items: &[Id]) -> Vec<Span> {
     let mut found = Vec::new();
     let mut items = items.iter().map(|item| span(file, *item)).peekable();
     let mut index = file.token_index(start);
@@ -645,7 +650,7 @@ pub fn semicolons(file: &File<'_>, (start, end): Span, items: &[Id]) -> Vec<Span
     found
 }
 
-pub fn empty_declarations(file: &File<'_>, id: Id, class: &Class<'_>) -> Vec<Span> {
+pub(super) fn empty_declarations(file: &File<'_>, id: Id, class: &Class<'_>) -> Vec<Span> {
     let (start, end) = span(file, id);
     if class.kind == ClassKind::Implicit {
         return semicolons(file, (start, end), &class.members);
@@ -664,19 +669,19 @@ pub fn empty_declarations(file: &File<'_>, id: Id, class: &Class<'_>) -> Vec<Spa
             before.is_some_and(|token| token.kind == TokenKind::Semicolon)
         });
         if !is_ended && !found.is_empty() {
-            found.remove(0);
+            _ = found.remove(0);
         }
     }
     found
 }
 
-pub fn is_first_declarator(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_first_declarator(file: &File<'_>, id: Id) -> bool {
     let (start, _) = name_span(file, id);
     file.previous(start)
         .is_none_or(|token| token.kind != TokenKind::Comma)
 }
 
-pub fn first_declarators<'f, 's>(
+pub(super) fn first_declarators<'f, 's>(
     file: &'f File<'s>,
     wanted: Role,
 ) -> impl Iterator<Item = (Id, &'f Variable<'s>)> {
@@ -684,7 +689,7 @@ pub fn first_declarators<'f, 's>(
         .filter(move |(id, _)| role(file, *id) == wanted && is_first_declarator(file, *id))
 }
 
-pub fn accessed<'s>(file: &File<'s>, id: Id) -> Option<&'s str> {
+pub(super) fn accessed<'s>(file: &File<'s>, id: Id) -> Option<&'s str> {
     let Data::Identifier { name } = file.data(id) else {
         return None;
     };
@@ -730,7 +735,7 @@ pub fn accessed<'s>(file: &File<'s>, id: Id) -> Option<&'s str> {
     (!is_name).then_some(*name)
 }
 
-pub fn is_written(file: &File<'_>, id: Id) -> bool {
+pub(super) fn is_written(file: &File<'_>, id: Id) -> bool {
     match parent_data(file, id) {
         Some(Data::Assignment { target, .. } | Data::CompoundAssignment { target, .. }) => {
             strip(file, *target) == id

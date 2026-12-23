@@ -103,7 +103,7 @@ impl<'s> Cell<'s> {
     }
 }
 
-impl<'a, 's> Types<'a, 's> {
+impl<'s> Types<'_, 's> {
     fn with<T>(self, run: impl FnOnce(&mut Engine<'_, 's>) -> T) -> T {
         let mut state = self.state.borrow_mut();
         let mut engine = Engine {
@@ -276,6 +276,7 @@ impl<'a, 's> Types<'a, 's> {
         })
     }
 
+    #[must_use]
     pub fn describe_method(self, sig: &Sig) -> String {
         self.with(|engine| {
             let mut text = String::new();
@@ -411,7 +412,7 @@ impl<'a, 's> Types<'a, 's> {
     }
 }
 
-impl<'s> Engine<'_, 's> {
+impl Engine<'_, '_> {
     fn name_kind(&mut self, node: Id) -> NameKind {
         if self.source.role_of(node) == Role::Type {
             return NameKind::Type;
@@ -447,7 +448,7 @@ impl<'s> Engine<'_, 's> {
             {
                 top = above;
             }
-            self.type_of_node(top);
+            _ = self.type_of_node(top);
             self.names.get(&node).copied()
         } else {
             self.expression_name(node)
@@ -518,7 +519,7 @@ impl<'s> Engine<'_, 's> {
         let mut found: Map<Id, Vec<Id>> = Map::default();
         let file = self.file;
         for (node, _) in file.nodes() {
-            self.any_type(node);
+            _ = self.any_type(node);
         }
         for (node, _) in file.nodes() {
             if self.name_kind(node) != NameKind::Variable {

@@ -51,11 +51,11 @@ impl Loops {
     }
 }
 
-pub fn branching_as_last(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn branching_as_last(file: &File<'_>, found: &mut Vec<Violation>) {
     branches_as_last(file, [Loops::ALL; 3], found);
 }
 
-pub fn chosen_branching_as_last(options: &mut Options<'_>) -> Check {
+pub(crate) fn chosen_branching_as_last(options: &mut Options<'_>) -> Check {
     let loops = [
         Loops::read(options, "checkBreakLoopTypes"),
         Loops::read(options, "checkContinueLoopTypes"),
@@ -102,7 +102,7 @@ fn enclosing(file: &File<'_>, id: Id) -> Option<Id> {
     Some(above)
 }
 
-pub fn jumbled_incrementer(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn jumbled_incrementer(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_for = |_, data: &Data<'_>| matches!(data, Data::For { .. });
     let mut nearest = None;
     for (id, node) in file.nodes() {

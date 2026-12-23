@@ -34,7 +34,7 @@ const CHECKED_PACKAGES: &[&str] = &[
     "com.google.gson.stream",
 ];
 
-pub const PURE: &[&str] = &[
+pub(crate) const PURE: &[&str] = &[
     "_#toString()",
     "_#hashCode()",
     "_#equals(java.lang.Object)",
@@ -62,7 +62,7 @@ const COUNTING: &[&str] = &[
     "java.io.InputStream#read(byte[],int,int)",
 ];
 
-pub fn unused(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn unused(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     let mut nodes = None;
     for (id, node) in file.nodes() {
@@ -96,7 +96,7 @@ pub fn unused(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn is_pure(file: &File<'_>, call: Id, name: &str, args: &[Id], sig: &Sig) -> bool {
+pub(crate) fn is_pure(file: &File<'_>, call: Id, name: &str, args: &[Id], sig: &Sig) -> bool {
     if sig.ret == Ty::VOID {
         return false;
     }

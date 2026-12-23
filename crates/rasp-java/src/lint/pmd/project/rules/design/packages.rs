@@ -8,7 +8,7 @@ use crate::lint::pmd::{File, tree};
 
 const LOOSE: Kind = ("LoosePackageCoupling", 3);
 
-pub fn loose(options: &mut Options<'_>) -> Check {
+pub(super) fn loose(options: &mut Options<'_>) -> Check {
     let mut packages = list(options, "packages", "");
     packages.sort_by(|left, right| right.cmp(left));
     let classes = list(options, "classes", "");
@@ -49,7 +49,7 @@ pub fn loose(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn own_package(file: &File<'_>) -> String {
+pub(super) fn own_package(file: &File<'_>) -> String {
     let mut own = String::new();
     file.data(file.root).children(&mut |child| {
         if let Data::Package { name, .. } = file.data(child) {

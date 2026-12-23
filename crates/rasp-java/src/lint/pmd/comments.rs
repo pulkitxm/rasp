@@ -5,12 +5,12 @@ use crate::ast::Data;
 use crate::token::Comment;
 
 #[derive(Debug, Clone, Copy)]
-pub struct Javadoc {
+pub(super) struct Javadoc {
     pub start: u32,
     pub end: u32,
 }
 
-pub fn before<'f>(file: &'f File<'_>, at: u32) -> &'f [Comment] {
+pub(super) fn before<'f>(file: &'f File<'_>, at: u32) -> &'f [Comment] {
     let from = file.previous(at).map_or(0, |token| token.end);
     let comments = &file.lexed.comments;
     let first = comments.partition_point(|comment| comment.start < from);
@@ -18,18 +18,18 @@ pub fn before<'f>(file: &'f File<'_>, at: u32) -> &'f [Comment] {
     comments.get(first..last).unwrap_or_default()
 }
 
-pub fn in_block(file: &File<'_>, (_, end): Span) -> bool {
+pub(super) fn in_block(file: &File<'_>, (_, end): Span) -> bool {
     !before(file, end.saturating_sub(1)).is_empty()
 }
 
-pub fn javadocs(file: &File<'_>) -> Vec<Javadoc> {
+pub(super) fn javadocs(file: &File<'_>) -> Vec<Javadoc> {
     let all = all(file).into_iter();
     all.filter(|(_, is_javadoc)| *is_javadoc)
         .map(|(comment, _)| comment)
         .collect()
 }
 
-pub fn all(file: &File<'_>) -> Vec<(Javadoc, bool)> {
+pub(super) fn all(file: &File<'_>) -> Vec<(Javadoc, bool)> {
     let mut found: Vec<(Javadoc, bool)> = Vec::new();
     let mut last_line = None;
     for comment in &file.lexed.comments {
@@ -65,7 +65,7 @@ fn line_end(file: &File<'_>, end: u32) -> u32 {
     end + skipped
 }
 
-pub fn dangling(file: &File<'_>) -> Vec<Javadoc> {
+pub(super) fn dangling(file: &File<'_>) -> Vec<Javadoc> {
     let mut docs = javadocs(file);
     if docs.is_empty() {
         return docs;
@@ -97,7 +97,7 @@ pub fn dangling(file: &File<'_>) -> Vec<Javadoc> {
     docs
 }
 
-pub fn owned_index(file: &File<'_>, docs: &[Javadoc], start: u32) -> Option<usize> {
+pub(super) fn owned_index(file: &File<'_>, docs: &[Javadoc], start: u32) -> Option<usize> {
     let from = file.previous(start).map_or(0, |token| token.end);
     let index = docs
         .partition_point(|doc| doc.start < start)
@@ -105,7 +105,7 @@ pub fn owned_index(file: &File<'_>, docs: &[Javadoc], start: u32) -> Option<usiz
     (docs.get(index)?.start >= from).then_some(index)
 }
 
-pub fn has_javadoc(file: &File<'_>, start: u32) -> bool {
+pub(super) fn has_javadoc(file: &File<'_>, start: u32) -> bool {
     before(file, start).iter().any(|comment| {
         let text = file.text(comment.start, comment.end);
         text.starts_with("///") || text.starts_with("/**") && !text.starts_with("/**/")

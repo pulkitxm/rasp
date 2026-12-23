@@ -57,7 +57,7 @@ pub(super) fn check(
     let mut types = HashSet::new();
     for param in &method.type_params {
         if let Data::TypeParameter { name, .. } = file.data(*param) {
-            types.insert(*name);
+            _ = types.insert(*name);
         }
     }
     let returns = method

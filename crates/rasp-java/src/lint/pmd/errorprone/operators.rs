@@ -35,7 +35,7 @@ impl Allowed {
     }
 }
 
-pub fn assignment_in_operand(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn assignment_in_operand(file: &File<'_>, found: &mut Vec<Violation>) {
     let allowed = Allowed {
         in_while: true,
         ..Allowed::default()
@@ -43,7 +43,7 @@ pub fn assignment_in_operand(file: &File<'_>, found: &mut Vec<Violation>) {
     assignments(file, allowed, found);
 }
 
-pub fn assignments_in_operands(options: &mut Options<'_>) -> Check {
+pub(crate) fn assignments_in_operands(options: &mut Options<'_>) -> Check {
     let allowed = Allowed {
         in_if: options.flag("allowIf", false),
         in_for: options.flag("allowFor", false),
@@ -97,7 +97,7 @@ fn is_statement(file: &File<'_>, id: Id) -> bool {
     }
 }
 
-pub fn multiple_unary(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn multiple_unary(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::Unary { expr, .. } = node.data else {
             continue;

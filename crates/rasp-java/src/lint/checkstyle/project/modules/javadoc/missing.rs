@@ -6,7 +6,7 @@ use super::only_tight;
 use super::scope::{Access, Scope, Scopes, declared};
 use super::types::TYPES;
 
-pub fn type_comment(options: &mut Options<'_>) -> Check {
+pub(super) fn type_comment(options: &mut Options<'_>) -> Check {
     only_tight(options);
     let kinds = options.tokens(&TYPES, &[]);
     let scopes = Scopes::new(options, Scope::Public);
@@ -30,8 +30,8 @@ pub fn type_comment(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn variable(options: &mut Options<'_>) -> Check {
-    _ = options.tokens(&[Kind::EnumConstantDef], &[]);
+pub(super) fn variable(options: &mut Options<'_>) -> Check {
+    drop(options.tokens(&[Kind::EnumConstantDef], &[]));
     let access = Access::new(options);
     let ignored = options.optional_pattern("ignoreNamePattern");
     Box::new(move |source, found| {
@@ -78,7 +78,7 @@ fn is_in_code(source: &Source<'_, '_>, at: Ref) -> bool {
     })
 }
 
-pub fn package(_: &mut Options<'_>) -> Check {
+pub(super) fn package(_: &mut Options<'_>) -> Check {
     Box::new(|source, found| {
         let is_package = source.file.path.replace('\\', "/");
         if is_package.rsplit('/').next() != Some("package-info.java") {
@@ -94,7 +94,7 @@ pub fn package(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn method(options: &mut Options<'_>) -> Check {
+pub(super) fn method(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
         &[
             Kind::MethodDef,

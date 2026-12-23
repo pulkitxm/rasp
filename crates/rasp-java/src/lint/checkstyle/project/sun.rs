@@ -71,6 +71,7 @@ fn module(name: &str, properties: &[(&str, &str)]) -> Module {
 }
 
 impl Module {
+    #[must_use]
     pub fn sun() -> Self {
         let mut tree = module("TreeWalker", &[]);
         tree.children = TREE.iter().map(|name| module(name, &[])).collect();

@@ -2,14 +2,14 @@
 use super::super::text::{is_space, run_end, starts_with_ignore_case};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Closer {
+pub(super) enum Closer {
     RawText,
     Text(&'static str),
     BlankLine,
 }
 
 impl Closer {
-    pub fn closes(self, line: &str) -> bool {
+    pub(super) fn closes(self, line: &str) -> bool {
         match self {
             Self::BlankLine => false,
             Self::Text(text) => line.contains(text),
@@ -90,7 +90,7 @@ const BLOCK_ELEMENTS: [&str; 62] = [
     "ul",
 ];
 
-pub fn block_start(line: &str, may_interrupt: bool) -> Option<Closer> {
+pub(super) fn block_start(line: &str, may_interrupt: bool) -> Option<Closer> {
     let bytes = line.as_bytes();
     if starts_raw_text(line) {
         return Some(Closer::RawText);

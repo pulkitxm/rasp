@@ -10,7 +10,7 @@ use super::nodes::is_own_field;
 
 const STORED: Kind = ("ArrayIsStoredDirectly", 3);
 
-pub fn stored_directly(options: &mut Options<'_>) -> Check {
+pub(super) fn stored_directly(options: &mut Options<'_>) -> Check {
     let allows_private = options.flag("allowPrivate", true);
     Box::new(move |file, found| {
         for (id, method) in tree::methods(file) {

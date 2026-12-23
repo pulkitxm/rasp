@@ -70,6 +70,10 @@ impl UnaryOp {
     }
 }
 
+#[expect(
+    variant_size_differences,
+    reason = "boxing the large variant would cost an allocation on a hot path"
+)]
 enum Step {
     Visit(Id),
     Operator(BinaryOp),

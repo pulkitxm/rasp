@@ -4,7 +4,7 @@ use crate::lint::checkstyle::project::source::{Found, Source};
 use crate::lint::checkstyle::tree::{Kind, Ref};
 use crate::lint::checkstyle::whitespace::{generic_spaces, single_spaces};
 
-pub fn generic_whitespace(_: &mut Options<'_>) -> Check {
+pub(super) fn generic_whitespace(_: &mut Options<'_>) -> Check {
     Box::new(|source, found| {
         found.run(generic_spaces);
         for at in source.tree.walk() {
@@ -27,7 +27,7 @@ fn is_second_on_line(source: &Source<'_, '_>, at: u32) -> bool {
     source.is_spaced_before(at) && source.char_before(at - 1).is_none()
 }
 
-pub fn single_space_separator(options: &mut Options<'_>) -> Check {
+pub(super) fn single_space_separator(options: &mut Options<'_>) -> Check {
     let checks_comments = options.flag("validateComments", false);
     Box::new(move |source, found| {
         found.run(single_spaces);

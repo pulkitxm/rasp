@@ -10,7 +10,7 @@ use super::scope::Variable;
 use crate::ast::Id;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum BoundKind {
+pub(super) enum BoundKind {
     Upper,
     Eq,
     Lower,
@@ -37,9 +37,9 @@ impl BoundKind {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Mismatch;
+pub(super) struct Mismatch;
 
-pub type Attempt<T> = Result<T, Mismatch>;
+pub(super) type Attempt<T> = Result<T, Mismatch>;
 
 #[derive(Debug)]
 struct Unknown {
@@ -66,7 +66,7 @@ enum Action {
 }
 
 #[derive(Debug, Default)]
-pub struct Context {
+pub(super) struct Context {
     listeners: Vec<(u32, Listener, Vec<Ty>)>,
     dependencies: Vec<(Ty, Vec<Ty>)>,
     changed: bool,
@@ -79,14 +79,14 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn release(&mut self) {
+    pub(super) fn release(&mut self) {
         self.listeners = Vec::new();
         self.actions = VecDeque::new();
     }
 }
 
 #[derive(Debug, Clone)]
-pub struct Simulation {
+pub(super) struct Simulation {
     pub node: Id,
     pub name: String,
     pub searched: Ty,
@@ -94,7 +94,7 @@ pub struct Simulation {
 }
 
 #[derive(Debug, Default)]
-pub struct Inference {
+pub(super) struct Inference {
     pub simulated: Option<Simulation>,
     pub typing: Vec<Typing>,
     pub mirrors: Vec<Mirror>,
@@ -137,6 +137,10 @@ const WAVES: [&[Step]; 4] = [
     ],
 ];
 
+#[expect(
+    variant_size_differences,
+    reason = "boxing the large variant would cost an allocation on a hot path"
+)]
 #[derive(Debug, Clone, Copy)]
 enum Walk {
     All { constrained: bool },
@@ -238,7 +242,7 @@ impl Graph {
     }
 }
 
-impl<'s> Engine<'_, 's> {
+impl Engine<'_, '_> {
     fn unknown(&self, ty: Ty) -> Option<&Unknown> {
         match self.shape(ty) {
             Shape::Infer(id) => self.inference.unknowns.get(*id as usize),
@@ -254,12 +258,12 @@ impl<'s> Engine<'_, 's> {
         var == ty || self.is_infer(ty) && self.set_of(var) == self.set_of(ty)
     }
 
-    pub fn solution(&self, var: Ty) -> Option<Ty> {
+    pub(super) fn solution(&self, var: Ty) -> Option<Ty> {
         let set = self.set_of(var)?;
         self.inference.sets.get(set as usize)?.solution
     }
 
-    pub fn bounds(&self, var: Ty, kind: BoundKind) -> Vec<Ty> {
+    pub(super) fn bounds(&self, var: Ty, kind: BoundKind) -> Vec<Ty> {
         let set = self
             .set_of(var)
             .and_then(|set| self.inference.sets.get(set as usize));
@@ -271,7 +275,7 @@ impl<'s> Engine<'_, 's> {
             .is_some_and(|unknown| self.captured(unknown.base).is_some())
     }
 
-    pub fn add_bound(&mut self, var: Ty, kind: BoundKind, bound: Ty) {
+    pub(super) fn add_bound(&mut self, var: Ty, kind: BoundKind, bound: Ty) {
         self.bound(var, kind, bound, false);
     }
 
@@ -303,11 +307,11 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn context(&self, context: u32) -> &Context {
+    pub(super) fn context(&self, context: u32) -> &Context {
         &self.inference.contexts[context as usize]
     }
 
-    pub fn context_mut(&mut self, context: u32) -> &mut Context {
+    pub(super) fn context_mut(&mut self, context: u32) -> &mut Context {
         &mut self.inference.contexts[context as usize]
     }
 
@@ -319,19 +323,19 @@ impl<'s> Engine<'_, 's> {
         context
     }
 
-    pub fn empty_context(&mut self) -> u32 {
+    pub(super) fn empty_context(&mut self) -> u32 {
         if self.inference.contexts.is_empty() {
             self.inference.contexts.push(Context::default());
         }
         0
     }
 
-    pub fn new_context(&mut self, params: &[Param], with_bounds: bool) -> u32 {
-        self.empty_context();
+    pub(super) fn new_context(&mut self, params: &[Param], with_bounds: bool) -> u32 {
+        _ = self.empty_context();
         let context = next(self.inference.contexts.len());
         self.inference.contexts.push(Context::default());
         for param in params {
-            self.add_unknown(context, *param);
+            _ = self.add_unknown(context, *param);
         }
         if with_bounds {
             self.add_primary_bounds(context);
@@ -339,7 +343,7 @@ impl<'s> Engine<'_, 's> {
         context
     }
 
-    pub fn add_primary_bounds(&mut self, context: u32) {
+    pub(super) fn add_primary_bounds(&mut self, context: u32) {
         for var in self.context(context).vars.clone() {
             self.add_primary_bound(context, var);
         }
@@ -379,7 +383,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn add_captured(&mut self, context: u32, captured: Ty) {
+    pub(super) fn add_captured(&mut self, context: u32, captured: Ty) {
         let bound = match self.var_of(captured) {
             Some(var) => self.upper_bound(var),
             None => Ty::OBJECT,
@@ -395,28 +399,28 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn opened(&mut self, context: u32, ty: Ty) -> Ty {
+    pub(super) fn opened(&mut self, context: u32, ty: Ty) -> Ty {
         let mapping = self.context(context).mapping.clone();
         self.subst(ty, &mapping)
     }
 
-    pub fn opened_sig(&mut self, context: u32, sig: &Rc<Sig>) -> Rc<Sig> {
+    pub(super) fn opened_sig(&mut self, context: u32, sig: &Rc<Sig>) -> Rc<Sig> {
         let mapping = self.context(context).mapping.clone();
         self.subst_sig(sig, &mapping)
     }
 
-    pub fn is_ground(&mut self, context: u32, ty: Ty) -> bool {
+    pub(super) fn is_ground(&mut self, context: u32, ty: Ty) -> bool {
         self.flags(ty) & HAS_INFER == 0 || {
             let free = self.context(context).free.clone();
             !self.mentions(ty, &free)
         }
     }
 
-    pub fn is_empty_context(&self, context: u32) -> bool {
+    pub(super) fn is_empty_context(&self, context: u32) -> bool {
         self.context(context).vars.is_empty()
     }
 
-    pub fn free_in(&mut self, context: u32, types: &[Ty]) -> Vec<Ty> {
+    pub(super) fn free_in(&mut self, context: u32, types: &[Ty]) -> Vec<Ty> {
         if types.iter().all(|ty| self.flags(*ty) & HAS_INFER == 0) {
             return Vec::new();
         }
@@ -425,7 +429,7 @@ impl<'s> Engine<'_, 's> {
         free
     }
 
-    pub fn free_in_sig(&mut self, context: u32, sig: &Sig) -> Vec<Ty> {
+    pub(super) fn free_in_sig(&mut self, context: u32, sig: &Sig) -> Vec<Ty> {
         let mut types = vec![sig.ret];
         types.extend(sig.params.iter());
         types.extend(sig.thrown.iter());
@@ -442,11 +446,11 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn ground(&mut self, ty: Ty) -> Ty {
+    pub(super) fn ground(&mut self, ty: Ty) -> Ty {
         self.map_unknowns(ty, &mut |engine, var| engine.solution(var).unwrap_or(var))
     }
 
-    pub fn ground_or(&mut self, ty: Ty, fallback: Ty) -> Ty {
+    pub(super) fn ground_or(&mut self, ty: Ty, fallback: Ty) -> Ty {
         self.map_unknowns(ty, &mut |engine, var| {
             engine.solution(var).unwrap_or(fallback)
         })
@@ -463,15 +467,15 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn ground_sig(&mut self, sig: &Rc<Sig>) -> Rc<Sig> {
+    pub(super) fn ground_sig(&mut self, sig: &Rc<Sig>) -> Rc<Sig> {
         self.map_sig(sig, &mut |engine, ty| engine.ground(ty))
     }
 
-    pub fn final_sig(&mut self, sig: &Rc<Sig>) -> Rc<Sig> {
+    pub(super) fn final_sig(&mut self, sig: &Rc<Sig>) -> Rc<Sig> {
         self.map_sig(sig, &mut |engine, ty| engine.ground_or(ty, Ty::ERROR))
     }
 
-    pub fn copy_context(&mut self, context: u32) -> u32 {
+    pub(super) fn copy_context(&mut self, context: u32) -> u32 {
         let from = self.context(context);
         let copy = Context {
             free: from.free.clone(),
@@ -486,7 +490,7 @@ impl<'s> Engine<'_, 's> {
         id
     }
 
-    pub fn move_context(&mut self, from: u32, to: u32) {
+    pub(super) fn move_context(&mut self, from: u32, to: u32) {
         let moved = std::mem::take(self.context_mut(from));
         let target = self.context_mut(to);
         target.changed |= !moved.dependencies.is_empty()
@@ -515,7 +519,7 @@ impl<'s> Engine<'_, 's> {
         };
     }
 
-    pub fn depend(&mut self, context: u32, from: &[Ty], on: &[Ty]) {
+    pub(super) fn depend(&mut self, context: u32, from: &[Ty], on: &[Ty]) {
         let mut on = on.to_vec();
         on.retain(|var| !from.contains(var));
         if on.is_empty() {
@@ -526,12 +530,17 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn listen(&mut self, context: u32, types: &[Ty], listener: Listener) -> Attempt<()> {
+    pub(super) fn listen(&mut self, context: u32, types: &[Ty], listener: Listener) -> Attempt<()> {
         let free = self.free_in(context, types);
         self.listen_free(context, free, listener)
     }
 
-    pub fn listen_free(&mut self, context: u32, free: Vec<Ty>, listener: Listener) -> Attempt<()> {
+    pub(super) fn listen_free(
+        &mut self,
+        context: u32,
+        free: Vec<Ty>,
+        listener: Listener,
+    ) -> Attempt<()> {
         if free.is_empty() {
             return self.notify(context, listener);
         }
@@ -543,7 +552,7 @@ impl<'s> Engine<'_, 's> {
         Ok(())
     }
 
-    pub fn call_listeners(&mut self, context: u32) {
+    pub(super) fn call_listeners(&mut self, context: u32) {
         let from = self.context(context);
         if from.listeners.is_empty() {
             return;
@@ -562,7 +571,7 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
-    pub fn count_step(&mut self) -> Attempt<()> {
+    pub(super) fn count_step(&mut self) -> Attempt<()> {
         self.inference.steps += 1;
         if self.inference.steps > MOST_STEPS + self.file.ast.len() {
             return Err(Mismatch);
@@ -570,7 +579,7 @@ impl<'s> Engine<'_, 's> {
         Ok(())
     }
 
-    pub fn incorporate(&mut self, context: u32) -> Attempt<()> {
+    pub(super) fn incorporate(&mut self, context: u32) -> Attempt<()> {
         while let Some(action) = self.context_mut(context).actions.pop_front() {
             self.count_step()?;
             match action {
@@ -752,12 +761,12 @@ impl<'s> Engine<'_, 's> {
         context.actions.push_front(Action::Replace(var, into));
     }
 
-    pub fn solve(&mut self, context: u32, constrained: bool) -> Attempt<bool> {
+    pub(super) fn solve(&mut self, context: u32, constrained: bool) -> Attempt<bool> {
         self.solve_by(context, Walk::All { constrained })?;
         Ok(self.context(context).free.is_empty())
     }
 
-    pub fn solve_one(&mut self, context: u32, var: Ty) -> Attempt<()> {
+    pub(super) fn solve_one(&mut self, context: u32, var: Ty) -> Attempt<()> {
         self.solve_by(context, Walk::One(var))
     }
 
@@ -915,7 +924,7 @@ impl<'s> Engine<'_, 's> {
             if constrained && !self.is_constrained(*var) {
                 continue;
             }
-            graph.leaf(*var);
+            _ = graph.leaf(*var);
             let bounds: Vec<Ty> = KINDS
                 .iter()
                 .flat_map(|kind| self.bounds(*var, *kind))
@@ -951,7 +960,7 @@ impl<'s> Engine<'_, 's> {
         sorted
     }
 
-    pub fn subtype_parameterization(&mut self, class: ClassId, superclass: Ty) -> Ty {
+    pub(super) fn subtype_parameterization(&mut self, class: ClassId, superclass: Ty) -> Ty {
         if !self.is_generic(class) {
             return self.type_of(class, false);
         }
@@ -972,7 +981,7 @@ impl<'s> Engine<'_, 's> {
         self.parameterise(class, &errors)
     }
 
-    pub fn class_params(&mut self, class: ClassId) -> Vec<Param> {
+    pub(super) fn class_params(&mut self, class: ClassId) -> Vec<Param> {
         let vars = self.class_vars(class);
         let params = vars.iter().map(|var| Param {
             var: self.vars[var.at()].ty,

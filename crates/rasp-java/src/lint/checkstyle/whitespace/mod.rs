@@ -14,7 +14,7 @@ mod wrap;
 use super::Rule;
 use crate::lint::{File, Finding};
 pub(super) use empty_lines::Settings;
-pub use sheet::Sheet;
+pub(super) use sheet::Sheet;
 
 pub(super) const RULES: &[Rule] = &[whitespace];
 

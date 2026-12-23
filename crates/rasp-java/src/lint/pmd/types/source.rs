@@ -5,10 +5,10 @@ use super::role::{Role, role_of};
 use crate::ast::{BinaryOp, Class, ClassKind, Data, Flags, Id, LiteralKind, UnaryOp, Variable};
 use crate::lint::File;
 
-pub const NONE: u32 = u32::MAX;
+pub(super) const NONE: u32 = u32::MAX;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FrameKind {
+pub(super) enum FrameKind {
     Unit,
     Header,
     Itself,
@@ -16,14 +16,14 @@ pub enum FrameKind {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Frame {
+pub(super) struct Frame {
     pub kind: FrameKind,
     pub class: u32,
     pub parent: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct Span {
+pub(super) struct Span {
     pub from: u32,
     pub to: u32,
     pub node: Id,
@@ -32,7 +32,7 @@ pub struct Span {
 }
 
 #[derive(Debug)]
-pub struct Declared {
+pub(super) struct Declared {
     pub node: Id,
     pub outer: Option<u32>,
     pub binary: String,
@@ -43,7 +43,7 @@ pub struct Declared {
 type Names<'s> = Map<&'s str, Vec<Span>>;
 
 #[derive(Debug)]
-pub struct Import {
+pub(super) struct Import {
     pub name: String,
     pub is_static: bool,
     pub on_demand: bool,
@@ -52,14 +52,14 @@ pub struct Import {
 const MOST_SPELLINGS: usize = 32;
 
 #[derive(Debug, Clone, Copy)]
-pub struct Arity<'s> {
+pub(super) struct Arity<'s> {
     outer: &'s str,
     pub node: Id,
     pub count: usize,
 }
 
 #[derive(Debug, Default)]
-pub struct Source<'s> {
+pub(super) struct Source<'s> {
     pub package: String,
     pub imports: Vec<Import>,
     pub position: Vec<u32>,
@@ -92,7 +92,7 @@ struct Collector<'a, 's> {
     here: u32,
 }
 
-pub fn collect<'s>(file: &File<'s>) -> Source<'s> {
+pub(super) fn collect<'s>(file: &File<'s>) -> Source<'s> {
     let count = file.ast.len();
     let source = Source {
         position: vec![0; count],
@@ -134,16 +134,16 @@ fn nest(spans: &mut [Span]) {
             .last()
             .is_some_and(|last| spans[*last as usize].to <= from)
         {
-            open.pop();
+            _ = open.pop();
         }
         spans[at].outer = open.last().copied().unwrap_or(NONE);
         open.push(u32::try_from(at).unwrap_or(NONE));
     }
 }
 
-pub type Rank = (u32, u32);
+pub(super) type Rank = (u32, u32);
 
-pub fn rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Rank {
+pub(super) fn rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Rank {
     let mut round = 0;
     let mut at = source.position(node);
     let mut child = node;
@@ -192,12 +192,12 @@ pub fn rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Rank {
 }
 
 impl<'s> Source<'s> {
-    pub fn boundary(&self, node: Id) -> Option<Id> {
+    pub(super) fn boundary(&self, node: Id) -> Option<Id> {
         let found = self.boundary.get(node.0 as usize).copied();
         found.filter(|id| *id != NONE).map(Id)
     }
 
-    pub fn enclosing(&self, file: &File<'_>, node: Id) -> Option<Id> {
+    pub(super) fn enclosing(&self, file: &File<'_>, node: Id) -> Option<Id> {
         let mut found = self.boundary(node)?;
         while !matches!(file.data(found), Data::Class(_)) {
             found = self.boundary(found)?;
@@ -205,37 +205,37 @@ impl<'s> Source<'s> {
         Some(found)
     }
 
-    pub fn imports_class(&self, name: &str) -> bool {
+    pub(super) fn imports_class(&self, name: &str) -> bool {
         self.imports
             .iter()
             .any(|import| !import.is_static && !import.on_demand && import.name == name)
     }
 
-    pub fn is_name(&self, node: Id) -> bool {
+    pub(super) fn is_name(&self, node: Id) -> bool {
         self.names.get(node.0 as usize).copied().unwrap_or(false)
     }
 
-    pub fn position(&self, node: Id) -> u32 {
+    pub(super) fn position(&self, node: Id) -> u32 {
         self.position[node.0 as usize]
     }
 
-    pub fn last(&self, node: Id) -> u32 {
+    pub(super) fn last(&self, node: Id) -> u32 {
         self.last[node.0 as usize]
     }
 
-    pub fn frame_of(&self, node: Id) -> u32 {
+    pub(super) fn frame_of(&self, node: Id) -> u32 {
         self.frame[node.0 as usize]
     }
 
-    pub fn role_of(&self, node: Id) -> Role {
+    pub(super) fn role_of(&self, node: Id) -> Role {
         self.role[node.0 as usize]
     }
 
-    pub fn is_expression(&self, node: Id) -> bool {
+    pub(super) fn is_expression(&self, node: Id) -> bool {
         self.role_of(node) == Role::Expression
     }
 
-    pub fn covering(names: &Names<'s>, name: &str, position: u32) -> Option<Span> {
+    pub(super) fn covering(names: &Names<'s>, name: &str, position: u32) -> Option<Span> {
         let spans = names.get(name)?;
         let next = spans.partition_point(|span| span.from <= position);
         let mut span = spans.get(next.checked_sub(1)?)?;
@@ -245,7 +245,7 @@ impl<'s> Source<'s> {
         Some(*span)
     }
 
-    pub fn body_class(&self, frame: u32) -> Option<u32> {
+    pub(super) fn body_class(&self, frame: u32) -> Option<u32> {
         let mut frame = self.frames.get(frame as usize)?;
         while frame.kind != FrameKind::Body {
             frame = self.frames.get(frame.parent as usize)?;
@@ -253,7 +253,7 @@ impl<'s> Source<'s> {
         Some(frame.class)
     }
 
-    pub fn class_of(&self, node: Id) -> Option<u32> {
+    pub(super) fn class_of(&self, node: Id) -> Option<u32> {
         self.class_index.get(&node).copied()
     }
 }
@@ -289,7 +289,7 @@ pub fn dotted(file: &File<'_>, name: Id) -> String {
     parts.join(".")
 }
 
-pub fn has_more_names(file: &File<'_>, name: Id, count: usize) -> bool {
+pub(super) fn has_more_names(file: &File<'_>, name: Id, count: usize) -> bool {
     let mut current = name;
     for _ in 0..count {
         current = match file.data(current) {
@@ -322,28 +322,28 @@ fn import(file: &File<'_>, node: Id) -> Option<Import> {
     })
 }
 
-pub fn class_node<'a, 's>(file: &'a File<'s>, node: Id) -> Option<&'a Class<'s>> {
+pub(super) fn class_node<'a, 's>(file: &'a File<'s>, node: Id) -> Option<&'a Class<'s>> {
     match file.data(node) {
         Data::Class(class) => Some(class),
         _ => None,
     }
 }
 
-pub fn variable_node<'a, 's>(file: &'a File<'s>, node: Id) -> Option<&'a Variable<'s>> {
+pub(super) fn variable_node<'a, 's>(file: &'a File<'s>, node: Id) -> Option<&'a Variable<'s>> {
     match file.data(node) {
         Data::Variable(variable) => Some(variable),
         _ => None,
     }
 }
 
-pub fn flags_of(file: &File<'_>, modifiers: Id) -> Flags {
+pub(super) fn flags_of(file: &File<'_>, modifiers: Id) -> Flags {
     match file.data(modifiers) {
         Data::Modifiers { flags, .. } => *flags,
         _ => Flags::default(),
     }
 }
 
-pub const fn reflect(flags: Flags) -> u32 {
+pub(super) const fn reflect(flags: Flags) -> u32 {
     const PAIRS: [(Flags, u32); 11] = [
         (Flags::PUBLIC, access::PUBLIC),
         (Flags::PRIVATE, access::PRIVATE),
@@ -368,7 +368,7 @@ pub const fn reflect(flags: Flags) -> u32 {
     found
 }
 
-pub const fn is_interface(kind: ClassKind) -> bool {
+pub(super) const fn is_interface(kind: ClassKind) -> bool {
     matches!(kind, ClassKind::Interface | ClassKind::Annotation)
 }
 
@@ -379,12 +379,12 @@ fn has_constant_body(file: &File<'_>, member: Id) -> bool {
     init.is_some_and(|init| matches!(file.data(init), Data::NewClass { body: Some(_), .. }))
 }
 
-pub fn is_anonymous(file: &File<'_>, class: Id) -> bool {
+pub(super) fn is_anonymous(file: &File<'_>, class: Id) -> bool {
     let parent = file.parent(class);
     parent.is_some_and(|parent| matches!(file.data(parent), Data::NewClass { .. }))
 }
 
-pub fn is_local(file: &File<'_>, class: Id) -> bool {
+pub(super) fn is_local(file: &File<'_>, class: Id) -> bool {
     file.parent(class).is_some_and(|parent| {
         !matches!(
             file.data(parent),
@@ -458,7 +458,7 @@ fn class_flags(file: &File<'_>, source: &Source<'_>, node: Id, class: &Class<'_>
     flags
 }
 
-pub fn field_flags(file: &File<'_>, node: Id, variable: &Variable<'_>) -> u32 {
+pub(super) fn field_flags(file: &File<'_>, node: Id, variable: &Variable<'_>) -> u32 {
     let flags = reflect(flags_of(file, variable.modifiers));
     let constant = access::PUBLIC | access::STATIC | access::FINAL;
     let owner = file.parent(node).and_then(|owner| class_node(file, owner));
@@ -555,7 +555,7 @@ impl<'s> Collector<'_, 's> {
             _ => return,
         }
         if !bound.yes.is_empty() || !bound.no.is_empty() {
-            self.bindings.insert(node, bound);
+            drop(self.bindings.insert(node, bound));
         }
     }
 
@@ -833,7 +833,7 @@ impl<'s> Collector<'_, 's> {
             canonical,
             flags: class_flags(file, &self.source, node, class),
         });
-        self.source.class_index.insert(node, index);
+        _ = self.source.class_index.insert(node, index);
     }
 
     fn cases(&mut self, switch: Id, cases: &[Id]) {
@@ -933,7 +933,12 @@ impl<'s> Collector<'_, 's> {
     }
 }
 
-pub fn jump_target(file: &File<'_>, node: Id, label: Option<&str>, only_loops: bool) -> Option<Id> {
+pub(super) fn jump_target(
+    file: &File<'_>,
+    node: Id,
+    label: Option<&str>,
+    only_loops: bool,
+) -> Option<Id> {
     file.ancestors(node)
         .take_while(|id| !matches!(file.data(*id), Data::Class(_) | Data::Lambda { .. }))
         .find(|id| match (file.data(*id), label) {
@@ -947,7 +952,7 @@ pub fn jump_target(file: &File<'_>, node: Id, label: Option<&str>, only_loops: b
         })
 }
 
-pub fn is_true(file: &File<'_>, expr: Id) -> bool {
+pub(super) fn is_true(file: &File<'_>, expr: Id) -> bool {
     let mut expr = expr;
     while let Data::Parenthesized { expr: inner } = file.data(expr) {
         expr = *inner;
@@ -961,7 +966,7 @@ pub fn is_true(file: &File<'_>, expr: Id) -> bool {
     ) && file.text(node.start, node.end) == "true"
 }
 
-pub fn completes(file: &File<'_>, statement: Id) -> bool {
+pub(super) fn completes(file: &File<'_>, statement: Id) -> bool {
     let mut flow = Flow {
         file,
         breaks: Vec::new(),
@@ -1014,7 +1019,7 @@ impl Flow<'_, '_> {
             Data::Synchronized { block, .. } => self.completes(*block),
             Data::Labeled { body, .. } => self.completes(*body) || self.breaks.contains(&node),
             Data::ForEach { body, .. } => {
-                self.completes(*body);
+                _ = self.completes(*body);
                 true
             }
             Data::DoWhile { body, condition } => {
@@ -1022,13 +1027,13 @@ impl Flow<'_, '_> {
                 !is_true(self.file, *condition) && normal || self.breaks.contains(&node)
             }
             Data::While { condition, body } => {
-                self.completes(*body);
+                _ = self.completes(*body);
                 !is_true(self.file, *condition) || self.breaks.contains(&node)
             }
             Data::For {
                 condition, body, ..
             } => {
-                self.completes(*body);
+                _ = self.completes(*body);
                 condition.is_some_and(|condition| !is_true(self.file, condition))
                     || self.breaks.contains(&node)
             }

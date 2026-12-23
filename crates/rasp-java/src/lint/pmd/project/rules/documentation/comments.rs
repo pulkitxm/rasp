@@ -40,7 +40,7 @@ fn report_line(found: &mut Vec<Violation>, (rule, priority): Kind, line: u32, me
     });
 }
 
-pub fn content(options: &mut Options<'_>) -> Check {
+pub(super) fn content(options: &mut Options<'_>) -> Check {
     let text = options.text("forbiddenRegex", "idiot|jerk").to_owned();
     let pattern = options.compile("forbiddenRegex", &text);
     Box::new(move |file, found| {
@@ -60,7 +60,7 @@ pub fn content(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn size(options: &mut Options<'_>) -> Check {
+pub(super) fn size(options: &mut Options<'_>) -> Check {
     let limit = options.number("maxLines", 6);
     let width = options.number("maxLineLength", 80);
     for (name, value) in [("maxLines", limit), ("maxLineLength", width)] {

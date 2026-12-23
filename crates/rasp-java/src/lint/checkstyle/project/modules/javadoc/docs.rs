@@ -6,10 +6,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub type Parsed<'s> = Result<Doc<'s>, u32>;
-pub type Reader = Arc<dyn Fn(&Source<'_, '_>, Ref) -> bool + Send + Sync>;
+pub(super) type Parsed<'s> = Result<Doc<'s>, u32>;
+pub(crate) type Reader = Arc<dyn Fn(&Source<'_, '_>, Ref) -> bool + Send + Sync>;
 
-pub struct Comment<'s> {
+pub(crate) struct Comment<'s> {
     pub start: u32,
     pub end: u32,
     pub owner: Ref,
@@ -17,13 +17,13 @@ pub struct Comment<'s> {
     pub parsed: Rc<Parsed<'s>>,
 }
 
-pub struct Comments<'s> {
+pub(crate) struct Comments<'s> {
     pub(in crate::lint::checkstyle) docs: Docs,
     pub all: Vec<Comment<'s>>,
     by_index: HashMap<usize, usize>,
 }
 
-fn is_declaration(kind: Kind) -> bool {
+const fn is_declaration(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::PackageDef
@@ -55,7 +55,7 @@ fn targets(source: &Source<'_, '_>, docs: &Docs) -> Vec<(usize, Ref)> {
 }
 
 impl<'s> Comments<'s> {
-    pub fn new(source: &Source<'_, 's>, readers: &[Reader]) -> Self {
+    pub(crate) fn new(source: &Source<'_, 's>, readers: &[Reader]) -> Self {
         let file = source.file;
         let docs = Docs::new(file);
         let mut all: Vec<Comment<'s>> = Vec::new();
@@ -72,7 +72,7 @@ impl<'s> Comments<'s> {
             let is_repeated = shared.is_some();
             let parsed = shared.map(|first| Rc::clone(&first.parsed));
             let parse = || Doc::parse(file, comment.start + 3, comment.end - 2);
-            by_index.insert(index, all.len());
+            _ = by_index.insert(index, all.len());
             all.push(Comment {
                 start: comment.start,
                 end: comment.end,
@@ -88,25 +88,25 @@ impl<'s> Comments<'s> {
         }
     }
 
-    pub fn misplaced(&self, source: &Source<'_, '_>) -> Vec<u32> {
+    pub(crate) fn misplaced(&self, source: &Source<'_, '_>) -> Vec<u32> {
         let comments = source.file.lexed.comments.iter().enumerate();
         let javadocs = comments.filter(|(_, it)| is_javadoc(source.file.text(it.start, it.end)));
         let wrong = javadocs.filter(|(index, _)| !self.docs.is_valid(*index));
         wrong.map(|(_, comment)| comment.start).collect()
     }
 
-    pub fn documented(&self, source: &Source<'_, '_>) -> Vec<Raw> {
+    pub(crate) fn documented(&self, source: &Source<'_, '_>) -> Vec<Raw> {
         let comments = source.file.lexed.comments.iter().enumerate();
         let valid = comments.filter(|(index, _)| self.docs.is_valid(*index));
         valid.map(|(_, comment)| *comment).collect()
     }
 
-    pub fn of(&self, source: &Source<'_, 's>, declaration: Ref) -> Option<&Comment<'s>> {
+    pub(crate) fn of(&self, source: &Source<'_, 's>, declaration: Ref) -> Option<&Comment<'s>> {
         let index = self.docs.before(source.leftmost(declaration))?;
         self.all.get(*self.by_index.get(&index)?)
     }
 
-    pub fn has(&self, source: &Source<'_, '_>, declaration: Ref) -> bool {
+    pub(crate) fn has(&self, source: &Source<'_, '_>, declaration: Ref) -> bool {
         self.docs.before(source.leftmost(declaration)).is_some()
     }
 }

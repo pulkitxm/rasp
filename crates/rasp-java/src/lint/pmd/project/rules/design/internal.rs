@@ -38,8 +38,8 @@ fn listed() -> &'static HashSet<&'static str> {
     NAMES.get_or_init(|| LISTED.lines().collect())
 }
 
-pub fn used(options: &mut Options<'_>) -> Check {
-    list(options, "ownPackages", "");
+pub(super) fn used(options: &mut Options<'_>) -> Check {
+    drop(list(options, "ownPackages", ""));
     let reported = list(options, "reportedStatuses", "internal,overrideOnly");
     if !reported
         .iter()
@@ -159,7 +159,7 @@ impl Usages<'_, '_> {
     }
 }
 
-fn is_declaration(class: &Class<'_>) -> bool {
+const fn is_declaration(class: &Class<'_>) -> bool {
     matches!(class.kind, ClassKind::Class | ClassKind::Interface) && !tree::is_anonymous(class)
 }
 

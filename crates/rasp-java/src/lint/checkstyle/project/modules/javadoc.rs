@@ -10,7 +10,7 @@ mod types;
 mod written;
 
 use super::super::{Build, Check, Options};
-pub use docs::{Comments, Reader};
+pub(crate) use docs::{Comments, Reader};
 
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("AtclauseOrder", content::order),

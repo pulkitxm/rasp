@@ -116,7 +116,7 @@ fn list(options: &mut Options<'_>, name: &'static str, default: &'static str) ->
     let text = options.text(name, default);
     let mut items: Vec<String> = text.split(',').map(|item| item.trim().to_owned()).collect();
     if items.last().is_some_and(String::is_empty) {
-        _ = items.pop();
+        drop(items.pop());
     }
     if text.contains('\\') || items.iter().any(String::is_empty) {
         options.refuse(name);

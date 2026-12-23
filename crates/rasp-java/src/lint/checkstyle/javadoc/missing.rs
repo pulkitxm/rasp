@@ -9,7 +9,7 @@ pub(super) fn class<'f>(file: &'f File<'_>, id: Id) -> Option<&'f Class<'f>> {
     }
 }
 
-fn is_open_type(kind: ClassKind) -> bool {
+const fn is_open_type(kind: ClassKind) -> bool {
     matches!(kind, ClassKind::Interface | ClassKind::Annotation)
 }
 

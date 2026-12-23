@@ -5,19 +5,19 @@ use super::super::super::super::source::Source;
 use super::super::unnamed::parameters;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Field {
+pub(super) enum Field {
     Shared,
     Final,
     Open,
 }
 
 #[derive(Default)]
-pub struct Members<'s> {
+pub(super) struct Members<'s> {
     pub fields: HashMap<&'s str, Field>,
     pub methods: HashMap<(&'s str, usize), bool>,
 }
 
-pub enum Names<'s> {
+pub(super) enum Names<'s> {
     Type(Members<'s>),
     Routine(HashMap<&'s str, u32>),
     Block(HashMap<&'s str, u32>),
@@ -25,7 +25,7 @@ pub enum Names<'s> {
     Lambda(HashMap<&'s str, u32>),
 }
 
-pub struct Frame<'s> {
+pub(super) struct Frame<'s> {
     pub at: Ref,
     pub above: Option<usize>,
     pub names: Names<'s>,
@@ -35,13 +35,13 @@ pub struct Frame<'s> {
     pub base: Option<&'s str>,
 }
 
-pub struct Use {
+pub(super) struct Use {
     pub at: Ref,
     pub frame: usize,
 }
 
 #[derive(Default)]
-pub struct Frames<'s> {
+pub(super) struct Frames<'s> {
     pub frames: Vec<Frame<'s>>,
     pub uses: Vec<Use>,
     pub names: HashMap<&'s str, Vec<u32>>,
@@ -58,7 +58,7 @@ struct Step {
 }
 
 impl<'s> Frames<'s> {
-    pub fn new(source: &Source<'_, 's>) -> Self {
+    pub(super) fn new(source: &Source<'_, 's>) -> Self {
         let mut frames = Self::default();
         let mut steps = vec![Step {
             at: source.tree.root(),
@@ -269,7 +269,7 @@ fn declared<'s>(
 ) -> HashMap<&'s str, u32> {
     let mut places = HashMap::new();
     for name in declarations.filter_map(|at| source.child(at, Kind::Ident)) {
-        places
+        _ = places
             .entry(source.text(name))
             .or_insert_with(|| source.start(name));
     }
@@ -283,7 +283,7 @@ fn members<'s>(source: &Source<'_, 's>, owner: Ref) -> Names<'s> {
     let mut methods = HashMap::new();
     for component in children_of(source, owner, Kind::RecordComponents) {
         if let Some(name) = source.child(component, Kind::Ident) {
-            fields.insert(source.text(name), Field::Final);
+            _ = fields.insert(source.text(name), Field::Final);
         }
     }
     for member in all_members(source, owner) {
@@ -291,13 +291,13 @@ fn members<'s>(source: &Source<'_, 's>, owner: Ref) -> Names<'s> {
         let name = source.name(member);
         match source.kind(member) {
             Kind::EnumConstantDef => {
-                fields.entry(name).or_insert(Field::Shared);
+                _ = fields.entry(name).or_insert(Field::Shared);
             }
             Kind::VariableDef if is_static || is_interface => {
-                fields.entry(name).or_insert(Field::Shared);
+                _ = fields.entry(name).or_insert(Field::Shared);
             }
             Kind::VariableDef if source.has_modifier(member, Kind::Final) => {
-                fields.insert(name, Field::Final);
+                _ = fields.insert(name, Field::Final);
             }
             Kind::VariableDef => {
                 let field = fields.entry(name).or_insert(Field::Open);

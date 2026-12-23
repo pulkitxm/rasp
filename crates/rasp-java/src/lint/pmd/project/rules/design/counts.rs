@@ -26,7 +26,7 @@ fn limited(options: &mut Options<'_>, name: &'static str, default: usize) -> usi
     limit
 }
 
-pub fn fields(options: &mut Options<'_>) -> Check {
+pub(super) fn fields(options: &mut Options<'_>) -> Check {
     let limit = limited(options, "maxfields", 15);
     Box::new(move |file, found| {
         for (id, class) in tree::classes(file) {
@@ -49,7 +49,7 @@ pub fn fields(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn methods(options: &mut Options<'_>) -> Check {
+pub(super) fn methods(options: &mut Options<'_>) -> Check {
     let limit = limited(options, "maxmethods", 10);
     Box::new(move |file, found| {
         for (id, class) in tree::classes(file) {
@@ -83,7 +83,7 @@ fn counts(file: &File<'_>, method: &Method<'_>) -> bool {
     !method.constructor && !(is_accessor && is_short())
 }
 
-pub fn strings(_: &mut Options<'_>) -> Check {
+pub(super) fn strings(_: &mut Options<'_>) -> Check {
     Box::new(|file, found| {
         for (id, method) in tree::methods(file) {
             if method.constructor || !tree::effective(file, id).contains(Flags::PUBLIC) {
@@ -99,7 +99,7 @@ pub fn strings(_: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn imports(options: &mut Options<'_>) -> Check {
+pub(super) fn imports(options: &mut Options<'_>) -> Check {
     let limit = super::positive(options, "minimum", 30);
     Box::new(move |file, found| {
         let Data::CompilationUnit { imports, .. } = file.data(file.root) else {
@@ -122,7 +122,7 @@ pub fn imports(options: &mut Options<'_>) -> Check {
     })
 }
 
-pub fn parameters(options: &mut Options<'_>) -> Check {
+pub(super) fn parameters(options: &mut Options<'_>) -> Check {
     let limit = super::positive(options, "minimum", 10);
     Box::new(move |file, found| {
         for (id, method) in tree::methods(file) {
@@ -161,7 +161,7 @@ fn parameter_list(file: &File<'_>, id: Id) -> Option<Span> {
     None
 }
 
-pub fn public_members(options: &mut Options<'_>) -> Check {
+pub(super) fn public_members(options: &mut Options<'_>) -> Check {
     let limit = super::positive(options, "minimum", 45);
     Box::new(move |file, found| {
         for (id, class) in tree::classes(file) {

@@ -15,7 +15,7 @@ const STRUCTURED: [&str; 13] = [
     "value",
 ];
 
-pub fn formats(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn formats(file: &File<'_>, found: &mut Vec<Violation>) {
     let flow = OnceCell::new();
     for (id, _) in file.nodes() {
         let Some((Some(target), name, args)) = tree::called(file, id) else {

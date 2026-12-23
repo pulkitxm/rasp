@@ -86,9 +86,9 @@ fn compare(
         Ok(Ok(actual)) => {
             let target = Path::new(out).join(file);
             if let Some(parent) = target.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                drop(std::fs::create_dir_all(parent));
             }
-            let _ = std::fs::write(target, actual);
+            drop(std::fs::write(target, actual));
             let status = if unchanged {
                 "OFFICIAL-UNCHANGED"
             } else {

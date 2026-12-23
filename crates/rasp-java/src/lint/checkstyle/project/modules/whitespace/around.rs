@@ -77,7 +77,7 @@ struct Allowed {
     for_colons: bool,
 }
 
-pub fn whitespace_around(options: &mut Options<'_>) -> Check {
+pub(super) fn whitespace_around(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(DEFAULT, MORE);
     let allowed = Allowed {
         catches: options.flag("allowEmptyCatches", false),
@@ -143,7 +143,7 @@ fn is_empty_constructor(source: &Source<'_, '_>, at: Ref, allowed: &Allowed) -> 
         && is_empty_body(source, at)
 }
 
-fn is_constructor(kind: Option<Kind>) -> bool {
+const fn is_constructor(kind: Option<Kind>) -> bool {
     matches!(kind, Some(Kind::CtorDef | Kind::CompactCtorDef))
 }
 

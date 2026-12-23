@@ -9,7 +9,7 @@ use crate::lint::pmd::{File, Violation, tree};
 
 const RULE: Kind = ("UnnecessaryInterfaceDeclaration", 4);
 
-pub fn repeated(options: &mut Options<'_>) -> Check {
+pub(super) fn repeated(options: &mut Options<'_>) -> Check {
     let allowed = list(options, "allowedInterfaces", "java.io.Serializable");
     Box::new(move |file, found| {
         for (_, class) in tree::classes(file) {

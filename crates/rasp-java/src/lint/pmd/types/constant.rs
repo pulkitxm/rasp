@@ -66,10 +66,12 @@ fn java_number(value: f64, digits: &str) -> String {
     reason = "the conversions of the language"
 )]
 impl Constant {
+    #[must_use]
     pub const fn is_number(&self) -> bool {
         !matches!(self, Self::Bool(_) | Self::Text(_) | Self::Array(_))
     }
 
+    #[must_use]
     pub const fn int(&self) -> Option<i32> {
         match self {
             Self::Int(value) => Some(*value),
@@ -77,6 +79,7 @@ impl Constant {
         }
     }
 
+    #[must_use]
     pub fn long(&self) -> i64 {
         match self {
             Self::Char(value) => i64::from(*value),
@@ -98,6 +101,7 @@ impl Constant {
         }
     }
 
+    #[must_use]
     pub fn double(&self) -> f64 {
         match self {
             Self::Float(value) => f64::from(*value),
@@ -154,6 +158,7 @@ impl Constant {
         Some((self.coerced(ty)?, other.coerced(ty)?))
     }
 
+    #[must_use]
     pub fn text(&self) -> String {
         match self {
             Self::Bool(value) => value.to_string(),
@@ -166,6 +171,7 @@ impl Constant {
         }
     }
 
+    #[must_use]
     pub const fn kind(&self) -> &'static str {
         match self {
             Self::Bool(_) => "Boolean",
@@ -281,7 +287,7 @@ const fn compared(op: BinaryOp, same: bool, at_most: bool, below: bool) -> Optio
     }))
 }
 
-fn int_operation(op: BinaryOp, a: i32, b: i32) -> Option<Constant> {
+const fn int_operation(op: BinaryOp, a: i32, b: i32) -> Option<Constant> {
     let value = match op {
         BinaryOp::BitOr => a | b,
         BinaryOp::BitXor => a ^ b,
@@ -296,7 +302,7 @@ fn int_operation(op: BinaryOp, a: i32, b: i32) -> Option<Constant> {
     Some(Constant::Int(value))
 }
 
-fn long_operation(op: BinaryOp, a: i64, b: i64) -> Option<Constant> {
+const fn long_operation(op: BinaryOp, a: i64, b: i64) -> Option<Constant> {
     let value = match op {
         BinaryOp::BitOr => a | b,
         BinaryOp::BitXor => a ^ b,
@@ -349,12 +355,12 @@ fn floating(text: &str) -> f64 {
     value * 2.0_f64.powi(exponent)
 }
 
-impl<'s> Engine<'_, 's> {
-    pub fn constant(&mut self, node: Id) -> Option<Constant> {
+impl Engine<'_, '_> {
+    pub(super) fn constant(&mut self, node: Id) -> Option<Constant> {
         self.fold(node).map(|folded| folded.value)
     }
 
-    pub fn fold(&mut self, node: Id) -> Option<Folded> {
+    pub(super) fn fold(&mut self, node: Id) -> Option<Folded> {
         let node = self.strip(node);
         if let Some(known) = self.constants.get(&node) {
             return known.clone();
@@ -369,7 +375,7 @@ impl<'s> Engine<'_, 's> {
         }
         while spine.len() > 1 {
             if let Some(inner) = spine.pop() {
-                self.fold_one(inner);
+                drop(self.fold_one(inner));
             }
         }
         self.fold_one(node)
@@ -388,7 +394,7 @@ impl<'s> Engine<'_, 's> {
         if let Some(known) = self.constants.get(&node) {
             return known.clone();
         }
-        self.constants.insert(node, None);
+        drop(self.constants.insert(node, None));
         self.inference.nested += 1;
         let found = if self.inference.nested > 200 {
             None
@@ -396,7 +402,7 @@ impl<'s> Engine<'_, 's> {
             self.compute_constant(node)
         };
         self.inference.nested -= 1;
-        self.constants.insert(node, found.clone());
+        drop(self.constants.insert(node, found.clone()));
         found
     }
 
@@ -550,21 +556,21 @@ impl<'s> Engine<'_, 's> {
         })
     }
 
-    pub fn field_declaration(&self, field: FieldId) -> Option<Id> {
+    pub(super) fn field_declaration(&self, field: FieldId) -> Option<Id> {
         match self.field(field).origin {
             FieldOrigin::Source(node) => Some(node),
             _ => None,
         }
     }
 
-    pub fn method_declaration(&self, method: super::model::MethodId) -> Option<Id> {
+    pub(super) fn method_declaration(&self, method: super::model::MethodId) -> Option<Id> {
         match self.method(method).origin {
             MethodOrigin::Source(node) => Some(node),
             _ => None,
         }
     }
 
-    pub fn field_constant(&mut self, field: FieldId) -> Option<Constant> {
+    pub(super) fn field_constant(&mut self, field: FieldId) -> Option<Constant> {
         match self.field(field).origin {
             FieldOrigin::Table {
                 ty,

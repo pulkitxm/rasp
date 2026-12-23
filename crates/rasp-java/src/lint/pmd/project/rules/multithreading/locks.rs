@@ -8,7 +8,7 @@ const MAP: Kind = ("UseConcurrentHashMap", 3);
 const METHOD: Kind = ("AvoidSynchronizedAtMethodLevel", 3);
 const STATEMENT: Kind = ("AvoidSynchronizedStatement", 3);
 
-pub fn on_methods(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn on_methods(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         if !method.constructor && tree::explicit(file, id, Flags::SYNCHRONIZED) {
             let message = "Use block level locking rather than method level synchronization";
@@ -17,7 +17,7 @@ pub fn on_methods(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn statements(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn statements(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         if matches!(node.data, Data::Synchronized { .. }) {
             let message = "Use ReentrantLock rather than synchronization";
@@ -26,7 +26,7 @@ pub fn statements(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn plain_maps(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn plain_maps(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, variable) in tree::variables(file) {
         let Some(init) = variable.init.filter(|_| !variable.enum_constant) else {

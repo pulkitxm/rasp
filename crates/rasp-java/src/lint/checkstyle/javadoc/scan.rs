@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shape {
+pub(crate) enum Shape {
     Closed,
     Unclosed,
     Void,
@@ -39,7 +39,7 @@ struct Container {
 }
 
 impl Container {
-    fn new(inline: bool, balanced: bool) -> Self {
+    const fn new(inline: bool, balanced: bool) -> Self {
         Self {
             inline,
             balanced,
@@ -67,11 +67,11 @@ const VOID: [&str; 13] = [
     "meta", "param",
 ];
 
-pub(super) fn is_name(c: char) -> bool {
+pub(super) const fn is_name(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':')
 }
 
-fn is_name_start(c: char) -> bool {
+const fn is_name_start(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')
 }
 
@@ -93,7 +93,7 @@ fn is_reserved(name: &str) -> bool {
     matches!(name, "super" | "extends")
 }
 
-fn is_word(c: char) -> bool {
+const fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.') || !c.is_ascii()
 }
 
@@ -101,12 +101,12 @@ fn is_unknown(c: char) -> bool {
     !is_word(c) && !is_blank(c) && !matches!(c, '#' | '(' | '<' | '}' | '>' | ',' | '?' | '/')
 }
 
-fn is_blank(c: char) -> bool {
+const fn is_blank(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{c}')
 }
 
 impl<'s> Scanner<'s> {
-    pub fn new(source: &'s str, start: usize, end: usize) -> Self {
+    pub(super) fn new(source: &'s str, start: usize, end: usize) -> Self {
         Self {
             source,
             at: start,
@@ -120,7 +120,7 @@ impl<'s> Scanner<'s> {
         }
     }
 
-    pub fn run(&mut self) -> Scan {
+    pub(super) fn run(&mut self) -> Scan {
         let result = self.scan();
         self.balance()?;
         result?;
@@ -159,7 +159,7 @@ impl<'s> Scanner<'s> {
                     }
                 }
                 Event::ClosingTag => {
-                    open.pop().ok_or(item.start)?;
+                    _ = open.pop().ok_or(item.start)?;
                 }
                 Event::Inline => containers.push(Vec::new()),
                 Event::InlineEnd | Event::Block => {
@@ -169,7 +169,7 @@ impl<'s> Scanner<'s> {
                     if item.event == Event::Block {
                         open.clear();
                     } else {
-                        containers.pop();
+                        drop(containers.pop());
                     }
                 }
                 _ => {}
@@ -234,7 +234,7 @@ impl<'s> Scanner<'s> {
         if rest[indent..].starts_with('*') {
             let start = self.at + indent;
             self.at = start;
-            self.take(|c| c == '*');
+            _ = self.take(|c| c == '*');
             let single = self.at == start + 1;
             self.push(
                 if single {
@@ -309,7 +309,7 @@ impl<'s> Scanner<'s> {
         let start = self.at;
         self.at += 1;
         self.push(Event::InlineEnd, start);
-        self.containers.pop();
+        _ = self.containers.pop();
         true
     }
 
@@ -417,7 +417,7 @@ impl<'s> Scanner<'s> {
                 }
                 '=' => return Err(self.at),
                 c if c.is_ascii_alphabetic() => {
-                    self.take(is_name);
+                    _ = self.take(is_name);
                     named = true;
                 }
                 _ => self.drop(),
@@ -493,7 +493,7 @@ impl<'s> Scanner<'s> {
         }
         let from = self.take(is_name);
         if !is_strict(&self.source[from..self.at]) {
-            self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
+            _ = self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
         }
         let name = &self.source[from..self.at];
         self.push(Event::Inline, start);
@@ -570,7 +570,7 @@ impl<'s> Scanner<'s> {
         while let Some(c) = self.peek() {
             match c {
                 '\n' | '\r' => {
-                    self.newline(Event::NameNewline);
+                    _ = self.newline(Event::NameNewline);
                     continue;
                 }
                 '{' => depth += 1,
@@ -590,7 +590,7 @@ impl<'s> Scanner<'s> {
             }
             match c {
                 '\n' | '\r' => {
-                    self.newline(Event::NameNewline);
+                    _ = self.newline(Event::NameNewline);
                 }
                 '}' => return self.finish(),
                 _ => self.step(),
@@ -641,12 +641,12 @@ impl<'s> Scanner<'s> {
                         before.is_some_and(|before| before.chars().all(is_blank))
                     };
                     if self.missing.last().is_some_and(alone) {
-                        self.missing.pop();
+                        _ = self.missing.pop();
                     }
                     return Ok(());
                 }
                 Some(c) if c.is_ascii_alphabetic() => {
-                    self.take(is_name);
+                    _ = self.take(is_name);
                     self.gap()?;
                     if self.peek() != Some('=') {
                         return Err(self.at);
@@ -660,7 +660,7 @@ impl<'s> Scanner<'s> {
                         }
                         Some('}') => return Err(self.end),
                         _ => {
-                            self.take(|c| !is_blank(c) && !matches!(c, '}' | ':'));
+                            _ = self.take(|c| !is_blank(c) && !matches!(c, '}' | ':'));
                         }
                     }
                 }
@@ -678,7 +678,7 @@ impl<'s> Scanner<'s> {
         }
         if self.at > start && self.dropped == self.at.checked_sub(1) {
             self.skipped();
-            self.take(is_word);
+            _ = self.take(is_word);
             return Ok(());
         }
         if self.at > start && self.peek() == Some('/') {
@@ -690,7 +690,7 @@ impl<'s> Scanner<'s> {
         }
         while self.at > start && self.peek() == Some('<') {
             self.generics()?;
-            self.take(is_word);
+            _ = self.take(is_word);
             if self
                 .peek()
                 .is_some_and(|c| !is_blank(c) && !matches!(c, '#' | '}' | '<'))
@@ -705,7 +705,7 @@ impl<'s> Scanner<'s> {
             simple = true;
             if self.peek() == Some('#') {
                 self.at += 1;
-                self.take(|c| !is_blank(c) && c != '}');
+                _ = self.take(|c| !is_blank(c) && c != '}');
                 return Ok(());
             }
             self.gap()?;

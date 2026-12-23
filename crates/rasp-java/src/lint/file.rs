@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 const TAB_WIDTH: usize = 8;
 
-fn is_blank(c: char) -> bool {
+const fn is_blank(c: char) -> bool {
     matches!(c, '\u{1c}'..='\u{1f}')
         || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
 }
@@ -96,7 +96,7 @@ impl<'s> File<'s> {
         &self.source[start as usize..end as usize]
     }
 
-    pub fn line_count(&self) -> usize {
+    pub const fn line_count(&self) -> usize {
         self.lines.len()
     }
 

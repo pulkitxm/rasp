@@ -12,7 +12,7 @@ const EMPTY: Kind = ("AddEmptyString", 3);
 const FORMATTED: Kind = ("UselessStringValueOf", 3);
 const SEARCHED: Kind = ("UseIndexOfChar", 3);
 
-pub fn created(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn created(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let Some((ty, args @ ([] | [_]))) = constructor_call(file, id) else {
@@ -34,7 +34,7 @@ pub fn created(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn converted(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn converted(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         if matches!(tree::called(file, id), Some((_, "toString", [])))
             && file.types().matches(id, "java.lang.String#toString()")
@@ -55,7 +55,7 @@ fn formatted_value(file: &File<'_>, call: Id) -> Option<Id> {
         .then(|| tree::strip(file, *value))
 }
 
-pub fn formatted(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn formatted(file: &File<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, _) in file.nodes() {
         let Some(value) = formatted_value(file, id) else {
@@ -81,7 +81,7 @@ pub fn formatted(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn searches(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn searches(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         let Some((Some(target), "indexOf" | "lastIndexOf", [text, ..])) = tree::called(file, id)
         else {
@@ -96,7 +96,7 @@ pub fn searches(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-pub fn blank_checks(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn blank_checks(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in file.nodes() {
         let Some((Some(target), name, [])) = tree::called(file, id) else {
             continue;
@@ -135,7 +135,7 @@ fn is_compared_to_zero(file: &File<'_>, id: Id) -> bool {
     whole_number(file, if is_left { *right } else { *left }) == Some(wanted)
 }
 
-pub fn empty(file: &File<'_>, found: &mut Vec<Violation>) {
+pub(super) fn empty(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let is_empty = match node.data {
             Data::Literal {
