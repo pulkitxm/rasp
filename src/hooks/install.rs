@@ -3,7 +3,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use serde_json::json;
 
 use super::config::{GIT_HOOKS, Hooks};
@@ -47,7 +47,13 @@ pub(crate) fn script(hook: &str) -> String {
 }
 
 pub(crate) fn managed(path: &Path) -> bool {
-    std::fs::read_to_string(path).is_ok_and(|text| text.lines().any(|line| line == MARKER))
+    managed_text(path).is_some()
+}
+
+fn managed_text(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .filter(|text| text.lines().any(|line| line == MARKER))
 }
 
 fn make_executable(path: &Path) -> Result<()> {
@@ -102,13 +108,9 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
         if path.exists() && !managed(&path) {
             if force {
                 let backup = backup_of(&path);
-                if backup.exists() {
-                    bail!(
-                        "{} already holds an older hook of yours; move it away and run rasp again",
-                        shown(&top, &backup)
-                    );
-                }
-                std::fs::rename(&path, backup)?;
+                rasp_write::move_new(&path, &backup).with_context(|| {
+                    format!("cannot move your {name} hook to {}", shown(&top, &backup))
+                })?;
                 writeln!(
                     out,
                     "moved the existing {name} hook to {}",
@@ -119,28 +121,22 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
                 continue;
             }
         }
-        let read = match std::fs::read(&path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            read => Some(read?),
-        };
-        if read.is_some() && !managed(&path) {
-            bail!(
-                "{} was written while rasp was running; run rasp again",
-                shown(&top, &path)
-            );
-        }
-        read.map_or_else(
-            || crate::write::create_new(&path, script(name)),
-            |read| crate::write::update(&path, read, script(name)),
-        )
-        .with_context(|| format!("cannot write {}", path.display()))?;
+        managed_text(&path)
+            .map_or_else(
+                || crate::write::create_new(&path, script(name)),
+                |read| crate::write::update(&path, read, script(name)),
+            )
+            .with_context(|| format!("cannot write {}", path.display()))?;
         make_executable(&path)?;
         writeln!(out, "installed {name} -> {}", shown(&top, &path))?;
     }
     for name in GIT_HOOKS {
         let path = dir.join(name);
-        if !hooks.contains_key(*name) && managed(&path) {
-            std::fs::remove_file(&path)?;
+        if !hooks.contains_key(*name)
+            && let Some(text) = managed_text(&path)
+        {
+            crate::write::take_away(&path, text)
+                .with_context(|| format!("cannot remove {}", path.display()))?;
             writeln!(out, "removed {name}, it is no longer configured")?;
             restore_backup(&path, &mut out, &top)?;
         }
@@ -164,7 +160,8 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
 fn restore_backup(path: &Path, out: &mut impl std::io::Write, top: &Path) -> Result<()> {
     let backup = backup_of(path);
     if backup.exists() {
-        std::fs::rename(&backup, path)?;
+        rasp_write::move_new(&backup, path)
+            .with_context(|| format!("cannot restore {}", path.display()))?;
         writeln!(out, "restored {}", shown(top, path))?;
     }
     Ok(())
@@ -177,8 +174,9 @@ pub(crate) fn uninstall() -> Result<ExitCode> {
     let mut removed = 0;
     for name in GIT_HOOKS {
         let path = dir.join(name);
-        if managed(&path) {
-            std::fs::remove_file(&path)?;
+        if let Some(text) = managed_text(&path) {
+            crate::write::take_away(&path, text)
+                .with_context(|| format!("cannot remove {}", path.display()))?;
             removed += 1;
             writeln!(out, "removed {name}")?;
             restore_backup(&path, &mut out, &top)?;

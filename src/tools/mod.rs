@@ -970,7 +970,9 @@ fn run_fixers(
         (Linter::Clippy, &|root, files| {
             rust::fix(root, files, online).into()
         }),
-        (Linter::Swiftlint, &swift::fix),
+        (Linter::Swiftlint, &|root, files| {
+            swift::fix(root, files).into()
+        }),
         (Linter::Ktlint, &kotlin::fix),
         (Linter::Dart, &dart_fix::fix),
         (Linter::Mago, &php::fix),

@@ -103,8 +103,39 @@ pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -
 
 pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
     let _writing = writing();
-    let _turn = Turn::take(path.to_path_buf());
-    swap::take_out(path, read.as_ref(), &pause::at)
+    let turn = Turn::take(whole(path));
+    swap::take_out(turn.path(), read.as_ref(), &pause::at)
+}
+
+pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    let _writing = writing();
+    let (from, to) = (whole(from), whole(to));
+    match platform::move_new(&from, &to) {
+        Err(error) if error.kind() == ErrorKind::CrossesDevices => copy_new(&from, &to),
+        moved => moved,
+    }
+}
+
+fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    let found = std::fs::symlink_metadata(from)?;
+    if !found.is_file() {
+        return Err(ErrorKind::CrossesDevices.into());
+    }
+    let copy = beside(parent(to), |_| {})?.into_temp_path();
+    _ = std::fs::copy(from, &copy)?;
+    let written = File::options().append(true).open(&copy)?;
+    written.set_modified(found.modified()?)?;
+    settle(&written)?;
+    drop(written);
+    copy.persist_noclobber(to).map_err(|error| error.error)?;
+    std::fs::remove_file(from)
+}
+
+fn whole(path: &Path) -> PathBuf {
+    match (std::fs::canonicalize(parent(path)), path.file_name()) {
+        (Ok(folder), Some(name)) => folder.join(name),
+        _ => path.to_path_buf(),
+    }
 }
 
 #[must_use]
@@ -205,9 +236,7 @@ fn create(
     while let Ok(target) = std::fs::read_link(&path) {
         path = parent(&path).join(target);
     }
-    if let (Ok(folder), Some(name)) = (std::fs::canonicalize(parent(&path)), path.file_name()) {
-        path = folder.join(name);
-    }
+    path = whole(&path);
     clear(parent(&path));
     let mut staged = beside(parent(&path), |options| permit(options, 0o666))?;
     staged.write_all(contents)?;

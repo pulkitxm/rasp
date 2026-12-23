@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -11,7 +11,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::relative::Relative;
 use super::tool_key::Key;
-use super::{Corrected, Crashed, Fixed, Found, run_tool};
+use super::{Crashed, Found, run_tool};
 use crate::diagnostic::Severity;
 
 pub(crate) static SWIFTLINT: Tool = Tool {
@@ -284,117 +284,20 @@ fn nothing_to_lint(output: &Output) -> bool {
         && String::from_utf8_lossy(&output.stderr).contains("No lintable files found")
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
-    let mut fixed = Fixed::default();
-    let files = in_scope(root, files);
-    let rels: Vec<String> = files
-        .iter()
-        .map(|file| crate::engine::relative(root, file))
-        .collect();
-    let copy = match Copy::of(root, &rels) {
-        Ok(copy) => copy,
-        Err(error) => {
-            fixed.fail(error.context("cannot copy the Swift files for swiftlint --fix"));
-            return fixed;
-        }
-    };
-    let rels: Vec<String> = copy.texts.keys().cloned().collect();
-    for chunk in rels.chunks(256) {
-        if let Err(error) = fix_files(&copy.root, chunk) {
-            fixed.fail(error);
-        }
-    }
-    fixed.save(copy.texts.iter().filter_map(|(rel, before)| {
-        Some(Corrected {
-            path: root.join(rel),
-            before: before.clone(),
-            after: std::fs::read(copy.root.join(rel)).ok()?,
-        })
-    }));
-    fixed
-}
-
-struct Copy {
-    root: PathBuf,
-    texts: BTreeMap<String, Vec<u8>>,
-    _folder: tempfile::TempDir,
-}
-
-impl Copy {
-    fn of(root: &Path, rels: &[String]) -> Result<Self> {
-        let folder = tempfile::tempdir()?;
-        let top = dunce::canonicalize(folder.path())?;
-        let mut folders: BTreeSet<PathBuf> = rels
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
+    for chunk in in_scope(root, files).chunks(256) {
+        let rels: Vec<String> = chunk
             .iter()
-            .flat_map(|rel| Path::new(rel).ancestors().skip(1))
-            .map(|rel| root.join(rel))
+            .map(|file| crate::engine::relative(root, file))
             .collect();
-        _ = folders.insert(root.to_path_buf());
-        let above = folders.iter().map(|folder| levels_above(folder)).max();
-        let above: Vec<&Path> = root.ancestors().skip(1).take(above.unwrap_or(0)).collect();
-        let base = above.last().map_or(root, |base| *base);
-        folders.extend(above.iter().map(|folder| folder.to_path_buf()));
-        let copied = top.join(root.strip_prefix(base)?);
-        for folder in &folders {
-            let to = top.join(folder.strip_prefix(base)?);
-            std::fs::create_dir_all(&to)?;
-            let Ok(entries) = std::fs::read_dir(folder) else {
-                continue;
-            };
-            for from in entries.flatten().map(|entry| entry.path()) {
-                let is_swift = from.extension().is_some_and(|end| end == "swift");
-                if let Some(name) = from.file_name()
-                    && !is_swift
-                    && !folders.contains(&from)
-                {
-                    lend(&from, &to.join(name), [root, &copied])?;
-                }
-            }
-        }
-        let mut texts = BTreeMap::new();
-        for rel in rels {
-            let Ok(text) = std::fs::read(root.join(rel)) else {
-                continue;
-            };
-            std::fs::write(copied.join(rel), &text)?;
-            drop(texts.insert(rel.clone(), text));
-        }
-        Ok(Self {
-            root: copied,
-            texts,
-            _folder: folder,
-        })
+        fix_files(root, &rels)?;
     }
-}
-
-fn is_config(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|end| end == "yml" || end == "yaml")
-}
-
-fn levels_above(folder: &Path) -> usize {
-    std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| is_config(path) && path.to_string_lossy().contains("swiftlint"))
-        .filter_map(|path| std::fs::read_to_string(path).ok())
-        .map(|text| text.matches("../").count())
-        .max()
-        .unwrap_or(0)
-}
-
-fn lend(from: &Path, to: &Path, [root, copied]: [&Path; 2]) -> std::io::Result<()> {
-    if is_config(from)
-        && let Ok(text) = std::fs::read_to_string(from)
-    {
-        let own = text.replace(&*root.to_string_lossy(), &copied.to_string_lossy());
-        return std::fs::write(to, own);
-    }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(from, to)?;
-    Ok(())
+    Ok(files
+        .iter()
+        .zip(before)
+        .filter(|(file, old)| std::fs::read(file).ok() != *old)
+        .count())
 }
 
 fn fix_files(root: &Path, rels: &[String]) -> Result<()> {

@@ -188,7 +188,7 @@ pub(crate) fn exchange(staged: &mut TempPath, target: &Path) -> io::Result<Excha
     }
 }
 
-fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     let (Some(from), Some(to)) = (from.to_str(), to.to_str()) else {
         return Err(io::ErrorKind::InvalidInput.into());
     };

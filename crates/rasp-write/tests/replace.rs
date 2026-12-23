@@ -408,3 +408,16 @@ fn only_the_text_that_was_read_is_removed() {
     let error = rasp_write::remove(&path, "a long original text").unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
 }
+
+#[test]
+fn a_file_moves_only_to_a_free_name() {
+    let (directory, path) = file("a.txt");
+    let other = directory.path().join("b.txt");
+    fs::write(&other, "taken").unwrap();
+    let error = rasp_write::move_new(&path, &other).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(names(directory.path()), ["a.txt", "b.txt"]);
+    assert_eq!(fs::read_to_string(&other).unwrap(), "taken");
+    rasp_write::move_new(&path, &directory.path().join("c.txt")).unwrap();
+    assert_eq!(names(directory.path()), ["b.txt", "c.txt"]);
+}

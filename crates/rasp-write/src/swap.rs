@@ -272,21 +272,19 @@ pub(crate) fn take_out(path: &Path, read: &[u8], pause: &dyn Fn(Point)) -> io::R
         return Err(io::Error::other(CHANGED));
     }
     pause(Point::Checked);
-    let mut out = beside(parent(path), |_| {})?.into_temp_path();
-    platform::patient(|| std::fs::rename(path, &out))?;
-    out.disable_cleanup(true);
-    if std::fs::symlink_metadata(&out)?.is_symlink() || is_read(&out).unwrap_or(false) {
+    let spare = beside(parent(path), |_| {})?;
+    let out = spare.path().with_extension("old");
+    platform::move_new(path, &out)?;
+    if is_read(&out).unwrap_or(false) {
         platform::discard(&out);
         return Ok(());
     }
-    match out.persist_noclobber(path) {
-        Ok(()) => Err(io::Error::other(CHANGED)),
-        Err(refused) => {
-            let mut out = refused.path;
-            out.disable_cleanup(true);
-            Err(keep(path, out, CHANGED))
-        }
+    if platform::move_new(&out, path).is_ok() {
+        return Err(io::Error::other(CHANGED));
     }
+    let mut edit = TempPath::try_from_path(&out)?;
+    edit.disable_cleanup(true);
+    Err(keep(path, edit, CHANGED))
 }
 
 fn kept(place: &Path, why: &str) -> io::Error {

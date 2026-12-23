@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -607,16 +606,12 @@ impl Edit {
     }
 }
 
-fn is_edited(error: &std::io::Error) -> bool {
-    matches!(error.kind(), ErrorKind::Other | ErrorKind::NotFound)
-}
-
 type Edits = BTreeMap<String, Edit>;
 
 #[derive(Default)]
 struct Applied {
     done: Edits,
-    left: BTreeSet<String>,
+    left: BTreeMap<String, String>,
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
@@ -628,7 +623,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut fixed = BTreeSet::new();
-    let mut left = BTreeSet::new();
+    let mut left = BTreeMap::new();
     let mut stuck = Vec::new();
     for workspace in workspaces(files) {
         let mut offered = Fixes::of(root, &wanted);
@@ -637,7 +632,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         for _ in 0..FIX_PASSES {
             let applied = apply(root, &workspace, &wanted, offered)?;
             left.extend(applied.left);
-            wanted.retain(|path| !left.contains(path));
+            wanted.retain(|path| !left.contains_key(path));
             let mut edits = applied.done;
             offered = Fixes::default();
             while !edits.is_empty() {
@@ -648,12 +643,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
                     break;
                 }
                 for path in culprits(&edits, &new) {
-                    match edits.remove(&path).map(|edit| edit.take_back(root, &path)) {
-                        None | Some(Ok(())) => {}
-                        Some(Err(error)) if is_edited(&error) => {
-                            _ = left.insert(path.clone());
-                        }
-                        Some(Err(error)) => stuck.push(format!("{path} ({error})")),
+                    let back = edits.remove(&path).map(|edit| edit.take_back(root, &path));
+                    if let Some(Err(error)) = back {
+                        stuck.push(format!("{path} ({error})"));
                     }
                     _ = wanted.remove(&path);
                 }
@@ -661,18 +653,22 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
             fixed.extend(edits.into_keys());
         }
     }
-    if !stuck.is_empty() {
-        bail!(
-            "a fix of clippy that does not compile could not be taken out of {}; run cargo clippy and correct it there",
-            stuck.join(", ")
-        );
-    }
+    let mut told = Vec::new();
     if !left.is_empty() {
-        let left: Vec<String> = left.into_iter().collect();
-        bail!(
-            "{} changed while rasp was running, so not every fix of clippy is there; run rasp again",
-            left.join(", ")
-        );
+        let left: Vec<String> = left
+            .into_iter()
+            .map(|(path, why)| format!("{path} ({why})"))
+            .collect();
+        told.push(format!("not every fix of clippy is in {}", left.join(", ")));
+    }
+    if !stuck.is_empty() {
+        told.push(format!(
+            "the crate does not compile, and what clippy fixed before could not be taken out of {}; run cargo clippy and look there",
+            stuck.join(", ")
+        ));
+    }
+    if !told.is_empty() {
+        bail!("{}", told.join("; "));
     }
     Ok(fixed.len())
 }
@@ -748,8 +744,8 @@ fn apply(
                 };
                 drop(applied.done.insert(path, edit));
             }
-            Err(_) if std::fs::read_to_string(&file).ok().as_ref() != Some(text) => {
-                _ = applied.left.insert(path);
+            Err(error) if std::fs::read_to_string(&file).ok().as_ref() != Some(text) => {
+                drop(applied.left.insert(path, error.to_string()));
             }
             Err(error) => return Err(error).with_context(|| format!("cannot write {path}")),
         }

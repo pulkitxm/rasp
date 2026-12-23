@@ -372,14 +372,15 @@ const faq = [
       is not the text rasp read. If you save twice within that moment, the last
       text stays in the file, and rasp names the place where it kept the one
       before, usually <code>name.rasp-kept</code> beside the file. A file you
-      delete meanwhile stays deleted. Three limits: a file system that cannot
+      delete meanwhile stays deleted. Four limits: a file system that cannot
       swap two files, such as NFS, only gets a last look right before the move,
       so an edit or a deletion within that instant can be lost. A program that
       opened the file before the swap but writes to it only afterwards, such as
       a logger, is noticed on Windows but not on Linux and macOS. And a rasp
       that is killed within the instant of the swap cannot put back a text you
-      saved in that same instant. Tools that you run from a hook or a pipeline
-      write files their own way.
+      saved in that same instant. Tools that write the files themselves, which are{" "}
+      <code>swiftlint --fix</code> and the commands of your hooks and pipelines,
+      do not give an edit back.
     </dd>
     <dt>Loud about mistakes</dt>
     <dd>

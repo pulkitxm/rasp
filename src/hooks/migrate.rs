@@ -979,21 +979,80 @@ pub(crate) fn render(hooks: &Hooks) -> Result<String> {
     Ok(toml::to_string(&Wrapper { hooks })?)
 }
 
-fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Result<()> {
+struct Snapshot {
+    files: Vec<(PathBuf, Option<Vec<u8>>)>,
+    folders: Vec<PathBuf>,
+}
+
+impl Snapshot {
+    fn of(sources: &[Source]) -> Self {
+        let mut taken = Self {
+            files: Vec::new(),
+            folders: Vec::new(),
+        };
+        let mut left: Vec<PathBuf> = sources
+            .iter()
+            .filter_map(|source| match source {
+                Source::Path(path) => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        while let Some(path) = left.pop() {
+            if path.is_dir() && !path.is_symlink() {
+                let entries = std::fs::read_dir(&path).into_iter().flatten().flatten();
+                left.extend(entries.map(|entry| entry.path()));
+                taken.folders.push(path);
+            } else {
+                let text = std::fs::read(&path).ok();
+                taken.files.push((path, text));
+            }
+        }
+        taken
+    }
+
+    fn remove(&self, top: &Path) -> Vec<String> {
+        let mut left = Vec::new();
+        for (path, text) in &self.files {
+            let removed = text.as_ref().map_or_else(
+                || std::fs::remove_file(path),
+                |text| crate::write::take_away(path, text),
+            );
+            if let Err(error) = removed
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                left.push(format!("{} ({error})", shown(top, path)));
+            }
+        }
+        for folder in self.folders.iter().rev() {
+            if let Err(error) = std::fs::remove_dir(folder)
+                && error.kind() != std::io::ErrorKind::NotFound
+                && left.is_empty()
+            {
+                left.push(format!("{} ({error})", shown(top, folder)));
+            }
+        }
+        left
+    }
+}
+
+fn cleanup(
+    top: &Path,
+    sources: &[Source],
+    snapshot: &Snapshot,
+    out: &mut impl std::io::Write,
+) -> Result<()> {
+    let left = snapshot.remove(top);
+    if !left.is_empty() {
+        bail!(
+            "the hooks are imported, but these old files are still there: {}; compare them with the new hooks and remove them yourself",
+            left.join(", ")
+        );
+    }
     let mut package_keys = Vec::new();
     let mut prepare = false;
     for source in sources {
         match source {
-            Source::Path(path) if path.is_dir() => {
-                std::fs::remove_dir_all(path)?;
-                writeln!(out, "removed {}", shown(top, path))?;
-            }
-            Source::Path(path) => {
-                if path.exists() {
-                    std::fs::remove_file(path)?;
-                    writeln!(out, "removed {}", shown(top, path))?;
-                }
-            }
+            Source::Path(path) => writeln!(out, "removed {}", shown(top, path))?,
             Source::PackageKey(key) => package_keys.push(*key),
             Source::PrepareScript => prepare = true,
             Source::HooksPath => {
@@ -1037,6 +1096,11 @@ fn shown(top: &Path, path: &Path) -> String {
 
 pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = git::toplevel(&std::env::current_dir()?)?;
+    let snapshot = Snapshot::of(&if remove_sources {
+        collect(&top)?.sources
+    } else {
+        Vec::new()
+    });
     let migration = collect(&top)?;
     let mut out = std::io::stdout().lock();
     if migration.hooks.is_empty() {
@@ -1116,13 +1180,7 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     out.write_all(notes.as_bytes())?;
     if remove_sources {
-        if render(&collect(&top)?.hooks)? != rendered {
-            bail!(
-                "the old hooks changed while rasp was running, so they were not removed; copy the change to {} and remove them yourself",
-                shown(&top, &target)
-            );
-        }
-        cleanup(&top, &migration.sources, &mut out)?;
+        cleanup(&top, &migration.sources, &snapshot, &mut out)?;
     } else {
         writeln!(
             out,

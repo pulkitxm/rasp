@@ -51,6 +51,7 @@ pub(crate) struct Options {
     pub(crate) only_dependencies: bool,
     pub(crate) only_exports: bool,
     pub(crate) only_files: bool,
+    pub(crate) remove_files: bool,
 }
 
 #[derive(Debug, Default)]
@@ -2741,7 +2742,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     continue;
                 }
             }
-            plan.files.push(path.clone());
+            let seen = options.remove_files.then(|| std::fs::read(path).ok());
+            let seen = seen.flatten().map(|text| fix::digest(&text));
+            plan.files.push((path.clone(), seen));
             issues.push(Issue {
                 kind: Kind::Files,
                 file: rel.clone(),

@@ -4,8 +4,8 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail};
 
@@ -23,7 +23,7 @@ pub(crate) struct Removal {
 
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
-    pub(crate) files: Vec<PathBuf>,
+    pub(crate) files: Vec<(PathBuf, Option<u64>)>,
     pub(crate) exports: Vec<Removal>,
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
     pub(crate) kept: Vec<&'static str>,
@@ -34,6 +34,7 @@ pub(crate) struct Applied {
     pub(crate) exports: usize,
     pub(crate) dependencies: usize,
     pub(crate) files: usize,
+    pub(crate) left: Vec<String>,
     pub(crate) kept: usize,
 }
 
@@ -52,11 +53,7 @@ impl Plan {
         self.kept.retain(|section| shown(section));
     }
 
-    pub(crate) fn apply(
-        &self,
-        types: &BTreeSet<String>,
-        remove_files_of: Option<SystemTime>,
-    ) -> Result<Applied> {
+    pub(crate) fn apply(&self, types: &BTreeSet<String>, remove_files: bool) -> Result<Applied> {
         let wants = |key: &str| types.is_empty() || types.contains(key);
         let mut applied = Applied {
             kept: self.kept.iter().filter(|section| wants(section)).count(),
@@ -163,25 +160,25 @@ impl Plan {
                     .with_context(|| format!("cannot write {}", path.display()))?;
             }
         }
-        let mut left = Vec::new();
-        for file in self.files.iter().filter(|_| wants("files")) {
-            let Some(since) = remove_files_of else { break };
-            match remove(file, since) {
+        for (file, seen) in self.files.iter().filter(|_| remove_files && wants("files")) {
+            match remove(file, *seen) {
                 Ok(()) => applied.files += 1,
-                Err(error) => left.push(format!("{} ({error})", file.display())),
+                Err(error) => applied.left.push(format!("{} ({error})", file.display())),
             }
-        }
-        if !left.is_empty() {
-            bail!("cannot remove {}", left.join(", "));
         }
         Ok(applied)
     }
 }
 
-fn remove(file: &Path, since: SystemTime) -> std::io::Result<()> {
-    let changed = std::fs::metadata(file)?.modified()?;
-    if (since..=SystemTime::now()).contains(&changed) {
-        return Err(crate::write::changed());
+fn remove(file: &Path, seen: Option<u64>) -> std::io::Result<()> {
+    match (std::fs::read(file), seen) {
+        (Ok(text), Some(seen)) if digest(&text) == seen => crate::write::take_away(file, text),
+        (Err(error), None) if error.kind() == ErrorKind::NotFound => std::fs::remove_file(file),
+        (Err(error), _) => Err(error),
+        _ => Err(crate::write::changed()),
     }
-    crate::write::take_away(file, std::fs::read(file)?)
+}
+
+pub(crate) fn digest(text: &[u8]) -> u64 {
+    twox_hash::XxHash3_64::oneshot(text)
 }

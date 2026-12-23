@@ -63,6 +63,7 @@ pub(crate) fn run(
                 text.push_str(".rasp/cache/\n");
                 crate::write::amend(&gitignore, read.as_deref(), &text)
                     .context("cannot write .gitignore")?;
+                writeln!(std::io::stdout(), ".gitignore: added .rasp/cache/")?;
             }
             std::fs::create_dir_all(&dir)
                 .with_context(|| format!("cannot create {}", dir.display()))?;
@@ -84,9 +85,6 @@ pub(crate) fn run(
                     ""
                 }
             )?;
-            if !is_ignored {
-                writeln!(out, ".gitignore: added .rasp/cache/")?;
-            }
         }
     }
     Ok(ExitCode::SUCCESS)

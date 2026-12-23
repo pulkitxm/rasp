@@ -9,13 +9,29 @@ use super::git;
 
 const ROUNDS: usize = 16;
 
-type Known = BTreeMap<String, Vec<u8>>;
+#[derive(Debug, PartialEq, Eq)]
+enum Content {
+    Text(Vec<u8>),
+    Link(PathBuf),
+}
+
+impl Content {
+    fn of(path: &Path) -> Option<Self> {
+        if path.is_symlink() {
+            fs::read_link(path).ok().map(Self::Link)
+        } else {
+            fs::read(path).ok().map(Self::Text)
+        }
+    }
+}
+
+type Known = BTreeMap<String, Content>;
 
 #[derive(Debug)]
 struct Kept {
     file: String,
     at: Option<PathBuf>,
-    staged: Option<Vec<u8>>,
+    staged: Option<Content>,
 }
 
 #[derive(Debug)]
@@ -29,6 +45,7 @@ pub(crate) struct Unstaged {
 pub(crate) struct Back {
     pub(crate) apart: Vec<String>,
     pub(crate) others: Vec<String>,
+    pub(crate) failed: Vec<String>,
 }
 
 pub(crate) fn dir(top: &Path) -> Result<PathBuf> {
@@ -42,15 +59,35 @@ pub(crate) fn set_aside(top: &Path, files: &[String]) -> Result<Unstaged> {
         kept: Vec::new(),
     };
     if let Err(error) = unstaged.swap(files) {
-        let known = unstaged.known()?;
-        let others = unstaged.move_back(&known)?;
-        return Err(if others.is_empty() {
-            error
-        } else {
-            error.context(format!("the other text of {}", others.join(", ")))
-        });
+        let known = unstaged.known();
+        let back = unstaged.move_back(&known);
+        let told = [back.others_told(), back.failed_told()];
+        return Err(told
+            .into_iter()
+            .flatten()
+            .fold(error, anyhow::Error::context));
     }
     Ok(unstaged)
+}
+
+impl Back {
+    pub(crate) fn others_told(&self) -> Option<String> {
+        (!self.others.is_empty()).then(|| {
+            format!(
+                "your unstaged edits are back in place, and the other text of {}",
+                self.others.join(", ")
+            )
+        })
+    }
+
+    pub(crate) fn failed_told(&self) -> Option<String> {
+        (!self.failed.is_empty()).then(|| {
+            format!(
+                "some unstaged edits could not be put back; move them back yourself and delete the rasp-unstaged folder: {}",
+                self.failed.join(", ")
+            )
+        })
+    }
 }
 
 impl Unstaged {
@@ -72,120 +109,203 @@ impl Unstaged {
         args.extend(files.iter().map(String::as_str));
         drop(git::output(&self.top, &args)?);
         for kept in &mut self.kept {
-            let path = self.top.join(&kept.file);
-            if !path.is_symlink() {
-                kept.staged = Some(read(&path)?);
-            }
+            kept.staged = Content::of(&self.top.join(&kept.file));
+        }
+        let saved = self.saved_meanwhile();
+        if !saved.is_empty() {
+            bail!(
+                "{} was saved while rasp put your unstaged edits aside; commit again",
+                saved.join(", ")
+            );
         }
         Ok(())
     }
 
-    fn known(&self) -> Result<Known> {
+    fn saved_meanwhile(&mut self) -> Vec<String> {
+        let differing = self.differing();
+        let mut saved = Vec::new();
+        for kept in &mut self.kept {
+            let is_same = differing.as_ref().map_or_else(
+                |_| matches!(kept.staged, Some(Content::Link(_))),
+                |files| !files.contains(&kept.file),
+            );
+            if is_same && kept.staged.is_some() {
+                continue;
+            }
+            let object = format!(":{}", kept.file);
+            let staged = git::output(&self.top, &["cat-file", "--filters", &object]);
+            let staged = staged.ok().map(Content::Text);
+            if staged.is_none() || staged != kept.staged {
+                saved.push(kept.file.clone());
+                kept.staged = staged;
+            }
+        }
+        saved
+    }
+
+    fn differing(&self) -> Result<Vec<String>> {
+        let mut args = vec!["diff", "--name-only", "-z", "--"];
+        args.extend(self.kept.iter().map(|kept| kept.file.as_str()));
+        git::paths(&self.top, &args)
+    }
+
+    fn known(&self) -> Known {
         let mut known: Known = self
             .kept
             .iter()
             .filter_map(|kept| {
-                let text = fs::read(self.top.join(&kept.file)).ok()?;
-                Some((kept.file.clone(), text))
+                let now = Content::of(&self.top.join(&kept.file))?;
+                (kept.staged.as_ref() != Some(&now)).then(|| (kept.file.clone(), now))
             })
             .collect();
-        for file in git::paths(&self.top, &["diff", "--name-only", "-z"])? {
+        if known.is_empty() {
+            return known;
+        }
+        let Ok(differing) = self.differing() else {
+            return Known::new();
+        };
+        for file in differing {
             drop(known.remove(&file));
         }
-        Ok(known)
+        known
     }
 
-    fn move_back(&self, known: &Known) -> Result<Vec<String>> {
-        let mut others = Vec::new();
-        for kept in &self.kept {
-            let to = self.top.join(&kept.file);
-            let mut is_back = false;
-            for _ in 0..ROUNDS {
-                if let Some(other) = kept.make_room(&self.top, known)? {
-                    others.push(format!("{} is in {}", kept.file, other.display()));
-                }
-                is_back = kept.at.as_ref().map_or(Ok(true), |at| place(at, &to))?;
-                if is_back {
-                    break;
-                }
-            }
-            if let Some(at) = kept.at.as_ref().filter(|_| !is_back) {
-                bail!(
-                    "{} is saved again and again, so your unstaged edits stay in {}; move them back and delete the folder",
-                    kept.file,
-                    at.display()
-                );
-            }
-        }
-        remove(fs::remove_dir_all(&self.dir), &self.dir)?;
-        Ok(others)
+    fn room(&self) -> Result<(PathBuf, PathBuf)> {
+        let folder = git::git_path(&self.top, "rasp-kept")?;
+        fs::create_dir_all(&folder)
+            .with_context(|| format!("cannot create {}", folder.display()))?;
+        let room = tempfile::Builder::new()
+            .prefix("")
+            .tempdir_in(&folder)
+            .with_context(|| format!("cannot write to {}", folder.display()))?;
+        Ok((folder, room.keep()))
     }
 
-    pub(crate) fn put_back(mut self) -> Result<Back> {
-        let top = self.top.clone();
-        let known = if self.kept.iter().all(|kept| kept.untouched(&top)) {
-            Known::new()
-        } else {
-            self.known()?
+    fn move_back(&self, known: &Known) -> Back {
+        let mut back = Back::default();
+        let (folder, room) = match self.room() {
+            Ok(places) => places,
+            Err(error) => {
+                back.failed
+                    .push(format!("{} ({error:#})", self.dir.display()));
+                return back;
+            }
         };
+        for (number, kept) in self.kept.iter().enumerate() {
+            let place = room.join(number.to_string());
+            if let Err(error) = kept.move_back(&self.top, known, &place, &mut back.others) {
+                let at = kept.at.as_ref().unwrap_or(&self.dir);
+                back.failed.push(format!("{} ({error:#})", at.display()));
+            }
+            drop(fs::remove_dir(place));
+        }
+        drop(fs::remove_dir(room));
+        drop(fs::remove_dir(folder));
+        if back.failed.is_empty()
+            && let Err(error) = fs::remove_dir_all(&self.dir)
+            && error.kind() != ErrorKind::NotFound
+        {
+            back.failed
+                .push(format!("{} ({error})", self.dir.display()));
+        }
+        back
+    }
+
+    pub(crate) fn put_back(mut self) -> Back {
+        let top = self.top.clone();
+        let known = self.known();
         self.kept
-            .retain(|kept| kept.untouched(&top) || kept.join(&top).is_err());
-        let apart = self
+            .retain(|kept| kept.is_untouched(&top) || kept.join(&top).is_err());
+        let apart: Vec<String> = self
             .kept
             .iter()
-            .filter(|kept| !kept.untouched(&top))
+            .filter(|kept| known.contains_key(&kept.file) && kept.is_text())
             .map(|kept| kept.file.clone())
             .collect();
-        let others = self.move_back(&known)?;
-        Ok(Back { apart, others })
+        Back {
+            apart,
+            ..self.move_back(&known)
+        }
     }
 }
 
 impl Kept {
-    fn untouched(&self, top: &Path) -> bool {
-        let (Some(at), Some(staged)) = (&self.at, &self.staged) else {
-            return true;
-        };
-        at.is_symlink() || fs::read(top.join(&self.file)).is_ok_and(|now| now == *staged)
+    fn is_text(&self) -> bool {
+        self.at.as_ref().is_some_and(|at| !at.is_symlink())
     }
 
-    fn make_room(&self, top: &Path, known: &Known) -> Result<Option<PathBuf>> {
+    fn is_untouched(&self, top: &Path) -> bool {
+        Content::of(&top.join(&self.file)) == self.staged
+    }
+
+    fn move_back(
+        &self,
+        top: &Path,
+        known: &Known,
+        place: &Path,
+        others: &mut Vec<String>,
+    ) -> Result<()> {
         let to = top.join(&self.file);
-        let folder = git::git_path(top, "rasp-kept")?;
-        let mut number = 1;
-        let other = loop {
-            let other = folder.join(number.to_string()).join(&self.file);
-            if other.symlink_metadata().is_err() {
-                break other;
+        for round in 0..ROUNDS {
+            if to.symlink_metadata().is_ok() {
+                let name = to.file_name().unwrap_or_default();
+                let other = place.join(round.to_string()).join(name);
+                move_file(&to, &other)?;
+                self.sort_out(known, place, &other, others)?;
             }
-            number += 1;
-        };
-        if to.symlink_metadata().is_err() {
-            return Ok(None);
-        }
-        move_file(&to, &other)?;
-        let is_known = other.is_symlink()
-            || fs::read(&other).is_ok_and(|now| {
-                [self.staged.as_ref(), known.get(&self.file)].contains(&Some(&now))
-            });
-        if !is_known {
-            return Ok(Some(other));
-        }
-        remove(fs::remove_file(&other), &other)?;
-        for parent in other.ancestors().skip(1) {
-            if !parent.starts_with(&folder) || fs::remove_dir(parent).is_err() {
-                break;
+            let Some(at) = &self.at else { return Ok(()) };
+            if let Some(folder) = to.parent() {
+                fs::create_dir_all(folder)
+                    .with_context(|| format!("cannot create {}", folder.display()))?;
+            }
+            match rasp_write::move_new(at, &to) {
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                moved => {
+                    return moved.with_context(|| format!("cannot move it to {}", to.display()));
+                }
             }
         }
-        Ok(None)
+        bail!("{} is saved again and again", to.display())
+    }
+
+    fn sort_out(
+        &self,
+        known: &Known,
+        place: &Path,
+        other: &Path,
+        others: &mut Vec<String>,
+    ) -> Result<()> {
+        let now = Content::of(other);
+        let is_known =
+            now.is_some() && [self.staged.as_ref(), known.get(&self.file)].contains(&now.as_ref());
+        let before = now.filter(|_| !is_known).and_then(|now| {
+            let rooms = place.parent()?.parent()?;
+            earlier(rooms, other, &now)
+        });
+        if !is_known && before.is_none() {
+            others.push(format!("{} is in {}", self.file, other.display()));
+            return Ok(());
+        }
+        remove(fs::remove_file(other), other)?;
+        if let Some(folder) = other.parent() {
+            drop(fs::remove_dir(folder));
+        }
+        if let Some(before) = before {
+            others.push(format!("{} is in {}", self.file, before.display()));
+        }
+        Ok(())
     }
 
     fn join(&self, top: &Path) -> Result<()> {
-        let (Some(at), Some(staged)) = (&self.at, &self.staged) else {
-            return Ok(());
+        let (Some(at), Some(Content::Text(staged)), true) =
+            (&self.at, &self.staged, self.is_text())
+        else {
+            bail!("nothing to join");
         };
         let now = top.join(&self.file);
-        let read = read(&now)?;
+        let Some(Content::Text(read)) = Content::of(&now) else {
+            bail!("not a file");
+        };
         let mut base = tempfile::NamedTempFile::new()?;
         base.write_all(staged)?;
         let merged = git::merge(top, [&now, base.path(), at])?;
@@ -195,28 +315,19 @@ impl Kept {
     }
 }
 
-fn place(at: &Path, to: &Path) -> Result<bool> {
-    if let Some(folder) = to.parent() {
-        fs::create_dir_all(folder)
-            .with_context(|| format!("cannot create {}", folder.display()))?;
-    }
-    let mut from = tempfile::TempPath::try_from_path(at)?;
-    from.disable_cleanup(true);
-    match from.persist_noclobber(to) {
-        Ok(()) => Ok(true),
-        Err(refused) => {
-            let mut from = refused.path;
-            from.disable_cleanup(true);
-            if refused.error.kind() == ErrorKind::AlreadyExists {
-                return Ok(false);
-            }
-            move_file(at, to).map(|()| true)
-        }
-    }
-}
-
-fn read(path: &Path) -> Result<Vec<u8>> {
-    fs::read(path).with_context(|| format!("cannot read {}", path.display()))
+fn earlier(rooms: &Path, other: &Path, now: &Content) -> Option<PathBuf> {
+    let entries = |folder: PathBuf| {
+        fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+    };
+    entries(rooms.to_path_buf())
+        .flat_map(entries)
+        .flat_map(entries)
+        .map(|round| round.join(other.file_name().unwrap_or_default()))
+        .find(|earlier| earlier != other && Content::of(earlier).as_ref() == Some(now))
 }
 
 fn remove(removed: std::io::Result<()>, path: &Path) -> Result<()> {
@@ -229,21 +340,8 @@ fn remove(removed: std::io::Result<()>, path: &Path) -> Result<()> {
 }
 
 fn move_file(from: &Path, to: &Path) -> Result<()> {
-    let moved = to
-        .parent()
+    to.parent()
         .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| match fs::rename(from, to) {
-            Err(error) if error.kind() == ErrorKind::CrossesDevices && !from.is_symlink() => {
-                fs::copy(from, to).and_then(|_| fs::remove_file(from))
-            }
-            renamed => renamed,
-        });
-    if let Err(error) = moved {
-        bail!(
-            "cannot move {} to {}: {error}",
-            from.display(),
-            to.display()
-        );
-    }
-    Ok(())
+        .and_then(|()| rasp_write::move_new(from, to))
+        .with_context(|| format!("cannot move {} to {}", from.display(), to.display()))
 }

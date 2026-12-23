@@ -225,6 +225,26 @@ fn a_file_that_nobody_edits_is_removed() {
 }
 
 #[test]
+fn an_edit_that_does_not_change_the_hooks_keeps_the_old_files() {
+    let dir = project(&[
+        ("rasp.toml", "preset = \"strict\"\n"),
+        (".husky/pre-commit", ". ./.husky/common.sh\ncargo test\n"),
+        (".husky/common.sh", "set -e\n"),
+    ]);
+    let helper = dir.path().join(".husky/common.sh");
+    let output = pause::rasp(
+        dir.path(),
+        &["hooks", "migrate", "--remove-sources"],
+        Some(&|| fs::write(&helper, "set -eu\n").unwrap()),
+    );
+    let said = said(&output);
+    let text = fs::read_to_string(&helper).unwrap_or_default();
+    assert_eq!(text, "set -eu\n", "{said}");
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("common.sh"), "{said}");
+}
+
+#[test]
 fn agent_files_that_somebody_edits_are_not_removed() {
     let dir = project(&[]);
     let added = pause::rasp(dir.path(), &["init", "--agents", "claude"], None);
@@ -318,7 +338,10 @@ fn an_edit_while_clippy_runs_survives_its_fixes() {
         let text = fs::read_to_string(dir.path().join("src/lib.rs")).unwrap();
         assert_eq!(text, edit, "{said}");
         assert!(!output.status.success(), "{said}");
-        assert!(said.contains("src/lib.rs changed while"), "{said}");
+        assert!(
+            said.contains("src/lib.rs (the file changed while"),
+            "{said}"
+        );
     }
 }
 
@@ -338,21 +361,6 @@ fn with_tool(dir: &Path, name: &str, script: &str) -> std::process::Output {
         .env("NO_COLOR", "1")
         .output()
         .unwrap()
-}
-
-#[cfg(unix)]
-#[test]
-fn an_edit_while_swiftlint_fixes_survives() {
-    let dir = project(&[("App/a.swift", "let a = 1 ;\n")]);
-    let script = "case \" $* \" in *\" --fix \"*) ;; *) echo '[]'; exit 0 ;; esac\n\
-                  echo 'let mine = 2' > \"$USERS/App/a.swift\"\n\
-                  echo 'let a = 1' > App/a.swift\n";
-    let output = with_tool(dir.path(), "RASP_SWIFTLINT", script);
-    let said = said(&output);
-    let text = fs::read_to_string(dir.path().join("App/a.swift")).unwrap();
-    assert_eq!(text, "let mine = 2\n", "{said}");
-    assert!(!output.status.success(), "{said}");
-    assert!(said.contains("changed while"), "{said}");
 }
 
 #[cfg(unix)]
