@@ -414,7 +414,7 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
     }
 }
 
-fn is_wide_keyword(value: &str) -> bool {
+pub(super) fn is_wide_keyword(value: &str) -> bool {
     value.eq_ignore_ascii_case("initial")
         || value.eq_ignore_ascii_case("inherit")
         || value.eq_ignore_ascii_case("unset")

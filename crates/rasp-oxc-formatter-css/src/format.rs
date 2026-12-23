@@ -296,7 +296,7 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
 const URL_BYTES: [bool; 256] = byte_set(b"\"'/(");
 const SELECTOR_BYTES: [bool; 256] = byte_set(b"\"'/>(");
 
-const fn byte_set(bytes: &[u8]) -> [bool; 256] {
+pub const fn byte_set(bytes: &[u8]) -> [bool; 256] {
     let mut set = [false; 256];
     let mut i = 0;
     while i < bytes.len() {

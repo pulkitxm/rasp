@@ -70,10 +70,8 @@ pub fn has_comments_between(start: u32, end: u32, f: &CssFormatter<'_, '_>) -> b
 /// `start` points at the `/` of a `/*`; returns the index just past its `*/`
 /// (the end of `text` when unterminated).
 fn block_comment_end(text: &str, start: usize) -> usize {
-    let comment = &text.as_bytes()[start + 2..];
-    memchr::memchr_iter(b'/', comment)
-        .find(|&slash| slash > 0 && comment[slash - 1] == b'*')
-        .map_or(text.len(), |slash| start + slash + 3)
+    memchr::memmem::find(&text.as_bytes()[start + 2..], b"*/")
+        .map_or(text.len(), |end| start + end + 4)
 }
 
 /// Collapses any whitespace run in `raw` to a single space, none at its ends,

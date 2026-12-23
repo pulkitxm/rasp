@@ -15,6 +15,7 @@ use smallvec::{SmallVec, smallvec};
 
 use crate::{
     CssVariant,
+    format::byte_set,
     print::{CssFormatter, format_with, selector::SelectorListStyle, selector_text, value},
 };
 
@@ -52,16 +53,6 @@ const NUMBER_END: [bool; 256] = byte_set(b" \n\t\r(){}*:;@!&'\"-+|~>,[]\\/");
 const AT_WORD_END: [bool; 256] = byte_set(b" \n\t\r{()'\"\\;,/");
 
 const LINE_END: [bool; 256] = byte_set(b"\n");
-
-const fn byte_set(bytes: &[u8]) -> [bool; 256] {
-    let mut set = [false; 256];
-    let mut i = 0;
-    while i < bytes.len() {
-        set[bytes[i] as usize] = true;
-        i += 1;
-    }
-    set
-}
 
 fn offset(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
@@ -1016,7 +1007,7 @@ fn write_word<'a>(word: &'a str, f: &mut CssFormatter<'_, 'a>) {
             matches!(word.len(), 4 | 5 | 7 | 9)
                 && word.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
         }
-        Some(b'i' | b'I' | b'u' | b'U' | b'r' | b'R') => is_wide_keyword(word),
+        Some(b'i' | b'I' | b'u' | b'U' | b'r' | b'R') => value::is_wide_keyword(word),
         _ => false,
     };
     if is_lowered && word.bytes().any(|byte| byte.is_ascii_uppercase()) {
@@ -1077,10 +1068,6 @@ fn write_single<'a>(source: &'a str, f: &mut CssFormatter<'_, 'a>) {
 
 fn has_no_comment_before(end: u32, f: &CssFormatter<'_, '_>) -> bool {
     f.context().comments().peek().is_none_or(|comment| comment.span.end > end)
-}
-
-fn is_wide_keyword(word: &str) -> bool {
-    ["initial", "inherit", "unset", "revert"].iter().any(|known| word.eq_ignore_ascii_case(known))
 }
 
 fn write_list<'a>(

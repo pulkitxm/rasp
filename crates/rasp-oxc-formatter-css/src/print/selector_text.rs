@@ -1,3 +1,5 @@
+//! Ports Prettier's `parseSelector` and the `selector-*` cases of `genericPrint` for selectors kept as text.
+
 use cow_utils::CowUtils;
 use smallvec::SmallVec;
 
