@@ -11,7 +11,7 @@ use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::ExitStatus;
 use ruff::args::Args;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::value::RawValue;
 
 pub(crate) use crate::ruff_excludes::Unreadable;
@@ -421,11 +421,6 @@ fn with_rasp_usage(command: clap::Command, mode: Mode) -> clap::Command {
     })
 }
 
-pub(crate) struct Formattable {
-    pub(crate) files: Vec<PathBuf>,
-    pub(crate) too_deep: Vec<PathBuf>,
-}
-
 fn is_fragment(code: &str) -> bool {
     if !code.contains(',') {
         return false;
@@ -559,7 +554,7 @@ pub(crate) struct Session {
     writes: bool,
 }
 
-pub(crate) struct Found<'a> {
+pub(crate) struct PythonFiles<'a> {
     session: &'a Session,
     files: ruff::Found<'a>,
 }
@@ -593,15 +588,15 @@ impl Session {
         })
     }
 
-    pub(crate) fn find(&self) -> Result<Found<'_>> {
-        Ok(Found {
+    pub(crate) fn find(&self) -> Result<PythonFiles<'_>> {
+        Ok(PythonFiles {
             session: self,
             files: self.project.find()?,
         })
     }
 }
 
-impl Found<'_> {
+impl PythonFiles<'_> {
     pub(crate) fn blocks(&self) -> Blocks {
         blocks_of(&self.files)
     }

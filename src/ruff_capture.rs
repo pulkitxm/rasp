@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::python::{Found, Invocation, Session};
+use crate::python::{Invocation, PythonFiles, Session};
 
 pub(crate) const CHILD: &str = "RASP_RUFF_CHILD";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -68,7 +68,7 @@ fn unformatted(line: &str) -> Option<&str> {
     Some(path)
 }
 
-fn sets_output_format(args: &[std::ffi::OsString]) -> bool {
+fn sets_output_format(args: &[OsString]) -> bool {
     args.iter().any(|arg| {
         arg.to_str()
             .is_some_and(|text| text.starts_with("--output-format"))
@@ -91,12 +91,13 @@ impl Run {
             args.insert(0, "concise".into());
             args.insert(0, "--output-format".into());
         }
-        let color = color(&args, terse).filter(|_| summarized);
-        let invocation = if terse || color.is_some() {
-            args.splice(0..0, color.map(OsString::from));
-            invocation.with_args(&args)?
-        } else {
+        if summarized && let Some(color) = color(&args, terse) {
+            args.insert(0, color.into());
+        }
+        let invocation = if args == invocation.user_args {
             invocation
+        } else {
+            invocation.with_args(&args)?
         };
         Ok(Self {
             session: Session::start(invocation)?,
@@ -105,11 +106,14 @@ impl Run {
         })
     }
 
-    pub(crate) fn find(&self) -> Result<Found<'_>> {
+    pub(crate) fn find(&self) -> Result<PythonFiles<'_>> {
         self.session.find()
     }
 
-    pub(crate) fn format(&self, found: Found<'_>) -> Result<(Option<Captured>, Vec<PathBuf>)> {
+    pub(crate) fn format(
+        &self,
+        found: PythonFiles<'_>,
+    ) -> Result<(Option<Captured>, Vec<PathBuf>)> {
         let mut stdout = Vec::new();
         let formatted = found.format(&mut stdout)?;
         let stdout = crate::slash::tool_text(&String::from_utf8_lossy(&stdout)).into_owned();
@@ -125,7 +129,7 @@ impl Run {
     }
 }
 
-fn color(args: &[std::ffi::OsString], terse: bool) -> Option<&'static str> {
+fn color(args: &[OsString], terse: bool) -> Option<&'static str> {
     let chosen = args
         .iter()
         .any(|arg| arg.to_str().is_some_and(|text| text.starts_with("--color")));

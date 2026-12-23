@@ -46,7 +46,7 @@ pub(crate) const fn blocks(_: &[OsString], _: &[String]) -> Result<Blocks> {
 
 pub(crate) struct Session;
 
-pub(crate) struct Found<'a>(std::marker::PhantomData<&'a Session>);
+pub(crate) struct PythonFiles<'a>(std::marker::PhantomData<&'a Session>);
 
 #[derive(Default)]
 pub(crate) struct Formatted {
@@ -60,12 +60,12 @@ impl Session {
         Ok(Self)
     }
 
-    pub(crate) const fn find(&self) -> Result<Found<'_>> {
-        Ok(Found(std::marker::PhantomData))
+    pub(crate) const fn find(&self) -> Result<PythonFiles<'_>> {
+        Ok(PythonFiles(std::marker::PhantomData))
     }
 }
 
-impl Found<'_> {
+impl PythonFiles<'_> {
     pub(crate) const fn blocks(&self) -> Blocks {
         Blocks
     }
