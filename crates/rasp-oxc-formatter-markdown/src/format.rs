@@ -6,13 +6,16 @@ use oxc_formatter_core::{
     spec::{FrontMatter, blank_front_matter, parse_page_front_matter},
     write, write_front_matter,
 };
-use oxc_markdown_parser::{Parser, Span, ast::Root};
+use oxc_markdown_parser::{
+    Parser, Span,
+    ast::{Block, Root},
+};
 
 use crate::{
     context::MarkdownFormatContext,
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
-    python_blocks::part_python_blocks,
+    python_blocks::{nests_python_block, part_python_blocks},
     tag_lines::{join_tag_lines, outside_lines},
 };
 
@@ -55,6 +58,7 @@ pub fn format_with_session<'a>(
         "format_with_session is the physical-root entry; embedded inputs go through format_to_ir"
     );
     let parsed = parse_physical(session.allocator(), source_text, true)?;
+    let options = with_nested_python_blocks(options, &parsed);
 
     let context = MarkdownFormatContext::new(options, parsed.source, parsed.blanks, false)
         .with_front_matter(parsed.front_matter.is_some())
@@ -146,6 +150,7 @@ pub fn format_to_ir<'a>(
         ));
     }
 
+    let options = with_nested_python_blocks(options, &parsed);
     let context = MarkdownFormatContext::new(options, parsed.source, parsed.blanks, in_js_template)
         .with_front_matter(parsed.front_matter.is_some())
         .with_outside_lines(parsed.outside_lines);
@@ -157,9 +162,42 @@ pub fn format_to_ir<'a>(
     Ok(EmbeddedIr { ir: buffer.into_vec() })
 }
 
+fn with_nested_python_blocks(
+    mut options: MarkdownFormatOptions,
+    parsed: &ParsedMarkdown<'_>,
+) -> MarkdownFormatOptions {
+    options.python_markdown =
+        options.python_markdown || nests_python_block(parsed.root, parsed.source);
+    options
+}
+
 /// Parse the source into the AST, bailing out on any diagnostic.
 ///
 /// Entries own the BOM strip; this layer assumes BOM-free input (see [`oxc_formatter_core::spec::split_bom`]).
+/// The printer recurses into each level.
+const MAX_NESTED_DIRECTIVES: usize = 2000;
+
+fn directives_fit(blocks: &[Block<'_>]) -> bool {
+    let mut open = vec![(blocks, 0)];
+    while let Some((blocks, depth)) = open.pop() {
+        if depth > MAX_NESTED_DIRECTIVES {
+            return false;
+        }
+        for block in blocks {
+            match block {
+                Block::ContainerDirective(directive) => open.push((&directive.children, depth + 1)),
+                Block::Blockquote(quote) => open.push((&quote.children, depth)),
+                Block::List(list) => {
+                    open.extend(list.children.iter().map(|item| (&item.children[..], depth)));
+                }
+                Block::FootnoteDefinition(note) => open.push((&note.children, depth)),
+                _ => {}
+            }
+        }
+    }
+    true
+}
+
 fn parse_root<'a>(
     allocator: &'a Allocator,
     source_text: &'a str,
@@ -178,13 +216,20 @@ fn parse_root<'a>(
     // and because every span, `blanks` and `fm.raw` then share one offset space.
     // The printer slices the blanked copy too, so that such a body line prints as the parser read it (`   <div>`),
     // not as the delimiter again.
-    let front_matter = parse_page_front_matter(unblanked).or_else(|| open_front_matter(unblanked));
+    let front_matter = draft_front_matter(unblanked)
+        .or_else(|| parse_page_front_matter(unblanked))
+        .or_else(|| open_front_matter(unblanked));
     let mut source: &'a str = match &front_matter {
         Some(fm) => allocator.alloc_str(&blank_front_matter(unblanked, fm.raw.len())),
         None => unblanked,
     };
 
     let mut ret = Parser::new(allocator, source).parse();
+    if !directives_fit(&ret.root.children) {
+        return Err(OxcDiagnostic::error(format!(
+            "Directives are nested more than {MAX_NESTED_DIRECTIVES} levels deep, too deep to format"
+        )));
+    }
     if parts_python_blocks && let Some(parted) = part_python_blocks(&ret.root, source) {
         source = allocator.alloc_str(&parted);
         ret = Parser::new(allocator, source).parse();
@@ -250,11 +295,53 @@ fn write_document<'a>(parsed: &ParsedMarkdown<'a>, f: &mut MarkdownFormatter<'_,
         } else {
             write_front_matter(fm, &["yaml", "toml"], f);
         }
-        if !parsed.root.children.is_empty() {
+        let direct_liquid = parsed.root.children.first().is_some_and(|first| {
+            matches!(first, Block::Liquid(_))
+                && parsed.source[fm.raw.len()..first.span().start as usize].matches('\n').count()
+                    < 2
+        });
+        if direct_liquid {
+            write!(f, hard_line_break());
+        } else if !parsed.root.children.is_empty() {
             write!(f, empty_line());
         }
     }
     print::write_root(parsed.root, f);
+}
+
+fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {
+    let start = "---\n".len();
+    let mut end = start;
+    for line in source.strip_prefix("---\n")?.split_inclusive('\n') {
+        let line_end = line.trim_end_matches([' ', '\t', '\n']);
+        if is_draft_section(line_end) {
+            let value = &source[start..end.saturating_sub(1).max(start)];
+            let first =
+                value.lines().find(|line| !line.trim().is_empty() && !line.starts_with('#'));
+            return first.is_none_or(starts_with_key).then_some(FrontMatter {
+                raw: &source[..end + line_end.len()],
+                value,
+                start_delimiter: "---",
+                end_delimiter: line_end,
+                explicit_language: None,
+            });
+        }
+        if line.starts_with("---") || line_end == "..." {
+            return None;
+        }
+        end += line.len();
+    }
+    None
+}
+
+fn is_draft_section(line: &str) -> bool {
+    let Some(name) = line.strip_prefix("--- ").map(|name| name.trim_start_matches(' ')) else {
+        return false;
+    };
+    let name = name.strip_suffix('-').unwrap_or(name);
+    let note = name.strip_prefix("to_be_removed_").unwrap_or(name).strip_prefix("note_");
+    matches!(name, "abstract" | "middle" | "back")
+        || note.is_some_and(|title| title.chars().all(|c| c.is_alphanumeric() || c == '_'))
 }
 
 fn open_front_matter(source: &str) -> Option<FrontMatter<'_>> {

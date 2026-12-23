@@ -53,9 +53,17 @@ pub(super) enum Work {
     Warm,
     Format,
     Fix,
-    Lint { shown: String },
-    Keeps { after: String },
-    Scope { files: Files, stdin: bool },
+    Lint {
+        shown: String,
+    },
+    Keeps {
+        after: String,
+    },
+    Scope {
+        files: Files,
+        formats: bool,
+        stdin: bool,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -95,6 +103,10 @@ impl Request {
 pub(super) enum Reply {
     Warm,
     Text(String),
+    Fixed {
+        text: String,
+        later: Option<String>,
+    },
     Unparsed(String),
     Refused(String),
     Linted {
