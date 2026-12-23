@@ -2459,6 +2459,12 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .invocation
             .as_ref()
             .is_some_and(|invocation| invocation.stdin);
+    if !stdin && prepared.only.is_none() && prepared.paths.is_empty() {
+        let here = crate::canonical::Canonical::default().path(&std::env::current_dir()?)?;
+        if here != prepared.root {
+            prepared.paths.push(here);
+        }
+    }
     let only_plain_files = !prepared.paths.is_empty()
         && prepared
             .paths

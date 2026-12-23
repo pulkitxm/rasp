@@ -33,9 +33,13 @@ impl Project {
     }
 
     fn rasp(&self, args: &[&str]) -> Ran {
+        self.rasp_in(".", args)
+    }
+
+    fn rasp_in(&self, folder: &str, args: &[&str]) -> Ran {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(args)
-            .current_dir(&self.root)
+            .current_dir(self.root.join(folder))
             .env("RASP_CACHE_DIR", self.cache.path())
             .env_remove("GITHUB_ACTIONS")
             .env_remove("GITHUB_STEP_SUMMARY")
@@ -270,4 +274,20 @@ fn fmt_of_python_alone_names_the_folders_it_left_out() {
     let line = "Left out 1 folder by default: vendor; name a folder to include it";
     assert!(ran.out.contains(line), "{}{}", ran.out, ran.err);
     assert!(ran.out.contains("2 files already formatted"), "{}", ran.out);
+}
+
+#[test]
+fn fmt_in_a_folder_reads_that_folder_in_every_language() {
+    let project = Project::new(&[
+        ("a.py", "x=1\n"),
+        ("a.json", "{\"a\":1}\n"),
+        ("app/b.py", "x = 1\n"),
+        ("app/b.json", "{ \"a\": 1 }\n"),
+    ]);
+    let ran = project.rasp_in("app", &["fmt", "--check"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("Scanned 2 files"), "{}", ran.out);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert!(ran.out.contains("2 files need formatting"), "{}", ran.out);
+    assert!(ran.out.contains("Scanned 4 files"), "{}", ran.out);
 }
