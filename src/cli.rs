@@ -2231,9 +2231,9 @@ fn without_too_deep(
         for path in &found.too_deep {
             writeln!(
                 err,
-                "error: Failed to format {}: nested more than {} levels deep, too deep to format",
+                "error: Failed to format {}: {}, too deep to format",
                 path.strip_prefix(&cwd).unwrap_or(path).display(),
-                crate::nesting::fmt_levels()
+                crate::nesting::fmt_reason()
             )?;
         }
     }

@@ -23,6 +23,10 @@ pub(crate) fn fmt_levels() -> usize {
     levels_on(depth::MAX_NESTING, stack::smallest_in_use())
 }
 
+pub(crate) fn fmt_reason() -> String {
+    reason(depth::MAX_NESTING, stack::smallest_in_use())
+}
+
 pub(crate) fn overflows_the_formatter(script: &[u8], jsx: bool) -> bool {
     let stack = stack::smallest_in_use();
     may_overflow(script) || stack < stack::SMALLEST && is_script_too_deep(script, jsx, stack >> 1)

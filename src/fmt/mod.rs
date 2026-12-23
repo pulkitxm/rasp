@@ -24,8 +24,8 @@ mod template;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -259,10 +259,15 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
 
 const MAX_THREADS: usize = 64;
 
-fn worker_threads() -> usize {
-    std::env::var("RAYON_NUM_THREADS")
-        .ok()
-        .and_then(|threads| threads.parse::<usize>().ok())
+static ASKED_THREADS: OnceLock<usize> = OnceLock::new();
+
+#[cfg(feature = "js")]
+pub(crate) fn use_threads(threads: usize) {
+    _ = ASKED_THREADS.set(threads);
+}
+
+fn worker_threads(flag: Option<usize>, environment: Option<String>) -> usize {
+    flag.or_else(|| environment?.parse().ok())
         .filter(|&threads| threads > 0)
         .unwrap_or_else(|| {
             std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
@@ -271,7 +276,9 @@ fn worker_threads() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
-    rasp_write::stack::start(worker_threads(), |threads, stack| {
+    let flag = ASKED_THREADS.get().copied();
+    let threads = worker_threads(flag, std::env::var("RAYON_NUM_THREADS").ok());
+    rasp_write::stack::start(threads, |threads, stack| {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .stack_size(stack)
@@ -358,7 +365,7 @@ pub(crate) fn format_text(
                 && matches!(syntax, depth::Syntax::Script { jsx }
                     if crate::nesting::overflows_the_formatter(text.as_bytes(), jsx))
     }) {
-        bail!("nested more than {most} levels deep, too deep to format");
+        bail!("{}, too deep to format", crate::nesting::fmt_reason());
     }
     match kind {
         #[cfg(feature = "python")]

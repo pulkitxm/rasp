@@ -1,11 +1,14 @@
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
 use std::sync::{LazyLock, RwLock};
 use std::thread::{Builder, available_parallelism, scope};
 
 pub const SMALLEST: usize = 64 << 20;
 pub const TIGHT: usize = 16 << 20;
 const MEBIBYTE: usize = 1 << 20;
+const HEAP_OF_A_THREAD: usize = 64 << 20;
+const LEFT_FOR_THE_WORK: usize = 64 << 20;
 #[cfg(target_pointer_width = "64")]
 const LARGE: [usize; 2] = [4 << 30, 1 << 30];
 #[cfg(not(target_pointer_width = "64"))]
@@ -26,6 +29,33 @@ static LARGEST: LazyLock<usize> = LazyLock::new(|| {
         LARGE.into_iter().find(starts).unwrap_or(SMALLEST)
     }
 });
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub fn restart_with_few_heaps_under_a_memory_limit() {
+    use std::os::unix::process::CommandExt;
+
+    const FEW_HEAPS: [(&str, &str); 2] =
+        [("MALLOC_ARENA_MAX", "2"), ("MIMALLOC_ARENA_RESERVE", "0")];
+    let unset: Vec<_> = FEW_HEAPS
+        .into_iter()
+        .filter(|(name, _)| std::env::var_os(name).is_none())
+        .collect();
+    if unset.is_empty() || !*IS_LIMITED {
+        return;
+    }
+    let Ok(program) = std::env::current_exe() else {
+        return;
+    };
+    let mut args = std::env::args_os();
+    let mut command = std::process::Command::new(program);
+    if let Some(name) = args.next() {
+        _ = command.arg0(name);
+    }
+    drop(command.args(args).envs(unset).exec());
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+pub const fn restart_with_few_heaps_under_a_memory_limit() {}
 
 static IS_LIMITED: LazyLock<bool> = LazyLock::new(|| {
     cfg!(target_os = "linux")
@@ -71,15 +101,16 @@ fn room_in(limits: &str, status: &str, strict: Option<&str>) -> Option<usize> {
     .min()
 }
 
-fn fit(threads: usize, budget: usize) -> (usize, usize) {
-    if budget >= SMALLEST {
-        (threads.min(budget / SMALLEST), SMALLEST)
+fn fit(threads: usize, room: usize) -> (usize, usize) {
+    let budget = room / 2;
+    let each = SMALLEST + HEAP_OF_A_THREAD;
+    if budget >= each {
+        (threads.min(budget / each), SMALLEST)
     } else {
-        (1, budget.max(TIGHT) / MEBIBYTE * MEBIBYTE)
+        (1, budget.clamp(TIGHT, SMALLEST) / MEBIBYTE * MEBIBYTE)
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
 fn has_limit(limits: &str, overcommit: &str) -> bool {
     let is_unlimited = |name| {
         let limit = limits.lines().find_map(|line| line.strip_prefix(name));
@@ -121,8 +152,9 @@ pub fn start<T, E>(
     mut start: impl FnMut(usize, usize) -> Result<T, E>,
 ) -> Result<T, E> {
     let threads = threads_or_cores(threads);
-    let (mut threads, mut stack) = match room().filter(|_| *IS_LIMITED) {
-        Some(room) => fit(threads, room / 2),
+    let room = if *IS_LIMITED { room() } else { None };
+    let (mut threads, mut stack) = match room {
+        Some(room) => fit(threads, room),
         None => (threads, size(threads)),
     };
     loop {
@@ -141,13 +173,28 @@ pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
         return Ok(());
     }
     let gate = RwLock::new(());
+    let (allocated, running) = channel();
     let closed = gate.write();
     scope(|scope| {
         let started = (0..threads).try_for_each(|_| {
+            let (gate, allocated) = (&gate, allocated.clone());
             Builder::new()
                 .stack_size(stack)
-                .spawn_scoped(scope, || drop(gate.read()))
+                .spawn_scoped(scope, move || {
+                    drop(std::hint::black_box(Vec::<u8>::with_capacity(1)));
+                    _ = allocated.send(());
+                    drop(gate.read());
+                })
                 .map(drop)
+        });
+        drop(allocated);
+        let started = started.and_then(|()| {
+            running.iter().take(threads).for_each(drop);
+            let mut left = Vec::<u8>::new();
+            left.try_reserve_exact(LEFT_FOR_THE_WORK)
+                .map_err(io::Error::other)?;
+            drop(std::hint::black_box(left));
+            Ok(())
         });
         drop(closed);
         started
@@ -180,9 +227,10 @@ mod tests {
     #[test]
     fn a_tight_limit_gives_fewer_threads_before_smaller_stacks() {
         assert_eq!(fit(64, 1 << 40), (64, SMALLEST));
-        assert_eq!(fit(64, 5 * SMALLEST), (5, SMALLEST));
-        assert_eq!(fit(4, SMALLEST), (1, SMALLEST));
-        assert_eq!(fit(4, SMALLEST - 1), (1, SMALLEST - (1 << 20)));
+        assert_eq!(fit(64, 20 * SMALLEST), (5, SMALLEST));
+        assert_eq!(fit(4, 4 * SMALLEST), (1, SMALLEST));
+        assert_eq!(fit(4, 2 * SMALLEST), (1, SMALLEST));
+        assert_eq!(fit(4, SMALLEST), (1, SMALLEST / 2));
         assert_eq!(fit(4, 0), (1, TIGHT));
     }
 

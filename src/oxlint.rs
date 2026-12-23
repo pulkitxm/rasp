@@ -74,6 +74,9 @@ impl Invocation {
     }
 
     pub(crate) fn start_threads(&self) -> Result<()> {
+        if let Some(threads) = self.command.asked_threads() {
+            crate::fmt::use_threads(threads);
+        }
         self.command
             .handle_threads()
             .map_err(|error| crate::fmt::no_large_stacks(&error))

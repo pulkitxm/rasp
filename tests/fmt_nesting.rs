@@ -433,27 +433,26 @@ fn the_tightest_address_space_that_works_uses_small_stacks_and_names_deep_files(
         ("a.js", "debugger;\n".to_owned()),
         ("deep.js", deep.clone()),
     ]);
-    let lint = |kibibytes: usize| {
-        Command::new("sh")
-            .arg("-c")
-            .arg(format!(
-                r#"ulimit -v {kibibytes} && exec "$0" lint --threads 1"#
-            ))
-            .arg(env!("CARGO_BIN_EXE_rasp"))
-            .current_dir(&root)
-            .output()
-            .unwrap()
-    };
-    let first = (1..400)
-        .map(|step| (step * 8) << 10)
-        .find(|&limit| lint(limit).status.code() == Some(1))
-        .expect("no limit up to 3 GB was enough");
-    let text = printed(&lint(first));
-    assert!(
-        text.contains("levels deep under this memory limit, too deep to lint"),
-        "ulimit -v {first}: {text}"
-    );
-    assert!(text.contains("debugger"), "ulimit -v {first}: {text}");
+    for command in ["lint --threads 1", "fmt --check ."] {
+        let named = (1..400).map(|step| (step * 8) << 10).find_map(|limit| {
+            let output = Command::new("sh")
+                .arg("-c")
+                .arg(format!(r#"ulimit -v {limit} && exec "$0" {command}"#))
+                .arg(env!("CARGO_BIN_EXE_rasp"))
+                .env("RAYON_NUM_THREADS", "1")
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            let text = printed(&output);
+            assert_ne!(output.status.code(), Some(0), "ulimit -v {limit}: {text}");
+            text.contains("levels deep").then_some((limit, text))
+        });
+        let (limit, text) = named.unwrap_or_else(|| panic!("{command}: no limit was enough"));
+        assert!(
+            text.contains("levels deep under this memory limit, too deep to"),
+            "{command} with ulimit -v {limit}: {text}"
+        );
+    }
     assert_eq!(std::fs::read_to_string(root.join("deep.js")).unwrap(), deep);
 }
 

@@ -95,7 +95,6 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
 
 const STEPS_BEFORE_REMEMBERING: usize = 16;
 
-/// What long walks along member chains found, so that each node is walked once.
 #[derive(Debug, Default)]
 pub struct ChainAnswers {
     non_null_below: Answers,

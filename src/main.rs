@@ -78,6 +78,7 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    rasp_write::stack::restart_with_few_heaps_under_a_memory_limit();
     child::end_with_parent();
     footer::start();
     let mut args = std::env::args_os();

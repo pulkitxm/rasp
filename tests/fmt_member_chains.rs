@@ -3,10 +3,8 @@
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
-fn links(separator: &str, after: &str) -> String {
-    (0..20)
-        .map(|link| format!("{separator}property{link}{after}"))
-        .collect()
+fn links(link: impl Fn(usize) -> String) -> String {
+    (0..20).map(link).collect()
 }
 
 fn formatted(name: &str, source: &str) -> String {
@@ -33,12 +31,10 @@ fn formatted(name: &str, source: &str) -> String {
 
 #[test]
 fn chains_longer_than_the_walk_that_is_not_remembered_keep_their_layout() {
-    let asserted = links(".", "!");
-    let plain = links(".", "");
-    let optional = links("?.", "");
-    let computed: String = (0..20)
-        .map(|link| format!("[{link}]!.property{link}"))
-        .collect();
+    let asserted = links(|link| format!(".property{link}!"));
+    let plain = links(|link| format!(".property{link}"));
+    let optional = links(|link| format!("?.property{link}"));
+    let computed = links(|link| format!("[{link}]!.property{link}"));
     for (name, source, expected) in [
         (
             "new_callee.ts",

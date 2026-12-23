@@ -105,6 +105,11 @@ impl LintCommand {
         options
     }
 
+    #[must_use]
+    pub fn asked_threads(&self) -> Option<usize> {
+        self.misc_options.threads.filter(|&threads| threads > 0)
+    }
+
     /// # Errors
     ///
     /// Returns why the system did not start the threads.

@@ -1228,3 +1228,26 @@ fn a_config_that_leaves_a_timer_running_still_loads() {
         "node exits once the config is printed"
     );
 }
+
+#[test]
+fn formatter_threads_follow_the_flag_then_the_environment_up_to_64() {
+    let cores = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(64);
+    for (flag, environment, threads) in [
+        (Some(2), Some("3"), 2),
+        (None, Some("3"), 3),
+        (Some(1000), None, 64),
+        (None, Some("1000"), 64),
+        (None, Some("0"), cores),
+        (None, Some("many"), cores),
+        (None, None, cores),
+    ] {
+        let environment = environment.map(str::to_owned);
+        assert_eq!(
+            super::worker_threads(flag, environment),
+            threads,
+            "{flag:?}"
+        );
+    }
+}
