@@ -1242,6 +1242,10 @@ app.get(\"/\", /* a */
 (req, res) => { a; });
 ";
 
+const TYPE_CASTS_BEHIND_A_SPREAD: &str = "f(...await /** @type {any} */ (x).y);
+a = [...typeof /** @type {any} */ (x), ...new /** @type {any} */ (y)(), ...b.await /* c */ (z)];
+";
+
 const SUPPRESSED_SIGNATURES: &str = "export // prettier-ignore
 function h(a: b): c /* c */;
 export default // prettier-ignore
@@ -1998,6 +2002,11 @@ fn a_type_comment_takes_only_comments_that_prettier_joins_with_it() {
 fn the_type_comment_of_the_last_argument_stays_in_front_of_it() {
     assert_matches_prettier("a.js", TYPE_COMMENTS_OF_LAST_ARGUMENTS);
     assert_matches_prettier("a.ts", TYPE_COMMENTS_OF_LAST_ARGUMENTS);
+}
+
+#[test]
+fn a_type_cast_behind_a_spread_and_a_keyword_keeps_its_parentheses() {
+    assert_matches_prettier("a.js", TYPE_CASTS_BEHIND_A_SPREAD);
 }
 
 #[test]

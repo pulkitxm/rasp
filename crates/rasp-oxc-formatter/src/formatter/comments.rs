@@ -1156,7 +1156,8 @@ impl Comments<'_> {
             .rfind(|c: char| !oxc_syntax::identifier::is_identifier_part(c))
             .map_or(0, |at| at + before[at..].chars().next().map_or(1, char::len_utf8));
         let word = &before[word_start..];
-        let is_member = before[..word_start].ends_with('.');
+        let in_front = &before[..word_start];
+        let is_member = in_front.ends_with('.') && !in_front.ends_with("...");
         !word.is_empty()
             && (is_member
                 || !matches!(
