@@ -365,6 +365,8 @@ fn compute_remaining_groups<'a, 'b>(
                 ChainMember::CallExpression { expression, .. } => {
                     !comments_kept_by_callee(expression, f).is_empty()
                 }
+                // A `!` on a line of its own would start a statement
+                ChainMember::TSNonNullExpression(_) => false,
                 _ => true,
             });
 

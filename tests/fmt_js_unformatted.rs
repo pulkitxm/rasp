@@ -6941,6 +6941,25 @@ b    c  <d  />
 </a>;
 ";
 
+const COMMENTS_IN_FRONT_OF_NON_NULL_MARKS: &str = "function f() { return a.bbbbbbbbbbbbb(c).ddddddddddddddd /* e */![f].ggggggggggggggg(h).iiiiiiiiiiiiiiiiiiiiiiiii(); }
+x = a.b(c)!.d(e).f /* g */![h].i(j).k(function () { l });
+const wrapper = document.querySelector(\".wrapper\").parentElement /* may be null */!.getBoundingClientRect().toJSON();
+const wrapper = document.querySelector(\".wrapper\").parentElement /* prettier-ignore */!.getBoundingClientRect().toJSON();
+const wrapper = document.querySelector(\".wrapper\").parentElement! /* may be null */.getBoundingClientRect().toJSON();
+const wrapper = document.querySelector(\".wrapper\").parentElement! /* a */!.getBoundingClientRect().toJSON();
+const wrapper = document.querySelector(\".wrapper\").parentElement() /* a */!.getBoundingClientRect().toJSON();
+const wrapper = document.querySelector(\".wrapper\").parentElement /* a */ /* b */!.getBoundingClientRect().toJSON();
+const wrapper = document.querySelector(\".wrapper\")[parentElement] /* a */!.getBoundingClientRect().toJSON();
+const wrapper = document /* a */!.querySelector(\".wrapper\").parentElement.getBoundingClientRect().toJSON();
+const wrapper = (document /* a */)!.querySelector(\".wrapper\").parentElement.getBoundingClientRect().toJSON();
+const wrapper = (document.querySelector(\".wrapper\").parentElement /* a */)!.getBoundingClientRect().toJSON();
+const wrapper = (document.querySelector(\".wrapper\").parentElement // a
+)!.getBoundingClientRect().toJSON();
+a /* a */!.b;
+a.b /* a */!.c;
+a.b() /* a */!();
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -8905,6 +8924,11 @@ fn ignored_jsx_prints_like_other_ignored_code() {
 #[test]
 fn an_ignore_comment_in_braces_ignores_only_the_element_behind_it() {
     assert_matches_prettier("a.jsx", IGNORE_COMMENTS_IN_JSX_BRACES);
+}
+
+#[test]
+fn a_comment_in_front_of_a_non_null_mark_does_not_break_the_line() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_NON_NULL_MARKS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
