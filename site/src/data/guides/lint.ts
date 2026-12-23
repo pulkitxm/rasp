@@ -59,7 +59,7 @@ const guide: CommandGuide = {
                 "Terraform",
                 "the rules of tflint 0.66.0, built in",
                 "compiled in",
-                "`tflint/terraform_required_version`",
+                "`tflint/terraform_required_version`, `terraform/unknown-argument`",
               ],
               [
                 "C, C++",

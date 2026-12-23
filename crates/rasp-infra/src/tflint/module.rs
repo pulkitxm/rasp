@@ -95,6 +95,7 @@ pub(super) fn quoted(expr: &Expr<'_>) -> Option<String> {
 pub(super) struct Module<'m, 'a> {
     pub(super) files: &'m [File<'a>],
     units: Vec<Unit<'m, 'a>>,
+    pub(super) whole: bool,
 }
 
 fn alias(unit: &Unit<'_, '_>) -> Option<String> {
@@ -102,7 +103,7 @@ fn alias(unit: &Unit<'_, '_>) -> Option<String> {
 }
 
 impl<'m, 'a> Module<'m, 'a> {
-    pub(super) fn new(files: &'m [File<'a>]) -> Self {
+    pub(super) fn new(files: &'m [File<'a>], whole: bool) -> Self {
         let mut units: Vec<Unit<'m, 'a>> = Vec::new();
         for (index, file) in files.iter().enumerate() {
             for item in &file.tree.body.items {
@@ -117,7 +118,11 @@ impl<'m, 'a> Module<'m, 'a> {
                 }
             }
         }
-        Self { files, units }
+        Self {
+            files,
+            units,
+            whole,
+        }
     }
 
     pub(super) fn all(&self, kind: &str) -> impl Iterator<Item = &Unit<'m, 'a>> {
@@ -171,6 +176,16 @@ impl<'m, 'a> Module<'m, 'a> {
                 _ = scope.wrong.insert(name.to_owned(), place);
             }
         }
+        self.add_locals(&mut scope);
+        for unit in self.all("module") {
+            for (file, attribute) in &unit.attributes {
+                scope.add_call(*file, attribute);
+            }
+        }
+        scope
+    }
+
+    fn add_locals(&self, scope: &mut Scope<'m, 'a>) {
         for unit in self.all("locals") {
             for (file, attribute) in &unit.attributes {
                 _ = scope
@@ -178,11 +193,16 @@ impl<'m, 'a> Module<'m, 'a> {
                     .insert(attribute.name.text, (*file, &attribute.value));
             }
         }
-        for unit in self.all("module") {
-            for (file, attribute) in &unit.attributes {
-                scope.add_call(*file, attribute);
-            }
+    }
+
+    pub(super) fn open_scope(&self) -> Scope<'m, 'a> {
+        let mut scope = Scope::default();
+        scope.open = true;
+        for unit in self.all("variable") {
+            let value = Value::Unknown(self.type_of(unit));
+            _ = scope.variables.insert(unit.label(0).to_owned(), value);
         }
+        self.add_locals(&mut scope);
         scope
     }
 
@@ -212,7 +232,7 @@ impl<'m, 'a> Module<'m, 'a> {
         }
     }
 
-    fn type_of(&self, unit: &Unit<'m, 'a>) -> Type {
+    pub(super) fn type_of(&self, unit: &Unit<'m, 'a>) -> Type {
         unit.get("type")
             .and_then(|(file, attribute)| self.kind(file, &attribute.value).ok())
             .unwrap_or(Type::Any)
@@ -376,7 +396,7 @@ impl<'m, 'a> Module<'m, 'a> {
         }
     }
 
-    fn is_json(&self, file: usize) -> bool {
+    pub(super) fn is_json(&self, file: usize) -> bool {
         self.files
             .get(file)
             .is_some_and(|file| file.source.is_json())
@@ -568,12 +588,21 @@ fn listed(root: &Path, dir: &Path) -> Result<Vec<OsString>, Vec<Finding>> {
     Ok(names)
 }
 
-fn sources(root: &Path, dir: &Path) -> Result<Vec<Source>, Vec<Finding>> {
+fn is_partial(name: &str) -> bool {
+    let is_generated = name.contains(".tf.") && !name.ends_with(".tf.json");
+    let is_tofu = [".tofu", ".tofu.json"]
+        .iter()
+        .any(|end| name.ends_with(end));
+    is_generated || is_tofu || name.starts_with("terragrunt.hcl")
+}
+
+fn sources(root: &Path, dir: &Path) -> Result<(Vec<Source>, bool), Vec<Finding>> {
     let mut names = listed(root, dir)?;
+    let whole = !names.iter().any(|name| is_partial(&name.to_string_lossy()));
     names.retain(|name| {
         is_terraform(&name.to_string_lossy()) && !root.join(dir).join(name).is_dir()
     });
-    load(root, dir, &names)
+    Ok((load(root, dir, &names)?, whole))
 }
 
 fn is_terraform(name: &str) -> bool {
@@ -717,7 +746,7 @@ pub fn normal(path: &Path) -> PathBuf {
     output
 }
 
-type Loaded<'l, 'm, 'a> = Result<&'l Module<'m, 'a>, Vec<Finding>>;
+pub(super) type Loaded<'l, 'm, 'a> = HashMap<PathBuf, Option<&'l Module<'m, 'a>>>;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Store<'l, 'm, 'a> {
@@ -727,11 +756,15 @@ pub(super) struct Store<'l, 'm, 'a> {
 }
 
 impl<'l, 'm, 'a> Store<'l, 'm, 'a> {
-    pub(super) fn load(self, root: &Path, dir: &Path) -> Loaded<'l, 'm, 'a> {
+    pub(super) fn load(self, root: &Path, dir: &Path) -> Result<&'l Module<'m, 'a>, Vec<Finding>> {
         let full = || vec![super::nowhere("too many modules".to_owned())];
-        let sources = self.sources.add(sources(root, dir)?).ok_or_else(full)?;
+        let (sources, whole) = sources(root, dir)?;
+        let sources = self.sources.add(sources).ok_or_else(full)?;
         let files = self.files.add(parse(sources)?).ok_or_else(full)?;
-        let module = self.modules.add(Module::new(files)).ok_or_else(full)?;
+        let module = self
+            .modules
+            .add(Module::new(files, whole))
+            .ok_or_else(full)?;
         let errors = module.check();
         if errors.is_empty() {
             Ok(module)
@@ -764,7 +797,7 @@ pub(super) struct Calls<'c, 'l, 'm, 'a> {
     store: Store<'l, 'm, 'a>,
     active: Vec<Active>,
     real: HashMap<PathBuf, Option<PathBuf>>,
-    loaded: HashMap<PathBuf, Option<&'l Module<'m, 'a>>>,
+    loaded: Loaded<'l, 'm, 'a>,
     visited: HashMap<(PathBuf, u64), Vec<Visit>>,
     circle: bool,
     caller: String,
@@ -807,9 +840,17 @@ impl<'c, 'l, 'm, 'a> Calls<'c, 'l, 'm, 'a> {
         calls
     }
 
-    pub(super) fn run(mut self, module: &Module<'m, 'a>, scope: &Scope<'m, 'a>) -> Vec<Finding> {
+    pub(super) fn run(
+        mut self,
+        module: &Module<'m, 'a>,
+        scope: &Scope<'m, 'a>,
+    ) -> Result<Loaded<'l, 'm, 'a>, Vec<Finding>> {
         _ = self.check(module, scope);
-        self.findings
+        if self.findings.is_empty() {
+            Ok(self.loaded)
+        } else {
+            Err(self.findings)
+        }
     }
 
     fn add(&mut self, finding: Finding) {

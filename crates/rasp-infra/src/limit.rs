@@ -118,6 +118,10 @@ pub(crate) fn at(path: &str) {
     });
 }
 
+pub(crate) fn place() -> String {
+    PLACE.with_borrow(Clone::clone)
+}
+
 struct Helpers(usize);
 
 impl Helpers {

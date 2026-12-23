@@ -169,6 +169,7 @@ impl Report<'_, '_, '_> {
             end_line: 1,
             end_column: 1,
             message: message.into(),
+            cut: None,
         });
     }
 

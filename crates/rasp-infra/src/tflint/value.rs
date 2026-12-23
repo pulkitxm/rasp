@@ -370,7 +370,8 @@ fn reaches(from: &Type, kind: &Type) -> bool {
             from.values().all(|field| reaches(&field.kind, kind))
         }
         (Type::Map(from), Type::Object(kind)) => {
-            kind.values().all(|field| reaches(from, &field.kind))
+            let mut fields = kind.values();
+            fields.all(|field| field.default.is_some() || reaches(from, &field.kind))
         }
         _ => unify(from, kind).is_some(),
     }

@@ -789,7 +789,6 @@ fn run_linter(
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
         Linter::Govet => return golang::lint(root, files, options.online),
-        Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
@@ -802,6 +801,11 @@ fn run_linter(
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
         Linter::Java => return java::lint(root, files, &config.lint.java),
+        Linter::Tflint => {
+            let optional = terraform::OPTIONAL.iter().copied();
+            let wanted: Vec<&str> = optional.filter(|rule| named(config, rule)).collect();
+            return terraform::lint(root, files, &config.lint.terraform, &wanted);
+        }
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
     }?;
@@ -954,6 +958,7 @@ fn run_fixers(
     root: &Path,
     files: &[PathBuf],
     online: bool,
+    terraform_fixer: Fixer<'_>,
     unfixed: &mut Vec<EngineFailure>,
 ) -> (usize, Vec<String>) {
     let sources = |fixer: Linter| -> Vec<PathBuf> {
@@ -976,6 +981,7 @@ fn run_fixers(
         (Linter::Dart, &dart_fix::fix),
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &ruby::fix),
+        (Linter::Tflint, terraform_fixer),
     ];
     let mut fixed = 0;
     let mut notes = Vec::new();
@@ -1005,8 +1011,22 @@ pub(crate) fn lint(
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
+    let level = |item: &Found| {
+        if terraform::OPTIONAL.contains(&item.rule.as_str()) {
+            plan.named_level(&item.rule, &item.path)
+        } else if configured(config, &item.rule) {
+            plan.engine_level(&item.rule, &item.path)
+        } else {
+            item.severity
+        }
+    };
     if fix {
-        (outcome.files_fixed, warnings) = run_fixers(root, files, options.online, &mut unfixed);
+        let terraform_fixer = |root: &Path, files: &[PathBuf]| {
+            let is_on = |item: &Found| level(item) != Severity::Off;
+            terraform::fix(root, files, &config.lint.terraform, &is_on)
+        };
+        (outcome.files_fixed, warnings) =
+            run_fixers(root, files, options.online, &terraform_fixer, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -1016,6 +1036,13 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
+        for item in &mut found {
+            let rule = std::mem::take(&mut item.rule);
+            item.rule = reported_rule(config, rule);
+            if level(item) == Severity::Off {
+                item.fixes.clear();
+            }
+        }
         write_fixes(root, &mut found, &before, &mut outcome, &mut unfixed);
         if outcome.files_fixed > 0 {
             failures.clear();
@@ -1044,11 +1071,7 @@ pub(crate) fn lint(
     let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
-        let severity = if configured(config, &item.rule) {
-            plan.engine_level(&item.rule, &item.path)
-        } else {
-            item.severity
-        };
+        let severity = level(&item);
         if severity == Severity::Off {
             continue;
         }

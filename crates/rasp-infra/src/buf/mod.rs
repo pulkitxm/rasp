@@ -473,7 +473,7 @@ impl Run<'_, '_> {
     }
 
     fn all_deleted(&self) -> Result<Report, Stop> {
-        let program = Program::new(Vec::new(), Vec::new());
+        let program = Program::new(Vec::new(), Vec::new(), 0);
         let new = Side::new(self.workspace, &program, &[], &[], &[]);
         let old = self.side();
         let mut report = self.report.clone();

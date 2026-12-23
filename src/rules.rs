@@ -159,6 +159,7 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "shellcheck",
     "sqruff",
     "swiftlint",
+    "terraform",
     "tflint",
     "typos",
 ];
