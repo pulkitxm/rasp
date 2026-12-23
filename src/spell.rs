@@ -212,6 +212,9 @@ mod checker {
                     )
                 })
                 .collect();
+            if within.is_empty() {
+                engine::name_excluded(request.root, &request.paths, request.config)?;
+            }
             let mut files = engine::kept_files(request.root, entries, request.config)?;
             if let Some(only) = &request.only {
                 files.retain(|path| only.contains(path));

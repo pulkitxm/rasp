@@ -1140,6 +1140,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         bail!("no such path {}", path.display());
     }
+    tell_unlintable(&setup)?;
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
@@ -1179,6 +1180,45 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
     }
     finish_lint(setup, ruff, script, to_file)
+}
+
+fn tell_unlintable(setup: &Setup) -> Result<()> {
+    let unlintable: Vec<PathBuf> = named(&setup.extras.rest, &setup.cwd)
+        .into_iter()
+        .filter(|path| path.is_file())
+        .filter(|path| {
+            tools::linter(path).is_none()
+                && !oxlint::is_lintable(path)
+                && !python::is_python(path)
+                && !python::is_named(path, python::Mode::Check)
+                && matches!(python_script(path), Ok(false))
+        })
+        .collect();
+    for path in &unlintable {
+        crate::skipped::asked(path, crate::skipped::NO_LINTER);
+    }
+    if setup.flag("--quiet") || setup.flag("-q") {
+        return Ok(());
+    }
+    let shown = if unlintable.len() > MANY_SKIPPED {
+        1
+    } else {
+        unlintable.len()
+    };
+    let mut err = std::io::stderr().lock();
+    for path in unlintable.iter().take(shown) {
+        let path = engine::relative(&setup.root, path);
+        writeln!(
+            err,
+            "warning: {path} {}, so it was not linted",
+            crate::skipped::NO_LINTER
+        )?;
+    }
+    if unlintable.len() > shown {
+        let more = plural(unlintable.len() - shown, "more file");
+        writeln!(err, "warning: the same holds for {more}")?;
+    }
+    Ok(())
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
@@ -1623,9 +1663,9 @@ fn merged_lint(
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan
-            .checked
-            .saturating_sub(found.skipped.len() + found.files_failed + unread),
+        files_checked: scan.checked.saturating_sub(
+            crate::skipped::of_linted(&found.skipped) + found.files_failed + unread,
+        ),
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,
@@ -1713,9 +1753,9 @@ fn lint_to_file(
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
-        files_checked: scan
-            .checked
-            .saturating_sub(found.skipped.len() + found.files_failed + unread),
+        files_checked: scan.checked.saturating_sub(
+            crate::skipped::of_linted(&found.skipped) + found.files_failed + unread,
+        ),
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,
@@ -1939,6 +1979,22 @@ fn lint_with(
         to_file.filter(|_| ruff.as_ref().is_none_or(|python| !python.standalone))
     {
         return lint_to_file(&path, format, &setup, ruff, script);
+    }
+    if ruff.is_none() && script.is_none() && external_files(&setup)?.is_empty() {
+        let skipped = crate::skipped::reported(&setup.root);
+        if !skipped.is_empty() {
+            let outcome = engine::Outcome {
+                skipped,
+                ..engine::Outcome::default()
+            };
+            output::render(
+                &mut std::io::stdout().lock(),
+                lint_format(&setup.extras.rest),
+                &outcome,
+                &setup.root.to_string_lossy(),
+            )?;
+            return Ok(ExitCode::SUCCESS);
+        }
     }
     if merges(&setup.extras.rest)
         && ruff

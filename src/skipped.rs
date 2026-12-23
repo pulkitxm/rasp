@@ -11,6 +11,7 @@ type Ledger = Mutex<BTreeMap<PathBuf, String>>;
 
 static REPORTED: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
+static ASKED: Ledger = Mutex::new(BTreeMap::new());
 static EXCLUDED: Mutex<BTreeMap<PathBuf, globset::GlobSet>> = Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
@@ -42,21 +43,40 @@ fn enter(ledger: &Ledger, path: &Path, reason: &dyn std::fmt::Display) -> bool {
 }
 
 pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
-    REPORTED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .map(|(path, reason)| Skipped {
-            path: crate::engine::relative(root, path),
-            reason: reason.clone(),
-            said: true,
+    [(&REPORTED, true), (&ASKED, false)]
+        .into_iter()
+        .flat_map(|(ledger, said)| {
+            ledger
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .map(|(path, reason)| Skipped {
+                    path: crate::engine::relative(root, path),
+                    reason: reason.clone(),
+                    said,
+                })
+                .collect::<Vec<_>>()
         })
         .collect()
 }
 
+pub(crate) const NO_LINTER: &str = "has no linter in rasp";
+pub(crate) const EXCLUDED_FILE: &str = "is left out by `files.exclude`";
+
+pub(crate) fn of_linted(skipped: &[Skipped]) -> usize {
+    skipped
+        .iter()
+        .filter(|file| file.reason != NO_LINTER)
+        .count()
+}
+
+pub(crate) fn asked(path: &Path, reason: &str) {
+    _ = enter(&ASKED, path, &reason);
+}
+
 pub(crate) fn start_afresh() {
     crate::left_out::start_afresh();
-    for ledger in [&REPORTED, &UNREAD] {
+    for ledger in [&REPORTED, &UNREAD, &ASKED] {
         ledger
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

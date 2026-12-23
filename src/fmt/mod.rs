@@ -659,7 +659,11 @@ impl Report {
             }
             self.files += 1;
         }
-        self.skipped.extend(crate::skipped::reported(root));
+        self.skipped
+            .extend(crate::skipped::reported(root).into_iter().filter(|file| {
+                file.reason != crate::skipped::EXCLUDED_FILE
+                    || !crate::python::is_python(&root.join(&file.path))
+            }));
         self.failed.extend(
             crate::skipped::take_unread()
                 .into_iter()

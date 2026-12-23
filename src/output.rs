@@ -191,7 +191,7 @@ pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Re
     }
     if errors + warnings == 0 {
         if outcome.failed.is_empty() {
-            let verdict = if outcome.files_checked == 0 && !outcome.skipped.is_empty() {
+            let verdict = if outcome.files_checked == 0 {
                 format!("{} no file was checked", style.yellow("!"))
             } else {
                 format!("{} no problems", style.green("✓"))

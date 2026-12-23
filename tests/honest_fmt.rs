@@ -32,8 +32,11 @@ impl Project {
     }
 
     fn fmt(&self, args: &[&str]) -> Ran {
+        self.rasp(&[&["fmt"], args].concat())
+    }
+
+    fn rasp(&self, args: &[&str]) -> Ran {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .arg("fmt")
             .args(args)
             .current_dir(&self.root)
             .env("RASP_CACHE_DIR", self.cache.path())
@@ -206,4 +209,41 @@ fn components_with_languages_rasp_does_not_read_are_no_failure() {
         let ran = project.fmt(&[]);
         assert_eq!(ran.code, Some(0), "{name}: {}", ran.text);
     }
+}
+
+#[test]
+fn a_named_file_that_nothing_reads_is_never_passed_over_in_silence() {
+    let project = Project::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"data\"]\n"),
+        ("data/a.json", "{\"a\":1}\n"),
+        ("data/b.py", "x=1\n"),
+        ("notes.txt", "hello\n"),
+        ("c.sh", "#!/bin/sh\necho hello\n"),
+    ]);
+    let excluded = "left out by `files.exclude`";
+    for (args, reason) in [
+        (&["check", "data/a.json"][..], excluded),
+        (&["spell", "data/a.json"], excluded),
+        (&["fmt", "--check", "data/a.json"], excluded),
+        (
+            &["check", "data"],
+            "a folder that `files.exclude` leaves out",
+        ),
+        (&["lint", "notes.txt"], "has no linter in rasp"),
+        (&["lint", "notes.txt", "c.sh"], "has no linter in rasp"),
+    ] {
+        let ran = project.rasp(args);
+        assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.text);
+        assert!(ran.text.contains(reason), "{args:?}: {}", ran.text);
+        let is_checked = args.contains(&"c.sh");
+        assert_eq!(
+            ran.text.contains("no problems"),
+            is_checked,
+            "{args:?}: {}",
+            ran.text
+        );
+    }
+    let ran = project.rasp(&["fmt", "--check", "data/b.py"]);
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+    assert!(!ran.text.contains("left unformatted"), "{}", ran.text);
 }

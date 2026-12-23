@@ -457,7 +457,28 @@ fn collect_within(
         paths.to_vec()
     };
     let entries = walk_with(&starts, within, true, true, config.files.vendored);
+    if within.is_empty() {
+        name_excluded(root, paths, config)?;
+    }
     kept_files(root, entries, config)
+}
+
+pub(crate) fn name_excluded(root: &Path, paths: &[PathBuf], config: &Config) -> Result<()> {
+    let excludes = config::globset(&config.files.exclude)?;
+    if excludes.is_empty() {
+        return Ok(());
+    }
+    for path in paths {
+        let rel = relative(root, path);
+        if path.is_dir() {
+            if excludes.is_match(format!("{rel}/any-file-of-this-folder")) {
+                crate::skipped::asked(path, "is a folder that `files.exclude` leaves out");
+            }
+        } else if excludes.is_match(&rel) {
+            crate::skipped::asked(path, crate::skipped::EXCLUDED_FILE);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn kept_files(
