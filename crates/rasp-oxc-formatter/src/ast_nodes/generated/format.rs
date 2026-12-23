@@ -17,8 +17,7 @@ use crate::{
     utils::{
         called_function::write_called_function,
         suppressed::{
-            FormatSuppressedNode, write_suppressed_expression,
-            write_suppressed_expression_with_comments,
+            FormatSuppressedNode, is_ignore_comment_of_last_operand, write_suppressed_expression,
         },
         typecast::{
             TypeCast, classify_type_cast, format_leading_comments_and_open_paren,
@@ -1889,16 +1888,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, AssignmentExpressio
             }
             return;
         }
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = f.comments().is_span_suppressed(self.span())
+            && !is_ignore_comment_of_last_operand(self.span(), self.parent(), f);
         if is_suppressed {
-            if !write_suppressed_expression_with_comments(
-                self.span(),
-                self.needs_parentheses(f),
-                self.parent(),
-                f,
-            ) {
-                write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
-            }
+            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
             self.format_trailing_comments(f);
             return;
         }
@@ -2263,16 +2256,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, SequenceExpression<
             }
             return;
         }
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = f.comments().is_span_suppressed(self.span())
+            && !is_ignore_comment_of_last_operand(self.span(), self.parent(), f);
         if is_suppressed {
-            if !write_suppressed_expression_with_comments(
-                self.span(),
-                self.needs_parentheses(f),
-                self.parent(),
-                f,
-            ) {
-                write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
-            }
+            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
             self.format_trailing_comments(f);
             return;
         }

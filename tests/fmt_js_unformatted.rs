@@ -5987,6 +5987,38 @@ x = (/* a */) => // prettier-ignore
 { a  .b; c  .d };
 ";
 
+const IGNORE_COMMENTS_BEHIND_LAST_PARTS: &str = "x = (a  .b, c  .d /* prettier-ignore */);
+let x = (a   =   c  .d /* prettier-ignore */);
+const x = (a  ,  b /* prettier-ignore */);
+x = () => (a  .b, c  .d /* prettier-ignore */);
+function f() { return (a  .b, c  .d /* prettier-ignore */); }
+f((a  .b, c  .d /* prettier-ignore */));
+(a  .b, c  .d /* prettier-ignore */);
+x = (a  .b, c  .d // prettier-ignore
+);
+x = () => (a  .b, c  .d // prettier-ignore
+);
+function f() { return (a  .b, c  .d // prettier-ignore
+); }
+x = (a  .b  =   c  .d /* prettier-ignore */);
+() => (a  .b  =   c  .d /* prettier-ignore */);
+function f() { return (a  .b  =   c  .d /* prettier-ignore */); }
+x = (a  .b, c  .d) /* prettier-ignore */;
+x = [(a  .b, c  .d /* prettier-ignore */)];
+let x = (a  .b, c  .d, (e  .f /* prettier-ignore */));
+(a  .b  =   c  .d /* prettier-ignore */);
+x = (a  .b, c  .d /* prettier-ignore */ /* d */);
+x = (a  .b, c  .d /* prettier-ignore */ + e);
+(a  .b, c  .d // prettier-ignore
+);
+({ a: (a  .b, c  .d /* prettier-ignore */) });
+x = (a  .b  =   c  .d /* prettier-ignore */);
+x = y = (a  .b  =   c  .d /* prettier-ignore */);
+x = () => (a  .b  =   c  .d /* prettier-ignore */);
+let x = y = (a  .b  =   c  .d /* prettier-ignore */);
+x = (y = (a  .b  =   c  .d /* prettier-ignore */));
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7739,6 +7771,11 @@ fn an_ignore_comment_behind_a_signature_ignores_its_type() {
 #[test]
 fn an_ignored_body_of_an_arrow_without_parameters_stays_as_it_is() {
     assert_matches_prettier("a.js", IGNORED_BODIES_OF_ARROWS_WITHOUT_PARAMETERS);
+}
+
+#[test]
+fn an_ignore_comment_in_parentheses_ignores_the_last_part() {
+    assert_matches_prettier("a.js", IGNORE_COMMENTS_BEHIND_LAST_PARTS);
 }
 
 fn assert_keeps(name: &str, source: &str) {

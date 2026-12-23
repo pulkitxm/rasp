@@ -51,34 +51,26 @@ pub fn write_suppressed_expression(
     }
 }
 
-/// Prints a suppressed sequence or assignment whose parentheses hold the comment that suppresses it,
-/// where Prettier keeps the comment in them: `x = (a, b /* prettier-ignore */)`.
-pub fn write_suppressed_expression_with_comments(
+/// Whether the ignore comment behind the sequence or assignment at `span` ignores only its last expression
+/// or its right side, where Prettier keeps the comment in the parentheses:
+/// `x = (a, b /* prettier-ignore */)`.
+pub fn is_ignore_comment_of_last_operand(
     span: Span,
-    needs_parentheses: bool,
     parent: &AstNodes<'_, '_>,
-    f: &mut JsFormatter<'_, '_>,
+    f: &JsFormatter<'_, '_>,
 ) -> bool {
-    let keeps_parentheses = match parent {
-        AstNodes::AssignmentExpression(_) | AstNodes::VariableDeclarator(_) => true,
-        // These print the ones around a sequence
-        AstNodes::ArrowFunctionExpression(_) | AstNodes::ReturnStatement(_) => needs_parentheses,
-        _ => false,
-    };
-    if !keeps_parentheses {
-        return false;
-    }
-    let comments = f.context().comments();
-    let Some(run) = comments.comments_before_closing_paren(span.end) else { return false };
-    if is_cast_target(span, f)
-        || !run.iter().any(|comment| comments.is_suppression_comment(comment))
-        || run.iter().any(|comment| comment.is_line() || comment.preceded_by_newline())
-    {
-        return false;
-    }
-    format_leading_comments_and_open_paren(span, span.start, true, f);
-    write!(f, [FormatSuppressedNode(span), FormatTrailingComments::Comments(run), ")"]);
-    true
+    let comments = f.comments();
+    matches!(
+        parent,
+        AstNodes::ArrowFunctionExpression(_)
+            | AstNodes::AssignmentExpression(_)
+            | AstNodes::ReturnStatement(_)
+            | AstNodes::VariableDeclarator(_)
+    ) && !comments.is_suppressed(span.start)
+        && !is_cast_target(span, f)
+        && comments
+            .comments_before_closing_paren(span.end)
+            .is_some_and(|run| !run.iter().any(Comment::preceded_by_newline))
 }
 
 /// Prints a suppressed node whose terminator the formatter owns: the source text up to `content_end`,

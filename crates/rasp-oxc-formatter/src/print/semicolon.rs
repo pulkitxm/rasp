@@ -390,7 +390,7 @@ pub fn write_suppressed_statement<'a>(
     };
     let has_suppression_in_parentheses = || match stmt.as_ref() {
         Statement::ExpressionStatement(stmt) => {
-            let end = stmt.expression.span().end;
+            let end = end_of_last_assignment(&stmt.expression);
             let content_end = f.comments().end_including_source_parens(end, span.end);
             f.comments()
                 .all_comments_in_range(end, content_end)
@@ -420,6 +420,16 @@ pub fn write_suppressed_statement<'a>(
     let separator = content_end.is_some() && f.context_mut().take_separator_at(stmt.span().end);
     write_suppressed_content(span, content_end, StatementTerminator(separator), f);
     true
+}
+
+/// The end of the innermost right side that is an assignment, without the parentheses around it: `a = (b = c /* d */)`
+fn end_of_last_assignment(mut expression: &Expression<'_>) -> u32 {
+    let mut end = expression.span().end;
+    while let Expression::AssignmentExpression(assignment) = expression {
+        end = assignment.span.end;
+        expression = &assignment.right;
+    }
+    end
 }
 
 fn has_suppression_comment_before_else(stmt: &Statement<'_>, f: &JsFormatter<'_, '_>) -> bool {
