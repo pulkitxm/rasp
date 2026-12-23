@@ -1181,7 +1181,7 @@ fn a_bare_repository_inside_a_repository_is_not_trusted() {
     std::fs::write(root.join("a.proto"), USERS).unwrap();
     let run = compare(&root, &["."]);
     assert_eq!(run.code, Some(2), "{:?} {}", run.found, run.stderr);
-    assert!(!run.failed.is_empty());
+    assert_ne!(run.failed, [""; 0]);
 }
 
 #[test]
@@ -1269,9 +1269,10 @@ fn a_task_with_a_script_runs_again_when_the_branch_moves() {
 
 #[test]
 fn a_long_chain_of_unused_locals_is_removed_at_once() {
-    let lines: String = (0..150)
+    let lines: Vec<String> = (0..150)
         .map(|at| format!("  a{at} = local.a{}\n", at + 1))
         .collect();
+    let lines = lines.concat();
     let main = format!("{VERSIONS}locals {{\n{lines}  a150 = 1\n}}\n");
     let project = project(&[("main.tf", &main)]);
     let run = lint(project.path(), &["--fix", "."], &[]);
