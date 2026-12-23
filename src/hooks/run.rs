@@ -230,6 +230,7 @@ fn new_commit_files(top: &Path, tip: &str) -> Result<Vec<String>> {
 struct Filter {
     root: Option<String>,
     glob: Option<GlobSet>,
+    shebang: Vec<String>,
     exclude: Option<GlobSet>,
     regex: Option<Regex>,
     exclude_regex: Option<Regex>,
@@ -258,6 +259,7 @@ impl Filter {
         Ok(Self {
             root,
             glob: set(&command.glob)?,
+            shebang: command.shebang.clone(),
             exclude: set(&command.exclude)?,
             regex: compile(&command.regex)?,
             exclude_regex: compile(&command.exclude_regex)?,
@@ -267,6 +269,7 @@ impl Filter {
     const fn active(&self) -> bool {
         self.root.is_some()
             || self.glob.is_some()
+            || !self.shebang.is_empty()
             || self.exclude.is_some()
             || self.regex.is_some()
             || self.exclude_regex.is_some()
@@ -279,22 +282,77 @@ impl Filter {
         })
     }
 
-    fn apply(&self, files: &[String]) -> Vec<(String, String)> {
+    fn selects(&self, top: &Path, file: &str, relative: &str) -> bool {
+        match &self.glob {
+            None if self.shebang.is_empty() => true,
+            Some(glob) if glob.is_match(relative) => true,
+            _ => {
+                !self.shebang.is_empty()
+                    && interpreter(&top.join(file))
+                        .is_some_and(|program| runs_one_of(&program, &self.shebang))
+            }
+        }
+    }
+
+    fn apply(&self, top: &Path, files: &[String]) -> Vec<(String, String)> {
         files
             .iter()
             .filter_map(|file| {
                 let relative = self.relative(file)?;
-                let keep = self.glob.as_ref().is_none_or(|g| g.is_match(relative))
-                    && self.exclude.as_ref().is_none_or(|g| !g.is_match(relative))
+                let keep = self.exclude.as_ref().is_none_or(|g| !g.is_match(relative))
                     && self.regex.as_ref().is_none_or(|r| r.is_match(file))
                     && self
                         .exclude_regex
                         .as_ref()
-                        .is_none_or(|r| !r.is_match(file));
+                        .is_none_or(|r| !r.is_match(file))
+                    && self.selects(top, file, relative);
                 keep.then(|| (file.clone(), relative.to_owned()))
             })
             .collect()
     }
+}
+
+#[cfg(unix)]
+fn is_executable(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    meta.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+const fn is_executable(_: &std::fs::Metadata) -> bool {
+    true
+}
+
+fn interpreter(path: &Path) -> Option<String> {
+    if path.extension().is_some() {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || !is_executable(&meta) {
+        return None;
+    }
+    let mut head = Vec::new();
+    _ = std::fs::File::open(path)
+        .ok()?
+        .take(512)
+        .read_to_end(&mut head)
+        .ok()?;
+    let line = head.strip_prefix(b"#!")?.split(|b| *b == b'\n').next()?;
+    let line = String::from_utf8_lossy(line);
+    let mut words = line.split_whitespace().peekable();
+    let mut program = words.next()?;
+    if program == "/usr/bin/env" {
+        _ = words.next_if_eq(&"-S");
+        program = words.next()?;
+    }
+    program.rsplit('/').next().map(str::to_owned)
+}
+
+fn runs_one_of(program: &str, wanted: &[String]) -> bool {
+    let unversioned = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    wanted
+        .iter()
+        .any(|name| name == program || name == unversioned)
 }
 
 pub(crate) fn quote(value: &str) -> String {
@@ -382,7 +440,7 @@ fn plan(
             "{all_files}" => ctx.all(lists)?,
             _ => ctx.natural(lists)?,
         };
-        let files = filter.apply(&source);
+        let files = filter.apply(ctx.top, &source);
         if files.is_empty() {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
@@ -390,7 +448,7 @@ fn plan(
         chosen.extend(files);
     }
     if !used_files && filter.active() {
-        let files = filter.apply(&ctx.natural(lists)?);
+        let files = filter.apply(ctx.top, &ctx.natural(lists)?);
         if files.is_empty() {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }

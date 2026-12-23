@@ -673,7 +673,6 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
     Ok(())
 }
 
-const SCRIPT_GLOBS: &[&str] = &["*.py", "*.js", "*.sh"];
 const PYTHON: &[&str] = &["*.py", "*.pyi"];
 const JAVASCRIPT: &[&str] = &["*.js", "*.mjs", "*.cjs"];
 const PRETTIER: &[&str] = &[
@@ -704,6 +703,24 @@ const PRETTIER: &[&str] = &[
     "*.gql",
     "*.hbs",
 ];
+const BIOME: &[&str] = &[
+    "*.js",
+    "*.jsx",
+    "*.mjs",
+    "*.cjs",
+    "*.ts",
+    "*.tsx",
+    "*.mts",
+    "*.cts",
+    "*.json",
+    "*.jsonc",
+    "*.css",
+    "*.svelte",
+    "*.vue",
+    "*.astro",
+    "*.graphql",
+    "*.gql",
+];
 
 fn type_globs(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
@@ -731,21 +748,36 @@ fn type_globs(kind: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-fn hook_globs(spec: &Yaml, id: &str, local: bool) -> Option<Vec<String>> {
+fn type_shebangs(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "python" => &["python"],
+        "javascript" => &["node", "nodejs"],
+        "shell" => &[
+            "sh", "bash", "bats", "dash", "ash", "ksh", "zsh", "csh", "tcsh",
+        ],
+        "bash" => &["bash", "bats"],
+        "sh" => &["sh"],
+        _ => &[],
+    }
+}
+
+fn hook_types(spec: &Yaml, id: &str, local: bool) -> Option<(Vec<String>, Vec<String>)> {
     let any_text = |kind: &String| kind == "file" || (!local && kind == "text");
+    let owned = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
     let mut one_of = yaml_list(spec, "types_or");
     let mut all_of = yaml_list(spec, "types");
-    let by_id = if local || !one_of.is_empty() || !all_of.is_empty() {
-        &[][..]
-    } else {
+    if !local && one_of.is_empty() && all_of.is_empty() {
         match id {
-            "ruff" | "ruff-check" | "ruff-format" => &["*.py", "*.pyi", "*.ipynb"],
-            "black" | "isort" | "flake8" => PYTHON,
-            "eslint" => JAVASCRIPT,
-            "prettier" => PRETTIER,
-            _ => &[],
+            "ruff" | "ruff-check" | "ruff-format" => one_of = owned(&["python", "jupyter"]),
+            "black" | "isort" | "flake8" => one_of = owned(&["python"]),
+            "eslint" => one_of = owned(&["javascript"]),
+            "prettier" => return Some((owned(PRETTIER), Vec::new())),
+            "biome-check" | "biome-ci" | "biome-format" | "biome-lint" => {
+                return Some((owned(BIOME), Vec::new()));
+            }
+            _ => {}
         }
-    };
+    }
     if one_of.iter().any(any_text) {
         one_of.clear();
     }
@@ -756,25 +788,20 @@ fn hook_globs(spec: &Yaml, id: &str, local: bool) -> Option<Vec<String>> {
     {
         return None;
     }
-    let mut globs: Vec<&str> = by_id.to_vec();
+    let mut globs: Vec<&str> = Vec::new();
+    let mut shebangs: Vec<&str> = Vec::new();
     for kind in one_of.iter().chain(&all_of) {
         globs.extend(type_globs(kind)?);
+        shebangs.extend(type_shebangs(kind));
     }
-    Some(globs.into_iter().map(str::to_owned).collect())
+    Some((owned(&globs), owned(&shebangs)))
 }
 
 struct Filters {
     glob: Vec<String>,
+    shebang: Vec<String>,
     regex: Option<String>,
     exclude_regex: Option<String>,
-}
-
-impl Filters {
-    fn leaves_out_scripts(&self) -> bool {
-        self.glob
-            .iter()
-            .any(|one| SCRIPT_GLOBS.contains(&one.as_str()))
-    }
 }
 
 fn hook_filters(spec: &Yaml, doc: &Yaml, id: &str, local: bool) -> Option<Filters> {
@@ -799,28 +826,13 @@ fn hook_filters(spec: &Yaml, doc: &Yaml, id: &str, local: bool) -> Option<Filter
     for pattern in [&regex, &exclude_regex].into_iter().flatten() {
         drop(Regex::new(pattern).ok()?);
     }
-    let mut glob = hook_globs(spec, id, local)?;
-    let mut regex = regex;
-    let scripts = glob.iter().any(|one| SCRIPT_GLOBS.contains(&one.as_str()));
-    if !local && scripts && id != "prettier" {
-        if regex.is_none() {
-            regex = Some(or_no_extension(&glob));
-        }
-        glob.clear();
-    }
+    let (glob, shebang) = hook_types(spec, id, local)?;
     Some(Filters {
         glob,
+        shebang,
         regex,
         exclude_regex,
     })
-}
-
-fn or_no_extension(globs: &[String]) -> String {
-    let extensions: Vec<&str> = globs
-        .iter()
-        .map(|glob| glob.trim_start_matches("*."))
-        .collect();
-    format!(r"(\.({})|(^|/)\.?[^./]+)$", extensions.join("|"))
 }
 
 fn grouped(pattern: &str) -> String {
@@ -961,6 +973,7 @@ impl Kept<'_> {
         let by_files = takes_files(hook);
         match (mapped, filters) {
             (Some(Mapped::Command(run)), Some(filters)) if by_files || local => {
+                let unfiltered = !by_files || (local && always);
                 let handed = if local && always && by_files {
                     ""
                 } else {
@@ -969,12 +982,17 @@ impl Kept<'_> {
                 HookCommand {
                     name: Some(id.to_owned()),
                     run: run.replace(" {files}", handed),
-                    glob: if always || !by_files {
+                    glob: if unfiltered {
                         Vec::new()
                     } else {
                         filters.glob.clone()
                     },
-                    regex: filters.regex.clone().filter(|_| !always && by_files),
+                    shebang: if unfiltered {
+                        Vec::new()
+                    } else {
+                        filters.shebang.clone()
+                    },
+                    regex: filters.regex.clone().filter(|_| !unfiltered),
                     exclude_regex: filters.exclude_regex.clone().filter(|_| by_files),
                     ..HookCommand::default()
                 }
@@ -1042,11 +1060,6 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
             let always = matches!(spec.get("always_run"), Some(Yaml::Bool(true)));
             let local = url == "local";
             let filters = hook_filters(spec, &doc, &id, local);
-            if local && filters.as_ref().is_some_and(Filters::leaves_out_scripts) {
-                migration.notes.push(format!(
-                    "pre-commit hook `{id}` gets files by extension, so a script with no extension is not passed to it"
-                ));
-            }
             let mapped = if filters.is_none() {
                 None
             } else if local {

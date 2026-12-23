@@ -1,4 +1,5 @@
-use std::process::Command;
+use std::path::Path;
+use std::process::{Command, Output};
 
 fn migrated(config: &str) -> (Vec<toml::Table>, String) {
     let dir = tempfile::tempdir().unwrap();
@@ -37,8 +38,12 @@ fn local(hook: &str) -> String {
 }
 
 fn globs(command: &toml::Table) -> Vec<&str> {
-    command.get("glob").map_or_else(Vec::new, |globs| {
-        globs
+    words(command, "glob")
+}
+
+fn words<'a>(command: &'a toml::Table, key: &str) -> Vec<&'a str> {
+    command.get(key).map_or_else(Vec::new, |words| {
+        words
             .as_array()
             .unwrap()
             .iter()
@@ -49,24 +54,52 @@ fn globs(command: &toml::Table) -> Vec<&str> {
 
 #[test]
 fn python_hooks_keep_to_python_files_and_scripts() {
-    let python = r"(\.(py|pyi)|(^|/)\.?[^./]+)$";
-    let notebooks = r"(\.(py|pyi|ipynb)|(^|/)\.?[^./]+)$";
+    let python = ["*.py", "*.pyi"];
+    let notebooks = ["*.py", "*.pyi", "*.ipynb"];
     for (hook, run, expected) in [
-        ("black", "rasp fmt {files}", python),
-        ("isort", "rasp lint --fix --select I {files}", python),
-        ("flake8", "rasp lint {files}", python),
-        ("ruff-check", "rasp lint {files}", notebooks),
-        ("ruff-format", "rasp fmt {files}", notebooks),
+        ("black", "rasp fmt {files}", &python[..]),
+        ("isort", "rasp lint --fix --select I {files}", &python),
+        ("flake8", "rasp lint {files}", &python),
+        ("ruff-check", "rasp lint {files}", &notebooks),
+        ("ruff-format", "rasp fmt {files}", &notebooks),
     ] {
         let (commands, text) = migrated(&remote(&format!("id: {hook}")));
         assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
-        assert_eq!(commands[0]["regex"].as_str(), Some(expected), "{text}");
+        assert_eq!(globs(&commands[0]), expected, "{text}");
+        assert_eq!(words(&commands[0], "shebang"), ["python"], "{text}");
+        assert!(!commands[0].contains_key("regex"), "{text}");
     }
     let (commands, _) = migrated(&remote("{id: ruff-format, types_or: [python]}"));
-    assert_eq!(commands[0]["regex"].as_str(), Some(python));
-    let (commands, text) = migrated(&remote("{id: black, files: ^src/}"));
-    assert_eq!(commands[0]["regex"].as_str(), Some("^src/"), "{text}");
-    assert!(globs(&commands[0]).is_empty(), "{text}");
+    assert_eq!(globs(&commands[0]), python);
+}
+
+#[test]
+fn a_files_pattern_or_always_run_does_not_lift_the_language_of_a_hook() {
+    for hook in [
+        "{id: black, files: ^src/}",
+        "{id: black, files: ^src/, always_run: true}",
+    ] {
+        let (commands, text) = migrated(&remote(hook));
+        assert_eq!(commands[0]["regex"].as_str(), Some("^src/"), "{text}");
+        assert_eq!(globs(&commands[0]), ["*.py", "*.pyi"], "{text}");
+        assert_eq!(words(&commands[0], "shebang"), ["python"], "{text}");
+    }
+}
+
+#[test]
+fn the_other_hooks_keep_to_the_files_of_their_tool() {
+    let (commands, text) = migrated(&remote("id: eslint"));
+    assert_eq!(globs(&commands[0]), ["*.js", "*.mjs", "*.cjs"], "{text}");
+    assert_eq!(words(&commands[0], "shebang"), ["node", "nodejs"], "{text}");
+    for id in ["biome-check", "biome-ci", "biome-format", "biome-lint"] {
+        let (commands, text) = migrated(&remote(&format!("id: {id}")));
+        assert!(globs(&commands[0]).contains(&"*.tsx"), "{text}");
+        assert!(words(&commands[0], "shebang").is_empty(), "{text}");
+    }
+    let (commands, text) = migrated(&local(
+        "{id: x, entry: check, language: system, types: [shell]}",
+    ));
+    assert!(words(&commands[0], "shebang").contains(&"bash"), "{text}");
 }
 
 #[test]
@@ -343,36 +376,162 @@ fn a_lefthook_command_with_the_name_of_a_delegated_hook_stays() {
     assert!(text.contains("pre-commit run mypy "), "{text}");
 }
 
-#[test]
-fn a_script_with_no_extension_reaches_a_python_hook() {
-    let (commands, text) = migrated(&remote("id: ruff"));
-    let regex = regex::Regex::new(commands[0]["regex"].as_str().unwrap()).unwrap();
-    for file in ["tool", "bin/tool", "src/app.py", "a b/note.ipynb"] {
-        assert!(regex.is_match(file), "{file}: {text}");
-    }
-    for file in ["README.md", "src/app.js", "bin.d/a.toml"] {
-        assert!(!regex.is_match(file), "{file}: {text}");
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let git = Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(dir.path())
-        .status()
-        .unwrap();
-    assert!(git.success());
-    std::fs::write(
-        dir.path().join(".pre-commit-config.yaml"),
-        local("{id: check, entry: check, language: system, types: [python]}"),
-    )
-    .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["hooks", "migrate", "--dry-run"])
-        .current_dir(dir.path())
+fn in_repo(dir: &Path, program: &str, args: &[&str]) -> Output {
+    Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env_remove("RASP_SKIP_HOOKS")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_INDEX_FILE")
         .output()
-        .unwrap();
-    let notes = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        notes.contains("a script with no extension is not passed"),
-        "{notes}"
+        .unwrap()
+}
+
+fn staged(config: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for args in [&["init", "-q"][..], &["config", "core.autocrlf", "false"]] {
+        assert!(in_repo(root, "git", args).status.success());
+    }
+    std::fs::write(root.join(".pre-commit-config.yaml"), config).unwrap();
+    let rasp = env!("CARGO_BIN_EXE_rasp");
+    let migrated = in_repo(root, rasp, &["hooks", "migrate"]);
+    assert!(migrated.status.success(), "{migrated:?}");
+    for (name, text) in files {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = if name.starts_with("plain") {
+                0o644
+            } else {
+                0o755
+            };
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        assert!(in_repo(root, "git", &["add", name]).status.success());
+    }
+    dir
+}
+
+fn run_hook(root: &Path) -> (bool, String) {
+    let out = in_repo(
+        root,
+        env!("CARGO_BIN_EXE_rasp"),
+        &["hooks", "run", "pre-commit"],
     );
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.success(), text)
+}
+
+const DOCKERFILE: &str = "from   debian\nRUN cd /tmp\n";
+const MAKEFILE: &str = "all :\n\techo   hi\n";
+const SHELL: &str = "#!/bin/sh\nif [ $1 = a ]; then\n      echo   $1\nfi\n";
+const OTHERS: [(&str, &str); 4] = [
+    ("Dockerfile", DOCKERFILE),
+    ("Makefile", MAKEFILE),
+    ("deploy", SHELL),
+    ("bin/run me", SHELL),
+];
+
+#[test]
+fn a_python_formatter_hook_formats_python_scripts_and_no_other_file_without_an_extension() {
+    let script = "#!/usr/bin/env python3\nx = {  'a':1 }\n";
+    let done = "#!/usr/bin/env python3\nx = {\"a\": 1}\n";
+    for id in ["black", "ruff-format"] {
+        let mut files = OTHERS.to_vec();
+        files.extend([("tool", script), ("bin/my tool", script)]);
+        let dir = staged(&remote(&format!("id: {id}")), &files);
+        let (passed, text) = run_hook(dir.path());
+        assert!(passed, "{id}: {text}");
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        for (name, before) in OTHERS {
+            assert_eq!(read(name), before, "{id}: {name}: {text}");
+        }
+        for name in ["tool", "bin/my tool"] {
+            assert_eq!(read(name), done, "{id}: {name}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_python_lint_hook_fails_on_python_scripts_and_on_no_other_file_without_an_extension() {
+    for id in ["flake8", "ruff"] {
+        let config = remote(&format!("id: {id}"));
+        let dir = staged(&config, &OTHERS);
+        let (passed, text) = run_hook(dir.path());
+        assert!(passed, "{id}: {text}");
+        assert!(text.contains("no matching files"), "{id}: {text}");
+
+        let mut files = OTHERS.to_vec();
+        files.push(("tool", "#!/usr/bin/python3.12\nimport os\n"));
+        let dir = staged(&config, &files);
+        let (passed, text) = run_hook(dir.path());
+        assert!(!passed, "{id}: {text}");
+        assert!(text.contains("F401"), "{id}: {text}");
+        for name in ["Dockerfile", "Makefile", "deploy", "run me"] {
+            assert!(!text.contains(name), "{id}: {name}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_hook_is_given_the_scripts_that_its_type_names() {
+    let files = [
+        ("Dockerfile", DOCKERFILE),
+        ("Makefile", MAKEFILE),
+        ("app.py", "x = 1\n"),
+        ("empty", ""),
+        ("env-s", "#!/usr/bin/env -S python3 -u\n"),
+        ("env3", "#!/usr/bin/env python3\n"),
+        ("crlf", "#!/usr/bin/env python\r\nx = 1\r\n"),
+        ("no-newline", "#! /opt/bin/python3.12"),
+        ("node", "#!/usr/bin/env node\n"),
+        ("sh", SHELL),
+        ("bash", "#!/bin/bash\n"),
+        ("late", "\n#!/usr/bin/python3\n"),
+        ("pythonic", "#!/usr/bin/pythonic\n"),
+        ("tool.txt", "#!/usr/bin/python3\n"),
+    ];
+    for (kind, expected) in [
+        ("python", "app.py crlf env-s env3 no-newline"),
+        ("javascript", "node"),
+        ("shell", "bash sh"),
+        ("bash", "bash"),
+    ] {
+        let config = local(&format!(
+            "{{id: x, entry: echo given, language: system, types: [{kind}]}}"
+        ));
+        let dir = staged(&config, &files);
+        let (passed, text) = run_hook(dir.path());
+        assert!(passed, "{kind}: {text}");
+        assert!(
+            text.lines().any(|line| line == format!("given {expected}")),
+            "{kind}: {text}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_script_that_is_not_executable_or_is_a_link_is_not_passed() {
+    let config = local("{id: x, entry: echo given, language: system, types: [python]}");
+    let script = "#!/usr/bin/env python3\n";
+    let dir = staged(&config, &[("plain", script), ("tool", script)]);
+    std::os::unix::fs::symlink("tool", dir.path().join("link")).unwrap();
+    assert!(
+        in_repo(dir.path(), "git", &["add", "link"])
+            .status
+            .success()
+    );
+    let (passed, text) = run_hook(dir.path());
+    assert!(passed, "{text}");
+    assert!(text.lines().any(|line| line == "given tool"), "{text}");
 }
