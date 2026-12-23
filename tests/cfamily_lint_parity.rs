@@ -610,6 +610,199 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
 }
 
 #[test]
+fn headers_are_linted_in_the_language_of_their_project() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let size = "  int size(int *p) { return sizeof(p) / sizeof(int *); }\n";
+    let class = format!("namespace demo {{\nclass Vec {{\n{size}}};\n}} // namespace demo\n");
+    let shared = "#ifdef __cplusplus\nextern \"C\" {\n#endif\nstatic inline int size(int *new) { return sizeof(new) / sizeof(int *); }\n#ifdef __cplusplus\n}\n#endif\n";
+    let files = [
+        ("vec.h", class.as_str(), 3),
+        ("vec.h++", &class, 3),
+        ("shared.h", shared, 4),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text, _) in files {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        let found: BTreeSet<(&str, u64, &str)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                (
+                    d["path"].as_str().unwrap(),
+                    d["line"].as_u64().unwrap(),
+                    d["rule"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        let want: BTreeSet<(&str, u64, &str)> = files
+            .iter()
+            .map(|(rel, _, line)| (*rel, *line, "clang-tidy/bugprone-sizeof-expression"))
+            .collect();
+        assert_eq!(found, want, "cached {cached}: {value}");
+    }
+}
+
+#[test]
+fn a_c_header_that_only_looks_like_cpp_is_read_as_c() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "lib.h",
+            "#pragma once\nvoid copy(char *restrict to, const char *restrict from);\n",
+        ),
+        ("lib.hpp", "#pragma once\n"),
+        (
+            "guard.h",
+            "#pragma once\n#include <stdlib.h>\n#ifdef c_plusplus\nextern \"C\" {\n#endif\nstatic inline char *room(void) { char *at = malloc(8); return at; }\n#ifdef c_plusplus\n}\n#endif\n",
+        ),
+        (
+            "text.h",
+            "#pragma once\n#include <stdlib.h>\nstatic const char *const name = \"std::string\";\nstatic inline char *room(void) { char *at = malloc(8); return at; }\n",
+        ),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["errors"], 0, "{value}");
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+    }
+}
+
+#[test]
+fn a_header_that_promises_c_keeps_its_c_errors_next_to_cpp_files() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let guarded = |body: &str| {
+        format!(
+            "#pragma once\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n{body}#ifdef __cplusplus\n}}\n#endif\n"
+        )
+    };
+    for (rel, text) in [
+        ("api.h", guarded("bool api_ready(void);\n")),
+        ("api.cpp", "#include \"api.h\"\n".to_owned()),
+        (
+            "z.h",
+            guarded("struct z_ctx {\n  int fd;\n};\nint z_open(z_ctx *ctx);\n"),
+        ),
+        ("z.hpp", "#pragma once\n#include \"z.h\"\n".to_owned()),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found: BTreeSet<(&str, u64)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["rule"] == "clang-tidy/clang-diagnostic-error")
+            .map(|d| (d["path"].as_str().unwrap(), d["line"].as_u64().unwrap()))
+            .collect();
+        assert!(
+            found.contains(&("api.h", 5)) && found.contains(&("z.h", 8)),
+            "cached {cached}: {value}"
+        );
+    }
+}
+
+#[test]
+fn a_cpp_reading_that_brings_a_new_error_is_dropped() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("temp.h"),
+        "#pragma once\nstruct pt { int x; };\nstatic inline void use(const struct pt *p);\nbool ready(void);\nstatic inline void go(void) { use(&(struct pt){1}); }\nclass Hidden;\n",
+    )
+    .unwrap();
+    let value = lint_json(&root, &tidy, false);
+    let found: BTreeSet<u64> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["rule"] == "clang-tidy/clang-diagnostic-error")
+        .map(|d| d["line"].as_u64().unwrap())
+        .collect();
+    assert!(found.contains(&4) && !found.contains(&5), "{value}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cpp_reading_that_stops_is_reported_and_tried_again() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("vec.h"), "#pragma once\nnamespace demo {}\n").unwrap();
+    let flag = dir.path().join("stop");
+    let wrapper = dir.path().join("clang-tidy");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nif [ -f '{}' ]; then for a in \"$@\"; do [ \"$a\" = c++-header ] && exit 9; done; fi\nexec '{}' \"$@\"\n",
+            flag.display(),
+            tidy.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        &wrapper,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    std::fs::write(&flag, "").unwrap();
+    let stopped = lint_json(&root, &wrapper, true);
+    assert_eq!(stopped["summary"]["complete"], false, "{stopped}");
+    std::fs::remove_file(&flag).unwrap();
+    let value = lint_json(&root, &wrapper, true);
+    assert_eq!(value["summary"]["complete"], true, "{value}");
+    assert_eq!(value["summary"]["errors"], 0, "{value}");
+}
+
+#[test]
+fn a_fragment_of_a_header_is_not_linted_on_its_own() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("vec.h"),
+        "#pragma once\nnamespace demo {\nstruct Vec {\n  int size() const;\n};\n} // namespace demo\n#include \"vec.ipp\"\n",
+    )
+    .unwrap();
+    for fragment in ["vec.ipp", "vec.inl"] {
+        std::fs::write(
+            root.join(fragment),
+            "inline int demo::Vec::size() const { return 0; }\n",
+        )
+        .unwrap();
+    }
+    let value = lint_json(&root, &tidy, false);
+    assert_eq!(value["diagnostics"].as_array().unwrap().len(), 0, "{value}");
+    assert_eq!(value["failed"].as_array().unwrap().len(), 2, "{value}");
+}
+
+#[test]
 fn a_nested_clang_tidy_file_that_disables_every_check_silences_only_its_folder() {
     let Some(tidy) = official() else {
         return;

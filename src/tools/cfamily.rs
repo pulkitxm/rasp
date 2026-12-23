@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -234,6 +234,134 @@ pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, 
     Ok((args, database.is_some()))
 }
 
+fn file_tail(file: &Path, tail: &[String]) -> Vec<String> {
+    let mut args = tail.to_vec();
+    if !tail.is_empty() && file.extension().is_some_and(|ext| ext == "h++") {
+        args.extend(["-x".to_owned(), "c++-header".to_owned()]);
+    }
+    args
+}
+
+fn may_be_cpp(file: &Path) -> bool {
+    file.extension().is_some_and(|ext| ext == "h")
+        && !file.with_extension("c").is_file()
+        && std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
+}
+
+fn errors(run: &Run) -> HashSet<(&str, usize, usize, &str)> {
+    run.found
+        .iter()
+        .filter(|found| found.severity == Severity::Error)
+        .map(|found| {
+            (
+                found.path.as_str(),
+                found.line,
+                found.column,
+                found.message.as_str(),
+            )
+        })
+        .collect()
+}
+
+fn compile_errors(run: &Run) -> usize {
+    run.found
+        .iter()
+        .filter(|found| found.rule == COMPILE_ERROR)
+        .count()
+}
+
+fn tidy_in_its_language(
+    root: &Path,
+    file: &Path,
+    base: &[String],
+    tail: &[String],
+    extra: &[String],
+) -> Result<Run> {
+    let rel = crate::engine::relative(root, file);
+    let tail = file_tail(file, tail);
+    let mut run = tidy(root, &rel, base, &tail, extra)?;
+    if tail.is_empty() || compile_errors(&run) == 0 || !may_be_cpp(file) {
+        return Ok(run);
+    }
+    let mut as_cpp = tail;
+    as_cpp.extend(["-x".to_owned(), "c++-header".to_owned()]);
+    let mut cpp = tidy(root, &rel, base, &as_cpp, extra)?;
+    if cpp.failure.is_none()
+        && compile_errors(&cpp) < compile_errors(&run)
+        && errors(&cpp).is_subset(&errors(&run))
+    {
+        cpp.stderr.push_str(&run.stderr);
+        cpp.missing.append(&mut run.missing);
+        return Ok(cpp);
+    }
+    run.stderr.push_str(&cpp.stderr);
+    run.missing.append(&mut cpp.missing);
+    run.failure = cpp.failure;
+    Ok(run)
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static COMMENT_OR_STRING: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r#"(?s)"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|/\*.*?\*/|//[^\n]*"#)
+        .expect("valid comment pattern")
+});
+
+fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
+    COMMENT_OR_STRING.replace_all(text, |found: &regex::Captures<'_>| match &found[0] {
+        "\"C\"" => "\"C\"",
+        comment if comment.starts_with('/') => " ",
+        _ => "\"\"",
+    })
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r#"^\s*(?:namespace\b|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
+    )
+    .expect("valid C++ pattern")
+});
+
+const C_LINKAGE_MACROS: [&str; 4] = ["_BEGIN_DECLS", "BEGIN_C", "EXTERN_C_BEGIN", "_BEGIN_CDECLS"];
+
+fn reads_as_cpp(text: &str) -> bool {
+    let code = without_comments(text.trim_start_matches('\u{feff}'));
+    if C_LINKAGE_MACROS.iter().any(|name| code.contains(name)) {
+        return false;
+    }
+    let names_cpp = |line: &str| line.contains("cplusplus") || line.contains("c_plusplus");
+    let mut conditions = Vec::new();
+    let mut cpp_only = false;
+    for line in code.lines() {
+        let directive = line
+            .trim_start()
+            .strip_prefix('#')
+            .map_or("", str::trim_start);
+        if directive.starts_with("if") {
+            conditions.push(names_cpp(directive));
+        } else if directive.starts_with("el") {
+            if let Some(branch) = conditions.last_mut() {
+                *branch = true;
+            }
+        } else if directive.starts_with("endif") {
+            _ = conditions.pop();
+        } else if conditions.contains(&true) {
+            if line.contains("extern \"C\"") && names_cpp(&code) {
+                return false;
+            }
+        } else {
+            cpp_only |= CPP_ONLY.is_match(line);
+        }
+    }
+    cpp_only
+}
+
 fn sysroot() -> Option<&'static str> {
     static SDK: OnceLock<Option<String>> = OnceLock::new();
     SDK.get_or_init(|| {
@@ -272,7 +400,7 @@ pub(crate) fn lint(
     } else {
         bounded(files.iter().enumerate().collect(), |(at, file)| {
             let rel = crate::engine::relative(root, file);
-            let run = tidy(root, &rel, &base, &tail, &[])?;
+            let run = tidy_in_its_language(root, file, &base, &tail, &[])?;
             merged.add(at, run.found);
             Ok(run.failure.map(|reason| (rel, reason)))
         })?
@@ -336,12 +464,18 @@ fn lint_cached(
     let mut misses = Vec::new();
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
-        match results.lookup(file, &rel, |cached: &Cached| {
+        let key = format!(
+            "{rel}\n{}\n{}",
+            file_tail(file, tail).join(" "),
+            !tail.is_empty() && may_be_cpp(file)
+        );
+        match results.lookup(file, &key, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
         }) {
             Lookup::Hit(cached) => merged.add(at, cached.found),
             Lookup::Miss(pending) => misses.push((
                 at,
+                file,
                 rel,
                 pending.map(|mut pending| {
                     pending.release_bytes();
@@ -351,21 +485,15 @@ fn lint_cached(
         }
     }
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
-    let failures = bounded(misses, |(at, rel, pending)| {
-        let run = tidy(root, &rel, base, tail, &extra)?;
+    let failures = bounded(misses, |(at, file, rel, pending)| {
+        let run = tidy_in_its_language(root, file, base, tail, &extra)?;
         if let Some(reason) = run.failure {
             merged.add(at, run.found);
             return Ok(Some((rel, reason)));
         }
         let found = match (pending, watched(&run.stderr, &root.join(&rel))) {
             (Some(pending), Some((deps, bases))) => {
-                let missing: Vec<String> = run
-                    .found
-                    .iter()
-                    .filter(|item| item.rule == "clang-tidy/clang-diagnostic-error")
-                    .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
-                    .map(|name| name.as_str().to_owned())
-                    .collect();
+                let missing = run.missing;
                 let digest = stamps.digest(&deps, &bases, &missing);
                 let cached = Cached {
                     found: run.found,
@@ -488,10 +616,13 @@ impl Stamps {
     }
 }
 
+const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
+
 struct Run {
     found: Vec<Found>,
     stderr: String,
     failure: Option<String>,
+    missing: Vec<String>,
 }
 
 fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
@@ -521,6 +652,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 found: Vec::new(),
                 stderr: String::new(),
                 failure: Some(stopped.to_string()),
+                missing: Vec::new(),
             });
         }
     };
@@ -578,10 +710,17 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 },
             )
     });
+    let missing = found
+        .iter()
+        .filter(|item| item.rule == COMPILE_ERROR)
+        .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
+        .map(|name| name.as_str().to_owned())
+        .collect();
     Ok(Run {
         found,
         stderr,
         failure,
+        missing,
     })
 }
 
@@ -776,7 +915,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Merged, Severity};
+    use std::path::Path;
+
+    use super::{Found, Merged, Severity, may_be_cpp, reads_as_cpp};
 
     fn found(line: usize, severity: Severity) -> Found {
         Found {
@@ -804,5 +945,62 @@ mod tests {
             .map(|item| (item.line, item.severity))
             .collect();
         assert_eq!(kept, [(3, Severity::Warn), (7, Severity::Error)]);
+    }
+
+    #[test]
+    fn only_the_text_of_a_header_without_a_c_twin_can_make_it_cpp() {
+        let dir = tempfile::tempdir().unwrap();
+        for twin in ["vec.hpp", "vec.cpp", "table.c"] {
+            std::fs::write(dir.path().join(twin), "").unwrap();
+        }
+        for (header, text) in [
+            ("vec.h", "int size(void);\n"),
+            ("alone.h", "namespace a {}\n"),
+            ("table.h", "namespace a {}\n"),
+            ("vec.inl", "namespace a {}\n"),
+        ] {
+            std::fs::write(dir.path().join(header), text).unwrap();
+        }
+        for (file, cpp) in [
+            ("vec.h", false),
+            ("alone.h", true),
+            ("table.h", false),
+            ("vec.inl", false),
+        ] {
+            assert_eq!(may_be_cpp(&dir.path().join(Path::new(file))), cpp, "{file}");
+        }
+    }
+
+    #[test]
+    fn headers_are_read_as_cpp_only_when_c_cannot_be() {
+        for text in [
+            "namespace demo {\n}\n",
+            "#include <vector>\nint size(void);\n",
+            "template <typename T> T twice(T v);\n",
+            "struct Point {\npublic:\n  int x;\n};\n",
+            "int size(const std::string &s);\n",
+            "\u{feff}namespace demo {}\n",
+            "#define ANY \"*/*\"\nnamespace demo {}\n",
+        ] {
+            assert!(reads_as_cpp(text), "{text}");
+        }
+        for text in [
+            "#include <stdint.h>\nint size(void);\n",
+            "static const char *const kind = \"std::string\";\n",
+            "\u{feff}#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#define ANY \"*/*\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* a */\nint size(void);\n",
+            "#if defined(__cplusplus)\n#define API extern \"C\"\n#endif\nclass Name;\n",
+            "#if defined(c_plusplus) || defined(cplusplus)\nextern \"C\" {\n#endif\nclass Name;\n",
+            "G_BEGIN_DECLS\nclass Name;\nG_END_DECLS\n",
+            "BEGIN_C_DECLS\nclass Name;\nEND_C_DECLS\n",
+            "__BEGIN_CDECLS\nclass Name;\n__END_CDECLS\n",
+            "/*\nclass of service, see std::string\n*/\nint size(void);\n",
+            "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
+            "#ifndef A_H\n#if defined(_WIN32)\nint a;\n#elif defined(__cplusplus)\n#include <thread>\n#endif\n#endif\n",
+            "#if IMPL == IMPL_C\nint a;\n#elif IMPL == IMPL_CPP\n#include <atomic>\n#else\nnamespace a {}\n#endif\n",
+        ] {
+            assert!(!reads_as_cpp(text), "{text}");
+        }
     }
 }
