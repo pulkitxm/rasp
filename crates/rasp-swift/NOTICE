@@ -1,13 +1,18 @@
-This crate is a Rust port of parts of these projects.
+This crate is a Rust port of parts of these projects. The Rust sources are translations of the
+originals and differ from them.
 
-swift-syntax, swift-format, and the syntax model of the Swift compiler
+swift-syntax, swift-format 6.4.4, and the syntax model of the Swift compiler
 Copyright (c) 2014 - 2026 Apple Inc. and the Swift project authors
 Apache License 2.0 with Runtime Library Exception, see LICENSE-APACHE
 
-SwiftLint
-Copyright (c) 2020 Realm Inc.
+SwiftLint 0.65.1
+Copyright (c) 2025 The SwiftLint Contributors
 MIT License, see LICENSE-MIT-SwiftLint
 
-swift-filename-matcher
+swift-filename-matcher 2.0.1
 Copyright 2023 Ian Leitch
 MIT License, see LICENSE-MIT-swift-filename-matcher
+
+The files in tests/lint hold the examples from the rule descriptions of SwiftLint 0.65.1, with the
+results SwiftLint reports for them. The examples are part of SwiftLint and are under its MIT License.
+They are not compiled into the rasp binary.

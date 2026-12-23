@@ -14,4 +14,5 @@ sha256sums_aarch64=('@SHA256_LINUX_AARCH64@')
 
 package() {
   install -Dm755 rasp "$pkgdir/usr/bin/rasp"
+  install -Dm644 THIRD-PARTY-NOTICES.txt "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-NOTICES.txt"
 }
