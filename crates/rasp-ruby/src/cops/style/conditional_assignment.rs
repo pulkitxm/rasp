@@ -197,6 +197,22 @@ fn assigned_value(branch: Node<'_>) -> Option<Node<'_>> {
         .filter(|_| branch.child_count() > 1)
 }
 
+fn can_move_inside(node: Node<'_>, value: Node<'_>) -> bool {
+    let is_operand = node.parent().is_some_and(Node::is_call);
+    let is_loose = |part: Node<'_>| {
+        part.is_any(&[Kind::And, Kind::Or])
+            && part
+                .loc_operator()
+                .is_some_and(|operator| operator.is("and") || operator.is("or"))
+    };
+    let ends_with_loose = |part: Node<'_>| tail(part).is_some_and(is_loose);
+    let mut branches = value.child_nodes().flat_map(|part| match part.kind() {
+        Kind::When => part.body(),
+        _ => Some(part),
+    });
+    !is_operand && !branches.any(ends_with_loose)
+}
+
 fn wrapped_array(value: Node<'_>) -> String {
     if value.is(Kind::Array) && !value.is_bracketed() {
         format!("[{}]", value.source())
@@ -276,6 +292,9 @@ impl<'a> Mover<'_, 'a> {
 
     fn move_inside(&mut self, node: Node<'a>) -> Option<()> {
         let value = assigned(node)?;
+        if self.cx.keeps_code() && !can_move_inside(node, value) {
+            return Some(());
+        }
         let assignment = self.cx.range(node.begin_pos(), value.begin_pos());
         if is_ternary_condition(value) {
             return self.move_inside_ternary(value, assignment);

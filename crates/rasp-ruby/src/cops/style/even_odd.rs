@@ -6,6 +6,7 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     methods: &["==", "!="],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(EvenOdd),
     ..CopDef::new("Style/EvenOdd")
 };

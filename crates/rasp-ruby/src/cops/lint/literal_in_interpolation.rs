@@ -3,7 +3,7 @@ use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 use crate::source::RubyStr;
-use crate::util::{inspect, inspect_bytes};
+use crate::util::inspect_bytes;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Dstr, Kind::Dsym, Kind::Xstr, Kind::Regexp],
@@ -100,7 +100,7 @@ fn array_text(node: Node<'_>) -> String {
         .child_nodes()
         .map(|value| match value.child(0) {
             Child::Str(bytes) => inspect_bytes(bytes),
-            child => inspect(child.sym().unwrap_or_default()),
+            child => Value::Sym(child.sym().unwrap_or_default().to_owned()).inspect(),
         })
         .collect();
     escape(&format!("[{}]", values.join(", ")))

@@ -17,9 +17,6 @@ mod sorbet;
 mod standard;
 mod style;
 
-use std::collections::HashSet;
-use std::sync::LazyLock;
-
 use crate::config::Config;
 use crate::cop::CopDef;
 use crate::directive::Registry;
@@ -107,14 +104,6 @@ impl Registry for Cops {
     fn names(&self) -> &[&'static str] {
         &self.names
     }
-}
-
-pub(crate) fn is_extension_cop(name: &str) -> bool {
-    static NAMES: LazyLock<HashSet<&str>> = LazyLock::new(|| {
-        let cops = EXTENSIONS.iter().flat_map(|extension| extension.cops);
-        cops.map(|cop| cop.name).collect()
-    });
-    NAMES.contains(name)
 }
 
 fn loaded(gems: &[String]) -> impl Iterator<Item = &'static CopDef> {

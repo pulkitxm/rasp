@@ -5,7 +5,6 @@ use std::ops::Deref;
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
 use crate::config::{Config, CopConfig};
-use crate::cops::is_extension_cop;
 use crate::cover::Cover;
 use crate::file::SourceFile;
 use crate::kind::Kind;
@@ -264,23 +263,34 @@ impl<'a> Cx<'a> {
         )
     }
 
-    fn loses_text(&self, corrector: &Corrector<'a>) -> bool {
-        if !self.keeps_code() || !is_extension_cop(self.def.name) {
+    fn loses_text(&self, range: Range<'a>, corrector: &Corrector<'a>) -> bool {
+        if !self.keeps_code() || self.is_in_comment(range) {
             return false;
         }
         let edits = corrector.edits();
-        self.loses_comment(&edits) || self.loses_heredoc(&edits)
+        self.loses_comment(&edits)
+            || (self.def.department() != "Layout" && self.loses_heredoc(&edits))
+    }
+
+    fn is_in_comment(&self, range: Range<'a>) -> bool {
+        let next = self
+            .comments
+            .partition_point(|comment| comment.range.begin_pos() <= range.begin_pos());
+        self.comments[..next]
+            .last()
+            .is_some_and(|comment| range.begin_pos() < comment.range.end_pos())
     }
 
     fn loses_comment(&self, edits: &[(usize, usize, String)]) -> bool {
-        edits.iter().any(|(begin, end, text)| {
+        let is_inserted = |part: &str| edits.iter().any(|(_, _, text)| text.contains(part));
+        edits.iter().any(|(begin, end, _)| {
             let first = self
                 .comments
                 .partition_point(|comment| comment.range.begin_pos() < *begin);
             self.comments[first..]
                 .iter()
                 .take_while(|comment| comment.range.begin_pos() < *end)
-                .any(|comment| !text.contains(comment.text()))
+                .any(|comment| !is_inserted(comment.text()))
         })
     }
 
@@ -381,7 +391,7 @@ impl<'a> Cx<'a> {
                 self.abort();
                 return false;
             }
-            if !corrector.is_empty() && !self.loses_text(corrector) {
+            if !corrector.is_empty() && !self.loses_text(range, corrector) {
                 if self.correcting {
                     if self.corrector.borrow_mut().merge(corrector).is_err() {
                         self.abort();

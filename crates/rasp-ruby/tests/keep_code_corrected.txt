@@ -318,3 +318,67 @@ if !a then b else c end
 if !a;b;else c end
 unless a;b;else c end
 if a then c else b end
+@@ Style/IfInsideElse
+if a
+  b
+else
+  if c
+    # why
+    d
+  end
+end
+==
+if a
+  b
+elsif c
+  # why
+    d
+end
+@@ Style/OrAssignment
+b = 5 unless b
+c
+==
+b ||= 5
+c
+@@ Style/OperatorMethodCall,Style/RedundantParentheses
+2 * (a.+(1))
+b = (a.+(1))
+==
+2 * a.+(1)
+b = a + 1
+@@ Style/SoleNestedConditional
+if x
+  a if b ? c : d
+end
+if x
+  a if (b || c) and d
+end
+unless /b/ =~ x
+  a if b
+end
+if (1..2) === x
+  a if b in Integer
+end
+==
+if x && (b ? c : d)
+  a
+end
+if x && ((b || c) and d)
+  a
+end
+if !(/b/ =~ x) && b
+  a
+end
+if ((1..2) === x) && (b in Integer)
+  a
+end
+@@ Lint/LiteralInInterpolation
+"#{%i[a b]} #{%w[a b]}"
+==
+"[:a, :b] [\"a\", \"b\"]"
+@@ Style/RedundantParentheses
+a = b - (1)
+c = -(d.e)
+==
+a = b - 1
+c = -d.e

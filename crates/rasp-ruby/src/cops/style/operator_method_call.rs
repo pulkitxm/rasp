@@ -24,6 +24,16 @@ fn is_parenthesized_in_send(argument: Node<'_>, node: Node<'_>) -> bool {
         && node.is_parenthesized()
 }
 
+fn is_operand_in_parentheses(node: Node<'_>) -> bool {
+    let outer = node
+        .parent()
+        .filter(|parent| parent.is(Kind::Begin) && parent.loc_begin().is_some())
+        .and_then(Node::parent);
+    outer.is_some_and(|outer| {
+        outer.is_call() || outer.is_any(&[Kind::Defined, Kind::Erange, Kind::Irange])
+    })
+}
+
 fn is_invalid_argument(argument: Node<'_>) -> bool {
     let argument = if argument.is(Kind::Hash) {
         argument.node(0)
@@ -84,6 +94,9 @@ impl<'a> Cop<'a> for OperatorMethodCall {
             return;
         }
         cx.add(dot, "Redundant dot detected.", |fix| {
+            if cx.keeps_code() && is_operand_in_parentheses(node) {
+                return;
+            }
             remove_trailing_comma(cx, fix, node, argument.end_pos());
             let is_chained = is_chained(node);
             if is_chained {

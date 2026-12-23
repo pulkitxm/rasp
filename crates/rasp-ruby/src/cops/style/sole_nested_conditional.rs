@@ -14,6 +14,16 @@ pub static COP: CopDef = CopDef {
     ..CopDef::new("Style/SoleNestedConditional")
 };
 
+const LOOSELY_BOUND: &[Kind] = &[
+    Kind::Erange,
+    Kind::If,
+    Kind::Irange,
+    Kind::MatchPattern,
+    Kind::MatchPatternP,
+    Kind::MatchWithLvasgn,
+    Kind::Rescue,
+];
+
 struct SoleNestedConditional;
 
 #[derive(Clone, Copy)]
@@ -84,6 +94,18 @@ fn is_command_call(node: Node<'_>) -> bool {
     node.is_call() && node.has_arguments() && !node.is_parenthesized()
 }
 
+fn is_loosely_bound(node: Node<'_>) -> bool {
+    let is_bare_keyword = node.is_any(&[Kind::Defined, Kind::Yield, Kind::Super])
+        && node.has_arguments()
+        && !node.is_parenthesized();
+    node.is_any(LOOSELY_BOUND)
+        || is_bare_keyword
+        || (node.is(Kind::And)
+            && node
+                .loc_operator()
+                .is_some_and(|operator| operator.is("and")))
+}
+
 fn is_parentheses_needed(node: Node<'_>) -> bool {
     node.is_assignment()
         || node.is(Kind::Or)
@@ -94,6 +116,9 @@ fn is_parentheses_needed(node: Node<'_>) -> bool {
 
 fn parenthesized_if_needed(condition: Node<'_>) -> String {
     let source = condition.source();
+    if is_loosely_bound(condition) {
+        return format!("({source})");
+    }
     if !is_parentheses_needed(condition.send_node().unwrap_or(condition)) {
         return source.to_owned();
     }

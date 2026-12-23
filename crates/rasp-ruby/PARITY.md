@@ -57,7 +57,7 @@ Other checks:
 - 8 cops with the options of rubocop-rails-omakase 1.1.0 that differ from the defaults, on every fourth
   of these files: 180925 lines, all identical.
 - `rasp lint --fix` with all cops of rubocop-minitest, rubocop-rake, rubocop-rspec, rubocop-sorbet and
-  rubocop-shopify at once on 10021 of these files: 8685 files changed, each still valid for Prism and with
+  rubocop-shopify at once on 10021 of these files: 8783 files changed, each still valid for Prism and with
   all its comments apart from the `# typed:` lines, and none changed by a second run.
 - The configuration of rubocop-shopify 3.1.0 with its 2 cops, on every sixth file of 264 projects, 7124 files:
   161733 offenses. 225 are missing and 10 extra: 179 of these 235 are syntax errors in files with more than
@@ -75,7 +75,7 @@ Other checks:
 - `python3 scripts/ruby-behavior.py target/debug/rasp --seed 1` writes 4000 Ruby programs with
   conditions, loops, rescues and blocks. It corrects half of them with the default configuration and
   `NewCops: enable`, and the others with 20 random selections of cops. Then it runs both versions with 24
-  sets of values. With the seeds 1 to 8, 24330 programs are corrected, and all of them still do the same.
+  sets of values. With the seeds 1 to 8, 24287 programs are corrected, and all of them still do the same.
 - `rasp lint --fix` on 263 of these projects: 9949 files changed, each still valid for Prism, and none
   changed by a second run. The run on google-api-client passed the limit of 100 s and was not compared.
 - 929 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.

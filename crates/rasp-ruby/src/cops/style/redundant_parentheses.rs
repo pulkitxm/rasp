@@ -185,6 +185,26 @@ fn is_redundant_logical_expression<'a>(cx: &Cx<'a>, outer: Node<'a>, node: Node<
         })
 }
 
+fn is_number_after_sign(cx: &Cx<'_>, node: Node<'_>) -> bool {
+    let is_argument = node.parent().is_some_and(|parent| {
+        let receiver = parent.receiver();
+        parent.is_call() && !receiver.is_some_and(|receiver| receiver.same(node))
+    });
+    let mut first = node;
+    while let Some(next) = match first.kind() {
+        Kind::Begin => first.node(0),
+        kind if kind.is_call() => first.receiver(),
+        _ => None,
+    } {
+        first = next;
+    }
+    let before = cx.src.slice(0, node.begin_pos());
+    !is_argument
+        && first.is_any(&[Kind::Int, Kind::Float, Kind::Rational, Kind::Complex])
+        && !first.source().starts_with(['+', '-'])
+        && before.trim_end_matches(['(', ' ']).ends_with(['+', '-'])
+}
+
 fn is_unwrapped_lambda(node: Node<'_>) -> bool {
     node.is_lambda_or_proc()
         && (node.is_braces() || node.send_node().is_some_and(Node::is_lambda_literal))
@@ -366,7 +386,11 @@ impl<'a> Cop<'a> for RedundantParentheses<'a> {
                 continue;
             };
             let message = format!("Don't use parentheses around {subject}.");
-            cx.add(node, message, |fix| correct_parentheses(cx, fix, node));
+            cx.add(node, message, |fix| {
+                if !(cx.keeps_code() && is_number_after_sign(cx, node)) {
+                    correct_parentheses(cx, fix, node);
+                }
+            });
         }
     }
 }

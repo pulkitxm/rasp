@@ -21,3 +21,6 @@ Performance/IoReadlines:
 
 Standard/BlockSingleLineBraces:
   Enabled: true
+
+Layout/SingleLineBlockChain:
+  Enabled: true
