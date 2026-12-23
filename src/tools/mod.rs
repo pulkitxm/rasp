@@ -13,8 +13,8 @@ mod links;
 mod lint_cache;
 pub(crate) mod managed;
 mod message;
-pub(crate) mod missing;
 mod mirror;
+pub(crate) mod missing;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
@@ -51,7 +51,9 @@ use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
 use crate::skipped::Skipped;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Formatter {
     Shfmt,
@@ -127,7 +129,7 @@ impl Linter {
             Self::Buf => &["buf"],
             Self::Mago => &["mago"],
             Self::Rubocop => &["rubocop"],
-            Self::Lychee => &["lychee"],
+            Self::Lychee => &["links"],
             Self::ClangTidy => &["clang-tidy"],
             Self::Java => config.lint.java.families(),
             Self::Tflint => &["tflint"],
@@ -641,13 +643,16 @@ impl Collected {
             return;
         }
         self.skip(root, &absent.files, &absent.skipped_as);
-        let tool = match linter {
-            Linter::Java => config.lint.java.families().first().copied(),
-            _ => None,
+        let main = linter.families(config).first().copied().unwrap_or_default();
+        let tool = if linter == Linter::Java {
+            main
+        } else {
+            linter.tool()
         };
-        let tool = tool.unwrap_or_else(|| linter.tool());
-        self.failures
-            .push((linter, missing::MissingProgram::new(&absent, tool).into()));
+        self.failures.push((
+            linter,
+            missing::MissingProgram::new(&absent, tool, main).into(),
+        ));
     }
 }
 
@@ -1150,7 +1155,8 @@ pub(crate) fn lint(
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
     if fix {
-        (outcome.files_fixed, warnings) = run_fixers(root, config, &plan, files, options.online, &mut unfixed);
+        (outcome.files_fixed, warnings) =
+            run_fixers(root, config, &plan, files, options.online, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),

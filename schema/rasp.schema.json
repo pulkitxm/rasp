@@ -307,6 +307,13 @@
             "$ref": "#/$defs/FmtOverride"
           }
         },
+        "off": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Formatter"
+          },
+          "default": []
+        },
         "strict": {
           "type": "boolean",
           "default": false
@@ -928,6 +935,24 @@
       },
       "required": [
         "files"
+      ]
+    },
+    "Formatter": {
+      "type": "string",
+      "enum": [
+        "shfmt",
+        "gofmt",
+        "swift-format",
+        "ktlint",
+        "dart",
+        "terraform",
+        "rustfmt",
+        "clang-format",
+        "google-java-format",
+        "buf",
+        "mago",
+        "rubocop",
+        "sqruff"
       ]
     },
     "LocConfig": {

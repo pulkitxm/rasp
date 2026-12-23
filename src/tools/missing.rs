@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::{Formatter, Linter, dart, golang, kotlin, managed, project_formatter, ruby, rust, swift};
+use super::{
+    Formatter, Linter, dart, golang, kotlin, managed, project_formatter, ruby, rust, swift,
+};
 use crate::style::plural;
 
 pub(super) struct Program {
@@ -71,12 +73,18 @@ pub(crate) struct MissingFormatter {
 
 impl std::fmt::Display for MissingFormatter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.formatter == Formatter::Ktlint {
-            write!(f, "ktlint needs ")?;
-            write!(f, "{}, which is not installed; {}", self.program, self.install)
+        let Self {
+            formatter,
+            program,
+            install,
+        } = self;
+        let name = serde_json::to_string(formatter).unwrap_or_default();
+        if *formatter == Formatter::Ktlint {
+            write!(f, "ktlint needs {program}, which is not installed")?;
         } else {
-            write!(f, "{} is not installed; {}", self.program, self.install)
+            write!(f, "{program} is not installed")?;
         }
+        write!(f, "; {install}, or set `off = [{name}]` under [fmt]")
     }
 }
 
@@ -181,9 +189,9 @@ impl Absent {
         }
     }
 
-    pub(super) fn message(&self, tool: &str) -> String {
+    pub(super) fn message(&self, tool: &str, family: &str) -> String {
         format!(
-            "{}, so {} {} {}; {}",
+            "{}, so {} {} {}; {}, or turn it off with `{family} = \"off\"` under [rules]",
             self.what,
             tool,
             self.done,
@@ -200,10 +208,10 @@ pub(crate) struct MissingProgram {
 }
 
 impl MissingProgram {
-    pub(super) fn new(absent: &Absent, tool: &str) -> Self {
+    pub(super) fn new(absent: &Absent, tool: &str, family: &str) -> Self {
         Self {
             program: absent.program,
-            message: absent.message(tool),
+            message: absent.message(tool, family),
         }
     }
 }

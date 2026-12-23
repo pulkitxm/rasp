@@ -143,6 +143,7 @@ pub(crate) const CATALOG: &[Meta] = &[
 pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "actionlint",
     "buf",
+    "cargo",
     "checkstyle",
     "clang-tidy",
     "clippy",

@@ -151,10 +151,7 @@ impl Trouble {
         }
     }
 
-    pub(super) fn missing(
-        &self,
-        manifest: &str,
-    ) -> Option<(&'static str, String, &'static str)> {
+    pub(super) fn missing(&self, manifest: &str) -> Option<(&'static str, String, &'static str)> {
         match self {
             Self::NoClippy => Some((
                 "clippy",
