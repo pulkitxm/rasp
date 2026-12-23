@@ -41,10 +41,10 @@ Other checks:
   strings are compared by value, and none changed by a second run.
 - `rasp lint --fix` on 263 of these projects: 9949 files changed, each still valid for Prism, and none
   changed by a second run. The run on google-api-client passed the limit of 100 s and was not compared.
-- 885 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.
-  `tests/ruby_parity.rs` runs the same snippets through RuboCop and rasp, with all cops at once: 4891
-  offenses, all identical, and so are the results of `--fix-layout` and `--autocorrect`. rasp refuses the
-  layout corrections of 4 snippets, because they reorder methods or change a string continuation
+- 929 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.
+  `tests/ruby_parity.rs` runs the same snippets through RuboCop and rasp, with all cops at once: all
+  offenses are identical, and so are the results of `--fix-layout` and `--autocorrect`. rasp refuses the
+  layout corrections of a few snippets, because they reorder methods or change a string continuation
   (`Layout/ClassStructure`, `Layout/RedundantLineBreak`), so the code means something else.
   It also leaves 3 files alone that hold nothing but an empty comment, because rasp never empties a file.
 - Each cop alone, with 8 sets of options, on the snippets of RuboCop's own test suite and on real
@@ -203,6 +203,21 @@ Same files, one thread, without cache, processor time on a busy machine:
 This is a build with optimisation level 2, not the release profile. A program with only this crate and
 its dependencies has 10.6 MB without symbols. rasp has some of the dependencies already: at the same
 level and without symbols it grows by 7679 KB, from 124188 to 131867 KB. The release profile was not measured.
+
+Made-up files with one cop at a time, seconds with one thread, on a busy machine:
+
+| Repeated code                    | Cop                                      | 1000 | 10000 | 100000 |
+| -------------------------------- | ---------------------------------------- | ---- | ----- | ------ |
+| `foo()` after `foo = 1`          | `Style/MethodCallWithoutArgsParentheses` | 0.04 | 0.26  | 0.54   |
+| `def a1() = b()`                 | `Style/MethodCallWithoutArgsParentheses` | 0.03 | 0.17  | 1.67   |
+| `a(<<~X)` with a tab             | `Layout/HeredocIndentation`              | 0.06 | 0.38  | 4.79   |
+| `a(b,` and `i)` on the next line | `Layout/RedundantLineBreak`              | 0.10 | 0.36  | 3.66   |
+| `if`, `else` that assign `b`     | `Style/ConditionalAssignment`            | 0.07 | 0.64  | 6.69   |
+| `a \` and `.b` on the next line  | `Style/RedundantLineContinuation`        | 0.02 | 0.11  | 0.88   |
+
+Still slower than linear: 10000 unused variables in one method (1.4 s), and thousands of findings of
+`Layout/HeredocIndentation`, `Layout/RedundantLineBreak`, `Style/SendWithLiteralMethodName` or
+`Style/ConditionalAssignment` inside one array, hash or statement, or in a method that reads `__LINE__`.
 
 ## Next
 
