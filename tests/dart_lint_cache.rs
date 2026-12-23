@@ -149,3 +149,42 @@ fn a_change_while_dart_analyze_runs_is_not_taken_for_checked() {
     assert!(project.lint());
     assert!(!project.lint());
 }
+
+#[test]
+fn the_results_of_a_package_serve_every_part_of_it() {
+    let project = Project::new();
+    let options = project.path("app/analysis_options.yaml");
+    let shared = format!(
+        "echo 'WARNING|STATIC_WARNING|OLD_RULE|{}|1|1|1|old'",
+        options.display()
+    );
+    project.dart(&shared);
+    let root = project.path("app");
+    let shown = |path: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", path])
+            .current_dir(&root)
+            .env("RASP_DART", project.path("sdk/bin/dart"))
+            .env("RASP_CACHE_DIR", project.path("cache"))
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let count = |rule: &str| text.matches(rule).count();
+        (count("dart/some_rule"), count("dart/old_rule"))
+    };
+    let runs = || std::fs::read_to_string(project.path("runs")).unwrap();
+    assert_eq!(shown("."), (1, 1));
+    let before = runs();
+    for (path, expected) in [
+        (".", (1, 1)),
+        ("lib", (1, 1)),
+        ("lib/a.dart", (1, 1)),
+        ("lib/b.dart", (0, 1)),
+        ("bin/tool.dart", (0, 1)),
+    ] {
+        assert_eq!(shown(path), expected, "{path}");
+    }
+    assert_eq!(runs(), before, "dart analyze ran again");
+}

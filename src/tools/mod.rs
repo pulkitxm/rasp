@@ -509,7 +509,7 @@ fn collect(
     let mut work = Vec::new();
     for (linter, files) in by_linter {
         let online = linter == Linter::Lychee && (options.online || config.lint.links.online());
-        let mut ready = if options.fix || online {
+        let mut ready = if options.fix && linter != Linter::Dart || online {
             lint_cache::Prepared::uncached(files)
         } else {
             lint_cache::prepare(root, linter, files, &lint_settings(linter, config))

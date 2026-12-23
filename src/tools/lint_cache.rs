@@ -153,7 +153,7 @@ pub(crate) struct Prepared {
     pending: Vec<(String, Pending)>,
     known: BTreeSet<String>,
     results: Option<ResultCache>,
-    dart: Option<u128>,
+    dart: Option<(u128, String)>,
 }
 
 impl Prepared {
@@ -176,11 +176,11 @@ impl Prepared {
         let Some(results) = self.results else {
             return;
         };
-        if self.dart.is_some() {
+        if let Some((before, settings)) = &self.dart {
             let files: Vec<PathBuf> = self.known.iter().map(|rel| root.join(rel)).collect();
             let now = policy(Linter::Dart)
-                .and_then(|policy| namespace(root, Linter::Dart, &policy, &files, ""));
-            if now != self.dart {
+                .and_then(|policy| namespace(root, Linter::Dart, &policy, &files, settings));
+            if now != Some(*before) {
                 return;
             }
         }
@@ -190,16 +190,18 @@ impl Prepared {
             .map(|(rel, _)| (rel.clone(), Vec::new()))
             .collect();
         for item in &fresh.found {
-            let path = if self.known.contains(&item.path) {
-                Some(&item.path)
+            if self.known.contains(&item.path) {
+                if let Some(slot) = by_path.get_mut(&item.path) {
+                    slot.push(item);
+                }
+            } else if self.dart.is_some() {
+                let dir = Path::new(&item.path).parent();
+                let of_dir = by_path
+                    .iter_mut()
+                    .filter(|(path, _)| dir.is_some_and(|dir| Path::new(path).starts_with(dir)));
+                of_dir.for_each(|(_, slot)| slot.push(item));
             } else {
-                self.known.first().filter(|_| self.dart.is_some())
-            };
-            let Some(path) = path else {
                 return;
-            };
-            if let Some(slot) = by_path.get_mut(path) {
-                slot.push(item);
             }
         }
         for (rel, pending) in self.pending {
@@ -214,8 +216,22 @@ impl Prepared {
     }
 }
 
+pub(crate) fn prepare_fix(root: &Path, files: &[PathBuf]) -> Prepared {
+    prepare_as(root, "fix", Linter::Dart, files.to_vec(), "fix")
+}
+
 pub(crate) fn prepare(
     root: &Path,
+    linter: Linter,
+    files: Vec<PathBuf>,
+    settings: &str,
+) -> Prepared {
+    prepare_as(root, "lint", linter, files, settings)
+}
+
+fn prepare_as(
+    root: &Path,
+    kind: &str,
     linter: Linter,
     files: Vec<PathBuf>,
     settings: &str,
@@ -229,7 +245,7 @@ pub(crate) fn prepare(
     let Some(namespace) = namespace(root, linter, &policy, &files, settings) else {
         return Prepared::uncached(files);
     };
-    let results = ResultCache::open(root, &format!("lint-{}", linter.tool()), namespace);
+    let results = ResultCache::open(root, &format!("{kind}-{}", linter.tool()), namespace);
     if !results.enabled() {
         return Prepared::uncached(files);
     }
@@ -256,13 +272,19 @@ pub(crate) fn prepare(
         hits.clear();
         misses = files;
     }
+    if linter == Linter::Dart {
+        let mut shared = BTreeSet::new();
+        hits.retain(|item: &Found| {
+            known.contains(&item.path) || shared.insert(format!("{item:?}"))
+        });
+    }
     Prepared {
         hits,
         misses,
         pending,
         known,
         results: Some(results),
-        dart: (linter == Linter::Dart).then_some(namespace),
+        dart: (linter == Linter::Dart).then(|| (namespace, settings.to_owned())),
     }
 }
 
@@ -282,7 +304,7 @@ fn namespace(
     }
     key.ancestors(files, policy.configs)?;
     key.home(policy.home_configs);
-    if policy.whole_run {
+    if policy.whole_run && linter != Linter::Dart {
         key.files(files.iter().cloned());
     }
     if linter == Linter::Actionlint {

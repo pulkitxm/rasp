@@ -252,11 +252,18 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         return Ok(0);
     }
     let files = in_scope(root, files);
+    let ready = super::lint_cache::prepare_fix(root, &files);
+    if ready.misses.is_empty() {
+        return Ok(0);
+    }
     let mut fixed = Ok(0);
     for (roots, files) in runs(targets(root, &files)) {
         let limits = crate::child::Limits::per_file(files.len());
         let run = super::dart_fix::fix(root, &roots, &files, limits).context("dart fix failed");
         fixed = fixed.and_then(|before| Ok(before + run?));
+    }
+    if matches!(fixed, Ok(0)) {
+        ready.finish(root, &super::lint_cache::Linted::default());
     }
     fixed
 }
