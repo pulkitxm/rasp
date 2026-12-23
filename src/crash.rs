@@ -7,7 +7,7 @@ use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 #[cfg(unix)]
 use std::sync::{Arc, LazyLock};
 use std::sync::{Mutex, PoisonError};
@@ -325,7 +325,7 @@ struct Hush {
 }
 
 fn start_thread(name: &str, run: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
-    let (ready, is_ready) = sync_channel(0);
+    let (ready, is_ready) = channel();
     drop(
         std::thread::Builder::new()
             .name(name.to_owned())

@@ -4579,6 +4579,7 @@ dependencies = [
  "sqruff-lib",
  "sqruff-lib-core",
  "strsim",
+ "strum 0.28.0",
  "sysinfo",
  "tar",
  "tempfile",

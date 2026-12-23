@@ -51,7 +51,9 @@ def fetch(folder, name, commit):
 def choose(repos, count):
     languages = {}
     for repo in repos:
-        languages.setdefault(repo["language"], []).append((repo["name"], repo["commit"]))
+        languages.setdefault(repo["language"], []).append(
+            (repo["name"], repo["commit"])
+        )
     chosen = []
     while len(chosen) < count and any(languages.values()):
         for waiting in languages.values():
@@ -75,7 +77,9 @@ def main():
             error = done.exception()
             if error:
                 failed += 1
-                detail = (getattr(error, "stderr", None) or b"").decode(errors="replace")
+                detail = (getattr(error, "stderr", None) or b"").decode(
+                    errors="replace"
+                )
                 print(f"{waiting[done]}: {error} {detail}", file=sys.stderr)
     print(f"{len(jobs) - failed} of {len(jobs)} repos are ready")
     return 1 if failed * 20 > len(jobs) else 0

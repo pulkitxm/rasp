@@ -2,15 +2,18 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::{Result, anyhow};
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
 use sqruff_lib::utils::reflow::config::LinePositionConfig;
 use sqruff_lib::utils::reflow::rebreak::LinePosition;
 use sqruff_lib_core::dialects::init::DialectKind;
 use sqruff_lib_core::dialects::syntax::SyntaxKind;
+use strum::IntoEnumIterator as _;
 
 use crate::tools::WrongSetting;
 
+static PARTS: LazyLock<HashSet<&str>> =
+    LazyLock::new(|| SyntaxKind::iter().map(|part| part.as_str()).collect());
 static DEFAULTS: LazyLock<FluffConfig> = LazyLock::new(FluffConfig::default);
 
 const WIDEST_TAB: i32 = 1000;
@@ -214,7 +217,7 @@ fn wanted(names: &[&str], value: &Value) -> Option<&'static str> {
             false,
             "`layout:type:PART:OPTION`, with a value for the option",
         ),
-        ["layout", "type", part, ..] if part.parse::<SyntaxKind>().is_err() => (
+        ["layout", "type", part, ..] if !is_part(part) => (
             false,
             "the name of a part of a statement, such as `comma`, after `layout:type`",
         ),
@@ -337,13 +340,14 @@ fn wanted_by_rule(rule: &str, option: &str, value: &Value) -> Option<&'static st
     (!fits).then_some(wanted)
 }
 
+fn is_part(text: &str) -> bool {
+    PARTS.contains(text)
+}
+
 fn wanted_layout(option: &str, text: Option<&str>) -> Option<&'static str> {
-    let is_part = |text: &str| text.parse::<SyntaxKind>().is_ok();
     let (fits, wanted) = match option {
         "spacing_before" | "spacing_after" | "spacing_within" => (
-            text.is_some_and(|text| {
-                SPACINGS.contains(&text) || text == "align" || aligns(text, is_part)
-            }),
+            text.is_some_and(|text| SPACINGS.contains(&text) || text == "align" || aligns(text)),
             "`touch`, `single`, `any`, `touch:inline`, `single:inline` or `align`",
         ),
         "line_position" => (
@@ -375,18 +379,18 @@ fn wanted_alignment(option: &str, text: Option<&str>) -> Option<&'static str> {
         )
     } else {
         (
-            text.is_some_and(|text| text.parse::<SyntaxKind>().is_ok()),
+            text.is_some_and(is_part),
             "the name of a part of a statement, such as `select_clause`",
         )
     };
     (!fits).then_some(wanted)
 }
 
-fn aligns(text: &str, is_part: impl Fn(&str) -> bool) -> bool {
+fn aligns(text: &str) -> bool {
     let mut names = text.split(':');
     let aligned = names.next().is_some_and(|name| name.starts_with("align"));
-    let part = names.next().is_some_and(&is_part);
-    let inside = names.next().is_none_or(&is_part) && names.next().is_none_or(&is_part);
+    let part = names.next().is_some_and(is_part);
+    let inside = names.next().is_none_or(is_part) && names.next().is_none_or(is_part);
     aligned
         && part
         && inside
@@ -629,14 +633,19 @@ mod tests {
     }
 
     #[test]
+    fn every_part_of_a_statement_is_known_by_the_name_sqruff_reads() {
+        assert!(PARTS.len() > 1000);
+        assert!(PARTS.iter().all(|part| part.parse::<SyntaxKind>().is_ok()));
+        assert!(!is_part("Comma") && !is_part(""));
+    }
+
+    #[test]
     fn reads_the_ways_to_align() {
-        let is_part = |text: &str| text.parse::<SyntaxKind>().is_ok();
-        assert!(aligns("align:alias_expression", is_part));
+        assert!(aligns("align:alias_expression"));
         assert!(aligns(
-            "align:alias_expression:select_clause:bracketed:source",
-            is_part
+            "align:alias_expression:select_clause:bracketed:source"
         ));
-        assert!(!aligns("align:nothing", is_part));
-        assert!(!aligns("align:alias_expression:nothing", is_part));
+        assert!(!aligns("align:nothing"));
+        assert!(!aligns("align:alias_expression:nothing"));
     }
 }

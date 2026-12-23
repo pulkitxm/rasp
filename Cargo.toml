@@ -73,6 +73,7 @@ mimalloc = { version = "0.1", default-features = false, features = ["no_thp"] }
 rayon = "1.12"
 regex = "1.13"
 strsim = "0.11"
+strum = { version = "0.28", default-features = false, optional = true }
 regex-syntax = "0.8"
 nu-ansi-term = "0.50"
 argmax = "0.4"
@@ -174,7 +175,13 @@ python = ["dep:encoding_rs", "dep:ruff", "dep:ruff_formatter", "dep:ruff_linter"
 js = ["dep:biome_languages", "dep:biome_formatter", "dep:biome_js_formatter", "dep:biome_js_parser", "dep:biome_css_formatter", "dep:biome_css_parser", "dep:biome_json_formatter", "dep:biome_json_parser", "dep:biome_graphql_formatter", "dep:biome_graphql_parser", "dep:camino", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_resolver", "dep:oxc_diagnostics", "dep:oxc_formatter", "dep:oxc_formatter_core", "dep:oxc_formatter_css", "dep:oxc_formatter_graphql", "dep:oxc_formatter_htmlish", "dep:oxc_formatter_json", "dep:oxc_formatter_markdown", "dep:oxc_formatter_toml", "dep:oxc_formatter_yaml", "dep:oxc_linter", "dep:oxlint", "dep:bpaf", "dep:tokio", "dep:oxc_parser", "dep:oxc_semantic", "dep:oxc_span", "dep:oxc_str"]
 markup = ["dep:markup_fmt"]
 spell = ["dep:typos", "dep:typos-cli", "dep:typos-dict", "dep:unicase", "dep:content_inspector", "dep:encoding_rs"]
-sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
+sql = [
+  "dep:sqruff-lib",
+  "dep:sqruff-lib-core",
+  "dep:hashbrown",
+  "dep:log",
+  "dep:strum",
+]
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs"] }
