@@ -17,8 +17,11 @@ use crate::{
     parentheses::NeedsParentheses,
     print::FormatWrite,
     utils::{
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
-        suppressed::write_suppressed_expression, typecast::outer_leading_comments_len,
+        format_node_without_trailing_comments::{
+            FormatNodeWithoutTrailingComments, format_content_without_comments_after,
+        },
+        suppressed::write_suppressed_expression,
+        typecast::outer_leading_comments_len,
     },
     write,
 };
@@ -30,19 +33,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // one inside, after a `|`, covers that member (`format_union_types`).
         let types = self.types();
         let is_alias_level = matches!(self.parent(), AstNodes::TSTypeAliasDeclaration(_));
-        // The tree-derived comment (layout decisions ask before printing) is the one left to print:
-        // a parent that prints a comment before the union by other means than its generated `fmt` breaks this
-        debug_assert_eq!(
-            first_member_comment(self, f).map(|comment| comment.span),
-            f.comments()
-                .comments_before(self.span.start)
-                .last()
-                .filter(|comment| {
-                    comment.kind == CommentKind::SingleLineBlock
-                        && !comment.followed_by_newline()
-                        && f.source_text().is_blank_between(comment.span.end, self.span.start, "(")
-                })
-                .map(|comment| comment.span),
+        // The tree-derived comment (layout decisions ask before printing) is the one left to print,
+        // unless a type alias has printed all of them: `type A // c⏎ = /* d */ B | C;`
+        debug_assert!(
+            f.comments().comments_before(self.span.start).last().is_none_or(|last| {
+                let is_on_line = last.kind == CommentKind::SingleLineBlock
+                    && !last.followed_by_newline()
+                    && f.source_text().is_blank_between(last.span.end, self.span.start, "(");
+                first_member_comment(self, f).map(|comment| comment.span)
+                    == is_on_line.then_some(last.span)
+            }),
             "the union's first member comment from the tree disagrees with the comments left to print"
         );
         // ```ts
@@ -216,7 +216,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                     f,
                     [
                         indent(&format_args!(
-                            leading_soft_line_break_or_space.then(soft_line_break),
+                            (should_indent || !before_pipe_comments.is_empty())
+                                .then(soft_line_break),
+                            FormatLeadingComments::Comments(before_pipe_comments),
                             format_with(|f| {
                                 if f.options().expand_broken_unions {
                                     write!(f, [types]);
@@ -263,6 +265,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             _ => false,
         };
         let format_inner_content = format_with(|f| {
+            // The content prints the comments in its parentheses
+            if self.needs_parentheses(f) {
+                return write!(f, group(&content));
+            }
             let only_type = union_type_at_top.types.len() == 1;
             let has_own_line_comment = comment_info.has_own_line_comment
                 || (matches!(union_type_at_top.parent(), AstNodes::TSTypeAnnotation(_))
@@ -454,14 +460,14 @@ fn leading_comments<'a>(
 /// The comment the union prints behind its leading `|`, as its first member's:
 /// its last leading comment, a single-line block on its line, inside kept parentheses.
 /// A `(` in between is one the union drops (DIVERGENCES.md#union-hug-comment-before-dropped-paren).
-/// `TSUnionType::write` asserts in debug builds that it is the comment left for it to print.
+/// `TSUnionType::write` asserts in debug builds that it is the comment left for it to print, if any is.
 pub fn first_member_comment<'a>(
     node: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, 'a>,
 ) -> Option<&'a Comment> {
     let mut leading = leading_comments(node, f);
     if node.needs_parentheses(f) {
-        leading = &leading[outer_leading_comments_len(leading, node.span.start, f)..];
+        leading = &leading[outer_leading_comments_len(leading, node, f)..];
     }
     leading.last().filter(|comment| {
         comment.kind == CommentKind::SingleLineBlock && !comment.followed_by_newline()
@@ -603,7 +609,23 @@ fn format_union_types<'a>(
             && f.comments().has_comment_before(next.span().start)
         {
             // The comments behind a member without one in front of it keep the indentation of the `|`
-            write!(f, [align(2, &FormatNodeWithoutTrailingComments(&element))]);
+            let comments = f.comments();
+            let end = comments
+                .end_of_line_comments_after(element_span.end)
+                .last()
+                .filter(|_| {
+                    comments.comments_before_closing_paren(element_span.end).is_some()
+                        && element.needs_parentheses(f)
+                })
+                .map(|comment| comment.span.end);
+            if let Some(end) = end {
+                let format_element = format_with(|f| {
+                    format_content_without_comments_after(&element, end, f);
+                });
+                write!(f, [align(2, &format_element)]);
+            } else {
+                write!(f, [align(2, &FormatNodeWithoutTrailingComments(&element))]);
+            }
         } else {
             write!(f, [align(2, &element)]);
         }
@@ -681,7 +703,9 @@ fn format_union_types<'a>(
             ) {
                 comments.end_of_line_comments_after(element_span.end)
             } else {
-                comments.comments_before_character(element_span.end, b')')
+                let comments = comments.comments_before_character(element_span.end, b')');
+                let on_line = comments.iter().take_while(|comment| !comment.preceded_by_newline());
+                &comments[..on_line.count()]
             };
             write!(f, FormatTrailingComments::Comments(comments));
         }

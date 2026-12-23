@@ -25,12 +25,12 @@
 //! Shape-based layout rules see a cast target as Prettier's kept `ParenthesizedExpression` and ask [`is_cast_target`].
 //! `classify_type_cast` and the mark are for printing only.
 
-use oxc_ast::Comment;
+use oxc_ast::{Comment, ast::TSUnionType};
 use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
-    ast_nodes::AstNode,
+    ast_nodes::{AstNode, AstNodes},
     format_args,
     formatter::{
         JsFormatter,
@@ -404,7 +404,7 @@ pub fn format_leading_comments_and_open_paren(
 /// Outside are:
 /// - inline comments that preceded the node's source `(`
 ///   inline comments keep their source side (`X & /* outside */ (/* inside */ A | B)`)
-/// - own-line comments, even from inside the source parentheses
+/// - own-line comments of a member of a union or an intersection, even from inside the source parentheses
 ///   they stay own-line ABOVE the paren, or the paren line would end in a line comment and force a layout the source never had
 ///   ```ts
 ///   type T = X & (
@@ -432,33 +432,35 @@ pub fn format_leading_comments_and_open_paren(
 ///
 /// No type-cast handling ([`TypeCast::BindsInner`]): casts target expressions, and this path currently serves only `TSUnionType`.
 pub fn format_outer_leading_comments_and_open_paren(
-    span: Span,
+    union: &AstNode<'_, '_, TSUnionType<'_>>,
     needs_parentheses: bool,
     f: &mut JsFormatter<'_, '_>,
 ) {
     if !needs_parentheses {
         return;
     }
-    let leading = f.context().comments().comments_before(span.start);
-    let outside_len = outer_leading_comments_len(leading, span.start, f);
+    let leading = f.context().comments().comments_before(union.span.start);
+    let outside_len = outer_leading_comments_len(leading, union, f);
     write!(f, [FormatLeadingComments::Comments(&leading[..outside_len]), "("]);
 }
 
 /// How many of a node's leading comments (in source order, up to `start`) print outside its kept parentheses:
-/// up to the last one with a `(` after it, then the own-line ones following them.
+/// up to the last one with a `(` after it, then, as a member of a union or an intersection, the own-line ones following them.
 pub fn outer_leading_comments_len(
     leading: &[Comment],
-    start: u32,
+    union: &AstNode<'_, '_, TSUnionType<'_>>,
     f: &JsFormatter<'_, '_>,
 ) -> usize {
     let mut outside_len = 0;
     for (index, comment) in leading.iter().enumerate() {
-        let gap_end = leading.get(index + 1).map_or(start, |next| next.span.start);
+        let gap_end = leading.get(index + 1).map_or(union.span.start, |next| next.span.start);
         if f.source_text().bytes_contain(comment.span.end, gap_end, b'(') {
             outside_len = index + 1;
         }
     }
-    while leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
+    let is_member =
+        matches!(union.parent(), AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_));
+    while is_member && leading.get(outside_len).is_some_and(Comment::preceded_by_newline) {
         outside_len += 1;
     }
     outside_len

@@ -6123,7 +6123,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
             return;
         }
         let needs_parentheses = self.needs_parentheses(f);
-        format_outer_leading_comments_and_open_paren(self.span(), needs_parentheses, f);
+        format_outer_leading_comments_and_open_paren(self, needs_parentheses, f);
         self.write(f);
         if needs_parentheses {
             ")".fmt(f);

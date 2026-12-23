@@ -1487,6 +1487,103 @@ a.b(c).d().e();
 a.b(/** c */ (c)).d().e();
 ";
 
+const COMMENTS_IN_THE_PARENTHESES_OF_A_UNION: &str = "type I = { a: (
+    // c
+    | A
+    // d
+    | B
+  )[]; }
+type I = { a: (
+    // c
+    A | B
+  )[]; }
+type I = { a: (
+    /* c */
+    A | B
+  )[]; }
+type I = { a: ( /* c */ A | B )[]; }
+type I = { a: /* c */ ( A | B )[]; }
+type I = { a: // c
+( A | B )[]; }
+let a: (
+  // c
+  A | B)[];
+let a: ( // c
+  A | B)[];
+type A = ( // c
+B | C)[];
+type A = (
+// c
+B | C)[];
+type A =
+// c
+(B | C)[];
+type A = (
+// c
+B | C)[\"d\"];
+type A = keyof (
+// c
+B | C);
+type A = B<(
+// c
+B | C)[]>;
+type A = [(
+// c
+B | C)[], d];
+type A = (
+  \"a\" | \"b\"
+  // c
+)[];
+type A = (
+  \"a\" | \"b\"
+  /* c */
+)[];
+type A = (
+  \"a\" | \"b\" // c
+)[];
+type A = (
+  \"a\" // d
+  | \"b\"
+  // c
+)[];
+type A = (
+  \"a\" | \"b\" /* d */
+  // c
+)[];
+type A = (
+  | \"a\" | \"b\"
+  // c
+  // d
+)[];
+type A = keyof (
+  | \"a\" | \"b\"
+  // c
+);
+type A = (
+  // c
+  | \"a\" | \"b\"
+  // d
+)[];
+type A = B | (C | D // c
+) | E;
+type A = B | (C | D
+// c
+) | E;
+type A = B & (C | D
+// c
+) & E;
+type A = B & (C | D // c
+) & E;
+type A = B & (
+// c
+C | D
+) & E;
+type A = B | (
+// c
+C | D
+) | E;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -2311,6 +2408,11 @@ fn a_type_comment_in_front_of_arguments_is_no_cast() {
 #[test]
 fn a_chain_with_a_type_cast_in_its_arguments_breaks() {
     assert_matches_prettier("a.js", CHAINS_WITH_TYPE_CASTS);
+}
+
+#[test]
+fn comments_in_the_parentheses_of_a_union_stay_in_them() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_THE_PARENTHESES_OF_A_UNION);
 }
 
 fn assert_keeps(name: &str, source: &str) {
