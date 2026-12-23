@@ -1371,6 +1371,10 @@ fn write_word<'a>(word: &'a str, f: &mut CssFormatter<'_, 'a>) {
 
 fn write_number<'a>(number: &'a str, split: usize, f: &mut CssFormatter<'_, 'a>) {
     let (digits, unit) = number.split_at(split);
+    if unit.starts_with('.') {
+        write!(f, text(number));
+        return;
+    }
     let is_whole = digits.bytes().all(|byte| byte.is_ascii_digit());
     if is_whole && matches!(unit, "" | "%" | "px" | "em" | "rem" | "s" | "ms" | "vh" | "vw" | "fr")
     {

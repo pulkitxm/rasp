@@ -1646,3 +1646,31 @@ fn the_line_break_after_two_slashes_in_css_stays() {
 ",
     );
 }
+
+#[test]
+fn a_number_with_more_than_one_dot_stays_as_it_is() {
+    check_prints(
+        "a.less",
+        "@version: 1.10.0;
+",
+        "@version: 1.10.0;
+",
+    );
+    check_prints(
+        "a.scss",
+        "$version: 5.0.10;
+",
+        "$version: 5.0.10;
+",
+    );
+    check_prints(
+        "a.css",
+        "a { b: 1.0.0; c: 10.20.30.40 }
+",
+        "a {
+  b: 1.0.0;
+  c: 10.20.30.40;
+}
+",
+    );
+}

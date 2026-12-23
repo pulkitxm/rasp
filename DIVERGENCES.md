@@ -1361,13 +1361,15 @@ a {
 }
 ```
 
-## CSS and Less: every dot after a number stays
+## CSS, SCSS and Less: a number with more than one dot stays as it is
 
-Prettier 3.10.3 removes one dot of `1...` on every run. In CSS it also makes the valid number `1.2` out of `1..2`, so a declaration that browsers reject starts to apply. rasp keeps every dot.
+Prettier 3.10.3 reads `1.10.0` as the number `1.10` and shortens it, so a version becomes another one. It also removes one dot of `1...` on every run, and in CSS it makes the valid number `1` out of `1.0.0`, so a declaration that browsers reject starts to apply. rasp leaves such a number alone.
 
 With the source:
 
 ```text
+@version: 1.10.0;
+
 .a(1...) {
   b: c;
 }
@@ -1376,6 +1378,8 @@ With the source:
 Prettier prints:
 
 ```text
+@version: 1.1.0;
+
 .a(1..) {
   b: c;
 }
@@ -1384,6 +1388,8 @@ Prettier prints:
 rasp prints:
 
 ```text
+@version: 1.10.0;
+
 .a(1...) {
   b: c;
 }
