@@ -127,13 +127,40 @@ impl<'s, 'l> Reader<'s, 'l> {
     fn import(&mut self) {
         let mut name = String::new();
         self.at += 1;
-        while !matches!(self.kind(self.at), TokenKind::Semicolon | TokenKind::Eof) {
+        loop {
+            self.inner_comments(&mut name);
+            if matches!(self.kind(self.at), TokenKind::Semicolon | TokenKind::Eof) {
+                break;
+            }
             name.push_str(self.text(self.at));
             name.push(' ');
             self.at += 1;
         }
         self.at += 1;
         self.outline.imports.push(name);
+    }
+
+    fn inner_comments(&mut self, name: &mut String) {
+        let lexed = self.lexed;
+        let end = lexed
+            .tokens
+            .get(self.at)
+            .map_or(u32::MAX, |token| token.start);
+        let mut found = String::new();
+        while let Some(comment) = lexed.comments.get(self.next_comment)
+            && comment.start < end
+        {
+            self.next_comment += 1;
+            let text = self
+                .source
+                .get(comment.start as usize..comment.end as usize);
+            found.extend(words(text.unwrap_or_default()).split(' '));
+        }
+        if !found.is_empty() {
+            name.push('\0');
+            name.push_str(&found);
+            name.push(' ');
+        }
     }
 
     fn is_empty_statement(&self) -> bool {

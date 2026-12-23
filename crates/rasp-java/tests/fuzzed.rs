@@ -8,6 +8,21 @@ fn prints(source: &str, expected: &str) {
 }
 
 #[test]
+fn drops_the_comments_inside_an_import_it_removes() {
+    prints("import serialization.Serializer/** k */;\n", "\n");
+    prints("import javanio./*\n k\n*/fileWatchEvent;", "\n");
+    prints(
+        "import org.// k\napache;class A{B(C d){}}",
+        "class A {\n  B(C d) {}\n}\n",
+    );
+    prints("import static /* k */ a.B.c;\nclass D {}\n", "class D {}\n");
+    prints(
+        "import x.Y; // one\nimport a.B /* two */; // three\nimport x.Z;\nclass A { Y y; Z z; }\n",
+        "import x.Y; // one\n// three\nimport x.Z;\n\nclass A {\n  Y y;\n  Z z;\n}\n",
+    );
+}
+
+#[test]
 fn refuses_the_form_feed_that_google_java_format_cannot_print() {
     for source in [
         "interface UnaryFunctionInterface{}\n\u{c}",
