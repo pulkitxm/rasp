@@ -19,7 +19,8 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       Counts instructions under valgrind on a generated project. The count does
       not depend on the machine's load, so with --base it fails when a command
       needs more than --limit percent more instructions than before. A command
-      that the old rasp cannot run is reported and not compared.
+      that the old rasp cannot run is reported and not compared. Also lists the
+      size of both binaries, which never fails the run.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
@@ -37,6 +38,7 @@ COMMANDS = {
     "grep": ["grep", "-c", "TODO|FIXME"],
     "files": ["files"],
     "loc": ["loc"],
+    "lint": ["lint", "."],
 }
 
 SOURCES = {
@@ -127,6 +129,15 @@ def settle(root: Path) -> None:
     time.sleep(max(0.0, newest + 2.5 - time.time()))
 
 
+def size(head: Path, base: Path | None) -> str:
+    after = head.stat().st_size
+    if base is None:
+        return f"{'binary bytes':<12} {'not measured':>15} {after:>15}"
+    before = base.stat().st_size
+    change = 100 * (after - before) / before
+    return f"{'binary bytes':<12} {before:>15} {after:>15} {change:>+7.1f}%"
+
+
 def count(options: argparse.Namespace) -> int:
     if shutil.which("valgrind") is None:
         sys.exit("bench.py count needs valgrind")
@@ -173,6 +184,7 @@ def count(options: argparse.Namespace) -> int:
             slower.append(
                 f"{name} needs {change:.1f}% more instructions, the limit is {options.limit:g}%"
             )
+    print(size(options.head, options.base))
     for line in slower + broken:
         print(line, file=sys.stderr)
     return 1 if slower or broken else 0

@@ -239,7 +239,11 @@ jobs:
           cp target/release/rasp "$RUNNER_TEMP/rasp-base"
           git checkout "$after"
           cargo build --release --locked --bin rasp --config "$ONE_UNIT"
-      - run: python3 scripts/bench.py count --base "$RUNNER_TEMP/rasp-base" --head target/release/rasp --limit 3
+      - name: Compare instructions and size
+        shell: bash
+        run: |
+          python3 scripts/bench.py count --base "$RUNNER_TEMP/rasp-base" --head target/release/rasp --limit 3 |
+            tee >(sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY")
 
   versions:
     name: Versions match
