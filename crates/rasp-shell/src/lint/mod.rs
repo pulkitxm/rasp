@@ -357,7 +357,7 @@ fn script(
         let flow = if analysis == Analysis::Off {
             Flow::without_analysis(&tree)
         } else {
-            flow::analyse(&tree, analysis)
+            flow::analyse(&tree, analysis, checks::last_stays(&tree, header.shell))
         };
         editable = ending::editable(&tree, &flow, text.len());
         let mut lint = Lint {

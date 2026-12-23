@@ -16,7 +16,7 @@ struct Set<'v> {
 
 pub(super) fn run(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
     let tree = lint.tree;
-    let last_stays = lint.shell == Shell::Ksh || has_lastpipe(tree);
+    let last_stays = last_stays(tree, Some(lint.shell));
     let mut events: Vec<(bool, &Use<'_>)> = vars
         .assigned
         .iter()
@@ -70,6 +70,10 @@ fn same_function(tree: &Tree<'_>, reads: Id, sets: Id) -> bool {
     tree.ancestors(reads)
         .find(|id| matches!(tree.node(*id), Node::Command(Command::Func(_))))
         .is_none_or(|func| sets != func && is_within(tree, sets, func))
+}
+
+pub(in crate::lint) fn last_stays(tree: &Tree<'_>, shell: Option<Shell>) -> bool {
+    shell == Some(Shell::Ksh) || has_lastpipe(tree)
 }
 
 fn has_lastpipe(tree: &Tree<'_>) -> bool {

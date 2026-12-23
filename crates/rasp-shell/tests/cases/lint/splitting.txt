@@ -286,3 +286,91 @@ echo $F
 2086 3:7-3:9 info
 2086 6:7-6:9 info
 2086 12:6-12:8 info
+=== a function that sets the local variable of its caller|t.sh|2086
+#!/bin/bash
+k() {
+ d=$1
+ echo $d
+}
+z() {
+ local d=x
+ k a
+ echo $d
+}
+z
+---
+2086 4:7-4:9 info
+=== a local variable of the caller hides the global one|t.sh|2086
+#!/bin/bash
+d=y
+k() {
+ d=$1
+}
+z() {
+ local d=x
+ k a
+}
+z
+echo $d
+---
+=== a global variable keeps its unknown value behind a local one|t.sh|2086
+#!/bin/bash
+d=$1
+k() {
+ d=x
+}
+z() {
+ local d=y
+ k a
+}
+z
+echo $d
+---
+2086 11:6-11:8 info
+=== read, for and unset on the local variable of the caller|t.sh|2086
+#!/bin/bash
+k() {
+ read -r d
+ echo $d
+ for d in $1; do echo $d; done
+ unset d
+ echo $d
+}
+z() {
+ local d=x
+ k a
+}
+z
+---
+2086 4:7-4:9 info
+2086 5:23-5:25 info
+2086 7:7-7:9 info
+=== the last part of a pipeline with lastpipe|t.sh|2086
+#!/bin/bash
+shopt -s lastpipe
+t=0
+a | read -r t
+echo $t
+t=$1
+a | t=x
+echo $t
+a | t=$1 | b
+echo $t
+---
+2086 5:6-5:8 info
+=== the last part of a pipeline in ksh|t.ksh|2086
+#!/bin/ksh
+t=0
+f() {
+ a | read -r t
+}
+f
+echo $t
+---
+2086 7:6-7:8 info
+=== the last part of a pipeline in bash|t.sh|2086
+#!/bin/bash
+t=0
+a | read -r t
+echo $t
+---

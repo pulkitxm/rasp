@@ -88,7 +88,7 @@ impl State {
 #[derive(Clone, Default)]
 struct Needs {
     scoped: BTreeMap<usize, u16>,
-    global: BTreeMap<usize, u16>,
+    shared: BTreeMap<usize, u16>,
     funcs: BTreeMap<usize, u32>,
 }
 
@@ -130,6 +130,7 @@ struct Engine<'t, 'a> {
     sources: bool,
     scope: Id,
     shell: Option<State>,
+    last_stays: bool,
     counted: RefCell<HashSet<(Id, usize)>>,
     flow: Flow<'a>,
 }
@@ -186,7 +187,7 @@ pub(super) fn has_braces(text: &str) -> bool {
         .is_some_and(|(inner, _)| inner.contains(',') || inner.contains(".."))
 }
 
-pub(super) fn analyse<'a>(tree: &Tree<'a>, analysis: Analysis) -> Flow<'a> {
+pub(super) fn analyse<'a>(tree: &Tree<'a>, analysis: Analysis, last_stays: bool) -> Flow<'a> {
     let mut names = HashMap::new();
     for &name in NUMERIC {
         let next = names.len();
@@ -241,6 +242,7 @@ pub(super) fn analyse<'a>(tree: &Tree<'a>, analysis: Analysis) -> Flow<'a> {
         sources: analysis == Analysis::Full,
         scope: 0,
         shell: None,
+        last_stays,
         counted: RefCell::default(),
         flow: Flow::unknown(),
     };
@@ -383,8 +385,8 @@ impl<'a> Engine<'_, 'a> {
             })
             .collect();
         for at in vars {
-            let value = join(self.global(into, at), self.global(&other, at));
-            into.vars.insert(at, value);
+            let value = join(self.shared(into, at), self.shared(&other, at));
+            into.vars.insert(at, value & !PLACES);
         }
         for (at, value) in locals {
             into.locals.insert(at, value);
@@ -415,28 +417,25 @@ impl<'a> Engine<'_, 'a> {
         if let Some(value) = state.locals.get(at) {
             return (value | LOCAL, self.frames.len());
         }
-        for (level, frame) in self.frames.iter().enumerate().rev() {
-            if let Some(value) = frame.prefixed.get(&at) {
-                return (*value | PREFIX, level);
-            }
-            if let Some(value) = frame.outer.locals.get(at) {
-                return (value | LOCAL, level);
-            }
-        }
-        let (value, level) = self.look_global(state, at);
-        (value | GLOBAL, level)
+        self.look_shared(state, at)
     }
 
-    fn look_global(&self, state: &State, at: usize) -> (u16, usize) {
-        if let Some(value) = state.vars.get(at) {
-            return (value, self.frames.len());
-        }
+    fn look_shared(&self, state: &State, at: usize) -> (u16, usize) {
+        let mut seen = state.vars.get(at).map(|value| (value, self.frames.len()));
         for (level, frame) in self.frames.iter().enumerate().rev() {
-            if let Some(value) = frame.outer.vars.get(at) {
-                return (value, level);
+            let bound = match frame.prefixed.get(&at) {
+                Some(value) => Some((*value, PREFIX)),
+                None => frame.outer.locals.get(at).map(|value| (value, LOCAL)),
+            };
+            if let Some((value, place)) = bound {
+                let (value, level) = seen.unwrap_or((value, level));
+                return (value | place, level);
             }
+            seen = seen.or_else(|| Some((frame.outer.vars.get(at)?, level)));
         }
-        (self.initial.get(at).copied().unwrap_or(DIRTY), 0)
+        let initial = || (self.initial.get(at).copied().unwrap_or(DIRTY), 0);
+        let (value, level) = seen.unwrap_or_else(initial);
+        (value | GLOBAL, level)
     }
 
     fn look_func(&self, state: &State, at: usize) -> (u32, usize) {
@@ -465,10 +464,10 @@ impl<'a> Engine<'_, 'a> {
         value
     }
 
-    fn global(&self, state: &State, at: usize) -> u16 {
-        let (value, level) = self.look_global(state, at);
+    fn shared(&self, state: &State, at: usize) -> u16 {
+        let (value, level) = self.look_shared(state, at);
         for frame in self.frames.iter().skip(level) {
-            _ = frame.needs.borrow_mut().global.insert(at, value);
+            _ = frame.needs.borrow_mut().shared.insert(at, value);
         }
         value
     }
@@ -483,14 +482,14 @@ impl<'a> Engine<'_, 'a> {
 
     fn fits(&self, state: &State, needs: &Needs) -> bool {
         let scoped = &needs.scoped;
-        let global = &needs.global;
+        let shared = &needs.shared;
         let funcs = &needs.funcs;
         scoped
             .iter()
             .all(|(at, value)| self.look_scoped(state, *at).0 == *value)
-            && global
+            && shared
                 .iter()
-                .all(|(at, value)| self.look_global(state, *at).0 == *value)
+                .all(|(at, value)| self.look_shared(state, *at).0 == *value)
             && funcs
                 .iter()
                 .all(|(at, set)| self.look_func(state, *at).0 == *set)
@@ -513,7 +512,7 @@ impl<'a> Engine<'_, 'a> {
         let old = state
             .locals
             .get(at)
-            .unwrap_or_else(|| self.look_global(state, at).0);
+            .unwrap_or_else(|| self.look_shared(state, at).0);
         let value = if old & INTEGER == 0 {
             value & (VALUE | NUMBER)
         } else {
@@ -910,11 +909,15 @@ impl<'a> Engine<'_, 'a> {
     fn binary(&mut self, id: Id, op: Token, state: &mut State) {
         let sides: Vec<Id> = self.tree.children(id).collect();
         if matches!(op, Token::Or | Token::OrAnd) {
+            let last = sides.last().copied().filter(|_| self.last_stays);
             let shell = self.shell.replace(state.clone());
-            for side in sides {
+            for side in sides.into_iter().filter(|side| Some(*side) != last) {
                 self.visit(side, &mut state.clone());
             }
             self.shell = shell;
+            if let Some(last) = last {
+                self.visit(last, state);
+            }
             return;
         }
         let mut sides = sides.into_iter();
@@ -1256,7 +1259,9 @@ impl<'a> Engine<'_, 'a> {
             };
         } else if !lost {
             for (at, value) in result.vars.iter() {
-                state.vars.insert(at, value);
+                if !self.is_local(state, at) {
+                    state.vars.insert(at, value);
+                }
             }
             for (at, set) in result.funcs.iter() {
                 state.funcs.insert(at, set);
@@ -1269,6 +1274,13 @@ impl<'a> Engine<'_, 'a> {
                 result,
             });
         }
+    }
+
+    fn is_local(&self, state: &State, at: usize) -> bool {
+        let around = self.frames.iter().map(|frame| &frame.outer);
+        around
+            .chain([state])
+            .any(|state| state.locals.get(at).is_some())
     }
 
     fn run_all(&mut self, set: u32, start: &State) -> State {
