@@ -1022,6 +1022,11 @@ impl<'a> Comments<'a> {
             .filter(|comment| comment.is_line() && comment.span.start >= pos)
     }
 
+    /// `type A // c⏎ = B | C`: the comment ends the statement.
+    pub fn is_line_comment_in_front_of(&self, comment: &Comment, byte: u8) -> bool {
+        comment.is_line() && self.source_text.next_non_whitespace_byte_is(comment.span.end, byte)
+    }
+
     /// Whether any comment that starts behind `pos` and has printed is a line comment.
     pub fn has_printed_line_comment_after(&self, pos: u32) -> bool {
         self.printed_comments()

@@ -632,6 +632,31 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
+    /// `type A // c⏎ = B | C`: behind a type that starts with a break of its own, the comment ends the line.
+    fn line_comment_flushes_past_type(&self, f: &JsFormatter<'_, 'a>) -> bool {
+        let Self::TSTypeAliasDeclaration(decl) = self else { return false };
+        let left_end = self.left_end();
+        let type_start = decl.type_annotation.span().start;
+        let comments = f.comments();
+        let [comment] = comments.comments_before_character(left_end, b'=') else { return false };
+        comment.is_line()
+            && !comment.preceded_by_newline()
+            && !comments
+                .all_comments_in_range(comment.span.end, type_start)
+                .any(|comment| comment.is_line() || comment.followed_by_newline())
+            && !comments
+                .all_comments_in_range(decl.type_annotation.span().end, decl.span.end)
+                .any(|comment| comment.is_line() || comment.preceded_by_newline())
+            && match &decl.type_annotation {
+                TSType::TSUnionType(_) => {
+                    let annotation = decl.type_annotation();
+                    alias_union_owns_break(&annotation, f) || is_ignored_alias_union(&annotation, f)
+                }
+                TSType::TSConditionalType(conditional) => has_generic_operand(conditional),
+                _ => false,
+            }
+    }
+
     fn ternary_breaks_below_comment(
         &self,
         natural_layout: Option<AssignmentLikeLayout>,
@@ -865,20 +890,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             match &decl.type_annotation {
                 TSType::TSConditionalType(_) if f.options().experimental_ternaries => true,
                 TSType::TSConditionalType(conditional_type) => {
-                    let is_generic = |ts_type: &TSType<'a>| -> bool {
-                        match ts_type {
-                            TSType::TSFunctionType(function) => function.type_parameters.is_some(),
-                            TSType::TSConstructorType(constructor) => {
-                                constructor.type_parameters.is_some()
-                            }
-                            TSType::TSTypeReference(reference) => {
-                                reference.type_arguments.is_some()
-                            }
-                            _ => false,
-                        }
-                    };
-                    is_generic(&conditional_type.check_type)
-                        || is_generic(&conditional_type.extends_type)
+                    has_generic_operand(conditional_type)
                         || comments.has_leading_own_line_comment(annotation_start)
                 }
                 // `TSUnionType` has its own indentation logic,
@@ -1194,8 +1206,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                     | AssignmentLike::AssignmentExpression(_)
                     | AssignmentLike::TSTypeAliasDeclaration(_)
             );
+            let flushes_past_type = self.line_comment_flushes_past_type(f);
             let moves_comments_to_right = is_assignment_like_node
                 && operator_end.is_some()
+                && !flushes_past_type
                 && self.right_start().is_some_and(|right_start| {
                     let comments =
                         f.context().comments().comments_in_range(self.left_end(), right_start);
@@ -1256,7 +1270,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 ) && (!printed_line_comment_before_operator || !operator_line_run.is_empty()))
                 && (!operator_line_run.is_empty() || printed_line_comment_before_operator)
                 && right_leading_run.is_empty()
-                && !matches!(self, AssignmentLike::TSTypeAliasDeclaration(_));
+                && (flushes_past_type
+                    || !matches!(self, AssignmentLike::TSTypeAliasDeclaration(_)));
             let natural_layout = flushes_past_right.then(|| {
                 let snapshot = f.context().comments().snapshot();
                 if let Some(last) = operator_line_run.last() {
@@ -1271,8 +1286,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 f.context_mut().comments_mut().restore(snapshot);
                 natural_layout
             });
-            flushes_past_right =
-                natural_layout.is_some_and(|layout| self.layout_lets_line_comment_flush(layout, f));
+            flushes_past_right = natural_layout.is_some_and(|layout| {
+                flushes_past_type || self.layout_lets_line_comment_flush(layout, f)
+            });
             let layout = if let Some(natural_layout) = natural_layout
                 && flushes_past_right
             {
@@ -1325,6 +1341,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 self,
                 AssignmentLike::TSTypeAliasDeclaration(decl)
                     if !matches!(decl.type_annotation, TSType::TSConditionalType(_))
+                        && !flushes_past_type
             ) || has_line_comment_on_operator_line;
 
             let inner_content = format_with(|f| {
@@ -1375,6 +1392,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                             );
                             if right_leading_run.iter().any(|comment| {
                                 f.comments().is_suppression_comment(comment)
+                                    // On the line in front of the operator it trails the left side
+                                    && (comment.preceded_by_newline()
+                                        || operator_end.is_none_or(|end| comment.span.start >= end))
                                     && !(is_union && comment.preceded_by_newline())
                             }) && let Some(start) = self.right_start()
                             {
@@ -1403,7 +1423,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                         }
                     }
                     AssignmentLikeLayout::NeverBreakAfterOperator => {
-                        if self.right_is_union_with_leading_line(f) {
+                        if flushes_past_type || self.right_is_union_with_leading_line(f) {
                             write!(f, [right]);
                         } else {
                             write!(f, [space(), right]);
@@ -1489,6 +1509,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for WithAssignmentLayout<'a, '_> {
             self.expression.fmt(f);
         }
     }
+}
+
+fn has_generic_operand(conditional: &TSConditionalType<'_>) -> bool {
+    [&conditional.check_type, &conditional.extends_type].iter().any(|ty| match ty {
+        TSType::TSFunctionType(function) => function.type_parameters.is_some(),
+        TSType::TSConstructorType(constructor) => constructor.type_parameters.is_some(),
+        TSType::TSTypeReference(reference) => reference.type_arguments.is_some(),
+        _ => false,
+    })
 }
 
 /// A chain that has no calls at all or all of whose calls have no arguments

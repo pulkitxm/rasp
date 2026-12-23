@@ -5798,6 +5798,59 @@ x = /** @type {T} */ (/* prettier-ignore */ a  .b
 );
 ";
 
+const LINE_COMMENTS_BEHIND_TYPE_NAMES: &str = "type K // c
+  = L   |   M;
+type K // c
+  = A<B> extends C ? D : E;
+type K // c
+  = /* d */ L   |   M;
+type K<T> // c
+  = L   |   M;
+type K
+// c
+  = L   |   M;
+export type K // c
+  = L   |   M;
+type K // c
+  = { a: b };
+type K // c
+  = L   |   M;
+let k // prettier-ignore
+  = L  .M;
+k // prettier-ignore
+  = L  .M;
+type K /* prettier-ignore */ = L  <M>;
+type K /* prettier-ignore */ = L  | M;
+type K /* c */ = L  | M;
+let k /* prettier-ignore */ = L  .M;
+k /* prettier-ignore */ = L  .M;
+class A { k // prettier-ignore
+  = L  .M; }
+class A { k /* prettier-ignore */ = L  .M; }
+type K // prettier-ignore
+  = | L   |   M;
+type K // prettier-ignore
+  = L   |   M;
+let k: // prettier-ignore
+   L   |   M;
+type K<T> // prettier-ignore
+  = L   |   M;
+type K
+// prettier-ignore
+  = L   |   M;
+type K
+// prettier-ignore
+  = L  <A>;
+type K = (B // b
+ | C  <D> /* prettier-ignore */)[];
+type K = (B
+ | C  <D> /* prettier-ignore */)[];
+type K = (B  <D> // prettier-ignore
+ | C  <D>)[];
+type K = B  <D> // prettier-ignore
+ | C  <D>;
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -7495,6 +7548,11 @@ fn an_ignore_comment_around_as_or_satisfies_stays_on_its_side() {
 #[test]
 fn an_ignored_expression_is_indented_in_its_type_cast() {
     assert_matches_prettier("a.js", IGNORED_EXPRESSIONS_IN_TYPE_CASTS);
+}
+
+#[test]
+fn a_line_comment_behind_a_type_name_ends_the_line_of_a_union() {
+    assert_matches_prettier("a.ts", LINE_COMMENTS_BEHIND_TYPE_NAMES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

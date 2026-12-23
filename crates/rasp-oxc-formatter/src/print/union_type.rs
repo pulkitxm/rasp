@@ -606,7 +606,9 @@ pub fn alias_union_breaks_after_operator(
 ) -> bool {
     has_line_ending_trailing_jsdoc_comment
         || comments.printed_comments().last().is_some_and(|comment| {
-            comment.span.start > type_alias_left_end(decl) && comment.followed_by_newline()
+            comment.span.start > type_alias_left_end(decl)
+                && comment.followed_by_newline()
+                && !comments.is_line_comment_in_front_of(comment, b'=')
         })
 }
 
