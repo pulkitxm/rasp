@@ -344,6 +344,7 @@ struct Rest {
     found: Vec<Annotation>,
     unread: Vec<(String, String)>,
     failed: Vec<(String, String)>,
+    clash: Option<PathBuf>,
 }
 
 const CONFLICTS: [&str; 2] = ["declared multiple times", "used more than once"];
@@ -352,13 +353,8 @@ fn conflict(found: &Annotation) -> bool {
     found.kind == "COMPILE" && CONFLICTS.iter().any(|text| found.message.contains(text))
 }
 
-fn between_copies(roots: &Roots, dir: &Path, found: &Annotation) -> bool {
-    conflict(found)
-        && !found
-            .message
-            .split('`')
-            .nth(1)
-            .is_some_and(|name| roots.twice_in_folder(&dir.join(&found.path), name))
+fn quoted(found: &Annotation) -> Option<&str> {
+    found.message.split('`').nth(1).filter(|_| conflict(found))
 }
 
 struct Folder<'a> {
@@ -375,25 +371,25 @@ impl Folder<'_> {
         conflicts: bool,
     ) -> Result<Outcome<Rest>> {
         let runs = if conflicts {
+            let paths: Vec<PathBuf> = files.iter().map(|file| self.dir.join(file)).collect();
+            let mut contested = self.roots.contested(self.dir, &paths);
             let runs = proto_names::apart(files, |file| {
-                self.roots.closure(self.dir, &self.dir.join(file))
+                contested.remove(&self.dir.join(file)).unwrap_or_default()
             });
-            let apart = runs.apart.into_iter().map(|run| (run, false));
+            let apart = runs.apart.into_iter().map(|run| (run, None));
+            let clashing = runs.clashing.into_iter();
             apart
-                .chain(runs.clashing.into_iter().map(|run| (run, true)))
+                .chain(clashing.map(|(pair, run)| (run, Some(pair))))
                 .collect()
         } else {
-            vec![(files, false)]
+            vec![(files, None)]
         };
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         let mut checked = Rest::default();
         let mut seen = BTreeSet::new();
-        for run in super::run_bounded(runs, cores, |(run, clashing)| {
-            if clashing {
-                self.annotate_clashing(run, broken)
-            } else {
-                self.annotate_run(run, broken.clone())
-            }
+        for run in super::run_bounded(runs, cores, |(run, clashing)| match clashing {
+            Some(pair) => self.annotate_clashing(run, &pair, broken),
+            None => self.annotate_run(run, broken.clone()),
         }) {
             let mut run = match run.map_err(|_| anyhow!("buf lint panicked"))?? {
                 Ok(run) => run,
@@ -415,9 +411,39 @@ impl Folder<'_> {
         Ok(Ok(checked))
     }
 
+    fn disputed(&self, run: &[String], reason: &str) -> Option<String> {
+        static DISPUTE: LazyLock<Regex> =
+            LazyLock::new(|| compile(r#"file "([^"\n]+)" has a name conflict over (\S+)"#));
+        let caught = DISPUTE.captures(reason)?;
+        let (file, name) = (caught.get(1)?.as_str(), caught.get(2)?.as_str());
+        let path = self.dir.join(file);
+        let paths: Vec<PathBuf> = run.iter().map(|file| self.dir.join(file)).collect();
+        let beside = self
+            .roots
+            .needed(self.dir, &paths)
+            .into_iter()
+            .filter(|other| *other != path && other.parent() == path.parent())
+            .any(|other| self.roots.read(&other).holds(name));
+        run.iter().find(|target| beside && *target == file).cloned()
+    }
+
+    fn copied(&self, run: &[String], found: &[Annotation]) -> Option<Annotation> {
+        if self.configured || !found.iter().any(conflict) {
+            return None;
+        }
+        let paths: Vec<PathBuf> = run.iter().map(|file| self.dir.join(file)).collect();
+        let needed = self.roots.needed(self.dir, &paths);
+        let copied = found.iter().find(|found| {
+            let file = self.dir.join(&found.path);
+            quoted(found).is_some_and(|name| self.roots.between_copies(&file, name, &needed))
+        });
+        copied.cloned()
+    }
+
     fn annotate_clashing(
         &self,
         mut files: Vec<String>,
+        pair: &[PathBuf],
         broken: &BTreeSet<String>,
     ) -> Result<Outcome<Rest>> {
         let others = files.split_off(files.len().min(1));
@@ -425,7 +451,9 @@ impl Folder<'_> {
             Ok(checked) => checked,
             Err(reason) => return Ok(Err(reason)),
         };
-        if let Some((_, reason)) = checked.failed.first().cloned() {
+        let reason = checked.failed.first().map(|(_, reason)| reason.clone());
+        let same = |clash: &PathBuf| pair.contains(clash);
+        if let Some(reason) = reason.filter(|_| checked.clash.as_ref().is_some_and(same)) {
             let others = others.into_iter().map(|file| (file, reason.clone()));
             checked.failed.extend(others);
         } else {
@@ -466,9 +494,15 @@ impl Folder<'_> {
                 runs.push(rest.split_off(rest.len().div_ceil(2)));
                 runs.push(rest);
             };
-            let mut found = match annotate(dir, &rest, rest.len())? {
+            let found = match annotate(dir, &rest, rest.len())? {
                 Ok(found) => found,
                 Err(reason) if !apart || reason.contains(MESSAGE_SET) => return Ok(Err(reason)),
+                Err(reason) if let Some(file) = self.disputed(&rest, &reason) => {
+                    rest.retain(|kept| *kept != file);
+                    checked.failed.push((file, reason));
+                    runs.push(rest);
+                    continue;
+                }
                 Err(_) if rest.len() > 1 => {
                     halve(rest);
                     continue;
@@ -480,22 +514,20 @@ impl Folder<'_> {
                     continue;
                 }
             };
-            let copies = |found: &Annotation| between_copies(self.roots, dir, found);
-            if let Some(copy) = found.iter().find(|found| apart && copies(found)).cloned() {
-                found.retain(|found| conflict(found) && !copies(found));
-                broken.extend(broken_files(&found));
-                checked.found.extend(found);
+            if let Some(copy) = self.copied(&rest, &found) {
                 if rest.len() > 1 {
                     halve(rest);
                     continue;
                 }
-                let place = self.roots.relative(&dir.join(&copy.path));
+                let clash = dir.join(&copy.path);
+                let place = self.roots.relative(&clash);
                 let reason = format!(
                     "it needs two files that declare the same names; in {place}, {}",
                     copy.message
                 );
                 let failed = rest.into_iter().map(|file| (file, reason.clone()));
                 checked.failed.extend(failed);
+                checked.clash = Some(clash);
                 continue;
             }
             let failed = broken_files(&found);
@@ -623,14 +655,9 @@ impl Checked<'_> {
             let outcome = annotate(stage.path(), &targets, targets.len())?;
             let several = targets.len() > 1;
             let copies = |found: &Annotation| {
-                between_copies(
-                    self.roots,
-                    Path::new(""),
-                    &Annotation {
-                        path: original(&found.path).to_string_lossy().into_owned(),
-                        ..found.clone()
-                    },
-                )
+                let file = original(&found.path);
+                quoted(found)
+                    .is_some_and(|name| self.roots.between_copies(&file, name, group.files()))
             };
             let annotations = match outcome {
                 Ok(found) if !several || !found.iter().any(copies) => found,
@@ -837,7 +864,12 @@ fn lint_module(
     };
     if !module.configured && annotations.iter().any(conflict) {
         conflicts = true;
-        annotations.retain(|found| !conflict(found));
+        let unclear: BTreeSet<String> = annotations
+            .iter()
+            .filter(|found| conflict(found))
+            .map(|found| found.path.clone())
+            .collect();
+        annotations.retain(|found| found.kind != "COMPILE" || !unclear.contains(&found.path));
     }
     let mut lost = BTreeMap::new();
     if !module.configured && annotations.iter().any(|found| found.message == NO_IMPORT) {
@@ -865,6 +897,7 @@ fn lint_module(
             found,
             unread,
             failed,
+            ..
         } = match rest {
             Ok(rest) => rest,
             Err(reason) => {

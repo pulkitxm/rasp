@@ -167,7 +167,7 @@ fn a_part_that_compiles_nowhere_is_named_and_brings_no_false_errors() {
         .replace("#include", "#if 0\n#include")
         .replace("int whole", "#endif\nint whole");
     for (whole, reason) in [
-        (None, "and no file here includes it"),
+        (None, "and no source file here includes it"),
         (
             Some(WHOLE.replace("#define LIMIT 9\n", "")),
             "or in src/whole.c (parts/part.inl:2: use of undeclared identifier 'LIMIT')",

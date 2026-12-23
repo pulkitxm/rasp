@@ -188,3 +188,17 @@ fn dart_code_below_a_dot_folder_is_a_target_of_its_own() {
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(runs, "app/.tool app/lib\n");
 }
+
+#[test]
+fn a_dot_folder_below_analyzer_plugins_is_a_target_of_its_own() {
+    let (found, failed, runs) = lint(&[
+        ("analysis_options.yaml", "plugins:\n  house: any\n"),
+        ("app/pubspec.yaml", "name: app\n"),
+        ("app/lib/a.dart", ""),
+        ("app/.tool/b.dart", ""),
+    ]);
+    assert_eq!(found, ["app/.tool/b.dart", "app/lib/a.dart"]);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(runs.lines().count(), 2, "{runs}");
+    assert!(runs.lines().any(|run| run == "app/.tool"), "{runs}");
+}

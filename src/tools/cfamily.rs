@@ -592,7 +592,9 @@ impl Tidy<'_> {
                 format!("it does not compile on its own ({error})")
             }
             None => {
-                format!("it does not compile on its own ({error}) and no file here includes it")
+                format!(
+                    "it does not compile on its own ({error}) and no source file here includes it"
+                )
             }
         });
         Ok(run)

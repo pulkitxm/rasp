@@ -13,6 +13,7 @@ pub(super) struct Source {
     pub(super) imports: Vec<Import>,
     package: String,
     names: BTreeSet<String>,
+    twice: BTreeSet<String>,
 }
 
 pub(super) struct Memo<K, V>(Mutex<HashMap<K, Arc<V>>>);
@@ -111,8 +112,8 @@ fn number(text: &str) -> String {
 
 pub(super) fn read(text: &str) -> Source {
     let mut source = Source::default();
-    let mut names = BTreeSet::new();
-    let mut numbers = BTreeSet::new();
+    let mut names = Vec::new();
+    let mut numbers = Vec::new();
     let mut blocks: Vec<Block> = Vec::new();
     let mut statement: Vec<Token<'_>> = Vec::new();
     let mut started = 1;
@@ -146,25 +147,28 @@ pub(super) fn read(text: &str) -> Source {
                 (*name).clone_into(&mut source.package);
             }
             (None, [Token::Word("enum"), Token::Word(name), ..]) if sign == '{' => {
-                _ = names.insert((*name).to_owned());
+                names.push((*name).to_owned());
                 opened = Block::Enum;
             }
             (None, [Token::Word("message" | "service"), Token::Word(name), ..]) if sign == '{' => {
-                _ = names.insert((*name).to_owned());
+                names.push((*name).to_owned());
             }
             (_, [Token::Word("extend"), Token::Word(name), ..]) if sign == '{' => {
                 opened = Block::Extend(name.trim_start_matches('.').to_owned());
             }
             (Some(Block::Enum), [Token::Word(name), Token::Sign('='), ..]) => {
-                _ = names.insert((*name).to_owned());
+                names.push((*name).to_owned());
             }
             (Some(Block::Extend(extended)), tokens) => {
-                let value = tokens
-                    .iter()
-                    .skip_while(|token| **token != Token::Sign('='))
-                    .nth(1);
-                if let Some(Token::Word(value)) = value {
-                    _ = numbers.insert(format!("{extended}={}", number(value)));
+                let at = tokens.iter().position(|token| *token == Token::Sign('='));
+                let (before, after) = tokens.split_at(at.unwrap_or(0));
+                if let (Some(Token::Word(name)), [_, Token::Word(value), ..]) =
+                    (before.last(), after)
+                {
+                    numbers.push((extended.clone(), number(value)));
+                    if blocks.len() == 1 {
+                        names.push((*name).to_owned());
+                    }
                 }
             }
             _ => {}
@@ -177,11 +181,19 @@ pub(super) fn read(text: &str) -> Source {
         statement.clear();
     }
     let package = &source.package;
-    source.names = names
-        .into_iter()
-        .map(|name| format!("{package}.{name}"))
-        .chain(numbers)
-        .collect();
+    let numbers = numbers.into_iter().map(|(extended, number)| {
+        if extended.contains('.') {
+            format!("{extended}={number}")
+        } else {
+            format!("{package}.{extended}={number}")
+        }
+    });
+    let declared = names.into_iter().map(|name| format!("{package}.{name}"));
+    for name in declared.chain(numbers) {
+        if !source.names.insert(name.clone()) {
+            _ = source.twice.insert(name);
+        }
+    }
     source
 }
 
@@ -191,11 +203,29 @@ impl Source {
     }
 
     pub(super) fn declares_as_well(&self, other: &Self, named: &str) -> bool {
-        let endings = [format!(".{named}"), format!("={named}")];
         self.names
             .intersection(&other.names)
-            .any(|name| endings.iter().any(|ending| name.ends_with(ending)))
+            .any(|name| is_named(name, named))
     }
+
+    pub(super) fn holds(&self, name: &str) -> bool {
+        let package = self.package.strip_prefix(name);
+        self.names.contains(name)
+            || package.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    }
+
+    pub(super) fn declares_twice(&self, named: &str) -> bool {
+        self.twice.iter().any(|name| is_named(name, named))
+    }
+
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().map(String::as_str)
+    }
+}
+
+fn is_named(name: &str, named: &str) -> bool {
+    name.strip_suffix(named)
+        .is_some_and(|before| before.ends_with(['.', '=']))
 }
 
 struct Apart {
@@ -205,24 +235,24 @@ struct Apart {
 
 pub(super) struct Runs {
     pub(super) apart: Vec<Vec<String>>,
-    pub(super) clashing: Vec<Vec<String>>,
+    pub(super) clashing: Vec<([PathBuf; 2], Vec<String>)>,
 }
 
-fn clash(sources: &BTreeMap<PathBuf, Arc<Source>>) -> Option<(PathBuf, PathBuf)> {
+fn clash(sources: &BTreeMap<PathBuf, Arc<Source>>) -> Option<[PathBuf; 2]> {
     let mut held: HashMap<&str, &Path> = HashMap::new();
     sources.iter().find_map(|(path, source)| {
         source.names.iter().find_map(|name| {
             let first = *held.entry(name).or_insert(path);
-            (first.parent() != path.parent()).then(|| (first.to_path_buf(), path.clone()))
+            (first.parent() != path.parent()).then(|| [first.to_path_buf(), path.clone()])
         })
     })
 }
 
 pub(super) fn apart(
     files: Vec<String>,
-    closure: impl Fn(&str) -> BTreeMap<PathBuf, Arc<Source>>,
+    mut closure: impl FnMut(&str) -> BTreeMap<PathBuf, Arc<Source>>,
 ) -> Runs {
-    let mut clashing: BTreeMap<(PathBuf, PathBuf), Vec<String>> = BTreeMap::new();
+    let mut clashing: BTreeMap<[PathBuf; 2], Vec<String>> = BTreeMap::new();
     let mut groups: Vec<Apart> = Vec::new();
     for file in files {
         let sources = closure(&file);
@@ -262,7 +292,7 @@ pub(super) fn apart(
     }
     Runs {
         apart: groups.into_iter().map(|group| group.files).collect(),
-        clashing: clashing.into_values().collect(),
+        clashing: clashing.into_iter().collect(),
     }
 }
 
@@ -313,10 +343,28 @@ mod tests {
                 "a.b.S",
                 "a.b.X",
                 "a.b.ZERO",
+                "a.b.s",
                 "google.protobuf.EnumOptions=322",
                 "google.protobuf.FileOptions=501",
             ]
         );
+    }
+
+    #[test]
+    fn names_that_a_file_declares_twice_or_shares_are_told_apart() {
+        let one = read(concat!(
+            "package a; message M {} enum E { M = 0; }",
+            "extend Foo { string same = 7; } message N { extend Foo { string in = 7; } }",
+        ));
+        let two = read("package a; extend Foo { string same = 8; }");
+        let other = read("package b; extend Foo { string more = 7; }");
+        assert!(one.declares_twice("M"));
+        assert!(one.declares_twice("7"));
+        assert!(!one.declares_twice("same"));
+        assert!(!one.declares_twice("E"));
+        assert!(one.declares_as_well(&two, "same"));
+        assert!(!one.declares_as_well(&two, "ame"));
+        assert!(!one.declares_as_well(&other, "7"));
     }
 
     #[test]

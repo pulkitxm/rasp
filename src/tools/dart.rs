@@ -400,13 +400,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .entry(file.parent().unwrap_or(root))
             .or_insert_with(|| plugin_scope(root, file));
         let whole = scope.is_some();
-        let path = scope
-            .clone()
-            .or_else(|| {
-                let package = package(file)?;
-                Some(dart_runs::dot_folder(&package, file).unwrap_or(package))
-            })
-            .unwrap_or_else(|| file.clone());
+        let path = scope.clone().or_else(|| package(file)).map_or_else(
+            || file.clone(),
+            |holder| dart_runs::dot_folder(&holder, file).unwrap_or(holder),
+        );
         targets
             .entry(path.clone())
             .or_insert_with(|| Target::new(path, whole))

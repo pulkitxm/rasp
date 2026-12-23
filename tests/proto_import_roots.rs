@@ -583,3 +583,111 @@ fn a_broken_file_of_the_same_name_does_not_hide_the_files_that_import_another() 
         assert_eq!(named(&found, NAME), ["a/x.proto:4"], "{config} {found:?}");
     }
 }
+
+#[test]
+fn a_name_or_number_used_twice_is_an_error_where_it_stands() {
+    let twice = [
+        ("proto3", "message M { string a = 1; string b = 1; }"),
+        ("proto3", "message M {}\nmessage M {}"),
+        ("proto3", "enum A { X = 0; }\nenum B { X = 0; }"),
+        ("proto3", "message M { string a = 1; string a = 2; }"),
+        (
+            "proto2",
+            "message M { optional string a = 1; optional string b = 1; }",
+        ),
+        ("proto3", "enum A { X = 0; Y = 1; Z = 1; }"),
+        ("proto3", "message M { message N {} message N {} }"),
+        (
+            "proto3",
+            "message M {}\nservice S { rpc R(M) returns (M); rpc R(M) returns (M); }",
+        ),
+    ];
+    for (syntax, text) in twice {
+        let text = format!("syntax = \"{syntax}\";\npackage x.v1;\n{text}\n");
+        let (_dir, root) = project(&[
+            ("x/v1/one.proto", &text),
+            (
+                "x/v1/two.proto",
+                "syntax = \"proto3\";\npackage x.v1;\nimport \"x/v1/one.proto\";\nmessage Two {}\n",
+            ),
+        ]);
+        for args in [&["."][..], &["x/v1/one.proto"]] {
+            let (code, found, failed) = lint(&root, args);
+            let errors = named(&found, "COMPILE");
+            let least = usize::from(text.contains("string a = 2")) + 1;
+            assert!(errors.len() >= least, "{text} {found:?}");
+            assert!(
+                errors
+                    .iter()
+                    .all(|error| error.starts_with("x/v1/one.proto:"))
+            );
+            assert_eq!(failed, Vec::<String>::new(), "{text}");
+            assert_eq!(code, Some(1), "{text}");
+        }
+    }
+}
+
+#[test]
+fn an_extension_declared_by_two_files_of_one_folder_stays_an_error() {
+    let extend = |number: u32| {
+        format!(
+            "syntax = \"proto3\";\npackage a.v1;\nimport \"google/protobuf/descriptor.proto\";\nextend google.protobuf.MessageOptions {{ string same = {number}; }}\n"
+        )
+    };
+    let (_dir, root) = project(&[
+        ("a/v1/one.proto", &extend(50001)),
+        ("a/v1/two.proto", &extend(50002)),
+    ]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, "COMPILE").len(), 1, "{found:?}");
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(code, Some(1));
+}
+
+#[test]
+fn an_option_of_two_packages_with_one_number_is_no_clash() {
+    let base = |package: &str| {
+        format!(
+            "syntax = \"proto2\";\npackage {package};\nmessage Foo {{ extensions 100 to max; }}\nextend Foo {{ optional string more = 100; }}\n"
+        )
+    };
+    let copy = "syntax = \"proto3\";\npackage m;\nmessage M {}\n";
+    let main = |at: u8, imports: &str| {
+        format!(
+            "syntax = \"proto3\";\npackage main;\nimport \"a/x.proto\";\nimport \"b/x.proto\";\n{imports}message Main{at} {{ string BadName = 1; }}\n"
+        )
+    };
+    let (_dir, root) = project(&[
+        ("a/x.proto", &base("a")),
+        ("b/x.proto", &base("b")),
+        ("c/z.proto", copy),
+        ("d/z.proto", copy),
+        (
+            "main1.proto",
+            &main(1, "import \"c/z.proto\";\nimport \"d/z.proto\";\n"),
+        ),
+        ("main2.proto", &main(2, "")),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, NAME), ["main2.proto:5"], "{found:?}");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].contains("main1.proto"), "{failed:?}");
+}
+
+#[test]
+fn a_package_and_a_message_of_one_folder_with_one_name_are_named() {
+    let (_dir, root) = project(&[
+        (
+            "x/one.proto",
+            "syntax = \"proto3\";\npackage a.b;\nmessage M { string BadName = 1; }\n",
+        ),
+        (
+            "x/two.proto",
+            "syntax = \"proto3\";\npackage a;\nmessage b {}\n",
+        ),
+    ]);
+    let (_, found, failed) = lint(&root, &["."]);
+    assert_eq!(named(&found, NAME), ["x/one.proto:3"], "{found:?}");
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert!(failed[0].contains("conflict over a.b"), "{failed:?}");
+}
