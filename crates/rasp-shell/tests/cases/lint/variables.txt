@@ -7506,3 +7506,17 @@ x=(1 2); read x{1,2} -d; echo $x1
 2162 2:10-2:14 info
 2154 2:31-2:34 warning
 2086 2:31-2:34 info
+=== quotes behind a continued line|t.sh|2089,2090
+#!/bin/bash
+d="\
+\
+-DB=\"(...)\""
+foo $d
+e="$x\
+\"(...)\""
+foo $e
+---
+2089 2:4-4:14 warning
+2090 5:5-5:7 warning
+2089 6:6-7:10 warning
+2090 8:5-8:7 warning

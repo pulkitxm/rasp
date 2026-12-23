@@ -84,7 +84,10 @@ fn subshell(lint: &mut Lint<'_, '_>, id: Id) {
     else {
         return;
     };
-    if !only_tests(tree, inside) || tree.within(inside).any(|id| assigns(tree, id)) {
+    let annotated = stmts(tree, inside)
+        .first()
+        .is_some_and(|first| lint.directives.annotates(tree.span(*first).0));
+    if annotated || !only_tests(tree, inside) || tree.within(inside).any(|id| assigns(tree, id)) {
         return;
     }
     let Some(parent) = tree.parent(id) else {

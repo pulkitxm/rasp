@@ -1389,3 +1389,18 @@ echo a; for i in 1 2; do [ $? = 0 ]; x[1]=1; f; done
 2034 2:9-2:12 warning
 2181 2:28-2:30 style
 2034 2:38-2:42 warning
+=== tr with quotes inside an open class|t.sh|2020,2021,2060
+#!/bin/sh
+tr -d ['(',')','[',']']
+tr -d ['aa']
+tr -d ["a","b"]
+tr -d '[a,b]'
+tr -d ["a-z]"
+tr -d 'aa'[
+---
+2060 2:7-2:24 warning
+2060 3:7-3:13 warning
+2060 4:7-4:16 warning
+2021 5:7-5:14 info
+2021 6:7-6:14 info
+2020 7:7-7:12 info

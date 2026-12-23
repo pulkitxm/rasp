@@ -149,7 +149,7 @@ impl<'a> Quotes<'_, 'a> {
         braces: &Braces,
         quoted: bool,
     ) -> Option<Span> {
-        let mut last: Option<usize> = None;
+        let mut last = quoted.then(|| self.tree.span(id).0 + 1);
         let mut run: Option<(Span, String)> = None;
         for (at, (id, part)) in self.tree.children(id).zip(parts).enumerate() {
             let skipped = braces.hold(at);

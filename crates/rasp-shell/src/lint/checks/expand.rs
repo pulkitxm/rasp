@@ -22,7 +22,7 @@ mod values;
 
 pub(in crate::lint) use values::keyed_arrays;
 
-pub(super) use flat::glob_spans;
+pub(super) use flat::{glob_spans, has_glob};
 pub(super) use search::pattern_place;
 
 use super::super::tree::{Id, Tree};

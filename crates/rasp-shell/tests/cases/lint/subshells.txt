@@ -38,3 +38,25 @@ let "a>0" "b=1"; let "c == 1" || let "d++"
 ---
 2030 1:13-1:14 info
 2031 2:25-2:27 info
+=== a directive at the start of a subshell with a test|t.sh|2233,2234,2235
+#!/bin/sh
+w() (
+  # shellcheck disable=SC1000
+  [ -f "$1" ]
+)
+w a
+if (
+  # shellcheck source=/dev/null
+  [ -f "$1" ] && [ -f b ]
+); then a; fi
+if (
+  # a comment
+  [ -f "$1" ]
+); then a; fi
+if ! (
+  # shellcheck disable=SC1000
+  ( [ -f "$1" ] )
+); then a; fi
+---
+2233 11:4-14:2 style
+2234 17:3-17:18 style

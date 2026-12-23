@@ -51,7 +51,7 @@ pub(super) fn flat(word: &Word) -> Vec<Unit> {
     units
 }
 
-pub(super) fn has_glob(word: &Word) -> bool {
+pub(in crate::lint::checks) fn has_glob(word: &Word) -> bool {
     let mut open = false;
     flat(word).into_iter().any(|unit| match unit {
         Unit::Char('*' | '?') => true,
