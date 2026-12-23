@@ -81,7 +81,7 @@ fn whole_files_that_a_program_compares_stay_as_they_are() {
         .iter()
         .map(|(name, text)| (*name, text.as_str()))
         .collect();
-    listed.extend([("SHA256SUMS", sums.as_str()), ("free.txt", plain.as_str())]);
+    listed.extend([("SHA256SUMS", sums.as_str()), ("free.md", plain.as_str())]);
     let dir = project(&listed);
     for arguments in [
         &["check", "--fix"][..],
@@ -104,7 +104,7 @@ fn whole_files_that_a_program_compares_stay_as_they_are() {
         assert_eq!(read(dir.path(), "SHA256SUMS"), sums);
     }
     assert_eq!(
-        read(dir.path(), "free.txt"),
+        read(dir.path(), "free.md"),
         "they will receive the cat\nlast\n"
     );
 }

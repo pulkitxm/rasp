@@ -47,7 +47,7 @@ fn words_in_comments_and_prose_are_corrected() {
         ("a.rs", format!("// {line}\nfn a() {{}}\n")),
         ("b.py", format!("# {line}\r\nx = 1\r\n")),
         ("c d/e.md", format!("\u{feff}{line}\u{2026}.")),
-        ("f.txt", format!("{line}, and ({word} dog) too")),
+        ("f.md", format!("{line}, and ({word} dog) too")),
         ("g.yaml", format!("# {line}\na: 1\n")),
         ("h.sh", format!("# {line}\nls\n")),
         (
@@ -136,6 +136,14 @@ fn a_value_and_code_keep_their_spelling_and_say_why() {
         ),
         ("s.adoc", UNKNOWN, format!("----\n{line}\n----\n")),
         ("CMakeLists.txt", UNKNOWN, format!("message({line})\n")),
+        ("t.txt", UNKNOWN, format!("{line}\n")),
+        ("ta.yaml", VALUE, format!("a: 'b\n  # {line}'\n")),
+        ("tb.md", CODE, format!("$$\n{line}\n$$\n")),
+        (
+            "tc.md",
+            CODE,
+            format!("{{% raw %}}\n{line}\n{{% endraw %}}\n").replace("{%", "{%"),
+        ),
         ("t.unknown", UNKNOWN, format!("{line}\n")),
     ];
     assert_kept(&files);
@@ -187,6 +195,49 @@ fn a_name_and_code_in_a_comment_keep_their_spelling_and_say_why() {
             format!("#   - {word} is what they use\na: 1\n"),
         ),
         (
+            "bx.go",
+            CODE,
+            format!("package a\n\n//go:embed {word} with that\nvar a string\n"),
+        ),
+        (
+            "bb.sql",
+            CODE,
+            format!("/*!50001 CREATE VIEW {word} AS that from the_table */\n"),
+        ),
+        (
+            "bc.py",
+            CODE,
+            format!("# renovate: that {word} with the\nx = 1\n"),
+        ),
+        ("bd.py", CODE, format!("x = 1  # {line}\n")),
+        (
+            "be.py",
+            CODE,
+            format!("# /// script\n# {line}\n# ///\nx = 1\n"),
+        ),
+        (
+            "bf.js",
+            CODE,
+            format!("/* exported {word}, that, with */\nlet a = 1;\n"),
+        ),
+        (
+            "bg.rs",
+            CODE,
+            format!("/** x\n\n        {line}\n*/\nfn a() {{}}\n"),
+        ),
+        (
+            "bh.rs",
+            CODE,
+            format!("/// ```\n#[allow(x)]\n/// {line}\n/// ```\nfn a() {{}}\n"),
+        ),
+        ("bi.rs", CODE, format!("// #region {line}\nfn a() {{}}\n")),
+        (
+            "bj.js",
+            CODE,
+            format!("if (x) /\"/.test(y); let z = \"// {line}\"\n"),
+        ),
+        ("Dockerfile", CODE, format!("FROM a\nENV A they # {line}\n")),
+        (
             "ac.yaml",
             NAME,
             format!("# {word}: the value that they use\na: 1\n"),
@@ -229,13 +280,11 @@ fn a_name_and_code_in_a_comment_keep_their_spelling_and_say_why() {
             NAME,
             format!("# then multiply the p{} matrix with it\nx = 1\n", "n"),
         ),
-        ("ak.txt", NAME, format!("{word}\n")),
-        ("al.txt", CODE, format!("{line}\n----\n")),
         ("am.sh", VALUE, format!("cat <<E\n# {line}\nE\n")),
         (
             "an.md",
             "it may not be English",
-            format!("die Katze {word} und mit from the Haus\n"),
+            format!("the Katze {word} und mit from the Haus\n"),
         ),
     ];
     assert_kept(&files);
@@ -249,6 +298,10 @@ fn another_language_is_not_turned_into_english() {
         "Cambiar with the del tema oscuro al tema claro",
         "Installation with av appar som finns i listan",
         "Lade and die Dateien mit einem oder zwei Klicks",
+        "Tema colori Material You opzionale from",
+        "Suporte a tema Material You opcional",
+        "Tema of tekst in beeld",
+        "Klik for at vise alternativ data",
         "L\u{f8}sningen er alternativ til denne siden",
     ];
     let files: Vec<(String, String)> = lines
@@ -286,4 +339,19 @@ fn a_very_long_line_is_left_alone() {
     let line = format!("{} ", sentence()).repeat(3_000);
     let (texts, _) = fixed(&[("a.md", line.clone())]);
     assert_eq!(texts, [line]);
+}
+
+#[test]
+fn deeply_nested_markdown_is_left_alone_quickly() {
+    let line = sentence();
+    let started = std::time::Instant::now();
+    let patterns = [
+        "1. ", ">", "> - ", "[", "[a] ", "*", "~a~~b ", "![", "[a]\n", "*a\n", "> \n",
+    ];
+    for pattern in patterns {
+        let text = format!("[a]: b\n\n{}\n\n{line}\n", pattern.repeat(30_000));
+        let (texts, report) = fixed(&[("a.md", text.clone())]);
+        assert_eq!(texts, [text], "{pattern}: {report}");
+    }
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }

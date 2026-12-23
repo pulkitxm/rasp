@@ -10,13 +10,13 @@ fn after(arguments: &[&str]) -> Vec<(String, String)> {
         ".env.encrypted",
         "key.gpg",
         "key.AGE",
-        "a.txt",
+        "a.md",
     ];
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
     for name in names {
         std::fs::write(dir.path().join(name), ENCRYPTED).unwrap();
     }
-    std::fs::write(dir.path().join("a.txt"), PLAIN).unwrap();
+    std::fs::write(dir.path().join("a.md"), PLAIN).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(arguments)
         .current_dir(dir.path())
@@ -36,8 +36,8 @@ fn after(arguments: &[&str]) -> Vec<(String, String)> {
 
 fn assert_only_the_text_changed(arguments: &[&str]) {
     for (name, text) in after(arguments) {
-        let before = if name == "a.txt" { PLAIN } else { ENCRYPTED };
-        assert_eq!(text == before, name != "a.txt", "{name}: {text}");
+        let before = if name == "a.md" { PLAIN } else { ENCRYPTED };
+        assert_eq!(text == before, name != "a.md", "{name}: {text}");
     }
 }
 

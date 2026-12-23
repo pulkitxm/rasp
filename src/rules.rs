@@ -341,6 +341,7 @@ pub(crate) struct Places {
     lexed: comments::Lexed,
     literals: Option<Literals>,
     yaml_blocks: Vec<std::ops::Range<usize>>,
+    yaml_quotes: Vec<std::ops::Range<usize>>,
     outside: Place,
 }
 
@@ -373,6 +374,11 @@ impl Places {
             } else {
                 Vec::new()
             },
+            yaml_quotes: if ctx.lang == Lang::Yaml {
+                yaml_quotes(ctx.text)
+            } else {
+                Vec::new()
+            },
             outside,
         }
     }
@@ -392,7 +398,8 @@ impl Places {
             let literals = self.literals.as_ref();
             literals.is_some_and(|literals| literals.holds(at))
         };
-        if in_block || self.lexed.in_string(at) || in_literal() {
+        let in_quotes = || self.yaml_quotes.iter().any(|quote| quote.contains(&at));
+        if in_block || in_quotes() || self.lexed.in_string(at) || in_literal() {
             Place::Value
         } else if self.lexed.comment_at(at).is_some() {
             Place::Comment
@@ -400,6 +407,32 @@ impl Places {
             self.outside
         }
     }
+}
+
+fn yaml_quotes(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut quotes = Vec::new();
+    let mut open = None;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let is_odd = line.matches('\'').count() % 2 == 1;
+        let opens = [": '", "- '", "[ '", "['", ", '"]
+            .iter()
+            .any(|start| line.contains(start))
+            || line.trim_start().starts_with('\'');
+        match open {
+            Some(start) if is_odd => {
+                let end = line.find('\'').unwrap_or(line.len());
+                quotes.push(start..offset + end);
+                open = None;
+            }
+            None if is_odd && opens && !line.trim_start().starts_with('#') => {
+                open = Some(offset + line.len());
+            }
+            _ => {}
+        }
+        offset += line.len();
+    }
+    quotes
 }
 
 fn block_header(line: &str) -> Option<&str> {
