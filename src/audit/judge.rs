@@ -7,8 +7,7 @@ use super::budget::{
     Aggregate, Baseline, Finding, Subject, TargetResult, aggregates, check_budgets,
     check_regressions, key_of,
 };
-use super::config::{Budgets, FormFactor, METRICS, Scope, WebConfig};
-use super::lighthouse::PERFORMANCE;
+use super::config::{Budgets, Scope, WebConfig};
 use super::pages::{Page, PathGlobs};
 use super::summary::{Report, changes};
 
@@ -96,44 +95,40 @@ impl<'a> Judge<'a> {
         found
     }
 
-    pub(crate) fn may_blame_load(&self, target: &str, result: &TargetResult, live: bool) -> bool {
-        self.findings(target, result).iter().any(|finding| {
-            may_come_from_load(finding)
-                || (live
-                    && finding.fails()
-                    && ["best-practices", "seo"].contains(&finding.key.as_str()))
-        })
+    pub(crate) fn failing(&self, target: &str, result: &TargetResult) -> Vec<String> {
+        let found = self.findings(target, result).into_iter();
+        found
+            .filter(Finding::fails)
+            .map(|finding| finding.key)
+            .collect()
     }
 
     pub(crate) fn whole_may_blame_load(&self, results: &[TargetResult]) -> Result<bool> {
-        if !results.iter().any(|result| result.busy) {
-            return Ok(false);
-        }
-        let levels = aggregates(results, self.web)?;
-        let found = findings_of_levels(&levels, self.web, self.baseline);
-        Ok(found.iter().any(may_come_from_load))
+        whole_may_blame_load(results, self.web, self.baseline)
     }
 
-    pub(crate) fn whole_depends_on_speed(&self) -> bool {
-        let timed = |budgets: &Budgets| {
-            [FormFactor::Mobile, FormFactor::Desktop].iter().any(|on| {
-                let budgets = budgets.for_form_factor(*on);
-                budgets.performance.is_some()
-                    || METRICS.iter().any(|name| budgets.metric(name).is_some())
-            })
-        };
+    pub(crate) fn judges_the_whole(&self) -> bool {
         let levels = &self.web.regression.levels;
-        let compared = levels.contains(&Scope::Group) || levels.contains(&Scope::Site);
-        timed(&self.web.site_budgets)
-            || self.web.group_budgets.values().any(timed)
-            || (compared && self.baseline.is_some())
+        self.web.site_budgets != Budgets::default()
+            || !self.web.group_budgets.is_empty()
+            || (self.baseline.is_some() && levels.iter().any(|level| *level != Scope::Page))
     }
 }
 
-fn may_come_from_load(finding: &Finding) -> bool {
-    let key = finding.key.as_str();
-    finding.fails() && (key == PERFORMANCE || METRICS.contains(&key))
+pub(crate) fn whole_may_blame_load(
+    results: &[TargetResult],
+    web: &WebConfig,
+    baseline: Option<&Baseline>,
+) -> Result<bool> {
+    if !results.iter().any(|result| result.busy) {
+        return Ok(false);
+    }
+    let levels = aggregates(results, web)?;
+    let found = findings_of_levels(&levels, web, baseline);
+    Ok(found.iter().any(Finding::fails))
 }
+
+pub(crate) const MEASURED_UNDER_LOAD: &str = "these shards audited many pages at once, which makes pages look slower; run them again with --jobs 1, or with at most half as many jobs as cores";
 
 fn findings_of_levels(
     levels: &[Aggregate],
@@ -177,12 +172,8 @@ pub(crate) fn save_baseline(report: &Report, path: &Path) -> Result<()> {
             crate::style::plural(report.failed.len(), "result")
         );
     }
-    let busy = report.results.iter().filter(|result| result.busy).count();
-    if busy > 0 {
-        bail!(
-            "the baseline was not written, because {} came from shards that audited many pages at once; run the shards with --jobs 1, or with at most half as many jobs as cores",
-            crate::style::plural(busy, "result")
-        );
+    if report.results.iter().any(|result| result.busy) {
+        bail!("the baseline was not written, because {MEASURED_UNDER_LOAD}");
     }
     Baseline::new(&report.results, &report.medians, report.problem_counts()).save(path)
 }

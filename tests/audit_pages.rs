@@ -41,17 +41,21 @@ seen_by_people=0.9
 case "$path $line" in
   *heavy*'"again":false'*) score=0.4; work=9000 ;;
   *heavy*) score=0.92; echo + >> "$FAKE_LOG.quiet"; sleep 0.1; echo - >> "$FAKE_LOG.quiet" ;;
+  *watched*) echo + >> "$FAKE_LOG.quiet"; sleep 0.1; echo - >> "$FAKE_LOG.quiet" ;;
   *blank*) score=null ;;
 esac
 [ "$tries" = 1 ] && case "$path" in
   *inflated*) lcp=9000 ;;
   *patchy*) seen_by_people=null ;;
+  *faded*) seen_by_people=0.5; work=9000 ;;
 esac
+rest=1
+case "$path" in *unscored*) score=null; seen_by_people=null; rest=null ;; esac
 alt=1
 case "$path" in *blog*) alt=0 ;; esac
 warning=$(printf '%s' "$headers" | tr -d '"{}')
 checks=
-[ -z "$again" ] && checks=",\"accessibility\":{\"score\":$seen_by_people,\"auditRefs\":[{\"id\":\"image-alt\",\"weight\":10},{\"id\":\"other\",\"weight\":10}]},\"best-practices\":{\"score\":1,\"auditRefs\":[]},\"seo\":{\"score\":1,\"auditRefs\":[]}"
+[ -z "$again" ] && checks=",\"accessibility\":{\"score\":$seen_by_people,\"auditRefs\":[{\"id\":\"image-alt\",\"weight\":10},{\"id\":\"other\",\"weight\":10}]},\"best-practices\":{\"score\":$rest,\"auditRefs\":[]},\"seo\":{\"score\":$rest,\"auditRefs\":[]}"
 seen=
 [ -n "$warning" ] && seen="\"seen $warning\""
 extra=
@@ -1359,7 +1363,7 @@ fn shards_that_audited_many_pages_at_once_are_no_baseline() {
     );
     let baseline = site.root().join(".rasp/audit/baseline.json");
     assert!(!baseline.exists());
-    let output = shard(&["--jobs", "1", "--no-cache"]);
+    let output = shard(&["--jobs", "1"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert!(baseline.exists());
     let before = site.tries("/calm/1/");
@@ -1367,4 +1371,93 @@ fn shards_that_audited_many_pages_at_once_are_no_baseline() {
     assert_eq!(site.tries("/calm/1/"), before + 1);
     let shown = std::fs::read_to_string(site.root().join("shards/1/report.json")).unwrap();
     assert!(!shown.contains("\"busy\""), "a baseline needs quiet shards");
+}
+
+fn most_at_once(site: &Site) -> i32 {
+    let mut now = 0;
+    let log = std::fs::read_to_string(site.root().join("log.quiet")).unwrap();
+    log.lines()
+        .map(|line| {
+            now += if line == "+" { 1 } else { -1 };
+            now
+        })
+        .max()
+        .unwrap()
+}
+
+#[test]
+fn few_jobs_stay_few_when_everything_is_measured_in_quiet() {
+    let pages: Vec<String> = (0..6).map(|n| format!("/watched-{n}/")).collect();
+    let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
+    let site = Site::new(ONE, &pages);
+    let output = site.audit(&["--jobs", "1", "--update-baseline"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(most_at_once(&site), 1);
+}
+
+#[test]
+fn a_live_site_is_never_audited_by_more_workers_than_half_the_cores() {
+    let site = Site::new("", &[]);
+    let pages = 4 * cores() + 4;
+    let urls: Vec<String> = (0..pages)
+        .map(|n| format!("http://127.0.0.1:9/watched-{n}/\n"))
+        .collect();
+    site.write("urls.txt", &urls.concat());
+    let jobs = pages.to_string();
+    let args = ["--urls-from", "urls.txt", "--jobs", &jobs, "--runs", "1"];
+    let (code, report) = site.report(&args);
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(report["results"].as_array().unwrap().len(), 2 * pages);
+    let most = usize::try_from(most_at_once(&site)).unwrap();
+    assert!(most <= cores().div_euclid(2).max(1), "{most} at once");
+}
+
+#[test]
+fn a_check_that_fails_under_load_is_made_again_in_quiet() {
+    let budget = "runs = 1\n[audit.web.budgets]\naccessibility = 0.8\n";
+    let site = busy_site(budget, &["/faded/"]);
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(0), "{}", report["findings"]);
+    let scores = &result(&report, "/faded/")["median"]["scores"];
+    assert_eq!(scores["accessibility"], 0.9);
+}
+
+#[test]
+fn a_whole_that_got_worse_only_under_load_is_not_a_regression() {
+    let alike = ["/blog/inflated-a/", "/blog/inflated-b/"];
+    let levels = "runs = 1\n[audit.web.regression]\nlevels = [\"group\", \"site\"]\n";
+    let site = busy_site(levels, &alike);
+    let output = site.audit(&["--update-baseline"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    std::fs::remove_file(site.root().join("log")).unwrap();
+    let (code, report) = site.report(&["--no-cache"]);
+    assert_eq!(code, Some(0), "{}", report["findings"]);
+    assert_eq!(site.tries("/calm/1/"), 2, "everything was measured again");
+}
+
+#[test]
+fn shards_are_quiet_when_a_group_is_judged_and_a_merge_does_not_judge_loud_ones() {
+    let alike = ["/blog/inflated-a/", "/blog/inflated-b/"];
+    let site = busy_site("runs = 1\n", &alike);
+    let plain = std::fs::read_to_string(site.root().join("rasp.toml")).unwrap();
+    let judged = format!("{plain}[audit.web.group-budgets.\"/blog/*\"]\nlcp = 2500\n");
+    let shard = || site.report(&["--shard", "1/1", "--report-dir", "shards", "--no-cache"]);
+    assert_eq!(shard().0, Some(0));
+    site.write("rasp.toml", &judged);
+    let merge = || site.run_with(&["audit", "merge", "shards"], &[]);
+    let output = merge();
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stdout));
+    assert!(text(&output.stderr).contains("run them again with --jobs 1"));
+    assert_eq!(shard().0, Some(0));
+    let shown = std::fs::read_to_string(site.root().join("shards/report.json")).unwrap();
+    assert!(!shown.contains("\"busy\""));
+}
+
+#[test]
+fn a_report_without_any_score_is_a_failed_page() {
+    let site = Site::new(ONE, &["/", "/unscored/"]);
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(report["failed"][0]["target"], "/unscored/");
+    assert_eq!(targets(&report), ["/"]);
 }

@@ -520,6 +520,11 @@ fn lighthouse_pass(
     let allow_redirects = PathGlobs::new(&web.allow_redirects, "allow-redirects")?;
     let jobs = jobs(found, &servers, web, args.shard);
     let sharded = args.shard.is_some();
+    let quiet_workers = cores().div_euclid(2).max(1);
+    let workers = web.jobs.map_or_else(
+        || (cores() + cores().div_euclid(2)).min(MOST_DEFAULT_JOBS),
+        NonZeroUsize::get,
+    );
     let mut settings = Settings {
         lighthouse: Options {
             runtime: &runtime,
@@ -527,13 +532,12 @@ fn lighthouse_pass(
             timeout: Duration::from_secs(web.timeout.get()),
         },
         runs: web.runs,
-        workers: web.jobs.map_or_else(
-            || (cores() + cores().div_euclid(2)).min(MOST_DEFAULT_JOBS),
-            NonZeroUsize::get,
-        ),
-        quiet_only: args.output.update_baseline || (sharded && judge.whole_depends_on_speed()),
-        fails: &|job, result| judge.may_blame_load(&job.target, result, job.folder.is_none()),
-        quiet_workers: cores().div_euclid(2).max(1),
+        workers,
+        quiet_only: args.output.update_baseline
+            || workers <= quiet_workers
+            || (sharded && judge.judges_the_whole()),
+        fails: &|job, result| judge.failing(&job.target, result),
+        quiet_workers,
         store: store.as_ref(),
         allow_redirects: &allow_redirects,
     };
@@ -545,7 +549,8 @@ fn lighthouse_pass(
         settings.quiet_only = true;
         let (reused, resumed) = (outcome.reused, outcome.resumed);
         outcome = run::run(&jobs, &settings)?;
-        (outcome.reused, outcome.resumed) = (reused, resumed);
+        outcome.reused = outcome.reused.min(reused);
+        outcome.resumed = outcome.resumed.min(resumed);
     }
     if !sharded {
         outcome
@@ -787,6 +792,12 @@ fn merged(args: &MergeArgs) -> Result<ExitCode> {
     let place = baseline_place(&args.output, &web, &root)?;
     let mut report = merge::merge(merge::read(&args.reports)?)?;
     let baseline = Baseline::load(&place.path)?;
+    if judge::whole_may_blame_load(&report.results, &web, baseline.as_ref())? {
+        bail!(
+            "a budget or the baseline of many pages fails, but {}",
+            judge::MEASURED_UNDER_LOAD
+        );
+    }
     judge::whole(&mut report, &web, baseline.as_ref())?;
     report.baseline = baseline.map(|_| relative(&place.path, &root));
     conclude(report, &args.output, &web, &root, Some(&place.path))

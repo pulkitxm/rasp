@@ -45,7 +45,7 @@ pub(crate) struct Settings<'a> {
     pub(crate) workers: usize,
     pub(crate) quiet_workers: usize,
     pub(crate) quiet_only: bool,
-    pub(crate) fails: &'a (dyn Fn(&Job, &TargetResult) -> bool + Sync),
+    pub(crate) fails: &'a (dyn Fn(&Job, &TargetResult) -> Vec<String> + Sync),
     pub(crate) store: Option<&'a Store>,
     pub(crate) allow_redirects: &'a PathGlobs,
 }
@@ -69,6 +69,8 @@ pub(crate) fn progress(text: &str) {
     let mut err = std::io::stderr().lock();
     drop(writeln!(err, "{}", super::report::inert(text)));
 }
+
+const CHECKS: [&str; 3] = ["accessibility", "best-practices", "seo"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Machine {
@@ -105,16 +107,16 @@ fn measure(
         ..settings.lighthouse
     };
     while runs.len() < settings.runs {
-        let checked = loaded
-            .iter()
-            .filter(|_| job.folder.is_some())
-            .chain(&runs)
-            .any(has_all_checks);
+        let checked = loaded.iter().chain(&runs).any(has_all_checks);
         match lighthouse::run_once(worker, &options, &job.url, job.form_factor, checked) {
             Ok(run) => {
                 let calm = machine == Machine::Quiet || run.is_calm(job.form_factor);
                 runs.push(run);
                 if !calm {
+                    let seen = combine(job, settings, Vec::new(), runs.clone());
+                    if fails(job, settings, &seen.result, |key| CHECKS.contains(&key)) {
+                        runs.clear();
+                    }
                     return Ok(ControlFlow::Break(Attempt { retried, runs }));
                 }
             }
@@ -134,12 +136,16 @@ fn measure(
     record.result.busy = machine == Machine::Busy;
     if record.result.busy
         && refused(job, &record.result, settings.allow_redirects).is_none()
-        && (settings.fails)(job, &record.result)
+        && fails(job, settings, &record.result, |_| true)
     {
         let runs = Vec::new();
         return Ok(ControlFlow::Break(Attempt { retried, runs }));
     }
     Ok(ControlFlow::Continue((record, retried)))
+}
+
+fn fails(job: &Job, settings: &Settings<'_>, result: &TargetResult, of: fn(&str) -> bool) -> bool {
+    (settings.fails)(job, result).iter().any(|key| of(key))
 }
 
 fn has_all_checks(run: &Run) -> bool {
@@ -163,14 +169,14 @@ fn combine(job: &Job, settings: &Settings<'_>, loaded: Vec<Run>, runs: Vec<Run>)
     let was_loaded = loaded.len();
     let mut all: Vec<Run> = loaded.into_iter().chain(runs).collect();
     let moved = all.iter().find_map(|run| run.moved.clone());
-    let trusted = if job.folder.is_some() { 0 } else { was_loaded };
+
     let find = |fits: fn(&Run) -> bool| {
-        let mut from = all.iter().enumerate().skip(trusted);
+        let mut from = all.iter().enumerate();
         from.find(|(_, run)| fits(run)).map(|(at, _)| at)
     };
     let checked = find(has_all_checks)
         .or_else(|| find(Run::has_checks))
-        .unwrap_or(trusted);
+        .unwrap_or_default();
     let mut warnings: Vec<String> = Vec::new();
     let mut requested: BTreeSet<String> = BTreeSet::new();
     let mut elsewhere: BTreeSet<String> = BTreeSet::new();
@@ -250,7 +256,8 @@ fn saved(job: &Job, settings: &Settings<'_>) -> Option<Done> {
     let record = store
         .load(&job.key(store), job.folder.as_ref())
         .filter(|record| {
-            !record.result.busy || !(settings.quiet_only || (settings.fails)(job, &record.result))
+            !record.result.busy
+                || !(settings.quiet_only || fails(job, settings, &record.result, |_| true))
         })?;
     Some(Done::Reused(Box::new(record.without_files())))
 }
@@ -503,13 +510,12 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
     let ledger = Mutex::new(Ledger::default());
     let enter = |index, done| lock(&ledger).enter(jobs, index, done, settings);
     let known: Mutex<Known<'_>> = Mutex::default();
-    let quiet = settings.quiet_workers.max(1);
+    let quiet = settings.quiet_workers.min(settings.workers).max(1);
     let most = if settings.quiet_only {
         quiet
     } else {
         settings.workers.max(1)
     };
-    let quiet = quiet.min(most);
     let mut workers: Vec<Option<Worker>> = std::iter::repeat_with(|| None).take(most).collect();
     let numbered: Vec<(usize, &Job)> = jobs.iter().enumerate().collect();
     for batch in numbered.chunks(most * BATCH_PER_WORKER) {
@@ -524,10 +530,11 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         let mut unsaved = unsaved.into_inner().unwrap_or_else(PoisonError::into_inner);
         unsaved.sort_by_key(|(index, _)| *index);
         let later = Mutex::new(Vec::new());
-        let was_busy = unsaved.len().min(most) > quiet;
+        let local = unsaved.iter().filter(|(_, job)| job.folder.is_some());
+        let was_busy = local.count().min(most) > quiet;
         if was_busy {
             spread(&mut workers, unsaved, |(index, job), worker| {
-                if !lock(&known).start(job) {
+                if job.folder.is_none() || !lock(&known).start(job) {
                     lock(&later).push((index, job, Attempt::default()));
                     return Ok(());
                 }

@@ -310,15 +310,28 @@ const S = {
       <a href="#shards">a matrix with shards</a>.
     </li>
     <li>
-      <strong>Parallel runs.</strong> <code>--jobs</code> sets how many pages
-      are audited at the same time, by default 3 for every 2 cores and at most
-      12. Each needs about 550 MB of memory. A busy machine makes pages look
-      slower. When a page blocks the browser, does much work or shifts its
-      layout, or when a speed fails a budget or counts as a regression, rasp
-      measures again with at most one page for every 2 cores, and only that
-      result counts. <code>--update-baseline</code> measures every page that
-      way. To make a baseline from shards, give each shard{" "}
-      <code>--jobs</code> with at most half of the cores.
+      <strong>Parallel runs.</strong> <code>--jobs</code> sets how many pages of
+      a folder are audited at the same time, by default 3 for every 2 cores and
+      at most 12. Each needs about 550 MB of memory. A busy machine makes pages
+      look slower. When a page blocks the browser, does much work or shifts its
+      layout, or when anything about it fails a budget or counts as a
+      regression, rasp measures its speed again with at most one page for every
+      2 cores, and only that speed counts. When a budget or the baseline of a
+      group or the whole site fails, rasp measures every page that way before it
+      says so. <code>--update-baseline</code> always does.
+    </li>
+    <li>
+      <strong>Live sites.</strong> A server can answer differently when many
+      requests arrive at once, so rasp never audits more pages of a live site at
+      the same time than half of the cores, and <code>--jobs</code> can only
+      lower that. Audit the built folder when you want the most speed.
+    </li>
+    <li>
+      <strong>Shards and the whole site.</strong> A shard does not see the other
+      pages. With a budget for a group or the site, or with a baseline, each
+      shard audits at most one page for every 2 cores from the start. To make the
+      first baseline from shards, give each of them <code>--jobs 1</code>, or at
+      most half of the cores.
     </li>
   </ul>
   <p>

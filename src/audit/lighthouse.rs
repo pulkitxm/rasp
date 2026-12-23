@@ -192,7 +192,8 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
             _ = measurement.scores.insert(category.to_owned(), score);
         }
     }
-    if measurement.scores.is_empty() && report.pointer("/categories/performance").is_none() {
+    let has = |category: &str| report.pointer(&format!("/categories/{category}")).is_some();
+    if measurement.scores.is_empty() && (has("accessibility") || !has(PERFORMANCE)) {
         bail!("the Lighthouse report has no category scores");
     }
     for (key, audit) in METRIC_AUDITS {
@@ -292,6 +293,7 @@ impl Run {
             value.is_some_and(|value| *value < limit)
         };
         self.measurement.scores.contains_key(PERFORMANCE)
+            && self.warnings.is_empty()
             && below("tbt", 1.0)
             && below("cls", 0.01)
             && self.main_thread_ms.is_some_and(|ms| ms <= limit)
