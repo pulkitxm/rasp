@@ -208,7 +208,7 @@ fn stopped_from_outside(open: &[Work], reason: &str, all_are_wrong: bool) {
         ),
         _ if all_are_wrong => (open, format!("rasp was stopped, {reason}: {files}")),
         _ => (
-            &open[..0],
+            Default::default(),
             format!("rasp crashed, {reason}, during one of these: {files}"),
         ),
     };

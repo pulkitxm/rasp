@@ -357,6 +357,7 @@ fn rasp(folder: &Path, arguments: &[&str], planned: &str) -> Ended {
         .current_dir(folder)
         .env("RASP_NO_CACHE", "1")
         .env("RASP_OFFLINE", "1")
+        .env("RASP_TOOLS_DIR", folder.join("no-tools"))
         .env("RASP_CRASH_DETAILS", "1")
         .env("RASP_CRASH_ON", planned)
         .env("NO_COLOR", "1")
@@ -389,7 +390,9 @@ fn rasp(folder: &Path, arguments: &[&str], planned: &str) -> Ended {
 
 impl Ended {
     fn died(&self) -> bool {
-        self.late || !matches!(self.code, Some(0..=2))
+        self.late
+            || !matches!(self.code, Some(0..=2))
+            || self.stderr.contains("during one of these")
     }
 }
 
