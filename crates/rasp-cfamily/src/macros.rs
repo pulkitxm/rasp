@@ -277,11 +277,37 @@ impl<'a> Source<'a> {
         }
     }
 
+    fn first_word(&self, definition: &Definition<'_>) -> Option<&'a str> {
+        let mut at = definition.body.start;
+        while at < definition.body.end {
+            let code = self.code(at);
+            let mut known = self.named(code).peekable();
+            let is_empty =
+                known.peek().is_some() && known.all(|(_, definition)| definition.body.is_empty());
+            if !is_empty {
+                return Some(code);
+            }
+            at = match self.partner(at + 1) {
+                Some(close) if self.code(at + 1) == "(" => close + 1,
+                _ => at + 1,
+            };
+        }
+        None
+    }
+
+    #[must_use]
+    pub fn called(&self) -> FxHashSet<&'a str> {
+        self.definitions
+            .iter()
+            .filter(|definition| definition.body.start > definition.at + 1)
+            .map(|definition| definition.name)
+            .collect()
+    }
+
     fn starting_with(&self, words: &[&'a str]) -> FxHashSet<&'a str> {
         let mut starting: FxHashMap<&str, Vec<&'a str>> = FxHashMap::default();
         for definition in &self.definitions {
-            if !definition.body.is_empty() {
-                let first = self.code(definition.body.start);
+            if let Some(first) = self.first_word(definition) {
                 starting.entry(first).or_default().push(definition.name);
             }
         }

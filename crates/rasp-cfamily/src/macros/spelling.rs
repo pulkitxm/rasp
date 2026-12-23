@@ -30,6 +30,48 @@ struct Quoted {
 struct Quoting<'a> {
     macros: FxHashMap<&'a str, Quoted>,
     calls: FxHashSet<usize>,
+    pasting: FxHashSet<&'a str>,
+}
+
+struct Paste<'a> {
+    pieces: Vec<Option<&'a str>>,
+    owner: &'a str,
+    is_called: bool,
+}
+
+impl Paste<'_> {
+    fn is_open(&self) -> bool {
+        self.pieces.iter().all(Option::is_none)
+    }
+
+    fn makes(&self, name: &str) -> bool {
+        if self.is_open() {
+            return self.is_called;
+        }
+        let mut rest = name;
+        let mut is_free = false;
+        for piece in &self.pieces {
+            let Some(piece) = piece else {
+                is_free = true;
+                continue;
+            };
+            let after = if std::mem::take(&mut is_free) {
+                rest.split_once(piece).map(|(_, after)| after)
+            } else {
+                rest.strip_prefix(piece)
+            };
+            let Some(after) = after else {
+                return false;
+            };
+            rest = after;
+        }
+        is_free
+            || rest.is_empty()
+            || self
+                .pieces
+                .last()
+                .is_some_and(|last| last.is_some_and(|last| name.ends_with(last)))
+    }
 }
 
 struct Argument {
@@ -114,6 +156,35 @@ impl<'a> Source<'a> {
         ) || before == "(" && earlier == "defined"
     }
 
+    fn pastes(&self) -> Vec<Paste<'a>> {
+        let mut pastes = Vec::new();
+        for definition in &self.definitions {
+            let mut at = definition.body.start;
+            while at < definition.body.end {
+                if self.code(at + 1) != "##" {
+                    at += 1;
+                    continue;
+                }
+                let piece = |at: usize| {
+                    let code = self.code(at);
+                    definition.parameter(code).is_none().then_some(code)
+                };
+                let mut pieces = vec![piece(at)];
+                while self.code(at + 1) == "##" && at + 2 < definition.body.end {
+                    at += 2;
+                    pieces.push(piece(at));
+                }
+                at += 1;
+                pastes.push(Paste {
+                    pieces,
+                    owner: definition.name,
+                    is_called: at < definition.body.end && self.code(at) == "(",
+                });
+            }
+        }
+        pastes
+    }
+
     fn quoting(&self) -> Quoting<'a> {
         let mut quoting = Quoting::default();
         for definition in &self.definitions {
@@ -131,11 +202,25 @@ impl<'a> Source<'a> {
             return quoting;
         }
         let uses = self.uses();
+        let pastes = self.pastes();
+        let open = pastes.iter().filter(|paste| paste.is_open());
+        quoting.pasting = self.with_users(open.map(|paste| paste.owner).collect());
+        let mut pasting: Vec<usize> = quoting
+            .pasting
+            .iter()
+            .filter_map(|name| uses.places.get(name))
+            .flatten()
+            .filter_map(|&at| uses.owners.get(at).copied())
+            .collect();
         let mut changed: Vec<&str> = quoting.macros.keys().copied().collect();
         let mut is_passed_on = false;
         while !changed.is_empty() && !is_late() {
-            let mut readers = Vec::new();
-            let mut whole = Vec::new();
+            let mut readers = std::mem::take(&mut pasting);
+            let mut whole: Vec<&str> = pastes
+                .iter()
+                .filter(|paste| changed.iter().any(|name| paste.makes(name)))
+                .map(|paste| paste.owner)
+                .collect();
             for &at in changed
                 .iter()
                 .filter_map(|name| uses.places.get(name))
@@ -231,7 +316,8 @@ impl<'a> Source<'a> {
         let name = self.code(at);
         let quoted = quoting.macros.get(name);
         let is_passed = quoting.calls.contains(&at);
-        if quoted.is_none() && !is_passed {
+        let is_pasting = quoting.pasting.contains(name);
+        if quoted.is_none() && !is_passed && !is_pasting {
             return Vec::new();
         }
         if self.code(at + 1) != "(" || self.named(name).any(|(_, known)| known.at == at) {
@@ -240,18 +326,34 @@ impl<'a> Source<'a> {
         let Some(close) = self.partner(at + 1) else {
             return Vec::new();
         };
-        let Some(quoted) = quoted.filter(|quoted| !is_passed && !quoted.is_whole) else {
-            return vec![Argument {
+        let is_whole = is_passed || quoted.is_some_and(|quoted| quoted.is_whole);
+        let mut arguments = Vec::new();
+        if is_whole || is_pasting {
+            let mut open = close + 1;
+            while self.code(open) == "("
+                && let Some(close) = self.partner(open)
+            {
+                arguments.push(Argument {
+                    range: open + 1..close,
+                    is_expanded: true,
+                });
+                open = close + 1;
+            }
+        }
+        if is_whole {
+            arguments.push(Argument {
                 range: at + 2..close,
                 is_expanded: true,
-            }];
+            });
+        }
+        let Some(quoted) = quoted.filter(|_| !is_whole) else {
+            return arguments;
         };
         let rest = self
             .named(name)
             .filter(|(_, definition)| definition.is_variadic)
             .map(|(_, definition)| definition.parameters.len() - 1)
             .min();
-        let mut arguments = Vec::new();
         let mut start = at + 2;
         let mut index = 0;
         let mut at = start;
@@ -290,9 +392,9 @@ impl<'a> Source<'a> {
             }
             ranges.push(argument.range);
         }
-        let mut pastes = false;
+        let mut words = FxHashSet::default();
         while let Some(at) = queue.pop() {
-            pastes |= self.code(at) == "##";
+            words.insert(self.code(at));
             for (index, definition) in self.named(self.code(at)) {
                 if seen.insert(index) {
                     queue.extend(definition.body.clone());
@@ -300,11 +402,18 @@ impl<'a> Source<'a> {
                 }
             }
         }
-        if pastes {
+        if words.contains("##") {
+            let may_be_made = |value: &Definition<'_>| {
+                value.parameters.is_empty()
+                    || value.name.char_indices().skip(1).any(|(at, _)| {
+                        let (start, end) = value.name.split_at(at);
+                        words.contains(start) || words.contains(end)
+                    })
+            };
             let values = self.definitions.iter().enumerate();
             ranges.extend(
                 values
-                    .filter(|(index, value)| value.parameters.is_empty() && !seen.contains(index))
+                    .filter(|(index, value)| !seen.contains(index) && may_be_made(value))
                     .map(|(_, value)| value.body.clone()),
             );
         }

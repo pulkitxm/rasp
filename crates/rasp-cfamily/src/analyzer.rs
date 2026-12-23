@@ -11,7 +11,7 @@ use crate::line::Line;
 use crate::macros::{Gap, LITERAL, Piece, Source, Statements, may_quote};
 use crate::parser::UnwrappedLineParser;
 use crate::replacements::Replacements;
-use crate::style::FormatStyle;
+use crate::style::{FormatStyle, RemoveParenthesesStyle};
 use crate::token::{Arenas, Tok};
 use typed_arena::Arena;
 
@@ -131,6 +131,10 @@ fn process_in<'a>(
         let source = Source::read(env.code, LangOpts::new(&style), &arenas.strings);
         let loops = style.loop_macros().collect();
         parser = parser.with_statements(Statements::read(pieces(&tokens), &source.names(), &loops));
+    }
+    if style.remove_parentheses != RemoveParenthesesStyle::Leave {
+        let source = Source::read(env.code, LangOpts::new(&style), &arenas.strings);
+        parser = parser.with_called_macros(source.called());
     }
     let runs = parser.parse();
     let mut result = Replacements::default();

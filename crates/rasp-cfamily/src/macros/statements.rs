@@ -116,11 +116,13 @@ struct Reader<'n, 'a> {
     frame: usize,
     starts: bool,
     macro_at: Option<usize>,
+    name_at: Option<usize>,
     call_at: Option<usize>,
     ended_call: Option<usize>,
     is_attribute: bool,
     before: [&'a str; 2],
     last: usize,
+    ended: Option<usize>,
     saw_do: bool,
     found: Statements,
 }
@@ -173,7 +175,7 @@ impl<'a> Reader<'_, 'a> {
     fn open(&mut self, call: Option<usize>, is_attribute: bool) {
         let [before, earlier] = self.before;
         let is_control = matches!(before, "if" | "for" | "while" | "switch")
-            || matches!((earlier, before), ("if", "constexpr") | ("for", "co_await"))
+            || is_a_word(before) && matches!(earlier, "if" | "for" | "while")
             || self.loops.contains(before);
         self.brackets.push(if is_control {
             Bracket::Control
@@ -219,13 +221,24 @@ impl<'a> Reader<'_, 'a> {
         }
     }
 
+    fn inner_word(&mut self, at: usize, code: &'a str) {
+        if is_an_attribute(code) || is_a_keyword(code) || code == "else" {
+            return;
+        }
+        self.call_at = Some(at);
+        if self.names.defined.contains(code) || names_a_macro(code) {
+            self.name_at = Some(at);
+        }
+    }
+
     fn read(&mut self, at: usize, code: &'a str) {
         let name = self
             .macro_at
             .take()
             .filter(|_| matches!(code, "(" | ";") || !goes_on(code));
         let call = self.ended_call.take().filter(|_| !goes_on(code));
-        for place in [name, call].into_iter().flatten() {
+        let inner = self.name_at.take().filter(|_| !goes_on(code));
+        for place in [name, call, inner].into_iter().flatten() {
             self.note(place);
         }
         if self.names.open.contains(code) {
@@ -237,6 +250,19 @@ impl<'a> Reader<'_, 'a> {
             || sounds_like_a_branch(code) && !self.names.defined.contains(code);
         if continues {
             self.found.continued.push((self.last, at));
+        }
+        if code == "else"
+            && !matches!(self.before[0], ";" | "}")
+            && let Some(ended) = self.ended
+        {
+            self.found.continued.push((ended, at));
+        }
+        if matches!(code, "if" | "for" | "while" | "switch" | "do" | "else")
+            || self.loops.contains(code)
+        {
+            self.ended = None;
+        } else if matches!(code, ";" | "}") {
+            self.ended = Some(at);
         }
         self.last = at;
         let was_start = std::mem::take(&mut self.starts);
@@ -266,6 +292,7 @@ impl<'a> Reader<'_, 'a> {
             }
             ":" => self.colon(),
             _ if was_start && is_a_word(code) => self.word(at, code),
+            _ if is_a_word(code) && self.is_in_a_block() => self.inner_word(at, code),
             _ => {}
         }
         if code != "{"
@@ -291,11 +318,13 @@ impl Statements {
             frame: 0,
             starts: true,
             macro_at: None,
+            name_at: None,
             call_at: None,
             ended_call: None,
             is_attribute: false,
             before: [""; 2],
             last: 0,
+            ended: None,
             saw_do: false,
             found: Self {
                 frames: vec![Frame::default()],
@@ -326,7 +355,7 @@ impl Statements {
     fn is_continued(&self, range: &Range<usize>) -> bool {
         let after = self
             .continued
-            .partition_point(|&(last, _)| last <= range.end);
+            .partition_point(|&(last, _)| last < range.end);
         after
             .checked_sub(1)
             .and_then(|at| self.continued.get(at))

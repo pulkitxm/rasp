@@ -299,7 +299,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if !in_macro_call
             && previous.is_some_and(|name| {
                 name.is(TT::FunctionLikeMacro)
-                    || name.is(Kind::Identifier) && names_a_macro(name.text.get())
+                    || name.is(Kind::Identifier)
+                        && (names_a_macro(name.text.get())
+                            || self.called_macros.contains(name.text.get()))
             })
         {
             in_macro_call = true;

@@ -149,6 +149,138 @@ fn a_macro_that_starts_with_else_keeps_its_if() {
 }
 
 #[test]
+fn a_call_without_a_semicolon_never_takes_the_next_statement() {
+    for call in [
+        "return LOG(x)",
+        "this->EMIT(x)",
+        "n::EMIT(x)",
+        "p->emit(x)",
+        "y = FOO(1)",
+        "*p = GET(q)",
+        "return DONE",
+        "y = a(x) + b(x)",
+        "LOG(x) LOG(y)",
+    ] {
+        let bare = format!("void f() {{\n  if (a)\n    {call}\n  c();\n}}\n");
+        let output = result(INSERT, &bare).unwrap();
+        assert!(!output.contains("if (a) {"), "{bare} became {output}");
+        for next in ["#ifdef X\n  c();\n#endif\n  d();", "  ++n;", "  ::c();"] {
+            let code = format!("void f() {{\n  if (a)\n    {call}\n{next}\n}}\n");
+            let output = result(INSERT, &code).unwrap_or_default();
+            assert!(!output.contains("if (a) {"), "{code} became {output}");
+        }
+        let braced = format!("void f() {{\n  if (a) {{\n    {call}\n  }}\n  c();\n}}\n");
+        keeps(REMOVE, &braced, "if (a) {");
+        let braced = format!("void f() {{\n  if (a) {{\n    {call}\n    c();\n  }}\n}}\n");
+        keeps(REMOVE, &braced, "if (a) {");
+    }
+}
+
+#[test]
+fn ordinary_statements_still_gain_and_lose_braces() {
+    for body in [
+        "return foo(b) and c;",
+        "x = foo(b) ? bar(c) : d(e);",
+        "x = y ? FOO : BAR;",
+        "s.a(b).c(d)->e(f);",
+        "x[a(b)] = c(d) * E;",
+        "return FOO;",
+        "static_cast<int>(b);",
+        "throw std::runtime_error(s);",
+        "auto g = [](int a) { return a; };",
+    ] {
+        let bare = format!("void f() {{\n  if (a)\n    {body}\n}}\n");
+        keeps(INSERT, &bare, "if (a) {");
+        let braced = format!("void f() {{\n  if (a) {{\n    {body}\n  }}\n}}\n");
+        let output = result(REMOVE, &braced).unwrap();
+        assert!(!output.contains("if (a) {"), "{braced} became {output}");
+    }
+}
+
+#[test]
+fn a_macro_that_quotes_is_seen_when_its_name_is_put_together() {
+    let paste = "#define CAT(a, b) a##b\n";
+    for (code, text) in [
+        (
+            "#define SHOW_INT(x) printf(\"%s=%d\", #x, x)\n#define SHOW(t, x) SHOW_##t(x)\nvoid f() { SHOW(INT, c+d); }\n",
+            "SHOW(INT, c+d)",
+        ),
+        (
+            "#define INT_SHOW(x) #x\n#define SHOW(t, x) t##_SHOW(x)\nauto a = SHOW(INT, c+d);\n",
+            "SHOW(INT, c+d)",
+        ),
+        (
+            "#define A_B_C(x) #x\n#define SHOW(t, x) A_##t##_C(x)\nauto a = SHOW(B, c+d);\n",
+            "SHOW(B, c+d)",
+        ),
+        (
+            "#define SHOW(x) #x\n#define CALL(a, b, x) a##b(x)\nauto a = CALL(SH, OW, c+d);\n",
+            "CALL(SH, OW, c+d)",
+        ),
+        (
+            "#define STR(x) #x\n#define CAT(a, b) a##b\nauto a = CAT(ST, R)(c+d);\n",
+            "CAT(ST, R)(c+d)",
+        ),
+        (
+            "#define STR(x) #x\n#define CAT(a, b) a##b\n#define P(y, x) CAT(ST, y)(x)\nauto a = P(R, c+d);\n",
+            "P(R, c+d)",
+        ),
+        (
+            "#define S(x) #x\n#define X(x) S(x)\n#define CAT(a, b) a##b\n#define MK_A(n) n-rc\nauto a = X(CAT(MK_, A)(3));\n",
+            "n-rc",
+        ),
+    ] {
+        keeps("", code, text);
+    }
+    let code = format!("#define S(x) #x\n{paste}int CAT(a,b) = c+d;\n");
+    keeps("", &code, "int CAT(a, b) = c + d;");
+    let code = "#define S(x) #x\n#define NAME(t, x) other_##t(x)\nint a = NAME(b,c+d);\n";
+    keeps("", code, "NAME(b, c + d)");
+}
+
+#[test]
+fn an_else_behind_a_macro_keeps_its_if() {
+    for (head, alternative) in [
+        ("#define NOP(x)\n", "NOP(c) else g(2);"),
+        ("#define NOTHING\n", "NOTHING else g(2);"),
+        ("#define nothing\n", "nothing else g(2);"),
+        ("#define NOTHING\n#define E NOTHING else\n", "E g(2);"),
+        ("#define NOP(x)\n#define E NOP(1) else\n", "E g(2);"),
+        ("#define EE(k) k\n", "EE(else) g(2);"),
+    ] {
+        for start in ["if (a)", "while (a)"] {
+            let code = format!(
+                "{head}void f() {{\n  {start}\n    if (b)\n      g(1);\n  {alternative}\n}}\n"
+            );
+            let output = result(INSERT, &code).unwrap_or_default();
+            assert!(!output.contains(&format!("{start} {{")), "{output}");
+        }
+    }
+}
+
+#[test]
+fn a_nested_body_before_a_macro_for_else_is_accepted() {
+    let head = "#define ELSE else\n";
+    let body = "if (a) { while (b) { g(1); } } ELSE { c = d; }";
+    keeps(
+        REMOVE,
+        &format!("{head}void f() {{ {body} }}\n"),
+        "if (a) {",
+    );
+}
+
+#[test]
+fn a_macro_of_the_file_keeps_the_parentheses_of_its_arguments() {
+    let head = "#define check(x) g(x)\n";
+    for kind in ["MultipleParentheses", "ReturnStatement"] {
+        let options = format!("RemoveParentheses: {kind}\n");
+        for body in ["check((va));", "va = check((va));", "check((va), 1);"] {
+            keeps(&options, &format!("{head}void f() {{ {body} }}\n"), body);
+        }
+    }
+}
+
+#[test]
 fn a_macro_that_ends_a_loop_keeps_the_braces_before_it() {
     let head = "#define UNTIL(c) while (!(c))\n";
     for (options, body, text) in [

@@ -433,15 +433,17 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     rasp runs official tools such as shfmt, ktlint and clang-tidy as child
     processes. A pathological input can make one of them run for hours or grow
     without bound, so each one is watched and stopped when it passes a limit.
-    The file is then reported as{" "}
+    The tools that build your project, <code>cargo</code> and <code>go</code>,
+    run without one. The file is then reported as{" "}
     <code>failed path ktlint timed out after 120s</code>, the other files are
     still done, and the run exits with <code>2</code>, because a file that was
     not checked must not pass. The built-in C formatter keeps to the same
     limits. In <code>rasp lint</code>, the file is listed under{" "}
     <code>failed</code>, so the run is incomplete, and a linter that checks a
     batch reruns the batch's other files one at a time. A Dockerfile that
-    crashes hadolint is listed the same way. When rasp itself is interrupted or
-    terminated, it stops these processes and their children first.
+    crashes hadolint is listed there too, but is only a warning unless you named
+    it on the command line. When rasp itself is interrupted or terminated, it
+    stops these processes and their children first.
   </p>
   <dl>
     <dt>

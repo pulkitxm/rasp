@@ -4,15 +4,15 @@ Reference tool: clang-format 23.1.8. Formatting has to be byte-identical, with t
 
 ## Status on 2026-12-22
 
-| Measure                                                                                                      | Value                                                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real files compared                                                                                          | 7,278 from 62 repositories                                                                                                                   |
-| Identical                                                                                                    | 7,278                                                                                                                                        |
-| Different                                                                                                    | 0                                                                                                                                            |
-| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                                                                                                |
-| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                                                                                                        |
-| Speed                                                                                                        | `rasp fmt --check` takes about 1.7 times the CPU time of one run of clang-format, see below                                                  |
-| Size added to the binary                                                                                     | 1.0 MB for the formatter on 88.8 MB, Linux x86-64, without LTO |
+| Measure                                                                                                      | Value                                                                                       |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Real files compared                                                                                          | 7,278 from 62 repositories                                                                  |
+| Identical                                                                                                    | 7,278                                                                                       |
+| Different                                                                                                    | 0                                                                                           |
+| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                                               |
+| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                                                       |
+| Speed                                                                                                        | `rasp fmt --check` takes about 1.7 times the CPU time of one run of clang-format, see below |
+| Size added to the binary                                                                                     | 1.0 MB for the formatter on 88.8 MB, Linux x86-64, without LTO                              |
 
 4,195 of the 7,202 files below 200 KB needed changes and 2,895 were already formatted. On the other 112 both tools stop with the same message, because the style file does not cover Objective-C or has a key twice. Another 76 files are between 200 KB and 5.6 MB.
 
@@ -46,7 +46,7 @@ clang-format is not stable: its output can change when it runs again. rasp repea
 - On two of these files (`rb.h` in redis and `dc395x.h` in linux) clang-format switches between two layouts for ever. rasp takes the shorter one, or the one that sorts first when both have the same length.
 - On one snippet clang-format never settles. rasp reports it and leaves it as it is.
 
-Before a file is written, rasp compares the tokens, comments and includes before and after. This refused no real file. It refused 27 snippets, all of them mistakes of clang-format 23.1.8 that change the code:
+Before a file is written, rasp compares the tokens, comments and includes before and after. Before the rules under "Macros" were added, this refused none of the 7,202 files. It refused 27 snippets, all of them mistakes of clang-format 23.1.8 that change the code:
 
 | Snippets | Mistake                                                        | Example                                                        |
 | -------- | -------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -86,16 +86,18 @@ A formatter sees the call of a macro and not the code it stands for. clang-forma
 
 - starts with a macro defined in the same file, or with a name in capitals that the file does not define,
 - cannot be the call of a function: it has no semicolon, a block follows it, or an argument has a semicolon in it,
-- uses, anywhere in it, a macro of the same file whose body has a semicolon, a statement or a bracket without its partner, or
-- has a preprocessor line and one of the cases above in it.
+- has a call or a name in capitals in it with neither a semicolon nor an operator after it, as in `return LOG(x)` on a line of its own,
+- uses, anywhere in it, a macro of the same file whose body has a semicolon, a statement or a bracket without its partner,
+- has a preprocessor line and one of the cases above in it, or
+- comes right before a macro that goes on with it: one of the same file whose body starts with `else`, `catch` or, after a `do`, `while`, or an unknown name in capitals with `ELSE`, `ELIF`, `CATCH`, `EXCEPT` or `FINALLY` in it.
 
 The macros that the style names in `ForEachMacros` and `IfMacros` count as loops and conditions. A macro from a header whose name is written like that of a function, such as `list_add(a, b);`, looks like a function. rasp treats it as one, so its braces can change.
 
-**Quoted text.** `#define S(x) #x` turns its argument into a string, so `S(a+b)` and `S(a + b)` are two different strings. rasp keeps the spaces and the line in the arguments of every macro of the same file that quotes them, also through a second macro, `#__VA_ARGS__`, and in the body of a macro that is quoted that way. `SPECSPEC(Normal, non-virtual)` in doxygen is one of these: clang-format makes `non - virtual` of it. A macro from a header that quotes its argument, such as `assert`, cannot be told from a function. The text it prints can change, as it does with clang-format.
+**Quoted text.** `#define S(x) #x` turns its argument into a string, so `S(a+b)` and `S(a + b)` are two different strings. rasp keeps the spaces in the arguments of every macro of the same file that quotes them, and no option that rewrites code, such as `NumericLiteralCase`, touches them. A line may still end where there was a space, since that gives the same string. This holds for `#__VA_ARGS__`, for a macro that hands its argument to one that quotes it, for one that is passed on by name, as in `LIST(NAME)`, and for the body of a macro that is quoted that way. `SPECSPEC(Normal, non-virtual)` in doxygen is one of these: clang-format makes `non - virtual` of it. A macro from a header that quotes its argument, such as `assert`, cannot be told from a function. The text it prints can change, as it does with clang-format.
 
-**Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project.
+**Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project. It does not look for `__builtin_LINE()`, `std::source_location::current()` or a `__LINE__` that `##` puts together either. To format such a file all the same, put `// clang-format off` before the first line above the `__LINE__` that formatting would add or remove, and `// clang-format on` after it. Or list the file in `.clang-format-ignore` to have it skipped.
 
-rasp also compares the result with the original under these rules before it writes a file, apart from the code that lays it out.
+Before rasp writes a file, it compares the result with the original under the same rules. The rules find macros with one piece of code in both places, so a macro that they do not see is missed by both. A name that `##` puts together, as in `CAT(S, )(a+b)`, is one of these.
 
 ## Projects with their own style files
 
@@ -115,6 +117,17 @@ A second set of 19,983 files comes from the source packages of 145 projects in U
 The refused file is `src/init.c` of mimalloc. It has a comment inside a broken `#if` line, and clang-format pulls words of the comment into the condition.
 
 100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. One in six kept the style of its project, the others ran under five option sets that rewrite code. Every night `tests/broken_code.rs` breaks the C, C++ and Objective-C files of its fixtures 100,000 times with a new seed, in the same way.
+
+The table comes from the state before the rules under "Macros" were complete. Of these files, 8,681 from 64 projects were measured again with them:
+
+| Result                                                                                             | Files |
+| -------------------------------------------------------------------------------------------------- | ----- |
+| Identical to clang-format run until its output no longer changes                                   | 8,447 |
+| Both tools stop with the same message about the style file                                         | 150   |
+| Refused, because a `__LINE__` would move                                                           | 52    |
+| Text or braces of a macro, or a comment after a namespace, kept as written                         | 21    |
+| Only the layout of comments differs, in files where clang-format does not settle within a few runs | 10    |
+| Stopped at 120 seconds, on a machine that ran other work (`doctest.h`, 27 s for one clang-format)  | 1     |
 
 ## Causes of differences
 
