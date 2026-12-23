@@ -134,49 +134,17 @@ pub fn run(args: Args) -> Result<ExitStatus> {
     run_command(args)
 }
 
-struct Hooks<'a> {
-    findings: Option<&'a mut Option<Vec<Finding>>>,
-    before_fixing: &'a mut dyn FnMut() -> Result<()>,
+pub struct Hooks<'a> {
+    pub findings: Option<&'a mut Option<Vec<Finding>>>,
+    pub before_fixing: &'a mut dyn FnMut() -> Result<()>,
 }
 
-pub fn run_with(args: Args, before_fixing: &mut dyn FnMut() -> Result<()>) -> Result<ExitStatus> {
+pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
     set_up(&args)?;
     match args.command {
-        Command::Check(command) => {
-            let hooks = Hooks {
-                findings: None,
-                before_fixing,
-            };
-            check_with(command, args.global_options, hooks)
-        }
+        Command::Check(command) => check_with(command, args.global_options, hooks),
         command => run_command(Args { command, ..args }),
     }
-}
-
-pub fn lint(
-    args: Args,
-    before_fixing: &mut dyn FnMut() -> Result<()>,
-) -> Result<(ExitStatus, Option<Vec<Finding>>)> {
-    set_up(&args)?;
-    let Args {
-        command,
-        global_options,
-    } = args;
-    let mut findings = None;
-    let status = match command {
-        Command::Check(args) => {
-            let hooks = Hooks {
-                findings: Some(&mut findings),
-                before_fixing,
-            };
-            check_with(args, global_options, hooks)?
-        }
-        command => run_command(Args {
-            command,
-            global_options,
-        })?,
-    };
-    Ok((status, findings))
 }
 
 fn set_up(args: &Args) -> Result<()> {

@@ -1670,7 +1670,9 @@ fn lint_to_file(
     }
     crate::write::replace(&target, report)
         .with_context(|| format!("cannot write {}", path.display()))?;
-    output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
+    if std::env::var_os(ruff_capture::CHILD).is_none() {
+        output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
+    }
     Ok(ExitCode::from(code))
 }
 

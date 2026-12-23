@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
+use ruff::ExitStatus;
 use ruff::args::Args;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -24,7 +25,7 @@ use ruff_workspace::{FormatterSettings, Settings};
 use crate::cache::{Computed, ResultCache};
 use crate::config::Config;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::Found;
+use crate::engine::{Found, ToolFailure};
 use crate::fmt::depth;
 use crate::ruff_capture::CHILD;
 
@@ -845,7 +846,7 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
             keep_notebook_order(before)?;
             Ok(code(status))
         }
-        Mode::Check => keeping_notebooks(invocation, ruff::run_with).map(code),
+        Mode::Check => keeping_notebooks(invocation, None).map(code),
     }
 }
 
@@ -853,7 +854,8 @@ pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<(u8, Option<Fo
     if invocation.relays() {
         return lint_notebook_stdin(&invocation, root);
     }
-    let (status, found) = keeping_notebooks(invocation, ruff::lint)?;
+    let mut found = None;
+    let status = keeping_notebooks(invocation, Some(&mut found))?;
     Ok((
         code(status),
         found.map(|found| (findings(found, root), Vec::new())),
@@ -861,24 +863,31 @@ pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<(u8, Option<Fo
 }
 
 fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<(u8, Option<Found>)> {
-    let report = tempfile::NamedTempFile::new()?;
+    let report = tempfile::NamedTempFile::new()?.into_temp_path();
     let mut args: Vec<OsString> = ["--output-format", "json", "--output-file"]
         .into_iter()
         .map(OsString::from)
         .collect();
-    args.push(report.path().as_os_str().to_owned());
+    args.push(report.as_os_str().to_owned());
     args.extend(invocation.user_args.iter().cloned());
     let code = relay(invocation.mode, &args)?;
-    let json = std::fs::read_to_string(report.path())?;
-    Ok((code, crate::pipeline::parse_lint(&json, root, root)))
+    let json = std::fs::read_to_string(&report)?;
+    Ok((code, relayed(code, &json, root)))
 }
 
-fn keeping_notebooks<T>(
+fn relayed(code: u8, json: &str, root: &Path) -> Option<Found> {
+    crate::pipeline::parse_lint(json, root, root).or_else(|| {
+        let unchecked = anyhow::anyhow!("ruff could not check the notebook on stdin");
+        (code > 1).then(|| (Vec::new(), vec![ToolFailure::new("ruff", &unchecked)]))
+    })
+}
+
+fn keeping_notebooks(
     invocation: Invocation,
-    check: impl FnOnce(Args, &mut dyn FnMut() -> Result<()>) -> Result<T>,
-) -> Result<T> {
+    findings: Option<&mut Option<Vec<ruff::Finding>>>,
+) -> Result<ExitStatus> {
     crate::child::watch_signals();
-    let searches = invocation.writes && !invocation.names_no_notebook();
+    let searches = !invocation.stdin && !invocation.names_no_notebook();
     let Invocation {
         args,
         selection,
@@ -886,14 +895,18 @@ fn keeping_notebooks<T>(
         ..
     } = invocation;
     let mut before = Vec::new();
-    let done = check(args, &mut || {
-        if searches {
-            before = notebooks_in(&selection, &overrides)?;
-        }
-        Ok(())
-    })?;
+    let hooks = ruff::Hooks {
+        findings,
+        before_fixing: &mut || {
+            if searches {
+                before = notebooks_in(&selection, &overrides)?;
+            }
+            Ok(())
+        },
+    };
+    let status = ruff::run_with(args, hooks)?;
     keep_notebook_order(before)?;
-    Ok(done)
+    Ok(status)
 }
 
 fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
@@ -1110,11 +1123,11 @@ fn sort_notebook(bytes: &[u8], integers: &[WideInteger]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-const fn code(status: ruff::ExitStatus) -> u8 {
+const fn code(status: ExitStatus) -> u8 {
     match status {
-        ruff::ExitStatus::Success => 0,
-        ruff::ExitStatus::Failure => 1,
-        ruff::ExitStatus::Error => 2,
+        ExitStatus::Success => 0,
+        ExitStatus::Failure => 1,
+        ExitStatus::Error => 2,
     }
 }
 
@@ -1185,4 +1198,24 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
         stable,
         all,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::relayed;
+
+    #[test]
+    fn a_child_that_ends_without_a_report_is_a_failure() {
+        let root = Path::new("/project");
+        let (found, failed) = relayed(2, "", root).unwrap();
+        assert_eq!(found, []);
+        assert_eq!(
+            failed[0].message,
+            "ruff could not check the notebook on stdin"
+        );
+        assert!(relayed(0, "", root).is_none());
+        assert!(relayed(1, "", root).is_none());
+    }
 }

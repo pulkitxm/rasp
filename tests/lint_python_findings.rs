@@ -228,7 +228,7 @@ fn a_notebook_fixed_because_of_the_config_keeps_its_wide_numbers_and_sorted_keys
 #[test]
 fn a_report_file_names_what_fixing_stdin_left_over() {
     let source = "import os\nprint(missing)\n";
-    let notebook = r#"{"cells":[{"cell_type":"code","execution_count":null,"id":"a","metadata":{},"outputs":[],"source":["import os\n","print(missing)\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
+    let notebook = r#"{"cells":[{"cell_type":"code","execution_count":null,"id":"a","metadata":{"z":1,"wide":123456789012345678901234567890,"a":2},"outputs":[],"source":["import os\n","print(missing)\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
     for (name, input) in [("a.py", source), ("a.ipynb", notebook)] {
         let dir = project(&[]);
         let args = [
@@ -243,6 +243,10 @@ fn a_report_file_names_what_fixing_stdin_left_over() {
         let output = rasp_stdin(dir.path(), &args, input);
         assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
         let stdout = String::from_utf8_lossy(&output.stdout);
+        let fixed = rasp_stdin(dir.path(), &args[..3], input);
+        let fixed = String::from_utf8_lossy(&fixed.stdout);
+        assert!(stdout.starts_with(&*fixed), "{name}: {stdout}");
+        assert_eq!(stdout.matches("Checked").count(), 1, "{name}: {stdout}");
         assert!(stdout.contains("print(missing)"), "{name}: {stdout}");
         assert!(!stdout.contains("import os"), "{name}: {stdout}");
         let written = std::fs::read(dir.path().join("report.json")).unwrap();
@@ -262,6 +266,20 @@ fn a_report_file_names_what_fixing_stdin_left_over() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_notebook_fixed_by_config_against_no_fix_keeps_its_numbers() {
+    let notebook = r#"{"cells":[{"cell_type":"code","execution_count":null,"id":"a","metadata":{"z":1,"wide":123456789012345678901234567890,"a":2},"outputs":[],"source":["import os\n","print(1)\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
+    let dir = project(&[
+        ("a.ipynb", notebook.as_bytes()),
+        ("ruff.toml", b"fix-only = true\n"),
+    ]);
+    let output = rasp(dir.path(), &["--no-fix"]);
+    let after = std::fs::read_to_string(dir.path().join("a.ipynb")).unwrap();
+    assert!(!after.contains("import os"), "{output:?}\n{after}");
+    assert!(after.contains("123456789012345678901234567890"), "{after}");
+    assert!(after.find("\"a\": 2") < after.find("\"z\": 1"), "{after}");
 }
 
 #[test]
