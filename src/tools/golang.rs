@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
@@ -48,16 +48,21 @@ fn go_binary() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn module_roots(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| {
-            file.ancestors()
-                .skip(1)
-                .find(|dir| dir.join("go.mod").is_file())
-                .map(Path::to_path_buf)
-        })
-        .collect()
+fn modules(files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    let mut modules: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    for file in files {
+        let root = file
+            .ancestors()
+            .skip(1)
+            .find(|dir| dir.join("go.mod").is_file());
+        if let Some(root) = root {
+            modules
+                .entry(root.to_path_buf())
+                .or_default()
+                .push(file.clone());
+        }
+    }
+    modules
 }
 
 fn position(root: &Path, module: &Path, posn: &str) -> Option<(String, usize, usize)> {
@@ -364,27 +369,28 @@ fn vet_without_go(root: &Path, files: &[PathBuf]) -> Vec<Found> {
         .collect()
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let Some(go) = go_binary() else {
-        return Ok(vet_without_go(root, files).into());
+        return vet_without_go(root, files).into();
     };
     let mut found = Vec::new();
     let mut failures = Vec::new();
-    let mut vetted = false;
-    for module in module_roots(files) {
-        let checked = vet(&go, root, &module, online).and_then(|vet| {
-            found.extend(vet.found);
-            failures.extend(vet.broken.map(|error| (module.clone(), error)));
-            vetted = true;
-            tidy(&go, root, &module, online)
-        });
+    for (module, files) in modules(files) {
+        let checked = match vet(&go, root, &module, online) {
+            Ok(vet) => {
+                found.extend(vet.found);
+                failures.extend(vet.broken.map(|error| (module.clone(), error)));
+                tidy(&go, root, &module, online)
+            }
+            Err(error) => {
+                found.extend(vet_without_go(root, &files));
+                Err(error)
+            }
+        };
         match checked {
             Ok(untidy) => found.extend(untidy),
             Err(error) => failures.push((module, error)),
         }
-    }
-    if !vetted && !failures.is_empty() {
-        return Err(failures.swap_remove(0).1);
     }
     let mut seen = HashSet::new();
     found.retain(|found| {
@@ -405,5 +411,5 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             reason: format!("{error:#}"),
         })
         .collect();
-    Ok(linted)
+    linted
 }
