@@ -48,7 +48,7 @@ use crate::{
 
 use super::{
     FormatReturnType, FormatTypeAnnotation, FormatWrite,
-    parameters::write_comments_in_front_of_parameters,
+    parameters::{write_comments_behind_empty_parameters, write_comments_in_front_of_parameters},
     type_parameters::{FormatTSTypeParameters, FormatTSTypeParametersOptions},
 };
 
@@ -861,6 +861,21 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
     return_type: Option<AstNode<'_, 'a, TSTypeAnnotation<'a>>>,
     f: &mut JsFormatter<'_, 'a>,
 ) {
+    // Behind a computed name, Prettier prints the comment into the brackets.
+    // The value of an object method starts at the `(` in TypeScript, so the comment stays there.
+    if this_param.is_none()
+        && matches!(
+            params.parent(),
+            AstNodes::Function(function) if function.body.is_some()
+                && (matches!(function.parent(), AstNodes::MethodDefinition(_))
+                    || !f.context().source_type().is_typescript())
+        )
+        && !f.source_text().as_bytes()[..params.span.start as usize]
+            .trim_ascii_end()
+            .ends_with(b"]")
+    {
+        write_comments_behind_empty_parameters(params, None, true, f);
+    }
     write!(f, type_parameters);
     // Behind a private name only a line comment moves: `#a(/* b */⏎ c) {}`
     let stays_behind_parenthesis =

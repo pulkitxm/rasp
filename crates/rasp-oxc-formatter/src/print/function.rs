@@ -65,10 +65,11 @@ impl<'a, 'b> FormatFunction<'a, 'b> {
                     self.id(),
                 ]
             );
-            if self.id.is_some() {
+            if self.id.is_some() && self.this_param.is_none() {
                 write_comments_behind_empty_parameters(
                     &self.params,
                     self.return_type.as_deref(),
+                    self.body.is_some() && self.type_parameters.is_none(),
                     f,
                 );
             }

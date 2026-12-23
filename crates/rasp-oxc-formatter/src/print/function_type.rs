@@ -81,7 +81,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSMethodSignature<'a>> {
                 }
             }
             format_property_key(&self.key(), f);
-            write_comments_behind_empty_parameters(&self.params, self.return_type.as_deref(), f);
+            write_comments_behind_empty_parameters(
+                &self.params,
+                self.return_type.as_deref(),
+                false,
+                f,
+            );
             if self.optional() {
                 write!(f, "?");
             }

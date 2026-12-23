@@ -4038,6 +4038,74 @@ const j = (error) =>
  */ (items) => a;
 ";
 
+const COMMENTS_IN_FRONT_OF_A_FUNCTION_BODY: &str =
+    "f(function (lineNumber, line, operation, patchContent) /*istanbul ignore start*/
+{ return /*istanbul ignore end*/ line === patchContent });
+f(function (a) /* c */
+{ b });
+f(function (a) /* c */ { b });
+function f(a) /* c */
+{ b }
+f(function () /* c */
+{ b });
+x = function (a) /* c */
+{ b };
+class A { f(a) /* c */
+{ b } }
+function f(a /* b */) /* c */
+{ b }
+function f(a, ...b) /* c */ /* d */
+{ b }
+function f({ a, b }) /* c */
+{ b }
+function f(a = 1) /* c */
+{ }
+function f(a) /* c */ // d
+{ b }
+function f(a) /** @type {T} */
+{ b }
+({ f(a) /* c */
+{ b }, get a() /* c */
+{ b }, set a(b) /* c */
+{ c } });
+function f() /* c */
+{ b }
+class A { f() /* c */
+{ b } }
+x = { async *f() /* c */ // d
+{ b } }
+x = function f() /* c */
+{ b }
+export default function () /* c */
+{ b }
+function f() /** @type {T} */
+{ b }
+class A { #f() /* c */
+{ b } static async f() /* c */ // d
+{ b } get a() /* c */
+{ b } constructor() /* c */ /* d */
+{ b } }
+";
+
+const COMMENTS_IN_FRONT_OF_A_TYPED_FUNCTION_BODY: &str = "function f(a): T /* c */
+{ b }
+function f(this: A) /* c */
+{ b }
+function f<A>(a) /* c */
+{ b }
+class A { constructor(private a) /* c */
+{ b } }
+function f(this: A) /* c */
+: T { b }
+class A { f() /* c */
+{ b } }
+class A { f(this: A) /* c */
+{ b } }
+x = { f() /* c */
+{ b }, get a() /* c */
+{ b } }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5306,6 +5374,16 @@ fn the_branches_of_a_ternary_in_a_type_cast_are_indented() {
 #[test]
 fn an_arrow_behind_a_comment_in_a_chain_stays_on_its_line() {
     assert_matches_prettier("a.js", ARROWS_BEHIND_A_COMMENT_IN_A_CHAIN);
+}
+
+#[test]
+fn a_block_comment_in_front_of_a_function_body_trails_the_parameters() {
+    assert_matches_prettier("a.js", COMMENTS_IN_FRONT_OF_A_FUNCTION_BODY);
+}
+
+#[test]
+fn a_block_comment_in_front_of_a_typed_function_body_trails_the_parameters() {
+    assert_matches_prettier("a.ts", COMMENTS_IN_FRONT_OF_A_TYPED_FUNCTION_BODY);
 }
 
 fn assert_keeps(name: &str, source: &str) {

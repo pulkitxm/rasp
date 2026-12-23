@@ -267,6 +267,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for Parameter<'a, '_> {
                     .or_else(|| list.rest.as_deref().map(|r| r.span.start))
                     .unwrap_or(0);
                 format_trailing_comments(list.span(), param.span(), following_span_start).fmt(f);
+                if following_span_start == 0 {
+                    write_comments_behind_last_parameter(list, param.span(), f);
+                }
             }
             Self::Formal(param) => {
                 param.fmt(f);
@@ -280,7 +283,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for Parameter<'a, '_> {
     }
 }
 
-/// A comment that ends its line between the `)` and the return type trails the last parameter
+/// A comment that ends its line between the `)` and the return type trails the last parameter,
+/// and so does a block comment in front of the body
 /// (Prettier attaches it to the node in front of it).
 fn write_comments_behind_parameters<'a>(
     list: &AstNodes<'_, 'a>,
@@ -295,6 +299,16 @@ fn write_comments_behind_parameters<'a>(
         .rest
         .as_ref()
         .map_or_else(|| list.items.last().map(|item| item.span), |rest| Some(rest.span));
+    if last == Some(parameter) {
+        write_comments_behind_last_parameter(list, parameter, f);
+    }
+}
+
+fn write_comments_behind_last_parameter<'a>(
+    list: &AstNode<'_, 'a, FormalParameters<'a>>,
+    parameter: Span,
+    f: &mut JsFormatter<'_, 'a>,
+) {
     let return_type = match list.parent() {
         AstNodes::Function(function) => function.return_type.as_deref(),
         AstNodes::TSMethodSignature(method) => method.return_type.as_deref(),
@@ -304,28 +318,54 @@ fn write_comments_behind_parameters<'a>(
         AstNodes::TSConstructorType(constructor) => Some(constructor.return_type.as_ref()),
         _ => None,
     };
-    if last == Some(parameter)
-        && let Some(return_type) = return_type
-    {
-        let comments = f.context().comments().get_trailing_comments(
+    let comments = f.context().comments();
+    let comments = if let Some(return_type) = return_type {
+        comments.get_trailing_comments(
             Span::new(list.span.start, return_type.span.end),
             parameter,
             return_type.span.start,
-        );
-        write!(f, FormatTrailingComments::Comments(comments));
-    }
+        )
+    } else if matches!(list.parent(), AstNodes::Function(function) if function.body.is_some())
+        && !comments.has_comment_before(list.span.end)
+    {
+        block_comments_in_front_of_body(list, f)
+    } else {
+        &[]
+    };
+    write!(f, FormatTrailingComments::Comments(comments));
+}
+
+/// Those behind the `)` up to the end of the line. A line comment goes into the body,
+/// and a type comment stays in front of it.
+fn block_comments_in_front_of_body<'a>(
+    list: &FormalParameters<'_>,
+    f: &JsFormatter<'_, 'a>,
+) -> &'a [Comment] {
+    let comments = f.context().comments();
+    let run = comments.end_of_line_comments_after(list.span.end);
+    let count = run
+        .iter()
+        .take_while(|comment| comment.is_block() && !comments.is_type_cast_comment(comment))
+        .count();
+    &run[..count]
 }
 
 /// Like [`write_comments_behind_parameters`] without parameters: the comment trails the name.
 pub fn write_comments_behind_empty_parameters(
     list: &FormalParameters<'_>,
     return_type: Option<&TSTypeAnnotation<'_>>,
+    has_body: bool,
     f: &mut JsFormatter<'_, '_>,
 ) {
-    let Some(return_type) = return_type else { return };
     if list.has_parameter() || f.comments().has_comment_before(list.span.end) {
         return;
     }
+    let Some(return_type) = return_type else {
+        if has_body {
+            write!(f, FormatTrailingComments::Comments(block_comments_in_front_of_body(list, f)));
+        }
+        return;
+    };
     let comments = f.context().comments().comments_before(return_type.span.start);
     let count = comments
         .iter()
