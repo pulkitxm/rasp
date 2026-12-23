@@ -176,3 +176,16 @@ fn a_semicolon_before_an_accessor_goes_when_the_accessor_moves_down() {
 fn the_semicolon_of_an_empty_else_is_not_dropped() {
     refused("fun a() {\n    if (b) c() else; d()\n}\n", &[]);
 }
+
+#[test]
+fn a_list_on_the_only_line_after_a_blank_one_is_measured_as_in_ktlint() {
+    let source = format!("\nclass A(b: B, c: C) : D({})", "e, ".repeat(60) + "f");
+    let has = |source: &str| {
+        let (findings, _) = lint_once(source, "A.kt", &config(&[]));
+        let rule = "standard:parameter-list-wrapping";
+        findings.iter().any(|finding| finding.rule == rule)
+    };
+    assert!(!has(&source));
+    assert!(!has(&format!("{source}\n")));
+    assert!(has(&format!("{source}\nval a = 1\n")));
+}
