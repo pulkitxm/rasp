@@ -2017,7 +2017,10 @@ fn join_split_tokens(source: &str, is_expression: bool) -> Option<String> {
         return None;
     }
     let rest = &source[name..];
-    let arguments = rest.trim_start();
+    let mut arguments = rest.trim_start();
+    while !is_expression && arguments.starts_with("//") {
+        arguments = arguments[arguments.find('\n')?..].trim_start();
+    }
     let gap = &rest[..rest.len() - arguments.len()];
     (!gap.is_empty() && arguments.starts_with('('))
         .then(|| [&source[..name], "(", gap, &arguments[1..]].concat())

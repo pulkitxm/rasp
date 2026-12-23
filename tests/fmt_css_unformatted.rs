@@ -749,3 +749,24 @@ fn a_word_before_a_parenthesis_does_not_become_a_call() {
 ",
     );
 }
+
+#[test]
+fn a_line_comment_before_the_arguments_of_an_include_is_settled_at_once() {
+    check_prints("a.scss", "@include a.b // l
+ (
+      (
+        \"button-background-with-a-long-name\": #{cv.get(\"button-hover-background-with-a-long-name\")},
+        \"button-border\": #{cv.get(\"button-hover-border\")},
+      )
+    );
+", "@include a.b(
+  // l
+  (
+      \"button-background-with-a-long-name\": #{cv.get(
+          \"button-hover-background-with-a-long-name\"
+        )},
+      \"button-border\": #{cv.get(\"button-hover-border\")}
+    )
+);
+");
+}
