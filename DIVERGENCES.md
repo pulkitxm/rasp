@@ -368,6 +368,7 @@ function f() {
 
 Prettier prints the comment directly behind `return`.
 JavaScript ends the statement at the line break in the comment, so the function returns nothing.
+The same comment behind `throw` is a syntax error, and behind `yield` it ends the expression.
 
 ```text
 function f() {

@@ -3980,7 +3980,7 @@ fn comments_around_the_comma_of_a_specifier_keep_their_order() {
 }
 
 #[test]
-fn a_comment_behind_the_last_member_of_a_union_belongs_to_what_prettier_says() {
+fn a_comment_behind_the_last_member_breaks_a_union_where_prettier_does() {
     assert_matches_prettier("a.ts", COMMENTS_BEHIND_THE_LAST_MEMBER_OF_A_UNION);
 }
 
