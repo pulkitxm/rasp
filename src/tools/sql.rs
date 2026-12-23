@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
+use rayon::prelude::*;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib::ignore::IgnoreFile;
@@ -85,21 +86,27 @@ impl Reader<'_> {
         } else {
             dialect::choices(path, text)
         };
-        let chosen =
-            |choice: &dialect::Choice| config::choose_dialect(settings.clone(), choice.dialect);
+        let chosen = |dialect| config::choose_dialect(settings.clone(), dialect);
+        let is_read = |settings: &Settings| -> Result<bool> {
+            Setup::of(settings.clone(), text, used_for)?.reads(path, text)
+        };
         for choice in &choices {
-            if let Ok(result) = attempt(chosen(choice))? {
+            if let Ok(result) = attempt(chosen(choice.dialect))? {
                 dialect::remember(path, choice.clone());
                 return Ok((result, None));
             }
         }
         let mut more = Vec::with_capacity(choices.len() + 1);
         for choice in &choices {
-            more.push((Some(choice), chosen(choice)));
+            more.push((Some(choice), chosen(choice.dialect)));
         }
         more.push((None, settings.clone()));
         for (at, (choice, settings)) in more.into_iter().enumerate() {
-            match attempt(config::read_more(settings))? {
+            let settings = config::read_more(settings);
+            if at > 0 && !is_read(&settings)? {
+                continue;
+            }
+            match attempt(settings)? {
                 Ok(result) => {
                     if let Some(choice) = choice {
                         dialect::remember(path, choice.clone());
@@ -113,9 +120,12 @@ impl Reader<'_> {
         let hint = template::hint(text);
         if !is_set && hint.is_none() {
             let mut readers = Vec::new();
-            for choice in dialect::others(&choices) {
-                if let Ok(result) = attempt(config::read_more(chosen(&choice)))? {
-                    readers.push((choice, result));
+            for dialect in dialect::others(&choices) {
+                let settings = config::read_more(chosen(dialect));
+                if is_read(&settings)?
+                    && let Ok(result) = attempt(settings)?
+                {
+                    readers.push((dialect, result));
                 }
             }
             if let Some((choice, result)) = dialect::agreed_reading(readers, same) {
@@ -321,25 +331,34 @@ fn fix_file(file: &Path, text: &str) -> Result<Rewritten> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    crate::fmt::on_large_stack(|| lint_files(root, files))
+    crate::fmt::on_large_stacks(|| lint_files(root, files))
 }
 
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
 
 fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
     quiet();
-    let mut linted = Linted::default();
-    for file in files {
-        let path = crate::engine::relative(root, file);
-        if let Err(error) = lint_file(file, &path, &mut linted) {
-            linted.failed.push(FileFailure {
-                tool: "sqruff",
-                path,
-                reason: format!("{error:#}"),
-            });
-        }
+    let each: Vec<_> = files
+        .par_iter()
+        .map(|file| {
+            let mut linted = Linted::default();
+            let path = crate::engine::relative(root, file);
+            if let Err(error) = lint_file(file, &path, &mut linted) {
+                linted.failed.push(FileFailure {
+                    tool: "sqruff",
+                    path,
+                    reason: format!("{error:#}"),
+                });
+            }
+            linted
+        })
+        .collect();
+    let mut all = Linted::default();
+    for linted in each {
+        all.found.extend(linted.found);
+        all.failed.extend(linted.failed);
     }
-    linted
+    all
 }
 
 fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {

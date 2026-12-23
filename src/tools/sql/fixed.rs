@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
+use sqruff_lib::core::linter::common::ParsedString;
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib_core::dialects::Dialect;
@@ -182,6 +183,30 @@ impl Setup {
         trail: Option<Trail>,
     ) -> Result<(LintedFile, Option<Trail>)> {
         let fix = trail.is_some();
+        let tables = Tables::default();
+        let parsed = self.parse(path, text, &tables)?;
+        rules::start_recording(trail);
+        let linted = match &self.more {
+            Some(dialect) if fix => extended::fix(&self.linter, dialect, &tables, parsed),
+            _ => self.linter.lint_parsed(&tables, parsed, fix),
+        }
+        .map_err(|error| anyhow!("{}", error.value));
+        let trail = rules::take_recorded();
+        Ok((linted?, trail))
+    }
+
+    pub(super) fn reads(&self, path: &Path, source: &str) -> Result<bool> {
+        let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+        Ok(match self.parse(path, text, &Tables::default()) {
+            Ok(parsed) => extended::is_read(&parsed),
+            Err(error) => {
+                drop(error.downcast::<Left>()?);
+                false
+            }
+        })
+    }
+
+    fn parse(&self, path: &Path, text: &str, tables: &Tables) -> Result<ParsedString> {
         let mut rendered = self
             .linter
             .render_string(text, path.to_string_lossy().into_owned(), &self.config)
@@ -193,17 +218,8 @@ impl Setup {
         {
             rendered.templated_file = shown;
         }
-        let tables = Tables::default();
-        let parsed = super::dialect::parse(&self.linter, &self.config, path, rendered, &tables)
-            .map_err(Left)?;
-        rules::start_recording(trail);
-        let linted = match &self.more {
-            Some(dialect) if fix => extended::fix(&self.linter, dialect, &tables, parsed),
-            _ => self.linter.lint_parsed(&tables, parsed, fix),
-        }
-        .map_err(|error| anyhow!("{}", error.value));
-        let trail = rules::take_recorded();
-        Ok((linted?, trail))
+        let parsed = super::dialect::parse(&self.linter, &self.config, path, rendered, tables);
+        Ok(parsed.map_err(Left)?)
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Rewritten> {

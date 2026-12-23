@@ -468,6 +468,37 @@ sqruff never defined, and sqruff ends there with a crash. rasp does not choose
 such a dialect for the file, and when a config sets it, rasp names the file as
 one it could not check.
 
+## SQL: a file that sqruff cannot parse gets a second reading
+
+One statement that sqruff 0.44.0 cannot parse makes it give up on the rest of the
+file. When no reading above succeeds, rasp reads the file once more, in the same
+dialects, with two additions. A file that sqruff can parse never gets this
+second reading, so its findings and its formatting stay those of sqruff.
+
+- Grammar rules for statements that the dialects of sqruff lack, for `ansi`,
+  `duckdb`, `mysql`, `mariadb`, `oracle`, `postgres`, `redshift`, `sparksql`,
+  `databricks`, `sqlite` and `tsql`. For example `CREATE NONCLUSTERED INDEX`,
+  `GRANT ALL ON db.* TO u`, `CREATE OPERATOR` or `INSERT ... ON CONFLICT` with
+  two targets. In this reading a T-SQL procedure can be called without `EXEC`
+  only at the start of a batch, and every Postgres statement needs its `;`.
+- Lines that belong to a shell and not to SQL are left out: `\connect` and other
+  commands of `psql`, `.timeout` and other commands of `sqlite3`, `DELIMITER` of
+  `mysql`, `GO` and `:setvar` of `sqlcmd`, and `SET`, `PROMPT` or a lone `/` of
+  SQL*Plus. rasp keeps them byte for byte and the lines of findings stay right.
+  A command that rasp does not know, or one with SQL behind `\\`, is not left out.
+
+When that fails too, no dialect is set and the file is no template, rasp tries
+the other dialects and takes the reading that most of those which can read the
+file agree on. `tsql` is not among them, because it also reads statements that
+have no separator between them.
+
+sqruff checks a fix by parsing the changed statement again. In the second reading
+rasp makes that check with the added rules, so such a statement is formatted too.
+
+A file that still cannot be parsed is named, as before. When it holds a tag such
+as `{{ ref('x') }}`, `<#if a>` or `{TABLE}`, the message says that it looks like a
+template, with the line of the tag.
+
 ## SQL: a fix that would change the code is not written
 
 sqruff 0.44.0 writes the result of its fixes without comparing it with the

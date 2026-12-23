@@ -302,46 +302,44 @@ const RANKS: [Rank; 5] = [
     Rank::Driver,
 ];
 
-const OTHERS: &[(DialectKind, &[DialectKind])] = &[
-    (DialectKind::Postgres, &[]),
-    (DialectKind::Duckdb, &[DialectKind::Postgres]),
-    (DialectKind::Mysql, &[]),
-    (DialectKind::Sqlite, &[]),
-    (DialectKind::Oracle, &[]),
-    (DialectKind::Sparksql, &[]),
-    (DialectKind::Bigquery, &[]),
-    (DialectKind::Snowflake, &[]),
-    (DialectKind::Clickhouse, &[]),
-    (DialectKind::Db2, &[]),
+const OTHERS: &[DialectKind] = &[
+    DialectKind::Postgres,
+    DialectKind::Mysql,
+    DialectKind::Sqlite,
+    DialectKind::Sparksql,
+    DialectKind::Duckdb,
+    DialectKind::Oracle,
+    DialectKind::Bigquery,
+    DialectKind::Snowflake,
+    DialectKind::Clickhouse,
+    DialectKind::Db2,
 ];
 
-pub(super) fn others(tried: &[Choice]) -> impl Iterator<Item = Choice> {
+pub(super) fn others(tried: &[Choice]) -> impl Iterator<Item = DialectKind> {
     let is_tried = |dialect| tried.iter().any(|choice| choice.dialect == dialect);
     OTHERS
         .iter()
-        .filter(move |(dialect, _)| !is_tried(*dialect))
-        .map(|(dialect, _)| Choice {
-            dialect: *dialect,
-            why: "no other dialect reads them another way".to_owned(),
-        })
+        .copied()
+        .filter(move |dialect| !is_tried(*dialect))
 }
 
 pub(super) fn agreed_reading<T>(
-    mut readers: Vec<(Choice, T)>,
+    mut readers: Vec<(DialectKind, T)>,
     same: impl Fn(&T, &T) -> bool,
 ) -> Option<(Choice, T)> {
-    let read: Vec<_> = readers.iter().map(|(choice, _)| choice.dialect).collect();
-    readers.retain(|(choice, _)| {
-        let known = OTHERS
-            .iter()
-            .find(|(dialect, _)| *dialect == choice.dialect);
-        known.is_some_and(|(_, bases)| !bases.iter().any(|base| read.contains(base)))
-    });
-    let mut readers = readers.into_iter();
-    let first = readers.next()?;
-    readers
-        .all(|(_, other)| same(&first.1, &other))
-        .then_some(first)
+    let votes = |(at, (_, result)): (usize, &(DialectKind, T))| {
+        let votes = readers.iter().filter(|(_, other)| same(result, other));
+        (votes.count(), std::cmp::Reverse(at))
+    };
+    let (_, std::cmp::Reverse(best)) = readers.iter().enumerate().map(votes).max()?;
+    let why = if readers.len() == 1 {
+        "no other dialect reads them"
+    } else {
+        "most dialects that read them agree"
+    };
+    let (dialect, result) = readers.swap_remove(best);
+    let why = why.to_owned();
+    Some((Choice { dialect, why }, result))
 }
 
 pub(super) fn choices(file: &Path, text: &str) -> Vec<Choice> {

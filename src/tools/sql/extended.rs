@@ -16,18 +16,23 @@ use sqruff_lib_core::templaters::{TemplateSliceKind, TemplatedFile};
 
 const LAST_PASSES: usize = 2;
 
+pub(super) fn is_read(parsed: &ParsedString) -> bool {
+    let is_read = |tree: &ErasedSegment| {
+        !tree.is_type(SyntaxKind::Unparsable)
+            && !tree.descendant_type_set().contains(SyntaxKind::Unparsable)
+    };
+    parsed.violations.is_empty()
+        && parsed.alternate_variants.is_empty()
+        && parsed.tree.as_ref().is_some_and(is_read)
+}
+
 pub(super) fn fix(
     linter: &Linter,
     dialect: &Dialect,
     tables: &Tables,
     parsed: ParsedString,
 ) -> Result<LintedFile, SQLFluffUserError> {
-    let is_read = |tree: &ErasedSegment| {
-        !tree.is_type(SyntaxKind::Unparsable)
-            && !tree.descendant_type_set().contains(SyntaxKind::Unparsable)
-    };
-    let is_whole = parsed.violations.is_empty() && parsed.alternate_variants.is_empty();
-    let Some(tree) = parsed.tree.clone().filter(|tree| is_whole && is_read(tree)) else {
+    let Some(tree) = parsed.tree.clone().filter(|_| is_read(&parsed)) else {
         return linter.lint_parsed(tables, parsed, true);
     };
     let tree = Fixer::new(linter, dialect, tables, &parsed.templated_file, &tree)?.run(tree)?;
