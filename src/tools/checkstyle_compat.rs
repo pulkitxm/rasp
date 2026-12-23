@@ -325,8 +325,11 @@ fn step(
             let is_user = |item: &&Element| item.property && item.value.contains(&placeholder);
             let user = faulty.or_else(|| all.iter().find(is_user))?;
             let owner = parent(&all, user)?;
-            let is_checker = simple(&owner.name) == "Checker";
-            if is_checker && matches!(user.name.as_str(), "basedir" | "cacheFile") {
+            let property = (simple(&owner.name), user.name.as_str());
+            if matches!(
+                property,
+                ("Checker", "basedir" | "cacheFile") | ("TreeWalker", "cacheFile")
+            ) {
                 return Some((blanked(text, user.start, user.end)?, None));
             }
             let is_group = owner.parent.is_none() || simple(&owner.name) == "TreeWalker";
@@ -634,6 +637,9 @@ mod tests {
         let (_, notes) = repaired(r#"<property name="severity" value="${sev}"/>"#);
         let expected = "rasp left out the property `severity`: `${sev}` is not set";
         assert_eq!(notes, [expected]);
+        let old =
+            r#"<module name="TreeWalker"><property name="cacheFile" value="${cache}"/></module>"#;
+        assert!(repaired(old).1.is_empty());
         for name in ["basedir", "cacheFile"] {
             let property = format!(r#"<property name="{name}" value="${{root}}"/>"#);
             let (_, notes) = repaired(&property);
