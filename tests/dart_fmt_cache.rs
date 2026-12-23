@@ -85,7 +85,7 @@ fn a_cached_run_reports_what_an_uncached_run_reports() {
     assert!(!check().contains("ugly.dart"));
     write(root, "lib/ugly.dart", "int  x = 1;\n");
     assert!(check().contains("ugly.dart"));
-    _ = rasp(root, Some(cache.path()), &["fmt", "."]);
+    drop(rasp(root, Some(cache.path()), &["fmt", "."]));
     let written = std::fs::read_to_string(root.join("lib/ugly.dart")).unwrap();
     assert_eq!(written, "int x = 1;\n");
     assert!(!check().contains("ugly.dart"));
