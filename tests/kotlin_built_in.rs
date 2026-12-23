@@ -90,12 +90,9 @@ fn a_syntax_error_is_reported_with_its_position() {
 }
 
 #[test]
-fn a_release_lets_a_crash_end_one_file_only() {
+fn a_release_aborts_on_a_panic() {
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"));
     let manifest: toml::Table = text.unwrap().parse().unwrap();
-    let profiles = manifest["profile"].as_table().unwrap();
-    for (name, profile) in profiles {
-        let panic = profile.get("panic").and_then(toml::Value::as_str);
-        assert_ne!(panic, Some("abort"), "{name}");
-    }
+    let panic = manifest["profile"]["release"].get("panic");
+    assert_eq!(panic.and_then(toml::Value::as_str), Some("abort"));
 }
