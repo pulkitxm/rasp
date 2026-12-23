@@ -87,6 +87,9 @@ pub enum TypeCast<'a> {
 /// Both [`format_type_cast_comment_node`] and [`format_leading_comments_and_open_paren`] consume it.
 pub fn classify_type_cast<'a>(span: Span, f: &JsFormatter<'_, 'a>) -> TypeCast<'a> {
     let comments = f.context().comments();
+    if !comments.has_type_casts() {
+        return TypeCast::None;
+    }
 
     // The cast comment may already be printed:
     // by the re-entry from `format_type_cast_comment_node`,
@@ -130,6 +133,9 @@ pub fn classify_type_cast<'a>(span: Span, f: &JsFormatter<'_, 'a>) -> TypeCast<'
 /// Position-based (source only, no printed state), so every frame agrees, the target mid-format included.
 /// Every cast target closes with `)`: the byte peek rejects the common case before any comment lookup.
 pub fn is_cast_target(span: Span, f: &JsFormatter<'_, '_>) -> bool {
+    if !f.comments().has_type_casts() {
+        return false;
+    }
     let source = f.source_text();
     // A target is preceded by its `(`, by the `/` closing a comment or by the end of a line comment:
     // one byte peek rejects most nodes before the `)` peek (true for every last argument and parenthesized test)

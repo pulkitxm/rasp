@@ -159,12 +159,13 @@ pub struct Comments<'a> {
     skipped: Option<Span>,
     /// Did the comment printed last lead a node? Then a line break ends it already.
     has_printed_leading: bool,
+    has_type_casts: bool,
 }
 
 // Construction and the printed cursor / view state
 impl<'a> Comments<'a> {
     pub fn new(source_text: SourceText<'a>, comments: &'a [Comment]) -> Self {
-        Comments {
+        let mut result = Comments {
             source_text,
             inner: comments,
             printed_count: 0,
@@ -174,7 +175,19 @@ impl<'a> Comments<'a> {
             view_limit: None,
             skipped: None,
             has_printed_leading: false,
-        }
+            has_type_casts: false,
+        };
+        result.has_type_casts = comments.iter().any(|comment| {
+            let next = source_text.next_non_whitespace_byte(comment.span.end);
+            matches!(next, Some(b'(' | b'/')) && result.is_type_cast_comment(comment)
+        });
+        result
+    }
+
+    /// Can any node be the target of a type cast? Most files have none, which spares each node the look at its comments.
+    #[inline]
+    pub(crate) fn has_type_casts(&self) -> bool {
+        self.has_type_casts
     }
 
     /// Returns comments that have not been printed yet.
