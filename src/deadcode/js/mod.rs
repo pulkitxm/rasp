@@ -88,6 +88,7 @@ struct Ws {
     held: bool,
     unjudged: BTreeSet<String>,
     hosts: BTreeMap<String, BTreeSet<String>>,
+    may_load: BTreeMap<String, BTreeSet<String>>,
     has_types: BTreeSet<String>,
     entry: Vec<Patterns>,
     project: Patterns,
@@ -1105,6 +1106,9 @@ fn install_metadata(ws: &mut Ws, root: &Path, production: bool, lock: &binaries:
             for name in known.binaries {
                 _ = ws.binaries.entry(name).or_default().insert(package.clone());
             }
+            for peer in known.may_load {
+                _ = ws.may_load.entry(peer).or_default().insert(package.clone());
+            }
             for peer in known.peers {
                 _ = ws.hosts.entry(peer).or_default().insert(package.clone());
             }
@@ -1115,6 +1119,9 @@ fn install_metadata(ws: &mut Ws, root: &Path, production: bool, lock: &binaries:
         };
         for name in binaries::binary_names(&package, manifest.get("bin")) {
             _ = ws.binaries.entry(name).or_default().insert(package.clone());
+        }
+        for peer in names(manifest.get("peerDependenciesMeta")) {
+            _ = ws.may_load.entry(peer).or_default().insert(package.clone());
         }
         for peer in names(manifest.get("peerDependencies")) {
             _ = ws.hosts.entry(peer).or_default().insert(package.clone());
@@ -2829,6 +2836,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .scope
                 .include_entry_exports
                 .unwrap_or(options.include_entry_exports);
+        _ = plan.analyzed.insert(node.path.clone());
         if !is_entry && !used.all {
             let mut shared: HashMap<(u32, u32), usize> = HashMap::new();
             for range in node.module.exports.iter().filter_map(|export| export.fix) {
@@ -2911,6 +2919,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         range,
                         together: shared.get(&range).copied().unwrap_or(1),
                     });
+                } else {
+                    plan.unsure.push((export.name.clone(), node.path.clone()));
                 }
                 issues.push(Issue {
                     kind,
@@ -3166,7 +3176,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         });
     }
     for ws in &workspaces {
-        for (peer, hosts) in &ws.hosts {
+        for (peer, hosts) in ws.hosts.iter().chain(&ws.may_load) {
             let known = plan.hosts.entry(peer.clone()).or_default();
             known.extend(hosts.iter().cloned());
         }

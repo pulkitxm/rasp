@@ -15,6 +15,7 @@ use crate::skipped::is_excluded;
 
 const BATCH: usize = 256;
 const LONGEST_COMMAND: usize = 4096;
+const NEAR: usize = 200;
 const NOT_RUN: &[&str] = &[
     "biome",
     "cspell",
@@ -69,8 +70,32 @@ const RUNNERS: &[&str] = &[
 const RUN_TEST_BY_DEFAULT: &[&str] = &["lab", "qunit"];
 const TEST_FOLDERS: &[&str] = &["__tests__", "e2e", "spec", "specs", "test", "tests"];
 const SOURCE_FOLDERS: &[&str] = &["app", "dist", "lib", "packages", "source", "src"];
-const READ_BY_NAME: &[&str] = &["knexfile", "newrelic", "nightwatch", "ormconfig"];
-const FILLED_FOLDERS: &[&str] = &["_data", "migrations", "seeders", "seeds"];
+const READ_BY_NAME: &[&str] = &[
+    "Jakefile",
+    "instrumentation",
+    "knexfile",
+    "newrelic",
+    "nightwatch",
+    "setupProxy",
+    "setupTests",
+    "webpack",
+];
+const FILLED_FOLDERS: &[&str] = &[
+    "__mocks__",
+    "__tests__",
+    "_data",
+    "config",
+    "cypress",
+    "e2e",
+    "migrations",
+    "packs",
+    "seeders",
+    "seeds",
+    "spec",
+    "specs",
+    "test",
+    "tests",
+];
 const FRAMEWORKS: &[&str] = &[
     "@adonisjs/core",
     "@midwayjs/core",
@@ -142,6 +167,7 @@ const COVERERS: &[&str] = &[
     "tailwind.",
     "vitest.",
 ];
+const WHOLE: &[&str] = &["* as ", "export *", "import(", "require("];
 const PROSE: &[&str] = &["adoc", "log", "map", "markdown", "md", "rst", "svg", "txt"];
 const EXTENSIONS: &[&str] = &[
     "js", "ts", "jsx", "tsx", "mjs", "cjs", "mts", "cts", "vue", "svelte", "astro", "json",
@@ -153,6 +179,7 @@ pub(crate) struct Kept {
     pub(crate) apart: Vec<PathBuf>,
     pub(crate) exports: Vec<(String, PathBuf)>,
     pub(crate) dependencies: Vec<(String, PathBuf)>,
+    pub(crate) unsure: Vec<(String, PathBuf)>,
 }
 
 struct Target {
@@ -177,6 +204,9 @@ struct Index<'t> {
     dependencies: &'t [Dependency],
     top: &'t Path,
     exporters: BTreeSet<usize>,
+    tags: HashMap<String, Vec<usize>>,
+    analyzed: BTreeSet<PathBuf>,
+    packages: BTreeSet<String>,
 }
 
 struct Dependency {
@@ -210,6 +240,9 @@ pub(crate) fn keep_what_is_named(
     let removes_files = removes_files && (types.is_empty() || types.contains("files"));
     let mut result = Kept::default();
     plan.limit(types);
+    if types.is_empty() || types.contains("exports") {
+        result.unsure = std::mem::take(&mut plan.unsure);
+    }
     if !removes_files {
         plan.files.clear();
     }
@@ -228,6 +261,7 @@ pub(crate) fn keep_what_is_named(
                 is_config(top, path)
                     || is_excluded(path)
                     || is_filled(top, path)
+                    || is_deployed(top, path)
                     || has_framework(top, path, &mut frameworks)
             });
     plan.files = removable;
@@ -252,6 +286,8 @@ pub(crate) fn keep_what_is_named(
         .filter(|(_, target)| exporting.contains(&target.path))
         .map(|(at, _)| at)
         .collect();
+    index.packages = package_names(top, plan.exports.iter().map(|removal| &removal.path));
+    index.analyzed = std::mem::take(&mut plan.analyzed);
     let texts = texts(top, &index, &unused, &plan.files);
     result.named = spread(&plan.files, &texts, &targets);
     let stays: HashSet<&PathBuf> = result.named.iter().map(|(file, _)| file).collect();
@@ -271,7 +307,7 @@ pub(crate) fn keep_what_is_named(
             .iter()
             .filter(|text| {
                 let body = text.body.as_deref();
-                body.is_some_and(|body| every || body.contains("* as "))
+                body.is_some_and(|body| every || WHOLE.iter().any(|word| body.contains(word)))
             })
             .flat_map(|text| &text.named)
             .filter_map(|at| targets.get(*at))
@@ -296,18 +332,18 @@ pub(crate) fn keep_what_is_named(
         .into_iter()
         .map(|removal: Removal| (removal.name, removal.path))
         .collect();
-    let needed = needed_dependencies(plan, &dependencies, &staying);
-    plan.dependencies
-        .retain(|(_, _, name)| !needed.contains_key(name.as_str()));
-    result.dependencies = needed
+    let needed: BTreeMap<String, PathBuf> = needed_dependencies(plan, &dependencies, &staying)
         .into_iter()
         .map(|(name, path)| (name.to_owned(), path.clone()))
         .collect();
+    plan.dependencies
+        .retain(|(_, _, name)| !needed.contains_key(name));
+    result.dependencies = needed.into_iter().collect();
     result
 }
 
 fn needed_dependencies<'d>(
-    plan: &Plan,
+    plan: &'d Plan,
     dependencies: &'d [Dependency],
     staying: &[&'d Text],
 ) -> BTreeMap<&'d str, &'d PathBuf> {
@@ -328,8 +364,22 @@ fn needed_dependencies<'d>(
             .filter(|name| !needed.contains_key(name))
             .filter_map(|name| {
                 let hosts = plan.hosts.get(name)?;
-                let place = hosts.iter().find_map(|host| needed.get(host.as_str()))?;
-                Some((name, *place))
+                let is_used = |host: &&String| {
+                    !dependencies
+                        .iter()
+                        .any(|dependency| dependency.package == **host)
+                };
+                let place = hosts
+                    .iter()
+                    .find_map(|host| needed.get(host.as_str()).copied())
+                    .or_else(|| {
+                        let (manifest, _, _) = plan
+                            .dependencies
+                            .iter()
+                            .find(|(_, _, dependency)| dependency == name)?;
+                        hosts.iter().any(|host| is_used(&host)).then_some(manifest)
+                    })?;
+                Some((name, place))
             })
             .collect();
         if more.is_empty() {
@@ -363,6 +413,40 @@ fn dependency(manifest: &Path, name: &str) -> Dependency {
     }
 }
 
+fn package_names<'p>(top: &Path, paths: impl Iterator<Item = &'p PathBuf>) -> BTreeSet<String> {
+    let folders: BTreeSet<&Path> = paths
+        .flat_map(|path| path.ancestors().skip(1))
+        .take_while(|folder| folder.starts_with(top))
+        .collect();
+    folders
+        .into_iter()
+        .filter_map(|folder| crate::engine::read_text(folder.join("package.json")).ok())
+        .filter_map(|text| serde_json::from_str::<Json>(&text).ok())
+        .filter_map(|manifest| manifest.get("name")?.as_str().map(str::to_owned))
+        .filter(|name| name.len() > 2)
+        .collect()
+}
+
+fn is_test_name(name: &str) -> bool {
+    [
+        ".cy.", ".spec.", ".test.", "-spec.", "-test.", "_spec.", "_test.",
+    ]
+    .iter()
+    .any(|word| name.contains(word))
+}
+
+fn is_deployed(top: &Path, path: &Path) -> bool {
+    let folder = path.parent().unwrap_or(top);
+    folder.join("function.json").is_file()
+        || path
+            .ancestors()
+            .skip(1)
+            .take_while(|folder| folder.starts_with(top))
+            .any(|folder| {
+                folder.join("vercel.json").is_file() && path.starts_with(folder.join("api"))
+            })
+}
+
 fn is_filled(top: &Path, path: &Path) -> bool {
     let rel = rel_path(top, path);
     let folders = rel.rsplit_once('/').map_or("", |(folders, _)| folders);
@@ -394,7 +478,10 @@ fn is_config(top: &Path, path: &Path) -> bool {
     rel_path(top, path)
         .split('/')
         .any(|step| step.starts_with('.') && step != "..")
-        || READ_BY_NAME.contains(&stem(&name))
+        || is_test_name(&name)
+        || stem(&name).to_lowercase().ends_with("config")
+        || name.contains("config-")
+        || READ_BY_NAME.contains(&name.split('.').next().unwrap_or_default())
         || name.contains(".config.")
         || name.contains(".conf.")
         || BUILDERS.contains(&stem(&name))
@@ -445,6 +532,9 @@ fn index<'t>(top: &'t Path, targets: &'t [Target], dependencies: &'t [Dependency
         folders: HashMap::new(),
         odd: HashMap::new(),
         exporters: BTreeSet::new(),
+        tags: HashMap::new(),
+        analyzed: BTreeSet::new(),
+        packages: BTreeSet::new(),
     };
     for (at, target) in targets.iter().enumerate() {
         let Some((name, folder)) = target.parts.split_last() else {
@@ -456,6 +546,10 @@ fn index<'t>(top: &'t Path, targets: &'t [Target], dependencies: &'t [Dependency
             && let Some(own) = folder.last()
         {
             index.stems.entry(own).or_default().push(at);
+        }
+        if super::parse::is_component(&target.path) {
+            let tag = loaded::tag_name(stem(name));
+            index.tags.entry(tag).or_default().push(at);
         }
         if !name.chars().all(is_token_char) {
             let piece = name
@@ -539,8 +633,15 @@ fn read_text(
     let is_unused = unused.contains(path);
     let parts = parts(path, &body);
     let (named, dependencies) = search(top, path, &parts, index, is_unused);
+    let is_apart = is_unused || !index.analyzed.contains(path);
+    let imports = !named.is_disjoint(&index.exporters)
+        || (is_code
+            && index
+                .packages
+                .iter()
+                .any(|name| body.contains(name.as_str())));
     Some(Text {
-        body: (is_unused || (!is_code && !named.is_disjoint(&index.exporters))).then_some(body),
+        body: (is_unused || (is_apart && imports)).then_some(body),
         path: path.to_path_buf(),
         named,
         dependencies,
@@ -568,9 +669,12 @@ fn parts(path: &Path, body: &str) -> Parts {
     let commands = if is_script(path) || is_checker {
         Vec::new()
     } else {
-        let is_data = path
-            .extension()
-            .is_some_and(|ext| matches!(ext.to_str(), Some("json" | "toml")));
+        let is_data = path.extension().is_some_and(|ext| {
+            matches!(
+                ext.to_str(),
+                Some("cfg" | "ini" | "json" | "properties" | "toml")
+            )
+        });
         commands(body.lines())
             .into_iter()
             .filter(|command| {
@@ -647,7 +751,9 @@ fn globs(path: &Path, body: &str) -> Vec<String> {
             .extension()
             .is_some_and(|ext| matches!(ext.to_str(), Some("json" | "toml")));
     let is_checker = CHECKERS.iter().any(|start| name.starts_with(start));
-    let covers = COVERERS.iter().any(|start| name.starts_with(start));
+    let covers = COVERERS.iter().any(|start| name.starts_with(start))
+        || name.contains(".config.")
+        || name.starts_with('.');
     let loads_all = is_builder || (is_script(path) && !covers);
     let Some(quoted) = QUOTED.as_ref().filter(|_| is_config && !is_checker) else {
         return Vec::new();
@@ -655,11 +761,26 @@ fn globs(path: &Path, body: &str) -> Vec<String> {
     quoted
         .captures_iter(body)
         .filter_map(|found| found.get(1))
-        .map(|glob| glob.as_str().to_owned())
+        .map(|glob| without_values(glob.as_str()))
         .filter(|glob| {
             glob.contains('/') && (loads_all || RUN_BY_NAME.iter().any(|word| glob.contains(word)))
         })
         .collect()
+}
+
+fn without_values(glob: &str) -> String {
+    static VALUE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\$\{[^{}]*\}").ok());
+    let Some(value) = VALUE.as_ref() else {
+        return glob.to_owned();
+    };
+    let start = value.find(glob).filter(|found| found.start() == 0);
+    let rest = start
+        .and_then(|found| glob.get(found.end()..))
+        .unwrap_or(glob);
+    value
+        .replace_all(rest, "*")
+        .trim_start_matches('/')
+        .to_owned()
 }
 
 fn published(manifest: &Json) -> Vec<String> {
@@ -824,15 +945,16 @@ fn has(text: &str, package: &str, only_quoted: bool) -> bool {
             .get(..at)
             .is_some_and(|text| text.ends_with("node_modules/") || text.ends_with(".bin/"));
         (is_installed
-            || before.is_none_or(|c| c.is_whitespace() || quote(c) || "=[({|,;:".contains(c)))
+            || before.is_none_or(|c| c.is_whitespace() || quote(c) || "=[({|,;:~".contains(c)))
             && after.is_none_or(|c| c.is_whitespace() || quote(c) || "/@,;:|)]}".contains(c))
     })
 }
 
 fn is_run(text: &str, at: usize) -> bool {
     let before = text.get(..at).unwrap_or_default();
-    let start = before.rfind('\n').map_or(0, |at| at + 1);
-    let line = before.get(start..).unwrap_or_default();
+    let near = before.floor_char_boundary(before.len().saturating_sub(NEAR));
+    let before = before.get(near..).unwrap_or_default();
+    let line = before.rsplit('\n').next().unwrap_or_default();
     ["exec", "spawn", "npx ", "$`", "run("]
         .iter()
         .any(|word| line.contains(word))
@@ -860,15 +982,19 @@ fn add_loaded(
 ) {
     let is_code = is_script(path) || body.contains("module.exports");
     let from = path.parent().unwrap_or(index.top);
-    for name in loaded::stems(path, body, is_code) {
+    for name in loaded::stems(body, is_code) {
         add_stem(&name, index, found);
+    }
+    if !index.tags.is_empty() {
+        let targets = loaded::tags(body).into_iter();
+        found.extend(targets.filter_map(|tag| index.tags.get(&tag)).flatten());
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let is_checker = CHECKERS
         .iter()
         .chain(COVERERS)
         .any(|start| name.starts_with(start));
-    if !is_code || is_checker {
+    if is_checker {
         return;
     }
     let is_builder = is_builder(path) || name.contains(".config.");
@@ -888,6 +1014,29 @@ fn add_loaded(
             folders.extend(loaded::folder(index.top, from, name));
         }
     };
+    for name in loaded::loaded_folders(body, is_code) {
+        add(name);
+    }
+    if !is_code {
+        add_folders(&folders, index, found);
+        return;
+    }
+    for start in loaded::prefixes(body) {
+        let start = start
+            .rsplit_once('/')
+            .map_or(("", start), |(folder, name)| (folder, name));
+        let folder = PathBuf::from(super::super::glob::absolute(from, start.0));
+        found.extend(
+            numbered(index)
+                .filter(|(_, target)| {
+                    target
+                        .path
+                        .strip_prefix(&folder)
+                        .is_ok_and(|rest| rest.to_string_lossy().starts_with(start.1))
+                })
+                .map(|(at, _)| at),
+        );
+    }
     for joined in loaded::joined(body) {
         if joined.is_open || !is_builder {
             add(&joined.path);
@@ -895,9 +1044,6 @@ fn add_loaded(
         let start = if joined.is_here { "./" } else { "" };
         let token = format!("{start}{}", joined.path);
         add_named(index.top, from, &token, (false, true), index, found);
-    }
-    for name in loaded::loaded_folders(body) {
-        add(name);
     }
     let walks = loads || body.contains("glob");
     for quoted in quoted(body) {
@@ -911,10 +1057,14 @@ fn add_loaded(
     if loads && loaded::loads_own_folder(body) {
         _ = folders.insert(from.to_path_buf());
     }
+    add_folders(&folders, index, found);
+}
+
+fn add_folders(folders: &BTreeSet<PathBuf>, index: &Index<'_>, found: &mut BTreeSet<usize>) {
     for folder in folders {
         found.extend(
             numbered(index)
-                .filter(|(_, target)| target.path.starts_with(&folder))
+                .filter(|(_, target)| target.path.starts_with(folder))
                 .map(|(at, _)| at),
         );
     }

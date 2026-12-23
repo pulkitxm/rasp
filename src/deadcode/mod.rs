@@ -273,6 +273,14 @@ fn tell_kept(err: &mut dyn std::io::Write, kept: &js::mentions::Kept) -> Result<
             crate::skipped::shown(path)
         )?;
     }
+    if let Some((name, path)) = kept.unsure.first() {
+        writeln!(
+            err,
+            "rasp deadcode: kept {} whose declaration is shared or passed on, such as {name} of {}; edit them by hand",
+            plural(kept.unsure.len(), "unused export"),
+            crate::skipped::shown(path)
+        )?;
+    }
     if let Some((name, path)) = kept.dependencies.first() {
         writeln!(
             err,

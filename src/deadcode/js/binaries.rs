@@ -100,6 +100,7 @@ const FILE_KINDS: &[(&str, &[&str])] = &[
 pub(crate) struct Package {
     pub(crate) binaries: BTreeSet<String>,
     pub(crate) peers: BTreeSet<String>,
+    pub(crate) may_load: BTreeSet<String>,
     pub(crate) unnamed: bool,
     pub(crate) lacks_peers: bool,
 }
@@ -216,6 +217,7 @@ fn add(lock: &mut Lock, name: &str, package: Package) {
     let known = lock.entry(name.to_owned()).or_default();
     known.binaries.extend(package.binaries);
     known.peers.extend(package.peers);
+    known.may_load.extend(package.may_load);
     known.unnamed |= package.unnamed;
 }
 
@@ -226,6 +228,9 @@ pub(crate) fn from_json(name: &str, value: &Json) -> Package {
             .into_iter()
             .collect(),
         unnamed: value.get("link").is_some(),
+        may_load: super::names(value.get("peerDependenciesMeta"))
+            .into_iter()
+            .collect(),
         lacks_peers: false,
     }
 }
@@ -317,6 +322,8 @@ fn outline(text: &str, depth: usize) -> Lock {
             _ = package.binaries.insert(last_segment(key));
         } else if indent == depth + 4 && field == "peerDependencies" {
             _ = package.peers.insert(key.to_owned());
+        } else if indent == depth + 4 && field == "peerDependenciesMeta" {
+            _ = package.may_load.insert(key.to_owned());
         } else {
             continue;
         }

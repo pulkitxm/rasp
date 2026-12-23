@@ -38,6 +38,8 @@ pub(crate) struct Plan {
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
     pub(crate) kept: Vec<&'static str>,
     pub(crate) hosts: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) analyzed: BTreeSet<PathBuf>,
+    pub(crate) unsure: Vec<(String, PathBuf)>,
 }
 
 #[derive(Debug, Default)]

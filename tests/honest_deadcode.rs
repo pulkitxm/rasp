@@ -905,6 +905,8 @@ fn a_crate_that_may_be_in_use_is_not_removed() {
         ),
         ("xml-rs = \"1\"\n", "use xml::a;\n"),
         ("libz-sys = \"1\"\n", ""),
+        ("home = \"=0.5.9\"\n", ""),
+        ("home = { version = \">=0.5, <0.6\" }\n", ""),
         ("once_cell = \"1\"\n", "m::lazy!();\n"),
         (
             "new_debug_unreachable = \"1\"\n",
@@ -1019,6 +1021,58 @@ fn every_way_to_name_a_file_keeps_it() {
         ),
         ("t/run.js", "x.sh", "eslint --rulesdir t src\n"),
         ("src/w/index.js", "Procfile", "x: node src/w\n"),
+        ("src/App.test.js", "x.txt", "\n"),
+        ("src/setupTests.js", "x.txt", "\n"),
+        ("e2e/a.js", "x.txt", "\n"),
+        ("webpack.mix.js", "x.txt", "\n"),
+        ("config-overrides.js", "x.txt", "\n"),
+        ("truffle-config.js", "x.txt", "\n"),
+        ("config/webpack/production.js", "x.txt", "\n"),
+        ("app/javascript/packs/application.js", "x.txt", "\n"),
+        ("api/a.js", "vercel.json", "{}\n"),
+        ("fns/a.js", "netlify.toml", "functions = \"fns\"\n"),
+        ("hook/index.js", "hook/function.json", "{}\n"),
+        (
+            "assets/controllers/a.js",
+            "src/a.js",
+            "start(require.context(\"@x/lazy!../assets/controllers\", true));\n",
+        ),
+        (
+            "src/build.js",
+            "src/a.js",
+            "load(require(\"./\" + name));\n",
+        ),
+        (
+            "src/x/msg-de.js",
+            "src/a.js",
+            "import(`./x/msg-${lang}.js`);\n",
+        ),
+        (
+            "src/commands/ping.js",
+            "src/a.js",
+            "glob(`${__dirname}/commands/*.js`);\n",
+        ),
+        (
+            "src/commands/ping.js",
+            "src/a.js",
+            "glob.sync(`${process.cwd()}/src/commands/**/*.js`);\n",
+        ),
+        (
+            "lambda/hello.js",
+            "src/a.js",
+            "make({ code: at(\"lambda\"), handler: \"hello.run\" });\n",
+        ),
+        (
+            "src/worker.ts",
+            "Dockerfile",
+            "CMD [\"node\", \"dist/worker\"]\n",
+        ),
+        ("src/worker.ts", "Procfile", "x: node dist/worker\n"),
+        (
+            "src/b/MyButton.vue",
+            "src/App.vue",
+            "<template><my-button /></template>\n",
+        ),
         (
             "src/entity/u.ts",
             "src/a.js",
@@ -1564,9 +1618,172 @@ fn a_script_that_is_called_test_names_no_folder() {
             ("package.json", manifest),
             (".prettierrc", "overrides:\n  - files: [\"*.js\"]\n"),
             ("src/a.js", "\n"),
-            ("test/old/x.js", "\n"),
+            ("dead/x.js", "\n"),
         ],
         FIX,
     );
-    assert!(!project.has("test/old/x.js"), "{said}");
+    assert!(!project.has("dead/x.js"), "{said}");
+}
+
+#[test]
+fn an_export_that_unread_code_imports_stays() {
+    let config = "{ \"entry\": [\"src/a.js\"], \"project\": [\"src/**\"] }\n";
+    let code = "export const make = 1;\nexport const remove = 2;\nexport const dead = 3;\n";
+    let main = "import { make } from \"./h\";\n\nmake;\n";
+    for (name, text, keeps_all) in [
+        (
+            "tools/x.js",
+            "import { remove } from \"../src/h\";\n\nremove;\n",
+            false,
+        ),
+        (
+            "tools/x.mdx",
+            "import { remove } from \"../src/h\";\n\n{remove}\n",
+            false,
+        ),
+        ("tools/x.js", "export * from \"../src/h\";\n", true),
+        (
+            "tools/x.js",
+            "const h = require(\"../src/h\");\n\nh[name]();\n",
+            true,
+        ),
+        (
+            "tools/x.js",
+            "import(\"../src/h\").then((h) => h[name]());\n",
+            true,
+        ),
+    ] {
+        let (project, said) = fixed(
+            &[
+                PLAIN,
+                ("knip.json", config),
+                ("src/a.js", main),
+                ("src/h.js", code),
+                (name, text),
+            ],
+            &["--fix"],
+        );
+        let now = std::fs::read_to_string(project.0.path().join("src/h.js")).unwrap();
+        assert!(now.contains("export const remove"), "{text}: {now}{said}");
+        assert_eq!(
+            now.contains("export const dead"),
+            keeps_all,
+            "{text}: {now}{said}"
+        );
+    }
+}
+
+#[test]
+fn an_export_that_another_package_imports_stays() {
+    let project = Project::new(&[
+        (".git/HEAD", b""),
+        (
+            "shared/package.json",
+            b"{ \"name\": \"@x/shared\", \"private\": true, \"main\": \"a.js\" }\n",
+        ),
+        (
+            "shared/a.js",
+            b"import { make } from \"./h.js\";\n\nmake;\n",
+        ),
+        (
+            "shared/h.js",
+            b"export const make = 1;\nexport const remove = 2;\nexport const dead = 3;\n",
+        ),
+        (
+            "web/b.js",
+            b"import { remove } from \"@x/shared/h.js\";\n\nremove;\n",
+        ),
+    ]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["deadcode", "--fix"])
+        .current_dir(project.0.path().join("shared"))
+        .output()
+        .unwrap();
+    let now = std::fs::read_to_string(project.0.path().join("shared/h.js")).unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(now.contains("export const remove"), "{now}{said}");
+    assert!(now.contains("\nconst dead"), "{now}{said}");
+}
+
+#[test]
+fn an_optional_peer_of_a_used_package_stays() {
+    let manifest = "{ \"name\": \"a\", \"private\": true, \"main\": \"src/a.js\", \"dependencies\": { \"sequelize\": \"1\", \"pg\": \"1\", \"left-pad\": \"1\" } }\n";
+    let (project, said) = fixed(
+        &[
+            ("package.json", manifest),
+            ("src/a.js", "import \"sequelize\";\n"),
+            (
+                "node_modules/sequelize/package.json",
+                "{ \"name\": \"sequelize\", \"peerDependenciesMeta\": { \"pg\": { \"optional\": true } } }\n",
+            ),
+            ("node_modules/pg/package.json", "{ \"name\": \"pg\" }\n"),
+            (
+                "node_modules/left-pad/package.json",
+                "{ \"name\": \"left-pad\" }\n",
+            ),
+        ],
+        FIX,
+    );
+    let now = std::fs::read_to_string(project.0.path().join("package.json")).unwrap();
+    assert!(
+        now.contains("\"pg\"") && !now.contains("left-pad"),
+        "{now}{said}"
+    );
+}
+
+#[test]
+fn a_crate_that_a_derive_needs_stays() {
+    let manifest = "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nserde = \"1\"\nserde_derive = \"1\"\nlog = \"1\"\n";
+    let project = Project::new(&[
+        ("Cargo.toml", manifest.as_bytes()),
+        ("src/lib.rs", b"use serde_derive::Deserialize;\n"),
+    ]);
+    let (_, out, err) = project.deadcode(&["--fix"]);
+    let now = std::fs::read_to_string(project.0.path().join("Cargo.toml")).unwrap();
+    assert!(
+        now.contains("serde = ") && !now.contains("log = "),
+        "{now}{out}{err}"
+    );
+}
+
+#[test]
+fn a_glob_that_only_covers_or_checks_code_keeps_nothing() {
+    for (name, text) in [
+        (
+            "vite.config.ts",
+            "export default { test: { coverage: { include: [\"src/**/*.js\"] } } };\n",
+        ),
+        (
+            "lint-staged.config.js",
+            "export default { \"src/**/*.{js,ts}\": \"x\" };\n",
+        ),
+        ("sonar-project.properties", "sonar.exclusions=src/**/*.js\n"),
+    ] {
+        let (project, said) = fixed(
+            &[
+                PLAIN,
+                ("src/a.js", "\n"),
+                ("src/dead.js", "\n"),
+                (name, text),
+            ],
+            FIX,
+        );
+        assert!(!project.has("src/dead.js"), "{name}: {said}");
+    }
+}
+
+#[test]
+fn an_unused_export_that_stays_is_told() {
+    let (_, said) = fixed(
+        &[
+            PLAIN,
+            ("src/a.js", "import \"./h.js\";\n"),
+            ("src/h.js", "export default function foo() {}\n"),
+        ],
+        &["--fix"],
+    );
+    assert!(
+        said.contains("kept 1 unused export whose declaration"),
+        "{said}"
+    );
 }

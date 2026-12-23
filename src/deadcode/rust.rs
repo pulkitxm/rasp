@@ -470,6 +470,15 @@ impl Package {
         self.imported.contains(part) && !self.declared.contains(part)
     }
 
+    fn has_macro_crate(&self, name: &str) -> bool {
+        let first = |name: &str| name.split(['-', '_']).next().map(str::to_owned);
+        self.declared.iter().any(|other| {
+            (other.contains("derive") || other.contains("macro"))
+                && *other != lib_name(name)
+                && first(other) == first(name)
+        })
+    }
+
     fn may_have_another_name(&self, name: &str) -> bool {
         let parts: Vec<&str> = name.split(['-', '_']).collect();
         (0..parts.len()).any(|start| {
@@ -496,6 +505,11 @@ impl Package {
         };
         if self.features.contains(name) || has("optional") {
             Some("a feature of the package names it")
+        } else if is_pinned(entry) || shared.is_some_and(|entry| is_pinned_text(version_of(entry)))
+        {
+            Some("its version is pinned, which may be on purpose")
+        } else if self.has_macro_crate(name) {
+            Some("a macro crate for it may write its name")
         } else if has("features") || has("default-features") {
             Some("it may be there to choose its features")
         } else if self.has_hidden_code {
@@ -512,6 +526,22 @@ impl Package {
             None
         }
     }
+}
+
+fn version_of(entry: &toml::Value) -> &str {
+    let version = entry.get("version").unwrap_or(entry);
+    version.as_str().unwrap_or_default()
+}
+
+fn is_pinned_text(version: &str) -> bool {
+    version.starts_with('=') || version.contains('<')
+}
+
+fn is_pinned(entry: &toml_edit::Item) -> bool {
+    let table = entry.as_table_like();
+    let version = table.map_or(Some(entry), |table| table.get("version"));
+    let version = version.and_then(toml_edit::Item::as_str);
+    is_pinned_text(version.unwrap_or_default())
 }
 
 pub(crate) struct Fixed {

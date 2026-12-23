@@ -103,6 +103,35 @@ pub(super) fn joined(text: &str) -> Vec<Joined> {
     found
 }
 
+pub(super) fn prefixes(text: &str) -> Vec<&str> {
+    static COMPUTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        let start = r"\b(?:require|import)\(\s*(?:/\*.{0,200}?\*/\s*)?";
+        Regex::new(&format!(
+            r#"{start}(?:"(\.[^"\n]*)"\s*\+|'(\.[^'\n]*)'\s*\+|`(\.[^`$\n]*)\$)"#
+        ))
+        .ok()
+    });
+    let regex = COMPUTED.as_ref().into_iter();
+    regex
+        .flat_map(|regex| regex.captures_iter(text))
+        .filter_map(|found| found.iter().skip(1).flatten().next())
+        .map(|start| start.as_str())
+        .collect()
+}
+
+pub(super) fn tags(text: &str) -> Vec<String> {
+    static TAG: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"<([A-Z]\w*|[a-z][a-z0-9]*(?:-[a-z0-9]+)+)[\s/>]").ok());
+    let mut found: Vec<String> = captures(&TAG, text).into_iter().map(tag_name).collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+pub(super) fn tag_name(name: &str) -> String {
+    name.replace(['-', '_'], "").to_lowercase()
+}
+
 fn captures<'t>(regex: &'static LazyLock<Option<Regex>>, text: &'t str) -> Vec<&'t str> {
     let regex: Option<&'static Regex> = regex.as_ref();
     regex
@@ -113,18 +142,37 @@ fn captures<'t>(regex: &'static LazyLock<Option<Regex>>, text: &'t str) -> Vec<&
         .collect()
 }
 
-pub(super) fn loaded_folders(text: &str) -> Vec<&str> {
+pub(super) fn loaded_folders(text: &str, is_code: bool) -> Vec<&str> {
     static LOAD: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r#"(?i)\b\w*load\w*\(\s*["'`]([\w./-]+)["'`]"#).ok());
-    captures(&LOAD, text)
+    static CONTEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r#"\brequire\.context\(\s*["'`](?:[^"'`]*!)?([\w./-]+)["'`]"#).ok()
+    });
+    static SETTING: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        let key = "(?:functions|handlers|director(?:y|ies)|dirs?|folders?)";
+        Regex::new(&format!(
+            r#"(?i)\b\w*{key}["']?\s*[:=]\s*\[?["']?([\w./-]+)"#
+        ))
+        .ok()
+    });
+    if is_code {
+        [captures(&LOAD, text), captures(&CONTEXT, text)].concat()
+    } else {
+        captures(&SETTING, text)
+    }
 }
 
-pub(super) fn stems(path: &Path, text: &str, is_code: bool) -> Vec<String> {
+pub(super) fn stems(text: &str, is_code: bool) -> Vec<String> {
+    static QUOTED_HANDLER: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"(?i)\bhandler["']?\s*[:=]\s*["']([\w./-]+)\.\w+["']"#).ok());
     static HANDLER: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r#"(?i)\bhandler["']?\s*[:=]\s*["']?([\w./-]+)\.\w+"#).ok());
     static PROGRAM: LazyLock<Option<Regex>> = LazyLock::new(|| {
         let names = "node|nodemon|ts-node|tsx|bun|deno run|pm2 start|forever start";
-        Regex::new(&format!(r"\b(?:{names})[ \t]+(?:-\S+[ \t]+)*([\w./-]+)")).ok()
+        Regex::new(&format!(
+            r#"\b(?:{names})["', \t]+(?:-[^\s"']+["', \t]+)*([\w./-]+)"#
+        ))
+        .ok()
     });
     static MODULES: LazyLock<Option<Regex>> = LazyLock::new(|| {
         let name = r#"(?:["'][^"']*["']\s*,\s*)?"#;
@@ -132,16 +180,23 @@ pub(super) fn stems(path: &Path, text: &str, is_code: bool) -> Vec<String> {
     });
     static ASSETS: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"\bscript\(\s*\[?([^\])]*)").ok());
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let mut found: Vec<String> = Vec::new();
-    if !is_code || name.starts_with("serverless") {
+    let quoted = captures(&QUOTED_HANDLER, text);
+    let mut found: Vec<String> = quoted.into_iter().map(str::to_owned).collect();
+    if !is_code {
         found.extend(captures(&HANDLER, text).into_iter().map(str::to_owned));
     }
     let lists = if is_code {
         captures(&MODULES, text)
     } else {
         for program in captures(&PROGRAM, text) {
-            found.push(super::mentions::stem(program).to_owned());
+            let stem = super::mentions::stem(program).trim_start_matches("./");
+            let is_built = ["build/", "dist/", "lib/", "out/"]
+                .iter()
+                .any(|start| stem.starts_with(start));
+            if is_built {
+                found.push(stem.rsplit('/').next().unwrap_or(stem).to_owned());
+            }
+            found.push(stem.to_owned());
         }
         captures(&ASSETS, text)
     };
@@ -150,6 +205,8 @@ pub(super) fn stems(path: &Path, text: &str, is_code: bool) -> Vec<String> {
         found.extend(names.map(str::to_owned));
     }
     found.retain(|name| name.contains(char::is_alphabetic));
+    found.sort();
+    found.dedup();
     found
 }
 
@@ -166,8 +223,7 @@ pub(super) fn folder(top: &Path, from: &Path, name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Joined, joined, loads_own_folder, stems};
-    use std::path::Path;
+    use super::{Joined, joined, loads_own_folder, prefixes, stems, tags};
 
     #[test]
     fn joined_paths_are_put_together() {
@@ -213,25 +269,49 @@ mod tests {
 
     #[test]
     fn names_without_an_extension_are_found() {
-        for (path, text, is_code, expected) in [
-            (
-                "serverless.yml",
-                "handler: handler.hello\n",
-                false,
-                "handler",
-            ),
-            ("a.tf", "  handler = \"src/main.run\"\n", false, "src/main"),
-            ("x.sh", "node --inspect go\n", false, "go"),
-            ("x.sh", "pm2 start api.js\n", false, "api"),
-            ("a.php", "$this->Html->script('site')", false, "site"),
-            ("a.js", "require(['utils'], f)", true, "utils"),
-            ("a.js", "define('x', ['utils'], f)", true, "utils"),
+        for (text, is_code, expected) in [
+            ("handler: handler.hello\n", false, "handler"),
+            ("  handler = \"src/main.run\"\n", false, "src/main"),
+            ("{ handler: 'hello.run' }", true, "hello"),
+            ("node --inspect go\n", false, "go"),
+            ("pm2 start api.js\n", false, "api"),
+            ("$this->Html->script('site')", false, "site"),
+            ("require(['utils'], f)", true, "utils"),
+            ("define('x', ['utils'], f)", true, "utils"),
         ] {
-            assert_eq!(stems(Path::new(path), text, is_code), [expected], "{text}");
+            assert_eq!(stems(text, is_code), [expected], "{text}");
         }
-        assert!(
-            stems(Path::new("a.js"), "handler: a.b, node: c", true).is_empty(),
-            "code"
+        assert_eq!(
+            stems("CMD [\"node\", \"dist/worker\"]", false),
+            ["dist/worker", "worker"],
+            "built"
+        );
+        assert!(stems("handler: a.b, node: c", true).is_empty(), "code");
+    }
+
+    #[test]
+    fn the_start_of_a_computed_name_is_found() {
+        for (text, expected) in [
+            ("require('./' + n)", "./"),
+            ("import(`./${n}.js`)", "./"),
+            (
+                "import(/* webpackChunkName: \"x\" */ \"../a/b-\" + n)",
+                "../a/b-",
+            ),
+        ] {
+            assert_eq!(prefixes(text), [expected], "{text}");
+        }
+        for text in ["require('./a')", "import(name)", "require('x' + n)"] {
+            assert!(prefixes(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_tag_names_a_component_in_both_ways() {
+        assert_eq!(
+            tags("<MyButton/><my-card a><div>"),
+            ["mybutton", "mycard"],
+            "tags"
         );
     }
 }
