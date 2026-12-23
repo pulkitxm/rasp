@@ -28,10 +28,18 @@ const NEVER_FIXED: [&str; 5] = [
     "trailing_closure",
 ];
 
+const KEPT_EXAMPLES: [(&str, &str); 3] = [
+    ("implicit_optional_initialization", "26.swift"),
+    ("implicit_optional_initialization", "28.swift"),
+    ("implicit_optional_initialization", "29.swift"),
+];
+
 #[test]
 fn every_rule_agrees_with_its_documented_examples() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lint");
     let mut failures = Vec::new();
+    let project = tempfile::tempdir().expect("a folder");
+    fs::write(project.path().join(".swift-version"), "6.0\n").expect("a version");
     for entry in fs::read_dir(directory).expect("the examples") {
         let path = entry.expect("an entry").path();
         let rule = path.file_stem().expect("a rule").to_string_lossy();
@@ -41,7 +49,7 @@ fn every_rule_agrees_with_its_documented_examples() {
             let config = Configuration::from_yaml(&group.config).expect("a valid configuration");
             for example in &group.examples {
                 failures.extend(
-                    check(&rule, &config, example)
+                    check(&rule, &config, project.path(), example)
                         .map(|problem| format!("{rule} {}: {problem}", example.path.display())),
                 );
             }
@@ -50,8 +58,9 @@ fn every_rule_agrees_with_its_documented_examples() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-fn check(rule: &str, config: &Configuration, example: &Example) -> Option<String> {
-    let violations = match lint(&example.path, &example.source, config) {
+fn check(rule: &str, config: &Configuration, project: &Path, example: &Example) -> Option<String> {
+    let path = project.join(&example.path);
+    let violations = match lint(&path, &example.source, config) {
         Ok(violations) => violations,
         Err(error) => return Some(format!("{error:?}")),
     };
@@ -74,15 +83,19 @@ fn check(rule: &str, config: &Configuration, example: &Example) -> Option<String
     if findings != example.findings {
         return Some(format!("{findings:?} instead of {:?}", example.findings));
     }
+    let is_kept = NEVER_FIXED.contains(&rule)
+        || KEPT_EXAMPLES
+            .iter()
+            .any(|(kept, path)| *kept == rule && example.path == Path::new(path));
     let expected = example
         .fixed
         .as_ref()
-        .filter(|_| !NEVER_FIXED.contains(&rule))
+        .filter(|_| !is_kept)
         .unwrap_or(&example.source);
-    let fixed = fix(&example.path, &example.source, config).expect("valid source");
+    let fixed = fix(&path, &example.source, config).expect("valid source");
     if fixed != *expected {
         return Some(format!("fixed to {fixed:?} instead of {expected:?}"));
     }
-    let again = fix(&example.path, &fixed, config).expect("valid fixed source");
+    let again = fix(&path, &fixed, config).expect("valid fixed source");
     (again != fixed).then(|| format!("a second fix gives {again:?}"))
 }

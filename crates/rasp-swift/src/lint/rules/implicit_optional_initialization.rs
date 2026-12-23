@@ -23,8 +23,10 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         {
             continue;
         }
+        let may_be_wrapped = attributes(variable.attributes())
+            .any(|attribute| !attribute_name(attribute).is_some_and(is_never_a_wrapper));
         for binding in variable.bindings().iter() {
-            check_binding(file, binding, never, report);
+            check_binding(file, binding, never, may_be_wrapped, report);
         }
     }
 }
@@ -33,6 +35,7 @@ fn check_binding<'a>(
     file: &File<'a>,
     binding: PatternBindingSyntax<'a>,
     never: bool,
+    may_be_wrapped: bool,
     report: &mut Report<'_, '_>,
 ) {
     let Some(annotation) = binding.type_annotation() else {
@@ -46,7 +49,9 @@ fn check_binding<'a>(
     match binding.initializer() {
         None if never => {
             report.at(position, "Optional should be explicitly initialized to nil");
-            report.edit(position, end..end, " = nil");
+            if !may_be_wrapped {
+                report.edit(position, end..end, " = nil");
+            }
         }
         Some(initializer) if !never && initializer.value().is::<NilLiteralExprSyntax<'_>>() => {
             report.at(
@@ -61,12 +66,29 @@ fn check_binding<'a>(
                 end
             };
             let initializer_end = initializer.end_position_before_trailing_trivia();
-            if file.comments_between(end, initializer_end).is_empty() {
+            if !may_be_wrapped
+                && annotation.type_().is::<OptionalTypeSyntax<'_>>()
+                && file.comments_between(end, initializer_end).is_empty()
+            {
                 report.edit(position, start..initializer_end, "");
             }
         }
         _ => {}
     }
+}
+
+fn is_never_a_wrapper(attribute: &str) -> bool {
+    matches!(
+        attribute,
+        "objc"
+            | "nonobjc"
+            | "IBOutlet"
+            | "IBInspectable"
+            | "available"
+            | "usableFromInline"
+            | "MainActor"
+            | "preconcurrency"
+    )
 }
 
 fn is_optional(type_: TypeSyntax<'_>) -> bool {
@@ -130,5 +152,26 @@ mod tests {
     fn obeys_commands_with_the_old_name() {
         let source = "// swiftlint:disable redundant_optional_initialization\nvar x: Int? = nil";
         assert!(positions(RULE, "", source).is_empty());
+    }
+
+    #[test]
+    fn only_the_question_mark_has_a_default_value() {
+        let source = "class C {\n    var x: Optional<Int> = nil\n}\n";
+        assert_eq!(positions(RULE, "", source).len(), 1);
+        assert_eq!(fixed(RULE, "", source), source);
+    }
+
+    #[test]
+    fn a_property_wrapper_keeps_its_value() {
+        for source in ["@Wrapped var x: Int? = nil", "@Wrapped(1) var x: Int? = nil"] {
+            assert_eq!(positions(RULE, "", source).len(), 1, "{source}");
+            assert_eq!(fixed(RULE, "", source), source);
+        }
+        let source = "@Binding var x: Int?";
+        assert_eq!(fixed(RULE, NEVER, source), source);
+        assert_eq!(
+            fixed(RULE, "", "@IBOutlet var x: UIView? = nil"),
+            "@IBOutlet var x: UIView?"
+        );
     }
 }

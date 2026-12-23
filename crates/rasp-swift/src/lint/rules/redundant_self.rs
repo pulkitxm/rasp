@@ -3,12 +3,15 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::lint::scopes::{is_declared_around, is_local_name};
+use crate::lint::swift_version;
 use crate::lint::visible_names::Declarations;
 use crate::syntax::{
-    ClosureExprSyntax, DeclReferenceExprSyntax, ExtensionDeclSyntax, FunctionCallExprSyntax,
-    IdentifierTypeSyntax, Keyword, MemberAccessExprSyntax, OptionalTypeSyntax, Syntax,
+    ClosureExprSyntax, CodeBlockItemListSyntax, ConditionElementListSyntax,
+    DeclReferenceExprSyntax, ExtensionDeclSyntax, FunctionCallExprSyntax, GuardStmtSyntax,
+    IdentifierPatternSyntax, IdentifierTypeSyntax, IfExprSyntax, Keyword, MemberAccessExprSyntax,
+    OptionalBindingConditionSyntax, OptionalTypeSyntax, Syntax,
     SyntaxCollection, SyntaxKind, SyntaxVisitor, TokenKind, TokenSyntax, TypeSyntax,
-    VisitorContinueKind, walk,
+    VisitorContinueKind, WhileStmtSyntax, walk,
 };
 
 pub const RULE: Rule = Rule::warning("redundant_self", check)
@@ -16,6 +19,7 @@ pub const RULE: Rule = Rule::warning("redundant_self", check)
     .with_aliases(&["redundant_self_in_closure"]);
 
 const REASON: &str = "Explicit use of 'self' is not required";
+const IMPLICIT_AFTER_WEAK: (u32, u32) = (5, 8);
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let mut finder = Finder {
@@ -24,9 +28,17 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         ..Finder::default()
     };
     walk(&mut finder, *file.root);
-    for access in finder.found {
+    let mut allows_after_weak = None;
+    for (access, is_after_weak) in finder.found {
         let start = access.start_position();
         report.at(start, REASON);
+        if is_after_weak
+            && !(*allows_after_weak
+                .get_or_insert_with(|| swift_version::is_at_least(file.path, IMPLICIT_AFTER_WEAK))
+                && is_unwrapped(*access))
+        {
+            continue;
+        }
         let member = access.decl_name();
         let end = member.start_position();
         if !can_stand_alone(member) || !file.comments_between(start, end).is_empty() {
@@ -48,9 +60,9 @@ struct Finder<'a> {
     checks_only_closures: bool,
     declarations: Declarations<'a>,
     types: Vec<Syntax<'a>>,
-    closures: Vec<bool>,
+    closures: Vec<Capture>,
     initializers: usize,
-    found: Vec<MemberAccessExprSyntax<'a>>,
+    found: Vec<(MemberAccessExprSyntax<'a>, bool)>,
 }
 
 impl<'a> SyntaxVisitor<'a> for Finder<'a> {
@@ -59,14 +71,14 @@ impl<'a> SyntaxVisitor<'a> for Finder<'a> {
         if is_type(node) {
             self.types.push(node);
         } else if let Some(closure) = node.as_::<ClosureExprSyntax<'_>>() {
-            self.closures
-                .push(captures_self(closure) || is_called(closure));
+            self.closures.push(capture_of_self(closure));
         } else if node.kind() == SyntaxKind::InitializerDecl {
             self.initializers += 1;
         } else if let Some(access) = node.as_::<MemberAccessExprSyntax<'_>>()
             && self.is_redundant(access)
         {
-            self.found.push(access);
+            let is_after_weak = self.closures.last() == Some(&Capture::Weak);
+            self.found.push((access, is_after_weak));
         }
         VisitorContinueKind::VisitChildren
     }
@@ -115,7 +127,7 @@ impl Finder<'_> {
             Some(SyntaxKind::EnumDecl | SyntaxKind::StructDecl)
         );
         match self.closures.last() {
-            Some(allows_implicit_self) => *allows_implicit_self || is_in_value_type,
+            Some(capture) => *capture != Capture::No || is_in_value_type,
             None => !self.checks_only_closures,
         }
     }
@@ -140,16 +152,73 @@ fn is_optional(type_: TypeSyntax<'_>) -> bool {
             .is_some_and(|type_| type_.name().text() == "Optional")
 }
 
-fn captures_self(closure: ClosureExprSyntax<'_>) -> bool {
-    closure
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Capture {
+    No,
+    Strong,
+    Weak,
+}
+
+fn capture_of_self(closure: ClosureExprSyntax<'_>) -> Capture {
+    let captured = closure
         .signature()
         .and_then(|signature| signature.capture())
-        .is_some_and(|clause| {
+        .and_then(|clause| {
             clause
                 .items()
                 .iter()
-                .any(|capture| capture.name().text() == "self")
-        })
+                .find(|capture| capture.name().text() == "self")
+        });
+    match captured {
+        Some(capture)
+            if capture
+                .specifier()
+                .is_some_and(|specifier| specifier.specifier().text() == "weak") =>
+        {
+            Capture::Weak
+        }
+        Some(_) => Capture::Strong,
+        None if is_called(closure) => Capture::Strong,
+        None => Capture::No,
+    }
+}
+
+fn is_unwrapped(access: Syntax<'_>) -> bool {
+    let mut child = access;
+    for parent in access.ancestors() {
+        if let Some(list) = parent.as_::<CodeBlockItemListSyntax<'_>>() {
+            let has_guard = list
+                .iter()
+                .take_while(|item| **item != child)
+                .filter_map(|item| item.item().as_::<GuardStmtSyntax<'_>>())
+                .any(|guard| binds_self(guard.conditions()));
+            if has_guard {
+                return true;
+            }
+        } else if let Some(branch) = parent.as_::<IfExprSyntax<'_>>() {
+            if *branch.body() == child && binds_self(branch.conditions()) {
+                return true;
+            }
+        } else if let Some(repeated) = parent.as_::<WhileStmtSyntax<'_>>() {
+            if *repeated.body() == child && binds_self(repeated.conditions()) {
+                return true;
+            }
+        } else if parent.is::<ClosureExprSyntax<'_>>() {
+            return false;
+        }
+        child = parent;
+    }
+    false
+}
+
+fn binds_self(conditions: ConditionElementListSyntax<'_>) -> bool {
+    conditions.iter().any(|element| {
+        element
+            .condition()
+            .as_::<OptionalBindingConditionSyntax<'_>>()
+            .and_then(|binding| binding.pattern().as_::<IdentifierPatternSyntax<'_>>())
+            .is_some_and(|name| name.identifier().text().trim_matches('`') == "self")
+    })
 }
 
 fn is_called(closure: ClosureExprSyntax<'_>) -> bool {
@@ -174,6 +243,8 @@ fn is_reserved(name: TokenSyntax<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::lint::config::Configuration;
+    use crate::lint::fix;
     use crate::lint::marked::assert_marked;
     use crate::lint::testing::fixed;
 
@@ -220,5 +291,24 @@ mod tests {
         ] {
             assert_eq!(fixed("redundant_self", source), source);
         }
+    }
+
+    #[test]
+    fn after_weak_self_needs_a_compiler_that_allows_it() {
+        let source = "class A { func f() { b { [weak self] in\n guard let self else { return }\n self.c() } } }";
+        let project = tempfile::tempdir().expect("a folder");
+        let path = project.path().join("a.swift");
+        let fix = |source: &str| {
+            let config = Configuration::from_yaml("only_rules: [redundant_self]\n");
+            fix(&path, source, &config.expect("a valid configuration")).expect("valid source")
+        };
+        assert_eq!(fix(source), source);
+        let version = project.path().join(".swift-version");
+        std::fs::write(&version, "5.7\n").expect("a version");
+        assert_eq!(fix(source), source);
+        std::fs::write(&version, "5.8\n").expect("a version");
+        assert_eq!(fix(source), source.replace("self.c()", "c()"));
+        let optional = "class A { func f() { b { [weak self] in self.map { _ in 1 } } } }";
+        assert_eq!(fix(optional), optional);
     }
 }

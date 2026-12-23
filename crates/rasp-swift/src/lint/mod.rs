@@ -36,6 +36,7 @@ pub mod rules;
 pub mod scope;
 pub mod scopes;
 pub mod super_calls;
+mod swift_version;
 pub mod test_classes;
 #[cfg(test)]
 mod testing;
