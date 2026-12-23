@@ -238,7 +238,7 @@ fn a_hook_of_a_stage_without_files_is_given_what_pre_commit_needs_there() {
         ),
         (
             "prepare-commit-msg",
-            "pre-commit run x --hook-stage prepare-commit-msg --commit-msg-filename {1}",
+            "pre-commit run x --hook-stage prepare-commit-msg --commit-msg-filename {1} --prepare-commit-message-source={2} --commit-object-name={3}",
         ),
         (
             "post-checkout",
@@ -278,4 +278,48 @@ fn an_entry_or_a_plugin_of_a_known_hook_keeps_it_with_pre_commit() {
     }
     let own = remote("{ id: prettier, additional_dependencies: ['prettier@3.1.0'] }");
     assert_eq!(run_of(&own, "pre-commit"), ["rasp fmt {files}"]);
+}
+
+#[test]
+fn a_known_commit_message_hook_without_stages_goes_to_commit_msg() {
+    let config = remote("{ id: conventional-pre-commit, args: [feat, fix] }");
+    assert_eq!(
+        run_of(&config, "commit-msg"),
+        [
+            "pre-commit run conventional-pre-commit --hook-stage commit-msg --commit-msg-filename {1}"
+        ]
+    );
+}
+
+#[test]
+fn a_hook_that_always_runs_is_not_skipped_for_lack_of_files() {
+    let remote_hook = remote("{ id: no-commit-to-branch, always_run: true }");
+    assert_eq!(
+        run_of(&remote_hook, "pre-commit"),
+        ["pre-commit run no-commit-to-branch --hook-stage pre-commit"]
+    );
+    let message = local(
+        "{ id: x, language: system, entry: check-message, stages: [commit-msg], always_run: true }",
+    );
+    assert_eq!(run_of(&message, "commit-msg"), ["check-message {1}"]);
+}
+
+#[test]
+fn an_id_that_pre_commit_runs_is_not_run_a_second_time_by_hand() {
+    let config = local(
+        "{ id: lint, name: a, language: system, entry: first }\n      - { id: lint, name: b, language: fail, entry: nope }",
+    );
+    assert_eq!(
+        run_of(&config, "pre-commit"),
+        ["pre-commit run lint --hook-stage pre-commit --files {files}"]
+    );
+}
+
+#[test]
+fn a_hook_id_with_a_space_stays_one_word() {
+    let config = local("{ id: check version, language: python, entry: x }");
+    assert_eq!(
+        run_of(&config, "pre-commit"),
+        ["pre-commit run 'check version' --hook-stage pre-commit --files {files}"]
+    );
 }

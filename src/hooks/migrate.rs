@@ -945,6 +945,9 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                 continue;
             }
             let mut stages = yaml_list(spec, "stages");
+            if stages.is_empty() && url != "local" {
+                stages.extend(manifest_stage(&id).map(str::to_owned));
+            }
             if stages.is_empty() {
                 stages.clone_from(&default_stages);
             }
@@ -956,7 +959,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
             let mapped = if filters.is_none() {
                 None
             } else if local {
-                local_entry(spec, &id, &args, pass_filenames && !always).map(Mapped::Command)
+                local_entry(spec, &id, &args, pass_filenames).map(Mapped::Command)
             } else {
                 known_pre_commit(&id, &args).filter(|mapped| {
                     *mapped == Mapped::Conventional || !changes_the_tool(spec, &id)
@@ -975,9 +978,14 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                         continue;
                     }
                     (Some(Mapped::Command(run)), Some(filters)) if takes_files(hook) || local => {
+                        let handed = if local && always && takes_files(hook) {
+                            ""
+                        } else {
+                            handed_to_local(hook)
+                        };
                         HookCommand {
                             name: Some(id.clone()),
-                            run: run.replace(" {files}", handed_to_local(hook)),
+                            run: run.replace(" {files}", handed),
                             glob: if always || !takes_files(hook) {
                                 Vec::new()
                             } else {
@@ -996,7 +1004,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                     }
                     _ => HookCommand {
                         name: Some(id.clone()),
-                        run: delegate(&mut delegated, &id, hook),
+                        run: delegate(&mut delegated, &id, hook, always),
                         ..HookCommand::default()
                     },
                 };
@@ -1016,6 +1024,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     migration
         .imported
         .push(".pre-commit-config.yaml".to_owned());
+    run_once_through_pre_commit(migration, &delegated);
     retire(migration, path, &delegated);
     if pre_commit_scripts_installed(top) {
         migration.notes.push(
@@ -1042,6 +1051,25 @@ fn local_entry(spec: &Yaml, id: &str, args: &[String], with_files: bool) -> Opti
         run.push_str(" {files}");
     }
     Some(run)
+}
+
+fn run_once_through_pre_commit(migration: &mut Migration, delegated: &[String]) {
+    for hook in migration.hooks.values_mut() {
+        let left: Vec<String> = hook
+            .commands
+            .iter()
+            .filter(|command| command.run.starts_with("pre-commit run "))
+            .filter_map(|command| command.name.clone())
+            .filter(|name| delegated.contains(name))
+            .collect();
+        hook.commands.retain(|command| {
+            command.run.starts_with("pre-commit run ")
+                || command
+                    .name
+                    .as_ref()
+                    .is_none_or(|name| !left.contains(name))
+        });
+    }
 }
 
 fn takes_files(hook: &str) -> bool {
@@ -1072,19 +1100,32 @@ fn changes_the_tool(spec: &Yaml, id: &str) -> bool {
             })
 }
 
-fn delegate(delegated: &mut Vec<String>, id: &str, hook: &str) -> String {
+fn manifest_stage(id: &str) -> Option<&'static str> {
+    matches!(
+        id,
+        "conventional-pre-commit" | "commitlint" | "commitizen" | "gitlint"
+    )
+    .then_some("commit-msg")
+}
+
+fn delegate(delegated: &mut Vec<String>, id: &str, hook: &str, always: bool) -> String {
     if !delegated.iter().any(|known| known == id) {
         delegated.push(id.to_owned());
     }
     let handed = match hook {
-        "commit-msg" | "prepare-commit-msg" => " --commit-msg-filename {1}",
+        "commit-msg" => " --commit-msg-filename {1}",
+        "prepare-commit-msg" => {
+            " --commit-msg-filename {1} --prepare-commit-message-source={2} --commit-object-name={3}"
+        }
         "post-checkout" => " --from-ref {1} --to-ref {2} --checkout-type {3}",
         "post-merge" => " --is-squash-merge {1}",
         "post-rewrite" => " --rewrite-command {1}",
         "pre-rebase" => " --pre-rebase-upstream {1}",
         "post-commit" => "",
+        _ if always => "",
         _ => " --files {files}",
     };
+    let id = super::run::quote(id);
     format!("pre-commit run {id} --hook-stage {hook}{handed}")
 }
 
