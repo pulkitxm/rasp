@@ -92,7 +92,17 @@ The corpus has 240 Terraform and 248 Protobuf repositories. Another run of the s
 
 ### Protobuf breaking changes
 
-NUMBERS
+`--breaking SEED` takes repositories in a random order. The old side of each one is the repository with changes: deleted, renamed, renumbered or retyped fields, enum values, methods, messages, options, reserved ranges, packages and files. Folders without a module and files that never compiled are left out. The command is `scripts/infra-parity.py WORK --breaking SEED --count 120`, for the seeds 1 and 2, with all four categories.
+
+| Result, for both seeds                                                                   | FILE | PACKAGE | WIRE_JSON | WIRE |
+| ---------------------------------------------------------------------------------------- | ---- | ------- | --------- | ---- |
+| Folders compared                                                                         | 626  | 626     | 626       | 626  |
+| Identical findings: path, line, column, rule and text                                    | 1260 | 1280    | 969       | 596  |
+| Only buf or only rasp                                                                    | 0    | 0       | 0         | 0    |
+| Folders where both stop, because one side does not compile or the configuration is wrong | 68   | 68      | 68        | 68   |
+| Folders where only buf stops: own copies of `google/protobuf`, message sets, no files    | 27   | 27      | 27        | 27   |
+| Folders where only buf stops: a plugin or policy that is not there                       | 36   | 36      | 36        | 36   |
+| Folders where only buf stops: it must start in the workspace above                       | 4    | 4       | 4         | 4    |
 
 ### Random changes
 
