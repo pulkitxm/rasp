@@ -501,9 +501,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
         let format_arrow_signatures = format_with(|f| {
             let join_signatures = format_with(|f| {
                 let mut is_first_in_chain = true;
-                let mut end_of_previous = 0;
+                let mut end_of_previous = self.head.span.start;
+                let mut has_line_break = false;
                 for arrow in self.arrows() {
-                    let previous_end = end_of_previous;
+                    has_line_break |= f
+                        .comments()
+                        .has_own_line_comment_in_range(end_of_previous, arrow.span.start);
                     end_of_previous = arrow.params.span.end;
                     // The first comment in the chain gets formatted by the
                     // parent (the FormatJsArrowFunctionExpression), but the
@@ -539,9 +542,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                         // in a condensed, single-line format (at least the signatures, not
                         // necessarily the body). In that case, we _need_ to prevent the leading
                         // comments from inserting line breaks.
-                        if is_grouped_call_arg_layout
-                            && !f.comments().has_own_line_comment_in_range(previous_end, start)
-                        {
+                        if is_grouped_call_arg_layout && !has_line_break {
                             f.remove_soft_lines(|f| write!(f, [format_leading_comments]));
                         } else {
                             write!(f, [format_leading_comments]);
@@ -566,7 +567,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     // Because the chain is printed as a flat list, each entry needs to set
                     // its own indention. The first item keeps the level of the surrounding content
                     // unless `indents_first_signature`.
-                    let is_indented = !has_initial_indent && (!is_first || indents_first_signature);
+                    // As an argument that stays behind the parenthesis it is one line, unless a comment ends it.
+                    let is_indented = !has_initial_indent
+                        && (!is_first || indents_first_signature)
+                        && (!is_grouped_call_arg_layout || has_line_break);
                     is_first_in_chain = false;
                     if is_indented {
                         write!(f, [indent(&formatted_signature)]);

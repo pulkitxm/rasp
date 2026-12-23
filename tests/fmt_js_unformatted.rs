@@ -4268,6 +4268,16 @@ function a<T>(b) /* c */
 const JSX_IN_A_TYPE_CAST: &str = "f(b && /** @type {T} */ (<div aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa>looooooong</div>));
 ";
 
+const ARROW_CHAINS_BEHIND_A_PARENTHESIS: &str = "f((a) => /**
+ * e
+ */ (c) => { a });
+f((a) =>
+/* c */
+ (c) => (d) => { a });
+f((error) => ({aaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}) => (ccccccc) => { a });
+f((error) => (aaa) => /* c */ ({aaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbb}) => (ccccccc) => { a });
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5606,6 +5616,11 @@ fn a_comment_in_front_of_a_function_body_goes_behind_the_type_parameters() {
 #[test]
 fn jsx_in_a_type_cast_behind_a_logical_operator_is_indented() {
     assert_matches_prettier("a.jsx", JSX_IN_A_TYPE_CAST);
+}
+
+#[test]
+fn an_arrow_chain_behind_a_parenthesis_is_not_indented() {
+    assert_matches_prettier("a.js", ARROW_CHAINS_BEHIND_A_PARENTHESIS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
