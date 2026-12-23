@@ -163,9 +163,9 @@ What rasp leaves out in these files:
 
 | Command                                            | 1 thread | 4 threads |
 | -------------------------------------------------- | -------: | --------: |
-| `rasp lint .`                                      |    1.091 |     0.426 |
-| `rasp fmt --check .`                               |    0.434 |     0.159 |
-| `shfmt -l .`                                       |    0.188 |     0.171 |
-| `xargs -n 10 -P <threads> shellcheck -f gcc <list` |     73.1 |      19.8 |
+| `rasp lint .`                                      |    0.872 |     0.373 |
+| `rasp fmt --check .`                               |    0.324 |     0.131 |
+| `shfmt -l .`                                       |    0.154 |     0.155 |
+| `xargs -n 10 -P <threads> shellcheck -f gcc <list` |     61.5 |      19.6 |
 
-Both rasp commands together take 1/48 of the time of both official tools with one thread and 1/34 with four. shfmt alone is faster than `rasp fmt` with one thread, because rasp formats the result again to be sure that it is stable and means the same.
+Both rasp commands together take 1/51 of the time of both official tools with one thread and 1/39 with four. shfmt alone is faster than `rasp fmt` with one thread, because rasp formats the result again to be sure that it is stable and means the same.
