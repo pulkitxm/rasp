@@ -73,6 +73,10 @@ pub(crate) const fn discovered(_: &[OsString], _: &[String]) -> Result<Discovere
     })
 }
 
+pub(crate) fn is_reached(config: &Unreadable, _: &[OsString], _: &[String]) -> bool {
+    match config.never {}
+}
+
 pub(crate) const fn without_markdown(
     invocation: Invocation,
     _: &[String],

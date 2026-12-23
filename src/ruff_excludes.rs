@@ -86,10 +86,7 @@ fn listed(
     } else {
         Vec::new()
     };
-    let mut out: Vec<String> = unreadable
-        .iter()
-        .map(|config| literal(&config.dir))
-        .collect();
+    let mut out: Vec<String> = unreadable.iter().map(Unreadable::glob).collect();
     let raspignore = above
         || kept.iter().any(|entry| {
             entry
@@ -147,6 +144,10 @@ pub(crate) struct Unreadable {
 impl Unreadable {
     pub(crate) fn covers(&self, path: &Path) -> bool {
         path.starts_with(&self.dir)
+    }
+
+    pub(crate) fn glob(&self) -> String {
+        literal(&self.dir)
     }
 
     pub(crate) fn cause(&self, root: &Path) -> String {

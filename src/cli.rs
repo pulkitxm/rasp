@@ -2348,6 +2348,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .invocation
             .as_ref()
             .is_some_and(|invocation| invocation.stdin);
+    let Prepared {
+        ruff_args,
+        overrides,
+        unreadable,
+        ..
+    } = &mut prepared;
+    unreadable.retain(|config| stdin || python::is_reached(config, ruff_args, overrides));
     let only_plain_files = !prepared.paths.is_empty()
         && prepared
             .paths

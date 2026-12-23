@@ -305,3 +305,48 @@ fn a_named_markdown_file_beside_a_broken_config_is_formatted_whole() {
     assert_eq!(stdout.matches("failed ").count(), 1, "{stdout}");
     assert!(stdout.contains("failed bad dir/doc.md  "), "{stdout}");
 }
+
+#[test]
+fn a_folder_beside_a_broken_config_is_formatted() {
+    let project = nested("", "[tool.ruff]\nline-length = \"x\"\n");
+    let docs = project.path().join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    for named in [&["docs"][..], &["docs", "docs/doc.md"]] {
+        std::fs::write(docs.join("doc.md"), "```py\nx=1\n```\n").unwrap();
+        let mut args = vec!["fmt", "bad dir/doc.md"];
+        args.extend(named);
+        let output = rasp(project.path(), &args);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(2), "{stdout}");
+        let now = std::fs::read_to_string(docs.join("doc.md")).unwrap();
+        assert_eq!(now, BLOCK, "{stdout}");
+        assert_eq!(stdout.matches("failed ").count(), 1, "{stdout}");
+        assert!(stdout.contains("failed bad dir/doc.md  "), "{stdout}");
+    }
+}
+
+#[test]
+fn a_broken_config_in_a_folder_that_ruff_excludes_is_no_failure() {
+    for exclude in [
+        "extend-exclude = [\"bad dir\"]",
+        "exclude = [\"bad dir\"]",
+        "force-exclude = true\nextend-exclude = [\"bad*\"]",
+    ] {
+        let project = nested(
+            &format!("[tool.ruff]\n{exclude}\n"),
+            "[tool.ruff]\nline-length = \"x\"\n",
+        );
+        std::fs::write(project.path().join("bad dir/a.py"), "x = 1\n").unwrap();
+        for args in [&["fmt", "--check"][..], &["fmt", "--check", "."]] {
+            let output = rasp(project.path(), args);
+            let shown = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(output.status.code(), Some(0), "{exclude} {args:?}: {shown}");
+        }
+        let output = rasp(project.path(), &["fmt", "--check", "bad dir/doc.md"]);
+        assert_eq!(output.status.code(), Some(2), "{exclude}");
+    }
+}
