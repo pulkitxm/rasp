@@ -78,6 +78,29 @@ fn each_name_is_formatted_like_the_plain_one(extension: &str, text: &str) {
     }
 }
 
+fn each_name_is_fixed_like_the_plain_one(extension: &str, text: &str) {
+    let (_dir, root) = project(extension, text);
+    let (code, stdout, stderr) = rasp(&root, &["lint", "--fix", "."]);
+    assert!(matches!(code, Some(0 | 1)), "{stdout}{stderr}");
+    assert!(!stderr.contains("could not"), "{stdout}{stderr}");
+    let read = |name: &str| std::fs::read_to_string(root.join(format!("{name}.{extension}")));
+    let plain = read("plain").unwrap();
+    assert_ne!(plain, text, "{stdout}{stderr}");
+    for name in NAMES {
+        assert_eq!(read(name).unwrap(), plain, "{name}: {stdout}{stderr}");
+    }
+}
+
+#[test]
+fn swift_files() {
+    if official("RASP_PARITY_SWIFTLINT").is_none() {
+        return;
+    }
+    let text = "let a: Int? = nil\nlet b = a as! Int;\n";
+    each_name_has_the_findings_of_the_plain_one("swift", text, "swiftlint/force_cast");
+    each_name_is_fixed_like_the_plain_one("swift", text);
+}
+
 #[test]
 fn kotlin_files() {
     if official("RASP_PARITY_JAVA").is_none() {
@@ -105,6 +128,7 @@ fn php_files() {
     }
     let text = "<?php\n$a = 1;\nif ($a == 1) { eval('x'); }\n";
     each_name_has_the_findings_of_the_plain_one("php", text, "mago/");
+    each_name_is_fixed_like_the_plain_one("php", "<?php\n\n$a = array(1);\n");
 }
 
 #[test]
@@ -124,6 +148,7 @@ fn ruby_files() {
     let text = "# frozen_string_literal: true\n\nputs  \"a\"\n";
     each_name_has_the_findings_of_the_plain_one("rb", text, "rubocop/");
     each_name_is_formatted_like_the_plain_one("rb", text);
+    each_name_is_fixed_like_the_plain_one("rb", text);
 }
 
 #[test]
