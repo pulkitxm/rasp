@@ -121,7 +121,7 @@ pub const RULES: [&str; 90] = [
 ];
 
 pub fn check(path: &str, source: &str) -> Result<Vec<Finding>, SyntaxError> {
-    let file = File::new(path, source)?;
+    let file = File::untranslated(path, source)?;
     let mut found = Vec::new();
     let is_blank = file.next(0).is_none();
     let groups = if is_blank { &[lines::RULES] } else { GROUPS };

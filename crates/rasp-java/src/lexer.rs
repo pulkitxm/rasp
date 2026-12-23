@@ -1,7 +1,7 @@
 use crate::number;
 use crate::token::{Comment, Keyword, Lexed, SyntaxError, Token, TokenKind};
 
-const ESCAPE_OUTSIDE_LITERAL: &str =
+pub(crate) const ESCAPE_OUTSIDE_LITERAL: &str =
     "unicode escapes outside of literals and comments are not supported";
 
 const START: u8 = 1;
@@ -104,11 +104,20 @@ struct Lexer<'s> {
     bytes: &'s [u8],
     at: usize,
     lexed: Lexed,
+    translates: bool,
 }
 
 type Lex<T> = Result<T, SyntaxError>;
 
 pub fn lex(source: &str) -> Lex<Lexed> {
+    lex_as(source, true)
+}
+
+pub(crate) fn lex_untranslated(source: &str) -> Lex<Lexed> {
+    lex_as(source, false)
+}
+
+fn lex_as(source: &str, translates: bool) -> Lex<Lexed> {
     if u32::try_from(source.len()).is_err() {
         return Err(SyntaxError {
             offset: 0,
@@ -119,6 +128,7 @@ pub fn lex(source: &str) -> Lex<Lexed> {
         source,
         bytes: source.as_bytes(),
         at: 0,
+        translates,
         lexed: Lexed {
             tokens: Vec::with_capacity(source.len() / 6 + 1),
             comments: Vec::new(),
@@ -424,7 +434,12 @@ impl Lexer<'_> {
                 code = code * 16 + digit;
             }
             return Ok(Decoded {
-                code,
+                code: if self.translates || !matches!(code, 0x0a | 0x0d | 0x22 | 0x27 | 0x2a | 0x2f)
+                {
+                    code
+                } else {
+                    u32::from(b'u')
+                },
                 end: digits + 4,
             });
         }

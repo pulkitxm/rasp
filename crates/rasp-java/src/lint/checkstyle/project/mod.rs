@@ -301,7 +301,7 @@ impl Config {
         widths.dedup();
         let mut all = Vec::new();
         for width in widths {
-            let mut file = File::new(path, text)?;
+            let mut file = File::untranslated(path, text)?;
             file.tab_width = width;
             self.run(&file, is_first, &mut all)?;
         }

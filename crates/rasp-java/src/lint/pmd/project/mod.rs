@@ -246,6 +246,10 @@ impl Config {
         let source = source
             .strip_prefix(super::BYTE_ORDER_MARK)
             .unwrap_or(source);
+        super::escapes::lint(source, |source| self.run(path, source))
+    }
+
+    fn run(&self, path: &str, source: &str) -> Result<Vec<Violation>, SyntaxError> {
         let file = File::new(path, source)?;
         let mut shared = Vec::new();
         if self.rules.values().any(|(_, rule)| rule.check.is_none()) {

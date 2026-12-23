@@ -14,6 +14,7 @@ pub mod dataflow;
 mod design;
 mod documentation;
 mod errorprone;
+mod escapes;
 mod expressions;
 mod literal;
 mod multithreading;
@@ -184,6 +185,10 @@ pub const RULES: [&str; 122] = [
 
 pub fn check(path: &str, source: &str) -> Result<Vec<Violation>, SyntaxError> {
     let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+    escapes::lint(source, |source| run(path, source))
+}
+
+fn run(path: &str, source: &str) -> Result<Vec<Violation>, SyntaxError> {
     let file = File::new(path, source)?;
     let mut found = Vec::new();
     for rule in GROUPS.iter().copied().flatten() {

@@ -46,7 +46,7 @@ impl Suppressions {
         text: &str,
         findings: Vec<Finding>,
     ) -> Result<Vec<Finding>, SyntaxError> {
-        let file = File::new(path, text)?;
+        let file = File::untranslated(path, text)?;
         let source = Source::new(&file, &[], true);
         let filters = Active::new(&self.0.filters, &source)?;
         let mut hidden = BTreeMap::new();
