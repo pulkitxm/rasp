@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, bail};
 
 use super::budget::{Finding, MeasuredAgain, TargetResult};
 use super::config::FormFactor;
@@ -242,10 +242,10 @@ fn measure_the_same_page(
     worker: &mut Option<Worker>,
 ) -> Result<(Record, Vec<String>)> {
     let (record, retried) = measure(job, settings, worker)?;
-    match moved_away(job, settings, &record.result) {
-        Some(reason) => Err(anyhow!(reason)),
-        None => Ok((record, retried)),
+    if let Some(reason) = moved_away(job, settings, &record.result) {
+        bail!(reason);
     }
+    Ok((record, retried))
 }
 
 fn save(job: &Job, store: Option<&Store>, record: &Record) {
