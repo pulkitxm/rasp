@@ -191,6 +191,14 @@ fn note_problems(configuration: &Configuration) {
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed = Fixed::default();
     let results = open(root).and_then(|project| {
+        if project.root_configuration().replaces_contradiction() && !files.is_empty() {
+            fixed.fail(anyhow::Error::new(FileFailure {
+                tool: "swiftlint",
+                path: CONFIG_FILE_NAME.to_owned(),
+                reason: "it contradicts itself, so `rasp lint --fix` changed no Swift file"
+                    .to_owned(),
+            }));
+        }
         for_each(root, &project, files, |file, relative, text, folder| {
             if folder.configuration.replaces_contradiction() {
                 return Ok(Read::Skipped);

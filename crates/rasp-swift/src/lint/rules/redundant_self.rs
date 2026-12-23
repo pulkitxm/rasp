@@ -28,9 +28,12 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     };
     walk(&mut finder, *file.root);
     let mut allows_after_weak = None;
-    for (access, is_after_weak) in finder.found {
+    for (access, is_after_weak, is_nested_in_weak) in finder.found {
         let start = access.start_position();
         report.at(start, REASON);
+        if is_nested_in_weak {
+            continue;
+        }
         if is_after_weak
             && !(*allows_after_weak
                 .get_or_insert_with(|| swift_version::is_at_least(file.path, IMPLICIT_AFTER_WEAK))
@@ -61,7 +64,7 @@ struct Finder<'a> {
     types: Vec<Syntax<'a>>,
     closures: Vec<Capture>,
     initializers: usize,
-    found: Vec<(MemberAccessExprSyntax<'a>, bool)>,
+    found: Vec<(MemberAccessExprSyntax<'a>, bool, bool)>,
 }
 
 impl<'a> SyntaxVisitor<'a> for Finder<'a> {
@@ -77,7 +80,13 @@ impl<'a> SyntaxVisitor<'a> for Finder<'a> {
             && self.is_redundant(access)
         {
             let is_after_weak = self.closures.last() == Some(&Capture::Weak);
-            self.found.push((access, is_after_weak));
+            let is_nested_in_weak = self
+                .closures
+                .iter()
+                .rev()
+                .skip(1)
+                .any(|c| *c == Capture::Weak);
+            self.found.push((access, is_after_weak, is_nested_in_weak));
         }
         VisitorContinueKind::VisitChildren
     }
@@ -260,6 +269,12 @@ mod tests {
     use crate::lint::fix;
     use crate::lint::marked::assert_marked;
     use crate::lint::testing::fixed;
+
+    #[test]
+    fn a_closure_inside_a_weak_closure_keeps_self() {
+        let source = "final class C { var p = 1\nfunc f() {\nesc { [weak self] in\nguard let self else { return }\nesc { [self] in print(self.p) }\n}\n}\n}\n";
+        assert_eq!(fixed("redundant_self", source), source);
+    }
 
     #[test]
     fn keeps_self_for_members_of_an_optional() {

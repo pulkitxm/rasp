@@ -299,11 +299,15 @@ People run SwiftLint in the folder that holds their `.swiftlint.yml`, and rasp r
 
 Two patterns differ as well. `included: ["Sources/.*"]` lints the whole project in SwiftLint, because `.*` also matches `..`; in rasp it names the hidden entries of `Sources`. A remote `parent_config` or `child_config` is an error in rasp, because `rasp lint` does not download configurations.
 
+## Swift: `OmitExplicitReturns` keeps a `return` that a result builder could read
+
+swift-format, with the rule `OmitExplicitReturns` turned on, removes every `return` that is the only statement of its body. An explicit `return` also switches a result builder off, so removing it can change what the program prints: with `func g(@B _ c: () -> Int)`, `g { return 3 }` passes 3 and `g { 3 }` passes what the builder makes of 3. rasp therefore keeps the `return` in closures, in declarations with attributes and in members of a type or extension that adopts something.
+
 ## Swift: a `.swiftlint.yml` that cannot be read
 
-When a configuration contradicts itself (`only_rules` next to `disabled_rules` or `opt_in_rules`, one rule under two names, a cycle of files), rasp does what SwiftLint does: it says so and lints with the default configuration. `rasp lint --fix` changes no Swift file then, because the default configuration knows nothing of `excluded`. A contradiction in a nested file stops SwiftLint with a crash; rasp lints the other folders, names the file and reports the run as incomplete.
+When a configuration contradicts itself (`only_rules` next to `disabled_rules` or `opt_in_rules`, one rule under two names, a cycle of files), rasp does what SwiftLint does: it says so and lints with the default configuration. `rasp lint --fix` changes no Swift file then and exits with code 2, because the default configuration knows nothing of `excluded`. A contradiction in a nested file stops SwiftLint with a crash; rasp lints the other folders, names the file and reports the run as incomplete.
 
-When a file cannot be read at all, SwiftLint uses the default configuration too, or crashes: invalid YAML, a remote file that cannot be loaded, `strict` together with `lenient`. rasp then lints no Swift file below the folder of that configuration, says why and reports the run as incomplete, because the default configuration would also report the folders and rules that the file turns off. The exit code is 2 whenever a Swift file was not linted or not fixed, also when a folder was named on the command line, and the summary says `incomplete`.
+When a file cannot be read at all, SwiftLint uses the default configuration too, or crashes: invalid YAML, a remote file that cannot be loaded, `strict` together with `lenient`. rasp then lints no Swift file below the folder of that configuration, says why and reports the run as incomplete, because the default configuration would also report the folders and rules that the file turns off. The exit code is 2 whenever a Swift file was not linted or not fixed, also when a folder was named on the command line, and the summary says `incomplete`. A file with a syntax error is the one exception: it is reported as an error finding in that file, so the exit code is 1.
 
 SwiftLint drops a whole list, such as `excluded`, without a word when one of its entries is empty. rasp ignores only that entry and says so. SwiftLint also drops a custom rule that it cannot read, with a warning; rasp runs the other rules and reports the run as incomplete.
 

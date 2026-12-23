@@ -61,7 +61,16 @@ fn ends_in_string(file: &File<'_>, line: &Line<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::lint::testing::{fixed, positions};
+    use crate::lint::testing::{fixed, fixed_with, positions};
+
+    #[test]
+    fn a_long_block_comment_is_fixed_in_time() {
+        let source = format!("/*\n{}*/\n", "text  \n".repeat(20_000));
+        let started = std::time::Instant::now();
+        let after = fixed_with("trailing_whitespace", "{ignores_comments: false}", &source);
+        assert_eq!(after, format!("/*\n{}*/\n", "text\n".repeat(20_000)));
+        assert!(started.elapsed().as_secs() < 10);
+    }
 
     #[test]
     fn the_text_of_a_string_keeps_its_blanks() {

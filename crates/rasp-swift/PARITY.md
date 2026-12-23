@@ -479,7 +479,7 @@ A fix only in the safe cases:
 | prefer_self_in_static_references   | Only in structs, enums and final classes, not in extensions                                                                                                                                |
 | prefer_self_type_over_type_of_self | Only in actors, classes, structs and enums, because `Self` in a protocol extension is the static type                                                                                      |
 | prefer_zero_over_explicit_init     | Not in a file that declares a type of that name                                                                                                                                            |
-| redundant_self                     | After `[weak self]` only for Swift 5.8 and later, and never before `newValue`, `oldValue` or `error` where the language binds them                                                         |
+| redundant_self                     | After `[weak self]` only for Swift 5.8 and later, not in a closure nested in such a closure, and never before `newValue`, `oldValue` or `error` where the language binds them                                                         |
 | redundant_sendable                 | Not in a class that also names a superclass or a protocol                                                                                                                                  |
 | redundant_type_annotation          | Only for a literal, in a file without a `...LiteralType` alias, and for `T(...)` under the annotation `T`                                                                                  |
 | redundant_void_return              | Only in function declarations, because a closure then infers another type                                                                                                                  |
@@ -491,7 +491,7 @@ A fix only in the safe cases:
 | unneeded_break_in_switch           | Not in a `switch` that is all of a closure, which would become its value                                                                                                                   |
 | untyped_error_in_catch             | Only when the block mentions neither `error` nor the name                                                                                                                                  |
 
-Two things cannot be seen from one file, and rasp applies the fix anyway, as SwiftLint does. A type or operator that another file declares under a name a fix relies on (`Array`, `Optional`, `Dictionary`, `CGPoint`, `&&`, `~=`, `!`) is not found. And `let x: T = T()` loses its annotation even where that initializer is `init!`, which some Objective-C imports are, so `x` becomes optional.
+Two things cannot be seen from one file, and rasp applies the fix anyway, as SwiftLint does. `rasp fmt` also writes `[T]` for `Array<T>`, as swift-format does, even where a declaration gives `Array`, `Optional` or `Dictionary` another meaning. A type or operator that another file declares under a name a fix relies on (`Array`, `Optional`, `Dictionary`, `CGPoint`, `&&`, `~=`, `!`) is not found. And `let x: T = T()` loses its annotation even where that initializer is `init!`, which some Objective-C imports are, so `x` becomes optional.
 
 ### Not comparable
 

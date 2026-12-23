@@ -418,15 +418,13 @@ fn changed_regions(
 
 fn overhang(tokens: &[CodeToken<'_>], region: &Range<usize>) -> (usize, usize) {
     let first = tokens.partition_point(|token| token.end <= region.start);
-    let overlapping = tokens
-        .get(first..)
-        .unwrap_or_default()
-        .iter()
-        .take_while(|token| token.start < region.end);
-    let (mut left, mut right) = (0, 0);
-    for token in overlapping {
-        left = left.max(region.start.saturating_sub(token.start));
-        right = right.max(token.end.saturating_sub(region.end));
-    }
+    let past = tokens.partition_point(|token| token.start < region.end);
+    let overlapping = tokens.get(first..past).unwrap_or_default();
+    let left = overlapping
+        .first()
+        .map_or(0, |token| region.start.saturating_sub(token.start));
+    let right = overlapping
+        .last()
+        .map_or(0, |token| token.end.saturating_sub(region.end));
     (left, right)
 }

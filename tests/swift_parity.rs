@@ -981,6 +981,12 @@ fn a_contradictory_configuration_never_leads_to_a_fix() {
     let output = rasp(&root, &["lint", "--fix", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("changes no Swift file"), "{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    let report = format!("{}{stderr}", String::from_utf8_lossy(&output.stdout));
+    assert!(
+        report.contains(".swiftlint.yml") && report.contains("changed no Swift file"),
+        "{report}"
+    );
     for name in ["a.swift", "Pods/b.swift"] {
         assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), source);
     }

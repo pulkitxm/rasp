@@ -2,7 +2,7 @@ use super::{FormatRule, Promise};
 use crate::format::context::Context;
 use crate::format::convenience::joined;
 use crate::syntax::{
-    AccessorBlockSyntax, AccessorDeclListSyntax, AccessorDeclSyntax, ClosureExprSyntax,
+    AccessorBlockSyntax, AccessorDeclListSyntax, AccessorDeclSyntax, AttributeListSyntax,
     CodeBlockItemListSyntax, CodeBlockSyntax, FunctionDeclSyntax, Keyword, Kinds,
     PatternBindingSyntax, ReturnStmtSyntax, SubscriptDeclSyntax, Syntax, SyntaxCollection,
     SyntaxKind, SyntaxNode, SyntaxRewriter,
@@ -19,7 +19,6 @@ impl<'a> FormatRule<'a> for OmitExplicitReturns<'a> {
         SyntaxKind::FunctionDecl,
         SyntaxKind::SubscriptDecl,
         SyntaxKind::PatternBinding,
-        SyntaxKind::ClosureExpr,
     ]);
     const PROMISE: Promise = Promise::SameWordsBut(&["return"]);
 
@@ -36,7 +35,6 @@ impl<'a> FormatRule<'a> for OmitExplicitReturns<'a> {
             SyntaxKind::FunctionDecl => self.visit_function_decl(node),
             SyntaxKind::SubscriptDecl => self.visit_subscript_decl(node),
             SyntaxKind::PatternBinding => self.visit_pattern_binding(node),
-            SyntaxKind::ClosureExpr => self.visit_closure_expr(node),
             _ => self.visit_children(node),
         }
     }
@@ -45,6 +43,9 @@ impl<'a> FormatRule<'a> for OmitExplicitReturns<'a> {
 impl<'a> OmitExplicitReturns<'a> {
     fn visit_function_decl(&mut self, node: Syntax<'a>) -> Syntax<'a> {
         let decl = self.visit_children(node);
+        if may_use_a_result_builder(node) {
+            return decl;
+        }
         let body = decl
             .as_::<FunctionDeclSyntax<'a>>()
             .and_then(FunctionDeclSyntax::body);
@@ -56,6 +57,9 @@ impl<'a> OmitExplicitReturns<'a> {
 
     fn visit_subscript_decl(&mut self, node: Syntax<'a>) -> Syntax<'a> {
         let decl = self.visit_children(node);
+        if may_use_a_result_builder(node) {
+            return decl;
+        }
         let accessor_block = decl
             .as_::<SubscriptDeclSyntax<'a>>()
             .and_then(SubscriptDeclSyntax::accessor_block);
@@ -66,6 +70,12 @@ impl<'a> OmitExplicitReturns<'a> {
     }
 
     fn visit_pattern_binding(&mut self, node: Syntax<'a>) -> Syntax<'a> {
+        let owner = node
+            .ancestors()
+            .find(|ancestor| ancestor.kind() == SyntaxKind::VariableDecl);
+        if owner.is_some_and(may_use_a_result_builder) {
+            return self.visit_children(node);
+        }
         let accessor_block = node
             .as_::<PatternBindingSyntax<'a>>()
             .and_then(PatternBindingSyntax::accessor_block);
@@ -74,17 +84,38 @@ impl<'a> OmitExplicitReturns<'a> {
             None => self.visit_children(node),
         }
     }
+}
 
-    fn visit_closure_expr(&mut self, node: Syntax<'a>) -> Syntax<'a> {
-        let expr = self.visit_children(node);
-        let return_stmt = expr
-            .as_::<ClosureExprSyntax<'a>>()
-            .and_then(|closure| contains_single_return(closure.statements()));
-        match return_stmt.and_then(rewrap_returned_expression) {
-            Some(statements) => expr.with(ClosureExprSyntax::STATEMENTS, Some(statements)),
-            None => expr,
-        }
-    }
+fn may_use_a_result_builder(declaration: Syntax<'_>) -> bool {
+    let has_attributes = |node: Syntax<'_>| {
+        node.children()
+            .find_map(|child| child.as_::<AttributeListSyntax<'_>>())
+            .is_some_and(|attributes| !attributes.is_empty())
+    };
+    let is_member = declaration
+        .parent()
+        .is_some_and(|parent| parent.kind() == SyntaxKind::MemberBlockItem);
+    let adopts_something = || {
+        declaration
+            .ancestors()
+            .find(|ancestor| {
+                matches!(
+                    ancestor.kind(),
+                    SyntaxKind::ActorDecl
+                        | SyntaxKind::ClassDecl
+                        | SyntaxKind::EnumDecl
+                        | SyntaxKind::ExtensionDecl
+                        | SyntaxKind::ProtocolDecl
+                        | SyntaxKind::StructDecl
+                )
+            })
+            .is_some_and(|owner| {
+                owner
+                    .children()
+                    .any(|child| child.kind() == SyntaxKind::InheritanceClause)
+            })
+    };
+    has_attributes(declaration) || is_member && adopts_something()
 }
 
 fn transform_accessor_block(accessor_block: AccessorBlockSyntax<'_>) -> Option<Syntax<'_>> {
@@ -150,16 +181,16 @@ mod tests {
     }
 
     #[test]
-    fn omit_return_in_closure() {
-        assert_exact_formatting(
-            RULE,
-            "  vals.filter {
-    return $0.count == 1
-  }",
-            "  vals.filter {
-    $0.count == 1
-  }",
-        );
+    fn keeps_return_where_a_result_builder_could_apply() {
+        for source in [
+            "  vals.filter {\n    return $0.count == 1\n  }",
+            "  print(g { return 3 })",
+            "  struct S {\n    @B var a: Int {\n      return 1\n    }\n  }",
+            "  struct S: P {\n    var body: Int {\n      return 1\n    }\n\n    func text() -> Int {\n      return 1\n    }\n  }",
+            "  extension S: P {\n    var body: Int {\n      return 1\n    }\n  }",
+        ] {
+            assert_exact_formatting(RULE, source, source);
+        }
     }
 
     #[test]
@@ -224,34 +255,6 @@ mod tests {
       }
       set { }
     }
-  }",
-        );
-    }
-
-    #[test]
-    fn in_variable_bindings() {
-        assert_exact_formatting(
-            RULE,
-            "  var f = l.filter { return $0.a != o }
-  var bar = l.filter {
-    return $0.a != o
-  }",
-            "  var f = l.filter { $0.a != o }
-  var bar = l.filter {
-    $0.a != o
-  }",
-        );
-    }
-
-    #[test]
-    fn in_variable_binding_with_trailing_trivia() {
-        assert_exact_formatting(
-            RULE,
-            "  var f = l.filter {
-    return $0.a != o // comment
-  }",
-            "  var f = l.filter {
-    $0.a != o // comment
   }",
         );
     }
