@@ -121,18 +121,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // ```
         // This also keeps own-line comments own-line, and line comments harmless (`| // c` would swallow the member).
         //
-        // The single-line ones after the last line-ending one still go behind the `|`, in order:
-        // ```ts
-        // type X = // c
-        //   /* d */ A | B_Long;
-        //
-        // // will be
-        // type X =
-        //   // c
-        //   | /* d */ A
-        //   | B_Long;
-        // ```
-        //
         // The guard is about the printed `|`.
         // A single plain member prints no operator, so a line-ending BLOCK comment there inlines with the member instead
         // (`= | /* c */\n'A'` gives `= /* c */ 'A'`, matching Prettier).
@@ -141,7 +129,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let comment_info = LeadingCommentsInfo::from_comments(leading_comments, f.source_text());
         // The inline ones stay unprinted for the first member's own leading pass,
         // inside its `align(2)` like every other member's (a multi-line comment re-aligns under its `/*`).
-        // A conditional type keeps them all before it, as Prettier does.
         let before_pipe_comments =
             if matches!(union_type_at_top.parent(), AstNodes::TSConditionalType(_))
                 && comment_info.has_end_of_line_comment
@@ -376,8 +363,6 @@ impl LeadingCommentsInfo {
     }
 }
 
-/// The comments a union prints before its first `|`: none when all are inline,
-/// else those up to the last one that ends its source line or spans several.
 pub fn comments_before_first_pipe(comments: &[Comment]) -> &[Comment] {
     if !comments.iter().any(Comment::followed_by_newline) {
         return &[];

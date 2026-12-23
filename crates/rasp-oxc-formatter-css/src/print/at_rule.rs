@@ -1532,7 +1532,6 @@ fn write_import_modifiers<'a>(
     let (first_group, first_comma) = groups[0];
     let mut filler = f.fill();
     let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        // A block comment before the href is a word of its own; a `//` ends its line, the href follows it
         let href_start = import.href.span().start;
         let comments = f.context().comments();
         let leads: Vec<FormatCommentBeforeContent> = if comments

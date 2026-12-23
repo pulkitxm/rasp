@@ -1064,7 +1064,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             let (right_leading_run, operator_line_run) = if moves_comments_to_right {
                 let right_start = self.right_start().unwrap_or_default();
                 let comments = f.context().comments().comments_before(right_start);
-                // The union keeps the inline ones behind its first `|`, as its first member's
                 let run = if self.right_is_union(f) {
                     comments_before_first_pipe(comments)
                 } else {
