@@ -262,12 +262,13 @@ fn wrap_after_annotated_expression(tree: &mut Tree, node: Node, emitter: &mut Em
 }
 
 fn separate_annotation_entry(tree: &mut Tree, entry: Node, emitter: &mut Emitter) -> Flow {
-    if !follows_entry_on_same_line(tree, entry) {
+    let Some(parent) = tree.parent(entry) else {
+        return Ok(());
+    };
+    if !tree.has_line_break(parent) || !follows_entry_on_same_line(tree, entry) {
         return Ok(());
     }
-    let first = tree
-        .parent(entry)
-        .and_then(|parent| tree.find_child(parent, ANNOTATION_ENTRY));
+    let first = tree.find_child(parent, ANNOTATION_ENTRY);
     let follows_newline = tree
         .siblings_before(entry)
         .take_while(|sibling| Some(*sibling) != first)

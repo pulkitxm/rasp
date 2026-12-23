@@ -77,19 +77,29 @@ fn many_functions_take_time_in_proportion_to_their_number() {
     grows_in_a_straight_line(|count| "// a\nfun f( ){return g(1,2)}\n".repeat(count / 4));
 }
 
-#[test]
-fn many_parameter_lists_on_a_line_take_time_in_proportion_to_their_number() {
-    let functions = |count| format!("val a = 1\n{}\n", "fun f(a: B, c: D) = 1; ".repeat(count));
+fn is_linted_in_a_straight_line(shape: fn(usize) -> String) {
     let seconds = |source: &str| {
         let started = Instant::now();
         assert_eq!(lint(source, "A.kt", &Config::default()).1, None);
         started.elapsed().as_secs_f64()
     };
     let growth: Vec<f64> = (0..5)
-        .map(|_| seconds(&functions(3000)) / seconds(&functions(250)))
+        .map(|_| seconds(&shape(3000)) / seconds(&shape(250)))
         .take_while(|growth| *growth > 24.0)
         .collect();
     assert!(growth.len() < 5, "{growth:?}");
+}
+
+#[test]
+fn many_parameter_lists_on_a_line_take_time_in_proportion_to_their_number() {
+    is_linted_in_a_straight_line(|count| {
+        format!("val a = 1\n{}\n", "fun f(a: B, c: D) = 1; ".repeat(count))
+    });
+}
+
+#[test]
+fn many_annotations_on_a_line_take_time_in_proportion_to_their_number() {
+    is_linted_in_a_straight_line(|count| format!("{}\nfun f() = 1\n", "@A ".repeat(count * 4)));
 }
 
 #[test]
