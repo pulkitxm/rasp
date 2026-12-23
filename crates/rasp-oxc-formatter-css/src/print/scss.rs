@@ -59,7 +59,17 @@ pub(super) fn write_sass_variable_declaration<'a>(
     }
     let value_end = decl.flags.first().map_or_else(
         || statement::params_region_end(None, decl.span().end, f),
-        |flag| flag.span().start,
+        |flag| {
+            let flag_start = flag.span().start;
+            let value_end = decl.value.span().end;
+            f.context()
+                .comments()
+                .iter_before(flag_start)
+                .filter(|comment| comment.span.start >= value_end)
+                .fold(flag_start, |end, comment| {
+                    if comment.inline { end.min(comment.span.start) } else { flag_start }
+                })
+        },
     );
     if !value_tree::write_value(
         Span::new(value_start, value_end),

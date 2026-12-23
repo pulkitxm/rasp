@@ -672,3 +672,15 @@ fn a_line_comment_behind_a_word_is_a_comment() {
 ",
     );
 }
+
+#[test]
+fn a_line_comment_before_a_flag_follows_the_value() {
+    check(
+        "a.scss",
+        "$m:(a:b,c:d)/* c */ // d
+!default;
+$n: 1px // e
+  !default;
+",
+    );
+}
