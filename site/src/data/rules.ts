@@ -174,7 +174,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: [
       "`rasp --fix` removes the trailing spaces and tabs.",
-      "Spaces that belong to a value are reported and left for you, because removing them changes what the program reads: inside a string, a template literal or a heredoc over several lines, a YAML block (`|` or `>`), an HTML attribute, `<pre>` and `<textarea>`, the text of an XML element, a variable in a Makefile, and after a backslash.",
+      "Spaces that belong to a value are reported and left for you, because removing them changes what the program reads: inside a string, a template literal or a heredoc over several lines, a YAML block (`|` or `>`), an HTML attribute, `<pre>` and `<textarea>`, the text of an XML element, an assignment line or a `define` block of a Makefile, a page that shows its white space, and after a backslash.",
       "A file that rasp cannot read with certainty is reported and never changed. See [what a fix never touches](/docs/commands/check/#what-a-fix-never-touches).",
     ],
   },
@@ -188,7 +188,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       output: "src/a.ts:1:11: warning [final-newline] missing final newline",
     },
     fix: [
-      "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style.",
+      "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style. A file whose lines mostly end in CRLF gets CRLF, unless `no-crlf` is on. A `.bat` or `.cmd` file always gets CRLF.",
       "When a YAML file ends in a `|` or `>` block, or a file ends inside a heredoc or a string, its last line breaks are part of the value. A fix that would change the value is left for you.",
     ],
     notes: [
@@ -197,7 +197,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "no-crlf": {
     flags: [
-      "Windows CRLF line endings. Each one is reported, except in patches (`.patch`, `.diff`), where they belong to the changed lines. It is off in the recommended preset.",
+      "Windows CRLF line endings. Each one is reported, except in patches (`.patch`, `.diff`), where they belong to the changed lines, and in `.bat` and `.cmd` scripts, which need CRLF. It is off in the recommended preset.",
     ],
     example: {
       path: "src/a.ts",
@@ -212,7 +212,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     ],
     notes: [
       "The `recommended` preset turns this rule off, so the example shows the `strict` preset. `rasp check --rule no-crlf` runs it at its strict level whatever the preset.",
-      "Turn it off for files that must keep CRLF, such as `.bat` scripts, with an `[[overrides]]` entry.",
+      "Turn it off for other files that must keep CRLF with an `[[overrides]]` entry.",
     ],
   },
   "max-lines": {
