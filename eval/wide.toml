@@ -1619,7 +1619,7 @@ repo = "rapid7/metasploit-framework"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 18
+count = 19
 issue = 731
 
 [[known]]
@@ -1637,6 +1637,14 @@ command = "lint"
 rule = "links/broken"
 count = 309
 issue = 753
+
+[[known]]
+repo = "ruby/ruby"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 9
+issue = 731
 
 [[known]]
 repo = "we-promise/sure"
@@ -1711,6 +1719,14 @@ count = 10720
 issue = 753
 
 [[known]]
+repo = "rust-lang/rust"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
 repo = "tauri-apps/tauri"
 class = "lost finding"
 command = "lint"
@@ -1765,3 +1781,171 @@ command = "lint"
 rule = "links/broken"
 count = 3
 issue = 753
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "akka/akka-core"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2471
+issue = 753
+
+[[known]]
+repo = "playframework/playframework"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "yahoo/CMAK"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 7
+issue = 753
+
+[[known]]
+repo = "delta-io/delta"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 183
+issue = 753
+
+[[known]]
+repo = "apache/openwhisk"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "scala/scala3"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "guardian/frontend"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "typelevel/cats"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "linkerd/linkerd"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "zio/zio"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 107
+issue = 753
+
+[[known]]
+repo = "ohmyzsh/ohmyzsh"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "d3/d3"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "sickcodes/Docker-OSX"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "pyenv/pyenv"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "mbadolato/iTerm2-Color-Schemes"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2648
+issue = 753
+
+[[known]]
+repo = "yuaotian/go-cursor-help"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 107
+issue = 753
+
+[[known]]
+repo = "apple/container"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "kodecocodes/swift-algorithm-club"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 33
+issue = 731
