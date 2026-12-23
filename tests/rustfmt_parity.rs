@@ -231,16 +231,24 @@ fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
     let mut code = Vec::new();
     let mut blocks: Blocks<'_> = Vec::new();
     let mut in_block = false;
+    let mut last_kind = "";
     for written in text.lines() {
         let line = written.trim();
-        if !in_block && !line.starts_with("//") && !line.starts_with("/*") {
-            code.push(written);
-            continue;
+        if !in_block {
+            let kinds = ["///", "//!", "//", "/*"];
+            let Some(kind) = kinds.into_iter().find(|kind| line.starts_with(kind)) else {
+                code.push(written);
+                last_kind = "";
+                continue;
+            };
+            if kind != last_kind || kind == "/*" {
+                blocks.push((code.len(), Vec::new()));
+            }
+            last_kind = kind;
         }
         in_block = (in_block || line.starts_with("/*")) && !line.contains("*/");
-        match blocks.last_mut() {
-            Some((at, lines)) if *at == code.len() => lines.push(line),
-            _ => blocks.push((code.len(), vec![line])),
+        if let Some((_, lines)) = blocks.last_mut() {
+            lines.push(line);
         }
     }
     (code, blocks)
@@ -270,6 +278,11 @@ fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> boo
 
 #[test]
 fn only_kept_comments_may_differ_from_rustfmt() {
+    let source = "/// a\n///\n/// b\nfn f() {}\n/// c\nfn g() {}\n";
+    let joined = "/// a\n/// b\nfn f() {}\n/// c\nfn g() {}\n";
+    let swapped = "/// c\nfn f() {}\n/// a\n///\n/// b\nfn g() {}\n";
+    assert!(!differs_only_in_kept_comments(source, joined, source));
+    assert!(!differs_only_in_kept_comments(source, swapped, source));
     let source = "/// a\n/// # b\nfn  f() {}\n";
     let expected = "/// a # b\nfn f() {}\n";
     let kept = "/// a\n/// # b\nfn f() {}\n";
