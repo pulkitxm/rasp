@@ -35,7 +35,7 @@ fn manifest_root(start: &Path) -> Option<PathBuf> {
     found
 }
 
-fn members(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn members(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(text) = crate::engine::read_text(root.join("Cargo.toml")) else {
         return out;

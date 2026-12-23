@@ -345,7 +345,11 @@ fn tracked_folders_named_like_output_are_source_in_every_layout() {
     tree(root, &sources);
     write(root, "go.mod", "module demo\n");
     write(root, "package.json", "{ \"workspaces\": [\"packages/*\"] }");
-    write(root, "packages/dist/package.json", "{ \"main\": \"index.js\" }");
+    write(
+        root,
+        "packages/dist/package.json",
+        "{ \"main\": \"index.js\" }",
+    );
     git_add(root, &sources);
     assert_only(root, &[], &sources);
     let (complete, stderr) = completeness(root, &[]);
@@ -356,9 +360,21 @@ fn tracked_folders_named_like_output_are_source_in_every_layout() {
 #[test]
 fn a_tracked_folder_that_a_project_file_calls_output_is_skipped_and_named() {
     for (manifest, text, folder) in [
-        ("package.json", "{ \"exports\": { \".\": \"./dist/i.js\" } }", "dist"),
-        ("package.json", "{ \"scripts\": { \"b\": \"vite build\" } }", "dist"),
-        ("package.json", "{ \"scripts\": { \"b\": \"tsc --outDir out\" } }", "out"),
+        (
+            "package.json",
+            "{ \"exports\": { \".\": \"./dist/i.js\" } }",
+            "dist",
+        ),
+        (
+            "package.json",
+            "{ \"scripts\": { \"b\": \"vite build\" } }",
+            "dist",
+        ),
+        (
+            "package.json",
+            "{ \"scripts\": { \"b\": \"tsc --outDir out\" } }",
+            "out",
+        ),
         (
             "tsconfig.build.json",
             "// c\n{ \"compilerOptions\": { \"outDir\": \"./dist/\", }, }",
@@ -429,7 +445,11 @@ fn untracked_output_is_skipped_quietly() {
         "build/lib/demo/__init__.py",
     ];
     tree(root, &[&["index.js"][..], &output].concat());
-    write(root, "dist/foo-1.0/Cargo.toml", "[package]\nname = \"foo\"\n");
+    write(
+        root,
+        "dist/foo-1.0/Cargo.toml",
+        "[package]\nname = \"foo\"\n",
+    );
     git_add(root, &["index.js"]);
     assert_only(root, &[], &["index.js"]);
     let (complete, stderr) = completeness(root, &[]);
@@ -450,7 +470,11 @@ fn new_crates_and_swift_targets_are_source_before_git_knows_them() {
     tree(root, &sources);
     write(root, "Package.swift", "// swift-tools-version:5.9\n");
     write(root, "Cargo.toml", "[workspace]\nmembers = [\"build/*\"]\n");
-    write(root, "build/xtask/Cargo.toml", "[package]\nname = \"xtask\"\n");
+    write(
+        root,
+        "build/xtask/Cargo.toml",
+        "[package]\nname = \"xtask\"\n",
+    );
     assert_only(root, &[], &sources);
 }
 

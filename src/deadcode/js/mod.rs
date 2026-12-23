@@ -15,6 +15,8 @@ pub(crate) mod plugins;
 mod scripts;
 mod tsconfig;
 
+pub(crate) use tsconfig::outputs as tsconfig_outputs;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};

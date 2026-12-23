@@ -78,6 +78,11 @@ fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
     options
 }
 
+pub(crate) fn outputs(config: &Path) -> Vec<PathBuf> {
+    let options = load(config, &mut HashSet::new());
+    options.out.into_iter().map(PathBuf::from).collect()
+}
+
 pub(crate) fn included(root: &Path, dir: &Path) -> Option<Patterns> {
     let path = dir.join("tsconfig.json");
     if !path.is_file() {

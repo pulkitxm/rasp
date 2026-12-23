@@ -241,7 +241,8 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
             "warnings": outcome.count(Severity::Warn),
             "fixable": outcome.diagnostics.iter().filter(|d| d.fixable).count(),
             "fixesApplied": outcome.fixes_applied,
-            "complete": outcome.failed.is_empty() && !crate::engine::skipped_tracked_output(),
+            "complete": outcome.failed.is_empty()
+                && !crate::engine::named_a_skip_under(Path::new(root)),
         }),
         failed: &outcome.failed,
         diagnostics: &outcome.diagnostics,

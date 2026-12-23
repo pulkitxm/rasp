@@ -96,6 +96,14 @@ fn every_tool() -> Vec<Value> {
     listed
 }
 
+fn skipped_schema() -> Value {
+    json!({
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Folders that git tracks files in but a project file calls build output, so they were not checked"
+    })
+}
+
 #[expect(clippy::too_many_lines, reason = "one JSON literal lists every tool")]
 fn tools() -> Value {
     json!([
@@ -118,9 +126,10 @@ fn tools() -> Value {
                     "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; pass fewer paths to see them" },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
-                    "files_checked": { "type": "integer" }
+                    "files_checked": { "type": "integer" },
+                    "skipped": skipped_schema()
                 },
-                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "skipped"]
             },
             "annotations": read_only()
         },
@@ -148,9 +157,10 @@ fn tools() -> Value {
                             "required": ["path", "diff"]
                         }
                     },
-                    "omitted": { "type": "integer", "description": "Files left out of `files`" }
+                    "omitted": { "type": "integer", "description": "Files left out of `files`" },
+                    "skipped": skipped_schema()
                 },
-                "required": ["dry_run", "files", "omitted"]
+                "required": ["dry_run", "files", "omitted", "skipped"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -407,6 +417,14 @@ pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolE
         .collect()
 }
 
+fn skipped_folders(root: &Path, config: &config::Config) -> Result<Vec<String>, ToolError> {
+    let excludes = config::globset(&config.files.exclude).map_err(|e| fail(&e))?;
+    Ok(engine::skipped_tracked_output(root, &excludes)
+        .into_iter()
+        .map(|skipped| skipped.rel)
+        .collect())
+}
+
 fn tool_check(args: &Value) -> ToolResult {
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = project()?;
@@ -433,7 +451,8 @@ fn tool_check(args: &Value) -> ToolResult {
         "omitted": omitted,
         "errors": outcome.count(Severity::Error),
         "warnings": outcome.count(Severity::Warn),
-        "files_checked": outcome.files_checked
+        "files_checked": outcome.files_checked,
+        "skipped": skipped_folders(&root, &config)?
     }))
 }
 
@@ -467,7 +486,12 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         changed.push(json!({ "path": rel, "diff": diff }));
     }
     let (changed, omitted) = limited(changed);
-    Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted }))
+    Ok(json!({
+        "dry_run": dry_run,
+        "files": changed,
+        "omitted": omitted,
+        "skipped": skipped_folders(&root, &config)?
+    }))
 }
 
 fn tool_explain(args: &Value) -> ToolResult {

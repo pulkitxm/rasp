@@ -7,6 +7,10 @@ mod python;
 mod report;
 mod rust;
 
+#[cfg(feature = "js")]
+pub(crate) use js::tsconfig_outputs;
+pub(crate) use rust::members as cargo_members;
+
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

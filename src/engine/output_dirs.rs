@@ -1,66 +1,83 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use globset::GlobSet;
 use serde_json::Value;
 
 use super::{OUTPUT_DIRS, read_text, relative, tracked};
 
-type Skip = (PathBuf, &'static str);
-
-static SEEN: Mutex<BTreeSet<Skip>> = Mutex::new(BTreeSet::new());
-static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static SKIPPED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static NAMED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 const PACKAGE_JSON: &str = "package.json";
 
 pub(super) fn is_source(dir: &Path, name: &str) -> bool {
-    is_swift_target(dir)
-        || holds_source(dir)
-        || (tracked::is_tracked(dir) && declared_output(dir, name).is_none())
+    holds_source(dir)
+        || ((is_swift_target(dir) || tracked::is_tracked(dir))
+            && declared_output(dir, name).is_none())
 }
 
 pub(super) fn note_skip(dir: &Path) {
-    let Some(name) = dir.file_name().and_then(|name| name.to_str()) else {
-        return;
-    };
-    if !OUTPUT_DIRS.contains(&name) || !tracked::is_tracked(dir) {
-        return;
-    }
-    if let Some(by) = declared_output(dir, name) {
-        _ = SEEN
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert((dir.to_path_buf(), by));
+    if why_skipped(dir).is_some()
+        && let Ok(dir) = std::path::absolute(dir)
+    {
+        _ = locked(&SKIPPED).insert(dir);
     }
 }
 
+fn why_skipped(dir: &Path) -> Option<&'static str> {
+    let name = dir.file_name()?.to_str()?;
+    if !OUTPUT_DIRS.contains(&name) || !tracked::is_tracked(dir) {
+        return None;
+    }
+    declared_output(dir, name)
+}
+
+pub(crate) struct Skipped {
+    pub(crate) dir: PathBuf,
+    pub(crate) rel: String,
+    by: &'static str,
+}
+
+pub(crate) fn skipped_tracked_output(root: &Path, excludes: &GlobSet) -> Vec<Skipped> {
+    let Ok(root) = std::path::absolute(root) else {
+        return Vec::new();
+    };
+    let skipped = locked(&SKIPPED).clone();
+    skipped
+        .into_iter()
+        .filter(|dir| dir.starts_with(&root))
+        .filter_map(|dir| {
+            let rel = relative(&root, &dir);
+            if excludes.is_match(&rel) || excludes.is_match(format!("{rel}/_")) {
+                return None;
+            }
+            let by = why_skipped(&dir)?;
+            Some(Skipped { dir, rel, by })
+        })
+        .collect()
+}
+
 pub(super) fn report(root: &Path, excludes: &GlobSet) {
-    let seen = std::mem::take(&mut *SEEN.lock().unwrap_or_else(PoisonError::into_inner));
-    for (dir, by) in seen {
-        let rel = relative(root, &dir);
-        let rel = rel.trim_start_matches("./");
-        if excludes.is_match(rel) || excludes.is_match(format!("{rel}/_")) {
-            continue;
-        }
+    for Skipped { dir, by, .. } in skipped_tracked_output(root, excludes) {
         crate::skipped::report(
             &dir,
             &format!(
                 "git tracks files in it, but {by} says it is build output (add it to files.exclude to silence this)"
             ),
         );
-        _ = REPORTED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(dir);
+        _ = locked(&NAMED).insert(dir);
     }
 }
 
-pub(crate) fn skipped_tracked_output() -> bool {
-    !REPORTED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_empty()
+pub(crate) fn named_a_skip_under(root: &Path) -> bool {
+    std::path::absolute(root)
+        .is_ok_and(|root| locked(&NAMED).iter().any(|dir| dir.starts_with(&root)))
+}
+
+fn locked(dirs: &Mutex<BTreeSet<PathBuf>>) -> MutexGuard<'_, BTreeSet<PathBuf>> {
+    dirs.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn holds_source(dir: &Path) -> bool {
@@ -109,23 +126,9 @@ fn holds_a_workspace_member(dir: &Path) -> bool {
         return false;
     };
     folders_above(&dir).iter().any(|above| {
-        read_toml(above.join("Cargo.toml"))
-            .as_ref()
-            .and_then(|manifest| manifest.get("workspace")?.get("members")?.as_array())
-            .is_some_and(|members| {
-                members
-                    .iter()
-                    .filter_map(toml::Value::as_str)
-                    .any(|member| {
-                        let fixed: PathBuf = Path::new(member)
-                            .components()
-                            .take_while(|part| {
-                                !part.as_os_str().to_string_lossy().contains(['*', '?', '['])
-                            })
-                            .collect();
-                        above.join(fixed).starts_with(&dir)
-                    })
-            })
+        crate::deadcode::cargo_members(above)
+            .iter()
+            .any(|member| member.starts_with(&dir))
     })
 }
 
@@ -246,7 +249,17 @@ fn package_json_names(parent: &Path, name: &str) -> bool {
             })
 }
 
-const OUTPUT_FLAGS: &[&str] = &["--outDir", "--out-dir", "--outdir", "--output-path"];
+const OUTPUT_FLAGS: &[&str] = &[
+    "--outDir",
+    "--out-dir",
+    "--outdir",
+    "--outfile",
+    "--out-file",
+    "--out",
+    "--output-path",
+    "-o",
+    "-d",
+];
 
 const BUILDERS: &[(&str, &str, &str)] = &[
     ("react-scripts", "build", "build"),
@@ -276,7 +289,9 @@ fn script_writes(script: &str, name: &str) -> bool {
     })
 }
 
+#[cfg(feature = "js")]
 fn tsconfig_names(parent: &Path, name: &str) -> bool {
+    let output = parent.join(name);
     std::fs::read_dir(parent)
         .into_iter()
         .flatten()
@@ -287,15 +302,13 @@ fn tsconfig_names(parent: &Path, name: &str) -> bool {
             (file.starts_with("tsconfig") || file.starts_with("jsconfig"))
                 && file.ends_with(".json")
         })
-        .filter_map(|entry| json5::from_str::<Value>(&read_text(entry.path()).ok()?).ok())
-        .any(|config| {
-            config.get("compilerOptions").is_some_and(|options| {
-                ["outDir", "declarationDir", "outFile"]
-                    .iter()
-                    .filter_map(|key| options.get(key))
-                    .any(|value| value_names(value, name))
-            })
-        })
+        .flat_map(|entry| crate::deadcode::tsconfig_outputs(&entry.path()))
+        .any(|folder| folder.starts_with(&output))
+}
+
+#[cfg(not(feature = "js"))]
+const fn tsconfig_names(_: &Path, _: &str) -> bool {
+    false
 }
 
 fn action_names(parent: &Path, name: &str) -> bool {
@@ -338,6 +351,8 @@ mod tests {
     fn a_script_names_its_output_by_a_flag_or_a_known_builder() {
         for (script, name) in [
             ("tsc --outDir dist", "dist"),
+            ("esbuild a.js --bundle --outfile=dist/a.js", "dist"),
+            ("babel src -d build", "build"),
             ("tsc -p . --outDir=./build/esm", "build"),
             ("swc src --out-dir 'dist'", "dist"),
             ("rimraf x && react-scripts build", "build"),
