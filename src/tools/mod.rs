@@ -15,6 +15,8 @@ pub(crate) mod managed;
 mod message;
 mod mirror;
 pub(crate) mod php;
+#[cfg(feature = "php")]
+pub(crate) mod php_format;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod relative;
@@ -60,6 +62,7 @@ pub(crate) enum Formatter {
     ClangFormat,
     GoogleJavaFormat,
     Buf,
+    #[cfg(feature = "php")]
     Mago,
     Rubocop,
     #[cfg(feature = "sql")]
@@ -273,6 +276,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if proto::is_proto(name) {
         return Some(Formatter::Buf);
     }
+    #[cfg(feature = "php")]
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
@@ -344,7 +348,8 @@ pub(crate) fn format(
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(path, text),
-        Formatter::Mago => php::format(path, text),
+        #[cfg(feature = "php")]
+        Formatter::Mago => php_format::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),

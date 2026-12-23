@@ -380,6 +380,28 @@ A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript
 
 The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written when it holds one expression and no semicolon at its end.
 
+## PHP: a file mago would break is left as it is
+
+mago 1.66.3 can print PHP that no longer parses. With the source below, where `<?php` is indented with a tab, it moves the heredoc and mixes tabs with spaces in front of the closing `EOF`:
+
+```php
+<?php
+function a() {
+?>
+<p>
+	<?php
+	$b = <<<EOF
+one
+EOF;
+}
+```
+
+`mago fmt` writes a file that PHP rejects with "Invalid indentation - tabs and spaces cannot be mixed". rasp parses mago's output again, reports the file as failed and does not change it.
+
+## PHP: code nested too deep to format safely is left as it is
+
+mago 1.66.3 copies a closure, array, `match` or anonymous class several times when it is the first of two arguments, so a dozen of such calls inside each other need gigabytes of memory. It also runs out of stack in a single expression with many thousands of operators or method calls. The formatter is part of rasp and not a program that rasp can stop, so rasp reports such a file as failed and does not change it. The limits are 1000 nested parentheses, 8000 members in one type, about 1600 operators or method calls in one expression, and about ten such calls inside each other, which take about 600 MB.
+
 ## PHP: the project's oldest PHP version decides the syntax
 
 mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
