@@ -41,11 +41,27 @@ impl Repo {
     }
 
     fn rasp(&self, dir: &str, args: &[&str]) -> Run {
-        let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        self.rasp_with(dir, args, "", |command| {
+            _ = command.env("RASP_NO_CACHE", "1");
+        })
+    }
+
+    fn rasp_with(
+        &self,
+        dir: &str,
+        args: &[&str],
+        stdin: &str,
+        adjust: impl FnOnce(&mut Command),
+    ) -> Run {
+        let input = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(input.path(), stdin).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        adjust(&mut command);
+        let out = command
             .args(args)
+            .stdin(input.reopen().unwrap())
             .current_dir(self.root.join(dir))
             .env("NO_COLOR", "1")
-            .env("RASP_NO_CACHE", "1")
             .env("GIT_CEILING_DIRECTORIES", self.root.parent().unwrap())
             .env_remove("GITHUB_ACTIONS")
             .env_remove("GITHUB_STEP_SUMMARY")
@@ -449,4 +465,161 @@ fn doctor_applies_a_package_exclude_from_any_directory() {
         doctor(&repo, "", &["packages/web"]),
         found(&["packages/web/src/total.js"])
     );
+}
+
+fn read(repo: &Repo, path: &str) -> String {
+    std::fs::read_to_string(repo.root.join(path)).unwrap()
+}
+
+const MESSY: &str = "export const a = \"x\"  ;\n";
+
+#[test]
+fn a_nested_repository_keeps_the_excludes_and_options_of_the_root() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[files]\nexclude = [\"deps/a/**\"]\n[fmt]\nsingle_quote = true\n",
+        ),
+        ("deps/a/.git", "gitdir: ../../.git/modules/a\n"),
+        ("deps/a/x.ts", MESSY),
+        ("deps/b/.git", "gitdir: ../../.git/modules/b\n"),
+        ("deps/b/x.ts", MESSY),
+        ("src/x.ts", MESSY),
+    ]);
+    let run = repo.rasp("", &["fmt"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert_eq!(read(&repo, "deps/a/x.ts"), MESSY);
+    assert_eq!(read(&repo, "deps/b/x.ts"), "export const a = 'x';\n");
+    assert_eq!(read(&repo, "src/x.ts"), "export const a = 'x';\n");
+}
+
+#[test]
+fn a_config_whose_own_path_is_excluded_is_never_read() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"fixtures/**\"]\n"),
+        ("fixtures/rasp.toml", "root = true\nnot toml"),
+        ("fixtures/x.ts", MESSY),
+        ("src/x.ts", TODO),
+    ]);
+    let run = repo.rasp("", &["check"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let run = repo.rasp("", &["fmt"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert_eq!(read(&repo, "fixtures/x.ts"), MESSY);
+}
+
+#[test]
+fn python_on_stdin_follows_the_config_of_its_path() {
+    let repo = Repo::new(&[
+        ("rasp.toml", ""),
+        ("web/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("web/a.py", "a = \"x\"\n"),
+    ]);
+    for args in [
+        ["fmt", "--stdin-filepath", "web/a.py"],
+        ["fmt", "--stdin-filename", "web/a.py"],
+    ] {
+        let run = repo.rasp_with("", &args, "a = \"x\"\n", |_| {});
+        assert_eq!(run.stdout, "a = 'x'\n", "{}", run.stderr);
+    }
+    let run = repo.rasp("", &["fmt"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert_eq!(read(&repo, "web/a.py"), "a = 'x'\n");
+}
+
+#[test]
+fn an_agent_hook_follows_the_config_of_each_file() {
+    let repo = monorepo(&[
+        ("web/rasp.toml", "[rules]\ntodo-comments = \"off\"\n"),
+        ("web/a.ts", TODO),
+    ]);
+    let payload = serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Write",
+        "cwd": repo.root,
+        "tool_input": { "file_path": repo.root.join("web/a.ts") }
+    });
+    let run = repo.rasp_with(
+        "",
+        &["hook", "claude", "post-tool"],
+        &payload.to_string(),
+        |_| {},
+    );
+    assert!(!run.both().contains("todo-comments"), "{}", run.both());
+    let payload = serde_json::json!({
+        "hook_event_name": "Stop", "cwd": repo.root, "stop_hook_active": false
+    });
+    for args in [
+        &["config", "user.name", "a"][..],
+        &["config", "user.email", "a@example.com"],
+        &["commit", "-q", "--allow-empty", "-m", "a"],
+    ] {
+        let git = Command::new("git")
+            .args(args)
+            .current_dir(&repo.root)
+            .output()
+            .unwrap();
+        assert!(git.status.success(), "{git:?}");
+    }
+    let run = repo.rasp_with(
+        "",
+        &["hook", "claude", "stop"],
+        &payload.to_string(),
+        |_| {},
+    );
+    assert!(!run.both().contains("web/a.ts"), "{}", run.both());
+}
+
+#[test]
+fn a_rule_of_one_config_can_be_picked_in_a_run_over_several() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[[custom]]\nid = \"no-cart\"\npattern = \"cart\"\nmessage = \"no\"\nlevel = \"error\"\n",
+        ),
+        ("a.ts", TODO),
+        ("web/rasp.toml", "root = true\n"),
+        ("web/a.ts", TODO),
+    ]);
+    let found = repo.findings("", &["--rule", "no-cart"]);
+    assert!(!found.is_empty() && found.iter().all(|(path, _, _)| path == "a.ts"));
+    let run = repo.rasp("", &["check", "--rule", "no-such"]);
+    assert_eq!(run.code, Some(2), "{}", run.both());
+}
+
+#[test]
+fn an_invalid_config_is_reported_when_nothing_is_selected() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"a[\"]\n"),
+        ("a.ts", TODO),
+    ]);
+    let run = repo.rasp("", &["check", "--staged"]);
+    assert_eq!(run.code, Some(2), "{}", run.both());
+}
+
+#[test]
+fn a_cached_answer_belongs_to_one_config() {
+    let repo = Repo::new(&[
+        (
+            "a/rasp.toml",
+            "root = true\n[rules]\ntodo-comments = \"warn\"\n",
+        ),
+        ("a/x.ts", TODO),
+        (
+            "b/rasp.toml",
+            "root = true\n[rules]\ntodo-comments = \"off\"\n",
+        ),
+        ("b/x.ts", TODO),
+    ]);
+    let cache = tempfile::tempdir().unwrap();
+    for _ in 0..3 {
+        let run = repo.rasp_with("", &["check"], "", |command| {
+            _ = command.env("XDG_CACHE_HOME", cache.path());
+        });
+        assert!(
+            run.stdout.contains("a/x.ts") && !run.stdout.contains("b/x.ts"),
+            "{}",
+            run.both()
+        );
+    }
 }

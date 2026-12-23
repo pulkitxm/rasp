@@ -267,8 +267,6 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) fn new(config: &Config, rule_filter: &[String]) -> Result<Self> {
-        let custom_ids: Vec<&str> = config.custom.iter().map(|c| c.id.as_str()).collect();
-        rules::check_ids(rule_filter, "", &custom_ids)?;
         let mut levels = BTreeMap::new();
         for meta in CATALOG {
             let level = if rule_filter.is_empty() {
@@ -829,6 +827,13 @@ pub(crate) fn scopes<'a>(
     tool: &str,
     shared: &ResultCache,
 ) -> Result<Vec<Planned<'a>>> {
+    let home = request.tree.home(request.root)?;
+    drop(Plan::new(&home.config, &request.rule_filter)?);
+    let custom_ids: Vec<&str> = std::iter::once(&home)
+        .chain(groups.iter().map(|group| &group.home))
+        .flat_map(|home| home.config.custom.iter().map(|custom| custom.id.as_str()))
+        .collect();
+    rules::check_ids(&request.rule_filter, "", &custom_ids)?;
     groups
         .iter()
         .map(|group| {
@@ -839,6 +844,21 @@ pub(crate) fn scopes<'a>(
             })
         })
         .collect()
+}
+
+type Selected = (Arc<Home>, Arc<Plan>, PathBuf);
+
+pub(crate) fn select_planned(request: &Request<'_>) -> Result<Vec<Selected>> {
+    let mut files = Vec::new();
+    for Group { home, files: paths } in select_groups(request)? {
+        let plan = Arc::new(Plan::new(&home.config, &request.rule_filter)?);
+        files.extend(
+            paths
+                .into_iter()
+                .map(|path| (Arc::clone(&home), Arc::clone(&plan), path)),
+        );
+    }
+    Ok(files)
 }
 
 pub(crate) fn scoped_files<'a>(scopes: &'a [Planned<'a>]) -> Vec<(&'a Planned<'a>, &'a PathBuf)> {
@@ -886,7 +906,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
             let result = cached_check(
                 &scope.results,
                 (path, state),
-                &rel,
+                (&relative(request.root, path), &rel),
                 &scope.plan,
                 request.fix,
             );
@@ -946,7 +966,7 @@ struct FileResult {
 fn cached_check(
     results: &ResultCache,
     (path, state): (&Path, std::io::Result<FileState>),
-    rel: &str,
+    (slot, rel): (&str, &str),
     plan: &Plan,
     fix: bool,
 ) -> Option<FileResult> {
@@ -960,7 +980,7 @@ fn cached_check(
     let found = if state.len > file.options.max_bytes {
         file.oversized(rel, state.len)
     } else {
-        results.get_or_compute_known(path, rel, &state, |bytes| {
+        results.get_or_compute_known(path, slot, &state, |bytes| {
             Some(Computed::keep(
                 bytes
                     .and_then(decode)

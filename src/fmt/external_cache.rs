@@ -31,21 +31,28 @@ impl Caches {
             return Self::none();
         }
         let mut groups: Vec<(Formatter, Arc<Home>, Vec<PathBuf>)> = Vec::new();
+        let mut known: HashMap<(Formatter, PathBuf), usize> = HashMap::new();
         for (formatter, path, home) in files {
-            match groups
-                .iter_mut()
-                .find(|(known, at, _)| *known == formatter && at.key() == home.key())
-            {
-                Some((_, _, paths)) => paths.push(path),
-                None => groups.push((formatter, home, vec![path])),
+            let at = *known
+                .entry((formatter, home.key().to_path_buf()))
+                .or_insert_with(|| {
+                    groups.push((formatter, home, Vec::new()));
+                    groups.len() - 1
+                });
+            if let Some((_, _, paths)) = groups.get_mut(at) {
+                paths.push(path);
             }
         }
+        let mut stores: HashMap<Formatter, ResultCache> = HashMap::new();
         let mut caches = Self::none();
         for (formatter, home, paths) in groups {
             let Some(namespace) = namespace(formatter, root, &paths, &home.config.fmt) else {
                 continue;
             };
-            let results = ResultCache::open(root, &name(formatter), namespace);
+            let results = stores
+                .entry(formatter)
+                .or_insert_with(|| ResultCache::open(root, &name(formatter), 0))
+                .fork(namespace);
             if !results.enabled() {
                 continue;
             }
