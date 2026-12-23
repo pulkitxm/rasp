@@ -894,6 +894,7 @@ fn find_ignore_case(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
         .map(|at| from + at)
 }
 
+const NEAR_A_TAG: usize = 1000;
 const STATEMENT: usize = 0;
 const UNARY: usize = 1;
 const MEMBER: usize = 2;
@@ -1576,6 +1577,13 @@ impl<'b> Script<'b> {
         let (second, rest) = word(rest);
         match rest.trim_ascii_start().first() {
             Some(b',' | b'=') if second.is_empty() => true,
+            Some(b'>') if second.is_empty() => {
+                let after = rest.trim_ascii_start().get(1..).unwrap_or_default();
+                let near = after.get(..NEAR_A_TAG).unwrap_or(after);
+                name.first().is_some_and(u8::is_ascii_uppercase)
+                    && after.first() == Some(&b'(')
+                    && find(near, 0, &[b"</", name].concat()).is_none()
+            }
             Some(b'=' | b'/' | b'>') => name == b"const" && !second.is_empty(),
             _ => second == b"extends" || name == b"const" && !second.is_empty(),
         }

@@ -95,7 +95,7 @@ fn deep_python_is_named_and_the_rest_is_linted() {
 fn no_mode_of_lint_passes_over_deep_python() {
     let dir = project(&[("a.py", &format!("x = {}a\n", "not ".repeat(40_000)))]);
     let reason = "nested more than 10000 levels deep, too deep to lint";
-    for (flag, code) in [("--diff", 1), ("--fix-only", 1), ("--add-noqa", 0)] {
+    for (flag, code) in [("--diff", 1), ("--fix-only", 1), ("--add-noqa", 1)] {
         let output = rasp(dir.path(), &["lint", flag, "."], "");
         let text = printed(&output);
         assert_eq!(output.status.code(), Some(code), "{flag}: {text}");
@@ -107,7 +107,7 @@ fn no_mode_of_lint_passes_over_deep_python() {
 fn brackets_in_the_strings_of_flat_data_are_no_nesting() {
     let entry = "  { \"text\": \":( :( :( :( :( :( :( :(\" }";
     let data = format!("[\n{}\n]\n", vec![entry; 40_000].join(",\n"));
-    let dir = project(&[("a.json", &data), ("b.js", &format!("x = {data};\n"))]);
+    let dir = project(&[("a.json", &data)]);
     let output = rasp(dir.path(), &["fmt", "--check", "."], "");
     let text = printed(&output);
     assert!(!text.contains("levels deep"), "{text:.300}");

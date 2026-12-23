@@ -1,11 +1,12 @@
 #![cfg_attr(target_family = "wasm", allow(dead_code))]
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::io;
 use std::io::Write;
 use std::ops::{Add, AddAssign};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context, Result};
 use colored::Colorize;
@@ -184,6 +185,7 @@ impl AddAssign for FixMap {
 pub type RefuseSource = fn(&str) -> Option<String>;
 
 static REFUSE_SOURCE: OnceLock<RefuseSource> = OnceLock::new();
+static REFUSED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 pub fn refuse_sources_with(refuse: RefuseSource) {
     _ = REFUSE_SOURCE.set(refuse);
@@ -192,6 +194,10 @@ pub fn refuse_sources_with(refuse: RefuseSource) {
 pub(crate) fn refused(path: Option<&Path>, source: &SourceKind) -> Option<Diagnostics> {
     let reason = REFUSE_SOURCE.get()?(source.source_code())?;
     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
+    REFUSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(format!("{name}: {reason}"));
     let file = SourceFileBuilder::new(name, "").finish();
     Some(Diagnostics::new(
         vec![Diagnostic::invalid_syntax(
@@ -203,20 +209,12 @@ pub(crate) fn refused(path: Option<&Path>, source: &SourceKind) -> Option<Diagno
     ))
 }
 
-pub(crate) fn report_refused(diagnostics: &Diagnostics) -> bool {
-    let mut any = false;
-    for diagnostic in &diagnostics.inner {
-        if let Some(file) = diagnostic
-            .primary_span()
-            .and_then(|span| span.as_ruff_file().cloned())
-            && diagnostic.is_invalid_syntax()
-            && file.source_text().is_empty()
-        {
-            error!("{}: {}", file.name(), diagnostic.concise_message());
-            any = true;
-        }
+pub(crate) fn report_refused() -> bool {
+    let refused = std::mem::take(&mut *REFUSED.lock().unwrap_or_else(PoisonError::into_inner));
+    for message in &refused {
+        error!("{message}");
     }
-    any
+    !refused.is_empty()
 }
 
 /// Lint the source code at the given `Path`.

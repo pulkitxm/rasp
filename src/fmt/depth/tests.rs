@@ -309,11 +309,15 @@ fn generics_and_comments_in_tsx_stay_shallow() {
 
 #[test]
 fn generics_after_a_generic_signature_in_tsx_stay_shallow() {
-    let text = format!(
-        "type A = <T>(b: T) => T;\n{}",
-        lines(2000, "export type B = Array<C>;")
-    );
-    assert!(nesting(&text, JS) < 10);
+    for signature in [
+        "type A = <T>(b: T) => T;",
+        "interface A { <T>(b: T): Array<T>; new <T>(b: T): A }",
+        "x = <A>(b)</A>;",
+        "x = { <A>(b)</A> };",
+    ] {
+        let text = format!("{signature}\n{}", lines(2000, "let b: Array<C>;"));
+        assert!(nesting(&text, JS) < 10, "{signature}");
+    }
 }
 
 #[test]
