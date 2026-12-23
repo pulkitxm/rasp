@@ -141,12 +141,12 @@ impl LineIndex {
         (line + 1, column)
     }
 
-    pub(crate) const fn walk<'a>(&'a self, text: &'a str) -> Walk<'a> {
-        Walk {
+    pub(crate) const fn positions<'text>(&'text self, text: &'text str) -> Positions<'text> {
+        Positions {
             index: self,
             text,
-            line: usize::MAX,
             offset: 0,
+            line: 0,
             column: 1,
         }
     }
@@ -165,28 +165,27 @@ impl LineIndex {
     }
 }
 
-pub(crate) struct Walk<'a> {
-    index: &'a LineIndex,
-    text: &'a str,
-    line: usize,
+pub(crate) struct Positions<'text> {
+    index: &'text LineIndex,
+    text: &'text str,
     offset: usize,
+    line: usize,
     column: usize,
 }
 
-impl Walk<'_> {
-    pub(crate) fn position(&mut self, offset: usize) -> (usize, usize) {
+impl Positions<'_> {
+    pub(crate) fn at(&mut self, offset: usize) -> (usize, usize) {
         let line = self.index.line_of(offset);
-        let (from, column) = if line == self.line && self.offset <= offset {
-            (self.offset, self.column)
-        } else {
-            (self.index.starts.get(line).copied().unwrap_or(0), 1)
+        if line != self.line || offset < self.offset {
+            self.offset = self.index.starts.get(line).copied().unwrap_or(0);
+            self.line = line;
+            self.column = 1;
+        }
+        let Some(passed) = self.text.get(self.offset..offset) else {
+            return (line + 1, 1);
         };
-        let Some(between) = self.text.get(from..offset) else {
-            return self.index.position(self.text, offset);
-        };
-        self.line = line;
+        self.column += passed.chars().count();
         self.offset = offset;
-        self.column = column + between.chars().count();
         (line + 1, self.column)
     }
 }
@@ -246,29 +245,26 @@ mod tests {
     }
 
     #[test]
-    fn a_walk_finds_the_same_places_in_any_order() {
-        let text = "a\u{2014}b\u{1F600}c\r\n\n\u{E9}d\ne";
-        let index = LineIndex::new(text);
-        for first in 0..=text.len() + 1 {
-            for second in 0..=text.len() + 1 {
-                let mut walk = index.walk(text);
-                for at in [first, second, first] {
-                    assert_eq!(
-                        walk.position(at),
-                        index.position(text, at),
-                        "{first} {second}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
     fn positions_are_one_based() {
         let text = "ab\ncd\n";
         let index = LineIndex::new(text);
         assert_eq!(index.position(text, 0), (1, 1), "start");
         assert_eq!(index.position(text, 4), (2, 2), "second line");
         assert_eq!(index.line_text(text, 2), "cd", "line text");
+    }
+
+    #[test]
+    fn positions_in_any_order_equal_single_positions() {
+        let text = "ab\u{e9}cd\u{4e2d}ef\n\ngh\r\nij";
+        let index = LineIndex::new(text);
+        let mut positions = index.positions(text);
+        let forwards = 0..=text.len();
+        for offset in forwards.clone().chain(forwards.rev()).chain([3, 9, 5, 4]) {
+            assert_eq!(
+                positions.at(offset),
+                index.position(text, offset),
+                "{offset}"
+            );
+        }
     }
 }

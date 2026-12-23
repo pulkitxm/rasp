@@ -674,6 +674,7 @@ fn a_file_that_cannot_be_fixed_still_reports_its_comments() {
         ("GNUmakefile", "a = b # TODO c\nd: e ## f\n\techo a # b\n"),
         ("Dockerfile", "FROM a\nRUN b  # TODO c\n"),
         ("d.sh", "# a \"\\\n# TODO '--b' c\"\n"),
+        ("a.py", "a = fr'\\{{{1}', '\\\\{2'\n# TODO b\n"),
         ("a.fish", "a 'b\\'c'\n# TODO d\n"),
         (
             "a.rb",

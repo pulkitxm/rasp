@@ -703,7 +703,7 @@ fn skip_holes(bytes: &[u8], start: usize, hole: Hole, depth: usize) -> usize {
                 skip_hole(bytes, i + open.len(), hole, depth + 1)
             };
         } else if byte == b'\\' && !(is_triple && hole == Hole::Kotlin) {
-            i += 2;
+            i += if rest.get(1) == Some(&b'{') { 1 } else { 2 };
         } else if byte == quote && is_triple {
             let closing = quotes(i);
             if closing >= 3 {
