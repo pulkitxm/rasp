@@ -420,6 +420,25 @@ impl Libraries {
         }
     }
 
+    fn own_answer(&self, path: &Path, settings: &Settings) -> (Answer, Vec<PathBuf>) {
+        let Some(unit) = self.unit(path) else {
+            return (Answer::Unknown, Vec::new());
+        };
+        if self.declares_print(path, &unit, settings) {
+            return (Answer::Yes, Vec::new());
+        }
+        let mut answer = Answer::No;
+        let mut exported = Vec::new();
+        for export in unit.exports.iter().filter(|export| export.shows_print) {
+            match settings.place(&export.uri, path) {
+                Place::Nowhere => {}
+                Place::Unknown => answer = Answer::Unknown,
+                Place::File(path) => exported.push(path),
+            }
+        }
+        (answer, exported)
+    }
+
     fn exports_print(
         &self,
         path: PathBuf,
@@ -439,29 +458,16 @@ impl Libraries {
             if answers.contains_key(&path) {
                 continue;
             }
-            let mut answer = self.known(settings, &path);
-            if answer.is_none() {
-                answer = match self.unit(&path) {
-                    None => Some(Answer::Unknown),
-                    Some(unit) if self.declares_print(&path, &unit, settings) => Some(Answer::Yes),
-                    Some(unit) => {
-                        let mut answer = Answer::No;
-                        for export in unit.exports.iter().filter(|export| export.shows_print) {
-                            match settings.place(&export.uri, &path) {
-                                Place::Nowhere => {}
-                                Place::Unknown => answer = Answer::Unknown,
-                                Place::File(exported) => {
-                                    let known = importers.entry(exported.clone()).or_default();
-                                    known.push(path.clone());
-                                    open.push(exported);
-                                }
-                            }
-                        }
-                        Some(answer)
-                    }
-                };
+            let (answer, exported) = match self.known(settings, &path) {
+                Some(known) => (known, Vec::new()),
+                None => self.own_answer(&path, settings),
+            };
+            for exported in exported {
+                let known = importers.entry(exported.clone()).or_default();
+                known.push(path.clone());
+                open.push(exported);
             }
-            _ = answers.insert(path, answer.unwrap_or(Answer::Unknown));
+            _ = answers.insert(path, answer);
         }
         for answer in [Answer::Yes, Answer::Unknown] {
             let mut open: Vec<PathBuf> = answers
@@ -509,7 +515,6 @@ impl Libraries {
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "a test stops at the first problem")]
 mod tests {
     use std::fmt::Write as _;
 
