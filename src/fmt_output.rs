@@ -177,7 +177,8 @@ fn entries(root: &Path, mut items: Vec<Value>, report: &Report) -> Vec<Value> {
     for file in &report.skipped {
         let mut item = entry(root, &file.path, "skipped", &file.reason);
         if let Some(item) = item.as_object_mut() {
-            drop(item.insert("severity".to_owned(), "warning".into()));
+            let severity = if file.said { "info" } else { "warning" };
+            drop(item.insert("severity".to_owned(), severity.into()));
         }
         items.push(item);
     }

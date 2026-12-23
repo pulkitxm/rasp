@@ -6,6 +6,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
+use std::sync::LazyLock;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -19,6 +20,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use oxc_str::JSStr;
+use regex::Regex;
 use serde_json::Value as Json;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,6 +184,14 @@ fn source_type(path: &Path) -> SourceType {
     }
 }
 
+pub(crate) fn is_component(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        ["vue", "svelte", "astro", "mdx"]
+            .iter()
+            .any(|own| ext == *own)
+    })
+}
+
 pub(crate) fn blank(source: &str, keep: &[(usize, usize)]) -> String {
     let mut out = String::with_capacity(source.len());
     for (index, ch) in source.char_indices() {
@@ -218,6 +228,58 @@ pub(crate) fn script_blocks(source: &str) -> Vec<(usize, usize)> {
     keep
 }
 
+fn own_scripts(source: &str) -> Vec<(usize, usize)> {
+    let comments: Vec<(usize, usize)> = source
+        .match_indices("<!--")
+        .map(|(start, _)| {
+            let rest = source.get(start..).unwrap_or_default();
+            (start, start + rest.find("-->").unwrap_or(rest.len()))
+        })
+        .collect();
+    let blocks = script_blocks(source);
+    let is_code = |open: usize| {
+        let commented = comments.iter().any(|(start, end)| {
+            (*start..*end).contains(&open)
+                && !blocks.iter().any(|(from, to)| (*from..*to).contains(start))
+        });
+        !commented && source.get(..open).is_some_and(holds_code)
+    };
+    blocks
+        .iter()
+        .copied()
+        .filter(|(start, _)| is_code(*start))
+        .collect()
+}
+
+fn holds_code(before: &str) -> bool {
+    static KIND: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"(?i)\s(?:lang|type)\s*=\s*["']?([^"'\s>]+)"#).ok());
+    let lower = before.to_ascii_lowercase();
+    let tag = lower
+        .rfind("<script")
+        .and_then(|at| before.get(at..))
+        .unwrap_or_default();
+    KIND.as_ref()
+        .into_iter()
+        .flat_map(|kind| kind.captures_iter(tag))
+        .filter_map(|found| found.get(1))
+        .all(|kind| {
+            matches!(
+                kind.as_str().to_ascii_lowercase().as_str(),
+                "js" | "jsx" | "ts" | "tsx" | "javascript" | "typescript" | "module" | "babel"
+            ) || kind.as_str().to_ascii_lowercase().ends_with("/javascript")
+                || kind.as_str().to_ascii_lowercase().ends_with("/typescript")
+                || kind.as_str().to_ascii_lowercase().ends_with("/babel")
+        })
+}
+
+fn is_whole(code: &str) -> bool {
+    let allocator = Allocator::default();
+    !Parser::new(&allocator, code, SourceType::tsx())
+        .parse()
+        .fatal_error
+}
+
 fn frontmatter(source: &str) -> Option<(usize, usize)> {
     let trimmed = source.trim_start();
     let lead = source.len() - trimmed.len();
@@ -230,13 +292,16 @@ fn mdx_blocks(source: &str) -> Vec<(usize, usize)> {
     let mut keep = Vec::new();
     let mut offset = 0;
     let mut active: Option<usize> = None;
-    let mut fence = false;
+    let mut fence = 0;
     for line in source.split_inclusive('\n') {
         let trimmed = line.trim_start();
-        if trimmed.starts_with("```") {
-            fence = !fence;
+        let marks = trimmed.len() - trimmed.trim_start_matches('`').len();
+        if fence == 0 && marks >= 3 {
+            fence = marks;
+        } else if fence > 0 && marks >= fence {
+            fence = 0;
         }
-        if !fence
+        if fence == 0
             && active.is_none()
             && (trimmed.starts_with("import ") || trimmed.starts_with("export "))
         {
@@ -253,6 +318,7 @@ fn mdx_blocks(source: &str) -> Vec<(usize, usize)> {
     if let Some(start) = active {
         keep.push((start, offset));
     }
+    keep.retain(|(start, end)| source.get(*start..*end).is_some_and(is_whole));
     keep
 }
 
@@ -336,9 +402,9 @@ fn without_templates(source: &str) -> String {
 
 pub(crate) fn script_source(path: &Path, source: &str) -> String {
     match path.extension().and_then(|e| e.to_str()) {
-        Some("vue" | "svelte") => blank(source, &script_blocks(source)),
+        Some("vue" | "svelte") => blank(source, &own_scripts(source)),
         Some("astro") => {
-            let mut keep = script_blocks(source);
+            let mut keep = own_scripts(source);
             keep.extend(frontmatter(source));
             blank(source, &keep)
         }
@@ -640,7 +706,13 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     let source = script_source(path, raw);
     let allocator = Allocator::default();
-    let ret = Parser::new(&allocator, &source, source_type(path)).parse();
+    let mut ret = Parser::new(&allocator, &source, source_type(path)).parse();
+    if ret.fatal_error && is_component(path) {
+        let plain = Parser::new(&allocator, &source, SourceType::ts()).parse();
+        if !plain.fatal_error {
+            ret = plain;
+        }
+    }
     let mut module = Module {
         lines: line_starts(&source),
         ..Module::default()

@@ -403,15 +403,9 @@ fn evaluate(
         })
         .collect();
     let scored = score::score(&counted, &effective.score, size);
-    let left_alone: BTreeSet<&str> = collected.skipped.iter().map(|s| s.path.as_str()).collect();
-    let read = files
-        .all
-        .iter()
-        .filter(|path| !left_alone.contains(crate::engine::relative(root, path).as_str()))
-        .count();
     Ok(Evaluated {
         engines: collected.engines,
-        files: read.saturating_sub(collected.failed.len()),
+        files: collected.checked,
         failed: collected.failed,
         skipped: collected.skipped,
         all,
@@ -513,13 +507,20 @@ fn build(
         .fail_on
         .or(doctor.fail_on)
         .unwrap_or_else(default_fail_on);
-    let gate = gate(
+    let mut gate = gate(
         &gated,
         fail_on,
         args.min_score.or(doctor.min_score),
         head.scored.score,
         has_base,
     );
+    if !head.failed.is_empty() {
+        gate.passed = false;
+        gate.reasons.push(format!(
+            "{} could not be read",
+            crate::style::plural(head.failed.len(), "path")
+        ));
+    }
     let shown: BTreeSet<Category> = args.category.iter().copied().collect();
     let visible: Vec<Finding> = head
         .all

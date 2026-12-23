@@ -102,6 +102,12 @@ mod checker {
         for ancestor in dir.ancestors() {
             for name in typos_cli::config::SUPPORTED_FILE_NAMES {
                 let file = ancestor.join(name);
+                if file.is_symlink() && !file.exists() {
+                    anyhow::bail!(
+                        "cannot read {}: it is a broken link; fix or remove it",
+                        file.display()
+                    );
+                }
                 if file.exists()
                     && typos_cli::config::Config::from_file(&file)
                         .with_context(|| format!("invalid config {}", file.display()))?

@@ -174,7 +174,7 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
             CONFIG_FILES
                 .iter()
                 .map(|name| root.join(name))
-                .find(|path| path.is_file())
+                .find(|path| path.is_file() || (path.is_symlink() && !path.exists()))
         },
         |path| Some(path.to_path_buf()),
     );

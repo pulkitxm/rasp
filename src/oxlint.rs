@@ -100,6 +100,21 @@ impl Invocation {
     }
 }
 
+pub(crate) fn check_config_links(cwd: &Path) -> Result<()> {
+    for dir in cwd.ancestors() {
+        for name in [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts"] {
+            let file = dir.join(name);
+            if file.is_symlink() && !file.exists() {
+                anyhow::bail!(
+                    "cannot read {}: it is a broken link; fix or remove it",
+                    file.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn is_lintable(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())

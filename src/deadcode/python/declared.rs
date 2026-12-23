@@ -329,8 +329,7 @@ pub(super) struct Project {
 }
 
 pub(super) fn read(root: &Path, cwd: &Path) -> Project {
-    let text = crate::deadcode::read_text(root.join("pyproject.toml")).unwrap_or_default();
-    let doc = text.parse::<toml::Table>().unwrap_or_default();
+    let (text, doc) = crate::deadcode::read_toml(&root.join("pyproject.toml")).unwrap_or_default();
     let tool = |name: &str| doc.get("tool").and_then(|tools| tools.get(name));
     let settings = Settings::read(tool("deptry"));
     let project = doc.get("project").and_then(toml::Value::as_table);

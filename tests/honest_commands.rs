@@ -112,8 +112,21 @@ fn harmed(path: &Path, harm: Harm) -> bool {
         #[cfg(unix)]
         Unreadable => {
             use std::os::unix::fs::PermissionsExt as _;
+            if !path.exists() {
+                if path.extension().is_some()
+                    || path.file_name().is_some_and(|name| name == ".raspignore")
+                {
+                    write(path, b"a\n");
+                } else {
+                    std::fs::create_dir_all(path).unwrap();
+                }
+            }
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
-            std::fs::read(path).is_err()
+            if path.is_dir() {
+                std::fs::read_dir(path).is_err()
+            } else {
+                std::fs::read(path).is_err()
+            }
         }
         #[cfg(not(unix))]
         BrokenLink | Unreadable => false,
@@ -150,6 +163,8 @@ const DOCTOR: &[&str] = &["doctor"];
 const LINT: &[&str] = &["lint"];
 const DEADCODE: &[&str] = &["deadcode"];
 const DEADCODE_PYTHON: &[&str] = &["deadcode", "--lang", "python"];
+const DEADCODE_RUST: &[&str] = &["deadcode", "--lang", "rust"];
+const SCHEMA: &[&str] = &["schema", "validate"];
 const SPELL: &[&str] = &["spell"];
 const ENV: &[&str] = &["env", "check"];
 const I18N: &[&str] = &["i18n", "check"];
@@ -190,9 +205,15 @@ const CASES: &[Case] = &[
         "notes.md",
         BrokenLink,
         0,
-        &["Skipped 1 file: 1 broken link"],
+        &["Skipped 3 files: 1 broken link, 2 hidden files"],
     ),
-    case(SPELL, "notes.md", NUL, 0, &["Skipped 1 file: 1 binary"]),
+    case(
+        SPELL,
+        "notes.md",
+        NUL,
+        0,
+        &["Skipped 3 files: 1 binary, 2 hidden files"],
+    ),
     case(SPELL, "notes.md", Unreadable, 2, &["cannot read notes.md"]),
     case(FMT, "notes.md", BrokenLink, 1, &["1 file skipped"]),
     case(
@@ -200,7 +221,7 @@ const CASES: &[Case] = &[
         "package.json",
         Unreadable,
         2,
-        &["failed package.json  cannot read"],
+        &["failed package.json  cannot read it: permission denied"],
     ),
     case(
         FMT,
@@ -291,7 +312,7 @@ const CASES: &[Case] = &[
         "src/a.js",
         Text(b"import { b } from \"./b.js\";\nconst c = ;\n"),
         2,
-        &["cannot parse src/a.js: Unexpected token at 2:11; fix it, or exclude it"],
+        &["cannot parse src/a.js: Unexpected token at 2:11; fix it, or add it to `files.exclude`"],
     ),
     case(
         DEADCODE,
@@ -311,8 +332,117 @@ const CASES: &[Case] = &[
         DEADCODE_PYTHON,
         "lib/c.py",
         Text(b"def f(:\n"),
-        0,
-        &["warning: skipped lib/c.py"],
+        2,
+        &["cannot parse lib/c.py"],
+    ),
+    case(SCHEMA, "notes.md", Harm::None, 0, &["no file was checked"]),
+    case(SCHEMA, "locales", Unreadable, 2, &["cannot read locales"]),
+    case(
+        SCHEMA,
+        "package.json",
+        Unreadable,
+        2,
+        &["cannot read package.json"],
+    ),
+    case(
+        DEADCODE,
+        "tsconfig.json",
+        Text(b"{ \"a\": "),
+        2,
+        &["cannot parse tsconfig.json"],
+    ),
+    case(DEADCODE, "tsconfig.json", EMPTY, 0, &[]),
+    case(
+        DEADCODE,
+        "pnpm-workspace.yaml",
+        Text(b"packages: [a\n"),
+        2,
+        &["cannot parse pnpm-workspace.yaml"],
+    ),
+    case(
+        DEADCODE,
+        "knip.json",
+        BrokenLink,
+        2,
+        &["cannot read", "knip.json"],
+    ),
+    case(
+        DEADCODE_PYTHON,
+        "pyproject.toml",
+        Text(b"[project\n"),
+        2,
+        &["cannot parse pyproject.toml"],
+    ),
+    case(
+        DEADCODE_RUST,
+        "Cargo.toml",
+        Text(b"a = [\n"),
+        2,
+        &["cannot parse Cargo.toml"],
+    ),
+    case(
+        LINT,
+        ".oxlintrc.json",
+        BrokenLink,
+        2,
+        &["cannot read", ".oxlintrc.json: it is a broken link"],
+    ),
+    case(
+        FMT,
+        ".prettierrc",
+        BrokenLink,
+        2,
+        &[".prettierrc", "it is a broken link"],
+    ),
+    case(
+        SPELL,
+        "typos.toml",
+        BrokenLink,
+        2,
+        &["cannot read", "typos.toml: it is a broken link"],
+    ),
+    case(
+        ENV,
+        ".env.schema",
+        BrokenLink,
+        2,
+        &["cannot read", ".env.schema"],
+    ),
+    case(CHECK, "rasp.toml", Folder, 2, &["cannot read", "rasp.toml"]),
+    case(
+        CHECK,
+        ".raspignore",
+        Text(b"a\nb[z-a]\n"),
+        2,
+        &[".raspignore at line 2"],
+    ),
+    case(
+        FMT,
+        ".raspignore",
+        Text(b"b[z-a]\n"),
+        2,
+        &[".raspignore at line 1"],
+    ),
+    case(
+        LINT,
+        ".raspignore",
+        Unreadable,
+        2,
+        &["cannot read", ".raspignore"],
+    ),
+    case(
+        AUDIT,
+        "dist/b.html",
+        BrokenLink,
+        2,
+        &["cannot read", "b.html: it is a broken link"],
+    ),
+    case(
+        AUDIT,
+        "dist/sub",
+        Unreadable,
+        2,
+        &["cannot read", "sub: permission denied"],
     ),
     case(ENV, ".env", BrokenLink, 2, &["cannot read", ".env"]),
     case(ENV, ".env", LATIN, 2, &["cannot read", ".env"]),
@@ -372,7 +502,7 @@ const CASES: &[Case] = &[
         "dist/index.html",
         BrokenLink,
         2,
-        &["has no HTML page to audit"],
+        &["index.html: it is a broken link"],
     ),
     case(
         AUDIT,
@@ -452,6 +582,16 @@ const WRONG_CONFIGS: &[(&str, &str, &[&str])] = &[
         &["nope.toml does not exist"],
     ),
     ("[files\n", "spell", &["rasp.toml"]),
+    (
+        "[env]\nfiles = [\"nope.env\"]\n",
+        "env",
+        &["[env].files names nope.env"],
+    ),
+    (
+        "[env]\nexample = \"nope\"\n",
+        "env",
+        &["[env].example names nope"],
+    ),
 ];
 
 #[test]
@@ -539,6 +679,170 @@ fn what_the_settings_of_other_tools_leave_out_is_counted() {
     assert_eq!(
         said.contains("Skipped 2 files: 2 left out by the settings of ruff"),
         python == 2,
+        "{said}"
+    );
+}
+
+fn with(files: &[(&str, &str)]) -> Project {
+    let project = Project::new("notes.md", Harm::None).unwrap();
+    for (name, text) in files {
+        write(&project.root.join(name), text.as_bytes());
+    }
+    project
+}
+
+#[test]
+fn deadcode_accepts_every_correct_kind_of_component() {
+    let project = with(&[
+        (
+            "src/a.js",
+            "import \"./g.vue\";\nimport \"./c.vue\";\nimport \"./p.astro\";\nimport \"./m.mdx\";\n\
+             import { b } from \"./b.js\";\n\nexport const a = b;\n",
+        ),
+        (
+            "src/g.vue",
+            "<script setup lang=\"ts\">\nconst pick = <T>(a: T): T => a;\n\
+             const body = <HTMLElement>document.body;\npick(body);\n</script>\n",
+        ),
+        (
+            "src/c.vue",
+            "<!-- <script>\nconst a = ;\n</script> -->\n<script lang=\"coffee\">\na = -> 1 if b\n</script>\n",
+        ),
+        (
+            "src/p.astro",
+            "---\nif (!Astro.props.a) return Astro.redirect(\"/\");\n---\n\
+             <script type=\"application/ld+json\">{\"a\":1}</script>\n",
+        ),
+        (
+            "src/m.mdx",
+            "import x from \"./b.js\";\n\nSome text about\nimport statements, and\n\
+             export controls of goods.\n\n````md\n```js\nimport nothing here\n```\n````\n",
+        ),
+    ]);
+    let (code, said) = project.rasp(DEADCODE);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("cannot parse"), "{said}");
+    assert!(!said.contains("was not read"), "{said}");
+}
+
+#[test]
+fn code_that_deadcode_cannot_read_is_named_and_can_be_excluded() {
+    let broken = [
+        (
+            "src/a.js",
+            "import \"./x.js\";\nimport \"./flow.js\";\nimport { b } from \"./b.js\";\n\nexport const a = b;\n",
+        ),
+        ("src/x.js", "const = ;\n"),
+        (
+            "src/flow.js",
+            "// @flow\nexport const f = (a: ?string) => a;\n",
+        ),
+    ];
+    let project = with(&broken);
+    let (code, said) = project.rasp(DEADCODE);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.contains("cannot parse src/x.js"), "{said}");
+    assert!(said.contains("warning: skipped src/flow.js"), "{said}");
+    write(
+        &project.root.join("rasp.toml"),
+        b"[files]\nexclude = [\"src/x.js\"]\n",
+    );
+    let (code, said) = project.rasp(DEADCODE);
+    assert_ne!(code, Some(2), "{said}");
+    let (_, said) = project.rasp(&["deadcode", "--fix"]);
+    assert!(said.contains("removed nothing from"), "{said}");
+}
+
+#[test]
+fn a_broken_package_of_a_workspace_does_not_hide_the_others() {
+    let project = with(&[
+        (
+            "package.json",
+            "{ \"name\": \"a\", \"main\": \"src/a.js\", \"workspaces\": [\"packages/*\"] }\n",
+        ),
+        (
+            "packages/tpl/package.json",
+            "{ \"name\": \"{{name}}\", {{deps}} }\n",
+        ),
+        ("src/unused.js", "export const u = 1;\n"),
+    ]);
+    let (code, said) = project.rasp(DEADCODE);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(
+        said.contains("cannot parse packages/tpl/package.json"),
+        "{said}"
+    );
+    assert!(said.contains("src/unused.js"), "{said}");
+}
+
+#[test]
+fn deadcode_leaves_a_file_that_is_not_utf_8_as_it_is() {
+    let project = with(&[
+        (
+            "src/a.js",
+            "import \"./z.js\";\nimport \"./c.js\";\nimport { b } from \"./b.js\";\n\nexport const a = b;\n",
+        ),
+        ("src/c.js", "export const one = 1;\n"),
+    ]);
+    let latin = b"// caf\xe9\nexport const two = 2;\n";
+    write(&project.root.join("src/z.js"), latin);
+    let (code, said) = project.rasp(&["deadcode", "--fix"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("src/z.js, because it is not UTF-8 text"),
+        "{said}"
+    );
+    assert_eq!(std::fs::read(project.root.join("src/z.js")).unwrap(), latin);
+    let other = std::fs::read_to_string(project.root.join("src/c.js")).unwrap();
+    assert!(!other.contains("export"), "{other}");
+}
+
+#[test]
+fn lint_does_not_pass_a_path_that_is_not_there() {
+    for file in ["src/a.js", "notes.md"] {
+        let project = with(&[]);
+        if file == "notes.md" {
+            for code in ["src", "lib", "dist"] {
+                std::fs::remove_dir_all(project.root.join(code)).unwrap();
+            }
+        }
+        let (code, said) = project.rasp(&["lint", "nope.js"]);
+        assert_eq!(code, Some(1), "{file}: {said}");
+        assert!(said.starts_with("No files found to lint"), "{said}");
+        for name in ["nope.md", "nope.py"] {
+            let (code, said) = project.rasp(&["lint", name]);
+            assert_eq!(code, Some(2), "{file} {name}: {said}");
+            assert_eq!(said.trim(), format!("rasp: no such path {name}"));
+        }
+    }
+}
+
+#[test]
+fn a_glob_of_a_config_above_is_blamed_on_that_config() {
+    let project = with(&[
+        ("rasp.toml", "[files]\nexclude = [\"a[\"]\n"),
+        ("sub/rasp.toml", "[files]\nvendored = true\n"),
+    ]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("check")
+        .current_dir(project.root.join("sub"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr).replace('\\', "/");
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(!said.contains("sub/rasp.toml"), "{said}");
+}
+
+#[test]
+fn hidden_files_are_counted_by_spell_and_ignored_ones_are_not() {
+    let project = with(&[
+        (".gitignore", ".cache/\n"),
+        (".cache/a.md", "x\n"),
+        (".github/b.md", "x\n"),
+    ]);
+    let (_, said) = project.rasp(SPELL);
+    assert!(
+        said.contains("Skipped 3 files and 1 folder: 3 hidden files, 1 hidden folder"),
         "{said}"
     );
 }

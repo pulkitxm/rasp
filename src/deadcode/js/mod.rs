@@ -729,8 +729,11 @@ impl Graph<'_> {
             let parsed: Vec<Parsed> = frontier
                 .par_iter()
                 .map(|path| {
-                    let source = crate::engine::read_bytes(path)
-                        .map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+                    let source = crate::engine::read_bytes(path).map_or_default(|bytes| {
+                        String::from_utf8(bytes).unwrap_or_else(|error| {
+                            String::from_utf8_lossy(error.as_bytes()).into_owned()
+                        })
+                    });
                     let mut module = if is_script(path) {
                         parse::parse(path, &source, self.string_files.contains(path))
                     } else {
@@ -937,9 +940,14 @@ impl Marker<'_> {
 }
 
 fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
-    let listed = crate::engine::read_text(root.join("pnpm-workspace.yaml"))
+    let pnpm = root.join("pnpm-workspace.yaml");
+    let listed = crate::deadcode::read_text(&pnpm)
         .ok()
-        .and_then(|text| serde_yaml_ng::from_str::<Json>(&text).ok())
+        .and_then(|text| {
+            serde_yaml_ng::from_str::<Json>(&text)
+                .map_err(|error| crate::skipped::unparsed(&pnpm, &error.to_string()))
+                .ok()
+        })
         .and_then(|doc| doc.get("packages").cloned())
         .or_else(|| {
             let text = crate::engine::read_text(root.join("package.json")).ok()?;
@@ -983,7 +991,7 @@ fn read_manifest(dir: &Path) -> Result<(String, Json)> {
     };
     let manifest = serde_json::from_str(&text).with_context(|| {
         format!(
-            "cannot parse {}, which names the files and packages in use; fix it and run again",
+            "cannot parse {}, which names the files and packages in use; fix it, or add it to `files.exclude` in rasp.toml",
             crate::skipped::shown(&path)
         )
     })?;
@@ -1000,7 +1008,9 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Result<Vec<Ws>> {
         }
     }
     dirs.retain(|(rel, dir)| {
-        dir.join("package.json").is_file()
+        let manifest = dir.join("package.json");
+        manifest.is_file()
+            && (dir == root || !crate::skipped::is_excluded(&manifest))
             && !config
                 .ignore_workspaces
                 .iter()
@@ -1008,13 +1018,19 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Result<Vec<Ws>> {
     });
     dirs.sort();
     dirs.dedup();
-    let manifests = dirs
-        .iter()
-        .map(|(_, dir)| read_manifest(dir))
-        .collect::<Result<Vec<_>>>()?;
-    let mut list: Vec<Ws> = dirs
+    let mut read = Vec::with_capacity(dirs.len());
+    for place in dirs {
+        match read_manifest(&place.1) {
+            Ok(manifest) => read.push((place, manifest)),
+            Err(error) if place.1 != root => {
+                let reason = error.root_cause().to_string();
+                crate::skipped::unparsed(&place.1.join("package.json"), &reason);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    let mut list: Vec<Ws> = read
         .into_iter()
-        .zip(manifests)
         .map(|((rel, dir), (manifest_text, manifest))| {
             let deps = names(manifest.get("dependencies"));
             let dev = names(manifest.get("devDependencies"));
@@ -2676,7 +2692,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     graph.build(&entries);
     for node in &graph.nodes {
         if let Some(reason) = &node.module.broken {
-            crate::skipped::unparsed(&node.path, reason);
+            if reason.starts_with("Flow is not supported") || parse::is_component(&node.path) {
+                crate::skipped::report(&node.path, &format!("its code was not read: {reason}"));
+            } else {
+                crate::skipped::unparsed(&node.path, reason);
+            }
         }
     }
 

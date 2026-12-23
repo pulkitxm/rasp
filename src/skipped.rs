@@ -69,6 +69,8 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
 
 pub(crate) const NO_LINTER: &str = "has no linter in rasp";
 pub(crate) const BROKEN_LINK: &str = "broken link";
+pub(crate) const HIDDEN_FILE: &str = "hidden file";
+pub(crate) const HIDDEN_FOLDER: &str = "hidden folder";
 pub(crate) const LEFT_OUT_BY_RUFF: &str = "is left out by the settings of ruff";
 pub(crate) const EXCLUDED_FILE: &str = "is left out by `files.exclude`";
 pub(crate) const EXCLUDED_FOLDER: &str = "is a folder left out by `files.exclude`";
@@ -134,6 +136,26 @@ pub(crate) fn unread_so_far() -> Vec<String> {
         .collect()
 }
 
+pub(crate) fn all_was_read() -> bool {
+    let unread = UNREAD
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let reported = REPORTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    !unread.keys().any(|path| !path.is_dir() || is_wanted(path))
+        && !reported.keys().any(|path| path.is_file())
+}
+
+pub(crate) fn forget_excluded_files() {
+    UNREAD
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|path, _| path.is_dir() || !is_excluded(path));
+}
+
 pub(crate) fn exclude(root: &Path, globs: globset::GlobSet) {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     drop(
@@ -156,7 +178,10 @@ fn is_wanted(path: &Path) -> bool {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
-        .is_none_or(|only| only.iter().any(|file| file.starts_with(path)));
+        .is_none_or(|only| {
+            only.iter()
+                .any(|chosen| chosen.starts_with(path) || path.starts_with(chosen))
+        });
     selected && !is_excluded(path)
 }
 
@@ -222,7 +247,7 @@ pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
         || format!("cannot read {}: {reason}; {}", shown(path), advice(path)),
         |error| {
             format!(
-                "cannot parse {}: {error}; fix it, or exclude it",
+                "cannot parse {}: {error}; fix it, or add it to `files.exclude` in rasp.toml",
                 shown(path)
             )
         },
@@ -233,7 +258,7 @@ pub(crate) fn advice(path: &Path) -> &'static str {
     if path.is_dir() {
         "make the folder readable, or add it to .gitignore"
     } else {
-        "make it readable, or exclude it"
+        "make it readable, or add it to `files.exclude` in rasp.toml"
     }
 }
 
@@ -259,7 +284,9 @@ pub(crate) fn line(skipped: &[Skipped]) -> String {
 pub(crate) fn count(skipped: &[Skipped]) -> String {
     let folders = skipped
         .iter()
-        .filter(|entry| [EXCLUDED_FOLDER, EXCLUDED_PYTHON].contains(&entry.reason.as_str()))
+        .filter(|entry| {
+            [EXCLUDED_FOLDER, EXCLUDED_PYTHON, HIDDEN_FOLDER].contains(&entry.reason.as_str())
+        })
         .count();
     let files = skipped.len() - folders;
     let said: Vec<String> = [(files, "file"), (folders, "folder")]
@@ -297,12 +324,11 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
     counts
         .into_iter()
         .map(|(reason, count)| {
-            let plural = if count > 1 && [" file", " link"].iter().any(|end| reason.ends_with(end))
-            {
-                "s"
-            } else {
-                ""
-            };
+            let is_noun = matches!(
+                reason,
+                "lock file" | BROKEN_LINK | HIDDEN_FILE | HIDDEN_FOLDER
+            );
+            let plural = if count > 1 && is_noun { "s" } else { "" };
             format!("{count} {reason}{plural}")
         })
         .collect::<Vec<_>>()
@@ -354,6 +380,17 @@ pub(crate) fn walk_error(error: &ignore::Error) {
     }
 }
 
+pub(crate) fn place(error: &ignore::Error) -> Option<(&Path, String)> {
+    match error {
+        ignore::Error::WithPath { path, err } => Some((path, reason(err))),
+        ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
+            place(err)
+        }
+        ignore::Error::Loop { child, .. } => Some((child, "it is a symlink loop".to_owned())),
+        _ => None,
+    }
+}
+
 pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
     if error.kind() != std::io::ErrorKind::NotFound {
         unread(path, error);
@@ -373,6 +410,9 @@ pub(crate) fn too_large(path: &Path, len: u64) -> bool {
 
 fn reason(error: &ignore::Error) -> String {
     match error {
+        ignore::Error::Io(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            "permission denied".to_owned()
+        }
         ignore::Error::Io(error) => error.to_string(),
         ignore::Error::WithDepth { err, .. }
         | ignore::Error::WithLineNumber { err, .. }

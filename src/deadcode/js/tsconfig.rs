@@ -15,7 +15,13 @@ struct Options {
 }
 
 fn read(path: &Path) -> Option<Json> {
-    json5::from_str(&crate::engine::read_text(path).ok()?).ok()
+    let text = crate::deadcode::read_text(path).ok()?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    json5::from_str(&text)
+        .map_err(|error| crate::skipped::unparsed(path, &error.to_string().replace('\n', " ")))
+        .ok()
 }
 
 fn extended(dir: &Path, specifier: &str) -> Option<PathBuf> {

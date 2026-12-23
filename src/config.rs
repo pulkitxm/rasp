@@ -345,13 +345,10 @@ fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
     let mut boundary = None;
     let mut dir = Some(start);
     while let Some(current) = dir {
-        if let Some(candidate) =
-            FILE_NAMES
-                .iter()
-                .map(|name| current.join(name))
-                .find(|candidate| {
-                    candidate.is_file() || (candidate.is_symlink() && !candidate.exists())
-                })
+        if let Some(candidate) = FILE_NAMES
+            .iter()
+            .map(|name| current.join(name))
+            .find(|candidate| candidate.symlink_metadata().is_ok())
         {
             let text = crate::engine::read_text(&candidate)
                 .with_context(|| format!("cannot read {}", candidate.display()))?;
@@ -379,6 +376,42 @@ fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
     })
 }
 
+fn check_excludes(path: &Path, table: &toml::Table) -> Result<()> {
+    let globs: Vec<String> = table
+        .get("files")
+        .and_then(|files| files.get("exclude"))
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|glob| glob.as_str().map(str::to_owned))
+        .collect();
+    drop(
+        globset(&globs)
+            .with_context(|| format!("invalid config {}: files.exclude", path.display()))?,
+    );
+    Ok(())
+}
+
+fn check_raspignore(dir: &Path) -> Result<()> {
+    let file = dir.join(".raspignore");
+    if !file.is_file() {
+        return Ok(());
+    }
+    let text = crate::engine::read_text(&file)
+        .with_context(|| format!("cannot read {}", file.display()))?;
+    let mut rules = ignore::gitignore::GitignoreBuilder::new(dir);
+    for (index, line) in text.lines().enumerate() {
+        _ = rules.add_line(None, line).with_context(|| {
+            format!(
+                "invalid pattern in {} at line {}",
+                file.display(),
+                index + 1
+            )
+        })?;
+    }
+    Ok(())
+}
+
 fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
     let mut merged = toml::Table::new();
     for layer in tables.rev() {
@@ -388,6 +421,12 @@ fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
 }
 
 pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
+    for dir in start.ancestors() {
+        check_raspignore(dir)?;
+        if dir.join(".git").exists() {
+            break;
+        }
+    }
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
         crate::skipped::exclude(&root, GlobSet::empty());
@@ -398,7 +437,11 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     };
     let tables = files
         .into_iter()
-        .map(|(_, table)| table)
+        .map(|(path, table)| {
+            let table = table?;
+            check_excludes(&path, &table)?;
+            Ok(table)
+        })
         .collect::<Result<Vec<_>>>()?;
     let config = Config::from_table(merged(tables.into_iter()), &origin)?;
     crate::child::configure(config.limits);
@@ -422,7 +465,7 @@ pub(crate) fn schema_settings(
     Ok((settings, root))
 }
 
-fn one_line(error: &toml::de::Error) -> String {
+pub(crate) fn one_line(error: &toml::de::Error) -> String {
     let text = error.to_string();
     let text = text.trim_end();
     match text.rsplit_once("\nin `") {

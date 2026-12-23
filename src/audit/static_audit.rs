@@ -447,15 +447,8 @@ pub(crate) fn audit_dir(
         .standard_filters(false)
         .hidden(false)
         .build()
-        .filter_map(std::result::Result::ok)
-        .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
-        .map(ignore::DirEntry::into_path)
-        .filter(|path| {
-            path.strip_prefix(site)
-                .is_ok_and(|relative| !skip.is_match(relative))
-        })
-        .filter(|path| path.is_file())
-        .collect();
+        .filter_map(|entry| page_of(site, &skip, entry).transpose())
+        .collect::<Result<_>>()?;
     files.sort();
     let found: Vec<Vec<Diagnostic>> = files
         .par_iter()
@@ -463,6 +456,43 @@ pub(crate) fn audit_dir(
         .collect::<Result<_>>()?;
     let pages = files.iter().filter(|file| is_html(file)).count();
     Ok((pages, found.concat()))
+}
+
+fn page_of(
+    site: &Path,
+    skip: &GlobSet,
+    entry: std::result::Result<ignore::DirEntry, ignore::Error>,
+) -> Result<Option<PathBuf>> {
+    let is_kept = |path: &Path| {
+        path.strip_prefix(site).is_ok_and(|relative| {
+            !skip.is_match(relative)
+                && !crate::config::covers_folder(skip, &crate::slash::path(relative))
+        })
+    };
+    let entry = match entry {
+        Ok(entry) => entry,
+        Err(error) => {
+            return match crate::skipped::place(&error) {
+                Some((path, _)) if !is_kept(path) => Ok(None),
+                Some((path, reason)) => anyhow::bail!(
+                    "cannot read {}: {reason}; make it readable, or add it to `audit.static.exclude`",
+                    path.display()
+                ),
+                None => Err(error.into()),
+            };
+        }
+    };
+    let path = entry.into_path();
+    if path.is_dir() || !is_kept(&path) {
+        return Ok(None);
+    }
+    if is_html(&path) && !path.exists() {
+        anyhow::bail!(
+            "cannot read {}: it is a broken link; fix or remove it",
+            path.display()
+        );
+    }
+    Ok(path.is_file().then_some(path))
 }
 
 fn is_html(path: &Path) -> bool {

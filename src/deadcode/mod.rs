@@ -160,8 +160,19 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     crate::engine::read_text(path).inspect_err(|error| _ = crate::skipped::is_closed(path, error))
 }
 
+pub(crate) fn read_toml(path: &Path) -> Option<(String, toml::Table)> {
+    let text = read_text(path).ok()?;
+    match text.parse::<toml::Table>() {
+        Ok(table) => Some((text, table)),
+        Err(error) => {
+            crate::skipped::unparsed(path, &crate::config::one_line(&error));
+            None
+        }
+    }
+}
+
 fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
-    let all = crate::skipped::unread_so_far().is_empty();
+    let all = crate::skipped::all_was_read();
     if !all {
         writeln!(
             err,
@@ -252,6 +263,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         .find(|p| p.is_dir())
         .cloned()
         .unwrap_or_else(|| cwd.clone());
+    drop(crate::config::load(&base, None)?);
     let targets = targets(args, &base, &paths);
     let mut report = Report::default();
     let mut err = std::io::stderr();
@@ -321,6 +333,13 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                             "rasp deadcode: removed {} exports, {} dependencies and {} files",
                             applied.exports, applied.dependencies, applied.files
                         )?;
+                        for path in &applied.undecoded {
+                            writeln!(
+                                err,
+                                "rasp deadcode: kept the unused exports of {}, because it is not UTF-8 text; save it as UTF-8 and run again",
+                                crate::skipped::shown(path)
+                            )?;
+                        }
                         if applied.kept > 0 {
                             writeln!(
                                 err,
@@ -400,6 +419,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     } else {
         args.reporter
     };
+    crate::skipped::forget_excluded_files();
     let mut out = std::io::stdout().lock();
     report::render(&mut out, &report, reporter, args.sort_by_size)?;
     if matches!(

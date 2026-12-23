@@ -822,10 +822,14 @@ pub(crate) fn fmt_report(
     let failed = report.failed.len() + others.failed;
     let mark = if failed > 0 || (check && changed > 0) {
         style.red("✗")
+    } else if report.files + others.files == 0 {
+        style.yellow("!")
     } else {
         style.green("✓")
     };
-    let mut line = if check {
+    let mut line = if failed == 0 && report.files + others.files == 0 {
+        format!("{mark} no file was checked")
+    } else if check {
         let verb = if changed == 1 { "needs" } else { "need" };
         format!("{mark} {} {verb} formatting", plural(changed, "file"))
     } else {

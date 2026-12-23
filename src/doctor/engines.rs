@@ -132,6 +132,7 @@ pub(crate) struct Collected {
     pub(crate) engines: Vec<EngineRun>,
     pub(crate) failed: Vec<String>,
     pub(crate) skipped: Vec<Skipped>,
+    pub(crate) checked: usize,
 }
 
 impl Collected {
@@ -161,6 +162,7 @@ pub(crate) fn run(
     let native = native(root, paths, effective, files).map(|outcome| {
         collected.failed = crate::agents::unchecked(&outcome);
         collected.skipped = outcome.skipped;
+        collected.checked = outcome.files_checked;
         outcome.diagnostics
     });
     collected.record("rasp", Some(env!("CARGO_PKG_VERSION").to_owned()), native);

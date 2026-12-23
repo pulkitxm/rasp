@@ -343,6 +343,21 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+fn blame(error: &anyhow::Error) -> String {
+    let is_closed = error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+    if is_closed {
+        return "cannot read it: permission denied; make it readable".to_owned();
+    }
+    error
+        .chain()
+        .skip(1)
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ")
+}
+
 type Found = Result<Option<Arc<External>>, ConfigError>;
 
 fn in_helm_templates(path: &Path) -> bool {
@@ -509,6 +524,17 @@ impl Resolver {
         let biome_files: &[&str] = if with_biome { BIOME_FILES } else { &[] };
         for name in OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files) {
             let candidate = dir.join(name);
+            if candidate.is_symlink() && !candidate.exists() {
+                found = Err(ConfigError {
+                    reason: "it is a broken link; fix or remove it".to_owned(),
+                    message: format!(
+                        "cannot read {}: it is a broken link; fix or remove it",
+                        candidate.display()
+                    ),
+                    path: candidate,
+                });
+                break;
+            }
             if !candidate.is_file() {
                 continue;
             }
@@ -521,12 +547,7 @@ impl Resolver {
                 Err(error) => {
                     found = Err(ConfigError {
                         path: candidate,
-                        reason: error
-                            .chain()
-                            .skip(1)
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(": "),
+                        reason: blame(&error),
                         message: format!("{error:#}"),
                     });
                     break;

@@ -103,6 +103,12 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
     };
     let mut builder = globset::GlobSetBuilder::new();
     for pattern in patterns {
+        let is_one_file = !pattern.contains(['*', '?', '[', '{']);
+        if is_one_file && !is_there(&root.join(pattern)) {
+            anyhow::bail!(
+                "[env].files names {pattern}, which is not a file; fix the name or remove it"
+            );
+        }
         _ = builder.add(
             Glob::new(pattern.trim_start_matches("./"))
                 .with_context(|| format!("bad glob `{pattern}` in [env].files"))?,
@@ -322,7 +328,8 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     let mut files_checked = 0;
     if is_there(&schema_path) {
         files_checked += 1;
-        let text = std::fs::read_to_string(&schema_path)?;
+        let text = std::fs::read_to_string(&schema_path)
+            .with_context(|| format!("cannot read {}", schema_path.display()))?;
         let (parsed, errors) = spec::parse_schema(&text);
         for error in errors {
             reporter.push(
@@ -405,6 +412,9 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .example
         .as_ref()
         .map_or_else(|| root.join(".env.example"), |e| root.join(e));
+    if let Some(name) = config.example.as_ref().filter(|_| !is_there(&example_path)) {
+        anyhow::bail!("[env].example names {name}, which is not a file; fix the name or remove it");
+    }
     if is_there(&example_path) {
         files_checked += 1;
         let example = load_file(&example_path, &mut reporter)?;
@@ -522,7 +532,9 @@ pub(crate) fn finish(
     }
     let failed =
         outcome.count(Severity::Error) > 0 || (deny_warnings && outcome.count(Severity::Warn) > 0);
-    Ok(if failed {
+    Ok(if !outcome.failed.is_empty() {
+        ExitCode::from(2)
+    } else if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

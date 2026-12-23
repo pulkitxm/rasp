@@ -934,7 +934,7 @@ fn scan(
 
 fn read_source(path: &Path) -> Option<String> {
     decode(&crate::engine::read_bytes(path)?)
-        .map_err(|error| crate::skipped::report(path, &error))
+        .map_err(|error| crate::skipped::unparsed(path, &error.to_string()))
         .ok()
 }
 
@@ -1026,10 +1026,7 @@ struct VultureConfig {
 }
 
 fn vulture_config(root: &Path) -> VultureConfig {
-    let Ok(text) = crate::deadcode::read_text(root.join("pyproject.toml")) else {
-        return VultureConfig::default();
-    };
-    let Ok(doc) = text.parse::<toml::Table>() else {
+    let Some((_, doc)) = crate::deadcode::read_toml(&root.join("pyproject.toml")) else {
         return VultureConfig::default();
     };
     let Some(table) = doc.get("tool").and_then(|t| t.get("vulture")) else {
@@ -1104,7 +1101,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
                 is_test_file(path),
             );
             if let Err(error) = &result {
-                crate::skipped::report(path, error);
+                crate::skipped::unparsed(path, &error.to_string());
             }
             result.ok()
         })

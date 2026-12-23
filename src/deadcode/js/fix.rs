@@ -31,6 +31,7 @@ pub(crate) struct Applied {
     pub(crate) dependencies: usize,
     pub(crate) files: usize,
     pub(crate) kept: usize,
+    pub(crate) undecoded: Vec<PathBuf>,
 }
 
 impl Plan {
@@ -71,8 +72,13 @@ impl Plan {
             let empty = regex::Regex::new(r"(?m)^\s*export\s+(type\s+)?\{\s*,?\s*\};?[ \t]*\n?")?;
             let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
             for (path, mut ranges) in by_file {
-                let source = std::fs::read_to_string(path)
-                    .with_context(|| format!("cannot read {}", path.display()))?;
+                let source = match std::fs::read_to_string(path) {
+                    Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                        applied.undecoded.push(path.clone());
+                        continue;
+                    }
+                    source => source.with_context(|| format!("cannot read {}", path.display()))?,
+                };
                 ranges.sort_unstable();
                 ranges.dedup();
                 let mut out = source.clone();

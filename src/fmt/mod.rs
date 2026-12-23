@@ -664,8 +664,15 @@ impl Report {
         }
         self.skipped
             .extend(crate::skipped::reported(root).into_iter().filter(|file| {
-                file.reason != crate::skipped::EXCLUDED_FILE
-                    || !crate::left_out::was_read(&root.join(&file.path))
+                match file.reason.as_str() {
+                    crate::skipped::EXCLUDED_FILE => {
+                        !crate::left_out::was_read(&root.join(&file.path))
+                    }
+                    crate::skipped::BROKEN_LINK => {
+                        has_formatter(&file.path) || crate::python::is_python(Path::new(&file.path))
+                    }
+                    _ => true,
+                }
             }));
         self.failed.extend(
             crate::skipped::take_unread()
@@ -986,7 +993,12 @@ pub(crate) fn run(
 }
 
 pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
-    format!("{path} {reason}, so it was left unformatted")
+    let is = if reason == crate::skipped::BROKEN_LINK {
+        "is a "
+    } else {
+        ""
+    };
+    format!("{path} {is}{reason}, so it was left unformatted")
 }
 
 fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Skipped> {

@@ -4,6 +4,7 @@ mod locate;
 pub(crate) mod zod;
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, LazyLock};
@@ -564,7 +565,11 @@ fn candidates(root: &Path, paths: &[PathBuf], include_unknown: &GlobSet) -> Vec<
                     && (name == ".git" || name == ".rasp" || name == "node_modules"))
             })
             .build()
-            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                entry
+                    .map_err(|error| crate::skipped::walk_error(&error))
+                    .ok()
+            })
         {
             if entry.file_type().is_none_or(|t| t.is_dir()) {
                 continue;
@@ -707,9 +712,13 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let outcome = Outcome {
         diagnostics,
         files_checked,
+        failed: crate::skipped::failures("schema"),
         duration: started.elapsed(),
         ..Outcome::default()
     };
+    for failure in &outcome.failed {
+        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+    }
     crate::env::finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
 }
 
@@ -763,6 +772,10 @@ fn check_file(
     }
     let text = match crate::engine::read_text(path) {
         Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            crate::skipped::unread(path, &error);
+            return (false, found);
+        }
         Err(error) => {
             if !assigned.is_empty() || explicit {
                 found.push(diagnostic(

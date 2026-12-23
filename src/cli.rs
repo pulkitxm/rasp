@@ -838,12 +838,6 @@ struct Extras {
     rest: Vec<OsString>,
 }
 
-impl Extras {
-    const fn scoped(&self) -> bool {
-        self.staged || self.changed.is_some() || self.affected.is_some()
-    }
-}
-
 fn optional_ref(args: &mut std::iter::Peekable<std::vec::IntoIter<OsString>>) -> String {
     args.next_if(|next| next.to_str().is_some_and(|text| !text.starts_with('-')))
         .and_then(|next| next.into_string().ok())
@@ -1127,18 +1121,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         (None, Some(scripts)) => scripts.paths(),
         (None, None) => &[],
     };
-    let missing = |path: &PathBuf| setup.cwd.join(path).symlink_metadata().is_err();
-    let nothing_given =
-        !setup.flag("--exit-zero") && !setup.extras.scoped() && given.iter().all(missing);
-    let left_to_oxlint = nothing_given
-        || setup.flag("--no-error-on-unmatched-pattern")
-        || script.as_ref().is_some_and(oxlint::Invocation::standalone);
-    if let Some(path) = given
-        .iter()
-        .filter(|path| !left_to_oxlint || !oxlint::is_lintable(path))
-        .find(|path| missing(path))
-    {
-        bail!("no such path {}", path.display());
+    let only_missing_scripts = check_named(&setup, given, script.as_ref())?;
+    if only_missing_scripts && let Some(script) = script {
+        return Ok(ExitCode::from(setup.settle(oxlint::run(script)?)));
     }
     tell_unlintable(&setup)?;
     let ruff_parsed = ruff.is_some();
@@ -1180,6 +1165,36 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
     }
     finish_lint(setup, ruff, script, to_file)
+}
+
+fn check_named(
+    setup: &Setup,
+    given: &[PathBuf],
+    script: Option<&oxlint::Invocation>,
+) -> Result<bool> {
+    let missing = |path: &PathBuf| {
+        let path = setup.cwd.join(path);
+        path.symlink_metadata().is_err() || (path.is_symlink() && !path.exists())
+    };
+    let is_scoped =
+        setup.extras.staged || setup.extras.changed.is_some() || setup.extras.affected.is_some();
+    let nothing_given = !setup.flag("--exit-zero") && !is_scoped && given.iter().all(missing);
+    let only_missing_scripts =
+        nothing_given && !given.is_empty() && given.iter().all(|path| oxlint::is_lintable(path));
+    let left_to_oxlint = nothing_given
+        || setup.flag("--no-error-on-unmatched-pattern")
+        || script.is_some_and(oxlint::Invocation::standalone);
+    if let Some(path) = given
+        .iter()
+        .filter(|path| !left_to_oxlint || !oxlint::is_lintable(path))
+        .find(|path| missing(path))
+    {
+        bail!("no such path {}", path.display());
+    }
+    if script.is_some() {
+        oxlint::check_config_links(&setup.cwd)?;
+    }
+    Ok(only_missing_scripts)
 }
 
 fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<PathBuf>>) {
@@ -1340,7 +1355,12 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             crate::left_out::python_file(&starts, &path);
         }
         if !lintable || !path.is_file() {
-            if lintable && only.is_none() && path.is_symlink() && !path.exists() {
+            if lintable
+                && only.is_none()
+                && path.is_symlink()
+                && !path.exists()
+                && !crate::skipped::is_excluded(&path)
+            {
                 crate::skipped::asked(&path, crate::skipped::BROKEN_LINK);
             }
             continue;

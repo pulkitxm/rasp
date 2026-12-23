@@ -37,10 +37,7 @@ fn manifest_root(start: &Path) -> Option<PathBuf> {
 
 fn members(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let Ok(text) = crate::deadcode::read_text(root.join("Cargo.toml")) else {
-        return out;
-    };
-    let Ok(doc) = text.parse::<toml::Table>() else {
+    let Some((_, doc)) = crate::deadcode::read_toml(&root.join("Cargo.toml")) else {
         return out;
     };
     if doc.contains_key("package") {

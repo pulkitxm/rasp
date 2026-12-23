@@ -304,8 +304,8 @@ fn python_names_used_in_a_file_with_another_encoding_are_used() {
     .unwrap();
     let (stdout, stderr, code) = deadcode(dir.path(), &["--lang", "python"]);
     assert_eq!(stdout, "a.py:5: unused function 'other' (60% confidence)\n");
-    assert!(stderr.contains("skipped bad.py: "), "{stderr}");
-    assert_eq!(code, Some(1));
+    assert!(stderr.contains("cannot parse bad.py: "), "{stderr}");
+    assert_eq!(code, Some(2));
 }
 
 fn dependencies_after_fix(

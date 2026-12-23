@@ -283,10 +283,12 @@ impl Inside<'_> {
                     && std::fs::metadata(&path)
                         .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
                     && !self.ignored(layer.as_ref(), &path, found)
+                    && !crate::skipped::is_excluded(&path)
                 {
                     crate::skipped::asked(&path, crate::skipped::BROKEN_LINK);
                 }
             }
+            self.count_hidden(dir, &names, layer.as_ref());
         }
         let entries = names
             .iter()
@@ -303,6 +305,34 @@ impl Inside<'_> {
             })
             .collect();
         Some(Listed { entries, layer })
+    }
+
+    fn count_hidden(&self, dir: &Path, names: &[Found], layer: Option<&Arc<Layer>>) {
+        for found in names
+            .iter()
+            .filter(|found| found.hidden && found.name != GIT)
+        {
+            let is_dir = found.kind.is_dir();
+            let path = dir.join(&found.name);
+            let seen = Found {
+                kind: found.kind,
+                hidden: false,
+                name: found.name.clone(),
+            };
+            if (is_dir || is_regular_file(found.kind))
+                && (self.walk.wants)(&path)
+                && self.ignored(layer, &path, found)
+                && !self.ignored(layer, &path, &seen)
+                && !crate::skipped::is_excluded(&path)
+            {
+                let reason = if is_dir {
+                    crate::skipped::HIDDEN_FOLDER
+                } else {
+                    crate::skipped::HIDDEN_FILE
+                };
+                crate::skipped::asked(&path, reason);
+            }
+        }
     }
 
     fn enters(&self, folder: &Path) -> bool {
