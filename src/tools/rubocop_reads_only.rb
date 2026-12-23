@@ -1,6 +1,7 @@
 module ReadsOnly
   LEFT_OUT = %i[
     autocorrect autocorrect_all safe_autocorrect fix_layout disable_uncorrectable fail_fast
+    display_only_fail_level_offenses display_only_correctable display_only_safe_correctable
   ].freeze
 
   def initialize(options, config_store)

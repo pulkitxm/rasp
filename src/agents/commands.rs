@@ -210,14 +210,7 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     left_out.extend(
         items(report.get("partlyLeftOut"))
             .iter()
-            .filter_map(|part| {
-                let text = |key: &str| part.get(key).and_then(Value::as_str);
-                Some(json!(format!(
-                    "{} ({} files)",
-                    text("path")?,
-                    text("unread")?
-                )))
-            }),
+            .filter_map(|part| part.get("path").cloned()),
     );
     Ok(json!({
         "diagnostics": diagnostics,

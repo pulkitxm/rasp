@@ -11,7 +11,7 @@ struct Block {
 
 pub(super) struct Own<'a> {
     text: &'a str,
-    front: Option<Range<usize>>,
+    front: Option<usize>,
     blocks: Vec<Block>,
 }
 
@@ -83,15 +83,14 @@ fn blocks(text: &str) -> Vec<Block> {
     let ends = TAGS.map(|tag| (tag, ends(text, tag)));
     text.match_indices('<')
         .filter_map(|(at, _)| {
-            let rest = text.get(at..)?;
-            let tag = tag_at(rest)?;
-            let start = at + end_of_open(rest)?;
+            let tag = tag_at(text.get(at..)?)?;
+            let (_, ends) = ends.iter().find(|(name, _)| *name == tag)?;
+            let end = *ends.get(ends.partition_point(|end| *end < at))?;
+            let start = at + end_of_open(text.get(at..end)?)?;
             let open = at..start;
             if text.get(open.clone())?.ends_with("/>") {
                 return None;
             }
-            let (_, ends) = ends.iter().find(|(name, _)| *name == tag)?;
-            let end = *ends.get(ends.partition_point(|end| *end < start))?;
             Some(Block {
                 tag,
                 in_comment: is_in_comment(at),
@@ -102,7 +101,7 @@ fn blocks(text: &str) -> Vec<Block> {
         .collect()
 }
 
-const fn blank(c: char) -> bool {
+pub(super) const fn blank(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
 
@@ -123,11 +122,17 @@ pub(super) fn front_start(text: &str) -> Option<usize> {
     rest.starts_with("---").then(|| text.len() - rest.len())
 }
 
-fn front_matter(text: &str) -> Option<Range<usize>> {
-    let start = front_start(text)? + 3;
-    let code = text.get(start..)?;
-    let end = code.find("\n---").or_else(|| code.find("---"))?;
-    Some(start..start + end)
+fn is_expression(code: &str) -> bool {
+    let Some(inside) = code.trim_start().strip_prefix('{') else {
+        return false;
+    };
+    let inside = inside.trim_start();
+    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let after = inside.trim_start_matches(is_name);
+    let is_key = after.trim_start().starts_with(':');
+    inside.starts_with(|c: char| is_name(c) || matches!(c, '(' | '[' | '`'))
+        && !is_key
+        && code.trim_end().ends_with('}')
 }
 
 fn attribute<'a>(tag: &'a str, wanted: &str) -> Option<&'a str> {
@@ -165,10 +170,7 @@ impl Block {
             && attribute(open, "type").is_some_and(|kind| !matches!(kind, "" | "text/css"));
         let is_flow = self.tag == "script" && super::oxc::has_flow_pragma(part(&self.body));
         let is_expression = attribute(open, "type").is_some_and(|kind| kind.ends_with("json"))
-            && part(&self.body)
-                .trim_start()
-                .strip_prefix('{')
-                .is_some_and(|code| !code.trim_start().starts_with(['"', '}']));
+            && is_expression(part(&self.body));
         is_flow || is_postcss || is_other_style || is_expression
     }
 }
@@ -187,59 +189,69 @@ pub(super) enum Place {
     Unknown,
 }
 
-fn is_same(one: &str, other: &str) -> bool {
-    let mut others = other.chars().filter(|c| !blank(*c));
-    one.chars()
-        .filter(|c| !blank(*c))
-        .all(|c| others.next() == Some(c))
-        && others.next().is_none()
+fn rest_after<'a>(text: &'a str, start: &str) -> Option<&'a str> {
+    let mut rest = text.trim_start_matches(blank);
+    for c in start.chars().filter(|c| !blank(*c)) {
+        rest = rest.strip_prefix(c)?.trim_start_matches(blank);
+    }
+    Some(rest)
 }
 
 impl<'a> Own<'a> {
     pub(super) fn of(text: &'a str) -> Self {
         Self {
             text,
-            front: front_matter(text),
+            front: front_start(text).map(|at| at + 3),
             blocks: blocks(text),
         }
     }
 
-    pub(super) fn body(&self, tag: &str, code: &str) -> Option<Range<usize>> {
-        let holds = |body: &Range<usize>| {
-            self.text
-                .get(body.clone())
-                .is_some_and(|body| is_same(body, code))
-        };
-        let mut found = self
-            .blocks
+    fn holding(&self, tag: &str, code: &str) -> impl Iterator<Item = (&Block, bool)> {
+        self.blocks
             .iter()
-            .filter(|block| block.tag == tag && holds(&block.body))
-            .filter(|block| !block.is_foreign(self.text));
-        let first = found.next()?;
-        if first.in_comment {
-            found.find(|block| !block.in_comment)
+            .filter(move |block| block.tag == tag)
+            .filter(move |block| {
+                self.text
+                    .get(block.body.clone())
+                    .and_then(|body| rest_after(body, code))
+                    .is_some_and(str::is_empty)
+            })
+            .map(|block| (block, block.is_foreign(self.text)))
+    }
+
+    pub(super) fn body(&self, tag: &str, code: &str) -> Option<Range<usize>> {
+        let mut own = self
+            .holding(tag, code)
+            .filter(|(_, is_foreign)| !is_foreign)
+            .map(|(block, _)| block);
+        let first = own.next()?;
+        let block = if first.in_comment {
+            own.find(|block| !block.in_comment).unwrap_or(first)
         } else {
-            None
-        }
-        .or(Some(first))
-        .map(|block| block.body.clone())
+            first
+        };
+        Some(block.body.clone())
     }
 
     pub(super) fn place(&self, code: &str) -> Place {
-        let front = self.front.clone().filter(|front| {
+        let front = self.front.filter(|front| {
             self.text
-                .get(front.clone())
-                .is_some_and(|front| is_same(front, code))
+                .get(*front..)
+                .and_then(|rest| rest_after(rest, code))
+                .is_some_and(|rest| rest.starts_with("---"))
         });
-        let own = front.or_else(|| TAGS.into_iter().find_map(|tag| self.body(tag, code)));
-        let Some(body) = own else {
-            return Place::Elsewhere;
+        let body = || TAGS.into_iter().find_map(|tag| self.body(tag, code));
+        let Some(start) = front.or_else(|| Some(body()?.start)) else {
+            return if self.text.contains(code) {
+                Place::Elsewhere
+            } else {
+                Place::Unknown
+            };
         };
         self.text
-            .get(body.start..)
+            .get(start..)
             .and_then(|rest| rest.find(code))
-            .filter(|at| *at <= body.len())
-            .map_or(Place::Unknown, |at| Place::At(body.start + at))
+            .map_or(Place::Unknown, |at| Place::At(start + at))
     }
 }
 
@@ -268,7 +280,7 @@ mod tests {
         let text = "<custom lang=\"js\">\nconst = ;\n</custom>\n<script>\nlet a\n</script>\n";
         assert!(matches!(place(text, "\nconst = ;\n"), Place::Elsewhere));
         assert!(matches!(place(text, "\nlet a\n"), Place::At(_)));
-        assert!(matches!(place(text, "other"), Place::Elsewhere));
+        assert!(matches!(place(text, "other"), Place::Unknown));
         for tag in [
             "<style lang=\"postcss\">",
             "<style scoped lang='pcss'>",
@@ -354,7 +366,37 @@ mod tests {
             is_whole(&text, "script", code)
         };
         assert!(!block("{JSON.stringify(x)}"));
-        assert!(block("{ \"a\": }"));
+        for broken in [
+            "{ \"a\": }",
+            "{ name: }",
+            "{ 'a': }",
+            "{ // a\n}",
+            "{ a",
+            "{,}",
+        ] {
+            assert!(block(broken), "{broken}");
+        }
+    }
+
+    #[test]
+    fn front_matter_that_holds_its_own_fence_is_found() {
+        for (code, fence) in [
+            ("/*\n---\n*/\nconst a = ;", "\n---\n"),
+            ("const a = `\n---\n`;\nconst b = ;", "\n---\n"),
+            ("const a = 1 //---\nconst b = ;", "---"),
+        ] {
+            let text = format!("---\n{code}{fence}\n<p>b</p>\n");
+            assert!(matches!(place(&text, code), Place::At(4)), "{text}");
+        }
+    }
+
+    #[test]
+    fn many_blocks_are_read_in_one_pass() {
+        let text =
+            "<style lang=\"postcss\">\n}\n</style>\n".repeat(20_000) + "<script>\n;\n</script>\n";
+        let started = std::time::Instant::now();
+        assert!(matches!(place(&text, "\n;\n"), Place::At(_)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]

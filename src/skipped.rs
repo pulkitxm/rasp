@@ -23,6 +23,8 @@ pub(crate) struct Skipped {
     pub(crate) reason: String,
     #[serde(skip)]
     pub(crate) said: bool,
+    #[serde(skip)]
+    pub(crate) was_named: bool,
 }
 
 impl Skipped {
@@ -31,6 +33,7 @@ impl Skipped {
             path: path.to_owned(),
             reason: reason.into(),
             said: false,
+            was_named: false,
         }
     }
 }
@@ -57,6 +60,7 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
                     path: crate::engine::relative(root, path),
                     reason: reason.clone(),
                     said,
+                    was_named: !said,
                 })
                 .collect::<Vec<_>>()
         })
@@ -72,16 +76,7 @@ pub(crate) const EXCLUDED_PYTHON: &str =
     "is a folder whose Python files are left out by `files.exclude`";
 
 pub(crate) fn of_linted(skipped: &[Skipped]) -> usize {
-    let beside: HashSet<String> = ASKED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .values()
-        .cloned()
-        .collect();
-    skipped
-        .iter()
-        .filter(|file| !beside.contains(&file.reason))
-        .count()
+    skipped.iter().filter(|file| !file.was_named).count()
 }
 
 pub(crate) fn asked(path: &Path, reason: &str) {

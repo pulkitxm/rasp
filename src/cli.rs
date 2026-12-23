@@ -2142,13 +2142,8 @@ fn languages(targets: &[PathBuf]) -> (bool, bool) {
     let mut scripts = false;
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.iter().cloned().partition(|target| target.exists());
-    let hidden = |name: &std::ffi::OsStr| name.as_encoded_bytes().starts_with(b".");
     for path in missing.into_iter().chain(tools::walk(&present)) {
-        let is_passed_over = || {
-            path.iter()
-                .any(|name| hidden(name) && crate::left_out::is_left_out_by_ruff(Some(name)))
-        };
-        python |= python::is_python(&path) && !is_passed_over();
+        python |= python::is_python(&path);
         scripts |= oxlint::is_lintable(&path);
         if python && scripts {
             return (true, true);

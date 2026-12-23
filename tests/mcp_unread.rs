@@ -202,7 +202,15 @@ fn fix_leaves_binary_files_alone_and_names_the_folders_it_left_out() {
     let left = json!([{ "path": "bin.txt", "reason": "binary" }]);
     assert_eq!(content(1)["skipped"], left, "{}", content(1));
     for at in [1, 2] {
-        assert_eq!(content(at)["left_out"], json!(["vendor"]), "{}", answers[at]);
+        assert_eq!(
+            content(at)["left_out"],
+            json!(["vendor"]),
+            "{}",
+            answers[at]
+        );
     }
-    assert_eq!(std::fs::read(project.path().join("bin.txt")).unwrap(), binary);
+    assert_eq!(
+        std::fs::read(project.path().join("bin.txt")).unwrap(),
+        binary
+    );
 }
