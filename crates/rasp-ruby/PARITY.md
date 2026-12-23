@@ -153,14 +153,16 @@ reports the same offense there but does not apply the correction. `tests/safety.
 | `Style/SwapValues`                    | a swap whose `tmp` is read later            | `tmp` is no longer set               |
 | `Style/YodaExpression`                | `2.*(x + y)`                                | `x + y.*(2)`                         |
 
-`Style/MethodCallWithoutArgsParentheses` and `Style/MethodCallWithArgsParentheses` never report a call that
-would become a local variable without its parentheses. RuboCop misses that in the header of a class, a module or a
-method, because it parses the class alone. With `x = 1` above, it turns `class Foo < x()` into `class Foo < x`,
-which reads the variable. rasp-ruby reports nothing there. The same holds for `class << x()` and `def (x()).foo`.
+RuboCop checks a correction of the cops for parentheses and line breaks in the method, class or module alone
+that the code stands in. rasp-ruby also looks at the code around it, and reports nothing where the correction
+would change that:
 
-`Style/RedundantParentheses` breaks a method without an `end` that is followed by a condition: in
-`def c = (a # why`, next line `) if z`, RuboCop removes the parentheses and leaves `if z` alone on its line.
-rasp-ruby reports nothing there.
+- A call in the header of a class, a module or `def x.y` that would become a local variable. With `x = 1` above,
+  RuboCop turns `class Foo < x()` into `class Foo < x`, which reads the variable.
+- Code that follows a method without an `end`. In `def c = (a # why`, next line `) if z`, RuboCop removes the
+  parentheses and leaves `if z` alone on its line, which Ruby cannot read.
+
+As in RuboCop, a correction in a method, class or module of more than 64 KB is not checked in this way.
 
 A file that is not UTF-8 is checked but never written. RuboCop encodes the characters of an ISO-8859-1
 file twice.

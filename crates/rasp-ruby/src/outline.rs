@@ -143,7 +143,13 @@ fn header_size(node: Node<'_>) -> usize {
     }
 }
 
-fn is_in_header(scope: Node<'_>, range: Range<'_>) -> bool {
+pub(crate) fn ends_its_line(range: Range<'_>) -> bool {
+    let line_end = range.src.line_end(range.last_line());
+    let rest = range.src.slice(range.end_pos(), line_end).trim_start();
+    rest.is_empty() || rest.starts_with('#')
+}
+
+pub(crate) fn is_in_header(scope: Node<'_>, range: Range<'_>) -> bool {
     let header = scope.children().take(header_size(scope));
     header
         .filter_map(|child| child.node()?.expr())
@@ -251,9 +257,7 @@ impl<'a> Outline<'a> {
     fn extend(&mut self, statement: usize, heredoc_end: usize) {
         let place = &mut self.statements.all[statement];
         let range = place.item.range;
-        let line_end = range.src.line_end(range.last_line());
-        let rest = range.src.slice(range.end_pos(), line_end).trim_start();
-        if heredoc_end > range.end_pos() && (rest.is_empty() || rest.starts_with('#')) {
+        if heredoc_end > range.end_pos() && ends_its_line(range) {
             place.item.range = range.with_end(heredoc_end);
             place.end = heredoc_end;
         }
@@ -264,16 +268,24 @@ impl<'a> Outline<'a> {
             .innermost(begin, |first, last| first <= begin && end <= last)
     }
 
+    pub(crate) fn is_exposed(&self, scope: Option<Node<'a>>, range: Range<'_>) -> bool {
+        let Some(scope) = scope else {
+            return false;
+        };
+        let is_inside = || {
+            let (begin, end) = (scope.range().begin_pos(), scope.range().end_pos());
+            self.statement_around(range.begin_pos(), range.end_pos())
+                .map(|statement| (statement.range.begin_pos(), statement.range.end_pos()))
+                .is_some_and(|statement| encloses((begin, end), statement))
+        };
+        is_in_header(scope, range) || !(ends_its_line(scope.range()) || is_inside())
+    }
+
     pub(crate) fn scope_around(&self, range: Range<'_>) -> Option<Node<'a>> {
         let inner = (range.begin_pos(), range.end_pos());
-        let around = self
-            .scopes
-            .innermost(inner.0, |begin, end| encloses((begin, end), inner));
-        let mut scope = around.or(self.root_scope);
-        while let Some(inside) = scope.filter(|scope| is_in_header(*scope, range)) {
-            scope = inside.ancestors().find(|outer| outer.is_any(SCOPES));
-        }
-        scope
+        self.scopes
+            .innermost(inner.0, |begin, end| encloses((begin, end), inner))
+            .or(self.root_scope)
     }
 
     pub(crate) fn is_visible(&self, name: &str, statement: Statement<'a>) -> bool {

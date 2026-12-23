@@ -254,8 +254,14 @@ fn a_call_that_would_become_a_local_variable_in_a_header_is_left_alone() {
 
 #[test]
 fn parentheses_that_keep_a_condition_next_to_its_method_are_left_alone() {
-    let text = "def c = (a # why\n) if z\nb\n";
-    assert_eq!(correct(text).output, None);
+    for text in [
+        "def c = (a # why\n) if z\nb\n",
+        "def c = (a # why\n) if z\n",
+        "x { def c = (a # why\n) if z }\n",
+        "foo(def c = (a # why\n), 1)\n",
+    ] {
+        assert_eq!(correct(text).output, None, "{text}");
+    }
 }
 
 #[test]

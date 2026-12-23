@@ -9945,3 +9945,113 @@ a
 b = 1 unless c
 d
 
+@@ Style/MethodCallWithoutArgsParentheses
+x = 1
+class Foo < x.bar()
+end
+b
+
+== offenses
+
+@@ Style/RedundantParentheses
+x = 1
+class << (x)
+  a
+end
+b
+
+== offenses
+
+@@ Layout/RedundantLineBreak
+x = 1
+class Foo < bar(x,
+    2)
+end
+b
+
+== offenses
+
+@@ Style/RedundantLineContinuation
+x = 1
+class << x \
+  .foo
+ a
+end
+b
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+x = 1
+class << x
+  class Foo < bar()
+  end
+  y
+end
+
+== offenses
+3:17 Do not use parentheses for method calls with no arguments.
+== corrected
+x = 1
+class << x
+  class Foo < bar
+  end
+  y
+end
+
+@@ Style/RedundantParentheses
+class Foo
+  class << (bar)
+  end
+  a(<<~X); end
+  t
+X
+
+== offenses
+2:11 Don't use parentheses around a method call.
+== corrected
+class Foo
+  class << bar
+  end
+  a(<<~X); end
+  t
+X
+
+@@ Style/MethodCallWithoutArgsParentheses
+class foo()::A
+  a(<<~X); end
+  t
+X
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+base = 1
+class Foo < DelegateClass(base.first())
+  a
+end
+
+== offenses
+
+@@ Style/RedundantParentheses
+class << (a rescue b)
+  c
+end
+d
+
+== offenses
+
+@@ Style/MethodCallWithoutArgsParentheses
+def a(if:)
+  b()
+  c
+end
+
+== offenses
+2:3 Do not use parentheses for method calls with no arguments.
+== corrected
+def a(if:)
+  b
+  c
+end
+

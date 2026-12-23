@@ -113,8 +113,22 @@ impl<'a> Reparse<'a> {
         let scope = cx.outline().scope_around(range);
         let mut corrector = Corrector::new(cx.src);
         fix(&mut corrector);
+        if cx.outline().is_exposed(scope, range) {
+            return self.is_scope_equivalent(cx, scope, &corrector)
+                && self.is_equivalent_in_place(cx, scope, &corrector);
+        }
         self.is_statement_equivalent(cx, scope, &corrector)
             .unwrap_or_else(|| self.is_scope_equivalent(cx, scope, &corrector))
+    }
+
+    fn is_equivalent_in_place(
+        &mut self,
+        cx: &Cx<'a>,
+        scope: Option<Node<'a>>,
+        corrector: &Corrector<'a>,
+    ) -> bool {
+        self.is_statement_equivalent(cx, scope, corrector)
+            .unwrap_or_else(|| self.is_scope_equivalent(cx, None, corrector))
     }
 
     pub fn verified<T: Ranged<'a> + Copy>(
@@ -137,13 +151,17 @@ impl<'a> Reparse<'a> {
                 verified.extend(group);
                 continue;
             }
-            if scope.is_none_or(ends_its_line)
-                && self.is_scope_equivalent(cx, scope, &corrected(cx, &group, fix))
+            let start = verified.len();
+            let (exposed, group): (Vec<_>, Vec<_>) = group
+                .into_iter()
+                .partition(|&index| cx.outline().is_exposed(scope, items[index].as_range()));
+            verified.extend(self.verified_in_place(cx, scope, &exposed, fix));
+            if group.is_empty() || self.is_scope_equivalent(cx, scope, &corrected(cx, &group, fix))
             {
                 verified.extend(group);
+                verified[start..].sort_unstable();
                 continue;
             }
-            let start = verified.len();
             let mut undecided = Vec::new();
             let mut inside = Vec::with_capacity(group.len());
             for index in group {
@@ -166,6 +184,20 @@ impl<'a> Reparse<'a> {
             verified[start..].sort_unstable();
         }
         verified.into_iter().map(|index| items[index]).collect()
+    }
+
+    fn verified_in_place(
+        &mut self,
+        cx: &Cx<'a>,
+        scope: Option<Node<'a>>,
+        exposed: &[usize],
+        fix: impl Fn(&mut Corrector<'a>, usize) + Copy,
+    ) -> Vec<usize> {
+        let mut verified = Vec::new();
+        self.verify_group(cx, scope, exposed, fix, &mut verified);
+        verified
+            .retain(|&index| self.is_equivalent_in_place(cx, scope, &corrected(cx, &[index], fix)));
+        verified
     }
 
     fn verify_nested(
@@ -414,15 +446,6 @@ fn is_parsable<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> bool {
         None => corrector.process(),
     };
     parse(&Source::new(cx.path(), corrected), cx.ruby).is_valid()
-}
-
-fn ends_its_line(scope: Node<'_>) -> bool {
-    let range = scope.range();
-    let rest = range
-        .src
-        .slice(range.end_pos(), range.src.line_end(range.last_line()));
-    let rest = rest.trim_start();
-    rest.is_empty() || rest.starts_with('#')
 }
 
 fn corrected_fragment(src: &Source, scope: Range<'_>, corrector: &Corrector<'_>) -> String {
