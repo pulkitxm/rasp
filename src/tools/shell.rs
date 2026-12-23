@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
@@ -297,8 +297,7 @@ fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("shellcheck failed: {}", super::reason(&output));
     }
-    let report: Report =
-        serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
+    let report: Report = super::report("shellcheck", &output)?;
     let mut found = Vec::new();
     for comment in report.comments {
         let severity = match comment.level.as_str() {

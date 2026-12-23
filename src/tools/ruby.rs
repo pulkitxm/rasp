@@ -108,7 +108,7 @@ fn run(
     let mut command = Command::new(rubocop);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", rubocop.display()))
+        .map_err(|error| crate::child::blame(error, "rubocop", rubocop))
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {

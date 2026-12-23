@@ -325,21 +325,39 @@ fn drops_a_comment(before: &str, after: &str) -> bool {
     comments(after) < comments(before) && letters(after) < letters(before)
 }
 
-fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| manifest(file))
-        .filter_map(|manifest| {
-            let output = Command::new(program("RASP_CARGO", "cargo")?)
-                .args(["locate-project", "--workspace", "--message-format=plain"])
-                .arg("--manifest-path")
-                .arg(&manifest)
-                .output()
-                .ok()?;
-            let path = String::from_utf8(output.stdout).ok()?;
-            Some(PathBuf::from(path.trim()).parent()?.to_path_buf())
-        })
-        .collect()
+fn workspace_of(cargo: &Path, manifest: &Path) -> Result<PathBuf> {
+    let output = Command::new(cargo)
+        .args(["locate-project", "--workspace", "--message-format=plain"])
+        .arg("--manifest-path")
+        .arg(manifest)
+        .output()
+        .with_context(|| format!("cannot run {}", cargo.display()))?;
+    let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    match path.parent() {
+        Some(dir) if output.status.success() && path.is_absolute() => Ok(dir.to_path_buf()),
+        _ => bail!("{}", super::reason(&output)),
+    }
+}
+
+fn workspaces(
+    cargo: &Path,
+    root: &Path,
+    files: &[PathBuf],
+) -> (BTreeSet<PathBuf>, Vec<FileFailure>) {
+    let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
+    let mut found = BTreeSet::new();
+    let mut failed = Vec::new();
+    for manifest in manifests {
+        match workspace_of(cargo, &manifest) {
+            Ok(workspace) => _ = found.insert(workspace),
+            Err(error) => failed.push(FileFailure {
+                tool: "cargo",
+                path: crate::engine::relative(root, &manifest),
+                reason: format!("{error:#}"),
+            }),
+        }
+    }
+    (found, failed)
 }
 
 #[derive(Deserialize)]
@@ -575,6 +593,11 @@ fn clippy(
         fixes.failure = Some(super::reason(&output));
         fixes.not_downloaded = !online && stderr.contains("without `--offline`");
     }
+    if output.status.success()
+        && !String::from_utf8_lossy(&output.stdout).contains("\"build-finished\"")
+    {
+        fixes.failure = Some("it printed no report".to_owned());
+    }
     Ok(found)
 }
 
@@ -595,7 +618,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let mut fixed = BTreeSet::new();
-    for workspace in workspaces(files) {
+    for workspace in workspaces(&cargo, root, files).0 {
         let mut offered = Fixes::default();
         drop(clippy(&cargo, root, &workspace, online, &mut offered)?);
         let known = offered.broken.clone();
@@ -702,7 +725,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
                 )
             }),
     );
-    for workspace in workspaces(files) {
+    let (workspaces, unknown) = workspaces(&cargo, root, files);
+    linted.failed.extend(unknown);
+    for workspace in workspaces {
         let mut run = Fixes::default();
         let found = clippy(&cargo, root, &workspace, online, &mut run)?;
         linted.found.extend(

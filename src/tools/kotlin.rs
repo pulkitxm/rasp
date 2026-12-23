@@ -135,7 +135,7 @@ fn ktlint(
     let mut command = jvm(java);
     _ = command.arg("-jar").arg(&jar).args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
+        .map_err(|error| crate::child::blame(error, "ktlint", java))
 }
 
 fn failure(output: &Output) -> String {
@@ -391,7 +391,7 @@ fn lint_reports(
         }
         bail!("ktlint failed: {}", failure(&output));
     }
-    serde_json::from_str(&text).context("ktlint wrote an invalid JSON report")
+    serde_json::from_str(&text).context("ktlint failed: its report cannot be read")
 }
 
 #[derive(Debug, Deserialize)]

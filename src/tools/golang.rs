@@ -65,12 +65,8 @@ fn position(root: &Path, module: &Path, posn: &str) -> Option<(String, usize, us
     let mut parts = posn.rsplitn(3, ':');
     let column = parts.next()?.parse().ok()?;
     let line = parts.next()?.parse().ok()?;
-    let file = PathBuf::from(parts.next()?);
-    let file = if file.is_absolute() {
-        file
-    } else {
-        module.join(file)
-    };
+    let file = Path::new(parts.next()?);
+    let file = module.join(file.strip_prefix(".").unwrap_or(file));
     Some((crate::engine::relative(root, &file), line, column))
 }
 
@@ -210,6 +206,9 @@ fn vet(go: &Path, root: &Path, module: &Path, online: bool, linted: &mut Linted)
     let (json, other) = vet_json(&stdout, &stderr);
     linted.found.extend(findings(root, module, &json)?);
     if output.status.success() {
+        if json.is_empty() && !stderr.contains("no packages to vet") {
+            bail!("it printed no report");
+        }
         return Ok(Vetted::Done);
     }
     let mut unknown = Vec::new();

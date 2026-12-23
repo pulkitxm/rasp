@@ -275,9 +275,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         Some(root),
         crate::child::Limits::per_file(files.len()),
     )?;
-    let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
-        bail!("tflint failed: {}", super::reason(&output));
-    };
+    let report: Report = super::report("tflint", &output)?;
     let selected: std::collections::HashSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))

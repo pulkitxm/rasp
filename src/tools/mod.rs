@@ -40,7 +40,7 @@ use std::process::{Command, ExitCode, Output};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use rayon::prelude::*;
 use twox_hash::XxHash3_128;
 
@@ -196,7 +196,7 @@ fn run_tool_with(
         _ = command.current_dir(dir);
     }
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", binary.display()))
+        .map_err(|error| crate::child::blame(error, tool.name, &binary))
 }
 
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
@@ -581,7 +581,7 @@ const TEXT_ONLY: &[Linter] = &[
 
 fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let is_text = if TEXT_ONLY.contains(&linter) {
-        std::fs::read(file).map(|bytes| std::str::from_utf8(&bytes).is_ok())
+        std::fs::read(file).map(|bytes| engine::decode(bytes).is_some())
     } else {
         std::fs::File::open(file).map(|_| true)
     };
@@ -672,6 +672,16 @@ fn reason(output: &Output) -> String {
         || "exited without a status".to_owned(),
         |code| format!("exited with code {code} and printed no error"),
     )
+}
+
+fn report<T: serde::de::DeserializeOwned>(tool: &str, output: &Output) -> Result<T> {
+    serde_json::from_slice(&output.stdout).map_err(|error| {
+        if output.stdout.trim_ascii().is_empty() || !output.stderr.trim_ascii().is_empty() {
+            anyhow::anyhow!("{tool} failed: {}", reason(output))
+        } else {
+            anyhow::anyhow!("{tool} failed: its report cannot be read: {error}")
+        }
+    })
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
@@ -1083,13 +1093,13 @@ pub(crate) fn lint(
         });
     }
     outcome.diagnostics.sort();
-    outcome.files_checked = files
-        .iter()
-        .filter_map(|file| linter(file))
-        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
-        .count();
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);
+    outcome.files_checked = files
+        .iter()
+        .filter(|file| linter(file).is_some())
+        .count()
+        .saturating_sub(skipped.len());
     outcome.skipped = skipped;
     outcome.duration = started.elapsed();
     outcome.failed = failures

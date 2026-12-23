@@ -330,7 +330,8 @@ const faq = [
         <code>json</code>, <code>sarif</code>, <code>junit</code> or{" "}
         <code>gitlab</code> output for other tools. The exit code is{" "}
         <code>0</code> when nothing is wrong, <code>1</code> when there are
-        errors and <code>2</code> when rasp could not run.
+        errors and <code>2</code> when rasp could not run or could not check
+        everything.
       </p>
     </li>
   </ol>
@@ -356,6 +357,12 @@ const faq = [
       swapped, because it has a second hard link, its folder takes no new files,
       or you cannot keep its owner or the rights of its group, is left as it was
       and reported with exit code <code>2</code>.
+    </dd>
+    <dt>Never says all is well when it is not</dt>
+    <dd>
+      Every file a command selects is checked, skipped on purpose and counted
+      with its reason, or reported as failed with exit code <code>2</code>. A
+      tool that crashes or runs out of time never counts as a pass.
     </dd>
     <dt>Loud about mistakes</dt>
     <dd>

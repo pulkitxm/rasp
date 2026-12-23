@@ -269,6 +269,14 @@ impl std::fmt::Display for Stopped {
 
 impl std::error::Error for Stopped {}
 
+pub(crate) fn blame(error: anyhow::Error, tool: &str, program: &Path) -> anyhow::Error {
+    if error.is::<Stopped>() {
+        error.context(format!("{tool} did not finish"))
+    } else {
+        error.context(format!("cannot run {}", program.display()))
+    }
+}
+
 pub(crate) fn output(
     command: &mut Command,
     stdin: Option<&str>,

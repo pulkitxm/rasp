@@ -220,7 +220,7 @@ fn annotate(dir: &Path, only: &[String], files: usize) -> Result<Outcome<Vec<Ann
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
             let mut found: Annotation =
-                serde_json::from_str(line).context("buf printed invalid JSON")?;
+                serde_json::from_str(line).context("buf failed: its report cannot be read")?;
             found.path = crate::engine::relative(dir, &dir.join(&found.path));
             Ok(found)
         })

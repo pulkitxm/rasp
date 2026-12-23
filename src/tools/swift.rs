@@ -162,9 +162,9 @@ fn format_code(path: &Path, text: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-fn failure(stderr: &[u8]) -> String {
-    let stderr = String::from_utf8_lossy(stderr);
-    let message = super::message::message(&stderr);
+fn failure(output: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let message = super::reason(output);
     if stderr.contains("sourcekitdInProc") {
         format!(
             "{message}\nSwiftLint needs SourceKit from a Swift toolchain; install Swift from https://www.swift.org/install so sourcekitdInProc is on PATH"
@@ -190,7 +190,7 @@ struct Violation {
 
 fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
     let violations: Vec<Violation> =
-        serde_json::from_slice(stdout).context("swiftlint printed invalid JSON")?;
+        serde_json::from_slice(stdout).context("swiftlint failed: its report cannot be read")?;
     let mut relative = Relative::new(root);
     Ok(violations
         .into_iter()
@@ -323,7 +323,7 @@ fn fix_files(root: &Path, rels: &[String]) -> Result<()> {
         return Ok(());
     }
     if output.status.code().is_none_or(|code| code > 2) {
-        bail!("swiftlint --fix failed: {}", failure(&output.stderr));
+        bail!("swiftlint --fix failed: {}", failure(&output));
     }
     Ok(())
 }
@@ -391,7 +391,7 @@ fn check(root: &Path, rels: &[String], config: Option<&Path>) -> Result<Vec<Foun
         return Ok(Vec::new());
     }
     if output.stdout.is_empty() && !output.status.success() {
-        bail!("swiftlint failed: {}", failure(&output.stderr));
+        bail!("swiftlint failed: {}", failure(&output));
     }
     findings(root, &output.stdout)
 }

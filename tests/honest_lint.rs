@@ -268,23 +268,121 @@ fn a_format_in_the_hadolint_config_does_not_hide_its_findings() {
     assert_eq!(ran.failed(), [""; 0], "{}", ran.text);
 }
 
+type Files = &'static [(&'static str, &'static str)];
+
+const LINTERS: [(&str, &str, Files); 14] = [
+    (
+        "HADOLINT",
+        "hadolint",
+        &[("Dockerfile", "FROM debian:12\n")],
+    ),
+    (
+        "SHELLCHECK",
+        "shellcheck",
+        &[("a.sh", "#!/bin/sh\necho hi\n")],
+    ),
+    (
+        "ACTIONLINT",
+        "actionlint",
+        &[(".github/workflows/a.yml", "on: push\njobs: {}\n")],
+    ),
+    ("SWIFTLINT", "swiftlint", &[("a.swift", "let a = 1\n")]),
+    (
+        "BUF",
+        "buf",
+        &[("a.proto", "syntax = \"proto3\";\npackage a;\n")],
+    ),
+    ("MAGO", "mago", &[("a.php", "<?php\necho 1;\n")]),
+    ("RUBOCOP", "rubocop", &[("a.rb", "puts 1\n")]),
+    ("LYCHEE", "lychee", &[("a.md", "# a\n\n[b](b.md)\n")]),
+    ("TFLINT", "tflint", &[("a.tf", "locals {\n  a = 1\n}\n")]),
+    (
+        "CLANG_TIDY",
+        "clang-tidy",
+        &[("a.c", "int main(void) { return 0; }\n")],
+    ),
+    (
+        "DART",
+        "dart",
+        &[
+            ("pubspec.yaml", "name: a\n"),
+            ("lib/a.dart", "int a = 1;\n"),
+        ],
+    ),
+    (
+        "GO",
+        "go vet",
+        &[("go.mod", "module a\n\ngo 1.21\n"), ("a.go", "package a\n")],
+    ),
+    (
+        "CARGO",
+        "cargo",
+        &[
+            ("Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("src/lib.rs", ""),
+        ],
+    ),
+    (
+        "CARGO",
+        "clippy",
+        &[
+            ("Cargo.toml", "[package]\nname = \"b\"\n"),
+            ("src/lib.rs", ""),
+        ],
+    ),
+];
+const SILENT_WHEN_CLEAN: [&str; 4] = ["buf", "mago", "clang-tidy", "dart"];
+const WITHOUT_LIMIT: [&str; 3] = ["go vet", "cargo", "clippy"];
+const PLAIN_TEXT: [&str; 2] = ["clang-tidy", "dart"];
+
 #[test]
-fn a_linter_that_misbehaves_never_passes() {
+fn a_linter_that_gives_no_answer_never_means_no_problems() {
     for (what, body) in [
-        ("a crash", "kill -SEGV $$"),
+        ("a crash", "echo boom >&2\nexit 1"),
         ("a kill", "kill -KILL $$"),
         ("nothing at all", "exit 0"),
-        ("half of its report", "printf '[{\"code\":\"DL3'\nexit 1"),
+        ("half of a report", "printf '[{\"code\":\"DL3'\nexit 1"),
+        ("half of a report and success", "printf '[{\"code\":\"DL3'"),
         ("an odd exit code", "echo boom >&2\nexit 77"),
+        ("an odd exit code without a word", "exit 77"),
+        ("no end", "exec sleep 60"),
     ] {
-        let project = Project::new(&[("Dockerfile", b"FROM debian:12\n")]);
-        let hadolint = project.tool("hadolint", body);
-        let ran = project.lint(Some(("RASP_HADOLINT", &hadolint)));
-        assert_eq!(ran.code, Some(2), "{what}: {}", ran.text);
-        assert_eq!(ran.failed().len(), 1, "{what}: {}", ran.text);
-        assert!(ran.failed()[0].contains("hadolint"), "{what}: {}", ran.text);
-        assert_eq!(ran.report["summary"]["complete"], false, "{what}");
-        assert!(!ran.text.contains("no problems"), "{what}: {}", ran.text);
+        for (variable, name, files) in LINTERS {
+            let excused = (what == "nothing at all" && SILENT_WHEN_CLEAN.contains(&name))
+                || (what == "half of a report and success" && PLAIN_TEXT.contains(&name))
+                || (what == "no end" && WITHOUT_LIMIT.contains(&name));
+            if excused {
+                continue;
+            }
+            let mut files: Vec<(&str, &[u8])> = files
+                .iter()
+                .map(|(path, text)| (*path, text.as_bytes()))
+                .collect();
+            if what == "no end" {
+                files.push(("rasp.toml", b"[limits]\ntimeout = 1\n"));
+            }
+            let project = Project::new(&files);
+            let body = if name == "clippy" {
+                let root = project.root.display();
+                format!(
+                    "if [ \"$1\" = locate-project ]; then echo '{root}/Cargo.toml'; exit 0; fi\n{body}"
+                )
+            } else {
+                body.to_owned()
+            };
+            let tool = project.tool("fake", &body);
+            let ran = project.lint(Some((&format!("RASP_{variable}"), &tool)));
+            let context = format!("{name}, {what}: {}", ran.text);
+            assert_eq!(ran.code, Some(2), "{context}");
+            assert!(
+                ran.failed().iter().any(|failure| {
+                    failure.starts_with(name) && !failure.trim_end().ends_with(':')
+                }),
+                "{context}"
+            );
+            assert_eq!(ran.report["summary"]["complete"], false, "{context}");
+            assert!(!ran.text.contains("no problems"), "{context}");
+        }
     }
 }
 

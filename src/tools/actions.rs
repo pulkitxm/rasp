@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
@@ -113,8 +113,7 @@ fn lint_one(root: &Path, rel: &str, shellcheck: &Path) -> Result<Vec<Found>> {
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("actionlint failed: {}", super::reason(&output));
     }
-    let findings: Vec<Finding> =
-        serde_json::from_slice(&output.stdout).context("actionlint printed invalid JSON")?;
+    let findings: Vec<Finding> = super::report("actionlint", &output)?;
     let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
     Ok(findings
         .into_iter()

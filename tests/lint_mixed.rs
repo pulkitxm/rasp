@@ -59,7 +59,7 @@ fn a_failing_engine_does_not_hide_the_others() {
         stderr.contains("hadolint failed: config is invalid"),
         "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
 }
 
 #[cfg(unix)]
@@ -290,7 +290,7 @@ fn a_tool_killed_by_a_signal_says_so() {
         stderr.contains("shellcheck failed: killed by signal 9"),
         "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
 }
 
 #[cfg(unix)]

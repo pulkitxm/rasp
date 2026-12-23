@@ -262,7 +262,7 @@ fn run_java(
     let mut command = super::kotlin::jvm(java);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
+        .map_err(|error| crate::child::blame(error, "java", java))
 }
 
 fn format_on_jvm(
@@ -815,9 +815,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
         root,
         crate::child::Limits::per_file(sources.len()),
     )?;
-    let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
-        bail!("pmd failed: {}", super::reason(&output));
-    };
+    let report: PmdReport = super::report("pmd", &output)?;
     let mut found = Vec::new();
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);
