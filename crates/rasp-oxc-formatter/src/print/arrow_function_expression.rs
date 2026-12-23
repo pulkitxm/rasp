@@ -493,6 +493,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     | AstNodes::NewExpression(_)
                     | AstNodes::ImportExpression(_)
                     | AstNodes::BinaryExpression(_)
+                    | AstNodes::PrivateInExpression(_)
                     | AstNodes::LogicalExpression(_)
             );
 

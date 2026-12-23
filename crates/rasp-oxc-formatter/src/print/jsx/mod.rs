@@ -242,6 +242,7 @@ pub fn container_inlines(
                 Expression::ConditionalExpression(_)
                     | Expression::LogicalExpression(_)
                     | Expression::BinaryExpression(_)
+                    | Expression::PrivateInExpression(_)
             ));
     let span = expression.span();
     inlines

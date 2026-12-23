@@ -3425,6 +3425,37 @@ x = a // If
   << c;
 ";
 
+const PRIVATE_NAMES_IN_FRONT_OF_IN: &str = "const has = (obj) => #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in objjjjjjjjjj;
+class A { #a; b(c) { return #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in objjjjjjjjjj; } }
+class A { b(c) { x = #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in objjjjjjjjjj; } }
+class A { b(c) { x = #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in c && #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in objjjjjjjjjj; } }
+class A { b(c) { if (#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in objjjjjjjjjj) {} } }
+class A { b(c) { ffffffff(#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in objjjjjjjjjj); } }
+class A { b(c) { x = { a: #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in objjjjjjjjjj}; } }
+class A { b(c) { x = !(#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in objjjjjjjjjj); } }
+class A { b(c) { x = #aaaa in objjjjjjjjjj in ccccccccccccccccccccccccc; } }
+class A { b(c) { x = #aaaa in objjjjjjjjjj + cccccccc * d; } }
+class A { b(c) { x = (#aaaa in objjjjjjjjjj) + cccccccc * d; } }
+class A { b(c) { x = (#aaaa in objjjjjjjjjj) == cccccccc; } }
+class A { b(c) { x = #aaaa in objjjjjjjjjj == cccccccc; } }
+class A { b(c) { x = #aaaa // c
+in objjjjjjjjjj; } }
+class A { b(c) { x = #aaaa /* c */ in /* d */ objjjjjjjjjj; } }
+class A { b(c) { x = #aaaa in // c
+ objjjjjjjjjj; } }
+class A { b(c) { x = #aaaa in 
+ // c
+ objjjjjjjjjj; } }
+class A { b(c) { x = (#aaaa in b).c; for (var i = (#a in b); ;) {} } }
+class A { b(c) { x = #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in objjjjjjjjjj ? 1111 : 2; } }
+class A { b(c) { x = (#aaaa in objjjjjjjjjj) instanceof cccccccc; } }
+class A { b(c) { return (#aaaa in objjjjjjjjjj && a) || #b in c || d; } }
+class A { b(c) { return #aaaa in {b: 1}; return #aaaa in [ccccccccccccccccccccccccccccccccccccccccccccc, dddddddddddddddddddddd]; } }
+class A { b(c) { x = #aaaa
+ // d
+in objjjjjjjjjj; } }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4504,6 +4535,11 @@ fn a_block_comment_behind_the_equals_sign_of_a_class_property_goes_in_front() {
 #[test]
 fn a_line_comment_right_behind_an_operand_breaks_behind_the_operator() {
     assert_matches_prettier("a.js", LINE_COMMENTS_RIGHT_BEHIND_AN_OPERAND);
+}
+
+#[test]
+fn a_check_for_a_private_name_breaks_like_any_other_operation() {
+    assert_matches_prettier("a.js", PRIVATE_NAMES_IN_FRONT_OF_IN);
 }
 
 fn assert_keeps(name: &str, source: &str) {

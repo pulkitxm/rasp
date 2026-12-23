@@ -1011,7 +1011,9 @@ fn should_break_after_operator<'a>(
             matches!(assignment.right, Expression::AssignmentExpression(_))
                 && !is_cast_target(assignment.right.span(), f)
         }
-        Expression::BinaryExpression(_) | Expression::SequenceExpression(_) => true,
+        Expression::BinaryExpression(_)
+        | Expression::PrivateInExpression(_)
+        | Expression::SequenceExpression(_) => true,
         Expression::LogicalExpression(logical) => {
             !BinaryLikeExpression::can_inline_logical_expr(logical)
         }
@@ -1021,7 +1023,7 @@ fn should_break_after_operator<'a>(
         Expression::ConditionalExpression(conditional) => match &conditional.test {
             // A cast-parenthesized test is opaque, same as the whole-RHS case above
             test if is_cast_target(test.span(), f) => false,
-            Expression::BinaryExpression(_) => true,
+            Expression::BinaryExpression(_) | Expression::PrivateInExpression(_) => true,
             Expression::LogicalExpression(logical) => {
                 !BinaryLikeExpression::can_inline_logical_expr(logical)
             }

@@ -432,6 +432,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                             | Expression::TSAsExpression(_)
                             | Expression::TSSatisfiesExpression(_)
                             | Expression::BinaryExpression(_)
+                            | Expression::PrivateInExpression(_)
                             | Expression::LogicalExpression(_)
                             | Expression::Identifier(_) => true,
                             e => is_member_expression_without_chain_wrappers(e),

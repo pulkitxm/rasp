@@ -385,7 +385,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BinaryExpression<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, PrivateInExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [self.left(), space(), "in", space(), self.right()]);
+        BinaryLikeExpression::PrivateIn(self).fmt(f);
     }
 }
 

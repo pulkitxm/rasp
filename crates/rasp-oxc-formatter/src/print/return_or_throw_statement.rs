@@ -153,7 +153,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
             write!(f, [token("("), &block_indent(&argument), token(")")]);
         } else if is_cast_target(argument.span(), f) {
             write!(f, argument);
-        } else if argument.is_binaryish() || is_nested_experimental_ternary(argument, f) {
+        } else if argument.is_binaryish()
+            || matches!(argument.as_ref(), Expression::PrivateInExpression(_))
+            || is_nested_experimental_ternary(argument, f)
+        {
             write!(
                 f,
                 [group(&format_args!(

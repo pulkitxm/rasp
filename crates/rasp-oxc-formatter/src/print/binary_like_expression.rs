@@ -59,14 +59,32 @@ impl BinaryLikeOperator {
 pub enum BinaryLikeExpression<'a, 'b> {
     LogicalExpression(&'b AstNode<'b, 'a, LogicalExpression<'a>>),
     BinaryExpression(&'b AstNode<'b, 'a, BinaryExpression<'a>>),
+    PrivateIn(&'b AstNode<'b, 'a, PrivateInExpression<'a>>),
 }
 
 impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
-    /// Returns the left hand side of the binary expression.
-    fn left(&self) -> AstNode<'b, 'a, Expression<'a>> {
+    /// Returns the left hand side of the binary expression, but for the private name of `#a in b`.
+    fn left(&self) -> Option<AstNode<'b, 'a, Expression<'a>>> {
         match self {
-            Self::LogicalExpression(expr) => expr.left(),
-            Self::BinaryExpression(expr) => expr.left(),
+            Self::LogicalExpression(expr) => Some(expr.left()),
+            Self::BinaryExpression(expr) => Some(expr.left()),
+            Self::PrivateIn(_) => None,
+        }
+    }
+
+    fn left_span(&self) -> Span {
+        match self {
+            Self::LogicalExpression(expr) => expr.left.span(),
+            Self::BinaryExpression(expr) => expr.left.span(),
+            Self::PrivateIn(expr) => expr.left.span,
+        }
+    }
+
+    fn format_left(&self, f: &mut JsFormatter<'_, 'a>) {
+        match self {
+            Self::LogicalExpression(expr) => write!(f, [group(&expr.left())]),
+            Self::BinaryExpression(expr) => write!(f, [group(&expr.left())]),
+            Self::PrivateIn(expr) => write!(f, [expr.left()]),
         }
     }
 
@@ -75,11 +93,14 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         match self {
             Self::LogicalExpression(expr) => expr.right(),
             Self::BinaryExpression(expr) => expr.right(),
+            Self::PrivateIn(expr) => expr.right(),
         }
     }
 
     fn format_trailing_comments_of_left(&self, f: &mut JsFormatter<'_, 'a>) {
-        let left = self.left();
+        let Some(left) = self.left() else {
+            return;
+        };
         if f.comments().printed_line_comment_after(left.span().end).is_some() {
             return;
         }
@@ -94,6 +115,7 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         match self {
             Self::LogicalExpression(expr) => expr.parent(),
             Self::BinaryExpression(expr) => expr.parent(),
+            Self::PrivateIn(expr) => expr.parent(),
         }
     }
 
@@ -120,6 +142,7 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         match self {
             Self::LogicalExpression(expr) => BinaryLikeOperator::from(expr.operator()),
             Self::BinaryExpression(expr) => BinaryLikeOperator::from(expr.operator()),
+            Self::PrivateIn(_) => BinaryOperator::In.into(),
         }
     }
 
@@ -128,10 +151,13 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
     /// its left hand side has the same operator-precedence,
     /// and is not a type cast target that keeps its parens (`/** @type {T} */ (a && b) && c`)
     fn can_flatten(&self, f: &JsFormatter<'_, '_>) -> bool {
-        let left = self.left();
+        let Some(left) = self.left() else {
+            return false;
+        };
         let left_operator = match left.as_ref() {
             Expression::BinaryExpression(expr) => BinaryLikeOperator::from(expr.operator),
             Expression::LogicalExpression(expr) => BinaryLikeOperator::from(expr.operator),
+            Expression::PrivateInExpression(_) => BinaryOperator::In.into(),
             _ => return false,
         };
 
@@ -143,11 +169,12 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
     /// It is in the arena, as it is the parent of the sides formatted after it,
     /// so a chain is walked without recursion.
     fn flattened_left(&self, allocator: &'b Allocator) -> Self {
-        match self.left().as_kind() {
+        match self.left().unwrap().as_kind() {
             AstNodeKind::LogicalExpression(left) => {
                 Self::LogicalExpression(left.in_arena(allocator))
             }
             AstNodeKind::BinaryExpression(left) => Self::BinaryExpression(left.in_arena(allocator)),
+            AstNodeKind::PrivateInExpression(left) => Self::PrivateIn(left.in_arena(allocator)),
             _ => unreachable!(),
         }
     }
@@ -246,6 +273,7 @@ impl GetSpan for BinaryLikeExpression<'_, '_> {
         match self {
             Self::LogicalExpression(expr) => expr.span(),
             Self::BinaryExpression(expr) => expr.span(),
+            Self::PrivateIn(expr) => expr.span(),
         }
     }
 }
@@ -436,7 +464,7 @@ fn format_flattened_logical_expression<'a>(
     }
 
     // Format the left terminal
-    write!(f, [group(&current.left())]);
+    current.format_left(f);
 
     // Format the right sides with operator, from the innermost one back up `depth` levels to `binary`
     BinaryLeftOrRightSide::Right { parent: current, inside_condition }.fmt(f);
@@ -444,6 +472,7 @@ fn format_flattened_logical_expression<'a>(
         current = match current.parent() {
             AstNodes::LogicalExpression(expr) => BinaryLikeExpression::LogicalExpression(expr),
             AstNodes::BinaryExpression(expr) => BinaryLikeExpression::BinaryExpression(expr),
+            AstNodes::PrivateInExpression(expr) => BinaryLikeExpression::PrivateIn(expr),
             _ => unreachable!(),
         };
         BinaryLeftOrRightSide::Right { parent: current, inside_condition }.fmt(f);
@@ -453,7 +482,7 @@ fn format_flattened_logical_expression<'a>(
 impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         match self {
-            Self::Left { parent } => write!(f, group(&parent.left())),
+            Self::Left { parent } => parent.format_left(f),
             Self::Right {
                 parent: binary_like_expression,
                 inside_condition: inside_parenthesis,
@@ -509,7 +538,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                         binary_like_expression.format_trailing_comments_of_left(f);
                         format_operator_and_break(
                             operator.into(),
-                            binary_like_expression.left().span().end,
+                            binary_like_expression.left_span().end,
                             right_logical.left().span(),
                             f,
                         );
@@ -561,7 +590,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                     } else {
                         format_operator_and_break(
                             binary_like_expression.operator(),
-                            binary_like_expression.left().span().end,
+                            binary_like_expression.left_span().end,
                             right.span(),
                             f,
                         );
@@ -570,21 +599,22 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                     write!(f, &right);
                 });
 
-                let left_kind = binary_like_expression.left().as_kind();
+                let left = binary_like_expression.left();
                 let right_kind = right.as_kind();
-                let left_ast_nodes = &left_kind.as_ast_nodes();
                 let right_ast_nodes = &right_kind.as_ast_nodes();
 
                 // Doesn't match prettier that only distinguishes between logical and binary
-                let same_kind =
-                    |other| is_same_binary_expression_kind(binary_like_expression, other, f);
+                let same_kind = |other: &AstNodes<'_, '_>| {
+                    is_same_binary_expression_kind(binary_like_expression, other, f)
+                };
                 // A type cast's parentheses hide the kind of what they hold
                 let is_cast = |span| is_cast_target(span, f);
                 let should_group =
                     !(same_kind(host_pipe::parent_as_read(binary_like_expression.parent(), f))
                         && !is_cast(binary_like_expression.span())
-                        || same_kind(left_ast_nodes)
-                            && !is_cast(binary_like_expression.left().span())
+                        || left.as_ref().is_some_and(|left| {
+                            same_kind(&left.as_kind().as_ast_nodes()) && !is_cast(left.span())
+                        })
                         || same_kind(right_ast_nodes) && !is_cast(right.span())
                         || (*inside_parenthesis && logical_operator.is_some()));
 
@@ -609,7 +639,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                         .iter()
                         .rev()
                         .take_while(|comment| {
-                            binary_like_expression.left().span().end <= comment.span.start
+                            binary_like_expression.left_span().end <= comment.span.start
                                 && right.span().start > comment.span.end
                         })
                         .any(Comment::is_line);
@@ -632,7 +662,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
 impl BinaryLeftOrRightSide<'_, '_> {
     fn is_jsx(&self) -> bool {
         match self {
-            BinaryLeftOrRightSide::Left { parent } => parent.left().is_jsx(),
+            BinaryLeftOrRightSide::Left { parent } => {
+                parent.left().is_some_and(|left| left.is_jsx())
+            }
             BinaryLeftOrRightSide::Right { parent, .. } => parent.right().is_jsx(),
         }
     }
@@ -641,7 +673,7 @@ impl BinaryLeftOrRightSide<'_, '_> {
 impl GetSpan for BinaryLeftOrRightSide<'_, '_> {
     fn span(&self) -> oxc_span::Span {
         match self {
-            BinaryLeftOrRightSide::Left { parent } => parent.left().span(),
+            BinaryLeftOrRightSide::Left { parent } => parent.left_span(),
             BinaryLeftOrRightSide::Right { parent, .. } => parent.right().span(),
         }
     }
@@ -737,9 +769,18 @@ fn is_same_binary_expression_kind(
             matches!(other, AstNodes::LogicalExpression(_))
         }
         // A pipe is a kind of its own, as Prettier's `NGPipeExpression` is
-        BinaryLikeExpression::BinaryExpression(binary) => {
-            matches!(other, AstNodes::BinaryExpression(other) if host_pipe::is_pipe(other, f) == host_pipe::is_pipe(binary, f))
-        }
+        BinaryLikeExpression::BinaryExpression(binary) => match other {
+            AstNodes::BinaryExpression(other) => {
+                host_pipe::is_pipe(other, f) == host_pipe::is_pipe(binary, f)
+            }
+            AstNodes::PrivateInExpression(_) => !host_pipe::is_pipe(binary, f),
+            _ => false,
+        },
+        BinaryLikeExpression::PrivateIn(_) => match other {
+            AstNodes::BinaryExpression(other) => !host_pipe::is_pipe(other, f),
+            AstNodes::PrivateInExpression(_) => true,
+            _ => false,
+        },
     }
 }
 
