@@ -1220,6 +1220,36 @@ $d: 8px // e
 }
 
 #[test]
+fn a_media_query_is_printed_word_by_word() {
+    check(
+        "a.css",
+        "@media screen and (min-width: 0\\0 ) {}
+@media ONLY Screen AND (Color) , Print{}
+@media a, /* c */ f(b){}
+@media a/* c */and (b:1.0PX/* d */){}
+@media ( 400px <=  Width  <= 700.0px ),(-moz-a: \"b\") {}
+@media screen and(max-width:1.0px){}
+@media ((a : b) and (c : d)),(a:é ü){}
+@custom-media  --A  (min-width:1px) , (b);
+",
+    );
+    check(
+        "a.scss",
+        "@media ($a:$b){}
+@media a, /* c */ f(b){}
+@media screen and ($Aa+1:2.0px){}
+",
+    );
+    check(
+        "a.less",
+        "@media (@a:@b){}
+@media a, /* c */ f(b){}
+@media @Phone and (min-width:(@a + 1.0)) , @c{}
+",
+    );
+}
+
+#[test]
 fn a_string_behind_an_escaped_comma_has_a_space() {
     check(
         "a.css",

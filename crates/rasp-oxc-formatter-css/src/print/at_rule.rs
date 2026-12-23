@@ -24,13 +24,14 @@ use oxc_formatter_core::{
     },
     format_args, write,
 };
+use oxc_span::Span;
 
 use crate::{
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
     context::CssFormatContext,
     format::to_span,
     print::{
-        CssFormatter, format_with, is_glued, scss,
+        CssFormatter, format_with, is_glued, media_text, scss,
         selector::{self, SelectorListStyle},
         selector_text, statement, trim,
         value::{self, ValueContext},
@@ -40,7 +41,7 @@ use crate::{
 };
 
 /// `@` and an at-rule name, lowercased except in SCSS (DIVERGENCES.md#scss-at-rule-name-case).
-pub(super) fn write_at_rule_name(span: oxc_span::Span, f: &mut CssFormatter<'_, '_>) {
+pub(super) fn write_at_rule_name(span: Span, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let name = source.text_for(&span);
     let rest = &source.as_str()[span.end as usize..];
@@ -109,7 +110,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
     if at_rule.prelude.is_some()
         && value_tree::is_value_at_rule(name_raw)
         && value_tree::write_at_rule_value(
-            oxc_span::Span::new(name_span.end, region_end),
+            Span::new(name_span.end, region_end),
             matches!(name_raw, "return" | "debug" | "while"),
             f,
         )
@@ -127,7 +128,7 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
     if let Some(AtRulePrelude::SassAtRoot(at_root)) = &at_rule.prelude
         && matches!(at_root.kind, SassAtRootKind::Query(_))
         && let Some(block) = &at_rule.block
-        && value_tree::write_plain_params(oxc_span::Span::new(name_span.end, region_end), f)
+        && value_tree::write_plain_params(Span::new(name_span.end, region_end), f)
     {
         write!(f, space());
         statement::write_block(block, f);
@@ -135,9 +136,21 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
     }
     if matches!(at_rule.prelude, Some(AtRulePrelude::SassUse(_) | AtRulePrelude::SassForward(_)))
         && at_rule.block.is_none()
-        && value_tree::write_plain_params(oxc_span::Span::new(name_span.end, region_end), f)
+        && value_tree::write_plain_params(Span::new(name_span.end, region_end), f)
     {
         write!(f, ";");
+        return;
+    }
+
+    if matches!(at_rule.prelude, Some(AtRulePrelude::Media(_) | AtRulePrelude::CustomMedia(_)))
+        && media_text::write_media_queries(Span::new(name_span.end, region_end), f)
+    {
+        if let Some(block) = &at_rule.block {
+            write!(f, space());
+            statement::write_block(block, f);
+        } else {
+            write!(f, ";");
+        }
         return;
     }
 
@@ -1288,7 +1301,7 @@ enum ImportWord<'b, 'a> {
     Href(&'b ImportPreludeHref<'a>),
     Supports(&'b ImportPreludeSupports<'a>),
     /// A media keyword (`only`, `and`, `not`): lowercased
-    Keyword(oxc_span::Span),
+    Keyword(Span),
     /// A media type (`screen`), see `write_media_type`
     MediaType(&'b InterpolableIdent<'a>),
     InParens(&'b MediaInParens<'a>),
@@ -1296,14 +1309,14 @@ enum ImportWord<'b, 'a> {
     /// (keyword glued, the inside printed like any `(cond)`); `@media` reads it as one word
     GluedCall(&'b Ident<'a>, &'b MediaInParens<'a>),
     /// `layer(...)`, or a whole query the media printer has no structure for
-    Verbatim(oxc_span::Span),
+    Verbatim(Span),
     Function(&'b Function<'a>),
     /// A block comment
     Comment(comments::CssComment),
 }
 
 impl ImportWord<'_, '_> {
-    fn span(&self) -> oxc_span::Span {
+    fn span(&self) -> Span {
         match self {
             Self::LessOptions(options) => to_span(options.span),
             Self::Href(href) => to_span(href.span()),
@@ -1313,7 +1326,7 @@ impl ImportWord<'_, '_> {
             Self::MediaType(media_type) => to_span(media_type.span()),
             Self::InParens(in_parens) => to_span(in_parens.span),
             Self::GluedCall(keyword, in_parens) => {
-                oxc_span::Span::new(keyword.span().start, in_parens.span.end)
+                Span::new(keyword.span().start, in_parens.span.end)
             }
             Self::Comment(comment) => comment.span,
         }
@@ -1792,7 +1805,7 @@ fn write_media_query<'a>(query: &MediaQuery<'a>, f: &mut CssFormatter<'_, 'a>) {
         MediaQuery::WithType(with_type) => {
             // A `//` among the words breaks the query
             let query_end = query.span().end;
-            let write_word = |span: oxc_span::Span, f: &mut CssFormatter<'_, 'a>| {
+            let write_word = |span: Span, f: &mut CssFormatter<'_, 'a>| {
                 value::write_with_comments(span, query_end, f, |f| {
                     write_maybe_lowercase(source.text_for(&span), f);
                 });
@@ -1811,7 +1824,7 @@ fn write_media_query<'a>(query: &MediaQuery<'a>, f: &mut CssFormatter<'_, 'a>) {
                 if is_glued_media_type_and(condition)
                     && let Some(first) = condition.condition.conditions.first()
                 {
-                    let word = oxc_span::Span::new(condition.and.span().start, first.span().end);
+                    let word = Span::new(condition.and.span().start, first.span().end);
                     write_glued_word(word, f);
                     write_media_condition_from(&condition.condition, 1, f);
                 } else {
@@ -1825,7 +1838,10 @@ fn write_media_query<'a>(query: &MediaQuery<'a>, f: &mut CssFormatter<'_, 'a>) {
         _ if source.text_for(&to_span(query.span())).starts_with('~') => {
             write_glued_word(to_span(query.span()), f);
         }
-        _ => value::write_verbatim(to_span(query.span()), f),
+        _ => {
+            value::flush_value_comments(query.span().start, f);
+            value::write_verbatim(to_span(query.span()), f);
+        }
     }
 }
 
@@ -1872,7 +1888,7 @@ fn write_media_condition_kind<'a>(kind: &MediaConditionKind<'a>, f: &mut CssForm
     let (keyword, in_parens) = split_media_condition_kind(kind);
     if let Some(keyword) = keyword {
         if is_glued(keyword.span(), in_parens.span) {
-            let word = oxc_span::Span::new(keyword.span().start, in_parens.span.end);
+            let word = Span::new(keyword.span().start, in_parens.span.end);
             write_glued_word(word, f);
             return;
         }
@@ -1884,7 +1900,7 @@ fn write_media_condition_kind<'a>(kind: &MediaConditionKind<'a>, f: &mut CssForm
 }
 
 /// A glued `and(...)` as written but for its numbers and strings, the comments its text prints claimed.
-fn write_glued_word(word: oxc_span::Span, f: &mut CssFormatter<'_, '_>) {
+fn write_glued_word(word: Span, f: &mut CssFormatter<'_, '_>) {
     value::write_adjusted_verbatim(f.context().source_text().text_for(&word), f);
     let _ = f.context().comments().take_before(word.end);
 }
@@ -2078,7 +2094,8 @@ fn write_media_feature<'a>(feature: &MediaFeature<'a>, f: &mut CssFormatter<'_, 
             MediaFeature::Plain(plain) => {
                 write_media_feature_name(&plain.name, f);
                 write!(f, [":", space()]);
-                value::write_adjusted_verbatim(source.text_for(&to_span(plain.value.span())), f);
+                let value = source.text_for(&to_span(plain.value.span()));
+                value::write_adjusted_verbatim(value.trim_ascii(), f);
                 return;
             }
             MediaFeature::Range(_) | MediaFeature::RangeInterval(_) => {

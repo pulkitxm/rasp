@@ -2,9 +2,9 @@
 @import| url(one.css)| screen|;|
 @import| "one"| layer(¦a¦)| supports(|display|:| grid|)| screen| and| (|min-width|:| 1px|)|;|
 @charset| "utf-8"|;|
-@media| screen| and| (¦min-width¦:¦ 100px¦)| {| a| {| b|:| c|;| }| }|
+@media| screen| and| (|min-width|:| 100px|)| {| a| {| b|:| c|;| }| }|
 @media| (¦100px¦ <=¦ width¦ <=¦ 200px¦)|,| print| {| a| {| b|:| c|;| }| }|
-@media| not| all| and| (¦color¦)| {| a| {| b|:| c|;| }| }|
+@media| not| all| and| (|color|)| {| a| {| b|:| c|;| }| }|
 @supports| (|display|:| grid|)| and| (|not| (|color|:| red|)|)| {| a| {| b|:| c|;| }| }|
 @container| name| (|min-width|:| 400px|)| {| a| {| b|:| c|;| }| }|
 @layer| a|,| b|;|
@@ -12,7 +12,7 @@
 @keyframes| foo| {| from| {| a|:| b|;| }| 50%|,| to| {| a|:| b|;| }| }|
 @font-face| {| font-family|:| "A"|;| src|:| url(¦"a.woff"|)| format(|"woff"|)|,| url(b.ttf)|;| }|
 @page| :first| {| margin|:| 1cm|;| }|
-@custom-media| --a| (¦min-width¦:¦ 1px¦)|;|
+@custom-media| --a| (|min-width|:| 1px|)|;|
 @property| --x| {| syntax|:| "<length>"|;| inherits|:| false|;| }|
 @counter-style| foo| {| system|:| cyclic|;| }|
 @scope| (|.a|)| to| (|.b|)| {| c| {| d|:| e|;| }| }|
@@ -44,7 +44,7 @@ a| {| b|:| c|;| d|:| e| }|
 @tailwind| base|;|
 @layer| base|;|
 @import| url(foo.css)|;|
-@media| only| screen| and| (¦-webkit-min-device-pixel-ratio¦:¦ 1.5¦)|,| only| screen| and| (¦min-resolution¦:¦ 144dpi¦)| {| a| {| b|:| c|;| }| }|
+@media| only| screen| and| (|-webkit-min-device-pixel-ratio|:| 1.5|)|,| only| screen| and| (|min-resolution|:| 144dpi|)| {| a| {| b|:| c|;| }| }|
 @media| print| {| a| {| b|:| c|;| }| }|
 @supports| not| (|display|:| grid|)| {| a| {| b|:| c|;| }| }|
 @supports| (|a|:| b|)| or| (|c|:| d|)| {| a| {| b|:| c|;| }| }|
@@ -87,7 +87,7 @@ a| {| margin|:| -1px| auto| 0| -2px|;| }|
 @include| foo(|a|,| (|b|:| c|,| d|:| [|e| f|]|)|)|;|
 @return| $a| +| 1|;|
 @extend| .a|;|
-@media| (¦$a¦)| and| (¦b¦:¦ c¦)| {| d| {| e|:| f|;| }| }|
+@media| (|$a|)| and| (|b|:| c|)| {| d| {| e|:| f|;| }| }|
 @custom-media| --a| (¦width¦ >=¦ 1px¦)|,| print|;|
 @if| $a| =| 1| {| a| {| b|:| c|;| }| }|
 @include| foo(|$a| =| 1|,| b|:| (|c| =| d|)|)| {| c|:| d|;| }|
