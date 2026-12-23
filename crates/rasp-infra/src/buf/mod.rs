@@ -132,10 +132,12 @@ pub fn inputs(files: &impl Files) -> Vec<String> {
 }
 
 pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
-    compiled(files, input, |mut run| {
-        run.lint()?;
-        Ok(run.finish())
-    })
+    Ok(compiled(files, input, linted)?)
+}
+
+fn linted(mut run: Run<'_, '_>) -> Result<Report, Stop> {
+    run.lint()?;
+    Ok(run.finish())
 }
 
 pub fn breaking(
@@ -144,41 +146,75 @@ pub fn breaking(
     old_files: &impl Files,
     old_input: &str,
 ) -> Result<Report, String> {
-    compiled(files, input, |new| new.against(old_files, old_input))
+    Ok(compiled(files, input, |new| {
+        new.against(old_files, old_input)
+    })?)
 }
 
-pub fn lint_against(
-    files: &impl Files,
-    input: &str,
-    old_files: &impl Files,
-    old_input: &str,
-) -> Result<(Report, Result<Report, String>), String> {
-    compiled(files, input, |mut run| {
-        let changes = run.against(old_files, old_input);
-        run.lint()?;
-        Ok((run.finish(), changes))
+#[derive(Debug, Clone)]
+pub struct Outcome {
+    pub lint: Result<Report, String>,
+    pub breaking: Result<Report, String>,
+}
+
+pub fn lint_against(files: &impl Files, old_files: &impl Files, input: &str) -> Outcome {
+    let both = compiled(files, input, |run| {
+        let breaking = match run.against(old_files, input) {
+            Err(Stop::Empty(_)) => Ok(Report::default()),
+            other => other.map_err(Into::into),
+        };
+        Ok(Outcome {
+            lint: linted(run).map_err(Into::into),
+            breaking,
+        })
+    });
+    both.unwrap_or_else(|stop| {
+        let breaking = match &stop {
+            Stop::Empty(_) => deleted(old_files, input),
+            Stop::Error(_) => Err(stop.clone()),
+        };
+        Outcome {
+            lint: Err(stop.into()),
+            breaking: match breaking {
+                Err(Stop::Empty(_)) => Ok(Report::default()),
+                other => other.map_err(Into::into),
+            },
+        }
     })
 }
 
-pub fn deleted(old_files: &impl Files, old_input: &str) -> Result<Report, String> {
-    compiled(old_files, old_input, |old| {
-        if let Some(failure) = old.failure() {
-            return Err(format!("the old files do not compile: {failure}"));
+#[derive(Debug, Clone)]
+enum Stop {
+    Empty(String),
+    Error(String),
+}
+
+impl From<String> for Stop {
+    fn from(message: String) -> Self {
+        Self::Error(message)
+    }
+}
+
+impl From<Stop> for String {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::Empty(message) | Stop::Error(message) => message,
         }
-        let program = Program::new(Vec::new(), Vec::new());
-        let new = Side::new(old.workspace, &program, &[], &[], &[]);
-        let side = old.side();
-        let mut report = old.report.clone();
-        report.findings = sorted(removed(&new, &old.compared(&side))?);
-        Ok(report)
+    }
+}
+
+fn deleted(files: &impl Files, input: &str) -> Result<Report, Stop> {
+    compiled(files, input, |old| {
+        old.compiles("the old files do not compile: ")?;
+        old.all_deleted()
     })
 }
 
 fn compiled<T>(
     files: &impl Files,
     input: &str,
-    work: impl FnOnce(Run<'_, '_>) -> Result<T, String>,
-) -> Result<T, String> {
+    work: impl FnOnce(Run<'_, '_>) -> Result<T, Stop>,
+) -> Result<T, Stop> {
     let input = path::normalize(input)?;
     let mut workspace = Workspace::find(files, &input)?;
     let mut notices = Vec::new();
@@ -274,7 +310,7 @@ impl Run<'_, '_> {
         &mut self,
         known: &HashMap<String, usize>,
         broken: &[Option<(Range, String)>],
-    ) -> Result<(), String> {
+    ) -> Result<(), Stop> {
         let mut compiler = Compiler {
             program: self.program,
             links: self.links,
@@ -302,7 +338,7 @@ impl Run<'_, '_> {
         for target in &empty {
             let message = self.workspace.empty(*target);
             if empty.len() == self.workspace.targets.len() {
-                return Err(message);
+                return Err(Stop::Empty(message));
             }
             self.report.notices.push(Notice {
                 path: self.workspace.dir(*target),
@@ -414,29 +450,41 @@ impl Run<'_, '_> {
         }
     }
 
-    fn failure(&self) -> Option<String> {
-        let (at, range, message) = self.errors.first()?;
-        let path = self.external(*at);
-        Some(format!("{path}:{}: {message}", range.start_line))
+    fn compiles(&self, side: &str) -> Result<(), Stop> {
+        let Some((at, range, message)) = self.errors.first() else {
+            return Ok(());
+        };
+        let (path, line) = (self.external(*at), range.start_line);
+        Err(Stop::Error(format!("{side}{path}:{line}: {message}")))
     }
 
-    fn against(&self, old_files: &impl Files, old_input: &str) -> Result<Report, String> {
-        if let Some(failure) = self.failure() {
-            return Err(failure);
-        }
+    fn all_deleted(&self) -> Result<Report, Stop> {
+        let program = Program::new(Vec::new(), Vec::new());
+        let new = Side::new(self.workspace, &program, &[], &[], &[]);
+        let old = self.side();
+        let mut report = self.report.clone();
+        report.findings = sorted(removed(&new, &self.compared(&old))?);
+        Ok(report)
+    }
+
+    fn against(&self, old_files: &impl Files, old_input: &str) -> Result<Report, Stop> {
+        self.compiles("")?;
         compiled(old_files, old_input, |old| {
-            if let Some(failure) = old.failure() {
-                return Err(format!("the old files do not compile: {failure}"));
-            }
+            old.compiles("the old files do not compile: ")?;
             let (side, old_side) = (self.side(), old.side());
-            let findings = compare(self.compared(&side), &old.compared(&old_side))?;
+            let (new_images, old_images) = (self.compared(&side), old.compared(&old_side));
+            if new_images.targets.is_empty() {
+                return old.all_deleted();
+            }
             let mut report = self.report.clone();
             for notice in &old.report.notices {
                 if !report.notices.contains(notice) {
                     report.notices.push(notice.clone());
                 }
             }
-            report.findings = sorted(findings);
+            if !old_images.targets.is_empty() {
+                report.findings = sorted(compare(new_images, &old_images)?);
+            }
             Ok(report)
         })
     }

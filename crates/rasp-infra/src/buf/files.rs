@@ -15,6 +15,7 @@ use std::sync::Arc;
 use super::path::{ROOT, join};
 
 const AFTER_SLASH: &str = "0";
+const MAX_LINKS: usize = 40;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -57,6 +58,7 @@ impl fmt::Debug for Disk {
 #[derive(Debug, Clone, Default)]
 pub struct Memory {
     files: BTreeMap<String, Vec<u8>>,
+    links: BTreeMap<String, String>,
 }
 
 impl Disk {
@@ -177,6 +179,105 @@ impl Memory {
     pub fn add(&mut self, path: impl Into<String>, text: impl Into<Vec<u8>>) {
         self.files.insert(path.into(), text.into());
     }
+
+    pub fn link(&mut self, path: impl Into<String>, target: impl Into<String>) {
+        self.links.insert(path.into(), target.into());
+    }
+
+    fn resolve(&self, path: &str) -> Option<String> {
+        if self.links.is_empty() {
+            return Some(path.to_owned());
+        }
+        let mut waiting: Vec<&str> = path.split('/').rev().collect();
+        let (mut real, mut followed) = (String::new(), 0);
+        while let Some(part) = waiting.pop() {
+            match part {
+                "" | "." => continue,
+                ".." => {
+                    let end = real.rfind('/').unwrap_or_default();
+                    if real.is_empty() {
+                        return None;
+                    }
+                    real.truncate(end);
+                    continue;
+                }
+                _ => {}
+            }
+            let above = real.len();
+            if above > 0 {
+                real.push('/');
+            }
+            real.push_str(part);
+            if let Some(target) = self.links.get(&real) {
+                followed += 1;
+                if followed > MAX_LINKS || target.starts_with('/') {
+                    return None;
+                }
+                real.truncate(above);
+                waiting.extend(target.split('/').rev());
+            }
+        }
+        Some(if real.is_empty() {
+            ROOT.to_owned()
+        } else {
+            real
+        })
+    }
+
+    fn is_dir(&self, path: &str) -> bool {
+        let first = format!("{path}/");
+        let below = |found: &String| found.starts_with(&first);
+        let files = self.files.range(first.clone()..).next();
+        let links = self.links.range(first.clone()..).next();
+        path == ROOT
+            || files.is_some_and(|(path, _)| below(path))
+            || links.is_some_and(|(path, _)| below(path))
+    }
+
+    fn entry(&self, dir: &str, name: &str, is_dir: bool) -> Option<Entry> {
+        let path = join(dir, name);
+        let is_link = !is_dir && self.links.contains_key(&path);
+        let is_dir = if is_link {
+            let real = self.resolve(&path)?;
+            let is_dir = self.is_dir(&real);
+            (is_dir || self.files.contains_key(&real)).then_some(is_dir)?
+        } else {
+            is_dir
+        };
+        Some(Entry {
+            name: name.to_owned(),
+            is_dir,
+            is_link,
+        })
+    }
+}
+
+fn children<T>(all: &BTreeMap<String, T>, dir: &str) -> BTreeMap<String, bool> {
+    let prefix = if dir == ROOT {
+        String::new()
+    } else {
+        format!("{dir}/")
+    };
+    let mut output = BTreeMap::new();
+    let mut from = Bound::Excluded(prefix.clone());
+    loop {
+        let after = (from.as_ref().map(String::as_str), Bound::Unbounded);
+        let next = all.range::<str, _>(after).next();
+        let Some(rest) = next.and_then(|(path, _)| path.strip_prefix(&prefix)) else {
+            return output;
+        };
+        let (name, is_dir) = match rest.split_once('/') {
+            Some((name, _)) => (name, true),
+            None => (rest, false),
+        };
+        let path = join(dir, name);
+        from = if is_dir {
+            Bound::Included(path + AFTER_SLASH)
+        } else {
+            Bound::Excluded(path)
+        };
+        output.insert(name.to_owned(), is_dir);
+    }
 }
 
 impl<P: Into<String>, T: Into<Vec<u8>>> FromIterator<(P, T)> for Memory {
@@ -191,40 +292,24 @@ impl<P: Into<String>, T: Into<Vec<u8>>> FromIterator<(P, T)> for Memory {
 
 impl Files for Memory {
     fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
-        Ok(self.files.get(path).cloned())
+        let real = self.resolve(path);
+        Ok(real.and_then(|real| self.files.get(&real).cloned()))
     }
 
     fn list(&self, dir: &str) -> io::Result<Vec<Entry>> {
-        let prefix = if dir == ROOT {
-            String::new()
-        } else {
-            format!("{dir}/")
+        let Some(dir) = self.resolve(dir) else {
+            return Ok(Vec::new());
         };
-        let mut output = Vec::new();
-        let mut from = Bound::Excluded(prefix.clone());
-        loop {
-            let after = (from.as_ref().map(String::as_str), Bound::Unbounded);
-            let next = self.files.range::<str, _>(after).next();
-            let Some(rest) = next.and_then(|(path, _)| path.strip_prefix(&prefix)) else {
-                break;
-            };
-            let (name, is_dir) = match rest.split_once('/') {
-                Some((name, _)) => (name, true),
-                None => (rest, false),
-            };
-            let path = join(dir, name);
-            from = if is_dir {
-                Bound::Included(path + AFTER_SLASH)
-            } else {
-                Bound::Excluded(path)
-            };
-            output.push(Entry {
-                name: name.to_owned(),
-                is_dir,
-                is_link: false,
-            });
-        }
-        output.sort();
-        Ok(output)
+        let mut names = children(&self.links, &dir);
+        names.append(&mut children(&self.files, &dir));
+        let entries = names.into_iter();
+        Ok(entries
+            .filter_map(|(name, is_dir)| self.entry(&dir, &name, is_dir))
+            .collect())
+    }
+
+    fn real(&self, path: &str) -> io::Result<String> {
+        self.resolve(path)
+            .ok_or_else(|| io::Error::from(ErrorKind::NotFound))
     }
 }
