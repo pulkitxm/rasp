@@ -653,10 +653,11 @@ fn rules_that_need_other_files_match_dart_analyze_or_say_so() {
         .unwrap();
         for file in body.split("--- ").skip(1) {
             let (path, source) = file.split_once('\n').unwrap();
-            let end = [">>> ", "???"].iter().filter_map(|mark| source.find(mark));
+            let source = source.split(">>> ").next().unwrap();
+            let source = source.split("???").next().unwrap();
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, &source[..end.min().unwrap_or(source.len())]).unwrap();
+            std::fs::write(path, source).unwrap();
         }
         let of_rule = |keys: BTreeSet<Key>| -> BTreeSet<Key> {
             keys.into_iter()

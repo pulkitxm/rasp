@@ -926,6 +926,12 @@ impl Linter<'_> {
     }
 
     pub(super) fn formal_type(&self, node: NodeId) -> Option<NodeId> {
+        let ty = self.declared_type(node)?;
+        let is_inherited = matches!(self.ast.node(node), Node::SuperFormalParameter(_));
+        (!is_inherited || !self.has_type_parameter(ty)).then_some(ty)
+    }
+
+    pub(super) fn declared_type(&self, node: NodeId) -> Option<NodeId> {
         let ast = self.ast;
         let list = ast.parent(node)?;
         let constructor = ast.parent(list)?;
@@ -948,10 +954,26 @@ impl Linter<'_> {
                     }
                     Node::FieldFormalParameter(formal) if formal.ty.is_some() => formal.ty,
                     Node::SuperFormalParameter(formal) if formal.ty.is_some() => formal.ty,
-                    _ => self.formal_type(target),
+                    _ => self.declared_type(target),
                 }
             }
             _ => None,
+        }
+    }
+
+    fn has_type_parameter(&self, ty: NodeId) -> bool {
+        let ast = self.ast;
+        let mut token = ast.begin(ty);
+        let end = ast.end(ty);
+        loop {
+            let resolved = self.resolve(ty, ast.lexeme(token));
+            if matches!(resolved, Some(Declaration::TypeParameter(_))) {
+                return true;
+            }
+            if token == end {
+                return false;
+            }
+            token = ast.next(token);
         }
     }
 
@@ -999,7 +1021,7 @@ impl Linter<'_> {
         let Node::NamedType(superclass) = ast.node(clause.superclass) else {
             return None;
         };
-        if superclass.import_prefix.is_some() || superclass.type_arguments.is_some() {
+        if superclass.import_prefix.is_some() {
             return None;
         }
         let superclass = scope::top_level(ast, ast.lexeme(superclass.name))?;
@@ -1009,14 +1031,6 @@ impl Linter<'_> {
         let Node::BlockClassBody(body) = ast.node(superclass.body) else {
             return None;
         };
-        let has_type_parameters = match ast.node(superclass.name_part) {
-            Node::NameWithTypeParameters(part) => part.type_parameters.is_some(),
-            Node::PrimaryConstructorDeclaration(part) => part.type_parameters.is_some(),
-            _ => false,
-        };
-        if has_type_parameters {
-            return None;
-        }
         let Node::ConstructorDeclaration(constructor) = ast.node(constructor) else {
             return None;
         };

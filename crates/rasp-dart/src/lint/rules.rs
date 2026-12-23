@@ -228,11 +228,18 @@ impl Linter<'_> {
                 "Angle brackets will be interpreted as HTML.",
             );
         }
-        let is_directive = matches!(
-            ast.node(node),
-            Node::ImportDirective(_) | Node::ExportDirective(_) | Node::PartDirective(_)
-        );
-        if !is_directive || directives(ast).next() == Some(node) {
+        let is_checked = match ast.node(node) {
+            Node::ImportDirective(_) | Node::ExportDirective(_) | Node::PartDirective(_) => {
+                directives(ast).next() == Some(node)
+            }
+            Node::RegularFormalParameter(_)
+            | Node::FieldFormalParameter(_)
+            | Node::TypeParameter(_)
+            | Node::VariableDeclarationList(_)
+            | Node::ExtensionTypeDeclaration(_) => false,
+            _ => true,
+        };
+        if is_checked {
             self.block_documentation(&doc);
         }
     }

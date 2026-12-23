@@ -1,6 +1,7 @@
 use super::Linter;
 use super::libraries::PrivateType;
 use super::references::is_private;
+use super::rules::directives;
 use super::scope::{self, Declaration};
 use crate::ast::{Node, NodeId, NodeList};
 use crate::token::TokenId;
@@ -22,13 +23,17 @@ impl Linter<'_> {
         is_private(self.ast.lexeme(token))
     }
 
+    fn has_parts(&self) -> bool {
+        directives(self.ast).any(|directive| {
+            matches!(
+                self.ast.node(directive),
+                Node::PartDirective(_) | Node::PartOfDirective(_)
+            )
+        })
+    }
+
     fn is_in_library(&self, name: &str) -> bool {
-        let ast = self.ast;
-        let has_parts = matches!(ast.node(ast.root), Node::CompilationUnit(unit)
-        if ast.list(unit.directives).iter().any(|&directive| {
-            matches!(ast.node(directive), Node::PartDirective(_) | Node::PartOfDirective(_))
-        }));
-        has_parts || scope::top_level(ast, name).is_some()
+        self.has_parts() || scope::top_level(self.ast, name).is_some()
     }
 
     fn is_type_parameter(&self, node: NodeId, name: &str) -> bool {
@@ -290,11 +295,17 @@ impl Linter<'_> {
             self.public_parameters(Some(suffix.formal_parameters));
             return;
         }
-        if let Some(name) = name.filter(|_| ty.is_none())
-            && let Some(ty) = self.formal_type(node)
-        {
+        if let Some(name) = name.filter(|_| ty.is_none()) {
             const RULE: &str = "library_private_types_in_public_api";
-            match self.is_private_class(ty) {
+            let is_private = match self.formal_type(node) {
+                Some(ty) => self.is_private_class(ty),
+                None => {
+                    let is_super = matches!(ast.node(node), Node::SuperFormalParameter(_));
+                    let is_generic = self.declared_type(node).is_some();
+                    (!is_super || !is_generic && !self.has_parts()).then_some(false)
+                }
+            };
+            match is_private {
                 Some(true) => {
                     self.report_token(RULE, name, "Invalid use of a private type in a public API.")
                 }

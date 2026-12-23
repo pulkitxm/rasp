@@ -120,7 +120,7 @@ pub enum Exclusion {
     Unknown(Note),
 }
 
-pub(crate) type Scope = (Option<PathBuf>, Vec<PathBuf>);
+pub(crate) type Scope = (Option<PathBuf>, Option<usize>);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -133,12 +133,11 @@ pub(crate) enum Place {
 impl Settings {
     pub(crate) fn scope(&self) -> &Scope {
         self.scope.get_or_init(|| {
-            let roots = self.local().map(|local| local.roots.clone());
             (
                 self.packages
                     .packages()
                     .map(|packages| packages.file.clone()),
-                roots.unwrap_or_else(|| vec![self.directory.clone()]),
+                self.local().map(|local| local.scope),
             )
         })
     }

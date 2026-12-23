@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_yaml_ng::{Mapping, Value};
 use url::Url;
@@ -54,7 +54,7 @@ struct Workspace {
 pub(crate) struct Local {
     folders: Vec<Arc<Folders>>,
     pub(crate) is_complete: bool,
-    pub(crate) roots: Vec<PathBuf>,
+    pub(crate) scope: usize,
 }
 
 impl Local {
@@ -68,6 +68,7 @@ pub(crate) struct Projects {
     pubspecs: Cached<Result<Arc<Pubspec>, String>>,
     locks: Cached<Result<Arc<Lock>, String>>,
     workspaces: Cached<Result<Arc<Workspace>, String>>,
+    scopes: Mutex<HashMap<Vec<PathBuf>, usize>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -402,14 +403,15 @@ impl Projects {
         let mut local = Local {
             folders: Vec::new(),
             is_complete: true,
-            roots: Vec::new(),
+            scope: 0,
         };
+        let mut roots = Vec::new();
         for directory in directory.ancestors() {
             if !self.pubspec(directory)?.exists {
                 continue;
             }
             let root = self.workspace_of(directory)?;
-            if local.roots.contains(&root) {
+            if roots.contains(&root) {
                 continue;
             }
             let workspace = self.workspace(&root)?;
@@ -423,8 +425,11 @@ impl Projects {
                 local.folders.push(Arc::clone(folders));
             }
             local.is_complete &= !workspace.is_damaged && !lock.is_damaged;
-            local.roots.push(root);
+            roots.push(root);
         }
+        let mut scopes = self.scopes.lock().unwrap_or_else(PoisonError::into_inner);
+        let next = scopes.len() + 1;
+        local.scope = *scopes.entry(roots).or_insert(next);
         Ok(local)
     }
 

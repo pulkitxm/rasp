@@ -158,6 +158,17 @@ class D {
 }
 >>> lib/a.dart:5:44
 ???
+=== type_init_formals | a superclass with type arguments
+--- lib/a.dart
+class Base<T> {
+  Base(T x, int y);
+}
+
+class Sub extends Base<int> {
+  Sub(int super.x, int super.y);
+}
+>>> lib/a.dart:6:20
+???
 === type_init_formals | the field of an extension type
 --- lib/a.dart
 extension type T(int id) {
@@ -250,6 +261,61 @@ class B {}
 
 import 'dart:async';
 >>> lib/a.dart:1:1
+=== library_private_types_in_public_api | a parameter of a superclass
+--- lib/a.dart
+class _P {}
+
+class A<T extends _P> {
+  A(_P a, {_P? b, T? c, List<T>? d});
+}
+
+class B extends A {
+  B(super.a, {super.b, super.c, super.d});
+}
+
+class C extends A<_P> {
+  C(super.a, {super.c});
+}
+>>> lib/a.dart:3:19
+>>> lib/a.dart:4:5
+>>> lib/a.dart:4:12
+>>> lib/a.dart:8:11
+>>> lib/a.dart:8:21
+>>> lib/a.dart:12:11
+???
+=== library_private_types_in_public_api | a parameter of a superclass in another part
+--- lib/a.dart
+part 'p.dart';
+
+class _P {}
+
+class A {
+  A(_P a);
+}
+--- lib/p.dart
+part of 'a.dart';
+
+class B extends A {
+  B(super.a);
+}
+>>> lib/a.dart:6:5
+???
+=== slash_for_doc_comments | places that have no documentation
+--- lib/a.dart
+void f(/** a */ int a, {/** b */ required int b}) {
+  var /** c */ c = 1;
+  /** g */
+  void g() {}
+}
+
+class A</** T */ T> {
+  A(/** a */ this.a);
+  int a;
+}
+
+/** Q */
+extension type Q(int a) {}
+>>> lib/a.dart:3:3
 === unnecessary_this | a place that is ignored is not named
 --- lib/a.dart
 import 'package:unknown/a.dart';
