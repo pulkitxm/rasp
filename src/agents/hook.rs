@@ -60,7 +60,16 @@ pub(crate) fn run(agent: Agent, event: Event) -> Result<ExitCode> {
         Event::Stop => stop(&cwd)?,
         Event::SessionStart => Some(session_start(&cwd)?),
     };
-    let reply = respond(agent, event, findings.as_deref());
+    let crashes = crate::crash::tell_in_answer();
+    let findings = match (findings, &crashes) {
+        (Some(found), Some(crashes)) => Some(format!("{}\n{crashes}\n", found.trim_end())),
+        (found, _) => found,
+    };
+    let mut reply = respond(agent, event, findings.as_deref());
+    if let Some(crashes) = crashes.filter(|_| findings.is_none()) {
+        reply.stderr = format!("rasp: {crashes}\n");
+        reply.code = 1;
+    }
     std::io::stdout()
         .lock()
         .write_all(reply.stdout.as_bytes())?;

@@ -5,7 +5,10 @@ use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, PoisonError, RwLockWriteGuard};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use anyhow::Result;
 use rasp_crash::{Crash, Earlier, Suspect, Work};
@@ -22,11 +25,13 @@ const LONGEST_REASON: usize = 200;
 #[cfg(unix)]
 const LONGEST_EXIT: u32 = 20;
 const MOST_ROUNDS: usize = 5;
+const LONGEST_PRINT: Duration = Duration::from_secs(5);
 
 static RESTARTS: AtomicBool = AtomicBool::new(false);
 static STUCK: AtomicBool = AtomicBool::new(false);
 static HOLDS_A_SIGNAL: AtomicBool = AtomicBool::new(false);
 static LEADING: AtomicBool = AtomicBool::new(false);
+static ANSWERED: AtomicBool = AtomicBool::new(false);
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
@@ -206,7 +211,7 @@ fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
     if !HOLDS_A_SIGNAL.load(Ordering::Acquire) {
         crate::child::watch_signals();
     }
-    let _printed = std::io::stdout().lock();
+    let quiet = stop_printing();
     let written = rasp_write::wait_and_block();
     crate::child::end_all();
     remove_folders();
@@ -216,6 +221,10 @@ fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }
     let stuck = again.map_or_else(String::new, |(suspects, rounds)| {
+        if quiet.is_none() {
+            return ", and rasp cannot start again without it: something else is still printing"
+                .to_owned();
+        }
         restart(suspects, rounds, written).map_or_else(
             |error| format!(", and rasp cannot start again without it: {error}"),
             |()| String::new(),
@@ -224,7 +233,28 @@ fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
     say(&format!(
         "rasp: {what}{stuck}; please report it at {ISSUES}"
     ));
+    if let Some((let_go, holder)) = quiet {
+        drop(let_go);
+        drop(holder.join());
+    }
     end(2)
+}
+
+fn stop_printing() -> Option<(Sender<()>, JoinHandle<()>)> {
+    let (tell, held) = channel();
+    let (let_go, wait) = channel();
+    let holder = std::thread::Builder::new()
+        .name("rasp-stdout".to_owned())
+        .spawn(move || {
+            let _out = std::io::stdout().lock();
+            if tell.send(()).is_ok() {
+                _ = wait.recv();
+            }
+        })
+        .ok()?;
+    held.recv_timeout(LONGEST_PRINT)
+        .is_ok()
+        .then_some((let_go, holder))
 }
 
 fn stay_here() -> ! {
@@ -397,6 +427,13 @@ fn stopped_line(engine: &str) -> String {
     )
 }
 
+pub(crate) fn left_out_by_any(path: &Path) -> bool {
+    let crashes = rasp_crash::crashes();
+    !crashes.is_empty()
+        && std::path::absolute(path)
+            .is_ok_and(|path| crashes.iter().any(|crash| crash.path == path))
+}
+
 pub(crate) fn failures() -> impl Iterator<Item = ToolFailure> {
     let files = rasp_crash::untold().into_iter().map(|crash| ToolFailure {
         tool: crash.engine.clone(),
@@ -424,5 +461,25 @@ pub(crate) fn settle(code: ExitCode) -> ExitCode {
     say(&format!(
         "rasp: please report this at {ISSUES}; {DETAILS}=1 shows where it crashed"
     ));
-    ExitCode::from(2)
+    if ANSWERED.load(Ordering::Acquire) {
+        code
+    } else {
+        ExitCode::from(2)
+    }
+}
+
+pub(crate) fn tell_in_answer() -> Option<String> {
+    ANSWERED.store(true, Ordering::Release);
+    let files = rasp_crash::untold().into_iter().map(|crash| {
+        rasp_crash::tell(&crash.engine, &crash.path);
+        line(crash)
+    });
+    let lines: Vec<String> = files
+        .chain(
+            rasp_crash::stopped()
+                .iter()
+                .map(|engine| stopped_line(engine)),
+        )
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }

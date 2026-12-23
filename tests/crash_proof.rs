@@ -1,5 +1,5 @@
 use std::io::{Read as _, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 const CRASHES_SQRUFF: &str = "-- sqlfluff:render_variant_limit:6
@@ -405,7 +405,9 @@ fn details_show_the_place_of_the_crash() {
 #[test]
 fn a_state_file_of_another_process_is_not_read() {
     let project = Project::new(&[("a.css", "a{b:c;}")]);
-    let state = project.path("state");
+    let folder = project.path("state");
+    std::fs::create_dir(&folder).unwrap();
+    let state = folder.join("state.json");
     std::fs::write(
         &state,
         r#"{"crashes":[{"engine":"the CSS formatter","path":"a.css","reason":"no"}],"kept":[]}"#,
@@ -413,7 +415,7 @@ fn a_state_file_of_another_process_is_not_read() {
     .unwrap();
     let output = project
         .command(&["fmt", "a.css"])
-        .env("RASP_CRASH_STATE", &state)
+        .env("RASP_CRASH_STATE", &folder)
         .env("RASP_CRASH_RESTARTED", "1")
         .output()
         .unwrap();
@@ -423,7 +425,8 @@ fn a_state_file_of_another_process_is_not_read() {
         "{}",
         text(&output)
     );
-    assert!(!cfg!(unix) || Path::new(&state).exists());
+    assert_eq!(state.exists(), cfg!(unix));
+    assert_eq!(folder.exists(), cfg!(unix));
 }
 
 #[test]
@@ -591,6 +594,89 @@ fn an_agent_hook_still_reports_the_other_files() {
     );
     assert_left_out(&output, "check", "bad.sh");
     assert!(text(&output).contains("a.sh:1"), "{}", text(&output));
+}
+
+#[test]
+fn an_agent_that_stops_hears_of_findings_and_crashes_but_is_not_held_by_a_crash() {
+    let stop = |crash: &str| {
+        let project = Project::new(&[
+            ("a.sh", "<<<<<<< a\n=======\n>>>>>>> b\n"),
+            ("bad.sh", "echo\n"),
+        ]);
+        git(&project, &["init", "-q"]);
+        let payload = serde_json::json!({ "cwd": project.folder.path() }).to_string();
+        piped(&project, &["hook", "claude", "stop"], crash, &payload)
+    };
+    let output = stop("check=bad.sh");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let answer = json(&output);
+    assert_eq!(answer["decision"], "block");
+    let reason = answer["reason"].as_str().unwrap();
+    assert!(reason.contains("a.sh:1"), "{reason}");
+    assert!(reason.contains("check crashed on bad.sh"), "{reason}");
+    let output = stop("check=a.sh");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert_eq!(stdout(&output), "");
+    assert!(text(&output).contains("check crashed on a.sh"));
+}
+
+#[test]
+fn a_crash_ends_a_run_that_lints_only_files_of_other_tools() {
+    for format in ["", "json", "sarif", "github"] {
+        for fix in [false, true] {
+            let project = Project::new(&[
+                ("bad.sql", "SELECT b  from c\n"),
+                ("good.sql", "SELECT a  from b\n"),
+            ]);
+            let mut arguments = vec!["lint"];
+            if !format.is_empty() {
+                arguments.extend(["--output-format", format]);
+            }
+            if fix {
+                arguments.push("--fix");
+            }
+            arguments.push(".");
+            let output = project.rasp(&arguments, "sqruff=bad.sql");
+            assert_left_out(&output, "sqruff", "bad.sql");
+            assert_eq!(
+                project.read("good.sql") == "SELECT a FROM b\n",
+                fix,
+                "{}",
+                text(&output)
+            );
+            assert_eq!(project.read("bad.sql"), "SELECT b  from c\n");
+            if !fix {
+                assert!(times(&output, "good.sql") > 0, "{}", text(&output));
+            }
+        }
+    }
+}
+
+#[test]
+fn lint_does_not_count_a_crashed_file_as_checked() {
+    let project = Project::new(&[
+        ("a.py", "import os\n"),
+        ("b.py", "import os\n"),
+        ("c.js", "debugger\n"),
+        ("d.js", "debugger\n"),
+        ("e.sql", "SELECT a  from b\n"),
+    ]);
+    for (arguments, crashes, checked) in [
+        (&["."][..], "", 5),
+        (&["."], "ruff=a.py,oxlint=c.js", 3),
+        (&["."], "sqruff=e.sql", 4),
+        (&["a.py", "b.py"], "ruff=a.py", 1),
+    ] {
+        let mut all = vec!["lint", "--output-format", "json"];
+        all.extend(arguments);
+        let output = project.rasp(&all, crashes);
+        assert_eq!(
+            json(&output)["filesChecked"],
+            checked,
+            "{crashes}: {}",
+            text(&output)
+        );
+    }
 }
 
 #[test]
