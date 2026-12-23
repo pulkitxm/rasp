@@ -226,10 +226,19 @@ fn say(line: &str) {
 fn shown(path: &Path) -> String {
     std::env::current_dir()
         .ok()
-        .and_then(|cwd| path.strip_prefix(cwd).ok())
-        .unwrap_or(path)
+        .and_then(|cwd| below(path, &cwd))
+        .as_deref()
+        .unwrap_or_else(|| dunce::simplified(path))
         .display()
         .to_string()
+}
+
+fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
+    if let Ok(name) = path.strip_prefix(folder) {
+        return Some(name.to_path_buf());
+    }
+    let folder = folder.canonicalize().ok()?;
+    path.strip_prefix(folder).ok().map(Path::to_path_buf)
 }
 
 fn reason(info: &PanicHookInfo<'_>) -> String {
@@ -430,4 +439,36 @@ pub(crate) fn tell_in_answer() -> Option<String> {
         )
         .collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::below;
+
+    #[test]
+    fn a_file_is_named_from_its_folder_however_the_folder_is_written() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a b.css");
+        std::fs::write(&file, "").unwrap();
+        let resolved = file.canonicalize().unwrap();
+        for path in [&file, &resolved] {
+            let name = below(path, folder.path());
+            assert_eq!(name.as_deref(), Some(Path::new("a b.css")), "{path:?}");
+        }
+        assert_eq!(below(&file, &folder.path().join("c")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_in_a_linked_folder_is_named_from_that_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let real = folder.path().canonicalize().unwrap().join("real");
+        let link = folder.path().join("link");
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let name = below(&real.join("a.css"), &link);
+        assert_eq!(name.as_deref(), Some(Path::new("a.css")));
+    }
 }
