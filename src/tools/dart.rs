@@ -259,21 +259,37 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> super::Fixed {
     }
     let files = super::dart_packages::resolved(root, files, &mut fixed);
     for (roots, files) in runs(targets(root, &files)) {
-        let limits = crate::child::Limits::per_file(files.len());
-        if let Err(error) = super::dart_fix::fix(root, &roots, &files, limits, &mut fixed) {
-            let stopped = error.downcast_ref::<crate::child::Stopped>();
-            let hangs = stopped.is_some_and(crate::child::Stopped::ran_out_of_time);
-            let named = super::dart_packages::first_of(root, &roots, "package");
-            fixed.fail(error.context(format!("dart fix failed in {named}")));
-            if hangs {
-                break;
-            }
-        }
+        fix_together(root, &roots, &files, &mut fixed);
     }
     if fixed.is_empty() {
         cached.finish(root, &super::lint_cache::Linted::default());
     }
     fixed
+}
+
+fn fix_together(root: &Path, roots: &[PathBuf], files: &[PathBuf], fixed: &mut super::Fixed) {
+    let limits = crate::child::Limits::per_file(files.len());
+    let Err(error) = super::dart_fix::fix(root, roots, files, limits, fixed) else {
+        return;
+    };
+    let stopped = error.downcast_ref::<crate::child::Stopped>();
+    let is_hopeless = stopped.is_some_and(crate::child::Stopped::ran_out_of_time)
+        || error.is::<super::dart_fix::NotStarted>();
+    if roots.len() < 2 || is_hopeless {
+        let named = super::dart_packages::first_of(root, roots, "package");
+        fixed.fail(error.context(format!("dart fix failed in {named}")));
+        return;
+    }
+    let mut first = targets(root, files);
+    let middle = roots
+        .get(roots.len().div_ceil(2))
+        .cloned()
+        .unwrap_or_default();
+    let second = first.split_off(&middle);
+    for half in [first, second] {
+        let (roots, files): (Vec<_>, Vec<_>) = half.into_iter().unzip();
+        fix_together(root, &roots, &files.concat(), fixed);
+    }
 }
 
 pub(super) fn sources(dir: &Path) -> impl Iterator<Item = PathBuf> {

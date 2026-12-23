@@ -889,7 +889,9 @@ while read -r line; do
   case "$line" in
   *setAnalysisRoots*)
     reply
-    printf '{{"event":"analysis.errors","params":{{"file":"%s","errors":[]}}}}\n' "$file"
+    find "$PWD" -name '*.dart' | while read -r known; do
+      printf '{{"event":"analysis.errors","params":{{"file":"%s","errors":[]}}}}\n' "$known"
+    done
     printf '{{"event":"server.status","params":{{"analysis":{{"isAnalyzing":false}}}}}}\n'
     ;;
   *bulkFixes*)
@@ -1656,4 +1658,67 @@ fn a_dart_server_that_hangs_is_not_asked_again_for_every_package() {
         "{said}"
     );
     assert_eq!(std::fs::read_to_string(asked).unwrap(), "\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_package_the_server_dies_on_does_not_keep_the_others_from_their_fixes() {
+    let outside = tempfile::tempdir().unwrap();
+    let answer = r#"case "$line" in
+    *p2/lib*) echo "gone at p2" >&2; exit 3 ;;
+    *) if [ -n "$answered" ]; then reply; else answered=1; edits=""
+         for name in p0 p1 p3; do
+           case "$line" in *"$name/lib"*)
+             edits="$edits,{\"file\":\"$PWD/$name/lib/a.dart\",\"edits\":[{\"offset\":14,\"length\":4,\"replacement\":\"\"}]}" ;;
+           esac
+         done
+         reply ",\"result\":{\"edits\":[${edits#,}]}"; fi ;;
+    esac"#;
+    let dart = server(outside.path(), answer);
+    let source = "Object a() => new Object();\n";
+    let packages: Vec<(String, String)> = (0..4)
+        .map(|n| (format!("p{n}/pubspec.yaml"), format!("p{n}/lib/a.dart")))
+        .collect();
+    let files: Vec<(&str, &str)> = packages
+        .iter()
+        .flat_map(|(pubspec, lib)| [(pubspec.as_str(), PUBSPEC.1), (lib.as_str(), source)])
+        .collect();
+    let (_dir, root) = tree(&files);
+    let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    for (index, (_, lib)) in packages.iter().enumerate() {
+        let text = std::fs::read_to_string(root.join(lib)).unwrap();
+        assert_eq!(text.contains("new "), index == 2, "{lib}: {output:?}");
+    }
+    assert!(said.contains("dart fix failed in p2: gone at p2"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_saved_meanwhile_does_not_keep_the_others_from_their_fixes() {
+    let outside = tempfile::tempdir().unwrap();
+    let edit =
+        r#"{\"file\":\"NAME\",\"edits\":[{\"offset\":14,\"length\":4,\"replacement\":\"\"}]}"#;
+    let both = ["$file", "$PWD/lib/b.dart"]
+        .map(|name| edit.replace("NAME", name))
+        .join(",");
+    let answer = format!(
+        "if [ -n \"$answered\" ]; then reply; else answered=1; echo '// saved' >> \"$PWD/lib/b.dart\"; reply \",\\\"result\\\":{{\\\"edits\\\":[{both}]}}\"; fi"
+    );
+    let dart = server(outside.path(), &answer);
+    let source = "Object a() => new Object();\n";
+    let (_dir, root) = tree(&[PUBSPEC, ("lib/a.dart", source), ("lib/b.dart", source)]);
+    let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(
+        read("lib/a.dart"),
+        "Object a() => Object();\n",
+        "{output:?}"
+    );
+    assert_eq!(read("lib/b.dart"), format!("{source}// saved\n"));
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("b.dart: the file changed while rasp was running"),
+        "{said}"
+    );
 }
