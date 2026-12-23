@@ -40,7 +40,7 @@ use crate::{
     },
 };
 
-/// `@` and an at-rule name, lowercased except in SCSS (DIVERGENCES.md#scss-at-rule-name-case).
+/// `@` and an at-rule name, lowercased except in SCSS.
 pub(super) fn write_at_rule_name(span: Span, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let name = source.text_for(&span);
@@ -416,7 +416,7 @@ fn split_important_tail(raw: &str) -> Option<(&str, &str)> {
 ///
 /// Case-sensitivity mirrors Prettier:
 /// bare `name` comparisons for the SCSS family, lowercased for module/media rules
-/// except in SCSS, which keeps `@MEDIA` unknown (DIVERGENCES.md#scss-at-rule-name-case).
+/// except in SCSS, which keeps `@MEDIA` unknown.
 fn is_value_parsed_at_rule(name: &str, scss: bool) -> bool {
     matches!(
         name,
@@ -1242,7 +1242,7 @@ fn write_token_pair_space<'a>(
             | Token::EqualEqual(_)
             | Token::ExclamationEqual(_),
         ) => true,
-        // A `/` takes both of its gaps together (DIVERGENCES.md#slash-spacing);
+        // A `/` takes both of its gaps together;
         // it glues to its left operand, so a gap after it ends the run
         (_, Token::Solidus(_)) => match run.get(j + 1) {
             Some(next) => value::is_slash_spaced(prev.span, tok.span, next.span),

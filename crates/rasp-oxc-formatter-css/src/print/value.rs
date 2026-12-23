@@ -211,7 +211,7 @@ pub(super) fn write_str<'a>(str: &Str<'a>, f: &mut CssFormatter<'_, 'a>) {
     write_str_raw(f.context().source_text().text_for(&to_span(str.span)), f);
 }
 
-/// Less `~"..."`: the `~` hugs its re-quoted string (see DIVERGENCES.md#less-escape-hugs-string).
+/// Less `~"..."`: the `~` hugs its re-quoted string.
 /// Comments after the `~` hug it too, each followed by one space (like Prettier);
 /// with a `//` comment, the source after the `~` stays as written.
 pub(super) fn write_less_escaped_str<'a>(
@@ -271,7 +271,7 @@ pub(super) fn write_adjusted_verbatim<'a>(raw: &'a str, f: &mut CssFormatter<'_,
 /// However, we keep the scan for now: `oxc-css-parser` has no visitor to collect those leaves.
 ///
 /// TODO: the slice keeps its source `/` spacing (`.m(@a/ 2)`, `when (@a/ 2 > 1)`), unlike a declaration value's
-/// symmetric `/` (DIVERGENCES.md#slash-spacing); Prettier prints the slice as written too.
+/// symmetric `/`; Prettier prints the slice as written too.
 /// Re-spacing `/` here would re-scan bytes it does not own (escapes, detached rulesets, `./`);
 /// the leaf-splicing above, printing the typed operations, is what lifts it.
 pub(super) fn adjust_numbers_and_strings<'a>(
@@ -522,7 +522,7 @@ fn is_solidus(value: &ComponentValue<'_>) -> bool {
     matches!(value, ComponentValue::Delimiter(Delimiter { kind: DelimiterKind::Solidus, .. }))
 }
 
-/// A `/` outside a math function keeps the source's choice, made symmetric (DIVERGENCES.md#slash-spacing):
+/// A `/` outside a math function keeps the source's choice, made symmetric:
 /// tight when glued on both sides, otherwise one space on both sides.
 pub(super) fn is_slash_spaced(
     left: oxc_css_parser::pos::Span,
@@ -1091,7 +1091,7 @@ pub(super) fn write_group_comma(comma_start: Option<u32>, f: &mut CssFormatter<'
 /// A `//` on the line of the comma just written (`a, // c`, `a, /* b */ // c`) stays on that line,
 /// FORMATTER_POLICY's best-effort "comment position kept"; the block comments glued before it on that line come along.
 /// Prettier's CSS moves them below as the next element's leading comments instead
-/// (its other printers keep them, and so do the other formatter crates), see DIVERGENCES.md#line-comment-after-comma.
+/// (its other printers keep them, and so do the other formatter crates).
 pub(super) fn flush_line_comment_after_comma(comma_start: u32, f: &mut CssFormatter<'_, '_>) {
     let comma_end = comma_start + 1;
     let source = f.context().source_text();
@@ -1344,7 +1344,7 @@ pub(super) fn flush_paren_tail_comments(
 }
 
 /// `[a, b]` is a Sass list like `(a, b)`: same construct, same output
-/// (Prettier prints the brackets as words of the OUTER comma list, see DIVERGENCES.md#bracket-list-layout).
+/// (Prettier prints the brackets as words of the OUTER comma list).
 fn write_bracket_block<'a>(
     bracket: &BracketBlock<'a>,
     ctx: ValueContext<'a>,
@@ -1483,7 +1483,7 @@ pub(super) fn write_after_colon<'a>(
 
 /// `!important`, normalized (`!  IMPORTANT` too).
 /// It is a unit (FORMATTER_POLICY's unit rule): a comment between `!` and the keyword prints after it,
-/// as a comment trailing the value does (` /* c */` before the `;`, DIVERGENCES.md#important-comment-run).
+/// as a comment trailing the value does (` /* c */` before the `;`).
 /// Comments BEFORE the `!` are the caller's (a trailing flush, or the value list's separator).
 pub(super) fn write_important_annotation(
     important: &ImportantAnnotation<'_>,
@@ -2428,7 +2428,7 @@ pub(super) fn write_component_value<'a>(
             write_number(&percentage.value, f);
             write!(f, "%");
         }
-        // The `/` spacing of a declaration value (DIVERGENCES.md#slash-spacing)
+        // The `/` spacing of a declaration value
         ComponentValue::Ratio(ratio) => {
             let spaced =
                 is_slash_spaced(ratio.numerator.span, ratio.solidus_span, ratio.denominator.span);
@@ -2614,7 +2614,7 @@ pub(super) fn write_component_value<'a>(
                 write!(f, " ");
             }
             // A `//` there breaks the line: the operand continues one level in, as an operation's
-            // continuation does (DIVERGENCES.md#line-comment-continuation-indent)
+            // continuation does
             if f.context().comments().iter_before(expr_start).any(|c| c.inline) {
                 let operand = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     flush_value_comments(expr_start, f);
@@ -2899,7 +2899,7 @@ fn fill_sass_binary<'a>(
                         || division_spaces
                         // `*` always spaces (it also ends its run above), except in a wildcard (`--text-*`)
                         || (op_text == "*" && !is_wildcard(operand, op.span.end, source))
-                        // A glued `/` inside a run stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
+                        // A glued `/` inside a run stays glued whatever follows it
                         || (fuses_paren
                             && !matches!(op_text, "/" | "-")
                             && run.get(j + 1).is_some_and(|(next, _)| {
@@ -3110,7 +3110,7 @@ fn write_calc<'a>(calc: &Calc<'a>, ctx: ValueContext<'a>, f: &mut CssFormatter<'
             push_operand(&calc.right, source, scss, out);
             return;
         }
-        // `*` and `/` are always spaced (DIVERGENCES.md#math-function-operator-spacing);
+        // `*` and `/` are always spaced;
         // `+`/`-` (and a Sass `%`) keep the source: `+`/`-` require whitespace, a glued one is invalid
         // (less.js prints the glue: `calc(1px+@a)` -> `calc(1px+3)`), so one glued after a comment stays glued to it
         let spaced =
@@ -3152,12 +3152,12 @@ fn write_calc<'a>(calc: &Calc<'a>, ctx: ValueContext<'a>, f: &mut CssFormatter<'
 ///   except a `+` after a CALL (`fade(@c, 4%)+1` → `fade(@c, 4%) + 1`)
 /// - `*` is always spaced (`2em*1em` → `2em * 1em`), unless an `@word` on its left swallowed it
 ///   (an atword only ends at whitespace / `(` / `)` / `,` / `/` / quotes: `@base*2` stays glued)
-/// - `/` keeps the source's choice, made symmetric (DIVERGENCES.md#slash-spacing): `@w/2` and `@w/ 2` → `@w / 2`,
+/// - `/` keeps the source's choice, made symmetric: `@w/2` and `@w/ 2` → `@w / 2`,
 ///   except a glued one that [`splits_glued_slash`] leaves alone;
 ///   `./` keeps the source glue
 ///
 /// Only a parsed operation gets here: outside parens a `/` after a plain number (`font: 12px/1.5`)
-/// is a value delimiter for `oxc-css-parser`, printed by the same `/` rule (DIVERGENCES.md#slash-spacing).
+/// is a value delimiter for `oxc-css-parser`, printed by the same `/` rule.
 ///
 /// Signed values never reach here: `-@b` in a `margin` shorthand stays a separate `LessNegativeValue`, not an operand.
 fn write_less_binary_operation<'a>(

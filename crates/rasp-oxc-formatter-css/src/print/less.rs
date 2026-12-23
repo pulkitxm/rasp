@@ -111,7 +111,7 @@ pub(super) fn write_less_variable_declaration<'a>(
         }
         if decl.value_is_raw {
             // less.js `permissiveValue` text: `@{name}` substitutes these bytes as written,
-            // so re-spacing would change what it compiles to (DIVERGENCES.md#substituted-raw-verbatim)
+            // so re-spacing would change what it compiles to
             value::write_verbatim_value(to_span(decl.value.span()), f);
         } else {
             write_top_level_list_element(&decl.value, value_ctx, f);
@@ -192,7 +192,7 @@ fn write_mixin_name<'a>(name: &LessMixinName<'a>, f: &mut CssFormatter<'_, 'a>) 
 /// Prettier reads the prelude with postcss-selector-parser: the name and `when` are words joined by one space,
 /// the parameter list is a token printed raw apart from number/string adjustments
 /// (its spacing, `;` separators and line breaks survive), and any comment makes it verbatim.
-/// Ours keeps that verbatim layout but still adjusts numbers/strings (DIVERGENCES.md#less-verbatim-glued-numbers).
+/// Ours keeps that verbatim layout but still adjusts numbers/strings.
 /// `LessMixinParameters` is structured, so the parameters COULD break on width instead.
 pub(super) fn write_less_mixin_definition<'a>(
     def: &LessMixinDefinition<'a>,

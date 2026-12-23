@@ -1214,7 +1214,7 @@ enum OpClass {
     Logical,
     /// `==` / `!=` / `<` / `<=` / `>` / `>=`
     Comparison,
-    /// `/`: glued on both sides or spaced on both (DIVERGENCES.md#slash-spacing)
+    /// `/`: glued on both sides or spaced on both
     Division,
     Other,
 }
@@ -1275,7 +1275,7 @@ fn write_condition_parts<'a>(
     };
     // `glued[i]`: no source gap before `parts[i]`.
     // Tokens glued in the source stay glued (postcss parses `$type==ocean` as ONE word and prints it verbatim);
-    // a `/` takes both of its gaps together (DIVERGENCES.md#slash-spacing)
+    // a `/` takes both of its gaps together
     let mut glued: Vec<bool> = (0..parts.len())
         .map(|i| i > 0 && is_glued(part_span(&parts[i - 1]), part_span(&parts[i])))
         .collect();

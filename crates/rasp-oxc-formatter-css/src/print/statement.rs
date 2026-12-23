@@ -551,7 +551,7 @@ pub(super) fn write_declaration_until<'a>(
             value::write_verbatim_value(Span::new(value_start, value_end), f);
         } else if decl.value_is_raw && is_custom_property {
             // Text the typed grammar could not read (`--z: */;`, `--x: 1px !foo;`, // Scss `--x: // (\n);`):
-            // verbatim in every variant (DIVERGENCES.md#custom-property-raw-verbatim).
+            // verbatim in every variant.
             let has_line_comment = value_text.contains('\n') && value_text.contains("//");
             let bound = tail_end_of(decl.span().end, true, f);
             let value_bound = decl.important.as_ref().map_or(bound, |mark| mark.span.start);
