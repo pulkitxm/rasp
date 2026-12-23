@@ -90,6 +90,7 @@ const REAL_WORDS: &[&str] = &[
     "filetime",
     "gague",
     "invokable",
+    "leafs",
     "occasionly",
     "precess",
     "requer",
