@@ -50,6 +50,18 @@ fn is_zsuper_forwardable(cx: &Cx<'_>, definition: Node<'_>) -> bool {
     })
 }
 
+const CHANGING_SELF: &[&str] = &[
+    "class_eval",
+    "class_exec",
+    "define_method",
+    "define_singleton_method",
+    "instance_eval",
+    "instance_exec",
+    "module_eval",
+    "module_exec",
+    "new",
+];
+
 fn is_command_call(node: Node<'_>) -> bool {
     node.is_call() && node.is_command_call()
 }
@@ -173,6 +185,12 @@ impl<'a> Cop<'a> for ExplicitBlockArgument {
             "block"
         };
         cx.add(block, MSG, |fix| {
+            let changes_self = block
+                .send_node()
+                .is_some_and(|send| send.is_method_in(CHANGING_SELF));
+            if cx.keeps_code() && changes_self {
+                return;
+            }
             let is_zsuper = block.send_node().is_some_and(|send| send.is(Kind::Zsuper));
             if !is_block_name_taken(definition, name)
                 && (!is_zsuper || is_zsuper_forwardable(cx, definition))

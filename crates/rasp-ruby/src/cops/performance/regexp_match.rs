@@ -104,6 +104,7 @@ fn keeps_meaning(node: Node<'_>, cx: &Cx<'_>) -> bool {
     !node.is_method("===")
         && (is_regexp(node.receiver())
             || (is_regexp(node.first_argument())
+                && !node.first_argument().is_some_and(Node::is_interpolation)
                 && !every_object_matches
                 && !node
                     .receiver()

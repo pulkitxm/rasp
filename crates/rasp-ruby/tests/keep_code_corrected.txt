@@ -50,10 +50,6 @@ end
 if a.match?(/b/)
   d
 end
-@@ Performance/CompareWithBlock
-a.max { |b, c| b[:d] <=> c[:d] }
-==
-a.max_by { |a| a[:d] }
 @@ Performance/DeletePrefix
 def f(a)
   a.sub(/\Ab/, "")

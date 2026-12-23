@@ -939,6 +939,20 @@ fn a_standard_configuration_stays_in_its_folder() {
 }
 
 #[test]
+fn the_configuration_of_the_project_folder_counts_from_there() {
+    let files = [
+        ("app/Gemfile", ""),
+        ("app/.config/.rubocop.yml", ""),
+        ("app/engine/.standard.yml", ""),
+    ];
+    let project = Project::new("standard-config-folder", &files);
+    let store = project.store();
+    let config = |dir: &str| store.for_dir(Path::new(&project.path(dir))).unwrap();
+    assert!(!config("app").is_standard());
+    assert!(config("app/engine").is_standard());
+}
+
+#[test]
 fn a_plugin_that_is_switched_off_is_not_loaded() {
     for plugins in [
         "[{rubocop-performance: {enabled: false}}]",

@@ -21,7 +21,7 @@ fn is_rescued(call: Node<'_>, method: Node<'_>) -> bool {
         .take_while(|ancestor| !ancestor.same(method))
         .filter(|ancestor| ancestor.is(Kind::Rescue))
         .flat_map(Node::child_nodes)
-        .any(|part| part.is(Kind::Resbody) && part.node(0).is_some())
+        .any(|part| part.is(Kind::Resbody))
 }
 
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {

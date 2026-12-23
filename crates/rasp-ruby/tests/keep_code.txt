@@ -260,3 +260,39 @@ c
 a =~ /#{B}/
 @@ Performance/BigDecimalWithNumericArgument
 0.123456789012345678.to_d
+@@ Performance/RegexpMatch
+if (a = b) =~ /#{c(a)}/
+  d
+end
+@@ Performance/CompareWithBlock
+a.max { |b, c| b[:d] <=> c[:d] }
+@@ Performance/ReverseEach
+a.each_with_index { |b, i| p b }.reverse.each { |b| a.clear }
+c
+@@ Performance/RedundantSplitRegexpArgument
+a.split(/,/)
+b = $1
+@@ Performance/RedundantBlockCall
+def f(a, &block)
+  b if /(?'block'c)/ =~ a
+  block.call
+end
+@@ Performance/RedundantBlockCall
+def f(&block)
+  a
+  block.call
+rescue => e
+  p e
+end
+@@ Performance/Squeeze
+a.each_changed { |b| b.gsub!(/c+/, "c") }
+@@ Style/EmptyLiteral
+# frozen_string_literal: false
+
+a = String.new
+@@ Style/RedundantCondition
+a = b.delete_at(0) ? b.delete_at(0) : 9
+@@ Style/ExplicitBlockArgument
+def f(a)
+  a.instance_exec(1) { |b| yield b }
+end

@@ -1,3 +1,4 @@
+use super::last_match::LastMatch;
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
@@ -6,11 +7,14 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send, Kind::Csend],
     methods: &["split"],
     autocorrect: true,
-    make: |_| Box::new(RedundantSplitRegexpArgument),
+    make: |_| Box::new(RedundantSplitRegexpArgument::default()),
     ..CopDef::new("Performance/RedundantSplitRegexpArgument")
 };
 
-struct RedundantSplitRegexpArgument;
+#[derive(Default)]
+struct RedundantSplitRegexpArgument {
+    last_match: LastMatch,
+}
 
 crate::regexes! {
     DETERMINISTIC = r#"\A(?:[\w\s\-,"'!#%&<>=;:`~/]|\\[^AbBdDgGhHkpPRwWXsSzZ0-9])+\Z"#;
@@ -54,7 +58,7 @@ fn is_same_split(regexp: Node<'_>, text: &str) -> bool {
         && !["#{", "#$", "#@"].iter().any(|mark| text.contains(mark))
 }
 
-fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
+fn check<'a>(node: Node<'a>, cx: &Cx<'a>, last_match: &LastMatch) -> Option<()> {
     let [regexp] = node.arguments()[..] else {
         return None;
     };
@@ -66,7 +70,8 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     if content != " " && DETERMINISTIC.is_match(regexp.source()) {
         cx.add(regexp, "Use string as argument instead of regexp.", |fix| {
             let text = replacement(&content);
-            if !cx.keeps_code() || is_same_split(regexp, &text) {
+            let is_same = is_same_split(regexp, &text) && !last_match.may_be_read(node, cx);
+            if is_same || !cx.keeps_code() {
                 fix.replace(regexp, format!("\"{text}\""));
             }
         });
@@ -76,6 +81,6 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
 
 impl<'a> Cop<'a> for RedundantSplitRegexpArgument {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
-        check(node, cx);
+        check(node, cx, &self.last_match);
     }
 }
