@@ -16,7 +16,7 @@ const WIDEST_TAB: i32 = 1000;
 const SHARED: [(&str, &str); 3] = [
     ("capitalisation.identifiers", "unquoted_identifiers_policy"),
     ("references.consistent", "single_table_references"),
-    ("convention.quoted_literals", "allow_scalar"),
+    ("aliasing.expression", "allow_scalar"),
 ];
 const SPACINGS: [&str; 5] = ["touch", "touch:inline", "single", "single:inline", "any"];
 
@@ -40,7 +40,7 @@ pub(super) fn check_text(text: &str) -> Result<()> {
             continue;
         };
         match names.as_slice() {
-            [] => {}
+            [] | ["dialect"] => {}
             [name] => check(&["core", name], &value)?,
             names => check(names, &value)?,
         }
@@ -179,6 +179,7 @@ fn wanted_by_rule(rule: &str, option: &str, value: &Value) -> Option<&'static st
     let texts = || value.is_none() || value.as_array().is_some_and(|all| all.iter().all(is_text));
     let (fits, wanted) = match option {
         "force_enable"
+        | "allow_scalar"
         | "ignore_comment_lines"
         | "ignore_comment_clauses"
         | "prefer_count_1"
@@ -216,6 +217,14 @@ fn wanted_by_rule(rule: &str, option: &str, value: &Value) -> Option<&'static st
         "quoted_identifiers_policy" => (
             text.is_some() || (rule == "references.keywords" && value.is_none()),
             "one of the names in the rule's description",
+        ),
+        "preferred_quoted_literal_style" => (
+            one_of(&["consistent", "single_quotes", "double_quotes"]),
+            "`consistent`, `single_quotes` or `double_quotes`",
+        ),
+        "preferred_type_casting_style" => (
+            one_of(&["consistent", "cast", "convert", "shorthand", "none"]),
+            "`consistent`, `cast`, `convert` or `shorthand`",
         ),
         "group_by_and_order_by_style" => (
             one_of(&["consistent", "explicit", "implicit"]),
@@ -285,26 +294,24 @@ fn holds_texts(value: &Value) -> bool {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = "SELECT a.b, count(1), c :: int, CAST(d AS int) as User, 'x', \"Y\" , o.\"z\" + 1 aa\nfrom t a\nJOIN u AS o on a.id = o.id left join (select * from v) as vv using (id)\nwhere a.b in (\nselect b\nfrom c\n) and a.b <> 1 and a.c != 2 and x is Null and FALSE\n  group by 1, b order by 1, b desc;\n\n\n\ninsert into foo select a from b -- a comment that makes this line longer than the limit of eighty\nunion select upper(a) from (select Lower(b) as c, from d) ;\nselect a_very_long_name_of_a_column, another_very_long_name_of_a_column, and_one_more_name from tbl\n";
+    const SAMPLE: &str = "SELECT a.b, count(1), c :: int, CAST(d AS int) as User, 'x', \"Y\" , o.\"z\" + 1 aa\nfrom t a\nJOIN u AS o on a.id = o.id left join (select * from v) as vv using (id)\nwhere a.b in (\nselect b\nfrom c\n) and a.b <> 1 and a.c != 2 and x is Null and FALSE\n  group by 1, b order by 1, b desc;\n\n\n\ninsert into foo select a from b -- a comment that makes this line longer than the limit of eighty\nunion select upper(a) from (select Lower(b) as c from d) as e ;\nselect a_very_long_name_of_a_column, another_very_long_name_of_a_column, and_one_more_name from tbl\n";
 
     thread_local! {
-        static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        static PANICS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     }
 
     fn crashes(run: impl FnOnce()) -> bool {
         static HOOK: std::sync::Once = std::sync::Once::new();
         HOOK.call_once(|| {
             let before = std::panic::take_hook();
-            std::panic::set_hook(Box::new(move |info| {
-                if !QUIET.get() {
-                    before(info);
-                }
+            std::panic::set_hook(Box::new(move |info| match PANICS.get() {
+                Some(count) => PANICS.set(Some(count + 1)),
+                None => before(info),
             }));
         });
-        QUIET.set(true);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
-        QUIET.set(false);
-        result.is_err()
+        PANICS.set(Some(0));
+        drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)));
+        PANICS.take().is_some_and(|count| count > 0)
     }
 
     fn lints(config: &FluffConfig) {
@@ -339,6 +346,32 @@ mod tests {
         } else {
             format!("rules = {rules}\n")
         };
+        let own = match sections {
+            [core] if core == "core" => format!("-- sqlfluff:{option}:{value}\n"),
+            _ => format!("-- sqlfluff:{}:{value}\n", names.join(":")),
+        };
+        let mut plain = FluffConfig::from_source(&format!("[sqruff]\n{rules}"), None);
+        let own_crashed = crashes(|| {
+            let mut config = plain.clone();
+            if config.process_raw_file_for_config(&own).is_ok() {
+                lints(&config);
+            }
+        });
+        let own_refused = check_text(&own)
+            .and_then(|()| {
+                plain
+                    .process_raw_file_for_config(&own)
+                    .map_err(|error| anyhow!("{}", error.value))
+            })
+            .and_then(|()| check_rules(&plain))
+            .err()
+            .filter(anyhow::Error::is::<WrongSetting>);
+        if own_crashed != own_refused.is_some() {
+            return Some(format!(
+                "{}={value} [inline]: crashed {own_crashed}, refused {own_refused:?}, check crashed false",
+                names.join(":")
+            ));
+        }
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(
             folder.path().join(".sqruff"),
