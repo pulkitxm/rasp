@@ -20,7 +20,9 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       not depend on the machine's load, so with --base it fails when a command
       needs more than --limit percent more instructions than before. A command
       that the old rasp cannot run is reported and not compared. Also lists the
-      size of both binaries, which never fails the run.
+      size of both binaries, which never fails the run. lint reads only the
+      Python and TypeScript files, as other linters are separate programs whose
+      work is not counted.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
@@ -38,7 +40,7 @@ COMMANDS = {
     "grep": ["grep", "-c", "TODO|FIXME"],
     "files": ["files"],
     "loc": ["loc"],
-    "lint": ["lint", "."],
+    "lint": ["lint"],
 }
 
 SOURCES = {
@@ -112,6 +114,8 @@ def measure(
     binary: Path, name: str, root: Path, repeat: int, cpus: Queue[int]
 ) -> int | None:
     command = [binary, *COMMANDS[name]]
+    if name == "lint":
+        command += sorted(root.glob("area*/**/*.[pt][ys]"))
     counts = []
     cpu = cpus.get()
     for _ in range(repeat):
