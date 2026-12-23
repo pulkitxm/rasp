@@ -3767,6 +3767,10 @@ for (const a // prettier-ignore
 of b) {}
 ";
 
+const IGNORED_TYPES_OF_PROPERTIES: &str = "interface A { a: // prettier-ignore
+B }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4909,6 +4913,11 @@ fn a_type_stays_on_the_line_of_a_block_comment_in_front_of_the_equals_sign() {
 #[test]
 fn comments_around_the_keyword_of_a_loop_stay_in_order() {
     assert_matches_prettier("a.js", COMMENTS_AROUND_THE_KEYWORD_OF_A_LOOP);
+}
+
+#[test]
+fn a_comment_that_ignores_the_type_of_a_property_stays() {
+    assert_matches_prettier("a.ts", IGNORED_TYPES_OF_PROPERTIES);
 }
 
 fn assert_keeps(name: &str, source: &str) {

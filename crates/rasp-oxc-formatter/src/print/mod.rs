@@ -2110,7 +2110,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSPropertySignature<'a>> {
             write!(f, ["readonly", space()]);
         }
         let key = self.key();
-        if self.type_annotation.is_some() && !self.key.is_computed() {
+        if self.type_annotation.is_some()
+            && !self.key.is_computed()
+            && !f.comments().has_trailing_suppression_comment(key.span().end)
+        {
             let content = format_with(|f| {
                 format_property_key(&key, f);
             });
