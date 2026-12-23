@@ -92,8 +92,14 @@ fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
     let shebang = strip_shebang(text).unwrap_or(0);
     let (first, rest) = text.split_at_checked(shebang).unwrap_or(("", text));
     let mut out = first.to_owned();
+    let mut after_dot = false;
     for (kind, literal) in tokens(rest) {
+        let is_index = after_dot;
+        if !is_trivia(kind) {
+            after_dot = literal == ".";
+        }
         match kind {
+            _ if is_index => out.push_str(literal),
             TokenKind::Literal {
                 kind:
                     LiteralKind::Str { .. } | LiteralKind::ByteStr { .. } | LiteralKind::CStr { .. },
@@ -117,6 +123,13 @@ fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
         }
     }
     Cow::Owned(out)
+}
+
+fn is_trivia(kind: TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+    )
 }
 
 fn is_float(literal: &str) -> bool {
@@ -358,7 +371,7 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
         let rest = text.get(start..).unwrap_or_default();
         let at = start;
         start += token.len();
-        if at < joined_until || token.trim().is_empty() {
+        if at < joined_until || is_trivia(kind) {
             continue;
         }
         let after_dot = previous == ".";
@@ -383,11 +396,10 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
             } else {
                 found.push(Cow::Owned(token.to_ascii_lowercase()));
             }
-        } else if token == "for" || token == "(" && !opens_vec {
+        } else if matches!(token, "for" | "&") || token == "(" && !opens_vec {
             found.push(Cow::Borrowed(token));
         }
     }
-    found.sort_unstable();
     (closing, found)
 }
 
@@ -454,6 +466,8 @@ fn marker(text: &str) -> Option<String> {
     let marker = match text.get(..3) {
         Some("//!") => "//!",
         Some("///") if is_doc => "///",
+        Some("/*!") => "/*!",
+        Some("/**") if !matches!(text.get(3..4), Some("*" | "/")) => "/**",
         _ if text.starts_with("//") => "//",
         _ => return None,
     };
@@ -480,6 +494,7 @@ fn is_word(node: &Node<'_>) -> bool {
 enum Place {
     Tuple,
     MacroArms,
+    Fields,
     Other,
 }
 
@@ -489,10 +504,13 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
     let has_arms = nodes.windows(2).any(|pair| pair == [Leaf("="), Leaf(">")]);
     let mut out: Vec<Node<'a>> = Vec::with_capacity(nodes.len());
     let mut leaves_block = false;
+    let mut opened = 0_usize;
+    let mut in_loop = false;
+    let mut after_loop = false;
     let mut nodes = nodes.into_iter().peekable();
     let mut previous: Option<Node<'a>> = None;
     let mut pipes = 0_usize;
-    let mut is_operator = false;
+    let mut after_operator = false;
     while let Some(node) = nodes.next() {
         let next = nodes.peek();
         let after_arrow = out.ends_with(&[Leaf("="), Leaf(">")]);
@@ -502,7 +520,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
         };
         match node {
             Leaf(",") => {
-                leaves_block = leaves_block && is_inside_generics(&out);
+                leaves_block = leaves_block && opened > 0;
                 let ends_list = is_one_of(next, &[">", "=", ";"])
                     || is_leaf(next, "|") && pipes & 1 == 1
                     || is_group(next, "{") && has_where(&out)
@@ -515,8 +533,10 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                 }
             }
             Leaf(";") => {
-                let redundant = next.is_none() && (leaves_block || has_arms) || ends_loop(&out);
+                let redundant = next.is_none() && (leaves_block || has_arms)
+                    || after_loop && matches!(out.last(), Some(Group("{", _)));
                 leaves_block = false;
+                in_loop = false;
                 if !(redundant || matches!(previous, None | Some(Leaf(";")))) {
                     out.push(node);
                 }
@@ -545,6 +565,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                 if next.is_none() || is_one_of(next, &[";", "="]) || is_group(next, "{") => {}
             Leaf(">") if out.last() == Some(&Leaf("<")) => {
                 let _ = out.pop();
+                opened = opened.saturating_sub(1);
                 if out.last() == Some(&Leaf("for")) {
                     let _ = out.pop();
                 }
@@ -557,19 +578,24 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                 out.push(Leaf(abi(text)));
             }
             Leaf(text) => {
-                leaves_block |= matches!(text, "return" | "break" | "continue");
                 match text {
+                    "return" | "break" | "continue" => {
+                        leaves_block = true;
+                        opened = 0;
+                    }
+                    "<" => opened += 1,
+                    "for" | "while" | "loop" => in_loop = true,
                     "|" => {
-                        is_operator = pipes & 1 == 0
+                        after_operator = pipes & 1 == 0
                             && match &previous {
-                                Some(Leaf("|")) => is_operator,
+                                Some(Leaf("|")) => after_operator,
                                 Some(Leaf("return" | "break" | "move" | "else" | "in")) | None => {
                                     false
                                 }
                                 Some(Leaf("?")) | Some(Group(..)) => true,
                                 Some(leaf) => is_word(leaf),
                             };
-                        pipes += usize::from(!is_operator);
+                        pipes += usize::from(!after_operator);
                     }
                     ">" if is_leaf(previous.as_ref(), "=") => pipes = 0,
                     _ => {}
@@ -579,9 +605,20 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
             Group(_, inner) if place == Place::MacroArms && after_arrow => {
                 out.push(Group("{", normalize(inner, Place::Other)));
             }
-            Group(open, inner) => push_group(&mut out, open, inner, previous.as_ref(), next),
+            Group(open, inner) => {
+                if open == "{" {
+                    after_loop = in_loop;
+                    in_loop = in_loop
+                        && next.is_some_and(|next| {
+                            is_operator(next) || matches!(next, Leaf("in" | "else" | "." | "?"))
+                        });
+                }
+                push_group(&mut out, open, inner, previous.as_ref(), next);
+            }
         }
-        shorten_field(&mut out, next_ends_field(nodes.peek()));
+        if place == Place::Fields {
+            shorten_field(&mut out, next_ends_field(nodes.peek()));
+        }
         previous = Some(raw);
     }
     out
@@ -642,6 +679,8 @@ fn push_group<'a>(
         Place::MacroArms
     } else if open == "(" && !is_call {
         Place::Tuple
+    } else if open == "{" {
+        Place::Fields
     } else {
         Place::Other
     };
@@ -752,22 +791,6 @@ fn has_where(out: &[Node<'_>]) -> bool {
             !ends_item
         })
         .any(|node| *node == Leaf("where"))
-}
-
-fn is_inside_generics(out: &[Node<'_>]) -> bool {
-    out.iter()
-        .rev()
-        .take_while(|node| !matches!(node, Leaf("return" | "break" | "continue")))
-        .any(|node| *node == Leaf("<"))
-}
-
-fn ends_loop(out: &[Node<'_>]) -> bool {
-    matches!(out.last(), Some(Group("{", _)))
-        && out
-            .iter()
-            .rev()
-            .take_while(|node| **node != Leaf(";"))
-            .any(|node| matches!(node, Leaf("for" | "while" | "loop")))
 }
 
 fn unwraps(block: &[Node<'_>]) -> bool {

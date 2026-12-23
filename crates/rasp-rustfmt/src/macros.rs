@@ -12,8 +12,8 @@ use crate::Channel;
 use crate::comment::{
     CharClasses, FindUncommented, FullCodeCharKind, LineClasses, contains_comment,
 };
-use crate::config::StyleEdition;
 use crate::config::options::*;
+use crate::config::{Config, StyleEdition};
 use crate::expr::{RhsAssignKind, rewrite_array, rewrite_assign_rhs};
 use crate::header::{HeaderPart, format_header};
 use crate::lists::{ListFormatting, itemize_list, write_list};
@@ -104,8 +104,8 @@ fn return_macro_parse_failure_fallback(
 ) -> RewriteResult {
     context.macro_rewrite_failure.replace(true);
 
-    let is_like_block_indent_style = context
-        .snippet(span)
+    let snippet = context.snippet(span);
+    let is_like_block_indent_style = snippet
         .lines()
         .last()
         .map(|closing_line| {
@@ -116,8 +116,11 @@ fn return_macro_parse_failure_fallback(
         })
         .unwrap_or(false);
     if is_like_block_indent_style {
-        return trim_left_preserve_layout(context.snippet(span), indent, context.config)
-            .macro_error(MacroErrorKind::Unknown, span);
+        let moved = trim_left_preserve_layout(snippet, indent, context.config)
+            .macro_error(MacroErrorKind::Unknown, span)?;
+        if same_macro_tokens(snippet, &moved, &Config::default()) {
+            return Ok(moved);
+        }
     }
 
     context.skipped_range.borrow_mut().push((
@@ -125,7 +128,7 @@ fn return_macro_parse_failure_fallback(
         context.snippet_provider.line_of_byte_pos(span.hi()),
     ));
 
-    let mut snippet = context.snippet(span).to_owned();
+    let mut snippet = snippet.to_owned();
     if position == MacroPosition::Item {
         snippet.push(';');
     }
@@ -161,7 +164,8 @@ pub(crate) fn rewrite_macro(
                 Err(e)
             }
             Ok(Ok(rewritten))
-                if !(context.config.use_try_shorthand() && convert_try_mac(mac).is_some())
+                if context.snippet(mac.path.span) != "vec"
+                    && !(context.config.use_try_shorthand() && convert_try_mac(mac).is_some())
                     && !same_macro_tokens(
                         context.snippet(mac.span()),
                         &rewritten,

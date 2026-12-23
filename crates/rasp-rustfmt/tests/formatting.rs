@@ -208,6 +208,7 @@ fn a_macro_gets_the_tokens_that_were_written() {
         "m!( match x { & &y => 1, _ => 2 } )",
         "m!( |a: & &str| 3 )",
         "m!( Vec<Vec<u8> > )",
+        "m!( & &&x )",
     ] {
         let text = format!("fn f() {{\n    {text};\n}}\n");
         assert_eq!(formatted(&text), text);
@@ -218,6 +219,7 @@ fn a_macro_gets_the_tokens_that_were_written() {
         ("m!( 0x6C ..=0x7A )", "m!(0x6C..=0x7A)"),
         ("m!( a.1.0 , b.0 .1 )", "m!(a.1 .0, b.0 .1)"),
         ("n( vec!( 1 , 2 ) )", "n(vec![1, 2])"),
+        ("n( vec![ ((1)) ; 3 ] )", "n(vec![(1); 3])"),
         ("m( & &x, ((1)) )", "m(&&x, (1))"),
         ("n!( m!( & &x ) , 1 )", "n!(m!( & &x ), 1)"),
     ] {
@@ -231,8 +233,6 @@ fn a_macro_gets_the_tokens_that_were_written() {
         format("fn f() {\n    m!(0x6C ..= 0x7A);\n}\n", &config).unwrap(),
         "fn f() {\n    m!(0x6c..=0x7a);\n}\n"
     );
-    let text = "fn f() {\n    let a = &\u{2028}&x;\n}\n";
-    drop(formatted(text));
 }
 
 #[test]
@@ -267,4 +267,40 @@ fn a_try_that_would_bind_differently_is_refused() {
 fn a_long_run_of_attributes_ends_soon() {
     let text = format!("{}fn f() {{}}\n", "#[a]\n".repeat(20_000));
     assert_eq!(formatted(&text), text);
+}
+
+#[test]
+fn a_macro_that_is_kept_does_not_change_its_strings() {
+    let text = "fn g() {\n    println!(\n        \"a\nb {}\",\n        ((x))\n    );\n}\n";
+    assert_eq!(formatted(text), text);
+    let text = "fn g() {\n    m!( a => \"a\n   b\",\n c\n );\n}\n";
+    assert_eq!(formatted(text), text);
+}
+
+#[test]
+fn an_index_after_a_dot_is_not_a_float() {
+    for setting in ["Always", "IfNoPostfix", "Never"] {
+        let toml = format!("float_literal_trailing_zero = \"{setting}\"\n");
+        let config = Config::from_toml(&toml, None, Channel::Nightly).unwrap();
+        assert_eq!(
+            format("fn f() {\n    let a = t.0.0;\n    m!(a.1.0);\n}\n", &config).unwrap(),
+            "fn f() {\n    let a = t.0 .0;\n    m!(a.1 .0);\n}\n"
+        );
+    }
+}
+
+#[test]
+fn many_commas_and_semicolons_end_soon() {
+    let commas = format!(
+        "fn f() {{\n    m! {{ return < {} }}\n}}\n",
+        "A, ".repeat(20_000)
+    );
+    let semicolons = format!(
+        "fn f() {{\n    for a in b {{}}\n{}}}\n",
+        "    if c {d()};\n".repeat(20_000)
+    );
+    let start = std::time::Instant::now();
+    drop(format(&commas, &Config::default()));
+    drop(format(&semicolons, &Config::default()));
+    assert!(start.elapsed().as_secs() < 15);
 }

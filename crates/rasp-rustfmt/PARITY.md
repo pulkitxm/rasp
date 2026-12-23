@@ -191,7 +191,7 @@ With `hard_tabs = true`, rustfmt also turns the spaces that indent the later lin
 Other differences:
 
 - For some files a second run of stable rustfmt changes its own output, for example `dom/canvas/imagedata.rs` in servo. rasp writes the text of the last run at once.
-- `m!(& &x, ((1)))` becomes `m!(&&x, (1))` in rustfmt, which a macro can tell apart. rasp leaves a macro call as it was written when its tokens would change, apart from commas, `vec!(..)` to `vec![..]` and the case of hexadecimal numbers.
+- `m!(& &x, ((1)))` becomes `m!(&&x, (1))` in rustfmt, which a macro can tell apart. rasp leaves such a call as it was written. `DIVERGENCES.md` lists the changes it still makes in a macro call, as rustfmt does, such as trailing commas.
 - `#[cfg_attr(test, macro_use)] mod macros;` keeps its place, because the modules below it can use its macros. rustfmt sorts it.
 - `cargo fmt` keeps the Windows line endings of a tidy file and changes those of a file it has to write. So does rasp, except with `newline_style = "Unix"`, where it changes both.
 - When `Cargo.toml` is broken or no workspace sets the edition it inherits, `cargo fmt` stops. rasp reports the file and formats the rest of the project.
