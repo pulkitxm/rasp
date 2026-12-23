@@ -105,7 +105,7 @@ fn has_here_document(text: &str) -> bool {
                 let found = start.captures(line)?;
                 Some((at, (found.get(1)?.as_str(), found.get(2)?.as_str())))
             })
-            .any(|(at, end)| last.get(end).is_some_and(|end| *end > at))
+            .any(|(at, end)| last.get(&end).is_some_and(|end| *end > at))
     })
 }
 
