@@ -3708,6 +3708,11 @@ x = { a /* b */ /* c */
 x = { a /* b */ /* c */: d };
 ";
 
+const BLOCK_COMMENTS_IN_FRONT_OF_AN_EQUALS_SIGN: &str = "type A
+// c1
+/* c2 */ = B[];
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4840,6 +4845,11 @@ fn a_line_comment_breaks_the_parameters_with_a_block_comment_behind_it() {
 #[test]
 fn a_block_comment_moves_with_the_line_comment_behind_it() {
     assert_matches_prettier("a.js", BLOCK_COMMENTS_IN_FRONT_OF_A_LINE_COMMENT);
+}
+
+#[test]
+fn a_type_stays_on_the_line_of_a_block_comment_in_front_of_the_equals_sign() {
+    assert_matches_prettier("a.ts", BLOCK_COMMENTS_IN_FRONT_OF_AN_EQUALS_SIGN);
 }
 
 fn assert_keeps(name: &str, source: &str) {

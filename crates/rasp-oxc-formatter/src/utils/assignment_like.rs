@@ -688,7 +688,11 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         {
             write!(f, [FormatLeadingComments::Comments(rest), format_comment_text(last)]);
             f.context_mut().comments_mut().increment_printed_count(last);
-            write!(f, [hard_line_break()]);
+            if last.is_line() || last.followed_by_newline() {
+                write!(f, [hard_line_break()]);
+            } else {
+                write!(f, [space()]);
+            }
         } else {
             write!(f, [FormatLeadingComments::Comments(comments)]);
         }
