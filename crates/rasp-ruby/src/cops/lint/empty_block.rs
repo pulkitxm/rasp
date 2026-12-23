@@ -1,6 +1,5 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::AllCops;
 use crate::directive::Directive;
 use crate::kind::Kind;
 
@@ -18,7 +17,7 @@ fn has_allowed_comment<'a>(cx: &Cx<'a>, node: Node<'a>) -> bool {
             let directive = Directive::new(comment);
             !directive.is_disabled()
                 || !directive
-                    .cop_names(&AllCops)
+                    .cop_names(cx.all.registry())
                     .iter()
                     .any(|name| name == cx.def.name)
         })

@@ -1,5 +1,5 @@
-use crate::config::{full_cop_name, is_department};
 use crate::cop::{Cop, CopDef, Cx};
+use crate::directive::Registry as _;
 use crate::source::RubyStr;
 
 pub static COP: CopDef = CopDef {
@@ -19,15 +19,13 @@ struct DepartmentName;
 
 fn check_name(cx: &Cx<'_>, begin: usize, name: &str) {
     let range = cx.range(begin, begin + name.char_len());
-    cx.add(
-        range,
-        "Department name is missing.",
-        |fix| match full_cop_name(range.source()) {
+    cx.add(range, "Department name is missing.", |fix| {
+        match cx.all.full_cop_name(range.source()) {
             Ok(Some(full_name)) => fix.replace(range, full_name),
             Ok(None) => {}
             Err(_) => cx.abort(),
-        },
-    );
+        }
+    });
 }
 
 impl<'a> Cop<'a> for DepartmentName {
@@ -40,7 +38,7 @@ impl<'a> Cop<'a> for DepartmentName {
             let mut begin = comment.range.begin_pos() + part(1).char_len();
             for name in NAME.find_iter(part(4)) {
                 let trimmed = name.as_str().strip_ws();
-                if !VALID_TOKEN.is_match(trimmed) && !is_department(trimmed) {
+                if !VALID_TOKEN.is_match(trimmed) && !cx.all.registry().is_department(trimmed) {
                     check_name(cx, begin, trimmed);
                 }
                 if UNEXPECTED_CHARACTER.is_match(name.as_str()) {

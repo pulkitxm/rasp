@@ -1,5 +1,5 @@
 use super::obsoletion::{Check, is_deprecated};
-use super::registry::{DEPARTMENTS, cop_names, is_cop, is_department};
+use super::registry::{DEPARTMENTS, is_cop, is_department};
 use super::value::{Map, Value};
 use super::{ConfigError, similar};
 
@@ -148,8 +148,20 @@ impl Validator<'_> {
 
     fn unrecognized(&self, name: &str) -> String {
         let path = self.path;
-        let hint = suggestion(name).map_or_else(String::new, |hint| format!("\n{hint}"));
+        let hint = self
+            .suggestion(name)
+            .map_or_else(String::new, |hint| format!("\n{hint}"));
         format!("unrecognized cop or department {name} found in {path}{hint}")
+    }
+
+    fn suggestion(&self, name: &str) -> Option<String> {
+        let cops = self.defaults.keys().filter(|name| name.contains('/'));
+        let names: Vec<&str> = DEPARTMENTS
+            .into_iter()
+            .chain(cops.map(String::as_str))
+            .collect();
+        let similar = similar::corrections(name, &names);
+        (!similar.is_empty()).then(|| format!("Did you mean `{}`?", similar.join("`, `")))
     }
 
     fn check_all_cops(&self) -> Result<(), ConfigError> {
@@ -307,10 +319,4 @@ fn unsupported_parameters(defaults: &Map, name: &str, section: &Map) -> Vec<Stri
             )
         })
         .collect()
-}
-
-fn suggestion(name: &str) -> Option<String> {
-    let names: Vec<&str> = DEPARTMENTS.into_iter().chain(cop_names()).collect();
-    let similar = similar::corrections(name, &names);
-    (!similar.is_empty()).then(|| format!("Did you mean `{}`?", similar.join("`, `")))
 }

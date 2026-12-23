@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
 use rasp_ruby::config::{
     Config, ConfigError as LoadError, ConfigStore, Environment, Options as ConfigOptions,
-    Unsupported, Value,
+    Unsupported, Value, is_standard,
 };
 use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
 use rasp_ruby::encoding;
@@ -72,6 +73,41 @@ pub(crate) fn is_ruby(name: &str) -> bool {
         .is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
         || NAMES.contains(&name)
         || name.ends_with("Fastfile")
+}
+
+const INTERPRETERS: &[&str] = &["ruby", "rake", "jruby"];
+
+fn may_be_script(path: &Path) -> bool {
+    path.extension().is_none()
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| !name.starts_with('.'))
+}
+
+fn runs_ruby(start: &[u8]) -> bool {
+    let line = start.split(|byte| *byte == b'\n').next().unwrap_or(start);
+    let line = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
+    line.strip_prefix(b"#!").is_some_and(|command| {
+        String::from_utf8_lossy(command)
+            .split_whitespace()
+            .map(|word| word.rsplit('/').next().unwrap_or(word))
+            .any(|word| INTERPRETERS.iter().any(|name| word.starts_with(name)))
+    })
+}
+
+pub(crate) fn is_script(path: &Path) -> bool {
+    let mut start = Vec::new();
+    may_be_script(path)
+        && path.is_file()
+        && std::fs::File::open(path)
+            .and_then(|file| file.take(256).read_to_end(&mut start))
+            .is_ok()
+        && runs_ruby(&start)
+}
+
+pub(crate) fn is_script_text(path: &Path, text: &str) -> bool {
+    may_be_script(path) && runs_ruby(text.as_bytes())
 }
 
 const VERSION: &str = "1.93.0";
@@ -251,7 +287,10 @@ impl Configs {
             let hint = hint.map_or_default(|hint| format!(" ({hint})"));
             ConfigError::new(PathBuf::from(&file), format!("{reason}{hint}"))
         });
-        if rubocop::is_chosen() || (config.is_err() && rubocop::available()) {
+        let is_standard = store
+            .config_path(path)
+            .is_some_and(|path| is_standard(&path));
+        if rubocop::is_chosen() || (config.is_err() && !is_standard && rubocop::available()) {
             return Ok(Engine::Installed(config));
         }
         let config = match config {
@@ -259,10 +298,11 @@ impl Configs {
             config => config?,
         };
         let gaps = gaps(&config);
-        if !gaps.is_empty() && rubocop::available() {
+        if !gaps.is_empty() && !is_standard && rubocop::available() {
             return Ok(Engine::Installed(Ok(config)));
         }
-        let locked = path.parent().and_then(|dir| self.locked_version(dir));
+        let dir = path.parent().filter(|_| !is_standard);
+        let locked = dir.and_then(|dir| self.locked_version(dir));
         if let Some(locked) = locked.filter(|version| version != VERSION) {
             if rubocop::available() && rubocop::version() == Some(&locked) {
                 return Ok(Engine::Installed(Ok(config)));
@@ -282,6 +322,7 @@ impl Configs {
 fn gaps(config: &Config) -> Vec<String> {
     let mut cops = Vec::new();
     let mut settings = Vec::new();
+    let mut versions = Vec::new();
     for item in config.unsupported() {
         match item {
             Unsupported::Plugin(name) | Unsupported::RequiredFile(name) => cops.push(name.clone()),
@@ -289,13 +330,21 @@ fn gaps(config: &Config) -> Vec<String> {
             Unsupported::Erb { .. } | Unsupported::Remote(_) | Unsupported::Pattern { .. } => {
                 settings.push(item.to_string());
             }
+            Unsupported::GemVersion { gem, wanted, used } => versions.push(format!(
+                "this project is locked to {gem} {wanted}, and rasp used the {gem} {used} it has built in"
+            )),
         }
     }
-    let mut gaps = Vec::new();
+    let mut gaps = versions;
     if !cops.is_empty() {
         gaps.push(format!(
-            "rasp has RuboCop's own cops built in, so the cops from {} were left out; install RuboCop and these extensions to run them",
-            cops.join(", ")
+            "rasp has RuboCop's own cops built in, so the cops from {} were left out; {} to run them",
+            cops.join(", "),
+            if config.is_standard() {
+                "run standardrb"
+            } else {
+                "install RuboCop and these extensions"
+            }
         ));
     }
     if !settings.is_empty() {
@@ -350,8 +399,13 @@ pub(crate) fn needs_rubocop(files: &[PathBuf]) -> bool {
         })
 }
 
-fn is_skipped(config: &Config, path: &Path) -> bool {
-    config.file_excluded(path) || !config.file_to_include(path)
+fn is_skipped(config: &Config, path: &Path, is_script: impl Fn() -> bool) -> bool {
+    let is_visible_script = || is_script() && !config.is_in_hidden_folder(path);
+    config.file_excluded(path) || !(config.file_to_include(path) || is_visible_script())
+}
+
+fn is_file_skipped(config: &Config, path: &Path) -> bool {
+    is_skipped(config, path, || is_script(path))
 }
 
 fn explain(path: &Path, text: &str, error: Error) -> anyhow::Error {
@@ -390,9 +444,14 @@ fn unreadable_on_purpose(path: &Path, text: &str, config: &Config) -> Option<Str
     }
     let version = config.target_ruby_version();
     let source = Source::new(&path.to_string_lossy(), text.to_owned());
+    let setting = if config.is_standard() {
+        "ruby_version in .standard.yml"
+    } else {
+        "TargetRubyVersion in .rubocop.yml"
+    };
     (version < NEWEST_RUBY && parse(&source, NEWEST_RUBY).is_valid()).then(|| {
         format!(
-            "{name} needs a newer Ruby than {}.{}, the version RuboCop finds for it, so it was left unformatted; set TargetRubyVersion in .rubocop.yml",
+            "{name} needs a newer Ruby than {}.{}, the version RuboCop finds for it, so it was left unformatted; set {setting}",
             version.div_euclid(10),
             version.rem_euclid(10)
         )
@@ -400,7 +459,7 @@ fn unreadable_on_purpose(path: &Path, text: &str, config: &Config) -> Option<Str
 }
 
 fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
-    if is_skipped(config, path) {
+    if is_skipped(config, path, || is_script_text(path, text)) {
         return Ok(text.to_owned());
     }
     let request = Request {
@@ -664,7 +723,7 @@ fn split(root: &Path, files: &[PathBuf]) -> Split {
         .filter(|file| {
             at_root
                 .as_deref()
-                .is_none_or(|config| !is_skipped(config, file))
+                .is_none_or(|config| !is_file_skipped(config, file))
         })
         .map(|file| (file, configs.choose(file)))
         .collect();
@@ -676,6 +735,8 @@ fn split(root: &Path, files: &[PathBuf]) -> Split {
     };
     for (file, engine) in engines {
         match engine {
+            Ok(Engine::BuiltIn(config))
+                if config.is_standard() && is_file_skipped(&config, file) => {}
             Ok(Engine::BuiltIn(config)) => split.built_in.push((file.clone(), config)),
             Ok(Engine::Installed(fallback)) => split.installed.push((file.clone(), fallback)),
             Ok(Engine::Left(error)) => {

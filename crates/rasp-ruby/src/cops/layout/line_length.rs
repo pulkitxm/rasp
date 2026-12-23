@@ -193,7 +193,7 @@ impl<'a> LineLength<'a> {
         if check.allow_directives
             && comment.is_some_and(|comment| Directive::new(comment).mode.is_some())
         {
-            let length = signed(before_directive(text).rstrip().char_len());
+            let length = signed(before_directive(cx.src, text).rstrip().char_len());
             if length > max {
                 self.report(check, line, check.range(line, max, length), length);
             }

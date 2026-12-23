@@ -116,7 +116,8 @@ const DRIVER: &str = include_str!("rubocop_batch.rb");
 
 const CONFIG: &str = ".rubocop.yml";
 
-const PROJECT: [&str; 10] = [
+const PROJECT: [&str; 11] = [
+    ".standard.yml",
     ".config/.rubocop.yml",
     ".config/rubocop/config.yml",
     ".ruby-version",

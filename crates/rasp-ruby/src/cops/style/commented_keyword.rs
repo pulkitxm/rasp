@@ -1,6 +1,7 @@
 use crate::cop::{Cop, CopDef, Cx};
 use crate::directive::before_directive;
 use crate::file::Comment;
+use crate::source::Source;
 use crate::util::{Space, with_surrounding_space};
 
 pub static COP: CopDef = CopDef {
@@ -29,17 +30,17 @@ fn is_rbs_annotation(line: &str, comment: &str) -> bool {
     }
 }
 
-fn is_offensive(line: &str, comment: &str) -> bool {
+fn is_offensive(src: &Source, line: &str, comment: &str) -> bool {
     KEYWORD_LINE.is_match(line)
         && !ALLOWED_COMMENT.is_match(line)
-        && before_directive(line) == line
+        && before_directive(src, line) == line
         && !is_rbs_annotation(line, comment)
         && !STEEP.is_match(comment)
 }
 
 fn check<'a>(cx: &Cx<'a>, comment: Comment<'a>) {
     let line = comment.range.source_line();
-    if !is_offensive(line, comment.text()) {
+    if !is_offensive(cx.src, line, comment.text()) {
         return;
     }
     let Some(keyword) = KEYWORD

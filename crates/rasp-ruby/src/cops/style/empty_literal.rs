@@ -116,7 +116,11 @@ impl<'a> Cop<'a> for EmptyLiteral {
                 "''"
             };
             let message = format!("Use string literal `{literal}` instead of `String.new`.");
-            cx.add(node, message, |fix| fix.replace(node, literal));
+            cx.add(node, message, |fix| {
+                if !cx.keeps_code() {
+                    fix.replace(node, literal);
+                }
+            });
         }
     }
 }

@@ -78,7 +78,12 @@ fn check_call<'a>(cx: &Cx<'a>, node: Node<'a>) {
 }
 
 fn is_modifier_rescue(rescue: Node<'_>) -> bool {
-    rescue.body().is_some()
+    let follows_directly = |body: Node<'_>| {
+        let handler = rescue.node(1).map_or(rescue.end_pos(), Node::begin_pos);
+        let between = body.range().end().with_end(handler);
+        !between.source().contains([';', '\n'])
+    };
+    rescue.body().is_some_and(follows_directly)
         && rescue.else_branch().is_none()
         && matches!(
             rescue.resbody_branches().as_slice(),
@@ -86,7 +91,7 @@ fn is_modifier_rescue(rescue: Node<'_>) -> bool {
         )
 }
 
-fn requires_do_end(node: Node<'_>) -> bool {
+pub(crate) fn requires_do_end(node: Node<'_>) -> bool {
     !node.is_braces()
         && !node.is_multiline()
         && node.body().is_some_and(|body| {
@@ -130,7 +135,7 @@ fn is_loop_condition(node: Node<'_>) -> bool {
     })
 }
 
-fn would_break_code(node: Node<'_>) -> bool {
+pub(crate) fn would_break_code(node: Node<'_>) -> bool {
     if node.is_braces() {
         return is_loop_condition(node);
     }
@@ -193,7 +198,7 @@ fn replace_braces<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node<'a>) {
     fix.replace(end, "end");
 }
 
-fn replace_do_end<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node<'a>) {
+pub(crate) fn replace_do_end<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node<'a>) {
     let (Some(begin), Some(end)) = (node.loc_begin(), node.loc_end()) else {
         return;
     };

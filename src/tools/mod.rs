@@ -488,7 +488,10 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if sql::is_sql(name) {
         return Some(Linter::Sqruff);
     }
-    (docker::is_dockerfile(name) && !crate::python::is_python(path)).then_some(Linter::Hadolint)
+    if docker::is_dockerfile(name) && !crate::python::is_python(path) {
+        return Some(Linter::Hadolint);
+    }
+    ruby::is_script(path).then_some(Linter::Rubocop)
 }
 
 fn named(config: &Config, key: &str) -> bool {

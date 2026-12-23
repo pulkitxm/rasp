@@ -1,3 +1,4 @@
+use super::multiple_comparison::changes_on_every_call;
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::allowed_methods::is_allowed_method;
@@ -244,6 +245,9 @@ fn or_expression(node: Node<'_>) -> Option<String> {
 
 fn correct<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node<'a>) {
     if node.descendants().any(|child| contains_comments(cx, child)) {
+        return;
+    }
+    if cx.keeps_code() && node.condition().is_some_and(changes_on_every_call) {
         return;
     }
     if node.is_ternary() && !has_method_calls(node) {

@@ -3,7 +3,7 @@ use std::path::Path;
 use super::defaults::{DEFAULTS, PLUGINS};
 use super::environment::Environment;
 use super::erb::{self, Scope};
-use super::gems::{GemDirs, parse_lockfile};
+use super::gems::{GemDirs, Lockfile, parse_lockfile};
 use super::merge::{
     apply_preview, disable_departments, merge, override_departments, set_enabled, with_preview,
 };
@@ -11,9 +11,12 @@ use super::obsoletion::is_deprecated;
 use super::path::{
     basename, dirname, expand, find_upwards, glob, is_absolute, join, parents, relative,
 };
+use super::presets;
+use super::standard::{is_off, is_standard};
 use super::target_ruby::{Lookup, smart_path};
 use super::validator::Validator;
 use super::value::{Map, Value};
+use crate::cops::{built_in_version, department, is_built_in};
 use crate::ruby_regex::Regexp;
 
 use super::{Config, ConfigError, Options, Unsupported, fnmatch, registry, remote, yaml};
@@ -21,13 +24,13 @@ use super::{Config, ConfigError, Options, Unsupported, fnmatch, registry, remote
 const MAX_INHERITANCE: usize = 50;
 
 #[derive(Clone)]
-struct File {
-    path: String,
-    uri: Option<String>,
+pub(super) struct File {
+    pub(super) path: String,
+    pub(super) uri: Option<String>,
 }
 
-struct Layer {
-    map: Map,
+pub(super) struct Layer {
+    pub(super) map: Map,
     path: String,
 }
 
@@ -148,7 +151,7 @@ fn add_plugin(defaults: &mut Map, mut plugin: Map, context: &Context) {
     *defaults = merge(defaults, &plugin, &mode, false);
 }
 
-fn make_absolute(patterns: &mut [Value], base: &str) {
+pub(super) fn make_absolute(patterns: &mut [Value], base: &str) {
     for pattern in patterns {
         if let Value::Str(text) = pattern
             && !is_absolute(text)
@@ -158,14 +161,14 @@ fn make_absolute(patterns: &mut [Value], base: &str) {
     }
 }
 
-fn invalid(message: impl Into<String>) -> ConfigError {
+pub(super) fn invalid(message: impl Into<String>) -> ConfigError {
     ConfigError::Invalid(message.into())
 }
 
 pub(super) struct Loader<'a> {
-    context: &'a Context,
+    pub(super) context: &'a Context,
     extensions: &'a mut Vec<String>,
-    defaults: &'a mut Map,
+    pub(super) defaults: &'a mut Map,
     warnings: Vec<String>,
     unknown: Vec<String>,
     left_out: Vec<Unsupported>,
@@ -216,20 +219,40 @@ impl<'a> Loader<'a> {
         self.finish(map, Some(path.to_owned()))
     }
 
-    fn finish(self, map: Map, path: Option<String>) -> Result<Config, ConfigError> {
-        let extensions = self.extensions.iter().map(|name| {
+    pub(super) fn finish(mut self, map: Map, path: Option<String>) -> Result<Config, ConfigError> {
+        let is_standard = path.as_deref().is_some_and(is_standard);
+        for gem in self.extensions.clone() {
+            if (!is_standard || gem == "standard")
+                && let Some(used) = built_in_version(&gem)
+            {
+                self.compare_version(&gem, used);
+            }
+        }
+        let foreign = self
+            .extensions
+            .iter()
+            .filter(|name| !is_built_in(name) && (is_standard || !is_switched_off(name, &map)));
+        let foreign = foreign.map(|name| {
             if name.starts_with('.') || name.contains('/') {
                 Unsupported::RequiredFile(name.clone())
             } else {
                 Unsupported::Plugin(name.clone())
             }
         });
-        let unsupported = extensions
+        let unsupported = foreign
             .chain(self.unknown.into_iter().map(Unsupported::Cop))
             .chain(self.left_out)
             .chain(patterns(&map))
             .collect();
-        Config::new(self.context, map, path, self.warnings, unsupported)
+        let extensions = self.extensions.clone();
+        Config::new(
+            self.context,
+            map,
+            path,
+            self.warnings,
+            unsupported,
+            extensions,
+        )
     }
 
     fn smart_path(&self, file: &File) -> String {
@@ -238,7 +261,7 @@ impl<'a> Loader<'a> {
             .unwrap_or_else(|| smart_path(&file.path, &self.context.cwd))
     }
 
-    fn load(&mut self, file: &File) -> Result<Layer, ConfigError> {
+    pub(super) fn load(&mut self, file: &File) -> Result<Layer, ConfigError> {
         if self.depth > MAX_INHERITANCE {
             return Err(invalid(format!(
                 "{} inherits from itself",
@@ -255,18 +278,20 @@ impl<'a> Loader<'a> {
         let path = file.path.as_str();
         let mut map = self.read(path)?;
         let plugins = map.shift_remove("plugins").unwrap_or(Value::Nil);
-        let requires = map.shift_remove("require").unwrap_or(Value::Nil);
-        for name in extension_names(&plugins)
-            .into_iter()
-            .chain(extension_names(&requires))
-        {
-            if !self.extensions.contains(&name) {
-                if let Some(plugin) = self.plugin(&name) {
-                    add_plugin(self.defaults, plugin, self.context);
-                }
-                self.extensions.push(name);
+        let wanted = match &plugins {
+            Value::Map(plugins) => {
+                let is_wanted = |options: &Value| options.get("enabled").is_none_or(Value::truthy);
+                let plugins = plugins.iter().filter(|(_, options)| is_wanted(options));
+                plugins.map(|(name, _)| name.clone()).collect()
             }
-        }
+            plugins => {
+                let plugins = plugins.list().into_iter().filter(|plugin| !is_off(plugin));
+                extension_names(&Value::Array(plugins.collect()))
+            }
+        };
+        self.extend(wanted);
+        let required = map.shift_remove("require").unwrap_or(Value::Nil);
+        self.extend(extension_names(&required));
         self.inherit_gems(&mut map)?;
         self.inherit_files(&mut map, file)?;
         map.shift_remove("inherit_from");
@@ -276,6 +301,17 @@ impl<'a> Loader<'a> {
             map,
             path: file.path.clone(),
         })
+    }
+
+    pub(super) fn extend(&mut self, names: impl IntoIterator<Item = String>) {
+        for name in names {
+            if !self.extensions.contains(&name) {
+                if let Some(plugin) = self.plugin(&name) {
+                    add_plugin(self.defaults, plugin, self.context);
+                }
+                self.extensions.push(name);
+            }
+        }
     }
 
     fn plugin(&self, name: &str) -> Option<Map> {
@@ -291,14 +327,20 @@ impl<'a> Loader<'a> {
         Some(plugin)
     }
 
+    fn has_foreign_extensions(&self) -> bool {
+        self.extensions.iter().any(|name| !is_built_in(name))
+    }
+
     fn leave_out(&mut self, item: Unsupported) {
         if !self.left_out.contains(&item) {
             self.left_out.push(item);
         }
     }
 
-    fn read(&mut self, path: &str) -> Result<Map, ConfigError> {
-        let bytes = std::fs::read(path).map_err(|error| {
+    pub(super) fn read(&mut self, path: &str) -> Result<Map, ConfigError> {
+        let preset = presets::text(path).map(|text| Ok(text.as_bytes().to_vec()));
+        let bytes = preset.unwrap_or_else(|| std::fs::read(path));
+        let bytes = bytes.map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 ConfigError::NotFound(format!("Configuration file not found: {path}"))
             } else {
@@ -332,7 +374,7 @@ impl<'a> Loader<'a> {
         }
     }
 
-    fn inherit_gems(&self, map: &mut Map) -> Result<(), ConfigError> {
+    fn inherit_gems(&mut self, map: &mut Map) -> Result<(), ConfigError> {
         let gems = match map.shift_remove("inherit_gem") {
             None | Some(Value::Nil | Value::Bool(false)) => return Ok(()),
             Some(Value::Map(gems)) => gems,
@@ -345,12 +387,47 @@ impl<'a> Loader<'a> {
             }
             let paths = paths.strings();
             if !paths.is_empty() {
-                let dir = self.gem_dir(gem)?;
-                files.splice(0..0, paths.iter().map(|path| Value::Str(join(&dir, path))));
+                let paths = self.gem_files(gem, &paths)?;
+                files.splice(0..0, paths.into_iter().map(Value::Str));
             }
         }
         map.insert("inherit_from".to_owned(), Value::Array(files));
         Ok(())
+    }
+
+    fn gem_files(&mut self, gem: &str, paths: &[String]) -> Result<Vec<String>, ConfigError> {
+        let missing = match self.gem_dir(gem) {
+            Ok(dir) => return Ok(paths.iter().map(|path| join(&dir, path)).collect()),
+            Err(error) => error,
+        };
+        let files = paths.iter().map(|path| presets::path(gem, path));
+        let files = files.collect::<Option<_>>().ok_or(missing)?;
+        if let Some(used) = built_in_version(gem) {
+            self.compare_version(gem, used);
+        }
+        Ok(files)
+    }
+
+    fn compare_version(&mut self, gem: &str, used: &'static str) {
+        let mut gems = self.locked_gems().unwrap_or_default();
+        let locked = gems.shift_remove(gem).map(|gem| gem.version);
+        if let Some(locked) = locked.filter(|version| version.as_str() != used) {
+            self.leave_out(Unsupported::GemVersion {
+                gem: gem.to_owned(),
+                wanted: locked.as_str().to_owned(),
+                used,
+            });
+        }
+    }
+
+    fn locked_gems(&self) -> Option<Lockfile> {
+        let gemfile = self.context.gemfile()?;
+        let lockfile = if gemfile.ends_with("gems.rb") {
+            join(dirname(&gemfile), "gems.locked")
+        } else {
+            format!("{gemfile}.lock")
+        };
+        parse_lockfile(&std::fs::read_to_string(lockfile).ok()?)
     }
 
     fn gem_dir(&self, gem: &str) -> Result<String, ConfigError> {
@@ -359,14 +436,7 @@ impl<'a> Loader<'a> {
         let gemfile_dir = gemfile
             .as_deref()
             .map_or(self.context.cwd.as_str(), dirname);
-        let lockfile = match gemfile.as_deref() {
-            Some(gemfile) if gemfile.ends_with("gems.rb") => join(gemfile_dir, "gems.locked"),
-            Some(gemfile) => format!("{gemfile}.lock"),
-            None => String::new(),
-        };
-        let gems = std::fs::read_to_string(lockfile)
-            .ok()
-            .and_then(|text| parse_lockfile(&text));
+        let gems = self.locked_gems();
         let locked = gems
             .as_ref()
             .and_then(|gems| Some((gems.get(gem)?, gemfile_dir)));
@@ -399,6 +469,12 @@ impl<'a> Loader<'a> {
     }
 
     fn inherited_file(&mut self, name: String, file: &File) -> Option<File> {
+        if presets::is_preset(&name) {
+            return Some(File {
+                path: name,
+                uri: None,
+            });
+        }
         let uri = match &file.uri {
             _ if remote::is_remote(&name) => name,
             Some(uri) if !is_absolute(&name) => remote::relative(uri, &name),
@@ -504,8 +580,9 @@ impl<'a> Loader<'a> {
 
     fn add_namespaces(&mut self, map: &mut Map, path: &str) -> Result<(), ConfigError> {
         let names: Vec<String> = map.keys().cloned().collect();
+        let is_open = self.has_foreign_extensions();
         let foreign = |name: &str| {
-            !self.extensions.is_empty()
+            is_open
                 && name
                     .rfind('/')
                     .is_some_and(|at| !registry::is_department(&name[..at]))
@@ -514,7 +591,8 @@ impl<'a> Loader<'a> {
             .iter()
             .filter(|name| !is_deprecated(name) && !foreign(name));
         for name in names {
-            let qualified = registry::qualify(name, path)?;
+            let cops = self.defaults.keys().map(String::as_str);
+            let qualified = registry::qualify(name, path, cops.filter(|cop| cop.contains('/')))?;
             let smart = smart_path(path, &self.context.cwd);
             self.warnings.extend(
                 qualified
@@ -562,7 +640,7 @@ impl<'a> Loader<'a> {
         .run(
             self.context.options.ignore_unrecognized_cops
                 || !is_complete
-                || !self.extensions.is_empty(),
+                || self.has_foreign_extensions(),
         )?;
         self.warnings.extend(findings.warnings);
         for name in findings.unknown {
@@ -651,6 +729,25 @@ impl<'a> Loader<'a> {
     }
 }
 
+fn is_switched_off(gem: &str, map: &Map) -> bool {
+    let Some(department) = department(gem) else {
+        return false;
+    };
+    let truthy = |name: &str, key: &str| {
+        let value = map.get(name).and_then(|section| section.get(key));
+        value.map(Value::truthy)
+    };
+    let is_off = match truthy(department, "Enabled") {
+        Some(is_on) => !is_on,
+        None => truthy("AllCops", "DisabledByDefault") == Some(true),
+    };
+    is_off
+        && !map.keys().any(|name| {
+            let cop = name.strip_prefix(department);
+            cop.is_some_and(|cop| cop.starts_with('/')) && truthy(name, "Enabled") == Some(true)
+        })
+}
+
 fn enable_listed(config: Map, base: &Map, defaults: &mut Map) -> Result<Map, ConfigError> {
     for (name, section) in &config {
         if name.contains('/') || !section.get("Enabled").is_some_and(Value::truthy) {
@@ -679,7 +776,7 @@ fn enable_listed(config: Map, base: &Map, defaults: &mut Map) -> Result<Map, Con
     Ok(out)
 }
 
-fn extension_names(value: &Value) -> Vec<String> {
+pub(super) fn extension_names(value: &Value) -> Vec<String> {
     match value {
         Value::Map(map) => map.keys().cloned().collect(),
         other => other

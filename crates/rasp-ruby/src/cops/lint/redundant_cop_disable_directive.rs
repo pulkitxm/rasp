@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::comment_config::DisabledRange;
 use crate::config::similar;
 use crate::cop::{CopDef, Cx, Offense};
+use crate::cops::Cops;
 use crate::cops::lint::cop_directive_syntax::may_be_provided;
-use crate::cops::{AllCops, names};
-use crate::directive::Directive;
+use crate::directive::{Directive, Registry};
 use crate::rewriter::Corrector;
 use crate::source::{Range, RubyStr, is_space};
 use crate::util::{Side, Space, signed, with_surrounding_comma, with_surrounding_space};
@@ -37,17 +37,17 @@ impl Redundant {
         }
     }
 
-    fn is_unknown(&self) -> bool {
-        matches!(self, Self::Cop(name) if name != "all" && !names().contains(&name.as_str()))
+    fn is_unknown(&self, registry: &Cops) -> bool {
+        matches!(self, Self::Cop(name) if name != "all" && !registry.contains(name))
     }
 
-    fn describe(&self) -> String {
+    fn describe(&self, registry: &Cops) -> String {
         match self {
             Self::All => "all cops".to_owned(),
             Self::Department(name) => format!("`{name}` department"),
             Self::Cop(name) if name == "all" => "all cops".to_owned(),
-            Self::Cop(name) if !self.is_unknown() => format!("`{name}`"),
-            Self::Cop(name) => match similar_name(name) {
+            Self::Cop(name) if !self.is_unknown(registry) => format!("`{name}`"),
+            Self::Cop(name) => match similar_name(name, registry) {
                 Some(similar) => format!("`{name}` (did you mean `{similar}`?)"),
                 None => format!("`{name}` (unknown cop)"),
             },
@@ -55,35 +55,36 @@ impl Redundant {
     }
 }
 
-fn similar_name(name: &str) -> Option<String> {
+fn similar_name(name: &str, registry: &Cops) -> Option<String> {
     let base = format!("/{}", name.rsplit('/').next().unwrap_or(name));
-    names()
+    let names = registry.names();
+    names
         .iter()
         .find(|cop| cop.ends_with(&base))
         .map(|&cop| cop.to_owned())
-        .or_else(|| similar::corrections(name, names()).into_iter().next())
+        .or_else(|| similar::corrections(name, names).into_iter().next())
 }
 
 const fn follows(range: &DisabledRange<'_>, next: &DisabledRange<'_>) -> bool {
     range.last == next.first
 }
 
-fn is_in_department(directive: &Directive<'_>, cop: &str) -> bool {
-    directive.is_in_department(cop, &AllCops)
+fn is_in_department(cx: &Cx<'_>, directive: &Directive<'_>, cop: &str) -> bool {
+    directive.is_in_department(cop, cx.all.registry())
 }
 
-fn repeats(range: &DisabledRange<'_>, cop: &str) -> bool {
+fn repeats(cx: &Cx<'_>, range: &DisabledRange<'_>, cop: &str) -> bool {
     range.directive.is_some_and(|directive| {
         !is_unchecked(&directive)
             && !directive.is_disabled_all()
-            && !is_in_department(&directive, cop)
+            && !is_in_department(cx, &directive, cop)
     })
 }
 
-fn chain_ends(cop: &str, ranges: &[DisabledRange<'_>]) -> Vec<usize> {
+fn chain_ends(cx: &Cx<'_>, cop: &str, ranges: &[DisabledRange<'_>]) -> Vec<usize> {
     let mut ends: Vec<usize> = (0..ranges.len()).collect();
     for index in (1..ranges.len()).rev() {
-        if follows(&ranges[index - 1], &ranges[index]) && repeats(&ranges[index], cop) {
+        if follows(&ranges[index - 1], &ranges[index]) && repeats(cx, &ranges[index], cop) {
             ends[index - 1] = ends[index];
         }
     }
@@ -110,7 +111,9 @@ struct Check<'c, 'a> {
 
 impl<'a> Check<'_, 'a> {
     fn note(&mut self, directive: Directive<'a>, redundant: Redundant) {
-        if redundant.is_unknown() && may_be_provided(self.cx, redundant.name()) {
+        if redundant.is_unknown(self.cx.all.registry())
+            && may_be_provided(self.cx, redundant.name())
+        {
             return;
         }
         let begin = directive.comment.range.begin_pos();
@@ -130,7 +133,7 @@ impl<'a> Check<'_, 'a> {
     }
 
     fn is_skipped(&self, cop: &str) -> bool {
-        let is_known = names().contains(&cop);
+        let is_known = self.cx.all.registry().contains(cop);
         let is_pending = || {
             self.cx.all.for_cop(cop).str("Enabled") == Some("pending")
                 && !self.cx.all.status(cop).is_true()
@@ -182,7 +185,7 @@ impl<'a> Check<'_, 'a> {
                 && self.is_clean(range.first, range.last, |_| true))
             .then_some(Redundant::All);
         }
-        if is_in_department(directive, cop) {
+        if is_in_department(self.cx, directive, cop) {
             self.redundant_department(cop, range.first, last.last)
         } else {
             self.is_clean(range.first, last.last, |name| name == cop)
@@ -217,7 +220,7 @@ impl<'a> Check<'_, 'a> {
                 if is_unchecked(&directive) || directive.is_disabled_all() {
                     continue;
                 }
-                let redundant = if is_in_department(&directive, cop) {
+                let redundant = if is_in_department(cx, &directive, cop) {
                     self.redundant_department(cop, range.first, range.last)
                 } else {
                     Some(Redundant::Cop(cop.clone()))
@@ -228,10 +231,10 @@ impl<'a> Check<'_, 'a> {
             }
             let is_final = |range: &DisabledRange<'_>| {
                 range.last == i64::MAX
-                    && names().contains(&cop.as_str())
+                    && cx.all.registry().contains(cop)
                     && !cx.all.status(cop).is_true()
             };
-            let ends = chain_ends(cop, ranges);
+            let ends = chain_ends(cx, cop, ranges);
             for (index, range) in ranges.iter().enumerate() {
                 if self.is_ignored(range) || is_final(range) {
                     continue;
@@ -308,10 +311,11 @@ fn range_in_list<'a>(index: usize, ranges: &[Range<'a>]) -> Range<'a> {
 }
 
 fn report<'a>(cx: &Cx<'a>, directive: Directive<'a>, cops: &BTreeSet<Redundant>) -> Option<()> {
+    let registry = cx.all.registry();
     if directive.is_disabled_all() || directive.directive_count() == cops.len() {
         let mut sorted: Vec<_> = cops.iter().collect();
         sorted.sort_by_cached_key(|cop| cop.sort_key());
-        let names: Vec<_> = sorted.iter().map(|cop| cop.describe()).collect();
+        let names: Vec<_> = sorted.iter().map(|cop| cop.describe(registry)).collect();
         let what = if directive.is_enable_next() {
             "enabling"
         } else {
@@ -321,7 +325,7 @@ fn report<'a>(cx: &Cx<'a>, directive: Directive<'a>, cops: &BTreeSet<Redundant>)
         let is_misplaced =
             (directive.is_disable_next() || directive.is_next() || directive.is_enable_next())
                 && !cx.is_comment_only_line(directive.line());
-        if is_misplaced || cops.iter().any(Redundant::is_unknown) {
+        if is_misplaced || cops.iter().any(|cop| cop.is_unknown(registry)) {
             cx.offense(directive.range(), message);
         } else {
             cx.add(directive.range(), message, |fix| {
@@ -348,8 +352,8 @@ fn report<'a>(cx: &Cx<'a>, directive: Directive<'a>, cops: &BTreeSet<Redundant>)
     found.sort_by_key(|(range, _)| range.begin_pos());
     let ranges: Vec<_> = found.iter().map(|(range, _)| *range).collect();
     for (index, (range, cop)) in found.iter().enumerate() {
-        let message = message("disabling", &cop.describe());
-        if cop.is_unknown() {
+        let message = message("disabling", &cop.describe(registry));
+        if cop.is_unknown(registry) {
             cx.offense(*range, message);
         } else {
             cx.add(*range, message, |fix| {

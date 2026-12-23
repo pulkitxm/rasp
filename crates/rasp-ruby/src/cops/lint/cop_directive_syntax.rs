@@ -1,8 +1,8 @@
+use crate::config::Unsupported;
 use crate::config::similar::{corrections, levenshtein};
-use crate::config::{Unsupported, is_known_cop};
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::names;
-use crate::directive::{Directive, Occurrence};
+use crate::cops::department;
+use crate::directive::{Directive, Occurrence, Registry};
 
 pub static COP: CopDef = CopDef {
     autocorrect: true,
@@ -92,7 +92,7 @@ fn unknown_cop_name<'a>(cx: &Cx<'a>, directive: &Directive<'a>) -> Option<&'a st
         directive.raw_cop_names()
     };
     names.into_iter().find(|name| {
-        let is_known = is_known_cop(name).unwrap_or_else(|_| {
+        let is_known = cx.all.is_known_cop(name).unwrap_or_else(|_| {
             cx.abort();
             false
         });
@@ -100,8 +100,8 @@ fn unknown_cop_name<'a>(cx: &Cx<'a>, directive: &Directive<'a>) -> Option<&'a st
     })
 }
 
-fn unknown_cop_message(name: &str) -> String {
-    let suggestion = corrections(name, names())
+fn unknown_cop_message(cx: &Cx<'_>, name: &str) -> String {
+    let suggestion = corrections(name, cx.all.registry().names())
         .first()
         .map_or_else(String::new, |similar| {
             format!(" (did you mean `{similar}`?)")
@@ -109,31 +109,20 @@ fn unknown_cop_message(name: &str) -> String {
     format!("Unknown cop name `{name}`{suggestion}.")
 }
 
-const EXTENSIONS: &[(&str, &[&str])] = &[
-    ("rubocop-capybara", &["Capybara"]),
-    ("rubocop-factory_bot", &["FactoryBot"]),
-    ("rubocop-minitest", &["Minitest"]),
-    ("rubocop-packaging", &["Packaging"]),
-    ("rubocop-performance", &["Performance"]),
-    ("rubocop-rails", &["Rails"]),
-    ("rubocop-rake", &["Rake"]),
-    ("rubocop-rspec", &["RSpec"]),
-    ("rubocop-rspec_rails", &["RSpecRails"]),
-    ("rubocop-thread_safety", &["ThreadSafety"]),
-];
-
 pub(super) fn may_be_provided(cx: &Cx<'_>, name: &str) -> bool {
-    cx.all.unsupported().iter().any(|item| match item {
-        Unsupported::Cop(_) | Unsupported::Pattern { .. } => false,
-        Unsupported::RequiredFile(_) | Unsupported::Erb { .. } | Unsupported::Remote(_) => true,
-        Unsupported::Plugin(plugin) => {
-            let known = EXTENSIONS.iter().find(|(extension, _)| extension == plugin);
-            known.is_none_or(|(_, departments)| {
+    let is_open = cx.all.unsupported().iter().any(|item| {
+        matches!(
+            item,
+            Unsupported::RequiredFile(_) | Unsupported::Erb { .. } | Unsupported::Remote(_)
+        )
+    });
+    is_open
+        || cx.all.foreign_extensions().any(|gem| {
+            department(gem).is_none_or(|known| {
                 name.split_once('/')
-                    .is_none_or(|(department, _)| departments.contains(&department))
+                    .is_none_or(|(department, _)| department == known)
             })
-        }
-    })
+        })
 }
 
 fn check<'a>(cx: &Cx<'a>, directive: &Directive<'a>) {
@@ -158,7 +147,7 @@ fn check<'a>(cx: &Cx<'a>, directive: &Directive<'a>) {
             "A `-next` directive must be on its own line, above the statement it applies to.",
         );
     } else if let Some(name) = unknown_cop_name(cx, directive) {
-        cx.offense(comment, unknown_cop_message(name));
+        cx.offense(comment, unknown_cop_message(cx, name));
     }
 }
 

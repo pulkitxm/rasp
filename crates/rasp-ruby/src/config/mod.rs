@@ -7,9 +7,11 @@ mod loader;
 mod merge;
 mod obsoletion;
 mod path;
+mod presets;
 mod registry;
 mod remote;
 pub(crate) mod similar;
+mod standard;
 mod store;
 mod target_finder;
 mod target_ruby;
@@ -27,8 +29,12 @@ use std::sync::{Arc, OnceLock};
 pub use environment::Environment;
 pub use gems::{GemSource, GemVersion, LockedGem, Lockfile};
 pub use registry::cop_names;
+pub use standard::is_standard;
 pub use store::ConfigStore;
 pub use value::{Map, Regexp, Value};
+
+use crate::cops::{Cops, is_built_in};
+use crate::directive::Registry;
 
 use loader::Context;
 pub(crate) use path::slashes;
@@ -110,32 +116,25 @@ fn join_url(base: &str, url: &str) -> String {
     format!("{}/{url}", &base[..folder])
 }
 
-pub fn is_known_cop(name: &str) -> Result<bool, ConfigError> {
-    Ok(registry::is_department(name) || registry::is_cop(&registry::qualify(name, "")?.name))
-}
-
-#[must_use]
-pub fn is_department(name: &str) -> bool {
-    registry::is_department(name)
-}
-
-pub fn full_cop_name(name: &str) -> Result<Option<String>, ConfigError> {
-    let qualified = registry::qualify(name, "")?.name;
-    Ok(if qualified.contains('/') {
-        Some(qualified)
-    } else {
-        obsoletion::full_old_name(name).map(str::to_owned)
-    })
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unsupported {
     Plugin(String),
     RequiredFile(String),
     Cop(String),
-    Erb { file: String, code: String },
+    Erb {
+        file: String,
+        code: String,
+    },
     Remote(String),
-    Pattern { cop: String, pattern: String },
+    GemVersion {
+        gem: String,
+        wanted: String,
+        used: &'static str,
+    },
+    Pattern {
+        cop: String,
+        pattern: String,
+    },
 }
 
 impl fmt::Display for Unsupported {
@@ -146,6 +145,9 @@ impl fmt::Display for Unsupported {
             Self::Cop(name) => write!(f, "the cop or department {name}"),
             Self::Erb { file, code } => write!(f, "{code} in {file}"),
             Self::Remote(uri) => write!(f, "the remote configuration {uri}"),
+            Self::GemVersion { gem, wanted, used } => {
+                write!(f, "version {wanted} of {gem}, for which {used} was used")
+            }
             Self::Pattern { cop, pattern } => write!(f, "the pattern {pattern} of {cop}"),
         }
     }
@@ -254,6 +256,8 @@ pub struct Config {
     gems: OnceLock<Option<Lockfile>>,
     warnings: Vec<String>,
     unsupported: Vec<Unsupported>,
+    extensions: Vec<String>,
+    registry: Cops,
 }
 
 impl Config {
@@ -263,6 +267,7 @@ impl Config {
         path: Option<String>,
         warnings: Vec<String>,
         unsupported: Vec<Unsupported>,
+        extensions: Vec<String>,
     ) -> Result<Self, ConfigError> {
         let base_dir = context.base_dir(path.as_deref());
         let target_ruby = context.lookup(&map, path.as_deref(), &base_dir).find()?;
@@ -302,6 +307,8 @@ impl Config {
             gems: OnceLock::new(),
             warnings,
             unsupported,
+            registry: Cops::with_extensions(&extensions),
+            extensions,
         })
     }
 
@@ -333,12 +340,61 @@ impl Config {
         self.path.as_deref()
     }
 
+    pub fn is_standard(&self) -> bool {
+        self.loaded_path().is_some_and(is_standard)
+    }
+
+    pub(crate) fn foreign_extensions(&self) -> impl Iterator<Item = &str> {
+        let extensions = self.extensions.iter().map(String::as_str);
+        extensions.filter(|gem| !is_built_in(gem))
+    }
+
+    pub fn has_extension(&self, gem: &str) -> bool {
+        self.extensions.iter().any(|name| name == gem)
+    }
+
     pub fn warnings(&self) -> &[String] {
         &self.warnings
     }
 
     pub fn unsupported(&self) -> &[Unsupported] {
         &self.unsupported
+    }
+
+    pub fn extensions(&self) -> &[String] {
+        &self.extensions
+    }
+
+    pub fn registry(&self) -> &Cops {
+        &self.registry
+    }
+
+    pub fn is_known_cop(&self, name: &str) -> Result<bool, ConfigError> {
+        Ok(self.registry.is_department(name)
+            || self.is_registered(name)
+            || self.is_registered(&self.qualify(name)?))
+    }
+
+    pub fn full_cop_name(&self, name: &str) -> Result<Option<String>, ConfigError> {
+        let qualified = self.qualify(name)?;
+        Ok(if qualified.contains('/') {
+            Some(qualified)
+        } else {
+            obsoletion::full_old_name(name).map(str::to_owned)
+        })
+    }
+
+    fn qualify(&self, name: &str) -> Result<String, ConfigError> {
+        if registry::is_cop(name) {
+            return Ok(name.to_owned());
+        }
+        let cops = self.registry.names().iter().copied();
+        Ok(registry::qualify(name, "", cops)?.name)
+    }
+
+    fn is_registered(&self, name: &str) -> bool {
+        let name = self.registry.qualified_cop_name(name);
+        self.registry.contains(&name)
     }
 
     pub fn options(&self) -> &Options {
@@ -381,7 +437,7 @@ impl Config {
         if obsoletion::is_deprecated(name) {
             return CopConfig(section(name).unwrap_or_default());
         }
-        let name = registry::qualify(name, "").map_or_else(|_| name.to_owned(), |found| found.name);
+        let name = self.qualify(name).unwrap_or_else(|_| name.to_owned());
         let mut config = section(&name).unwrap_or_default();
         let enabled = self.enabled_value(&name, &config);
         config.insert("Enabled".to_owned(), enabled);
@@ -632,6 +688,12 @@ impl Config {
 
     pub fn file_to_include(&self, path: &Path) -> bool {
         self.includes(path, |_| true)
+    }
+
+    pub fn is_in_hidden_folder(&self, path: &Path) -> bool {
+        let relative = self.path_relative_to_config(path);
+        let mut parts = relative.split('/');
+        parts.any(|part| part.starts_with('.') && part != "." && part != "..")
     }
 
     pub fn allowed_camel_case_file(&self, path: &Path) -> bool {

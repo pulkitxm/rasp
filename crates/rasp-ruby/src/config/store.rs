@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::environment::Environment;
 use super::loader::{Context, Loader, defaults};
 use super::path::{dirname, expand, slashes};
+use super::standard::is_standard;
 use super::{Config, ConfigError, Map, Options};
 
 pub(super) fn current_dir() -> String {
@@ -95,24 +96,36 @@ impl ConfigStore {
     }
 
     fn start(&self, state: &mut State) -> Known {
-        let fresh = Known {
-            extensions: Vec::new(),
-            defaults: defaults(&self.context),
-        };
+        let fresh = self.fresh();
         if self.context.options.beside_files {
             return fresh;
         }
         let mut known = fresh.clone();
         let path = self.path_for(Path::new(&self.context.cwd), state);
         let loaded = self.load(path.as_deref(), &mut known);
-        let known = if loaded.is_ok() { known } else { fresh };
+        let is_own = !path.as_deref().is_some_and(is_standard);
+        let known = if loaded.is_ok() && is_own {
+            known
+        } else {
+            fresh
+        };
         state.configs.insert(path, loaded);
         known
     }
 
+    fn fresh(&self) -> Known {
+        Known {
+            extensions: Vec::new(),
+            defaults: defaults(&self.context),
+        }
+    }
+
     fn load(&self, path: Option<&str>, known: &mut Known) -> Loaded {
+        let mut separate = path.is_some_and(is_standard).then(|| self.fresh());
+        let known = separate.as_mut().unwrap_or(known);
         let loader = Loader::new(&self.context, &mut known.extensions, &mut known.defaults);
         let config = match path {
+            Some(path) if is_standard(path) => loader.standard(path)?,
             Some(path) => loader.config(path)?,
             None => loader.default_config()?,
         };

@@ -26,7 +26,11 @@ struct MultipleComparison {
 }
 
 const CHANGING_READERS: &[&str] = &[
+    "<<",
     "ask",
+    "delete",
+    "delete_at",
+    "delete_if",
     "deq",
     "dequeue",
     "getbyte",
@@ -46,14 +50,16 @@ const CHANGING_READERS: &[&str] = &[
     "readpartial",
     "receive",
     "recv",
+    "resume",
     "scan",
     "scan_until",
     "shift",
     "sysread",
     "take",
+    "unshift",
 ];
 
-fn changes_on_every_call(variable: Node<'_>) -> bool {
+pub(crate) fn changes_on_every_call(variable: Node<'_>) -> bool {
     variable.each_node().any(|part| {
         part.is_any_block()
             || (part.is_call()

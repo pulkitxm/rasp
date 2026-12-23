@@ -37,6 +37,7 @@ pub mod line_break_corrector;
 pub mod line_breakable;
 pub mod line_length;
 pub mod literal_brace_layout;
+pub mod literal_regexp;
 pub mod magic_comment;
 pub mod map_conversion;
 pub mod method_complexity;

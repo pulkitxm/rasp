@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::erb::{self, Scope};
 use super::path::{basename, dirname, expand, find_upwards, join, names, slashes};
-use super::yaml;
+use super::{standard, yaml};
 
 const DOTFILE: &str = ".rubocop.yml";
 const NEWEST_RUBY: &str = "4.0.0";
@@ -51,12 +51,18 @@ impl Environment {
     }
 
     pub(super) fn config_path(&self, dir: &str, cwd: &str, root: Option<&str>) -> Option<String> {
-        find_upwards(DOTFILE, dir, root)
-            .next()
-            .or_else(|| {
-                let dir = join(root?, ".config");
-                existing(join(&dir, DOTFILE)).or_else(|| existing(join(&dir, "rubocop/config.yml")))
-            })
+        let nested = || {
+            let dir = join(root?, ".config");
+            existing(join(&dir, DOTFILE)).or_else(|| existing(join(&dir, "rubocop/config.yml")))
+        };
+        let depth = |path: &String| dirname(path).len();
+        let own = find_upwards(DOTFILE, dir, root).next();
+        let own = own.map(|path| (depth(&path), path));
+        let own = own.or_else(|| Some((root?.len(), nested()?)));
+        let standard = find_upwards(standard::FILE, dir, None).next();
+        own.filter(|(own, _)| standard.as_ref().is_none_or(|other| *own >= depth(other)))
+            .map(|(_, path)| path)
+            .or(standard)
             .or_else(|| existing(join(&self.home()?, DOTFILE)))
             .or_else(|| {
                 let dir = self.get("XDG_CONFIG_HOME").unwrap_or("~/.config");

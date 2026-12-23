@@ -4,8 +4,9 @@ use std::path::Path;
 use crate::comment_config::CommentConfig;
 use crate::config::{Config, slashes};
 use crate::cop::{CopDef, Cx, Failure, Offense, Options, Severity, Status};
+use crate::cops;
 use crate::cops::lint::{redundant_cop_disable_directive, syntax};
-use crate::cops::{self, AllCops};
+use crate::directive::may_have_directives;
 use crate::encoding::EncodingError;
 use crate::file::SourceFile;
 use crate::meaning::fingerprint;
@@ -118,20 +119,27 @@ impl Session<'_> {
         text: &str,
         visit: impl for<'a> FnOnce(&'a SourceFile<'a>, &'a CommentConfig<'a>, &'a Config) -> T,
     ) -> Result<T, Vec<SyntaxError>> {
-        let src = Source::new(self.path, text.to_owned());
+        let mut src = Source::new(self.path, text.to_owned());
+        src.has_standard_directives = self.config.has_extension("standard");
         let parsed = parse(&src, self.config.target_ruby_version());
         if !parsed.is_valid() {
             return Err(parsed.errors);
         }
         let file = SourceFile::new(&src, Some(&parsed.tree), &parsed.tokens, &parsed.comments);
-        let comments = CommentConfig::new(&file, &AllCops, self.config);
+        let comments = CommentConfig::new(&file, self.config.registry(), self.config);
         Ok(visit(&file, &comments, self.config))
     }
 
     fn inspect(&mut self, text: &str, keep_valid: bool) -> Result<Pass, Vec<SyntaxError>> {
         let (mut pass, meaning) = self.with_file(text, |file, comments, config| {
             let request = self.request;
-            let defs = relevant_cops(cops::ported(), self.path, config, comments, request);
+            let defs = relevant_cops(
+                cops::ported_for(config),
+                self.path,
+                config,
+                comments,
+                request,
+            );
             let pass = pass(file, &defs, config, comments, request.options, keep_valid);
             (pass, fingerprint(file.root))
         })?;
@@ -260,7 +268,7 @@ fn run_here(
     config: &Config,
     request: Request<'_>,
 ) -> Result<Outcome, Error> {
-    for cop in enabled_cops(cops::ported(), config, request) {
+    for cop in enabled_cops(cops::ported_for(config), config, request) {
         (cop.validate)(config.for_badge(cop.name)).map_err(Error::Config)?;
     }
     let path = slashes(Path::new(path));
@@ -284,7 +292,7 @@ fn run_here(
     let mut seen = HashSet::from([output.clone().unwrap_or_else(|| text.to_owned())]);
     while checks_directives && endless.is_none() {
         let current = output.as_deref().unwrap_or(text);
-        if !current.contains("rubocop") {
+        if !may_have_directives(current, config.has_extension("standard")) {
             break;
         }
         let pass = session.redundant_directives(current, &offenses)?;

@@ -476,6 +476,106 @@ fn inheritance_reads_globs_and_gems() {
     assert_eq!(config.for_cop("Layout/LineLength").int("Max"), Some(99));
 }
 
+fn left_out(config: &Config) -> Vec<Unsupported> {
+    let items = config.unsupported().iter();
+    items
+        .filter(|item| !matches!(item, Unsupported::Cop(_)))
+        .cloned()
+        .collect()
+}
+
+const OMAKASE: &str = "inherit_gem: {rubocop-rails-omakase: rubocop.yml}\n";
+
+#[test]
+fn the_rails_preset_needs_no_installed_gem() {
+    let config = format!("{OMAKASE}Style/For: {{Enabled: true}}\n");
+    let project = Project::new("omakase", &[("app/.rubocop.yml", &config)]);
+    let home = project.path("home");
+    let config = project.set("GEM_HOME", &home).config();
+    assert_eq!(config.status("Style/For"), Enabled::True);
+    assert_eq!(config.status("Layout/SpaceInsideParens"), Enabled::True);
+    assert_eq!(config.status("Layout/LineLength"), Enabled::False);
+    assert_eq!(config.status("Performance/Detect"), Enabled::False);
+    assert_eq!(
+        config.for_cop("Style/StringLiterals").str("EnforcedStyle"),
+        Some("double_quotes")
+    );
+    assert_eq!(left_out(&config), []);
+}
+
+#[test]
+fn an_installed_preset_comes_first_and_another_locked_version_is_named() {
+    let lockfile = "GEM\n  specs:\n    rubocop-rails-omakase (1.0.0)\n";
+    let locked = [
+        ("app/.rubocop.yml", OMAKASE),
+        ("app/Gemfile", ""),
+        ("app/Gemfile.lock", lockfile),
+    ];
+    let project = Project::new("omakase-locked", &locked);
+    let home = project.path("home");
+    assert_eq!(
+        left_out(&project.set("GEM_HOME", &home).config()),
+        [Unsupported::GemVersion {
+            gem: "rubocop-rails-omakase".to_owned(),
+            wanted: "1.0.0".to_owned(),
+            used: "1.1.0",
+        }]
+    );
+    let project = Project::new("omakase-installed", &locked);
+    let gem = "home/gems/rubocop-rails-omakase-1.0.0/rubocop.yml";
+    project.write(gem, "Style/For: {Enabled: false}\n");
+    project.write(
+        "home/specifications/rubocop-rails-omakase-1.0.0.gemspec",
+        "",
+    );
+    let home = project.path("home");
+    let config = project.set("GEM_HOME", &home).config();
+    assert_eq!(config.status("Style/For"), Enabled::False);
+    assert_eq!(left_out(&config), []);
+}
+
+#[test]
+fn another_locked_version_of_a_built_in_plugin_is_named() {
+    for (at, version) in ["1.27.0", "1.20.1"].into_iter().enumerate() {
+        let lockfile = format!("GEM\n  specs:\n    rubocop-performance ({version})\n");
+        let files = [
+            ("app/.rubocop.yml", "plugins: rubocop-performance\n"),
+            ("app/Gemfile.lock", &lockfile),
+        ];
+        let found = left_out(&Project::new(&format!("locked-{at}"), &files).config());
+        assert_eq!(found.len(), at, "{found:?}");
+    }
+}
+
+#[test]
+fn a_plugin_without_enabled_cops_is_no_gap() {
+    let rails = "plugins: rubocop-rails\n";
+    let gap = [Unsupported::Plugin("rubocop-rails".to_owned())];
+    for (at, (rest, expected)) in [
+        ("", &gap[..]),
+        ("Rails: {Enabled: false}\n", &[]),
+        ("AllCops: {DisabledByDefault: true}\n", &[]),
+        (
+            "Rails: {Enabled: false}\nRails/Output: {Enabled: true}\n",
+            &gap,
+        ),
+        (
+            "AllCops: {DisabledByDefault: true}\nRails: {Enabled: true}\n",
+            &gap,
+        ),
+        (
+            "AllCops: {DisabledByDefault: true}\nRails/Output: {Severity: error}\n",
+            &gap,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let project = single(&format!("switched-off-{at}"), &format!("{rails}{rest}"));
+        assert_eq!(left_out(&project.config()), expected, "{rest}");
+    }
+}
+
 #[test]
 fn missing_sources_are_errors() {
     let gem = single("missing-1", "inherit_gem: {rasp-no-such-gem: a.yml}\n");
@@ -634,4 +734,240 @@ fn versions_compare_like_rubygems() {
 #[test]
 fn remote_cache_names_use_md5() {
     assert_eq!(remote::md5(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
+}
+
+#[test]
+fn standard_is_followed_without_the_gem() {
+    let own = "ruby_version: 3.1.4\nignore:\n  - 'lib/**/*'\n  - 'a.rb':\n    - Style/For\n";
+    let project = Project::new(
+        "standard",
+        &[
+            ("app/.standard.yml", own),
+            ("app/.standard_todo.yml", "ignore:\n  - old.rb\n"),
+        ],
+    );
+    let config = project.config();
+    assert!(config.is_standard());
+    assert_eq!(config.target_ruby_version(), 31);
+    assert_eq!(config.status("Style/StringLiterals"), Enabled::True);
+    assert_eq!(config.status("Style/Documentation"), Enabled::False);
+    assert_eq!(config.status("Performance/Detect"), Enabled::True);
+    assert_eq!(
+        config.status("Standard/BlockSingleLineBraces"),
+        Enabled::True
+    );
+    assert_eq!(
+        config.for_cop("Style/StringLiterals").str("EnforcedStyle"),
+        Some("double_quotes")
+    );
+    for (file, is_excluded) in [
+        ("a.rb", false),
+        ("old.rb", true),
+        ("lib/b.rb", true),
+        ("vendor/c.rb", true),
+        ("bin/d", true),
+        ("bin/e/f", false),
+    ] {
+        let path = project.path(&format!("app/{file}"));
+        assert_eq!(
+            config.file_excluded(Path::new(&path)),
+            is_excluded,
+            "{file}"
+        );
+    }
+    let path = project.path("app/a.rb");
+    assert!(!config.cop_relevant_file("Style/For", Path::new(&path)));
+    assert!(config.cop_relevant_file("Style/Semicolon", Path::new(&path)));
+    assert_eq!(left_out(&config), []);
+}
+
+#[test]
+fn the_rules_of_standard_depend_on_the_ruby_version() {
+    for (version, target, hash_except) in
+        [("1.8", 20, false), ("2.7", 27, false), ("3.4", 34, true)]
+    {
+        let own = format!("ruby_version: {version}\n");
+        let project = Project::new("standard-ruby", &[("app/.standard.yml", &own)]);
+        let config = project.config();
+        assert_eq!(config.target_ruby_version(), target);
+        let status = config.status("Style/HashExcept");
+        assert_eq!(status.is_true(), hash_except, "{version}");
+    }
+    let files = [("app/.standard.yml", ""), ("app/.ruby-version", "3.2.1\n")];
+    let config = Project::new("standard-ruby-file", &files).config();
+    assert_eq!(config.target_ruby_version(), 32);
+}
+
+#[test]
+fn a_rubocop_configuration_comes_before_standard() {
+    let files = [
+        ("app/.standard.yml", ""),
+        (
+            "app/.rubocop.yml",
+            "require: standard\ninherit_gem: {standard: config/ruby-3.1.yml}\n",
+        ),
+    ];
+    let project = Project::new("standard-gem", &files);
+    let home = project.path("home");
+    let config = project.set("GEM_HOME", &home).config();
+    assert!(!config.is_standard());
+    assert_eq!(config.target_ruby_version(), 31);
+    assert_eq!(config.status("Style/Documentation"), Enabled::False);
+    assert_eq!(left_out(&config), []);
+}
+
+#[test]
+fn what_standard_loads_beyond_its_own_gems_is_named() {
+    let own = "plugins:\n  - standard-rails\n  - rubocop-rails\n  - rubocop-rspec: {enabled: false}\nextend_config:\n  - more.yml\n";
+    let files = [
+        ("app/.standard.yml", own),
+        (
+            "app/more.yml",
+            "AllCops: {TargetRubyVersion: 2.0, NewCops: enable}\nStyle/For: {Enabled: false}\nrequire: ./cop.rb\n",
+        ),
+        ("app/Gemfile", ""),
+        (
+            "app/Gemfile.lock",
+            "GEM\n  specs:\n    rubocop (1.80.0)\n    standard (1.50.0)\n",
+        ),
+    ];
+    let config = Project::new("standard-plugins", &files).config();
+    assert_eq!(config.status("Style/For"), Enabled::True);
+    assert_eq!(config.target_ruby_version(), 34);
+    assert_eq!(
+        left_out(&config),
+        [
+            Unsupported::Plugin("standard-rails".to_owned()),
+            Unsupported::Plugin("rubocop-rails".to_owned()),
+            Unsupported::RequiredFile("./cop.rb".to_owned()),
+            Unsupported::GemVersion {
+                gem: "standard".to_owned(),
+                wanted: "1.50.0".to_owned(),
+                used: "1.57.0",
+            },
+        ]
+    );
+}
+
+#[test]
+fn the_settings_of_standard_are_read_as_the_gem_reads_them() {
+    for (own, target) in [
+        ("ruby_version: ''\n", 20),
+        ("ruby_version: ' 3.2 '\n", 32),
+        ("ignore:\n  a.rb:\n    - Style/For\n", 34),
+    ] {
+        let config = Project::new("standard-values", &[("app/.standard.yml", own)]).config();
+        assert_eq!(config.target_ruby_version(), target, "{own}");
+    }
+    let own = "ignore:\n  a.rb:\n    - Style/For\n";
+    let project = Project::new("standard-mapping", &[("app/.standard.yml", own)]);
+    let path = project.path("app/a.rb");
+    let config = project.config();
+    assert!(!config.cop_relevant_file("Style/For", Path::new(&path)));
+    for own in [
+        "ignore: true\n",
+        "ignore: [5]\n",
+        "ignore: [{}]\n",
+        "ignore: [{a.rb: Style/For}]\n",
+        "plugins: {standard-performance: {enabled: false}}\n",
+        "ruby_version: new\n",
+    ] {
+        let project = Project::new("standard-invalid", &[("app/.standard.yml", own)]);
+        let error = project.store().for_dir(Path::new(&project.path("app")));
+        assert!(matches!(error, Err(ConfigError::Invalid(_))), "{own}");
+    }
+}
+
+#[test]
+fn the_files_that_standard_extends_are_found_next_to_it() {
+    let files = [
+        ("app/.standard.yml", ""),
+        (
+            "app/more.yml",
+            "AllCops: {ActiveSupportExtensionsEnabled: false}\n",
+        ),
+        ("app/api/.standard.yml", "extend_config: more.yml\n"),
+        (
+            "app/api/more.yml",
+            "AllCops: {ActiveSupportExtensionsEnabled: true}\n",
+        ),
+    ];
+    let project = Project::new("standard-nested", &files);
+    let store = project.store();
+    let config = store.for_dir(Path::new(&project.path("app/api"))).unwrap();
+    let setting = config.all_cops().get("ActiveSupportExtensionsEnabled");
+    assert_eq!(setting, Some(&Value::Bool(true)));
+}
+
+#[test]
+fn settings_that_standard_fixes_are_not_extended() {
+    let files = [
+        (
+            "app/.standard.yml",
+            "extend_config: more.yml\nplugins:\n  - standard-custom: {enabled: false}\n",
+        ),
+        ("app/more.yml", "AllCops: {EnabledByDefault: true}\n"),
+    ];
+    let config = Project::new("standard-fixed", &files).config();
+    let setting = config.all_cops().get("EnabledByDefault");
+    assert!(!setting.is_some_and(Value::truthy));
+    assert_eq!(
+        config.status("Standard/BlockSingleLineBraces"),
+        Enabled::False
+    );
+    assert_eq!(config.status("Performance/Detect"), Enabled::True);
+}
+
+#[test]
+fn a_standard_configuration_stays_in_its_folder() {
+    let files = [
+        ("app/.standard.yml", "plugins:\n  - standard-rails\n"),
+        (
+            "app/engine/.rubocop.yml",
+            "AllCops: {SuggestExtensions: false}\n",
+        ),
+        ("app/engine/gem/.standard.yml", ""),
+    ];
+    let project = Project::new("standard-mixed", &files);
+    let store = project.store();
+    let config = |dir: &str| store.for_dir(Path::new(&project.path(dir))).unwrap();
+    assert!(config("app").is_standard());
+    assert!(!config("app/engine").is_standard());
+    assert!(!config("app/engine").has_extension("rubocop-performance"));
+    assert!(config("app/engine/gem").is_standard());
+    assert!(!config("app/engine/gem").has_extension("standard-rails"));
+}
+
+#[test]
+fn the_configuration_of_the_project_folder_counts_from_there() {
+    let files = [
+        ("app/Gemfile", ""),
+        ("app/.config/.rubocop.yml", ""),
+        ("app/engine/.standard.yml", ""),
+    ];
+    let project = Project::new("standard-config-folder", &files);
+    let store = project.store();
+    let config = |dir: &str| store.for_dir(Path::new(&project.path(dir))).unwrap();
+    assert!(!config("app").is_standard());
+    assert!(config("app/engine").is_standard());
+}
+
+#[test]
+fn a_plugin_that_is_switched_off_is_not_loaded() {
+    for plugins in [
+        "[{rubocop-performance: {enabled: false}}]",
+        "{rubocop-performance: {enabled: false}}",
+    ] {
+        let own = format!("plugins: {plugins}\n");
+        let config = Project::new("plugin-off", &[("app/.rubocop.yml", &own)]).config();
+        assert!(!config.has_extension("rubocop-performance"), "{plugins}");
+    }
+}
+
+#[test]
+fn a_wrong_department_of_a_plugin_cop_is_a_warning() {
+    let own = "plugins: rubocop-performance\nPeformance/Detect: {Enabled: false}\n";
+    let config = Project::new("plugin-department", &[("app/.rubocop.yml", own)]).config();
+    assert_eq!(config.status("Performance/Detect"), Enabled::False);
+    assert!(config.warnings()[0].contains("replace it with Performance/Detect"));
 }

@@ -38,7 +38,11 @@ impl<'a> Cop<'a> for PerlBackrefs {
             preferred.insert_str(0, "::");
         }
         let message = format!("Prefer `{preferred}` over `{original}`.");
+        let may_raise = !preferred.ends_with(')');
         cx.add(node, message, |fix| {
+            if cx.keeps_code() && may_raise {
+                return;
+            }
             let is_interpolated =
                 parent.is_some_and(|parent| parent.is_any(&[Kind::Dstr, Kind::Regexp, Kind::Xstr]));
             if is_interpolated {

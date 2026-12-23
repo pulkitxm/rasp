@@ -1,6 +1,5 @@
 use crate::comment_config::DisabledRange;
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::{AllCops, names};
 use crate::directive::Directive;
 
 pub static COP: CopDef = CopDef {
@@ -29,9 +28,9 @@ fn is_config_disabled(cx: &Cx<'_>, cop: &str, range: &DisabledRange<'_>) -> bool
 }
 
 impl MissingCopEnableDirective {
-    fn message(&self, cop: &str, directive: &Directive<'_>) -> String {
+    fn message(&self, cx: &Cx<'_>, cop: &str, directive: &Directive<'_>) -> String {
         let is_department = directive
-            .department_names(&AllCops)
+            .department_names(cx.all.registry())
             .iter()
             .any(|department| cop.starts_with(department));
         let subject = if is_department {
@@ -60,7 +59,7 @@ impl<'a> Cop<'a> for MissingCopEnableDirective {
                     .directive
                     .is_some_and(|directive| directive.is_disable_next() || directive.is_next())
                     || size(range) < self.max + 2.0
-                    || !names().contains(&cop.as_str())
+                    || !cx.all.registry().contains(cop)
                     || is_config_disabled(cx, cop, range)
                 {
                     continue;
@@ -69,7 +68,7 @@ impl<'a> Cop<'a> for MissingCopEnableDirective {
                     cx.abort();
                     return;
                 };
-                cx.offense(directive.comment, self.message(cop, &directive));
+                cx.offense(directive.comment, self.message(cx, cop, &directive));
             }
         }
     }

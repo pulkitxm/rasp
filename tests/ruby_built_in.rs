@@ -1,6 +1,7 @@
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 const UGLY: &str = "x  =  1\nputs  x\n";
 const NEAT: &str = "x = 1\nputs x\n";
@@ -464,6 +465,49 @@ fn a_locked_version_that_is_not_used_is_named() {
         "{errors}"
     );
     assert!(errors.contains("1.93.0"), "{errors}");
+}
+
+#[test]
+fn the_cops_of_rubocop_performance_are_built_in() {
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "plugins:\n  - rubocop-performance\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
+        ),
+        (
+            "a.rb",
+            "# frozen_string_literal: true\n\nputs [2, 1].reverse.each { |a| puts a }\n[1, 2].select(&:odd?).first\n[1].sort { |a, b| b <=> a } # rubocop:disable Performance/SortReverse\n",
+        ),
+    ]);
+    let output = project.rasp(&JSON);
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!errors.contains("left out"), "{errors}");
+    assert_eq!(count(&output, "rubocop/Performance/Detect"), 1);
+    assert_eq!(count(&output, "rubocop/Performance/SortReverse"), 0);
+    assert_eq!(
+        count(&output, "rubocop/Lint/RedundantCopDisableDirective"),
+        0
+    );
+}
+
+#[test]
+fn the_rails_preset_works_without_an_installed_gem() {
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "inherit_gem: { rubocop-rails-omakase: rubocop.yml }\n",
+        ),
+        ("a.rb", "x = [1,2]\nputs 'a', x\n"),
+        ("app/a.rb", "x = [1,2]\nputs 'a', x\n"),
+    ]);
+    let output = project.rasp(&["fmt", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert!(!shown(&output).contains("left out"), "{}", shown(&output));
+    assert_eq!(project.read("app/a.rb"), "x = [ 1, 2 ]\nputs 'a', x\n");
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(project.read("a.rb"), "x = [ 1, 2 ]\nputs 'a', x\n");
+    assert_eq!(project.read("app/a.rb"), "x = [ 1, 2 ]\nputs \"a\", x\n");
 }
 
 #[test]
@@ -935,4 +979,151 @@ fn a_fix_does_not_activate_an_encoding_comment() {
     let project = Project::new(&[(".rubocop.yml", PLAIN), ("a.rb", source)]);
     let output = project.rasp(&["lint", "--fix", "."]);
     assert_eq!(project.read("a.rb"), source, "{}", shown(&output));
+}
+
+#[test]
+fn standard_is_followed_without_a_rubocop_configuration() {
+    let source = "def f(a)\n  a.each do |x| x end\n  puts 'a' # standard:disable Style/StringLiterals\n  puts 'b'\nend\n";
+    let project = Project::new(&[
+        (".standard.yml", "ruby_version: 3.3\nignore:\n  - old.rb\n"),
+        ("a.rb", source),
+        ("old.rb", source),
+        (
+            "Gemfile.lock",
+            "GEM\n  specs:\n    rubocop (1.91.0)\n    standard (1.57.0)\n",
+        ),
+    ]);
+    let output = project.rasp(&["lint", "."]);
+    let text = shown(&output);
+    assert!(text.contains("Standard/BlockSingleLineBraces"), "{text}");
+    assert_eq!(
+        text.matches("rubocop/Style/StringLiterals").count(),
+        1,
+        "{text}"
+    );
+    assert!(!text.contains("old.rb"), "{text}");
+    assert!(!text.contains("locked to"), "{text}");
+    drop(project.rasp(&["lint", "--fix", "."]));
+    let fixed = source
+        .replace("do |x| x end", "{ |x| x }")
+        .replace("'b'", "\"b\"");
+    assert_eq!(project.read("a.rb"), fixed);
+    assert_eq!(project.read("old.rb"), source);
+}
+
+#[test]
+fn a_nested_standard_configuration_ignores_its_files() {
+    let text = "puts 'a'\n";
+    let project = Project::new(&[
+        ("api/.standard.yml", "ignore:\n  - old/**/*\n"),
+        ("api/a.rb", text),
+        ("api/old/a.rb", text),
+        ("api/db/schema.rb", text),
+        ("api/bin/a.rb", text),
+    ]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(project.read("api/a.rb"), "puts \"a\"\n");
+    for ignored in ["api/old/a.rb", "api/db/schema.rb", "api/bin/a.rb"] {
+        assert_eq!(project.read(ignored), text, "{ignored}");
+    }
+}
+
+#[test]
+fn scripts_without_an_extension_are_checked_and_formatted() {
+    let script = "#!/usr/bin/env ruby\nx = [1,2]\nputs x\n";
+    let formatted = "#!/usr/bin/env ruby\nx = [1, 2]\nputs x\n";
+    let python = "#!/opt/ruby/bin/python3\nx = [1,2]\n";
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "AllCops:\n  Exclude:\n    - bin/vendored\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
+        ),
+        ("bin/run", script),
+        ("bin/crlf", "#!/usr/bin/jruby -w\r\nx = [1,2]\r\nputs x\r\n"),
+        ("bin/broken", "#!/usr/bin/env ruby\ndef a(\n"),
+        ("bin/vendored", script),
+        ("bin/.hidden", script),
+        (".ci/run", script),
+        ("bin/python", python),
+        ("bin/empty", ""),
+        ("NOTES", "x = [1,2]\nruby\n"),
+        ("my docs/task", "#!/usr/bin/env -S rake -f\nx = [1,2]\n"),
+    ]);
+    let output = project.rasp(&["lint", "bin/run"]);
+    assert!(
+        shown(&output).contains("Layout/SpaceAfterComma"),
+        "{}",
+        shown(&output)
+    );
+    let output = project.rasp(&["lint", "."]);
+    for name in ["bin/broken\n", "bin/crlf\n", "bin/run\n", "my docs/task\n"] {
+        assert!(shown(&output).contains(name), "{}", shown(&output));
+    }
+    for name in [
+        "vendored",
+        "hidden",
+        ".ci",
+        "bin/python",
+        "NOTES",
+        "bin/empty",
+    ] {
+        assert!(!shown(&output).contains(name), "{}", shown(&output));
+    }
+    let output = project.rasp(&["fmt", "."]);
+    assert!(shown(&output).contains("bin/broken"), "{}", shown(&output));
+    assert_eq!(project.read("bin/run"), formatted);
+    assert_eq!(
+        project.read("bin/crlf"),
+        "#!/usr/bin/jruby -w\nx = [1, 2]\nputs x\n"
+    );
+    assert_eq!(project.read("bin/vendored"), script);
+    assert_eq!(project.read("bin/.hidden"), script);
+    assert_eq!(project.read(".ci/run"), script);
+    assert_eq!(project.read("bin/python"), python);
+    assert_eq!(project.read("bin/empty"), "");
+    assert_eq!(project.read("NOTES"), "x = [1,2]\nruby\n");
+    assert_eq!(
+        project.read("my docs/task"),
+        "#!/usr/bin/env -S rake -f\nx = [1, 2]\n"
+    );
+    let output = project.rasp(&["fmt", "--check", "bin/run", "my docs/task"]);
+    assert!(output.status.success(), "{}", shown(&output));
+}
+
+#[test]
+fn a_script_that_is_not_saved_yet_is_formatted() {
+    let project = Project::new(&[(".rubocop.yml", PLAIN), ("bin/new", "")]);
+    for name in ["bin/new", "bin/other"] {
+        let mut command = project.command(&["fmt", "--stdin-filepath", name]);
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        write!(stdin, "#!/usr/bin/env ruby\nx = [1,2]\n").unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(text, "#!/usr/bin/env ruby\nx = [1, 2]\n", "{name}");
+    }
+}
+
+#[test]
+fn the_nearest_ruby_configuration_applies() {
+    let text = "x = 'a'\nputs x\n";
+    let project = Project::new(&[
+        (".standard.yml", ""),
+        ("a.rb", text),
+        ("engine/.rubocop.yml", PLAIN),
+        ("engine/a.rb", text),
+        ("engine/gem/.standard.yml", ""),
+        ("engine/gem/a.rb", text),
+    ]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(project.read("a.rb"), "x = \"a\"\nputs x\n");
+    assert_eq!(project.read("engine/a.rb"), text);
+    assert_eq!(project.read("engine/gem/a.rb"), "x = \"a\"\nputs x\n");
 }
