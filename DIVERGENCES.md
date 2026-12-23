@@ -1651,3 +1651,14 @@ if (
 ```
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+
+## C and C++: a file that clang-format never stops changing is left as written
+
+A list of macro calls can make clang-format 23.1.8 indent its lines one step
+further on every run. `src/pcre2_match.c` of PCRE2 10.46 is such a file: it
+still changes after 20 runs.
+
+clang-format writes a different file every time. rasp runs it up to 16 times,
+and when the text still changes it leaves the file as written, so a second
+`rasp fmt` changes nothing. It says so, and `rasp fmt --check` fails and names
+the file.
