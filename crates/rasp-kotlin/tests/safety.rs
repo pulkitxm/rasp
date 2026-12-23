@@ -93,8 +93,14 @@ fn a_comment_before_a_catch_keeps_its_line() {
 }
 
 #[test]
-fn a_comment_that_swallows_an_expression_body_is_refused() {
-    refused("fun f() // Why\n    = 1\n", &[]);
+fn a_comment_does_not_swallow_an_expression_body() {
+    let config = config(&[]);
+    let source = "fun f() // Why\n    = 1\n";
+    let raw = format_once(source, "A.kt", &config).unwrap();
+    assert!(raw.contains("// Why ="), "{raw}");
+    let wanted = "fun f() =\n    // Why\n    1\n";
+    assert_eq!(format(source, "A.kt", &config).unwrap(), wanted);
+    assert_eq!(format(wanted, "A.kt", &config).unwrap(), wanted);
 }
 
 #[test]
