@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -179,13 +180,10 @@ fn strip_version(name: &str) -> &str {
 }
 
 const VALUE_FLAGS: &[&str] = &[
-    "-P",
-    "--project",
     "--tsconfig",
     "--tsconfig-override",
-    "-O",
-    "--compiler-options",
-    "--compilerOptions",
+    "--input-type",
+    "--unhandled-rejections",
     "-r",
     "--require",
     "--import",
@@ -212,15 +210,23 @@ const VALUE_FLAGS: &[&str] = &[
     "--config",
     "-c",
     "--cwd",
-    "-w",
-    "--watch",
     "--exec",
     "-x",
     "--ext",
     "-f",
 ];
 
+const TS_NODE_VALUES: &[&str] = &[
+    "-O",
+    "-P",
+    "--compiler-options",
+    "--compilerOptions",
+    "--project",
+];
+
 const FOLDER_LENGTH: usize = 400;
+
+const TEST_FILTERS: usize = 100;
 
 pub(crate) fn parse(script: &str) -> Parsed {
     let mut parsed = Parsed::default();
@@ -231,6 +237,7 @@ pub(crate) fn parse(script: &str) -> Parsed {
 fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
     let mut folder = String::new();
     let mut outside: Vec<String> = Vec::new();
+    let mut seen: HashSet<(String, Vec<String>)> = HashSet::new();
     for command in tokenize(script) {
         match command.first().map_or("", String::as_str) {
             "(" => outside.push(folder.clone()),
@@ -247,9 +254,11 @@ fn commands_into(script: &str, parsed: &mut Parsed, depth: u8) {
                     folder = format!("{folder}{}/", target.trim_end_matches('/'));
                 }
             }
+            _ if seen.contains(&(folder.clone(), command.clone())) => {}
             _ => {
                 let mut found = Parsed::default();
                 command_into(&command, &mut found, depth);
+                _ = seen.insert((folder.clone(), command));
                 if !folder.is_empty() {
                     found.move_into(&folder);
                 }
@@ -271,9 +280,21 @@ impl Parsed {
         };
         moved(&mut self.files);
         self.files.retain(|name| {
-            is_script_file(name) || name.starts_with(['/']) || name.starts_with(folder)
+            is_script_file(name) || name.starts_with('/') || name.starts_with(folder)
         });
-        moved(&mut self.patterns);
+        let patterns: Vec<String> = self
+            .patterns
+            .iter()
+            .map(|pattern| {
+                let (sign, body) = signed(pattern);
+                if body.starts_with('/') {
+                    pattern.clone()
+                } else {
+                    format!("{sign}{folder}{body}")
+                }
+            })
+            .collect();
+        self.patterns = patterns;
         let configs: Vec<(String, String)> = self
             .configs
             .iter()
@@ -378,6 +399,11 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                         parsed.optional_binaries.push(strip_version(pkg).to_owned());
                     }
                     index += 2;
+                } else if arg == "-c" || arg == "--call" {
+                    if let Some(script) = args.get(index + 1) {
+                        commands_into(script, parsed, depth + 1);
+                    }
+                    return;
                 } else if arg.starts_with('-') {
                     index += 1;
                 } else {
@@ -397,6 +423,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 parsed.files.extend(found.files);
                 parsed.patterns.extend(found.patterns);
                 parsed.configs.extend(found.configs);
+                parsed.packages.extend(found.packages);
             }
         }
         "npm" | "pnpm" | "yarn" => {
@@ -549,7 +576,9 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
             continue;
         }
         if arg.starts_with('-') {
-            let takes = VALUE_FLAGS.contains(&arg.as_str());
+            let takes = VALUE_FLAGS.contains(&arg.as_str())
+                || binary == "nodemon" && matches!(arg.as_str(), "-w" | "--watch")
+                || binary.starts_with("ts-node") && TS_NODE_VALUES.contains(&arg.as_str());
             if takes && let Some(value) = args.get(index + 1) {
                 if matches!(
                     arg.as_str(),
@@ -583,6 +612,12 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
             index += 1;
             continue;
         }
+        if binary == "bun" && arg == "test" {
+            if !args.iter().take(index).any(|arg| arg == "run") {
+                bun_tests(args.get(index + 1..).unwrap_or(&[]), parsed);
+            }
+            return;
+        }
         let has_extension = Path::new(arg).extension().is_some();
         let plain = !has_extension && !arg.contains(['*', '$', '{']);
         if is_script_file(arg) || plain && !matches!(binary, "bun" | "deno") {
@@ -590,8 +625,7 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
         } else if binary == "bun"
             && !matches!(
                 arg.as_str(),
-                "test"
-                    | "install"
+                "install"
                     | "add"
                     | "remove"
                     | "build"
@@ -609,6 +643,65 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
             command_into(args.get(index..).unwrap_or(&[]), parsed, depth + 1);
         }
         return;
+    }
+}
+
+pub(crate) fn signed(pattern: &str) -> (&str, &str) {
+    pattern
+        .strip_prefix('!')
+        .map_or(("", pattern), |body| ("!", body))
+}
+
+const BUN_TESTS: &str = "{.,_}{test,spec}.{js,jsx,cjs,mjs,ts,tsx,cts,mts}";
+
+fn bun_tests(args: &[String], parsed: &mut Parsed) {
+    let mut before = "";
+    let mut valued = false;
+    let mut named = Vec::new();
+    for arg in args {
+        if !arg.starts_with('-') {
+            if before == "--preload" {
+                loader(arg, parsed);
+            }
+            valued |= before.starts_with('-');
+            named.push(arg.as_str());
+        }
+        before = arg;
+    }
+    if valued
+        || named.is_empty()
+        || named.len() > TEST_FILTERS
+        || named.iter().any(|name| *name == "." || name.contains('$'))
+    {
+        parsed.patterns.push(format!("**/*{BUN_TESTS}"));
+        return;
+    }
+    for name in named {
+        if name.contains(['*', '{', '?']) {
+            parsed.patterns.push(name.to_owned());
+        } else if name.starts_with(['.', '/']) {
+            let path = name.trim_start_matches("./").trim_end_matches('/');
+            parsed.patterns.push(if is_script_file(path) {
+                path.to_owned()
+            } else if path.is_empty() {
+                format!("**/*{BUN_TESTS}")
+            } else {
+                format!("{path}/**/*{BUN_TESTS}")
+            });
+        } else if is_script_file(name) {
+            parsed.patterns.push(format!("**/*{name}"));
+        } else {
+            parsed.patterns.push(format!("**/*{name}*{BUN_TESTS}"));
+            parsed.patterns.push(format!("**/*{name}*/**/*{BUN_TESTS}"));
+            if [".test", "_test", ".spec", "_spec"]
+                .iter()
+                .any(|end| name.contains(end))
+            {
+                parsed
+                    .patterns
+                    .push(format!("**/*{name}*.{{js,jsx,cjs,mjs,ts,tsx,cts,mts}}"));
+            }
+        }
     }
 }
 

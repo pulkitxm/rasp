@@ -103,12 +103,14 @@ fn set_bits(bitmap: &[u8]) -> Option<HashSet<usize>> {
     let mut at = 0;
     while left > 0 && at < limit {
         let marker = words.next()?;
-        let run = usize::try_from((marker >> 1) & 0xffff_ffff).ok()? * 64;
+        let run = usize::try_from((marker >> 1) & 0xffff_ffff)
+            .ok()?
+            .checked_mul(64)?;
         let literals = usize::try_from(marker >> 33).ok()?;
         if marker & 1 == 1 {
-            bits.extend(at..(at + run).min(limit));
+            bits.extend(at..at.checked_add(run)?.min(limit));
         }
-        at += run;
+        at = at.checked_add(run)?;
         for _ in 0..literals {
             let word = words.next()?;
             bits.extend(
@@ -159,19 +161,25 @@ fn folders_with(index: &[u8], flags: usize, deleted: &HashSet<usize>) -> Option<
             add_folders(&name, &mut folders);
         }
     }
-    let shared = index
-        .get(at..at + 4)
-        .filter(|name| *name == b"link")
-        .and_then(|_| {
-            let end = at + 8 + usize::try_from(number(at + 4)?).ok()?;
-            let (hash, bitmaps) = index
-                .get(at + 8..end)?
-                .split_at_checked(flags - TIMES_AND_OWNER)?;
-            Some(Shared {
-                hash: hash.to_vec(),
-                deleted: set_bits(bitmaps).unwrap_or_default(),
-            })
-        });
+    let hash = flags - TIMES_AND_OWNER;
+    let mut shared = None;
+    while index.len().saturating_sub(at) > hash
+        && let (Some(name), Some(length)) = (index.get(at..at + 4), number(at + 4))
+    {
+        let start = at + 8;
+        let end = start.checked_add(usize::try_from(length).ok()?)?;
+        if name == b"link" {
+            let link = index.get(start..end);
+            shared = link
+                .and_then(|link| link.split_at_checked(hash))
+                .map(|(hash, bitmaps)| Shared {
+                    hash: hash.to_vec(),
+                    deleted: set_bits(bitmaps).unwrap_or_default(),
+                });
+            break;
+        }
+        at = end;
+    }
     Some(Index { folders, shared })
 }
 
