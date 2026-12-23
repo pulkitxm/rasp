@@ -549,7 +549,8 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    /// Position just past the operator (`=`, `:`) when a comment sits between the left side and the right-hand side;
+    /// Position just past the operator (`=`, `:`), and past the parentheses to drop behind it,
+    /// when a comment sits between the left side and the right-hand side;
     /// `None` otherwise, nothing to hide or reorder then.
     fn commented_operator_position(&self, f: &JsFormatter<'_, 'a>) -> Option<u32> {
         let right_start = self.right_start()?;
@@ -563,7 +564,15 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             | Self::AssignmentTargetPropertyProperty(_) => b':',
             _ => b'=',
         };
-        Some(comments.position_after_character(self.left_end(), operator))
+        let end = comments.position_after_character(self.left_end(), operator);
+        let gap_end = comments
+            .comments_after(end)
+            .first()
+            .map_or(end, |comment| comment.span.start.min(right_start));
+        let gap = f.source_text().bytes_range(end, gap_end.max(end));
+        let parentheses = gap.iter().rposition(|&byte| byte == b'(').map_or(0, |index| index + 1);
+        #[expect(clippy::cast_possible_truncation)]
+        Some(end + parentheses as u32)
     }
 
     /// The comments glued after the operator up to a line comment ending its line (`= /* c */ // d`),

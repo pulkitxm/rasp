@@ -4,6 +4,15 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+const COMMENTS_IN_PARENTHESES_BEHIND_AN_EQUALS_SIGN: &str = "var functions = ( // one
+'a' + \"b\");
+v = ( // two
+max - min > 4 * timeUnits.month || // three
+max - min < 4 * timeUnits.month || c);
+w = (( // four
+(0, a.b)(c, d) && e));
+";
+
 const COMMENTS_AROUND_A_SEPARATOR: &str = "a()
 /* one */
 // two
@@ -1413,6 +1422,11 @@ fn the_parameters_of_a_function_in_a_constructor_call_may_break() {
 #[test]
 fn a_comment_behind_a_separator_passes_those_in_front_of_it() {
     assert_matches_prettier("separators.js", COMMENTS_AROUND_A_SEPARATOR);
+}
+
+#[test]
+fn a_comment_in_dropped_parentheses_behind_an_equals_sign_stays_on_its_line() {
+    assert_matches_prettier("equals.js", COMMENTS_IN_PARENTHESES_BEHIND_AN_EQUALS_SIGN);
 }
 
 #[test]
