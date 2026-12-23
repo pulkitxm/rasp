@@ -26,6 +26,7 @@ impl Key {
     }
 
     pub(crate) fn tool(&mut self, tool: &Tool) -> Option<()> {
+        tool.install_early();
         let path = std::env::var_os(tool.env)
             .map(PathBuf::from)
             .or_else(|| tool.installed_path().ok())?;
