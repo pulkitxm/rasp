@@ -182,9 +182,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
             && let Some(end) = last_parameter_end
             && let comments = f.comments().comments_in_range(end, parameters.span.end)
             && !comments.is_empty()
-            && !comments
-                .iter()
-                .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
+            && !comments.iter().any(|comment| {
+                comment.preceded_by_newline()
+                    || comment.followed_by_newline()
+                    || f.comments().is_suppression_comment(comment)
+            })
+            && !f.comments().has_comment_in_range(parameters.span.end, self.span.end)
         {
             format_content_without_comments_after(&signature, end, f);
         } else {
