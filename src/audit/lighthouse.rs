@@ -22,7 +22,7 @@ pub(crate) const METRIC_AUDITS: [(&str, &str); 6] = [
 ];
 
 pub(crate) const PERFORMANCE: &str = "performance";
-const CONSOLE_ERRORS: &str = "errors-in-console";
+
 const MOST_CALM_WORK_MS: f64 = 1200.0;
 const MOST_CALM_WORK_ON_DESKTOP_MS: f64 = 250.0;
 
@@ -49,6 +49,7 @@ pub(crate) struct Run {
     pub(crate) audits: Audits,
     pub(crate) requested: BTreeSet<String>,
     pub(crate) elsewhere: BTreeSet<String>,
+    pub(crate) missed_a_file: bool,
     pub(crate) main_thread_ms: Option<f64>,
 }
 
@@ -154,6 +155,22 @@ fn elsewhere(report: &Value, origin: &str) -> BTreeSet<String> {
         .collect()
 }
 
+fn missed_a_file(report: &Value, origin: &str) -> bool {
+    let missed = |item: &Value| {
+        let url = item.get("url")?.as_str()?;
+        let status = item.get("statusCode").and_then(number)?;
+        let elsewhere = !url.starts_with(&format!("{origin}/"))
+            && ["http:", "https:", "ws:", "wss:"]
+                .iter()
+                .any(|scheme| url.starts_with(scheme));
+        Some(elsewhere && !(100.0..400.0).contains(&status))
+    };
+    report
+        .pointer("/audits/network-requests/details/items")
+        .and_then(Value::as_array)
+        .is_some_and(|items| items.iter().any(|item| missed(item) == Some(true)))
+}
+
 fn moved(report: &Value) -> Option<String> {
     let address = |name: &str| url::Url::parse(report.get(name)?.as_str()?).ok();
     let asked = address("requestedUrl")?;
@@ -239,6 +256,7 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
         audits,
         requested: requested(report, &asked),
         elsewhere: elsewhere(report, &asked),
+        missed_a_file: missed_a_file(report, &asked),
         moved: moved(report),
         main_thread_ms: report
             .pointer("/audits/mainthread-work-breakdown/numericValue")
@@ -295,15 +313,10 @@ impl Run {
         };
         self.measurement.scores.contains_key(PERFORMANCE)
             && self.warnings.is_empty()
-            && !self.may_have_missed_a_file()
+            && !self.missed_a_file
             && below("tbt", 1.0)
             && below("cls", 0.01)
             && self.main_thread_ms.is_some_and(|ms| ms <= limit)
-    }
-
-    fn may_have_missed_a_file(&self) -> bool {
-        let logged = |problem: &Problem| problem.audit == CONSOLE_ERRORS;
-        !self.elsewhere.is_empty() && self.problems.iter().any(logged)
     }
 
     pub(crate) fn is_flawless(&self) -> bool {
@@ -490,15 +503,35 @@ mod tests {
             .warnings
             .push("The page loaded too slowly".to_owned());
         assert_eq!(calm(warned), [false, false]);
-        let mut missed_a_script = run(0.0, 0.0, Some(200.0));
-        missed_a_script.problems.push(Problem {
-            audit: "errors-in-console".to_owned(),
-            ..Problem::default()
-        });
-        assert_eq!(calm(missed_a_script.clone()), [true, true], "in the folder");
-        let script = "https://cdn.test/a.js".to_owned();
-        missed_a_script.elsewhere = [script].into();
-        assert_eq!(calm(missed_a_script), [false, false]);
+        let mut missed = run(0.0, 0.0, Some(200.0));
+        missed.missed_a_file = true;
+        assert_eq!(calm(missed), [false, false]);
+    }
+
+    #[test]
+    fn a_file_that_another_server_did_not_send_is_noticed_in_every_run() {
+        let missed = |url: &str, status: i32| {
+            let report = json!({
+                "requestedUrl": "http://127.0.0.1:80/a/",
+                "finalDisplayedUrl": "http://127.0.0.1:80/a/",
+                "categories": { "performance": { "score": 1 } },
+                "audits": { "network-requests": { "details": { "items": [
+                    { "url": "http://127.0.0.1/a/", "statusCode": 200 },
+                    { "url": url, "statusCode": status }
+                ] } } }
+            });
+            parse_report(&report).unwrap().missed_a_file
+        };
+        assert!(missed("https://cdn.test/hero.jpg", 429));
+        assert!(missed("https://cdn.test/hero.jpg", -1));
+        assert!(missed("wss://live.test/", 503));
+        assert!(!missed("wss://live.test/", 101));
+        assert!(!missed("https://cdn.test/hero.jpg", 304));
+        assert!(
+            !missed("http://127.0.0.1/gone.js", 404),
+            "missing in the folder"
+        );
+        assert!(!missed("data:image/png;base64,AA", -1));
     }
 
     #[test]

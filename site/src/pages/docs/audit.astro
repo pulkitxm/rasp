@@ -283,10 +283,12 @@ const S = {
   <h2 id="large-sites">Large sites</h2>
   <p>
     Everything is audited by default, several pages at a time. On 4 cores, one
-    run of 40 pages of the Django documentation on mobile and desktop took 35
-    seconds. Lighthouse alone, one page after the other, took 525 seconds for
-    the same scores. Five pages that run much JavaScript took 2.2 seconds per
-    result instead of 6.7. These things help with a large site:
+    run of 40 pages of the Django documentation on mobile and desktop took 49
+    seconds. Lighthouse alone, one page after the other, took 573 seconds, and
+    no score differed by more than 1 point. Pages with more work gain less: 20
+    pages of the Git documentation took 36 seconds instead of 273, and five
+    pages that run much JavaScript 20 seconds instead of 77. These things help
+    with a large site:
   </p>
   <ul>
     <li>
@@ -313,14 +315,16 @@ const S = {
       <strong>Parallel runs.</strong> <code>--jobs</code> sets how many pages of
       a folder are audited at the same time, by default 3 for every 2 cores and
       at most 12. Each needs about 550 MB of memory. A busy machine makes pages
-      look slower, so rasp measures a page again, with at most one page for
-      every 2 cores, when it blocks the browser, does much work, shifts its
-      layout, logs an error, gets a warning or no performance score from
-      Lighthouse, crashes, fails a budget or counts as a regression. Then only
-      the second speed counts, and other problems are kept only if the second
-      run sees them too. When a budget or the baseline of a group or the whole
-      site fails, rasp measures every page that way before it says so.{" "}
-      <code>--update-baseline</code> always does.
+      look slower, so rasp first audits one page of each group of alike pages
+      with at most one page for every 2 cores. When it blocks the browser, does
+      much work or shifts its layout, the others of its group are audited that
+      way too. Pages audited with more at a time are measured again when they do
+      any of this, miss a file of another server, get a warning or no
+      performance score from Lighthouse, crash, fail a budget or count as a
+      regression. Then only the second speed counts, and other problems are kept
+      only if the second run sees them too. When a budget or the baseline of a
+      group or the whole site fails, rasp measures every page that way before it
+      says so. <code>--update-baseline</code> always does.
     </li>
     <li>
       <strong>Live sites.</strong> A server can answer differently when many
@@ -331,9 +335,9 @@ const S = {
     <li>
       <strong>Shards and the whole site.</strong> A shard does not see the other
       pages. With a budget for a group or the site, or with a baseline whose{" "}
-      <code>levels</code> include them, each shard audits at most one page for every 2 cores from the start. To make the
-      first baseline from shards, give each of them <code>--jobs 1</code>, or at
-      most half of the cores.
+      <code>levels</code> include them, each shard audits at most one page for
+      every 2 cores from the start. To make the first baseline from shards, give
+      each of them <code>--jobs 1</code>, or at most half of the cores.
     </li>
   </ul>
   <p>

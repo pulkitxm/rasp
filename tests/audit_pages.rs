@@ -1189,22 +1189,22 @@ fn result<'a>(report: &'a Value, page: &str) -> &'a Value {
 
 #[test]
 fn a_page_that_a_busy_machine_slows_down_is_measured_again_in_quiet() {
-    let site = busy_site("runs = 2\n", &["/", "/a/", "/crash-once/"]);
+    let site = busy_site("runs = 2\n", &["/", "/a/", "/calm/crash-once/"]);
     for page in 0..2 * cores() {
-        site.page(&format!("/heavy-{page}/"), "<p>busy</p>");
+        site.page(&format!("/calm/heavy-{page}/"), "<p>busy</p>");
     }
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(0), "{report}");
     assert_eq!(targets(&report).len(), 4 * cores() + 4);
     let scores = |page: &str| &result(&report, page)["median"]["scores"];
     assert_eq!(scores("/")["performance"], 0.95);
-    assert_eq!(scores("/heavy-0/")["performance"], 0.92);
-    assert_eq!(scores("/heavy-0/")["accessibility"], 1.0);
-    assert_eq!(scores("/crash-once/")["accessibility"], 0.9);
-    assert_eq!(result(&report, "/heavy-0/")["runs"], 2);
+    assert_eq!(scores("/calm/heavy-0/")["performance"], 0.92);
+    assert_eq!(scores("/calm/heavy-0/")["accessibility"], 1.0);
+    assert_eq!(scores("/calm/crash-once/")["accessibility"], 0.9);
+    assert_eq!(result(&report, "/calm/heavy-0/")["runs"], 2);
     assert_eq!(site.tries("/a/"), 2, "calm pages are not measured again");
     assert_eq!(
-        site.tries("/heavy-0/"),
+        site.tries("/calm/heavy-0/"),
         3,
         "one busy run and two quiet ones"
     );
@@ -1214,15 +1214,15 @@ fn a_page_that_a_busy_machine_slows_down_is_measured_again_in_quiet() {
 
 #[test]
 fn alike_pages_that_are_always_disturbed_go_straight_to_the_quiet_pass() {
-    let site = busy_site("runs = 1\n", &[]);
+    let site = busy_site("runs = 2\n", &[]);
     let pages = 6 * cores() + 6;
     for page in 0..pages {
         site.page(&format!("/heavy/{page}/"), "<p>busy</p>");
     }
     let (code, report) = site.report(&[]);
     assert_eq!(code, Some(0), "{report}");
-    let once = (0..pages).all(|page| site.tries(&format!("/heavy/{page}/")) == 1);
-    assert!(once, "one page tells that the others need quiet");
+    let quiet = (0..pages).all(|page| site.tries(&format!("/heavy/{page}/")) == 2);
+    assert!(quiet, "one page tells that the others need quiet");
 }
 
 #[test]
@@ -1454,4 +1454,20 @@ fn a_report_without_any_score_is_a_failed_page() {
     assert_eq!(code, Some(1), "{report}");
     assert_eq!(report["failed"][0]["target"], "/unscored/");
     assert_eq!(targets(&report), ["/"]);
+}
+
+#[test]
+fn the_first_pages_of_all_groups_are_measured_in_quiet() {
+    let quiet = cores().div_euclid(2).max(1);
+    let pages: Vec<String> = (0..(2 * quiet).min(10))
+        .map(|n| format!("/watched-{n}/"))
+        .collect();
+    let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
+    let config = format!("{ONE}jobs = {}\n", 2 * cores() + 2);
+    let site = Site::new(&config, &pages);
+    let (code, report) = site.report(&[]);
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(targets(&report).len(), pages.len());
+    let most = usize::try_from(most_at_once(&site)).unwrap();
+    assert!(most <= quiet, "{most} at once");
 }

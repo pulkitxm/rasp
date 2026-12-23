@@ -294,6 +294,20 @@ fn perform(
     }
 }
 
+fn in_quiet(
+    job: &Job,
+    settings: &Settings<'_>,
+    worker: &mut Option<Worker>,
+    before: Attempt,
+) -> Result<Done> {
+    Ok(
+        match perform(job, settings, worker, Machine::Quiet, before)? {
+            ControlFlow::Continue(done) => done,
+            ControlFlow::Break(_) => Done::Failed("it was never measured in quiet".to_owned()),
+        },
+    )
+}
+
 fn scores(result: &TargetResult) -> String {
     super::config::CATEGORIES
         .iter()
@@ -478,7 +492,7 @@ struct Kin {
 
 impl Kin {
     const fn is_calm(&self) -> bool {
-        self.calm > self.disturbed
+        self.calm > 0 && self.calm >= self.disturbed
     }
 }
 
@@ -550,14 +564,11 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
             let few = workers.get_mut(..quiet).unwrap_or_default();
             spread(few, samples, |(index, job), worker| {
                 let none = Attempt::default();
-                if let ControlFlow::Continue(done) =
-                    perform(job, settings, worker, Machine::Quiet, none)?
-                {
-                    if let Done::Measured(_, _, is_calm) = &done {
-                        lock(&known).learn(job, *is_calm);
-                    }
-                    enter(index, done);
+                let done = in_quiet(job, settings, worker, none)?;
+                if let Done::Measured(_, _, is_calm) = &done {
+                    lock(&known).learn(job, *is_calm);
                 }
+                enter(index, done);
                 Ok(())
             })?;
             spread(&mut workers, unsaved, |(index, job), worker| {
@@ -600,11 +611,7 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         }
         let few = workers.get_mut(..quiet).unwrap_or_default();
         spread(few, later, |(index, job, attempt), worker| {
-            let done = match perform(job, settings, worker, Machine::Quiet, attempt)? {
-                ControlFlow::Continue(done) => done,
-                ControlFlow::Break(_) => Done::Failed("it was never measured in quiet".to_owned()),
-            };
-            enter(index, done);
+            enter(index, in_quiet(job, settings, worker, attempt)?);
             Ok(())
         })?;
     }
@@ -643,23 +650,30 @@ mod tests {
     #[test]
     fn one_page_of_each_group_tells_whether_the_others_may_be_audited_at_once() {
         let (busy, calm, other) = (page("/app/*"), page("/docs/*"), page("/blog/*"));
+        let wide = Job {
+            form_factor: FormFactor::Desktop,
+            ..page("/app/*")
+        };
         let mut known = Known::default();
-        let mut jobs = vec![(0, &busy), (1, &busy), (2, &calm), (3, &calm), (4, &other)];
+        let all = [&busy, &busy, &calm, &calm, &other, &wide];
+        let mut jobs: Vec<(usize, &Job)> = all.into_iter().enumerate().collect();
         let positions = |jobs: &[(usize, &Job)]| jobs.iter().map(|(at, _)| *at).collect::<Vec<_>>();
         let samples = known.take_samples(&mut jobs, 2);
-        assert_eq!(positions(&samples), [0, 2]);
+        assert_eq!(positions(&samples), [0, 2, 5], "2 for each form factor");
         assert_eq!(positions(&jobs), [1, 3, 4]);
         assert!(!known.is_calm(&other), "nothing is known yet");
         known.learn(&busy, false);
+        assert!(!known.is_calm(&other), "the site is not calm");
         known.learn(&calm, true);
         assert!(!known.is_calm(&busy));
-        assert!(known.is_calm(&calm));
-        assert!(!known.is_calm(&other), "the site is not mostly calm");
-        known.learn(&calm, true);
-        assert!(known.is_calm(&other), "now it is");
+        assert!(known.is_calm(&other), "half of the site is calm");
+        known.learn(&calm, false);
+        assert!(known.is_calm(&calm), "one disturbed page is no rule");
+        known.learn(&calm, false);
+        assert!(!known.is_calm(&calm));
         known.learn(&other, false);
         assert!(!known.is_calm(&other));
-        let samples = known.take_samples(&mut vec![(5, &calm), (6, &other)], 2);
+        let samples = known.take_samples(&mut vec![(6, &calm), (7, &other)], 2);
         assert!(samples.is_empty(), "both groups are known");
     }
 }
