@@ -1150,10 +1150,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         <code>no-em-dash</code> alone where it is not sure, as in strings:{" "}
         {count(upkeep.emDash)} of the {count(upkeep.left)} findings that stay.
         For each of them, repair it, silence it with a <code>rasp-ignore</code>{" "}
-        comment on the same line that names the rule, or write an{" "}
-        <code>[[overrides]]</code> entry for the folder. Never do the last for{" "}
-        <code>secrets</code> in a folder of real code: the next real key would
-        not be seen.
+        comment on the same line that names the rule, where the file allows
+        comments, or write an <code>[[overrides]]</code> entry for the folder.
+        Never do the last for <code>secrets</code> in a folder of real code: the
+        next real key would not be seen.
       </li>
       <li>
         <strong>Guard new code first.</strong> For these checks rasp has no file
@@ -1167,7 +1167,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <li>
         <strong>Use doctor as a second view, not as the same check.</strong>{" "}
         <code>rasp doctor --base origin/main --fail-on warn</code> fails only on
-        new findings, but by its own strict rules: it does not read{" "}
+        new findings. Update your branch first: a finding that main has fixed
+        since counts as new. Doctor has its own strict rules: it does not read{" "}
         <code>[rules]</code> and <code>[[overrides]]</code>.{" "}
         <code>[doctor.rules]</code> switches a rule off for the whole project
         only, by the name doctor prints, such as <code>eslint/no-console</code>.
