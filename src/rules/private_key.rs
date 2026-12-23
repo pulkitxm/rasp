@@ -169,15 +169,18 @@ fn key_at_start(body: &str) -> String {
     let rest = field.replace_all(body.get(..table).unwrap_or(body), "");
     let mut key = String::new();
     let mut chars = rest.chars().peekable();
+    let mut last = None;
     while let Some(c) = chars.next() {
         match c {
             '\\' => _ = chars.next_if(|next| matches!(next, 'n' | 'r' | 't')),
             '=' if chars.peek().copied().is_some_and(is_key_char) => break,
+            ',' if last.is_some_and(is_key_char) => break,
             '=' | '"' | '\'' | '`' | ',' | ';' | '|' | '>' | '*' | '#' | '&' | '_' | '%' => {}
             _ if is_key_char(c) => key.push(c),
             _ if c.is_whitespace() => {}
             _ => break,
         }
+        last = Some(c);
     }
     key
 }

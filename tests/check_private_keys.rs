@@ -303,30 +303,6 @@ fn code_after_a_header_is_no_key() {
     let dir = tempfile::tempdir().unwrap();
     let files = [
         (
-            "template.env",
-            format!(
-                "PRIVATE_KEY=\"{}\"\n{}\n# ----- mail -----\nHOST=a\n",
-                header(""),
-                ["ONE", "TWO", "THREE"]
-                    .iter()
-                    .zip(pieces(&short_key(), 20))
-                    .map(|(name, id)| format!("{name}_ID={id}"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            ),
-        ),
-        (
-            "bytes.py",
-            format!(
-                "MAGIC = [\"{}\", {}]\n",
-                header(""),
-                (0x3A_u8..0x6A)
-                    .map(|byte| format!("0x{byte:02X}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        ),
-        (
             "form.vue",
             format!(
                 "x = `{}\nYour private key here\n-----END PRIVATE KEY-----`\n",
@@ -683,4 +659,48 @@ fn every_key_far_below_a_header_is_a_finding() {
     for place in ["a.js:33:14:", "a.js:35:4:", "a.js:36:4:"] {
         assert!(report.contains(place), "{place}: {report}");
     }
+}
+
+#[test]
+fn names_and_numbers_after_a_header_are_no_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = [
+        (
+            "table_test.go",
+            format!(
+                "var tests = []T{{\n\t{{\"{}\", {}, nil}},\n}}\n",
+                header(""),
+                pieces(&short_key(), 20).join("Der, ")
+            ),
+        ),
+        (
+            "template.env",
+            format!(
+                "PRIVATE_KEY=\"{}\"\n{}\n# ----- mail -----\nHOST=a\n",
+                header(""),
+                ["ONE", "TWO", "THREE"]
+                    .iter()
+                    .zip(pieces(&short_key(), 20))
+                    .map(|(name, id)| format!("{name}_ID={id}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+        ),
+        (
+            "bytes.py",
+            format!(
+                "MAGIC = [\"{}\", {}]\n",
+                header(""),
+                (0x3A_u8..0x6A)
+                    .map(|byte| format!("0x{byte:02X}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ),
+    ];
+    for (file, text) in &files {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    assert!(!report.contains("private key"), "{report}");
 }
