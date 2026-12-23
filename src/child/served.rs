@@ -3,7 +3,7 @@ use std::io::{BufReader, ErrorKind};
 use std::process::{ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::{
     GRACE, Limits, MEMORY_EVERY, MIB, RUNNING, Reason, Running, SLOTS, Stopped, memory_only, pause,
@@ -20,6 +20,7 @@ pub(crate) struct Served {
     tree: Tree,
     requests: Option<ChildStdin>,
     replies: BufReader<ChildStdout>,
+    killed: bool,
     profile: Profile,
 }
 
@@ -83,6 +84,7 @@ impl Served {
             tree: Arc::new(Mutex::new(tree)),
             requests: Some(requests),
             replies: BufReader::new(replies),
+            killed: false,
             profile,
         })
     }
@@ -118,10 +120,13 @@ impl Served {
         let talked = talk(requests, &mut self.replies);
         let stopped = watched().remove(&self.slot).and_then(|asked| asked.stopped);
         match stopped {
-            Some(reason) => Err(Stopped {
-                tool: self.tool.to_owned(),
-                reason,
-            }),
+            Some(reason) => {
+                self.killed = true;
+                Err(Stopped {
+                    tool: self.tool.to_owned(),
+                    reason,
+                })
+            }
             None => Ok(talked),
         }
     }
@@ -139,6 +144,7 @@ impl Served {
                 Ok(None) if asked.elapsed() < GRACE => thread::sleep(pause(asked.elapsed())),
                 Ok(None) => {
                     tree.kill();
+                    self.killed = true;
                     break tree.wait();
                 }
                 Ok(Some(status)) => break Ok(status),
@@ -146,7 +152,7 @@ impl Served {
             }
         };
         drop(tree);
-        if !ended.as_ref().is_ok_and(|status| status.code().is_some()) {
+        if self.killed {
             self.profile.remove();
         }
         release(self.slot);

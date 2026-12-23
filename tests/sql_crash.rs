@@ -213,7 +213,7 @@ fn a_file_past_the_time_limit_is_named_and_costs_only_itself() {
     ];
     std::thread::scope(|scope| {
         for args in runs {
-            _ = scope.spawn(move || {
+            drop(scope.spawn(move || {
                 let long = without_end();
                 let dir = project(&[("a.sql", &long), ("b.sql", UNFORMATTED)]);
                 limited(dir.path(), "timeout = 5");
@@ -229,7 +229,7 @@ fn a_file_past_the_time_limit_is_named_and_costs_only_itself() {
                 let writes = matches!(args, ["fmt"] | ["lint", "--fix"]);
                 let expected = if writes { FORMATTED } else { UNFORMATTED };
                 assert_eq!(read(dir.path(), "b.sql"), expected, "{args:?}: {text}");
-            });
+            }));
         }
     });
 }
