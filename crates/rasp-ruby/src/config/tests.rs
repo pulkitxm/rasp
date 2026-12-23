@@ -64,7 +64,7 @@ impl Project {
 
     fn files(&self, arguments: &[&str]) -> Vec<String> {
         let arguments: Vec<PathBuf> = arguments.iter().map(PathBuf::from).collect();
-        let root = self.path("app/");
+        let root = format!("{}/", self.path("app"));
         let files = self.store().target_files(&arguments).unwrap();
         files
             .iter()

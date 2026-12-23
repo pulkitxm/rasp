@@ -434,7 +434,7 @@ fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
     }
     let output = outcome
         .output
-        .filter(|output| !output.trim().is_empty())
+        .filter(|output| !output.trim().is_empty() || text.trim().is_empty())
         .map(|output| with_data(text, output));
     Ok(output.unwrap_or_else(|| text.to_owned()))
 }
@@ -452,11 +452,11 @@ fn data_at(text: &str) -> Option<usize> {
 
 fn with_data(before: &str, mut after: String) -> String {
     let data = data_at(before).and_then(|at| before.get(at..));
-    if let (Some(data), Some(at)) = (data, data_at(&after)) {
-        if data.contains("\r\n") {
-            after.truncate(at);
-            after.push_str(data);
-        }
+    if let (Some(data), Some(at)) = (data, data_at(&after))
+        && data.contains("\r\n")
+    {
+        after.truncate(at);
+        after.push_str(data);
     }
     after
 }

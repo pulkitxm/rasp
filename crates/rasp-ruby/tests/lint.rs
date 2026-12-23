@@ -57,6 +57,7 @@ fn a_file_in_a_declared_encoding_is_checked() {
     let found = offenses(b"# encoding: iso-8859-1\n\nfoo('\xe9'  )\n");
     let found: Vec<_> = found
         .iter()
+        .filter(|found| found.0 != "Layout/EndOfLine")
         .map(|found| (found.0, found.1, found.2))
         .collect();
     assert_eq!(

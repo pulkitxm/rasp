@@ -2,6 +2,8 @@ AllCops:
   DisabledByDefault: true
   TargetRubyVersion: 3.1
   SuggestExtensions: false
+Layout/EndOfLine:
+  EnforcedStyle: lf
 Layout:
   Enabled: true
 Lint/RedundantCopDisableDirective:
