@@ -984,3 +984,13 @@ a {{ .b(1px); {comment}
         &format!("```css\na {{ transform: scale(0.75); {comment}\n  color: red }}\n```\n"),
     );
 }
+
+#[test]
+fn a_long_comment_behind_a_grid_stays_on_its_line() {
+    check(
+        "a.css",
+        "a { grid-template-areas: \"a b\" \"c d\" /* a comment that is much longer than the line has room for */; }
+b { grid-template-areas: \"a b\" /* a comment that is much longer than the line has room for */ \"c d\"; }
+",
+    );
+}

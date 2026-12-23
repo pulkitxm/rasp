@@ -1467,7 +1467,7 @@ fn write_led_comma_group<'a>(
                     });
                     if ctx.is_grid() && comment_is_own_line(comment, source) {
                         filler.entry(&hard_line_break(), &entry);
-                    } else if ctx.no_break {
+                    } else if ctx.no_break || ctx.is_grid() {
                         filler.entry(&space(), &entry);
                     } else {
                         filler.entry(&soft_line_break_or_space(), &entry);
@@ -1486,6 +1486,8 @@ fn write_led_comma_group<'a>(
                 || ctx.is_grid() && !comment.inline && comment_is_own_line(comment, source)
             {
                 filler.entry(&hard_line_break(), &entry);
+            } else if ctx.is_grid() && !comment.inline {
+                filler.entry(&space(), &entry);
             } else {
                 filler.entry(&soft_line_break_or_space(), &entry);
             }
