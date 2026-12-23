@@ -254,3 +254,29 @@ fn a_pipeline_report_names_the_file_that_was_not_formatted() {
     assert!(named.contains("deploy.sh"), "{sarif}");
     assert!(read("out.md").contains("deploy.sh"), "{}", read("out.md"));
 }
+
+#[test]
+fn a_folder_that_its_own_tflint_config_leaves_unchecked_fails_the_run() {
+    let dir = project("[limits]\ntimeout = 1\n");
+    let module = dir.path().join("modules/net");
+    std::fs::create_dir_all(&module).unwrap_or_else(|error| panic!("{error}"));
+    for (name, text) in [("main.tf", "locals {}\n"), (".tflint.hcl", "config {}\n")] {
+        std::fs::write(module.join(name), text).unwrap_or_else(|error| panic!("{error}"));
+    }
+    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let slow = fake(tools.path(), "tflint", slow_body());
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_TFLINT", &slow)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let text = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("modules/net/.tflint.hcl"), "{text}");
+    assert!(text.contains("timed out after 1s"), "{text}");
+}

@@ -92,6 +92,13 @@ fn is_an_attribute(code: &str) -> bool {
     )
 }
 
+fn sounds_like_a_branch(name: &str) -> bool {
+    names_a_macro(name)
+        && ["ELSE", "ELIF", "CATCH", "EXCEPT", "FINALLY"]
+            .iter()
+            .any(|word| name.contains(word))
+}
+
 fn goes_on(code: &str) -> bool {
     matches!(
         code,
@@ -114,6 +121,7 @@ struct Reader<'n, 'a> {
     is_attribute: bool,
     before: [&'a str; 2],
     last: usize,
+    saw_do: bool,
     found: Statements,
 }
 
@@ -223,7 +231,11 @@ impl<'a> Reader<'_, 'a> {
         if self.names.open.contains(code) {
             self.note(at);
         }
-        if self.names.taking_a_block.contains(code) {
+        self.saw_do |= code == "do";
+        let continues = self.names.taking_a_block.contains(code)
+            || self.saw_do && self.names.ending_a_loop.contains(code)
+            || sounds_like_a_branch(code) && !self.names.defined.contains(code);
+        if continues {
             self.found.continued.push((self.last, at));
         }
         self.last = at;
@@ -284,6 +296,7 @@ impl Statements {
             is_attribute: false,
             before: [""; 2],
             last: 0,
+            saw_do: false,
             found: Self {
                 frames: vec![Frame::default()],
                 ..Self::default()

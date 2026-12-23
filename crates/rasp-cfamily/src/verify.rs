@@ -27,6 +27,7 @@ enum Item<'a> {
     FunctionMacro,
     DirectiveEnd,
     LineEnd,
+    Unbraced,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -141,6 +142,7 @@ fn describe(item: &Item<'_>) -> String {
         Item::FunctionMacro => "a macro parameter list".to_string(),
         Item::DirectiveEnd => "the end of a directive".to_string(),
         Item::LineEnd => "the end of a line of assembly".to_string(),
+        Item::Unbraced => "a body without braces".to_string(),
     };
     shortened(&text)
 }

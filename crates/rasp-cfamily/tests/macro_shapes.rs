@@ -139,6 +139,27 @@ fn a_macro_that_starts_with_else_keeps_its_if() {
         "#define CATCH catch (...)\nvoid f() {\n  if (c) try { a(); }\n  CATCH { b(); }\n}\n",
         "if (c)\n    try {",
     );
+    keeps(
+        INSERT,
+        "void f() {\n  if (e)\n    if (c) a();\n    ELSE b();\n}\n",
+        "if (e)\n    if (c)\n      a();",
+    );
+}
+
+#[test]
+fn a_macro_that_ends_a_loop_keeps_the_braces_before_it() {
+    let head = "#define UNTIL(c) while (!(c))\n";
+    for (options, body, text) in [
+        (INSERT, "if (e) do a(); UNTIL(x); g();", "do\n"),
+        (
+            INSERT,
+            "if (e) do { a(); } UNTIL(x); g();",
+            "if (e)\n    do {",
+        ),
+        (REMOVE, "do { a(); } UNTIL(x); g();", "do {"),
+    ] {
+        keeps(options, &format!("{head}void f() {{ {body} }}\n"), text);
+    }
 }
 
 #[test]

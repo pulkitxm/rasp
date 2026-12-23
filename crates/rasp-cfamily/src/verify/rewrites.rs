@@ -788,7 +788,7 @@ fn pieces<'i>(items: &'i [Item<'_>]) -> impl Iterator<Item = Piece<'i>> {
             Item::Text(_) => Piece::Code(LITERAL),
             Item::Code(code) if code.contains('"') => Piece::Code(LITERAL),
             Item::Code(code) => Piece::Code(code),
-            Item::Usings(..) | Item::LineEnd => Piece::Code(";"),
+            Item::Usings(..) | Item::LineEnd | Item::Unbraced => Piece::Code(";"),
         }
     })
 }
@@ -941,7 +941,7 @@ impl Braces<'_, '_> {
         if !self.statements.may_be_several(&(start..self.at)) {
             self.out.push(Item::new("}"));
         } else if let Some(brace) = self.out.get_mut(opened) {
-            *brace = Item::LineEnd;
+            *brace = Item::Unbraced;
         }
         Some(())
     }

@@ -272,11 +272,12 @@ impl<'a> Source<'a> {
         Names {
             defined: self.by_name.keys().copied().collect(),
             open: self.with_users(open),
-            taking_a_block: self.taking_a_block(),
+            taking_a_block: self.starting_with(&TAKES_A_BLOCK_BEFORE),
+            ending_a_loop: self.starting_with(&["while"]),
         }
     }
 
-    fn taking_a_block(&self) -> FxHashSet<&'a str> {
+    fn starting_with(&self, words: &[&'a str]) -> FxHashSet<&'a str> {
         let mut starting: FxHashMap<&str, Vec<&'a str>> = FxHashMap::default();
         for definition in &self.definitions {
             if !definition.body.is_empty() {
@@ -284,7 +285,7 @@ impl<'a> Source<'a> {
                 starting.entry(first).or_default().push(definition.name);
             }
         }
-        let mut queue = TAKES_A_BLOCK_BEFORE.to_vec();
+        let mut queue = words.to_vec();
         let mut found = FxHashSet::default();
         while let Some(first) = queue.pop() {
             for &name in starting.get(first).into_iter().flatten() {
@@ -359,4 +360,5 @@ pub struct Names<'a> {
     defined: FxHashSet<&'a str>,
     open: FxHashSet<&'a str>,
     taking_a_block: FxHashSet<&'a str>,
+    ending_a_loop: FxHashSet<&'a str>,
 }
