@@ -4140,6 +4140,20 @@ x = { bbbbbb: new B
 (), c };
 ";
 
+const TYPE_COMMENTS_IN_FRONT_OF_PARAMETERS: &str = "function f(/** @type {T} */ // the note
+ a, b) {}
+function f(/* 2 */ /** @type {T} */
+ a, b) {}
+function f(/** @type {T} */
+ a, b) {}
+function f(/* 1 */ // 2
+ // 3
+ a, b) {}
+function f(/* 1 */
+ /** @type {T} */
+ a, b) {}
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -5428,6 +5442,11 @@ fn comments_around_the_equals_sign_of_a_property_stay_together() {
 #[test]
 fn new_behind_a_short_key_stays_on_its_line() {
     assert_matches_prettier("a.js", NEW_BEHIND_A_SHORT_KEY);
+}
+
+#[test]
+fn only_a_type_comment_that_ends_its_line_stays_in_the_parameters() {
+    assert_matches_prettier("a.js", TYPE_COMMENTS_IN_FRONT_OF_PARAMETERS);
 }
 
 fn assert_keeps(name: &str, source: &str) {
