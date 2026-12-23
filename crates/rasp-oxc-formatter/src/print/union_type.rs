@@ -315,10 +315,11 @@ fn comments_inside_parentheses<'a>(
 ) -> &'a [Comment] {
     let end = union.span().end;
     let comments = f.context().comments();
-    let Some(before_paren) = comments.comments_before_closing_paren(end) else {
+    let before_paren = comments.comments_before_kept_paren(end, wrapper_end(union));
+    if before_paren.is_empty() {
         return &[];
-    };
-    let inside = match parent {
+    }
+    let inside = match effective_parent(parent) {
         AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_) => return &[],
         AstNodes::TSArrayType(_) | AstNodes::TSIndexedAccessType(_) => {
             comments.comments_before_character(end, b'[')
@@ -329,6 +330,25 @@ fn comments_inside_parentheses<'a>(
         return &[];
     }
     inside
+}
+
+/// The end of the outermost one-member union or intersection around `union`, or its own end
+fn wrapper_end(union: &AstNode<'_, '_, TSUnionType<'_>>) -> u32 {
+    let mut end = union.span.end;
+    let mut parent = union.parent();
+    loop {
+        parent = match parent {
+            AstNodes::TSUnionType(wrapper) if wrapper.types.len() == 1 => {
+                end = wrapper.span.end;
+                wrapper.parent()
+            }
+            AstNodes::TSIntersectionType(wrapper) if wrapper.types.len() == 1 => {
+                end = wrapper.span.end;
+                wrapper.parent()
+            }
+            _ => return end,
+        };
+    }
 }
 
 fn is_extends_type_before_line_comment<'a>(
@@ -516,12 +536,24 @@ pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<
 
     // `({ a: string } | null /* comment */)[]`
     //                        ^^^^^^^^^^^^^
-    // The hugged layout prints no comments before the kept `)`
-    let comments = f.comments().all_comments_before_closing_paren(node.span.end);
-    !(node.needs_parentheses(f)
-        && ((comments.iter().any(Comment::is_multiline_block)
-            && !comments[0].preceded_by_newline())
-            || (!comments.is_empty() && is_operand(node))))
+    // The hugged layout prints no comments before the kept `)`,
+    // and behind it a comment of several lines cuts the type off before a `[` or `?`
+    if !node.needs_parentheses(f) {
+        return true;
+    }
+    let comments = f.comments().all_comments_before_kept_paren(node.span.end, wrapper_end(node));
+    let Some(first) = comments.first() else {
+        return true;
+    };
+    match effective_parent(node.parent()) {
+        AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_) => false,
+        AstNodes::TSArrayType(_)
+        | AstNodes::TSIndexedAccessType(_)
+        | AstNodes::TSOptionalType(_) => {
+            first.preceded_by_newline() || !comments.iter().any(Comment::is_multiline_block)
+        }
+        _ => true,
+    }
 }
 
 fn hugs_by_its_members(union: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {

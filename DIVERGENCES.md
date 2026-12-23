@@ -1610,7 +1610,7 @@ type Status =
 
 In `A // a` followed by `& // b` and a union in parentheses, Prettier prints `// b` at the start of the line in its first run and indents it in the second. rasp indents it at once.
 
-## TypeScript: a comment of several lines at the end of `(X | null)` stays in the parentheses
+## TypeScript: a comment of several lines at the end of `(X | null)[]` stays in the parentheses
 
 ```ts
 type Rows = (
@@ -1620,16 +1620,17 @@ type Rows = (
 )[];
 ```
 
-Prettier 3.10.3 moves the comment behind the `)`. The `[]` then stands on a new line, and TypeScript ends the type before it: the second run of Prettier prints `type Rows = Row | null;` and `[];`. rasp keeps the comment inside and puts every member on its own line.
+Prettier 3.10.3 moves the comment behind the `)`. The `[]` then stands on a new line, and TypeScript ends the type before it: the second run of Prettier prints `type Rows = Row | null;` and `[];`. rasp keeps the comment inside and puts every member on its own line, also before `["a"]` and before the `?` of a tuple element.
 
 ## CSS, SCSS and Less: a comment before the first path of an @import breaks the line
 
 ```scss
 @import /* the
-  base */ "base", "theme";
+  base */
+  "base";
 ```
 
-When the comment spans several lines, Prettier 3.10.3 keeps `"base", "theme"` on the line where the comment ends. rasp starts a new line behind the comment. After a `//` comment Prettier puts every path on its own line, and rasp keeps the paths that fit on one line.
+When the comment spans several lines, Prettier 3.10.3 keeps a single path, a `url()` or a path with a media query on the line where the comment ends. rasp starts a new line behind the comment. After a `//` comment Prettier puts every `url()` and every path with a media query on its own line, and rasp keeps those that fit on one line. A list of plain paths prints the same in both.
 
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 

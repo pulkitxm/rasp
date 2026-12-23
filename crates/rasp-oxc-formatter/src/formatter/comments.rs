@@ -389,8 +389,23 @@ impl<'a> Comments<'a> {
         self.comment_run_before_closing_paren(self.comments_after(pos), pos)
     }
 
-    pub(crate) fn all_comments_before_closing_paren(&self, pos: u32) -> &'a [Comment] {
-        self.comment_run_before_closing_paren(self.all_comments_after(pos), pos).unwrap_or_default()
+    /// The comments after `inner_end` that stand before the kept `)` of a type:
+    /// those before the closing parens up to `outer_end`, then the run before the `)` behind it.
+    pub(crate) fn comments_before_kept_paren(
+        &self,
+        inner_end: u32,
+        outer_end: u32,
+    ) -> &'a [Comment] {
+        self.kept_paren_run(self.comments_after(inner_end), outer_end)
+    }
+
+    /// Position-based variant of [`Self::comments_before_kept_paren`].
+    pub(crate) fn all_comments_before_kept_paren(
+        &self,
+        inner_end: u32,
+        outer_end: u32,
+    ) -> &'a [Comment] {
+        self.kept_paren_run(self.all_comments_after(inner_end), outer_end)
     }
 
     /// Gets trailing comments for a node based on its context.
@@ -887,6 +902,12 @@ impl<'a> Comments<'a> {
         let run = self.comment_run_after(comments, pos);
         let end = run.last()?.span.end;
         self.source_text.next_non_whitespace_byte_is(end, b')').then_some(run)
+    }
+
+    fn kept_paren_run(&self, comments: &'a [Comment], outer_end: u32) -> &'a [Comment] {
+        let inner_len = comments.partition_point(|comment| comment.span.end <= outer_end);
+        let run = self.comment_run_before_closing_paren(&comments[inner_len..], outer_end);
+        &comments[..inner_len + run.map_or(0, <[Comment]>::len)]
     }
 
     /// The comments after `pos` still on its line, up to the one ending it (a prefix of `comments`, or empty)

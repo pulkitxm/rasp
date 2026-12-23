@@ -300,6 +300,27 @@ type A3 = X extends
   ? /* b */
     1
   : 2;
+type A4 = (
+  | A
+  | B /* a
+   */
+)[];
+type A5 = (
+  | A
+  | B /* a
+   */ /* b */
+)[\"a\"];
+";
+
+const BEHIND_A_REST_UNION: &str = "type A1 = [...(A | null /* a
+ */)];
+type A2 = [...(| (A | null) /* a
+ */)];
+type A3 = keyof (A | null // a
+);
+type A4 = (| (A | B) // a
+)[];
+type A5 = (| typeof a)['b'];
 ";
 
 const ONE_MEMBER_AROUND: &str = "type A1 = (| (B | null))['a'];
@@ -415,6 +436,8 @@ fn a_comment_before_the_last_parenthesis_of_a_union_changes_no_code() {
         "type A1 = (A | null /* a\n */)[];\n",
         "type A2 = [(A | null /* a\n */\n)?];\n",
         "type A3 = X extends Z | (A | null // a\n\n/* b */\n) ? 1 : 2;\n",
+        "type A4 = (| (A | B) /* a\n */)[];\n",
+        "type A5 = (| (A | B /* a\n */) /* b */)['a'];\n",
     ];
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
     for source in [&sources.concat(), BEFORE_THE_LAST_PARENTHESIS] {
@@ -425,6 +448,11 @@ fn a_comment_before_the_last_parenthesis_of_a_union_changes_no_code() {
             BEFORE_THE_LAST_PARENTHESIS
         );
     }
+}
+
+#[test]
+fn a_comment_leaves_the_parentheses_of_a_hugged_rest_type() {
+    assert_matches_prettier("rest.ts", BEHIND_A_REST_UNION);
 }
 
 #[test]

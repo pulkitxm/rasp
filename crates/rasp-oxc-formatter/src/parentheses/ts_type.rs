@@ -241,7 +241,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSTypeQuery<'_>> {
             AstNodes::TSIndexedAccessType(indexed) => {
                 // The typeof operator only needs parens if it's the object of the indexed access.
                 // If it's the index_type, then the braces already act as the visual precedence.
-                indexed.object_type().span() == self.span()
+                indexed.object_type().span().contains_inclusive(self.span())
             }
             _ => false,
         }
