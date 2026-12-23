@@ -417,7 +417,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
     />
     <h3 id="ci-steps">
       Real steps replaced by rasp: {ci.faster(ci.steps).length} of{" "}
-      {ci.steps.length} got faster, {ci.fasterAndPasses.length} of these pass
+      {ci.steps.length} got faster,
+      {ci.fasterAndPasses.length} with a passing result
     </h3>
     <p>
       The jobs above replace several tools at once. Many real jobs run only one.
@@ -858,7 +859,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       }))}
     />
     <p>
-      <strong>ESLint</strong> stays in most of them. Most of these configs are
+      <strong>ESLint</strong> never goes here. Most of these configs are
       JavaScript or extend a package, and reading them needs Node and the
       packages of the project, which this measurement does not install. So it
       says nothing about a project that has them.
@@ -939,9 +940,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         <strong>
           The <code>prepare</code> script.
         </strong>{" "}
-        When it only starts Husky and something else, it is removed as a whole,
-        as in cube-js/cube-ui-kit. In other forms it stays and still starts
-        Husky, as in brocoders/nestjs-boilerplate.
+        When it starts Husky and something else, it is removed as a whole, as in
+        cube-js/cube-ui-kit. In other forms it stays and still starts Husky, as
+        in brocoders/nestjs-boilerplate.
       </li>
       <li>
         <strong>Comments and layout.</strong> Comments of the old files are
