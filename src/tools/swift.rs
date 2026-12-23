@@ -228,9 +228,10 @@ fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Lin
     let (found, mut failed) = for_each(root, project, files, |file, relative, text, folder| {
         let violations = match lint::check(file, text, &folder.configuration) {
             Ok(checked) => {
-                if checked.has_skipped_branch {
+                if !checked.rules_left_out.is_empty() {
                     note(format!(
-                        "{relative} has code for another compiler version that rasp cannot read, so rules that look for something missing did not check this file"
+                        "{relative} has code for another compiler version that rasp cannot read, so these rules did not check it: {}",
+                        checked.rules_left_out.join(", ")
                     ));
                 }
                 checked.violations

@@ -82,7 +82,7 @@ impl From<SyntaxError> for LintError {
     }
 }
 
-const RULES_THAT_MISS_SKIPPED_CODE: [&str; 27] = [
+const RULES_THAT_MISS_SKIPPED_CODE: [&str; 28] = [
     "accessibility_label_for_image",
     "accessibility_trait_for_button",
     "async_without_await",
@@ -91,6 +91,7 @@ const RULES_THAT_MISS_SKIPPED_CODE: [&str; 27] = [
     "empty_xctest_method",
     "extension_access_modifier",
     "file_name",
+    "file_types_order",
     "let_var_whitespace",
     "no_magic_numbers",
     "operator_usage_whitespace",
@@ -115,7 +116,7 @@ const RULES_THAT_MISS_SKIPPED_CODE: [&str; 27] = [
 #[derive(Debug, PartialEq, Eq)]
 pub struct Checked {
     pub violations: Vec<Violation>,
-    pub has_skipped_branch: bool,
+    pub rules_left_out: Vec<&'static str>,
 }
 
 pub fn lint(
@@ -133,7 +134,7 @@ pub fn check(path: &Path, source: &str, config: &Configuration) -> Result<Checke
         result => {
             return result.map(|violations| Checked {
                 violations,
-                has_skipped_branch: false,
+                rules_left_out: Vec::new(),
             });
         }
     };
@@ -150,7 +151,11 @@ pub fn check(path: &Path, source: &str, config: &Configuration) -> Result<Checke
             });
             Ok(Checked {
                 violations,
-                has_skipped_branch: true,
+                rules_left_out: config
+                    .enabled_rules()
+                    .map(|rule| rule.id)
+                    .filter(|id| RULES_THAT_MISS_SKIPPED_CODE.contains(id))
+                    .collect(),
             })
         }
     }

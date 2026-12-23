@@ -1187,9 +1187,14 @@ fn code_for_another_compiler_is_no_syntax_error() {
     let output = rasp(&root, &["lint", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("a.swift has code for another compiler version"),
+        stderr.contains("a.swift has code for another compiler version")
+            && stderr.contains("unused_closure_parameter"),
         "{stderr}"
     );
+    std::fs::write(root.join(".swiftlint.yml"), "only_rules: [force_cast]\n").unwrap();
+    let output = rasp(&root, &["lint", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("another compiler"), "{stderr}");
 }
 
 #[test]

@@ -256,7 +256,7 @@ swift-format prints `#endif@inlinable` when `respectsExistingLineBreaks` is off.
 
 SwiftLint 0.65.1 lints a file that is not valid Swift: it guesses the tree and reports what it finds in the guess. rasp reports one error, `swiftlint/syntax_error`, with the place where the code stops being Swift, and no other finding for that file. The compiler rejects such a file too, so the findings of a guess do not help.
 
-Code that only this compiler does not read is no error. The compiler skips a branch such as `#if compiler(>=7)` without reading it, so rasp leaves it out when it does not parse, and reports nothing about the lines of that branch. Rules that look for something that is missing, such as `unused_parameter`, report nothing in that file, because the branch may hold what they look for; rasp says so. SwiftLint reports what it finds in its guess of the branch. `rasp lint --fix` and `rasp fmt` leave such a file as it is.
+Code that only this compiler does not read is no error. The compiler skips a branch such as `#if compiler(>=7)` without reading it, so rasp leaves it out when it does not parse, and reports nothing about the lines of that branch. Rules whose findings depend on code that the branch may hold, such as `unused_parameter`, report nothing in that file, and rasp names them. SwiftLint reports what it finds in its guess of the branch. `rasp lint --fix` and `rasp fmt` leave such a file as it is.
 
 ## Swift: a named file that `.swiftlint.yml` leaves out
 

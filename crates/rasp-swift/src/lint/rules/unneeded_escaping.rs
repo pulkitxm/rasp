@@ -1,3 +1,5 @@
+use rustc_hash::FxHashSet;
+
 use super::Rule;
 use crate::lint::attributes::{attribute_name, attributes, has_attribute, has_modifier};
 use crate::lint::escapes::{Escape, escape_of};
@@ -17,27 +19,29 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
     if !file.source.contains("escaping") {
         return;
     }
+    let overridden: FxHashSet<_> = file
+        .nodes::<FunctionDeclSyntax<'_>>()
+        .filter(|function| has_modifier(function.modifiers(), Keyword::Override))
+        .map(|function| function.name().text())
+        .collect();
+    let mut check_parameters = |owner, parameters, bodies: &[Syntax<'_>]| {
+        check_parameters(file, &overridden, owner, parameters, bodies, report);
+    };
     for function in file.folded_nodes::<FunctionDeclSyntax<'_>>() {
         if let Some(body) = function.body() {
             let parameters = function.signature().parameter_clause();
-            check_parameters(file, *function, parameters, &[*body], report);
+            check_parameters(*function, parameters, &[*body]);
         }
     }
     for initializer in file.folded_nodes::<InitializerDeclSyntax<'_>>() {
         if let Some(body) = initializer.body() {
             let parameters = initializer.signature().parameter_clause();
-            check_parameters(file, *initializer, parameters, &[*body], report);
+            check_parameters(*initializer, parameters, &[*body]);
         }
     }
     for subscript in file.folded_nodes::<SubscriptDeclSyntax<'_>>() {
         let bodies = getter_and_other_bodies(subscript);
-        check_parameters(
-            file,
-            *subscript,
-            subscript.parameter_clause(),
-            &bodies,
-            report,
-        );
+        check_parameters(*subscript, subscript.parameter_clause(), &bodies);
     }
 }
 
@@ -60,6 +64,7 @@ fn getter_and_other_bodies(subscript: SubscriptDeclSyntax<'_>) -> Vec<Syntax<'_>
 
 fn check_parameters(
     file: &File<'_>,
+    overridden: &FxHashSet<&str>,
     owner: Syntax<'_>,
     parameters: FunctionParameterClauseSyntax<'_>,
     bodies: &[Syntax<'_>],
@@ -92,7 +97,7 @@ fn check_parameters(
             start,
             format!("@escaping attribute not required as '{name}' does not escape"),
         );
-        if !escapes.contains(&Escape::Possible) && !may_be_overridden(file, owner) {
+        if !escapes.contains(&Escape::Possible) && !may_be_overridden(overridden, owner) {
             let end = attribute.end_position_before_trailing_trivia();
             let blanks = usize::from(file.source[end..].starts_with(' '));
             report.edit(start, start..end + blanks, "");
@@ -100,7 +105,7 @@ fn check_parameters(
     }
 }
 
-fn may_be_overridden(file: &File<'_>, member: Syntax<'_>) -> bool {
+fn may_be_overridden(overridden: &FxHashSet<&str>, member: Syntax<'_>) -> bool {
     let has = |member: Syntax<'_>, keyword| {
         member
             .children()
@@ -118,7 +123,9 @@ fn may_be_overridden(file: &File<'_>, member: Syntax<'_>) -> bool {
             let class = owner.as_::<ClassDeclSyntax<'_>>()?;
             Some(!has_modifier(class.modifiers(), Keyword::Final))
         }
-        SyntaxKind::ActorDecl
+        SyntaxKind::AccessorBlock
+        | SyntaxKind::ActorDecl
+        | SyntaxKind::ClosureExpr
         | SyntaxKind::CodeBlock
         | SyntaxKind::EnumDecl
         | SyntaxKind::ExtensionDecl
@@ -127,17 +134,10 @@ fn may_be_overridden(file: &File<'_>, member: Syntax<'_>) -> bool {
     });
     let is_local_to_file = has(member, Keyword::Private) || has(member, Keyword::Fileprivate);
     is_in_open_class.unwrap_or_default()
-        && (!is_local_to_file || is_overridden_in_file(file, member))
-}
-
-fn is_overridden_in_file(file: &File<'_>, member: Syntax<'_>) -> bool {
-    let Some(function) = member.as_::<FunctionDeclSyntax<'_>>() else {
-        return true;
-    };
-    file.nodes::<FunctionDeclSyntax<'_>>().any(|other| {
-        other.name().text() == function.name().text()
-            && has_modifier(other.modifiers(), Keyword::Override)
-    })
+        && (!is_local_to_file
+            || member
+                .as_::<FunctionDeclSyntax<'_>>()
+                .is_none_or(|function| overridden.contains(function.name().text())))
 }
 
 fn escaping_attribute(type_: TypeSyntax<'_>) -> Option<AttributeSyntax<'_>> {
@@ -231,6 +231,8 @@ mod tests {
             format!("final class A {{ {method} }}"),
             format!("class A {{ private {method} }}"),
             format!("struct A {{ {method} }}"),
+            format!("class A {{ var a: Int {{ {method}; return 1 }} }}"),
+            format!("class A {{ let a = {{ {method} }} }}"),
         ] {
             let expected = source.replace("@escaping ", "");
             assert_eq!(fixed("unneeded_escaping", &source), expected);

@@ -9,6 +9,7 @@ type Version = [usize; 5];
 const COMPILER_VERSION: Version = [6, 4, 4, 0, 0];
 const OLDEST_LANGUAGE_VERSION: Version = [5, 10, 0, 0, 0];
 const MAXIMUM_DEPTH: usize = 100;
+const LINE_BREAKS: [char; 2] = ['\n', '\r'];
 
 #[derive(Default)]
 struct Block {
@@ -51,7 +52,7 @@ pub fn without_skipped_branches(source: &str) -> Option<Readable> {
     let mut line = 1;
     let mut counted = 0;
     let mut line_of = |position: usize| {
-        line += source[counted..position].matches('\n').count();
+        line += line_breaks(&source[counted..position]);
         counted = position;
         line
     };
@@ -62,7 +63,7 @@ pub fn without_skipped_branches(source: &str) -> Option<Readable> {
         {}
         while let Some((_, token)) = tokens.next_if(|(_, token)| token.start < branch.end) {
             for byte in &mut text[token.clone()] {
-                if *byte != b'\n' {
+                if !matches!(*byte, b'\n' | b'\r') {
                     *byte = b' ';
                 }
             }
@@ -71,6 +72,10 @@ pub fn without_skipped_branches(source: &str) -> Option<Readable> {
     }
     let text = String::from_utf8(text).ok()?;
     (!skipped.is_empty()).then_some(Readable { text, skipped })
+}
+
+fn line_breaks(text: &str) -> usize {
+    text.matches(LINE_BREAKS).count() - text.matches("\r\n").count()
 }
 
 fn tokens(source: &str) -> Vec<(TokenKind, Range<usize>)> {
@@ -121,7 +126,7 @@ fn skipped_branches(
         }
         if block.is_versioned && (block.has_active_branch || is_active == Some(false)) {
             let end = condition.last().map_or(token.end, |(_, last)| last.end);
-            let line = source[end..].split_inclusive('\n').next();
+            let line = source[end..].split_inclusive(LINE_BREAKS).next();
             block.skipped_from = Some(end + line.map_or(0, str::len));
         }
         block.has_active_branch |= is_active == Some(true);
@@ -145,7 +150,7 @@ fn condition<'t>(
                 | TokenKind::PoundElse
                 | TokenKind::PoundEndif
         );
-        if is_directive || depth == 0 && between.contains('\n') {
+        if is_directive || depth == 0 && between.contains(LINE_BREAKS) {
             break;
         }
         match kind {
@@ -304,7 +309,9 @@ mod tests {
             "#if FOO\n#elseif compiler(>=5)\n#else",
             "#if compiler(>=5)\n#elseif compiler(>=4)",
         ] {
-            assert!(is_skipped(&format!("{start}\n{BROKEN}#endif\n")), "{start}");
+            let source = format!("{start}\n{BROKEN}#endif\n");
+            assert!(is_skipped(&source), "{start}");
+            assert!(is_skipped(&source.replace('\n', "\r")), "{start}");
         }
     }
 
