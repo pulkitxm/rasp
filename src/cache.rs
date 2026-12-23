@@ -560,12 +560,7 @@ impl ResultCache {
         Some(found)
     }
 
-    pub(crate) fn lookup<T, V>(
-        &self,
-        path: &Path,
-        place: (&str, Option<u128>),
-        valid: V,
-    ) -> Lookup<T>
+    pub(crate) fn lookup<T, V>(&self, path: &Path, place: (&str, u128), valid: V) -> Lookup<T>
     where
         T: DeserializeOwned,
         V: Fn(&T) -> bool,
@@ -578,7 +573,7 @@ impl ResultCache {
     fn lookup_known<T, V>(
         &self,
         path: &Path,
-        place: (&str, Option<u128>),
+        place: (&str, u128),
         state: &FileState,
         valid: V,
     ) -> Lookup<T>
@@ -595,7 +590,7 @@ impl ResultCache {
     pub(crate) fn lookup_covering<T: DeserializeOwned>(
         &self,
         path: &Path,
-        place: (&str, Option<u128>),
+        place: (&str, u128),
         covers: Covers<'_, T>,
     ) -> Lookup<(T, u128)> {
         std::fs::metadata(path).map_or(Lookup::Miss(None), |meta| {
@@ -641,7 +636,7 @@ impl ResultCache {
     fn find<T, V>(
         &self,
         (path, state): (&Path, &FileState),
-        (rel, settings): (&str, Option<u128>),
+        (rel, settings): (&str, u128),
         valid: V,
         covers: Option<Covers<'_, T>>,
     ) -> Lookup<(T, u128)>
@@ -653,7 +648,7 @@ impl ResultCache {
             return Lookup::Miss(None);
         }
         let hash = table::hash(rel);
-        let namespace = settings.map_or(self.namespace, |settings| self.namespace ^ settings);
+        let namespace = self.namespace ^ settings;
         let place = (rel, namespace);
         let stamp = state.stamp;
         if stamp.known()
@@ -737,7 +732,7 @@ impl ResultCache {
         V: Fn(&T) -> bool,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
     {
-        self.settle(path, self.lookup(path, (rel, None), valid), compute)
+        self.settle(path, self.lookup(path, (rel, 0), valid), compute)
     }
 
     pub(crate) fn get_or_compute_known<T, F>(
@@ -753,7 +748,7 @@ impl ResultCache {
     {
         self.settle(
             path,
-            self.lookup_known(path, (rel, None), state, |_| true),
+            self.lookup_known(path, (rel, 0), state, |_| true),
             compute,
         )
     }

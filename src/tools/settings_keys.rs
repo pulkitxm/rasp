@@ -8,19 +8,17 @@ pub(crate) struct SettingsKeys {
 }
 
 impl SettingsKeys {
-    pub(crate) fn of(&self, path: &Path) -> Option<Option<u128>> {
+    pub(crate) fn of(&self, path: &Path) -> Option<u128> {
         if !super::has_settings_in_key(path) {
-            return Some(None);
+            return Some(0);
         }
         let folder = path.parent()?;
         let known = self.folders().get(folder).copied();
-        known
-            .unwrap_or_else(|| {
-                let settings = super::settings_in_key(path);
-                _ = self.folders().insert(folder.to_path_buf(), settings);
-                settings
-            })
-            .map(Some)
+        known.unwrap_or_else(|| {
+            let settings = super::settings_in_key(path);
+            _ = self.folders().insert(folder.to_path_buf(), settings);
+            settings
+        })
     }
 
     pub(crate) fn still_hold(&self, now: &Self, path: &Path) -> bool {
