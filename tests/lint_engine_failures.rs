@@ -300,12 +300,21 @@ fi
     let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &clean)]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(stderr.contains("go mod tidy could not lint"), "{stderr}");
-    for (path, wanted) in [("go.mod", 2), ("main.go", 0)] {
-        let (code, stdout, stderr) = lint(&root, &[path], &[("RASP_GO", &clean)]);
-        assert_eq!(code, Some(wanted), "{path} {stdout}{stderr}");
+    std::fs::create_dir(root.join("sub")).unwrap();
+    std::os::unix::fs::symlink(&root, root.join("sub/link")).unwrap();
+    for (from, path, wanted) in [
+        (".", "go.mod", 2),
+        (".", "./go.mod", 2),
+        ("sub", "../go.mod", 2),
+        (".", "sub/../go.mod", 2),
+        (".", "sub/link/go.mod", 2),
+        (".", "main.go", 0),
+    ] {
+        let (code, stdout, stderr) = lint(&root.join(from), &[path], &[("RASP_GO", &clean)]);
+        assert_eq!(code, Some(wanted), "{from} {path} {stdout}{stderr}");
         assert!(
             stderr.contains("go mod tidy could not lint go.mod: "),
-            "{path} {stderr}"
+            "{from} {path} {stderr}"
         );
     }
     let gone = r#"if [ "$1" = mod ]; then

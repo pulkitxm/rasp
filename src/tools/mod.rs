@@ -139,12 +139,17 @@ pub(crate) fn left_unchecked(linter: Linter, error: &anyhow::Error) -> bool {
 }
 
 pub(crate) fn is_about(error: &anyhow::Error, root: &Path, files: &[PathBuf]) -> bool {
-    !is_untidied(error)
-        || error.downcast_ref::<FileFailure>().is_some_and(|failure| {
-            files
-                .iter()
-                .any(|file| engine::relative(root, file) == failure.path)
-        })
+    if !is_untidied(error) {
+        return true;
+    }
+    let about = error
+        .downcast_ref::<FileFailure>()
+        .and_then(|failure| root.join(&failure.path).canonicalize().ok());
+    about.is_some_and(|about| {
+        files
+            .iter()
+            .any(|file| file.canonicalize().is_ok_and(|file| file == about))
+    })
 }
 
 fn is_untidied(error: &anyhow::Error) -> bool {

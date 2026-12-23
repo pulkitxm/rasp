@@ -907,16 +907,6 @@ fn span(root: &Path, files: &[&PathBuf]) -> String {
     }
 }
 
-fn some_of(names: &BTreeSet<String>) -> String {
-    let shown: Vec<&str> = names.iter().take(3).map(String::as_str).collect();
-    let more = match names.len() - shown.len() {
-        0 => String::new(),
-        1 => " and 1 more file".to_owned(),
-        more => format!(" and {more} more files"),
-    };
-    format!("{}{more}", shown.join(", "))
-}
-
 fn left_out(groups: &mut [Group]) -> BTreeMap<String, BTreeSet<Option<String>>> {
     let mut runs: BTreeMap<Option<String>, usize> = BTreeMap::new();
     let mut failed: BTreeMap<(Option<String>, String), Vec<&str>> = BTreeMap::new();
@@ -988,7 +978,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .failed
         .extend(crashes.into_iter().map(|(cop, files)| {
             let reason = format!("RuboCop itself failed in {cop}, so that cop did not finish");
-            failure(some_of(&files), reason)
+            failure(Vec::from_iter(files).join(", "), reason)
         }));
     Ok(linted)
 }
@@ -997,35 +987,30 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[PathBuf]) -> Vec<Group> {
     let all: Vec<_> = chunk.iter().collect();
     let plain = Run::new(dir, &all, None);
     let groups = configured(root, dir, chunk);
-    let gem = plain
-        .as_ref()
-        .is_ok_and(|plain| partial::lacks_a_gem(&plain.output));
-    match plain {
-        Ok(plain) if groups.len() < 2 || plain.is_whole() => vec![Group {
+    let told = |plain: Result<Run>, files: &[&PathBuf]| match plain {
+        Ok(plain) => inspect_group(root, dir, files, Some(plain)),
+        Err(error) => unable(&error),
+    };
+    if groups.len() < 2 || plain.as_ref().is_ok_and(Run::is_whole) {
+        return vec![Group {
             config: groups.into_keys().next().flatten(),
             span: span(root, &all),
-            inspected: inspect_group(root, dir, &all, Some(plain)),
-        }],
-        plain => {
-            let stopped = plain.err();
-            let inspect = |files: &[&PathBuf]| match &stopped {
-                Some(error) => unable(error),
-                None if gem => inspect_group(root, dir, files, None),
-                None => match Run::new(dir, files, None) {
-                    Ok(plain) => inspect_group(root, dir, files, Some(plain)),
-                    Err(error) => unable(&error),
-                },
-            };
-            groups
-                .into_par_iter()
-                .map(|(config, files)| Group {
-                    config,
-                    span: span(root, &files),
-                    inspected: inspect(&files),
-                })
-                .collect()
-        }
+            inspected: told(plain, &all),
+        }];
     }
+    let gem = plain.is_ok_and(|plain| partial::lacks_a_gem(&plain.output));
+    groups
+        .into_par_iter()
+        .map(|(config, files)| Group {
+            config,
+            span: span(root, &files),
+            inspected: if gem {
+                inspect_group(root, dir, &files, None)
+            } else {
+                told(Run::new(dir, &files, None), &files)
+            },
+        })
+        .collect()
 }
 
 impl Offense {

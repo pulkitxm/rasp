@@ -1239,25 +1239,28 @@ fn a_batch_that_rubocop_never_finished_is_told_next_to_the_others() {
 }
 
 #[test]
-fn a_project_whose_rubocop_never_ends_leaves_the_others_checked() {
-    let slow = format!("require: ./slow.rb\n{QUIET}");
-    let Some(report) = ruby_with(&[
-        ("rasp.toml", "[limits]\ntimeout = 4\n"),
-        (".rubocop.yml", QUIET),
-        ("p/.rubocop.yml", &slow),
-        ("p/Gemfile", ""),
-        ("p/slow.rb", "sleep 120\n"),
-        ("q/.rubocop.yml", QUIET),
-        ("q/Gemfile", ""),
-        ("q/b.rb", "puts 1  \n"),
-    ]) else {
+fn a_config_whose_rubocop_never_ends_leaves_the_others_checked() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
         return;
     };
-    let below = "q/b.rb:1 rubocop/Layout/TrailingWhitespace".to_owned();
-    assert!(report.rules.contains(&below), "{:?}", report.rules);
-    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
-    told(&report, "rubocop could not lint p/.rubocop.yml: ");
-    told(&report, "timed out");
+    let slow = format!("require: ./slow.rb\n{QUIET}");
+    for gemfile in ["Gemfile", "none.txt"] {
+        let project = Project::new(&[
+            ("rasp.toml", "[limits]\ntimeout = 10\n"),
+            ("p/.rubocop.yml", &slow),
+            (&format!("p/{gemfile}"), ""),
+            ("p/slow.rb", "sleep 300\n"),
+            ("q/.rubocop.yml", QUIET),
+            (&format!("q/{gemfile}"), ""),
+            ("q/b.rb", "puts 1  \n"),
+        ]);
+        let report = project.lint(&[("RASP_RUBOCOP", &rubocop)]);
+        let below = "q/b.rb:1 rubocop/Layout/TrailingWhitespace".to_owned();
+        assert!(report.rules.contains(&below), "{:?}", report.rules);
+        assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+        told(&report, "rubocop could not lint p/.rubocop.yml: ");
+        told(&report, "timed out");
+    }
 }
 
 #[test]
@@ -1268,6 +1271,9 @@ fn a_cop_that_fails_on_a_file_is_told() {
         (".rubocop.yml", &config),
         ("boom.rb", cop),
         ("a b/c.rb", "boom 1  \n"),
+        ("d.rb", "boom 1\n"),
+        ("e.rb", "boom 1\n"),
+        ("f.rb", "boom 1\n"),
     ]) else {
         return;
     };
@@ -1276,7 +1282,7 @@ fn a_cop_that_fails_on_a_file_is_told() {
     assert_eq!(
         report.failed,
         [
-            "rubocop could not lint a b/c.rb: RuboCop itself failed in Lint/Boom, so that cop did not finish"
+            "rubocop could not lint a b/c.rb, d.rb, e.rb, f.rb: RuboCop itself failed in Lint/Boom, so that cop did not finish"
         ]
     );
     assert_eq!(report.code, Some(1));
