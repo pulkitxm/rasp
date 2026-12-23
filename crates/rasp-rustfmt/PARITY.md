@@ -49,7 +49,14 @@ rustfmt's own test files, with the options written in them: 1,805 of 1,820 match
 
 One package of each of 705 repositories, formatted in a copy with `cargo fmt` until nothing changed and in another copy with `rasp fmt`. This also compares which files are formatted, with the edition from `Cargo.toml`, skipped modules and Windows line endings.
 
-@P
+| | |
+| --- | ---: |
+| Files that `cargo fmt` reached | 18,021 |
+| Identical | 18,020 |
+| Different | 1 |
+| Files that only rasp changed | 401 |
+
+The different one is `src/secure/key.rs` of cookie, where rustfmt deletes a comment and rasp leaves the file alone. The 401 files belong to no module that `cargo fmt` finds, such as the inputs of compile tests in `tests/ui`. In 6 packages `cargo fmt` stopped at a module whose file is not in the package, and only the files it formatted before are compared. fiat-crypto is left out, because rustfmt does not finish on it.
 
 ## How the files were chosen
 
