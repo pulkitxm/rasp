@@ -599,18 +599,21 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
 fn family(system: &sysinfo::System, leaders: impl Iterator<Item = u32>) -> Vec<sysinfo::Pid> {
     let mut family: Vec<_> = leaders.map(sysinfo::Pid::from_u32).collect();
     loop {
-        let known = family.len();
-        for (pid, process) in system.processes() {
-            let is_child = process
-                .parent()
-                .is_some_and(|parent| family.contains(&parent));
-            if is_child && !family.contains(pid) {
-                family.push(*pid);
-            }
-        }
-        if family.len() == known {
+        let children: Vec<_> = system
+            .processes()
+            .iter()
+            .filter(|(pid, process)| {
+                process
+                    .parent()
+                    .is_some_and(|parent| family.contains(&parent))
+                    && !family.contains(pid)
+            })
+            .map(|(pid, _)| *pid)
+            .collect();
+        if children.is_empty() {
             return family;
         }
+        family.extend(children);
     }
 }
 
