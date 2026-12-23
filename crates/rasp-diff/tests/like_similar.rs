@@ -78,6 +78,63 @@ fn random_edits_are_counted_like_similar_counts_them() {
     }
 }
 
+fn assert_same(before: &[usize], after: &[usize], name: &str) {
+    let (before, after) = (text(before), text(after));
+    assert_eq!(count(&before, &after), expected(&before, &after), "{name}");
+    assert_eq!(count(&after, &before), expected(&after, &before), "{name}");
+}
+
+#[test]
+fn long_files_with_long_equal_runs_are_counted_like_similar_counts_them() {
+    let mut random = Random(7);
+    for (size, percent) in [(36_000, 10), (50_000, 4)] {
+        let before: Vec<_> = (0..size).map(|_| random.below(20_000)).collect();
+        let after: Vec<_> = before
+            .iter()
+            .map(|line| {
+                if random.below(100) < percent {
+                    random.below(20_000)
+                } else {
+                    *line
+                }
+            })
+            .collect();
+        assert_same(&before, &after, &format!("{size} lines"));
+    }
+}
+
+#[test]
+fn lines_put_before_an_equal_run_are_counted_like_similar_counts_them() {
+    for lines in [96, 97, 200, 768, 900] {
+        for common in [95, 96, 767, 768, lines] {
+            for added in [0, 1, 3, 5] {
+                for more in [lines - 1, lines, 2 * lines] {
+                    let before: Vec<_> = (0..lines).collect();
+                    let after: Vec<_> = (5000..5000 + added)
+                        .chain(0..common.min(lines))
+                        .chain(9000..9000 + more)
+                        .collect();
+                    assert_same(&before, &after, &format!("{lines} {common} {added} {more}"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sizes_at_the_limits_are_counted_like_similar_counts_them() {
+    let mut random = Random(11);
+    for old in [1, 63, 64, 65, 511, 512, 513] {
+        for new in [1, 99, 100, 101, 511, 512, 513, 5000] {
+            for words in [3, 30, 3000] {
+                let before: Vec<_> = (0..old).map(|_| random.below(words)).collect();
+                let after: Vec<_> = (0..new).map(|_| random.below(words)).collect();
+                assert_same(&before, &after, &format!("{old} {new} {words}"));
+            }
+        }
+    }
+}
+
 #[test]
 fn every_kind_of_line_ending_is_a_line() {
     for (before, after) in [
