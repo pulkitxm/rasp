@@ -30,6 +30,9 @@ pub(crate) fn script_with_patterns(bytes: &[u8], jsx: bool, limit: usize) -> (us
     script.limit = limit;
     script.patterns = true;
     script.scan(false);
+    if matches!(script.frames.last(), Some(Frame::Template)) {
+        script.pattern(script.template_start);
+    }
     (script.deepest, script.total)
 }
 
@@ -841,6 +844,13 @@ const ANGLE: usize = 6;
 const LABEL: usize = 7;
 const CHAINS: usize = 8;
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Types {
+    No,
+    Annotation,
+    Declaration,
+}
+
 enum Frame {
     Code {
         close: u8,
@@ -848,6 +858,9 @@ enum Frame {
         chains: [usize; CHAINS],
         saved_statement: usize,
         assigned: bool,
+        types: Types,
+        object: bool,
+        declares: bool,
     },
     Template,
     JsxTag,
@@ -873,6 +886,8 @@ struct Script<'b> {
     newline: bool,
     pending_head: bool,
     type_assertion: bool,
+    listed: usize,
+    closings: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -884,6 +899,8 @@ enum Word {
     Label,
     Extends,
     Cast,
+    Types,
+    Declare,
     Operator,
     Operand,
 }
@@ -898,12 +915,14 @@ const fn word_kind(word: &[u8]) -> Word {
         b"extends" => Word::Extends,
         b"as" | b"satisfies" => Word::Cast,
         b"case" | b"default" => Word::Label,
+        b"type" | b"interface" | b"implements" => Word::Types,
+        b"let" | b"const" | b"var" => Word::Declare,
         b"return" | b"throw" | b"in" | b"of" | b"instanceof" | b"export" => Word::Operator,
         _ => Word::Operand,
     }
 }
 
-fn groups(pattern: &[u8]) -> usize {
+fn groups(pattern: &[u8]) -> (usize, usize) {
     let mut open = 0_usize;
     let mut deepest = 0;
     let mut escaped = false;
@@ -919,7 +938,7 @@ fn groups(pattern: &[u8]) -> usize {
             _ => {}
         }
     }
-    deepest
+    (deepest, open)
 }
 
 const fn in_words(byte: u8) -> bool {
@@ -950,6 +969,8 @@ impl<'b> Script<'b> {
             newline: false,
             pending_head: false,
             type_assertion: false,
+            listed: 0,
+            closings: 0,
         }
     }
 
@@ -960,6 +981,9 @@ impl<'b> Script<'b> {
             chains: [0; CHAINS],
             saved_statement: 0,
             assigned: false,
+            types: Types::No,
+            object: false,
+            declares: false,
         }
     }
 
@@ -1010,6 +1034,34 @@ impl<'b> Script<'b> {
         self.clear([
             STATEMENT, UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL,
         ]);
+        if let Some(Frame::Code {
+            types, declares, ..
+        }) = self.frames.last_mut()
+        {
+            *types = Types::No;
+            *declares = false;
+        }
+    }
+
+    fn annotate(&mut self) {
+        if let Some(Frame::Code { types, .. }) = self.frames.last_mut() {
+            *types = (*types).max(Types::Annotation);
+        }
+    }
+
+    fn end_annotation(&mut self) {
+        if let Some(Frame::Code { types, .. }) = self.frames.last_mut()
+            && *types == Types::Annotation
+        {
+            *types = Types::No;
+        }
+    }
+
+    fn types(&self) -> Types {
+        match self.frames.last() {
+            Some(Frame::Code { types, .. }) => *types,
+            _ => Types::No,
+        }
     }
 
     fn end_operand_chain(&mut self) {
@@ -1204,8 +1256,31 @@ impl<'b> Script<'b> {
                 self.clear([LABEL, UNARY, MEMBER, ANGLE]);
                 self.operator();
             }
-            Word::Extends => self.nested_operator(0),
+            Word::Extends => {
+                self.annotate();
+                self.clear([MEMBER]);
+                self.bump(UNARY);
+                self.operator();
+            }
+            Word::Types => {
+                let after = rest.get(length..).unwrap_or_default();
+                let name = after.trim_ascii_start();
+                if name.len() < after.len()
+                    && name.first().is_some_and(|byte| in_words(*byte))
+                    && let Some(Frame::Code { types, .. }) = self.frames.last_mut()
+                {
+                    *types = Types::Declaration;
+                }
+                self.operand();
+            }
+            Word::Declare => {
+                if let Some(Frame::Code { declares, .. }) = self.frames.last_mut() {
+                    *declares = true;
+                }
+                self.operand();
+            }
             Word::Cast => {
+                self.annotate();
                 self.clear([UNARY, ANGLE]);
                 self.bump(MEMBER);
                 self.operator();
@@ -1230,7 +1305,11 @@ impl<'b> Script<'b> {
     fn pattern(&mut self, start: usize) {
         if self.patterns {
             let text = self.bytes.get(start..self.index).unwrap_or_default();
-            self.deepest = self.deepest.max(self.total + groups(text));
+            let (deepest, open) = groups(text);
+            self.deepest = self.deepest.max(self.total + deepest);
+            if self.index >= self.bytes.len() {
+                self.total += open;
+            }
         }
     }
 
@@ -1248,7 +1327,7 @@ impl<'b> Script<'b> {
             }
             index += 1;
         }
-        let start = std::mem::replace(&mut self.index, index + 1);
+        let start = std::mem::replace(&mut self.index, (index + 1).min(self.bytes.len()));
         self.pattern(start);
         while self.peek(0).is_some_and(|c| c.is_ascii_alphabetic()) {
             self.index += 1;
@@ -1263,7 +1342,7 @@ impl<'b> Script<'b> {
         if !matches {
             return;
         }
-        let Some(Frame::Code { head, .. }) = self.pop() else {
+        let Some(Frame::Code { head, types, .. }) = self.pop() else {
             return;
         };
         if matches!(
@@ -1276,7 +1355,13 @@ impl<'b> Script<'b> {
             self.bump(STATEMENT);
             self.operator();
         } else if byte == b'}' {
+            let outer = self.types();
             self.end_statement();
+            if types == Types::Declaration
+                && let Some(Frame::Code { types, .. }) = self.frames.last_mut()
+            {
+                *types = outer;
+            }
             self.expect_operand = true;
             self.ended_operand = true;
         } else {
@@ -1295,7 +1380,37 @@ impl<'b> Script<'b> {
         if byte != b'{' && !head && !self.expect_operand {
             self.bump(MEMBER);
         }
-        self.push(Self::code(close, head));
+        let in_types = self.types() != Types::No && (byte != b'{' || self.expect_operand);
+        let mut frame = Self::code(close, head);
+        if let Frame::Code { types, object, .. } = &mut frame {
+            if in_types {
+                *types = Types::Declaration;
+            }
+            *object = byte == b'{' && self.expect_operand && !in_types;
+        }
+        self.push(frame);
+        self.operator();
+    }
+
+    fn comma(&mut self) {
+        self.index += 1;
+        self.clear([UNARY, MEMBER, LABEL]);
+        let open = self.chain(ANGLE);
+        if !self.type_assertion && (open == 0 || self.types() == Types::No) {
+            self.listed += open;
+            self.clear([TERNARY, ARROW, ASSIGN, ANGLE]);
+            self.end_annotation();
+        }
+        self.operator();
+    }
+
+    fn arrow(&mut self) {
+        if self.index_before(self.index) != Some(b')') {
+            self.end_annotation();
+        }
+        self.index += 2;
+        self.clear([UNARY, MEMBER]);
+        self.bump(ARROW);
         self.operator();
     }
 
@@ -1354,21 +1469,9 @@ impl<'b> Script<'b> {
                 self.end_statement();
                 self.operator();
             }
-            b',' => {
-                self.index += 1;
-                if self.chain(ANGLE) == 0 {
-                    self.clear([TERNARY, ARROW, ASSIGN]);
-                }
-                self.clear([UNARY, MEMBER, LABEL]);
-                self.operator();
-            }
+            b',' => self.comma(),
             b'?' => self.question(next),
-            b'=' if next == Some(b'>') => {
-                self.index += 2;
-                self.clear([UNARY, MEMBER]);
-                self.bump(ARROW);
-                self.operator();
-            }
+            b'=' if next == Some(b'>') => self.arrow(),
             b'=' if next == Some(b'=') => {
                 self.index += 2;
                 self.end_operand_chain();
@@ -1377,6 +1480,7 @@ impl<'b> Script<'b> {
             b'=' => {
                 self.index += 1;
                 self.clear([UNARY, MEMBER, ANGLE]);
+                self.end_annotation();
                 if self.assigned_before() {
                     self.bump(ASSIGN);
                 }
@@ -1407,7 +1511,7 @@ impl<'b> Script<'b> {
                 self.index += 1;
                 self.bump(UNARY);
             }
-            b'*' if next == Some(b'*') => self.nested_operator(2),
+            b'*' if next == Some(b'*') => self.power(),
             b'|' | b'&' if next != Some(byte) => self.type_operator(),
             b':' => self.colon(),
             _ if byte.is_ascii_alphanumeric()
@@ -1431,14 +1535,15 @@ impl<'b> Script<'b> {
         self.operator();
     }
 
-    fn nested_operator(&mut self, length: usize) {
-        self.index += length;
+    fn power(&mut self) {
+        self.index += 2;
         self.clear([MEMBER, ANGLE]);
         self.bump(UNARY);
         self.operator();
     }
 
     fn colon(&mut self) {
+        let returns = self.index_before(self.index) == Some(b')');
         let label = self.chain(TERNARY) == 0
             && self.ended_operand
             && self
@@ -1446,6 +1551,15 @@ impl<'b> Script<'b> {
                 .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$'));
         self.index += 1;
         self.clear([UNARY, MEMBER, ANGLE]);
+        let annotates = match self.frames.last() {
+            Some(Frame::Code {
+                object, declares, ..
+            }) => !object || *declares || returns,
+            _ => false,
+        };
+        if annotates && self.chain(TERNARY) == 0 {
+            self.annotate();
+        }
         if label {
             self.bump(LABEL);
         }
@@ -1473,6 +1587,7 @@ impl<'b> Script<'b> {
     }
 
     fn angle(&mut self, newline: bool) {
+        self.closings = 0;
         let next = self.peek(1);
         if self.jsx
             && self.expect_operand
@@ -1489,10 +1604,11 @@ impl<'b> Script<'b> {
             self.index += 1;
             self.bump(UNARY);
             self.type_assertion = true;
+            self.annotate();
             return;
         }
         if matches!(next, Some(b'<' | b'=')) {
-            self.index += 1;
+            self.index += if next == Some(b'<') { 2 } else { 1 };
             self.end_operand_chain();
             self.operator();
             return;
@@ -1500,6 +1616,20 @@ impl<'b> Script<'b> {
         self.index += 1;
         self.bump(ANGLE);
         self.operator();
+    }
+
+    fn close_listed(&mut self, count: usize) {
+        let rest = self.bytes.get(self.index..).unwrap_or_default();
+        let ends_types = rest
+            .iter()
+            .find(|byte| !byte.is_ascii_whitespace())
+            .is_none_or(|byte| !in_words(*byte) && !matches!(byte, b'"' | b'\''));
+        if ends_types {
+            let closing = count.min(self.listed);
+            self.listed -= closing;
+            self.closings += closing;
+            self.deepest = self.deepest.max(self.total + self.closings);
+        }
     }
 
     fn close_angle(&mut self) {
@@ -1523,6 +1653,10 @@ impl<'b> Script<'b> {
         if open == 0 && std::mem::take(&mut self.type_assertion) {
             self.operator();
             return;
+        }
+        if run > open {
+            self.type_assertion = false;
+            self.close_listed(run - open);
         }
         if open == 0 {
             self.end_operand_chain();
