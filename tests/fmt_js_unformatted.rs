@@ -74,6 +74,15 @@ a.b.c[0](/* d */).e(f).g(h);
 a.b.c[d](/* d */ e).e(f).g(h);
 ";
 
+const COMPUTED_MEMBERS_IN_A_CHAIN: &str = "x = this.a[b][c]() // d
+  .catch((err) => err);
+x = e.a[c][d]().aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa().bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb();
+x = this.a[B].d().aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa().bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb();
+x = this.a[b].d().aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa().bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb();
+x = this.a[\"b\"][d]().aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa().bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb();
+x = this.a.#B.d().aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa().bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb();
+";
+
 const COMMENTS_AROUND_AN_EMPTY_LAST_ARGUMENT: &str = "x.reduce((a, b) => { c; d }, /* one */ {});
 x.reduce((a, b) => { c; d }, /* two */ []);
 x.reduce((a, b) => { c; d }, {} /* three */);
@@ -1693,6 +1702,11 @@ fn a_mapped_type_collapses_like_an_object() {
 #[test]
 fn a_comment_in_the_parentheses_behind_a_computed_callee_stays_there() {
     assert_matches_prettier("a.js", COMMENTS_BEHIND_A_COMPUTED_CALLEE);
+}
+
+#[test]
+fn a_computed_member_in_front_of_a_chain_stays_on_its_line() {
+    assert_matches_prettier("a.js", COMPUTED_MEMBERS_IN_A_CHAIN);
 }
 
 fn assert_keeps(name: &str, source: &str) {

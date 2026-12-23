@@ -110,8 +110,8 @@ impl<'a, 'b> MemberChain<'a, 'b> {
                 Expression::ThisExpression(_) => true,
                 _ => false,
             }
-        } else if let Some((_, _, name)) =
-            self.head.members().last().and_then(ChainMember::as_non_computed_member)
+        } else if let Some(name) =
+            self.head.members().last().and_then(ChainMember::property_identifier)
         {
             has_computed_property || is_factory(name)
         } else {
@@ -194,7 +194,9 @@ impl<'a, 'b> MemberChain<'a, 'b> {
         f: &JsFormatter<'_, 'a>,
     ) -> bool {
         matches!(next, Some(ChainMember::CallExpression { expression, .. })
-            if !member.is_call_expression() && !comments_kept_by_callee(expression, f).is_empty())
+            if !member.is_call_expression() && comments_kept_by_callee(expression, f)
+                .iter()
+                .any(|comment| !f.comments().is_type_cast_comment(comment)))
     }
 
     /// Check if a member has comments between object and property or end-of-line comments after it.

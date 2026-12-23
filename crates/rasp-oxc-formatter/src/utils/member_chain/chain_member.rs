@@ -59,6 +59,18 @@ impl<'a> ChainMember<'a, '_> {
         matches!(self, Self::ComputedMember { .. })
     }
 
+    /// The identifier behind the `.` or alone between the brackets
+    pub fn property_identifier(&self) -> Option<&'a str> {
+        match self {
+            Self::StaticMember(member) => Some(member.property.name.as_str()),
+            Self::ComputedMember(member) => match &member.expression {
+                Expression::Identifier(identifier) => Some(identifier.name.as_str()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// The object, the property span and the property name of `a.b` or `a.#b`
     pub fn as_non_computed_member(&self) -> Option<(&'a Expression<'a>, Span, &'a str)> {
         match self {
