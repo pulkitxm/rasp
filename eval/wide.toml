@@ -117,3 +117,39 @@ repo = "topjohnwu/Magisk"
 class = "tool failure"
 command = "lint (second run)"
 reason = "native/src uses cargo features of nightly Rust without pinning a nightly toolchain, so stable cargo refuses its manifests"
+
+[[known]]
+repo = "Homebrew/brew"
+class = "tool failure"
+command = "lint"
+reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs and checks the syntax"
+
+[[known]]
+repo = "Homebrew/brew"
+class = "tool failure"
+command = "lint (second run)"
+reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs and checks the syntax"
+
+[[known]]
+repo = "rogchap/wombat"
+class = "tool failure"
+command = "lint"
+reason = "go.sum has no entry for a package that internal/app imports and main.go embeds a file that a frontend build creates, so go vet cannot load them; rasp names both"
+
+[[known]]
+repo = "rogchap/wombat"
+class = "tool failure"
+command = "lint (second run)"
+reason = "go.sum has no entry for a package that internal/app imports and main.go embeds a file that a frontend build creates, so go vet cannot load them; rasp names both"
+
+[[known]]
+repo = "zsh-users/zsh-autosuggestions"
+class = "tool failure"
+command = "lint"
+reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved to another department"
+
+[[known]]
+repo = "zsh-users/zsh-autosuggestions"
+class = "tool failure"
+command = "lint (second run)"
+reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved to another department"
