@@ -74,7 +74,7 @@ impl<'a> Cop<'a> for TestMethodName<'a> {
                 && !method.each_node().any(depends_on_name);
             let message = "Test method name should start with `test_` prefix.";
             cx.add(place, message, |fix| {
-                if is_renamable {
+                if is_renamable && !cx.keeps_code() {
                     fix.replace(place, &better);
                 }
             });

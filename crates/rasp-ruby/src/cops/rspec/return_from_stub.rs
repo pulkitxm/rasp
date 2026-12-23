@@ -1,7 +1,7 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::rspec::call::{ends_with_stub, has_heredoc, is_own, only_argument};
-use crate::cops::rspec::literal::is_recursive_literal_or_const;
+use crate::cops::rspec::literal::{is_immutable, is_recursive_literal_or_const};
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
@@ -15,6 +15,11 @@ struct ReturnFromStub;
 
 fn is_dynamic(value: Node<'_>) -> bool {
     !is_recursive_literal_or_const(value)
+}
+
+fn is_never_called(call: Node<'_>) -> bool {
+    let mut outer = call.ancestors().take_while(|outer| outer.is_call());
+    outer.any(|call| call.is_method_in(&["not_to", "to_not"]))
 }
 
 fn has_block(call: Node<'_>) -> bool {
@@ -48,7 +53,8 @@ fn check_calls<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
             call.loc_selector()?,
             "Use block for static values.",
             |fix| {
-                let is_possible = !has_heredoc(value)
+                let is_possible = (is_immutable(cx, value) || !cx.keeps_code())
+                    && !has_heredoc(value)
                     && !is_called_with_block(call)
                     && !call.receiver().is_some_and(has_block);
                 let Some(range) = range.filter(|_| is_possible) else {
@@ -86,7 +92,9 @@ fn check_block<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         node.loc_begin()?,
         "Use `and_return` for static values.",
         |fix| {
-            if is_one_value && ends_with_stub(call) {
+            let keeps_result =
+                body.is_none_or(|body| is_immutable(cx, body)) && !is_never_called(node);
+            if is_one_value && ends_with_stub(call) && (keeps_result || !cx.keeps_code()) {
                 fix.replace(node, format!("{}.and_return({value})", call.source()));
             }
         },

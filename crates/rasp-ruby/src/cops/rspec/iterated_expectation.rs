@@ -1,6 +1,7 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::rspec::call::{has_heredoc, is_own, only_argument};
+use crate::cops::rspec::language::Language;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 
@@ -12,6 +13,24 @@ pub static COP: CopDef = CopDef {
 };
 
 struct IteratedExpectation;
+
+const MATCHERS: &[&str] = &[
+    "be",
+    "contain_exactly",
+    "cover",
+    "end_with",
+    "eq",
+    "eql",
+    "equal",
+    "exist",
+    "have_attributes",
+    "have_key",
+    "include",
+    "match",
+    "match_array",
+    "respond_to",
+    "start_with",
+];
 
 fn is_expectation(node: Node<'_>, name: &str) -> bool {
     node.is(Kind::Send)
@@ -31,6 +50,43 @@ fn parameter_name(block: Node<'_>) -> Option<&str> {
             [argument] if argument.is(Kind::Arg) => argument.sym(0),
             _ => None,
         },
+    }
+}
+
+fn is_fixed(value: Node<'_>) -> bool {
+    match value.kind() {
+        Kind::Const | Kind::Lvar | Kind::Ivar | Kind::Str => true,
+        Kind::Array | Kind::Hash | Kind::Pair | Kind::Begin => value.child_nodes().all(is_fixed),
+        kind => kind.is_basic_literal() || is_fixed_matcher(value),
+    }
+}
+
+fn is_fixed_matcher(matcher: Node<'_>) -> bool {
+    let is_comparison = matcher.is_operator_method()
+        && matcher
+            .receiver()
+            .is_some_and(|be| is_own(be, &["be"]) && !be.has_arguments());
+    let is_known = matcher.is(Kind::Send)
+        && matcher.receiver().is_none()
+        && (matcher.is_method_in(MATCHERS) || matcher.method_name().starts_with("be_"));
+    (is_comparison || is_known) && matcher.arguments().into_iter().all(is_fixed)
+}
+
+fn is_ignored(cx: &Cx<'_>, node: Node<'_>) -> bool {
+    let Some(parent) = node.parent() else {
+        return true;
+    };
+    let is_last = parent
+        .last_child()
+        .node()
+        .is_some_and(|last| last.same(node));
+    match parent.kind() {
+        Kind::Begin => !is_last || is_ignored(cx, parent),
+        Kind::Block => {
+            let language = Language::of(cx);
+            language.is_example(parent) || language.is_hook(parent)
+        }
+        _ => false,
     }
 }
 
@@ -55,7 +111,11 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let message = "Prefer using the `all` matcher instead of iterating over an array.";
     if is_expectation(body, name) {
         cx.add(call, message, |fix| {
-            correct(fix, node, body, name);
+            let keeps_result =
+                is_ignored(cx, node) && only_argument(body).is_some_and(is_fixed_matcher);
+            if keeps_result || !cx.keeps_code() {
+                correct(fix, node, body, name);
+            }
         });
     } else if body.child_nodes().next().is_some()
         && body.child_nodes().all(|child| is_expectation(child, name))

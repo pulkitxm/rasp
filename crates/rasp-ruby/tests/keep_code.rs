@@ -21,7 +21,12 @@ fn corrected(cop: &str, text: &str, keep_code: bool) -> (usize, Option<String>) 
         },
         ..Request::default()
     };
-    let outcome = run("a.rb", text, &config, request).unwrap();
+    let path = match cop.split('/').next() {
+        Some("Minitest") => "test/a_test.rb",
+        Some("RSpec") => "spec/a_spec.rb",
+        _ => "a.rb",
+    };
+    let outcome = run(path, text, &config, request).unwrap();
     (outcome.offenses.len(), outcome.output)
 }
 

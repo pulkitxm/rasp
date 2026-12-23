@@ -16,6 +16,11 @@ crate::patterns! {
     WITHOUT_ARGUMENT = r"({numblock itblock} (call _ {:select :filter}) _ (send (lvar $_) {:is_a? :kind_of?} $(const nil? _)))";
 }
 
+const LISTS: &[&str] = &[
+    "chars", "collect", "flat_map", "flatten", "keys", "lines", "map", "sort", "sort_by", "split",
+    "to_a", "values",
+];
+
 struct SelectByIsA;
 
 struct Narrowing<'a> {
@@ -37,6 +42,16 @@ fn narrowing<'a>(block: Node<'a>) -> Option<Narrowing<'a>> {
     })
 }
 
+fn is_list(node: Node<'_>) -> bool {
+    let call = if node.is_any_block() {
+        node.send_node()
+    } else {
+        Some(node)
+    };
+    node.is(Kind::Array)
+        || call.is_some_and(|call| call.receiver().is_some() && call.is_method_in(LISTS))
+}
+
 impl<'a> Cop<'a> for SelectByIsA {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         let (Some(block), Some(receiver)) = (node.block_node(), node.receiver()) else {
@@ -48,8 +63,10 @@ impl<'a> Cop<'a> for SelectByIsA {
         let message = "Use `grep` instead of `select` when using it only for type narrowing.";
         cx.add(block, message, |fix| {
             let replaced = block.range().with_begin(receiver.end_pos());
-            let has_arguments = node.has_arguments();
-            if narrowing.is_about_element && !has_arguments && !has_comment_inside(cx, replaced) {
+            let is_possible = narrowing.is_about_element
+                && !node.has_arguments()
+                && !has_comment_inside(cx, replaced);
+            if is_possible && (is_list(receiver) || !cx.keeps_code()) {
                 let dot = if node.is(Kind::Csend) { "&." } else { "." };
                 let class = narrowing.class.source();
                 fix.replace(block, format!("{}{dot}grep({class})", receiver.source()));

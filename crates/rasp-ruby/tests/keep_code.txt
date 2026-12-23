@@ -296,3 +296,73 @@ a = b.delete_at(0) ? b.delete_at(0) : 9
 def f(a)
   a.instance_exec(1) { |b| yield b }
 end
+@@ RSpec/LeadingSubject
+describe 'x' do
+  before { create }
+  subject!(:foo) { bar }
+end
+@@ RSpec/LeadingSubject
+describe 'x' do
+  let(:a) { 1 }
+  value = 1
+  subject(:foo) { value }
+end
+@@ RSpec/LeadingSubject
+describe 'x' do
+  include_context 'with foo'
+  subject { bar }
+end
+@@ RSpec/LeadingSubject
+describe 'x' do
+  let(:foo) { 1 }
+  subject(:foo) { 2 }
+end
+@@ RSpec/LeadingSubject
+describe 'x' do
+  let(:subject) { 1 }
+  subject(:foo) { 2 }
+end
+@@ RSpec/IteratedExpectation
+it 'x' do
+  results.each { |r| expect(r).to eq(expected.next) }
+end
+@@ RSpec/IteratedExpectation
+it 'x' do
+  results.each { |r| expect(r).to eq(foo) }
+end
+@@ RSpec/IteratedExpectation
+it 'x' do
+  results.each { |r| expect(r).to match_the(1) }
+end
+@@ RSpec/IteratedExpectation
+it 'x' do
+  total = results.each { |r| expect(r).to eq(1) }
+end
+@@ RSpec/IteratedExpectation
+def check
+  results.each { |r| expect(r).to eq(1) }
+end
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:list) { [] }
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:list) { { a: 1 } }
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:list) { 'a' }
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:list) { Bar }
+@@ RSpec/ReturnFromStub
+expect(foo).not_to receive(:list) { 1 }
+@@ Sorbet/SelectByIsA
+xs.select { |x| x.is_a?(Integer) }
+@@ Sorbet/SelectByIsA
+xs.reject(&:odd?).select { |x| x.is_a?(Integer) }
+@@ Minitest/TestMethodName
+class FooTest < Minitest::Test
+  def login
+    assert_equal 1, foo
+  end
+end
+@@ Minitest/AssertInDelta
+assert_equal 0.0005, rate
+@@ Minitest/RefuteInDelta
+refute_equal 1.0, rate

@@ -154,3 +154,49 @@ end
 BigDecimal(1.25)
 ==
 BigDecimal('1.25')
+@@ RSpec/LeadingSubject
+describe 'x' do
+  let(:a) { 1 }
+  before { b }
+
+  subject(:foo) { a }
+end
+==
+describe 'x' do
+  subject(:foo) { a }
+  let(:a) { 1 }
+  before { b }
+
+end
+@@ RSpec/IteratedExpectation
+it 'x' do
+  results.each { |r| expect(r).to eq(1) }
+  others.each { |r| expect(r).to be > LIMIT }
+  results.each { |r| expect(r).to be_valid }
+end
+==
+it 'x' do
+  expect(results).to all(eq(1))
+  expect(others).to all(be > LIMIT)
+  expect(results).to all(be_valid)
+end
+@@ RSpec/ReturnFromStub
+# frozen_string_literal: true
+
+allow(foo).to receive(:a) { 1 }
+allow(foo).to receive(:b) { nil }
+allow(foo).to receive(:c) { 'a' }
+==
+# frozen_string_literal: true
+
+allow(foo).to receive(:a).and_return(1)
+allow(foo).to receive(:b).and_return(nil)
+allow(foo).to receive(:c).and_return('a')
+@@ Sorbet/SelectByIsA
+xs.to_a.select { |x| x.is_a?(Integer) }
+[1, :a].filter { |x| x.is_a?(Integer) }
+xs.map { |x| x.a }.select { |x| x.is_a?(Integer) }
+==
+xs.to_a.grep(Integer)
+[1, :a].grep(Integer)
+xs.map { |x| x.a }.grep(Integer)
