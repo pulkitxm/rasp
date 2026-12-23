@@ -2,7 +2,9 @@ mod common;
 
 use common::formatted;
 use rasp_cfamily::budget::Limits;
+use std::fmt::Write;
 
+#[cfg(test)]
 fn settled(config: &str, code: &str) -> String {
     let limits = Limits {
         time: Some(std::time::Duration::from_secs(20)),
@@ -24,12 +26,14 @@ fn lines_shared_by_many_branches_are_laid_out_like_the_first_time() {
     let mut code = String::new();
     let mut expected = String::new();
     for index in 0..60 {
-        code.push_str(&format!(
-            "#if A{index}\nint  *a{index}  =  0;\n#else\nint * b{index}=1;\n#endif\nvoid f{index}() {{ if(x) {{ g( {index} ); }} }}\n"
-        ));
-        expected.push_str(&format!(
-            "#if A{index}\nint *a{index} = 0;\n#else\nint *b{index} = 1;\n#endif\nvoid f{index}() {{\n  if (x) {{\n    g({index});\n  }}\n}}\n"
-        ));
+        let _ = writeln!(
+            code,
+            "#if A{index}\nint  *a{index}  =  0;\n#else\nint * b{index}=1;\n#endif\nvoid f{index}() {{ if(x) {{ g( {index} ); }} }}"
+        );
+        let _ = writeln!(
+            expected,
+            "#if A{index}\nint *a{index} = 0;\n#else\nint *b{index} = 1;\n#endif\nvoid f{index}() {{\n  if (x) {{\n    g({index});\n  }}\n}}"
+        );
     }
     assert_eq!(settled("BasedOnStyle: LLVM\n", &code), expected);
 }
