@@ -1,3 +1,4 @@
+#[cfg(feature = "js")]
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
 
 pub(crate) const MAX_NESTING: usize = 1000;
@@ -571,6 +572,12 @@ fn markdown(text: &str) -> usize {
 
 const UNCLOSED_RUNS: usize = 64;
 
+#[cfg(not(feature = "js"))]
+const fn split_front_matter(text: &str) -> (usize, &str) {
+    (0, text)
+}
+
+#[cfg(feature = "js")]
 fn split_front_matter(text: &str) -> (usize, &str) {
     let text = split_bom(text).1;
     let Some(front_matter) = parse_front_matter(text) else {
