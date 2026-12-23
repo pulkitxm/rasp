@@ -209,7 +209,8 @@ fn write_comments_before_arguments<'a>(
 /// Behind an object or a callee, a pending line comment ends its line:
 /// nothing in front of it fits on the line of what follows.
 pub fn write_boundary_behind_line_comment(f: &mut JsFormatter<'_, '_>) {
-    if f.comments().printed_comments().last().is_some_and(Comment::is_line) {
+    // It can still be pending behind a block comment or two: `f( // c⏎ /* d */ a = b.c)`
+    if f.comments().printed_comments().iter().rev().take(3).any(Comment::is_line) {
         write!(f, line_suffix_boundary());
     }
 }

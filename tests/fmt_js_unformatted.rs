@@ -3684,6 +3684,14 @@ x = { a // c2
 : b?.c };
 ";
 
+const LINE_COMMENTS_IN_FRONT_OF_A_DEFAULT_VALUE: &str = "function f( // c1
+a = b /* c2 */.c) { d; }
+function f( // c1
+/* c2 */ a = b.c) { d; }
+function f( // c1
+a, /* c2 */ b = c.d) { d; }
+";
+
 const SHORT_CHAINS: &str = "res.status(401).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
 const a = { b: jest.fn().mockReturnValue({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: () => 1, bbbbbbbbbbbbbbbbbbbb: 2 }) };
 this.a(1).json({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2 });
@@ -4806,6 +4814,11 @@ fn a_comment_of_several_lines_goes_in_front_of_a_nullable_type() {
 #[test]
 fn a_comment_in_an_optional_chain_leads_the_value_of_a_property() {
     assert_matches_prettier("a.js", COMMENTS_IN_AN_OPTIONAL_CHAIN_OF_A_PROPERTY);
+}
+
+#[test]
+fn a_line_comment_breaks_the_parameters_with_a_block_comment_behind_it() {
+    assert_matches_prettier("a.js", LINE_COMMENTS_IN_FRONT_OF_A_DEFAULT_VALUE);
 }
 
 fn assert_keeps(name: &str, source: &str) {
