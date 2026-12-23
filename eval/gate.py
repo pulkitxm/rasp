@@ -15,16 +15,21 @@ import run
 import sweep
 
 GATE = Path(__file__).with_name("gate.toml")
+KNOWN = {"repos.toml": "wide.toml"}
 COMPARED = {
     "check": ["check", "--format", "json"],
     "lint": ["lint", "--output-format", "json"],
     "spell": ["spell", "--format", "json"],
 }
 EXAMPLES = 5
+WHY = ("issue", "reason")
 
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
+    known = path.with_name(KNOWN.get(path.name, path.name))
+    if known != path:
+        return data["repo"], tomllib.loads(known.read_text()).get("known", [])
     return data["repo"], data.get("known", [])
 
 
@@ -99,8 +104,20 @@ def compare(path, baseline, candidate):
 
 
 def matches(known, name, failure):
-    return known.get("repo", name) == name and all(
-        known.get(key) == failure.get(key) for key in ("class", "command", "rule")
+    return (
+        known.get("repo", name) == name
+        and all(
+            known.get(key) == failure.get(key) for key in ("class", "command", "rule")
+        )
+        and names_only(known.get("files"), failure.get("messages", []))
+    )
+
+
+def names_only(files, messages):
+    if files is None:
+        return True
+    return bool(messages) and all(
+        any(f" {file}: " in f" {message}" for file in files) for message in messages
     )
 
 
@@ -121,7 +138,10 @@ def judge(results, known, planned):
                 new.append(row)
             else:
                 used.add(index)
-                expected.append({**row, "issue": known[index]["issue"]})
+                entry = known[index]
+                expected.append(
+                    {**row, **{key: entry[key] for key in WHY if key in entry}}
+                )
     gone = [entry for index, entry in enumerate(known) if index not in used]
     return {
         "repos": len(planned),
@@ -129,6 +149,10 @@ def judge(results, known, planned):
         "known": expected,
         "gone": [entry for entry in gone if entry.get("repo") in (None, *planned)],
     }
+
+
+def why(entry):
+    return f"#{entry['issue']}" if "issue" in entry else entry["reason"]
 
 
 def cell(text):
@@ -150,16 +174,16 @@ def markdown(verdict):
                 f"| {row['repo']} | {row['class']} | `{row['command']}` | {cell(detail)} |"
             )
     if verdict["known"]:
-        lines += ["", "| Known failure | Command | Issue |", "| --- | --- | --- |"]
+        lines += ["", "| Known failure | Command | Why |", "| --- | --- | --- |"]
         for row in verdict["known"]:
             lines.append(
-                f"| {row['repo']}: {row['class']} | `{row['command']}` | #{row['issue']} |"
+                f"| {row['repo']}: {row['class']} | `{row['command']}` | {cell(why(row))} |"
             )
     if verdict["gone"]:
         lines += ["", "Known failures that no longer happen, to remove from the list:"]
         for entry in verdict["gone"]:
             lines.append(
-                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, #{entry['issue']}"
+                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, {why(entry)}"
             )
     return "\n".join(lines) + "\n"
 
@@ -180,12 +204,19 @@ def detail(result, failure):
     return command.get("stderr_tail", "")[-300:]
 
 
+def messages(result, failure):
+    if failure["class"] != "tool failure":
+        return {}
+    command = result["stability"]["commands"][failure["command"]]
+    return {"messages": [entry["message"] for entry in command["tool_failures"]]}
+
+
 def check(repo, baseline):
     path = run.clone(repo)
     try:
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
         failures = [
-            {**failure, "detail": detail(result, failure)}
+            {**failure, "detail": detail(result, failure), **messages(result, failure)}
             for failure in result["failures"]
         ]
         return failures + compare(path, baseline, run.rasp_binary())

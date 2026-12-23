@@ -100,8 +100,49 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("| a/a | lost finding | `lint` | F401 1 lost |", text)
         self.assertIn("| b/b: panic | `fmt` | #8 |", text)
 
+    def test_a_known_failure_can_give_a_reason_in_place_of_an_issue(self):
+        known = [{"repo": "a/a", **PANIC, "reason": "a repo | of its own"}]
+        verdict = gate.judge([result("a/a", PANIC)], known, ["a/a", "b/b"])
+        self.assertIn(
+            "| a/a: panic | `fmt` | a repo \\| of its own |", gate.markdown(verdict)
+        )
+        verdict = gate.judge([result("a/a")], known, ["a/a"])
+        self.assertIn(
+            "- a/a: panic in `fmt`, a repo | of its own", gate.markdown(verdict)
+        )
+
+    def test_a_known_failure_of_files_covers_no_other_file(self):
+        failure = {"class": "tool failure", "command": "lint"}
+        known = [{**failure, "files": ["db/a.sql", "b c.sql"], "reason": "templates"}]
+
+        def new(*messages):
+            found = result("a/a", {**failure, "messages": list(messages)})
+            return len(gate.judge([found], known, ["a/a"])["new"])
+
+        first = "sqruff could not lint db/a.sql: it could not be parsed"
+        second = "sqruff could not lint b c.sql: it could not be parsed"
+        self.assertEqual(new(first, second), 0)
+        self.assertEqual(new(first), 0)
+        self.assertEqual(new(first, first.replace("db/a", "db/b")), 1)
+        self.assertEqual(new(first.replace("db/", "old/db/")), 1)
+        self.assertEqual(new(), 1)
+
 
 class ManifestTest(unittest.TestCase):
+    def test_the_known_list_of_the_wide_manifest_is_in_its_own_file(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = Path(folder) / "repos.toml"
+            manifest.write_text('[[repo]]\nname = "a/a"\n')
+            (Path(folder) / "wide.toml").write_text(
+                '[[known]]\nrepo = "a/a"\nclass = "panic"\nreason = "r"\n'
+            )
+            repos, known = gate.load(manifest)
+        self.assertEqual([repo["name"] for repo in repos], ["a/a"])
+        self.assertEqual([entry["reason"] for entry in known], ["r"])
+
     def test_shards_cover_every_repo_once(self):
         repos, _ = gate.load()
         names = [repo["name"] for n in range(1, 5) for repo in gate.shard(repos, n, 4)]
@@ -169,6 +210,9 @@ class RunTest(unittest.TestCase):
 
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
         self.assertGreater(len(repos), 500)
-        self.assertEqual(known, [])
+        names = {repo["name"] for repo in repos}
+        for entry in known:
+            self.assertIn(entry.get("repo"), {None, *names})
+            self.assertTrue(entry.get("reason") or entry.get("issue"))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
