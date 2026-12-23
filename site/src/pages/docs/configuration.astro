@@ -497,19 +497,19 @@ total_memory = 6144`}</code></pre>
     <code>inherit_gem</code> names and that is not installed, a{" "}
     <code>.rubocop</code> file or <code>RUBOCOP_OPTS</code> with options such as{" "}
     <code>--only</code>. A RuboCop on the <code>PATH</code> that fits does this
-    work. Without one, <code>rasp fmt</code> and <code>rasp lint</code> name what
-    they did not follow and where, leave those files as they are and end with
-    exit code <code>2</code>.
+    work. Without one, <code>rasp fmt</code> and <code>rasp lint</code> name
+    what they did not follow and where, leave those files as they are and end
+    with exit code <code>2</code>.
   </p>
   <dl>
     <dt>
       <code>allow_unfollowed_settings</code>
     </dt>
     <dd>
-      <code>true</code> accepts the gap: the files are checked and rewritten with
-      everything rasp can follow, a warning names the rest, and the exit code
-      does not change because of it. Files below a configuration that inherits
-      from a missing gem are left alone. Default <code>false</code>.
+      <code>true</code> accepts the gap: the files are checked and rewritten
+      with everything rasp can follow, a warning names the rest, and the exit
+      code does not change because of it. Files below a configuration that
+      inherits from a missing gem are left alone. Default <code>false</code>.
     </dd>
   </dl>
   <pre><code>{`[ruby]
