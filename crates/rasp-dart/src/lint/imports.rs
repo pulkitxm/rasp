@@ -55,7 +55,7 @@ fn sorting_key(uri: &str) -> (&str, Option<&str>) {
         .map_or((uri, None), |(package, rest)| (package, Some(rest)))
 }
 
-fn is_after(first: &str, second: &str) -> bool {
+pub(super) fn is_after(first: &str, second: &str) -> bool {
     let compares_packages = first.starts_with(PACKAGE) && second.starts_with(PACKAGE)
         || first.starts_with('/')
         || second.starts_with('/');

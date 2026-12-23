@@ -214,6 +214,10 @@ impl<'a> Linter<'a> {
         })
     }
 
+    pub(super) fn with_ancestors(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        std::iter::once(node).chain(self.ancestors(node))
+    }
+
     pub(super) fn ancestors(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
         std::iter::successors(self.ast.parent(node), |&node| self.ast.parent(node))
     }

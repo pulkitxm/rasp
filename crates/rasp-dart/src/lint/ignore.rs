@@ -1,6 +1,8 @@
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::ast::Ast;
+use crate::scanner::position;
 
 const LINT: &str = "type=lint";
 
@@ -111,20 +113,41 @@ pub(super) fn ignoring(text: &str) -> Option<Listed> {
     on_line(text).or_else(|| in_file(text)).map(listed)
 }
 
+fn covered_line(ast: &Ast, offset: u32) -> (usize, bool) {
+    let line = ast.line(offset);
+    let start = ast.line_starts[line - 1] as usize;
+    let is_alone = ast.source[start..offset as usize].trim().is_empty();
+    (line + usize::from(is_alone), is_alone)
+}
+
+pub(super) fn covered_code(ast: &Ast) -> Vec<Range<u32>> {
+    let comments = ast.comments.iter();
+    comments
+        .filter(|comment| on_line(ast.comment_text(comment)).is_some())
+        .map(|comment| {
+            let (line, is_alone) = covered_line(ast, comment.offset);
+            if !is_alone {
+                let start = ast.line_starts[line - 1];
+                let line = &ast.source[start as usize..comment.end as usize];
+                return start + position(line.len() - line.trim_start().len())..comment.end;
+            }
+            let start = ast.line_starts.get(line - 1);
+            let start = start.map_or(ast.source.len(), |&start| start as usize);
+            let rest = &ast.source[start..];
+            let code = rest.split('\n').next().unwrap_or_default().trim_end();
+            comment.offset..position(start + code.len())
+        })
+        .collect()
+}
+
 impl Ignored {
     pub(super) fn new(ast: &Ast) -> Self {
         let mut ignored = Self::default();
         for comment in &ast.comments {
             let text = ast.comment_text(comment);
             if let Some(list) = on_line(text) {
-                let line = ast.line(comment.offset);
-                let start = ast.line_starts[line - 1] as usize;
-                let is_alone = ast.source[start..comment.offset as usize].trim().is_empty();
-                ignored
-                    .on_line
-                    .entry(line + usize::from(is_alone))
-                    .or_default()
-                    .extend(names(list));
+                let (line, _) = covered_line(ast, comment.offset);
+                ignored.on_line.entry(line).or_default().extend(names(list));
             } else if let Some(list) = in_file(text) {
                 ignored.in_file.extend(names(list));
             }

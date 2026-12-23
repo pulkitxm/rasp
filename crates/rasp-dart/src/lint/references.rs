@@ -360,7 +360,7 @@ impl<'a> Linter<'a> {
         count
     }
 
-    fn is_used(&self, root: NodeId, name: TokenId) -> bool {
+    pub(super) fn is_used(&self, root: NodeId, name: TokenId) -> bool {
         self.uses(root, name) > 0
     }
 
@@ -808,7 +808,7 @@ impl<'a> Linter<'a> {
         }
     }
 
-    fn is_null_checked_variable(&self, clause: NodeId, value: NodeId) -> bool {
+    pub(super) fn is_null_checked_variable(&self, clause: NodeId, value: NodeId) -> bool {
         let ast = self.ast;
         let Node::CaseClause(clause) = ast.node(clause) else {
             return false;
@@ -831,7 +831,7 @@ impl<'a> Linter<'a> {
                 && ast.text(value) == ast.lexeme(variable.name))
     }
 
-    fn is_null_checked(&self, condition: NodeId, value: NodeId) -> bool {
+    pub(super) fn is_null_checked(&self, condition: NodeId, value: NodeId) -> bool {
         let ast = self.ast;
         let Node::BinaryExpression(condition) = ast.node(condition) else {
             return false;

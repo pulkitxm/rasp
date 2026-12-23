@@ -10,6 +10,8 @@ mod constructors;
 mod creations;
 mod declarations;
 mod deprecations;
+mod fix;
+mod fixes;
 mod hierarchy;
 mod ignore;
 mod imports;
@@ -29,6 +31,7 @@ mod privacy;
 mod quotes;
 mod references;
 mod regexps;
+mod rename;
 mod rules;
 mod scope;
 pub(crate) mod sets;
@@ -52,6 +55,7 @@ use crate::project::normal;
 use crate::token::TokenId;
 use crate::{Result, parse};
 
+pub use fix::fix;
 pub use libraries::{CoreNames, Libraries};
 pub use rules::RULES;
 pub use settings::{Rules, Severity};
@@ -64,6 +68,8 @@ pub struct Finding {
     pub end_line: usize,
     pub end_column: usize,
     pub message: String,
+    start: u32,
+    end: u32,
 }
 
 #[derive(Debug)]
@@ -113,6 +119,8 @@ impl<'a> Linter<'a> {
             end_line: self.ast.line(end),
             end_column: self.ast.column(end),
             message: message.into(),
+            start,
+            end,
         });
     }
 
@@ -143,13 +151,14 @@ impl<'a> Linter<'a> {
     }
 }
 
-pub fn lint(
+fn check<T: Send>(
     source: &str,
     path: &Path,
     options: &Options,
     settings: &Settings,
     libraries: &Libraries,
-) -> Result<Linted> {
+    finish: impl FnOnce(&Linter<'_>, Linted) -> T + Send,
+) -> Result<T> {
     let path = &normal(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
     crate::on_large_stack(|| {
         let ast = parse(source, options)?;
@@ -184,18 +193,32 @@ pub fn lint(
         linter.run()?;
         linter.check_time()?;
         let ignored = ignore::Ignored::new(&ast);
-        let mut findings = linter.findings;
+        let mut findings = std::mem::take(&mut linter.findings);
         findings.retain(|finding| !ignored.contains(finding.rule, finding.line));
         findings.sort();
         findings.dedup();
-        Ok(Linted {
+        let uncertain = linter
+            .uncertain
+            .iter()
+            .filter(|(rule, line)| !ignored.contains(rule, *line))
+            .map(|(rule, _)| *rule)
+            .collect();
+        let linted = Linted {
             findings,
-            uncertain: linter
-                .uncertain
-                .into_iter()
-                .filter(|(rule, line)| !ignored.contains(rule, *line))
-                .map(|(rule, _)| rule)
-                .collect(),
-        })
+            uncertain,
+        };
+        Ok(finish(&linter, linted))
+    })
+}
+
+pub fn lint(
+    source: &str,
+    path: &Path,
+    options: &Options,
+    settings: &Settings,
+    libraries: &Libraries,
+) -> Result<Linted> {
+    check(source, path, options, settings, libraries, |_, linted| {
+        linted
     })
 }

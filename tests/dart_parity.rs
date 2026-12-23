@@ -823,6 +823,37 @@ fn lint_uses_the_syntax_rules_without_a_dart_sdk() {
 }
 
 #[test]
+fn problems_without_a_dart_sdk_name_rasp_and_not_dart() {
+    let (_dir, root) = project();
+    let source = "Object made() => new Object();\n";
+    std::fs::write(root.join("lib/latin.dart"), b"var a = 1; // \xff\n").unwrap();
+    let locked = root.join("lib/locked.dart");
+    std::fs::write(&locked, source).unwrap();
+    let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&locked, permissions).unwrap();
+    let is_locked = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&locked)
+        .is_err();
+    let output = rasp(&root, None, &["lint", "--fix", "."]);
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("rasp could not lint every file"), "{text}");
+    assert!(
+        text.contains("rasp could not lint lib/latin.dart"),
+        "{text}"
+    );
+    assert!(!text.contains("dart analyze"), "{text}");
+    if is_locked {
+        assert!(text.contains("could not save every fix"), "{text}");
+        assert_eq!(std::fs::read_to_string(&locked).unwrap(), source);
+    }
+    let main = std::fs::read_to_string(root.join("lib/main.dart")).unwrap();
+    assert!(!main.contains("new "), "{main}");
+}
+
+#[test]
 fn syntax_rules_check_files_outside_a_package() {
     let Some(dart) = official() else {
         return;

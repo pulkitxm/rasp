@@ -9,8 +9,8 @@ use rasp_dart::config::{ConfigCache, Exclusion, Note, Settings};
 use rasp_dart::lint::Libraries;
 use rasp_dart::{Error, Options};
 
-use super::Found;
 use super::lint_cache::Linted;
+use super::{Corrected, Fixed, Found};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
@@ -198,6 +198,13 @@ fn limited(options: &Options) -> (Options, Option<Duration>) {
     (options, limit)
 }
 
+fn stopped(error: Error, what: &'static str, limit: Option<Duration>) -> anyhow::Error {
+    match (error, limit) {
+        (Error::TimedOut, Some(limit)) => crate::child::Stopped::after(what, limit).into(),
+        (error, _) => error.into(),
+    }
+}
+
 pub(crate) fn format_identity(path: &Path) -> Option<u128> {
     let settings = settings(path, true).ok()?;
     let options = format!("{:?}", settings.options);
@@ -207,15 +214,12 @@ pub(crate) fn format_identity(path: &Path) -> Option<u128> {
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let settings = settings(path, true).map_err(anyhow::Error::msg)?;
     let (options, limit) = limited(&settings.options);
-    rasp_dart::format(text, &options).map_err(|error| match (error, limit) {
-        (Error::TimedOut, Some(limit)) => {
-            crate::child::Stopped::after("the Dart formatter", limit).into()
-        }
-        (Error::Syntax { offset, message } | Error::Unsupported { offset, message }, _) => {
+    rasp_dart::format(text, &options).map_err(|error| match error {
+        Error::Syntax { offset, message } | Error::Unsupported { offset, message } => {
             let (line, column) = position(text, offset);
             anyhow::anyhow!("line {line}, column {column}: {message}")
         }
-        (error, _) => error.into(),
+        error => stopped(error, "the Dart formatter", limit),
     })
 }
 
@@ -405,14 +409,7 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
                 fixes: Vec::new(),
             }]);
         }
-        Err(error) => {
-            return Err(match (error, limit) {
-                (Error::TimedOut, Some(limit)) => {
-                    crate::child::Stopped::after("the Dart rules", limit).to_string()
-                }
-                (error, _) => error.to_string(),
-            });
-        }
+        Err(error) => return Err(stopped(error, "the Dart rules", limit).to_string()),
     };
     {
         let mut unchecked = UNCHECKED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -439,18 +436,79 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
         .collect())
 }
 
-fn lint_syntax(root: &Path, files: &[PathBuf]) -> Linted {
+enum Attempt {
+    Unchanged,
+    Changed(Corrected),
+    Refused(Error),
+}
+
+fn fixed(file: &Path) -> Result<Attempt, String> {
+    let settings = settings(file, false)?;
+    if settings.exclusion(file) != Exclusion::No {
+        return Ok(Attempt::Unchanged);
+    }
+    let Ok(before) = std::fs::read_to_string(file) else {
+        return Ok(Attempt::Unchanged);
+    };
+    let (options, limit) = limited(&settings.options);
+    match rasp_dart::lint::fix(&before, file, &options, &settings, &LIBRARIES) {
+        Ok(after) if after == before => Ok(Attempt::Unchanged),
+        Ok(after) => Ok(Attempt::Changed(Corrected {
+            path: file.to_path_buf(),
+            before: before.into_bytes(),
+            after: after.into_bytes(),
+        })),
+        Err(error @ Error::TooManyRounds) => Ok(Attempt::Refused(error)),
+        Err(error) => Err(stopped(error, "the fixes of the Dart rules", limit).to_string()),
+    }
+}
+
+fn in_parallel<T: Send>(
+    root: &Path,
+    files: &[PathBuf],
+    work: impl Fn(&Path) -> Result<T, String> + Sync,
+) -> Vec<(String, Result<T, String>)> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let results = super::run_bounded(files.iter().collect(), cores, |file| {
+    let results = super::run_bounded(files.iter().collect(), cores, |file| work(file));
+    files
+        .iter()
+        .zip(results)
+        .map(|(file, result)| {
+            let stopped = |_| Err("the Dart rules stopped early".to_owned());
+            (
+                crate::engine::relative(root, file),
+                result.unwrap_or_else(stopped),
+            )
+        })
+        .collect()
+}
+
+pub(super) fn fix_syntax(root: &Path, files: &[PathBuf]) -> Fixed {
+    let mut fixed_files = Fixed::default();
+    for (path, result) in in_parallel(root, &in_scope(root, files), fixed) {
+        match result {
+            Ok(Attempt::Unchanged) => {}
+            Ok(Attempt::Changed(corrected)) => fixed_files.save([corrected]),
+            Ok(Attempt::Refused(reason)) => {
+                fixed_files.note(format!("{path} was not fixed, because {reason}"));
+            }
+            Err(reason) => fixed_files.fail(anyhow::anyhow!("{path}: {reason}")),
+        }
+    }
+    fixed_files
+}
+
+fn lint_syntax(root: &Path, files: &[PathBuf]) -> Linted {
+    let mut linted = Linted::from(Vec::new());
+    let results = in_parallel(root, files, |file| {
         syntax_findings(file, &crate::engine::relative(root, file))
     });
-    let mut linted = Linted::from(Vec::new());
-    for (file, result) in files.iter().zip(results) {
-        match result.unwrap_or_else(|_| Err("the Dart rules stopped early".to_owned())) {
+    for (path, result) in results {
+        match result {
             Ok(found) => linted.found.extend(found),
             Err(reason) => linted.failed.push(super::FileFailure {
-                tool: "rasp",
-                path: crate::engine::relative(root, file),
+                tool: super::Linter::Dart.runner(),
+                path,
                 reason,
             }),
         }

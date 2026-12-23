@@ -288,6 +288,24 @@ impl Settings {
             .map_or(Place::Unknown, |names| Place::Listed(names))
     }
 
+    pub(crate) fn package_uri(&self, file: &Path, from: &Path) -> Option<String> {
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.');
+        let uri = |name: &str, folder: &Path| {
+            let rest = file.strip_prefix(folder).ok()?.to_str()?.replace('\\', "/");
+            let uri = format!("package:{name}/{rest}");
+            rest.chars().all(is_plain).then_some(uri)
+        };
+        if let Resolved::Missing = *self.packages {
+            let (name, folder) = self.projects.library_of(file)?;
+            let is_own = self.projects.library_of(from)?.1 == folder;
+            return uri(&name, &folder).filter(|_| is_own);
+        }
+        let packages = self.packages.packages()?.all.iter();
+        let uris = packages
+            .filter_map(|package| uri(&package.name, &package.library.to_file_path().ok()?));
+        uris.min_by_key(String::len)
+    }
+
     pub fn exclusion(&self, file: &Path) -> Exclusion {
         let Ok(file) = std::path::absolute(file) else {
             return Exclusion::No;

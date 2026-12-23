@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::ast::{Ast, Node, NodeId};
 use crate::scanner::position;
 use crate::token::{Comment, TokenId};
@@ -527,4 +529,33 @@ pub(super) fn html_tags(source: &str, doc: &Doc) -> Vec<(u32, u32)> {
         .into_iter()
         .map(|(start, end)| (position(start), position(end)))
         .collect()
+}
+
+pub(super) fn references_to(source: &str, doc: &Doc, name: &str) -> Vec<Range<u32>> {
+    let bytes = source.as_bytes();
+    let mut found = Vec::new();
+    for line in text_lines(bytes, doc).text {
+        let text = &bytes[line.offset..line.end];
+        let mut at = 0;
+        while at < text.len() {
+            at = match text[at] {
+                b'\\' => at + 2,
+                b'`' => at + code_span(&text[at..]),
+                b'[' => {
+                    let end = reference(text, at);
+                    let inner = end.map_or(&[][..], |end| &text[at + 1..end - 1]);
+                    let blank = inner.len() - inner.trim_ascii_start().len();
+                    let inner = inner[blank..].trim_ascii_end();
+                    let first = inner.split(|&c| c == b'.').next().unwrap_or_default();
+                    if first == name.as_bytes() {
+                        let start = line.offset + at + 1 + blank;
+                        found.push(position(start)..position(start + name.len()));
+                    }
+                    end.unwrap_or(at + 1)
+                }
+                _ => at + 1,
+            };
+        }
+    }
+    found
 }

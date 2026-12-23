@@ -109,6 +109,13 @@ impl Linter {
             Self::Sqruff => "sqruff",
         }
     }
+
+    pub(crate) fn runner(self) -> &'static str {
+        match self {
+            Self::Dart if !dart::available() => "rasp",
+            _ => self.tool(),
+        }
+    }
 }
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
@@ -624,7 +631,7 @@ fn collect(
                 linter,
                 anyhow::anyhow!(
                     "{} panicked: {}",
-                    linter.tool(),
+                    linter.runner(),
                     panic_message(panic.as_ref())
                 ),
             )),
@@ -1049,7 +1056,7 @@ pub(crate) fn lint(
             error
         } else {
             anyhow::Error::new(FixFailure {
-                tool: linter.tool(),
+                tool: linter.runner(),
                 reason: format!("{error:#}"),
             })
         };
@@ -1093,7 +1100,7 @@ pub(crate) fn lint(
     outcome.duration = started.elapsed();
     outcome.failed = failures
         .iter()
-        .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
+        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
         .collect();
     warnings.extend(missing_runtimes(files));
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));

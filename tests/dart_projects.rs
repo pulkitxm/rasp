@@ -325,3 +325,83 @@ fn the_rules_of_a_lint_set_follow_the_version_of_the_project() {
         "{locked:?} {said}"
     );
 }
+
+#[test]
+fn a_dart_file_that_needs_too_many_rounds_is_named() {
+    let nested = |depth| {
+        let (open, close) = ("a == null ? ".repeat(depth), " : a".repeat(depth));
+        format!("int? f(int? a) => {open}1{close};\n")
+    };
+    let dir = project(&[
+        ("pubspec.yaml", "name: app\nenvironment:\n  sdk: ^3.8.0\n"),
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - prefer_if_null_operators\n",
+        ),
+        ("lib/deep.dart", &nested(150)),
+        ("lib/flat.dart", &nested(3)),
+    ]);
+    let root = dir.path().join("my app");
+    let output = rasp(&root, &["lint", "--fix"]);
+    let text = said(&output);
+    let deep = std::fs::read_to_string(root.join("lib/deep.dart")).unwrap();
+    assert_eq!(deep, nested(150));
+    let flat = std::fs::read_to_string(root.join("lib/flat.dart")).unwrap();
+    assert_eq!(flat, "int? f(int? a) => a ?? (a ?? (a ?? 1));\n");
+    let named = "lib/deep.dart was not fixed, because its fixes need too many rounds";
+    assert_eq!(text.matches(named).count(), 1, "{text}");
+    assert_eq!(output.status.code(), Some(0), "{text}");
+}
+
+#[test]
+fn findings_are_fixed_without_a_dart_sdk() {
+    let rules = "linter:\n  rules:\n    - curly_braces_in_flow_control_structures\n    - prefer_conditional_assignment\n    - unnecessary_new\n    - unnecessary_this\nanalyzer:\n  exclude: [lib/excluded.dart]\n";
+    let new = "f() => new A();\n";
+    let files = [
+        (
+            "lib/marks.dart",
+            "\u{feff}f(a) {\r\n  if (a)\r\n    print('\u{e9}\u{1f600}'); // \u{e9}\r\n  /* \u{1f600} */ new A();\r\n}",
+            "\u{feff}f(a) {\r\n  if (a) {\r\n    print('\u{e9}\u{1f600}'); // \u{e9}\r\n  }\r\n  /* \u{1f600} */ A();\r\n}",
+        ),
+        (
+            "lib/overlap.dart",
+            "class A {\n  Object? x;\n  f() {\n    if (this.x == null) this.x = new B(new C());\n  }\n}\n",
+            "class A {\n  Object? x;\n  f() {\n    x ??= B(C());\n  }\n}\n",
+        ),
+        ("lib/broken.dart", "f() => new A()\n", "f() => new A()\n"),
+        ("lib/excluded.dart", new, new),
+        ("lib/made.g.dart", new, new),
+        (
+            "lib/ignored.dart",
+            "// ignore: unnecessary_new\nf() => new A();\n",
+            "// ignore: unnecessary_new\nf() => new A();\n",
+        ),
+    ];
+    let dir = project(&[
+        ("pubspec.yaml", "name: app\nenvironment:\n  sdk: ^3.8.0\n"),
+        ("analysis_options.yaml", rules),
+        ("lib/locked.dart", new),
+    ]);
+    let root = dir.path().join("my app");
+    for (name, before, _) in files {
+        write(&root, &[(name, before)]);
+    }
+    let locked = root.join("lib/locked.dart");
+    let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&locked, permissions).unwrap();
+    let is_locked = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&locked)
+        .is_err();
+    for _ in 0..2 {
+        let text = said(&rasp(&root, &["lint", "--fix"]));
+        for (name, _, after) in files {
+            let fixed = std::fs::read_to_string(root.join(name)).unwrap();
+            assert_eq!(fixed, after, "{name}\n{text}");
+        }
+        assert_eq!(text.contains("locked.dart"), is_locked, "{text}");
+    }
+    let fixed = std::fs::read_to_string(&locked).unwrap();
+    assert_eq!(fixed == new, is_locked);
+}

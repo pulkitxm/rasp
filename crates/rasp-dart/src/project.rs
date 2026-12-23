@@ -467,6 +467,24 @@ impl Projects {
             })
     }
 
+    pub(crate) fn library_of(&self, file: &Path) -> Option<(String, PathBuf)> {
+        let Project { folder, pubspec } = self.project_of(file);
+        let folder = folder?;
+        let is_in_workspace = pubspec.is_member
+            || folder.ancestors().any(|folder| {
+                !self
+                    .pubspec(folder)
+                    .is_ok_and(|found| found.members.is_empty())
+            });
+        let is_plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+        let name = pubspec
+            .name
+            .as_ref()
+            .filter(|name| !name.is_empty() && name.chars().all(is_plain))?;
+        let is_clear = !is_in_workspace && !pubspec.is_damaged && !pubspec.are_overrides_damaged;
+        is_clear.then(|| (name.to_string(), folder.join("lib")))
+    }
+
     pub(crate) fn pubspec(&self, directory: &Path) -> Result<Arc<Pubspec>, String> {
         cached(&self.pubspecs, directory, || {
             let Some(content) = read(&directory.join("pubspec.yaml"))? else {

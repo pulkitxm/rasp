@@ -25,6 +25,7 @@ pub enum Error {
     Unexpected(String),
     TimedOut,
     TooLarge,
+    TooManyRounds,
 }
 
 impl Error {
@@ -65,6 +66,7 @@ impl fmt::Display for Error {
             | Self::Unexpected(message) => f.write_str(message),
             Self::TimedOut => f.write_str("the file takes too long"),
             Self::TooLarge => f.write_str("formatting the file takes too much memory"),
+            Self::TooManyRounds => f.write_str("its fixes need too many rounds"),
         }
     }
 }

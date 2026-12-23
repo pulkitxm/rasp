@@ -4,6 +4,7 @@ use super::strings::after_blank_first_line;
 use super::{Finding, Linter, comments, ignore};
 use crate::ast::{Ast, Node, NodeId};
 use crate::ext::{string_contents, unescape};
+use crate::scanner::position;
 use crate::token::TokenKind;
 
 const MOST_COLUMNS: usize = 80;
@@ -101,7 +102,7 @@ impl Linter<'_> {
             return;
         }
         let text = source.trim_end_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-        let offset = u32::try_from(text.len()).unwrap_or(u32::MAX);
+        let offset = position(text.len());
         let message = if has_many {
             "Too many newlines at the end of the file."
         } else {
@@ -116,29 +117,29 @@ impl Linter<'_> {
             return;
         }
         let ast = self.ast;
+        let source_end = position(ast.source.len());
         let mut long = Vec::new();
         for (index, &start) in ast.line_starts.iter().enumerate() {
-            let start = start as usize;
             let end = ast
                 .line_starts
                 .get(index + 1)
-                .map_or(ast.source.len(), |&next| next as usize - 1);
-            if end - start <= MOST_COLUMNS {
+                .map_or(source_end, |&next| next - 1);
+            if (end - start) as usize <= MOST_COLUMNS {
                 continue;
             }
-            let line = &ast.source[start..end];
+            let line = &ast.source[start as usize..end as usize];
             let is_last = index + 1 == ast.line_starts.len();
             let line = line.strip_suffix('\r').filter(|_| !is_last).unwrap_or(line);
             let columns = line.encode_utf16().count();
             if columns > MOST_COLUMNS {
-                long.push((index + 1, columns));
+                long.push((index + 1, columns, start, end));
             }
         }
         if long.is_empty() {
             return;
         }
         let allowed = self.lines_with_paths();
-        for (line, columns) in long {
+        for (line, columns, start, end) in long {
             if !allowed.contains(&line) {
                 self.findings.push(Finding {
                     line,
@@ -147,6 +148,8 @@ impl Linter<'_> {
                     end_line: line,
                     end_column: columns + 1,
                     message: format!("The line length exceeds the {MOST_COLUMNS}-character limit."),
+                    start,
+                    end,
                 });
             }
         }

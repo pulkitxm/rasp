@@ -1760,7 +1760,7 @@ impl External {
             writeln!(
                 err,
                 "warning: {} could not run, so its files were not linted: {}",
-                linter.tool(),
+                linter.runner(),
                 first_line(&format!("{failure:#}"))
             )?;
         }

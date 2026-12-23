@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
 use crate::ast::Scanned;
-use crate::config::{Cached, Place, Scope, Settings, cached};
+use crate::config::{Cached, FLUTTER, Place, Scope, Settings, cached};
 use crate::ext::string_value;
 use crate::options::{Features, Version};
 use crate::scanner;
@@ -17,6 +17,7 @@ pub(super) const PRINT: &str = "print";
 const BYTE_ORDER_MARK: char = '\u{feff}';
 const CORE: &str = "dart:core";
 const META: &str = "package:meta/";
+pub(super) const MOST_ALIASES: usize = 20;
 pub(super) const META_LIBRARY: &str = "meta";
 pub(super) const OBJECT_MEMBERS: [&str; 4] =
     ["hashCode", "noSuchMethod", "runtimeType", "toString"];
@@ -47,6 +48,12 @@ pub(super) fn letter(name: &str) -> Option<&'static str> {
     const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     let at = LETTERS.find(name)?;
     LETTERS.get(at..=at).filter(|letter| *letter == name)
+}
+
+fn is_of_an_sdk(uri: &str) -> bool {
+    let package = uri.strip_prefix("package:");
+    let package = package.and_then(|path| path.split('/').next());
+    uri.starts_with("dart:") || package.is_some_and(|name| FLUTTER.contains(&name))
 }
 
 fn tracked_type(name: &str) -> Option<&'static str> {
@@ -85,6 +92,7 @@ struct Link {
     uri: String,
     shown: Option<HashSet<&'static str>>,
     hidden: HashSet<&'static str>,
+    combinators: Vec<(TokenKind, HashSet<String>)>,
     prefix: Option<String>,
 }
 
@@ -93,6 +101,12 @@ impl Link {
         self.shown.as_ref().is_none_or(|shown| shown.contains(name))
             && !self.hidden.contains(name)
             && !(name == INTERNAL && self.uri.starts_with(META))
+    }
+
+    fn shows_type(&self, name: &str) -> bool {
+        self.combinators
+            .iter()
+            .all(|(kind, names)| names.contains(name) == (*kind == TokenKind::KwShow))
     }
 }
 
@@ -112,6 +126,29 @@ pub(super) struct Unit {
     parts: Vec<String>,
     owner: Option<Owner>,
     private_types: HashMap<String, PrivateType>,
+    types: HashMap<String, Meaning>,
+}
+
+#[derive(Clone, Debug)]
+struct Written {
+    prefix: Option<String>,
+    name: String,
+}
+
+#[derive(Clone, Debug)]
+enum Meaning {
+    Class,
+    Alias(Written),
+    CanBeNull,
+}
+
+type Declared = Option<(PathBuf, Meaning)>;
+
+#[derive(Clone, Debug)]
+struct Offered {
+    declared: Declared,
+    is_known: bool,
+    is_from_an_sdk: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,12 +203,15 @@ pub struct Libraries {
     owners: Cached<Arc<Owners>, (Scope, PathBuf)>,
     libraries: Cached<Arc<Library>, (Scope, PathBuf)>,
     exporting: Mutex<HashMap<(Scope, &'static str), Answers>>,
+    meanings: Cached<Declared, (Scope, PathBuf, Option<String>, String)>,
+    offered: Cached<Offered, (Scope, PathBuf, String)>,
     #[cfg(test)]
     reads: std::sync::atomic::AtomicUsize,
 }
 
 impl Unit {
-    fn declare(&mut self, name: &str, ty: PrivateType) {
+    fn declare(&mut self, name: &str, ty: PrivateType, meaning: Meaning) {
+        _ = self.types.insert(name.to_owned(), meaning);
         self.declares.extend(tracked(name));
         self.declares.extend(lower(name));
         if name.starts_with('_') {
@@ -229,16 +269,21 @@ impl Reader<'_> {
             uri: self.string(),
             shown: None,
             hidden: HashSet::new(),
+            combinators: Vec::new(),
             prefix: None,
         };
         let mut combinator = None;
         let mut names = HashSet::new();
+        let mut written = HashSet::new();
         loop {
             let kind = self.kind(self.at);
             let is_combinator = matches!(kind, TokenKind::KwShow | TokenKind::KwHide);
             let ends = matches!(kind, TokenKind::Semicolon | TokenKind::Eof);
             if is_combinator || ends {
                 let names = std::mem::take(&mut names);
+                let written = std::mem::take(&mut written);
+                link.combinators
+                    .extend(combinator.map(|kind| (kind, written)));
                 match combinator {
                     Some(TokenKind::KwShow) => {
                         link.shown = Some(match &link.shown {
@@ -260,6 +305,7 @@ impl Reader<'_> {
                 link.prefix = Some(self.text(self.at + 1).to_owned());
             }
             names.extend(tracked(self.text(self.at)));
+            _ = written.insert(self.text(self.at).to_owned());
             if kind == TokenKind::Identifier {
                 names.extend(lower(self.text(self.at)));
             }
@@ -320,7 +366,29 @@ impl Reader<'_> {
         (ends_name && starts_name).then_some(name)
     }
 
-    fn alias(&mut self) -> Option<(String, PrivateType)> {
+    fn meaning(&self, start: usize, equals: usize) -> Meaning {
+        use TokenKind as Kind;
+        if self.kind(self.at - 1) == Kind::Question {
+            return Meaning::CanBeNull;
+        }
+        let has_prefix = self.kind(equals + 2) == Kind::Period;
+        let named = equals + if has_prefix { 3 } else { 1 };
+        let is_name = self.kind(named) == Kind::Identifier;
+        let is_function = self.kind(self.at - 1) == Kind::CloseParen;
+        let name = self.text(named);
+        if !is_name || is_function {
+            Meaning::Class
+        } else if name == "FutureOr" || (start + 1..equals).any(|at| self.text(at) == name) {
+            Meaning::CanBeNull
+        } else {
+            Meaning::Alias(Written {
+                prefix: has_prefix.then(|| self.text(equals + 1).to_owned()),
+                name: name.to_owned(),
+            })
+        }
+    }
+
+    fn alias(&mut self) -> Option<(String, PrivateType, Meaning)> {
         use TokenKind as Kind;
         self.at += 1;
         let start = self.at;
@@ -349,7 +417,8 @@ impl Reader<'_> {
         } else {
             PrivateType::Alias(aliased.map(str::to_owned))
         };
-        Some((self.text(named).to_owned(), ty))
+        let meaning = equals.map_or(Meaning::Class, |equals| self.meaning(start, equals));
+        Some((self.text(named).to_owned(), ty, meaning))
     }
 
     fn class(&self) -> Option<&str> {
@@ -401,13 +470,13 @@ impl Reader<'_> {
                     self.at += 3;
                 }
                 TokenKind::KwTypedef => {
-                    if let Some((name, ty)) = self.alias() {
-                        unit.declare(&name, ty);
+                    if let Some((name, ty, meaning)) = self.alias() {
+                        unit.declare(&name, ty, meaning);
                     }
                 }
                 kind => {
                     if let Some(name) = self.class() {
-                        unit.declare(name, PrivateType::Class);
+                        unit.declare(name, PrivateType::Class, Meaning::Class);
                     }
                     if !in_value {
                         unit.declares.extend(self.value());
@@ -444,6 +513,11 @@ impl Libraries {
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             read(path).map(Arc::new)
         })
+    }
+
+    pub(super) fn names_its_library_by_uri(&self, part: &Path) -> bool {
+        self.unit(part)
+            .is_some_and(|unit| matches!(unit.owner, Some(Owner::Uri(_))))
     }
 
     pub(super) fn library_of(
@@ -553,6 +627,115 @@ impl Libraries {
             None if library.are_parts_there && library.are_parts_read => Some(PrivateType::Class),
             known => known.cloned(),
         }
+    }
+
+    fn declared_in(&self, library: &Library, name: &str) -> Declared {
+        library.files.iter().find_map(|file| {
+            let unit = self.unit(file)?;
+            Some((file.clone(), unit.types.get(name)?.clone()))
+        })
+    }
+
+    fn offered(&self, name: &str, uri: &str, path: &Path, settings: &Settings) -> Offered {
+        let mut offered = Offered {
+            declared: None,
+            is_known: true,
+            is_from_an_sdk: is_of_an_sdk(uri),
+        };
+        if offered.is_from_an_sdk {
+            return offered;
+        }
+        let Place::File(file) = settings.place(uri, path) else {
+            offered.is_known = false;
+            return offered;
+        };
+        let key = (settings.scope().clone(), file.clone(), name.to_owned());
+        cached(&self.offered, &key, || {
+            let mut open = vec![file];
+            let mut visited = HashSet::new();
+            while let Some(file) = open.pop() {
+                if !visited.insert(file.clone()) {
+                    continue;
+                }
+                let library = self.library(&file, settings);
+                offered.declared = self.declared_in(&library, name);
+                if offered.declared.is_some() {
+                    break;
+                }
+                offered.is_known &= library.are_parts_there && library.are_parts_read;
+                let Some(unit) = self.unit(&file) else {
+                    continue;
+                };
+                for export in unit.exports.iter().filter(|export| export.shows_type(name)) {
+                    if is_of_an_sdk(&export.uri) {
+                        offered.is_from_an_sdk = true;
+                    } else if let Place::File(file) = settings.place(&export.uri, &file) {
+                        open.push(file);
+                    } else {
+                        offered.is_known = false;
+                    }
+                }
+            }
+            offered
+        })
+    }
+
+    fn declared(&self, written: &Written, path: &Path, settings: &Settings) -> Declared {
+        let name = written.name.as_str();
+        let root = self.root_of(path, settings)?;
+        let mut is_known = true;
+        if written.prefix.is_none() {
+            let library = self.library(&root, settings);
+            let declared = self.declared_in(&library, name);
+            if declared.is_some() {
+                return declared;
+            }
+            is_known = library.are_parts_there && library.are_parts_read;
+        }
+        let mut is_from_an_sdk = false;
+        let mut is_of_core = written.prefix.is_none() && CORE_TYPES.contains_key(name);
+        for file in HashSet::from([path, &root]) {
+            let unit = self.unit(file)?;
+            let prefix = written.prefix.as_deref().unwrap_or_default();
+            is_of_core &= !unit.imports_core;
+            let imports = unit.imports.get(prefix).into_iter().flatten();
+            for import in imports.filter(|import| import.shows_type(name)) {
+                let offered = self.offered(name, &import.uri, file, settings);
+                if offered.declared.is_some() {
+                    return offered.declared;
+                }
+                is_known &= offered.is_known;
+                is_from_an_sdk |= offered.is_from_an_sdk;
+            }
+        }
+        (is_of_core || is_known && is_from_an_sdk).then_some((root, Meaning::Class))
+    }
+
+    pub(super) fn is_never_null(
+        &self,
+        name: &str,
+        prefix: Option<&str>,
+        path: &Path,
+        settings: &Settings,
+    ) -> bool {
+        let mut path = path.to_path_buf();
+        let mut written = Written {
+            prefix: prefix.map(str::to_owned),
+            name: name.to_owned(),
+        };
+        for _ in 0..MOST_ALIASES {
+            let Written { prefix, name } = written.clone();
+            let key = (settings.scope().clone(), path.clone(), prefix, name);
+            let declared = cached(&self.meanings, &key, || {
+                self.declared(&written, &path, settings)
+            });
+            match declared {
+                Some((_, Meaning::Class)) => return true,
+                Some((file, Meaning::Alias(aliased))) => (path, written) = (file, aliased),
+                Some((_, Meaning::CanBeNull)) | None => return false,
+            }
+        }
+        false
     }
 
     fn owners_in(&self, folder: &Path, settings: &Settings) -> Owners {
