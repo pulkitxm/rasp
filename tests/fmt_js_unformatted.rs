@@ -13,6 +13,25 @@ try { a(); } catch (
 try { a(); } catch (/* prettier-ignore */ e  :  any) { d(e); }
 ";
 
+const TYPE_COMMENTS_IN_FRONT_OF_PARENTHESES: &str = "if /** @type {T} */(a) b;
+while /** @type {T} */(a && b) c;
+switch /** @type {T} */((a).b) {}
+do {} while /** @type {T} */(a);
+f /** @type {T} */(a);
+f /** @type {T} */((a));
+f.g /** @type {T} */((a), b).c();
+new F /** @type {T} */(a);
+import /** @type {T} */(a);
+function h /** @type {T} */(a) {}
+if /* c */ /** @type {T} */ (a) b;
+b(); // the end.
+/** @type {T} */ (a).b = c;
+function i() { // the end.
+return /** @type {T} */ (a); }
+let d
+/** @type {T} */ (a).b = c
+";
+
 const NUMBER_KEYS_BESIDE_QUOTED_ONES: &str =
     "x = { 1000000000000000000000: 1, 0x10: 3, 1_0: 2, .5: 3, 1.0: 4, 999: 5, \"a-b\": 2 };
 x = { 0.0000001: 1, 0.000001: 2, 1.50: 1, 123456789012345680000: 1, \"a-b\": 2 };
@@ -1722,6 +1741,11 @@ fn a_comment_in_the_parentheses_behind_a_computed_callee_stays_there() {
 #[test]
 fn a_computed_member_in_front_of_a_chain_stays_on_its_line() {
     assert_matches_prettier("a.js", COMPUTED_MEMBERS_IN_A_CHAIN);
+}
+
+#[test]
+fn a_type_comment_in_front_of_the_parenthesis_of_a_word_is_no_cast() {
+    assert_matches_prettier("a.js", TYPE_COMMENTS_IN_FRONT_OF_PARENTHESES);
 }
 
 #[test]
